@@ -1,0 +1,336 @@
+import type { WaterfallStep } from '@bc/ProfitWaterfall';
+import type { AuditEntry, VersionNode } from '@ds/components';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../client';
+import type { ApiResponse } from '../types';
+import type { OwnerOption } from './users';
+
+export type ProductCatalogKind = 'brands' | 'categories' | 'productCodeSegments' | 'specifications' | 'lifecycleStages';
+
+export interface ProductCatalogOption {
+  id: string;
+  kind?: ProductCatalogKind;
+  name: string;
+  code: string;
+  owner?: string;
+  status: string;
+}
+
+export interface ProductCatalogDictionaries {
+  brands: ProductCatalogOption[];
+  categories: ProductCatalogOption[];
+  productCodeSegments: ProductCatalogOption[];
+  specifications: ProductCatalogOption[];
+  lifecycleStages: ProductCatalogOption[];
+  owners: OwnerOption[];
+}
+
+export interface ProductRecord {
+  productId: string;
+  productCode: string;
+  productName: string;
+  brandName: string;
+  productCodeSegment: string;
+  specification: string;
+  category: string;
+  unit: string;
+  lifecycleStage: string;
+  productOwner: string;
+  isSellable: boolean;
+  isStockManaged: boolean;
+  isCostRequired: boolean;
+  productNote: string;
+  status: string;
+  archivedAt?: string;
+  archivedBy?: string;
+  archiveReason?: string;
+  canHardDelete?: boolean;
+  deleteMode?: 'archived' | 'hard_deleted';
+  hasReferences?: boolean;
+}
+
+export type ProductListRecord = Omit<ProductRecord, 'isCostRequired'>;
+
+export interface ProductRelationRecord {
+  relationId: string;
+  productId: string;
+  relatedProductId: string;
+  relatedProductCode: string;
+  relatedProductName: string;
+  relatedSpecification: string;
+}
+
+export interface ProductKpi {
+  currentBomCost: number | null;
+  floorPrice: number | null;
+  standardPrice: number | null;
+  totalStock: number | null;
+  stockWarning: boolean;
+  qty30d: number | null;
+  grossProfit30d: number | null;
+  grossProfitTrend: number | null;
+}
+
+export type ProductTableRow = Record<string, unknown>;
+
+export interface ProductSalesTrendPoint {
+  month: string;
+  quantity: number;
+  netSales: number;
+  grossProfit: number;
+}
+
+export interface ProductDetail {
+  product: ProductRecord;
+  kpi: ProductKpi;
+  monthClose: {
+    month: string;
+    status: string;
+    locked: boolean;
+    reason: string;
+  };
+  costVersions: VersionNode[];
+  priceVersions: VersionNode[];
+  relatedSalesUnits: ProductTableRow[];
+  productRelations: ProductRelationRecord[];
+  inventoryByWarehouse: ProductTableRow[];
+  salesTrend: ProductSalesTrendPoint[];
+  profitSteps: WaterfallStep[];
+  auditLog: AuditEntry[];
+}
+
+export type ProductTabKey = 'overview' | 'cost' | 'price' | 'sales-units' | 'inventory' | 'sales-trend' | 'audit-log';
+
+function snapshotNumber(version: VersionNode | undefined, key: string) {
+  const value = version?.snapshot?.[key];
+  return typeof value === 'number' ? value : null;
+}
+
+export function withProductDetailDefaults(detail: Partial<ProductDetail> & { product: ProductRecord }): ProductDetail {
+  const costVersions = detail.costVersions ?? [];
+  const priceVersions = detail.priceVersions ?? [];
+  const currentCost = costVersions[0];
+  const currentPrice = priceVersions[0];
+  return {
+    product: {
+      ...detail.product,
+      isSellable: detail.product.isSellable ?? true,
+      isStockManaged: detail.product.isStockManaged ?? true,
+      isCostRequired: detail.product.isCostRequired ?? true,
+      productNote: detail.product.productNote ?? '',
+      unit: detail.product.unit ?? '箱'
+    },
+    kpi: {
+      currentBomCost: snapshotNumber(currentCost, 'factoryCost') ?? snapshotNumber(currentCost, 'estimatedBomCost'),
+      floorPrice: snapshotNumber(currentPrice, 'floorPrice'),
+      standardPrice: snapshotNumber(currentPrice, 'expectedDealPrice') ?? snapshotNumber(currentPrice, 'standardPrice'),
+      totalStock: null,
+      stockWarning: false,
+      qty30d: null,
+      grossProfit30d: null,
+      grossProfitTrend: null,
+      ...detail.kpi
+    },
+    monthClose: {
+      month: '2026-06',
+      status: '可维护',
+      locked: false,
+      reason: '当前产品资料可维护。',
+      ...detail.monthClose
+    },
+    costVersions,
+    priceVersions,
+    relatedSalesUnits: detail.relatedSalesUnits ?? [],
+    productRelations: detail.productRelations ?? [],
+    inventoryByWarehouse: detail.inventoryByWarehouse ?? [],
+    salesTrend: detail.salesTrend ?? [],
+    profitSteps: detail.profitSteps ?? [],
+    auditLog: detail.auditLog ?? []
+  };
+}
+
+export function generateProductCodePrefixFromCatalog(
+  catalog: ProductCatalogDictionaries,
+  brandName: string,
+  categoryName: string,
+  productCodeSegment: string,
+  specification: string
+) {
+  const brand = findCatalogOptionByNameOrCode(catalog.brands, brandName);
+  const category = findCatalogOptionByNameOrCode(catalog.categories, categoryName);
+  const segment = findCatalogOptionByNameOrCode(catalog.productCodeSegments, productCodeSegment);
+  const spec = findCatalogOptionByNameOrCode(catalog.specifications, specification);
+  return [brand?.code, category?.code, segment?.code ?? productNameInitialCode(productCodeSegment), spec?.code ?? productNameInitialCode(specification)]
+    .map((part) => String(part ?? '').trim().toUpperCase())
+    .filter(Boolean)
+    .join('-');
+}
+
+const pinyinInitialBoundaries = [
+  ['A', '阿'],
+  ['B', '芭'],
+  ['C', '嚓'],
+  ['D', '咑'],
+  ['E', '妸'],
+  ['F', '发'],
+  ['G', '旮'],
+  ['H', '哈'],
+  ['J', '击'],
+  ['K', '喀'],
+  ['L', '垃'],
+  ['M', '妈'],
+  ['N', '拿'],
+  ['O', '噢'],
+  ['P', '啪'],
+  ['Q', '七'],
+  ['R', '然'],
+  ['S', '撒'],
+  ['T', '他'],
+  ['W', '挖'],
+  ['X', '昔'],
+  ['Y', '压'],
+  ['Z', '匝']
+] as const;
+
+const pinyinCollator = new Intl.Collator('zh-CN-u-co-pinyin');
+
+function findCatalogOptionByNameOrCode(options: ProductCatalogOption[], value: string) {
+  const normalized = value.trim();
+  return options.find((item) => item.name === normalized || item.code.toUpperCase() === normalized.toUpperCase());
+}
+
+function characterInitial(character: string) {
+  if (/^[a-z0-9]$/i.test(character)) {
+    return character.toUpperCase();
+  }
+  if (!/[\u3400-\u9fff]/.test(character)) {
+    return '';
+  }
+  let initial = 'Z';
+  for (const [letter, boundary] of pinyinInitialBoundaries) {
+    if (pinyinCollator.compare(character, boundary) >= 0) {
+      initial = letter;
+    } else {
+      break;
+    }
+  }
+  return initial;
+}
+
+export function productNameInitialCode(value: string) {
+  return Array.from(value).map(characterInitial).join('').replace(/[^A-Z0-9]/g, '');
+}
+
+export function nextProductCodeSequence(existingProductCodes: string[], prefix: string) {
+  const nextSequence = existingProductCodes.reduce((max, productCode) => {
+    const match = productCode.match(new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-(\\d+)$`));
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  return nextSequence + 1;
+}
+
+export function previewProductCode(
+  catalog: ProductCatalogDictionaries,
+  brandName: string,
+  categoryName: string,
+  productCodeSegment: string,
+  specification: string,
+  existingProductCodes: string[]
+) {
+  const prefix = generateProductCodePrefixFromCatalog(catalog, brandName, categoryName, productCodeSegment, specification);
+  return [prefix, String(nextProductCodeSequence(existingProductCodes, prefix)).padStart(3, '0')].filter(Boolean).join('-');
+}
+
+export function emptyProductCatalog(): ProductCatalogDictionaries {
+  return {
+    brands: [],
+    categories: [],
+    productCodeSegments: [],
+    specifications: [],
+    lifecycleStages: [],
+    owners: []
+  };
+}
+
+export function listProducts(): Promise<ApiResponse<ProductListRecord[]>> {
+  return apiGet('/products');
+}
+
+export function getProduct(productId: string): Promise<ApiResponse<ProductDetail | null>> {
+  return apiGet(`/products/${encodeURIComponent(productId)}`);
+}
+
+export function getProductCostVersions(productId: string): Promise<ApiResponse<VersionNode[]>> {
+  return apiGet(`/products/${encodeURIComponent(productId)}/cost-versions`);
+}
+
+export function getProductPriceVersions(productId: string): Promise<ApiResponse<VersionNode[]>> {
+  return apiGet(`/products/${encodeURIComponent(productId)}/price-versions`);
+}
+
+export function listSalesUnits(productId?: string): Promise<ApiResponse<ProductTableRow[]>> {
+  const query = productId ? `?productId=${encodeURIComponent(productId)}` : '';
+  return apiGet(`/sales-units${query}`);
+}
+
+export function createProduct(input: Record<string, unknown>): Promise<ApiResponse<ProductRecord>> {
+  return apiPost('/products', input);
+}
+
+export function updateProduct(productId: string, input: Record<string, unknown>): Promise<ApiResponse<ProductRecord>> {
+  return apiPatch(`/products/${encodeURIComponent(productId)}`, input);
+}
+
+export function replaceProductRelations(productId: string, relatedProductIds: string[]): Promise<ApiResponse<ProductRelationRecord[]>> {
+  return apiPut(`/products/${encodeURIComponent(productId)}/relations`, { relatedProductIds });
+}
+
+export function deleteProduct(productId: string): Promise<ApiResponse<(ProductRecord & { deleteMode?: 'archived' | 'hard_deleted'; canHardDelete?: boolean }) | null>> {
+  return apiDelete(`/products/${encodeURIComponent(productId)}`);
+}
+
+export function addProductCostVersion(productId: string, input: Record<string, unknown>): Promise<ApiResponse<VersionNode>> {
+  return apiPost(`/products/${encodeURIComponent(productId)}/cost-versions`, input);
+}
+
+export function addProductPriceVersion(productId: string, input: Record<string, unknown>): Promise<ApiResponse<VersionNode>> {
+  return apiPost(`/products/${encodeURIComponent(productId)}/price-versions`, input);
+}
+
+export function createSalesUnit(input: Record<string, unknown>): Promise<ApiResponse<ProductTableRow>> {
+  return apiPost('/sales-units', input);
+}
+
+export function updateSalesUnit(salesUnitId: string, input: Record<string, unknown>): Promise<ApiResponse<ProductTableRow>> {
+  return apiPatch(`/sales-units/${encodeURIComponent(salesUnitId)}`, input);
+}
+
+export function updateSalesUnitStatus(salesUnitId: string, status: string): Promise<ApiResponse<ProductTableRow>> {
+  return apiPatch(`/sales-units/${encodeURIComponent(salesUnitId)}`, { status });
+}
+
+export function deleteSalesUnit(salesUnitId: string): Promise<ApiResponse<ProductTableRow | null>> {
+  return apiDelete(`/sales-units/${encodeURIComponent(salesUnitId)}`);
+}
+
+export function listProductCatalogOptions(): Promise<ApiResponse<ProductCatalogDictionaries>> {
+  return apiGet('/product-catalog/options');
+}
+
+export function createProductCatalogOption(
+  kind: ProductCatalogKind,
+  input: Pick<ProductCatalogOption, 'name' | 'code'> & Partial<ProductCatalogOption>
+): Promise<ApiResponse<ProductCatalogOption>> {
+  return apiPost(`/product-catalog/${kind}`, input);
+}
+
+export function updateProductCatalogOption(
+  kind: ProductCatalogKind,
+  optionId: string,
+  input: Partial<ProductCatalogOption>
+): Promise<ApiResponse<ProductCatalogOption>> {
+  return apiPatch(`/product-catalog/${kind}/${encodeURIComponent(optionId)}`, input);
+}
+
+export function deleteProductCatalogOption(kind: ProductCatalogKind, optionId: string): Promise<ApiResponse<ProductCatalogOption | null>> {
+  return apiDelete(`/product-catalog/${kind}/${encodeURIComponent(optionId)}`);
+}

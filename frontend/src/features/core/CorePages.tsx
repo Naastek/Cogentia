@@ -1,0 +1,4194 @@
+import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { Copy, KeyRound, Laptop, Moon, ShieldCheck, Sun, UserCircle, UsersRound } from 'lucide-react';
+import {
+  AppShell,
+  ConfirmDialog,
+  DataTable,
+  DetailDrawer,
+  EmptyState,
+  ErrorState,
+  KpiCard,
+  InfoTooltip,
+  LoadingSkeleton,
+  NoPermissionState,
+  OperationButton,
+  PageHeader,
+  StatusBadge,
+  Tabs
+} from '@ds';
+import type { Column, SortState } from '@ds/components';
+import { usePermission } from '@lib/permission';
+import { useMonthCloseLock } from '@lib/month-close';
+import type { RouteDefinition } from '../../app/routes';
+import {
+  confirmSalesImport,
+  createMonthCloseBatch,
+  createPerformanceAttribution,
+  lockMonthClose,
+  previewCommission,
+  previewSalesImport,
+  snapshotCommission,
+  type SalesImportPreview
+} from '../../api/services/trialWorkflows';
+import {
+  createAccountRole,
+  createAccountUser,
+  deleteAccountRole,
+  deleteAccountUser,
+  defaultRoleCode,
+  filterOwnerOptionsByRole,
+  normalizeRoleCode,
+  listAccountRoles,
+  listAccountUsers,
+  updateAccountRole,
+  updateAccountUser,
+  type AccountUserDto,
+  type AccountRoleDto
+} from '../../api/services/users';
+import { listPlatformShops, updatePlatformShop, type PlatformShopRecord } from '../../api/services/platformShops';
+import { getProduct, listProducts, type ProductListRecord } from '../../api/services/products';
+import type { CurrentUserDto } from '../../api/types';
+import './CorePages.css';
+
+export type CoreRow = Record<string, string | number | boolean | null>;
+type GoodsDetailTab = 'overview' | 'components' | 'external-codes' | 'packaging' | 'channel-listings' | 'audit-log';
+type InitialPasswordCopyState = {
+  loginAccount: string;
+  initialPassword: string;
+  copied: boolean;
+};
+type AccountThemePreference = 'light' | 'dark' | 'system';
+type AccountDensityPreference = 'compact' | 'standard' | 'comfortable';
+type AccountPreferences = {
+  theme: AccountThemePreference;
+  density: AccountDensityPreference;
+  reduceMotion: boolean;
+};
+
+const defaultAccountPreferences: AccountPreferences = {
+  theme: 'system',
+  density: 'standard',
+  reduceMotion: false
+};
+
+const goodsDetailTabs: Array<{ key: GoodsDetailTab; label: string }> = [
+  { key: 'overview', label: '概览' },
+  { key: 'components', label: '组成结构' },
+  { key: 'external-codes', label: '平台/仓库编码' },
+  { key: 'packaging', label: '包装条码' },
+  { key: 'channel-listings', label: '渠道发布' },
+  { key: 'audit-log', label: '变更记录' }
+];
+
+const accessLogRows: CoreRow[] = [];
+const apiKeyRows: CoreRow[] = [];
+const apiScopeRows: CoreRow[] = [];
+const attributionRows: CoreRow[] = [];
+const brandRows: CoreRow[] = [];
+const commissionRuleRows: CoreRow[] = [];
+const correctionBatchRows: CoreRow[] = [];
+const expressCorrectionRows: CoreRow[] = [];
+const fieldMappingRows: CoreRow[] = [];
+const inventoryAlertRows: CoreRow[] = [];
+const inventoryUploadRows: CoreRow[] = [];
+const permissionMatrixRows: CoreRow[] = [];
+const personalPerformanceRows: CoreRow[] = [];
+const platformShopRows: CoreRow[] = [
+  { id: 'SHOP-WEIXIN-VIDEO', shopCode: 'SHOP-WEIXIN-VIDEO', channel: 'weixin_video', platform: '微信视频号', shop: '馥植 Fiteaze', owner: '', skuMappings: 0, frontStoreUrl: 'https://channels.example.test/weixin-video/fiteaze', importTemplate: '微信视频号订单模板', salesReportScope: '视频号小店销售报表', settlementEntity: '微信视频号', status: '启用' },
+  { id: 'SHOP-PDD', shopCode: 'SHOP-PDD', channel: 'pdd', platform: '拼多多', shop: '馥植旗舰店', owner: '', skuMappings: 0, frontStoreUrl: 'https://channels.example.test/pdd/fiteaze', importTemplate: '拼多多订单模板', salesReportScope: '拼多多店铺销售报表', settlementEntity: '拼多多', status: '启用' },
+  { id: 'SHOP-TMALL', shopCode: 'SHOP-TMALL', channel: 'tmall', platform: '天猫', shop: '馥植旗舰店', owner: '', skuMappings: 0, frontStoreUrl: 'https://channels.example.test/tmall/fiteaze', importTemplate: '天猫订单模板', salesReportScope: '天猫店铺销售报表', settlementEntity: '天猫', status: '启用' },
+  { id: 'SHOP-TAOBAO', shopCode: 'SHOP-TAOBAO', channel: 'taobao', platform: '淘宝', shop: '馥植Fiteaze官方店', owner: '', skuMappings: 0, frontStoreUrl: 'https://channels.example.test/taobao/fiteaze', importTemplate: '淘宝订单模板', salesReportScope: '淘宝店铺销售报表', settlementEntity: '淘宝', status: '启用' },
+  { id: 'SHOP-DOUYIN', shopCode: 'SHOP-DOUYIN', channel: 'douyin_shop', platform: '抖音店铺', shop: '馥植广荟食品专卖店', owner: '', skuMappings: 0, frontStoreUrl: 'https://channels.example.test/douyin/fzgh', importTemplate: '抖音店铺订单模板', salesReportScope: '抖音店铺销售报表', settlementEntity: '抖音', status: '启用' },
+  { id: 'SHOP-JD', shopCode: 'SHOP-JD', channel: 'jd', platform: '京东店铺', shop: '馥植官方旗舰店', owner: '', skuMappings: 0, frontStoreUrl: 'https://channels.example.test/jd/fiteaze', importTemplate: '京东订单模板', salesReportScope: '京东店铺销售报表', settlementEntity: '京东', status: '启用' },
+  { id: 'SHOP-XIAOHONGSHU', shopCode: 'SHOP-XIAOHONGSHU', channel: 'xiaohongshu', platform: '小红书', shop: '馥植旗舰店', owner: '', skuMappings: 0, frontStoreUrl: 'https://channels.example.test/xiaohongshu/fiteaze', importTemplate: '小红书订单模板', salesReportScope: '小红书店铺销售报表', settlementEntity: '小红书', status: '启用' }
+];
+const productSalesRows: CoreRow[] = [];
+const refundCorrectionRows: CoreRow[] = [];
+const roleRows: CoreRow[] = [];
+const salesCorrectionRows: CoreRow[] = [];
+const salesImportExceptionRows: CoreRow[] = [];
+const salesImportRows: CoreRow[] = [];
+const salesRecordRows: CoreRow[] = [];
+const settlementRows: CoreRow[] = [];
+const userRows: CoreRow[] = [];
+const warehouseInventoryRows: CoreRow[] = [];
+
+function noop() {
+  return undefined;
+}
+
+function queryState() {
+  return new URLSearchParams(window.location.search).get('state');
+}
+
+function CoreShell({ route, children }: { route: RouteDefinition; children: React.ReactNode }) {
+  return (
+    <AppShell activeCenter={route.centerId} activePage={route.pageId}>
+      {children}
+    </AppShell>
+  );
+}
+
+function CoreStatePage({ route }: { route: RouteDefinition }) {
+  const state = queryState();
+  if (state === 'loading') {
+    return (
+      <CoreShell route={route}>
+        <div className="core-page">
+          <span className="ds-chip">{route.title} 加载中</span>
+          <LoadingSkeleton rows={2} variant="detail" />
+          <LoadingSkeleton rows={8} variant="table" />
+        </div>
+      </CoreShell>
+    );
+  }
+  if (state === 'empty') {
+    return (
+      <CoreShell route={route}>
+        <EmptyState description="当前筛选没有命中记录。" title={`暂无 ${route.title} 数据`} />
+      </CoreShell>
+    );
+  }
+  if (state === 'error') {
+    return (
+      <CoreShell route={route}>
+        <ErrorState description={`${route.title} 数据加载失败`} errorCode={`${route.id.toUpperCase()}_ERROR`} onRetry={noop} />
+      </CoreShell>
+    );
+  }
+  if (state === 'no-permission') {
+    return (
+      <CoreShell route={route}>
+        <NoPermissionState description="当前角色不能进入该页面" requiredPermission={route.permission} />
+      </CoreShell>
+    );
+  }
+  return null;
+}
+
+function PageFrame({ route, description, children }: { route: RouteDefinition; description: string; children: React.ReactNode }) {
+  const statePage = CoreStatePage({ route });
+  if (statePage) {
+    return statePage;
+  }
+  return (
+    <CoreShell route={route}>
+      <div className="core-page">
+        <PageHeader description={description} title={route.title} />
+        {children}
+      </div>
+    </CoreShell>
+  );
+}
+
+function Section({ title, description, action, children }: { title: string; description?: string; action?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <section className="core-page__panel">
+      <div className="core-page__section-header">
+        <div className="ds-heading-with-help">
+          <h2>{title}</h2>
+          {description ? <InfoTooltip content={description} label={`${title}说明`} /> : null}
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function boolBadge(value: unknown) {
+  return <StatusBadge label={value ? '允许' : '隐藏'} status={value ? '启用' : '停用'} size="sm" />;
+}
+
+function statusFor(row: CoreRow) {
+  const status = String(row.status ?? '');
+  if (status.includes('异常') || status.includes('冲突') || status.includes('失败')) {
+    return 'danger' as const;
+  }
+  if (status.includes('预警') || status.includes('复核')) {
+    return 'warning' as const;
+  }
+  if (status.includes('锁账')) {
+    return 'locked' as const;
+  }
+  if (status.includes('确认')) {
+    return 'pending' as const;
+  }
+  return 'active' as const;
+}
+
+function table(rows: CoreRow[], columns: Column<CoreRow>[]) {
+  const sortableColumns = columns.map((column) => ({ ...column, sortable: column.sortable ?? !column.render }));
+  return <DataTable columns={sortableColumns} density="compact" rowKey="id" rowStatus={statusFor} rows={rows} toolbar={{ densityToggle: true }} />;
+}
+
+const statusColumn: Column<CoreRow> = { key: 'status', title: '状态', type: 'status', width: 112 };
+
+const permissionRoleColumns = [
+  { key: 'finance', title: '财务' },
+  { key: 'salesAssistant', title: '销售助理' },
+  { key: 'systemAdmin', title: '系统管理员' }
+] as const;
+
+type PermissionRoleKey = (typeof permissionRoleColumns)[number]['key'];
+function mergeImportedSalesRows(rows: CoreRow[], previousRows: CoreRow[]) {
+  const mergedRows = new Map<string, CoreRow>();
+  [...rows, ...previousRows].forEach((row) => {
+    mergedRows.set(String(row.id), row);
+  });
+  return Array.from(mergedRows.values());
+}
+
+function salesRecordsWithImports(importedRows: CoreRow[]) {
+  return [...importedRows, ...salesRecordRows];
+}
+
+function productSalesRowsWithImports(rows: CoreRow[], importedRows: CoreRow[]) {
+  const mergedRows = new Map<string, CoreRow>(rows.map((row) => [String(row.product), { ...row }]));
+  importedRows.forEach((row) => {
+    const product = String(row.product ?? '');
+    if (!product || product === '—') {
+      return;
+    }
+    const current =
+      mergedRows.get(product) ?? {
+        id: `SALE-IMPORT-${product}`,
+        product,
+        weekQty: 0,
+        monthQty: 0,
+        weekAmount: 0,
+        monthAmount: 0,
+        trend: '本次导入',
+        status: '启用'
+      };
+    mergedRows.set(product, {
+      ...current,
+      weekQty: Number(current.weekQty ?? 0) + Number(row.quantity ?? 0),
+      monthQty: Number(current.monthQty ?? 0) + Number(row.quantity ?? 0),
+      weekAmount: Number(current.weekAmount ?? 0) + Number(row.paidAmount ?? 0),
+      monthAmount: Number(current.monthAmount ?? 0) + Number(row.paidAmount ?? 0)
+    });
+  });
+  return Array.from(mergedRows.values());
+}
+
+function permissionRoleKeyForRole(row?: CoreRow): PermissionRoleKey {
+  const id = String(row?.id ?? '');
+  if (id === 'sales_assistant') {
+    return 'salesAssistant';
+  }
+  if (id === 'system_admin') {
+    return 'systemAdmin';
+  }
+  return 'finance';
+}
+
+function countEnabledPermissionCells(rows: CoreRow[]) {
+  return rows.reduce((sum, row) => sum + permissionRoleColumns.reduce((roleSum, role) => roleSum + Number(Boolean(row[role.key])), 0), 0);
+}
+
+function accountUsersToRows(users: AccountUserDto[]): CoreRow[] {
+  return users.map((user) => ({
+    id: user.id,
+    name: user.name,
+    loginAccount: user.loginAccount ?? user.email ?? '',
+    passwordSet: Boolean(user.passwordSet),
+    passwordResetRequired: Boolean(user.passwordResetRequired),
+    role: user.role,
+    roleId: user.roleId ?? '',
+    status: user.status
+  }));
+}
+
+function formatInitialPasswordCredential(credential: InitialPasswordCopyState) {
+  return `登录账号: ${credential.loginAccount}\n初始密码: ${credential.initialPassword}`;
+}
+
+function accountPreferencesStorageKey(userId: string) {
+  return `cogentia:user-preferences:${userId}`;
+}
+
+function parseAccountPreferences(value: string | null): AccountPreferences {
+  if (!value) {
+    return defaultAccountPreferences;
+  }
+  try {
+    const parsed = JSON.parse(value) as Partial<AccountPreferences>;
+    return {
+      theme: parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system' ? parsed.theme : defaultAccountPreferences.theme,
+      density: parsed.density === 'compact' || parsed.density === 'standard' || parsed.density === 'comfortable' ? parsed.density : defaultAccountPreferences.density,
+      reduceMotion: Boolean(parsed.reduceMotion)
+    };
+  } catch {
+    return defaultAccountPreferences;
+  }
+}
+
+function resolvedTheme(theme: AccountThemePreference) {
+  if (theme !== 'system') {
+    return theme;
+  }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function applyAccountPreferences(preferences: AccountPreferences) {
+  document.documentElement.dataset.theme = resolvedTheme(preferences.theme);
+  document.documentElement.dataset.density = preferences.density;
+  document.documentElement.dataset.reduceMotion = preferences.reduceMotion ? 'true' : 'false';
+}
+
+function loadAccountPreferences(userId: string): AccountPreferences {
+  try {
+    const storage = window.localStorage as Storage | undefined;
+    if (typeof storage?.getItem !== 'function') {
+      return defaultAccountPreferences;
+    }
+    return parseAccountPreferences(storage.getItem(accountPreferencesStorageKey(userId)));
+  } catch {
+    return defaultAccountPreferences;
+  }
+}
+
+function saveAccountPreferences(userId: string, preferences: AccountPreferences) {
+  try {
+    const storage = window.localStorage as Storage | undefined;
+    if (typeof storage?.setItem === 'function') {
+      storage.setItem(accountPreferencesStorageKey(userId), JSON.stringify(preferences));
+    }
+  } catch {
+    // Preference persistence is optional; the page should remain usable when storage is blocked.
+  }
+}
+
+function accountRolesToRows(roles: AccountRoleDto[]): CoreRow[] {
+  return roles.map((role) => ({
+    id: role.id,
+    role: role.role,
+    label: role.label ?? role.role,
+    code: normalizeRoleCode(role.code, defaultRoleCode(role.role, role.id)),
+    name: role.name ?? role.role,
+    permissions: (role.permissions ?? []).join(','),
+    users: 0,
+    sensitiveProfit: role.sensitiveProfit,
+    status: role.status
+  }));
+}
+
+function nextAccountUserId(users: CoreRow[], roleCode: string) {
+  const prefix = `U-${normalizeRoleCode(roleCode)}-`;
+  const nextNumber =
+    users.reduce((max, user) => {
+      const match = String(user.id).match(new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)$`));
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 0) + 1;
+  return `${prefix}${String(nextNumber).padStart(2, '0')}`;
+}
+
+function PermissionMatrixTable({
+  rows,
+  filters,
+  sort,
+  onFilterChange,
+  onRowsChange,
+  onSortChange
+}: {
+  rows: CoreRow[];
+  filters: Record<string, unknown>;
+  sort: SortState;
+  onFilterChange: (value: Record<string, unknown>) => void;
+  onRowsChange: Dispatch<SetStateAction<CoreRow[]>>;
+  onSortChange: (sort: SortState) => void;
+}) {
+  function togglePermission(rowId: string, roleKey: PermissionRoleKey, checked: boolean) {
+    onRowsChange((currentRows) => currentRows.map((row) => (String(row.id) === rowId ? { ...row, [roleKey]: checked } : row)));
+  }
+
+  const columns: Column<CoreRow>[] = [
+    { key: 'permission', sortable: true, title: '权限', width: 220 },
+    ...permissionRoleColumns.map((role) => ({
+      key: role.key,
+      title: role.title,
+      render: (row: CoreRow) => {
+        const permission = String(row.permission);
+        const checked = Boolean(row[role.key]);
+        return (
+          <label className="core-page__permission-toggle">
+            <input
+              aria-label={`${permission} · ${role.title}`}
+              checked={checked}
+              onChange={(event) => togglePermission(String(row.id), role.key, event.target.checked)}
+              type="checkbox"
+            />
+            <span>{checked ? '已开放' : '未开放'}</span>
+          </label>
+        );
+      },
+      width: 136
+    })),
+    { ...statusColumn, sortable: true }
+  ];
+
+  return (
+    <DataTable
+      columns={columns}
+      density="compact"
+      emptyState={{ title: '暂无权限项', description: '当前筛选条件下没有匹配的权限。' }}
+      filters={[
+        { key: 'role', field: 'permission', label: '角色列', options: permissionRoleColumns.map((role) => ({ label: role.title, value: role.key })), type: 'select' },
+        {
+          key: 'availability',
+          field: 'status',
+          label: '开放状态',
+          options: [
+            { label: '已开放', value: 'open' },
+            { label: '未开放', value: 'closed' }
+          ],
+          type: 'select'
+        }
+      ]}
+      filterValue={filters}
+      manualFiltering
+      onFilterChange={onFilterChange}
+      onSortChange={onSortChange}
+      quickSearch
+      rowKey="id"
+      rowStatus={statusFor}
+      rows={rows}
+      sort={sort}
+      toolbar={{ densityToggle: true }}
+    />
+  );
+}
+
+function permissionsForRole(row?: CoreRow) {
+  const serializedPermissions = String(row?.permissions ?? '')
+    .split(',')
+    .map((permission) => permission.trim())
+    .filter(Boolean);
+  if (serializedPermissions.length > 0) {
+    return serializedPermissions;
+  }
+  const roleKey = permissionRoleKeyForRole(row);
+  return permissionMatrixRows.filter((permissionRow) => Boolean(permissionRow[roleKey])).map((permissionRow) => String(permissionRow.permission));
+}
+
+function serializePermissions(permissions: string[]) {
+  return Array.from(new Set(permissions)).sort().join(',');
+}
+
+function permissionRowsForRole(row?: CoreRow) {
+  const rolePermissions = new Set(permissionsForRole(row));
+  const allPermissions = Array.from(new Set([...permissionMatrixRows.map((permissionRow) => String(permissionRow.permission)), ...rolePermissions])).sort();
+  return allPermissions.map((permission) => ({
+    id: `ROLE-PERM-${permission}`,
+    permission,
+    enabled: rolePermissions.has(permission),
+    status: rolePermissions.has(permission) ? '启用' : '停用'
+  }));
+}
+
+function RolePermissionMatrixTable({
+  roleName,
+  role,
+  onToggle
+}: {
+  roleName: string;
+  role?: CoreRow;
+  onToggle: (permission: string, checked: boolean) => void;
+}) {
+  const rows = permissionRowsForRole(role);
+  return (
+    <DataTable<CoreRow>
+      columns={[
+        { key: 'permission', title: '权限', sortable: true, width: 240 },
+        {
+          key: 'enabled',
+          title: roleName,
+          render: (row) => {
+            const permission = String(row.permission);
+            const checked = Boolean(row.enabled);
+            return (
+              <label className="core-page__permission-toggle">
+                <input aria-label={`${permission} · ${roleName}`} checked={checked} onChange={(event) => onToggle(permission, event.target.checked)} type="checkbox" />
+                <span>{checked ? '已开放' : '未开放'}</span>
+              </label>
+            );
+          },
+          width: 148
+        },
+        { ...statusColumn, title: '开放状态' }
+      ]}
+      density="compact"
+      emptyState={{ title: '暂无权限项', description: '当前角色没有可配置权限。' }}
+      rowKey="id"
+      rowStatus={statusFor}
+      rows={rows}
+      toolbar={{ densityToggle: true }}
+    />
+  );
+}
+
+function sortedRows(rows: CoreRow[], sort: SortState) {
+  return [...rows].sort((a, b) => {
+    const left = a[sort.field];
+    const right = b[sort.field];
+    const leftValue = typeof left === 'number' ? left : String(left ?? '');
+    const rightValue = typeof right === 'number' ? right : String(right ?? '');
+    if (leftValue < rightValue) {
+      return sort.direction === 'asc' ? -1 : 1;
+    }
+    if (leftValue > rightValue) {
+      return sort.direction === 'asc' ? 1 : -1;
+    }
+    return 0;
+  });
+}
+
+function inventoryRowsByProduct(rows: CoreRow[]) {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    const key = String(row.productCode ?? row.product ?? row.id);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+function DashboardSalesRecordTable({ rows }: { rows: CoreRow[] }) {
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [sort, setSort] = useState<SortState>({ field: 'importedAt', direction: 'desc' });
+  const filterOptions = {
+    platforms: Array.from(new Set(rows.map((row) => String(row.platform ?? '')).filter(Boolean))).map((value) => ({ label: value, value })),
+    products: Array.from(new Set(rows.map((row) => String(row.product ?? '')).filter(Boolean))).map((value) => ({ label: value, value })),
+    statuses: Array.from(new Set(rows.map((row) => String(row.status ?? '')).filter(Boolean))).map((value) => ({ label: value, value }))
+  };
+  const visibleRows = sortedRows(
+    rows.filter((row) => {
+      const keyword = String(filters.keyword ?? '').trim();
+      const platform = String(filters.platform ?? '');
+      const product = String(filters.product ?? '');
+      const status = String(filters.status ?? '');
+      const haystack = [row.importedAt, row.platform, row.orderNo, row.externalCode, row.salesUnit, row.product, row.status].join(' ');
+      return (
+        (!keyword || haystack.includes(keyword)) &&
+        (!platform || row.platform === platform) &&
+        (!product || row.product === product) &&
+        (!status || row.status === status)
+      );
+    }),
+    sort
+  );
+
+  return (
+    <>
+      <DataTable
+        columns={[
+          { key: 'importedAt', sortable: true, title: '导入时间' },
+          { key: 'platform', sortable: true, title: '平台' },
+          { key: 'orderNo', sortable: true, title: '订单号' },
+          { key: 'externalCode', sortable: true, title: '平台编码' },
+          { key: 'salesUnit', sortable: true, title: '匹配 SKU' },
+          { key: 'product', sortable: true, title: '拆解到产品' },
+          { key: 'quantity', sortable: true, title: '数量', type: 'quantity' },
+          { key: 'paidAmount', sortable: true, title: '销售金额', type: 'money' },
+          statusColumn
+        ]}
+        density="compact"
+        emptyState={{ title: '暂无导入销售记录', description: '当前筛选条件下没有导入记录。' }}
+        filters={[
+          { key: 'platform', label: '平台', options: filterOptions.platforms, type: 'select' },
+          { key: 'product', label: '产品', options: filterOptions.products, type: 'select' },
+          { key: 'status', label: '状态', options: filterOptions.statuses, type: 'select' }
+        ]}
+        filterValue={filters}
+        manualFiltering
+        onFilterChange={setFilters}
+        onSortChange={setSort}
+        quickSearch
+        rowKey="id"
+        rowStatus={statusFor}
+        rows={visibleRows}
+        sort={sort}
+        toolbar={{ densityToggle: true, export: { scope: 'dashboard_sales_records', permission: 'export.excel' } }}
+      />
+    </>
+  );
+}
+
+export function DashboardPage({ route, importedRows = [] }: { route: RouteDefinition; importedRows?: CoreRow[] }) {
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [sort, setSort] = useState<SortState>({ field: 'monthAmount', direction: 'desc' });
+  const allSalesRecordRows = salesRecordsWithImports(importedRows);
+  const productRows = productSalesRowsWithImports(productSalesRows, importedRows);
+  const filteredProductRows = productRows.filter((row) => {
+    const keyword = String(filters.keyword ?? '').trim();
+    const trend = String(filters.trend ?? '');
+    const status = String(filters.status ?? '');
+    return (
+      (!keyword || String(row.product).includes(keyword)) &&
+      (!trend || row.trend === trend) &&
+      (!status || row.status === status)
+    );
+  });
+  const productRowsForTable = sortedRows(filteredProductRows, sort);
+
+  return (
+    <PageFrame description="后台首页直接展示可筛选的经营数据表；图形化分析放到专项报表中查看。" route={route}>
+      <Section title="经营数据表">
+        <DataTable
+          columns={[
+            { key: 'product', title: '产品', sortable: true },
+            { key: 'weekQty', title: '本周销量', sortable: true, type: 'quantity' },
+            { key: 'weekAmount', title: '本周销售额', sortable: true, type: 'money' },
+            { key: 'monthQty', title: '本月销量', sortable: true, type: 'quantity' },
+            { key: 'monthAmount', title: '本月销售额', sortable: true, type: 'money' },
+            { key: 'trend', title: '走势', sortable: true },
+            statusColumn
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无经营数据', description: '当前筛选条件没有命中产品。' }}
+          filters={[
+            { key: 'trend', label: '走势', type: 'select', options: [{ label: '上升', value: '上升' }, { label: '稳定', value: '稳定' }, { label: '下降', value: '下降' }] },
+            { key: 'status', label: '状态', type: 'select', options: [{ label: '启用', value: '启用' }, { label: '库存预警', value: '库存预警' }] }
+          ]}
+          filterValue={filters}
+          manualFiltering
+          onFilterChange={setFilters}
+          onSortChange={setSort}
+          quickSearch
+          rowKey="id"
+          rowStatus={statusFor}
+          rows={productRowsForTable}
+          sort={sort}
+          toolbar={{ densityToggle: true }}
+        />
+      </Section>
+      <Section title="最近导入销售记录">
+        <DashboardSalesRecordTable rows={allSalesRecordRows} />
+      </Section>
+    </PageFrame>
+  );
+}
+
+export function SkuChannelPage({ route }: { route: RouteDefinition }) {
+  const canEditSku = usePermission('salesUnit.edit');
+  const [skuRows, setSkuRows] = useState<CoreRow[]>([]);
+  const [selectedSkuId, setSelectedSkuId] = useState('');
+  const [skuMessage, setSkuMessage] = useState<string | null>(null);
+  const [skuDrawerMode, setSkuDrawerMode] = useState<'create' | 'edit' | null>(null);
+  const [skuViewDrawerOpen, setSkuViewDrawerOpen] = useState(false);
+  const [skuDetailTab, setSkuDetailTab] = useState<GoodsDetailTab>('overview');
+  const [skuDeleteTarget, setSkuDeleteTarget] = useState<CoreRow | null>(null);
+  const [skuForm, setSkuForm] = useState({
+    salesUnitId: '',
+    name: '',
+    componentsSummary: '',
+    productCode: '',
+    externalCodes: '',
+    owner: '',
+    listingStatus: '暂停销售',
+    quoteStatus: '暂停销售',
+    status: '启用'
+  });
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [sort, setSort] = useState<SortState>({ field: 'salesUnitId', direction: 'asc' });
+  const filteredSkuRows = sortedRows(
+    skuRows.filter((row) => {
+      const keyword = String(filters.keyword ?? '').trim();
+      const listingStatus = String(filters.listingStatus ?? '');
+      const quoteStatus = String(filters.quoteStatus ?? '');
+      return (
+        (!keyword ||
+          String(row.salesUnitId).includes(keyword) ||
+          String(row.name).includes(keyword) ||
+          String(row.productCode).includes(keyword) ||
+          String(row.owner).includes(keyword) ||
+          String(row.externalCodes).includes(keyword)) &&
+        (!listingStatus || row.listingStatus === listingStatus) &&
+        (!quoteStatus || row.quoteStatus === quoteStatus)
+      );
+    }),
+    sort
+  );
+  const selectedSku = filteredSkuRows.find((row) => String(row.salesUnitId) === selectedSkuId) ?? filteredSkuRows[0] ?? skuRows[0];
+  const productOptions = Array.from(
+    new Map(
+      skuRows
+        .filter((row) => row.productCode)
+        .map((row) => [String(row.productCode), { productCode: String(row.productCode), productName: String(row.productName ?? '') }])
+    ).values()
+  );
+  function productForSkuForm(productCode: string) {
+    return productOptions.find((product) => product.productCode === productCode);
+  }
+  const skuColumns: Column<CoreRow>[] = [
+    { key: 'salesUnitId', sortable: true, title: 'SKU', width: 132 },
+    { key: 'name', sortable: true, title: 'SKU 名称', width: 220 },
+    { key: 'productCode', sortable: true, title: '关联产品', width: 128 },
+    { key: 'owner', sortable: true, title: '负责人', width: 180 },
+    { key: 'componentsSummary', title: '组成', width: 220 },
+    { key: 'externalCodes', title: '平台编码', width: 260 },
+    { key: 'listingStatus', sortable: true, title: '渠道发布', type: 'status', width: 112 },
+    { key: 'quoteStatus', sortable: true, title: '报价状态', type: 'status', width: 112 },
+    statusColumn,
+    {
+      key: 'action',
+      title: '操作',
+      render: (row) => (
+        <div className="core-page__row-actions">
+          <OperationButton
+            ariaLabel="查看 SKU"
+            kind="view"
+            onClick={(event) => {
+              event.stopPropagation();
+              openViewSkuDrawer(row);
+            }}
+          />
+          <OperationButton
+            ariaLabel="编辑商品"
+            disabled={!canEditSku}
+            kind="edit"
+            onClick={(event) => {
+              event.stopPropagation();
+              openEditSkuDrawer(row);
+            }}
+          />
+          <OperationButton
+            ariaLabel="删除商品"
+            disabled={!canEditSku}
+            kind="delete"
+            onClick={(event) => {
+              event.stopPropagation();
+              setSkuDeleteTarget(row);
+            }}
+          />
+        </div>
+      ),
+      width: 260
+    }
+  ];
+
+  function openCreateSkuDrawer() {
+    setSkuForm({
+      salesUnitId: '',
+      name: '',
+      componentsSummary: '',
+      productCode: '',
+      externalCodes: '',
+      owner: '',
+      listingStatus: '暂停销售',
+      quoteStatus: '暂停销售',
+      status: '启用'
+    });
+    setSkuMessage(null);
+    setSkuDrawerMode('create');
+  }
+
+  function openViewSkuDrawer(row?: CoreRow) {
+    const targetSku = row ?? selectedSku;
+    if (!targetSku) {
+      return;
+    }
+    setSelectedSkuId(String(targetSku.salesUnitId));
+    setSkuDetailTab('overview');
+    setSkuDrawerMode(null);
+    setSkuViewDrawerOpen(true);
+  }
+
+  function openEditSkuDrawer(row?: CoreRow) {
+    const targetSku = row ?? selectedSku;
+    if (!targetSku) {
+      return;
+    }
+    setSelectedSkuId(String(targetSku.salesUnitId));
+    setSkuForm({
+      salesUnitId: String(targetSku.salesUnitId ?? ''),
+      name: String(targetSku.name ?? ''),
+      componentsSummary: String(targetSku.componentsSummary ?? ''),
+      productCode: String(targetSku.productCode ?? ''),
+      externalCodes: String(targetSku.externalCodes ?? ''),
+      owner: String(targetSku.owner ?? ''),
+      listingStatus: String(targetSku.listingStatus ?? '暂停销售'),
+      quoteStatus: String(targetSku.quoteStatus ?? '暂停销售'),
+      status: String(targetSku.status ?? '启用')
+    });
+    setSkuMessage(null);
+    setSkuViewDrawerOpen(false);
+    setSkuDrawerMode('edit');
+  }
+
+  function saveSkuDrawer() {
+    if (skuDrawerMode === 'create') {
+      const nextSku: CoreRow = {
+        ...skuForm,
+        id: skuForm.salesUnitId,
+        productName: '',
+        channelCount: skuForm.externalCodes ? Math.max(1, skuForm.externalCodes.split('/').length) : 0,
+        qty30d: 0,
+        netSales30d: 0,
+        grossProfit30d: 0
+      };
+      setSkuRows((rows) => [nextSku, ...rows]);
+      setSelectedSkuId(skuForm.salesUnitId);
+      setFilters({});
+      setSkuDrawerMode(null);
+      setSkuMessage(`${skuForm.salesUnitId} 已新增，可继续维护平台编码、渠道发布和报价状态`);
+      return;
+    }
+
+    if (skuDrawerMode === 'edit' && selectedSku) {
+      const rowId = String(selectedSku.salesUnitId);
+      const product = productForSkuForm(skuForm.productCode);
+      setSkuRows((rows) =>
+        rows.map((row) =>
+          String(row.salesUnitId) === rowId
+            ? {
+                ...row,
+                ...skuForm,
+                id: skuForm.salesUnitId,
+                productName: product?.productName ?? row.productName,
+                channelCount: skuForm.externalCodes ? Math.max(1, skuForm.externalCodes.split('/').length) : 0
+              }
+            : row
+        )
+      );
+      setSelectedSkuId(skuForm.salesUnitId);
+      setSkuDrawerMode(null);
+      setSkuMessage(`${skuForm.salesUnitId} 的商品资料已保存`);
+    }
+  }
+
+  function deleteSku(row: CoreRow) {
+    const salesUnitId = String(row.salesUnitId ?? '');
+    setSkuRows((rows) => rows.filter((item) => String(item.salesUnitId) !== salesUnitId));
+    setSelectedSkuId((currentId) => {
+      if (currentId !== salesUnitId) {
+        return currentId;
+      }
+      return String(skuRows.find((item) => String(item.salesUnitId) !== salesUnitId)?.salesUnitId ?? '');
+    });
+    setSkuDeleteTarget(null);
+    setSkuViewDrawerOpen(false);
+    setSkuDrawerMode(null);
+    setSkuMessage(`${salesUnitId} 已删除`);
+  }
+
+  return (
+    <PageFrame description="商品中心集中维护商品 SKU、组成结构、外部编码、包装条码、渠道发布和报价状态；点击行打开详情窗口。" route={route}>
+      <div className="core-page__kpis">
+        <KpiCard format="number" title="商品总数" value={skuRows.length} />
+        <KpiCard format="number" title="外部编码映射" value={skuRows.reduce((sum, row) => sum + Number(row.channelCount ?? 0), 0)} />
+        <KpiCard format="number" title="已上架商品" value={skuRows.filter((row) => row.listingStatus === '已上架').length} />
+      </div>
+      {skuMessage ? <span className="ds-value ds-value--muted">{skuMessage}</span> : null}
+      <Section
+        action={
+          <button className="ds-button ds-button--primary" disabled={!canEditSku} onClick={openCreateSkuDrawer} type="button">
+            新增商品
+          </button>
+        }
+        title="商品列表"
+      >
+        <DataTable
+          columns={skuColumns}
+          density="standard"
+          filters={[
+            {
+              key: 'listingStatus',
+              label: '渠道发布',
+              options: [
+                { label: '已上架', value: '已上架' },
+                { label: '暂停销售', value: '暂停销售' }
+              ],
+              type: 'select'
+            },
+            {
+              key: 'quoteStatus',
+              label: '报价状态',
+              options: [
+                { label: '已生效', value: '已生效' },
+                { label: '暂停销售', value: '暂停销售' }
+              ],
+              type: 'select'
+            }
+          ]}
+          filterValue={filters}
+          frozenLeft={1}
+          manualFiltering
+          onFilterChange={setFilters}
+          onRowClick={(row) => openViewSkuDrawer(row)}
+          onSortChange={setSort}
+          quickSearch
+          rowKey="salesUnitId"
+          rowStatus={(row) => (row.listingStatus === '暂停销售' || row.status === '停用' ? 'warning' : 'active')}
+          rows={filteredSkuRows}
+          sort={sort}
+          toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'sales_units', permission: 'export.excel' } }}
+        />
+      </Section>
+      <DetailDrawer
+        footerActions={[
+          { key: 'close', label: '关闭', onClick: () => setSkuViewDrawerOpen(false) },
+          { key: 'edit', label: '编辑商品', onClick: () => openEditSkuDrawer(selectedSku), variant: 'primary' }
+        ]}
+        onClose={() => setSkuViewDrawerOpen(false)}
+        open={skuViewDrawerOpen && Boolean(selectedSku)}
+        status={String(selectedSku?.status ?? '')}
+        subtitle={String(selectedSku?.salesUnitId ?? '')}
+        title="商品详情"
+        width="lg"
+      >
+        <Tabs active={skuDetailTab} items={goodsDetailTabs} onChange={(key) => setSkuDetailTab(key as GoodsDetailTab)} />
+        {skuDetailTab === 'overview' ? (
+          <div className="core-page__detail-grid">
+            <div className="core-page__template-card">
+              <span className="ds-value ds-value--muted">商品名称</span>
+              <strong>{String(selectedSku?.name ?? '')}</strong>
+              <span className="ds-value ds-value--muted">SKU：{String(selectedSku?.salesUnitId ?? '')}</span>
+              <span className="ds-value ds-value--muted">负责人：{String(selectedSku?.owner ?? '')}</span>
+            </div>
+            <div className="core-page__template-card">
+              <span className="ds-value ds-value--muted">关联产品</span>
+              <strong>{String(selectedSku?.productCode ?? '')}</strong>
+              <span className="ds-value ds-value--muted">{String(selectedSku?.productName ?? '—')}</span>
+            </div>
+            <div className="core-page__template-card">
+              <span className="ds-value ds-value--muted">状态</span>
+              <strong>{String(selectedSku?.status ?? '')}</strong>
+              <span className="ds-value ds-value--muted">渠道发布：{String(selectedSku?.listingStatus ?? '')}</span>
+            </div>
+          </div>
+        ) : null}
+        {skuDetailTab === 'components' ? (
+          <div className="core-page__detail-grid">
+            <div className="core-page__template-card">
+              <span className="ds-value ds-value--muted">组成结构</span>
+              <strong>{String(selectedSku?.componentsSummary ?? '')}</strong>
+              <span className="ds-value ds-value--muted">用于成本测算和库存拆解。</span>
+            </div>
+            <div className="core-page__template-card">
+              <span className="ds-value ds-value--muted">关联产品编码</span>
+              <strong>{String(selectedSku?.productCode ?? '')}</strong>
+              <span className="ds-value ds-value--muted">组合关系后续在商品中心内维护版本。</span>
+            </div>
+          </div>
+        ) : null}
+        {skuDetailTab === 'external-codes' ? (
+          <div className="core-page__detail-grid">
+            <div className="core-page__template-card">
+              <span className="ds-value ds-value--muted">平台编码</span>
+              <strong>{String(selectedSku?.externalCodes ?? '') || '—'}</strong>
+              <span className="ds-value ds-value--muted">销售导入按平台编码匹配商品 SKU。</span>
+            </div>
+            <div className="core-page__template-card">
+              <span className="ds-value ds-value--muted">仓库编码</span>
+              <strong>{String(selectedSku?.salesUnitId ?? '')}</strong>
+              <span className="ds-value ds-value--muted">当前沿用内部 SKU，可在后续导入中补充仓库专属编码。</span>
+            </div>
+          </div>
+        ) : null}
+        {skuDetailTab === 'packaging' ? (
+          <div className="core-page__detail-grid">
+            <div className="core-page__template-card">
+              <span className="ds-value ds-value--muted">包装规格</span>
+              <strong>{String(selectedSku?.componentsSummary ?? '') || '待维护'}</strong>
+              <span className="ds-value ds-value--muted">包装、箱规、重量、体积在商品中心统一补充。</span>
+            </div>
+            <div className="core-page__template-card">
+              <span className="ds-value ds-value--muted">条码</span>
+              <strong>待维护</strong>
+              <span className="ds-value ds-value--muted">保留给供应链和仓库维护。</span>
+            </div>
+          </div>
+        ) : null}
+        {skuDetailTab === 'channel-listings' ? (
+          <div className="core-page__detail-grid">
+            <div className="core-page__template-card">
+              <span className="ds-value ds-value--muted">渠道发布</span>
+              <strong>{String(selectedSku?.listingStatus ?? '')}</strong>
+              <span className="ds-value ds-value--muted">报价状态：{String(selectedSku?.quoteStatus ?? '')}</span>
+            </div>
+            <div className="core-page__template-card">
+              <span className="ds-value ds-value--muted">外部编码数</span>
+              <strong>{Number(selectedSku?.channelCount ?? 0)}</strong>
+              <span className="ds-value ds-value--muted">编码映射不再作为独立侧边栏入口。</span>
+            </div>
+          </div>
+        ) : null}
+        {skuDetailTab === 'audit-log' ? (
+          <div className="core-page__detail-grid">
+            <div className="core-page__template-card">
+              <span className="ds-value ds-value--muted">最近变更</span>
+              <strong>当前会话</strong>
+              <span className="ds-value ds-value--muted">{skuMessage ?? '暂无新的商品变更记录。'}</span>
+            </div>
+          </div>
+        ) : null}
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: () => setSkuDrawerMode(null) },
+          { key: 'save', label: skuDrawerMode === 'create' ? '新增商品' : '保存商品', onClick: saveSkuDrawer, variant: 'primary' }
+        ]}
+        onClose={() => setSkuDrawerMode(null)}
+        open={skuDrawerMode !== null}
+        subtitle={skuDrawerMode === 'create' ? '选择关联产品并补充平台编码' : skuForm.salesUnitId}
+        title={skuDrawerMode === 'create' ? '新增商品' : '编辑商品'}
+        width="lg"
+      >
+        <div className="core-page__write-grid">
+          <label className="core-page__write-field">
+            <span>SKU</span>
+            <input className="ds-input" value={skuForm.salesUnitId} onChange={(event) => setSkuForm((form) => ({ ...form, salesUnitId: event.target.value }))} />
+          </label>
+          <label className="core-page__write-field">
+            <span>商品名称</span>
+            <input className="ds-input" value={skuForm.name} onChange={(event) => setSkuForm((form) => ({ ...form, name: event.target.value }))} />
+          </label>
+          <label className="core-page__write-field">
+            <span>关联产品编码</span>
+            <input className="ds-input" value={skuForm.productCode} onChange={(event) => setSkuForm((form) => ({ ...form, productCode: event.target.value }))} />
+          </label>
+          <label className="core-page__write-field">
+            <span>组成</span>
+            <input className="ds-input" value={skuForm.componentsSummary} onChange={(event) => setSkuForm((form) => ({ ...form, componentsSummary: event.target.value }))} />
+          </label>
+          <label className="core-page__write-field">
+            <span>平台编码</span>
+            <input className="ds-input" value={skuForm.externalCodes} onChange={(event) => setSkuForm((form) => ({ ...form, externalCodes: event.target.value }))} />
+          </label>
+          <label className="core-page__write-field">
+            <span>负责人</span>
+            <input className="ds-input" value={skuForm.owner} onChange={(event) => setSkuForm((form) => ({ ...form, owner: event.target.value }))} />
+          </label>
+          <label className="core-page__write-field">
+            <span>渠道发布</span>
+            <select className="ds-select" value={skuForm.listingStatus} onChange={(event) => setSkuForm((form) => ({ ...form, listingStatus: event.target.value }))}>
+              <option value="已上架">已上架</option>
+              <option value="暂停销售">暂停销售</option>
+            </select>
+          </label>
+          <label className="core-page__write-field">
+            <span>报价状态</span>
+            <select className="ds-select" value={skuForm.quoteStatus} onChange={(event) => setSkuForm((form) => ({ ...form, quoteStatus: event.target.value }))}>
+              <option value="已生效">已生效</option>
+              <option value="暂停销售">暂停销售</option>
+            </select>
+          </label>
+          <label className="core-page__write-field">
+            <span>状态</span>
+            <select className="ds-select" value={skuForm.status} onChange={(event) => setSkuForm((form) => ({ ...form, status: event.target.value }))}>
+              <option value="启用">启用</option>
+              <option value="停用">停用</option>
+            </select>
+          </label>
+        </div>
+      </DetailDrawer>
+      <Section
+        action={<StatusBadge status="测试中" />}
+        description="商品中心维护商品 SKU、渠道发布和发布状态；渠道报价作为独立页面维护，按选中的 SKU 关联查看。"
+        title="渠道报价关系"
+      />
+      <ConfirmDialog
+        confirmText="删除商品"
+        description={`删除后 ${String(skuDeleteTarget?.salesUnitId ?? '')} 将不再出现在商品列表。`}
+        onCancel={() => setSkuDeleteTarget(null)}
+        onConfirm={() => {
+          if (skuDeleteTarget) {
+            deleteSku(skuDeleteTarget);
+          }
+        }}
+        open={Boolean(skuDeleteTarget)}
+        risk="danger"
+        title="删除商品"
+      />
+    </PageFrame>
+  );
+}
+
+export function SalesImportPage({
+  route,
+  importedRows: controlledImportedRows,
+  onImportedRowsChange
+}: {
+  route: RouteDefinition;
+  importedRows?: CoreRow[];
+  onImportedRowsChange?: Dispatch<SetStateAction<CoreRow[]>>;
+}) {
+  const canImport = usePermission('sales.import');
+  const [platform, setPlatform] = useState('douyin_shop');
+  const [mappingFilters, setMappingFilters] = useState<Record<string, unknown>>({});
+  const [mappingSort, setMappingSort] = useState<SortState>({ field: 'externalCode', direction: 'asc' });
+  const [batchFilters, setBatchFilters] = useState<Record<string, unknown>>({});
+  const [batchSort, setBatchSort] = useState<SortState>({ field: 'fileName', direction: 'desc' });
+  const [previewFilters, setPreviewFilters] = useState<Record<string, unknown>>({});
+  const [previewSort, setPreviewSort] = useState<SortState>({ field: 'rowNo', direction: 'asc' });
+  const [validationFilters, setValidationFilters] = useState<Record<string, unknown>>({});
+  const [validationSort, setValidationSort] = useState<SortState>({ field: 'rowNo', direction: 'asc' });
+  const [fieldMappingFilters, setFieldMappingFilters] = useState<Record<string, unknown>>({});
+  const [fieldMappingSort, setFieldMappingSort] = useState<SortState>({ field: 'sourceField', direction: 'asc' });
+  const [exceptionFilters, setExceptionFilters] = useState<Record<string, unknown>>({});
+  const [exceptionSort, setExceptionSort] = useState<SortState>({ field: 'rowNo', direction: 'asc' });
+  const [reportFilters, setReportFilters] = useState<Record<string, unknown>>({});
+  const [reportSort, setReportSort] = useState<SortState>({ field: 'paidAmount', direction: 'desc' });
+  const [salesProducts, setSalesProducts] = useState<ProductListRecord[]>([]);
+  const [includeRelatedProducts, setIncludeRelatedProducts] = useState(false);
+  const [relatedSalesProductNames, setRelatedSalesProductNames] = useState<string[]>([]);
+  const platformOptions: Array<{
+    label: string;
+    value: string;
+    template: string;
+    codeField: string;
+    sampleCsv: string;
+    mappingRows: CoreRow[];
+  }> = [
+    {
+      label: '抖音店铺',
+      value: 'douyin_shop',
+      template: '抖音店铺订单模板',
+      codeField: 'platform_sku',
+      sampleCsv: 'order_no,platform_sku,amount,quantity\nDY-001,SKU-CP-BOX,58,1\nDY-002,SKU-GRAIN-2BOX,129.8,1\nDY-003,SKU-UNKNOWN,99,1',
+      mappingRows: [
+        { id: 'MAP-DY-CP', externalCode: 'SKU-CP-BOX', salesUnit: 'SKU-CP-BOX', product: '鹰嘴豆奶', status: '校验通过' },
+        { id: 'MAP-DY-HMR', externalCode: 'SKU-GRAIN-2BOX', salesUnit: 'SKU-GRAIN-2BOX', product: '鹰嘴豆黑米奶', status: '校验通过' },
+        { id: 'MAP-DY-UNKNOWN', externalCode: 'SKU-UNKNOWN', salesUnit: '—', product: '—', status: '数据冲突' }
+      ]
+    },
+    {
+      label: '小红书',
+      value: 'redbook',
+      template: '小红书订单模板',
+      codeField: 'item_code',
+      sampleCsv: 'order_no,item_code,amount,quantity\nXHS-018,2HMR-1HSJ,129,1\nXHS-019,6974994321578,29.9,1\nXHS-020,SKU-UNKNOWN,89,1',
+      mappingRows: [
+        { id: 'MAP-XHS-HMR-HSJ', externalCode: '2HMR-1HSJ', salesUnit: '2HMR-1HSJ', product: '鹰嘴豆黑米奶 + 100% 花生酱', status: '校验通过' },
+        { id: 'MAP-XHS-HSJ', externalCode: '6974994321578', salesUnit: '6974994321578', product: '100% 花生酱', status: '校验通过' },
+        { id: 'MAP-XHS-UNKNOWN', externalCode: 'SKU-UNKNOWN', salesUnit: '—', product: '—', status: '数据冲突' }
+      ]
+    },
+    {
+      label: '天猫',
+      value: 'tmall',
+      template: '天猫订单模板',
+      codeField: 'outer_id',
+      sampleCsv: 'order_no,outer_id,amount,quantity\nTM-6101,SKU-CP-BOX,58,1\nTM-6102,SKU-GRAIN-BOX,64.9,1\nTM-6103,SKU-UNKNOWN,109,1',
+      mappingRows: [
+        { id: 'MAP-TM-CP', externalCode: 'SKU-CP-BOX', salesUnit: 'SKU-CP-BOX', product: '鹰嘴豆奶', status: '校验通过' },
+        { id: 'MAP-TM-HMR', externalCode: 'SKU-GRAIN-BOX', salesUnit: 'SKU-GRAIN-BOX', product: '鹰嘴豆黑米奶', status: '校验通过' },
+        { id: 'MAP-TM-UNKNOWN', externalCode: 'SKU-UNKNOWN', salesUnit: '—', product: '—', status: '数据冲突' }
+      ]
+    }
+  ];
+  const selectedPlatform = platformOptions.find((option) => option.value === platform) ?? platformOptions[0];
+  const [csv, setCsv] = useState(selectedPlatform.sampleCsv);
+  const [preview, setPreview] = useState<SalesImportPreview | null>(null);
+  const [localImportedRows, setLocalImportedRows] = useState<CoreRow[]>([]);
+  const importedRows = controlledImportedRows ?? localImportedRows;
+  const setImportedRows = onImportedRowsChange ?? setLocalImportedRows;
+  const [message, setMessage] = useState<string | null>(null);
+  const matchedRows = selectedPlatform.mappingRows.filter((row) => row.status === '校验通过');
+  const exceptionRows = selectedPlatform.mappingRows.filter((row) => row.status !== '校验通过');
+  const displayedRecordedRows = salesRecordsWithImports(importedRows).filter((row) => row.platform === selectedPlatform.label);
+  const salesReportRows: CoreRow[] = salesRecordsWithImports(importedRows).map((row) => ({
+    ...row,
+    month: String(row.importedAt ?? '').startsWith('本次') ? '2026-06' : String(row.importedAt ?? '').slice(0, 7),
+    influencer: String(row.influencer ?? '')
+  }));
+  const selectedReportProductName = String(reportFilters.product ?? '');
+  const selectedReportProductScope = selectedReportProductName
+    ? Array.from(new Set([selectedReportProductName, ...(includeRelatedProducts ? relatedSalesProductNames : [])]))
+    : [];
+  const visibleSalesReportRows = sortedRows(
+    salesReportRows.filter((row) => {
+      const keyword = String(reportFilters.keyword ?? '').trim();
+      const product = String(reportFilters.product ?? '');
+      const sku = String(reportFilters.sku ?? '');
+      const month = String(reportFilters.month ?? '');
+      const platform = String(reportFilters.platform ?? '');
+      const influencer = String(reportFilters.influencer ?? '');
+      const haystack = [row.product, row.salesUnit, row.platform, row.orderNo, row.influencer].join(' ');
+      return (
+        (!keyword || haystack.includes(keyword)) &&
+        (!product || selectedReportProductScope.includes(String(row.product ?? ''))) &&
+        (!sku || row.salesUnit === sku) &&
+        (!month || row.month === month) &&
+        (!platform || row.platform === platform) &&
+        (!influencer || row.influencer === influencer)
+      );
+    }),
+    reportSort
+  );
+  const salesReportFilterOptions = {
+    products: Array.from(new Set(salesReportRows.map((row) => String(row.product ?? '')).filter(Boolean))).map((value) => ({ label: value, value })),
+    skus: Array.from(new Set(salesReportRows.map((row) => String(row.salesUnit ?? '')).filter(Boolean))).map((value) => ({ label: value, value })),
+    months: Array.from(new Set(salesReportRows.map((row) => String(row.month ?? '')).filter(Boolean))).map((value) => ({ label: value, value })),
+    platforms: Array.from(new Set(salesReportRows.map((row) => String(row.platform ?? '')).filter(Boolean))).map((value) => ({ label: value, value })),
+    influencers: Array.from(new Set(salesReportRows.map((row) => String(row.influencer ?? '')).filter(Boolean))).map((value) => ({ label: value, value }))
+  };
+  const visibleSalesReportAmount = visibleSalesReportRows.reduce((sum, row) => sum + Number(row.paidAmount ?? 0), 0);
+  const recordedAmount = displayedRecordedRows.reduce((sum, row) => sum + Number(row.paidAmount ?? 0), 0);
+  const visibleMappingRows = sortedRows(
+    selectedPlatform.mappingRows.filter((row) => {
+      const keyword = String(mappingFilters.keyword ?? '').trim();
+      const status = String(mappingFilters.status ?? '');
+      return (
+        (!keyword ||
+          String(row.externalCode).includes(keyword) ||
+          String(row.salesUnit).includes(keyword) ||
+          String(row.product).includes(keyword)) &&
+        (!status || row.status === status)
+      );
+    }),
+    mappingSort
+  );
+  const visibleBatchRows = sortedRows(
+    salesImportRows.filter((row) => {
+      const keyword = String(batchFilters.keyword ?? '').trim();
+      const channel = String(batchFilters.channel ?? '');
+      const status = String(batchFilters.status ?? '');
+      return (
+        (!keyword || String(row.fileName).includes(keyword) || String(row.channel).includes(keyword)) &&
+        (!channel || row.channel === channel) &&
+        (!status || row.status === status)
+      );
+    }),
+    batchSort
+  );
+  const visiblePreviewRows = sortedRows(
+    (preview?.rows ?? []).filter((row) => {
+      const keyword = String(previewFilters.keyword ?? '').trim();
+      const haystack = [row.rowNo, row.order_no, row[selectedPlatform.codeField], row.amount, row.quantity].join(' ');
+      return !keyword || haystack.includes(keyword);
+    }) as CoreRow[],
+    previewSort
+  );
+  const visibleValidationRows = sortedRows(
+    (preview?.validationErrors ?? []).filter((row) => {
+      const keyword = String(validationFilters.keyword ?? '').trim();
+      const field = String(validationFilters.field ?? '');
+      const haystack = [row.rowNo, row.field, row.message].join(' ');
+      return (!keyword || haystack.includes(keyword)) && (!field || row.field === field);
+    }) as CoreRow[],
+    validationSort
+  );
+  const visibleFieldMappingRows = sortedRows(
+    fieldMappingRows.filter((row) => {
+      const keyword = String(fieldMappingFilters.keyword ?? '').trim();
+      const targetField = String(fieldMappingFilters.targetField ?? '');
+      const required = fieldMappingFilters.required;
+      const status = String(fieldMappingFilters.status ?? '');
+      const haystack = [row.sourceField, row.targetField, row.status].join(' ');
+      return (
+        (!keyword || haystack.includes(keyword)) &&
+        (!targetField || row.targetField === targetField) &&
+        (required === undefined || required === '' || row.required === required) &&
+        (!status || row.status === status)
+      );
+    }),
+    fieldMappingSort
+  );
+  const visibleExceptionRows = sortedRows(
+    salesImportExceptionRows.filter((row) => {
+      const keyword = String(exceptionFilters.keyword ?? '').trim();
+      const fieldName = String(exceptionFilters.fieldName ?? '');
+      const status = String(exceptionFilters.status ?? '');
+      const haystack = [row.rowNo, row.fieldName, row.rawValue, row.issue, row.status].join(' ');
+      return (!keyword || haystack.includes(keyword)) && (!fieldName || row.fieldName === fieldName) && (!status || row.status === status);
+    }),
+    exceptionSort
+  );
+
+  useEffect(() => {
+    let active = true;
+    listProducts()
+      .then((response) => {
+        if (active) {
+          setSalesProducts(response.data);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setSalesProducts([]);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!includeRelatedProducts || !selectedReportProductName) {
+      setRelatedSalesProductNames([]);
+      return () => {
+        active = false;
+      };
+    }
+    const selectedProduct = salesProducts.find((product) => product.productName === selectedReportProductName);
+    if (!selectedProduct) {
+      setRelatedSalesProductNames([]);
+      return () => {
+        active = false;
+      };
+    }
+    getProduct(selectedProduct.productId)
+      .then((response) => {
+        if (!active) {
+          return;
+        }
+        const relationNames = (response.data?.productRelations ?? [])
+          .map((relation) => relation.relatedProductName)
+          .filter((name): name is string => Boolean(name));
+        setRelatedSalesProductNames(Array.from(new Set(relationNames)));
+      })
+      .catch(() => {
+        if (active) {
+          setRelatedSalesProductNames([]);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [includeRelatedProducts, salesProducts, selectedReportProductName]);
+
+  function changePlatform(nextPlatform: string) {
+    const next = platformOptions.find((option) => option.value === nextPlatform) ?? platformOptions[0];
+    setPlatform(next.value);
+    setCsv(next.sampleCsv);
+    setPreview(null);
+    setMessage(null);
+    setMappingFilters({});
+    setPreviewFilters({});
+    setValidationFilters({});
+  }
+
+  async function runPreview() {
+    setMessage(`正在解析${selectedPlatform.label}销售文件...`);
+    try {
+      const response = await previewSalesImport(csv);
+      setPreview(response.data);
+      setMessage(`已生成导入预览：${response.data.rows.length} 行，按平台编码匹配 SKU。`);
+    } catch {
+      setMessage('导入预览失败，请检查登录状态和权限。');
+    }
+  }
+
+  async function runConfirm() {
+    if (!preview) {
+      return;
+    }
+    setMessage('正在保存导入记录...');
+    try {
+      await confirmSalesImport(preview.batchId);
+      const nextImportedRows = preview.rows.flatMap((row) => {
+        const externalCode = String(row[selectedPlatform.codeField] ?? '');
+        const matched = selectedPlatform.mappingRows.find((mappingRow) => mappingRow.externalCode === externalCode && mappingRow.status === '校验通过');
+        if (!matched) {
+          return [];
+        }
+        return [{
+          id: `SR-${selectedPlatform.value}-${String(row.rowNo)}`,
+          importedAt: '本次导入',
+          platform: selectedPlatform.label,
+          orderNo: String(row.order_no ?? ''),
+          externalCode,
+          salesUnit: matched.salesUnit,
+          product: matched.product,
+          quantity: Number(row.quantity ?? 0),
+          paidAmount: Number(row.amount ?? 0),
+          status: '校验通过'
+        }];
+      });
+      setImportedRows((previousRows) => mergeImportedSalesRows(nextImportedRows, previousRows));
+      setMessage(`导入记录已保存：${nextImportedRows.length} 条有效销售记录进入工作台，未匹配编码进入异常池。`);
+    } catch {
+      setMessage('导入记录保存失败，请先处理校验问题或检查权限。');
+    }
+  }
+
+  return (
+    <PageFrame description="上传各平台销售原始数据，并按产品、SKU、月份、平台和达人查看销售状态。" route={route}>
+      <Section
+        action={
+          <button className="ds-button ds-button--primary" disabled={!canImport} onClick={runPreview} type="button">
+            上传销售原始数据
+          </button>
+        }
+        title="上传模块"
+      >
+        <div className="core-page__write">
+          <div className="core-page__write-grid">
+            <label className="core-page__write-field">
+              <span>平台</span>
+              <select className="ds-select" value={platform} onChange={(event) => changePlatform(event.target.value)}>
+                {platformOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="core-page__template-card">
+              <span className="ds-value">{selectedPlatform.template}</span>
+              <span className="ds-value ds-value--muted">SKU 编码字段：{selectedPlatform.codeField}</span>
+              <span className="ds-value ds-value--muted">匹配逻辑：平台编码 → SKU → 产品销售统计</span>
+            </div>
+            <div className="core-page__template-card">
+              <span className="ds-value ds-value--muted">匹配 SKU</span>
+              <strong>{matchedRows.length} / {selectedPlatform.mappingRows.length}</strong>
+              <span className="ds-value ds-value--muted">异常：{exceptionRows.length} 条</span>
+            </div>
+            <div className="core-page__template-card">
+              <span className="ds-value ds-value--muted">已记录销售</span>
+              <strong>¥{recordedAmount.toLocaleString('zh-CN')}</strong>
+              <span className="ds-value ds-value--muted">{displayedRecordedRows.length} 条有效销售记录。</span>
+            </div>
+          </div>
+          <label className="core-page__write-field">
+            <span>销售 CSV / 模板预览</span>
+            <textarea className="ds-input core-page__textarea" value={csv} onChange={(event) => setCsv(event.target.value)} />
+          </label>
+          <div className="core-page__inline">
+            <button className="ds-button ds-button--primary" disabled={!canImport} onClick={runPreview} type="button">
+              生成预览
+            </button>
+            <button className="ds-button" disabled={!canImport || !preview} onClick={runConfirm} type="button">
+              保存导入记录
+            </button>
+            {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
+          </div>
+        </div>
+      </Section>
+      <Section title="销售状态看板">
+        <div className="core-page__inline">
+          <strong className="ds-value">当前筛选销售额：¥{visibleSalesReportAmount.toLocaleString('zh-CN')}</strong>
+          <label className="core-page__checkbox">
+            <input
+              checked={includeRelatedProducts}
+              disabled={!selectedReportProductName}
+              onChange={(event) => setIncludeRelatedProducts(event.target.checked)}
+              type="checkbox"
+            />
+            <span>包含关联产品</span>
+          </label>
+          {selectedReportProductScope.length > 0 ? (
+            <span className="ds-value ds-value--muted">包含：{selectedReportProductScope.join('、')}</span>
+          ) : null}
+        </div>
+        <DataTable
+          columns={[
+            { key: 'month', sortable: true, title: '月份' },
+            { key: 'platform', sortable: true, title: '平台' },
+            { key: 'influencer', sortable: true, title: '达人' },
+            { key: 'product', sortable: true, title: '产品' },
+            { key: 'salesUnit', sortable: true, title: 'SKU' },
+            { key: 'quantity', sortable: true, title: '销量', type: 'quantity' },
+            { key: 'paidAmount', sortable: true, title: '销售金额', type: 'money' },
+            statusColumn
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无销售状态', description: '当前筛选没有命中销售记录。' }}
+          filters={[
+            { key: 'product', label: '产品', options: salesReportFilterOptions.products, type: 'select' },
+            { key: 'sku', field: 'salesUnit', label: 'SKU', options: salesReportFilterOptions.skus, type: 'select' },
+            { key: 'month', label: '月份', options: salesReportFilterOptions.months, type: 'select' },
+            { key: 'platform', label: '平台', options: salesReportFilterOptions.platforms, type: 'select' },
+            { key: 'influencer', label: '达人', options: salesReportFilterOptions.influencers, type: 'select' }
+          ]}
+          filterValue={reportFilters}
+          manualFiltering
+          onFilterChange={setReportFilters}
+          onSortChange={setReportSort}
+          quickSearch
+          rowKey="id"
+          rowStatus={statusFor}
+          rows={visibleSalesReportRows}
+          sort={reportSort}
+          toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'sales_report', permission: 'export.excel' } }}
+        />
+      </Section>
+      {preview ? (
+        <Section title="预览行">
+          <DataTable
+            columns={[
+              { key: 'rowNo', sortable: true, title: '行号', type: 'quantity' },
+              { key: 'order_no', sortable: true, title: '订单号' },
+              { key: selectedPlatform.codeField, sortable: true, title: '平台 SKU 编码' },
+              { key: 'amount', sortable: true, title: '销售金额', type: 'money' },
+              { key: 'quantity', sortable: true, title: '数量', type: 'quantity' }
+            ]}
+            density="compact"
+            emptyState={{ title: '暂无预览行', description: '当前筛选没有命中导入预览行。' }}
+            filterValue={previewFilters}
+            manualFiltering
+            onFilterChange={setPreviewFilters}
+            onSortChange={setPreviewSort}
+            quickSearch
+            rowKey="rowNo"
+            rows={visiblePreviewRows}
+            sort={previewSort}
+          />
+        </Section>
+      ) : null}
+      <Section title="SKU 匹配结果">
+        <DataTable
+          columns={[
+            { key: 'externalCode', sortable: true, title: '平台编码' },
+            { key: 'salesUnit', sortable: true, title: '匹配 SKU' },
+            { key: 'product', sortable: true, title: '拆解到产品' },
+            statusColumn
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无匹配结果', description: '当前筛选没有命中平台编码或 SKU。' }}
+          filters={[
+            {
+              key: 'status',
+              label: '匹配状态',
+              options: [
+                { label: '校验通过', value: '校验通过' },
+                { label: '数据冲突', value: '数据冲突' }
+              ],
+              type: 'select'
+            }
+          ]}
+          filterValue={mappingFilters}
+          manualFiltering
+          onFilterChange={setMappingFilters}
+          onSortChange={setMappingSort}
+          quickSearch
+          rowKey="id"
+          rowStatus={statusFor}
+          rows={visibleMappingRows}
+          sort={mappingSort}
+          toolbar={{ densityToggle: true }}
+        />
+      </Section>
+      {preview?.validationErrors.length ? (
+        <Section title="校验异常">
+          <DataTable
+            columns={[
+              { key: 'rowNo', sortable: true, title: '行号', type: 'quantity' },
+              { key: 'field', sortable: true, title: '字段' },
+              { key: 'message', sortable: true, title: '异常' }
+            ]}
+            density="compact"
+            emptyState={{ title: '暂无校验异常', description: '当前筛选没有命中校验异常。' }}
+            filters={[
+              {
+                key: 'field',
+                label: '字段',
+                options: Array.from(new Set(preview.validationErrors.map((row) => String(row.field)))).map((value) => ({ label: value, value })),
+                type: 'select'
+              }
+            ]}
+            filterValue={validationFilters}
+            manualFiltering
+            onFilterChange={setValidationFilters}
+            onSortChange={setValidationSort}
+            quickSearch
+            rowKey="rowNo"
+            rows={visibleValidationRows}
+            sort={validationSort}
+          />
+        </Section>
+      ) : null}
+      <Section title="导入批次">
+        <DataTable
+          columns={[
+            { key: 'fileName', sortable: true, title: '文件' },
+            { key: 'channel', sortable: true, title: '平台' },
+            { key: 'rows', sortable: true, title: '行数', type: 'quantity' },
+            { key: 'exceptions', sortable: true, title: '异常', type: 'quantity' },
+            statusColumn
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无导入批次', description: '当前筛选没有命中平台导入批次。' }}
+          filters={[
+            {
+              key: 'channel',
+              label: '平台',
+              options: [
+                { label: '抖音', value: '抖音' },
+                { label: '小红书', value: '小红书' },
+                { label: '天猫', value: '天猫' }
+              ],
+              type: 'select'
+            },
+            {
+              key: 'status',
+              label: '状态',
+              options: [
+                { label: '校验通过', value: '校验通过' },
+                { label: '数据冲突', value: '数据冲突' },
+                { label: '待确认', value: '待确认' }
+              ],
+              type: 'select'
+            }
+          ]}
+          filterValue={batchFilters}
+          manualFiltering
+          onFilterChange={setBatchFilters}
+          onSortChange={setBatchSort}
+          quickSearch
+          rowKey="id"
+          rowStatus={statusFor}
+          rows={visibleBatchRows}
+          sort={batchSort}
+          toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'sales_import_batches', permission: 'export.excel' } }}
+        />
+      </Section>
+      <Section
+        action={<StatusBadge status="已生效" />}
+        description="保存后的有效行会生成销售记录，并进入工作台的产品销量、销售额和趋势统计。"
+        title="已记录销售"
+      >
+        {displayedRecordedRows.length > 0 ? (
+          <DashboardSalesRecordTable rows={displayedRecordedRows} />
+        ) : (
+          <EmptyState title="暂无已记录销售" description="当前平台还没有可进入工作台的有效销售记录。" />
+        )}
+      </Section>
+      <Section title="模板字段映射">
+        <DataTable
+          columns={[
+            { key: 'sourceField', sortable: true, title: '来源字段' },
+            { key: 'targetField', sortable: true, title: '系统字段' },
+            { key: 'required', title: '必填', render: (row) => boolBadge(row.required) },
+            statusColumn
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无模板字段映射', description: '当前筛选没有命中字段映射。' }}
+          filters={[
+            {
+              key: 'targetField',
+              label: '系统字段',
+              options: Array.from(new Set(fieldMappingRows.map((row) => String(row.targetField)))).map((value) => ({ label: value, value })),
+              type: 'select'
+            },
+            { key: 'required', label: '必填', type: 'boolean' },
+            {
+              key: 'status',
+              label: '状态',
+              options: Array.from(new Set(fieldMappingRows.map((row) => String(row.status)))).map((value) => ({ label: value, value })),
+              type: 'select'
+            }
+          ]}
+          filterValue={fieldMappingFilters}
+          manualFiltering
+          onFilterChange={setFieldMappingFilters}
+          onSortChange={setFieldMappingSort}
+          quickSearch
+          rowKey="id"
+          rowStatus={statusFor}
+          rows={visibleFieldMappingRows}
+          sort={fieldMappingSort}
+          toolbar={{ densityToggle: true }}
+        />
+      </Section>
+      <Section title="异常池">
+        <DataTable
+          columns={[
+            { key: 'rowNo', sortable: true, title: '行号', type: 'quantity' },
+            { key: 'fieldName', sortable: true, title: '字段' },
+            { key: 'rawValue', sortable: true, title: '原值' },
+            { key: 'issue', sortable: true, title: '异常' },
+            statusColumn
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无异常', description: '当前筛选没有命中异常池记录。' }}
+          filters={[
+            {
+              key: 'fieldName',
+              label: '字段',
+              options: Array.from(new Set(salesImportExceptionRows.map((row) => String(row.fieldName)))).map((value) => ({ label: value, value })),
+              type: 'select'
+            },
+            {
+              key: 'status',
+              label: '状态',
+              options: Array.from(new Set(salesImportExceptionRows.map((row) => String(row.status)))).map((value) => ({ label: value, value })),
+              type: 'select'
+            }
+          ]}
+          filterValue={exceptionFilters}
+          manualFiltering
+          onFilterChange={setExceptionFilters}
+          onSortChange={setExceptionSort}
+          quickSearch
+          rowKey="id"
+          rowStatus={statusFor}
+          rows={visibleExceptionRows}
+          sort={exceptionSort}
+          toolbar={{ densityToggle: true }}
+        />
+      </Section>
+    </PageFrame>
+  );
+}
+
+export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) {
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [sort, setSort] = useState<SortState>({ field: 'available', direction: 'asc' });
+  const [uploadFilters, setUploadFilters] = useState<Record<string, unknown>>({});
+  const [uploadSort, setUploadSort] = useState<SortState>({ field: 'uploadedAt', direction: 'desc' });
+  const [alertFilters, setAlertFilters] = useState<Record<string, unknown>>({});
+  const [alertSort, setAlertSort] = useState<SortState>({ field: 'days', direction: 'asc' });
+  const [inventoryRowsState, setInventoryRowsState] = useState<CoreRow[]>(warehouseInventoryRows);
+  const [uploadRowsState, setUploadRowsState] = useState<CoreRow[]>(inventoryUploadRows);
+  const [inventoryMessage, setInventoryMessage] = useState<string | null>(null);
+  const inventoryPreviewRows: CoreRow[] = [
+    { id: 'INV-PREVIEW-001', warehouse: '上海主仓', productCode: 'BR-RTD-CP-BOX-001', product: '鹰嘴豆奶', onHand: 6520, available: 6280, safetyStock: 900, updatedAt: '本次上传', updatedBy: '刘晓阳', status: '启用' },
+    { id: 'INV-PREVIEW-002', warehouse: '杭州直播仓', productCode: 'BR-NUT-SPREAD-JAR-001', product: '100% 花生酱', onHand: 1120, available: 980, safetyStock: 1160, updatedAt: '本次上传', updatedBy: '刘晓阳', status: '库存预警' }
+  ];
+  const updatedWarehouses = new Set(uploadRowsState.map((row) => String(row.warehouse)));
+  const updatedProducts = uploadRowsState.reduce((sum, row) => sum + Number(row.products ?? 0), 0);
+  const warningProducts = inventoryRowsByProduct(inventoryRowsState).filter((row) => row.status === '库存预警');
+  const latestUpload = uploadRowsState
+    .map((row) => String(row.uploadedAt ?? ''))
+    .sort()
+    .at(-1);
+  const inventoryRows = sortedRows(
+    inventoryRowsState.filter((row) => {
+      const keyword = String(filters.keyword ?? '').trim();
+      const warehouse = String(filters.warehouse ?? '');
+      const status = String(filters.status ?? '');
+      return (
+        (!keyword || String(row.product).includes(keyword) || String(row.productCode).includes(keyword)) &&
+        (!warehouse || row.warehouse === warehouse) &&
+        (!status || row.status === status)
+      );
+    }),
+    sort
+  );
+  const visibleUploadRows = sortedRows(
+    uploadRowsState.filter((row) => {
+      const keyword = String(uploadFilters.keyword ?? '').trim();
+      const warehouse = String(uploadFilters.warehouse ?? '');
+      const status = String(uploadFilters.status ?? '');
+      return (
+        (!keyword || String(row.fileName).includes(keyword) || String(row.uploadedBy).includes(keyword)) &&
+        (!warehouse || row.warehouse === warehouse) &&
+        (!status || row.status === status)
+      );
+    }),
+    uploadSort
+  );
+  const visibleAlertRows = sortedRows(
+    inventoryAlertRows.filter((row) => {
+      const keyword = String(alertFilters.keyword ?? '').trim();
+      const warehouse = String(alertFilters.warehouse ?? '');
+      const alertType = String(alertFilters.alertType ?? '');
+      return (
+        (!keyword || String(row.product).includes(keyword) || String(row.warehouse).includes(keyword)) &&
+        (!warehouse || row.warehouse === warehouse) &&
+        (!alertType || row.alertType === alertType)
+      );
+    }),
+    alertSort
+  );
+
+  function uploadInventoryExcel() {
+    setInventoryRowsState((rows) => {
+      const nextRows = rows.map((row) => {
+        const previewRow = inventoryPreviewRows.find((preview) => preview.productCode === row.productCode && preview.warehouse === row.warehouse);
+        return previewRow ? { ...row, ...previewRow, id: row.id } : row;
+      });
+      const missingRows = inventoryPreviewRows.filter((preview) => !rows.some((row) => row.productCode === preview.productCode && row.warehouse === preview.warehouse));
+      return [...missingRows, ...nextRows];
+    });
+    setUploadRowsState((rows) => [
+      {
+        id: 'INV-UP-CURRENT',
+        fileName: '本次库存上传-20260618.xlsx',
+        warehouse: '多仓',
+        products: inventoryPreviewRows.length,
+        uploadedBy: '刘晓阳',
+        uploadedAt: '本次上传',
+        status: '校验通过'
+      },
+      ...rows.filter((row) => row.id !== 'INV-UP-CURRENT')
+    ]);
+    setInventoryMessage(`库存 Excel 已上传：${inventoryPreviewRows.length} 个产品库存已更新。`);
+  }
+
+  return (
+    <PageFrame description="先看整体库存状态，再进入库存更新表维护每日库存。" route={route}>
+      <Section title="库存状态总览">
+        <div className="core-page__import-summary">
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">已更新仓库</span>
+            <strong>{updatedWarehouses.size}</strong>
+            <span className="ds-value ds-value--muted">{Array.from(updatedWarehouses).join('、')}</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">覆盖产品</span>
+            <strong>{updatedProducts}</strong>
+            <span className="ds-value ds-value--muted">来自每日库存 Excel 上传记录。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">库存预警产品</span>
+            <strong>{warningProducts.length}</strong>
+            <span className="ds-value ds-value--muted">{warningProducts.map((row) => String(row.product)).join('、') || '暂无'}</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">最近更新时间</span>
+            <strong>{latestUpload ? latestUpload.slice(11) : '—'}</strong>
+            <span className="ds-value ds-value--muted">{latestUpload || '暂无上传记录'}</span>
+          </div>
+        </div>
+      </Section>
+      <Section
+        action={
+          <div className="core-page__inline">
+            <span className="ds-value ds-value--muted">模板字段：产品编码、仓库、剩余数量、可用数量</span>
+            <button className="ds-button ds-button--primary" onClick={uploadInventoryExcel} type="button">
+              上传库存 Excel
+            </button>
+            {inventoryMessage ? <span className="ds-value ds-value--muted">{inventoryMessage}</span> : null}
+          </div>
+        }
+        title="库存更新"
+      >
+        <DataTable
+          columns={[
+            { key: 'productCode', sortable: true, title: '产品编码' },
+            { key: 'product', sortable: true, title: '产品' },
+            { key: 'warehouse', sortable: true, title: '仓库' },
+            { key: 'onHand', sortable: true, title: '剩余数量', type: 'quantity' },
+            { key: 'available', sortable: true, title: '可用数量', type: 'quantity' },
+            { key: 'safetyStock', sortable: true, title: '安全库存', type: 'quantity' },
+            { key: 'updatedAt', sortable: true, title: '更新时间' },
+            { key: 'updatedBy', title: '更新人' },
+            statusColumn
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无库存记录', description: '当前筛选没有命中产品库存。' }}
+          filters={[
+            {
+              key: 'warehouse',
+              label: '仓库',
+              type: 'select',
+              options: [
+                { label: '上海主仓', value: '上海主仓' },
+                { label: '广州前置仓', value: '广州前置仓' }
+              ]
+            },
+            {
+              key: 'status',
+              label: '状态',
+              type: 'select',
+              options: [
+                { label: '启用', value: '启用' },
+                { label: '库存预警', value: '库存预警' }
+              ]
+            }
+          ]}
+          filterValue={filters}
+          manualFiltering
+          onFilterChange={setFilters}
+          onSortChange={setSort}
+          quickSearch
+          rowKey="id"
+          rowStatus={statusFor}
+          rows={inventoryRows}
+          sort={sort}
+          toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'inventory_products', permission: 'export.excel' } }}
+        />
+      </Section>
+      <Section title="每日库存上传记录">
+        <DataTable
+          columns={[
+            { key: 'fileName', sortable: true, title: '文件' },
+            { key: 'warehouse', sortable: true, title: '仓库' },
+            { key: 'products', sortable: true, title: '产品数', type: 'quantity' },
+            { key: 'uploadedBy', sortable: true, title: '上传人' },
+            { key: 'uploadedAt', sortable: true, title: '上传时间' },
+            statusColumn
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无上传记录', description: '当前筛选没有命中库存上传记录。' }}
+          filters={[
+            {
+              key: 'warehouse',
+              label: '仓库',
+              type: 'select',
+              options: [
+                { label: '上海主仓', value: '上海主仓' },
+                { label: '广州前置仓', value: '广州前置仓' },
+                { label: '多仓', value: '多仓' }
+              ]
+            },
+            {
+              key: 'status',
+              label: '状态',
+              type: 'select',
+              options: [
+                { label: '校验通过', value: '校验通过' },
+                { label: '待复核', value: '待复核' }
+              ]
+            }
+          ]}
+          filterValue={uploadFilters}
+          manualFiltering
+          onFilterChange={setUploadFilters}
+          onSortChange={setUploadSort}
+          quickSearch
+          rowKey="id"
+          rowStatus={statusFor}
+          rows={visibleUploadRows}
+          sort={uploadSort}
+          toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'inventory_uploads', permission: 'export.excel' } }}
+        />
+      </Section>
+      <Section title="库存预警">
+        <DataTable
+          columns={[
+            { key: 'product', sortable: true, title: '产品' },
+            { key: 'warehouse', sortable: true, title: '仓库' },
+            { key: 'alertType', sortable: true, title: '预警' },
+            { key: 'days', sortable: true, title: '可售天数', type: 'quantity' },
+            statusColumn
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无库存预警', description: '当前筛选没有命中库存预警。' }}
+          filters={[
+            {
+              key: 'warehouse',
+              label: '仓库',
+              type: 'select',
+              options: [
+                { label: '上海主仓', value: '上海主仓' },
+                { label: '广州前置仓', value: '广州前置仓' }
+              ]
+            },
+            {
+              key: 'alertType',
+              label: '预警类型',
+              type: 'select',
+              options: [
+                { label: '低于安全库存', value: '低于安全库存' },
+                { label: '补货观察', value: '补货观察' }
+              ]
+            }
+          ]}
+          filterValue={alertFilters}
+          manualFiltering
+          onFilterChange={setAlertFilters}
+          onSortChange={setAlertSort}
+          quickSearch
+          rowKey="id"
+          rowStatus={statusFor}
+          rows={visibleAlertRows}
+          sort={alertSort}
+          toolbar={{ densityToggle: true }}
+        />
+      </Section>
+    </PageFrame>
+  );
+}
+
+export function MonthClosePage({ route }: { route: RouteDefinition }) {
+  const canLockMonth = usePermission('monthClose.lock');
+  const [settlementMonth, setSettlementMonth] = useState('2026-06');
+  const [monthCloseResult, setMonthCloseResult] = useState<Record<string, unknown> | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const monthLock = useMonthCloseLock(settlementMonth);
+  // A fresh create/lock action is authoritative for the month the user just acted on;
+  // otherwise fall back to the backend state fetched for the queried month.
+  const lockedForView =
+    monthCloseResult && monthCloseResult.settlementMonth === settlementMonth ? Boolean(monthCloseResult.locked) : monthLock.locked;
+
+  async function createBatch() {
+    try {
+      const response = await createMonthCloseBatch(settlementMonth);
+      setMonthCloseResult(response.data);
+      setMessage('月结批次已创建。');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '月结批次创建失败。');
+    }
+  }
+
+  async function lockBatch() {
+    try {
+      const response = await lockMonthClose(settlementMonth);
+      setMonthCloseResult(response.data);
+      setMessage('月份已锁账。');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '锁账失败。');
+    }
+  }
+
+  return (
+    <PageFrame description="查看月结锁账状态和各类校正批次。" route={route}>
+      <Section title="月结试运行">
+        <div className="core-page__write-grid">
+          <label className="core-page__write-field">
+            <span>月份</span>
+            <input className="ds-input" value={settlementMonth} onChange={(event) => setSettlementMonth(event.target.value)} />
+          </label>
+          <div className="core-page__inline">
+            <button className="ds-button" disabled={!canLockMonth} onClick={createBatch} type="button">
+              创建月结批次
+            </button>
+            <button className="ds-button ds-button--primary" disabled={!canLockMonth} onClick={lockBatch} type="button">
+              锁定月份
+            </button>
+          </div>
+        </div>
+        {monthCloseResult ? (
+          <div className="core-page__inline">
+            <StatusBadge status={monthCloseResult.locked ? '已锁账' : '待确认'} />
+            <span>{String(monthCloseResult.settlementMonth)} · {String(monthCloseResult.status)}</span>
+          </div>
+        ) : null}
+        {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
+      </Section>
+      <Section title="锁账状态">
+        <div className="core-page__inline">
+          {monthLock.loading ? (
+            <span className="ds-value ds-value--muted">正在查询 {settlementMonth} 锁账状态…</span>
+          ) : (
+            <>
+              <StatusBadge status={lockedForView ? '已锁账' : '待锁账'} />
+              <span>
+                {lockedForView
+                  ? `${settlementMonth} 已锁账，所有校正均以调整记录处理。`
+                  : `${settlementMonth} 未锁账，可正常写入。`}
+              </span>
+            </>
+          )}
+        </div>
+      </Section>
+      <Section title="校正批次列表">{table(correctionBatchRows, [{ key: 'batchType', title: '批次类型' }, { key: 'records', title: '记录数', type: 'quantity' }, { key: 'amount', title: '金额', type: 'money' }, { key: 'settlementMonth', title: '月份' }, statusColumn])}</Section>
+      <Section title="销售校正">{table(salesCorrectionRows, [{ key: 'orderNo', title: '订单' }, { key: 'fieldName', title: '字段' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn])}</Section>
+      <Section title="退款校正">{table(refundCorrectionRows, [{ key: 'orderNo', title: '订单' }, { key: 'fieldName', title: '字段' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn])}</Section>
+      <Section title="快递成本校正">{table(expressCorrectionRows, [{ key: 'packageNo', title: '包裹' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn])}</Section>
+    </PageFrame>
+  );
+}
+
+export function PerformanceCommissionPage({ route }: { route: RouteDefinition }) {
+  const canEditPerformance = usePermission('performance.edit');
+  const canPreviewCommission = usePermission('commission.preview');
+  const [attribution, setAttribution] = useState({ owner: '', role: '销售', salesAmount: '1000', ratio: '60', settlementMonth: '2026-06' });
+  const [commissionBase, setCommissionBase] = useState('120000');
+  const [commissionPreview, setCommissionPreview] = useState<Record<string, unknown> | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function saveAttribution() {
+    try {
+      await createPerformanceAttribution({ ...attribution, salesAmount: Number(attribution.salesAmount), ratio: Number(attribution.ratio) });
+      setMessage('业绩归因已保存。');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '业绩归因保存失败。');
+    }
+  }
+
+  async function runCommissionPreview() {
+    try {
+      const response = await previewCommission({
+        planName: '预发阶梯提成',
+        baseAmount: Number(commissionBase),
+        tiers: [
+          { threshold: 0, rate: 0.03 },
+          { threshold: 100000, rate: 0.05 }
+        ]
+      });
+      setCommissionPreview(response.data);
+      setMessage('提成试算已完成。');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '提成试算失败。');
+    }
+  }
+
+  async function saveCommissionSnapshot() {
+    if (!commissionPreview) {
+      return;
+    }
+    try {
+      await snapshotCommission({ settlementMonth: '2026-06', previewId: commissionPreview.previewId });
+      setMessage('提成结算快照已生成。');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '提成结算快照生成失败。');
+    }
+  }
+
+  return (
+    <PageFrame description="查看个人业绩、归因、提成规则和结算试算。" route={route}>
+      <Section title="业绩归因试运行">
+        <div className="core-page__write-grid">
+          <label className="core-page__write-field"><span>归因人</span><input className="ds-input" value={attribution.owner} onChange={(event) => setAttribution((form) => ({ ...form, owner: event.target.value }))} /></label>
+          <label className="core-page__write-field"><span>销售金额</span><input className="ds-input" value={attribution.salesAmount} onChange={(event) => setAttribution((form) => ({ ...form, salesAmount: event.target.value }))} /></label>
+          <label className="core-page__write-field"><span>归因比例</span><input className="ds-input" value={attribution.ratio} onChange={(event) => setAttribution((form) => ({ ...form, ratio: event.target.value }))} /></label>
+          <label className="core-page__write-field"><span>归属月份</span><input className="ds-input" value={attribution.settlementMonth} onChange={(event) => setAttribution((form) => ({ ...form, settlementMonth: event.target.value }))} /></label>
+        </div>
+        <button className="ds-button ds-button--primary" disabled={!canEditPerformance} onClick={saveAttribution} type="button">保存归因</button>
+      </Section>
+      <Section title="提成试算">
+        <div className="core-page__write-grid">
+          <label className="core-page__write-field"><span>试算基数</span><input className="ds-input" value={commissionBase} onChange={(event) => setCommissionBase(event.target.value)} /></label>
+          <div className="core-page__inline">
+            <button className="ds-button ds-button--primary" disabled={!canPreviewCommission} onClick={runCommissionPreview} type="button">计算提成</button>
+            <button className="ds-button" disabled={!canPreviewCommission || !commissionPreview} onClick={saveCommissionSnapshot} type="button">生成结算快照</button>
+          </div>
+        </div>
+        {commissionPreview ? (
+          <div className="core-page__kpis">
+            <KpiCard format="money" title="预估提成" value={Number(commissionPreview.commissionAmount ?? 0)} />
+            <KpiCard format="percent" title="命中费率" value={Number(commissionPreview.appliedRate ?? 0)} />
+          </div>
+        ) : null}
+        {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
+      </Section>
+      <Section title="个人业绩">{table(personalPerformanceRows, [{ key: 'owner', title: '人员' }, { key: 'role', title: '角色' }, { key: 'netSales', title: '净销售额', type: 'money' }, { key: 'contributionProfit', title: '渠道贡献利润', type: 'money' }, { key: 'commissionEstimate', title: '预估提成', type: 'money' }, statusColumn])}</Section>
+      <Section title="归因表">{table(attributionRows, [{ key: 'orderNo', title: '订单' }, { key: 'owner', title: '归因人' }, { key: 'source', title: '来源' }, { key: 'attributionRate', title: '归因比例', type: 'percent' }, statusColumn])}</Section>
+      <Section title="提成规则版本表">{table(commissionRuleRows, [{ key: 'ruleName', title: '规则' }, { key: 'version', title: '版本' }, { key: 'effectiveFrom', title: '生效日', type: 'date' }, statusColumn])}</Section>
+      <Section title="结算试算">{table(settlementRows, [{ key: 'owner', title: '人员' }, { key: 'amount', title: '结算金额', type: 'money' }, { key: 'settlementMonth', title: '月份' }, statusColumn])}</Section>
+    </PageFrame>
+  );
+}
+
+export function MyAccountPage({
+  route,
+  user,
+  onPasswordChange
+}: {
+  route: RouteDefinition;
+  user: CurrentUserDto;
+  onPasswordChange: (currentPassword: string, newPassword: string) => Promise<void>;
+}) {
+  const [preferences, setPreferences] = useState<AccountPreferences>(() => loadAccountPreferences(user.id));
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
+  const [savingPassword, setSavingPassword] = useState(false);
+
+  useEffect(() => {
+    applyAccountPreferences(preferences);
+    saveAccountPreferences(user.id, preferences);
+  }, [preferences, user.id]);
+
+  function updatePreference(nextPreferences: Partial<AccountPreferences>) {
+    setPreferences((current) => ({ ...current, ...nextPreferences }));
+  }
+
+  async function savePassword(event?: React.FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    if (!currentPassword) {
+      setPasswordError('请输入当前密码。');
+      setPasswordMessage(null);
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError('新密码至少需要 8 位。');
+      setPasswordMessage(null);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('两次输入的新密码不一致。');
+      setPasswordMessage(null);
+      return;
+    }
+    setSavingPassword(true);
+    setPasswordError(null);
+    setPasswordMessage(null);
+    try {
+      await onPasswordChange(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordMessage('密码已更新');
+    } catch {
+      setPasswordError('密码保存失败，请检查当前密码。');
+    } finally {
+      setSavingPassword(false);
+    }
+  }
+
+  const themeOptions: Array<{ value: AccountThemePreference; label: string; icon: React.ReactNode }> = [
+    { value: 'light', label: '浅色', icon: <Sun aria-hidden="true" size={14} /> },
+    { value: 'dark', label: '深色', icon: <Moon aria-hidden="true" size={14} /> },
+    { value: 'system', label: '跟随系统', icon: <Laptop aria-hidden="true" size={14} /> }
+  ];
+  const densityOptions: Array<{ value: AccountDensityPreference; label: string }> = [
+    { value: 'compact', label: '紧凑' },
+    { value: 'standard', label: '标准' },
+    { value: 'comfortable', label: '宽松' }
+  ];
+
+  return (
+    <PageFrame description="管理自己的登录密码和界面偏好。" route={route}>
+      <Section title="账号概览" description="这里只展示当前登录用户的基本身份，不开放他人账户的密码管理。">
+        <div className="core-page__account-summary">
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">姓名</span>
+            <strong className="core-page__account-card-title">
+              <UserCircle aria-hidden="true" size={18} />
+              {user.name}
+            </strong>
+            <span className="ds-value ds-value--muted">当前登录用户。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">登录账号</span>
+            <strong>{user.loginAccount ?? user.email ?? user.id}</strong>
+            <span className="ds-value ds-value--muted">用于进入 Cogentia。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">角色</span>
+            <strong>{user.roleLabel}</strong>
+            <span className="ds-value ds-value--muted">页面入口和字段权限由角色控制。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">密码状态</span>
+            <strong className="core-page__account-card-title">
+              <ShieldCheck aria-hidden="true" size={18} />
+              {user.passwordResetRequired ? '需修改初始密码' : user.passwordSet ? '已设置' : '未设置'}
+            </strong>
+            <span className="ds-value ds-value--muted">{user.passwordResetRequired ? '请先完成密码修改。' : '密码仅本人可修改。'}</span>
+          </div>
+        </div>
+        {user.canSwitchAccount ? (
+          <div className="core-page__account-form-actions">
+            <button className="ds-button ds-button--secondary" onClick={() => window.dispatchEvent(new Event('rbos:switch-account'))} type="button">
+              <UsersRound aria-hidden="true" size={14} />
+              切换账户
+            </button>
+          </div>
+        ) : null}
+      </Section>
+      <Section title="密码安全" description="修改密码会校验当前密码；管理员不能在用户编辑页直接改你的个人密码。">
+        <form className="core-page__account-form" onSubmit={(event) => void savePassword(event)}>
+          <label className="core-page__write-field">
+            <span>当前密码</span>
+            <input className="ds-input" onChange={(event) => setCurrentPassword(event.target.value)} type="password" value={currentPassword} />
+          </label>
+          <label className="core-page__write-field">
+            <span>新密码</span>
+            <input className="ds-input" onChange={(event) => setNewPassword(event.target.value)} type="password" value={newPassword} />
+          </label>
+          <label className="core-page__write-field">
+            <span>确认新密码</span>
+            <input className="ds-input" onChange={(event) => setConfirmPassword(event.target.value)} type="password" value={confirmPassword} />
+          </label>
+          <div className="core-page__account-form-actions">
+            <button className="ds-button ds-button--primary" disabled={savingPassword} type="submit">
+              <KeyRound aria-hidden="true" size={14} />
+              {savingPassword ? '保存中' : '保存密码'}
+            </button>
+            {passwordMessage ? <span className="ds-value ds-value--muted">{passwordMessage}</span> : null}
+            {passwordError ? <span className="auth-error">{passwordError}</span> : null}
+          </div>
+        </form>
+      </Section>
+      <Section title="个性化设置" description="偏好只保存在本机浏览器，不保存密码、令牌或敏感业务数据。">
+        <div className="core-page__preference-grid">
+          <div className="core-page__preference-row">
+            <div>
+              <strong>主题</strong>
+              <span className="ds-value ds-value--muted">选择浅色、深色或跟随系统。</span>
+            </div>
+            <div className="core-page__segmented core-page__segmented--3" role="group" aria-label="主题">
+              {themeOptions.map((option) => (
+                <button
+                  aria-pressed={preferences.theme === option.value}
+                  aria-selected={preferences.theme === option.value}
+                  className="core-page__segment"
+                  key={option.value}
+                  onClick={() => updatePreference({ theme: option.value })}
+                  type="button"
+                >
+                  {option.icon}
+                  <span>{option.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="core-page__preference-row">
+            <div>
+              <strong>信息密度</strong>
+              <span className="ds-value ds-value--muted">控制个人偏好的界面松紧度。</span>
+            </div>
+            <div className="core-page__segmented core-page__segmented--3" role="group" aria-label="信息密度">
+              {densityOptions.map((option) => (
+                <button
+                  aria-pressed={preferences.density === option.value}
+                  aria-selected={preferences.density === option.value}
+                  className="core-page__segment"
+                  key={option.value}
+                  onClick={() => updatePreference({ density: option.value })}
+                  type="button"
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="core-page__preference-toggle">
+            <input
+              checked={preferences.reduceMotion}
+              onChange={(event) => updatePreference({ reduceMotion: event.target.checked })}
+              type="checkbox"
+            />
+            <span>
+              <strong>减少动效</strong>
+              <span className="ds-value ds-value--muted">降低界面过渡和加载动效。</span>
+            </span>
+          </label>
+        </div>
+      </Section>
+    </PageFrame>
+  );
+}
+
+export function UsersRolesPermissionsPage({ route }: { route: RouteDefinition }) {
+  const [matrixRows, setMatrixRows] = useState<CoreRow[]>(permissionMatrixRows);
+  const [matrixFilters, setMatrixFilters] = useState<Record<string, unknown>>({});
+  const [matrixSort, setMatrixSort] = useState<SortState>({ field: 'permission', direction: 'asc' });
+  return (
+    <PageFrame description="查看用户列表、角色列表和权限矩阵。" route={route}>
+      <Section title="用户列表">{table(userRows, [{ key: 'name', title: '姓名' }, { key: 'role', title: '角色' }, statusColumn])}</Section>
+      <Section title="角色列表">{table(roleRows, [{ key: 'role', title: '角色' }, { key: 'users', title: '用户数', type: 'quantity' }, { key: 'sensitiveProfit', title: '利润敏感字段', render: (row) => boolBadge(row.sensitiveProfit) }, statusColumn])}</Section>
+      <Section title="权限矩阵"><PermissionMatrixTable filters={matrixFilters} rows={matrixRows} sort={matrixSort} onFilterChange={setMatrixFilters} onRowsChange={setMatrixRows} onSortChange={setMatrixSort} /></Section>
+    </PageFrame>
+  );
+}
+
+export function UserListPage({ route }: { route: RouteDefinition }) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [userSort, setUserSort] = useState<SortState>({ field: 'name', direction: 'asc' });
+  const [roleSort, setRoleSort] = useState<SortState>({ field: 'role', direction: 'asc' });
+  const [usersState, setUsersState] = useState<CoreRow[]>([]);
+  const [rolesState, setRolesState] = useState<CoreRow[]>([]);
+  const [selectedRoleId, setSelectedRoleId] = useState(String(roleRows[0]?.id ?? ''));
+  const [createUserDrawerOpen, setCreateUserDrawerOpen] = useState(false);
+  const [createRoleDrawerOpen, setCreateRoleDrawerOpen] = useState(false);
+  const [userDrawerMode, setUserDrawerMode] = useState<'view' | 'edit' | null>(null);
+  const [roleDrawerMode, setRoleDrawerMode] = useState<'view' | 'edit' | 'permissions' | null>(null);
+  const [selectedUserId, setSelectedUserId] = useState(String(userRows[0]?.id ?? ''));
+  const [initialPasswords, setInitialPasswords] = useState<Record<string, InitialPasswordCopyState>>({});
+  const [userDeleteTarget, setUserDeleteTarget] = useState<CoreRow | null>(null);
+  const [roleDeleteTarget, setRoleDeleteTarget] = useState<CoreRow | null>(null);
+  const [initialPasswordTarget, setInitialPasswordTarget] = useState<CoreRow | null>(null);
+  const [initialPasswordDraft, setInitialPasswordDraft] = useState('');
+  const [newUserForm, setNewUserForm] = useState({ name: '新成员', loginAccount: '', initialPassword: '', role: String(roleRows[0]?.role ?? '财务') });
+  const [userForm, setUserForm] = useState({ name: '', loginAccount: '', role: String(roleRows[0]?.role ?? '财务'), status: '启用' });
+  const [newRoleForm, setNewRoleForm] = useState({ role: '运营主管', code: 'OPS', sensitiveProfit: 'false' });
+  const [roleForm, setRoleForm] = useState({ role: '', code: '', sensitiveProfit: 'false', status: '启用' });
+  const filteredUsers = sortedRows(
+    usersState.filter((row) => {
+      const keyword = String(filters.keyword ?? '').trim();
+      const role = String(filters.role ?? '');
+      const status = String(filters.status ?? '');
+      return (
+        (!keyword || String(row.name).includes(keyword) || String(row.loginAccount).includes(keyword)) &&
+        (!role || row.role === role) &&
+        (!status || row.status === status)
+      );
+    }),
+    userSort
+  );
+  const selectedRole = rolesState.find((row) => String(row.id) === selectedRoleId) ?? rolesState[0];
+  const selectedUser = usersState.find((row) => String(row.id) === selectedUserId) ?? usersState[0];
+  const selectedRoleName = String(selectedRole?.role ?? '');
+  const selectedRoleUsers = usersState.filter((row) => row.role === selectedRoleName && row.status === '启用');
+  const selectedRolePermissions = permissionsForRole(selectedRole);
+  const roleRowsWithUserCount: CoreRow[] = rolesState.map((row) => ({
+    ...row,
+    users: usersState.filter((user) => user.role === row.role && user.status === '启用').length
+  }));
+  const selectableRoleRows: CoreRow[] = sortedRows(
+    roleRowsWithUserCount.map((row) => ({ ...row, __selected: String(row.id) === selectedRoleId })),
+    roleSort
+  );
+
+  function rememberInitialPassword(user: CoreRow, initialPassword: string) {
+    const trimmedPassword = initialPassword.trim();
+    const userId = String(user.id ?? '');
+    if (!userId || !trimmedPassword || !user.passwordResetRequired) {
+      return;
+    }
+    setInitialPasswords((current) => ({
+      ...current,
+      [userId]: {
+        loginAccount: String(user.loginAccount ?? ''),
+        initialPassword: trimmedPassword,
+        copied: false
+      }
+    }));
+  }
+
+  function removeInitialPassword(userId: string) {
+    setInitialPasswords((current) => {
+      if (!current[userId]) {
+        return current;
+      }
+      const next = { ...current };
+      delete next[userId];
+      return next;
+    });
+  }
+
+  function initialPasswordFor(row?: CoreRow) {
+    if (!row?.passwordResetRequired) {
+      return undefined;
+    }
+    return initialPasswords[String(row.id ?? '')];
+  }
+
+  async function copyInitialPassword(row: CoreRow) {
+    const credential = initialPasswordFor(row);
+    if (!credential) {
+      return;
+    }
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(formatInitialPasswordCredential(credential));
+      setInitialPasswords((current) => ({
+        ...current,
+        [String(row.id)]: {
+          ...credential,
+          copied: true
+        }
+      }));
+      setMessage(`${String(row.name)} 的初始密码已复制`);
+    } catch {
+      setMessage('无法复制初始密码，请手动复制。');
+    }
+  }
+
+  useEffect(() => {
+    void Promise.all([listAccountUsers(), listAccountRoles()]).then(([usersResponse, rolesResponse]) => {
+      const loadedUsers = accountUsersToRows(usersResponse.data);
+      setUsersState(loadedUsers);
+      setInitialPasswords((current) => {
+        const visibleUserIds = new Set(loadedUsers.filter((user) => user.passwordResetRequired).map((user) => String(user.id)));
+        return Object.fromEntries(Object.entries(current).filter(([userId]) => visibleUserIds.has(userId)));
+      });
+      setRolesState(accountRolesToRows(rolesResponse.data));
+      setSelectedUserId((current) => current || (usersResponse.data[0]?.id ?? ''));
+      setSelectedRoleId((current) => current || (rolesResponse.data[0]?.id ?? ''));
+    });
+  }, []);
+
+  async function addUser() {
+    const selectedRoleForUser = rolesState.find((row) => row.role === newUserForm.role);
+    const roleCode = normalizeRoleCode(selectedRoleForUser?.code, defaultRoleCode(newUserForm.role, String(selectedRoleForUser?.id ?? '')));
+    const initialPassword = newUserForm.initialPassword.trim();
+    const input = {
+      id: nextAccountUserId(usersState, roleCode),
+      name: newUserForm.name,
+      loginAccount: newUserForm.loginAccount,
+      initialPassword,
+      role: newUserForm.role,
+      roleId: String(selectedRoleForUser?.id ?? ''),
+      status: '启用'
+    };
+    const nextUser = accountUsersToRows([(await createAccountUser(input)).data])[0];
+    if (!nextUser) {
+      return;
+    }
+    setUsersState((rows) => [nextUser, ...rows]);
+    setSelectedUserId(String(nextUser.id));
+    rememberInitialPassword(nextUser, initialPassword);
+    setNewUserForm((form) => ({ ...form, name: '新成员', loginAccount: '', initialPassword: '' }));
+    setCreateUserDrawerOpen(false);
+    setMessage(`${newUserForm.name} 已新增，并分配到 ${newUserForm.role}${initialPassword ? '，初始密码可复制' : ''}`);
+  }
+
+  function openViewUser(row: CoreRow) {
+    setSelectedUserId(String(row.id));
+    setUserDrawerMode('view');
+  }
+
+  function openEditUser(row: CoreRow) {
+    setSelectedUserId(String(row.id));
+    setUserForm({
+      name: String(row.name ?? ''),
+      loginAccount: String(row.loginAccount ?? ''),
+      role: String(row.role ?? rolesState[0]?.role ?? ''),
+      status: String(row.status ?? '启用')
+    });
+    setUserDrawerMode('edit');
+  }
+
+  async function saveUser() {
+    const selectedRoleForUser = rolesState.find((row) => row.role === userForm.role);
+    const payload: Record<string, unknown> = {
+      name: userForm.name,
+      loginAccount: userForm.loginAccount,
+      role: userForm.role,
+      roleId: String(selectedRoleForUser?.id ?? ''),
+      status: userForm.status
+    };
+    const updatedUser = accountUsersToRows([(await updateAccountUser(selectedUserId, payload)).data])[0];
+    if (updatedUser && !updatedUser.passwordResetRequired) {
+      removeInitialPassword(String(updatedUser.id));
+    }
+    setUsersState((rows) =>
+      rows.map((row) =>
+        String(row.id) === selectedUserId
+          ? updatedUser ?? {
+              ...row,
+              ...payload
+            }
+          : row
+      )
+    );
+    setUserDrawerMode(null);
+    setMessage(`${userForm.name} 的用户资料已保存`);
+  }
+
+  function openInitialPasswordReset(row: CoreRow) {
+    setInitialPasswordTarget(row);
+    setInitialPasswordDraft('');
+  }
+
+  function closeInitialPasswordReset() {
+    setInitialPasswordTarget(null);
+    setInitialPasswordDraft('');
+  }
+
+  async function saveInitialPassword() {
+    if (!initialPasswordTarget) {
+      return;
+    }
+    const initialPassword = initialPasswordDraft.trim();
+    if (!initialPassword) {
+      setMessage('请输入新的初始密码。');
+      return;
+    }
+    try {
+      const updatedUser = accountUsersToRows([
+        (await updateAccountUser(String(initialPasswordTarget.id), { initialPassword })).data
+      ])[0];
+      const nextUser = updatedUser ?? {
+        ...initialPasswordTarget,
+        passwordSet: true,
+        passwordResetRequired: true
+      };
+      rememberInitialPassword(nextUser, initialPassword);
+      setUsersState((rows) => rows.map((row) => (row.id === initialPasswordTarget.id ? nextUser : row)));
+      setSelectedUserId(String(nextUser.id));
+      closeInitialPasswordReset();
+      setMessage(`${String(nextUser.name)} 的初始密码已设置，可复制给用户。`);
+    } catch {
+      setMessage(`${String(initialPasswordTarget.name)} 的初始密码设置失败，请检查登录状态和权限。`);
+    }
+  }
+
+  async function deleteUser(row: CoreRow) {
+    const userId = String(row.id);
+    try {
+      await deleteAccountUser(userId);
+      setUsersState((rows) => rows.filter((user) => String(user.id) !== userId));
+      removeInitialPassword(userId);
+      setSelectedUserId((currentId) => {
+        if (currentId !== userId) {
+          return currentId;
+        }
+        return String(usersState.find((user) => String(user.id) !== userId)?.id ?? '');
+      });
+      setUserDeleteTarget(null);
+      setUserDrawerMode(null);
+      setMessage(`${String(row.name)} 已删除`);
+    } catch {
+      setMessage(`${String(row.name)} 删除失败，请检查登录状态和权限。`);
+    }
+  }
+
+  async function toggleUserStatus(row: CoreRow) {
+    const nextStatus = row.status === '启用' ? '停用' : '启用';
+    try {
+      const response = await updateAccountUser(String(row.id), {
+        name: row.name,
+        loginAccount: row.loginAccount,
+        role: row.role,
+        roleId: row.roleId,
+        status: nextStatus
+      });
+      const updatedUser = accountUsersToRows([response.data])[0] ?? { ...row, status: nextStatus };
+      if (!updatedUser.passwordResetRequired) {
+        removeInitialPassword(String(row.id));
+      }
+      setUsersState((rows) => rows.map((user) => (user.id === row.id ? updatedUser : user)));
+      setMessage(`${String(row.name)} 已${nextStatus}`);
+    } catch {
+      setMessage(`${String(row.name)} 状态更新失败，请检查登录状态和权限。`);
+    }
+  }
+
+  function initialPasswordCell(row: CoreRow) {
+    const credential = initialPasswordFor(row);
+    if (!credential) {
+      return <StatusBadge label={row.passwordResetRequired ? '待用户修改' : '已失效'} status={row.passwordResetRequired ? '待确认' : '停用'} size="sm" />;
+    }
+    return (
+      <div className="core-page__initial-password">
+        <code>{credential.initialPassword}</code>
+        <button className="ds-button" aria-label={`复制 ${String(row.name)} 初始密码`} onClick={() => void copyInitialPassword(row)} type="button">
+          <Copy aria-hidden="true" size={14} />
+          复制
+        </button>
+        {credential.copied ? <span className="ds-value ds-value--muted">已复制</span> : null}
+      </div>
+    );
+  }
+
+  async function addRole() {
+    const roleId = `role_${normalizeRoleCode(newRoleForm.code, defaultRoleCode(newRoleForm.role)).toLowerCase()}`;
+    const roleCode = normalizeRoleCode(newRoleForm.code, defaultRoleCode(newRoleForm.role, roleId));
+    const permissions = newRoleForm.sensitiveProfit === 'true' ? ['dashboard.view', 'profit.field.view'] : ['dashboard.view'];
+    const nextRole = {
+      id: roleId,
+      role: newRoleForm.role,
+      label: newRoleForm.role,
+      code: roleCode,
+      name: newRoleForm.role,
+      permissions: serializePermissions(permissions),
+      users: 0,
+      sensitiveProfit: newRoleForm.sensitiveProfit === 'true',
+      status: '启用'
+    };
+    try {
+      const response = await createAccountRole({ ...nextRole, permissions });
+      const createdRole = accountRolesToRows([response.data])[0] ?? nextRole;
+      setRolesState((rows) => [createdRole, ...rows]);
+      setSelectedRoleId(String(createdRole.id ?? roleId));
+      setNewUserForm((form) => ({ ...form, role: String(createdRole.role ?? newRoleForm.role) }));
+      setCreateRoleDrawerOpen(false);
+      setMessage(`${String(createdRole.role ?? newRoleForm.role)} 角色已新增，可继续在权限矩阵开放权限`);
+    } catch {
+      setMessage(`${newRoleForm.role} 角色新增失败，请检查登录状态和权限。`);
+    }
+  }
+
+  function openEditRole(row: CoreRow) {
+    setSelectedRoleId(String(row.id));
+    setRoleForm({
+      role: String(row.role ?? ''),
+      code: normalizeRoleCode(row.code, defaultRoleCode(String(row.role ?? ''), String(row.id ?? ''))),
+      sensitiveProfit: row.sensitiveProfit ? 'true' : 'false',
+      status: String(row.status ?? '启用')
+    });
+    setRoleDrawerMode('edit');
+  }
+
+  function openViewRole(row: CoreRow) {
+    setSelectedRoleId(String(row.id));
+    setRoleDrawerMode('view');
+  }
+
+  function openRolePermissions(row: CoreRow) {
+    setSelectedRoleId(String(row.id));
+    setRoleDrawerMode('permissions');
+  }
+
+  async function saveRole() {
+    const oldRole = String(selectedRole?.role ?? '');
+    const previousPermissions = permissionsForRole(selectedRole);
+    const nextPermissions =
+      roleForm.sensitiveProfit === 'true'
+        ? Array.from(new Set([...previousPermissions, 'profit.field.view']))
+        : previousPermissions.filter((permission) => permission !== 'profit.field.view');
+    const nextRole = {
+      role: roleForm.role,
+      label: roleForm.role,
+      code: normalizeRoleCode(roleForm.code, defaultRoleCode(roleForm.role, selectedRoleId)),
+      name: roleForm.role,
+      permissions: serializePermissions(nextPermissions),
+      sensitiveProfit: roleForm.sensitiveProfit === 'true',
+      status: roleForm.status
+    };
+    try {
+      const response = await updateAccountRole(selectedRoleId, { ...nextRole, permissions: nextPermissions });
+      const updatedRole = accountRolesToRows([response.data])[0] ?? nextRole;
+      setRolesState((rows) => rows.map((row) => (String(row.id) === selectedRoleId ? { ...row, ...updatedRole } : row)));
+      if (oldRole && oldRole !== roleForm.role) {
+        setUsersState((rows) => rows.map((row) => (row.role === oldRole ? { ...row, role: roleForm.role } : row)));
+      }
+      setRoleDrawerMode(null);
+      setMessage(`${roleForm.role} 的角色资料已保存`);
+    } catch {
+      setMessage(`${roleForm.role} 的角色资料保存失败，请检查登录状态和权限。`);
+    }
+  }
+
+  function toggleRolePermission(permission: string, checked: boolean) {
+    setRolesState((rows) =>
+      rows.map((row) => {
+        if (String(row.id) !== selectedRoleId) {
+          return row;
+        }
+        const permissions = new Set(permissionsForRole(row));
+        if (checked) {
+          permissions.add(permission);
+        } else {
+          permissions.delete(permission);
+        }
+        const nextPermissions = Array.from(permissions);
+        return {
+          ...row,
+          permissions: serializePermissions(nextPermissions),
+          sensitiveProfit: nextPermissions.includes('profit.field.view')
+        };
+      })
+    );
+  }
+
+  async function saveRolePermissions() {
+    if (!selectedRole) {
+      return;
+    }
+    const permissions = permissionsForRole(selectedRole);
+    const payload = {
+      role: selectedRoleName,
+      label: selectedRoleName,
+      code: normalizeRoleCode(selectedRole.code, defaultRoleCode(selectedRoleName, selectedRoleId)),
+      name: String(selectedRole.name ?? selectedRoleName),
+      permissions,
+      sensitiveProfit: permissions.includes('profit.field.view'),
+      status: String(selectedRole.status ?? '启用')
+    };
+    try {
+      const response = await updateAccountRole(selectedRoleId, payload);
+      const updatedRole = accountRolesToRows([response.data])[0];
+      if (updatedRole) {
+        setRolesState((rows) => rows.map((row) => (String(row.id) === selectedRoleId ? { ...row, ...updatedRole } : row)));
+      }
+      setRoleDrawerMode(null);
+      setMessage(`${selectedRoleName} 的权限已保存`);
+    } catch {
+      setMessage(`${selectedRoleName} 的权限保存失败，请检查登录状态和权限。`);
+    }
+  }
+
+  async function deleteRole(row: CoreRow) {
+    const roleId = String(row.id);
+    const roleName = String(row.role ?? '');
+    try {
+      await deleteAccountRole(roleId);
+      setRolesState((rows) => rows.filter((role) => String(role.id) !== roleId));
+      setUsersState((rows) => rows.map((user) => (user.role === roleName ? { ...user, role: '未分配' } : user)));
+      setSelectedRoleId((currentId) => {
+        if (currentId !== roleId) {
+          return currentId;
+        }
+        return String(rolesState.find((role) => String(role.id) !== roleId)?.id ?? '');
+      });
+      setRoleDeleteTarget(null);
+      setRoleDrawerMode(null);
+      setMessage(`${roleName} 已删除`);
+    } catch {
+      setMessage(`${roleName} 删除失败，请检查登录状态和权限。`);
+    }
+  }
+
+  return (
+    <PageFrame description="账户管理区的用户入口，后续可从这里新增、停用和分配角色。" route={route}>
+      {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
+      <Section title="账户管理总览">
+        <div className="core-page__import-summary">
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">用户数</span>
+            <strong>{usersState.length}</strong>
+            <span className="ds-value ds-value--muted">可新增、停用和分配角色。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">角色数</span>
+            <strong>{rolesState.length}</strong>
+            <span className="ds-value ds-value--muted">{rolesState.map((row) => String(row.role)).join('、')}</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">启用账户</span>
+            <strong>{usersState.filter((row) => row.status === '启用').length}</strong>
+            <span className="ds-value ds-value--muted">停用账户不会出现在业务分配中。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">权限入口</span>
+            <strong>{permissionMatrixRows.length}</strong>
+            <span className="ds-value ds-value--muted">通过权限矩阵按角色开放功能。</span>
+          </div>
+        </div>
+      </Section>
+      <Section
+        action={
+          <button className="ds-button ds-button--primary" onClick={() => setCreateUserDrawerOpen(true)} type="button">
+            新增用户
+          </button>
+        }
+        title="用户列表"
+      >
+        <DataTable<CoreRow>
+          columns={[
+            { key: 'name', title: '姓名', sortable: true },
+            { key: 'loginAccount', title: '登录账号', sortable: true, width: 220 },
+            { key: 'role', title: '角色', sortable: true },
+            {
+              key: 'passwordSet',
+              title: '密码',
+              render: (row) => <StatusBadge label={row.passwordSet ? '已设置' : '未设置'} status={row.passwordSet ? '启用' : '待确认'} size="sm" />,
+              width: 112
+            },
+            {
+              key: 'initialPassword',
+              title: '初始密码',
+              render: initialPasswordCell,
+              width: 240
+            },
+            statusColumn,
+            {
+              key: 'action',
+              title: '操作',
+              render: (row) => (
+                <div className="core-page__row-actions">
+                  <OperationButton ariaLabel="查看用户" kind="view" onClick={() => openViewUser(row)} />
+                  <OperationButton ariaLabel="编辑用户" kind="edit" onClick={() => openEditUser(row)} />
+                  <button
+                    aria-label={`设置 ${String(row.name)} 初始密码`}
+                    className="ds-button ds-operation-button"
+                    onClick={() => openInitialPasswordReset(row)}
+                    type="button"
+                  >
+                    <KeyRound aria-hidden="true" className="ds-operation-button__icon" />
+                    <span>初始密码</span>
+                  </button>
+                  <OperationButton kind={row.status === '启用' ? 'disable' : 'enable'} onClick={() => void toggleUserStatus(row)} />
+                  <OperationButton ariaLabel="删除用户" kind="delete" onClick={() => setUserDeleteTarget(row)} />
+                </div>
+              )
+            }
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无用户', description: '当前筛选条件下没有匹配的账户。' }}
+          filters={[
+            {
+              key: 'role',
+              label: '角色',
+              options: rolesState.map((row) => ({ label: String(row.role), value: String(row.role) })),
+              type: 'select'
+            },
+            {
+              key: 'status',
+              label: '状态',
+              options: [
+                { label: '启用', value: '启用' },
+                { label: '停用', value: '停用' }
+              ],
+              type: 'select'
+            }
+          ]}
+          filterValue={filters}
+          manualFiltering
+          onFilterChange={setFilters}
+          onSortChange={setUserSort}
+          quickSearch
+          rowKey="id"
+          rowStatus={statusFor}
+          rows={filteredUsers}
+          sort={userSort}
+          toolbar={{ densityToggle: true }}
+        />
+      </Section>
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: () => setCreateUserDrawerOpen(false) },
+          { key: 'create', label: '新增用户', onClick: () => void addUser(), variant: 'primary' }
+        ]}
+        onClose={() => setCreateUserDrawerOpen(false)}
+        open={createUserDrawerOpen}
+        subtitle="选择角色后，该用户会立即出现在用户列表"
+        title="新增用户"
+        width="md"
+      >
+        <div className="core-page__write-grid">
+          <label className="core-page__write-field">
+            <span>姓名</span>
+            <input className="ds-input" value={newUserForm.name} onChange={(event) => setNewUserForm((form) => ({ ...form, name: event.target.value }))} />
+          </label>
+          <label className="core-page__write-field">
+            <span>登录账号</span>
+            <input
+              className="ds-input"
+              type="text"
+              value={newUserForm.loginAccount}
+              onChange={(event) => setNewUserForm((form) => ({ ...form, loginAccount: event.target.value }))}
+            />
+          </label>
+          <label className="core-page__write-field">
+            <span>初始密码</span>
+            <input
+              className="ds-input"
+              type="password"
+              value={newUserForm.initialPassword}
+              onChange={(event) => setNewUserForm((form) => ({ ...form, initialPassword: event.target.value }))}
+            />
+          </label>
+          <label className="core-page__write-field">
+            <span>角色</span>
+            <select className="ds-select" value={newUserForm.role} onChange={(event) => setNewUserForm((form) => ({ ...form, role: event.target.value }))}>
+              {rolesState.map((row) => (
+                <option key={String(row.id)} value={String(row.role)}>
+                  {String(row.role)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'close', label: '关闭', onClick: () => setUserDrawerMode(null) },
+          { key: 'edit', label: '编辑用户', onClick: () => selectedUser && openEditUser(selectedUser), variant: 'primary' }
+        ]}
+        onClose={() => setUserDrawerMode(null)}
+        open={userDrawerMode === 'view' && Boolean(selectedUser)}
+        status={String(selectedUser?.status ?? '')}
+        subtitle={String(selectedUser?.id ?? '')}
+        title="用户详情"
+        width="md"
+      >
+        <div className="core-page__detail-grid">
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">姓名</span>
+            <strong>{String(selectedUser?.name ?? '')}</strong>
+            <span className="ds-value ds-value--muted">账户姓名。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">用户编码</span>
+            <strong>{String(selectedUser?.id ?? '')}</strong>
+            <span className="ds-value ds-value--muted">用于业务负责人、权限和审计关联。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">登录账号</span>
+            <strong>{String(selectedUser?.loginAccount ?? '') || '未设置'}</strong>
+            <span className="ds-value ds-value--muted">用于系统登录和账号管理。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">密码</span>
+            <strong>{selectedUser?.passwordSet ? '已设置' : '未设置'}</strong>
+            <span className="ds-value ds-value--muted">{selectedUser?.passwordResetRequired ? '初始密码待用户修改。' : '用户已设置个人密码。'}</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">初始密码</span>
+            {selectedUser ? initialPasswordCell(selectedUser) : <strong>不可查看</strong>}
+            <span className="ds-value ds-value--muted">仅显示本次创建或重置的初始密码。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">角色</span>
+            <strong>{String(selectedUser?.role ?? '')}</strong>
+            <span className="ds-value ds-value--muted">角色决定页面、字段和导出权限。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">状态</span>
+            <strong>{String(selectedUser?.status ?? '')}</strong>
+            <span className="ds-value ds-value--muted">停用账户不会出现在业务分配中。</span>
+          </div>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: () => setUserDrawerMode(null) },
+          { key: 'save', label: '保存用户', onClick: () => void saveUser(), variant: 'primary' }
+        ]}
+        onClose={() => setUserDrawerMode(null)}
+        open={userDrawerMode === 'edit'}
+        subtitle={String(selectedUser?.id ?? '')}
+        title="编辑用户"
+        width="md"
+      >
+        <div className="core-page__write-grid">
+          <label className="core-page__write-field">
+            <span>姓名</span>
+            <input className="ds-input" value={userForm.name} onChange={(event) => setUserForm((form) => ({ ...form, name: event.target.value }))} />
+          </label>
+          <label className="core-page__write-field">
+            <span>登录账号</span>
+            <input
+              className="ds-input"
+              type="text"
+              value={userForm.loginAccount}
+              onChange={(event) => setUserForm((form) => ({ ...form, loginAccount: event.target.value }))}
+            />
+          </label>
+          <label className="core-page__write-field">
+            <span>角色</span>
+            <select className="ds-select" value={userForm.role} onChange={(event) => setUserForm((form) => ({ ...form, role: event.target.value }))}>
+              {rolesState.map((row) => (
+                <option key={String(row.id)} value={String(row.role)}>
+                  {String(row.role)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="core-page__write-field">
+            <span>状态</span>
+            <select className="ds-select" value={userForm.status} onChange={(event) => setUserForm((form) => ({ ...form, status: event.target.value }))}>
+              <option value="启用">启用</option>
+              <option value="停用">停用</option>
+            </select>
+          </label>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: closeInitialPasswordReset },
+          { key: 'save', label: '保存初始密码', onClick: () => void saveInitialPassword(), variant: 'primary' }
+        ]}
+        onClose={closeInitialPasswordReset}
+        open={Boolean(initialPasswordTarget)}
+        subtitle={initialPasswordTarget ? `${String(initialPasswordTarget.name)} / ${String(initialPasswordTarget.loginAccount ?? '')}` : undefined}
+        title="设置初始密码"
+        width="md"
+      >
+        <div className="core-page__write-grid">
+          <label className="core-page__write-field core-page__write-field--wide">
+            <span>新的初始密码</span>
+            <input
+              className="ds-input"
+              onChange={(event) => setInitialPasswordDraft(event.target.value)}
+              type="password"
+              value={initialPasswordDraft}
+            />
+          </label>
+          <div className="core-page__template-card core-page__write-field--wide">
+            <span className="ds-value ds-value--muted">使用规则</span>
+            <strong>仅用于用户下一次登录</strong>
+            <span className="ds-value ds-value--muted">用户用初始密码登录后，需要在自己的账号里改成个人密码；改完后初始密码失效。</span>
+          </div>
+        </div>
+      </DetailDrawer>
+      <Section
+        action={
+          <button className="ds-button" onClick={() => setCreateRoleDrawerOpen(true)} type="button">
+            新增角色
+          </button>
+        }
+        title="角色列表"
+      >
+        <DataTable<CoreRow>
+          columns={[
+            { key: 'role', title: '角色', sortable: true },
+            { key: 'code', title: '角色编码', sortable: true, width: 120 },
+            { key: 'users', title: '用户数', sortable: true, type: 'quantity' },
+            { key: 'sensitiveProfit', title: '利润敏感字段', render: (row) => boolBadge(row.sensitiveProfit) },
+            statusColumn,
+            {
+              key: 'action',
+              title: '操作',
+              render: (row) => (
+                <div className="core-page__row-actions">
+                  <OperationButton
+                    ariaLabel="查看角色"
+                    kind="view"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openViewRole(row);
+                    }}
+                  />
+                  <button
+                    className="ds-button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openRolePermissions(row);
+                    }}
+                    type="button"
+                  >
+                    权限配置
+                  </button>
+                  <OperationButton
+                    ariaLabel="编辑角色"
+                    kind="edit"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openEditRole(row);
+                    }}
+                  />
+                  <OperationButton
+                    ariaLabel="删除角色"
+                    kind="delete"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setRoleDeleteTarget(row);
+                    }}
+                  />
+                </div>
+              )
+            }
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无角色', description: '当前没有可管理的角色。' }}
+          onRowClick={openViewRole}
+          onSortChange={setRoleSort}
+          rowKey="id"
+          rowStatus={statusFor}
+          rows={selectableRoleRows}
+          sort={roleSort}
+          toolbar={{ densityToggle: true }}
+        />
+      </Section>
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: () => setCreateRoleDrawerOpen(false) },
+          { key: 'create', label: '新增角色', onClick: () => void addRole(), variant: 'primary' }
+        ]}
+        onClose={() => setCreateRoleDrawerOpen(false)}
+        open={createRoleDrawerOpen}
+        subtitle="角色创建后，再到权限矩阵开放具体功能"
+        title="新增角色"
+        width="md"
+      >
+        <div className="core-page__write-grid">
+          <label className="core-page__write-field">
+            <span>角色名称</span>
+            <input
+              className="ds-input"
+              value={newRoleForm.role}
+              onChange={(event) =>
+                setNewRoleForm((form) => {
+                  const previousDefaultCode = defaultRoleCode(form.role);
+                  const nextDefaultCode = defaultRoleCode(event.target.value);
+                  return {
+                    ...form,
+                    role: event.target.value,
+                    code: !form.code || form.code === previousDefaultCode || form.code === 'ROLE' ? nextDefaultCode : form.code
+                  };
+                })
+              }
+            />
+          </label>
+          <label className="core-page__write-field">
+            <span>角色编码</span>
+            <input className="ds-input" value={newRoleForm.code} onChange={(event) => setNewRoleForm((form) => ({ ...form, code: normalizeRoleCode(event.target.value) }))} />
+          </label>
+          <label className="core-page__write-field">
+            <span>利润敏感字段</span>
+            <select className="ds-select" value={newRoleForm.sensitiveProfit} onChange={(event) => setNewRoleForm((form) => ({ ...form, sensitiveProfit: event.target.value }))}>
+              <option value="false">隐藏</option>
+              <option value="true">允许</option>
+            </select>
+          </label>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: () => setRoleDrawerMode(null) },
+          { key: 'save', label: '保存角色', onClick: () => void saveRole(), variant: 'primary' }
+        ]}
+        onClose={() => setRoleDrawerMode(null)}
+        open={roleDrawerMode === 'edit'}
+        subtitle={String(selectedRole?.id ?? '')}
+        title="编辑角色"
+        width="md"
+      >
+        <div className="core-page__write-grid">
+          <label className="core-page__write-field">
+            <span>角色名称</span>
+            <input className="ds-input" value={roleForm.role} onChange={(event) => setRoleForm((form) => ({ ...form, role: event.target.value }))} />
+          </label>
+          <label className="core-page__write-field">
+            <span>角色编码</span>
+            <input className="ds-input" value={roleForm.code} onChange={(event) => setRoleForm((form) => ({ ...form, code: normalizeRoleCode(event.target.value) }))} />
+          </label>
+          <label className="core-page__write-field">
+            <span>利润敏感字段</span>
+            <select className="ds-select" value={roleForm.sensitiveProfit} onChange={(event) => setRoleForm((form) => ({ ...form, sensitiveProfit: event.target.value }))}>
+              <option value="false">隐藏</option>
+              <option value="true">允许</option>
+            </select>
+          </label>
+          <label className="core-page__write-field">
+            <span>状态</span>
+            <select className="ds-select" value={roleForm.status} onChange={(event) => setRoleForm((form) => ({ ...form, status: event.target.value }))}>
+              <option value="启用">启用</option>
+              <option value="停用">停用</option>
+            </select>
+          </label>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'close', label: '关闭', onClick: () => setRoleDrawerMode(null) },
+          { key: 'permissions', label: '权限配置', onClick: () => setRoleDrawerMode('permissions') },
+          { key: 'edit', label: '编辑角色', onClick: () => selectedRole && openEditRole(selectedRole), variant: 'primary' }
+        ]}
+        onClose={() => setRoleDrawerMode(null)}
+        open={roleDrawerMode === 'view' && Boolean(selectedRole)}
+        status={String(selectedRole?.status ?? '')}
+        subtitle={String(selectedRole?.id ?? '')}
+        title="角色详情"
+        width="lg"
+      >
+        <div className="core-page__role-detail">
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">角色</span>
+            <strong>{selectedRoleName}</strong>
+            <span className="ds-value ds-value--muted">角色用于控制页面、字段、导出和系统管理权限。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">角色编码</span>
+            <strong>{normalizeRoleCode(selectedRole?.code, defaultRoleCode(selectedRoleName, String(selectedRole?.id ?? '')))}</strong>
+            <span className="ds-value ds-value--muted">用于账号自动编码和业务识别。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">当前用户</span>
+            <strong>{selectedRoleUsers.length}</strong>
+            <span className="ds-value ds-value--muted">{selectedRoleUsers.map((row) => String(row.name)).join('、') || '暂无用户'}</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">开放权限</span>
+            <strong>{selectedRolePermissions.length}</strong>
+            <span className="ds-value ds-value--muted">{selectedRolePermissions.join('、') || '暂无权限'}</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">敏感字段</span>
+            <strong>{selectedRole?.sensitiveProfit ? '允许' : '隐藏'}</strong>
+            <span className="ds-value ds-value--muted">利润、成本等字段跟随角色权限控制。</span>
+          </div>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: () => setRoleDrawerMode(null) },
+          { key: 'save', label: '保存权限', onClick: () => void saveRolePermissions(), variant: 'primary' }
+        ]}
+        onClose={() => setRoleDrawerMode(null)}
+        open={roleDrawerMode === 'permissions' && Boolean(selectedRole)}
+        subtitle={selectedRoleName}
+        title="权限配置"
+        width="lg"
+      >
+        <RolePermissionMatrixTable role={selectedRole} roleName={selectedRoleName} onToggle={toggleRolePermission} />
+      </DetailDrawer>
+      <ConfirmDialog
+        confirmText="删除用户"
+        description={`删除后 ${String(userDeleteTarget?.name ?? '')} 将从账户目录移除，并不再出现在业务负责人下拉选项中。`}
+        onCancel={() => setUserDeleteTarget(null)}
+        onConfirm={() => {
+          if (userDeleteTarget) {
+            void deleteUser(userDeleteTarget);
+          }
+        }}
+        open={Boolean(userDeleteTarget)}
+        risk="danger"
+        title="删除用户"
+      />
+      <ConfirmDialog
+        confirmText="删除角色"
+        description={`删除后 ${String(roleDeleteTarget?.role ?? '')} 将从角色列表移除，已关联用户会标记为未分配。`}
+        onCancel={() => setRoleDeleteTarget(null)}
+        onConfirm={() => {
+          if (roleDeleteTarget) {
+            void deleteRole(roleDeleteTarget);
+          }
+        }}
+        open={Boolean(roleDeleteTarget)}
+        risk="danger"
+        title="删除角色"
+      />
+    </PageFrame>
+  );
+}
+
+export function PermissionMatrixPage({ route }: { route: RouteDefinition }) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [sort, setSort] = useState<SortState>({ field: 'permission', direction: 'asc' });
+  const [matrixRows, setMatrixRows] = useState<CoreRow[]>(permissionMatrixRows);
+  const enabledCells = countEnabledPermissionCells(matrixRows);
+  const visibleMatrixRows = sortedRows(
+    matrixRows.filter((row) => {
+      const keyword = String(filters.keyword ?? '').trim();
+      const role = String(filters.role ?? '');
+      const availability = String(filters.availability ?? '');
+      const roleAllowed = role ? Boolean(row[role]) : false;
+      return (
+        (!keyword || String(row.permission).includes(keyword) || String(row.status).includes(keyword)) &&
+        (!role || !availability || (availability === 'open' ? roleAllowed : !roleAllowed))
+      );
+    }),
+    sort
+  );
+  return (
+    <PageFrame description="用勾选矩阵管理不同角色可访问的页面、字段、导出和系统权限。" route={route}>
+      {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
+      <Section title="权限配置总览">
+        <div className="core-page__import-summary">
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">权限项</span>
+            <strong>{matrixRows.length}</strong>
+            <span className="ds-value ds-value--muted">页面、字段、导出和系统权限。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">角色列</span>
+            <strong>3</strong>
+            <span className="ds-value ds-value--muted">财务、销售助理、系统管理员。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">已开放授权</span>
+            <strong>{enabledCells}</strong>
+            <span className="ds-value ds-value--muted">勾选后点击保存权限生效。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">敏感权限</span>
+            <strong>{matrixRows.filter((row) => String(row.permission).includes('field')).length}</strong>
+            <span className="ds-value ds-value--muted">字段权限优先按角色控制。</span>
+          </div>
+        </div>
+      </Section>
+      <Section
+        action={
+          <button className="ds-button ds-button--primary" onClick={() => setMessage(`权限矩阵已暂存：当前开放 ${enabledCells} 个授权`)} type="button">
+            保存权限
+          </button>
+        }
+        title="权限矩阵"
+      >
+        <PermissionMatrixTable filters={filters} rows={visibleMatrixRows} sort={sort} onFilterChange={setFilters} onRowsChange={setMatrixRows} onSortChange={setSort} />
+      </Section>
+    </PageFrame>
+  );
+}
+
+type ShopFormState = {
+  shopCode: string;
+  channel: string;
+  platform: string;
+  shop: string;
+  owner: string;
+  skuMappings: string;
+  frontStoreUrl: string;
+  importTemplate: string;
+  salesReportScope: string;
+  settlementEntity: string;
+  status: string;
+};
+
+type ShopEditSection = 'profile' | 'frontStore' | 'sync';
+
+const shopEditSections: Array<{ key: ShopEditSection; label: string; meta: string; hint: string }> = [
+  { key: 'profile', label: '基础资料', meta: '编码 / 名称', hint: '店铺唯一编码和展示名称' },
+  { key: 'frontStore', label: '前台归属', meta: '渠道 / 链接', hint: '与产品前台渠道数据同源' },
+  { key: 'sync', label: '同步规则', meta: '导入 / 报表', hint: '销售导入、结算和映射口径' }
+];
+
+const emptyShopForm: ShopFormState = {
+  shopCode: '',
+  channel: '',
+  platform: '',
+  shop: '',
+  owner: '',
+  skuMappings: '0',
+  frontStoreUrl: '',
+  importTemplate: '',
+  salesReportScope: '',
+  settlementEntity: '',
+  status: '启用'
+};
+
+function normalizePlatformShopRow(row: CoreRow | PlatformShopRecord): CoreRow {
+  const shopCode = String(row.shopCode ?? row.id ?? '');
+  return {
+    ...row,
+    id: shopCode,
+    shopCode,
+    channel: String(row.channel ?? ''),
+    platform: String(row.platform ?? ''),
+    shop: String(row.shop ?? ''),
+    owner: String(row.owner ?? ''),
+    skuMappings: Number(row.skuMappings ?? 0),
+    frontStoreUrl: String(row.frontStoreUrl ?? ''),
+    importTemplate: String(row.importTemplate ?? ''),
+    salesReportScope: String(row.salesReportScope ?? ''),
+    settlementEntity: String(row.settlementEntity ?? ''),
+    status: String(row.status ?? '启用')
+  };
+}
+
+function shopFormFromRow(row: CoreRow | undefined, defaultOwner: string): ShopFormState {
+  return {
+    shopCode: String(row?.shopCode ?? row?.id ?? ''),
+    channel: String(row?.channel ?? ''),
+    platform: String(row?.platform ?? ''),
+    shop: String(row?.shop ?? ''),
+    owner: String(row?.owner ?? defaultOwner),
+    skuMappings: String(row?.skuMappings ?? 0),
+    frontStoreUrl: String(row?.frontStoreUrl ?? ''),
+    importTemplate: String(row?.importTemplate ?? ''),
+    salesReportScope: String(row?.salesReportScope ?? ''),
+    settlementEntity: String(row?.settlementEntity ?? ''),
+    status: String(row?.status ?? '启用')
+  };
+}
+
+function parseShopSkuMappings(value: string) {
+  const normalized = value.trim();
+  if (!normalized) {
+    return null;
+  }
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function shopFormInput(form: ShopFormState) {
+  return {
+    ...form,
+    shopCode: form.shopCode.trim().toUpperCase(),
+    skuMappings: parseShopSkuMappings(form.skuMappings)
+  };
+}
+
+function ShopEditorContent({
+  mode,
+  section,
+  form,
+  rows,
+  selectedShopId,
+  ownerOptions,
+  defaultOwner,
+  onSectionChange,
+  onFormChange,
+  onSelectShop,
+  onSave,
+  onCancelEdit
+}: {
+  mode: 'create' | 'edit';
+  section: ShopEditSection;
+  form: ShopFormState;
+  rows: CoreRow[];
+  selectedShopId?: string;
+  ownerOptions: ReturnType<typeof filterOwnerOptionsByRole>;
+  defaultOwner: string;
+  onSectionChange: (section: ShopEditSection) => void;
+  onFormChange: (updater: (form: ShopFormState) => ShopFormState) => void;
+  onSelectShop?: (row: CoreRow) => void;
+  onSave: () => void;
+  onCancelEdit: () => void;
+}) {
+  const selectedSection = shopEditSections.find((item) => item.key === section) ?? shopEditSections[0];
+  const directoryRows = rows.map((row) => ({ ...row, __selected: String(row.id) === selectedShopId }));
+  return (
+    <div className="core-page__management-editor">
+      <nav aria-label="店铺资料类型" className="core-page__catalog-nav">
+        {shopEditSections.map((item) => {
+          const selected = item.key === section;
+          return (
+            <button
+              aria-label={item.label}
+              aria-pressed={selected}
+              className="core-page__catalog-nav-item"
+              data-selected={selected || undefined}
+              key={item.key}
+              onClick={() => onSectionChange(item.key)}
+              type="button"
+            >
+              <span className="core-page__catalog-nav-label">{item.label}</span>
+              <span className="core-page__catalog-nav-meta">{item.meta}</span>
+              <span className="core-page__catalog-nav-hint">{item.hint}</span>
+            </button>
+          );
+        })}
+      </nav>
+      <div className="core-page__catalog-workspace">
+        <section aria-label={`${selectedSection.label}编辑区`} className="core-page__catalog-editor">
+          <div className="core-page__catalog-editor-header">
+            <div>
+              <strong>{mode === 'edit' ? '编辑店铺档案' : '新增店铺档案'}</strong>
+              <span>保存编码会同步渠道报价、销售导入和店铺目录引用。</span>
+            </div>
+            <span className="ds-chip">{mode === 'edit' ? '编辑中' : '新增'}</span>
+          </div>
+          {section === 'profile' ? (
+            <div className="core-page__catalog-form">
+              <label className="core-page__write-field">
+                <span>店铺编码</span>
+                <input className="ds-input" value={form.shopCode} onChange={(event) => onFormChange((current) => ({ ...current, shopCode: event.target.value.toUpperCase() }))} />
+              </label>
+              <label className="core-page__write-field">
+                <span>店铺名称</span>
+                <input className="ds-input" value={form.shop} onChange={(event) => onFormChange((current) => ({ ...current, shop: event.target.value }))} />
+              </label>
+              <label className="core-page__write-field">
+                <span>负责人</span>
+                <select className="ds-select" value={form.owner || defaultOwner} onChange={(event) => onFormChange((current) => ({ ...current, owner: event.target.value }))}>
+                  {ownerOptions.map((option) => (
+                    <option key={option.id} value={option.label}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="core-page__write-field">
+                <span>状态</span>
+                <select className="ds-select" value={form.status} onChange={(event) => onFormChange((current) => ({ ...current, status: event.target.value }))}>
+                  <option value="启用">启用</option>
+                  <option value="停用">停用</option>
+                </select>
+              </label>
+            </div>
+          ) : null}
+          {section === 'frontStore' ? (
+            <div className="core-page__catalog-form">
+              <label className="core-page__write-field">
+                <span>平台</span>
+                <input className="ds-input" value={form.platform} onChange={(event) => onFormChange((current) => ({ ...current, platform: event.target.value }))} />
+              </label>
+              <label className="core-page__write-field">
+                <span>渠道 Key</span>
+                <input className="ds-input" value={form.channel} onChange={(event) => onFormChange((current) => ({ ...current, channel: event.target.value }))} />
+              </label>
+              <label className="core-page__write-field core-page__write-field--wide">
+                <span>前台店铺链接</span>
+                <input className="ds-input" value={form.frontStoreUrl} onChange={(event) => onFormChange((current) => ({ ...current, frontStoreUrl: event.target.value }))} />
+              </label>
+            </div>
+          ) : null}
+          {section === 'sync' ? (
+            <div className="core-page__catalog-form">
+              <label className="core-page__write-field">
+                <span>SKU 映射数</span>
+                <input className="ds-input" inputMode="numeric" value={form.skuMappings} onChange={(event) => onFormChange((current) => ({ ...current, skuMappings: event.target.value }))} />
+              </label>
+              <label className="core-page__write-field">
+                <span>导入模板</span>
+                <input className="ds-input" value={form.importTemplate} onChange={(event) => onFormChange((current) => ({ ...current, importTemplate: event.target.value }))} />
+              </label>
+              <label className="core-page__write-field">
+                <span>报表口径</span>
+                <input className="ds-input" value={form.salesReportScope} onChange={(event) => onFormChange((current) => ({ ...current, salesReportScope: event.target.value }))} />
+              </label>
+              <label className="core-page__write-field">
+                <span>结算主体</span>
+                <input className="ds-input" value={form.settlementEntity} onChange={(event) => onFormChange((current) => ({ ...current, settlementEntity: event.target.value }))} />
+              </label>
+            </div>
+          ) : null}
+          <div className="core-page__catalog-actions">
+            <button className="ds-button ds-button--primary" onClick={onSave} type="button">
+              保存店铺档案
+            </button>
+            {mode === 'edit' ? (
+              <button className="ds-button" onClick={onCancelEdit} type="button">
+                取消编辑
+              </button>
+            ) : null}
+          </div>
+        </section>
+        <section aria-label="店铺目录列表" className="core-page__catalog-list">
+          <div className="core-page__catalog-list-header">
+            <div>
+              <strong>店铺目录</strong>
+              <span>{rows.length} 条记录，编码变更后会同步前台引用。</span>
+            </div>
+          </div>
+          <DataTable<CoreRow>
+            columns={[
+              { key: 'shopCode', title: '店铺编码', width: 164 },
+              { key: 'platform', title: '平台', width: 112 },
+              { key: 'shop', title: '店铺', width: 180 },
+              { key: 'status', title: '状态', type: 'status', width: 96 }
+            ]}
+            density="compact"
+            emptyState={{ title: '暂无店铺目录', description: '新增店铺后会进入同一套前台渠道数据源。' }}
+            onRowClick={mode === 'edit' ? onSelectShop : undefined}
+            rowKey="id"
+            rows={directoryRows}
+            toolbar={{ densityToggle: true }}
+          />
+        </section>
+      </div>
+    </div>
+  );
+}
+
+export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [trafficMessage, setTrafficMessage] = useState<string | null>(null);
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [trafficSort, setTrafficSort] = useState<SortState>({ field: 'month', direction: 'desc' });
+  const [shopSort, setShopSort] = useState<SortState>({ field: 'platform', direction: 'asc' });
+  const [brandSort, setBrandSort] = useState<SortState>({ field: 'brand', direction: 'asc' });
+  const [shopsState, setShopsState] = useState<CoreRow[]>(() => platformShopRows.map(normalizePlatformShopRow));
+  const [brandsState] = useState<CoreRow[]>(brandRows);
+  const [selectedShopId, setSelectedShopId] = useState(String(platformShopRows[0]?.id ?? ''));
+  const [selectedBrandId, setSelectedBrandId] = useState(String(brandRows[0]?.id ?? ''));
+  const [shopDrawerMode, setShopDrawerMode] = useState<'create' | 'view' | 'edit' | null>(null);
+  const [brandDrawerMode, setBrandDrawerMode] = useState<'create' | 'view' | 'edit' | null>(null);
+  const [shopEditSection, setShopEditSection] = useState<ShopEditSection>('profile');
+  const [shopDeleteTarget, setShopDeleteTarget] = useState<CoreRow | null>(null);
+  const [brandDeleteTarget, setBrandDeleteTarget] = useState<CoreRow | null>(null);
+  const [newShopForm, setNewShopForm] = useState<ShopFormState>(emptyShopForm);
+  const [newBrandForm, setNewBrandForm] = useState({ brand: '', owner: '', defaultCurrency: 'CNY' });
+  const [shopOwnerOptions, setShopOwnerOptions] = useState<ReturnType<typeof filterOwnerOptionsByRole>>([]);
+  const [trafficRows, setTrafficRows] = useState<CoreRow[]>([]);
+  const defaultShopOwner = shopOwnerOptions[0]?.label ?? '';
+  const filteredShops = shopsState.filter((row) => {
+    const keyword = String(filters.keyword ?? '').trim();
+    const platform = String(filters.platform ?? '');
+    const status = String(filters.status ?? '');
+    return (
+      (!keyword || String(row.shopCode).includes(keyword) || String(row.id).includes(keyword) || String(row.shop).includes(keyword) || String(row.owner).includes(keyword)) &&
+      (!platform || row.platform === platform) &&
+      (!status || row.status === status)
+    );
+  });
+  const filteredBrands = brandsState.filter((row) => {
+    const keyword = String(filters.keyword ?? '').trim();
+    const status = String(filters.status ?? '');
+    return (!keyword || String(row.brand).includes(keyword) || String(row.owner).includes(keyword)) && (!status || row.status === status);
+  });
+  const selectedShop = shopsState.find((row) => String(row.id) === selectedShopId) ?? shopsState[0];
+  const selectedBrand = brandsState.find((row) => String(row.id) === selectedBrandId) ?? brandsState[0];
+  const canManageShops = usePermission('platformShop.manage');
+  const selectableShops: CoreRow[] = sortedRows(
+    filteredShops.map((row) => ({ ...row, __selected: String(row.id) === selectedShopId })),
+    shopSort
+  );
+  const selectableBrands: CoreRow[] = sortedRows(
+    filteredBrands.map((row) => ({ ...row, __selected: String(row.id) === selectedBrandId })),
+    brandSort
+  );
+
+  const applyPlatformShopRows = useCallback((rows: Array<CoreRow | PlatformShopRecord>, preferredShopId?: string) => {
+    const normalizedRows = rows.map(normalizePlatformShopRow);
+    setShopsState(normalizedRows);
+    setSelectedShopId((currentId) => {
+      const requestedId = preferredShopId || currentId;
+      return normalizedRows.some((row) => String(row.id) === requestedId) ? requestedId : String(normalizedRows[0]?.id ?? '');
+    });
+    return normalizedRows;
+  }, []);
+
+  const refreshPlatformShops = useCallback(async (preferredShopId?: string) => {
+    const response = await listPlatformShops();
+    return applyPlatformShopRows(response.data, preferredShopId);
+  }, [applyPlatformShopRows]);
+
+  useEffect(() => {
+    let isMounted = true;
+    void listPlatformShops()
+      .then((response) => {
+        if (!isMounted) {
+          return;
+        }
+        applyPlatformShopRows(response.data);
+      })
+      .catch(() => undefined);
+    return () => {
+      isMounted = false;
+    };
+  }, [applyPlatformShopRows]);
+
+  useEffect(() => {
+    let isMounted = true;
+    void listAccountUsers()
+      .then((response) => {
+        if (!isMounted) {
+          return;
+        }
+        const ecommerceOwners = filterOwnerOptionsByRole(response.data, '电商经理');
+        if (ecommerceOwners.length > 0) {
+          setShopOwnerOptions(ecommerceOwners);
+          setShopsState((rows) => rows.map((row) => (row.owner ? row : { ...row, owner: ecommerceOwners[0]?.label ?? '' })));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  function addShop() {
+    const input = shopFormInput(newShopForm);
+    if (input.skuMappings === null) {
+      setMessage('SKU 映射数必须是有效数字，空字段不会按 0 保存');
+      return;
+    }
+    setShopDrawerMode(null);
+    setMessage('新增店铺平台暂未接入后端，未保存任何变更。');
+  }
+
+  function openCreateShopDrawer() {
+    setShopEditSection('profile');
+    setNewShopForm({ ...emptyShopForm, owner: defaultShopOwner });
+    setShopDrawerMode('create');
+  }
+
+  function openViewShopDrawer(row: CoreRow) {
+    setSelectedShopId(String(row.id));
+    setShopDrawerMode('view');
+  }
+
+  function openEditShopDrawer(row: CoreRow) {
+    setSelectedShopId(String(row.id));
+    setShopEditSection('profile');
+    setNewShopForm(shopFormFromRow(row, defaultShopOwner));
+    setShopDrawerMode('edit');
+  }
+
+  function selectShopInEditor(row: CoreRow) {
+    setSelectedShopId(String(row.id));
+    setNewShopForm(shopFormFromRow(row, defaultShopOwner));
+  }
+
+  async function saveShop() {
+    const input = shopFormInput({ ...newShopForm, owner: newShopForm.owner || defaultShopOwner });
+    if (input.skuMappings === null) {
+      setMessage('SKU 映射数必须是有效数字，空字段不会按 0 保存');
+      return;
+    }
+    if (shopDrawerMode === 'edit') {
+      try {
+        const response = await updatePlatformShop(selectedShopId, input);
+        await refreshPlatformShops(response.data.id);
+        setShopDrawerMode(null);
+        setMessage(`${input.shop} 的店铺资料已保存，相关前台引用会同步更新`);
+      } catch {
+        setMessage(`${input.shop} 的店铺资料保存失败，请检查登录状态和权限`);
+      }
+      return;
+    }
+    setShopDrawerMode(null);
+    setMessage('新增店铺平台暂未接入后端，未保存任何变更。');
+  }
+
+  function deleteShop(row: CoreRow) {
+    setShopDeleteTarget(null);
+    setShopDrawerMode(null);
+    setMessage(`删除店铺 ${String(row.shop)} 暂未接入后端，未保存任何变更。`);
+  }
+
+  function toggleShopStatus(row: CoreRow) {
+    setMessage(`启停店铺 ${String(row.shop)} 暂未接入后端，未保存任何变更。`);
+  }
+
+  function addBrand() {
+    setBrandDrawerMode(null);
+    setMessage('新增品牌暂未接入后端，未保存任何变更。');
+  }
+
+  function openCreateBrandDrawer() {
+    setNewBrandForm({ brand: '', owner: '', defaultCurrency: 'CNY' });
+    setBrandDrawerMode('create');
+  }
+
+  function openViewBrandDrawer(row: CoreRow) {
+    setSelectedBrandId(String(row.id));
+    setBrandDrawerMode('view');
+  }
+
+  function openEditBrandDrawer(row: CoreRow) {
+    setSelectedBrandId(String(row.id));
+    setNewBrandForm({
+      brand: String(row.brand ?? ''),
+      owner: String(row.owner ?? ''),
+      defaultCurrency: String(row.defaultCurrency ?? 'CNY')
+    });
+    setBrandDrawerMode('edit');
+  }
+
+  function saveBrand() {
+    setBrandDrawerMode(null);
+    setMessage('品牌资料保存暂未接入后端，未保存任何变更。');
+  }
+
+  function deleteBrand(row: CoreRow) {
+    setBrandDeleteTarget(null);
+    setBrandDrawerMode(null);
+    setMessage(`删除品牌 ${String(row.brand)} 暂未接入后端，未保存任何变更。`);
+  }
+
+  function toggleBrandStatus(row: CoreRow) {
+    setMessage(`启停品牌 ${String(row.brand)} 暂未接入后端，未保存任何变更。`);
+  }
+
+  function importTrafficData() {
+    const nextTraffic = {
+      id: 'TRAFFIC-DY-2026-06',
+      month: '2026-06',
+      platform: '',
+      shop: '',
+      influencer: '',
+      spend: 0,
+      orders: 0,
+      status: '校验通过'
+    };
+    setTrafficRows((rows) => [nextTraffic, ...rows.filter((row) => row.id !== nextTraffic.id)]);
+    setTrafficMessage('投流数据已导入。');
+  }
+
+  return (
+    <PageFrame description="统一管理各平台店铺、SKU 映射、销售报表归属和投流数据导入。" route={route}>
+      {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
+      {trafficMessage ? <span className="ds-value ds-value--muted">{trafficMessage}</span> : null}
+      <Section title="平台店铺总览">
+        <div className="core-page__import-summary">
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">接入平台</span>
+            <strong>{new Set(shopsState.map((row) => String(row.platform))).size}</strong>
+            <span className="ds-value ds-value--muted">{Array.from(new Set(shopsState.map((row) => String(row.platform)))).join('、')}</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">店铺</span>
+            <strong>{shopsState.length}</strong>
+            <span className="ds-value ds-value--muted">用于销售导入和渠道报价归属。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">SKU 映射</span>
+            <strong>{shopsState.reduce((sum, row) => sum + Number(row.skuMappings ?? 0), 0)}</strong>
+            <span className="ds-value ds-value--muted">平台编码对齐系统 SKU。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">品牌产品</span>
+            <strong>{brandsState.reduce((sum, row) => sum + Number(row.products ?? 0), 0)}</strong>
+            <span className="ds-value ds-value--muted">{brandsState.map((row) => String(row.brand)).join('、')}</span>
+          </div>
+        </div>
+      </Section>
+      <Section
+        action={canManageShops ? <button className="ds-button ds-button--primary" onClick={openCreateShopDrawer} type="button">新增店铺平台</button> : undefined}
+        title="店铺列表"
+      >
+        <DataTable<CoreRow>
+          columns={[
+            { key: 'shop', title: '店铺', sortable: true, width: 180 },
+            { key: 'platform', title: '平台', sortable: true, width: 132 },
+            { key: 'shopCode', title: '编码', sortable: true, width: 164 },
+            { key: 'owner', title: '负责人', sortable: true },
+            { key: 'skuMappings', title: 'SKU 映射数', sortable: true, type: 'quantity' },
+            statusColumn,
+            {
+              key: 'action',
+              title: '操作',
+              render: (row) => (
+                <div className="core-page__row-actions">
+                  <OperationButton
+                    ariaLabel="查看店铺"
+                    kind="view"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openViewShopDrawer(row);
+                    }}
+                  />
+                  {canManageShops ? (
+                    <>
+                      <OperationButton ariaLabel="编辑店铺" kind="edit" onClick={(event) => { event.stopPropagation(); openEditShopDrawer(row); }} />
+                      <OperationButton kind={row.status === '启用' ? 'disable' : 'enable'} onClick={(event) => { event.stopPropagation(); toggleShopStatus(row); }} />
+                      <OperationButton ariaLabel="删除店铺" kind="delete" onClick={(event) => { event.stopPropagation(); setShopDeleteTarget(row); }} />
+                    </>
+                  ) : null}
+                </div>
+              )
+            }
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无店铺平台', description: '当前筛选条件下没有匹配的店铺平台。' }}
+          filters={[
+            {
+              key: 'platform',
+              label: '平台',
+              options: Array.from(new Set(shopsState.map((shop) => String(shop.platform)))).map((platform) => ({ label: platform, value: platform })),
+              type: 'select'
+            },
+            {
+              key: 'status',
+              label: '状态',
+              options: [
+                { label: '启用', value: '启用' },
+                { label: '停用', value: '停用' }
+              ],
+              type: 'select'
+            }
+          ]}
+          filterValue={filters}
+          manualFiltering
+          onFilterChange={setFilters}
+          onRowClick={(row) => setSelectedShopId(String(row.id))}
+          onSortChange={setShopSort}
+          quickSearch
+          rowKey="id"
+          rowStatus={statusFor}
+          rows={selectableShops}
+          sort={shopSort}
+          toolbar={{ densityToggle: true }}
+        />
+      </Section>
+      <Section
+        action={<button className="ds-button ds-button--primary" onClick={importTrafficData} type="button">导入投流数据</button>}
+        title="投流数据导入"
+      >
+        <DataTable<CoreRow>
+          columns={[
+            { key: 'month', title: '月份', sortable: true },
+            { key: 'platform', title: '平台', sortable: true },
+            { key: 'shop', title: '店铺', sortable: true },
+            { key: 'influencer', title: '达人', sortable: true },
+            { key: 'spend', title: '投流花费', sortable: true, type: 'money' },
+            { key: 'orders', title: '归因订单', sortable: true, type: 'quantity' },
+            statusColumn
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无投流数据', description: '导入平台投流文件后可在这里查看店铺和达人表现。' }}
+          onSortChange={setTrafficSort}
+          rowKey="id"
+          rowStatus={statusFor}
+          rows={sortedRows(trafficRows, trafficSort)}
+          sort={trafficSort}
+          toolbar={{ densityToggle: true, export: { scope: 'platform_traffic', permission: 'export.excel' } }}
+        />
+      </Section>
+      <DetailDrawer
+        footerActions={[
+          { key: 'close', label: '关闭', onClick: () => setShopDrawerMode(null) }
+        ]}
+        onClose={() => setShopDrawerMode(null)}
+        open={shopDrawerMode === 'create' || shopDrawerMode === 'edit'}
+        subtitle="店铺用于销售导入、SKU 编码映射和渠道报价归属"
+        title={shopDrawerMode === 'edit' ? '编辑店铺' : '新增店铺平台'}
+        width="lg"
+      >
+        <ShopEditorContent
+          defaultOwner={defaultShopOwner}
+          form={newShopForm}
+          mode={shopDrawerMode === 'edit' ? 'edit' : 'create'}
+          onCancelEdit={() => selectedShop && setNewShopForm(shopFormFromRow(selectedShop, defaultShopOwner))}
+          onFormChange={setNewShopForm}
+          onSelectShop={selectShopInEditor}
+          onSave={() => {
+            if (shopDrawerMode === 'edit') {
+              void saveShop();
+              return;
+            }
+            addShop();
+          }}
+          onSectionChange={setShopEditSection}
+          ownerOptions={shopOwnerOptions}
+          rows={shopsState}
+          section={shopEditSection}
+          selectedShopId={selectedShopId}
+        />
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'close', label: '关闭', onClick: () => setShopDrawerMode(null) },
+          ...(canManageShops ? [{ key: 'edit', label: '编辑店铺', onClick: () => selectedShop && openEditShopDrawer(selectedShop), variant: 'primary' as const }] : [])
+        ]}
+        onClose={() => setShopDrawerMode(null)}
+        open={shopDrawerMode === 'view' && Boolean(selectedShop)}
+        status={String(selectedShop?.status ?? '')}
+        subtitle={String(selectedShop?.platform ?? '')}
+        title="店铺详情"
+        width="md"
+      >
+        <div className="core-page__detail-grid">
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">店铺编码</span>
+            <strong>{String(selectedShop?.shopCode ?? selectedShop?.id ?? '')}</strong>
+            <span className="ds-value ds-value--muted">用于销售导入、渠道报价和 SKU 映射。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">平台</span>
+            <strong>{String(selectedShop?.platform ?? '')}</strong>
+            <span className="ds-value ds-value--muted">影响销售导入模板。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">店铺</span>
+            <strong>{String(selectedShop?.shop ?? '')}</strong>
+            <span className="ds-value ds-value--muted">负责人：{String(selectedShop?.owner ?? '')}</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">SKU 映射</span>
+            <strong>{Number(selectedShop?.skuMappings ?? 0)}</strong>
+            <span className="ds-value ds-value--muted">平台编码对齐系统 SKU。</span>
+          </div>
+        </div>
+      </DetailDrawer>
+      <Section title={`店铺详情 · ${String(selectedShop?.shop ?? '')}`}>
+        <div className="core-page__management-detail">
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">店铺编码</span>
+            <strong>{String(selectedShop?.shopCode ?? selectedShop?.id ?? '')}</strong>
+            <span className="ds-value ds-value--muted">作为店铺唯一编码贯穿导入、归属和映射。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">平台</span>
+            <strong>{String(selectedShop?.platform ?? '')}</strong>
+            <span className="ds-value ds-value--muted">销售导入模板和渠道报价按平台归属。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">SKU 映射</span>
+            <strong>{Number(selectedShop?.skuMappings ?? 0)}</strong>
+            <span className="ds-value ds-value--muted">平台编码对齐系统 SKU 后进入销售记录。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">负责人</span>
+            <strong>{String(selectedShop?.owner ?? '')}</strong>
+            <span className="ds-value ds-value--muted">负责店铺状态、编码映射和平台资料维护。</span>
+          </div>
+        </div>
+      </Section>
+      <Section
+        action={<button className="ds-button" onClick={openCreateBrandDrawer} type="button">新增品牌</button>}
+        title="品牌"
+      >
+        <DataTable<CoreRow>
+          columns={[
+            { key: 'brand', title: '品牌', sortable: true },
+            { key: 'owner', title: '负责人', sortable: true },
+            { key: 'products', title: '关联产品数', sortable: true, type: 'quantity' },
+            { key: 'defaultCurrency', title: '默认币种' },
+            statusColumn,
+            {
+              key: 'action',
+              title: '操作',
+              render: (row) => (
+                <div className="core-page__row-actions">
+                  <OperationButton
+                    ariaLabel="查看品牌"
+                    kind="view"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openViewBrandDrawer(row);
+                    }}
+                  />
+                  <OperationButton ariaLabel="编辑品牌" kind="edit" onClick={(event) => { event.stopPropagation(); openEditBrandDrawer(row); }} />
+                  <OperationButton kind={row.status === '启用' ? 'disable' : 'enable'} onClick={(event) => { event.stopPropagation(); toggleBrandStatus(row); }} />
+                  <OperationButton ariaLabel="删除品牌" kind="delete" onClick={(event) => { event.stopPropagation(); setBrandDeleteTarget(row); }} />
+                </div>
+              )
+            }
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无品牌', description: '当前筛选条件下没有匹配的品牌。' }}
+          onRowClick={(row) => setSelectedBrandId(String(row.id))}
+          onSortChange={setBrandSort}
+          rowKey="id"
+          rowStatus={statusFor}
+          rows={selectableBrands}
+          sort={brandSort}
+          toolbar={{ densityToggle: true }}
+        />
+      </Section>
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: () => setBrandDrawerMode(null) },
+          { key: 'save', label: brandDrawerMode === 'edit' ? '保存品牌' : '新增品牌', onClick: brandDrawerMode === 'edit' ? saveBrand : addBrand, variant: 'primary' }
+        ]}
+        onClose={() => setBrandDrawerMode(null)}
+        open={brandDrawerMode === 'create' || brandDrawerMode === 'edit'}
+        subtitle="品牌用于产品资料、SKU、价格和报价归属"
+        title={brandDrawerMode === 'edit' ? '编辑品牌' : '新增品牌'}
+        width="md"
+      >
+        <div className="core-page__write-grid">
+          <label className="core-page__write-field">
+            <span>品牌名称</span>
+            <input className="ds-input" value={newBrandForm.brand} onChange={(event) => setNewBrandForm((form) => ({ ...form, brand: event.target.value }))} />
+          </label>
+          <label className="core-page__write-field">
+            <span>负责人</span>
+            <input className="ds-input" value={newBrandForm.owner} onChange={(event) => setNewBrandForm((form) => ({ ...form, owner: event.target.value }))} />
+          </label>
+          <label className="core-page__write-field">
+            <span>默认币种</span>
+            <select className="ds-select" value={newBrandForm.defaultCurrency} onChange={(event) => setNewBrandForm((form) => ({ ...form, defaultCurrency: event.target.value }))}>
+              <option value="CNY">CNY</option>
+              <option value="USD">USD</option>
+            </select>
+          </label>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'close', label: '关闭', onClick: () => setBrandDrawerMode(null) },
+          { key: 'edit', label: '编辑品牌', onClick: () => selectedBrand && openEditBrandDrawer(selectedBrand), variant: 'primary' }
+        ]}
+        onClose={() => setBrandDrawerMode(null)}
+        open={brandDrawerMode === 'view' && Boolean(selectedBrand)}
+        status={String(selectedBrand?.status ?? '')}
+        subtitle={String(selectedBrand?.id ?? '')}
+        title="品牌详情"
+        width="md"
+      >
+        <div className="core-page__detail-grid">
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">品牌</span>
+            <strong>{String(selectedBrand?.brand ?? '')}</strong>
+            <span className="ds-value ds-value--muted">关联产品：{Number(selectedBrand?.products ?? 0)}</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">负责人</span>
+            <strong>{String(selectedBrand?.owner ?? '')}</strong>
+            <span className="ds-value ds-value--muted">维护品牌资料和默认规则。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">默认币种</span>
+            <strong>{String(selectedBrand?.defaultCurrency ?? '')}</strong>
+            <span className="ds-value ds-value--muted">影响价格体系默认口径。</span>
+          </div>
+        </div>
+      </DetailDrawer>
+      <Section title={`品牌详情 · ${String(selectedBrand?.brand ?? '')}`}>
+        <div className="core-page__management-detail">
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">关联产品</span>
+            <strong>{Number(selectedBrand?.products ?? 0)}</strong>
+            <span className="ds-value ds-value--muted">产品资料、SKU 和报价均可关联品牌。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">默认币种</span>
+            <strong>{String(selectedBrand?.defaultCurrency ?? '')}</strong>
+            <span className="ds-value ds-value--muted">用于价格体系和跨平台报价默认口径。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">负责人</span>
+            <strong>{String(selectedBrand?.owner ?? '')}</strong>
+            <span className="ds-value ds-value--muted">维护品牌资料、关联产品和默认规则。</span>
+          </div>
+        </div>
+      </Section>
+      <ConfirmDialog
+        confirmText="删除店铺"
+        description={`删除后 ${String(shopDeleteTarget?.shop ?? '')} 将不再参与销售导入和 SKU 映射。`}
+        onCancel={() => setShopDeleteTarget(null)}
+        onConfirm={() => {
+          if (shopDeleteTarget) {
+            deleteShop(shopDeleteTarget);
+          }
+        }}
+        open={Boolean(shopDeleteTarget)}
+        risk="danger"
+        title="删除店铺"
+      />
+      <ConfirmDialog
+        confirmText="删除品牌"
+        description={`删除后 ${String(brandDeleteTarget?.brand ?? '')} 将从品牌列表移除。`}
+        onCancel={() => setBrandDeleteTarget(null)}
+        onConfirm={() => {
+          if (brandDeleteTarget) {
+            deleteBrand(brandDeleteTarget);
+          }
+        }}
+        open={Boolean(brandDeleteTarget)}
+        risk="danger"
+        title="删除品牌"
+      />
+    </PageFrame>
+  );
+}
+
+export function ApiKeysPage({ route }: { route: RouteDefinition }) {
+  return (
+    <PageFrame description="查看 API 密钥、授权范围和访问日志。密钥已脱敏，仓库不包含真实密钥。" route={route}>
+      <Section title="API 密钥列表">{table(apiKeyRows, [{ key: 'keyName', title: '名称' }, { key: 'keyPreview', title: '密钥预览' }, { key: 'owner', title: '负责人' }, { key: 'scopes', title: '授权范围' }, statusColumn])}</Section>
+      <Section title="授权范围表">{table(apiScopeRows, [{ key: 'scope', title: '授权范围' }, { key: 'description', title: '说明' }, statusColumn])}</Section>
+      <Section title="访问日志">{table(accessLogRows, [{ key: 'at', title: '时间' }, { key: 'keyName', title: '密钥' }, { key: 'endpoint', title: '接口路径' }, statusColumn])}</Section>
+    </PageFrame>
+  );
+}

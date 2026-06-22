@@ -1,0 +1,1236 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import writeExcelFile from 'write-excel-file/browser';
+import {
+  AppShell,
+  AuditLogTimeline,
+  DataTable,
+  DateText,
+  DetailDrawer,
+  EmptyState,
+  ErrorState,
+  InfoTooltip,
+  LoadingSkeleton,
+  MoneyText,
+  NoPermissionState,
+  OperationButton,
+  PageHeader,
+  PercentText,
+  StatusBadge,
+  VersionTimeline
+} from '@ds';
+import type { Column, SortState } from '@ds/components';
+import { Can, usePermission } from '@lib/permission';
+import { isMonthLocked, useMonthCloseLocks, type MonthCloseLockMap } from '@lib/month-close';
+import {
+  buildChannelQuoteResource,
+  createChannelQuote,
+  listChannelQuotes,
+  listInfluencerCommissionModes,
+  listQuoteHistory,
+  type ChannelQuoteResource,
+  type ChannelQuoteRecord,
+  type InfluencerCommissionRecord,
+  type QuoteHistoryRecord
+} from '../../api/services/channelQuotes';
+import './ChannelQuotePage.css';
+
+type FilterValue = Record<string, unknown>;
+
+interface SkuCoverageRow extends Record<string, unknown> {
+  id: string;
+  salesUnitCode: string;
+  salesUnitName: string;
+  channel: string;
+  channelLabel: string;
+  currentVersion: string;
+  nextVersion: string;
+  coveredHistoryCount: number;
+  coverage: string;
+  status: string;
+}
+
+function noop() {
+  return undefined;
+}
+
+const platformChannelKeys: Record<string, string> = {
+  微信视频号: 'weixin_video',
+  拼多多: 'pdd',
+  天猫: 'tmall',
+  淘宝: 'taobao',
+  抖音店铺: 'douyin_shop',
+  京东店铺: 'jd',
+  小红书: 'xiaohongshu'
+};
+
+function queryState() {
+  return new URLSearchParams(window.location.search).get('state');
+}
+
+function ChannelQuoteShell({
+  children
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <AppShell
+      activeCenter="channel"
+      activePage="channel-quotes"
+    >
+      {children}
+    </AppShell>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="channel-quotes__field">
+      <span className="channel-quotes__field-label">{label}</span>
+      <span className="channel-quotes__field-value">{children}</span>
+    </div>
+  );
+}
+
+function SectionHeader({
+  title,
+  description,
+  action
+}: {
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="channel-quotes__section-header">
+      <div className="channel-quotes__section-title">
+        <div className="ds-heading-with-help">
+          <h2>{title}</h2>
+          {description ? <InfoTooltip content={description} label={`${title}说明`} /> : null}
+        </div>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+type SheetCell = string | number | boolean | Date | null;
+
+function sheetCell(value: unknown): SheetCell {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value instanceof Date) {
+    return value;
+  }
+  return JSON.stringify(value);
+}
+
+function appendSheetTable<T extends Record<string, unknown>>(
+  rows: SheetCell[][],
+  title: string,
+  columns: Array<{ key: keyof T & string; label: string }>,
+  data: T[]
+) {
+  rows.push([title]);
+  rows.push(columns.map((column) => column.label));
+  data.forEach((row) => {
+    rows.push(columns.map((column) => sheetCell(row[column.key])));
+  });
+  rows.push([]);
+}
+
+async function exportChannelQuoteWorkbook(quotes: ChannelQuoteRecord[], history: QuoteHistoryRecord[], commissions: InfluencerCommissionRecord[]) {
+  const rows: SheetCell[][] = [['渠道报价管理'], []];
+  appendSheetTable(
+    rows,
+    '当前报价',
+    [
+      { key: 'id', label: '报价编号' },
+      { key: 'quoteVersion', label: '版本' },
+      { key: 'status', label: '状态' },
+      { key: 'channelLabel', label: '渠道' },
+      { key: 'shop', label: '店铺' },
+      { key: 'salesUnitCode', label: 'SKU' },
+      { key: 'salesUnitName', label: 'SKU 名称' },
+      { key: 'quotePrice', label: '报价金额' },
+      { key: 'floorPrice', label: '底价' },
+      { key: 'effectiveFrom', label: '生效起' },
+      { key: 'effectiveTo', label: '生效止' },
+      { key: 'ownerUser', label: '负责人' }
+    ],
+    quotes
+  );
+  appendSheetTable(
+    rows,
+    '报价历史',
+    [
+      { key: 'quoteId', label: '报价编号' },
+      { key: 'quoteVersion', label: '版本' },
+      { key: 'salesUnitCode', label: 'SKU' },
+      { key: 'channelLabel', label: '渠道' },
+      { key: 'quotePrice', label: '报价金额' },
+      { key: 'effectiveFrom', label: '生效起' },
+      { key: 'effectiveTo', label: '生效止' },
+      { key: 'status', label: '状态' },
+      { key: 'createdBy', label: '创建人' },
+      { key: 'changeReason', label: '变更原因' }
+    ],
+    history
+  );
+  appendSheetTable(
+    rows,
+    '达人费用规则',
+    [
+      { key: 'id', label: '规则编号' },
+      { key: 'commissionModeLabel', label: '费用规则' },
+      { key: 'commissionBase', label: '计费基准' },
+      { key: 'rate', label: '比例' },
+      { key: 'fixedFee', label: '固定费用' },
+      { key: 'settlementMethod', label: '结算方式' },
+      { key: 'relatedChannel', label: '渠道' },
+      { key: 'relatedInfluencer', label: '达人 / 客户' },
+      { key: 'status', label: '状态' }
+    ],
+    commissions
+  );
+
+  await writeExcelFile(rows, {
+    sheet: '渠道报价',
+    columns: Array.from({ length: 12 }, () => ({ width: 18 }))
+  }).toFile(`channel_quotes_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+function QuoteWritePanel({ canCreate, onSaved, quotes }: { canCreate: boolean; onSaved: () => void; quotes: ChannelQuoteRecord[] }) {
+  const salesUnitOptions = Array.from(
+    new Map(
+      quotes.map((quote) => [
+        quote.salesUnitCode,
+        {
+          code: quote.salesUnitCode,
+          name: quote.salesUnitName,
+          productRef: quote.productRef ?? ''
+        }
+      ])
+    ).values()
+  );
+  const channelOptions = Array.from(new Map(quotes.map((quote) => [quote.channelLabel, quote.channel])).entries()).map(([label, value]) => ({
+    label,
+    value
+  }));
+  const shopOptions = Array.from(new Set(quotes.filter((quote) => quote.channelLabel === (channelOptions[0]?.label ?? '')).map((quote) => quote.shop)));
+  const ownerOptions = Array.from(new Set(quotes.map((quote) => quote.ownerUser).filter(Boolean)));
+  const defaultSalesUnit = salesUnitOptions[0];
+  const defaultChannel = channelOptions[0] ?? { label: '抖音店铺', value: 'douyin_shop' };
+  const [message, setMessage] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    channel: defaultChannel.value,
+    channelLabel: defaultChannel.label,
+    shop: shopOptions[0] ?? '',
+    salesUnitCode: defaultSalesUnit?.code ?? '',
+    salesUnitName: defaultSalesUnit?.name ?? '',
+    productRef: defaultSalesUnit?.productRef ?? '',
+    quotePrice: '',
+    floorPrice: '',
+    effectiveFrom: new Date().toISOString().slice(0, 10),
+    ownerUser: ownerOptions[0] ?? ''
+  });
+  function parseQuoteNumber(value: string) {
+    const normalized = value.trim();
+    if (!normalized) {
+      return null;
+    }
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  const quotePrice = parseQuoteNumber(form.quotePrice);
+  const floorPrice = parseQuoteNumber(form.floorPrice);
+  const belowFloor = quotePrice !== null && floorPrice !== null && quotePrice < floorPrice;
+
+  function updateField(key: keyof typeof form, value: string) {
+    setForm((valueMap) => ({ ...valueMap, [key]: value }));
+  }
+
+  function selectPlatform(platform: string) {
+    const nextShops = Array.from(new Set(quotes.filter((quote) => quote.channelLabel === platform).map((quote) => quote.shop)));
+    setForm((valueMap) => ({
+      ...valueMap,
+      channel: platformChannelKeys[platform] ?? valueMap.channel,
+      channelLabel: platform,
+      shop: nextShops[0] ?? valueMap.shop
+    }));
+  }
+
+  function selectSalesUnit(code: string) {
+    const unit = salesUnitOptions.find((item) => item.code === code) ?? defaultSalesUnit;
+    setForm((valueMap) => ({
+      ...valueMap,
+      salesUnitCode: unit?.code ?? code,
+      salesUnitName: unit?.name ?? code,
+      productRef: unit?.productRef ?? valueMap.productRef
+    }));
+  }
+
+  async function saveQuote() {
+    if (quotePrice === null || floorPrice === null) {
+      setMessage('报价金额和底价必须是有效数字，空字段不会按 0 保存。');
+      return;
+    }
+    setMessage('正在写入渠道报价...');
+    try {
+      await createChannelQuote({
+        ...form,
+        quotePrice,
+        floorPrice
+      });
+      setMessage('渠道报价已保存，旧报价会保留为历史记录。');
+      onSaved();
+    } catch {
+      setMessage('渠道报价保存失败，请检查登录状态和权限。');
+    }
+  }
+
+  if (!canCreate) {
+    return null;
+  }
+
+  return (
+    <section className="channel-quotes__panel">
+      <SectionHeader description="新增报价会写入 SQLite；同渠道同 SKU 的旧生效报价会自动失效但不会物理删除。" title="新增报价" />
+      <div className="channel-quotes__write-grid">
+        <label className="channel-quotes__write-field">
+          <span>渠道</span>
+          <select className="ds-select" value={form.channelLabel} onChange={(event) => selectPlatform(event.target.value)}>
+            {(channelOptions.length > 0 ? channelOptions : [{ label: form.channelLabel, value: form.channel }]).map((channel) => (
+              <option key={channel.label} value={channel.label}>
+                {channel.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="channel-quotes__write-field">
+          <span>店铺</span>
+          <input className="ds-input" value={form.shop} onChange={(event) => updateField('shop', event.target.value)} />
+        </label>
+        <label className="channel-quotes__write-field">
+          <span>SKU 编码</span>
+          {salesUnitOptions.length > 0 ? (
+            <select className="ds-select" value={form.salesUnitCode} onChange={(event) => selectSalesUnit(event.target.value)}>
+              {salesUnitOptions.map((unit) => (
+                <option key={unit.code} value={unit.code}>
+                  {unit.code} / {unit.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input className="ds-input" value={form.salesUnitCode} onChange={(event) => updateField('salesUnitCode', event.target.value)} />
+          )}
+        </label>
+        <label className="channel-quotes__write-field">
+          <span>报价金额</span>
+          <input className="ds-input" value={form.quotePrice} onChange={(event) => updateField('quotePrice', event.target.value)} />
+        </label>
+        <label className="channel-quotes__write-field">
+          <span>最低允许价</span>
+          <input className="ds-input" value={form.floorPrice} onChange={(event) => updateField('floorPrice', event.target.value)} />
+        </label>
+        <label className="channel-quotes__write-field">
+          <span>生效日期</span>
+          <input className="ds-input" value={form.effectiveFrom} onChange={(event) => updateField('effectiveFrom', event.target.value)} />
+        </label>
+        <label className="channel-quotes__write-field">
+          <span>负责人</span>
+          {ownerOptions.length > 0 ? (
+            <select className="ds-select" value={form.ownerUser} onChange={(event) => updateField('ownerUser', event.target.value)}>
+              {ownerOptions.map((owner) => (
+                <option key={owner} value={owner}>
+                  {owner}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input className="ds-input" value={form.ownerUser} onChange={(event) => updateField('ownerUser', event.target.value)} />
+          )}
+        </label>
+      </div>
+      {belowFloor ? (
+        <div className="channel-quotes__warning" role="note">
+          <StatusBadge status="低于底价" size="sm" />
+          <span>当前报价低于最低允许价，保存后会保留高风险标记。</span>
+        </div>
+      ) : null}
+      <div className="channel-quotes__inline">
+        <button className="ds-button ds-button--primary" onClick={saveQuote} type="button">
+          保存渠道报价
+        </button>
+        {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
+      </div>
+    </section>
+  );
+}
+
+function quoteLifecycleRank(status: ChannelQuoteRecord['quoteStatus']) {
+  if (status === 'active') {
+    return 0;
+  }
+  if (status === 'future') {
+    return 1;
+  }
+  if (status === 'expired') {
+    return 2;
+  }
+  return 3;
+}
+
+function sortQuoteRows<T extends Record<string, unknown>>(rows: T[], sort: SortState) {
+  return [...rows].sort((a, b) => {
+    const left = a[sort.field];
+    const right = b[sort.field];
+    const leftValue = typeof left === 'number' ? left : String(left ?? '');
+    const rightValue = typeof right === 'number' ? right : String(right ?? '');
+    if (leftValue < rightValue) {
+      return sort.direction === 'asc' ? -1 : 1;
+    }
+    if (leftValue > rightValue) {
+      return sort.direction === 'asc' ? 1 : -1;
+    }
+    return 0;
+  });
+}
+
+function isEditableMonth(quote: ChannelQuoteRecord, locks: MonthCloseLockMap) {
+  return !isMonthLocked(quote.settlementMonth, locks);
+}
+
+function matchesFilters(row: ChannelQuoteRecord, filters: FilterValue) {
+  const keyword = String(filters.keyword ?? '').trim().toLowerCase();
+  const effectiveDateRange = String(filters.effectiveDateRange ?? '').trim();
+
+  if (keyword) {
+    const haystack = [row.id, row.channelLabel, row.shop, row.campaign, row.salesUnitCode, row.salesUnitName, row.ownerUser]
+      .join(' ')
+      .toLowerCase();
+    if (!haystack.includes(keyword)) {
+      return false;
+    }
+  }
+  if (filters.channel && row.channel !== filters.channel) {
+    return false;
+  }
+  if (filters.salesUnit && row.salesUnitCode !== filters.salesUnit) {
+    return false;
+  }
+  if (filters.shop && row.shop !== filters.shop) {
+    return false;
+  }
+  if (filters.quoteStatus && row.quoteStatus !== filters.quoteStatus) {
+    return false;
+  }
+  if (filters.commissionMode && row.commissionMode !== filters.commissionMode) {
+    return false;
+  }
+  if (filters.belowFloorOnly === true && !row.belowFloor) {
+    return false;
+  }
+  if (filters.ownerUser && row.ownerUser !== filters.ownerUser) {
+    return false;
+  }
+  if (effectiveDateRange && !`${row.effectiveFrom} ${row.effectiveTo ?? '至今'}`.includes(effectiveDateRange)) {
+    return false;
+  }
+  return true;
+}
+
+function matchesSkuCoverageFilters(row: SkuCoverageRow, filters: FilterValue) {
+  const keyword = String(filters.keyword ?? '').trim().toLowerCase();
+  if (keyword) {
+    const haystack = [row.salesUnitCode, row.salesUnitName, row.channelLabel, row.currentVersion, row.nextVersion, row.coverage, row.status]
+      .join(' ')
+      .toLowerCase();
+    if (!haystack.includes(keyword)) {
+      return false;
+    }
+  }
+  if (filters.channel && row.channel !== filters.channel) {
+    return false;
+  }
+  if (filters.salesUnit && row.salesUnitCode !== filters.salesUnit) {
+    return false;
+  }
+  if (filters.coverageStatus && row.status !== filters.coverageStatus) {
+    return false;
+  }
+  if (filters.hasFutureVersion === true && row.nextVersion === '—') {
+    return false;
+  }
+  return true;
+}
+
+function matchesHistoryFilters(row: QuoteHistoryRecord, filters: FilterValue) {
+  const keyword = String(filters.keyword ?? '').trim().toLowerCase();
+  const effectiveDateRange = String(filters.effectiveDateRange ?? '').trim();
+  if (keyword) {
+    const haystack = [row.quoteId, row.quoteVersion, row.salesUnitCode, row.channelLabel, row.discount, row.commissionModeLabel, row.status, row.createdBy, row.changeReason]
+      .join(' ')
+      .toLowerCase();
+    if (!haystack.includes(keyword)) {
+      return false;
+    }
+  }
+  if (filters.channel && row.channel !== filters.channel) {
+    return false;
+  }
+  if (filters.salesUnit && row.salesUnitCode !== filters.salesUnit) {
+    return false;
+  }
+  if (filters.status && row.status !== filters.status) {
+    return false;
+  }
+  if (filters.commissionMode && row.commissionMode !== filters.commissionMode) {
+    return false;
+  }
+  if (effectiveDateRange && !`${row.effectiveFrom} ${row.effectiveTo ?? '至今'}`.includes(effectiveDateRange)) {
+    return false;
+  }
+  return true;
+}
+
+function ChannelQuoteStatePage({ state }: { state: string | null }) {
+  if (state === 'loading') {
+    return (
+      <ChannelQuoteShell>
+        <div className="channel-quotes">
+          <span className="ds-chip">渠道报价加载中</span>
+          <LoadingSkeleton rows={2} variant="detail" />
+          <div className="channel-quotes__kpis">
+            <LoadingSkeleton rows={6} variant="kpi" />
+          </div>
+          <LoadingSkeleton rows={8} variant="table" />
+        </div>
+      </ChannelQuoteShell>
+    );
+  }
+
+  if (state === 'error') {
+    return (
+      <ChannelQuoteShell>
+        <ErrorState description="渠道报价数据加载失败" errorCode="CHANNEL_QUOTE_500" onRetry={noop} />
+      </ChannelQuoteShell>
+    );
+  }
+
+  if (state === 'empty') {
+    return (
+      <ChannelQuoteShell>
+        <EmptyState description="当前筛选下没有报价，历史报价不会被物理删除。" title="暂无渠道报价" />
+      </ChannelQuoteShell>
+    );
+  }
+
+  if (state === 'no-permission') {
+    return (
+      <ChannelQuoteShell>
+        <NoPermissionState description="当前角色不能进入渠道报价管理页面" requiredPermission="quote.view" />
+      </ChannelQuoteShell>
+    );
+  }
+
+  return null;
+}
+
+function SkuVersionSummary({ rows }: { rows: ChannelQuoteRecord[] }) {
+  const activeRows = rows.filter((row) => row.quoteStatus === 'active');
+  const futureRows = rows.filter((row) => row.quoteStatus === 'future');
+  const skuCount = new Set(rows.map((row) => row.salesUnitCode)).size;
+  const channelCount = new Set(rows.map((row) => row.channel)).size;
+  const belowFloorSkuCount = new Set(rows.filter((row) => row.belowFloor).map((row) => row.salesUnitCode)).size;
+
+  const summaryItems = [
+    { label: '已覆盖 SKU', value: skuCount, tone: 'blue' },
+    { label: '当前生效版本', value: activeRows.length, tone: 'green' },
+    { label: '待生效版本', value: futureRows.length, tone: 'amber' },
+    { label: '低于底价 SKU', value: belowFloorSkuCount, tone: belowFloorSkuCount > 0 ? 'red' : 'green' },
+    { label: '渠道覆盖', value: channelCount, tone: 'purple' }
+  ];
+
+  return (
+    <div className="channel-quotes__sku-summary" aria-label="SKU 价格版本总览">
+      {summaryItems.map((item) => (
+        <div className="channel-quotes__summary-item" data-tone={item.tone} key={item.label}>
+          <span>{item.label}</span>
+          <strong>{item.value}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SkuVersionCoverage({ quotes, history }: { quotes: ChannelQuoteRecord[]; history: QuoteHistoryRecord[] }) {
+  const [coverageFilters, setCoverageFilters] = useState<FilterValue>({});
+  const [coverageSort, setCoverageSort] = useState<SortState>({ field: 'salesUnitCode', direction: 'asc' });
+  const rows = useMemo<SkuCoverageRow[]>(() => {
+    const keys = Array.from(new Set([...quotes.map((row) => `${row.salesUnitCode}__${row.channel}`), ...history.map((row) => `${row.salesUnitCode}__${row.channel}`)]));
+    return keys.map((key) => {
+      const [rawSalesUnitCode, rawChannel] = key.split('__');
+      const salesUnitCode = rawSalesUnitCode ?? '';
+      const channel = rawChannel ?? '';
+      const quoteRows = quotes.filter((row) => row.salesUnitCode === salesUnitCode && row.channel === channel);
+      const historyRows = history.filter((row) => row.salesUnitCode === salesUnitCode && row.channel === channel);
+      const active = quoteRows.find((row) => row.quoteStatus === 'active');
+      const future = quoteRows.find((row) => row.quoteStatus === 'future');
+      const reference = active ?? future ?? quoteRows[0] ?? historyRows[0];
+      const coveredHistoryCount = historyRows.filter((row) => row.status === '已失效' || row.status === '已作废').length;
+      const coverage = [
+        active ? `${active.quoteVersion} 当前生效` : '暂无当前版本',
+        future ? `${future.quoteVersion} 待生效后覆盖当前版本` : null,
+        coveredHistoryCount > 0 ? `已覆盖 ${coveredHistoryCount} 个历史版本` : '暂无覆盖历史'
+      ].filter(Boolean).join('，');
+
+      return {
+        id: key,
+        salesUnitCode,
+        salesUnitName: 'salesUnitName' in reference ? String(reference.salesUnitName ?? '') : '历史 SKU',
+        channel,
+        channelLabel: String(reference.channelLabel ?? channel),
+        currentVersion: active?.quoteVersion ?? '—',
+        nextVersion: future?.quoteVersion ?? '—',
+        coveredHistoryCount,
+        coverage,
+        status: future ? '待生效' : active?.status ?? '已失效'
+      };
+    });
+  }, [history, quotes]);
+  const filterOptions = useMemo(
+    () => ({
+      channels: Array.from(new Map(rows.map((row) => [row.channel, row.channelLabel])).entries()).map(([value, label]) => ({ label, value })),
+      salesUnits: Array.from(new Set(rows.map((row) => row.salesUnitCode))).map((value) => ({ label: value, value })),
+      statuses: Array.from(new Set(rows.map((row) => row.status))).map((value) => ({ label: value, value }))
+    }),
+    [rows]
+  );
+  const filteredRows = useMemo(
+    () => sortQuoteRows(rows.filter((row) => matchesSkuCoverageFilters(row, coverageFilters)), coverageSort),
+    [coverageFilters, coverageSort, rows]
+  );
+
+  return (
+    <div className="channel-quotes__coverage" aria-label="SKU 渠道版本覆盖关系">
+      <DataTable
+        columns={[
+          { key: 'salesUnitCode', sortable: true, title: 'SKU', width: 112 },
+          { key: 'salesUnitName', sortable: true, title: 'SKU 名称', width: 220 },
+          { key: 'channelLabel', sortable: true, title: '渠道', width: 96 },
+          { key: 'currentVersion', sortable: true, title: '当前版本', width: 104 },
+          { key: 'nextVersion', sortable: true, title: '待生效版本', width: 112 },
+          { key: 'coveredHistoryCount', sortable: true, title: '覆盖历史', type: 'quantity', width: 108 },
+          { key: 'coverage', title: '覆盖关系', width: 320 },
+          { key: 'status', sortable: true, title: '状态', type: 'status', width: 104 }
+        ]}
+        density="compact"
+        emptyState={{ title: '暂无 SKU 覆盖关系', description: '当前筛选下没有匹配的 SKU 渠道版本关系。' }}
+        filters={[
+          { key: 'channel', field: 'channelLabel', label: '渠道', options: filterOptions.channels, type: 'select' },
+          { key: 'salesUnit', field: 'salesUnitCode', label: 'SKU', options: filterOptions.salesUnits, type: 'select' },
+          { key: 'coverageStatus', field: 'status', label: '覆盖状态', options: filterOptions.statuses, type: 'select' },
+          { key: 'hasFutureVersion', field: 'nextVersion', label: '有待生效版本', type: 'boolean' }
+        ]}
+        filterValue={coverageFilters}
+        manualFiltering
+        onFilterChange={setCoverageFilters}
+        onSortChange={setCoverageSort}
+        quickSearch
+        rowKey="id"
+        rowStatus={(row) => (String(row.status) === '待生效' ? 'pending' : String(row.status) === '低于底价' ? 'danger' : 'active')}
+        rows={filteredRows}
+        sort={coverageSort}
+      />
+    </div>
+  );
+}
+
+function CurrentQuoteTable({
+  rows,
+  canViewSensitive,
+  filters,
+  filterOptions,
+  onFilterChange,
+  onOpenQuote,
+  sort,
+  onSortChange
+}: {
+  rows: ChannelQuoteRecord[];
+  canViewSensitive: boolean;
+  filters: FilterValue;
+  filterOptions: {
+    channels: Array<{ label: string; value: string | number }>;
+    salesUnits: Array<{ label: string; value: string | number }>;
+    shops: Array<{ label: string; value: string | number }>;
+    commissionModes: Array<{ label: string; value: string | number }>;
+    owners: Array<{ label: string; value: string | number }>;
+  };
+  onFilterChange: (value: FilterValue) => void;
+  onOpenQuote: (row: ChannelQuoteRecord) => void;
+  sort: SortState;
+  onSortChange: (sort: SortState) => void;
+}) {
+  const columns: Column<ChannelQuoteRecord>[] = [
+    { key: 'id', sortable: true, title: '报价编号', width: 132 },
+    { key: 'quoteVersion', sortable: true, title: '版本', width: 80 },
+    { key: 'status', sortable: true, title: '状态', type: 'status', width: 104 },
+    { key: 'channelLabel', sortable: true, title: '渠道', width: 92 },
+    { key: 'shop', sortable: true, title: '店铺', width: 150 },
+    { key: 'salesUnitCode', sortable: true, title: 'SKU', width: 112 },
+    { key: 'salesUnitName', title: 'SKU 名称', width: 210 },
+    { key: 'quotePrice', sensitive: !canViewSensitive, sortable: true, title: '报价金额', type: 'money', width: 120 },
+    { key: 'floorPrice', sensitive: !canViewSensitive, sortable: true, title: '底价', type: 'money', width: 112 },
+    { key: 'discountType', title: '优惠方式', width: 108 },
+    { key: 'discountValue', title: '优惠值', width: 132 },
+    {
+      key: 'belowFloor',
+      title: '低于底价',
+      render: (row) => <StatusBadge label={row.belowFloor ? '低于底价' : '安全'} status={row.belowFloor ? '低于底价' : '启用'} size="sm" />,
+      width: 112
+    },
+    { key: 'commissionModeLabel', title: '费用规则', width: 148 },
+    { key: 'effectiveFrom', sortable: true, title: '生效起', type: 'date', width: 112 },
+    {
+      key: 'effectiveTo',
+      title: '生效止',
+      render: (row) => <DateText value={row.effectiveTo} />,
+      width: 112
+    },
+    { key: 'ownerUser', title: '负责人', width: 150 },
+    {
+      key: 'action',
+      title: '操作',
+      render: (row) => (
+        <div className="channel-quotes__row-actions">
+          <OperationButton
+            kind="detail"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenQuote(row);
+            }}
+          />
+        </div>
+      ),
+      width: 150
+    }
+  ];
+
+  return (
+    <DataTable
+      columns={columns}
+      density="compact"
+      emptyState={{ title: '无当前报价', description: '当前筛选没有命中的生效或待生效报价。' }}
+      filters={[
+        { key: 'channel', field: 'channelLabel', label: '渠道', options: filterOptions.channels, type: 'select' },
+        { key: 'salesUnit', field: 'salesUnitCode', label: 'SKU', options: filterOptions.salesUnits, type: 'select' },
+        { key: 'shop', label: '店铺', options: filterOptions.shops, type: 'select' },
+        {
+          key: 'quoteStatus',
+          field: 'status',
+          label: '报价状态',
+          options: [
+            { label: '当前有效', value: 'active' },
+            { label: '未来生效', value: 'future' },
+            { label: '已失效', value: 'expired' }
+          ],
+          type: 'select'
+        },
+        { key: 'commissionMode', field: 'commissionModeLabel', label: '费用规则', options: filterOptions.commissionModes, type: 'select' },
+        { key: 'belowFloorOnly', field: 'belowFloor', label: '仅看低于底价', type: 'boolean' },
+        { key: 'effectiveDateRange', field: 'effectiveFrom', label: '生效日期', placeholder: 'YYYY-MM', type: 'dateRange' },
+        { key: 'ownerUser', label: '负责人', options: filterOptions.owners, type: 'select' }
+      ]}
+      filterValue={filters}
+      manualFiltering
+      onFilterChange={onFilterChange}
+      onRowClick={onOpenQuote}
+      onSortChange={onSortChange}
+      quickSearch
+      rowKey="id"
+      rowStatus={(row) => (row.belowFloor ? 'danger' : row.quoteStatus === 'future' ? 'pending' : 'active')}
+      rows={rows}
+      sort={sort}
+      toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'channel_quotes', permission: 'export.excel' } }}
+    />
+  );
+}
+
+function QuoteHistoryTable({ rows, canViewSensitive }: { rows: QuoteHistoryRecord[]; canViewSensitive: boolean }) {
+  const [historyFilters, setHistoryFilters] = useState<FilterValue>({});
+  const [historySort, setHistorySort] = useState<SortState>({ field: 'effectiveFrom', direction: 'desc' });
+  const filterOptions = useMemo(
+    () => ({
+      channels: Array.from(new Map(rows.map((row) => [row.channel, row.channelLabel])).entries()).map(([value, label]) => ({ label, value })),
+      salesUnits: Array.from(new Set(rows.map((row) => row.salesUnitCode))).map((value) => ({ label: value, value })),
+      statuses: Array.from(new Set(rows.map((row) => row.status))).map((value) => ({ label: value, value })),
+      commissionModes: Array.from(new Map(rows.map((row) => [String(row.commissionMode ?? ''), String(row.commissionModeLabel ?? '未设置')])).entries())
+        .filter(([value]) => Boolean(value))
+        .map(([value, label]) => ({ label, value }))
+    }),
+    [rows]
+  );
+  const filteredRows = useMemo(
+    () => sortQuoteRows(rows.filter((row) => matchesHistoryFilters(row, historyFilters)), historySort),
+    [historyFilters, historySort, rows]
+  );
+  const columns: Column<QuoteHistoryRecord>[] = [
+    { key: 'quoteId', sortable: true, title: '报价编号', width: 132 },
+    { key: 'quoteVersion', sortable: true, title: '版本', width: 80 },
+    { key: 'salesUnitCode', sortable: true, title: 'SKU', width: 116 },
+    { key: 'channelLabel', sortable: true, title: '渠道', width: 92 },
+    { key: 'quotePrice', sensitive: !canViewSensitive, sortable: true, title: '报价金额', type: 'money', width: 120 },
+    { key: 'discount', title: '优惠', width: 128 },
+    { key: 'commissionModeLabel', sortable: true, title: '费用规则', width: 148 },
+    { key: 'effectiveFrom', sortable: true, title: '生效起', type: 'date', width: 112 },
+    {
+      key: 'effectiveTo',
+      title: '生效止',
+      render: (row) => <DateText value={row.effectiveTo} />,
+      width: 112
+    },
+    { key: 'status', sortable: true, title: '状态', type: 'status', width: 104 },
+    { key: 'createdBy', title: '创建人', width: 150 },
+    { key: 'changeReason', title: '变更原因', width: 260 }
+  ];
+
+  return (
+    <div className="channel-quotes__history" aria-label="报价历史表格">
+      <DataTable
+        columns={columns}
+        density="compact"
+        emptyState={{ title: '暂无报价历史', description: '当前筛选下没有匹配的历史报价。' }}
+        filters={[
+          { key: 'channel', field: 'channelLabel', label: '渠道', options: filterOptions.channels, type: 'select' },
+          { key: 'salesUnit', field: 'salesUnitCode', label: 'SKU', options: filterOptions.salesUnits, type: 'select' },
+          { key: 'status', label: '历史状态', options: filterOptions.statuses, type: 'select' },
+          { key: 'commissionMode', field: 'commissionModeLabel', label: '费用规则', options: filterOptions.commissionModes, type: 'select' },
+          { key: 'effectiveDateRange', field: 'effectiveFrom', label: '生效日期', placeholder: 'YYYY-MM', type: 'dateRange' }
+        ]}
+        filterValue={historyFilters}
+        manualFiltering
+        onFilterChange={setHistoryFilters}
+        onSortChange={setHistorySort}
+        quickSearch
+        rowKey="id"
+        rowStatus={(row) => (row.status === '低于底价' ? 'danger' : row.status === '已失效' ? 'archived' : 'active')}
+        rows={filteredRows}
+        sort={historySort}
+      />
+    </div>
+  );
+}
+
+function ChannelFeeRuleSection({ rows, canViewSensitive }: { rows: InfluencerCommissionRecord[]; canViewSensitive: boolean }) {
+  const [filters, setFilters] = useState<FilterValue>({});
+  const [sort, setSort] = useState<SortState>({ field: 'effectiveFrom', direction: 'desc' });
+  const filterOptions = useMemo(
+    () => ({
+      channels: Array.from(new Map(rows.map((row) => [row.relatedChannel, row.relatedChannel])).entries()).map(([value, label]) => ({ label, value })),
+      modes: Array.from(new Set(rows.map((row) => row.commissionModeLabel))).map((value) => ({ label: value, value })),
+      statuses: Array.from(new Set(rows.map((row) => row.status))).map((value) => ({ label: value, value }))
+    }),
+    [rows]
+  );
+  const columns: Column<InfluencerCommissionRecord>[] = [
+    { key: 'commissionModeLabel', sortable: true, title: '费用规则', width: 148 },
+    { key: 'commissionBase', sortable: true, title: '费用基数', width: 150 },
+    { key: 'rate', sortable: true, title: '费率', type: 'percent', width: 96 },
+    { key: 'fixedFee', sensitive: !canViewSensitive, sortable: true, title: '固定金额', type: 'money', width: 116 },
+    { key: 'tierSummary', sortable: true, title: '规则摘要', width: 220 },
+    { key: 'settlementMethod', sortable: true, title: '结算方式', width: 190 },
+    { key: 'relatedChannel', sortable: true, title: '关联渠道', width: 104 },
+    { key: 'relatedInfluencer', sortable: true, title: '关联店铺 / 场景', width: 160 },
+    {
+      key: 'effectiveFrom',
+      sortable: true,
+      title: '生效区间',
+      render: (row) => <DateText range={[row.effectiveFrom, row.effectiveTo]} />,
+      width: 180
+    },
+    { key: 'status', sortable: true, title: '状态', type: 'status', width: 104 }
+  ];
+  const visibleRows = sortQuoteRows(
+    rows.filter((row) => {
+      const keyword = String(filters.keyword ?? '').trim();
+      const channel = String(filters.relatedChannel ?? '');
+      const mode = String(filters.commissionModeLabel ?? '');
+      const status = String(filters.status ?? '');
+      const haystack = [row.commissionModeLabel, row.commissionBase, row.tierSummary, row.settlementMethod, row.relatedChannel, row.relatedInfluencer, row.status].join(' ');
+      return (
+        (!keyword || haystack.includes(keyword)) &&
+        (!channel || row.relatedChannel === channel) &&
+        (!mode || row.commissionModeLabel === mode) &&
+        (!status || row.status === status)
+      );
+    }),
+    sort
+  );
+
+  return (
+    <div className="channel-quotes__panel">
+      <SectionHeader description="覆盖 CPS、固定费用、阶梯、平台托管、样品置换等渠道费用方式。" title="渠道费用规则" />
+      <DataTable
+        columns={columns}
+        density="compact"
+        emptyState={{ title: '暂无渠道费用规则', description: '当前筛选下没有匹配的渠道费用规则。' }}
+        filters={[
+          { key: 'relatedChannel', label: '关联渠道', options: filterOptions.channels, type: 'select' },
+          { key: 'commissionModeLabel', label: '费用规则', options: filterOptions.modes, type: 'select' },
+          { key: 'status', label: '状态', options: filterOptions.statuses, type: 'select' }
+        ]}
+        filterValue={filters}
+        manualFiltering
+        onFilterChange={setFilters}
+        onSortChange={setSort}
+        quickSearch
+        rowKey="id"
+        rowStatus={(row) => (row.status === '低于底价' ? 'danger' : row.status === '待生效' ? 'pending' : row.status === '已失效' ? 'archived' : 'active')}
+        rows={visibleRows}
+        sort={sort}
+        toolbar={{ densityToggle: true, export: { scope: 'channel_fee_rules', permission: 'export.excel' } }}
+      />
+    </div>
+  );
+}
+
+function QuoteDrawerContent({
+  quote,
+  canViewSensitive,
+  locked
+}: {
+  quote: ChannelQuoteRecord;
+  canViewSensitive: boolean;
+  locked: boolean;
+}) {
+  return (
+    <div className="channel-quotes__drawer-grid">
+      <div className="channel-quotes__grid">
+        <Field label="报价标识">{quote.id}</Field>
+        <Field label="渠道 / 店铺">
+          {quote.channelLabel} / {quote.shop}
+        </Field>
+        <Field label="SKU">
+          {quote.salesUnitCode} · {quote.salesUnitName}
+        </Field>
+        <Field label="产品引用">{quote.productRef}</Field>
+        <Field label="报价金额">
+          <MoneyText sensitive={!canViewSensitive} value={quote.quotePrice} />
+        </Field>
+        <Field label="底价">
+          <MoneyText sensitive={!canViewSensitive} value={quote.floorPrice} />
+        </Field>
+        <Field label="低于底价风险">
+          <div className="channel-quotes__inline">
+            <StatusBadge label={quote.belowFloor ? '低于底价' : '安全'} status={quote.belowFloor ? '低于底价' : '启用'} size="sm" />
+            <PercentText value={quote.vsFloorPct ?? 0} kind={(quote.vsFloorPct ?? 0) < 0 ? 'trend' : 'ratio'} />
+          </div>
+        </Field>
+        <Field label="优惠明细">
+          {quote.discountType} · {quote.discountValue}
+        </Field>
+        <Field label="渠道费用规则">{quote.commissionModeLabel}</Field>
+        <Field label="生效区间">
+          <DateText range={[quote.effectiveFrom, quote.effectiveTo]} />
+        </Field>
+        <Field label="编辑状态">
+          <div className="channel-quotes__inline">
+            <StatusBadge label={locked ? '只读' : '可编辑'} status={locked ? '历史只读' : '启用'} size="sm" />
+            <span>{locked ? '历史只读' : '当前版本'}</span>
+          </div>
+        </Field>
+      </div>
+
+      {quote.belowFloor ? (
+        <div className="channel-quotes__warning" role="note">
+          <StatusBadge status="低于底价" size="sm" />
+          <span>报价低于当前产品最低允许价，仅做预警；报价单 / OA 审批深度流程暂不实现。</span>
+        </div>
+      ) : null}
+
+      <div className="channel-quotes__panel channel-quotes__panel--flat">
+        <SectionHeader description={`${quote.commissionBase} · ${quote.settlementMethod}`} title="渠道费用规则" />
+        <div className="channel-quotes__grid">
+          <Field label="费率">
+            <PercentText value={quote.commissionRate} />
+          </Field>
+          <Field label="固定费用">
+            <MoneyText sensitive={!canViewSensitive} value={quote.fixedFee} />
+          </Field>
+          <Field label="关联渠道">{quote.channelLabel}</Field>
+          <Field label="关联店铺 / 场景">{quote.shop}</Field>
+        </div>
+      </div>
+
+      <div className="channel-quotes__panel channel-quotes__panel--flat">
+        <SectionHeader description="新报价覆盖旧报价；历史报价不物理删除，不重算历史销售。" title="版本历史" />
+        <VersionTimeline currentId={quote.currentVersionId ?? quote.versions?.[0]?.id ?? quote.id} versions={quote.versions ?? []} />
+      </div>
+
+      <div className="channel-quotes__panel channel-quotes__panel--flat">
+        <SectionHeader description="真实审批和 OA 日志暂不接入，仅保留操作记录展示位置。" title="操作记录占位" />
+        <AuditLogTimeline entries={quote.auditLog ?? []} />
+      </div>
+    </div>
+  );
+}
+
+function QuoteDrawer({
+  quote,
+  canViewSensitive,
+  locked,
+  onClose
+}: {
+  quote: ChannelQuoteRecord | null;
+  canViewSensitive: boolean;
+  locked: boolean;
+  onClose: () => void;
+}) {
+  if (!quote) {
+    return null;
+  }
+
+  return (
+    <DetailDrawer onClose={onClose} open status={quote.status} subtitle={quote.salesUnitCode} title={`报价 ${quote.id}`} width="lg">
+      <QuoteDrawerContent canViewSensitive={canViewSensitive} locked={locked} quote={quote} />
+    </DetailDrawer>
+  );
+}
+
+export function ChannelQuotePage() {
+  const state = queryState();
+  const canViewPage = usePermission('quote.view');
+  const canViewSensitive = usePermission('quote.field.view');
+  const canCreate = usePermission('quote.create');
+  const canExport = usePermission('export.excel');
+  const createPanelRef = useRef<HTMLDivElement | null>(null);
+  const forceLockedState = state === 'locked';
+  const [filters, setFilters] = useState<FilterValue>({});
+  const [selectedQuote, setSelectedQuote] = useState<ChannelQuoteRecord | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [quoteSort, setQuoteSort] = useState<SortState>({ field: 'effectiveFrom', direction: 'desc' });
+  const [resource, setResource] = useState<{ data: ChannelQuoteResource; loading: boolean; error: string | null }>(() => ({
+    data: buildChannelQuoteResource([], [], []),
+    loading: true,
+    error: null
+  }));
+  const quoteData = resource.data;
+  const settlementMonths = useMemo(
+    () => Array.from(new Set(quoteData.quotes.map((quote) => quote.settlementMonth).filter(Boolean))),
+    [quoteData.quotes]
+  );
+  const { locks: monthLocks } = useMonthCloseLocks(settlementMonths);
+
+  useEffect(() => {
+    let active = true;
+    setResource((value) => ({ ...value, loading: true, error: null }));
+    Promise.all([listChannelQuotes(), listQuoteHistory(), listInfluencerCommissionModes()])
+      .then(([quoteResponse, historyResponse, influencerModeResponse]) => {
+        if (!active) {
+          return;
+        }
+        setResource({
+          data: buildChannelQuoteResource(quoteResponse.data, historyResponse.data, influencerModeResponse.data),
+          loading: false,
+          error: null
+        });
+      })
+      .catch((error: unknown) => {
+        if (!active) {
+          return;
+        }
+        setResource({
+          data: buildChannelQuoteResource([], [], []),
+          loading: false,
+          error: error instanceof Error ? error.message : '渠道报价接口请求失败'
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [reloadToken]);
+
+  const filterOptions = useMemo(() => {
+    const quotes = quoteData.quotes;
+    return {
+      channels: Array.from(new Map(quotes.map((quote) => [quote.channel, quote.channelLabel])).entries()).map(([value, label]) => ({ label, value })),
+      salesUnits: Array.from(new Set(quotes.map((quote) => quote.salesUnitCode))).map((value) => ({ label: value, value })),
+      shops: Array.from(new Set(quotes.map((quote) => quote.shop))).map((value) => ({ label: value, value })),
+      owners: Array.from(new Set(quotes.map((quote) => quote.ownerUser))).map((value) => ({ label: value, value })),
+      commissionModes: Array.from(new Map(quotes.map((quote) => [String(quote.commissionMode ?? ''), String(quote.commissionModeLabel ?? '未设置')])).entries())
+        .filter(([value]) => Boolean(value))
+        .map(([value, label]) => ({ label, value }))
+    };
+  }, [quoteData.quotes]);
+
+  const currentQuotes = useMemo(
+    () =>
+      sortQuoteRows(
+        quoteData.quotes
+          .filter((quote) => quote.quoteStatus === 'active' || quote.quoteStatus === 'future')
+          .filter((quote) => matchesFilters(quote, filters))
+          .sort((a, b) => quoteLifecycleRank(a.quoteStatus) - quoteLifecycleRank(b.quoteStatus) || a.effectiveFrom.localeCompare(b.effectiveFrom)),
+        quoteSort
+      ),
+    [filters, quoteData.quotes, quoteSort]
+  );
+
+  const statePage = ChannelQuoteStatePage({ state });
+  const belowFloorQuotes = quoteData.quotes.filter((quote) => quote.belowFloor);
+  const selectedQuoteLocked = selectedQuote ? !isEditableMonth(selectedQuote, monthLocks) : false;
+  const selectedQuoteLockReason = selectedQuote ? monthLocks[selectedQuote.settlementMonth]?.reason : undefined;
+  const locked = forceLockedState || selectedQuoteLocked;
+  const lockDescription = '历史报价只读，新报价会作为新版本生效。';
+
+  function scrollToCreateQuote() {
+    createPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function exportQuoteData() {
+    void exportChannelQuoteWorkbook(currentQuotes, quoteData.quoteHistory, quoteData.influencerCommissions);
+  }
+
+  if (statePage) {
+    return statePage;
+  }
+
+  if (!canViewPage) {
+    return (
+      <ChannelQuoteShell>
+        <NoPermissionState requiredPermission="quote.view" />
+      </ChannelQuoteShell>
+    );
+  }
+
+  if (resource.loading) {
+    return (
+      <ChannelQuoteShell>
+        <div className="channel-quotes">
+          <span className="ds-chip">渠道报价加载中</span>
+          <LoadingSkeleton rows={2} variant="detail" />
+          <div className="channel-quotes__kpis">
+            <LoadingSkeleton rows={6} variant="kpi" />
+          </div>
+          <LoadingSkeleton rows={8} variant="table" />
+        </div>
+      </ChannelQuoteShell>
+    );
+  }
+
+  if (resource.error) {
+    return (
+      <ChannelQuoteShell>
+        <ErrorState description={resource.error} errorCode="CHANNEL_QUOTE_API_ERROR" onRetry={() => setReloadToken((value) => value + 1)} />
+      </ChannelQuoteShell>
+    );
+  }
+
+  const titleMeta = locked ? (
+    <div className="channel-quotes__meta-row">
+      <StatusBadge status={locked ? '历史只读' : '校正中'} size="sm" />
+      <InfoTooltip content={selectedQuoteLockReason ?? lockDescription} label="锁账说明" />
+      <span className="ds-chip">报价单 / OA 暂不接入</span>
+    </div>
+  ) : undefined;
+
+  return (
+    <ChannelQuoteShell>
+      <div className="channel-quotes">
+        <PageHeader
+          description="按 SKU 查看各渠道当前价格版本；新版本覆盖旧版本，旧版本进入历史。"
+          meta={titleMeta}
+          primaryAction={
+            canCreate
+              ? {
+                  disabled: locked,
+                  key: 'create',
+                  label: '新增报价',
+                  onClick: scrollToCreateQuote,
+                  variant: 'primary'
+                }
+              : undefined
+          }
+          secondaryActions={
+            canExport
+              ? [
+                  {
+                    key: 'export',
+                    label: '导出',
+                    onClick: exportQuoteData
+                  }
+                ]
+              : []
+          }
+          status={belowFloorQuotes.length > 0 ? '低于底价' : '已生效'}
+          title="渠道报价管理"
+        />
+
+        <div className="channel-quotes__panel">
+          <SectionHeader
+            action={
+              <div className="channel-quotes__inline">
+                <Can permission="quote.create">
+                  <button className="ds-button ds-button--primary" disabled={locked} onClick={scrollToCreateQuote} type="button">
+                    新增报价
+                  </button>
+                </Can>
+                <Can permission="export.excel">
+                  <button className="ds-button" onClick={exportQuoteData} type="button">
+                    导出
+                  </button>
+                </Can>
+              </div>
+            }
+            description="大列表支持关键词、渠道、SKU、报价状态、低于底价和负责人筛选；点击报价查看版本历史。"
+            title="渠道报价列表"
+          />
+          <SkuVersionSummary rows={currentQuotes} />
+          <SkuVersionCoverage history={quoteData.quoteHistory} quotes={quoteData.quotes} />
+          {belowFloorQuotes.length > 0 ? (
+            <div className="channel-quotes__warning" role="note">
+              <StatusBadge status="低于底价" size="sm" />
+              <span>{belowFloorQuotes.length} 条报价低于产品最低允许价，已在当前报价表中用高风险状态标记。</span>
+            </div>
+          ) : null}
+          {locked ? (
+            <div className="channel-quotes__lock">
+              <StatusBadge status="历史只读" size="sm" />
+              <span>{lockDescription}</span>
+            </div>
+          ) : null}
+          <CurrentQuoteTable
+            canViewSensitive={canViewSensitive}
+            filterOptions={filterOptions}
+            filters={filters}
+            onFilterChange={setFilters}
+            onOpenQuote={setSelectedQuote}
+            onSortChange={setQuoteSort}
+            rows={currentQuotes}
+            sort={quoteSort}
+          />
+        </div>
+
+        <div ref={createPanelRef}>
+          <QuoteWritePanel canCreate={canCreate} quotes={quoteData.quotes} onSaved={() => setReloadToken((value) => value + 1)} />
+        </div>
+
+        <div className="channel-quotes__panel">
+          <SectionHeader description="按 SKU 与渠道展示所有版本，验证新报价覆盖旧报价、旧报价失效且不物理删除。" title="报价历史" />
+          <QuoteHistoryTable canViewSensitive={canViewSensitive} rows={quoteData.quoteHistory} />
+        </div>
+
+        <ChannelFeeRuleSection canViewSensitive={canViewSensitive} rows={quoteData.influencerCommissions} />
+
+        <QuoteDrawer
+          canViewSensitive={canViewSensitive}
+          locked={selectedQuoteLocked || locked}
+          onClose={() => setSelectedQuote(null)}
+          quote={selectedQuote}
+        />
+      </div>
+    </ChannelQuoteShell>
+  );
+}

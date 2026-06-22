@@ -1,0 +1,128 @@
+import { mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import request from 'supertest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+
+describe('sales import, month close, and commission trial workflows', () => {
+  const envRestores: Array<() => void> = [];
+
+  afterEach(() => {
+    for (const restore of envRestores.splice(0)) {
+      restore();
+    }
+  });
+
+  function enableFutureWritesForTest() {
+    const previous = process.env.ENABLE_FUTURE_WRITE_APIS;
+    process.env.ENABLE_FUTURE_WRITE_APIS = 'true';
+    envRestores.push(() => {
+      if (previous === undefined) {
+        delete process.env.ENABLE_FUTURE_WRITE_APIS;
+      } else {
+        process.env.ENABLE_FUTURE_WRITE_APIS = previous;
+      }
+    });
+  }
+
+  function appForTest() {
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-trial-')), 'staging.sqlite');
+    return createApp({ dbPath });
+  }
+
+  async function adminToken(app: ReturnType<typeof createApp>) {
+    return (
+      await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
+    ).body.data.token as string;
+  }
+
+  it('previews and posts sales import, locks month, and snapshots commission trial', async () => {
+    enableFutureWritesForTest();
+    const app = appForTest();
+    const token = (
+      await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
+    ).body.data.token as string;
+
+    const csv = 'order_no,amount,owner,refund_amount\nSO-001,1000,王娇娇,0\nSO-002,880,黄诗敏,120';
+    const preview = await request(app).post('/api/sales-import/preview').set('Authorization', `Bearer ${token}`).send({ csv }).expect(201);
+
+    expect(preview.body.data.rows).toHaveLength(2);
+    expect(preview.body.data.validationErrors).toEqual([]);
+
+    await request(app).post('/api/sales-import/confirm').set('Authorization', `Bearer ${token}`).send({ batchId: preview.body.data.batchId }).expect(200);
+
+    const correction = await request(app)
+      .post('/api/corrections')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ orderNo: 'SO-002', partialRefundAmount: 120, reason: '客户部分退款', settlementMonth: '2026-06' })
+      .expect(201);
+    expect(correction.body.data.reason).toBe('客户部分退款');
+
+    await request(app).post('/api/month-close').set('Authorization', `Bearer ${token}`).send({ settlementMonth: '2026-06' }).expect(201);
+    const locked = await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${token}`).send({}).expect(200);
+    expect(locked.body.data.locked).toBe(true);
+
+    const previewCommission = await request(app)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ planName: '预发阶梯提成', baseAmount: 120000, tiers: [{ threshold: 0, rate: 0.03 }, { threshold: 100000, rate: 0.05 }] })
+      .expect(200);
+    expect(previewCommission.body.data.commissionAmount).toBe(6000);
+
+    await request(app)
+      .post('/api/performance-attributions')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ owner: '王娇娇', role: '销售', salesAmount: 1000, ratio: 60, settlementMonth: '2026-06' })
+      .expect(409);
+
+    await request(app)
+      .post('/api/commission/snapshot')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ settlementMonth: '2026-06', previewId: previewCommission.body.data.previewId })
+      .expect(409);
+
+    const auditLogs = await request(app).get('/api/audit-logs').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(auditLogs.body.data.some((row: { action: string }) => row.action === '锁定月结')).toBe(true);
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('rejects invalid sales import confirmation before posting rows', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const csv = 'order_no,amount,owner,refund_amount\nSO-001,1000,王娇娇,0\nSO-002,,黄诗敏,120';
+    const preview = await request(app).post('/api/sales-import/preview').set('Authorization', `Bearer ${token}`).send({ csv }).expect(201);
+
+    expect(preview.body.data.validationErrors[0].message).toBe('销售金额不能为空');
+
+    const response = await request(app).post('/api/sales-import/confirm').set('Authorization', `Bearer ${token}`).send({ batchId: preview.body.data.batchId }).expect(409);
+
+    expect(response.body.error.code).toBe('IMPORT_BATCH_NOT_CONFIRMABLE');
+    app.locals.stagingDatabase.close();
+  });
+
+  it('rejects invalid numeric values in trial workflow writes', async () => {
+    enableFutureWritesForTest();
+    const app = appForTest();
+    const token = await adminToken(app);
+
+    await request(app)
+      .post('/api/corrections')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ orderNo: 'SO-NEG', partialRefundAmount: -1, reason: '非法金额', settlementMonth: '2026-06' })
+      .expect(400);
+    await request(app)
+      .post('/api/performance-attributions')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ owner: '王娇娇', role: '销售', salesAmount: 1000, ratio: 160, settlementMonth: '2026-06' })
+      .expect(400);
+    await request(app)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ planName: '非法阶梯', baseAmount: -120000, tiers: [{ threshold: 0, rate: 1.2 }] })
+      .expect(400);
+
+    app.locals.stagingDatabase.close();
+  });
+});

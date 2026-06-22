@@ -1,0 +1,81 @@
+import type { StatusSemantic } from './tokens';
+
+export const businessStatusMap: Record<string, StatusSemantic> = {
+  已生效: 'active',
+  已上市: 'active',
+  成长期: 'active',
+  成熟期: 'active',
+  已上架: 'active',
+  启用: 'active',
+  可售: 'active',
+  管库存: 'active',
+  成本必填: 'active',
+  成本与价格已配置: 'active',
+  导入成功: 'success',
+  保存成功: 'success',
+  校验通过: 'success',
+  待确认: 'pending',
+  待复核: 'warning',
+  审核中: 'pending',
+  校正中: 'pending',
+  草稿: 'pending',
+  打样中: 'pending',
+  测试中: 'pending',
+  准备上市: 'pending',
+  试销期: 'pending',
+  小范围试销: 'pending',
+  待生效: 'pending',
+  待维护: 'pending',
+  未维护: 'warning',
+  已维护: 'active',
+  库存预警: 'warning',
+  成本缺失: 'warning',
+  接近底价: 'warning',
+  暂停销售: 'warning',
+  清货: 'warning',
+  衰退期: 'warning',
+  不可售: 'warning',
+  不管库存: 'warning',
+  成本可选: 'warning',
+  低于底价: 'danger',
+  金额异常: 'danger',
+  导入失败: 'danger',
+  数据冲突: 'danger',
+  已锁账: 'locked',
+  月结锁定: 'locked',
+  历史只读: 'locked',
+  停用: 'disabled',
+  归档: 'archived',
+  已失效: 'archived',
+  已作废: 'archived',
+  已下架: 'archived',
+  已退市: 'archived',
+  下架: 'archived'
+};
+
+const semanticSet = new Set<StatusSemantic>([
+  'active',
+  'success',
+  'pending',
+  'warning',
+  'danger',
+  'locked',
+  'disabled',
+  'archived'
+]);
+
+export function resolveStatus(input: string): StatusSemantic {
+  if (semanticSet.has(input as StatusSemantic)) {
+    return input as StatusSemantic;
+  }
+
+  const semantic = businessStatusMap[input];
+  if (semantic) {
+    return semantic;
+  }
+
+  if (import.meta.env.DEV) {
+    console.warn(`[design-system] Unknown status "${input}", falling back to archived.`);
+  }
+  return 'archived';
+}

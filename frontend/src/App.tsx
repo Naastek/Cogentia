@@ -1,0 +1,553 @@
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { stripAppBasePath } from './app/basePath';
+import { appNavCenters, matchRoute, type RouteDefinition } from './app/routes';
+import { DesignSystemPreview } from './design-system/preview';
+import { AppShell, DetailDrawer, EmptyState, LoadingSkeleton, NoPermissionState, PageHeader } from './design-system';
+import { changePassword as changePasswordRequest, getAuthenticatedUser, getStoredAuthToken, login as loginRequest, logout as logoutRequest, switchAuthenticatedUser } from './api/services/auth';
+import { listAccountUsers, type AccountUserDto } from './api/services/users';
+import type { CurrentUserDto } from './api/types';
+import {
+  ApiKeysPage,
+  DashboardPage as CoreDashboardPage,
+  InventoryFulfillmentPage,
+  MonthClosePage,
+  MyAccountPage,
+  PermissionMatrixPage,
+  PlatformBrandPage,
+  PerformanceCommissionPage,
+  SalesImportPage,
+  SkuChannelPage,
+  type CoreRow,
+  UserListPage,
+  UsersRolesPermissionsPage
+} from './features/core/CorePages';
+import { ProductDetailPage, ProductListPage } from './features/product/ProductDetailPage';
+import { ProfitDashboardPage } from './features/profit/ProfitDashboardPage';
+import { ChannelQuotePage } from './features/sales-ops/ChannelQuotePage';
+import { zhCN } from './i18n/zhCN';
+import { setRuntimeUser } from './lib/permission';
+
+function currentPath() {
+  return stripAppBasePath(window.location.pathname);
+}
+
+type SessionState =
+  | { status: 'loading' }
+  | { status: 'unauthenticated' }
+  | { status: 'authenticated'; user: CurrentUserDto };
+
+function syncRuntimeUser(session: SessionState) {
+  if (session.status !== 'authenticated') {
+    setRuntimeUser(undefined);
+    return;
+  }
+
+  setRuntimeUser({
+    id: session.user.id,
+    roleId: session.user.roleId,
+    name: session.user.name,
+    label: session.user.roleLabel,
+    permissions: session.user.permissions,
+    canSwitchAccount: session.user.canSwitchAccount,
+    source: 'real'
+  });
+}
+
+function clearImportedSalesRuntimeCache() {
+  delete (window as Window & { __cogentiaImportedSalesRows?: unknown }).__cogentiaImportedSalesRows;
+}
+
+function LoginPage({
+  error,
+  loading,
+  onLogin
+}: {
+  error?: string;
+  loading: boolean;
+  onLogin: (loginAccount: string, password: string) => Promise<void>;
+}) {
+  const [loginAccount, setLoginAccount] = useState('');
+  const [password, setPassword] = useState('');
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await onLogin(loginAccount, password);
+  }
+
+  return (
+    <main className="auth-page">
+      <section className="auth-panel" aria-labelledby="login-title">
+        <div className="auth-panel__header">
+          <h1 id="login-title">登录{zhCN.appName}</h1>
+          <p>使用内部账号进入 Cogentia。</p>
+        </div>
+        <form className="auth-form" onSubmit={submit}>
+          <label className="auth-field">
+            <span>登录账号</span>
+            <input className="ds-input" name="loginAccount" onChange={(event) => setLoginAccount(event.target.value)} type="text" value={loginAccount} />
+          </label>
+          <label className="auth-field">
+            <span>密码</span>
+            <input className="ds-input" name="password" onChange={(event) => setPassword(event.target.value)} type="password" value={password} />
+          </label>
+          {error ? <p className="auth-error">{error}</p> : null}
+          <button className="ds-button ds-button--primary" disabled={loading} type="submit">
+            {loading ? '登录中' : '登录'}
+          </button>
+        </form>
+      </section>
+    </main>
+  );
+}
+
+function AuthLoadingPage() {
+  return (
+    <main className="auth-page">
+      <section className="auth-panel">
+        <h1>正在加载登录状态</h1>
+        <LoadingSkeleton rows={4} variant="detail" />
+      </section>
+    </main>
+  );
+}
+
+function InitialPasswordResetDialog({
+  user,
+  onSave
+}: {
+  user: CurrentUserDto;
+  onSave: (currentPassword: string, newPassword: string) => Promise<void>;
+}) {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function savePassword() {
+    if (newPassword.length < 8) {
+      setError('新密码至少需要 8 位。');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('两次输入的新密码不一致。');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(currentPassword, newPassword);
+    } catch {
+      setError('当前密码不正确，或新密码未保存成功。');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <DetailDrawer
+      footerActions={[{ key: 'save', label: saving ? '保存中' : '保存新密码', onClick: () => void savePassword(), variant: 'primary' }]}
+      onClose={() => undefined}
+      open
+      subtitle={`${user.name} / ${user.loginAccount ?? user.id}`}
+      title="首次登录修改密码"
+      width="md"
+    >
+      <div className="core-page__write-grid">
+        <label className="core-page__write-field">
+          <span>当前密码</span>
+          <input className="ds-input" onChange={(event) => setCurrentPassword(event.target.value)} type="password" value={currentPassword} />
+        </label>
+        <label className="core-page__write-field">
+          <span>新密码</span>
+          <input className="ds-input" onChange={(event) => setNewPassword(event.target.value)} type="password" value={newPassword} />
+        </label>
+        <label className="core-page__write-field">
+          <span>确认新密码</span>
+          <input className="ds-input" onChange={(event) => setConfirmPassword(event.target.value)} type="password" value={confirmPassword} />
+        </label>
+        {error ? <p className="auth-error">{error}</p> : null}
+      </div>
+    </DetailDrawer>
+  );
+}
+
+function AccountSwitchDialog({
+  currentUser,
+  error,
+  loading,
+  onClose,
+  onSwitch,
+  open,
+  switchingUserId,
+  users
+}: {
+  currentUser: CurrentUserDto;
+  error?: string;
+  loading: boolean;
+  onClose: () => void;
+  onSwitch: (userId: string) => Promise<void>;
+  open: boolean;
+  switchingUserId?: string;
+  users: AccountUserDto[];
+}) {
+  const visibleUsers = users.filter((user) => user.status === '启用');
+
+  return (
+    <DetailDrawer
+      footerActions={[{ key: 'close', label: '关闭', onClick: onClose }]}
+      loading={loading}
+      onClose={onClose}
+      open={open}
+      subtitle="已登录状态下切换，不需要重新输入密码"
+      title="切换账户"
+      width="md"
+    >
+      <div className="core-page__write-grid">
+        {error ? <p className="auth-error">{error}</p> : null}
+        {visibleUsers.map((user) => {
+          const disabled = !user.passwordSet || Boolean(user.passwordResetRequired);
+          const isCurrent = user.id === currentUser.id;
+          return (
+            <div className="core-page__template-card core-page__write-field--wide" key={user.id}>
+              <span className="ds-value ds-value--muted">{user.role}</span>
+              <strong>{user.name}</strong>
+              <span className="ds-value ds-value--muted">{user.loginAccount ?? user.email ?? user.id}</span>
+              <div className="core-page__inline">
+                <button
+                  className="ds-button"
+                  disabled={disabled || isCurrent || switchingUserId === user.id}
+                  onClick={() => void onSwitch(user.id)}
+                  type="button"
+                >
+                  {switchingUserId === user.id ? '切换中' : isCurrent ? '当前账户' : `切换到 ${user.name}`}
+                </button>
+                {disabled ? <span className="ds-value ds-value--muted">需先由本人完成初始密码修改</span> : null}
+              </div>
+            </div>
+          );
+        })}
+        {visibleUsers.length === 0 && !loading ? <span className="ds-value ds-value--muted">暂无可切换账户。</span> : null}
+      </div>
+    </DetailDrawer>
+  );
+}
+
+function PlaceholderPage({ route }: { route: RouteDefinition }) {
+  return (
+    <AppShell
+      activeCenter={route.centerId}
+      activePage={route.pageId}
+      navModel={appNavCenters}
+    >
+      <PageHeader description={`${zhCN.appName}的预留路由，详细业务流程将在后续阶段补齐。`} title={route.title} />
+      <EmptyState description="此中心的业务表格和可接入 API 页面将在后续阶段补齐。" title={`${route.title} 暂未开放`} />
+    </AppShell>
+  );
+}
+
+function NotFoundPage({ user }: { user: CurrentUserDto }) {
+  return (
+    <AppShell
+      activeCenter="dashboard"
+      activePage="not-found"
+      navModel={appNavCenters}
+      permissions={user.permissions}
+      user={{ name: user.name, role: user.roleLabel }}
+    >
+      <PageHeader description="请从左侧导航进入已开放的业务页面。" title="页面不存在" />
+      <EmptyState description="当前地址没有匹配到 Cogentia 的业务路由。" title="无法打开该页面" />
+    </AppShell>
+  );
+}
+
+function GuardedNoPermission({ route, user }: { route: RouteDefinition; user: CurrentUserDto }) {
+  return (
+    <AppShell
+      activeCenter={route.centerId}
+      activePage={route.pageId}
+      navModel={appNavCenters}
+      permissions={user.permissions}
+      user={{ name: user.name, role: user.roleLabel }}
+    >
+      <NoPermissionState description="当前角色不能进入该路由" requiredPermission={route.permission} />
+    </AppShell>
+  );
+}
+
+export function App() {
+  const [session, setSession] = useState<SessionState>(() =>
+    getStoredAuthToken() ? { status: 'loading' } : { status: 'unauthenticated' }
+  );
+  const [loginError, setLoginError] = useState<string | undefined>();
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [importedSalesRows, setImportedSalesRows] = useState<CoreRow[]>([]);
+  const [switchDialogOpen, setSwitchDialogOpen] = useState(false);
+  const [switchUsers, setSwitchUsers] = useState<AccountUserDto[]>([]);
+  const [switchLoading, setSwitchLoading] = useState(false);
+  const [switchError, setSwitchError] = useState<string | undefined>();
+  const [switchingUserId, setSwitchingUserId] = useState<string | undefined>();
+  const [, setRouteVersion] = useState(0);
+  const path = currentPath();
+  const route = matchRoute(path);
+  const currentUser = session.status === 'authenticated' ? session.user : undefined;
+  const currentUserId = currentUser?.id;
+  const canAccessRoute = !route?.permission || Boolean(currentUser?.permissions.includes(route.permission));
+  const match = path.match(/^\/products\/([^/]+)$/);
+
+  syncRuntimeUser(session);
+
+  useEffect(() => {
+    function syncPath() {
+      setRouteVersion((version) => version + 1);
+    }
+    function navigateWithinApp(event: Event) {
+      const href = (event as CustomEvent<{ href?: unknown }>).detail?.href;
+      if (typeof href !== 'string' || !href.startsWith('/')) {
+        return;
+      }
+      if (stripAppBasePath(window.location.pathname) !== href) {
+        window.history.pushState({}, '', href);
+      }
+      setRouteVersion((version) => version + 1);
+    }
+    window.addEventListener('popstate', syncPath);
+    window.addEventListener('rbos:navigate', navigateWithinApp);
+    return () => {
+      window.removeEventListener('popstate', syncPath);
+      window.removeEventListener('rbos:navigate', navigateWithinApp);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!getStoredAuthToken()) {
+      setSession({ status: 'unauthenticated' });
+      return;
+    }
+
+    let cancelled = false;
+    setSession({ status: 'loading' });
+    getAuthenticatedUser()
+      .then((response) => {
+        if (!cancelled) {
+          setSession({ status: 'authenticated', user: response.data });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSession({ status: 'unauthenticated' });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleLogin(loginAccount: string, password: string) {
+    setLoginLoading(true);
+    setLoginError(undefined);
+    try {
+      const response = await loginRequest(loginAccount, password);
+      setSession({ status: 'authenticated', user: response.data.user });
+    } catch {
+      setLoginError('登录账号或密码不正确，请重新输入。');
+    } finally {
+      setLoginLoading(false);
+    }
+  }
+
+  async function handleInitialPasswordSave(currentPassword: string, newPassword: string) {
+    const response = await changePasswordRequest(currentPassword, newPassword);
+    setSession({ status: 'authenticated', user: response.data.user });
+  }
+
+  async function handleAccountSwitch(userId: string) {
+    setSwitchingUserId(userId);
+    setSwitchError(undefined);
+    try {
+      const response = await switchAuthenticatedUser(userId);
+      setImportedSalesRows([]);
+      clearImportedSalesRuntimeCache();
+      setSession({ status: 'authenticated', user: response.data.user });
+      setSwitchDialogOpen(false);
+    } catch {
+      setSwitchError('账户切换失败，请确认目标用户已启用并完成个人密码设置。');
+    } finally {
+      setSwitchingUserId(undefined);
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await logoutRequest();
+    } finally {
+      setImportedSalesRows([]);
+      clearImportedSalesRuntimeCache();
+    }
+    setSession({ status: 'unauthenticated' });
+  }
+
+  useEffect(() => {
+    setImportedSalesRows([]);
+    clearImportedSalesRuntimeCache();
+  }, [currentUserId]);
+
+  useEffect(() => {
+    function logoutFromShell() {
+      void handleLogout();
+    }
+
+    window.addEventListener('rbos:logout', logoutFromShell);
+    return () => {
+      window.removeEventListener('rbos:logout', logoutFromShell);
+    };
+  });
+
+  useEffect(() => {
+    function openSwitchDialog() {
+      setSwitchDialogOpen(true);
+    }
+
+    window.addEventListener('rbos:switch-account', openSwitchDialog);
+    return () => {
+      window.removeEventListener('rbos:switch-account', openSwitchDialog);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!switchDialogOpen || !currentUser?.canSwitchAccount) {
+      return;
+    }
+    let cancelled = false;
+    setSwitchLoading(true);
+    setSwitchError(undefined);
+    listAccountUsers()
+      .then((response) => {
+        if (!cancelled) {
+          setSwitchUsers(response.data);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSwitchError('账户列表加载失败，请检查权限或稍后重试。');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setSwitchLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [switchDialogOpen, currentUser?.canSwitchAccount]);
+
+  if (session.status === 'loading') {
+    return <AuthLoadingPage />;
+  }
+
+  if (session.status !== 'authenticated') {
+    return <LoginPage error={loginError} loading={loginLoading} onLogin={handleLogin} />;
+  }
+
+  function renderAuthenticatedPage(page: ReactNode) {
+    return (
+      <>
+        {page}
+        {currentUser?.canSwitchAccount ? (
+          <AccountSwitchDialog
+            currentUser={currentUser}
+            error={switchError}
+            loading={switchLoading}
+            onClose={() => setSwitchDialogOpen(false)}
+            onSwitch={handleAccountSwitch}
+            open={switchDialogOpen}
+            switchingUserId={switchingUserId}
+            users={switchUsers}
+          />
+        ) : null}
+        {currentUser?.passwordResetRequired ? <InitialPasswordResetDialog user={currentUser} onSave={handleInitialPasswordSave} /> : null}
+      </>
+    );
+  }
+
+  if (route && !canAccessRoute && currentUser) {
+    return renderAuthenticatedPage(<GuardedNoPermission route={route} user={currentUser} />);
+  }
+
+  if (route?.id === 'dashboard-root' || route?.id === 'dashboard') {
+    return renderAuthenticatedPage(<CoreDashboardPage importedRows={importedSalesRows} route={route} />);
+  }
+
+  if (path === '/dev/design-system') {
+    return renderAuthenticatedPage(<DesignSystemPreview />);
+  }
+
+  if (route?.id === 'products') {
+    return renderAuthenticatedPage(<ProductListPage />);
+  }
+
+  if (route?.id === 'sales-units') {
+    return renderAuthenticatedPage(<SkuChannelPage route={route} />);
+  }
+
+  if (path === '/channel-quotes') {
+    return renderAuthenticatedPage(<ChannelQuotePage />);
+  }
+
+  if (path === '/profit-dashboard') {
+    return renderAuthenticatedPage(<ProfitDashboardPage />);
+  }
+
+  if (match) {
+    return renderAuthenticatedPage(<ProductDetailPage productId={decodeURIComponent(match[1])} />);
+  }
+
+  if (route?.id === 'sales-import') {
+    return renderAuthenticatedPage(<SalesImportPage importedRows={importedSalesRows} onImportedRowsChange={setImportedSalesRows} route={route} />);
+  }
+
+  if (route?.id === 'inventory') {
+    return renderAuthenticatedPage(<InventoryFulfillmentPage route={route} />);
+  }
+
+  if (route?.id === 'month-close') {
+    return renderAuthenticatedPage(<MonthClosePage route={route} />);
+  }
+
+  if (route?.id === 'performance') {
+    return renderAuthenticatedPage(<PerformanceCommissionPage route={route} />);
+  }
+
+  if (route?.id === 'users-roles') {
+    return renderAuthenticatedPage(<UsersRolesPermissionsPage route={route} />);
+  }
+
+  if (route?.id === 'my-account') {
+    return renderAuthenticatedPage(<MyAccountPage route={route} user={session.user} onPasswordChange={handleInitialPasswordSave} />);
+  }
+
+  if (route?.id === 'users') {
+    return renderAuthenticatedPage(<UserListPage route={route} />);
+  }
+
+  if (route?.id === 'permissions') {
+    return renderAuthenticatedPage(<PermissionMatrixPage route={route} />);
+  }
+
+  if (route?.id === 'platform-brands') {
+    return renderAuthenticatedPage(<PlatformBrandPage route={route} />);
+  }
+
+  if (route?.id === 'api-keys') {
+    return renderAuthenticatedPage(<ApiKeysPage route={route} />);
+  }
+
+  if (route) {
+    return renderAuthenticatedPage(<PlaceholderPage route={route} />);
+  }
+
+  return renderAuthenticatedPage(<NotFoundPage user={session.user} />);
+}

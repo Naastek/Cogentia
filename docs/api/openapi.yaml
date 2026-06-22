@@ -1,0 +1,380 @@
+openapi: 3.0.3
+info:
+  title: Retail Business OS API
+  version: 0.1.0
+  description: Contract-first API for the frontend and backend implementation.
+servers:
+  - url: /api
+    description: Local backend API prefix
+security:
+  - bearerAuth: []
+paths:
+  /auth/login:
+    post:
+      summary: Login and receive an in-memory bearer token
+      security: []
+      responses:
+        '200':
+          description: Auth session
+        '400':
+          description: Invalid login payload
+        '401':
+          description: Invalid credentials
+        '429':
+          description: Too many failed login attempts
+  /auth/me:
+    get:
+      summary: Get current authenticated user
+      responses:
+        '200':
+          description: Current user context
+        '401':
+          description: Unauthenticated
+  /auth/password:
+    post:
+      summary: Change password and invalidate existing tokens
+      responses:
+        '200':
+          description: Updated current user
+        '401':
+          description: Invalid current password or unauthenticated
+  /auth/logout:
+    post:
+      summary: Revoke the current token id for this backend process
+      responses:
+        '200':
+          description: Logout acknowledgement
+  /health:
+    get:
+      summary: Health check
+      security: []
+      responses:
+        '200':
+          description: Service health
+  /products:
+    get:
+      summary: List products
+      responses:
+        '200':
+          description: Product list
+  /products/{productId}:
+    get:
+      summary: Get product detail
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Product detail
+  /products/{productId}/cost-versions:
+    get:
+      summary: Get product cost versions
+      x-required-permission: product.view
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Product cost versions
+    post:
+      summary: Add a non-negative product cost version
+      x-required-permission: cost.edit
+      responses:
+        '201':
+          description: Created cost version
+        '400':
+          description: Invalid cost payload
+  /products/{productId}/price-versions:
+    get:
+      summary: Get product price versions
+      x-required-permission: product.view
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Product price versions
+    post:
+      summary: Add a non-negative product price version
+      x-required-permission: price.edit
+      responses:
+        '201':
+          description: Created price version
+        '400':
+          description: Invalid price payload
+  /products/{productId}/relations:
+    put:
+      summary: Replace directly related products
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                relatedProductIds:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: Direct product relations
+  /sales-units:
+    get:
+      summary: List sales units
+      responses:
+        '200':
+          description: Sales unit list
+    post:
+      summary: Create sales unit
+      x-required-permission: salesUnit.edit
+      responses:
+        '201':
+          description: Created sales unit
+  /channel-quotes:
+    get:
+      summary: List channel quotes
+      x-required-permission: quote.view
+      responses:
+        '200':
+          description: Channel quote list
+    post:
+      summary: Create a channel quote unless the settlement month is locked
+      x-required-permission: quote.create
+      responses:
+        '201':
+          description: Created quote
+        '400':
+          description: Invalid quote payload
+        '409':
+          description: Settlement month locked
+  /channel-quotes/history:
+    get:
+      summary: List channel quote history
+      responses:
+        '200':
+          description: Channel quote history list
+  /channel-quotes/influencer-commissions:
+    get:
+      summary: List influencer commission modes
+      responses:
+        '200':
+          description: Influencer commission mode list
+  /profit-dashboard/summary:
+    get:
+      summary: Get profit dashboard summary
+      responses:
+        '200':
+          description: Profit dashboard summary
+  /profit-dashboard/channel-contribution:
+    get:
+      summary: List channel contribution profit rows
+      responses:
+        '200':
+          description: Channel contribution list
+  /profit-dashboard/influencers:
+    get:
+      summary: List influencer profitability rows
+      responses:
+        '200':
+          description: Influencer profitability list
+  /profit-dashboard/sales-units:
+    get:
+      summary: List sales unit profitability rows
+      responses:
+        '200':
+          description: Sales unit profitability list
+  /profit-dashboard/expense-ledger:
+    get:
+      summary: List expense ledger rows
+      responses:
+        '200':
+          description: Expense ledger list
+    post:
+      summary: Add expense ledger row unless the settlement month is locked
+      x-required-permission: profit.expense.edit
+      responses:
+        '201':
+          description: Created expense row
+        '400':
+          description: Invalid expense payload
+        '409':
+          description: Settlement month locked
+  /sales-import/preview:
+    post:
+      summary: Preview CSV sales import and validation errors
+      x-required-permission: sales.import
+      responses:
+        '201':
+          description: Import preview batch
+  /sales-import/confirm:
+    post:
+      summary: Confirm a validation-clean sales import batch
+      x-required-permission: sales.import
+      responses:
+        '200':
+          description: Confirmed import batch
+        '404':
+          description: Batch not found
+        '409':
+          description: Batch still has validation errors or is not confirmable
+  /corrections:
+    post:
+      summary: Create a refund correction unless the settlement month is locked
+      x-required-permission: sales.import
+      responses:
+        '201':
+          description: Created correction
+        '400':
+          description: Invalid numeric payload
+        '409':
+          description: Settlement month locked
+  /month-close:
+    post:
+      summary: Create or return a month close batch
+      x-required-permission: monthClose.lock
+      responses:
+        '201':
+          description: Month close batch
+  /month-close/{settlementMonth}:
+    get:
+      summary: Get month close batch
+      x-required-permission: monthClose.view
+      parameters:
+        - name: settlementMonth
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Month close batch
+        '404':
+          description: Batch not found
+  /month-close/{settlementMonth}/lock:
+    post:
+      summary: Lock a settlement month
+      x-required-permission: monthClose.lock
+      parameters:
+        - name: settlementMonth
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Locked month close batch
+  /performance-attributions:
+    post:
+      summary: Create performance attribution unless the settlement month is locked
+      x-required-permission: performance.edit
+      responses:
+        '201':
+          description: Created attribution
+        '400':
+          description: Invalid numeric payload
+        '409':
+          description: Settlement month locked
+  /commission/preview:
+    post:
+      summary: Preview commission amount from tiers
+      x-required-permission: commission.preview
+      responses:
+        '200':
+          description: Commission preview
+        '400':
+          description: Invalid tier payload
+  /commission/snapshot:
+    post:
+      summary: Create commission snapshot unless the settlement month is locked
+      x-required-permission: commission.preview
+      responses:
+        '201':
+          description: Created commission snapshot
+        '409':
+          description: Settlement month locked
+  /users/me:
+    get:
+      summary: Get current user
+      responses:
+        '200':
+          description: Current user context
+  /roles:
+    get:
+      summary: List roles
+      responses:
+        '200':
+          description: Role list
+    post:
+      summary: Create role
+      x-required-permission: role.manage
+      responses:
+        '201':
+          description: Created role
+  /users:
+    get:
+      summary: List account users
+      x-required-permission: system.view
+      responses:
+        '200':
+          description: User list
+    post:
+      summary: Create account user
+      x-required-permission: user.manage
+      responses:
+        '201':
+          description: Created user
+  /permissions:
+    get:
+      summary: List permissions
+      responses:
+        '200':
+          description: Permission list
+  /audit-logs:
+    get:
+      summary: List redacted audit logs
+      x-required-permission: audit.view
+      responses:
+        '200':
+          description: Audit log list
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: HMAC
+  schemas:
+    ApiMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        requestId:
+          type: string
+    ApiResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data: {}
+        meta:
+          $ref: '#/components/schemas/ApiMeta'

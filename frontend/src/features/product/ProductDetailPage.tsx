@@ -1,0 +1,6142 @@
+import { Fragment, type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Calculator, Check, FileDown, FileUp, Lock, Pin, PinOff, Plus, Settings, Unlock } from 'lucide-react';
+import readExcelFile from 'read-excel-file/browser';
+import writeExcelFile from 'write-excel-file/browser';
+import { ProfitWaterfall } from '@bc';
+import {
+  AppShell,
+  AuditLogTimeline,
+  ChangeDiffPanel,
+  ConfirmDialog,
+  DataTable,
+  DateText,
+  DetailDrawer,
+  EmptyState,
+  ErrorState,
+  FilterBar,
+  InfoTooltip,
+  KpiCard,
+  LoadingSkeleton,
+  MoneyText,
+  NoPermissionState,
+  OperationButton,
+  PageHeader,
+  PercentText,
+  QuantityText,
+  StatusBadge,
+  VersionTimeline
+} from '@ds';
+import type { Column, SortState, VersionNode } from '@ds/components';
+import { getRuntimeUser, usePermission } from '@lib/permission';
+import { useUnsavedChangesWarning } from '@lib/navigation/useUnsavedChangesWarning';
+import {
+  addProductCostVersion,
+  addProductPriceVersion,
+  createProductCatalogOption,
+  createProduct,
+  createSalesUnit,
+  deleteProduct as deleteProductRequest,
+  deleteSalesUnit,
+  deleteProductCatalogOption,
+  emptyProductCatalog,
+  getProduct,
+  getProductCostVersions,
+  getProductPriceVersions,
+  listProducts,
+  listProductCatalogOptions,
+  listSalesUnits,
+  previewProductCode,
+  replaceProductRelations,
+  updateProductCatalogOption,
+  updateProduct,
+  updateSalesUnit,
+  withProductDetailDefaults,
+  type ProductCatalogDictionaries,
+  type ProductCatalogKind,
+  type ProductCatalogOption,
+  type ProductDetail,
+  type ProductListRecord,
+  type ProductRecord,
+  type ProductSalesTrendPoint,
+  type ProductTabKey,
+  type ProductTableRow
+} from '../../api/services/products';
+import {
+  buildProductFinancialImportPlan,
+  buildProductImportPlan,
+  buildProductMaintenanceWorkbook,
+  hasProductSpreadsheetHeaders,
+  productCostSpreadsheetRowsFromSheet,
+  productPriceSpreadsheetRowsFromSheet,
+  productSpreadsheetRowsFromSheet
+} from './productBulkMaintenance';
+import {
+  calculateCostSheetRow,
+  costSheetCellKeys,
+  defaultCostSheetFormulas,
+  roundFinalCost,
+  type CostSheetCellKey,
+  type CostSheetCellInputs,
+  type CostSheetCellValues,
+  type CostSheetFormulaKey
+} from './costModel';
+import './ProductDetailPage.css';
+
+const productTabs: Array<{ key: ProductTabKey; label: string; count?: number }> = [
+  { key: 'overview', label: '概览' },
+  { key: 'cost', label: '测算成本' },
+  { key: 'price', label: '价格体系' },
+  { key: 'sales-units', label: '关联商品' },
+  { key: 'inventory', label: '库存' },
+  { key: 'sales-trend', label: '销售趋势' },
+  { key: 'audit-log', label: '操作记录' }
+];
+
+const tabKeys = new Set<ProductTabKey>(productTabs.map((tab) => tab.key));
+const productManagerHiddenTabs = new Set<ProductTabKey>(['inventory', 'sales-trend']);
+const catalogKindLabels: Record<ProductCatalogKind, string> = {
+  brands: '品牌',
+  categories: '品类',
+  productCodeSegments: '产品',
+  specifications: '规格',
+  lifecycleStages: '生命周期'
+};
+const catalogKinds: ProductCatalogKind[] = ['brands', 'categories', 'productCodeSegments', 'specifications', 'lifecycleStages'];
+const catalogManagementButtonLabel = '参数管理';
+const catalogKindDetails: Record<ProductCatalogKind, { nameLabel: string; codeLabel: string; helper: string; navHint: string; namePlaceholder: string; codePlaceholder: string }> = {
+  brands: {
+    nameLabel: '品牌名称',
+    codeLabel: '品牌编码',
+    helper: '品牌编码会作为产品编码第一段，建议保持 2-6 位大写字母。',
+    navHint: '产品编码第一段',
+    namePlaceholder: '例如：馥植 Fiteaze',
+    codePlaceholder: '例如：FZ'
+  },
+  categories: {
+    nameLabel: '品类名称',
+    codeLabel: '品类编码',
+    helper: '品类编码会作为产品编码第二段，用于区分产品所属业务类别。',
+    navHint: '产品编码第二段',
+    namePlaceholder: '例如：植物蛋白饮品',
+    codePlaceholder: '例如：RTD'
+  },
+  productCodeSegments: {
+    nameLabel: '产品名称',
+    codeLabel: '产品编码',
+    helper: '产品会作为产品编码第三段，新增后可立即在产品表单中选择。',
+    navHint: '产品编码第三段',
+    namePlaceholder: '例如：五黑红枣饮',
+    codePlaceholder: '例如：WHHZ'
+  },
+  specifications: {
+    nameLabel: '规格名称',
+    codeLabel: '规格编码',
+    helper: '规格编码会作为产品编码第四段，用于区分整箱装、试喝装、小规格或组合规格。',
+    navHint: '产品编码第四段',
+    namePlaceholder: '例如：180g*10 袋/箱',
+    codePlaceholder: '例如：180G10'
+  },
+  lifecycleStages: {
+    nameLabel: '生命周期名称',
+    codeLabel: '生命周期编码',
+    helper: '生命周期用于产品筛选和状态维护，不参与产品编码生成。',
+    navHint: '产品阶段下拉',
+    namePlaceholder: '例如：试销期',
+    codePlaceholder: '例如：TRIAL'
+  }
+};
+
+const defaultLifecycleStageOptions: ProductCatalogOption[] = [
+  { id: 'LIFE-READY', kind: 'lifecycleStages', name: '准备上市', code: 'READY', status: '启用' },
+  { id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', status: '启用' },
+  { id: 'LIFE-CLEARANCE', kind: 'lifecycleStages', name: '清货', code: 'CLEARANCE', status: '启用' }
+];
+
+type CatalogFormState = Pick<ProductCatalogOption, 'name' | 'code' | 'status'> & { owner: string };
+
+type PriceSheetEdit = {
+  msrp: string;
+  expectedDealRate: string;
+  expectedDealPriceFormula: string;
+  supplyPrice: string;
+  onlineMsrpProfitRateFormula: string;
+  onlineDealProfitRateFormula: string;
+  ownProfitRateFormula: string;
+  channelProfitRateFormula: string;
+};
+
+type CostSheetEdit = CostSheetCellInputs;
+
+type CostColumnFormulaKey = CostSheetFormulaKey;
+
+type CostSheetRow = {
+  id: string;
+  rowNumber: number;
+  brandName: string;
+  productCode: string;
+  productName: string;
+  productNote: string;
+  inputs: CostSheetCellInputs;
+  values: CostSheetCellValues;
+  costMaintenanceDate: string | null;
+};
+
+type PriceColumnFormulaKey = 'expectedDealPrice' | 'onlineMsrpProfitRate' | 'onlineDealProfitRate' | 'ownProfitRate' | 'channelProfitRate';
+
+type PriceSheetRow = {
+  id: string;
+  rowNumber: number;
+  brandName: string;
+  productCode: string;
+  productName: string;
+  productNote: string;
+  onlineCostInput: string;
+  onlineCost: number | null;
+  offlineCostInput: string;
+  offlineCost: number | null;
+  msrpInput: string;
+  msrp: number | null;
+  expectedDealRateInput: string;
+  expectedDealRate: number;
+  expectedDealPriceFormula: string;
+  expectedDealPrice: number | null;
+  offlineMsrp: number | null;
+  terminalDealPrice: number | null;
+  supplyPriceInput: string;
+  supplyPrice: number | null;
+  onlineMsrpProfitRateFormula: string;
+  onlineMsrpProfitRate: number | null;
+  onlineDealProfitRateFormula: string;
+  onlineDealProfitRate: number | null;
+  ownProfitRateFormula: string;
+  ownProfitRate: number | null;
+  channelProfitRateFormula: string;
+  channelProfitRate: number | null;
+  formulaStatus: string;
+};
+
+const defaultExpectedDealRateInput = '0.85';
+const defaultCostColumnFormulas: Record<CostColumnFormulaKey, string> = { ...defaultCostSheetFormulas };
+const defaultPriceColumnFormulas: Record<PriceColumnFormulaKey, string> = {
+  expectedDealPrice: '=ROUND(F*G,2)',
+  onlineMsrpProfitRate: '=ROUND((F-E)/F*100,1)',
+  onlineDealProfitRate: '=ROUND((H-E)/H*100,1)',
+  ownProfitRate: '=ROUND((N-K)/N*100,1)',
+  channelProfitRate: '=ROUND((M-N)/M*100,1)'
+};
+const costColumnFormulaKeys = Object.keys(defaultCostColumnFormulas) as CostColumnFormulaKey[];
+const priceColumnFormulaKeys = Object.keys(defaultPriceColumnFormulas) as PriceColumnFormulaKey[];
+const priceFormulaEditKeyByColumn: Record<PriceColumnFormulaKey, keyof PriceSheetEdit> = {
+  expectedDealPrice: 'expectedDealPriceFormula',
+  onlineMsrpProfitRate: 'onlineMsrpProfitRateFormula',
+  onlineDealProfitRate: 'onlineDealProfitRateFormula',
+  ownProfitRate: 'ownProfitRateFormula',
+  channelProfitRate: 'channelProfitRateFormula'
+};
+
+type SheetCellSourceKind = 'formula' | 'number';
+
+function sheetSourceKindFromInput(input: string | undefined, hasFormulaFallback = false): SheetCellSourceKind {
+  const normalized = input?.trim() ?? '';
+  return normalized.startsWith('=') || (!normalized && hasFormulaFallback) ? 'formula' : 'number';
+}
+
+function SheetSourceIndicator({ kind }: { kind: SheetCellSourceKind }) {
+  const label = kind === 'formula' ? '公式' : '数字';
+  const symbol = kind === 'formula' ? 'fx' : '#';
+  return (
+    <span aria-label={`来源：${label}`} className="product-detail__sheet-source-indicator" data-source-kind={kind} title={`来源：${label}`}>
+      {symbol}
+    </span>
+  );
+}
+
+function SheetHeaderInspector({
+  editable,
+  formula,
+  label,
+  meta,
+  onFormulaChange
+}: {
+  editable: boolean;
+  formula?: string;
+  label: string;
+  meta: string;
+  onFormulaChange?: (value: string) => void;
+}) {
+  const isFormulaColumn = formula !== undefined && onFormulaChange;
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [popoverPosition, setPopoverPosition] = useState<CSSProperties | undefined>();
+  useEffect(() => () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+    }
+  }, []);
+  const updatePopoverPosition = () => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) {
+      return;
+    }
+    setPopoverPosition({ left: rect.left + rect.width / 2, top: rect.bottom + 6 });
+  };
+  const openPopover = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    updatePopoverPosition();
+    setPopoverOpen(true);
+  };
+  const closePopoverSoon = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+    }
+    closeTimerRef.current = window.setTimeout(() => {
+      setPopoverOpen(false);
+      closeTimerRef.current = null;
+    }, 80);
+  };
+  const popover = (
+    <div
+      className={`product-detail__sheet-header-popover${popoverOpen ? ' product-detail__sheet-header-popover--visible' : ''}`}
+      onMouseEnter={openPopover}
+      onMouseLeave={closePopoverSoon}
+      role="tooltip"
+      style={popoverPosition}
+    >
+      <div className="product-detail__sheet-header-popover-title">
+        <strong>{label}</strong>
+        {isFormulaColumn ? <span>默认列公式</span> : null}
+      </div>
+      {isFormulaColumn ? (
+        <>
+          <label className="product-detail__sheet-header-formula-field">
+            <span>{editable ? '修改默认列公式' : '进入编辑模式后可修改'}</span>
+            <input
+              aria-label={`${label}列公式`}
+              className="ds-input product-detail__sheet-param-input"
+              disabled={!editable}
+              onChange={(event) => onFormulaChange(event.target.value)}
+              value={formula}
+            />
+          </label>
+          <span className="product-detail__sheet-header-hint">
+            默认按列公式计算；已单独修改的行会继续使用自己的公式。
+          </span>
+        </>
+      ) : (
+        <span className="product-detail__sheet-header-hint">{meta}</span>
+      )}
+    </div>
+  );
+  return (
+    <span className="product-detail__sheet-label-trigger" onBlur={closePopoverSoon} onFocusCapture={openPopover} onMouseEnter={openPopover} onMouseLeave={closePopoverSoon}>
+      <button ref={triggerRef} aria-label={`${label}字段说明`} className="product-detail__sheet-label-info" type="button">
+        <span>{label}</span>
+        {isFormulaColumn ? <SheetSourceIndicator kind="formula" /> : null}
+      </button>
+      {popoverOpen ? createPortal(popover, document.body) : null}
+    </span>
+  );
+}
+
+function SheetValueWithSource({ children, kind }: { children: ReactNode; kind: SheetCellSourceKind }) {
+  return (
+    <>
+      <SheetSourceIndicator kind={kind} />
+      <span className="product-detail__sheet-result-value">{children}</span>
+    </>
+  );
+}
+
+function FormulaCellLockButton({
+  disabled,
+  label,
+  locked,
+  onClick
+}: {
+  disabled: boolean;
+  label: string;
+  locked: boolean;
+  onClick: () => void;
+}) {
+  const Icon = locked ? Lock : Unlock;
+  return (
+    <button
+      aria-label={`${locked ? '解锁' : '锁定'}${label}公式`}
+      aria-pressed={!locked}
+      className="product-detail__sheet-cell-lock-button"
+      disabled={disabled}
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick();
+      }}
+      title={locked ? '解锁本行公式' : '锁定本行公式'}
+      type="button"
+    >
+      <Icon aria-hidden size={12} />
+    </button>
+  );
+}
+
+const costSheetColumns = [
+  { key: 'brandName', label: '品牌', meta: '资料字段' },
+  { key: 'productName', label: '产品名称', meta: '资料字段' },
+  { key: 'productNote', label: '备注', meta: '资料字段' },
+  { key: 'productCode', label: '产品编码', meta: '引用字段' },
+  { key: 'innerMaterialCost', label: '内料成本', meta: '最小单位' },
+  { key: 'processingCost', label: '加工费用', meta: '最小单位' },
+  { key: 'innerPackagingCost', label: '内包装成本', meta: '最小单位' },
+  { key: 'otherCost', label: '其他成本', meta: '最小单位' },
+  { key: 'minimumUnitCost', label: '总最小单位成本', meta: '公式/可覆盖' },
+  { key: 'quantitySpec', label: '箱规/盒规', meta: '数量规格' },
+  { key: 'innerBoxCost', label: '内盒成本', meta: '包材' },
+  { key: 'shippingBoxCost', label: '快递箱成本', meta: '包材' },
+  { key: 'otherPackagingCost', label: '其他包材成本', meta: '包材' },
+  { key: 'packagingCost', label: '总包材成本', meta: '公式/可覆盖' },
+  { key: 'factoryCost', label: '出厂成本', meta: '单位*数量+包材' },
+  { key: 'expressCost', label: '快递成本', meta: '线上测算' },
+  { key: 'onlineCost', label: '线上成本', meta: '出厂+快递' },
+  { key: 'costMaintenanceDate', label: '维护日期', meta: '确认维护' }
+] as const;
+
+const priceSheetColumns = [
+  { key: 'brandName', label: '品牌', meta: '资料字段' },
+  { key: 'productName', label: '产品名称', meta: '资料字段' },
+  { key: 'productNote', label: '备注', meta: '资料字段' },
+  { key: 'productCode', label: '产品编码', meta: '引用字段' },
+  { key: 'onlineCost', label: '线上测算成本', meta: '含快递费' },
+  { key: 'msrp', label: '线上建议零售价', meta: '手填金额' },
+  { key: 'expectedDealRate', label: '预计成交折扣', meta: '默认 85%' },
+  { key: 'expectedDealPrice', label: '线上预计成交价', meta: '公式' },
+  { key: 'onlineMsrpProfitRate', label: '总利润%（建议零售价版）', meta: '公式' },
+  { key: 'onlineDealProfitRate', label: '总利润%（预计成交价版）', meta: '公式' },
+  { key: 'offlineCost', label: '线下测算成本', meta: '不含快递' },
+  { key: 'offlineMsrp', label: '线下建议零售价', meta: '同线上建议零售价' },
+  { key: 'terminalDealPrice', label: '预计终端成交价', meta: '同线上预计成交价' },
+  { key: 'supplyPrice', label: '供货价', meta: '手填金额' },
+  { key: 'ownProfitRate', label: '我方利润%', meta: '公式' },
+  { key: 'channelProfitRate', label: '渠道利润%', meta: '公式' },
+  { key: 'formulaStatus', label: '公式状态', meta: '校验' }
+] as const;
+
+type CostSheetColumnKey = (typeof costSheetColumns)[number]['key'];
+type PriceSheetColumnKey = (typeof priceSheetColumns)[number]['key'];
+
+const defaultFrozenCostSheetColumns: CostSheetColumnKey[] = ['brandName', 'productName'];
+const defaultFrozenPriceSheetColumns: PriceSheetColumnKey[] = ['brandName', 'productName'];
+const minimumUnitCostColumnKeys = new Set<CostSheetColumnKey>(['innerMaterialCost', 'processingCost', 'innerPackagingCost', 'otherCost', 'minimumUnitCost']);
+const packagingCostColumnKeys = new Set<CostSheetColumnKey>(['innerBoxCost', 'shippingBoxCost', 'otherPackagingCost', 'packagingCost']);
+const costTotalColumnKeys = new Set<CostSheetColumnKey>(['minimumUnitCost', 'packagingCost']);
+const costHighlightColumnKeys = new Set<CostSheetColumnKey>(['factoryCost', 'onlineCost']);
+const costFinalResultColumnKeys = new Set<CostSheetColumnKey>(['onlineCost']);
+const priceFinalResultColumnKeys = new Set<PriceSheetColumnKey>(['onlineCost', 'offlineCost']);
+
+const costSheetColumnWidthLimits: Record<CostSheetColumnKey, { min: number; max: number; charWidth: number }> = {
+  brandName: { min: 132, max: 220, charWidth: 8 },
+  productName: { min: 132, max: 240, charWidth: 8 },
+  productNote: { min: 116, max: 280, charWidth: 8 },
+  productCode: { min: 220, max: 380, charWidth: 8 },
+  innerMaterialCost: { min: 116, max: 170, charWidth: 8 },
+  processingCost: { min: 116, max: 170, charWidth: 8 },
+  innerPackagingCost: { min: 128, max: 180, charWidth: 8 },
+  otherCost: { min: 116, max: 170, charWidth: 8 },
+  minimumUnitCost: { min: 148, max: 220, charWidth: 7 },
+  quantitySpec: { min: 104, max: 148, charWidth: 8 },
+  innerBoxCost: { min: 116, max: 170, charWidth: 8 },
+  shippingBoxCost: { min: 128, max: 180, charWidth: 8 },
+  otherPackagingCost: { min: 132, max: 190, charWidth: 8 },
+  packagingCost: { min: 148, max: 220, charWidth: 7 },
+  factoryCost: { min: 128, max: 168, charWidth: 7 },
+  expressCost: { min: 116, max: 170, charWidth: 8 },
+  onlineCost: { min: 128, max: 144, charWidth: 7 },
+  costMaintenanceDate: { min: 144, max: 172, charWidth: 8 }
+};
+
+const priceSheetColumnWidthLimits: Record<PriceSheetColumnKey, { min: number; max: number; charWidth: number }> = {
+  brandName: { min: 132, max: 220, charWidth: 8 },
+  productName: { min: 132, max: 240, charWidth: 8 },
+  productNote: { min: 116, max: 280, charWidth: 8 },
+  productCode: { min: 220, max: 380, charWidth: 8 },
+  onlineCost: { min: 116, max: 132, charWidth: 8 },
+  msrp: { min: 116, max: 170, charWidth: 8 },
+  expectedDealRate: { min: 120, max: 168, charWidth: 8 },
+  expectedDealPrice: { min: 180, max: 300, charWidth: 7 },
+  onlineMsrpProfitRate: { min: 200, max: 340, charWidth: 7 },
+  onlineDealProfitRate: { min: 220, max: 360, charWidth: 7 },
+  offlineCost: { min: 116, max: 132, charWidth: 8 },
+  offlineMsrp: { min: 136, max: 190, charWidth: 8 },
+  terminalDealPrice: { min: 148, max: 210, charWidth: 8 },
+  supplyPrice: { min: 116, max: 170, charWidth: 8 },
+  ownProfitRate: { min: 160, max: 260, charWidth: 7 },
+  channelProfitRate: { min: 160, max: 260, charWidth: 7 },
+  formulaStatus: { min: 100, max: 128, charWidth: 8 }
+};
+
+function CatalogManagementIcon() {
+  return <Settings aria-hidden className="ds-operation-button__icon" />;
+}
+
+function CatalogManagementButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button className="ds-button" onClick={onClick} type="button">
+      <CatalogManagementIcon />
+      <span>{catalogManagementButtonLabel}</span>
+    </button>
+  );
+}
+
+function CatalogManagerContent({
+  catalogOptions,
+  catalogKind,
+  catalogEditId,
+  catalogForm,
+  onCatalogKindChange,
+  onCatalogFormChange,
+  onSave,
+  onCancelEdit,
+  onEditOption,
+  onDeleteOption
+}: {
+  catalogOptions: ProductCatalogDictionaries;
+  catalogKind: ProductCatalogKind;
+  catalogEditId: string | null;
+  catalogForm: CatalogFormState;
+  onCatalogKindChange: (kind: ProductCatalogKind) => void;
+  onCatalogFormChange: (updater: (form: CatalogFormState) => CatalogFormState) => void;
+  onSave: () => void;
+  onCancelEdit: () => void;
+  onEditOption: (option: ProductCatalogOption) => void;
+  onDeleteOption: (option: ProductCatalogOption) => void;
+}) {
+  const details = catalogKindDetails[catalogKind];
+  const rows = catalogOptions[catalogKind] ?? [];
+
+  return (
+    <div className="product-detail__catalog-manager">
+      <nav aria-label="目录类型" className="product-detail__catalog-nav">
+        {catalogKinds.map((kind) => {
+          const selected = catalogKind === kind;
+          return (
+            <button
+              aria-label={catalogKindLabels[kind]}
+              aria-current={selected ? 'page' : undefined}
+              aria-pressed={selected}
+              className="product-detail__catalog-nav-item"
+              data-selected={selected || undefined}
+              key={kind}
+              onClick={() => onCatalogKindChange(kind)}
+              type="button"
+            >
+              <span className="product-detail__catalog-nav-label">{catalogKindLabels[kind]}</span>
+              <span className="product-detail__catalog-nav-meta">{(catalogOptions[kind] ?? []).length} 项</span>
+              <span className="product-detail__catalog-nav-hint">{catalogKindDetails[kind].navHint}</span>
+            </button>
+          );
+        })}
+      </nav>
+      <div className="product-detail__catalog-workspace">
+        <div className="product-detail__catalog-fixed">
+          <section aria-label={`${catalogKindLabels[catalogKind]}编辑区`} className="product-detail__catalog-editor">
+            <div className="product-detail__catalog-editor-header">
+              <div>
+                <strong>{catalogEditId ? `编辑${catalogKindLabels[catalogKind]}` : `新增${catalogKindLabels[catalogKind]}`}</strong>
+                <span>{details.helper}</span>
+              </div>
+              {catalogEditId ? <span className="ds-chip">编辑中</span> : <span className="ds-chip">新增</span>}
+            </div>
+            <div className="product-detail__catalog-form">
+              <label className="product-detail__write-field">
+                <span>{details.nameLabel}</span>
+                <input
+                  className="ds-input"
+                  onChange={(event) => onCatalogFormChange((form) => ({ ...form, name: event.target.value }))}
+                  placeholder={details.namePlaceholder}
+                  value={catalogForm.name}
+                />
+              </label>
+              <label className="product-detail__write-field">
+                <span>{details.codeLabel}</span>
+                <input
+                  className="ds-input"
+                  onChange={(event) => onCatalogFormChange((form) => ({ ...form, code: catalogCodeKey(event.target.value) }))}
+                  placeholder={details.codePlaceholder}
+                  value={catalogForm.code}
+                />
+              </label>
+              <label className="product-detail__write-field">
+                <span>负责人</span>
+                <select className="ds-select" onChange={(event) => onCatalogFormChange((form) => ({ ...form, owner: event.target.value }))} value={catalogForm.owner}>
+                  {catalogOptions.owners.map((owner) => (
+                    <option key={owner.id} value={owner.label}>
+                      {owner.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="product-detail__write-field">
+                <span>状态</span>
+                <select className="ds-select" onChange={(event) => onCatalogFormChange((form) => ({ ...form, status: event.target.value }))} value={catalogForm.status}>
+                  <option value="启用">启用</option>
+                  <option value="停用">停用</option>
+                </select>
+              </label>
+            </div>
+            <div className="product-detail__catalog-actions">
+              <button className="ds-button ds-button--primary" onClick={onSave} type="button">
+                {catalogEditId ? '保存修改' : '新增目录项'}
+              </button>
+              {catalogEditId ? (
+                <button className="ds-button" onClick={onCancelEdit} type="button">
+                  取消编辑
+                </button>
+              ) : null}
+            </div>
+          </section>
+        </div>
+        <div className="product-detail__catalog-scroll">
+          <section aria-label={`${catalogKindLabels[catalogKind]}目录列表`} className="product-detail__catalog-list">
+            <div className="product-detail__catalog-list-header">
+              <div>
+                <strong>{catalogKindLabels[catalogKind]}目录</strong>
+                <span>{rows.length} 条记录，保存后会同步当前下拉源。</span>
+              </div>
+            </div>
+            <DataTable<ProductTableRow>
+              columns={[
+                { key: 'name', sortable: true, title: details.nameLabel, width: 190 },
+                { key: 'code', sortable: true, title: details.codeLabel, width: 112 },
+                { key: 'owner', sortable: true, title: '负责人', width: 144 },
+                { key: 'status', sortable: true, title: '状态', type: 'status', width: 88 },
+                {
+                  key: 'action',
+                  title: '操作',
+                  render: (row) => (
+                    <div className="product-detail__row-actions">
+                      <OperationButton ariaLabel="编辑目录项" kind="edit" onClick={() => onEditOption(row as unknown as ProductCatalogOption)} />
+                      <OperationButton ariaLabel="删除目录项" kind="delete" onClick={() => onDeleteOption(row as unknown as ProductCatalogOption)} />
+                    </div>
+                  ),
+                  width: 144
+                }
+              ]}
+              density="compact"
+              emptyState={{ title: `暂无${catalogKindLabels[catalogKind]}`, description: `新增${catalogKindLabels[catalogKind]}后会出现在产品表单下拉中。` }}
+              rowKey="id"
+              rows={rows as unknown as ProductTableRow[]}
+              toolbar={{ densityToggle: true }}
+            />
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function cloneCatalogOptions(): ProductCatalogDictionaries {
+  return emptyProductCatalog();
+}
+
+function lifecycleStageOptions(catalog: ProductCatalogDictionaries, currentValues: string[] = []) {
+  const configured = (catalog.lifecycleStages ?? []).filter((option) => option.status !== '停用');
+  const options = configured.length > 0 ? configured : defaultLifecycleStageOptions;
+  const seen = new Set<string>();
+  return [
+    ...options,
+    ...currentValues
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .map((value) => ({ id: `LIFE-CURRENT-${value}`, kind: 'lifecycleStages' as const, name: value, code: value, status: '启用' }))
+  ].filter((option) => {
+    if (seen.has(option.name)) {
+      return false;
+    }
+    seen.add(option.name);
+    return true;
+  });
+}
+
+function defaultLifecycleStage(catalog: ProductCatalogDictionaries) {
+  return lifecycleStageOptions(catalog)[0]?.name ?? '准备上市';
+}
+
+function catalogCodeKey(value: unknown) {
+  return String(value ?? '').trim().toUpperCase();
+}
+
+function defaultProductOwnerLabel(catalog: ProductCatalogDictionaries, requestedOwner?: unknown) {
+  const requested = typeof requestedOwner === 'string' ? requestedOwner : '';
+  return catalog.owners.find((owner) => owner.label === requested)?.label ?? catalog.owners[0]?.label ?? requested;
+}
+
+function emptyCatalogForm(catalog: ProductCatalogDictionaries, requestedOwner?: unknown): CatalogFormState {
+  return { name: '', code: '', owner: defaultProductOwnerLabel(catalog, requestedOwner), status: '启用' };
+}
+
+function catalogFormInput(form: CatalogFormState): CatalogFormState {
+  return {
+    name: form.name.trim(),
+    code: catalogCodeKey(form.code),
+    owner: form.owner,
+    status: form.status
+  };
+}
+
+function mergeCatalogOption(options: ProductCatalogOption[], option: ProductCatalogOption) {
+  const optionCode = catalogCodeKey(option.code);
+  const deduped = options.filter((item) => item.id !== option.id && catalogCodeKey(item.code) !== optionCode);
+  return [option, ...deduped];
+}
+
+function catalogOptionsWithSavedOption(catalog: ProductCatalogDictionaries, kind: ProductCatalogKind, option: ProductCatalogOption): ProductCatalogDictionaries {
+  return {
+    ...catalog,
+    [kind]: mergeCatalogOption(catalog[kind] ?? [], option)
+  };
+}
+
+function skuOwnerOptions(catalog: ProductCatalogDictionaries) {
+  return catalog.owners;
+}
+
+function productCodeForProfile(
+  catalog: ProductCatalogDictionaries,
+  profile: Pick<ProductProfileForm, 'brandName' | 'category' | 'productCodeSegment' | 'specification'>,
+  existingProductCodes: string[] = []
+) {
+  return previewProductCode(catalog, profile.brandName, profile.category, profile.productCodeSegment, profile.specification, existingProductCodes);
+}
+
+type ProductProfileForm = Pick<ProductRecord, 'productCode' | 'productName' | 'category' | 'productCodeSegment' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'> & {
+  brandName: string;
+  status?: string;
+  canHardDelete?: boolean;
+  hasReferences?: boolean;
+};
+
+type ProductWriteProfileForm = ProductProfileForm & Pick<ProductRecord, 'status'>;
+
+type InlineSkuForm = {
+  name: string;
+  componentsSummary: string;
+  externalCodes: string;
+  owner: string;
+  listingStatus: string;
+  status: string;
+};
+
+type ProductEditSection = 'profile' | 'cost' | 'price' | 'margin';
+
+type ProductFinancialForm = {
+  costEffectiveFrom: string;
+  estimatedBomCost: string;
+  materialCost: string;
+  packagingCost: string;
+  processingCost: string;
+  lossCost: string;
+  costChangeReason: string;
+  priceEffectiveFrom: string;
+  msrp: string;
+  standardPrice: string;
+  channelGuidancePrice: string;
+  floorPrice: string;
+  internalReferencePrice: string;
+  priceChangeReason: string;
+};
+
+type ProductFinancialDirtyState = {
+  cost: boolean;
+  price: boolean;
+};
+
+type ProductMaintenanceAction = 'product' | 'cost' | 'price' | 'sku';
+type ProductMaintenanceRequest = { id: number; type: ProductMaintenanceAction } | null;
+
+const productProfileFormKeys: Array<keyof ProductProfileForm> = [
+  'productCode',
+  'productName',
+  'brandName',
+  'category',
+  'productCodeSegment',
+  'specification',
+  'productOwner',
+  'lifecycleStage',
+  'productNote'
+];
+
+function productProfileFormHasChanges(form: ProductProfileForm, baseline: ProductProfileForm) {
+  return productProfileFormKeys.some((key) => String(form[key] ?? '') !== String(baseline[key] ?? ''));
+}
+
+type ProductWriteCostForm = {
+  effectiveFrom: string;
+  estimatedBomCost: string;
+  materialCost: string;
+  packagingCost: string;
+  processingCost: string;
+  lossCost: string;
+  changeReason: string;
+};
+
+type ProductWritePriceForm = {
+  effectiveFrom: string;
+  msrp: string;
+  standardPrice: string;
+  channelGuidancePrice: string;
+  floorPrice: string;
+  internalReferencePrice: string;
+  changeReason: string;
+};
+
+type DrawerState =
+  | { type: 'cost' | 'price'; version: VersionNode }
+  | { type: 'sales-unit'; row: ProductTableRow }
+  | null;
+
+function isProductTabKey(value: string | null): value is ProductTabKey {
+  return value !== null && tabKeys.has(value as ProductTabKey);
+}
+
+function initialTab() {
+  const params = new URLSearchParams(window.location.search);
+  const tab = params.get('tab');
+  return isProductTabKey(tab) ? tab : 'overview';
+}
+
+function setUrlTab(tab: ProductTabKey) {
+  const url = new URL(window.location.href);
+  url.searchParams.set('tab', tab);
+  window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+}
+
+function ProductShell({ children, activePage = 'product-detail' }: { children: React.ReactNode; activePage?: string }) {
+  return (
+    <AppShell
+      activeCenter="product"
+      activePage={activePage}
+    >
+      {children}
+    </AppShell>
+  );
+}
+
+function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
+  return (
+    <div className={['product-detail__field', className].filter(Boolean).join(' ')}>
+      <span className="product-detail__field-label">{label}</span>
+      <span className="product-detail__field-value">{children}</span>
+    </div>
+  );
+}
+
+function productWriteProfileFormFromDetail(detail: ProductDetail): ProductWriteProfileForm {
+  return {
+    productCode: detail.product.productCode,
+    productName: detail.product.productName,
+    brandName: detail.product.brandName,
+    productCodeSegment: detail.product.productCodeSegment,
+    specification: detail.product.specification,
+    category: detail.product.category,
+    productOwner: detail.product.productOwner,
+    lifecycleStage: detail.product.lifecycleStage,
+    productNote: detail.product.productNote,
+    status: detail.product.status
+  };
+}
+
+function productWriteCostFormFromDetail(detail: ProductDetail): ProductWriteCostForm {
+  const costVersion = detail.costVersions[0];
+  return {
+    effectiveFrom: costVersion?.effectiveFrom ?? todayInputValue(),
+    estimatedBomCost: numberInputValue(costModelTotalFromVersion(costVersion) ?? snapshotNumber(costVersion, 'factoryCost')),
+    materialCost: numberInputValue(snapshotNumber(costVersion, 'materialCost') ?? snapshotNumber(costVersion, 'minimumUnitCost')),
+    packagingCost: numberInputValue(snapshotNumber(costVersion, 'packagingCost')),
+    processingCost: numberInputValue(snapshotNumber(costVersion, 'processingCost')),
+    lossCost: numberInputValue(snapshotNumber(costVersion, 'lossCost')),
+    changeReason: costVersion?.changeReason ?? '新增成本版本'
+  };
+}
+
+function productWritePriceFormFromDetail(detail: ProductDetail): ProductWritePriceForm {
+  const priceVersion = detail.priceVersions[0];
+  return {
+    effectiveFrom: priceVersion?.effectiveFrom ?? todayInputValue(),
+    msrp: numberInputValue(snapshotNumber(priceVersion, 'msrp')),
+    standardPrice: numberInputValue(snapshotNumber(priceVersion, 'standardPrice') ?? snapshotNumber(priceVersion, 'expectedDealPrice')),
+    channelGuidancePrice: numberInputValue(snapshotNumber(priceVersion, 'channelGuidancePrice') ?? snapshotNumber(priceVersion, 'supplyPrice')),
+    floorPrice: numberInputValue(snapshotNumber(priceVersion, 'floorPrice')),
+    internalReferencePrice: numberInputValue(snapshotNumber(priceVersion, 'internalReferencePrice')),
+    changeReason: priceVersion?.changeReason ?? '新增价格版本'
+  };
+}
+
+function PanelHeader({
+  title,
+  description,
+  action
+}: {
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="product-detail__panel-header">
+      <div className="product-detail__panel-title">
+        <div className="ds-heading-with-help">
+          <h2>{title}</h2>
+          {description ? <InfoTooltip content={description} label={`${title}说明`} /> : null}
+        </div>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function ProductWritePanel({
+  detail,
+  canCreateProduct,
+  canEditProduct,
+  canManageCost,
+  canManagePrice,
+  canManageSalesUnit,
+  requestedAction,
+  renderPanel,
+  onSaved
+}: {
+  detail: ProductDetail;
+  canCreateProduct: boolean;
+  canEditProduct: boolean;
+  canManageCost: boolean;
+  canManagePrice: boolean;
+  canManageSalesUnit: boolean;
+  requestedAction?: ProductMaintenanceRequest;
+  renderPanel: boolean;
+  onSaved: () => void;
+}) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [maintenanceDrawer, setMaintenanceDrawer] = useState<'product' | 'cost' | 'price' | 'sku' | null>(null);
+  const [catalogOptions, setCatalogOptions] = useState<ProductCatalogDictionaries>(() => cloneCatalogOptions());
+  const [catalogDrawerOpen, setCatalogDrawerOpen] = useState(false);
+  const [catalogKind, setCatalogKind] = useState<ProductCatalogKind>('brands');
+  const [catalogEditId, setCatalogEditId] = useState<string | null>(null);
+  const [catalogDeleteTarget, setCatalogDeleteTarget] = useState<ProductCatalogOption | null>(null);
+  const [catalogForm, setCatalogForm] = useState({ name: '', code: '', owner: '', status: '启用' });
+  const [productForm, setProductForm] = useState<ProductWriteProfileForm>(() => productWriteProfileFormFromDetail(detail));
+  const [productFormDirty, setProductFormDirty] = useState(false);
+  const [costForm, setCostForm] = useState<ProductWriteCostForm>(() => productWriteCostFormFromDetail(detail));
+  const [costFormDirty, setCostFormDirty] = useState(false);
+  const [priceForm, setPriceForm] = useState<ProductWritePriceForm>(() => productWritePriceFormFromDetail(detail));
+  const [priceFormDirty, setPriceFormDirty] = useState(false);
+  const [salesUnitForm, setSalesUnitForm] = useState({
+    salesUnitCode: `${detail.product.productCode}-SKU`,
+    name: `${detail.product.productName} SKU`,
+    owner: ''
+  });
+  const [salesUnitFormDirty, setSalesUnitFormDirty] = useState(false);
+
+  function updateProductField(key: keyof ProductWriteProfileForm, value: string) {
+    setProductFormDirty(true);
+    setProductForm((form) => {
+      const next = { ...form, [key]: value };
+      return key === 'brandName' || key === 'category' || key === 'productCodeSegment' || key === 'specification'
+        ? { ...next, productCode: productCodeForProfile(catalogOptions, next, []) }
+        : next;
+    });
+  }
+
+  function updateCostField(key: keyof typeof costForm, value: string) {
+    setCostFormDirty(true);
+    setCostForm((form) => {
+      const next = { ...form, [key]: value };
+      if (['materialCost', 'packagingCost', 'processingCost', 'lossCost'].includes(key)) {
+        next.estimatedBomCost = numberInputValue(writeCostFormTotal(next));
+      }
+      return next;
+    });
+  }
+
+  function writeCostFormTotal(form: typeof costForm) {
+    return sumCostModelValues([
+      parseFinancialNumber(form.materialCost),
+      parseFinancialNumber(form.packagingCost),
+      parseFinancialNumber(form.processingCost),
+      parseFinancialNumber(form.lossCost)
+    ]);
+  }
+
+  function updatePriceField(key: keyof typeof priceForm, value: string) {
+    setPriceFormDirty(true);
+    setPriceForm((form) => ({ ...form, [key]: value }));
+  }
+
+  const refreshCatalogOptions = useCallback(() => {
+    return listProductCatalogOptions()
+      .then((response) => {
+        setCatalogOptions(response.data);
+        return response.data;
+      });
+  }, []);
+
+  const openProductMaintenanceDrawer = useCallback(() => {
+    void refreshCatalogOptions();
+    setProductForm(productWriteProfileFormFromDetail(detail));
+    setProductFormDirty(false);
+    setMaintenanceDrawer('product');
+  }, [detail, refreshCatalogOptions]);
+
+  const openMaintenanceDrawer = useCallback((type: ProductMaintenanceAction) => {
+    if (type === 'product') {
+      openProductMaintenanceDrawer();
+      return;
+    }
+    if (type === 'cost') {
+      setCostForm(productWriteCostFormFromDetail(detail));
+      setCostFormDirty(false);
+    }
+    if (type === 'price') {
+      setPriceForm(productWritePriceFormFromDetail(detail));
+      setPriceFormDirty(false);
+    }
+    if (type === 'sku') {
+      setSalesUnitForm({ salesUnitCode: `${detail.product.productCode}-SKU`, name: `${detail.product.productName} SKU`, owner: catalogOptions.owners[0]?.label ?? '' });
+      setSalesUnitFormDirty(false);
+    }
+    setMaintenanceDrawer(type);
+  }, [catalogOptions.owners, detail, openProductMaintenanceDrawer]);
+
+  useEffect(() => {
+    if (requestedAction) {
+      openMaintenanceDrawer(requestedAction.type);
+    }
+  }, [openMaintenanceDrawer, requestedAction]);
+
+
+  useEffect(() => {
+    if (!productFormDirty) {
+      setProductForm(productWriteProfileFormFromDetail(detail));
+    }
+    if (!costFormDirty) {
+      setCostForm(productWriteCostFormFromDetail(detail));
+    }
+    if (!priceFormDirty) {
+      setPriceForm(productWritePriceFormFromDetail(detail));
+    }
+    if (!salesUnitFormDirty) {
+      setSalesUnitForm({ salesUnitCode: `${detail.product.productCode}-SKU`, name: `${detail.product.productName} SKU`, owner: catalogOptions.owners[0]?.label ?? '' });
+    }
+  }, [catalogOptions.owners, costFormDirty, detail, priceFormDirty, productFormDirty, salesUnitFormDirty]);
+
+  useEffect(() => {
+    void refreshCatalogOptions();
+  }, [refreshCatalogOptions]);
+
+  useEffect(() => {
+    if (maintenanceDrawer === 'product' || catalogDrawerOpen) {
+      void refreshCatalogOptions();
+    }
+  }, [catalogDrawerOpen, maintenanceDrawer, refreshCatalogOptions]);
+
+  const hasUnsavedMaintenanceChanges = Boolean(
+    (maintenanceDrawer === 'product' && productFormDirty) ||
+      (maintenanceDrawer === 'cost' && costFormDirty) ||
+      (maintenanceDrawer === 'price' && priceFormDirty) ||
+      (maintenanceDrawer === 'sku' && salesUnitFormDirty)
+  );
+  useUnsavedChangesWarning(hasUnsavedMaintenanceChanges, '当前产品维护窗口有未保存改动，离开后这些内容将丢失。');
+
+  function openCatalogManager(kind: ProductCatalogKind = 'brands') {
+    void refreshCatalogOptions().then((options) =>
+      setCatalogForm((form) => ({ ...form, owner: defaultProductOwnerLabel(options, form.owner) }))
+    );
+    setCatalogKind(kind);
+    setCatalogEditId(null);
+    setCatalogForm(emptyCatalogForm(catalogOptions));
+    setMaintenanceDrawer(null);
+    setCatalogDrawerOpen(true);
+  }
+
+  function changeCatalogKind(kind: ProductCatalogKind) {
+    setCatalogKind(kind);
+    setCatalogEditId(null);
+    setCatalogForm(emptyCatalogForm(catalogOptions, catalogForm.owner));
+  }
+
+  function editCatalogOption(option: ProductCatalogOption) {
+    setCatalogEditId(option.id);
+    setCatalogForm({
+      name: option.name,
+      code: option.code,
+      owner: defaultProductOwnerLabel(catalogOptions, option.owner ?? catalogOptions.owners[0]?.label),
+      status: option.status
+    });
+  }
+
+  async function saveCatalogOption() {
+    const input = catalogFormInput(catalogForm);
+    if (!input.name || !input.code) {
+      setMessage('请填写目录名称和编码');
+      return;
+    }
+    setMessage('正在保存目录项...');
+    try {
+      const response = catalogEditId
+        ? await updateProductCatalogOption(catalogKind, catalogEditId, input)
+        : await createProductCatalogOption(catalogKind, input);
+      const nextCatalogOptions = catalogOptionsWithSavedOption(catalogOptions, catalogKind, response.data);
+      setCatalogOptions(nextCatalogOptions);
+      setCatalogEditId(null);
+      setCatalogForm(emptyCatalogForm(nextCatalogOptions, response.data.owner));
+      onSaved();
+      setMessage(`${catalogKindLabels[catalogKind]} ${response.data.name} 已保存`);
+    } catch {
+      setMessage('目录项保存失败，请检查登录状态和权限。');
+    }
+  }
+
+  async function deleteCatalogOption(option: ProductCatalogOption) {
+    await deleteProductCatalogOption(catalogKind, option.id);
+    setCatalogOptions((current) => ({
+      ...current,
+      [catalogKind]: current[catalogKind].filter((item) => item.id !== option.id)
+    }));
+    setCatalogDeleteTarget(null);
+    setCatalogEditId((current) => (current === option.id ? null : current));
+    setMessage(`${catalogKindLabels[catalogKind]} ${option.name} 已删除`);
+  }
+
+  async function runWrite(label: string, action: () => Promise<unknown>) {
+    setMessage('正在保存...');
+    try {
+      await action();
+      setMessage(`${label}已保存`);
+      setMaintenanceDrawer(null);
+      onSaved();
+      return true;
+    } catch {
+      setMessage(`${label}保存失败，请检查登录状态和权限。`);
+      return false;
+    }
+  }
+
+  async function saveWriteCostVersion() {
+    const estimatedBomCost = writeCostFormTotal(costForm) ?? parseFinancialNumber(costForm.estimatedBomCost);
+    const materialCost = parseFinancialNumber(costForm.materialCost);
+    const packagingCost = parseFinancialNumber(costForm.packagingCost);
+    const processingCost = parseFinancialNumber(costForm.processingCost);
+    const lossCost = parseFinancialNumber(costForm.lossCost);
+    if ([estimatedBomCost, materialCost, packagingCost, processingCost, lossCost].some((value) => value === null)) {
+      setMessage('保存失败：成本字段必须是有效数字，空字段不会按 0 保存。');
+      return;
+    }
+    const saved = await runWrite('成本版本', () =>
+      addProductCostVersion(detail.product.productId, {
+        effectiveFrom: costForm.effectiveFrom,
+        estimatedBomCost,
+        materialCost,
+        packagingCost,
+        processingCost,
+        lossCost,
+        changeReason: costForm.changeReason
+      })
+    );
+    if (saved) {
+      setCostFormDirty(false);
+    }
+  }
+
+  async function saveWritePriceVersion() {
+    const msrp = parseFinancialNumber(priceForm.msrp);
+    const standardPrice = parseFinancialNumber(priceForm.standardPrice);
+    const channelGuidancePrice = parseFinancialNumber(priceForm.channelGuidancePrice);
+    const floorPrice = parseFinancialNumber(priceForm.floorPrice);
+    const internalReferencePrice = parseFinancialNumber(priceForm.internalReferencePrice);
+    if ([msrp, standardPrice, channelGuidancePrice, floorPrice, internalReferencePrice].some((value) => value === null)) {
+      setMessage('保存失败：价格字段必须是有效数字，空字段不会按 0 保存。');
+      return;
+    }
+    const saved = await runWrite('价格版本', () =>
+      addProductPriceVersion(detail.product.productId, {
+        effectiveFrom: priceForm.effectiveFrom,
+        msrp,
+        standardPrice,
+        channelGuidancePrice,
+        floorPrice,
+        internalReferencePrice,
+        changeReason: priceForm.changeReason
+      })
+    );
+    if (saved) {
+      setPriceFormDirty(false);
+    }
+  }
+
+  if (!canCreateProduct && !canEditProduct && !canManageCost && !canManagePrice && !canManageSalesUnit) {
+    return null;
+  }
+
+  return (
+    <>
+      {renderPanel ? (
+        <section className="product-detail__panel">
+          <PanelHeader description="把不同维护动作收拢为独立窗口；先选择要维护的对象，再进入对应表单。" title="产品资料维护" />
+          <div className="product-detail__action-grid">
+            {canCreateProduct || canEditProduct ? (
+              <button className="product-detail__action-card" onClick={openProductMaintenanceDrawer} type="button">
+                <strong>产品资料</strong>
+                <span>维护编码、名称、规格、分类和状态。</span>
+              </button>
+            ) : null}
+            {canManageCost ? (
+              <button className="product-detail__action-card" onClick={() => openMaintenanceDrawer('cost')} type="button">
+                <strong>成本版本</strong>
+                <span>新增产品测算成本和明细成本版本。</span>
+              </button>
+            ) : null}
+            {canManagePrice ? (
+              <button className="product-detail__action-card" onClick={() => openMaintenanceDrawer('price')} type="button">
+                <strong>价格版本</strong>
+                <span>新增建议零售价、标准售价和渠道指导价。</span>
+              </button>
+            ) : null}
+            {canManageSalesUnit ? (
+              <button className="product-detail__action-card" onClick={() => openMaintenanceDrawer('sku')} type="button">
+                <strong>关联商品</strong>
+                <span>为当前产品创建新的销售商品。</span>
+              </button>
+            ) : null}
+          </div>
+          {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
+        </section>
+      ) : null}
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: () => setMaintenanceDrawer(null) },
+          ...(canEditProduct
+            ? [{ key: 'save-product', label: '保存产品资料', onClick: () => runWrite('产品资料', () => updateProduct(detail.product.productId, productForm)), variant: 'primary' as const }]
+            : []),
+          ...(canCreateProduct ? [{ key: 'create-product', label: '新建产品', onClick: () => runWrite('新建产品', () => createProduct(productForm)) }] : [])
+        ]}
+        onClose={() => setMaintenanceDrawer(null)}
+        open={maintenanceDrawer === 'product'}
+        subtitle={detail.product.productCode}
+        title="产品资料"
+        width="lg"
+      >
+        <div className="product-detail__write-grid">
+            <label className="product-detail__write-field">
+              <span>产品编码</span>
+              <input className="ds-input" readOnly value={productForm.productCode} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>产品名称</span>
+              <input className="ds-input" value={productForm.productName} onChange={(event) => updateProductField('productName', event.target.value)} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>品牌</span>
+              <select className="ds-select" value={productForm.brandName} onChange={(event) => updateProductField('brandName', event.target.value)}>
+                {catalogOptions.brands.map((row) => (
+                  <option key={row.id} value={row.name}>
+                    {row.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="product-detail__write-field">
+              <span>分类</span>
+              <select className="ds-select" value={productForm.category} onChange={(event) => updateProductField('category', event.target.value)}>
+                {catalogOptions.categories.map((row) => (
+                  <option key={row.id} value={row.name}>
+                    {row.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="product-detail__write-field">
+              <span>产品</span>
+              <select className="ds-select" value={productForm.productCodeSegment} onChange={(event) => updateProductField('productCodeSegment', event.target.value)}>
+                {catalogOptions.productCodeSegments.map((row) => (
+                  <option key={row.id} value={row.name}>
+                    {row.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="product-detail__write-field">
+              <span>规格</span>
+              <select className="ds-select" value={productForm.specification} onChange={(event) => updateProductField('specification', event.target.value)}>
+                {catalogOptions.specifications.map((row) => (
+                  <option key={row.id} value={row.name}>
+                    {row.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="product-detail__write-field">
+              <span>负责人</span>
+              <select className="ds-select" value={productForm.productOwner} onChange={(event) => updateProductField('productOwner', event.target.value)}>
+                {catalogOptions.owners.map((owner) => (
+                  <option key={owner.id} value={owner.label}>
+                    {owner.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="product-detail__write-field">
+              <span>生命周期</span>
+              <select className="ds-select" value={productForm.lifecycleStage} onChange={(event) => updateProductField('lifecycleStage', event.target.value)}>
+                {lifecycleStageOptions(catalogOptions, [productForm.lifecycleStage]).map((row) => (
+                  <option key={row.id} value={row.name}>
+                    {row.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="product-detail__write-field">
+              <span>状态</span>
+              <select className="ds-select" value={productForm.status} onChange={(event) => updateProductField('status', event.target.value)}>
+                <option value="启用">启用</option>
+                <option value="停用">停用</option>
+              </select>
+            </label>
+            <label className="product-detail__write-field product-detail__write-field--wide">
+              <span>产品备注</span>
+              <textarea className="ds-input" value={productForm.productNote} onChange={(event) => updateProductField('productNote', event.target.value)} />
+            </label>
+            <div className="product-detail__write-actions">
+              <CatalogManagementButton onClick={() => openCatalogManager()} />
+            </div>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[{ key: 'close', label: '关闭', onClick: () => setCatalogDrawerOpen(false) }]}
+        onClose={() => setCatalogDrawerOpen(false)}
+        open={catalogDrawerOpen}
+        subtitle="新增或编辑后可立即在产品表单下拉中选择"
+        title={catalogManagementButtonLabel}
+        layout="workspace"
+        width="xl"
+      >
+        <CatalogManagerContent
+          catalogEditId={catalogEditId}
+          catalogForm={catalogForm}
+          catalogKind={catalogKind}
+          catalogOptions={catalogOptions}
+          onCancelEdit={() => {
+            setCatalogEditId(null);
+            setCatalogForm(emptyCatalogForm(catalogOptions, catalogForm.owner));
+          }}
+          onCatalogFormChange={setCatalogForm}
+          onCatalogKindChange={changeCatalogKind}
+          onDeleteOption={setCatalogDeleteTarget}
+          onEditOption={editCatalogOption}
+          onSave={() => void saveCatalogOption()}
+        />
+      </DetailDrawer>
+      <ConfirmDialog
+        confirmText="删除目录项"
+        description={`删除后 ${catalogDeleteTarget?.name ?? ''} 将从当前目录下拉中移除。`}
+        onCancel={() => setCatalogDeleteTarget(null)}
+        onConfirm={() => {
+          if (catalogDeleteTarget) {
+            void deleteCatalogOption(catalogDeleteTarget);
+          }
+        }}
+        open={Boolean(catalogDeleteTarget)}
+        risk="danger"
+        title="删除目录项"
+      />
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: () => setMaintenanceDrawer(null) },
+          {
+            key: 'create-cost',
+            label: '新增成本版本',
+            onClick: () => void saveWriteCostVersion(),
+            variant: 'primary'
+          }
+        ]}
+        onClose={() => setMaintenanceDrawer(null)}
+        open={maintenanceDrawer === 'cost'}
+        subtitle={detail.product.productName}
+        title="新增成本版本"
+        width="lg"
+      >
+        <div className="product-detail__write-grid">
+            <label className="product-detail__write-field">
+              <span>生效日期</span>
+              <input className="ds-input" value={costForm.effectiveFrom} onChange={(event) => updateCostField('effectiveFrom', event.target.value)} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>测算成本</span>
+              <input className="ds-input" readOnly value={numberInputValue(writeCostFormTotal(costForm) ?? parseFinancialNumber(costForm.estimatedBomCost))} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>原料成本</span>
+              <input className="ds-input" value={costForm.materialCost} onChange={(event) => updateCostField('materialCost', event.target.value)} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>包材成本</span>
+              <input className="ds-input" value={costForm.packagingCost} onChange={(event) => updateCostField('packagingCost', event.target.value)} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>加工成本</span>
+              <input className="ds-input" value={costForm.processingCost} onChange={(event) => updateCostField('processingCost', event.target.value)} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>损耗成本</span>
+              <input className="ds-input" value={costForm.lossCost} onChange={(event) => updateCostField('lossCost', event.target.value)} />
+            </label>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: () => setMaintenanceDrawer(null) },
+          {
+            key: 'create-price',
+            label: '新增价格版本',
+            onClick: () => void saveWritePriceVersion(),
+            variant: 'primary'
+          }
+        ]}
+        onClose={() => setMaintenanceDrawer(null)}
+        open={maintenanceDrawer === 'price'}
+        subtitle={detail.product.productName}
+        title="新增价格版本"
+        width="lg"
+      >
+        <div className="product-detail__write-grid">
+            <label className="product-detail__write-field">
+              <span>生效日期</span>
+              <input className="ds-input" value={priceForm.effectiveFrom} onChange={(event) => updatePriceField('effectiveFrom', event.target.value)} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>建议零售价</span>
+              <input className="ds-input" value={priceForm.msrp} onChange={(event) => updatePriceField('msrp', event.target.value)} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>标准售价</span>
+              <input className="ds-input" value={priceForm.standardPrice} onChange={(event) => updatePriceField('standardPrice', event.target.value)} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>渠道指导价</span>
+              <input className="ds-input" value={priceForm.channelGuidancePrice} onChange={(event) => updatePriceField('channelGuidancePrice', event.target.value)} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>最低允许价</span>
+              <input className="ds-input" value={priceForm.floorPrice} onChange={(event) => updatePriceField('floorPrice', event.target.value)} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>内部参考价</span>
+              <input className="ds-input" value={priceForm.internalReferencePrice} onChange={(event) => updatePriceField('internalReferencePrice', event.target.value)} />
+            </label>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: () => setMaintenanceDrawer(null) },
+          { key: 'create-sku', label: '新增商品', onClick: () => runWrite('商品', () => createSalesUnit({ ...salesUnitForm, productId: detail.product.productId })), variant: 'primary' }
+        ]}
+        onClose={() => setMaintenanceDrawer(null)}
+        open={maintenanceDrawer === 'sku'}
+        subtitle={detail.product.productName}
+        title="新增商品"
+        width="md"
+      >
+        <div className="product-detail__write-grid">
+            <label className="product-detail__write-field">
+              <span>SKU 编码</span>
+              <input className="ds-input" value={salesUnitForm.salesUnitCode} onChange={(event) => { setSalesUnitFormDirty(true); setSalesUnitForm((form) => ({ ...form, salesUnitCode: event.target.value })); }} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>SKU 名称</span>
+              <input className="ds-input" value={salesUnitForm.name} onChange={(event) => { setSalesUnitFormDirty(true); setSalesUnitForm((form) => ({ ...form, name: event.target.value })); }} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>负责人</span>
+              <select className="ds-select" value={salesUnitForm.owner} onChange={(event) => { setSalesUnitFormDirty(true); setSalesUnitForm((form) => ({ ...form, owner: event.target.value })); }}>
+                {skuOwnerOptions(catalogOptions).map((owner) => (
+                  <option key={owner.id} value={owner.label}>
+                    {owner.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+        </div>
+      </DetailDrawer>
+    </>
+  );
+}
+
+function snapshotNumber(version: VersionNode | undefined, key: string) {
+  const value = version?.snapshot?.[key];
+  return typeof value === 'number' ? value : null;
+}
+
+function snapshotStringMap<T extends string>(version: VersionNode | undefined, key: string, allowedKeys: readonly T[]) {
+  const value = version?.snapshot?.[key];
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return {} as Partial<Record<T, string>>;
+  }
+  const allowed = new Set<string>(allowedKeys);
+  return Object.entries(value as Record<string, unknown>).reduce<Partial<Record<T, string>>>((record, [entryKey, entryValue]) => {
+    if (allowed.has(entryKey) && typeof entryValue === 'string' && entryValue.trim()) {
+      record[entryKey as T] = entryValue.trim();
+    }
+    return record;
+  }, {});
+}
+
+function costInputSourcesFromVersion(version: VersionNode | undefined) {
+  return snapshotStringMap(version, 'costInputSources', costSheetCellKeys);
+}
+
+function costCellNotesFromVersion(version: VersionNode | undefined) {
+  return snapshotStringMap(version, 'costCellNotes', costSheetCellKeys);
+}
+
+function costColumnFormulasFromVersion(version: VersionNode | undefined) {
+  return snapshotStringMap(version, 'costColumnFormulas', costColumnFormulaKeys);
+}
+
+function costFormulaOverridesFromVersion(version: VersionNode | undefined) {
+  return snapshotStringMap(version, 'costFormulaOverrides', costColumnFormulaKeys);
+}
+
+function priceColumnFormulasFromVersion(version: VersionNode | undefined) {
+  return snapshotStringMap(version, 'priceColumnFormulas', priceColumnFormulaKeys);
+}
+
+function priceFormulaOverridesFromVersion(version: VersionNode | undefined) {
+  return snapshotStringMap(version, 'priceFormulaOverrides', priceColumnFormulaKeys);
+}
+
+function priceInputSourcesFromVersion(version: VersionNode | undefined) {
+  return snapshotStringMap(version, 'priceInputSources', priceColumnFormulaKeys);
+}
+
+function latestVersion(versions: VersionNode[]) {
+  return versions[0];
+}
+
+const costModelComponentKeys = ['materialCost', 'packagingCost', 'processingCost', 'lossCost'] as const;
+
+function sumCostModelValues(values: Array<number | null>, requireComplete = false) {
+  const numericValues = values.filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+  if (requireComplete && numericValues.length !== values.length) {
+    return null;
+  }
+  if (numericValues.length === 0) {
+    return null;
+  }
+  return numericValues.reduce((sum, value) => sum + value, 0);
+}
+
+function costModelTotalFromVersion(version: VersionNode | undefined) {
+  const snapshotTotal = snapshotNumber(version, 'factoryCost') ?? snapshotNumber(version, 'estimatedBomCost');
+  if (snapshotTotal !== null) {
+    return snapshotTotal;
+  }
+  const componentTotal = sumCostModelValues(costModelComponentKeys.map((key) => snapshotNumber(version, key)));
+  return componentTotal;
+}
+
+function costModelTotalFromForm(form: ProductFinancialForm, requireComplete = false) {
+  return sumCostModelValues(
+    [
+      productFinancialInputNumber(form, 'materialCost'),
+      productFinancialInputNumber(form, 'packagingCost'),
+      productFinancialInputNumber(form, 'processingCost'),
+      productFinancialInputNumber(form, 'lossCost')
+    ],
+    requireComplete
+  );
+}
+
+function numberInputValue(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
+}
+
+function parseFinancialNumber(value: string) {
+  const normalized = value.trim();
+  if (!normalized) {
+    return null;
+  }
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseFormulaRateInput(value: string) {
+  const normalized = value.trim().replace(/^=/, '');
+  if (!normalized) {
+    return null;
+  }
+  const isPercent = normalized.endsWith('%');
+  const parsed = Number(normalized.replace(/%$/, ''));
+  if (!Number.isFinite(parsed)) {
+    return null;
+  }
+  return isPercent ? parsed / 100 : parsed;
+}
+
+function spreadsheetColumnName(index: number) {
+  let current = index + 1;
+  let label = '';
+  while (current > 0) {
+    const remainder = (current - 1) % 26;
+    label = String.fromCharCode(65 + remainder) + label;
+    current = Math.floor((current - 1) / 26);
+  }
+  return label;
+}
+
+function clampNumber(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function weightedTextLength(value: string) {
+  return Array.from(value).reduce((sum, char) => sum + (char.charCodeAt(0) > 255 ? 2 : 1), 0);
+}
+
+function splitFormulaArgs(input: string) {
+  const args: string[] = [];
+  let depth = 0;
+  let quote: string | null = null;
+  let start = 0;
+  for (let index = 0; index < input.length; index += 1) {
+    const char = input[index];
+    if ((char === '"' || char === "'") && input[index - 1] !== '\\') {
+      quote = quote === char ? null : quote ?? char;
+      continue;
+    }
+    if (quote) {
+      continue;
+    }
+    if (char === '(') {
+      depth += 1;
+    } else if (char === ')') {
+      depth -= 1;
+    } else if (char === ',' && depth === 0) {
+      args.push(input.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  args.push(input.slice(start).trim());
+  return args;
+}
+
+function parseFormulaLiteral(value: string) {
+  const normalized = value.trim().replace(/[¥,]/g, '');
+  if (!normalized) {
+    return null;
+  }
+  const isPercent = normalized.endsWith('%');
+  const parsed = Number(normalized.replace(/%$/, ''));
+  if (!Number.isFinite(parsed)) {
+    return null;
+  }
+  return isPercent ? parsed / 100 : parsed;
+}
+
+function evaluateArithmeticExpression(expression: string, cells: Record<string, number | null>) {
+  type Token = { type: 'number'; value: number } | { type: 'operator' | 'paren'; value: string };
+  const tokens: Token[] = [];
+  const source = expression.replace(/\$/g, '');
+  let cursor = 0;
+
+  while (cursor < source.length) {
+    const char = source[cursor];
+    if (/\s/.test(char)) {
+      cursor += 1;
+      continue;
+    }
+    if ('+-*/()'.includes(char)) {
+      tokens.push({ type: char === '(' || char === ')' ? 'paren' : 'operator', value: char });
+      cursor += 1;
+      continue;
+    }
+    const numberMatch = source.slice(cursor).match(/^\d+(?:\.\d+)?%?/);
+    if (numberMatch) {
+      const raw = numberMatch[0];
+      const isPercent = raw.endsWith('%');
+      const parsed = Number(raw.replace(/%$/, ''));
+      if (!Number.isFinite(parsed)) {
+        return null;
+      }
+      tokens.push({ type: 'number', value: isPercent ? parsed / 100 : parsed });
+      cursor += raw.length;
+      continue;
+    }
+    const cellMatch = source.slice(cursor).match(/^([A-Z]+)(\d+)?\b/);
+    if (cellMatch) {
+      const column = cellMatch[1] ?? '';
+      const value = cells[column];
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        return null;
+      }
+      tokens.push({ type: 'number', value });
+      cursor += cellMatch[0].length;
+      continue;
+    }
+    return null;
+  }
+
+  let index = 0;
+  const peek = () => tokens[index];
+  const consume = () => tokens[index++];
+
+  const parseFactor = (): number | null => {
+    const token = peek();
+    if (!token) {
+      return null;
+    }
+    if (token.type === 'operator' && (token.value === '+' || token.value === '-')) {
+      consume();
+      const value = parseFactor();
+      return value === null ? null : token.value === '-' ? -value : value;
+    }
+    if (token.type === 'number') {
+      consume();
+      return token.value;
+    }
+    if (token.type === 'paren' && token.value === '(') {
+      consume();
+      const value = parseExpression();
+      const close = consume();
+      return close?.type === 'paren' && close.value === ')' ? value : null;
+    }
+    return null;
+  };
+
+  const parseTerm = (): number | null => {
+    let value = parseFactor();
+    while (value !== null && peek()?.type === 'operator' && (peek()?.value === '*' || peek()?.value === '/')) {
+      const operator = consume().value;
+      const right = parseFactor();
+      if (right === null) {
+        return null;
+      }
+      value = operator === '*' ? value * right : value / right;
+      if (!Number.isFinite(value)) {
+        return null;
+      }
+    }
+    return value;
+  };
+
+  function parseExpression(): number | null {
+    let value = parseTerm();
+    while (value !== null && peek()?.type === 'operator' && (peek()?.value === '+' || peek()?.value === '-')) {
+      const operator = consume().value;
+      const right = parseTerm();
+      if (right === null) {
+        return null;
+      }
+      value = operator === '+' ? value + right : value - right;
+    }
+    return value;
+  }
+
+  const result = parseExpression();
+  if (result === null || index !== tokens.length || !Number.isFinite(result)) {
+    return null;
+  }
+  return result;
+}
+
+function evaluateSheetFormula(input: string, cells: Record<string, number | null>): number | null {
+  const normalized = input.trim();
+  if (!normalized) {
+    return null;
+  }
+  if (!normalized.startsWith('=')) {
+    return parseFormulaLiteral(normalized);
+  }
+
+  const expression = normalized.slice(1).trim();
+  const roundMatch = expression.match(/^ROUND\((.*)\)$/i);
+  if (roundMatch) {
+    const [valueExpression, precisionExpression = '0'] = splitFormulaArgs(roundMatch[1] ?? '');
+    const value = evaluateSheetFormula(`=${valueExpression}`, cells);
+    const precision = evaluateSheetFormula(`=${precisionExpression}`, cells);
+    if (typeof value !== 'number' || typeof precision !== 'number') {
+      return null;
+    }
+    const factor = 10 ** Math.trunc(precision);
+    return Math.round(value * factor) / factor;
+  }
+
+  return evaluateArithmeticExpression(expression, cells);
+}
+
+function priceSheetEditValue(
+  edits: Record<string, Partial<PriceSheetEdit>>,
+  productId: string,
+  key: keyof PriceSheetEdit,
+  fallback: string
+) {
+  return edits[productId]?.[key] ?? fallback;
+}
+
+function costSheetEditValue(
+  edits: Record<string, Partial<CostSheetEdit>>,
+  productId: string,
+  key: keyof CostSheetEdit,
+  fallback: string
+) {
+  return edits[productId]?.[key] ?? fallback;
+}
+
+function numberSheetInput(value: number | null) {
+  return typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
+}
+
+function todayInputValue() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function productFinancialFormFromDetail(detail?: ProductDetail): ProductFinancialForm {
+  const costVersion = detail?.costVersions[0];
+  const priceVersion = detail?.priceVersions[0];
+  const estimatedBomCost = costModelTotalFromVersion(costVersion);
+  return {
+    costEffectiveFrom: costVersion?.effectiveFrom ?? todayInputValue(),
+    estimatedBomCost: numberInputValue(estimatedBomCost),
+    materialCost: numberInputValue(snapshotNumber(costVersion, 'materialCost')),
+    packagingCost: numberInputValue(snapshotNumber(costVersion, 'packagingCost')),
+    processingCost: numberInputValue(snapshotNumber(costVersion, 'processingCost')),
+    lossCost: numberInputValue(snapshotNumber(costVersion, 'lossCost')),
+    costChangeReason: costVersion?.changeReason ?? '产品中心维护成本版本',
+    priceEffectiveFrom: priceVersion?.effectiveFrom ?? todayInputValue(),
+    msrp: numberInputValue(snapshotNumber(priceVersion, 'msrp')),
+    standardPrice: numberInputValue(snapshotNumber(priceVersion, 'standardPrice')),
+    channelGuidancePrice: numberInputValue(snapshotNumber(priceVersion, 'channelGuidancePrice')),
+    floorPrice: numberInputValue(snapshotNumber(priceVersion, 'floorPrice')),
+    internalReferencePrice: numberInputValue(snapshotNumber(priceVersion, 'internalReferencePrice')),
+    priceChangeReason: priceVersion?.changeReason ?? '产品中心维护价格版本'
+  };
+}
+
+function productFinancialInputNumber(form: ProductFinancialForm, key: keyof ProductFinancialForm) {
+  return parseFinancialNumber(form[key]);
+}
+
+function financialInputHasValue(value: string) {
+  return value.trim() !== '';
+}
+
+function assignFinancialInputNumber(
+  input: Record<string, string | number>,
+  form: ProductFinancialForm,
+  key: keyof ProductFinancialForm,
+  targetKey: string = key
+) {
+  if (!financialInputHasValue(form[key])) {
+    return true;
+  }
+  const value = productFinancialInputNumber(form, key);
+  if (value === null) {
+    return false;
+  }
+  input[targetKey] = value;
+  return true;
+}
+
+function productCostVersionInput(form: ProductFinancialForm) {
+  const input: Record<string, string | number> = {
+    effectiveFrom: form.costEffectiveFrom,
+    changeReason: form.costChangeReason
+  };
+  const costKeys = ['materialCost', 'packagingCost', 'processingCost', 'lossCost'] as const;
+  for (const key of costKeys) {
+    if (!assignFinancialInputNumber(input, form, key)) {
+      return undefined;
+    }
+  }
+  const estimatedBomCost = costModelTotalFromForm(form) ?? productFinancialInputNumber(form, 'estimatedBomCost');
+  if (estimatedBomCost !== null) {
+    input.estimatedBomCost = estimatedBomCost;
+  } else if (financialInputHasValue(form.estimatedBomCost)) {
+    return undefined;
+  }
+  return Object.keys(input).some((key) => key !== 'effectiveFrom' && key !== 'changeReason') ? input : undefined;
+}
+
+function productPriceVersionInput(form: ProductFinancialForm) {
+  const input: Record<string, string | number> = {
+    effectiveFrom: form.priceEffectiveFrom,
+    changeReason: form.priceChangeReason
+  };
+  const priceKeys = ['msrp', 'standardPrice', 'channelGuidancePrice', 'floorPrice', 'internalReferencePrice'] as const;
+  for (const key of priceKeys) {
+    if (!assignFinancialInputNumber(input, form, key)) {
+      return undefined;
+    }
+  }
+  return Object.keys(input).some((key) => key !== 'effectiveFrom' && key !== 'changeReason') ? input : undefined;
+}
+
+function marginFromFinancialForm(form: ProductFinancialForm) {
+  const standardPrice = parseFinancialNumber(form.standardPrice);
+  const bomCost = costModelTotalFromForm(form) ?? parseFinancialNumber(form.estimatedBomCost);
+  if (standardPrice === null || bomCost === null || standardPrice <= 0) {
+    return { grossProfit: null, grossProfitRate: null };
+  }
+  const grossProfit = standardPrice - bomCost;
+  return { grossProfit, grossProfitRate: (grossProfit / standardPrice) * 100 };
+}
+
+function rowMargin(standardPrice: number | null, cost: number | null) {
+  if (typeof standardPrice !== 'number' || typeof cost !== 'number' || standardPrice <= 0) {
+    return { grossProfit: null, grossProfitRate: null };
+  }
+  const grossProfit = standardPrice - cost;
+  return { grossProfit, grossProfitRate: (grossProfit / standardPrice) * 100 };
+}
+
+async function readProductDetail(productId: string) {
+  try {
+    const response = await getProduct(productId);
+    return response.data ? withProductDetailDefaults(response.data) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function loadProductDetailMap(profiles: Array<ProductProfileForm & { productId: string }>) {
+  const entries = await Promise.all(
+    profiles.map(async (profile) => {
+      const detail = await readProductDetail(profile.productId);
+      return detail ? ([profile.productId, detail] as const) : undefined;
+    })
+  );
+  return Object.fromEntries(entries.filter(Boolean) as Array<readonly [string, ProductDetail]>);
+}
+
+const snapshotLabels: Record<string, string> = {
+  estimatedBomCost: '产品测算成本',
+  materialCost: '原料成本',
+  packagingCost: '包材成本',
+  processingCost: '加工成本',
+  lossCost: '损耗成本',
+  hitSalesCount: '命中销售记录',
+  msrp: '建议零售价（MSRP）',
+  standardPrice: '标准售价',
+  channelGuidancePrice: '渠道指导价',
+  floorPrice: '最低允许价',
+  internalReferencePrice: '内部参考价'
+};
+
+function snapshotLabel(key: string) {
+  return snapshotLabels[key] ?? key;
+}
+
+function boolStatus(value: boolean) {
+  return <StatusBadge label={value ? '是' : '否'} status={value ? '启用' : '停用'} size="sm" />;
+}
+
+function ProductStatePage({ productId }: { productId: string }) {
+  if (productId === 'P-LOADING') {
+    return (
+      <ProductShell>
+        <div className="product-detail">
+          <span className="ds-chip">产品详情加载中</span>
+          <LoadingSkeleton rows={2} variant="detail" />
+          <div className="product-detail__kpis">
+            <LoadingSkeleton rows={5} variant="kpi" />
+          </div>
+          <LoadingSkeleton rows={8} variant="table" />
+        </div>
+      </ProductShell>
+    );
+  }
+
+  if (productId === 'P-ERR') {
+    return (
+      <ProductShell>
+        <ErrorState description="产品数据加载失败" errorCode="PRODUCT_500" onRetry={() => undefined} />
+      </ProductShell>
+    );
+  }
+
+  if (productId === 'P-NOPERM') {
+    return (
+      <ProductShell>
+        <NoPermissionState description="当前角色不能进入产品详情页面" requiredPermission="product.view" />
+      </ProductShell>
+    );
+  }
+
+  if (productId === 'P-EMPTY') {
+    return (
+      <ProductShell>
+        <EmptyState description="当前产品 ID 没有可展示的产品明细" title="暂无产品明细" />
+      </ProductShell>
+    );
+  }
+
+  return null;
+}
+
+function ProductKpis({
+  detail,
+  canViewSensitive,
+  setActiveTab,
+  isProductManager
+}: {
+  detail: ProductDetail;
+  canViewSensitive: boolean;
+  setActiveTab: (tab: ProductTabKey) => void;
+  isProductManager: boolean;
+}) {
+  const { kpi } = detail;
+  if (isProductManager) {
+    return (
+      <div className="product-detail__kpis">
+        <KpiCard
+          format="money"
+          onClick={() => setActiveTab('cost')}
+          sensitive={!canViewSensitive}
+          title="当前测算成本"
+          value={kpi.currentBomCost}
+        />
+        <KpiCard
+          format="money"
+          onClick={() => setActiveTab('price')}
+          sensitive={!canViewSensitive}
+          status={kpi.floorPrice === null ? 'warning' : 'normal'}
+          title="当前标准售价 / 底价"
+          value={kpi.standardPrice}
+        >
+          <div className="product-detail__money-row">
+            <span className="product-detail__subtle">底价</span>
+            <MoneyText sensitive={!canViewSensitive} value={kpi.floorPrice} />
+          </div>
+        </KpiCard>
+        <KpiCard
+          format="number"
+          onClick={() => setActiveTab('sales-units')}
+          title="关联商品"
+          value={detail.relatedSalesUnits.length}
+        />
+        <KpiCard format="number" onClick={() => setActiveTab('overview')} title="资料状态" value={detail.product.status === '启用' ? 1 : 0}>
+          <div className="product-detail__money-row">
+            <span className="product-detail__subtle">{detail.product.lifecycleStage}</span>
+            <StatusBadge status={detail.product.status} size="sm" />
+          </div>
+        </KpiCard>
+      </div>
+    );
+  }
+
+  return (
+    <div className="product-detail__kpis">
+      <KpiCard
+        format="money"
+        onClick={() => setActiveTab('cost')}
+        sensitive={!canViewSensitive}
+        title="当前测算成本"
+        value={kpi.currentBomCost}
+      />
+      <KpiCard
+        format="money"
+        onClick={() => setActiveTab('price')}
+        sensitive={!canViewSensitive}
+        status={kpi.floorPrice === null ? 'warning' : 'normal'}
+        title="当前标准售价 / 底价"
+        value={kpi.standardPrice}
+      >
+        <div className="product-detail__money-row">
+          <span className="product-detail__subtle">底价</span>
+          <MoneyText sensitive={!canViewSensitive} value={kpi.floorPrice} />
+        </div>
+      </KpiCard>
+      <KpiCard
+        format="quantity"
+        onClick={() => setActiveTab('inventory')}
+        status={kpi.stockWarning ? 'warning' : 'normal'}
+        title="总库存"
+        unit={detail.product.unit}
+        value={kpi.totalStock}
+      />
+      <KpiCard format="quantity" onClick={() => setActiveTab('sales-trend')} title="近 30 天销量" unit={detail.product.unit} value={kpi.qty30d} />
+      <KpiCard
+        format="money"
+        onClick={() => setActiveTab('sales-trend')}
+        sensitive={!canViewSensitive}
+        status={typeof kpi.grossProfit30d === 'number' && kpi.grossProfit30d < 0 ? 'danger' : 'normal'}
+        title="近 30 天产品毛利"
+        trend={
+          typeof kpi.grossProfitTrend === 'number'
+            ? { direction: kpi.grossProfitTrend >= 0 ? 'up' : 'down', label: '较上月', value: kpi.grossProfitTrend }
+            : undefined
+        }
+        value={kpi.grossProfit30d}
+      />
+    </div>
+  );
+}
+
+export function ProductListPage() {
+  const canViewPage = usePermission('product.view');
+  const canViewSensitive = usePermission('product.field.view');
+  const canCreateProduct = usePermission('product.create');
+  const canEditProduct = usePermission('product.edit');
+  const canManageCost = usePermission('cost.edit');
+  const canManagePrice = usePermission('price.edit');
+  const canExportProducts = usePermission('export.excel');
+  const canBulkImportProducts = canCreateProduct && canEditProduct;
+  const canMaintainProduct = canEditProduct || canManageCost || canManagePrice;
+  const productImportInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState('');
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+  const [inlineMessage, setInlineMessage] = useState<string | null>(null);
+  const [productImporting, setProductImporting] = useState(false);
+  const [createDrawer, setCreateDrawer] = useState<'product' | 'product-view' | 'product-edit' | 'cost-workbench' | 'price-workbench' | 'product-sku-list' | 'sku-view' | 'sku-create' | 'sku-edit' | null>(null);
+  const [catalogDrawerOpen, setCatalogDrawerOpen] = useState(false);
+  const [catalogOptions, setCatalogOptions] = useState<ProductCatalogDictionaries>(() => cloneCatalogOptions());
+  const [catalogKind, setCatalogKind] = useState<ProductCatalogKind>('brands');
+  const [catalogEditId, setCatalogEditId] = useState<string | null>(null);
+  const [catalogDeleteTarget, setCatalogDeleteTarget] = useState<ProductCatalogOption | null>(null);
+  const [catalogForm, setCatalogForm] = useState({ name: '', code: '', owner: '', status: '启用' });
+  const [productDeleteTarget, setProductDeleteTarget] = useState<(ProductProfileForm & { productId: string }) | null>(null);
+  const [skuDeleteTarget, setSkuDeleteTarget] = useState<ProductTableRow | null>(null);
+  const defaultBrandName = catalogOptions.brands[0]?.name ?? '';
+  const defaultCategory = catalogOptions.categories[0]?.name ?? '';
+  const defaultProductCodeSegment = catalogOptions.productCodeSegments[0]?.name ?? '';
+  const defaultSpecification = catalogOptions.specifications[0]?.name ?? '';
+  const defaultOwner = defaultProductOwnerLabel(catalogOptions);
+  const defaultLifecycle = defaultLifecycleStage(catalogOptions);
+  const skuManagerOptions = skuOwnerOptions(catalogOptions);
+  const defaultSkuOwner = skuManagerOptions[0]?.label ?? '';
+  const [newProductForm, setNewProductForm] = useState({
+    productCode: '',
+    productName: '',
+    brandName: defaultBrandName,
+    category: defaultCategory,
+    productCodeSegment: defaultProductCodeSegment,
+    specification: defaultSpecification,
+    productOwner: defaultOwner,
+    lifecycleStage: defaultLifecycle,
+    productNote: ''
+  });
+  const [productEditForm, setProductEditForm] = useState<ProductProfileForm>({
+    productCode: '',
+    productName: '',
+    brandName: '',
+    category: '',
+    productCodeSegment: '',
+    specification: '',
+    productOwner: '',
+    lifecycleStage: defaultLifecycle,
+    productNote: ''
+  });
+  const [productFilters, setProductFilters] = useState<Record<string, unknown>>({});
+  const [productSort, setProductSort] = useState<SortState>({ field: 'productCode', direction: 'asc' });
+  const [costColumnFormulas, setCostColumnFormulas] = useState<Record<CostColumnFormulaKey, string>>(() => defaultCostColumnFormulas);
+  const [costSheetEdits, setCostSheetEdits] = useState<Record<string, Partial<CostSheetEdit>>>({});
+  const [activeCostFormulaCell, setActiveCostFormulaCell] = useState<{ productId: string; key: CostSheetCellKey } | null>(null);
+  const [costCellNotes, setCostCellNotes] = useState<Record<string, Partial<Record<CostSheetColumnKey, string>>>>({});
+  const [activeCostNoteCell, setActiveCostNoteCell] = useState<{ productId: string; key: CostSheetColumnKey } | null>(null);
+  const [activeCostNoteDraft, setActiveCostNoteDraft] = useState('');
+  const [unlockedCostFormulaCells, setUnlockedCostFormulaCells] = useState<string[]>([]);
+  const [costFrozenColumns, setCostFrozenColumns] = useState<CostSheetColumnKey[]>(() => defaultFrozenCostSheetColumns);
+  const [priceColumnFormulas, setPriceColumnFormulas] = useState<Record<PriceColumnFormulaKey, string>>(() => defaultPriceColumnFormulas);
+  const [priceSheetEdits, setPriceSheetEdits] = useState<Record<string, Partial<PriceSheetEdit>>>({});
+  const [activePriceFormulaCell, setActivePriceFormulaCell] = useState<{ productId: string; key: PriceColumnFormulaKey } | null>(null);
+  const [unlockedPriceFormulaCells, setUnlockedPriceFormulaCells] = useState<string[]>([]);
+  const [priceFrozenColumns, setPriceFrozenColumns] = useState<PriceSheetColumnKey[]>(() => defaultFrozenPriceSheetColumns);
+  const [costWorkbenchEditing, setCostWorkbenchEditing] = useState(false);
+  const [costWorkbenchSaving, setCostWorkbenchSaving] = useState(false);
+  const [priceWorkbenchEditing, setPriceWorkbenchEditing] = useState(false);
+  const [priceWorkbenchSaving, setPriceWorkbenchSaving] = useState(false);
+  const [inlineSkuFilters, setInlineSkuFilters] = useState<Record<string, unknown>>({});
+  const [inlineSkuSort, setInlineSkuSort] = useState<SortState>({ field: 'salesUnitId', direction: 'asc' });
+  const [productEditSection, setProductEditSection] = useState<ProductEditSection>('profile');
+  const [inlineSkuForm, setInlineSkuForm] = useState<InlineSkuForm>({
+    name: '',
+    componentsSummary: '',
+    externalCodes: '',
+    owner: defaultSkuOwner,
+    listingStatus: '暂停销售',
+    status: '待维护'
+  });
+  const [productFinancialForm, setProductFinancialForm] = useState<ProductFinancialForm>(() => productFinancialFormFromDetail());
+  const [productFinancialDirty, setProductFinancialDirty] = useState<ProductFinancialDirtyState>({ cost: false, price: false });
+  const [productProfileRows, setProductProfileRows] = useState<Array<ProductProfileForm & { productId: string }>>([]);
+  const [productDetailsById, setProductDetailsById] = useState<Record<string, ProductDetail>>({});
+  const [inlineSkuRows, setInlineSkuRows] = useState<ProductTableRow[]>([]);
+  const [selectedInlineSkuId, setSelectedInlineSkuId] = useState('');
+  const selectedInlineSkuRows = inlineSkuRows.filter((row) => row.productId === selectedProductId);
+  const filteredInlineSkuRows = selectedInlineSkuRows.filter((row) => {
+    const keyword = String(inlineSkuFilters.keyword ?? '').trim();
+    const listingStatus = String(inlineSkuFilters.listingStatus ?? '');
+    const status = String(inlineSkuFilters.status ?? '');
+    return (
+      (!keyword ||
+        String(row.salesUnitId).includes(keyword) ||
+        String(row.name).includes(keyword) ||
+        String(row.componentsSummary).includes(keyword) ||
+        String(row.externalCodes).includes(keyword)) &&
+      (!listingStatus || row.listingStatus === listingStatus) &&
+      (!status || row.status === status)
+    );
+  });
+  const selectedInlineSku =
+    selectedInlineSkuRows.find((row) => String(row.salesUnitId) === selectedInlineSkuId) ?? selectedInlineSkuRows[0];
+  const selectedProductProfile =
+    productProfileRows.find((profile) => profile.productId === selectedProductId) ?? {
+      productId: selectedProductId,
+      productCode: '',
+      productName: '',
+      brandName: '',
+      category: '',
+      productCodeSegment: '',
+      specification: '',
+      productOwner: '',
+      lifecycleStage: defaultLifecycle,
+      productNote: '',
+      status: '启用',
+      canHardDelete: false,
+      hasReferences: false
+    };
+  const hasUnsavedCostWorkbenchChanges = Boolean(
+    costWorkbenchEditing &&
+      (Object.keys(costSheetEdits).some((productId) => hasWorkbenchEdit<CostSheetEdit>(costSheetEdits, productId)) ||
+        Object.keys(costCellNotes).some((productId) => costCellNotesChanged(productId)) ||
+        hasFormulaChange(costColumnFormulas, savedCostColumnFormulas()))
+  );
+  const hasUnsavedPriceWorkbenchChanges = Boolean(
+    priceWorkbenchEditing &&
+      (Object.keys(priceSheetEdits).some((productId) => hasWorkbenchEdit<PriceSheetEdit>(priceSheetEdits, productId)) ||
+        hasFormulaChange(priceColumnFormulas, savedPriceColumnFormulas()))
+  );
+  const hasUnsavedProductDrawerChanges = Boolean(
+    createDrawer === 'product-edit' &&
+      (productProfileFormHasChanges(productEditForm, selectedProductProfile) || productFinancialDirty.cost || productFinancialDirty.price)
+  );
+  const hasUnsavedNewProductChanges = Boolean(createDrawer === 'product' && (newProductForm.productName.trim() || newProductForm.productNote.trim()));
+  useUnsavedChangesWarning(
+    hasUnsavedCostWorkbenchChanges || hasUnsavedPriceWorkbenchChanges || hasUnsavedProductDrawerChanges || hasUnsavedNewProductChanges,
+    '当前产品中心有未保存改动，离开后这些内容将丢失。'
+  );
+
+  function productDetailFor(productId: string): ProductDetail | undefined {
+    return productDetailsById[productId];
+  }
+
+  function savedCostColumnFormulas() {
+    for (const profile of productProfileRows) {
+      const saved = costColumnFormulasFromVersion(productDetailFor(profile.productId)?.costVersions[0]);
+      if (Object.keys(saved).length > 0) {
+        return { ...defaultCostColumnFormulas, ...saved };
+      }
+    }
+    return { ...defaultCostColumnFormulas };
+  }
+
+  function savedPriceColumnFormulas() {
+    for (const profile of productProfileRows) {
+      const saved = priceColumnFormulasFromVersion(productDetailFor(profile.productId)?.priceVersions[0]);
+      if (Object.keys(saved).length > 0) {
+        return { ...defaultPriceColumnFormulas, ...saved };
+      }
+    }
+    return { ...defaultPriceColumnFormulas };
+  }
+
+  function productMaintenanceIssues(profile: ProductProfileForm & { productId: string }, detail?: ProductDetail) {
+    const issues: string[] = [];
+    const requiredFields: Array<keyof ProductProfileForm> = ['productCode', 'productName', 'brandName', 'category', 'productCodeSegment', 'specification'];
+    if (requiredFields.some((field) => !String(profile[field] ?? '').trim() || String(profile[field]) === '待补充')) {
+      issues.push('基础资料未维护');
+    }
+    if (!detail?.costVersions[0] || costModelTotalFromVersion(detail.costVersions[0]) === null) {
+      issues.push('成本未维护');
+    }
+    const latestPrice = detail?.priceVersions[0];
+    if (!latestPrice || snapshotNumber(latestPrice, 'standardPrice') === null || snapshotNumber(latestPrice, 'floorPrice') === null) {
+      issues.push('价格体系未维护');
+    }
+    return issues;
+  }
+
+  const rows = productProfileRows.map((profile) => {
+    const detail = productDetailFor(profile.productId);
+    const maintenanceIssues = productMaintenanceIssues(profile, detail);
+    const cost = detail?.costVersions[0] ? costModelTotalFromVersion(detail.costVersions[0]) : null;
+    const standardPrice = detail?.priceVersions[0] ? snapshotNumber(detail.priceVersions[0], 'standardPrice') : null;
+    const floorPrice = detail?.priceVersions[0] ? snapshotNumber(detail.priceVersions[0], 'floorPrice') : null;
+    const margin = rowMargin(standardPrice, cost);
+    return {
+      __selected: profile.productId === selectedProductId,
+      id: profile.productId,
+      productId: profile.productId,
+      productCode: profile.productCode,
+      productName: profile.productName,
+      brandName: profile.brandName,
+      category: profile.category,
+      productCodeSegment: profile.productCodeSegment,
+      specification: profile.specification,
+      productNote: profile.productNote,
+      productOwner: profile.productOwner,
+      cost,
+      standardPrice,
+      floorPrice,
+      grossProfit: margin.grossProfit,
+      grossProfitRate: margin.grossProfitRate,
+      priceSystem: maintenanceIssues.some((issue) => issue.includes('价格体系') || issue.includes('成本')) ? '待维护' : '成本与价格已配置',
+      lifecycleStage: profile.lifecycleStage,
+      status: profile.status ?? '启用',
+      canHardDelete: Boolean(profile.canHardDelete),
+      hasReferences: Boolean(profile.hasReferences),
+      maintenanceIssues: maintenanceIssues.join('、') || '已维护',
+      maintenanceIssueCount: maintenanceIssues.length
+    };
+  });
+  const selectedProductRow = rows.find((row) => String(row.productId) === selectedProductId);
+  const selectedProductDetail = productDetailFor(selectedProductId);
+  const selectedCostVersion = selectedProductDetail?.costVersions[0];
+  const selectedPriceVersion = selectedProductDetail?.priceVersions[0];
+  const selectedProductMaintenanceText = String(selectedProductRow?.maintenanceIssues ?? '已维护');
+  const selectedProductHasMaintenanceIssues = selectedProductMaintenanceText !== '已维护';
+  const selectedProductPriceSystem = String(selectedProductRow?.priceSystem ?? '待维护');
+  const filteredRows = rows.filter((row) => {
+    const keyword = String(productFilters.keyword ?? '').trim();
+    const lifecycleStage = String(productFilters.lifecycleStage ?? '');
+    const brandName = String(productFilters.brandName ?? '');
+    return (
+      (!keyword ||
+        String(row.productName).includes(keyword) ||
+        String(row.productCode).includes(keyword) ||
+        String(row.brandName).includes(keyword) ||
+        String(row.productOwner).includes(keyword)) &&
+      (!lifecycleStage || row.lifecycleStage === lifecycleStage) &&
+      (!brandName || row.brandName === brandName)
+    );
+  });
+  const costSheetRows: CostSheetRow[] = productProfileRows.map((profile, index) => {
+    const detail = productDetailFor(profile.productId);
+    const costVersion = detail?.costVersions[0];
+    const rowNumber = index + 2;
+    const legacyMaterialCost = snapshotNumber(costVersion, 'materialCost');
+    const savedMinimumUnitCost = snapshotNumber(costVersion, 'minimumUnitCost');
+    const savedPackagingCost = snapshotNumber(costVersion, 'packagingCost');
+    const savedCostInputSources = costInputSourcesFromVersion(costVersion);
+    const savedCostFormulaOverrides = costFormulaOverridesFromVersion(costVersion);
+    const hasMinimumUnitDetail = [
+      'innerMaterialCost',
+      'processingCost',
+      'innerPackagingCost',
+      'otherCost',
+      'otherMaterialCost',
+      'lossCost'
+    ].some((key) => snapshotNumber(costVersion, key) !== null);
+    const hasPackagingDetail = ['innerBoxCost', 'shippingBoxCost', 'otherPackagingCost'].some((key) => snapshotNumber(costVersion, key) !== null);
+    const hasStructuredCostInput =
+      savedMinimumUnitCost !== null ||
+      legacyMaterialCost !== null ||
+      savedPackagingCost !== null ||
+      hasMinimumUnitDetail ||
+      hasPackagingDetail ||
+      snapshotNumber(costVersion, 'quantitySpec') !== null ||
+      snapshotNumber(costVersion, 'expressCost') !== null;
+    const inputs = costSheetCellKeys.reduce<CostSheetCellInputs>((record, key) => {
+      let fallback = '';
+      switch (key) {
+        case 'innerMaterialCost':
+          fallback = numberSheetInput(snapshotNumber(costVersion, 'innerMaterialCost') ?? (savedMinimumUnitCost === null ? legacyMaterialCost : null));
+          break;
+        case 'processingCost':
+          fallback = numberSheetInput(snapshotNumber(costVersion, 'processingCost'));
+          break;
+        case 'innerPackagingCost':
+          fallback = numberSheetInput(snapshotNumber(costVersion, 'innerPackagingCost'));
+          break;
+        case 'otherCost':
+          fallback = numberSheetInput(snapshotNumber(costVersion, 'otherCost') ?? snapshotNumber(costVersion, 'otherMaterialCost') ?? snapshotNumber(costVersion, 'lossCost'));
+          break;
+        case 'minimumUnitCost':
+          fallback =
+            savedCostFormulaOverrides.minimumUnitCost ??
+            (savedCostInputSources.minimumUnitCost === 'manual' || !hasMinimumUnitDetail
+              ? numberSheetInput(savedMinimumUnitCost ?? legacyMaterialCost)
+              : '');
+          break;
+        case 'quantitySpec':
+          fallback = costVersion ? numberSheetInput(snapshotNumber(costVersion, 'quantitySpec') ?? 1) : '';
+          break;
+        case 'innerBoxCost':
+          fallback = numberSheetInput(snapshotNumber(costVersion, 'innerBoxCost'));
+          break;
+        case 'shippingBoxCost':
+          fallback = numberSheetInput(snapshotNumber(costVersion, 'shippingBoxCost'));
+          break;
+        case 'otherPackagingCost':
+          fallback = numberSheetInput(snapshotNumber(costVersion, 'otherPackagingCost'));
+          break;
+        case 'packagingCost':
+          fallback = savedCostFormulaOverrides.packagingCost ?? (savedCostInputSources.packagingCost === 'manual' || !hasPackagingDetail ? numberSheetInput(savedPackagingCost) : '');
+          break;
+        case 'expressCost':
+          fallback = numberSheetInput(snapshotNumber(costVersion, 'expressCost'));
+          break;
+        case 'factoryCost':
+          fallback =
+            savedCostFormulaOverrides.factoryCost ??
+            (savedCostInputSources.factoryCost === 'manual' || !hasStructuredCostInput
+              ? numberSheetInput(snapshotNumber(costVersion, 'factoryCost') ?? snapshotNumber(costVersion, 'estimatedBomCost'))
+              : '');
+          break;
+        case 'onlineCost':
+          fallback = savedCostFormulaOverrides.onlineCost ?? (savedCostInputSources.onlineCost === 'manual' || !hasStructuredCostInput ? numberSheetInput(snapshotNumber(costVersion, 'onlineCost')) : '');
+          break;
+      }
+      record[key] = costSheetEditValue(costSheetEdits, profile.productId, key, fallback);
+      return record;
+    }, {} as CostSheetCellInputs);
+    const calculation = calculateCostSheetRow(inputs, costColumnFormulas);
+    return {
+      id: profile.productId,
+      rowNumber,
+      brandName: profile.brandName,
+      productCode: profile.productCode,
+      productName: profile.productName,
+      productNote: profile.productNote,
+      inputs,
+      values: calculation.values,
+      costMaintenanceDate: costVersion?.effectiveFrom ?? null
+    };
+  });
+  const costSheetRowsByProductId = new Map(costSheetRows.map((row) => [row.id, row]));
+  const costSheetColumnWidths = costSheetColumns.map((column) => {
+    const limits = costSheetColumnWidthLimits[column.key];
+    const values = costSheetRows.map((row) => {
+      switch (column.key) {
+        case 'brandName':
+          return row.brandName;
+        case 'productName':
+          return row.productName;
+        case 'productNote':
+          return row.productNote;
+        case 'productCode':
+          return row.productCode;
+        case 'costMaintenanceDate':
+          return costMaintenanceDateForRow(row);
+        default: {
+          const key = column.key as CostSheetCellKey;
+          return row.inputs[key] || numberSheetInput(row.values[key]) || (key in costColumnFormulas ? costColumnFormulas[key as CostColumnFormulaKey] : '0.00');
+        }
+      }
+    });
+    const longest = Math.max(weightedTextLength(column.label), weightedTextLength(column.meta), ...values.map((value) => weightedTextLength(String(value))));
+    return clampNumber(Math.ceil(longest * limits.charWidth + 44), limits.min, limits.max);
+  });
+  const costSheetTableWidth = costSheetColumnWidths.reduce((sum, width) => sum + width, 0);
+  let costFrozenOffset = 0;
+  const costFrozenColumnSet = new Set(costFrozenColumns);
+  const costSheetStickyColumns = costSheetColumns.map((column, index) => {
+    const frozen = costFrozenColumnSet.has(column.key);
+    const left = frozen ? costFrozenOffset : undefined;
+    if (frozen) {
+      costFrozenOffset += costSheetColumnWidths[index] ?? 0;
+    }
+    return { frozen, left };
+  });
+
+  function updateCostSheetCell(productId: string, key: keyof CostSheetEdit, value: string) {
+    setCostSheetEdits((current) => ({
+      ...current,
+      [productId]: {
+        ...current[productId],
+        [key]: value
+      }
+    }));
+  }
+
+  function updateCostColumnFormula(key: CostColumnFormulaKey, value: string) {
+    setCostColumnFormulas((current) => ({ ...current, [key]: value }));
+  }
+
+  function costFormulaCellUnlocked(productId: string, key: CostColumnFormulaKey) {
+    return unlockedCostFormulaCells.includes(formulaCellId(productId, key));
+  }
+
+  function toggleCostFormulaCellLock(productId: string, key: CostColumnFormulaKey) {
+    const id = formulaCellId(productId, key);
+    setUnlockedCostFormulaCells((current) => {
+      if (current.includes(id)) {
+        setActiveCostFormulaCell((cell) => (cell?.productId === productId && cell.key === key ? null : cell));
+        return current.filter((cellId) => cellId !== id);
+      }
+      return [...current, id];
+    });
+  }
+
+  function hasOwnRecordKey<T extends string>(record: Partial<Record<T, unknown>> | undefined, key: T) {
+    return Boolean(record && Object.prototype.hasOwnProperty.call(record, key));
+  }
+
+  function currentCostCellNotes(productId: string) {
+    const versionNotes = costCellNotesFromVersion(productDetailFor(productId)?.costVersions[0]);
+    const noteEdits = costCellNotes[productId] ?? {};
+    const merged: Partial<Record<CostSheetCellKey, string>> = { ...versionNotes };
+    for (const key of costSheetCellKeys) {
+      if (hasOwnRecordKey(noteEdits as Partial<Record<CostSheetCellKey, string>>, key)) {
+        const note = noteEdits[key]?.trim() ?? '';
+        if (note) {
+          merged[key] = note;
+        } else {
+          delete merged[key];
+        }
+      }
+    }
+    return merged;
+  }
+
+  function costCellNotesChanged(productId: string) {
+    const noteEdits = costCellNotes[productId];
+    if (!noteEdits) {
+      return false;
+    }
+    const versionNotes = costCellNotesFromVersion(productDetailFor(productId)?.costVersions[0]);
+    return costSheetCellKeys.some((key) => hasOwnRecordKey(noteEdits as Partial<Record<CostSheetCellKey, string>>, key) && (noteEdits[key]?.trim() ?? '') !== (versionNotes[key]?.trim() ?? ''));
+  }
+
+  function costCellNote(productId: string, key: CostSheetColumnKey) {
+    if (!costSheetCellKeys.includes(key as CostSheetCellKey)) {
+      return '';
+    }
+    return currentCostCellNotes(productId)[key as CostSheetCellKey]?.trim() ?? '';
+  }
+
+  function updateCostCellNote(productId: string, key: CostSheetColumnKey, value: string) {
+    setCostCellNotes((current) => ({
+      ...current,
+      [productId]: {
+        ...current[productId],
+        [key]: value
+      }
+    }));
+  }
+
+  function openCostCellNoteEditor(productId: string, key: CostSheetColumnKey) {
+    setActiveCostNoteCell({ productId, key });
+    setActiveCostNoteDraft(costCellNote(productId, key));
+  }
+
+  function closeCostCellNoteEditor() {
+    setActiveCostNoteCell(null);
+    setActiveCostNoteDraft('');
+  }
+
+  function saveCostCellNote(productId: string, key: CostSheetColumnKey) {
+    updateCostCellNote(productId, key, activeCostNoteDraft.trim());
+    closeCostCellNoteEditor();
+  }
+
+  function toggleCostFrozenColumn(key: CostSheetColumnKey) {
+    setCostFrozenColumns((current) => {
+      const selected = new Set(current);
+      if (selected.has(key)) {
+        selected.delete(key);
+      } else {
+        selected.add(key);
+      }
+      return costSheetColumns.map((column) => column.key).filter((columnKey) => selected.has(columnKey));
+    });
+  }
+
+  function costSheetColumnToneClassName(key: CostSheetColumnKey) {
+    const classNames: string[] = [];
+    if (minimumUnitCostColumnKeys.has(key)) {
+      classNames.push('product-detail__sheet-cell--minimum-group');
+    }
+    if (packagingCostColumnKeys.has(key)) {
+      classNames.push('product-detail__sheet-cell--packaging-group');
+    }
+    if (costTotalColumnKeys.has(key)) {
+      classNames.push('product-detail__sheet-cell--cost-total');
+    }
+    if (costHighlightColumnKeys.has(key)) {
+      classNames.push('product-detail__sheet-cell--cost-highlight');
+    }
+    if (costFinalResultColumnKeys.has(key)) {
+      classNames.push('product-detail__sheet-cell--final-result');
+    }
+    return classNames.join(' ');
+  }
+
+  function costSheetCellClassName(index: number, key?: CostSheetColumnKey, className?: string) {
+    const frozenClassName = costSheetStickyColumns[index]?.frozen ? 'product-detail__sheet-cell--frozen' : '';
+    const toneClassName = key ? costSheetColumnToneClassName(key) : '';
+    return [className, toneClassName, frozenClassName].filter(Boolean).join(' ') || undefined;
+  }
+
+  function costSheetCellStyle(index: number): CSSProperties | undefined {
+    const stickyColumn = costSheetStickyColumns[index];
+    return stickyColumn?.frozen ? { left: stickyColumn.left } : undefined;
+  }
+
+  const defaultExpectedDealRate = parseFormulaRateInput(defaultExpectedDealRateInput) ?? 0.85;
+  const priceSheetRows: PriceSheetRow[] = productProfileRows.map((profile, index) => {
+    const detail = productDetailFor(profile.productId);
+    const priceVersion = detail?.priceVersions[0];
+    const savedPriceInputSources = priceInputSourcesFromVersion(priceVersion);
+    const savedPriceFormulaOverrides = priceFormulaOverridesFromVersion(priceVersion);
+    const rowNumber = index + 2;
+    const costRow = costSheetRowsByProductId.get(profile.productId);
+    const onlineCost = costRow?.values.onlineCost ?? null;
+    const offlineCost = costRow?.values.factoryCost ?? null;
+    const msrpInput = priceSheetEditValue(priceSheetEdits, profile.productId, 'msrp', numberSheetInput(snapshotNumber(priceVersion, 'msrp')));
+    const expectedDealRateInput = priceSheetEditValue(
+      priceSheetEdits,
+      profile.productId,
+      'expectedDealRate',
+      numberSheetInput(snapshotNumber(priceVersion, 'expectedDealRate')) || defaultExpectedDealRateInput
+    );
+    const savedExpectedDealPrice = snapshotNumber(priceVersion, 'expectedDealPrice') ?? snapshotNumber(priceVersion, 'standardPrice');
+    const expectedDealPriceFormula = priceSheetEditValue(
+      priceSheetEdits,
+      profile.productId,
+      'expectedDealPriceFormula',
+      savedPriceFormulaOverrides.expectedDealPrice ??
+        (savedPriceInputSources.expectedDealPrice === 'manual' ? numberSheetInput(savedExpectedDealPrice) : priceColumnFormulas.expectedDealPrice)
+    );
+    const supplyPriceInput = priceSheetEditValue(
+      priceSheetEdits,
+      profile.productId,
+      'supplyPrice',
+      numberSheetInput(snapshotNumber(priceVersion, 'supplyPrice') ?? snapshotNumber(priceVersion, 'channelGuidancePrice'))
+    );
+    const onlineMsrpProfitRateFormula = priceSheetEditValue(
+      priceSheetEdits,
+      profile.productId,
+      'onlineMsrpProfitRateFormula',
+      savedPriceFormulaOverrides.onlineMsrpProfitRate ??
+        (savedPriceInputSources.onlineMsrpProfitRate === 'manual' ? numberSheetInput(snapshotNumber(priceVersion, 'onlineMsrpProfitRate')) : priceColumnFormulas.onlineMsrpProfitRate)
+    );
+    const onlineDealProfitRateFormula = priceSheetEditValue(
+      priceSheetEdits,
+      profile.productId,
+      'onlineDealProfitRateFormula',
+      savedPriceFormulaOverrides.onlineDealProfitRate ??
+        (savedPriceInputSources.onlineDealProfitRate === 'manual' ? numberSheetInput(snapshotNumber(priceVersion, 'onlineDealProfitRate')) : priceColumnFormulas.onlineDealProfitRate)
+    );
+    const ownProfitRateFormula = priceSheetEditValue(
+      priceSheetEdits,
+      profile.productId,
+      'ownProfitRateFormula',
+      savedPriceFormulaOverrides.ownProfitRate ??
+        (savedPriceInputSources.ownProfitRate === 'manual' ? numberSheetInput(snapshotNumber(priceVersion, 'ownProfitRate')) : priceColumnFormulas.ownProfitRate)
+    );
+    const channelProfitRateFormula = priceSheetEditValue(
+      priceSheetEdits,
+      profile.productId,
+      'channelProfitRateFormula',
+      savedPriceFormulaOverrides.channelProfitRate ??
+        (savedPriceInputSources.channelProfitRate === 'manual' ? numberSheetInput(snapshotNumber(priceVersion, 'channelProfitRate')) : priceColumnFormulas.channelProfitRate)
+    );
+    const msrp = evaluateSheetFormula(msrpInput, {});
+    const expectedDealRate = parseFormulaRateInput(expectedDealRateInput) ?? defaultExpectedDealRate;
+    const supplyPrice = evaluateSheetFormula(supplyPriceInput, {});
+    const baseCells: Record<string, number | null> = { E: onlineCost, F: msrp, G: expectedDealRate, K: offlineCost, L: msrp };
+    const expectedDealPrice = evaluateSheetFormula(expectedDealPriceFormula, baseCells);
+    const priceCells = { ...baseCells, H: expectedDealPrice, M: expectedDealPrice, N: supplyPrice };
+    const onlineMsrpProfitRate = evaluateSheetFormula(onlineMsrpProfitRateFormula, priceCells);
+    const onlineDealProfitRate = evaluateSheetFormula(onlineDealProfitRateFormula, priceCells);
+    const ownProfitRate = evaluateSheetFormula(ownProfitRateFormula, priceCells);
+    const channelProfitRate = evaluateSheetFormula(channelProfitRateFormula, priceCells);
+    const formulaStatus = parseFormulaRateInput(expectedDealRateInput) === null ? '金额异常' : typeof onlineCost === 'number' && typeof offlineCost === 'number' && typeof expectedDealPrice === 'number' ? '已维护' : '待维护';
+    return {
+      id: profile.productId,
+      rowNumber,
+      brandName: profile.brandName,
+      productCode: profile.productCode,
+      productName: profile.productName,
+      productNote: profile.productNote,
+      onlineCostInput: numberSheetInput(onlineCost),
+      onlineCost,
+      offlineCostInput: numberSheetInput(offlineCost),
+      offlineCost,
+      msrpInput,
+      msrp,
+      expectedDealRateInput,
+      expectedDealRate: expectedDealRate * 100,
+      expectedDealPriceFormula,
+      expectedDealPrice,
+      offlineMsrp: msrp,
+      terminalDealPrice: expectedDealPrice,
+      supplyPriceInput,
+      supplyPrice,
+      onlineMsrpProfitRateFormula,
+      onlineMsrpProfitRate,
+      onlineDealProfitRateFormula,
+      onlineDealProfitRate,
+      ownProfitRateFormula,
+      ownProfitRate,
+      channelProfitRateFormula,
+      channelProfitRate,
+      formulaStatus
+    };
+  });
+  const priceSheetColumnWidths = priceSheetColumns.map((column) => {
+    const limits = priceSheetColumnWidthLimits[column.key];
+    const values = priceSheetRows.map((row) => {
+      switch (column.key) {
+        case 'brandName': return row.brandName;
+        case 'productName': return row.productName;
+        case 'productNote': return row.productNote;
+        case 'productCode': return row.productCode;
+        case 'onlineCost': return row.onlineCostInput || '0.00';
+        case 'msrp': return row.msrpInput || '0.00';
+        case 'expectedDealRate': return row.expectedDealRateInput;
+        case 'expectedDealPrice': return row.expectedDealPriceFormula;
+        case 'onlineMsrpProfitRate': return row.onlineMsrpProfitRateFormula;
+        case 'onlineDealProfitRate': return row.onlineDealProfitRateFormula;
+        case 'offlineCost': return row.offlineCostInput || '0.00';
+        case 'offlineMsrp': return numberSheetInput(row.offlineMsrp) || '0.00';
+        case 'terminalDealPrice': return numberSheetInput(row.terminalDealPrice) || '0.00';
+        case 'supplyPrice': return row.supplyPriceInput || '0.00';
+        case 'ownProfitRate': return row.ownProfitRateFormula;
+        case 'channelProfitRate': return row.channelProfitRateFormula;
+        case 'formulaStatus': return row.formulaStatus;
+        default: return '';
+      }
+    });
+    const longest = Math.max(weightedTextLength(column.label), weightedTextLength(column.meta), ...values.map((value) => weightedTextLength(String(value))));
+    return clampNumber(Math.ceil(longest * limits.charWidth + 44), limits.min, limits.max);
+  });
+  const priceSheetTableWidth = priceSheetColumnWidths.reduce((sum, width) => sum + width, 0);
+  let priceFrozenOffset = 0;
+  const priceFrozenColumnSet = new Set(priceFrozenColumns);
+  const priceSheetStickyColumns = priceSheetColumns.map((column, index) => {
+    const frozen = priceFrozenColumnSet.has(column.key);
+    const left = frozen ? priceFrozenOffset : undefined;
+    if (frozen) {
+      priceFrozenOffset += priceSheetColumnWidths[index] ?? 0;
+    }
+    return { frozen, left };
+  });
+
+  function updatePriceSheetCell(productId: string, key: keyof PriceSheetEdit, value: string) {
+    setPriceSheetEdits((current) => ({
+      ...current,
+      [productId]: {
+        ...current[productId],
+        [key]: value
+      }
+    }));
+  }
+
+  function updatePriceColumnFormula(key: PriceColumnFormulaKey, value: string) {
+    setPriceColumnFormulas((current) => ({ ...current, [key]: value }));
+  }
+
+  function priceFormulaCellUnlocked(productId: string, key: PriceColumnFormulaKey) {
+    return unlockedPriceFormulaCells.includes(formulaCellId(productId, key));
+  }
+
+  function togglePriceFormulaCellLock(productId: string, key: PriceColumnFormulaKey) {
+    const id = formulaCellId(productId, key);
+    setUnlockedPriceFormulaCells((current) => {
+      if (current.includes(id)) {
+        setActivePriceFormulaCell((cell) => (cell?.productId === productId && cell.key === key ? null : cell));
+        return current.filter((cellId) => cellId !== id);
+      }
+      return [...current, id];
+    });
+  }
+
+  function togglePriceFrozenColumn(key: PriceSheetColumnKey) {
+    setPriceFrozenColumns((current) => {
+      const selected = new Set(current);
+      if (selected.has(key)) {
+        selected.delete(key);
+      } else {
+        selected.add(key);
+      }
+      return priceSheetColumns.map((column) => column.key).filter((columnKey) => selected.has(columnKey));
+    });
+  }
+
+  function priceSheetColumnToneClassName(key: PriceSheetColumnKey) {
+    return priceFinalResultColumnKeys.has(key) ? 'product-detail__sheet-cell--final-result' : '';
+  }
+
+  function priceSheetCellClassName(index: number, key?: PriceSheetColumnKey, className?: string) {
+    const frozenClassName = priceSheetStickyColumns[index]?.frozen ? 'product-detail__sheet-cell--frozen' : '';
+    const toneClassName = key ? priceSheetColumnToneClassName(key) : '';
+    return [className, toneClassName, frozenClassName].filter(Boolean).join(' ') || undefined;
+  }
+
+  function priceSheetCellStyle(index: number): CSSProperties | undefined {
+    const stickyColumn = priceSheetStickyColumns[index];
+    return stickyColumn?.frozen ? { left: stickyColumn.left } : undefined;
+  }
+
+function hasWorkbenchEdit<T extends object>(edits: Record<string, Partial<T>>, productId: string) {
+  return Object.keys(edits[productId] ?? {}).length > 0;
+}
+
+function hasFormulaChange<T extends string>(current: Record<T, string>, defaults: Record<T, string>) {
+  return (Object.keys(defaults) as T[]).some((key) => current[key] !== defaults[key]);
+}
+
+function stringRecordChanged<T extends string>(current: Partial<Record<T, string>>, saved: Partial<Record<T, string>>, keys: readonly T[]) {
+  return keys.some((key) => (current[key]?.trim() ?? '') !== (saved[key]?.trim() ?? ''));
+}
+
+function formulaCellId(productId: string, key: string) {
+  return `${productId}:${key}`;
+}
+
+  function sheetInputHasValue(value: string | undefined) {
+    return Boolean(value?.trim());
+  }
+
+  function finiteSheetNumber(value: number | null) {
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  }
+
+  function finalSheetNumber(value: number | null) {
+    const number = finiteSheetNumber(value);
+    return number === undefined ? undefined : roundFinalCost(number);
+  }
+
+  function assignSheetNumber(payload: Record<string, unknown>, key: string, value: number | null | undefined) {
+    const number = finiteSheetNumber(value ?? null);
+    if (number !== undefined) {
+      payload[key] = number;
+    }
+  }
+
+  function assignSheetFinalCostNumber(payload: Record<string, unknown>, key: string, value: number | null | undefined) {
+    const number = finalSheetNumber(value ?? null);
+    if (number !== undefined) {
+      payload[key] = number;
+    }
+  }
+
+  const minimumUnitInputKeys: CostSheetCellKey[] = ['innerMaterialCost', 'processingCost', 'innerPackagingCost', 'otherCost'];
+  const packagingInputKeys: CostSheetCellKey[] = ['innerBoxCost', 'shippingBoxCost', 'otherPackagingCost'];
+
+  function costRowHasInput(row: CostSheetRow) {
+    return costSheetCellKeys.some((key) => sheetInputHasValue(row.inputs[key]));
+  }
+
+  function costRowHasPendingMaintenance(row: CostSheetRow) {
+    return (
+      hasWorkbenchEdit<CostSheetEdit>(costSheetEdits, row.id) ||
+      costFormulaOverridesChanged(row) ||
+      (hasFormulaChange(costColumnFormulas, savedCostColumnFormulas()) && costRowHasInput(row))
+    );
+  }
+
+  function costMaintenanceDateForRow(row: CostSheetRow) {
+    if (costRowHasPendingMaintenance(row)) {
+      return todayInputValue();
+    }
+    return row.costMaintenanceDate ?? '未维护';
+  }
+
+  function priceRowHasInput(row: PriceSheetRow) {
+    return Boolean(
+      productDetailFor(row.id)?.priceVersions[0] ||
+      sheetInputHasValue(row.msrpInput) ||
+      sheetInputHasValue(row.supplyPriceInput)
+    );
+  }
+
+  function costInputSourcesForRow(row: CostSheetRow) {
+    const sources: Partial<Record<CostSheetCellKey, string>> = {
+      ...costInputSourcesFromVersion(productDetailFor(row.id)?.costVersions[0])
+    };
+    const rowEdits = costSheetEdits[row.id] ?? {};
+    for (const key of costSheetCellKeys) {
+      if (hasOwnRecordKey(rowEdits, key)) {
+        if (sheetInputHasValue(rowEdits[key])) {
+          const editedValue = rowEdits[key]?.trim() ?? '';
+          if (key in costColumnFormulas && editedValue.startsWith('=')) {
+            delete sources[key];
+          } else {
+            sources[key] = 'manual';
+          }
+        } else {
+          delete sources[key];
+        }
+      }
+    }
+    return sources;
+  }
+
+  function costFormulaOverridesForRow(row: CostSheetRow) {
+    return costColumnFormulaKeys.reduce<Partial<Record<CostColumnFormulaKey, string>>>((record, key) => {
+      const value = row.inputs[key]?.trim() ?? '';
+      if (value.startsWith('=')) {
+        record[key] = value;
+      }
+      return record;
+    }, {});
+  }
+
+  function costFormulaOverridesChanged(row: CostSheetRow) {
+    return stringRecordChanged(
+      costFormulaOverridesForRow(row),
+      costFormulaOverridesFromVersion(productDetailFor(row.id)?.costVersions[0]),
+      costColumnFormulaKeys
+    );
+  }
+
+  function priceInputSourcesForRow(row: PriceSheetRow) {
+    const priceVersion = productDetailFor(row.id)?.priceVersions[0];
+    const sources: Partial<Record<PriceColumnFormulaKey, string>> = {
+      ...priceInputSourcesFromVersion(priceVersion)
+    };
+    const rowEdits = priceSheetEdits[row.id] ?? {};
+    for (const key of priceColumnFormulaKeys) {
+      const editKey = priceFormulaEditKeyByColumn[key];
+      if (hasOwnRecordKey(rowEdits, editKey)) {
+        const editedValue = rowEdits[editKey]?.trim() ?? '';
+        if (editedValue && !editedValue.startsWith('=')) {
+          sources[key] = 'manual';
+        } else {
+          delete sources[key];
+        }
+      }
+    }
+    return sources;
+  }
+
+  function priceFormulaValueForKey(row: PriceSheetRow, key: PriceColumnFormulaKey) {
+    switch (key) {
+      case 'expectedDealPrice':
+        return row.expectedDealPriceFormula;
+      case 'onlineMsrpProfitRate':
+        return row.onlineMsrpProfitRateFormula;
+      case 'onlineDealProfitRate':
+        return row.onlineDealProfitRateFormula;
+      case 'ownProfitRate':
+        return row.ownProfitRateFormula;
+      case 'channelProfitRate':
+        return row.channelProfitRateFormula;
+    }
+  }
+
+  function priceFormulaOverridesForRow(row: PriceSheetRow) {
+    const savedOverrides = priceFormulaOverridesFromVersion(productDetailFor(row.id)?.priceVersions[0]);
+    const rowEdits = priceSheetEdits[row.id] ?? {};
+    return priceColumnFormulaKeys.reduce<Partial<Record<PriceColumnFormulaKey, string>>>((record, key) => {
+      const editKey = priceFormulaEditKeyByColumn[key];
+      const value = priceFormulaValueForKey(row, key).trim();
+      const hasRowEdit = hasOwnRecordKey(rowEdits, editKey);
+      if (value.startsWith('=') && (hasRowEdit || savedOverrides[key] || value !== priceColumnFormulas[key])) {
+        record[key] = value;
+      }
+      return record;
+    }, {});
+  }
+
+  function priceFormulaOverridesChanged(row: PriceSheetRow) {
+    return stringRecordChanged(
+      priceFormulaOverridesForRow(row),
+      priceFormulaOverridesFromVersion(productDetailFor(row.id)?.priceVersions[0]),
+      priceColumnFormulaKeys
+    );
+  }
+
+  function assignSheetMetadata(payload: Record<string, unknown>, key: string, value: Record<string, string | undefined>, options?: { includeEmpty?: boolean }) {
+    const entries = Object.entries(value).filter((entry): entry is [string, string] => Boolean(entry[1]?.trim()));
+    if (entries.length > 0) {
+      payload[key] = Object.fromEntries(entries);
+    } else if (options?.includeEmpty) {
+      payload[key] = {};
+    }
+  }
+
+  function costVersionInputFromSheetRow(row: CostSheetRow) {
+    const estimatedBomCost = row.values.factoryCost;
+    if (typeof estimatedBomCost !== 'number' || !Number.isFinite(estimatedBomCost)) {
+      return undefined;
+    }
+    const hasMinimumUnitBasis = sheetInputHasValue(row.inputs.minimumUnitCost) || minimumUnitInputKeys.some((key) => sheetInputHasValue(row.inputs[key]));
+    const hasPackagingBasis = sheetInputHasValue(row.inputs.packagingCost) || packagingInputKeys.some((key) => sheetInputHasValue(row.inputs[key]));
+    const hasFactoryBasis = sheetInputHasValue(row.inputs.factoryCost) || hasMinimumUnitBasis || sheetInputHasValue(row.inputs.quantitySpec) || hasPackagingBasis;
+    const hasOnlineBasis = sheetInputHasValue(row.inputs.onlineCost) || hasFactoryBasis || sheetInputHasValue(row.inputs.expressCost);
+    if (!hasFactoryBasis) {
+      return undefined;
+    }
+    const payload: Record<string, unknown> = {
+      effectiveFrom: todayInputValue(),
+      changeReason: '工作台保存测算成本'
+    };
+    assignSheetFinalCostNumber(payload, 'estimatedBomCost', estimatedBomCost);
+    assignSheetFinalCostNumber(payload, 'factoryCost', estimatedBomCost);
+    assignSheetFinalCostNumber(payload, 'offlineCost', estimatedBomCost);
+    if (hasOnlineBasis) {
+      assignSheetFinalCostNumber(payload, 'onlineCost', row.values.onlineCost);
+    }
+    if (hasMinimumUnitBasis) {
+      assignSheetNumber(payload, 'materialCost', row.values.minimumUnitCost);
+      assignSheetNumber(payload, 'minimumUnitCost', row.values.minimumUnitCost);
+    }
+    if (hasPackagingBasis) {
+      assignSheetNumber(payload, 'packagingCost', row.values.packagingCost);
+    }
+    for (const key of minimumUnitInputKeys) {
+      if (sheetInputHasValue(row.inputs[key])) {
+        assignSheetNumber(payload, key, row.values[key]);
+      }
+    }
+    if (sheetInputHasValue(row.inputs.quantitySpec)) {
+      assignSheetNumber(payload, 'quantitySpec', row.values.quantitySpec);
+    }
+    for (const key of packagingInputKeys) {
+      if (sheetInputHasValue(row.inputs[key])) {
+        assignSheetNumber(payload, key, row.values[key]);
+      }
+    }
+    if (sheetInputHasValue(row.inputs.expressCost)) {
+      assignSheetNumber(payload, 'expressCost', row.values.expressCost);
+    }
+    assignSheetMetadata(payload, 'costInputSources', costInputSourcesForRow(row));
+    assignSheetMetadata(payload, 'costCellNotes', currentCostCellNotes(row.id), { includeEmpty: costCellNotesChanged(row.id) });
+    assignSheetMetadata(payload, 'costColumnFormulas', costColumnFormulas);
+    assignSheetMetadata(payload, 'costFormulaOverrides', costFormulaOverridesForRow(row), { includeEmpty: costFormulaOverridesChanged(row) });
+    return payload;
+  }
+
+  function costMaintenanceInputFromSheetRow(row: CostSheetRow) {
+    const input = costVersionInputFromSheetRow(row);
+    return input
+      ? {
+          ...input,
+          effectiveFrom: todayInputValue(),
+          changeReason: '工作台确认维护日期'
+        }
+      : undefined;
+  }
+
+  function priceVersionInputFromSheetRow(row: PriceSheetRow) {
+    if (
+      typeof row.msrp !== 'number' ||
+      typeof row.expectedDealPrice !== 'number' ||
+      typeof row.supplyPrice !== 'number' ||
+      !Number.isFinite(row.msrp) ||
+      !Number.isFinite(row.expectedDealPrice) ||
+      !Number.isFinite(row.supplyPrice)
+    ) {
+      return undefined;
+    }
+    const priceVersion = productDetailFor(row.id)?.priceVersions[0];
+    const payload: Record<string, unknown> = {
+      effectiveFrom: todayInputValue(),
+      msrp: row.msrp,
+      expectedDealRate: row.expectedDealRate / 100,
+      expectedDealPrice: row.expectedDealPrice,
+      standardPrice: row.expectedDealPrice,
+      supplyPrice: row.supplyPrice,
+      channelGuidancePrice: row.supplyPrice,
+      floorPrice: snapshotNumber(priceVersion, 'floorPrice') ?? row.supplyPrice,
+      internalReferencePrice: snapshotNumber(priceVersion, 'internalReferencePrice') ?? row.expectedDealPrice,
+      changeReason: '工作台保存价格体系'
+    };
+    assignSheetMetadata(payload, 'priceColumnFormulas', priceColumnFormulas);
+    assignSheetMetadata(payload, 'priceInputSources', priceInputSourcesForRow(row));
+    assignSheetMetadata(payload, 'priceFormulaOverrides', priceFormulaOverridesForRow(row), { includeEmpty: priceFormulaOverridesChanged(row) });
+    assignSheetNumber(payload, 'onlineMsrpProfitRate', row.onlineMsrpProfitRate);
+    assignSheetNumber(payload, 'onlineDealProfitRate', row.onlineDealProfitRate);
+    assignSheetNumber(payload, 'ownProfitRate', row.ownProfitRate);
+    assignSheetNumber(payload, 'channelProfitRate', row.channelProfitRate);
+    return payload;
+  }
+
+  function openCostWorkbench() {
+    setCostWorkbenchEditing(false);
+    setCostColumnFormulas(savedCostColumnFormulas());
+    setUnlockedCostFormulaCells([]);
+    setActiveCostFormulaCell(null);
+    closeCostCellNoteEditor();
+    setCreateDrawer('cost-workbench');
+  }
+
+  function closeCostWorkbench() {
+    if (hasUnsavedCostWorkbenchChanges) {
+      setInlineMessage('测算成本有未保存改动，请先保存或取消编辑。');
+      return;
+    }
+    setCostWorkbenchEditing(false);
+    setUnlockedCostFormulaCells([]);
+    setActiveCostFormulaCell(null);
+    closeCostCellNoteEditor();
+    setCreateDrawer(null);
+  }
+
+  function cancelCostWorkbenchEdit() {
+    setCostSheetEdits({});
+    setCostColumnFormulas(savedCostColumnFormulas());
+    setUnlockedCostFormulaCells([]);
+    setActiveCostFormulaCell(null);
+    setCostWorkbenchEditing(false);
+  }
+
+  async function saveCostWorkbench() {
+    if (costWorkbenchSaving) {
+      return;
+    }
+    const formulaChanged = hasFormulaChange(costColumnFormulas, savedCostColumnFormulas());
+    const changedRows = costSheetRows.filter(
+      (row) => hasWorkbenchEdit<CostSheetEdit>(costSheetEdits, row.id) || costCellNotesChanged(row.id) || costFormulaOverridesChanged(row) || (formulaChanged && costRowHasInput(row))
+    );
+    if (changedRows.length === 0) {
+      setInlineMessage('没有需要保存的测算成本改动。');
+      return;
+    }
+    const inputs = changedRows.map((row) => ({ row, input: costVersionInputFromSheetRow(row) }));
+    const invalidRow = inputs.find((item) => !item.input)?.row;
+    if (invalidRow) {
+      setInlineMessage(`${invalidRow.productName} 的测算成本公式结果无效，未保存。`);
+      return;
+    }
+    setCostWorkbenchSaving(true);
+    setInlineMessage('正在保存测算成本...');
+    try {
+      for (const item of inputs) {
+        await addProductCostVersion(item.row.id, item.input as Record<string, unknown>);
+      }
+      setCostSheetEdits({});
+      setUnlockedCostFormulaCells([]);
+      setActiveCostFormulaCell(null);
+      closeCostCellNoteEditor();
+      setCostWorkbenchEditing(false);
+      await reloadProductList(selectedProductId);
+      setInlineMessage(`已保存 ${inputs.length} 条测算成本版本。`);
+    } catch {
+      setInlineMessage('测算成本保存失败，请检查登录状态和权限。');
+    } finally {
+      setCostWorkbenchSaving(false);
+    }
+  }
+
+  async function confirmCostMaintenanceDate(row: CostSheetRow) {
+    if (costWorkbenchSaving) {
+      return;
+    }
+    const input = costMaintenanceInputFromSheetRow(row);
+    if (!input) {
+      setInlineMessage(`${row.productName} 的测算成本公式结果无效，无法确认维护日期。`);
+      return;
+    }
+    setCostWorkbenchSaving(true);
+    setInlineMessage(`正在确认 ${row.productName} 维护日期...`);
+    try {
+      await addProductCostVersion(row.id, input);
+      await reloadProductList(selectedProductId);
+      setInlineMessage(`已确认${row.productName}维护日期。`);
+    } catch {
+      setInlineMessage('维护日期确认失败，请检查登录状态和权限。');
+    } finally {
+      setCostWorkbenchSaving(false);
+    }
+  }
+
+  function openPriceWorkbench() {
+    setPriceWorkbenchEditing(false);
+    setPriceColumnFormulas(savedPriceColumnFormulas());
+    setUnlockedPriceFormulaCells([]);
+    setActivePriceFormulaCell(null);
+    setCreateDrawer('price-workbench');
+  }
+
+  function closePriceWorkbench() {
+    if (hasUnsavedPriceWorkbenchChanges) {
+      setInlineMessage('价格体系有未保存改动，请先保存或取消编辑。');
+      return;
+    }
+    setPriceWorkbenchEditing(false);
+    setUnlockedPriceFormulaCells([]);
+    setActivePriceFormulaCell(null);
+    setCreateDrawer(null);
+  }
+
+  function cancelPriceWorkbenchEdit() {
+    setPriceSheetEdits({});
+    setPriceColumnFormulas(savedPriceColumnFormulas());
+    setUnlockedPriceFormulaCells([]);
+    setActivePriceFormulaCell(null);
+    setPriceWorkbenchEditing(false);
+  }
+
+  async function savePriceWorkbench() {
+    if (priceWorkbenchSaving) {
+      return;
+    }
+    const formulaChanged = hasFormulaChange(priceColumnFormulas, savedPriceColumnFormulas());
+    const changedRows = priceSheetRows.filter((row) => hasWorkbenchEdit<PriceSheetEdit>(priceSheetEdits, row.id) || priceFormulaOverridesChanged(row) || (formulaChanged && priceRowHasInput(row)));
+    if (changedRows.length === 0) {
+      setInlineMessage('没有需要保存的价格体系改动。');
+      return;
+    }
+    const inputs = changedRows.map((row) => ({ row, input: priceVersionInputFromSheetRow(row) }));
+    const invalidRow = inputs.find((item) => !item.input)?.row;
+    if (invalidRow) {
+      setInlineMessage(`${invalidRow.productName} 的价格体系公式结果无效，未保存。`);
+      return;
+    }
+    setPriceWorkbenchSaving(true);
+    setInlineMessage('正在保存价格体系...');
+    try {
+      for (const item of inputs) {
+        await addProductPriceVersion(item.row.id, item.input as Record<string, unknown>);
+      }
+      setPriceSheetEdits({});
+      setUnlockedPriceFormulaCells([]);
+      setActivePriceFormulaCell(null);
+      setPriceWorkbenchEditing(false);
+      await reloadProductList(selectedProductId);
+      setInlineMessage(`已保存 ${inputs.length} 条价格体系版本。`);
+    } catch {
+      setInlineMessage('价格体系保存失败，请检查登录状态和权限。');
+    } finally {
+      setPriceWorkbenchSaving(false);
+    }
+  }
+
+  function sheetReferenceCellClassName(numeric = false) {
+    return ['product-detail__sheet-reference-cell', numeric ? 'product-detail__sheet-reference-cell--number' : undefined].filter(Boolean).join(' ');
+  }
+
+  function renderSheetReferenceValue(children: ReactNode, numeric = false, sourceKind?: SheetCellSourceKind) {
+    return (
+      <div className={sheetReferenceCellClassName(numeric)} data-source-kind={sourceKind}>
+        {sourceKind ? <SheetValueWithSource kind={sourceKind}>{children}</SheetValueWithSource> : children}
+      </div>
+    );
+  }
+
+  function renderCostSheetCellValue(row: CostSheetRow, key: CostSheetCellKey) {
+    if (key === 'quantitySpec') {
+      return <QuantityText value={row.values[key]} />;
+    }
+    return <MoneyText sensitive={!canViewSensitive} value={row.values[key]} />;
+  }
+
+  function costSheetInputValue(row: CostSheetRow, key: CostSheetCellKey) {
+    return row.inputs[key] || (key in costColumnFormulas ? costColumnFormulas[key as CostColumnFormulaKey] : '');
+  }
+
+  function renderCostSheetDataCell(row: CostSheetRow, column: (typeof costSheetColumns)[number], index: number) {
+    const commonProps = { className: costSheetCellClassName(index, column.key), style: costSheetCellStyle(index) };
+    switch (column.key) {
+      case 'brandName': return <td {...commonProps}><div className={sheetReferenceCellClassName()}>{row.brandName || '—'}</div></td>;
+      case 'productName': return <td {...commonProps}><div className={sheetReferenceCellClassName()}>{row.productName || '—'}</div></td>;
+      case 'productNote': return <td {...commonProps}><div className={sheetReferenceCellClassName()}>{row.productNote || '—'}</div></td>;
+      case 'productCode': return <td {...commonProps}><div className={sheetReferenceCellClassName()}>{row.productCode || '—'}</div></td>;
+      case 'costMaintenanceDate': {
+        const maintenanceDate = costMaintenanceDateForRow(row);
+        const canConfirmMaintenance = Boolean(canManageCost && !costWorkbenchEditing && costMaintenanceInputFromSheetRow(row));
+        return (
+          <td {...commonProps}>
+            <div className="product-detail__sheet-maintenance-cell">
+              <span className="product-detail__sheet-maintenance-date">
+                {maintenanceDate === '未维护' ? <span className="ds-value ds-value--empty">未维护</span> : <DateText value={maintenanceDate} />}
+              </span>
+              {canManageCost ? (
+                <button
+                  aria-label={`确认维护${row.productName || row.productCode || '该产品'}成本日期`}
+                  className="product-detail__sheet-maintenance-confirm"
+                  disabled={!canConfirmMaintenance || costWorkbenchSaving}
+                  onClick={() => void confirmCostMaintenanceDate(row)}
+                  title={costWorkbenchEditing ? '保存测算成本后再确认维护日期' : '确认维护日期'}
+                  type="button"
+                >
+                  <Check aria-hidden size={14} />
+                </button>
+              ) : null}
+            </div>
+          </td>
+        );
+      }
+      default: {
+        const key = column.key as CostSheetCellKey;
+        const sourceKind = sheetSourceKindFromInput(row.inputs[key], key in costColumnFormulas);
+        const isActive = activeCostFormulaCell?.productId === row.id && activeCostFormulaCell.key === key;
+        const formulaKey = key in costColumnFormulas ? (key as CostColumnFormulaKey) : undefined;
+        const formulaCellUnlocked = !formulaKey || costFormulaCellUnlocked(row.id, formulaKey);
+        const isNoteEditorActive = activeCostNoteCell?.productId === row.id && activeCostNoteCell.key === column.key;
+        const note = costCellNote(row.id, column.key);
+        const formulaLockLabel = `${row.productName || row.productCode || '该产品'}${column.label}`;
+        return (
+          <td
+            {...commonProps}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              if (!costWorkbenchEditing) {
+                return;
+              }
+              openCostCellNoteEditor(row.id, column.key);
+            }}
+          >
+            <div
+              className="product-detail__sheet-formula-cell"
+              data-has-note={Boolean(note) || undefined}
+              data-note-editor-open={isNoteEditorActive || undefined}
+            >
+              {isActive && formulaCellUnlocked ? (
+                <div className="product-detail__sheet-cell-action-row">
+                  {formulaKey ? (
+                    <FormulaCellLockButton
+                      disabled={!costWorkbenchEditing}
+                      label={formulaLockLabel}
+                      locked={!formulaCellUnlocked}
+                      onClick={() => toggleCostFormulaCellLock(row.id, formulaKey)}
+                    />
+                  ) : null}
+                  <div className="product-detail__sheet-input-cell" data-source-kind={sourceKind}>
+                    <SheetSourceIndicator kind={sourceKind} />
+                    <input autoFocus className="ds-input product-detail__sheet-input product-detail__sheet-input--formula" onBlur={() => setActiveCostFormulaCell(null)} onChange={(event) => updateCostSheetCell(row.id, key, event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur(); }} value={costSheetInputValue(row, key)} />
+                  </div>
+                </div>
+              ) : (
+                <div className="product-detail__sheet-cell-action-row">
+                  {formulaKey ? (
+                    <FormulaCellLockButton
+                      disabled={!costWorkbenchEditing}
+                      label={formulaLockLabel}
+                      locked={!formulaCellUnlocked}
+                      onClick={() => toggleCostFormulaCellLock(row.id, formulaKey)}
+                    />
+                  ) : null}
+                  <button
+                    aria-label={costWorkbenchEditing ? `编辑${column.label}` : `试算${column.label}`}
+                    className="product-detail__sheet-result-button"
+                    data-formula-locked={formulaKey && !formulaCellUnlocked ? true : undefined}
+                    data-source-kind={sourceKind}
+                    disabled={!costWorkbenchEditing}
+                    onClick={() => {
+                      if (formulaKey && !formulaCellUnlocked) {
+                        setInlineMessage(`${column.label}为公式单元格，请先解锁本行后再修改。`);
+                        return;
+                      }
+                      setActiveCostFormulaCell({ productId: row.id, key });
+                    }}
+                    type="button"
+                  >
+                    <SheetValueWithSource kind={sourceKind}>{renderCostSheetCellValue(row, key)}</SheetValueWithSource>
+                  </button>
+                </div>
+              )}
+              {note ? <span aria-hidden className="product-detail__sheet-note-dot" /> : null}
+              <div className="product-detail__sheet-note-popover" onMouseDown={(event) => event.stopPropagation()}>
+                {isNoteEditorActive ? (
+                  <div className="product-detail__sheet-note-editor">
+                    <textarea
+                      aria-label={`${column.label}备注`}
+                      autoFocus
+                      className="product-detail__sheet-note-textarea"
+                      onChange={(event) => setActiveCostNoteDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                          saveCostCellNote(row.id, column.key);
+                        }
+                        if (event.key === 'Escape') {
+                          closeCostCellNoteEditor();
+                        }
+                      }}
+                      placeholder="填写备注"
+                      value={activeCostNoteDraft}
+                    />
+                    <div className="product-detail__sheet-note-actions">
+                      <button className="product-detail__sheet-note-action" onClick={closeCostCellNoteEditor} type="button">
+                        取消
+                      </button>
+                      <button className="product-detail__sheet-note-action product-detail__sheet-note-action--primary" onClick={() => saveCostCellNote(row.id, column.key)} type="button">
+                        保存
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    aria-label={`${note ? '编辑' : '添加'}${column.label}备注`}
+                    className="product-detail__sheet-note-bubble"
+                    data-empty={!note || undefined}
+                    disabled={!costWorkbenchEditing}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (!costWorkbenchEditing) {
+                        return;
+                      }
+                      openCostCellNoteEditor(row.id, column.key);
+                    }}
+                    type="button"
+                  >
+                    {note || '填写备注'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </td>
+        );
+      }
+    }
+  }
+
+  function renderPriceFormulaDataCell(
+    row: PriceSheetRow,
+    column: (typeof priceSheetColumns)[number],
+    index: number,
+    formulaKey: PriceColumnFormulaKey,
+    formulaValue: string,
+    result: ReactNode
+  ) {
+    const commonProps = { className: priceSheetCellClassName(index, column.key), style: priceSheetCellStyle(index) };
+    const sourceKind = sheetSourceKindFromInput(formulaValue);
+    const unlocked = priceFormulaCellUnlocked(row.id, formulaKey);
+    const editKey = priceFormulaEditKeyByColumn[formulaKey];
+    const isActive = activePriceFormulaCell?.productId === row.id && activePriceFormulaCell.key === formulaKey;
+    const formulaLockLabel = `${row.productName || row.productCode || '该产品'}${column.label}`;
+    return (
+      <td {...commonProps}>
+        <div className="product-detail__sheet-formula-cell">
+          {priceWorkbenchEditing && unlocked && isActive ? (
+            <div className="product-detail__sheet-cell-action-row">
+              <FormulaCellLockButton
+                disabled={!priceWorkbenchEditing}
+                label={formulaLockLabel}
+                locked={!unlocked}
+                onClick={() => togglePriceFormulaCellLock(row.id, formulaKey)}
+              />
+              <div className="product-detail__sheet-input-cell" data-source-kind={sourceKind}>
+                <SheetSourceIndicator kind={sourceKind} />
+                <input
+                  autoFocus
+                  className="ds-input product-detail__sheet-input product-detail__sheet-input--formula"
+                  onBlur={() => setActivePriceFormulaCell(null)}
+                  onChange={(event) => updatePriceSheetCell(row.id, editKey, event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur(); }}
+                  value={formulaValue}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="product-detail__sheet-cell-action-row">
+              <FormulaCellLockButton
+                disabled={!priceWorkbenchEditing}
+                label={formulaLockLabel}
+                locked={!unlocked}
+                onClick={() => togglePriceFormulaCellLock(row.id, formulaKey)}
+              />
+              <button
+                aria-label={priceWorkbenchEditing ? `编辑${column.label}` : `试算${column.label}`}
+                className="product-detail__sheet-result-button"
+                data-formula-locked={!unlocked ? true : undefined}
+                data-source-kind={sourceKind}
+                disabled={!priceWorkbenchEditing}
+                onClick={() => {
+                  if (!unlocked) {
+                    setInlineMessage(`${column.label}为公式单元格，请先解锁本行后再修改。`);
+                    return;
+                  }
+                  setActivePriceFormulaCell({ productId: row.id, key: formulaKey });
+                }}
+                type="button"
+              >
+                <SheetValueWithSource kind={sourceKind}>{result}</SheetValueWithSource>
+              </button>
+            </div>
+          )}
+          {priceWorkbenchEditing && unlocked && isActive ? result : null}
+          </div>
+      </td>
+    );
+  }
+
+  function renderPriceSheetDataCell(row: PriceSheetRow, column: (typeof priceSheetColumns)[number], index: number) {
+    const commonProps = { className: priceSheetCellClassName(index, column.key), style: priceSheetCellStyle(index) };
+    switch (column.key) {
+      case 'brandName': return <td {...commonProps}>{renderSheetReferenceValue(row.brandName || '—')}</td>;
+      case 'productName': return <td {...commonProps}>{renderSheetReferenceValue(row.productName || '—')}</td>;
+      case 'productNote': return <td {...commonProps}>{renderSheetReferenceValue(row.productNote || '—')}</td>;
+      case 'productCode': return <td {...commonProps}>{renderSheetReferenceValue(row.productCode || '—')}</td>;
+      case 'onlineCost': return <td {...commonProps}>{renderSheetReferenceValue(<MoneyText sensitive={!canViewSensitive} value={row.onlineCost} />, true)}</td>;
+      case 'offlineCost': return <td {...commonProps}>{renderSheetReferenceValue(<MoneyText sensitive={!canViewSensitive} value={row.offlineCost} />, true)}</td>;
+      case 'offlineMsrp': return <td {...commonProps}>{renderSheetReferenceValue(<MoneyText value={row.offlineMsrp} />, true)}</td>;
+      case 'terminalDealPrice': return <td {...commonProps}>{renderSheetReferenceValue(<MoneyText value={row.terminalDealPrice} />, true)}</td>;
+      case 'msrp':
+        return priceWorkbenchEditing ? (
+          <td {...commonProps}>
+            <div className="product-detail__sheet-input-cell" data-source-kind="number">
+              <SheetSourceIndicator kind="number" />
+              <input className="ds-input product-detail__sheet-input product-detail__sheet-input--number" inputMode="decimal" onChange={(event) => updatePriceSheetCell(row.id, 'msrp', event.target.value)} value={row.msrpInput} />
+            </div>
+          </td>
+        ) : (
+          <td {...commonProps}>{renderSheetReferenceValue(<MoneyText value={row.msrp} />, true, 'number')}</td>
+        );
+      case 'expectedDealRate':
+        return priceWorkbenchEditing ? (
+          <td {...commonProps}>
+            <div className="product-detail__sheet-input-cell" data-source-kind="number">
+              <SheetSourceIndicator kind="number" />
+              <input className="ds-input product-detail__sheet-input product-detail__sheet-input--number" onChange={(event) => updatePriceSheetCell(row.id, 'expectedDealRate', event.target.value)} placeholder="0.85 或 85%" value={row.expectedDealRateInput} />
+            </div>
+          </td>
+        ) : (
+          <td {...commonProps}>{renderSheetReferenceValue(<PercentText value={row.expectedDealRate} />, true, 'number')}</td>
+        );
+      case 'expectedDealPrice': {
+        return renderPriceFormulaDataCell(row, column, index, 'expectedDealPrice', row.expectedDealPriceFormula, <MoneyText value={row.expectedDealPrice} />);
+      }
+      case 'onlineMsrpProfitRate': {
+        return renderPriceFormulaDataCell(row, column, index, 'onlineMsrpProfitRate', row.onlineMsrpProfitRateFormula, <PercentText sensitive={!canViewSensitive} value={row.onlineMsrpProfitRate} />);
+      }
+      case 'onlineDealProfitRate': {
+        return renderPriceFormulaDataCell(row, column, index, 'onlineDealProfitRate', row.onlineDealProfitRateFormula, <PercentText sensitive={!canViewSensitive} value={row.onlineDealProfitRate} />);
+      }
+      case 'supplyPrice':
+        return priceWorkbenchEditing ? (
+          <td {...commonProps}>
+            <div className="product-detail__sheet-input-cell" data-source-kind="number">
+              <SheetSourceIndicator kind="number" />
+              <input className="ds-input product-detail__sheet-input product-detail__sheet-input--number" inputMode="decimal" onChange={(event) => updatePriceSheetCell(row.id, 'supplyPrice', event.target.value)} value={row.supplyPriceInput} />
+            </div>
+          </td>
+        ) : (
+          <td {...commonProps}>{renderSheetReferenceValue(<MoneyText value={row.supplyPrice} />, true, 'number')}</td>
+        );
+      case 'ownProfitRate': {
+        return renderPriceFormulaDataCell(row, column, index, 'ownProfitRate', row.ownProfitRateFormula, <PercentText sensitive={!canViewSensitive} value={row.ownProfitRate} />);
+      }
+      case 'channelProfitRate': {
+        return renderPriceFormulaDataCell(row, column, index, 'channelProfitRate', row.channelProfitRateFormula, <PercentText sensitive={!canViewSensitive} value={row.channelProfitRate} />);
+      }
+      case 'formulaStatus': return <td {...commonProps}><StatusBadge status={row.formulaStatus} size="sm" /></td>;
+    }
+  }
+
+  const productEditMargin = marginFromFinancialForm(productFinancialForm);
+  const productEditSections: Array<{ key: ProductEditSection; label: string; meta: string; hint: string }> = [
+    { key: 'profile', label: '基础资料', meta: canEditProduct ? '可编辑' : '只读', hint: '编码、名称、品牌、分类' },
+    { key: 'cost', label: '成本版本', meta: canManageCost ? (productFinancialDirty.cost ? '已修改' : '可编辑') : '只读', hint: '测算和明细成本' },
+    { key: 'price', label: '价格体系', meta: canManagePrice ? (productFinancialDirty.price ? '已修改' : '可编辑') : '只读', hint: '标准售价、指导价、底价' },
+    { key: 'margin', label: '毛利预览', meta: '自动计算', hint: '按标准售价 - 测算成本' }
+  ];
+  const productViewSections: Array<{ key: ProductEditSection; label: string; meta: string; hint: string }> = [
+    { key: 'profile', label: '基础资料', meta: selectedProductProfile.lifecycleStage || '只读', hint: '编码、名称、品牌、分类' },
+    { key: 'cost', label: '成本版本', meta: typeof selectedProductRow?.cost === 'number' ? '已配置' : '待维护', hint: '测算和明细成本' },
+    { key: 'price', label: '价格体系', meta: selectedProductPriceSystem, hint: '标准售价、指导价、底价' },
+    { key: 'margin', label: '毛利预览', meta: '自动计算', hint: '按标准售价 - 测算成本' }
+  ];
+  const baseColumns: Column<ProductTableRow>[] = [
+    { key: 'brandName', sortable: true, title: '品牌', width: 'auto' },
+    { frozen: 'left', key: 'productName', sortable: true, title: '产品名称', width: 'auto' },
+    { key: 'category', sortable: true, title: '分类', width: 'auto' },
+    { key: 'specification', sortable: true, title: '规格', width: 'auto' },
+    { key: 'productCode', sortable: true, title: '产品编码', width: 'auto' },
+    { key: 'productNote', sortable: true, title: '备注', width: 'auto' },
+    { key: 'productOwner', sortable: true, title: '负责人', width: 'auto' },
+    { key: 'cost', sensitive: !canViewSensitive, sortable: true, title: '测算成本', type: 'money', width: 'auto' },
+    { key: 'standardPrice', sortable: true, title: '标准售价', type: 'money', width: 'auto' },
+    { key: 'grossProfit', sensitive: !canViewSensitive, sortable: true, title: '单位毛利', type: 'money', width: 'auto' },
+    { key: 'grossProfitRate', sensitive: !canViewSensitive, sortable: true, title: '毛利率', type: 'percent', width: 'auto' },
+    { key: 'priceSystem', sortable: true, title: '价格体系', width: 'auto' },
+    { key: 'lifecycleStage', sortable: true, title: '生命周期', type: 'status', width: 'auto' },
+    { key: 'status', sortable: true, title: '状态', type: 'status', width: 'auto' },
+    {
+      key: 'action',
+      title: '操作',
+      render: (row) => {
+        const profile = profileFromRow(row);
+        return (
+          <div className="product-detail__row-actions">
+            <OperationButton
+              ariaLabel="查看产品"
+              kind="view"
+              onClick={(event) => {
+                event.stopPropagation();
+                openViewProductDrawer(profile);
+              }}
+            />
+            <OperationButton
+              ariaLabel="编辑产品"
+              disabled={!canMaintainProduct}
+              kind="edit"
+              onClick={(event) => {
+                event.stopPropagation();
+                openEditProductDrawer(profile);
+              }}
+            />
+            <OperationButton
+              ariaLabel={profile.status === '已归档' && profile.canHardDelete ? '彻底删除产品' : '归档产品'}
+              disabled={!canEditProduct}
+              kind="delete"
+              onClick={(event) => {
+                event.stopPropagation();
+                setProductDeleteTarget(profile);
+              }}
+            />
+          </div>
+        );
+      },
+      width: 248
+    }
+  ];
+  const columns = baseColumns;
+
+  function selectProduct(productId: string) {
+    setSelectedProductId(productId);
+    setSelectedInlineSkuId(String(inlineSkuRows.find((row) => row.productId === productId)?.salesUnitId ?? ''));
+    setInlineSkuFilters({});
+    setInlineMessage(null);
+    setCreateDrawer(null);
+  }
+
+  function profileFromRow(row: ProductTableRow) {
+    return productProfileRows.find((profile) => profile.productId === String(row.productId)) ?? selectedProductProfile;
+  }
+
+  const refreshCatalogOptions = useCallback(() => {
+    return listProductCatalogOptions()
+      .then((response) => {
+        setCatalogOptions(response.data);
+        return response.data;
+      });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    setListLoading(true);
+    setListError(null);
+    Promise.all([listProducts(), listSalesUnits(), listProductCatalogOptions()])
+      .then(async ([productsResponse, salesUnitsResponse, catalogResponse]) => {
+        if (!active) {
+          return;
+        }
+        const profiles = productsResponse.data.map((product) => ({
+          productId: product.productId,
+          productCode: product.productCode,
+          productName: product.productName,
+          brandName: product.brandName,
+          category: product.category,
+          productCodeSegment: product.productCodeSegment,
+          specification: product.specification,
+          productOwner: product.productOwner,
+          lifecycleStage: product.lifecycleStage,
+          productNote: product.productNote ?? '',
+          status: product.status ?? '启用',
+          canHardDelete: Boolean(product.canHardDelete),
+          hasReferences: Boolean(product.hasReferences)
+        }));
+        const detailMap = await loadProductDetailMap(profiles);
+        if (!active) {
+          return;
+        }
+        setProductProfileRows(profiles);
+        setProductDetailsById(detailMap);
+        setInlineSkuRows(salesUnitsResponse.data);
+        setCatalogOptions(catalogResponse.data);
+        setSelectedProductId((current) => current || (profiles[0]?.productId ?? ''));
+        setSelectedInlineSkuId((current) => current || String(salesUnitsResponse.data[0]?.salesUnitId ?? ''));
+        setListLoading(false);
+      })
+      .catch((error: unknown) => {
+        if (!active) {
+          return;
+        }
+        setListLoading(false);
+        setListError(error instanceof Error ? error.message : '产品中心接口请求失败');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function productCodes(excludeProductId?: string) {
+    return productProfileRows.filter((profile) => profile.productId !== excludeProductId).map((profile) => profile.productCode);
+  }
+
+  function updateGeneratedProductCode<T extends ProductProfileForm>(form: T, existingProductCodes: string[]) {
+    return { ...form, productCode: productCodeForProfile(catalogOptions, form, existingProductCodes) };
+  }
+
+  function updateNewProductField(key: keyof typeof newProductForm, value: string) {
+    setNewProductForm((form) => {
+      const next = { ...form, [key]: value };
+      return key === 'brandName' || key === 'category' || key === 'productCodeSegment' || key === 'specification'
+        ? updateGeneratedProductCode(next, productCodes())
+        : next;
+    });
+  }
+
+  function updateEditProductField(key: keyof ProductProfileForm, value: string) {
+    setProductEditForm((form) => {
+      const next = { ...form, [key]: value };
+      return key === 'brandName' || key === 'category' || key === 'productCodeSegment' || key === 'specification'
+        ? updateGeneratedProductCode(next, productCodes(selectedProductId))
+        : next;
+    });
+  }
+
+  function updateProductFinancialField(key: keyof ProductFinancialForm, value: string) {
+    setProductFinancialForm((form) => {
+      const next = { ...form, [key]: value };
+      if (costModelComponentKeys.includes(key as (typeof costModelComponentKeys)[number])) {
+        next.estimatedBomCost = numberInputValue(costModelTotalFromForm(next));
+      }
+      return next;
+    });
+    const dirtyKey: keyof ProductFinancialDirtyState =
+      key === 'priceEffectiveFrom' ||
+      key === 'msrp' ||
+      key === 'standardPrice' ||
+      key === 'channelGuidancePrice' ||
+      key === 'floorPrice' ||
+      key === 'internalReferencePrice' ||
+      key === 'priceChangeReason'
+        ? 'price'
+        : 'cost';
+    setProductFinancialDirty((current) => ({ ...current, [dirtyKey]: true }));
+  }
+
+  function openCatalogManager(kind: ProductCatalogKind = 'brands') {
+    void refreshCatalogOptions().then((options) =>
+      setCatalogForm((form) => ({ ...form, owner: defaultProductOwnerLabel(options, form.owner) }))
+    );
+    setCatalogKind(kind);
+    setCatalogEditId(null);
+    setCatalogForm(emptyCatalogForm(catalogOptions));
+    setCreateDrawer(null);
+    setCatalogDrawerOpen(true);
+  }
+
+  function changeCatalogKind(kind: ProductCatalogKind) {
+    setCatalogKind(kind);
+    setCatalogEditId(null);
+    setCatalogForm(emptyCatalogForm(catalogOptions, catalogForm.owner));
+  }
+
+  function editCatalogOption(option: ProductCatalogOption) {
+    setCatalogEditId(option.id);
+    setCatalogForm({
+      name: option.name,
+      code: option.code,
+      owner: defaultProductOwnerLabel(catalogOptions, option.owner ?? catalogOptions.owners[0]?.label),
+      status: option.status
+    });
+  }
+
+  async function saveCatalogOption() {
+    const input = catalogFormInput(catalogForm);
+    if (!input.name || !input.code) {
+      setInlineMessage('请填写目录名称和编码');
+      return;
+    }
+    setInlineMessage('正在保存目录项...');
+    try {
+      const response = catalogEditId
+        ? await updateProductCatalogOption(catalogKind, catalogEditId, input)
+        : await createProductCatalogOption(catalogKind, input);
+      const nextCatalogOptions = catalogOptionsWithSavedOption(catalogOptions, catalogKind, response.data);
+      setCatalogOptions(nextCatalogOptions);
+      setCatalogEditId(null);
+      setCatalogForm(emptyCatalogForm(nextCatalogOptions, response.data.owner));
+      await reloadProductList();
+      setInlineMessage(`${catalogKindLabels[catalogKind]} ${response.data.name} 已保存`);
+    } catch {
+      setInlineMessage('目录项保存失败，请检查登录状态和权限。');
+    }
+  }
+
+  async function deleteCatalogOption(option: ProductCatalogOption) {
+    await deleteProductCatalogOption(catalogKind, option.id);
+    setCatalogOptions((current) => ({
+      ...current,
+      [catalogKind]: current[catalogKind].filter((item) => item.id !== option.id)
+    }));
+    setCatalogDeleteTarget(null);
+    setCatalogEditId((current) => (current === option.id ? null : current));
+    setInlineMessage(`${catalogKindLabels[catalogKind]} ${option.name} 已删除`);
+  }
+
+  async function reloadProductList(preferredProductId?: string) {
+    const [productsResponse, salesUnitsResponse, catalogResponse] = await Promise.all([listProducts(), listSalesUnits(), listProductCatalogOptions()]);
+    const profiles = productsResponse.data.map((product) => ({
+      productId: product.productId,
+      productCode: product.productCode,
+      productName: product.productName,
+      brandName: product.brandName,
+      category: product.category,
+      productCodeSegment: product.productCodeSegment,
+      specification: product.specification,
+      productOwner: product.productOwner,
+      lifecycleStage: product.lifecycleStage,
+      productNote: product.productNote ?? '',
+      status: product.status ?? '启用',
+      canHardDelete: Boolean(product.canHardDelete),
+      hasReferences: Boolean(product.hasReferences)
+    }));
+    const detailMap = await loadProductDetailMap(profiles);
+    setProductProfileRows(profiles);
+    setProductDetailsById(detailMap);
+    setInlineSkuRows(salesUnitsResponse.data);
+    setCatalogOptions(catalogResponse.data);
+    setSelectedProductId((current) => {
+      const nextId = preferredProductId ?? current;
+      return profiles.some((profile) => profile.productId === nextId) ? nextId : profiles[0]?.productId ?? '';
+    });
+    setSelectedInlineSkuId((current) =>
+      salesUnitsResponse.data.some((row) => String(row.salesUnitId) === current) ? current : String(salesUnitsResponse.data[0]?.salesUnitId ?? '')
+    );
+  }
+
+  async function addProduct() {
+    setInlineMessage('正在新增产品...');
+    try {
+      const response = await createProduct(newProductForm);
+      await reloadProductList(response.data.productId);
+      setSelectedInlineSkuId('');
+      setCreateDrawer(null);
+      setInlineMessage(`${response.data.productName} 已新增，可继续补充产品资料、成本和价格体系`);
+    } catch {
+      setInlineMessage('新增产品失败，请检查登录状态和权限。');
+    }
+  }
+
+  function openViewProductDrawer(profile: ProductProfileForm & { productId: string } = selectedProductProfile) {
+    selectProduct(profile.productId);
+    setProductEditSection('profile');
+    setCreateDrawer('product-view');
+  }
+
+  function openCreateProductDrawer() {
+    void refreshCatalogOptions().then((options) => {
+      const nextBrand = options.brands[0]?.name ?? '';
+      const nextCategory = options.categories[0]?.name ?? '';
+      const nextSegment = options.productCodeSegments[0]?.name ?? '';
+      const nextSpecification = options.specifications[0]?.name ?? '';
+      const nextForm = {
+        productCode: productCodeForProfile(options, { brandName: nextBrand, category: nextCategory, productCodeSegment: nextSegment, specification: nextSpecification }, productCodes()),
+        productName: '',
+        brandName: nextBrand,
+        category: nextCategory,
+        productCodeSegment: nextSegment,
+        specification: nextSpecification,
+        productOwner: defaultProductOwnerLabel(options),
+        lifecycleStage: defaultLifecycleStage(options),
+        productNote: ''
+      };
+      setNewProductForm(nextForm);
+    });
+    setCreateDrawer('product');
+  }
+
+  function openEditProductDrawer(profile: ProductProfileForm & { productId: string } = selectedProductProfile, section: ProductEditSection = 'profile') {
+    void refreshCatalogOptions();
+    selectProduct(profile.productId);
+    setProductEditSection(section);
+    setProductEditForm({
+      productCode: profile.productCode,
+      productName: profile.productName,
+      brandName: profile.brandName,
+      category: profile.category,
+      productCodeSegment: profile.productCodeSegment,
+      specification: profile.specification,
+      productOwner: profile.productOwner,
+      lifecycleStage: profile.lifecycleStage,
+      productNote: profile.productNote
+    });
+    setProductFinancialForm(productFinancialFormFromDetail(productDetailsById[profile.productId]));
+    setProductFinancialDirty({ cost: false, price: false });
+    setCreateDrawer('product-edit');
+  }
+
+  async function saveProductProfile() {
+    setInlineMessage('正在保存产品维护信息...');
+    const costInput = productFinancialDirty.cost ? productCostVersionInput(productFinancialForm) : undefined;
+    const priceInput = productFinancialDirty.price ? productPriceVersionInput(productFinancialForm) : undefined;
+    if (productFinancialDirty.cost && !costInput) {
+      setInlineMessage('保存失败：成本字段必须是有效数字。');
+      setProductEditSection('cost');
+      return;
+    }
+    if (productFinancialDirty.price && !priceInput) {
+      setInlineMessage('保存失败：价格字段必须是有效数字。');
+      setProductEditSection('price');
+      return;
+    }
+    try {
+      let savedProductName = productEditForm.productName;
+      const savedParts: string[] = [];
+      if (canEditProduct) {
+        const response = await updateProduct(selectedProductId, productEditForm);
+        savedProductName = response.data.productName;
+        savedParts.push('产品资料');
+      }
+      if (canManageCost && costInput) {
+        await addProductCostVersion(selectedProductId, costInput);
+        savedParts.push('成本版本');
+      }
+      if (canManagePrice && priceInput) {
+        await addProductPriceVersion(selectedProductId, priceInput);
+        savedParts.push('价格版本');
+      }
+      await reloadProductList(selectedProductId);
+      setCreateDrawer(null);
+      setProductFinancialDirty({ cost: false, price: false });
+      setInlineMessage(`${savedProductName} 的${savedParts.join('、') || '产品维护信息'}已保存`);
+    } catch {
+      setInlineMessage('保存产品维护信息失败，请检查登录状态和权限。');
+    }
+  }
+
+  async function exportProductWorkbook() {
+    const workbook = buildProductMaintenanceWorkbook(productProfileRows, catalogOptions, productDetailsById);
+    await writeExcelFile(workbook).toFile(`产品资料批量维护_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    setInlineMessage(`已导出 ${productProfileRows.length} 条产品资料，包含产品资料、成本体系、价格体系和导出参数 sheet。`);
+  }
+
+  async function importProductWorkbook(file: File) {
+    setProductImporting(true);
+    setInlineMessage('正在导入产品资料...');
+    try {
+      const workbookSheets = await readExcelFile(file);
+      const productSheetRows = workbookSheets.find((sheet) => sheet.sheet === '产品资料')?.data ?? workbookSheets[0]?.data ?? [];
+      const costSheetRows = workbookSheets.find((sheet) => sheet.sheet === '成本体系')?.data ?? [];
+      const priceSheetRows = workbookSheets.find((sheet) => sheet.sheet === '价格体系')?.data ?? [];
+      const sheetRows = productSheetRows as unknown[][];
+      if (sheetRows.length > 1001) {
+        setInlineMessage('导入失败：一次最多导入 1000 行产品资料。');
+        return;
+      }
+
+      const spreadsheetRows = productSpreadsheetRowsFromSheet(sheetRows as unknown[][]);
+      if (!hasProductSpreadsheetHeaders(sheetRows as unknown[][])) {
+        setInlineMessage('导入失败：请确认上传的是按“导出 XLSX”生成的产品资料表格。');
+        return;
+      }
+      if (spreadsheetRows.length === 0) {
+        setInlineMessage('模板识别成功：没有可导入的产品行，请填写产品数据后再上传。');
+        return;
+      }
+      const plan = buildProductImportPlan(spreadsheetRows, productProfileRows, catalogOptions);
+      const financialPlan = buildProductFinancialImportPlan(
+        productCostSpreadsheetRowsFromSheet(costSheetRows as unknown[][]),
+        productPriceSpreadsheetRowsFromSheet(priceSheetRows as unknown[][]),
+        productProfileRows
+      );
+      for (const update of plan.catalogOptionsToUpdate) {
+        await updateProductCatalogOption(update.kind, update.optionId, update.input);
+      }
+      for (const option of plan.catalogOptionsToCreate) {
+        await createProductCatalogOption(option.kind, option.input);
+      }
+      for (const update of plan.productsToUpdate) {
+        await updateProduct(update.productId, update.input);
+      }
+      for (const input of plan.productsToCreate) {
+        await createProduct(input);
+      }
+      for (const version of financialPlan.costVersionsToCreate) {
+        await addProductCostVersion(version.productId, version.input);
+      }
+      for (const version of financialPlan.priceVersionsToCreate) {
+        await addProductPriceVersion(version.productId, version.input);
+      }
+
+      await reloadProductList();
+      setInlineMessage(
+        `导入完成：新增 ${plan.productsToCreate.length} 条，更新 ${plan.productsToUpdate.length} 条，新增目录项 ${plan.catalogOptionsToCreate.length} 个，更新目录项 ${plan.catalogOptionsToUpdate.length} 个，新增成本版本 ${financialPlan.costVersionsToCreate.length} 条，新增价格版本 ${financialPlan.priceVersionsToCreate.length} 条。`
+      );
+    } catch {
+      setInlineMessage('导入失败：请确认上传的是按“导出 XLSX”生成的产品资料表格。');
+    } finally {
+      setProductImporting(false);
+      if (productImportInputRef.current) {
+        productImportInputRef.current.value = '';
+      }
+    }
+  }
+
+  async function deleteProduct(profile: ProductProfileForm & { productId: string }) {
+    setInlineMessage(profile.status === '已归档' && profile.canHardDelete ? '正在彻底删除产品...' : '正在归档产品...');
+    try {
+      const response = await deleteProductRequest(profile.productId);
+      setProductDeleteTarget(null);
+      setCreateDrawer(null);
+      await reloadProductList(profile.productId === selectedProductId ? undefined : selectedProductId);
+      if (response.data?.deleteMode === 'hard_deleted') {
+        setInlineMessage(`${profile.productName} 已彻底删除。`);
+      } else {
+        setInlineMessage(
+          response.data?.canHardDelete
+            ? `${profile.productName} 已归档。当前无业务引用，可再次确认后彻底删除。`
+            : `${profile.productName} 已归档。存在业务引用，已保留历史成本、价格和关联商品。`
+        );
+      }
+    } catch {
+      setProductDeleteTarget(null);
+      setInlineMessage('归档或删除产品失败，请检查登录状态、权限或关联数据。');
+    }
+  }
+
+  function openCreateInlineSkuDrawer() {
+    setInlineSkuForm({
+      name: `${selectedProductProfile.productName} SKU`,
+      componentsSummary: selectedProductProfile.productName,
+      externalCodes: '待维护',
+      owner: defaultSkuOwner,
+      listingStatus: '暂停销售',
+      status: '待维护'
+    });
+    setInlineMessage(null);
+    setCreateDrawer('sku-create');
+  }
+
+  function openEditInlineSkuDrawer(row: ProductTableRow) {
+    setSelectedInlineSkuId(String(row.salesUnitId));
+    setInlineSkuForm({
+      name: String(row.name ?? ''),
+      componentsSummary: String(row.componentsSummary ?? ''),
+      externalCodes: String(row.externalCodes ?? ''),
+      owner: defaultProductOwnerLabel(catalogOptions, row.owner),
+      listingStatus: String(row.listingStatus ?? '暂停销售'),
+      status: String(row.status ?? '待维护')
+    });
+    setInlineMessage(null);
+    setCreateDrawer('sku-edit');
+  }
+
+  async function addInlineSku() {
+    setInlineMessage('正在新增商品...');
+    try {
+      const response = await createSalesUnit({
+        productId: selectedProductId,
+        salesUnitCode: `${selectedProductProfile.productCode}-${inlineSkuRows.length + 1}`,
+        ...inlineSkuForm
+      });
+      await reloadProductList();
+      setSelectedInlineSkuId(String(response.data.salesUnitId ?? response.data.salesUnitCode ?? ''));
+      setInlineSkuFilters({});
+      setCreateDrawer(null);
+      setInlineMessage(`${String(response.data.salesUnitId ?? response.data.salesUnitCode ?? 'SKU')} 已新增`);
+    } catch {
+      setInlineMessage('新增商品失败，请检查登录状态和权限。');
+    }
+  }
+
+  async function saveInlineSku() {
+    if (!selectedInlineSku) {
+      return;
+    }
+    const rowId = String(selectedInlineSku.salesUnitId);
+    setInlineMessage('正在保存商品...');
+    try {
+      const response = await updateSalesUnit(rowId, inlineSkuForm);
+      await reloadProductList(selectedProductId);
+      setSelectedInlineSkuId(String(response.data.salesUnitId ?? rowId));
+      setCreateDrawer(null);
+      setInlineMessage(`${String(response.data.salesUnitId ?? rowId)} 已保存`);
+    } catch {
+      setInlineMessage('保存商品失败，请检查登录状态和权限。');
+    }
+  }
+
+  async function deleteInlineSku(row: ProductTableRow) {
+    const salesUnitId = String(row.salesUnitId ?? '');
+    setInlineMessage(row.status === '已归档' && Boolean(row.canHardDelete) ? '正在彻底删除商品...' : '正在归档商品...');
+    try {
+      const response = await deleteSalesUnit(salesUnitId);
+      await reloadProductList(selectedProductId);
+      setSkuDeleteTarget(null);
+      setCreateDrawer(null);
+      setInlineMessage(response.data?.deleteMode === 'hard_deleted' ? `${salesUnitId} 已彻底删除` : `${salesUnitId} 已归档，可再次确认后彻底删除`);
+    } catch {
+      setSkuDeleteTarget(null);
+      setInlineMessage('归档或删除商品失败，请检查登录状态和权限。');
+    }
+  }
+
+  if (!canViewPage) {
+    return (
+      <ProductShell activePage="products">
+        <NoPermissionState requiredPermission="product.view" />
+      </ProductShell>
+    );
+  }
+
+  if (listLoading) {
+    return (
+      <ProductShell activePage="products">
+        <div className="product-detail">
+          <span className="ds-chip">产品中心加载中</span>
+          <LoadingSkeleton rows={2} variant="detail" />
+          <LoadingSkeleton rows={8} variant="table" />
+        </div>
+      </ProductShell>
+    );
+  }
+
+  if (listError) {
+    return (
+      <ProductShell activePage="products">
+        <ErrorState description={listError} errorCode="PRODUCT_LIST_API_ERROR" onRetry={() => void reloadProductList()} />
+      </ProductShell>
+    );
+  }
+
+  return (
+    <ProductShell activePage="products">
+      <div className="product-detail">
+        <PageHeader
+          description="以产品基础资料为主，维护编码、品牌、分类、成本、规格和价格体系；销售表现进入销售报表查看。"
+          primaryAction={
+            canCreateProduct
+              ? {
+                  key: 'create-product',
+                  icon: <Plus aria-hidden className="ds-operation-button__icon" />,
+                  label: '新增产品',
+                  onClick: openCreateProductDrawer,
+                  variant: 'primary'
+                }
+              : undefined
+          }
+          secondaryActions={[
+            {
+              key: 'open-cost-workbench',
+              icon: <Calculator aria-hidden className="ds-operation-button__icon" />,
+              label: '测算成本',
+              onClick: openCostWorkbench
+            },
+            {
+              key: 'open-price-workbench',
+              icon: <Calculator aria-hidden className="ds-operation-button__icon" />,
+              label: '价格体系',
+              onClick: openPriceWorkbench
+            },
+            ...(canEditProduct
+              ? [
+                  {
+                    key: 'manage-product-catalog',
+                    icon: <CatalogManagementIcon />,
+                    label: catalogManagementButtonLabel,
+                    onClick: () => openCatalogManager()
+                  }
+                ]
+              : [])
+          ]}
+          title="产品中心"
+        />
+        <input
+          ref={productImportInputRef}
+          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          aria-label="上传产品资料 XLSX"
+          className="product-detail__file-input"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) {
+              void importProductWorkbook(file);
+            }
+          }}
+          type="file"
+        />
+        {inlineMessage ? <span className="product-detail__subtle">{inlineMessage}</span> : null}
+        <section className="product-detail__panel">
+          <PanelHeader
+            action={
+              <div className="product-detail__panel-actions">
+                {canExportProducts ? (
+                  <button className="ds-button" disabled={productImporting} onClick={() => void exportProductWorkbook()} type="button">
+                    <FileDown aria-hidden className="ds-operation-button__icon" />
+                    <span>导出 XLSX</span>
+                  </button>
+                ) : null}
+                {canBulkImportProducts ? (
+                  <button className="ds-button" disabled={productImporting} onClick={() => productImportInputRef.current?.click()} type="button">
+                    <FileUp aria-hidden className="ds-operation-button__icon" />
+                    <span>{productImporting ? '上传中' : '导入 XLSX'}</span>
+                  </button>
+                ) : null}
+              </div>
+            }
+            description="主体按品牌、产品名称、分类、规格、产品编码、备注、负责人、测算成本和标准售价呈现；点击行打开产品详情，不在页面下方堆叠明细。"
+            title="产品列表"
+          />
+          <DataTable
+            columns={columns}
+            density="standard"
+            fit="content"
+            emptyState={{ title: '暂无产品', description: '当前筛选条件下没有匹配的产品。' }}
+            filters={[
+              {
+                key: 'brandName',
+                label: '品牌',
+                options: catalogOptions.brands.map((row) => ({ label: row.name, value: row.name })),
+                type: 'select'
+              },
+              {
+                key: 'lifecycleStage',
+                label: '生命周期',
+                options: lifecycleStageOptions(catalogOptions, rows.map((row) => String(row.lifecycleStage ?? ''))).map((row) => ({ label: row.name, value: row.name })),
+                type: 'select'
+              }
+            ]}
+            filterValue={productFilters}
+            manualFiltering
+            onRowClick={(row) => {
+              selectProduct(String(row.productId));
+              setCreateDrawer('product-view');
+            }}
+            onFilterChange={setProductFilters}
+            onSortChange={setProductSort}
+            quickSearch
+            rowKey="productId"
+            rowStatus={(row) => (row.lifecycleStage === '清货' ? 'warning' : 'active')}
+            rows={filteredRows}
+            sort={productSort}
+            toolbar={{ columnToggle: true, densityToggle: true }}
+          />
+        </section>
+      </div>
+      <DetailDrawer
+        footerActions={
+          costWorkbenchEditing
+            ? [
+                { key: 'cancel', label: '取消编辑', onClick: cancelCostWorkbenchEdit },
+                { key: 'save', label: costWorkbenchSaving ? '保存中' : '保存测算成本', onClick: () => void saveCostWorkbench(), variant: 'primary' }
+              ]
+            : [
+                { key: 'close', label: '关闭', onClick: closeCostWorkbench },
+                { key: 'edit', label: '编辑测算成本', onClick: () => setCostWorkbenchEditing(true), variant: 'primary' }
+              ]
+        }
+        onClose={closeCostWorkbench}
+        open={createDrawer === 'cost-workbench'}
+        title="测算成本"
+        layout="workspace"
+        width="xl"
+      >
+        <div className="product-detail__drawer-body">
+          {inlineMessage ? <span className="product-detail__subtle">{inlineMessage}</span> : null}
+          <div className="product-detail__sheet-shell" role="region" aria-label="测算成本模型可编辑表格">
+            <table className="product-detail__sheet-table" style={{ width: costSheetTableWidth }}>
+              <colgroup>
+                {costSheetColumnWidths.map((width, index) => (
+                  <col key={costSheetColumns[index]?.key ?? index} style={{ width }} />
+                ))}
+              </colgroup>
+              <thead>
+                <tr className="product-detail__sheet-letter-row">
+                  {costSheetColumns.map((column, index) => (
+                    <th className={costSheetCellClassName(index, column.key)} key={column.key} style={costSheetCellStyle(index)}>
+                      <span className="product-detail__sheet-letter-label">{spreadsheetColumnName(index)}</span>
+                    </th>
+                  ))}
+                </tr>
+                <tr className="product-detail__sheet-label-row">
+                  {costSheetColumns.map((column, index) => {
+                    const frozen = costSheetStickyColumns[index]?.frozen ?? false;
+                    const formulaKey = column.key in costColumnFormulas ? (column.key as CostColumnFormulaKey) : undefined;
+                    return (
+                      <th className={costSheetCellClassName(index, column.key)} key={column.key} style={costSheetCellStyle(index)}>
+                        <span className="product-detail__sheet-header-cell">
+                          <SheetHeaderInspector
+                            editable={costWorkbenchEditing}
+                            formula={formulaKey ? costColumnFormulas[formulaKey] : undefined}
+                            label={column.label}
+                            meta={column.meta}
+                            onFormulaChange={formulaKey ? (value) => updateCostColumnFormula(formulaKey, value) : undefined}
+                          />
+                          <button
+                            aria-label={`${frozen ? '取消冻结' : '冻结'}${column.label}列`}
+                            aria-pressed={frozen}
+                            className="product-detail__sheet-freeze-button"
+                            data-active={frozen || undefined}
+                            onClick={() => toggleCostFrozenColumn(column.key)}
+                            title={`${frozen ? '取消冻结' : '冻结'}${column.label}列`}
+                            type="button"
+                          >
+                            {frozen ? <Pin aria-hidden size={14} /> : <PinOff aria-hidden size={14} />}
+                          </button>
+                        </span>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody>
+                {costSheetRows.map((row) => (
+                  <tr key={row.id}>
+                    {costSheetColumns.map((column, index) => (
+                      <Fragment key={column.key}>{renderCostSheetDataCell(row, column, index)}</Fragment>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={
+          priceWorkbenchEditing
+            ? [
+                { key: 'cancel', label: '取消编辑', onClick: cancelPriceWorkbenchEdit },
+                { key: 'save', label: priceWorkbenchSaving ? '保存中' : '保存价格体系', onClick: () => void savePriceWorkbench(), variant: 'primary' }
+              ]
+            : [
+                { key: 'close', label: '关闭', onClick: closePriceWorkbench },
+                { key: 'edit', label: '编辑价格体系', onClick: () => setPriceWorkbenchEditing(true), variant: 'primary' }
+              ]
+        }
+        onClose={closePriceWorkbench}
+        open={createDrawer === 'price-workbench'}
+        title="价格体系"
+        layout="workspace"
+        width="xl"
+      >
+        <div className="product-detail__drawer-body">
+          {inlineMessage ? <span className="product-detail__subtle">{inlineMessage}</span> : null}
+          <div className="product-detail__sheet-shell" role="region" aria-label="价格体系可编辑表格">
+            <table className="product-detail__sheet-table" style={{ width: priceSheetTableWidth }}>
+              <colgroup>
+                {priceSheetColumnWidths.map((width, index) => (
+                  <col key={priceSheetColumns[index]?.key ?? index} style={{ width }} />
+                ))}
+              </colgroup>
+              <thead>
+                <tr className="product-detail__sheet-letter-row">
+                  {priceSheetColumns.map((column, index) => (
+                    <th className={priceSheetCellClassName(index, column.key)} key={column.key} style={priceSheetCellStyle(index)}>
+                      <span className="product-detail__sheet-letter-label">{spreadsheetColumnName(index)}</span>
+                    </th>
+                  ))}
+                </tr>
+                <tr className="product-detail__sheet-label-row">
+                  {priceSheetColumns.map((column, index) => {
+                    const frozen = priceSheetStickyColumns[index]?.frozen ?? false;
+                    const formulaKey = column.key in priceColumnFormulas ? (column.key as PriceColumnFormulaKey) : undefined;
+                    return (
+                      <th className={priceSheetCellClassName(index, column.key)} key={column.key} style={priceSheetCellStyle(index)}>
+                        <span className="product-detail__sheet-header-cell">
+                          <SheetHeaderInspector
+                            editable={priceWorkbenchEditing}
+                            formula={formulaKey ? priceColumnFormulas[formulaKey] : undefined}
+                            label={column.label}
+                            meta={column.meta}
+                            onFormulaChange={formulaKey ? (value) => updatePriceColumnFormula(formulaKey, value) : undefined}
+                          />
+                          <button
+                            aria-label={`${frozen ? '取消冻结' : '冻结'}${column.label}列`}
+                            aria-pressed={frozen}
+                            className="product-detail__sheet-freeze-button"
+                            data-active={frozen || undefined}
+                            onClick={() => togglePriceFrozenColumn(column.key)}
+                            title={`${frozen ? '取消冻结' : '冻结'}${column.label}列`}
+                            type="button"
+                          >
+                            {frozen ? <Pin aria-hidden size={14} /> : <PinOff aria-hidden size={14} />}
+                          </button>
+                        </span>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody>
+                {priceSheetRows.map((row) => (
+                  <tr key={row.id}>
+                    {priceSheetColumns.map((column, index) => (
+                      <Fragment key={column.key}>{renderPriceSheetDataCell(row, column, index)}</Fragment>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'close', label: '关闭', onClick: () => setCreateDrawer(null) },
+          { key: 'create', label: '新增商品', onClick: openCreateInlineSkuDrawer, variant: 'primary' }
+        ]}
+        onClose={() => setCreateDrawer(null)}
+        open={createDrawer === 'product-sku-list'}
+        subtitle={selectedProductProfile.productCode}
+        title="产品关联商品"
+        width="lg"
+      >
+        <div className="product-detail__drawer-body">
+          <DataTable
+            columns={[
+              { key: 'salesUnitId', sortable: true, title: 'SKU', width: 120 },
+              { key: 'name', sortable: true, title: 'SKU 名称', width: 220 },
+              { key: 'owner', sortable: true, title: '负责人', width: 180 },
+              { key: 'componentsSummary', sortable: true, title: '组成', width: 220 },
+              { key: 'externalCodes', sortable: true, title: '外部编码', width: 220 },
+              { key: 'listingStatus', sortable: true, title: '发布状态', type: 'status', width: 112 },
+              { key: 'status', sortable: true, title: '状态', type: 'status', width: 96 },
+              {
+                key: 'action',
+                title: '操作',
+                render: (row) => (
+                  <div className="product-detail__row-actions">
+                    <OperationButton
+                      kind="view"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setSelectedInlineSkuId(String(row.salesUnitId));
+                        setCreateDrawer('sku-view');
+                      }}
+                    />
+                    <OperationButton
+                      kind="edit"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openEditInlineSkuDrawer(row);
+                      }}
+                    />
+                    <OperationButton
+                      kind="delete"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setSkuDeleteTarget(row);
+                      }}
+                    />
+                  </div>
+                ),
+                width: 212
+              }
+            ]}
+            density="compact"
+            emptyState={{ title: '暂无关联商品', description: '当前筛选没有命中该产品的商品 SKU。' }}
+            filters={[
+              {
+                key: 'listingStatus',
+                label: '发布状态',
+                options: [
+                  { label: '已上架', value: '已上架' },
+                  { label: '暂停销售', value: '暂停销售' }
+                ],
+                type: 'select'
+              },
+              {
+                key: 'status',
+                label: '状态',
+                options: [
+                  { label: '启用', value: '启用' },
+                  { label: '待维护', value: '待维护' }
+                ],
+                type: 'select'
+              }
+            ]}
+            filterValue={inlineSkuFilters}
+            manualFiltering
+            onFilterChange={setInlineSkuFilters}
+            onSortChange={setInlineSkuSort}
+            onRowClick={(row) => {
+              setSelectedInlineSkuId(String(row.salesUnitId));
+              setCreateDrawer('sku-view');
+            }}
+            quickSearch
+            rowKey="salesUnitId"
+            rows={filteredInlineSkuRows.map((row) => ({ ...row, __selected: String(row.salesUnitId) === String(selectedInlineSku?.salesUnitId) })) as ProductTableRow[]}
+            sort={inlineSkuSort}
+            toolbar={{ densityToggle: true }}
+          />
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'close', label: '关闭', onClick: () => setCreateDrawer(null) },
+          { key: 'edit', label: '编辑商品', onClick: () => selectedInlineSku && openEditInlineSkuDrawer(selectedInlineSku), variant: 'primary' },
+          {
+            key: 'delete',
+            label: selectedInlineSku?.status === '已归档' && Boolean(selectedInlineSku.canHardDelete) ? '彻底删除商品' : '归档商品',
+            onClick: () => selectedInlineSku && setSkuDeleteTarget(selectedInlineSku),
+            variant: 'danger'
+          }
+        ]}
+        onClose={() => setCreateDrawer(null)}
+        open={createDrawer === 'sku-view' && Boolean(selectedInlineSku)}
+        status={String(selectedInlineSku?.status ?? '')}
+        subtitle={String(selectedInlineSku?.salesUnitId ?? '')}
+        title="商品详情"
+        width="lg"
+      >
+        <div className="product-detail__grid">
+          <Field label="SKU">{String(selectedInlineSku?.salesUnitId ?? '')}</Field>
+          <Field label="SKU 名称">{String(selectedInlineSku?.name ?? '')}</Field>
+          <Field label="负责人">{String(selectedInlineSku?.owner ?? defaultSkuOwner)}</Field>
+          <Field label="组成">{String(selectedInlineSku?.componentsSummary ?? '')}</Field>
+          <Field label="外部编码">{String(selectedInlineSku?.externalCodes ?? '')}</Field>
+          <Field label="发布状态">
+            <StatusBadge status={String(selectedInlineSku?.listingStatus ?? '')} size="sm" />
+          </Field>
+          <Field label="状态">
+            <StatusBadge status={String(selectedInlineSku?.status ?? '')} size="sm" />
+          </Field>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: () => setCreateDrawer(null) },
+          { key: 'create', label: '新增产品', onClick: addProduct, variant: 'primary' }
+        ]}
+        onClose={() => setCreateDrawer(null)}
+        open={createDrawer === 'product'}
+        subtitle="先建立基础资料，后续再补成本、价格和 SKU"
+        title="新增产品"
+        width="lg"
+      >
+        <div className="product-detail__write-grid">
+          <label className="product-detail__write-field">
+            <span>产品编码</span>
+            <input className="ds-input" readOnly value={newProductForm.productCode} onChange={(event) => updateNewProductField('productCode', event.target.value)} />
+          </label>
+          <label className="product-detail__write-field">
+            <span>产品名称</span>
+            <input className="ds-input" value={newProductForm.productName} onChange={(event) => updateNewProductField('productName', event.target.value)} />
+          </label>
+          <label className="product-detail__write-field">
+            <span>品牌</span>
+            <select className="ds-select" value={newProductForm.brandName} onChange={(event) => updateNewProductField('brandName', event.target.value)}>
+              {catalogOptions.brands.map((row) => (
+                <option key={row.id} value={row.name}>
+                  {row.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="product-detail__write-field">
+            <span>分类</span>
+            <select className="ds-select" value={newProductForm.category} onChange={(event) => updateNewProductField('category', event.target.value)}>
+              {catalogOptions.categories.map((row) => (
+                <option key={row.id} value={row.name}>
+                  {row.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="product-detail__write-field">
+            <span>产品</span>
+            <select className="ds-select" value={newProductForm.productCodeSegment} onChange={(event) => updateNewProductField('productCodeSegment', event.target.value)}>
+              {catalogOptions.productCodeSegments.map((row) => (
+                <option key={row.id} value={row.name}>
+                  {row.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="product-detail__write-field">
+            <span>规格</span>
+            <select className="ds-select" value={newProductForm.specification} onChange={(event) => updateNewProductField('specification', event.target.value)}>
+              {catalogOptions.specifications.map((row) => (
+                <option key={row.id} value={row.name}>
+                  {row.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="product-detail__write-field">
+            <span>负责人</span>
+            <select className="ds-select" value={newProductForm.productOwner} onChange={(event) => updateNewProductField('productOwner', event.target.value)}>
+              {catalogOptions.owners.map((owner) => (
+                <option key={owner.id} value={owner.label}>
+                  {owner.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="product-detail__write-field">
+            <span>生命周期</span>
+            <select className="ds-select" value={newProductForm.lifecycleStage} onChange={(event) => updateNewProductField('lifecycleStage', event.target.value)}>
+              {lifecycleStageOptions(catalogOptions, [newProductForm.lifecycleStage]).map((row) => (
+                <option key={row.id} value={row.name}>
+                  {row.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="product-detail__write-field product-detail__write-field--wide">
+            <span>产品备注</span>
+            <textarea className="ds-input" value={newProductForm.productNote} onChange={(event) => updateNewProductField('productNote', event.target.value)} />
+          </label>
+          <div className="product-detail__write-actions">
+            <CatalogManagementButton onClick={() => openCatalogManager()} />
+          </div>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'close', label: '关闭', onClick: () => setCreateDrawer(null) },
+          { key: 'sku', label: '查看关联商品', onClick: () => setCreateDrawer('product-sku-list') },
+          { key: 'edit', label: '编辑产品', onClick: () => openEditProductDrawer(selectedProductProfile, productEditSection), variant: 'primary' },
+          {
+            key: 'delete',
+            label: '删除产品',
+            onClick: () => {
+              setProductDeleteTarget(selectedProductProfile);
+              setCreateDrawer(null);
+            },
+            variant: 'danger'
+          }
+        ]}
+        onClose={() => setCreateDrawer(null)}
+        open={createDrawer === 'product-view'}
+        subtitle={selectedProductProfile.productCode}
+        title="产品详情"
+        layout="workspace"
+        width="xl"
+      >
+        <div className="product-detail__maintenance-editor product-detail__maintenance-editor--readonly">
+          <nav aria-label="产品维护类型" className="product-detail__catalog-nav">
+            {productViewSections.map((section) => {
+              const selected = productEditSection === section.key;
+              return (
+                <button
+                  aria-label={section.label}
+                  aria-pressed={selected}
+                  className="product-detail__catalog-nav-item"
+                  data-selected={selected || undefined}
+                  key={section.key}
+                  onClick={() => setProductEditSection(section.key)}
+                  type="button"
+                >
+                  <span className="product-detail__catalog-nav-label">{section.label}</span>
+                  <span className="product-detail__catalog-nav-meta">{section.meta}</span>
+                  <span className="product-detail__catalog-nav-hint">{section.hint}</span>
+                </button>
+              );
+            })}
+          </nav>
+          <div className="product-detail__maintenance-workspace">
+            {selectedProductHasMaintenanceIssues ? (
+              <section aria-label="维护提示" className="product-detail__maintenance-banner">
+                <span>待维护项</span>
+                <strong>{selectedProductMaintenanceText}</strong>
+              </section>
+            ) : null}
+
+            {productEditSection === 'profile' ? (
+              <section aria-label="基础资料详情区" className="product-detail__maintenance-section">
+                <div className="product-detail__catalog-editor-header">
+                  <div>
+                    <strong>基础资料</strong>
+                    <span>产品编码由品牌、分类、产品和规格生成，编辑时从同一维护项调整。</span>
+                  </div>
+                  <StatusBadge status={selectedProductProfile.lifecycleStage} size="sm" />
+                </div>
+                <div className="product-detail__compact-grid">
+                  <Field label="产品编码">{selectedProductProfile.productCode}</Field>
+                  <Field label="产品名称">{selectedProductProfile.productName}</Field>
+                  <Field label="品牌">{selectedProductProfile.brandName}</Field>
+                  <Field label="分类">{selectedProductProfile.category}</Field>
+                  <Field label="产品">{selectedProductProfile.productCodeSegment}</Field>
+                  <Field label="规格">{selectedProductProfile.specification}</Field>
+                  <Field label="负责人">{selectedProductProfile.productOwner}</Field>
+                  <Field label="生命周期">
+                    <StatusBadge status={selectedProductProfile.lifecycleStage} size="sm" />
+                  </Field>
+                  <Field label="产品备注">{selectedProductProfile.productNote || '—'}</Field>
+                </div>
+              </section>
+            ) : null}
+
+            {productEditSection === 'cost' ? (
+              <section aria-label="成本版本详情区" className="product-detail__maintenance-section">
+                <div className="product-detail__catalog-editor-header">
+                  <div>
+                    <strong>成本版本</strong>
+                    <span>当前产品成本口径和明细成本。</span>
+                  </div>
+                  <span className="ds-chip">{typeof selectedProductRow?.cost === 'number' ? '已配置' : '待维护'}</span>
+                </div>
+                <div className="product-detail__compact-grid">
+                  <Field label="生效日期">{selectedCostVersion?.effectiveFrom ?? '—'}</Field>
+                  <Field label="测算成本">
+                    <MoneyText sensitive={!canViewSensitive} value={costModelTotalFromVersion(selectedCostVersion)} />
+                  </Field>
+                  <Field label="原料成本">
+                    <MoneyText sensitive={!canViewSensitive} value={snapshotNumber(selectedCostVersion, 'materialCost')} />
+                  </Field>
+                  <Field label="包材成本">
+                    <MoneyText sensitive={!canViewSensitive} value={snapshotNumber(selectedCostVersion, 'packagingCost')} />
+                  </Field>
+                  <Field label="加工成本">
+                    <MoneyText sensitive={!canViewSensitive} value={snapshotNumber(selectedCostVersion, 'processingCost')} />
+                  </Field>
+                  <Field label="损耗成本">
+                    <MoneyText sensitive={!canViewSensitive} value={snapshotNumber(selectedCostVersion, 'lossCost')} />
+                  </Field>
+                  <Field label="变更原因">{selectedCostVersion?.changeReason ?? '—'}</Field>
+                </div>
+              </section>
+            ) : null}
+
+            {productEditSection === 'price' ? (
+              <section aria-label="价格体系详情区" className="product-detail__maintenance-section">
+                <div className="product-detail__catalog-editor-header">
+                  <div>
+                    <strong>价格体系</strong>
+                    <span>当前生效价格口径，渠道报价继续读取该版本。</span>
+                  </div>
+                  <StatusBadge status={selectedProductPriceSystem} size="sm" />
+                </div>
+                <div className="product-detail__compact-grid">
+                  <Field label="生效日期">{selectedPriceVersion?.effectiveFrom ?? '—'}</Field>
+                  <Field label="建议零售价">
+                    <MoneyText value={snapshotNumber(selectedPriceVersion, 'msrp')} />
+                  </Field>
+                  <Field label="标准售价">
+                    <MoneyText value={snapshotNumber(selectedPriceVersion, 'standardPrice')} />
+                  </Field>
+                  <Field label="渠道指导价">
+                    <MoneyText value={snapshotNumber(selectedPriceVersion, 'channelGuidancePrice')} />
+                  </Field>
+                  <Field label="最低允许价">
+                    <MoneyText sensitive={!canViewSensitive} value={snapshotNumber(selectedPriceVersion, 'floorPrice')} />
+                  </Field>
+                  <Field label="内部参考价">
+                    <MoneyText sensitive={!canViewSensitive} value={snapshotNumber(selectedPriceVersion, 'internalReferencePrice')} />
+                  </Field>
+                  <Field label="变更原因">{selectedPriceVersion?.changeReason ?? '—'}</Field>
+                </div>
+              </section>
+            ) : null}
+
+            {productEditSection === 'margin' ? (
+              <section aria-label="毛利预览区" className="product-detail__maintenance-section">
+                <div className="product-detail__catalog-editor-header">
+                  <div>
+                    <strong>毛利预览</strong>
+                    <span>按当前测算成本和标准售价计算。</span>
+                  </div>
+                  <span className="ds-chip">派生值</span>
+                </div>
+                <div className="product-detail__metric-grid">
+                  <div className="product-detail__metric-tile">
+                    <span className="product-detail__field-label">测算成本</span>
+                    <MoneyText sensitive={!canViewSensitive} value={typeof selectedProductRow?.cost === 'number' ? selectedProductRow.cost : null} />
+                  </div>
+                  <div className="product-detail__metric-tile">
+                    <span className="product-detail__field-label">标准售价</span>
+                    <MoneyText value={typeof selectedProductRow?.standardPrice === 'number' ? selectedProductRow.standardPrice : null} />
+                  </div>
+                  <div className="product-detail__metric-tile">
+                    <span className="product-detail__field-label">单位毛利</span>
+                    <MoneyText sensitive={!canViewSensitive} value={typeof selectedProductRow?.grossProfit === 'number' ? selectedProductRow.grossProfit : null} />
+                  </div>
+                  <div className="product-detail__metric-tile">
+                    <span className="product-detail__field-label">毛利率</span>
+                    <PercentText sensitive={!canViewSensitive} value={typeof selectedProductRow?.grossProfitRate === 'number' ? selectedProductRow.grossProfitRate : null} />
+                  </div>
+                </div>
+              </section>
+            ) : null}
+          </div>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: () => setCreateDrawer(null) },
+          { key: 'save', label: '保存产品', onClick: saveProductProfile, variant: 'primary' }
+        ]}
+        onClose={() => setCreateDrawer(null)}
+        open={createDrawer === 'product-edit'}
+        subtitle={selectedProductProfile.productCode}
+        title="编辑产品"
+        layout="workspace"
+        width="xl"
+      >
+        <div className="product-detail__maintenance-editor">
+          <nav aria-label="产品维护类型" className="product-detail__catalog-nav">
+            {productEditSections.map((section) => {
+              const selected = productEditSection === section.key;
+              return (
+                <button
+                  aria-label={section.label}
+                  aria-pressed={selected}
+                  className="product-detail__catalog-nav-item"
+                  data-selected={selected || undefined}
+                  key={section.key}
+                  onClick={() => setProductEditSection(section.key)}
+                  type="button"
+                >
+                  <span className="product-detail__catalog-nav-label">{section.label}</span>
+                  <span className="product-detail__catalog-nav-meta">{section.meta}</span>
+                  <span className="product-detail__catalog-nav-hint">{section.hint}</span>
+                </button>
+              );
+            })}
+          </nav>
+          <div className="product-detail__maintenance-workspace">
+            {selectedProductHasMaintenanceIssues ? (
+              <section aria-label="维护提示" className="product-detail__maintenance-banner">
+                <span>待维护项</span>
+                <strong>{selectedProductMaintenanceText}</strong>
+              </section>
+            ) : null}
+
+            {productEditSection === 'profile' ? (
+              <section aria-label="基础资料编辑区" className="product-detail__maintenance-section">
+                <div className="product-detail__catalog-editor-header">
+                  <div>
+                    <strong>基础资料</strong>
+                    <span>产品编码由品牌、分类、产品和规格自动生成；目录项可进入参数管理维护。</span>
+                  </div>
+                  <CatalogManagementButton onClick={() => openCatalogManager()} />
+                </div>
+                <div className="product-detail__compact-grid product-detail__compact-grid--editor">
+                  <Field label="产品编码">
+                    <input aria-label="产品编码" className="ds-input" readOnly value={productEditForm.productCode} onChange={(event) => updateEditProductField('productCode', event.target.value)} />
+                  </Field>
+                  <Field label="产品名称">
+                    <input aria-label="产品名称" className="ds-input" disabled={!canEditProduct} value={productEditForm.productName} onChange={(event) => updateEditProductField('productName', event.target.value)} />
+                  </Field>
+                  <Field label="品牌">
+                    <select aria-label="品牌" className="ds-select" disabled={!canEditProduct} value={productEditForm.brandName} onChange={(event) => updateEditProductField('brandName', event.target.value)}>
+                      {catalogOptions.brands.map((row) => (
+                        <option key={row.id} value={row.name}>
+                          {row.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="分类">
+                    <select aria-label="分类" className="ds-select" disabled={!canEditProduct} value={productEditForm.category} onChange={(event) => updateEditProductField('category', event.target.value)}>
+                      {catalogOptions.categories.map((row) => (
+                        <option key={row.id} value={row.name}>
+                          {row.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="产品">
+                    <select aria-label="产品" className="ds-select" disabled={!canEditProduct} value={productEditForm.productCodeSegment} onChange={(event) => updateEditProductField('productCodeSegment', event.target.value)}>
+                      {catalogOptions.productCodeSegments.map((row) => (
+                        <option key={row.id} value={row.name}>
+                          {row.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="规格">
+                    <select aria-label="规格" className="ds-select" disabled={!canEditProduct} value={productEditForm.specification} onChange={(event) => updateEditProductField('specification', event.target.value)}>
+                      {catalogOptions.specifications.map((row) => (
+                        <option key={row.id} value={row.name}>
+                          {row.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="负责人">
+                    <select aria-label="负责人" className="ds-select" disabled={!canEditProduct} value={productEditForm.productOwner} onChange={(event) => updateEditProductField('productOwner', event.target.value)}>
+                      {catalogOptions.owners.map((owner) => (
+                        <option key={owner.id} value={owner.label}>
+                          {owner.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="生命周期">
+                    <select aria-label="生命周期" className="ds-select" disabled={!canEditProduct} value={productEditForm.lifecycleStage} onChange={(event) => updateEditProductField('lifecycleStage', event.target.value)}>
+                      {lifecycleStageOptions(catalogOptions, [productEditForm.lifecycleStage]).map((row) => (
+                        <option key={row.id} value={row.name}>
+                          {row.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="产品备注" className="product-detail__field--wide">
+                    <textarea aria-label="产品备注" className="ds-input" disabled={!canEditProduct} value={productEditForm.productNote} onChange={(event) => updateEditProductField('productNote', event.target.value)} />
+                  </Field>
+                </div>
+              </section>
+            ) : null}
+            {productEditSection === 'cost' ? (
+              <section aria-label="成本版本编辑区" className="product-detail__maintenance-section">
+                <div className="product-detail__catalog-editor-header">
+                  <div>
+                    <strong>成本版本</strong>
+                    <span>保存时会新增一条成本版本，保留历史测算和明细成本口径。</span>
+                  </div>
+                  <span className="ds-chip">{canManageCost ? '可编辑' : '只读'}</span>
+                </div>
+                <div className="product-detail__compact-grid product-detail__compact-grid--editor">
+                  <Field label="生效日期">
+                    <input aria-label="生效日期" className="ds-input" disabled={!canManageCost} type="date" value={productFinancialForm.costEffectiveFrom} onChange={(event) => updateProductFinancialField('costEffectiveFrom', event.target.value)} />
+                  </Field>
+                  <Field label="测算成本">
+                    <input aria-label="测算成本" className="ds-input" readOnly value={numberInputValue(costModelTotalFromForm(productFinancialForm) ?? parseFinancialNumber(productFinancialForm.estimatedBomCost))} />
+                  </Field>
+                  <Field label="原料成本">
+                    <input aria-label="原料成本" className="ds-input" disabled={!canManageCost} inputMode="decimal" value={productFinancialForm.materialCost} onChange={(event) => updateProductFinancialField('materialCost', event.target.value)} />
+                  </Field>
+                  <Field label="包材成本">
+                    <input aria-label="包材成本" className="ds-input" disabled={!canManageCost} inputMode="decimal" value={productFinancialForm.packagingCost} onChange={(event) => updateProductFinancialField('packagingCost', event.target.value)} />
+                  </Field>
+                  <Field label="加工成本">
+                    <input aria-label="加工成本" className="ds-input" disabled={!canManageCost} inputMode="decimal" value={productFinancialForm.processingCost} onChange={(event) => updateProductFinancialField('processingCost', event.target.value)} />
+                  </Field>
+                  <Field label="损耗成本">
+                    <input aria-label="损耗成本" className="ds-input" disabled={!canManageCost} inputMode="decimal" value={productFinancialForm.lossCost} onChange={(event) => updateProductFinancialField('lossCost', event.target.value)} />
+                  </Field>
+                  <Field label="变更原因" className="product-detail__field--wide">
+                    <input aria-label="变更原因" className="ds-input" disabled={!canManageCost} value={productFinancialForm.costChangeReason} onChange={(event) => updateProductFinancialField('costChangeReason', event.target.value)} />
+                  </Field>
+                </div>
+              </section>
+            ) : null}
+            {productEditSection === 'price' ? (
+              <section aria-label="价格体系编辑区" className="product-detail__maintenance-section">
+                <div className="product-detail__catalog-editor-header">
+                  <div>
+                    <strong>价格体系</strong>
+                    <span>保存时会新增一条价格版本，渠道报价继续读取当前生效口径。</span>
+                  </div>
+                  <span className="ds-chip">{canManagePrice ? '可编辑' : '只读'}</span>
+                </div>
+                <div className="product-detail__compact-grid product-detail__compact-grid--editor">
+                  <Field label="生效日期">
+                    <input aria-label="生效日期" className="ds-input" disabled={!canManagePrice} type="date" value={productFinancialForm.priceEffectiveFrom} onChange={(event) => updateProductFinancialField('priceEffectiveFrom', event.target.value)} />
+                  </Field>
+                  <Field label="建议零售价">
+                    <input aria-label="建议零售价" className="ds-input" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.msrp} onChange={(event) => updateProductFinancialField('msrp', event.target.value)} />
+                  </Field>
+                  <Field label="标准售价">
+                    <input aria-label="标准售价" className="ds-input" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.standardPrice} onChange={(event) => updateProductFinancialField('standardPrice', event.target.value)} />
+                  </Field>
+                  <Field label="渠道指导价">
+                    <input aria-label="渠道指导价" className="ds-input" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.channelGuidancePrice} onChange={(event) => updateProductFinancialField('channelGuidancePrice', event.target.value)} />
+                  </Field>
+                  <Field label="最低允许价">
+                    <input aria-label="最低允许价" className="ds-input" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.floorPrice} onChange={(event) => updateProductFinancialField('floorPrice', event.target.value)} />
+                  </Field>
+                  <Field label="内部参考价">
+                    <input aria-label="内部参考价" className="ds-input" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.internalReferencePrice} onChange={(event) => updateProductFinancialField('internalReferencePrice', event.target.value)} />
+                  </Field>
+                  <Field label="变更原因" className="product-detail__field--wide">
+                    <input aria-label="变更原因" className="ds-input" disabled={!canManagePrice} value={productFinancialForm.priceChangeReason} onChange={(event) => updateProductFinancialField('priceChangeReason', event.target.value)} />
+                  </Field>
+                </div>
+              </section>
+            ) : null}
+            {productEditSection === 'margin' ? (
+              <section aria-label="毛利预览区" className="product-detail__maintenance-section">
+                <div className="product-detail__catalog-editor-header">
+                  <div>
+                    <strong>毛利预览</strong>
+                    <span>按当前编辑中的测算成本和标准售价实时计算，不单独写入产品资料。</span>
+                  </div>
+                  <span className="ds-chip">派生值</span>
+                </div>
+                <div className="product-detail__metric-grid">
+                  <div className="product-detail__metric-tile">
+                    <span className="product-detail__field-label">测算成本</span>
+                    <MoneyText sensitive={!canViewSensitive} value={costModelTotalFromForm(productFinancialForm) ?? parseFinancialNumber(productFinancialForm.estimatedBomCost)} />
+                  </div>
+                  <div className="product-detail__metric-tile">
+                    <span className="product-detail__field-label">标准售价</span>
+                    <MoneyText value={parseFinancialNumber(productFinancialForm.standardPrice)} />
+                  </div>
+                  <div className="product-detail__metric-tile">
+                    <span className="product-detail__field-label">单位毛利</span>
+                    <MoneyText sensitive={!canViewSensitive} value={productEditMargin.grossProfit} />
+                  </div>
+                  <div className="product-detail__metric-tile">
+                    <span className="product-detail__field-label">毛利率</span>
+                    <PercentText sensitive={!canViewSensitive} value={productEditMargin.grossProfitRate} />
+                  </div>
+                </div>
+              </section>
+            ) : null}
+          </div>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[{ key: 'close', label: '关闭', onClick: () => setCatalogDrawerOpen(false) }]}
+        onClose={() => setCatalogDrawerOpen(false)}
+        open={catalogDrawerOpen}
+        subtitle="新增或编辑后可立即在产品表单下拉中选择"
+        title={catalogManagementButtonLabel}
+        layout="workspace"
+        width="xl"
+      >
+        <CatalogManagerContent
+          catalogEditId={catalogEditId}
+          catalogForm={catalogForm}
+          catalogKind={catalogKind}
+          catalogOptions={catalogOptions}
+          onCancelEdit={() => {
+            setCatalogEditId(null);
+            setCatalogForm(emptyCatalogForm(catalogOptions, catalogForm.owner));
+          }}
+          onCatalogFormChange={setCatalogForm}
+          onCatalogKindChange={changeCatalogKind}
+          onDeleteOption={setCatalogDeleteTarget}
+          onEditOption={editCatalogOption}
+          onSave={() => void saveCatalogOption()}
+        />
+      </DetailDrawer>
+      <ConfirmDialog
+        confirmText="删除目录项"
+        description={`删除后 ${catalogDeleteTarget?.name ?? ''} 将从当前目录下拉中移除。`}
+        onCancel={() => setCatalogDeleteTarget(null)}
+        onConfirm={() => {
+          if (catalogDeleteTarget) {
+            void deleteCatalogOption(catalogDeleteTarget);
+          }
+        }}
+        open={Boolean(catalogDeleteTarget)}
+        risk="danger"
+        title="删除目录项"
+      />
+      <DetailDrawer
+        footerActions={[
+          { key: 'cancel', label: '取消', onClick: () => setCreateDrawer(null) },
+          { key: 'save', label: createDrawer === 'sku-edit' ? '保存商品' : '新增商品', onClick: createDrawer === 'sku-edit' ? saveInlineSku : addInlineSku, variant: 'primary' }
+        ]}
+        onClose={() => setCreateDrawer(null)}
+        open={createDrawer === 'sku-create' || createDrawer === 'sku-edit'}
+        subtitle={createDrawer === 'sku-edit' ? String(selectedInlineSku?.salesUnitId ?? '') : selectedProductProfile.productName}
+        title={createDrawer === 'sku-edit' ? '编辑商品' : '新增商品'}
+        width="lg"
+      >
+        <div className="product-detail__write-grid">
+          <label className="product-detail__write-field">
+            <span>SKU 名称</span>
+            <input className="ds-input" value={inlineSkuForm.name} onChange={(event) => setInlineSkuForm((form) => ({ ...form, name: event.target.value }))} />
+          </label>
+          <label className="product-detail__write-field">
+            <span>组成</span>
+            <input className="ds-input" value={inlineSkuForm.componentsSummary} onChange={(event) => setInlineSkuForm((form) => ({ ...form, componentsSummary: event.target.value }))} />
+          </label>
+          <label className="product-detail__write-field">
+            <span>外部编码</span>
+            <input className="ds-input" value={inlineSkuForm.externalCodes} onChange={(event) => setInlineSkuForm((form) => ({ ...form, externalCodes: event.target.value }))} />
+          </label>
+          <label className="product-detail__write-field">
+            <span>负责人</span>
+            <select className="ds-select" value={inlineSkuForm.owner} onChange={(event) => setInlineSkuForm((form) => ({ ...form, owner: event.target.value }))}>
+              {skuManagerOptions.map((owner) => (
+                <option key={owner.id} value={owner.label}>
+                  {owner.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="product-detail__write-field">
+            <span>发布状态</span>
+            <select className="ds-select" value={inlineSkuForm.listingStatus} onChange={(event) => setInlineSkuForm((form) => ({ ...form, listingStatus: event.target.value }))}>
+              <option value="已上架">已上架</option>
+              <option value="暂停销售">暂停销售</option>
+            </select>
+          </label>
+          <label className="product-detail__write-field">
+            <span>状态</span>
+            <select className="ds-select" value={inlineSkuForm.status} onChange={(event) => setInlineSkuForm((form) => ({ ...form, status: event.target.value }))}>
+              <option value="启用">启用</option>
+              <option value="待维护">待维护</option>
+            </select>
+          </label>
+        </div>
+      </DetailDrawer>
+      <ConfirmDialog
+        confirmText={productDeleteTarget?.status === '已归档' && productDeleteTarget.canHardDelete ? '彻底删除产品' : '归档产品'}
+        description={
+          productDeleteTarget?.status === '已归档' && productDeleteTarget.canHardDelete
+            ? `确认彻底删除 ${String(productDeleteTarget.productName ?? '')}。仅已归档且无业务引用的产品允许执行此操作。`
+            : `归档后 ${String(productDeleteTarget?.productName ?? '')} 会保留历史成本、价格和业务引用，不会物理删除。`
+        }
+        onCancel={() => setProductDeleteTarget(null)}
+        onConfirm={() => {
+          if (productDeleteTarget) {
+            void deleteProduct(productDeleteTarget);
+          }
+        }}
+        open={Boolean(productDeleteTarget)}
+        risk="danger"
+        title={productDeleteTarget?.status === '已归档' && productDeleteTarget.canHardDelete ? '彻底删除产品' : '归档产品'}
+      />
+      <ConfirmDialog
+        confirmText={skuDeleteTarget?.status === '已归档' && Boolean(skuDeleteTarget.canHardDelete) ? '彻底删除商品' : '归档商品'}
+        description={
+          skuDeleteTarget?.status === '已归档' && Boolean(skuDeleteTarget.canHardDelete)
+            ? `确认彻底删除 ${String(skuDeleteTarget.salesUnitId ?? '')}。仅已归档且无外部引用的商品允许执行此操作。`
+            : `归档后 ${String(skuDeleteTarget?.salesUnitId ?? '')} 会继续保留历史引用，不会物理删除。`
+        }
+        onCancel={() => setSkuDeleteTarget(null)}
+        onConfirm={() => {
+          if (skuDeleteTarget) {
+            void deleteInlineSku(skuDeleteTarget);
+          }
+        }}
+        open={Boolean(skuDeleteTarget)}
+        risk="danger"
+        title={skuDeleteTarget?.status === '已归档' && Boolean(skuDeleteTarget.canHardDelete) ? '彻底删除商品' : '归档商品'}
+      />
+    </ProductShell>
+  );
+}
+
+function OverviewTab({
+  detail,
+  canEditProduct,
+  allProducts,
+  relationDraftIds,
+  relationCandidateId,
+  relationMessage,
+  onRelationCandidateChange,
+  onAddRelation,
+  onRemoveRelation,
+  onSaveRelations
+}: {
+  detail: ProductDetail;
+  canEditProduct: boolean;
+  allProducts: ProductListRecord[];
+  relationDraftIds: string[];
+  relationCandidateId: string;
+  relationMessage: string | null;
+  onRelationCandidateChange: (productId: string) => void;
+  onAddRelation: () => void;
+  onRemoveRelation: (productId: string) => void;
+  onSaveRelations: () => void;
+}) {
+  const relationRows = relationDraftIds.map((relatedProductId) => {
+    const product = allProducts.find((item) => item.productId === relatedProductId);
+    const savedRelation = detail.productRelations.find((item) => item.relatedProductId === relatedProductId);
+    return {
+      productId: relatedProductId,
+      productCode: product?.productCode ?? savedRelation?.relatedProductCode ?? relatedProductId,
+      productName: product?.productName ?? savedRelation?.relatedProductName ?? relatedProductId,
+      specification: product?.specification ?? savedRelation?.relatedSpecification ?? ''
+    };
+  });
+  const relationOptions = allProducts.filter((product) => product.productId !== detail.product.productId && !relationDraftIds.includes(product.productId));
+
+  return (
+    <div className="product-detail__panel">
+      <PanelHeader description="产品是库存和成本的基础对象；销售和出库通过 SKU 再拆解到产品。" title="产品基础信息" />
+      <div className="product-detail__grid">
+        <Field label="产品 ID">{detail.product.productId}</Field>
+        <Field label="内部编码">{detail.product.productCode}</Field>
+        <Field label="品牌">{detail.product.brandName}</Field>
+        <Field label="规格">{detail.product.specification}</Field>
+        <Field label="分类">{detail.product.category}</Field>
+        <Field label="单位">{detail.product.unit}</Field>
+        <Field label="负责人">{detail.product.productOwner}</Field>
+        <Field label="生命周期">
+          <StatusBadge status={detail.product.lifecycleStage} size="sm" />
+        </Field>
+        <Field label="主状态">
+          <StatusBadge status={detail.product.status} size="sm" />
+        </Field>
+        <Field label="是否可售">{boolStatus(detail.product.isSellable)}</Field>
+        <Field label="库存管理">{boolStatus(detail.product.isStockManaged)}</Field>
+        <Field label="成本必填">{boolStatus(detail.product.isCostRequired)}</Field>
+        <Field label="产品备注">{detail.product.productNote || '—'}</Field>
+      </div>
+
+      <div className="product-detail__card">
+        <h3>产品维护状态</h3>
+        <div className="product-detail__lock-row">
+          <StatusBadge status={detail.monthClose.status} size="sm" />
+          <span className="product-detail__subtle">{detail.monthClose.reason}</span>
+        </div>
+      </div>
+
+      <div className="product-detail__card">
+        <div className="product-detail__panel-header">
+          <div className="product-detail__panel-title">
+            <h3>关联产品</h3>
+          </div>
+          {canEditProduct ? (
+            <button className="ds-button ds-button--primary" onClick={onSaveRelations} type="button">
+              保存关联
+            </button>
+          ) : null}
+        </div>
+        {relationMessage ? <span className="product-detail__subtle">{relationMessage}</span> : null}
+        {relationRows.length > 0 ? (
+          <div className="product-detail__relation-list">
+            {relationRows.map((product) => (
+              <div className="product-detail__relation-row" key={product.productId}>
+                <div>
+                  <strong>{product.productName}</strong>
+                  <span className="product-detail__subtle">{[product.productCode, product.specification].filter(Boolean).join(' / ')}</span>
+                </div>
+                {canEditProduct ? (
+                  <button className="ds-button" onClick={() => onRemoveRelation(product.productId)} type="button">
+                    移除
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <span className="product-detail__subtle">暂无关联产品。</span>
+        )}
+        {canEditProduct ? (
+          <div className="product-detail__write-grid">
+            <label className="product-detail__write-field">
+              <span>新增关联产品</span>
+              <select className="ds-select" value={relationCandidateId} onChange={(event) => onRelationCandidateChange(event.target.value)}>
+                <option value="">{relationOptions.length > 0 ? '选择产品' : '暂无可选产品'}</option>
+                {relationOptions.map((product) => (
+                  <option key={product.productId} value={product.productId}>
+                    {product.productName} / {product.specification}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="product-detail__write-actions">
+              <button className="ds-button" disabled={!relationCandidateId} onClick={onAddRelation} type="button">
+                添加关联
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function CostTab({
+  detail,
+  currentVersion,
+  canManageVersions,
+  canViewSensitive,
+  onCreateVersion,
+  onOpenVersion
+}: {
+  detail: ProductDetail;
+  currentVersion: VersionNode;
+  canManageVersions: boolean;
+  canViewSensitive: boolean;
+  onCreateVersion: () => void;
+  onOpenVersion: (version: VersionNode) => void;
+}) {
+  const previous = detail.costVersions[1];
+  const diffRows = [
+    {
+      field: '单位测算成本',
+      before: snapshotNumber(previous, 'estimatedBomCost'),
+      after: snapshotNumber(currentVersion, 'estimatedBomCost'),
+      reason: currentVersion.changeReason
+    },
+    {
+      field: '包材成本',
+      before: snapshotNumber(previous, 'packagingCost'),
+      after: snapshotNumber(currentVersion, 'packagingCost'),
+      reason: '包材供应商报价同步'
+    }
+  ];
+
+  return (
+    <div className="product-detail__split">
+      <div className="product-detail__panel">
+        <PanelHeader
+          action={
+            canManageVersions ? (
+              <button className="ds-button ds-button--primary" disabled={detail.monthClose.locked} onClick={onCreateVersion} type="button">
+                新增成本版本
+              </button>
+            ) : null
+          }
+          description="当前版本置顶；历史版本只读，不静默覆盖。"
+          title="产品测算成本历史"
+        />
+        <VersionTimeline comparable currentId={currentVersion.id} onSelect={onOpenVersion} versions={detail.costVersions} />
+      </div>
+      <div className="product-detail__panel">
+        <PanelHeader description="导入销售记录会保留当时命中的成本版本与成本快照。" title="当前测算成本快照" />
+        <div className="product-detail__grid">
+          <Field label="单位测算成本">
+            <MoneyText sensitive={!canViewSensitive} value={snapshotNumber(currentVersion, 'estimatedBomCost')} />
+          </Field>
+          <Field label="原料成本">
+            <MoneyText sensitive={!canViewSensitive} value={snapshotNumber(currentVersion, 'materialCost')} />
+          </Field>
+          <Field label="包材成本">
+            <MoneyText sensitive={!canViewSensitive} value={snapshotNumber(currentVersion, 'packagingCost')} />
+          </Field>
+          <Field label="命中销售记录">
+            <QuantityText value={snapshotNumber(currentVersion, 'hitSalesCount')} unit="条" />
+          </Field>
+        </div>
+        <ChangeDiffPanel onlyChanged rows={diffRows} valueType="money" />
+      </div>
+    </div>
+  );
+}
+
+function PriceTab({
+  detail,
+  currentVersion,
+  canManageVersions,
+  canViewSensitive,
+  onCreateVersion,
+  onOpenVersion
+}: {
+  detail: ProductDetail;
+  currentVersion: VersionNode;
+  canManageVersions: boolean;
+  canViewSensitive: boolean;
+  onCreateVersion: () => void;
+  onOpenVersion: (version: VersionNode) => void;
+}) {
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [sort, setSort] = useState<SortState>({ field: 'label', direction: 'asc' });
+  const [hideCostOnExport, setHideCostOnExport] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const prices = [
+    { key: 'msrp', label: '建议零售价（MSRP）', value: snapshotNumber(currentVersion, 'msrp') },
+    { key: 'standardPrice', label: '标准售价', value: snapshotNumber(currentVersion, 'standardPrice') },
+    { key: 'channelGuidancePrice', label: '渠道指导价', value: snapshotNumber(currentVersion, 'channelGuidancePrice') },
+    { key: 'floorPrice', label: '最低允许价', value: snapshotNumber(currentVersion, 'floorPrice') },
+    { key: 'internalReferencePrice', label: '内部参考价', value: snapshotNumber(currentVersion, 'internalReferencePrice') }
+  ];
+  const priceSystemRows = [
+    { id: 'cost', label: '测算成本', value: snapshotNumber(latestVersion(detail.costVersions), 'estimatedBomCost'), visibility: '可选隐藏', status: currentVersion.status },
+    { id: 'bulk', label: '集采价格', value: snapshotNumber(currentVersion, 'standardPrice'), visibility: '默认导出', status: currentVersion.status },
+    { id: 'dropship', label: '一件代发价格', value: snapshotNumber(currentVersion, 'channelGuidancePrice'), visibility: '默认导出', status: currentVersion.status },
+    { id: 'msrp', label: '建议零售价', value: snapshotNumber(currentVersion, 'msrp'), visibility: '默认导出', status: currentVersion.status },
+    { id: 'campaign', label: '活动价格', value: snapshotNumber(currentVersion, 'floorPrice'), visibility: '默认导出', status: '待生效' }
+  ] as ProductTableRow[];
+  const visiblePriceSystemRows = priceSystemRows.filter((row) => {
+    const keyword = String(filters.keyword ?? '').trim();
+    const status = String(filters.status ?? '');
+    const visibility = String(filters.visibility ?? '');
+    return (
+      (!hideCostOnExport || row.id !== 'cost') &&
+      (!keyword || String(row.label).includes(keyword) || String(row.visibility).includes(keyword)) &&
+      (!status || row.status === status) &&
+      (!visibility || row.visibility === visibility)
+    );
+  });
+
+  function exportPriceSystem() {
+    const exportFields = [
+      hideCostOnExport ? null : '测算成本',
+      '集采价格',
+      '一件代发价格',
+      '建议零售价',
+      '活动价格'
+    ].filter(Boolean);
+    setMessage(`${detail.product.productName} 价格体系已导出：${exportFields.join('、')}`);
+  }
+
+  return (
+    <div className="product-detail__split">
+      <div className="product-detail__panel">
+        <PanelHeader
+          action={
+            canManageVersions ? (
+              <button className="ds-button ds-button--primary" disabled={detail.monthClose.locked} onClick={onCreateVersion} type="button">
+                新增价格版本
+              </button>
+            ) : null
+          }
+          description="新价格只影响生效后的报价和试算，历史报价不重算。"
+          title="产品价格体系"
+        />
+        <VersionTimeline currentId={currentVersion.id} onSelect={onOpenVersion} versions={detail.priceVersions} />
+      </div>
+      <div className="product-detail__panel">
+        <PanelHeader description={currentVersion.changeReason} title="当前价格版本" />
+        <div className="product-detail__price-grid">
+          {prices.map((price) => (
+            <div className="product-detail__metric-tile" key={price.key}>
+              <span className="product-detail__field-label">{price.label}</span>
+              <MoneyText sensitive={!canViewSensitive} value={price.value} />
+            </div>
+          ))}
+        </div>
+        <div className="product-detail__card">
+          <div className="product-detail__panel-header">
+            <div className="product-detail__panel-title">
+              <div className="ds-heading-with-help">
+                <h2>完整价格体系</h2>
+                <InfoTooltip content="导出包含测算成本（可隐藏）、集采价格、一件代发价格、建议零售价和活动价格。" label="完整价格体系说明" />
+              </div>
+            </div>
+            <div className="product-detail__write-actions">
+              <label className="product-detail__checkbox">
+                <input checked={hideCostOnExport} onChange={(event) => setHideCostOnExport(event.target.checked)} type="checkbox" />
+                <span>导出时隐藏测算成本</span>
+              </label>
+              <button className="ds-button" onClick={exportPriceSystem} type="button">
+                导出价格体系
+              </button>
+            </div>
+          </div>
+          {message ? <span className="product-detail__subtle">{message}</span> : null}
+          <DataTable<ProductTableRow>
+            columns={[
+              { key: 'label', sortable: true, title: '价格项' },
+              { key: 'value', sortable: true, title: '金额', type: 'money' },
+              { key: 'visibility', sortable: true, title: '导出控制' },
+              { key: 'status', sortable: true, title: '状态', type: 'status' }
+            ]}
+            density="compact"
+            emptyState={{ title: '暂无价格项', description: '当前筛选条件下没有匹配的价格项。' }}
+            filters={[
+              {
+                key: 'visibility',
+                label: '导出控制',
+                options: [
+                  { label: '可选隐藏', value: '可选隐藏' },
+                  { label: '默认导出', value: '默认导出' }
+                ],
+                type: 'select'
+              },
+              {
+                key: 'status',
+                label: '状态',
+                options: [
+                  { label: '已生效', value: '已生效' },
+                  { label: '待生效', value: '待生效' }
+                ],
+                type: 'select'
+              }
+            ]}
+            filterValue={filters}
+            manualFiltering
+            onFilterChange={setFilters}
+            onSortChange={setSort}
+            quickSearch
+            rowKey="id"
+            rowStatus={(row) => (row.status === '待生效' ? 'pending' : 'active')}
+            rows={visiblePriceSystemRows}
+            sort={sort}
+            toolbar={{ densityToggle: true, export: { scope: 'product_price_system', permission: 'export.excel' } }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SalesUnitsTab({
+  rows,
+  canViewSensitive,
+  isProductManager,
+  onOpenSalesUnit
+}: {
+  rows: ProductTableRow[];
+  canViewSensitive: boolean;
+  isProductManager: boolean;
+  onOpenSalesUnit: (row: ProductTableRow) => void;
+}) {
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [sort, setSort] = useState<SortState>({ field: 'salesUnitId', direction: 'asc' });
+  const baseColumns: Column<ProductTableRow>[] = [
+    { key: 'salesUnitId', sortable: true, title: 'SKU', width: 130 },
+    { key: 'name', sortable: true, title: '名称', width: 220 },
+    { key: 'owner', sortable: true, title: '负责人', width: 180 },
+    { key: 'componentsSummary', sortable: true, title: '组成', width: 220 },
+    { key: 'listingStatus', sortable: true, title: '渠道发布', type: 'status', width: 120 },
+    { key: 'status', sortable: true, title: '状态', type: 'status', width: 100 }
+  ];
+  const operationsColumns: Column<ProductTableRow>[] = [
+    { key: 'qty30d', sortable: true, title: '近 30 天销量', type: 'quantity', width: 120 },
+    { key: 'netSales30d', sensitive: !canViewSensitive, sortable: true, title: '净销售额', type: 'money', width: 140 },
+    { key: 'grossProfit30d', sensitive: !canViewSensitive, sortable: true, title: '产品毛利', type: 'money', width: 140 }
+  ];
+  const actionColumn: Column<ProductTableRow> = {
+    key: 'action',
+    title: '操作',
+    render: (row) => (
+      <OperationButton
+        kind="edit"
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpenSalesUnit(row);
+        }}
+      />
+    ),
+    width: 100
+  };
+  const columns = isProductManager ? [...baseColumns, actionColumn] : [...baseColumns.slice(0, 5), ...operationsColumns, baseColumns[5], actionColumn];
+  const filterOptions = {
+    listingStatuses: Array.from(new Set(rows.map((row) => String(row.listingStatus ?? '')).filter(Boolean))).map((value) => ({ label: value, value })),
+    statuses: Array.from(new Set(rows.map((row) => String(row.status ?? '')).filter(Boolean))).map((value) => ({ label: value, value }))
+  };
+  const filteredRows = rows.filter((row) => {
+    const keyword = String(filters.keyword ?? '').trim();
+    const listingStatus = String(filters.listingStatus ?? '');
+    const status = String(filters.status ?? '');
+    const haystack = [row.salesUnitId, row.name, row.owner, row.componentsSummary, row.externalCodes].join(' ');
+    return (
+      (!keyword || haystack.includes(keyword)) &&
+      (!listingStatus || row.listingStatus === listingStatus) &&
+      (!status || row.status === status)
+    );
+  });
+
+  return (
+    <div className="product-detail__panel">
+      <PanelHeader description="单品也必须通过商品 SKU 销售或出库；组合关系版本化。" title="关联商品" />
+      <DataTable
+        columns={columns}
+        density="standard"
+        emptyState={{ title: '暂无关联商品', description: '当前筛选下没有匹配的商品 SKU。' }}
+        filters={[
+          { key: 'listingStatus', label: '渠道发布', options: filterOptions.listingStatuses, type: 'select' },
+          { key: 'status', label: '状态', options: filterOptions.statuses, type: 'select' }
+        ]}
+        filterValue={filters}
+        frozenLeft={1}
+        frozenRight={1}
+        manualFiltering
+        onFilterChange={setFilters}
+        onSortChange={setSort}
+        onRowClick={onOpenSalesUnit}
+        quickSearch
+        rowKey="salesUnitId"
+        rowStatus={(row) => (row.status === '停用' || row.listingStatus === '暂停销售' ? 'warning' : 'active')}
+        rows={filteredRows}
+        sort={sort}
+        toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'product_sales_units', permission: 'export.excel' } }}
+      />
+    </div>
+  );
+}
+
+function InventoryTab({ rows }: { rows: ProductTableRow[] }) {
+  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [sort, setSort] = useState<SortState>({ field: 'warehouseName', direction: 'asc' });
+  const columns: Column<ProductTableRow>[] = [
+    { key: 'warehouseId', sortable: true, title: '仓库 ID', width: 100 },
+    { key: 'warehouseName', sortable: true, title: '仓库', width: 160 },
+    { key: 'onHand', sortable: true, title: '在库', type: 'quantity', width: 120 },
+    { key: 'available', sortable: true, title: '可用', type: 'quantity', width: 120 },
+    { key: 'safetyStock', sortable: true, title: '安全库存', type: 'quantity', width: 120 },
+    { key: 'sellableDays', sortable: true, title: '可售天数', type: 'quantity', width: 120 },
+    { key: 'status', sortable: true, title: '预警状态', type: 'status', width: 120 }
+  ];
+
+  const filteredRows = rows.filter((row) => {
+    const keyword = String(filters.keyword ?? '').trim();
+    const warehouse = String(filters.warehouse ?? '');
+    const status = String(filters.status ?? '');
+    const haystack = [row.warehouseId, row.warehouseName, row.status].join(' ');
+    return (
+      (!keyword || haystack.includes(keyword)) &&
+      (!warehouse || row.warehouseId === warehouse) &&
+      (!status || row.status === status)
+    );
+  });
+
+  return (
+    <div className="product-detail__panel">
+      <PanelHeader description="库存以产品为基础单位；出库经 SKU 拆解。" title="分仓库存" />
+      <DataTable
+        columns={columns}
+        density="compact"
+        emptyState={{ title: '暂无库存数据', description: '该产品暂无分仓库存。' }}
+        filters={[
+          {
+            key: 'warehouse',
+            field: 'warehouseName',
+            label: '仓库',
+            options: rows.map((row) => ({ label: String(row.warehouseName), value: String(row.warehouseId) })),
+            type: 'select'
+          },
+          {
+            key: 'status',
+            label: '状态',
+            options: Array.from(new Set(rows.map((row) => String(row.status ?? '')).filter(Boolean))).map((value) => ({ label: value, value })),
+            type: 'select'
+          }
+        ]}
+        filterValue={filters}
+        manualFiltering
+        onFilterChange={setFilters}
+        onSortChange={setSort}
+        quickSearch
+        rowKey="warehouseId"
+        rowStatus={(row) => (row.status === '库存预警' ? 'warning' : row.status === '已下架' ? 'archived' : 'active')}
+        rows={filteredRows}
+        sort={sort}
+        toolbar={{ densityToggle: true, export: { scope: 'product_inventory', permission: 'export.excel' } }}
+      />
+    </div>
+  );
+}
+
+function SalesTrendChart({ points }: { points: ProductSalesTrendPoint[] }) {
+  const maxQuantity = Math.max(...points.map((point) => point.quantity), 1);
+
+  if (points.length === 0) {
+    return <EmptyState description="该产品近期暂无销售趋势点。" title="暂无销售趋势" />;
+  }
+
+  return (
+    <div className="product-detail__chart" aria-label="销售趋势占位图">
+      {points.map((point) => (
+        <div className="product-detail__trend-point" key={point.month}>
+          <div className="product-detail__trend-bar" style={{ height: `${Math.max(8, (point.quantity / maxQuantity) * 100)}%` }} />
+          <div className="product-detail__trend-label">
+            <strong>{point.month}</strong>
+            <QuantityText value={point.quantity} unit="件" />
+            <MoneyText abbreviate value={point.netSales} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SalesTrendTab({ detail, canViewSensitive }: { detail: ProductDetail; canViewSensitive: boolean }) {
+  const [filters, setFilters] = useState<Record<string, unknown>>({ channel: 'all', range: 'last-6-months' });
+  return (
+    <div className="product-detail__panel">
+      <PanelHeader description="折线图位置以真实图表组件接入前的图表占位呈现。" title="销售趋势与利润" />
+      <FilterBar
+        filters={[
+          {
+            key: 'range',
+            label: '时间范围',
+            options: [
+              { label: '近 6 个月', value: 'last-6-months' },
+              { label: '近 12 个月', value: 'last-12-months' }
+            ],
+            type: 'select'
+          },
+          {
+            key: 'channel',
+            label: '渠道',
+            options: [
+              { label: '全部渠道', value: 'all' },
+              { label: '天猫', value: 'tmall' },
+              { label: '抖音', value: 'douyin' }
+            ],
+            type: 'select'
+          }
+        ]}
+        onChange={setFilters}
+        value={filters}
+      />
+      <SalesTrendChart points={detail.salesTrend} />
+      <ProfitWaterfall mode="amount" sensitive={!canViewSensitive} steps={detail.profitSteps} />
+    </div>
+  );
+}
+
+function AuditTab({ detail }: { detail: ProductDetail }) {
+  return (
+    <div className="product-detail__panel">
+      <PanelHeader description="关键产品资料、成本、价格和导出操作会保留记录，便于追溯。" title="操作记录" />
+      <AuditLogTimeline entries={detail.auditLog} />
+    </div>
+  );
+}
+
+function VersionDrawerContent({ version, canViewSensitive }: { version: VersionNode; canViewSensitive: boolean }) {
+  const snapshotEntries = Object.entries(version.snapshot ?? {}).filter(([key]) => key !== 'teamCost');
+  return (
+    <div className="product-detail__drawer-grid">
+      <div className="product-detail__grid">
+        <Field label="版本号">{version.versionNo}</Field>
+        <Field label="生效区间">
+          <DateText range={[version.effectiveFrom, version.effectiveTo]} />
+        </Field>
+        <Field label="创建人">{version.createdBy ?? '—'}</Field>
+        <Field label="确认人">{version.approvedBy ?? '—'}</Field>
+        <Field label="创建时间">
+          <DateText format="datetime" value={version.createdAt ?? null} />
+        </Field>
+        <Field label="变更原因">{version.changeReason ?? '—'}</Field>
+      </div>
+      <div className="product-detail__card">
+        <h3>快照字段</h3>
+        <div className="product-detail__grid">
+          {snapshotEntries.map(([key, value]) => (
+            <Field key={key} label={snapshotLabel(key)}>
+              {typeof value === 'number' ? <MoneyText sensitive={!canViewSensitive && key.toLowerCase().includes('cost')} value={value} /> : String(value)}
+            </Field>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SalesUnitDrawerContent({
+  row,
+  canEdit,
+  canViewSensitive,
+  onSaved
+}: {
+  row: ProductTableRow;
+  canEdit: boolean;
+  canViewSensitive: boolean;
+  onSaved: (salesUnitId: string) => void;
+}) {
+  const [form, setForm] = useState({
+    name: String(row.name ?? ''),
+    componentsSummary: String(row.componentsSummary ?? ''),
+    externalCodes: String(row.externalCodes ?? ''),
+    owner: String(row.owner ?? ''),
+    listingStatus: String(row.listingStatus ?? '已上架'),
+    status: String(row.status ?? '启用')
+  });
+  const [message, setMessage] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setForm({
+      name: String(row.name ?? ''),
+      componentsSummary: String(row.componentsSummary ?? ''),
+      externalCodes: String(row.externalCodes ?? ''),
+      owner: String(row.owner ?? ''),
+      listingStatus: String(row.listingStatus ?? '已上架'),
+      status: String(row.status ?? '启用')
+    });
+    setMessage(null);
+  }, [row]);
+
+  function updateField(field: keyof typeof form, value: string) {
+    setForm((current) => ({ ...current, [field]: value }));
+    setMessage(null);
+  }
+
+  async function saveSalesUnit() {
+    const salesUnitId = String(row.salesUnitId);
+    setSaving(true);
+    setMessage('正在保存商品...');
+    try {
+      await updateSalesUnit(salesUnitId, form);
+      setMessage(`${salesUnitId} 的 SKU 内容已保存`);
+      onSaved(salesUnitId);
+    } catch {
+      setMessage('保存商品失败，请检查登录状态和权限。');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="product-detail__drawer-grid">
+      <div className="product-detail__card">
+        <div className="product-detail__panel-header">
+          <div className="product-detail__panel-title">
+            <div className="ds-heading-with-help">
+              <h2>编辑商品资料</h2>
+              <InfoTooltip content="商品 SKU 是渠道销售和编码匹配的入口，可在这里维护名称、组成和外部编码。" label="编辑商品资料说明" />
+            </div>
+          </div>
+          {canEdit ? (
+            <button className="ds-button ds-button--primary" disabled={saving} onClick={() => void saveSalesUnit()} type="button">
+              {saving ? '保存中' : '保存商品'}
+            </button>
+          ) : null}
+        </div>
+        {message ? <span className="product-detail__subtle">{message}</span> : null}
+        <div className="product-detail__write-grid">
+          <label className="product-detail__write-field">
+            <span>SKU</span>
+            <input className="ds-input" readOnly value={String(row.salesUnitId)} />
+          </label>
+          <label className="product-detail__write-field">
+            <span>SKU 名称</span>
+            <input className="ds-input" value={form.name} onChange={(event) => updateField('name', event.target.value)} />
+          </label>
+          <label className="product-detail__write-field">
+            <span>组成</span>
+            <input className="ds-input" value={form.componentsSummary} onChange={(event) => updateField('componentsSummary', event.target.value)} />
+          </label>
+          <label className="product-detail__write-field">
+            <span>外部编码</span>
+            <input className="ds-input" value={form.externalCodes} onChange={(event) => updateField('externalCodes', event.target.value)} />
+          </label>
+          <label className="product-detail__write-field">
+            <span>负责人</span>
+            <input className="ds-input" value={form.owner} onChange={(event) => updateField('owner', event.target.value)} />
+          </label>
+          <label className="product-detail__write-field">
+            <span>发布状态</span>
+            <select className="ds-select" value={form.listingStatus} onChange={(event) => updateField('listingStatus', event.target.value)}>
+              <option value="已上架">已上架</option>
+              <option value="暂停销售">暂停销售</option>
+            </select>
+          </label>
+          <label className="product-detail__write-field">
+            <span>状态</span>
+            <select className="ds-select" value={form.status} onChange={(event) => updateField('status', event.target.value)}>
+              <option value="启用">启用</option>
+              <option value="停用">停用</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div className="product-detail__grid">
+        <Field label="近 30 天销量">
+          <QuantityText value={typeof row.qty30d === 'number' ? row.qty30d : null} unit="件" />
+        </Field>
+        <Field label="净销售额">
+          <MoneyText sensitive={!canViewSensitive} value={typeof row.netSales30d === 'number' ? row.netSales30d : null} />
+        </Field>
+        <Field label="产品毛利">
+          <MoneyText sensitive={!canViewSensitive} value={typeof row.grossProfit30d === 'number' ? row.grossProfit30d : null} />
+        </Field>
+      </div>
+    </div>
+  );
+}
+
+function ProductDrawer({
+  drawer,
+  canEditSalesUnit,
+  canViewSensitive,
+  onClose,
+  onSalesUnitSaved
+}: {
+  drawer: DrawerState;
+  canEditSalesUnit: boolean;
+  canViewSensitive: boolean;
+  onClose: () => void;
+  onSalesUnitSaved: (salesUnitId: string) => void;
+}) {
+  if (!drawer) {
+    return null;
+  }
+
+  if (drawer.type === 'sales-unit') {
+    return (
+      <DetailDrawer
+        onClose={onClose}
+        open
+        status={String(drawer.row.status)}
+        subtitle={String(drawer.row.salesUnitId)}
+        title={String(drawer.row.name)}
+        width="md"
+      >
+        <SalesUnitDrawerContent canEdit={canEditSalesUnit} canViewSensitive={canViewSensitive} row={drawer.row} onSaved={onSalesUnitSaved} />
+      </DetailDrawer>
+    );
+  }
+
+  return (
+    <DetailDrawer
+      onClose={onClose}
+      open
+      status={String(drawer.version.status)}
+      subtitle={drawer.version.id}
+      title={`${drawer.type === 'cost' ? '成本版本' : '价格版本'} ${drawer.version.versionNo}`}
+      width="lg"
+    >
+      <VersionDrawerContent canViewSensitive={canViewSensitive} version={drawer.version} />
+    </DetailDrawer>
+  );
+}
+
+export function ProductDetailPage({ productId }: { productId: string }) {
+  const canViewPage = usePermission('product.view');
+  const canViewSensitive = usePermission('product.field.view');
+  const canCreateProduct = usePermission('product.create');
+  const canEditProduct = usePermission('product.edit');
+  const canManageCost = usePermission('cost.edit');
+  const canManagePrice = usePermission('price.edit');
+  const canManageSalesUnit = usePermission('salesUnit.edit');
+  const canManageLifecycle = usePermission('product.lifecycle.manage');
+  const canExport = usePermission('export.excel');
+  const isProductManager = getRuntimeUser()?.roleId === 'product_manager';
+  const [activeTab, setActiveTabState] = useState<ProductTabKey>(initialTab);
+  const [drawer, setDrawer] = useState<DrawerState>(null);
+  const [maintenanceRequest, setMaintenanceRequest] = useState<ProductMaintenanceRequest>(null);
+  const [pageMessage, setPageMessage] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [allProducts, setAllProducts] = useState<ProductListRecord[]>([]);
+  const [relationDraftIds, setRelationDraftIds] = useState<string[]>([]);
+  const [relationCandidateId, setRelationCandidateId] = useState('');
+  const [relationMessage, setRelationMessage] = useState<string | null>(null);
+  const [resource, setResource] = useState<{ detail: ProductDetail | null; loading: boolean; error: string | null }>(() => ({
+    detail: null,
+    loading: true,
+    error: null
+  }));
+
+  useEffect(() => {
+    let active = true;
+    setResource((value) => ({ ...value, loading: true, error: null }));
+    Promise.all([getProduct(productId), getProductCostVersions(productId), getProductPriceVersions(productId), listSalesUnits(productId), listProducts()])
+      .then(([productResponse, costResponse, priceResponse, salesUnitResponse, productsResponse]) => {
+        if (!active) {
+          return;
+        }
+        const detail = productResponse.data
+          ? withProductDetailDefaults({
+              ...productResponse.data,
+              costVersions: costResponse.data,
+              priceVersions: priceResponse.data,
+              relatedSalesUnits: salesUnitResponse.data
+          })
+          : null;
+        setAllProducts(productsResponse.data);
+        setRelationDraftIds(detail?.productRelations.map((relation) => relation.relatedProductId) ?? []);
+        setRelationCandidateId('');
+        setRelationMessage(null);
+        setResource({
+          detail,
+          loading: false,
+          error: null
+        });
+      })
+      .catch((error: unknown) => {
+        if (!active) {
+          return;
+        }
+        setResource({
+          detail: null,
+          loading: false,
+          error: error instanceof Error ? error.message : '产品接口请求失败'
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [productId, reloadToken]);
+
+  useEffect(() => {
+    if (isProductManager && productManagerHiddenTabs.has(activeTab)) {
+      setActiveTabState('overview');
+      setUrlTab('overview');
+    }
+  }, [activeTab, isProductManager]);
+
+  const statePage = ProductStatePage({ productId });
+  if (statePage) {
+    return statePage;
+  }
+
+  if (!canViewPage) {
+    return (
+      <ProductShell>
+        <NoPermissionState requiredPermission="product.view" />
+      </ProductShell>
+    );
+  }
+
+  if (resource.loading) {
+    return (
+      <ProductShell>
+        <div className="product-detail">
+          <span className="ds-chip">产品详情加载中</span>
+          <LoadingSkeleton rows={2} variant="detail" />
+          <div className="product-detail__kpis">
+            <LoadingSkeleton rows={5} variant="kpi" />
+          </div>
+          <LoadingSkeleton rows={8} variant="table" />
+        </div>
+      </ProductShell>
+    );
+  }
+
+  if (resource.error) {
+    return (
+      <ProductShell>
+        <ErrorState description={resource.error} errorCode="PRODUCT_API_ERROR" onRetry={() => setReloadToken((value) => value + 1)} />
+      </ProductShell>
+    );
+  }
+
+  const detail = resource.detail;
+  if (!detail) {
+    return (
+      <ProductShell>
+        <EmptyState description="当前产品 ID 没有可展示的产品明细" title="暂无产品明细" />
+      </ProductShell>
+    );
+  }
+
+  const currentCostVersion = latestVersion(detail.costVersions);
+  const currentPriceVersion = latestVersion(detail.priceVersions);
+  const tabs = productTabs.filter((tab) => !isProductManager || !productManagerHiddenTabs.has(tab.key)).map((tab) => {
+    if (tab.key === 'cost') {
+      return { ...tab, count: detail.costVersions.length };
+    }
+    if (tab.key === 'sales-units') {
+      return { ...tab, count: detail.relatedSalesUnits.length };
+    }
+    if (tab.key === 'inventory') {
+      return { ...tab, count: detail.inventoryByWarehouse.length };
+    }
+    return tab;
+  });
+
+  function setActiveTab(tab: ProductTabKey) {
+    if (isProductManager && productManagerHiddenTabs.has(tab)) {
+      setActiveTabState('overview');
+      setUrlTab('overview');
+      return;
+    }
+    setActiveTabState(tab);
+    setUrlTab(tab);
+  }
+
+  function requestMaintenance(type: ProductMaintenanceAction, message?: string) {
+    setDrawer(null);
+    setPageMessage(message ?? null);
+    setMaintenanceRequest((current) => ({ id: (current?.id ?? 0) + 1, type }));
+  }
+
+  function addRelationDraft() {
+    if (!relationCandidateId || relationDraftIds.includes(relationCandidateId) || relationCandidateId === productId) {
+      return;
+    }
+    setRelationDraftIds((current) => [...current, relationCandidateId]);
+    setRelationCandidateId('');
+    setRelationMessage(null);
+  }
+
+  function removeRelationDraft(relatedProductId: string) {
+    setRelationDraftIds((current) => current.filter((value) => value !== relatedProductId));
+    setRelationMessage(null);
+  }
+
+  async function saveProductRelations() {
+    setRelationMessage('正在保存关联产品...');
+    try {
+      const response = await replaceProductRelations(productId, relationDraftIds);
+      setRelationDraftIds(response.data.map((relation) => relation.relatedProductId));
+      setRelationCandidateId('');
+      setRelationMessage('关联产品已保存');
+      setReloadToken((value) => value + 1);
+    } catch {
+      setRelationMessage('关联产品保存失败，请检查登录状态和权限。');
+    }
+  }
+
+  const primaryAction = canEditProduct
+    ? {
+        disabled: detail.monthClose.locked,
+        key: 'edit',
+        label: '编辑资料',
+        onClick: () => requestMaintenance('product'),
+        variant: 'primary' as const
+      }
+    : undefined;
+
+  const secondaryActions = [
+    canManageLifecycle
+      ? {
+          disabled: detail.monthClose.locked,
+          key: 'lifecycle',
+          label: '生命周期变更',
+          onClick: () => requestMaintenance('product', '生命周期可在产品资料窗口中调整。')
+        }
+      : null,
+    canExport
+      ? {
+          key: 'export',
+          label: '导出',
+          onClick: () => setPageMessage(`${detail.product.productName} 产品资料已导出。`)
+        }
+      : null
+  ].filter((action): action is NonNullable<typeof action> => action !== null);
+
+  const titleMeta = <InfoTooltip content={detail.monthClose.reason} label="锁账说明" />;
+
+  let content: React.ReactNode = (
+    <>
+      <OverviewTab
+        allProducts={allProducts}
+        canEditProduct={canEditProduct}
+        detail={detail}
+        relationCandidateId={relationCandidateId}
+        relationDraftIds={relationDraftIds}
+        relationMessage={relationMessage}
+        onAddRelation={addRelationDraft}
+        onRelationCandidateChange={setRelationCandidateId}
+        onRemoveRelation={removeRelationDraft}
+        onSaveRelations={() => void saveProductRelations()}
+      />
+    </>
+  );
+  if (activeTab === 'cost') {
+    content = (
+      <CostTab
+        canManageVersions={canManageCost}
+        canViewSensitive={canViewSensitive}
+        currentVersion={currentCostVersion}
+        detail={detail}
+        onCreateVersion={() => requestMaintenance('cost')}
+        onOpenVersion={(version) => setDrawer({ type: 'cost', version })}
+      />
+    );
+  } else if (activeTab === 'price') {
+    content = (
+      <PriceTab
+        canManageVersions={canManagePrice}
+        canViewSensitive={canViewSensitive}
+        currentVersion={currentPriceVersion}
+        detail={detail}
+        onCreateVersion={() => requestMaintenance('price')}
+        onOpenVersion={(version) => setDrawer({ type: 'price', version })}
+      />
+    );
+  } else if (activeTab === 'sales-units') {
+    content = (
+      <SalesUnitsTab
+        canViewSensitive={canViewSensitive}
+        isProductManager={isProductManager}
+        onOpenSalesUnit={(row) => setDrawer({ row, type: 'sales-unit' })}
+        rows={detail.relatedSalesUnits}
+      />
+    );
+  } else if (!isProductManager && activeTab === 'inventory') {
+    content = <InventoryTab rows={detail.inventoryByWarehouse} />;
+  } else if (!isProductManager && activeTab === 'sales-trend') {
+    content = <SalesTrendTab canViewSensitive={canViewSensitive} detail={detail} />;
+  } else if (activeTab === 'audit-log') {
+    content = <AuditTab detail={detail} />;
+  }
+
+  return (
+    <ProductShell>
+      <div className="product-detail">
+        <PageHeader
+          code={detail.product.productCode}
+          meta={titleMeta}
+          primaryAction={primaryAction}
+          secondaryActions={secondaryActions}
+          status={detail.product.lifecycleStage}
+          tabs={{ active: activeTab, items: tabs, onChange: (tab) => setActiveTab(tab as ProductTabKey), syncUrl: true }}
+          title={detail.product.productName}
+        />
+        {pageMessage ? <span className="product-detail__subtle">{pageMessage}</span> : null}
+        {activeTab === 'overview' ? <ProductKpis canViewSensitive={canViewSensitive} detail={detail} isProductManager={isProductManager} setActiveTab={setActiveTab} /> : null}
+        <ProductWritePanel
+          canCreateProduct={canCreateProduct}
+          canEditProduct={canEditProduct}
+          canManageCost={canManageCost}
+          canManagePrice={canManagePrice}
+          canManageSalesUnit={canManageSalesUnit}
+          detail={detail}
+          renderPanel={activeTab === 'overview'}
+          requestedAction={maintenanceRequest}
+          onSaved={() => setReloadToken((value) => value + 1)}
+        />
+        {content}
+      </div>
+      <ProductDrawer
+        canEditSalesUnit={canManageSalesUnit}
+        canViewSensitive={canViewSensitive}
+        drawer={drawer}
+        onClose={() => setDrawer(null)}
+        onSalesUnitSaved={(salesUnitId) => {
+          setDrawer(null);
+          setPageMessage(`${salesUnitId} 的 SKU 内容已保存`);
+          setReloadToken((value) => value + 1);
+        }}
+      />
+    </ProductShell>
+  );
+}

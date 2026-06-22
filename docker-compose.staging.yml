@@ -1,0 +1,42 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${PORT:-8787}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+      DB_PATH: ${DB_PATH:-/data/staging.sqlite}
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env before starting staging}
+      AUTH_TOKEN_TTL_SECONDS: ${AUTH_TOKEN_TTL_SECONDS:-28800}
+      ENABLE_FUTURE_WRITE_APIS: ${ENABLE_FUTURE_WRITE_APIS:-false}
+      ENABLE_SEED_PERMISSION_SYNC: ${ENABLE_SEED_PERMISSION_SYNC:-false}
+      ENABLE_LEGACY_DATA_REPAIR: ${ENABLE_LEGACY_DATA_REPAIR:-false}
+    volumes:
+      - sqlite-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+        VITE_APP_BASE_PATH: ${VITE_APP_BASE_PATH:-}
+        VITE_ASSET_BASE: ${VITE_ASSET_BASE:-/}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - target: 80
+        published: "${STAGING_HTTP_PORT:-8080}"
+        host_ip: "${STAGING_HTTP_BIND:-127.0.0.1}"
+        protocol: tcp
+    restart: unless-stopped
+
+volumes:
+  sqlite-data:

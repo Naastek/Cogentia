@@ -1,0 +1,61 @@
+export const zhCN = {
+  companyName: 'Cogentia',
+  appName: 'Cogentia',
+  nav: {
+    dashboard: 'Dashboard',
+    dashboardOverview: '公司总览',
+    product: '产品中心',
+    productList: '产品列表',
+    productDetail: '产品详情',
+    goods: '商品中心',
+    goodsList: '商品列表',
+    salesUnitList: '商品列表',
+    channel: '渠道报价',
+    channelQuotes: '渠道报价',
+    sales: '销售报表',
+    salesImport: '销售报表',
+    inventory: '库存管理',
+    profit: '利润管理',
+    profitDashboard: '利润看板',
+    performance: '业绩与提成',
+    monthClose: '月结与校正',
+    dataIntegration: '数据开放与集成',
+    apiKeys: 'API 密钥',
+    systemAdmin: '系统管理',
+    accountAdmin: '账户管理',
+    myAccount: '我的账号',
+    userList: '用户列表',
+    permissionMatrix: '权限矩阵',
+    platformAdmin: '平台店铺',
+    platformBrands: '平台店铺',
+    operations: '经营管理',
+    usersRoles: '用户与角色',
+    usersRolesPermissions: '用户、角色与权限',
+    designSystem: '设计系统',
+    designSystemPreview: '设计系统预览'
+  },
+  roles: {
+    product_manager: '产品经理',
+    ecommerce_manager: '电商经理',
+    sales_assistant: '销售助理',
+    supply_chain: '供应链经理',
+    finance: '财务',
+    sales: '销售',
+    marketing_manager: '市场经理',
+    supervisor: 'Supervisor',
+    system_admin: '系统管理员'
+  },
+  terms: {
+    product: '产品',
+    salesUnit: 'SKU',
+    channelQuote: '渠道报价',
+    productBomCost: '产品 BOM 测算成本',
+    productPriceSystem: '产品价格体系',
+    channelContributionProfit: '渠道贡献利润',
+    fulfillmentProfit: '履约后利润',
+    monthClose: '月结',
+    contributionMargin: '贡献利润率'
+  }
+} as const;
+
+export type RoleId = keyof typeof zhCN.roles;

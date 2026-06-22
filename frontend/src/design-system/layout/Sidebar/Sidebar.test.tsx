@@ -1,0 +1,194 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Sidebar } from './Component';
+import { reservedCenters } from './reservedCenters';
+import type { SidebarProps } from './types';
+
+const adminPermissions = [
+  'dashboard.view',
+  'product.view',
+  'salesUnit.view',
+  'quote.view',
+  'sales.view',
+  'inventory.view',
+  'system.view',
+  'performance.view',
+  'profit.view',
+  'api.view',
+  'monthClose.view'
+];
+
+describe('Sidebar', () => {
+  it('groups the system admin navigation by development version in delivery order', () => {
+    const { container } = render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员' }}
+      />
+    );
+
+    const orderedLabels = Array.from(container.querySelectorAll('.ds-nav__stage-title, .ds-nav__label')).map((element) =>
+      element.textContent?.trim()
+    );
+
+    expect(orderedLabels).toEqual([
+      '1.0 版本',
+      '产品中心',
+      '商品中心',
+      '库存管理',
+      '平台店铺',
+      '销售报表',
+      '账户管理',
+      '2.0 版本',
+      'Dashboard',
+      '渠道报价',
+      '业绩与提成',
+      '利润看板',
+      '3.0 版本',
+      'API 密钥',
+      '4.0 版本',
+      '月结与校正'
+    ]);
+  });
+
+  it('hides the platform wordmark and keeps icon navigation available when collapsed', () => {
+    const { container } = render(
+      <Sidebar
+        centers={reservedCenters}
+        collapsed
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员' }}
+      />
+    );
+
+    expect(container.querySelector('.ds-sidebar__brand strong')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('title', '产品中心');
+    expect(screen.getByRole('link', { name: '商品中心' })).toHaveAttribute('title', '商品中心');
+  });
+
+  it('keeps product and goods as separate one-entry centers', () => {
+    const { container } = render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员' }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('href', '/products');
+    expect(screen.getByRole('link', { name: '商品中心' })).toHaveAttribute('href', '/sales-units');
+    expect(screen.queryByRole('link', { name: /清单/ })).not.toBeInTheDocument();
+    expect(container.querySelector('[data-center="product"] .ds-nav__pages')).not.toBeInTheDocument();
+    expect(container.querySelector('[data-center="goods"] .ds-nav__pages')).not.toBeInTheDocument();
+  });
+
+  it('intercepts sidebar route links so authenticated navigation does not reload the app', () => {
+    const onNavigate = vi.fn();
+    const props = {
+      centers: reservedCenters,
+      permissions: adminPermissions,
+      user: { name: '王钧宇', role: '系统管理员' },
+      onNavigate
+    } satisfies SidebarProps & { onNavigate: (href: string) => void };
+
+    render(<Sidebar {...props} />);
+
+    const myAccountLink = screen.getByRole('link', { name: '我的账号' });
+    const myAccountEvent = new MouseEvent('click', { bubbles: true, cancelable: true });
+    const myAccountAllowed = myAccountLink.dispatchEvent(myAccountEvent);
+
+    expect(myAccountAllowed).toBe(false);
+    expect(myAccountEvent.defaultPrevented).toBe(true);
+    expect(onNavigate).toHaveBeenCalledWith('/account/me');
+
+    const userListLink = screen.getByRole('link', { name: '用户列表' });
+    const userListEvent = new MouseEvent('click', { bubbles: true, cancelable: true });
+    const userListAllowed = userListLink.dispatchEvent(userListEvent);
+
+    expect(userListAllowed).toBe(false);
+    expect(userListEvent.defaultPrevented).toBe(true);
+    expect(onNavigate).toHaveBeenCalledWith('/account/users');
+  });
+
+  it('shows product and goods centers according to their independent permissions', () => {
+    const { rerender } = render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={['product.view']}
+        user={{ name: '蔡燕', role: '产品经理' }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: '产品中心' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '商品中心' })).not.toBeInTheDocument();
+
+    rerender(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={['salesUnit.view']}
+        user={{ name: '供应链', role: '供应链经理' }}
+      />
+    );
+
+    expect(screen.queryByRole('link', { name: '产品中心' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '商品中心' })).toBeInTheDocument();
+  });
+
+  it('exposes keyboard resizing for the expanded sidebar', () => {
+    const onResize = vi.fn();
+    const props = {
+      centers: reservedCenters,
+      permissions: adminPermissions,
+      user: { name: '王钧宇', role: '系统管理员' },
+      width: 220,
+      minWidth: 184,
+      maxWidth: 304,
+      onResize
+    } satisfies SidebarProps & {
+      width: number;
+      minWidth: number;
+      maxWidth: number;
+      onResize: (width: number) => void;
+    };
+
+    render(<Sidebar {...props} />);
+
+    const resizer = screen.getByRole('separator', { name: '调整侧边栏宽度' });
+    fireEvent.keyDown(resizer, { key: 'ArrowLeft' });
+    expect(onResize).toHaveBeenLastCalledWith(208);
+
+    fireEvent.keyDown(resizer, { key: 'Home' });
+    expect(onResize).toHaveBeenLastCalledWith(184);
+  });
+
+  it('keeps the brand fixed while the navigation owns transient scrollbar state', () => {
+    vi.useFakeTimers();
+
+    const { container } = render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员' }}
+      />
+    );
+
+    const brand = container.querySelector('.ds-sidebar__brand');
+    const nav = container.querySelector('.ds-nav');
+    const account = container.querySelector('.ds-sidebar__account');
+    expect(brand).toBeInTheDocument();
+    expect(nav).toBeInTheDocument();
+    expect(account).toBeInTheDocument();
+    expect(brand?.nextElementSibling).toBe(nav);
+    expect(nav?.nextElementSibling).toBe(account);
+    expect(nav).not.toHaveClass('ds-nav--scrolling');
+
+    fireEvent.scroll(nav as HTMLElement);
+    expect(nav).toHaveClass('ds-nav--scrolling');
+
+    act(() => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(nav).not.toHaveClass('ds-nav--scrolling');
+    vi.useRealTimers();
+  });
+});

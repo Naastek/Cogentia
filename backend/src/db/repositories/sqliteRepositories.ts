@@ -1,0 +1,2027 @@
+import { randomUUID } from 'node:crypto';
+import { hashPassword, verifyPassword } from '../../auth/password.js';
+import type { ProductRecord, RoleRecord, VersionRecord } from '../../data/seed.js';
+import type { StagingDatabase } from '../connection.js';
+import type { AuthenticatedUser, PlatformShopRecord, ProductCatalogKind, ProductCatalogOption, ProductListRecord, RepositoryBundle, UserWithPassword } from '../types.js';
+
+type JsonRow = { data_json: string };
+type UserAuthRow = {
+  id: string;
+  email: string;
+  name: string;
+  role_id: string;
+  status: string;
+  password_hash: string | null;
+  role_label: string;
+  permissions_json: string;
+  data_json: string;
+};
+
+function parseJson<T>(row: JsonRow | undefined) {
+  return row ? (JSON.parse(row.data_json) as T) : undefined;
+}
+
+function listJson<T>(rows: JsonRow[]) {
+  return rows.map((row) => JSON.parse(row.data_json) as T);
+}
+
+function json(value: unknown) {
+  return JSON.stringify(value);
+}
+
+function text(value: unknown, fallback = '') {
+  return typeof value === 'string' && value.trim() ? value.trim() : fallback;
+}
+
+function optionalNumberValue(value: unknown) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+function optionalNonNegativeNumberValue(value: unknown) {
+  const parsed = optionalNumberValue(value);
+  if (parsed !== undefined && parsed < 0) {
+    throw new Error('INVALID_NUMERIC_VALUE');
+  }
+  return parsed;
+}
+
+function snapshotNumberValue(snapshot: Record<string, unknown> | undefined, key: string) {
+  const value = snapshot?.[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function assignSnapshotNumber(snapshot: Record<string, unknown>, key: string, value: number | undefined) {
+  if (value !== undefined) {
+    snapshot[key] = value;
+  }
+}
+
+function roundFinalCost(value: number | undefined) {
+  return value === undefined ? undefined : Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function plainRecord(value: unknown) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+function stringRecord(value: unknown, allowedKeys: readonly string[]) {
+  const record = plainRecord(value);
+  if (!record) {
+    return undefined;
+  }
+  const sanitized: Record<string, string> = {};
+  const allowed = new Set(allowedKeys);
+  for (const [key, rawValue] of Object.entries(record)) {
+    if (allowed.has(key) && typeof rawValue === 'string' && rawValue.trim()) {
+      sanitized[key] = rawValue.trim();
+    }
+  }
+  return Object.keys(sanitized).length > 0 ? sanitized : undefined;
+}
+
+function firstNumberValue(...values: Array<number | undefined>) {
+  return values.find((value) => value !== undefined);
+}
+
+function latestVersionRow(db: StagingDatabase, table: 'product_cost_versions' | 'product_price_versions', productId: string) {
+  return parseJson<VersionRecord>(
+    db.database
+      .prepare(`SELECT data_json FROM ${table} WHERE product_id = ? ORDER BY effective_from DESC, version_no DESC LIMIT 1`)
+      .get(productId) as JsonRow | undefined
+  );
+}
+
+function slug(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_\u4e00-\u9fa5]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+const pinyinInitialBoundaries = [
+  ['A', '阿'],
+  ['B', '芭'],
+  ['C', '嚓'],
+  ['D', '咑'],
+  ['E', '妸'],
+  ['F', '发'],
+  ['G', '旮'],
+  ['H', '哈'],
+  ['J', '击'],
+  ['K', '喀'],
+  ['L', '垃'],
+  ['M', '妈'],
+  ['N', '拿'],
+  ['O', '噢'],
+  ['P', '啪'],
+  ['Q', '七'],
+  ['R', '然'],
+  ['S', '撒'],
+  ['T', '他'],
+  ['W', '挖'],
+  ['X', '昔'],
+  ['Y', '压'],
+  ['Z', '匝']
+] as const;
+
+const pinyinCollator = new Intl.Collator('zh-CN-u-co-pinyin');
+
+function characterInitial(character: string) {
+  if (/^[a-z0-9]$/i.test(character)) {
+    return character.toUpperCase();
+  }
+  if (!/[\u3400-\u9fff]/.test(character)) {
+    return '';
+  }
+  let initial = 'Z';
+  for (const [letter, boundary] of pinyinInitialBoundaries) {
+    if (pinyinCollator.compare(character, boundary) >= 0) {
+      initial = letter;
+    } else {
+      break;
+    }
+  }
+  return initial;
+}
+
+function productNameInitialCode(value: string) {
+  return Array.from(value).map(characterInitial).join('').replace(/[^A-Z0-9]/g, '');
+}
+
+const defaultRoleCodes: Record<string, string> = {
+  product_manager: 'PM',
+  产品经理: 'PM',
+  ecommerce_manager: 'ECM',
+  电商经理: 'ECM',
+  sales: 'SALES',
+  销售: 'SALES',
+  sales_assistant: 'SA',
+  销售助理: 'SA',
+  marketing_manager: 'MKT',
+  市场经理: 'MKT',
+  supply_chain: 'SCM',
+  供应链经理: 'SCM',
+  system_admin: 'ADMIN',
+  系统管理员: 'ADMIN',
+  零售总监: 'ADMIN',
+  supervisor: 'SUP',
+  Supervisor: 'SUP',
+  finance: 'FIN',
+  财务: 'FIN'
+};
+
+function normalizeRoleCode(value: unknown, fallback = 'ROLE') {
+  const code = text(value)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '');
+  return code || fallback;
+}
+
+function defaultRoleCode(label: string, roleId = '') {
+  return normalizeRoleCode(defaultRoleCodes[label] ?? defaultRoleCodes[roleId] ?? roleId, 'ROLE');
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function audit(db: StagingDatabase, operator: string, action: string, target: string, payload: Record<string, unknown>) {
+  db.database
+    .prepare(
+      `INSERT INTO audit_logs (id, at, operator, action, target, data_json)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .run(`AUDIT-${randomUUID()}`, nowIso(), operator, action, target, json(payload));
+}
+
+function toUser(row: UserAuthRow | undefined): UserWithPassword | undefined {
+  if (!row) {
+    return undefined;
+  }
+
+  const data = JSON.parse(row.data_json) as Record<string, unknown>;
+  const loginAccount = text(data.loginAccount ?? row.email, row.email);
+  const email = typeof data.legacyEmail === 'string' ? data.legacyEmail : typeof data.email === 'string' && data.email.includes('@') ? data.email : undefined;
+
+  return {
+    id: row.id,
+    loginAccount,
+    email,
+    name: row.name,
+    roleId: row.role_id,
+    roleLabel: row.role_label,
+    status: row.status,
+    permissions: JSON.parse(row.permissions_json) as string[],
+    tokenVersion: typeof data.tokenVersion === 'number' ? data.tokenVersion : 0,
+    passwordSet: Boolean(row.password_hash),
+    passwordResetRequired: data.passwordResetRequired === true,
+    passwordHash: row.password_hash
+  };
+}
+
+function withoutPassword(user: UserWithPassword | undefined): AuthenticatedUser | undefined {
+  if (!user) {
+    return undefined;
+  }
+
+  return {
+    id: user.id,
+    loginAccount: user.loginAccount,
+    email: user.email,
+    name: user.name,
+    roleId: user.roleId,
+    roleLabel: user.roleLabel,
+    status: user.status,
+    permissions: user.permissions,
+    tokenVersion: user.tokenVersion,
+    passwordSet: user.passwordSet,
+    passwordResetRequired: user.passwordResetRequired
+  };
+}
+
+export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle {
+  const archivedStatus = '已归档';
+  const userSelect = `SELECT
+    users.id,
+    users.email,
+    users.name,
+    users.role_id,
+    users.status,
+    users.password_hash,
+    roles.label AS role_label,
+    roles.permissions_json,
+    users.data_json
+  FROM users
+  JOIN roles ON roles.id = users.role_id`;
+
+  function listRoleRows() {
+    return listJson<Array<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string }>[number]>(
+      db.database.prepare('SELECT data_json FROM roles ORDER BY label').all() as JsonRow[]
+    ).map((role) => ({
+      ...role,
+      code: normalizeRoleCode(role.code, defaultRoleCode(role.label, role.id)),
+      role: role.role ?? role.label,
+      sensitiveProfit: role.sensitiveProfit ?? role.permissions.includes('profit.field.view'),
+      status: role.status ?? '启用'
+    }));
+  }
+
+  function ownerOptionsByRole(roleLabel: string) {
+    return (db.database.prepare(`${userSelect} WHERE users.status = '启用' AND roles.label = ? ORDER BY users.id`).all(roleLabel) as UserAuthRow[]).map((row) => ({
+      id: row.id,
+      name: row.name,
+      role: row.role_label,
+      label: `${row.id} / ${row.name}`,
+      status: row.status
+    }));
+  }
+
+  function ownerLabelByRole(roleLabel: string, requestedOwner: unknown, fallback = '') {
+    const owners = ownerOptionsByRole(roleLabel);
+    const requested = text(requestedOwner);
+    const matched = owners.find((owner) => {
+      return owner.label === requested || owner.id === requested;
+    });
+    return matched?.label ?? (requested || owners[0]?.label || fallback);
+  }
+
+  function normalizeProductRecord(product: ProductRecord) {
+    return {
+      ...product,
+      productOwner: ownerLabelByRole('产品经理', product.productOwner, product.productOwner)
+    };
+  }
+
+  function productReferenceCounts(productId: string) {
+    const count = (sql: string) => (db.database.prepare(sql).get(productId, productId) as { count: number } | undefined)?.count ?? 0;
+    const singleCount = (sql: string) => (db.database.prepare(sql).get(productId) as { count: number } | undefined)?.count ?? 0;
+    return {
+      costVersions: singleCount('SELECT COUNT(*) AS count FROM product_cost_versions WHERE product_id = ?'),
+      priceVersions: singleCount('SELECT COUNT(*) AS count FROM product_price_versions WHERE product_id = ?'),
+      salesUnits: singleCount('SELECT COUNT(*) AS count FROM sales_units WHERE product_id = ?'),
+      salesUnitComponents: singleCount('SELECT COUNT(*) AS count FROM sales_unit_components WHERE product_id = ?'),
+      productRelations: count('SELECT COUNT(*) AS count FROM product_relations WHERE product_id = ? OR related_product_id = ?')
+    };
+  }
+
+  function productHasReferences(productId: string) {
+    const counts = productReferenceCounts(productId);
+    return Object.values(counts).some((count) => count > 0);
+  }
+
+  function productListRecord(product: ProductRecord): ProductListRecord {
+    const hasReferences = productHasReferences(product.productId);
+    const listRecord: ProductListRecord & Record<string, unknown> = {
+      ...normalizeProductRecord(product),
+      hasReferences,
+      canHardDelete: product.status === archivedStatus && !hasReferences
+    };
+    delete listRecord.isCostRequired;
+    delete listRecord.maintenanceStatus;
+    return listRecord as ProductListRecord;
+  }
+
+  function normalizeSalesUnitRecord(row: Record<string, unknown>) {
+    return {
+      ...row,
+      owner: ownerLabelByRole('电商经理', row.owner, ''),
+      canHardDelete: row.status === archivedStatus
+    };
+  }
+
+  function listPlatformShopRows() {
+    return listJson<PlatformShopRecord>(
+      db.database.prepare('SELECT data_json FROM platform_shops ORDER BY channel, shop').all() as JsonRow[]
+    );
+  }
+
+  function normalizeShopCode(value: unknown, fallback = '') {
+    return text(value, fallback)
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+
+  function platformShopPayload(input: Record<string, unknown>, previous?: PlatformShopRecord): PlatformShopRecord {
+    const platform = text(input.platform, previous?.platform ?? text(input.channelLabel, '手工渠道'));
+    const shop = text(input.shop, previous?.shop ?? '未填写店铺');
+    const shopCode = normalizeShopCode(input.shopCode ?? input.id, previous?.shopCode ?? previous?.id ?? `SHOP-${slug(`${platform}-${shop}`).toUpperCase()}`);
+    return {
+      id: shopCode,
+      shopCode,
+      channel: text(input.channel, previous?.channel ?? 'manual'),
+      platform,
+      shop,
+      owner: ownerLabelByRole('电商经理', input.owner, previous?.owner ?? ''),
+      skuMappings: optionalNumberValue(input.skuMappings) ?? previous?.skuMappings ?? 0,
+      frontStoreUrl: text(input.frontStoreUrl, previous?.frontStoreUrl ?? ''),
+      importTemplate: text(input.importTemplate, previous?.importTemplate ?? `${platform}订单模板`),
+      salesReportScope: text(input.salesReportScope, previous?.salesReportScope ?? `${platform}销售报表`),
+      settlementEntity: text(input.settlementEntity, previous?.settlementEntity ?? platform),
+      status: text(input.status, previous?.status ?? '启用')
+    };
+  }
+
+  function findPlatformShop(input: { shopCode?: unknown; shop?: unknown; channel?: unknown }) {
+    const requestedCode = normalizeShopCode(input.shopCode);
+    const requestedShop = text(input.shop);
+    const requestedChannel = text(input.channel);
+    return listPlatformShopRows().find((shop) => {
+      if (requestedCode && shop.shopCode === requestedCode) {
+        return true;
+      }
+      return Boolean(requestedShop && requestedChannel && shop.shop === requestedShop && shop.channel === requestedChannel);
+    });
+  }
+
+  function cascadePlatformShopUpdate(previous: PlatformShopRecord, next: PlatformShopRecord) {
+    const updateJsonTable = (tableName: 'channel_quotes' | 'quote_history') => {
+      const rows = listJson<Record<string, unknown>>(
+        db.database.prepare(`SELECT data_json FROM ${tableName}`).all() as JsonRow[]
+      );
+      const update =
+        tableName === 'channel_quotes'
+          ? db.database.prepare(
+              `UPDATE channel_quotes
+               SET channel = ?, channel_label = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+               WHERE id = ?`
+            )
+          : db.database.prepare('UPDATE quote_history SET status = ?, data_json = ? WHERE id = ?');
+      let changed = 0;
+      rows.forEach((row) => {
+        const matchesByCode = String(row.shopCode ?? '') === previous.shopCode;
+        const matchesByLegacyName = !row.shopCode && row.shop === previous.shop && row.channel === previous.channel;
+        if (!matchesByCode && !matchesByLegacyName) {
+          return;
+        }
+        const nextRow: Record<string, unknown> = {
+          ...row,
+          shopCode: next.shopCode,
+          channel: next.channel,
+          channelLabel: next.platform,
+          shop: next.shop
+        };
+        if (tableName === 'channel_quotes') {
+          update.run(next.channel, next.platform, String(nextRow.status ?? ''), json(nextRow), String(row.id));
+        } else {
+          update.run(String(nextRow.status ?? ''), json(nextRow), String(row.id));
+        }
+        changed += 1;
+      });
+      return changed;
+    };
+
+    return {
+      channelQuotes: updateJsonTable('channel_quotes'),
+      quoteHistory: updateJsonTable('quote_history')
+    };
+  }
+
+  function catalogOptionsByKind(kind: ProductCatalogKind) {
+    return listJson<ProductCatalogOption>(
+      db.database.prepare('SELECT data_json FROM product_catalog_options WHERE kind = ? ORDER BY name').all(kind) as JsonRow[]
+    );
+  }
+
+  function codeFromNameInitials(value: string, fallback: string) {
+    const initials = productNameInitialCode(value.trim());
+    return initials || fallback;
+  }
+
+  function catalogCode(kind: ProductCatalogKind, name: string, fallback = 'NEW') {
+    const normalizedName = name.trim();
+    const matched = catalogOptionsByKind(kind).find(
+      (option) => option.name === normalizedName || option.code.toUpperCase() === normalizedName.toUpperCase()
+    );
+    return text(matched?.code, fallback).toUpperCase();
+  }
+
+  function productCodePrefix(product: Pick<ProductRecord, 'brandName' | 'category' | 'productName' | 'specification'> & { productCodeSegment?: string }) {
+    const brandCode = catalogCode('brands', text(product.brandName, '未填写品牌'), 'BR');
+    const categoryCode = catalogCode('categories', text(product.category, '未分类'), 'CAT');
+    const segmentSource = text(product.productName, text(product.productCodeSegment, '产品'));
+    const segmentName = text(product.productCodeSegment, segmentSource);
+    const segmentCode = catalogCode('productCodeSegments', segmentName, codeFromNameInitials(segmentSource, 'PROD'));
+    const specification = text(product.specification, '未填写');
+    const specificationCode = catalogCode('specifications', specification, codeFromNameInitials(specification, 'SPEC'));
+    return [brandCode, categoryCode, segmentCode, specificationCode].filter(Boolean).join('-');
+  }
+
+  function nextProductCode(prefix: string, excludeProductId?: string) {
+    const rows = db.database.prepare('SELECT product_id, product_code FROM products WHERE product_code LIKE ?').all(`${prefix}-%`) as Array<{
+      product_id: string;
+      product_code: string;
+    }>;
+    const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const nextSequence = rows.reduce((max, row) => {
+      if (excludeProductId && row.product_id === excludeProductId) {
+        return max;
+      }
+      const match = row.product_code.match(new RegExp(`^${escapedPrefix}-(\\d+)$`));
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 0);
+    return `${prefix}-${String(nextSequence + 1).padStart(3, '0')}`;
+  }
+
+  function findRoleByIdOrLabel(value: string) {
+    return listRoleRows().find((role) => role.id === value || role.label === value || role.role === value);
+  }
+
+  function rolePayload(input: Record<string, unknown>, previous?: RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string }) {
+    const label = text(input.role ?? input.label, previous?.label ?? '新角色');
+    const id = text(input.id, previous?.id ?? `role_${slug(label) || randomUUID().slice(0, 8)}`);
+    const code = normalizeRoleCode(input.code, previous?.code ?? defaultRoleCode(label, id));
+    const sensitiveProfit =
+      typeof input.sensitiveProfit === 'boolean'
+        ? input.sensitiveProfit
+        : typeof input.sensitiveProfit === 'string'
+          ? input.sensitiveProfit === 'true'
+          : previous?.sensitiveProfit ?? false;
+    const permissions = Array.isArray(input.permissions)
+      ? input.permissions.map(String)
+      : Array.from(
+          new Set([
+            ...(previous?.permissions ?? ['dashboard.view']),
+            ...(sensitiveProfit ? ['profit.field.view'] : [])
+          ])
+        ).filter((permission) => sensitiveProfit || permission !== 'profit.field.view');
+    return {
+      id,
+      label,
+      code,
+      role: label,
+      name: text(input.name, previous?.name ?? label),
+      permissions,
+      sensitiveProfit,
+      status: text(input.status, previous?.status ?? '启用')
+    };
+  }
+
+  function nextUserIdForRole(role?: RoleRecord & { code?: string }) {
+    const roleCode = normalizeRoleCode(role?.code, defaultRoleCode(role?.label ?? '', role?.id ?? ''));
+    const prefix = `U-${roleCode}-`;
+    const rows = db.database.prepare('SELECT id FROM users WHERE id LIKE ?').all(`${prefix}%`) as Array<{ id: string }>;
+    const nextNumber =
+      rows.reduce((max, row) => {
+        const match = row.id.match(new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)$`));
+        return match ? Math.max(max, Number(match[1])) : max;
+      }, 0) + 1;
+    return `${prefix}${String(nextNumber).padStart(2, '0')}`;
+  }
+
+  function userPayload(input: Record<string, unknown>, previous?: Record<string, unknown>) {
+    const role = findRoleByIdOrLabel(text(input.role ?? input.roleId, String(previous?.roleId ?? 'system_admin'))) ?? listRoleRows()[0];
+    const id = text(input.id, String(previous?.id ?? nextUserIdForRole(role)));
+    const name = text(input.name, String(previous?.name ?? role?.name ?? '新成员'));
+    const previousLoginAccount =
+      typeof previous?.loginAccount === 'string'
+        ? previous.loginAccount
+        : typeof previous?.email === 'string'
+          ? previous.email
+          : '';
+    const loginAccount = text(input.loginAccount ?? input.email, previousLoginAccount);
+    const hasInitialPassword = text(input.initialPassword).length > 0;
+    const previousTokenVersion = typeof previous?.tokenVersion === 'number' ? previous.tokenVersion : 0;
+    const passwordResetRequired = hasInitialPassword ? true : previous?.passwordResetRequired === true;
+    return {
+      id,
+      loginAccount,
+      email: loginAccount,
+      legacyEmail: typeof previous?.legacyEmail === 'string' ? previous.legacyEmail : undefined,
+      name,
+      roleId: role?.id ?? 'system_admin',
+      role: role?.label ?? role?.role ?? '系统管理员',
+      roleLabel: role?.label ?? role?.role ?? '系统管理员',
+      roleCode: normalizeRoleCode(role?.code, defaultRoleCode(role?.label ?? '', role?.id ?? '')),
+      status: text(input.status, String(previous?.status ?? '启用')),
+      tokenVersion: previous ? previousTokenVersion + (hasInitialPassword ? 1 : 0) : 0,
+      passwordResetRequired
+    };
+  }
+
+  function productCatalogField(kind: ProductCatalogKind): keyof Pick<ProductRecord, 'brandName' | 'category' | 'productCodeSegment' | 'specification' | 'lifecycleStage'> {
+    if (kind === 'brands') {
+      return 'brandName';
+    }
+    if (kind === 'categories') {
+      return 'category';
+    }
+    if (kind === 'productCodeSegments') {
+      return 'productCodeSegment';
+    }
+    if (kind === 'lifecycleStages') {
+      return 'lifecycleStage';
+    }
+    return 'specification';
+  }
+
+  function syncProductsForCatalogOptionUpdate(kind: ProductCatalogKind, previous: ProductCatalogOption, next: ProductCatalogOption) {
+    const field = productCatalogField(kind);
+    const products = listJson<ProductRecord>(db.database.prepare('SELECT data_json FROM products ORDER BY product_code').all() as JsonRow[]);
+    let updatedCount = 0;
+
+    for (const product of products) {
+      const currentValue = text(product[field]);
+      if (currentValue !== previous.name && currentValue.toUpperCase() !== previous.code.toUpperCase()) {
+        continue;
+      }
+
+      const nextProduct = {
+        ...product,
+        [field]: next.name
+      };
+      if (kind === 'lifecycleStages') {
+        db.database
+          .prepare(
+            `UPDATE products
+             SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE product_id = ?`
+          )
+          .run(nextProduct.status, json(nextProduct), nextProduct.productId);
+        updatedCount += 1;
+        continue;
+      }
+      const nextPrefix = productCodePrefix({
+        productName: nextProduct.productName,
+        brandName: nextProduct.brandName,
+        category: nextProduct.category,
+        productCodeSegment: nextProduct.productCodeSegment ?? nextProduct.productName,
+        specification: nextProduct.specification
+      });
+      const productCode =
+        nextProduct.productCode.startsWith(`${nextPrefix}-`)
+          ? nextProduct.productCode
+          : nextProductCodeForCatalogSync(nextPrefix, nextProduct.productId);
+      const syncedProduct = {
+        ...nextProduct,
+        productCode
+      };
+
+      db.database
+        .prepare(
+          `UPDATE products
+           SET product_code = ?, product_name = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+           WHERE product_id = ?`
+        )
+        .run(syncedProduct.productCode, syncedProduct.productName, syncedProduct.status, json(syncedProduct), syncedProduct.productId);
+      updatedCount += 1;
+    }
+
+    return updatedCount;
+  }
+
+  function nextProductCodeForCatalogSync(prefix: string, productId: string) {
+    return nextProductCode(prefix, productId);
+  }
+
+  function relationKey(productId: string, relatedProductId: string) {
+    return [productId, relatedProductId].sort().join('__');
+  }
+
+  function productById(productId: string) {
+    return parseJson<ProductRecord>(
+      db.database.prepare('SELECT data_json FROM products WHERE product_id = ?').get(productId) as JsonRow | undefined
+    );
+  }
+
+  function listProductRelations(productId: string) {
+    const rows = db.database
+      .prepare(
+        `SELECT id, product_id, related_product_id
+         FROM product_relations
+         WHERE product_id = ? OR related_product_id = ?
+         ORDER BY created_at, id`
+      )
+      .all(productId, productId) as Array<{ id: string; product_id: string; related_product_id: string }>;
+    return rows
+      .map((row) => {
+        const relatedProductId = row.product_id === productId ? row.related_product_id : row.product_id;
+        const related = productById(relatedProductId);
+        if (!related) {
+          return null;
+        }
+        return {
+          relationId: row.id,
+          productId,
+          relatedProductId,
+          relatedProductCode: related.productCode,
+          relatedProductName: related.productName,
+          relatedSpecification: related.specification
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => Boolean(row));
+  }
+
+  function profitNumber(value: unknown): number {
+    const num = typeof value === 'number' ? value : Number(value);
+    return Number.isFinite(num) ? num : 0;
+  }
+
+  function round2(value: number): number {
+    return Math.round((value + Number.EPSILON) * 100) / 100;
+  }
+
+  function profitRatio(numerator: number, denominator: number): number {
+    return denominator > 0 ? round2(numerator / denominator) : 0;
+  }
+
+  type ExpenseBucketKey = 'platformCommission' | 'influencerCommission' | 'adSpend' | 'salesCommission' | 'otherChannelExpenses';
+
+  // 费用台账分类 -> 渠道贡献费用桶（与 addExpenseLedger 的归一化分类保持一致）
+  const expenseBucketByCategory: Record<string, ExpenseBucketKey> = {
+    平台服务费: 'platformCommission',
+    达人合作费用: 'influencerCommission',
+    投放费用: 'adSpend',
+    销售提成: 'salesCommission',
+    其他费用: 'otherChannelExpenses'
+  };
+
+  // 销售单元编码 -> 产品单位成本/履约成本（取最新生效成本版本快照；缺失则按 0 处理）
+  function unitCostForSalesUnit(salesUnitCode: string): { productCost: number; expressCost: number } {
+    if (!salesUnitCode) {
+      return { productCost: 0, expressCost: 0 };
+    }
+    const unitRow = parseJson<{ productId?: string }>(
+      db.database.prepare('SELECT data_json FROM sales_units WHERE sales_unit_code = ? ORDER BY id LIMIT 1').get(salesUnitCode) as
+        | JsonRow
+        | undefined
+    );
+    const productId = text(unitRow?.productId);
+    if (!productId) {
+      return { productCost: 0, expressCost: 0 };
+    }
+    const costVersion = latestVersionRow(db, 'product_cost_versions', productId);
+    const snapshot = (costVersion?.snapshot ?? {}) as Record<string, unknown>;
+    const productCost = profitNumber(snapshot.onlineCost ?? snapshot.offlineCost ?? snapshot.factoryCost);
+    const expressCost = profitNumber(snapshot.expressCost);
+    return { productCost, expressCost };
+  }
+
+  // 利润看板聚合：从真实写入（渠道报价 + 费用台账 + 成本版本）按需在读取时派生，
+  // 不依赖任何 profit_dashboard 快照。脱敏由 app.ts 的 sanitizeProfitRecord 负责。
+  function buildProfitDashboard() {
+    const quotes = listJson<Record<string, unknown>>(db.database.prepare('SELECT data_json FROM channel_quotes').all() as JsonRow[]);
+    const activeQuotes = quotes.filter((quote) => text(quote.quoteStatus, 'active') === 'active');
+    const expenses = listJson<Record<string, unknown>>(
+      db.database.prepare('SELECT data_json FROM profit_expense_ledger ORDER BY expense_date, id').all() as JsonRow[]
+    );
+
+    if (activeQuotes.length === 0 && expenses.length === 0) {
+      return {
+        summary: {} as Record<string, unknown>,
+        channelContribution: [] as Array<Record<string, unknown>>,
+        influencers: [] as Array<Record<string, unknown>>,
+        salesUnits: [] as Array<Record<string, unknown>>
+      };
+    }
+
+    type ChannelAgg = {
+      channel: string;
+      channelLabel: string;
+      shop: string;
+      settlementMonth: string;
+      owner: string;
+      netSales: number;
+      productCost: number;
+      expressCost: number;
+      platformCommission: number;
+      influencerCommission: number;
+      adSpend: number;
+      salesCommission: number;
+      otherChannelExpenses: number;
+    };
+    const channelAggs = new Map<string, ChannelAgg>();
+    const ensureChannel = (channel: string, label?: string): ChannelAgg => {
+      let agg = channelAggs.get(channel);
+      if (!agg) {
+        agg = {
+          channel,
+          channelLabel: label ?? channel,
+          shop: '',
+          settlementMonth: '',
+          owner: '',
+          netSales: 0,
+          productCost: 0,
+          expressCost: 0,
+          platformCommission: 0,
+          influencerCommission: 0,
+          adSpend: 0,
+          salesCommission: 0,
+          otherChannelExpenses: 0
+        };
+        channelAggs.set(channel, agg);
+      }
+      if (label && (!agg.channelLabel || agg.channelLabel === channel)) {
+        agg.channelLabel = label;
+      }
+      return agg;
+    };
+
+    type SalesUnitAgg = {
+      salesUnitCode: string;
+      salesUnitName: string;
+      owner: string;
+      status: string;
+      quantity: number;
+      netSales: number;
+      productCost: number;
+      expressCost: number;
+    };
+    const salesUnitAggs = new Map<string, SalesUnitAgg>();
+
+    for (const quote of activeQuotes) {
+      const channel = text(quote.channel, 'manual');
+      const channelLabel = text(quote.channelLabel, channel);
+      const agg = ensureChannel(channel, channelLabel);
+      const netSales = profitNumber(quote.quotePrice);
+      const salesUnitCode = text(quote.salesUnitCode);
+      const { productCost, expressCost } = unitCostForSalesUnit(salesUnitCode);
+      agg.netSales += netSales;
+      agg.productCost += productCost;
+      agg.expressCost += expressCost;
+      if (!agg.shop) {
+        agg.shop = text(quote.shop);
+      }
+      if (!agg.settlementMonth) {
+        agg.settlementMonth = text(quote.settlementMonth);
+      }
+      if (!agg.owner) {
+        agg.owner = text(quote.ownerUser);
+      }
+
+      const unitKey = salesUnitCode || text(quote.salesUnitName, text(quote.id, 'UNKNOWN'));
+      let unitAgg = salesUnitAggs.get(unitKey);
+      if (!unitAgg) {
+        unitAgg = {
+          salesUnitCode: salesUnitCode || unitKey,
+          salesUnitName: text(quote.salesUnitName, salesUnitCode || unitKey),
+          owner: text(quote.ownerUser),
+          status: '已核算',
+          quantity: 0,
+          netSales: 0,
+          productCost: 0,
+          expressCost: 0
+        };
+        salesUnitAggs.set(unitKey, unitAgg);
+      }
+      unitAgg.quantity += 1;
+      unitAgg.netSales += netSales;
+      unitAgg.productCost += productCost;
+      unitAgg.expressCost += expressCost;
+    }
+
+    type InfluencerAgg = { influencer: string; channel: string; campaign: string; influencerCommission: number };
+    const influencerAggs = new Map<string, InfluencerAgg>();
+    let totalExpense = 0;
+    let expenseMonth = '';
+    for (const expense of expenses) {
+      const amount = profitNumber(expense.amount);
+      totalExpense += amount;
+      const channel = text(expense.channel, '未归属');
+      const agg = ensureChannel(channel);
+      const category = text(expense.category, '其他费用');
+      const bucket = expenseBucketByCategory[category] ?? 'otherChannelExpenses';
+      agg[bucket] += amount;
+      if (!agg.settlementMonth) {
+        agg.settlementMonth = text(expense.settlementMonth);
+      }
+      if (!expenseMonth) {
+        expenseMonth = text(expense.settlementMonth);
+      }
+      if (category === '达人合作费用') {
+        const influencer = text(expense.source, '未命名达人');
+        const key = `${channel}__${influencer}`;
+        let inf = influencerAggs.get(key);
+        if (!inf) {
+          inf = { influencer, channel, campaign: text(expense.source, influencer), influencerCommission: 0 };
+          influencerAggs.set(key, inf);
+        }
+        inf.influencerCommission += amount;
+      }
+    }
+
+    const channelContribution = Array.from(channelAggs.values())
+      .map((agg) => {
+        const productGrossProfit = round2(agg.netSales - agg.productCost);
+        const fulfillmentProfit = round2(productGrossProfit - agg.expressCost);
+        const totalChannelExpense =
+          agg.platformCommission + agg.influencerCommission + agg.adSpend + agg.salesCommission + agg.otherChannelExpenses;
+        const channelContributionProfit = round2(fulfillmentProfit - totalChannelExpense);
+        return {
+          id: `CC-${agg.channel}`,
+          channel: agg.channel,
+          channelLabel: agg.channelLabel,
+          shop: agg.shop || '多店铺',
+          settlementMonth: agg.settlementMonth,
+          netSales: round2(agg.netSales),
+          productGrossProfit,
+          expressCost: round2(agg.expressCost),
+          fulfillmentProfit,
+          platformCommission: round2(agg.platformCommission),
+          influencerCommission: round2(agg.influencerCommission),
+          adSpend: round2(agg.adSpend),
+          salesCommission: round2(agg.salesCommission),
+          otherChannelExpenses: round2(agg.otherChannelExpenses),
+          channelContributionProfit,
+          contributionMargin: profitRatio(channelContributionProfit, agg.netSales),
+          status: '已核算',
+          owner: agg.owner || '未指派'
+        };
+      })
+      .sort((left, right) => left.channel.localeCompare(right.channel));
+
+    const influencers = Array.from(influencerAggs.values())
+      .map((inf, index) => {
+        const channelAgg = channelAggs.get(inf.channel);
+        const channelInfluencerCommission = channelAgg?.influencerCommission ?? inf.influencerCommission;
+        const share = channelInfluencerCommission > 0 ? inf.influencerCommission / channelInfluencerCommission : 0;
+        const netSales = round2((channelAgg?.netSales ?? 0) * share);
+        const adSpend = round2((channelAgg?.adSpend ?? 0) * share);
+        const contributionProfit = round2(netSales - inf.influencerCommission - adSpend);
+        return {
+          id: `INF-${index + 1}`,
+          influencer: inf.influencer,
+          channel: inf.channel,
+          campaign: inf.campaign,
+          netSales,
+          influencerCommission: round2(inf.influencerCommission),
+          adSpend,
+          contributionProfit,
+          contributionMargin: profitRatio(contributionProfit, netSales),
+          status: '已核算'
+        };
+      })
+      .sort((left, right) => left.influencer.localeCompare(right.influencer));
+
+    const salesUnits = Array.from(salesUnitAggs.values())
+      .map((unit) => {
+        const productGrossProfit = round2(unit.netSales - unit.productCost);
+        const fulfillmentProfit = round2(productGrossProfit - unit.expressCost);
+        const contributionProfit = fulfillmentProfit;
+        return {
+          id: `SUP-${unit.salesUnitCode}`,
+          salesUnitCode: unit.salesUnitCode,
+          salesUnitName: unit.salesUnitName,
+          quantity: unit.quantity,
+          netSales: round2(unit.netSales),
+          productGrossProfit,
+          fulfillmentProfit,
+          contributionProfit,
+          contributionMargin: profitRatio(contributionProfit, unit.netSales),
+          status: unit.status,
+          owner: unit.owner
+        };
+      })
+      .sort((left, right) => left.salesUnitCode.localeCompare(right.salesUnitCode));
+
+    const totalNetSales = round2(Array.from(channelAggs.values()).reduce((sum, agg) => sum + agg.netSales, 0));
+    const totalProductCost = Array.from(channelAggs.values()).reduce((sum, agg) => sum + agg.productCost, 0);
+    const totalExpressCost = Array.from(channelAggs.values()).reduce((sum, agg) => sum + agg.expressCost, 0);
+    const productGrossProfit = round2(totalNetSales - totalProductCost);
+    const fulfillmentProfit = round2(productGrossProfit - totalExpressCost);
+    const channelContributionProfit = round2(fulfillmentProfit - totalExpense);
+    const refunds = 0;
+    const salesAmount = round2(totalNetSales + refunds);
+    const settlementMonth =
+      Array.from(channelAggs.values()).find((agg) => agg.settlementMonth)?.settlementMonth || expenseMonth || '';
+    const summary = {
+      settlementMonth,
+      salesAmount,
+      refunds,
+      netSales: totalNetSales,
+      productGrossProfit,
+      fulfillmentProfit,
+      channelContributionProfit,
+      contributionMargin: profitRatio(channelContributionProfit, totalNetSales),
+      totalExpense: round2(totalExpense),
+      expenseRatio: profitRatio(totalExpense, totalNetSales),
+      refundRatio: profitRatio(refunds, salesAmount)
+    } as Record<string, unknown>;
+
+    return { summary, channelContribution, influencers, salesUnits };
+  }
+
+  return {
+    products: {
+      listProducts() {
+        return listJson<ProductRecord>(
+          db.database.prepare('SELECT data_json FROM products ORDER BY product_code').all() as JsonRow[]
+        ).map(productListRecord);
+      },
+      findProduct(productId: string) {
+        const product = parseJson<ProductRecord>(
+          db.database.prepare('SELECT data_json FROM products WHERE product_id = ?').get(productId) as JsonRow | undefined
+        );
+        if (!product) {
+          return undefined;
+        }
+        const hasReferences = productHasReferences(productId);
+        return {
+          product: {
+            ...normalizeProductRecord(product),
+            hasReferences,
+            canHardDelete: product.status === archivedStatus && !hasReferences
+          },
+          costVersions: this.listCostVersions(productId),
+          priceVersions: this.listPriceVersions(productId),
+          relatedSalesUnits: this.listSalesUnits(productId),
+          productRelations: this.listProductRelations(productId)
+        };
+      },
+      listSalesUnits(productId?: string) {
+        const statement = productId
+          ? db.database.prepare('SELECT data_json FROM sales_units WHERE product_id = ? ORDER BY sales_unit_code')
+          : db.database.prepare('SELECT data_json FROM sales_units ORDER BY sales_unit_code');
+        return listJson<Record<string, unknown>>(
+          (productId ? statement.all(productId) : statement.all()) as JsonRow[]
+        ).map(normalizeSalesUnitRecord);
+      },
+      listProductRelations(productId: string) {
+        return listProductRelations(productId);
+      },
+      replaceProductRelations(productId: string, relatedProductIds: string[], operator: string) {
+        if (!productById(productId)) {
+          return { status: 'not_found' as const };
+        }
+        const dedupedRelatedIds = Array.from(new Set(relatedProductIds.map((id) => text(id)).filter(Boolean)));
+        if (dedupedRelatedIds.includes(productId)) {
+          return { status: 'invalid_self_relation' as const };
+        }
+        for (const relatedProductId of dedupedRelatedIds) {
+          if (!productById(relatedProductId)) {
+            return { status: 'invalid_related_product' as const };
+          }
+        }
+
+        db.database.exec('BEGIN');
+        try {
+          db.database.prepare('DELETE FROM product_relations WHERE product_id = ? OR related_product_id = ?').run(productId, productId);
+          const insert = db.database.prepare(
+            `INSERT INTO product_relations (id, relation_key, product_id, related_product_id, data_json)
+             VALUES (?, ?, ?, ?, ?)`
+          );
+          for (const relatedProductId of dedupedRelatedIds) {
+            const [leftProductId, rightProductId] = [productId, relatedProductId].sort();
+            const id = `PR-${randomUUID().slice(0, 8).toUpperCase()}`;
+            insert.run(
+              id,
+              relationKey(leftProductId, rightProductId),
+              leftProductId,
+              rightProductId,
+              json({ relationId: id, productId: leftProductId, relatedProductId: rightProductId })
+            );
+          }
+          audit(db, operator, '维护产品关联', `产品 ${productId}`, { productId, relatedProductIds: dedupedRelatedIds });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+        return { status: 'ok' as const, relations: listProductRelations(productId) };
+      },
+      listCostVersions(productId: string) {
+        return listJson<VersionRecord>(
+          db.database
+            .prepare('SELECT data_json FROM product_cost_versions WHERE product_id = ? ORDER BY effective_from DESC, version_no DESC')
+            .all(productId) as JsonRow[]
+        );
+      },
+      listPriceVersions(productId: string) {
+        return listJson<VersionRecord>(
+          db.database
+            .prepare('SELECT data_json FROM product_price_versions WHERE product_id = ? ORDER BY effective_from DESC, version_no DESC')
+            .all(productId) as JsonRow[]
+        );
+      },
+      createProduct(input: Record<string, unknown>, operator: string) {
+        const productId = text(input.productId, `P-${randomUUID().slice(0, 8).toUpperCase()}`);
+        const productName = text(input.productName, '未命名产品');
+        const brandName = text(input.brandName, '未填写品牌');
+        const category = text(input.category, '未分类');
+        const productCodeSegment = text(input.productCodeSegment, productName);
+        const specification = text(input.specification, '未填写');
+        const productCode = nextProductCode(productCodePrefix({ productName, brandName, category, productCodeSegment, specification }));
+        const product = {
+          productId,
+          productCode,
+          productName,
+          brandName,
+          productCodeSegment,
+          specification,
+          category,
+          unit: text(input.unit, '箱'),
+          lifecycleStage: text(input.lifecycleStage, '准备上市'),
+          productOwner: ownerLabelByRole('产品经理', input.productOwner, operator),
+          productNote: text(input.productNote),
+          status: text(input.status, '启用'),
+          isSellable: true,
+          isStockManaged: true,
+          isCostRequired: true
+        } as ProductRecord;
+        db.database
+          .prepare(
+            `INSERT INTO products (product_id, product_code, product_name, status, data_json, updated_at)
+             VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+          )
+          .run(product.productId, product.productCode, product.productName, product.status, json(product));
+        audit(db, operator, '创建产品', `产品 ${product.productId}`, { productId: product.productId });
+        return product;
+      },
+      updateProduct(productId: string, input: Record<string, unknown>, operator: string) {
+        const product = parseJson<ProductRecord>(
+          db.database.prepare('SELECT data_json FROM products WHERE product_id = ?').get(productId) as JsonRow | undefined
+        );
+        if (!product) {
+          return undefined;
+        }
+        const nextProfile = {
+          productName: text(input.productName, product.productName),
+          brandName: text(input.brandName, product.brandName),
+          category: text(input.category, product.category),
+          productCodeSegment: text(input.productCodeSegment, product.productCodeSegment ?? text(input.productName, product.productName)),
+          specification: text(input.specification, product.specification)
+        };
+        const currentPrefix = productCodePrefix({
+          productName: product.productName,
+          brandName: product.brandName,
+          category: product.category,
+          productCodeSegment: product.productCodeSegment ?? product.productName,
+          specification: product.specification
+        });
+        const nextPrefix = productCodePrefix(nextProfile);
+        const productCode = currentPrefix === nextPrefix ? product.productCode : nextProductCode(nextPrefix, productId);
+        const nextProduct = {
+          ...product,
+          productCode,
+          productName: nextProfile.productName,
+          brandName: nextProfile.brandName,
+          productCodeSegment: nextProfile.productCodeSegment,
+          specification: nextProfile.specification,
+          category: nextProfile.category,
+          productOwner: ownerLabelByRole('产品经理', input.productOwner, product.productOwner),
+          lifecycleStage: text(input.lifecycleStage, product.lifecycleStage),
+          unit: text(input.unit, product.unit),
+          productNote: text(input.productNote, product.productNote ?? ''),
+          status: text(input.status, product.status)
+        };
+        db.database
+          .prepare(
+            `UPDATE products
+             SET product_code = ?, product_name = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE product_id = ?`
+          )
+          .run(nextProduct.productCode, nextProduct.productName, nextProduct.status, json(nextProduct), productId);
+        audit(db, operator, '编辑产品', `产品 ${productId}`, { before: product, after: nextProduct });
+        return nextProduct;
+      },
+      deleteProduct(productId: string, operator: string) {
+        const product = parseJson<ProductRecord>(
+          db.database.prepare('SELECT data_json FROM products WHERE product_id = ?').get(productId) as JsonRow | undefined
+        );
+        if (!product) {
+          return undefined;
+        }
+
+        const hasReferences = productHasReferences(productId);
+        const referenceCounts = productReferenceCounts(productId);
+
+        if (product.status === archivedStatus && !hasReferences) {
+          db.database.exec('BEGIN');
+          try {
+            db.database.prepare('DELETE FROM products WHERE product_id = ?').run(productId);
+            audit(db, operator, '彻底删除产品', `产品 ${productId}`, { productId, previousStatus: product.status });
+            db.database.exec('COMMIT');
+          } catch (error) {
+            db.database.exec('ROLLBACK');
+            throw error;
+          }
+          return {
+            ...normalizeProductRecord(product),
+            deleteMode: 'hard_deleted' as const,
+            canHardDelete: true,
+            hasReferences: false
+          };
+        }
+
+        const archivedAt = nowIso();
+        const archivedProduct = {
+          ...product,
+          status: archivedStatus,
+          archivedAt,
+          archivedBy: operator,
+          archiveReason: hasReferences ? '存在业务引用，执行归档保护。' : '首次删除先归档，二次确认后才允许彻底删除。'
+        };
+        const salesUnits = listJson<Record<string, unknown>>(
+          db.database.prepare('SELECT data_json FROM sales_units WHERE product_id = ?').all(productId) as JsonRow[]
+        );
+
+        db.database.exec('BEGIN');
+        try {
+          db.database
+            .prepare('UPDATE products SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE product_id = ?')
+            .run(archivedProduct.status, json(archivedProduct), productId);
+          for (const row of salesUnits) {
+            const salesUnitId = String(row.salesUnitId ?? '');
+            if (!salesUnitId) {
+              continue;
+            }
+            const archivedSalesUnit = { ...row, status: archivedStatus, archivedAt, archivedBy: operator };
+            db.database
+              .prepare('UPDATE sales_units SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+              .run(archivedStatus, json(archivedSalesUnit), salesUnitId);
+          }
+          audit(db, operator, '归档产品', `产品 ${productId}`, { productId, referenceCounts, canHardDelete: !hasReferences });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+
+        return {
+          ...normalizeProductRecord(archivedProduct),
+          deleteMode: 'archived' as const,
+          canHardDelete: !hasReferences,
+          hasReferences
+        };
+      },
+      addCostVersion(productId: string, input: Record<string, unknown>, operator: string) {
+        const product = parseJson<ProductRecord>(
+          db.database.prepare('SELECT data_json FROM products WHERE product_id = ?').get(productId) as JsonRow | undefined
+        );
+        if (!product) {
+          return undefined;
+        }
+        const count = (db.database.prepare('SELECT COUNT(*) AS count FROM product_cost_versions WHERE product_id = ?').get(productId) as { count: number }).count;
+        const previous = latestVersionRow(db, 'product_cost_versions', productId);
+        const snapshot: Record<string, unknown> = { ...(previous?.snapshot ?? {}) };
+        const inputNumber = (key: string) => optionalNonNegativeNumberValue(input[key]);
+        const inputHasNumber = (key: string) => inputNumber(key) !== undefined;
+        const minimumDetailKeys = ['innerMaterialCost', 'processingCost', 'innerPackagingCost', 'otherCost'] as const;
+        const packagingDetailKeys = ['innerBoxCost', 'shippingBoxCost', 'otherPackagingCost'] as const;
+        const costSheetCellKeys = [
+          'innerMaterialCost',
+          'processingCost',
+          'innerPackagingCost',
+          'otherCost',
+          'minimumUnitCost',
+          'quantitySpec',
+          'innerBoxCost',
+          'shippingBoxCost',
+          'otherPackagingCost',
+          'packagingCost',
+          'expressCost',
+          'factoryCost',
+          'onlineCost'
+        ] as const;
+        const costColumnFormulaKeys = ['minimumUnitCost', 'packagingCost', 'factoryCost', 'onlineCost'] as const;
+
+        const otherMaterialCostInput = inputNumber('otherMaterialCost');
+        const otherCostInput = firstNumberValue(inputNumber('otherCost'), otherMaterialCostInput);
+        assignSnapshotNumber(snapshot, 'innerMaterialCost', inputNumber('innerMaterialCost'));
+        assignSnapshotNumber(snapshot, 'processingCost', inputNumber('processingCost'));
+        assignSnapshotNumber(snapshot, 'innerPackagingCost', inputNumber('innerPackagingCost'));
+        assignSnapshotNumber(snapshot, 'otherCost', otherCostInput);
+        assignSnapshotNumber(snapshot, 'otherMaterialCost', otherMaterialCostInput);
+        assignSnapshotNumber(snapshot, 'lossCost', inputNumber('lossCost'));
+
+        const minimumUnitCostInput = firstNumberValue(inputNumber('minimumUnitCost'), inputNumber('materialCost'));
+        const hasMinimumUnitBasis =
+          minimumUnitCostInput !== undefined ||
+          inputHasNumber('innerMaterialCost') ||
+          inputHasNumber('processingCost') ||
+          inputHasNumber('innerPackagingCost') ||
+          inputHasNumber('otherCost') ||
+          inputHasNumber('otherMaterialCost');
+        if (minimumUnitCostInput !== undefined) {
+          snapshot.minimumUnitCost = minimumUnitCostInput;
+          snapshot.materialCost = minimumUnitCostInput;
+        } else if (hasMinimumUnitBasis) {
+          const detailValues = minimumDetailKeys
+            .map((key) => snapshotNumberValue(snapshot, key))
+            .filter((value): value is number => value !== undefined);
+          if (detailValues.length > 0) {
+            const minimumUnitCost = detailValues.reduce((sum, value) => sum + value, 0);
+            snapshot.minimumUnitCost = minimumUnitCost;
+            snapshot.materialCost = minimumUnitCost;
+          }
+        }
+
+        assignSnapshotNumber(snapshot, 'quantitySpec', inputNumber('quantitySpec'));
+        assignSnapshotNumber(snapshot, 'innerBoxCost', inputNumber('innerBoxCost'));
+        assignSnapshotNumber(snapshot, 'shippingBoxCost', inputNumber('shippingBoxCost'));
+        assignSnapshotNumber(snapshot, 'otherPackagingCost', inputNumber('otherPackagingCost'));
+
+        const packagingCostInput = inputNumber('packagingCost');
+        const hasPackagingBasis =
+          packagingCostInput !== undefined ||
+          inputHasNumber('innerBoxCost') ||
+          inputHasNumber('shippingBoxCost') ||
+          inputHasNumber('otherPackagingCost');
+        if (packagingCostInput !== undefined) {
+          snapshot.packagingCost = packagingCostInput;
+        } else if (hasPackagingBasis) {
+          const detailValues = packagingDetailKeys
+            .map((key) => snapshotNumberValue(snapshot, key))
+            .filter((value): value is number => value !== undefined);
+          if (detailValues.length > 0) {
+            snapshot.packagingCost = detailValues.reduce((sum, value) => sum + value, 0);
+          }
+        }
+
+        const explicitFactoryCost = firstNumberValue(inputNumber('factoryCost'), inputNumber('estimatedBomCost'));
+        const hasFactoryBasis = explicitFactoryCost !== undefined || hasMinimumUnitBasis || inputHasNumber('quantitySpec') || hasPackagingBasis;
+        let factoryCost = firstNumberValue(snapshotNumberValue(snapshot, 'factoryCost'), snapshotNumberValue(snapshot, 'estimatedBomCost'));
+        if (explicitFactoryCost !== undefined) {
+          factoryCost = explicitFactoryCost;
+        } else if (hasFactoryBasis) {
+          const minimumUnitCost = firstNumberValue(snapshotNumberValue(snapshot, 'minimumUnitCost'), snapshotNumberValue(snapshot, 'materialCost'));
+          const quantitySpec = snapshotNumberValue(snapshot, 'quantitySpec');
+          const packagingCost = snapshotNumberValue(snapshot, 'packagingCost');
+          if (minimumUnitCost !== undefined && quantitySpec !== undefined && packagingCost !== undefined) {
+            factoryCost = minimumUnitCost * quantitySpec + packagingCost;
+          }
+        }
+        assignSnapshotNumber(snapshot, 'estimatedBomCost', roundFinalCost(factoryCost));
+        assignSnapshotNumber(snapshot, 'factoryCost', roundFinalCost(factoryCost));
+        assignSnapshotNumber(snapshot, 'offlineCost', roundFinalCost(factoryCost));
+
+        const teamCost = inputNumber('teamCost');
+        assignSnapshotNumber(snapshot, 'teamCost', teamCost);
+        const expressCost = inputNumber('expressCost');
+        assignSnapshotNumber(snapshot, 'expressCost', expressCost);
+        const onlineCost = firstNumberValue(inputNumber('onlineCost'), expressCost !== undefined && factoryCost !== undefined ? factoryCost + expressCost : undefined);
+        assignSnapshotNumber(snapshot, 'onlineCost', roundFinalCost(onlineCost));
+        const costInputSources = stringRecord(input.costInputSources, costSheetCellKeys);
+        if (costInputSources) {
+          snapshot.costInputSources = costInputSources;
+        } else if ('costInputSources' in input) {
+          delete snapshot.costInputSources;
+        }
+        const costCellNotes = stringRecord(input.costCellNotes, costSheetCellKeys);
+        if (costCellNotes) {
+          snapshot.costCellNotes = costCellNotes;
+        } else if ('costCellNotes' in input) {
+          delete snapshot.costCellNotes;
+        }
+        const costColumnFormulas = stringRecord(input.costColumnFormulas, costColumnFormulaKeys);
+        if (costColumnFormulas) {
+          snapshot.costColumnFormulas = costColumnFormulas;
+        } else if ('costColumnFormulas' in input) {
+          delete snapshot.costColumnFormulas;
+        }
+        const costFormulaOverrides = stringRecord(input.costFormulaOverrides, costColumnFormulaKeys);
+        if (costFormulaOverrides) {
+          snapshot.costFormulaOverrides = costFormulaOverrides;
+        } else if ('costFormulaOverrides' in input) {
+          delete snapshot.costFormulaOverrides;
+        }
+        const version = {
+          id: `CV-${randomUUID().slice(0, 8).toUpperCase()}`,
+          versionNo: `v${count + 1}`,
+          status: '已生效',
+          effectiveFrom: text(input.effectiveFrom, new Date().toISOString().slice(0, 10)),
+          effectiveTo: text(input.effectiveTo, '') || null,
+          changeReason: text(input.changeReason, '新增成本版本'),
+          createdBy: operator,
+          createdAt: nowIso(),
+          snapshot
+        } as VersionRecord;
+        db.database.exec('BEGIN');
+        try {
+          db.database
+            .prepare(
+              `INSERT INTO product_cost_versions (id, product_id, version_no, status, effective_from, effective_to, data_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?)`
+            )
+            .run(version.id, product.productId, version.versionNo, version.status, version.effectiveFrom, version.effectiveTo, json(version));
+          audit(db, operator, '新增成本版本', `产品 ${productId}`, { versionId: version.id });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+        return version;
+      },
+      addPriceVersion(productId: string, input: Record<string, unknown>, operator: string) {
+        const product = parseJson<ProductRecord>(
+          db.database.prepare('SELECT data_json FROM products WHERE product_id = ?').get(productId) as JsonRow | undefined
+        );
+        if (!product) {
+          return undefined;
+        }
+        const count = (db.database.prepare('SELECT COUNT(*) AS count FROM product_price_versions WHERE product_id = ?').get(productId) as { count: number }).count;
+        const previous = latestVersionRow(db, 'product_price_versions', productId);
+        const snapshot: Record<string, unknown> = { ...(previous?.snapshot ?? {}) };
+        const inputNumber = (key: string) => optionalNonNegativeNumberValue(input[key]);
+        const priceColumnFormulaKeys = ['expectedDealPrice', 'onlineMsrpProfitRate', 'onlineDealProfitRate', 'ownProfitRate', 'channelProfitRate'] as const;
+        assignSnapshotNumber(snapshot, 'msrp', inputNumber('msrp'));
+        assignSnapshotNumber(snapshot, 'expectedDealRate', inputNumber('expectedDealRate'));
+        const expectedDealPrice = firstNumberValue(inputNumber('expectedDealPrice'), inputNumber('standardPrice'));
+        if (expectedDealPrice !== undefined) {
+          snapshot.expectedDealPrice = expectedDealPrice;
+          snapshot.standardPrice = expectedDealPrice;
+        }
+        const supplyPrice = firstNumberValue(inputNumber('supplyPrice'), inputNumber('channelGuidancePrice'));
+        if (supplyPrice !== undefined) {
+          snapshot.supplyPrice = supplyPrice;
+          snapshot.channelGuidancePrice = supplyPrice;
+        }
+        assignSnapshotNumber(snapshot, 'floorPrice', inputNumber('floorPrice'));
+        assignSnapshotNumber(snapshot, 'internalReferencePrice', inputNumber('internalReferencePrice'));
+        const priceColumnFormulas = stringRecord(input.priceColumnFormulas, priceColumnFormulaKeys);
+        if (priceColumnFormulas) {
+          snapshot.priceColumnFormulas = priceColumnFormulas;
+        } else if ('priceColumnFormulas' in input) {
+          delete snapshot.priceColumnFormulas;
+        }
+        const priceFormulaOverrides = stringRecord(input.priceFormulaOverrides, priceColumnFormulaKeys);
+        if (priceFormulaOverrides) {
+          snapshot.priceFormulaOverrides = priceFormulaOverrides;
+        } else if ('priceFormulaOverrides' in input) {
+          delete snapshot.priceFormulaOverrides;
+        }
+        const priceInputSources = stringRecord(input.priceInputSources, priceColumnFormulaKeys);
+        if (priceInputSources) {
+          snapshot.priceInputSources = priceInputSources;
+        } else if ('priceInputSources' in input) {
+          delete snapshot.priceInputSources;
+        }
+        assignSnapshotNumber(snapshot, 'onlineMsrpProfitRate', inputNumber('onlineMsrpProfitRate'));
+        assignSnapshotNumber(snapshot, 'onlineDealProfitRate', inputNumber('onlineDealProfitRate'));
+        assignSnapshotNumber(snapshot, 'ownProfitRate', inputNumber('ownProfitRate'));
+        assignSnapshotNumber(snapshot, 'channelProfitRate', inputNumber('channelProfitRate'));
+        const version = {
+          id: `PV-${randomUUID().slice(0, 8).toUpperCase()}`,
+          versionNo: `v${count + 1}`,
+          status: '已生效',
+          effectiveFrom: text(input.effectiveFrom, new Date().toISOString().slice(0, 10)),
+          effectiveTo: text(input.effectiveTo, '') || null,
+          changeReason: text(input.changeReason, '新增价格版本'),
+          createdBy: operator,
+          createdAt: nowIso(),
+          snapshot
+        } as VersionRecord;
+        db.database.exec('BEGIN');
+        try {
+          db.database
+            .prepare(
+              `INSERT INTO product_price_versions (id, product_id, version_no, status, effective_from, effective_to, data_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?)`
+            )
+            .run(version.id, product.productId, version.versionNo, version.status, version.effectiveFrom, version.effectiveTo, json(version));
+          audit(db, operator, '新增价格版本', `产品 ${productId}`, { versionId: version.id });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+        return version;
+      },
+      createSalesUnit(input: Record<string, unknown>, operator: string) {
+        const productId = text(input.productId);
+        const salesUnitId = text(input.salesUnitId, `SU-${randomUUID().slice(0, 8).toUpperCase()}`);
+        const row = {
+          salesUnitId,
+          salesUnitCode: text(input.salesUnitCode, salesUnitId),
+          name: text(input.name, '未命名销售单元'),
+          productId,
+          componentsSummary: text(input.componentsSummary, productId ? `${productId} × 1` : '未配置组件'),
+          owner: ownerLabelByRole('电商经理', input.owner, operator),
+          listingStatus: '待发布',
+          status: '启用',
+          qty30d: 0,
+          netSales30d: 0,
+          grossProfit30d: 0
+        } as Record<string, string | number>;
+        db.database
+          .prepare(
+            `INSERT INTO sales_units (id, product_id, sales_unit_code, status, data_json, updated_at)
+             VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+          )
+          .run(salesUnitId, productId, row.salesUnitCode, row.status, json(row));
+        db.database
+          .prepare(
+            `INSERT OR REPLACE INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json)
+             VALUES (?, ?, ?, ?, ?)`
+          )
+          .run(`${salesUnitId}-${productId}`, salesUnitId, productId, 1, json({ productId, quantity: 1 }));
+        audit(db, operator, '创建销售单元', `销售单元 ${salesUnitId}`, { salesUnitId, productId });
+        return row;
+      },
+      updateSalesUnit(salesUnitId: string, input: Record<string, unknown>, operator: string) {
+        const row = parseJson<Record<string, string | number>>(
+          db.database.prepare('SELECT data_json FROM sales_units WHERE id = ?').get(salesUnitId) as JsonRow | undefined
+        );
+        if (!row) {
+          return undefined;
+        }
+        const nextRow = {
+          ...row,
+          salesUnitCode: text(input.salesUnitCode, String(row.salesUnitCode ?? salesUnitId)),
+          name: text(input.name, String(row.name ?? '未命名销售单元')),
+          productId: text(input.productId, String(row.productId ?? '')),
+          componentsSummary: text(input.componentsSummary, String(row.componentsSummary ?? '未配置组件')),
+          externalCodes: text(input.externalCodes, String(row.externalCodes ?? '')),
+          owner: ownerLabelByRole('电商经理', input.owner, String(row.owner ?? operator)),
+          listingStatus: text(input.listingStatus, String(row.listingStatus ?? '待发布')),
+          status: text(input.status, String(row.status ?? '启用'))
+        } as Record<string, string | number>;
+        db.database
+          .prepare(
+            `UPDATE sales_units
+             SET product_id = ?, sales_unit_code = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?`
+          )
+          .run(nextRow.productId, nextRow.salesUnitCode, nextRow.status, json(nextRow), salesUnitId);
+        db.database.prepare('DELETE FROM sales_unit_components WHERE sales_unit_id = ?').run(salesUnitId);
+        db.database
+          .prepare(
+            `INSERT OR REPLACE INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json)
+             VALUES (?, ?, ?, ?, ?)`
+          )
+          .run(`${salesUnitId}-${nextRow.productId}`, salesUnitId, nextRow.productId, 1, json({ productId: nextRow.productId, quantity: 1 }));
+        audit(db, operator, '编辑销售单元', `销售单元 ${salesUnitId}`, { before: row, after: nextRow });
+        return nextRow;
+      },
+      deleteSalesUnit(salesUnitId: string, operator: string) {
+        const row = parseJson<Record<string, unknown>>(
+          db.database.prepare('SELECT data_json FROM sales_units WHERE id = ?').get(salesUnitId) as JsonRow | undefined
+        );
+        if (!row) {
+          return undefined;
+        }
+        if (row.status === archivedStatus) {
+          db.database.exec('BEGIN');
+          try {
+            db.database.prepare('DELETE FROM sales_unit_components WHERE sales_unit_id = ?').run(salesUnitId);
+            db.database.prepare('DELETE FROM sales_units WHERE id = ?').run(salesUnitId);
+            audit(db, operator, '彻底删除销售单元', `销售单元 ${salesUnitId}`, { salesUnitId, previousStatus: row.status });
+            db.database.exec('COMMIT');
+          } catch (error) {
+            db.database.exec('ROLLBACK');
+            throw error;
+          }
+          return { ...row, deleteMode: 'hard_deleted', canHardDelete: true };
+        }
+        const archivedRow = { ...row, status: archivedStatus, archivedAt: nowIso(), archivedBy: operator };
+        db.database
+          .prepare('UPDATE sales_units SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+          .run(archivedStatus, json(archivedRow), salesUnitId);
+        audit(db, operator, '归档销售单元', `销售单元 ${salesUnitId}`, { salesUnitId });
+        return { ...archivedRow, deleteMode: 'archived', canHardDelete: true };
+      },
+      updateSalesUnitStatus(salesUnitId: string, status: string, operator: string) {
+        const row = parseJson<Record<string, string | number>>(
+          db.database.prepare('SELECT data_json FROM sales_units WHERE id = ?').get(salesUnitId) as JsonRow | undefined
+        );
+        if (!row) {
+          return undefined;
+        }
+        const nextRow = { ...row, status: text(status, String(row.status)) };
+        db.database
+          .prepare('UPDATE sales_units SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+          .run(nextRow.status, json(nextRow), salesUnitId);
+        audit(db, operator, '停用或恢复销售单元', `销售单元 ${salesUnitId}`, { before: row.status, after: nextRow.status });
+        return nextRow;
+      }
+    },
+    productCatalog: {
+      listOptions() {
+        const rows = listJson<ProductCatalogOption>(
+          db.database.prepare('SELECT data_json FROM product_catalog_options ORDER BY kind, name').all() as JsonRow[]
+        ).map((row) => ({ ...row, owner: ownerLabelByRole('产品经理', row.owner, row.owner) }));
+        const owners = ownerOptionsByRole('产品经理');
+        return {
+          brands: rows.filter((row) => row.kind === 'brands'),
+          categories: rows.filter((row) => row.kind === 'categories'),
+          productCodeSegments: rows.filter((row) => row.kind === 'productCodeSegments'),
+          specifications: rows.filter((row) => row.kind === 'specifications'),
+          lifecycleStages: rows.filter((row) => row.kind === 'lifecycleStages'),
+          owners
+        };
+      },
+      createOption(kind: ProductCatalogKind, input: Record<string, unknown>, operator: string) {
+        const code = text(input.code, 'NEW').toUpperCase();
+        const existingByCode = parseJson<ProductCatalogOption>(
+          db.database.prepare('SELECT data_json FROM product_catalog_options WHERE kind = ? AND upper(code) = ? ORDER BY updated_at DESC LIMIT 1').get(kind, code) as
+            | JsonRow
+            | undefined
+        );
+        if (existingByCode) {
+          const nextOption: ProductCatalogOption = {
+            ...existingByCode,
+            name: text(input.name, existingByCode.name),
+            code,
+            owner: ownerLabelByRole('产品经理', input.owner, existingByCode.owner ?? operator),
+            status: text(input.status, existingByCode.status)
+          };
+          db.database.exec('BEGIN');
+          try {
+            db.database
+              .prepare(
+                `UPDATE product_catalog_options
+                 SET name = ?, code = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ? AND kind = ?`
+              )
+              .run(nextOption.name, nextOption.code, nextOption.status, json(nextOption), existingByCode.id, kind);
+            const syncedProducts = syncProductsForCatalogOptionUpdate(kind, existingByCode, nextOption);
+            audit(db, operator, '更新产品目录项', `${kind} ${existingByCode.id}`, { before: existingByCode, after: nextOption, syncedProducts });
+            db.database.exec('COMMIT');
+          } catch (error) {
+            db.database.exec('ROLLBACK');
+            throw error;
+          }
+          return nextOption;
+        }
+
+        const option: ProductCatalogOption = {
+          id: text(input.id, `${kind.toUpperCase()}-${randomUUID().slice(0, 8).toUpperCase()}`),
+          kind,
+          name: text(input.name, '未命名字典项'),
+          code,
+          owner: ownerLabelByRole('产品经理', input.owner, operator),
+          status: text(input.status, '启用')
+        };
+        db.database
+          .prepare(
+            `INSERT INTO product_catalog_options (id, kind, name, code, status, data_json, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+          )
+          .run(option.id, option.kind, option.name, option.code, option.status, json(option));
+        audit(db, operator, '创建产品目录项', `${kind} ${option.name}`, { option });
+        return option;
+      },
+      updateOption(kind: ProductCatalogKind, optionId: string, input: Record<string, unknown>, operator: string) {
+        const option = parseJson<ProductCatalogOption>(
+          db.database.prepare('SELECT data_json FROM product_catalog_options WHERE id = ? AND kind = ?').get(optionId, kind) as JsonRow | undefined
+        );
+        if (!option) {
+          return undefined;
+        }
+        const nextOption: ProductCatalogOption = {
+          ...option,
+          name: text(input.name, option.name),
+          code: text(input.code, option.code).toUpperCase(),
+          owner: ownerLabelByRole('产品经理', input.owner, option.owner ?? operator),
+          status: text(input.status, option.status)
+        };
+        db.database.exec('BEGIN');
+        try {
+          db.database
+            .prepare(
+              `UPDATE product_catalog_options
+               SET name = ?, code = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+               WHERE id = ? AND kind = ?`
+            )
+            .run(nextOption.name, nextOption.code, nextOption.status, json(nextOption), optionId, kind);
+          const syncedProducts = syncProductsForCatalogOptionUpdate(kind, option, nextOption);
+          audit(db, operator, '编辑产品目录项', `${kind} ${optionId}`, { before: option, after: nextOption, syncedProducts });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+        return nextOption;
+      },
+      deleteOption(kind: ProductCatalogKind, optionId: string, operator: string) {
+        const option = parseJson<ProductCatalogOption>(
+          db.database.prepare('SELECT data_json FROM product_catalog_options WHERE id = ? AND kind = ?').get(optionId, kind) as JsonRow | undefined
+        );
+        if (!option) {
+          return undefined;
+        }
+        db.database.prepare('DELETE FROM product_catalog_options WHERE id = ? AND kind = ?').run(optionId, kind);
+        audit(db, operator, '删除产品目录项', `${kind} ${option.name}`, { option });
+        return option;
+      }
+    },
+    platformShops: {
+      listShops() {
+        return listPlatformShopRows();
+      },
+      updateShop(shopId: string, input: Record<string, unknown>, operator: string) {
+        const previous = parseJson<PlatformShopRecord>(
+          db.database.prepare('SELECT data_json FROM platform_shops WHERE id = ?').get(shopId) as JsonRow | undefined
+        );
+        if (!previous) {
+          return undefined;
+        }
+        const nextShop = platformShopPayload(input, previous);
+        db.database.exec('BEGIN');
+        try {
+          db.database
+            .prepare(
+              `UPDATE platform_shops
+               SET id = ?, channel = ?, platform = ?, shop = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+               WHERE id = ?`
+            )
+            .run(nextShop.id, nextShop.channel, nextShop.platform, nextShop.shop, nextShop.status, json(nextShop), shopId);
+          const cascadedRecords = cascadePlatformShopUpdate(previous, nextShop);
+          audit(db, operator, '编辑店铺档案', `${previous.shopCode} -> ${nextShop.shopCode}`, { before: previous, after: nextShop, cascadedRecords });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+        return nextShop;
+      }
+    },
+    channelQuotes: {
+      listQuotes() {
+        return listJson<Record<string, unknown>>(
+          db.database.prepare('SELECT data_json FROM channel_quotes ORDER BY id').all() as JsonRow[]
+        );
+      },
+      listQuoteHistory() {
+        return listJson<Record<string, unknown>>(
+          db.database.prepare('SELECT data_json FROM quote_history ORDER BY quote_id, quote_version DESC').all() as JsonRow[]
+        );
+      },
+      listInfluencerCommissions() {
+        return listJson<Record<string, unknown>>(
+          db.database.prepare('SELECT data_json FROM influencer_commissions ORDER BY id').all() as JsonRow[]
+        );
+      },
+      createQuote(input: Record<string, unknown>, operator: string) {
+        const quotePrice = optionalNonNegativeNumberValue(input.quotePrice);
+        const floorPrice = optionalNonNegativeNumberValue(input.floorPrice);
+        if (quotePrice === undefined || floorPrice === undefined || quotePrice <= 0 || floorPrice <= 0) {
+          throw new Error('INVALID_QUOTE_PAYLOAD');
+        }
+        const belowFloor = quotePrice < floorPrice;
+        const salesUnitCode = text(input.salesUnitCode);
+        const channel = text(input.channel, 'manual');
+        const effectiveFrom = text(input.effectiveFrom, new Date().toISOString().slice(0, 10));
+        const platformShop = findPlatformShop({ shopCode: input.shopCode, shop: input.shop, channel });
+
+        const id = `Q-${randomUUID().slice(0, 8).toUpperCase()}`;
+        const quote = {
+          id,
+          channel: platformShop?.channel ?? channel,
+          channelLabel: platformShop?.platform ?? text(input.channelLabel, channel),
+          shopCode: platformShop?.shopCode ?? normalizeShopCode(input.shopCode),
+          shop: platformShop?.shop ?? text(input.shop, '未填写店铺 / 客户'),
+          salesUnitCode,
+          salesUnitName: text(input.salesUnitName, salesUnitCode),
+          productRef: text(input.productRef, salesUnitCode),
+          quotePrice,
+          floorPrice,
+          belowFloor,
+          vsFloorPct: floorPrice > 0 ? (quotePrice - floorPrice) / floorPrice : 0,
+          discountType: text(input.discountType, '无优惠'),
+          discountValue: text(input.discountValue, '无'),
+          commissionMode: text(input.commissionMode, 'none'),
+          commissionModeLabel: text(input.commissionModeLabel, '未配置佣金'),
+          commissionRate: optionalNonNegativeNumberValue(input.commissionRate) ?? 0,
+          fixedFee: optionalNonNegativeNumberValue(input.fixedFee) ?? 0,
+          commissionEstimate: optionalNonNegativeNumberValue(input.commissionEstimate) ?? 0,
+          commissionBase: '报价金额',
+          settlementMethod: '线下结算',
+          effectiveFrom,
+          effectiveTo: text(input.effectiveTo, '') || null,
+          ownerUser: text(input.ownerUser, operator),
+          quoteStatus: 'active',
+          status: belowFloor ? '低于底价' : '已生效',
+          settlementMonth: text(input.settlementMonth, effectiveFrom.slice(0, 7)),
+          currentVersionId: `${id}-v1`,
+          versions: [],
+          auditLog: []
+        };
+        db.database.exec('BEGIN');
+        try {
+          const existingRows = listJson<Record<string, unknown>>(db.database.prepare('SELECT data_json FROM channel_quotes').all() as JsonRow[]);
+          const updateQuote = db.database.prepare('UPDATE channel_quotes SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+          for (const row of existingRows) {
+            if (row.salesUnitCode === salesUnitCode && row.channel === channel && row.quoteStatus === 'active') {
+              const expired = { ...row, quoteStatus: 'expired', status: '已失效', effectiveTo: effectiveFrom };
+              updateQuote.run('已失效', json(expired), String(row.id));
+            }
+          }
+          db.database
+            .prepare(
+              `INSERT INTO channel_quotes (id, channel, channel_label, sales_unit_code, status, data_json, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+            )
+            .run(id, quote.channel, quote.channelLabel, quote.salesUnitCode, quote.status, json(quote));
+          db.database
+            .prepare(
+              `INSERT INTO quote_history (id, quote_id, quote_version, status, data_json)
+               VALUES (?, ?, ?, ?, ?)`
+            )
+            .run(`${id}-v1`, id, 'v1', quote.status, json({ ...quote, quoteId: id, quoteVersion: 'v1', createdBy: operator, changeReason: '新增报价' }));
+          audit(db, operator, '创建渠道报价', `报价 ${id}`, { quoteId: id, belowFloor });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+        return quote;
+      }
+    },
+    profit: {
+      getSummary() {
+        return buildProfitDashboard().summary;
+      },
+      listChannelContribution() {
+        return buildProfitDashboard().channelContribution;
+      },
+      listInfluencers() {
+        return buildProfitDashboard().influencers;
+      },
+      listSalesUnits() {
+        return buildProfitDashboard().salesUnits;
+      },
+      listExpenseLedger() {
+        return listJson<Record<string, unknown>>(
+          db.database.prepare('SELECT data_json FROM profit_expense_ledger ORDER BY expense_date, id').all() as JsonRow[]
+        );
+      },
+      addExpenseLedger(input: Record<string, unknown>, operator: string) {
+        const categoryAliases: Record<string, string> = {
+          平台佣金: '平台服务费',
+          达人佣金: '达人合作费用'
+        };
+        const allowedCategories = new Set(['平台服务费', '达人合作费用', '投放费用', '销售提成', '其他费用']);
+        const rawCategory = text(input.category, '其他费用');
+        const normalizedCategory = categoryAliases[rawCategory] ?? rawCategory;
+        const category = allowedCategories.has(normalizedCategory) ? normalizedCategory : '其他费用';
+        const id = `EXP-${randomUUID().slice(0, 8).toUpperCase()}`;
+        const amount = optionalNonNegativeNumberValue(input.amount);
+        if (amount === undefined || amount <= 0) {
+          throw new Error('INVALID_EXPENSE_PAYLOAD');
+        }
+        const row = {
+          id,
+          expenseDate: text(input.expenseDate, new Date().toISOString().slice(0, 10)),
+          category,
+          source: text(input.source, '手工录入'),
+          channel: text(input.channel, '未归属'),
+          amount,
+          settlementMonth: text(input.settlementMonth, new Date().toISOString().slice(0, 7)),
+          status: '待复核',
+          owner: text(input.owner, operator),
+          locked: false
+        };
+        db.database.exec('BEGIN');
+        try {
+          db.database
+            .prepare(
+              `INSERT INTO profit_expense_ledger (id, expense_date, category, amount, status, data_json)
+               VALUES (?, ?, ?, ?, ?, ?)`
+            )
+            .run(id, row.expenseDate, row.category, row.amount, row.status, json(row));
+          audit(db, operator, '新增费用台账', `费用 ${id}`, { expenseId: id, category: row.category, amount: row.amount });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+        return row;
+      }
+    },
+    users: {
+      getUserById(userId: string) {
+        const row = db.database.prepare(`${userSelect} WHERE users.id = ? AND users.status = '启用'`).get(userId) as UserAuthRow | undefined;
+        return withoutPassword(toUser(row));
+      },
+      getUserByLoginAccount(loginAccount: string) {
+        return toUser(
+          db.database
+            .prepare(
+              `${userSelect}
+               WHERE (
+                 lower(users.email) = lower(?)
+                 OR lower(json_extract(users.data_json, '$.loginAccount')) = lower(?)
+                 OR lower(json_extract(users.data_json, '$.legacyEmail')) = lower(?)
+                 OR lower(json_extract(users.data_json, '$.email')) = lower(?)
+               )
+               AND users.status = '启用'`
+            )
+            .get(loginAccount, loginAccount, loginAccount, loginAccount) as UserAuthRow | undefined
+        );
+      },
+      getUserByEmail(email: string) {
+        return this.getUserByLoginAccount(email);
+      },
+      listUsers() {
+        return (db.database.prepare(`${userSelect} ORDER BY users.name, users.id`).all() as UserAuthRow[])
+          .map((row) => withoutPassword(toUser(row)))
+          .filter((user): user is NonNullable<typeof user> => Boolean(user))
+          .map((user) => ({ ...user, role: user.roleLabel }));
+      },
+      createUser(input: Record<string, unknown>, operator: string) {
+        const user = userPayload(input);
+        const password = text(input.initialPassword);
+        const passwordHash = password ? hashPassword(password) : null;
+        db.database
+          .prepare(
+            `INSERT INTO users (id, email, name, role_id, password_hash, status, data_json, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+          )
+          .run(user.id, user.email, user.name, user.roleId, passwordHash, user.status, json(user));
+        audit(db, operator, '创建用户', `用户 ${user.name}`, { user });
+        return { ...user, passwordSet: Boolean(passwordHash) };
+      },
+      updateUser(userId: string, input: Record<string, unknown>, operator: string) {
+        const existingRow = db.database.prepare('SELECT data_json, password_hash FROM users WHERE id = ?').get(userId) as (JsonRow & { password_hash: string | null }) | undefined;
+        const existing = parseJson<Record<string, unknown>>(
+          existingRow
+        );
+        if (!existing) {
+          return undefined;
+        }
+        const user = userPayload(input, existing);
+        const password = text(input.initialPassword);
+        const passwordHash = password ? hashPassword(password) : existingRow?.password_hash ?? null;
+        db.database
+          .prepare(
+            `UPDATE users
+             SET email = ?, name = ?, role_id = ?, password_hash = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?`
+          )
+          .run(user.email, user.name, user.roleId, passwordHash, user.status, json(user), userId);
+        audit(db, operator, '编辑用户', `用户 ${user.name}`, { before: existing, after: user });
+        return { ...user, passwordSet: Boolean(passwordHash) };
+      },
+      changePassword(userId: string, currentPassword: string, newPassword: string, operator: string) {
+        const existingRow = db.database.prepare(`${userSelect} WHERE users.id = ?`).get(userId) as UserAuthRow | undefined;
+        const existingUser = toUser(existingRow);
+        if (!existingRow || !existingUser) {
+          return { status: 'not_found' as const };
+        }
+        if (!verifyPassword(currentPassword, existingRow.password_hash)) {
+          return { status: 'invalid_current_password' as const };
+        }
+
+        const existing = JSON.parse(existingRow.data_json) as Record<string, unknown>;
+        const user = {
+          ...existing,
+          loginAccount: existingUser.loginAccount,
+          email: existingUser.loginAccount,
+          name: existingUser.name,
+          roleId: existingUser.roleId,
+          role: existingUser.roleLabel,
+          roleLabel: existingUser.roleLabel,
+          status: existingUser.status,
+          tokenVersion: existingUser.tokenVersion + 1,
+          passwordResetRequired: false
+        };
+        const passwordHash = hashPassword(newPassword);
+        db.database
+          .prepare(
+            `UPDATE users
+             SET password_hash = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?`
+          )
+          .run(passwordHash, json(user), userId);
+        audit(db, operator, '修改密码', `用户 ${existingUser.name}`, { userId });
+        const updated = db.database.prepare(`${userSelect} WHERE users.id = ?`).get(userId) as UserAuthRow | undefined;
+        return { status: 'ok' as const, user: withoutPassword(toUser(updated)) as AuthenticatedUser };
+      },
+      deleteUser(userId: string, operator: string) {
+        const existing = parseJson<Record<string, unknown>>(
+          db.database.prepare('SELECT data_json FROM users WHERE id = ?').get(userId) as JsonRow | undefined
+        );
+        if (!existing) {
+          return undefined;
+        }
+        db.database.prepare('DELETE FROM users WHERE id = ?').run(userId);
+        audit(db, operator, '删除用户', `用户 ${String(existing.name ?? userId)}`, { user: existing });
+        return existing;
+      },
+      listRoles() {
+        return listRoleRows();
+      },
+      createRole(input: Record<string, unknown>, operator: string) {
+        const role = rolePayload(input);
+        db.database
+          .prepare(
+            `INSERT INTO roles (id, label, name, permissions_json, data_json, updated_at)
+             VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+          )
+          .run(role.id, role.label, role.name, json(role.permissions), json(role));
+        for (const permission of role.permissions) {
+          db.database.prepare('INSERT OR IGNORE INTO permissions (id, description) VALUES (?, ?)').run(permission, null);
+        }
+        audit(db, operator, '创建角色', `角色 ${role.label}`, { role });
+        return role;
+      },
+      updateRole(roleId: string, input: Record<string, unknown>, operator: string) {
+        const existing = parseJson<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string }>(
+          db.database.prepare('SELECT data_json FROM roles WHERE id = ?').get(roleId) as JsonRow | undefined
+        );
+        if (!existing) {
+          return undefined;
+        }
+        const role = rolePayload(input, existing);
+        db.database
+          .prepare(
+            `UPDATE roles
+             SET label = ?, name = ?, permissions_json = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?`
+          )
+          .run(role.label, role.name, json(role.permissions), json(role), roleId);
+        for (const permission of role.permissions) {
+          db.database.prepare('INSERT OR IGNORE INTO permissions (id, description) VALUES (?, ?)').run(permission, null);
+        }
+        db.database
+          .prepare(
+            `UPDATE users
+             SET data_json = json_set(data_json, '$.role', ?, '$.roleLabel', ?, '$.roleCode', ?), updated_at = CURRENT_TIMESTAMP
+             WHERE role_id = ?`
+          )
+          .run(role.label, role.label, role.code, roleId);
+        audit(db, operator, '编辑角色', `角色 ${role.label}`, { before: existing, after: role });
+        return role;
+      },
+      deleteRole(roleId: string, operator: string) {
+        const existing = parseJson<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string }>(
+          db.database.prepare('SELECT data_json FROM roles WHERE id = ?').get(roleId) as JsonRow | undefined
+        );
+        if (!existing) {
+          return undefined;
+        }
+        const assignedUsers = (db.database.prepare("SELECT COUNT(*) AS count FROM users WHERE role_id = ? AND status = '启用'").get(roleId) as { count: number }).count;
+        if (assignedUsers > 0) {
+          audit(db, operator, '拒绝删除角色', `角色 ${existing.label}`, { roleId, assignedUsers });
+          return { deleteBlocked: 'assigned_users', assignedUsers, roleId, role: existing.label };
+        }
+        db.database.prepare('DELETE FROM roles WHERE id = ?').run(roleId);
+        audit(db, operator, '删除角色', `角色 ${existing.label}`, { roleId, role: existing.label });
+        return { ...existing, role: existing.role ?? existing.label, status: existing.status ?? '启用' };
+      },
+      listPermissions() {
+        return (db.database.prepare('SELECT id FROM permissions ORDER BY id').all() as Array<{ id: string }>).map((row) => row.id);
+      }
+    },
+    audit: {
+      listAuditLogs() {
+        return (
+          db.database.prepare('SELECT id, at, operator, action, target, data_json FROM audit_logs ORDER BY at DESC, id DESC').all() as Array<{
+            id: string;
+            at: string;
+            operator: string;
+            action: string;
+            target: string;
+            data_json: string;
+          }>
+        ).map((row) => ({
+          id: row.id,
+          at: row.at,
+          operator: row.operator,
+          action: row.action,
+          target: row.target,
+          payload: JSON.parse(row.data_json) as Record<string, unknown>
+        }));
+      }
+    }
+  };
+}

@@ -1,0 +1,522 @@
+import { pathToFileURL } from 'node:url';
+import { loadConfig } from '../config.js';
+import { openStagingDatabase, type StagingDatabase } from './connection.js';
+
+const migrations = [
+  `CREATE TABLE IF NOT EXISTS roles (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    name TEXT NOT NULL,
+    permissions_json TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS permissions (
+    id TEXT PRIMARY KEY,
+    description TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT UNIQUE,
+    name TEXT NOT NULL,
+    role_id TEXT NOT NULL,
+    password_hash TEXT,
+    status TEXT NOT NULL DEFAULT '启用',
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (role_id) REFERENCES roles(id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS products (
+    product_id TEXT PRIMARY KEY,
+    product_code TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS product_catalog_options (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    code TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS product_cost_versions (
+    id TEXT PRIMARY KEY,
+    product_id TEXT NOT NULL,
+    version_no TEXT NOT NULL,
+    status TEXT NOT NULL,
+    effective_from TEXT NOT NULL,
+    effective_to TEXT,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (product_id) REFERENCES products(product_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS product_price_versions (
+    id TEXT PRIMARY KEY,
+    product_id TEXT NOT NULL,
+    version_no TEXT NOT NULL,
+    status TEXT NOT NULL,
+    effective_from TEXT NOT NULL,
+    effective_to TEXT,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (product_id) REFERENCES products(product_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS sales_units (
+    id TEXT PRIMARY KEY,
+    product_id TEXT NOT NULL,
+    sales_unit_code TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (product_id) REFERENCES products(product_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS sales_unit_components (
+    id TEXT PRIMARY KEY,
+    sales_unit_id TEXT NOT NULL,
+    product_id TEXT NOT NULL,
+    quantity REAL NOT NULL DEFAULT 1,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (sales_unit_id) REFERENCES sales_units(id),
+    FOREIGN KEY (product_id) REFERENCES products(product_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS product_relations (
+    id TEXT PRIMARY KEY,
+    relation_key TEXT NOT NULL UNIQUE,
+    product_id TEXT NOT NULL,
+    related_product_id TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (product_id) REFERENCES products(product_id),
+    FOREIGN KEY (related_product_id) REFERENCES products(product_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS channel_quotes (
+    id TEXT PRIMARY KEY,
+    channel TEXT NOT NULL,
+    channel_label TEXT NOT NULL,
+    sales_unit_code TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS platform_shops (
+    id TEXT PRIMARY KEY,
+    channel TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    shop TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS quote_history (
+    id TEXT PRIMARY KEY,
+    quote_id TEXT NOT NULL,
+    quote_version TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS influencer_commissions (
+    id TEXT PRIMARY KEY,
+    commission_mode TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS profit_expense_ledger (
+    id TEXT PRIMARY KEY,
+    expense_date TEXT,
+    category TEXT NOT NULL,
+    amount REAL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS month_close_snapshots (
+    id TEXT PRIMARY KEY,
+    settlement_month TEXT NOT NULL,
+    locked INTEGER NOT NULL DEFAULT 0,
+    snapshot_type TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS performance_attributions (
+    id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    attribution_ratio REAL,
+    attribution_amount REAL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS sales_import_batches (
+    id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    rows_json TEXT NOT NULL,
+    mapping_json TEXT NOT NULL,
+    validation_json TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    posted_at TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS correction_rows (
+    id TEXT PRIMARY KEY,
+    order_no TEXT NOT NULL,
+    settlement_month TEXT NOT NULL,
+    partial_refund_amount REAL NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS month_close_batches (
+    id TEXT PRIMARY KEY,
+    settlement_month TEXT NOT NULL UNIQUE,
+    locked INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL,
+    diff_json TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    locked_at TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS commission_plan_versions (
+    id TEXT PRIMARY KEY,
+    plan_name TEXT NOT NULL,
+    status TEXT NOT NULL,
+    tiers_json TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS commission_settlement_snapshots (
+    id TEXT PRIMARY KEY,
+    settlement_month TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS api_keys (
+    id TEXT PRIMARY KEY,
+    key_name TEXT NOT NULL,
+    key_preview TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    scopes_json TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    id TEXT PRIMARY KEY,
+    at TEXT NOT NULL,
+    operator TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS app_metadata (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  'CREATE INDEX IF NOT EXISTS idx_product_cost_versions_product ON product_cost_versions(product_id)',
+  'CREATE INDEX IF NOT EXISTS idx_product_catalog_options_kind ON product_catalog_options(kind)',
+  'CREATE INDEX IF NOT EXISTS idx_product_price_versions_product ON product_price_versions(product_id)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_units_product ON sales_units(product_id)',
+  'CREATE INDEX IF NOT EXISTS idx_product_relations_product ON product_relations(product_id)',
+  'CREATE INDEX IF NOT EXISTS idx_product_relations_related_product ON product_relations(related_product_id)',
+  'CREATE INDEX IF NOT EXISTS idx_quote_history_quote ON quote_history(quote_id)',
+  'CREATE INDEX IF NOT EXISTS idx_month_close_snapshots_month ON month_close_snapshots(settlement_month)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_import_batches_status ON sales_import_batches(status)',
+  'CREATE INDEX IF NOT EXISTS idx_correction_rows_month ON correction_rows(settlement_month)',
+  'CREATE INDEX IF NOT EXISTS idx_commission_snapshots_month ON commission_settlement_snapshots(settlement_month)'
+];
+
+const seedAccountLogins = [
+  { id: 'U-ADMIN-01', legacyEmail: 'admin@example.com', loginAccount: 'junyu', passwordResetRequired: 0 },
+  { id: 'U-PM-01', legacyEmail: 'product@example.com', loginAccount: 'caiyan', passwordResetRequired: 1 },
+  { id: 'U-ECM-01', legacyEmail: 'ecommerce@example.com', loginAccount: 'chenjunquan', passwordResetRequired: 1 },
+  { id: 'U-SALES-01', legacyEmail: 'sales@example.com', loginAccount: 'chenbinghong', passwordResetRequired: 1 },
+  { id: 'U-SA-01', legacyEmail: 'assistant@example.com', loginAccount: 'wangjiaojiao', passwordResetRequired: 1 },
+  { id: 'U-MKT-01', legacyEmail: 'marketing@example.com', loginAccount: 'huangshimin', passwordResetRequired: 1 },
+  { id: 'U-SCM-01', legacyEmail: 'supply@example.com', loginAccount: 'liuxiaoyang', passwordResetRequired: 1 },
+  { id: 'U-SCM-02', legacyEmail: 'lizizhao@example.com', loginAccount: 'lizizhao', passwordResetRequired: 1 },
+  { id: 'U-SUP-01', legacyEmail: 'supervisor@example.com', loginAccount: 'liangpan', passwordResetRequired: 1 },
+  { id: 'U-FIN-01', legacyEmail: 'finance@example.com', loginAccount: 'tina', passwordResetRequired: 1 }
+];
+
+const canonicalUserIdReplacements = [
+  ['U-PRODUCT-', 'U-PM-'],
+  ['U-ECOMMERCE-', 'U-ECM-'],
+  ['U-ECOM-', 'U-ECM-'],
+  ['U-ASSISTANT-', 'U-SA-'],
+  ['U-MARKETING-', 'U-MKT-'],
+  ['U-SUPPLY-', 'U-SCM-'],
+  ['U-SUPERVISOR-', 'U-SUP-'],
+  ['U-FINANCE-', 'U-FIN-']
+] as const;
+
+const jsonDataTables = [
+  'users',
+  'products',
+  'product_catalog_options',
+  'product_cost_versions',
+  'product_price_versions',
+  'sales_units',
+  'sales_unit_components',
+  'product_relations',
+  'channel_quotes',
+  'platform_shops',
+  'quote_history',
+  'influencer_commissions',
+  'profit_expense_ledger',
+  'month_close_snapshots',
+  'performance_attributions',
+  'sales_import_batches',
+  'correction_rows',
+  'month_close_batches',
+  'commission_plan_versions',
+  'commission_settlement_snapshots',
+  'api_keys',
+  'audit_logs'
+] as const;
+
+type CatalogOption = { kind: string; name: string; code: string };
+type ProductJson = {
+  productId?: string;
+  productCode?: string;
+  productName?: string;
+  brandName?: string;
+  category?: string;
+  productCodeSegment?: string;
+  specification?: string;
+};
+
+const pinyinInitialBoundaries = [
+  ['A', '阿'],
+  ['B', '芭'],
+  ['C', '嚓'],
+  ['D', '咑'],
+  ['E', '妸'],
+  ['F', '发'],
+  ['G', '旮'],
+  ['H', '哈'],
+  ['J', '击'],
+  ['K', '喀'],
+  ['L', '垃'],
+  ['M', '妈'],
+  ['N', '拿'],
+  ['O', '噢'],
+  ['P', '啪'],
+  ['Q', '七'],
+  ['R', '然'],
+  ['S', '撒'],
+  ['T', '他'],
+  ['W', '挖'],
+  ['X', '昔'],
+  ['Y', '压'],
+  ['Z', '匝']
+] as const;
+
+const pinyinCollator = new Intl.Collator('zh-CN-u-co-pinyin');
+
+function text(value: unknown, fallback = '') {
+  return typeof value === 'string' && value.trim() ? value.trim() : fallback;
+}
+
+function characterInitial(character: string) {
+  if (/^[a-z0-9]$/i.test(character)) {
+    return character.toUpperCase();
+  }
+  if (!/[\u3400-\u9fff]/.test(character)) {
+    return '';
+  }
+  let initial = 'Z';
+  for (const [letter, boundary] of pinyinInitialBoundaries) {
+    if (pinyinCollator.compare(character, boundary) >= 0) {
+      initial = letter;
+    } else {
+      break;
+    }
+  }
+  return initial;
+}
+
+function initialCode(value: string, fallback: string) {
+  return Array.from(value).map(characterInitial).join('').replace(/[^A-Z0-9]/g, '') || fallback;
+}
+
+function rebuildProductCodesWithSpecification(db: StagingDatabase) {
+  const catalogRows = (db.database.prepare('SELECT data_json FROM product_catalog_options').all() as Array<{ data_json: string }>).map(
+    (row) => JSON.parse(row.data_json) as CatalogOption
+  );
+  const catalogCode = (kind: string, name: string, fallback: string) => {
+    const normalized = name.trim();
+    const matched = catalogRows.find((option) => option.kind === kind && (option.name === normalized || option.code.toUpperCase() === normalized.toUpperCase()));
+    return text(matched?.code, fallback).toUpperCase();
+  };
+  const prefixFor = (product: ProductJson) => {
+    const brandName = text(product.brandName, '未填写品牌');
+    const category = text(product.category, '未分类');
+    const segmentSource = text(product.productName, text(product.productCodeSegment, '产品'));
+    const segmentName = text(product.productCodeSegment, segmentSource);
+    const specification = text(product.specification, '未填写');
+    const brandCode = catalogCode('brands', brandName, 'BR');
+    const categoryCode = catalogCode('categories', category, 'CAT');
+    const segmentCode = catalogCode('productCodeSegments', segmentName, initialCode(segmentSource, 'PROD'));
+    const specificationCode = catalogCode('specifications', specification, initialCode(specification, 'SPEC'));
+    return [brandCode, categoryCode, segmentCode, specificationCode].filter(Boolean).join('-');
+  };
+  const rows = db.database.prepare('SELECT product_id, product_code, data_json FROM products ORDER BY product_code, product_id').all() as Array<{
+    product_id: string;
+    product_code: string;
+    data_json: string;
+  }>;
+  const countsByPrefix = new Map<string, number>();
+  const update = db.database.prepare(
+    `UPDATE products
+     SET product_code = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE product_id = ?`
+  );
+
+  for (const row of rows) {
+    const product = JSON.parse(row.data_json) as ProductJson;
+    const prefix = prefixFor(product);
+    const nextSequence = (countsByPrefix.get(prefix) ?? 0) + 1;
+    countsByPrefix.set(prefix, nextSequence);
+    const nextCode = `${prefix}-${String(nextSequence).padStart(3, '0')}`;
+    if (row.product_code !== nextCode || product.productCode !== nextCode) {
+      update.run(nextCode, JSON.stringify({ ...product, productCode: nextCode }), row.product_id);
+    }
+  }
+}
+
+function canonicalizeUserIds(db: StagingDatabase) {
+  for (const [fromPrefix, toPrefix] of canonicalUserIdReplacements) {
+    const rows = db.database.prepare('SELECT id FROM users WHERE id LIKE ?').all(`${fromPrefix}%`) as Array<{ id: string }>;
+    for (const row of rows) {
+      const nextId = row.id.replace(fromPrefix, toPrefix);
+      db.database
+        .prepare(
+          `UPDATE users
+           SET id = ?,
+               data_json = json_set(replace(data_json, ?, ?), '$.id', ?),
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = ?
+             AND NOT EXISTS (SELECT 1 FROM users WHERE id = ?)`
+        )
+        .run(nextId, row.id, nextId, nextId, row.id, nextId);
+      db.database.prepare('DELETE FROM users WHERE id = ? AND EXISTS (SELECT 1 FROM users WHERE id = ?)').run(row.id, nextId);
+    }
+
+    for (const tableName of jsonDataTables) {
+      db.database
+        .prepare(`UPDATE ${tableName} SET data_json = replace(data_json, ?, ?) WHERE data_json LIKE ?`)
+        .run(fromPrefix, toPrefix, `%${fromPrefix}%`);
+    }
+  }
+}
+
+function runLegacyDataRepair(db: StagingDatabase) {
+  canonicalizeUserIds(db);
+  rebuildProductCodesWithSpecification(db);
+  for (const account of seedAccountLogins) {
+    db.database
+      .prepare(
+        `UPDATE users
+         SET email = ?,
+             data_json = json_set(data_json, '$.loginAccount', ?, '$.email', ?, '$.legacyEmail', ?, '$.passwordResetRequired', ?),
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND email = ?`
+      )
+      .run(account.loginAccount, account.loginAccount, account.loginAccount, account.legacyEmail, account.passwordResetRequired, account.id, account.legacyEmail);
+  }
+  db.database.exec(
+    `UPDATE users
+     SET role_id = 'system_admin',
+         data_json = json_set(data_json, '$.roleId', 'system_admin', '$.role', '系统管理员', '$.roleLabel', '系统管理员'),
+         updated_at = CURRENT_TIMESTAMP
+     WHERE role_id = 'retail_director'
+       AND EXISTS (SELECT 1 FROM roles WHERE id = 'system_admin')`
+  );
+  db.database.exec("DELETE FROM users WHERE id IN ('U-DIRECTOR-01', 'U-VIEWER-01', 'U-NEW-11')");
+  db.database.exec("DELETE FROM roles WHERE id IN ('retail_director', 'executive_viewer')");
+}
+
+/**
+ * Formalise data-integrity invariants that the application layer already
+ * maintains, but only when the existing data permits it. Creating a UNIQUE
+ * index over data that happens to contain duplicates would throw and abort the
+ * whole migration (and therefore startup) — unacceptable for a system holding
+ * real product data. So we check for duplicates first: when clean we add the
+ * unique index; when dirty we fall back to a non-unique index and warn, never
+ * blocking startup. Product codes and per-kind catalog codes are generated by
+ * the repositories and are unique in practice; this is the DB-level safety net.
+ */
+function applyIntegrityConstraints(db: StagingDatabase) {
+  const warn = (message: string) => {
+    if (process.env.NODE_ENV !== 'test') {
+      console.warn(message);
+    }
+  };
+
+  const duplicateProductCode = db.database
+    .prepare('SELECT product_code FROM products GROUP BY product_code HAVING COUNT(*) > 1 LIMIT 1')
+    .get() as { product_code: string } | undefined;
+  if (duplicateProductCode) {
+    warn(`[migrate] 检测到重复 product_code（如 ${duplicateProductCode.product_code}），暂不建立唯一索引；请先去重。`);
+    db.database.exec('CREATE INDEX IF NOT EXISTS idx_products_product_code ON products(product_code)');
+  } else {
+    db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_products_product_code_unique ON products(product_code)');
+  }
+
+  const duplicateCatalogCode = db.database
+    .prepare('SELECT kind, upper(code) AS code FROM product_catalog_options GROUP BY kind, upper(code) HAVING COUNT(*) > 1 LIMIT 1')
+    .get() as { kind: string; code: string } | undefined;
+  if (duplicateCatalogCode) {
+    warn(`[migrate] 检测到重复产品目录编码（${duplicateCatalogCode.kind}/${duplicateCatalogCode.code}），暂不建立唯一索引；请先去重。`);
+    db.database.exec('CREATE INDEX IF NOT EXISTS idx_product_catalog_options_code ON product_catalog_options(kind, upper(code))');
+  } else {
+    db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_product_catalog_options_code_unique ON product_catalog_options(kind, upper(code))');
+  }
+}
+
+export function runMigrations(db: StagingDatabase) {
+  if (process.env.ENABLE_LEGACY_DATA_REPAIR === 'true' && process.env.NODE_ENV === 'production') {
+    throw new Error('ENABLE_LEGACY_DATA_REPAIR cannot run in production.');
+  }
+  db.database.exec('BEGIN');
+  try {
+    for (const migration of migrations) {
+      db.database.exec(migration);
+    }
+    if (process.env.ENABLE_LEGACY_DATA_REPAIR === 'true') {
+      runLegacyDataRepair(db);
+    }
+    applyIntegrityConstraints(db);
+    db.database.exec('COMMIT');
+  } catch (error) {
+    db.database.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const database = openStagingDatabase(loadConfig().dbPath);
+  runMigrations(database);
+  database.close();
+  console.info(`SQLite migrations completed at ${database.path}`);
+}

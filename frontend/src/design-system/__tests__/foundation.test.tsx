@@ -1,0 +1,947 @@
+import { readFileSync } from 'node:fs';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  MoneyText,
+  PercentText,
+  DateText,
+  QuantityText,
+  StatusBadge,
+  KpiCard,
+  DataTable,
+  FilterBar,
+  DetailDrawer,
+  VersionTimeline,
+  PageHeader,
+  InfoTooltip,
+  ConfirmDialog
+} from '@ds';
+import { resolveStatus } from '@ds/tokens/status-map';
+import { setRuntimePermissions } from '@lib/permission';
+
+function cssRule(selector: string, filePath = 'src/design-system/styles.css') {
+  const css = readFileSync(filePath, 'utf8');
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return css.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[^}]+)\\}`))?.groups?.body ?? '';
+}
+
+describe('design-system foundation', () => {
+  it('resolves known business statuses and falls back to archived', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    try {
+      expect(resolveStatus('已生效')).toBe('active');
+      expect(resolveStatus('导入成功')).toBe('success');
+      expect(resolveStatus('月结锁定')).toBe('locked');
+      expect(resolveStatus('待维护')).toBe('pending');
+      expect(resolveStatus('unknown')).toBe('archived');
+      expect(warn).toHaveBeenCalledWith('[design-system] Unknown status "unknown", falling back to archived.');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('formats value primitives consistently', () => {
+    render(
+      <div>
+        <MoneyText value={-1280.5} colored />
+        <MoneyText value={1000} sensitive />
+        <PercentText value={12.4} kind="trend" />
+        <DateText value="2026-05-20T10:12:00+08:00" format="datetime" />
+        <DateText range={['2026-01-01', null]} />
+        <QuantityText value={4820} unit="件" warn />
+      </div>
+    );
+
+    expect(screen.getByText('-¥1,280.50')).toBeInTheDocument();
+    expect(screen.getByText('¥••••')).toBeInTheDocument();
+    expect(screen.getByText('↑12.4%')).toBeInTheDocument();
+    expect(screen.getByText('2026-05-20 10:12')).toBeInTheDocument();
+    expect(screen.getByText('2026-01-01 ~ 至今')).toBeInTheDocument();
+    expect(screen.getByText('4,820 件')).toBeInTheDocument();
+  });
+
+  it('formats DateText with deterministic timezones', () => {
+    render(
+      <div>
+        <div aria-label="default business timezone">
+          <DateText value="2026-05-20T10:12:00+08:00" format="datetime" />
+        </div>
+        <div aria-label="utc timezone">
+          <DateText value="2026-05-20T10:12:00+08:00" format="datetime" timeZone="UTC" />
+        </div>
+        <div aria-label="date only">
+          <DateText value="2026-05-20" timeZone="America/Los_Angeles" />
+        </div>
+        <div aria-label="relative utc timezone">
+          <DateText value="2026-05-20T10:12:00+08:00" format="relative" timeZone="UTC" />
+        </div>
+      </div>
+    );
+
+    expect(within(screen.getByLabelText('default business timezone')).getByText('2026-05-20 10:12')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('utc timezone')).getByText('2026-05-20 02:12')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('date only')).getByText('2026-05-20')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('relative utc timezone')).getByTitle('2026-05-20 02:12')).toBeInTheDocument();
+  });
+
+  it('renders status badge semantics with text', () => {
+    render(<StatusBadge status="已锁账" withIcon />);
+    expect(screen.getByText('已锁账')).toBeInTheDocument();
+    expect(screen.getByTestId('status-badge')).toHaveAttribute('data-status', 'locked');
+  });
+
+  it('renders KPI values through primitives', () => {
+    render(<KpiCard title="渠道贡献利润" value={612740} format="money" trend={{ value: 3.2, direction: 'up', label: '较上月' }} />);
+    expect(screen.getByText('渠道贡献利润')).toBeInTheDocument();
+    expect(screen.getByText('¥612,740.00')).toBeInTheDocument();
+    expect(screen.getByText('↑3.2%')).toBeInTheDocument();
+  });
+
+  it('keeps button hover and focus states visibly distinct', () => {
+    const defaultHoverRule = cssRule('.ds-button:hover:not(:disabled)');
+    const defaultFocusRule = cssRule('.ds-button:focus-visible:not(:disabled)');
+    const primaryHoverRule = cssRule('.ds-button--primary:hover:not(:disabled)');
+    const primaryFocusRule = cssRule('.ds-button--primary:focus-visible:not(:disabled)');
+
+    expect(defaultHoverRule).toContain('border-color: var(--color-border-strong)');
+    expect(defaultHoverRule).toContain('box-shadow: var(--shadow-xs)');
+    expect(defaultFocusRule).toContain('box-shadow: var(--shadow-focus)');
+    expect(primaryHoverRule).toContain('background: var(--color-brand-primary-hover)');
+    expect(primaryHoverRule).toContain('box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand-primary) 20%, transparent), var(--shadow-xs)');
+    expect(primaryHoverRule).toContain('color: var(--color-brand-on-primary)');
+    expect(primaryFocusRule).toContain('background: var(--color-brand-primary-hover)');
+    expect(primaryFocusRule).toContain('box-shadow: var(--shadow-focus)');
+    expect(primaryFocusRule).toContain('color: var(--color-brand-on-primary)');
+  });
+
+  it('renders DataTable normal and empty states', () => {
+    const columns = [
+      { key: 'name' as const, title: '名称', type: 'text' as const },
+      { key: 'amount' as const, title: '金额', type: 'money' as const },
+      { key: 'rawCount' as const, title: '原始数量' },
+      { key: 'status' as const, title: '状态', type: 'status' as const }
+    ];
+    const { container } = render(<DataTable columns={columns} rows={[{ id: '1', name: '报价 A', amount: 69, rawCount: 12, status: '低于底价' }]} rowKey="id" />);
+    expect(screen.getByText('报价 A')).toBeInTheDocument();
+    expect(screen.getByText('¥69.00')).toBeInTheDocument();
+    expect(screen.getByText('12')).toBeInTheDocument();
+    expect(screen.getByText('低于底价')).toBeInTheDocument();
+    expect(container.querySelector('.ds-table')).toHaveAttribute('style', expect.stringContaining('--ds-table-min-width'));
+    expect(container.querySelector('th')).toHaveAttribute('data-align', 'center');
+    expect(screen.getByText('报价 A').closest('td')).toHaveAttribute('data-align', 'center');
+    expect(screen.getByText('¥69.00').closest('td')).toHaveAttribute('data-align', 'right');
+    expect(screen.getByText('12').closest('td')).toHaveAttribute('data-align', 'right');
+
+    render(<DataTable columns={columns} rows={[]} rowKey="id" />);
+    expect(screen.getByText('暂无数据')).toBeInTheDocument();
+  });
+
+  it('renders frozen DataTable columns as sticky cells', () => {
+    const columns = [
+      { key: 'brand' as const, title: '品牌', width: 120 },
+      { frozen: 'left' as const, key: 'name' as const, title: '产品名称', width: 180 },
+      { key: 'category' as const, title: '分类', width: 120 }
+    ];
+    const { container } = render(<DataTable columns={columns} fit="content" rows={[{ id: '1', brand: '谷香', name: '鹰嘴豆奶', category: '饮品' }]} rowKey="id" />);
+
+    const headers = Array.from(container.querySelectorAll('thead th'));
+    const productNameHeader = headers.find((header) => header.textContent === '产品名称');
+    const brandHeader = headers.find((header) => header.textContent === '品牌');
+
+    expect(productNameHeader).toHaveClass('ds-table__cell--frozen-left');
+    expect(productNameHeader).toHaveAttribute('data-frozen', 'left');
+    expect(productNameHeader).toHaveStyle({ left: '0px' });
+    expect(screen.getByText('鹰嘴豆奶').closest('td')).toHaveClass('ds-table__cell--frozen-left');
+    expect(brandHeader).not.toHaveAttribute('data-frozen');
+  });
+
+  it('lets users change frozen DataTable columns from column header pins', () => {
+    const columns = [
+      { key: 'brand' as const, title: '品牌', width: 120 },
+      { frozen: 'left' as const, key: 'name' as const, title: '产品名称', width: 180 },
+      { key: 'category' as const, title: '分类', width: 120 }
+    ];
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        fit="content"
+        rows={[{ id: '1', brand: '谷香', name: '鹰嘴豆奶', category: '饮品' }]}
+        rowKey="id"
+        toolbar={{ columnToggle: true }}
+      />
+    );
+
+    expect(screen.queryByRole('button', { name: '设置冻结列' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /列$/ })).toHaveLength(3);
+    expect(screen.getByRole('button', { name: '取消冻结产品名称列' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '冻结品牌列' })).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: '冻结品牌列' }));
+    fireEvent.click(screen.getByRole('button', { name: '取消冻结产品名称列' }));
+
+    const headers = Array.from(container.querySelectorAll('thead th'));
+    const brandHeader = headers.find((header) => header.textContent === '品牌');
+    const productNameHeader = headers.find((header) => header.textContent === '产品名称');
+
+    expect(brandHeader).toHaveAttribute('data-frozen', 'left');
+    expect(productNameHeader).not.toHaveAttribute('data-frozen');
+  });
+
+  it('lets users unfreeze right-frozen DataTable columns from column header pins', () => {
+    const columns = [
+      { key: 'name' as const, title: '名称', width: 120 },
+      { key: 'amount' as const, title: '金额', width: 120 },
+      { key: 'action' as const, title: '操作', width: 120 }
+    ];
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        fit="content"
+        frozenRight={1}
+        rows={[{ id: '1', name: '报价 A', amount: 69, action: '查看' }]}
+        rowKey="id"
+        toolbar={{ columnToggle: true }}
+      />
+    );
+
+    const actionHeader = Array.from(container.querySelectorAll('thead th')).find((header) => header.textContent === '操作');
+    expect(actionHeader).toHaveAttribute('data-frozen', 'right');
+
+    fireEvent.click(screen.getByRole('button', { name: '取消冻结操作列' }));
+
+    expect(actionHeader).not.toHaveAttribute('data-frozen');
+  });
+
+  it('renders user reference table cells by name with the user code available on hover', () => {
+    const columns = [
+      { key: 'owner' as const, title: '负责人' },
+      { key: 'createdBy' as const, title: '创建人' },
+      { key: 'productCode' as const, title: '产品编码' }
+    ];
+
+    render(
+      <DataTable
+        columns={columns}
+        rowKey="id"
+        rows={[{ id: '1', owner: 'U-PM-01 / 蔡燕', createdBy: 'U-SA-01 / 王清', productCode: 'BR-RTD-001' }]}
+      />
+    );
+
+    expect(screen.queryByText('U-PM-01 / 蔡燕')).not.toBeInTheDocument();
+    const ownerCell = screen.getByText('蔡燕');
+    expect(ownerCell).toHaveAttribute('data-user-code', 'U-PM-01');
+    expect(ownerCell).toHaveAttribute('title', 'U-PM-01');
+    expect(screen.getByText('王清')).toHaveAttribute('data-user-code', 'U-SA-01');
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    fireEvent.mouseEnter(ownerCell);
+
+    expect(screen.getByRole('tooltip')).toHaveTextContent('U-PM-01');
+
+    fireEvent.mouseLeave(ownerCell);
+
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(screen.getByText('BR-RTD-001')).toBeInTheDocument();
+  });
+
+  it('uses display names for generated user reference filter labels', () => {
+    const columns = [
+      { key: 'owner' as const, title: '负责人' },
+      { key: 'status' as const, title: '状态', type: 'status' as const }
+    ];
+
+    render(
+      <DataTable
+        columns={columns}
+        rowKey="id"
+        rows={[
+          { id: '1', owner: 'U-PM-01 / 蔡燕', status: '启用' },
+          { id: '2', owner: 'U-PM-02 / 林正', status: '停用' }
+        ]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '负责人筛选' }));
+
+    expect(screen.queryByRole('option', { name: 'U-PM-01 / 蔡燕' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '蔡燕' })).toHaveValue('U-PM-01 / 蔡燕');
+
+    fireEvent.change(screen.getByLabelText('负责人'), { target: { value: 'U-PM-01 / 蔡燕' } });
+
+    expect(screen.getByRole('button', { name: '移除筛选 负责人: 蔡燕' })).toBeInTheDocument();
+  });
+
+  it('uses display names for explicit user reference filter labels', () => {
+    const columns = [
+      { key: 'owner' as const, title: '负责人' },
+      { key: 'status' as const, title: '状态', type: 'status' as const }
+    ];
+
+    render(
+      <DataTable
+        columns={columns}
+        filters={[{ key: 'ownerFilter', field: 'owner', label: '负责人', options: [{ label: 'U-PM-01 / 蔡燕', value: 'U-PM-01 / 蔡燕' }], type: 'select' }]}
+        rowKey="id"
+        rows={[{ id: '1', owner: 'U-PM-01 / 蔡燕', status: '启用' }]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '负责人筛选' }));
+
+    expect(screen.queryByRole('option', { name: 'U-PM-01 / 蔡燕' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '蔡燕' })).toHaveValue('U-PM-01 / 蔡燕');
+
+    fireEvent.change(screen.getByLabelText('负责人'), { target: { value: 'U-PM-01 / 蔡燕' } });
+
+    expect(screen.getByRole('button', { name: '移除筛选 负责人: 蔡燕' })).toBeInTheDocument();
+  });
+
+  it('keeps explicit auto DataTable columns free of fixed col widths while applying table alignment rules', () => {
+    const columns = [
+      { align: 'left' as const, key: 'name' as const, title: '名称', width: 'auto' as const },
+      { align: 'right' as const, key: 'amount' as const, title: '金额', type: 'money' as const, width: 120 }
+    ];
+
+    const { container } = render(<DataTable columns={columns} fit="content" rows={[{ id: '1', name: '高蛋白海盐花生酱', amount: 69 }]} rowKey="id" />);
+    const cols = container.querySelectorAll('col');
+
+    expect(container.querySelector('.ds-table')).toHaveClass('ds-table--fit-content');
+    expect(cols[0]).not.toHaveAttribute('style', expect.stringContaining('width'));
+    expect(cols[1]).toHaveAttribute('style', expect.stringContaining('width: 120px'));
+    expect(container.querySelectorAll('th')[0]).toHaveAttribute('data-align', 'center');
+    expect(container.querySelectorAll('th')[1]).toHaveAttribute('data-align', 'right');
+    expect(screen.getByText('高蛋白海盐花生酱').closest('td')).toHaveAttribute('data-align', 'center');
+    expect(screen.getByText('¥69.00').closest('td')).toHaveAttribute('data-align', 'right');
+  });
+
+  it('sorts DataTable rows from sortable headers without page-level wiring', () => {
+    const columns = [
+      { key: 'name' as const, sortable: true, title: '名称' },
+      { key: 'amount' as const, sortable: true, title: '金额', type: 'money' as const }
+    ];
+
+    render(
+      <DataTable
+        columns={columns}
+        rows={[
+          { id: '2', name: '报价 B', amount: 120 },
+          { id: '1', name: '报价 A', amount: 69 }
+        ]}
+        rowKey="id"
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '名称' }));
+
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(within(rows[0]).getByText('报价 A')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('报价 B')).toBeInTheDocument();
+  });
+
+  it('filters DataTable rows internally with select, multi-select, and quick search', async () => {
+    const columns = [
+      { key: 'name' as const, title: '名称' },
+      { key: 'channel' as const, title: '渠道' },
+      { key: 'status' as const, title: '状态' }
+    ];
+    const onFilteredRowsChange = vi.fn();
+
+    render(
+      <DataTable
+        columns={columns}
+        filters={[
+          {
+            key: 'channel',
+            label: '渠道',
+            options: [
+              { label: '抖音', value: '抖音' },
+              { label: '天猫', value: '天猫' }
+            ],
+            type: 'select'
+          },
+          {
+            key: 'status',
+            label: '状态',
+            options: [
+              { label: '已生效', value: '已生效' },
+              { label: '待确认', value: '待确认' },
+              { label: '已失效', value: '已失效' }
+            ],
+            type: 'multiSelect'
+          }
+        ]}
+        onFilteredRowsChange={onFilteredRowsChange}
+        quickSearch
+        rowKey="id"
+        rows={[
+          { id: '1', name: '报价 A', channel: '抖音', status: '已生效' },
+          { id: '2', name: '报价 B', channel: '天猫', status: '已生效' },
+          { id: '3', name: '报价 C', channel: '抖音', status: '待确认' }
+        ]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '渠道筛选' }));
+    fireEvent.change(await screen.findByLabelText('渠道'), { target: { value: '抖音' } });
+    fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
+    const statusSelect = await screen.findByLabelText('状态') as HTMLSelectElement;
+    Array.from(statusSelect.options).forEach((option) => {
+      option.selected = option.value === '待确认';
+    });
+    fireEvent.change(statusSelect);
+    expect(screen.queryByRole('button', { name: '重置' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('表格关键词搜索')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '打开表格搜索' }));
+    fireEvent.change(screen.getByLabelText('表格关键词搜索'), { target: { value: '报价' } });
+
+    expect(screen.queryByText('报价 A')).not.toBeInTheDocument();
+    expect(screen.queryByText('报价 B')).not.toBeInTheDocument();
+    expect(screen.getByText('报价 C')).toBeInTheDocument();
+    expect(onFilteredRowsChange).toHaveBeenLastCalledWith([{ id: '3', name: '报价 C', channel: '抖音', status: '待确认' }]);
+  });
+
+  it('moves DataTable filters into header popovers with active summary chips', () => {
+    const columns = [
+      { key: 'name' as const, title: '名称' },
+      { key: 'channel' as const, title: '渠道' },
+      { key: 'status' as const, title: '状态' }
+    ];
+
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        filters={[
+          {
+            key: 'status',
+            label: '状态',
+            options: [
+              { label: '已生效', value: 'active' },
+              { label: '待确认', value: 'pending' }
+            ],
+            type: 'select',
+            match: (row, value) => row.statusCode === value
+          }
+        ]}
+        quickSearch
+        rowKey="id"
+        rows={[
+          { id: '1', name: '报价 A', channel: '抖音', status: '已生效', statusCode: 'active' },
+          { id: '2', name: '报价 B', channel: '天猫', status: '待确认', statusCode: 'pending' }
+        ]}
+      />
+    );
+
+    expect(container.querySelector('.ds-filter-bar')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '打开表格搜索' }));
+    fireEvent.change(screen.getByLabelText('表格关键词搜索'), { target: { value: '报价' } });
+    fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
+    fireEvent.change(screen.getByLabelText('状态'), { target: { value: 'pending' } });
+
+    expect(screen.getByRole('button', { name: '状态筛选，已筛选' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '移除筛选 状态: 待确认' })).toBeInTheDocument();
+    expect(screen.queryByText('报价 A')).not.toBeInTheDocument();
+    expect(screen.getByText('报价 B')).toBeInTheDocument();
+  });
+
+  it('closes DataTable header filter popovers when clicking elsewhere in the table', () => {
+    render(
+      <DataTable
+        columns={[
+          { key: 'name' as const, title: '名称' },
+          { key: 'status' as const, title: '状态' }
+        ]}
+        filters={[
+          {
+            key: 'status',
+            label: '状态',
+            options: [
+              { label: '已生效', value: 'active' },
+              { label: '待确认', value: 'pending' }
+            ],
+            type: 'select'
+          }
+        ]}
+        rowKey="id"
+        rows={[
+          { id: '1', name: '报价 A', status: 'active' },
+          { id: '2', name: '报价 B', status: 'pending' }
+        ]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
+    expect(screen.getByRole('group', { name: '状态筛选选单' })).toBeInTheDocument();
+
+    fireEvent.pointerDown(screen.getByText('报价 A'));
+
+    expect(screen.queryByRole('group', { name: '状态筛选选单' })).not.toBeInTheDocument();
+  });
+
+  it('supports multiple DataTable sort keys in priority order', () => {
+    const columns = [
+      { key: 'name' as const, sortable: true, title: '名称' },
+      { key: 'amount' as const, sortable: true, title: '金额', type: 'money' as const }
+    ];
+
+    render(
+      <DataTable
+        columns={columns}
+        rowKey="id"
+        rows={[
+          { id: '1', name: '报价 B', amount: 2 },
+          { id: '2', name: '报价 A', amount: 2 },
+          { id: '3', name: '报价 C', amount: 1 }
+        ]}
+        sortMode="multiple"
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '金额' }));
+    fireEvent.click(screen.getByRole('button', { name: '名称' }));
+
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(within(rows[0]).getByText('报价 C')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('报价 A')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('报价 B')).toBeInTheDocument();
+  });
+
+  it('auto-generates filter controls for every data column and combines multiple filters', () => {
+    const columns = [
+      { key: 'name' as const, title: '名称' },
+      { key: 'owner' as const, title: '负责人' },
+      { key: 'status' as const, title: '状态', type: 'status' as const },
+      { key: 'action' as const, title: '操作' }
+    ];
+
+    render(
+      <DataTable
+        columns={columns}
+        rowKey="id"
+        rows={[
+          { id: '1', name: '报价 A', owner: '蔡燕', status: '启用', action: '查看' },
+          { id: '2', name: '报价 B', owner: '蔡燕', status: '停用', action: '查看' },
+          { id: '3', name: '报价 C', owner: '王钧宇', status: '启用', action: '查看' }
+        ]}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: '名称筛选' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '负责人筛选' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '状态筛选' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '操作筛选' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '负责人筛选' }));
+    fireEvent.change(screen.getByLabelText('负责人'), { target: { value: '蔡燕' } });
+    fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
+    fireEvent.change(screen.getByLabelText('状态'), { target: { value: '启用' } });
+
+    expect(screen.getByText('报价 A')).toBeInTheDocument();
+    expect(screen.queryByText('报价 B')).not.toBeInTheDocument();
+    expect(screen.queryByText('报价 C')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '移除筛选 负责人: 蔡燕' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '移除筛选 状态: 启用' })).toBeInTheDocument();
+  });
+
+  it('keeps header actions out of short filtered column width', () => {
+    const columns = [{ align: 'left' as const, key: 'productNote' as const, sortable: true, title: '备注', width: 'auto' as const }];
+
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        rowKey="id"
+        rows={[
+          { id: '1', productNote: '正装' }
+        ]}
+        toolbar={{ columnToggle: true }}
+      />
+    );
+
+    const noteHeader = container.querySelector('th[data-align="center"]');
+    expect(noteHeader).toHaveAttribute('style', expect.stringContaining('min-width: 120px'));
+    expect(noteHeader?.querySelector('.ds-table-header-actions')).toBeInTheDocument();
+    expect(noteHeader?.querySelector('.ds-table-header-actions')).not.toHaveAttribute('data-has-active-tools');
+    expect(cssRule('.ds-table-header-title-row')).toContain('position: relative');
+    expect(cssRule('.ds-table-header-title-row')).toContain('display: inline-flex');
+    expect(cssRule('.ds-table-header-title-row')).toContain('gap: var(--space-2)');
+    expect(cssRule('.ds-table-header-title-row')).toContain('padding-inline: var(--space-2)');
+    expect(cssRule('.ds-table-header-actions')).toContain('gap: var(--space-1)');
+    expect(cssRule('.ds-table-header-actions')).toContain('opacity: 1');
+    expect(cssRule(".ds-table-header-actions[data-has-active-tools='true']")).toContain('opacity: 1');
+    expect(cssRule('.ds-table-filter-button')).toContain('border: 1px solid transparent');
+    expect(cssRule('.ds-table-filter-button')).toContain('width: var(--space-7)');
+    expect(cssRule('.ds-table-freeze-button')).toContain('border: 1px solid transparent');
+    expect(cssRule('.ds-table-freeze-button')).toContain('width: var(--space-7)');
+    expect(cssRule('.ds-table-filter-button')).not.toContain('margin-left');
+  });
+
+  it('reorders multi-sort priority by dragging sort chips', () => {
+    const columns = [
+      { key: 'category' as const, sortable: true, title: '分类' },
+      { key: 'name' as const, sortable: true, title: '名称' }
+    ];
+
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        rowKey="id"
+        rows={[
+          { id: '1', category: 'B', name: 'A' },
+          { id: '2', category: 'A', name: 'B' },
+          { id: '3', category: 'A', name: 'A' }
+        ]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '分类' }));
+    fireEvent.click(screen.getByRole('button', { name: '名称' }));
+
+    let rows = screen.getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('AA');
+    expect(rows[1]).toHaveTextContent('AB');
+    expect(rows[2]).toHaveTextContent('BA');
+
+    const categoryChip = container.querySelector('[data-ds-sort-chip="category"]') as HTMLElement;
+    const nameChip = container.querySelector('[data-ds-sort-chip="name"]') as HTMLElement;
+    fireEvent.dragStart(nameChip);
+    fireEvent.drop(categoryChip);
+
+    expect(screen.getByLabelText('排序优先级 1: 名称升序')).toBeInTheDocument();
+    rows = screen.getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('AA');
+    expect(rows[1]).toHaveTextContent('BA');
+    expect(rows[2]).toHaveTextContent('AB');
+
+    fireEvent.click(screen.getByRole('button', { name: '移除排序 名称升序' }));
+    expect(screen.queryByLabelText('排序优先级 1: 名称升序')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('排序优先级 1: 分类升序')).toBeInTheDocument();
+  });
+
+  it('reorders active filter chips by dragging them', () => {
+    const columns = [
+      { key: 'owner' as const, title: '负责人' },
+      { key: 'status' as const, title: '状态', type: 'status' as const }
+    ];
+
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        rowKey="id"
+        rows={[
+          { id: '1', owner: '蔡燕', status: '启用' },
+          { id: '2', owner: '王钧宇', status: '停用' }
+        ]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
+    fireEvent.change(screen.getByLabelText('状态'), { target: { value: '启用' } });
+    fireEvent.click(screen.getByRole('button', { name: '负责人筛选' }));
+    fireEvent.change(screen.getByLabelText('负责人'), { target: { value: '蔡燕' } });
+
+    let chips = Array.from(container.querySelectorAll('[data-ds-filter-chip]')) as HTMLElement[];
+    expect(chips.map((chip) => chip.textContent?.replace(/\s+/g, ''))).toEqual(['状态:启用', '负责人:蔡燕']);
+
+    fireEvent.dragStart(chips[1]);
+    fireEvent.drop(chips[0]);
+
+    chips = Array.from(container.querySelectorAll('[data-ds-filter-chip]')) as HTMLElement[];
+    expect(chips.map((chip) => chip.textContent?.replace(/\s+/g, ''))).toEqual(['负责人:蔡燕', '状态:启用']);
+
+    fireEvent.click(screen.getByRole('button', { name: '移除筛选 负责人: 蔡燕' }));
+    chips = Array.from(container.querySelectorAll('[data-ds-filter-chip]')) as HTMLElement[];
+    expect(chips.map((chip) => chip.textContent?.replace(/\s+/g, ''))).toEqual(['状态:启用']);
+  });
+
+  it('honors DataTable export permissions and exports visible rows on click', async () => {
+    const onExport = vi.fn();
+    const columns = [
+      { key: 'name' as const, title: '名称' },
+      { key: 'status' as const, title: '状态' }
+    ];
+    const rows = [
+      { id: '1', name: '报价 A', status: '已生效' },
+      { id: '2', name: '报价 B', status: '已失效' }
+    ];
+
+    setRuntimePermissions([]);
+    const { rerender } = render(
+      <DataTable
+        columns={columns}
+        filters={[{ key: 'status', label: '状态', options: [{ label: '已生效', value: '已生效' }], type: 'select' }]}
+        quickSearch
+        rowKey="id"
+        rows={rows}
+        toolbar={{ export: { scope: 'quotes', permission: 'export.excel', onExport } }}
+      />
+    );
+
+    expect(screen.queryByRole('button', { name: '导出' })).not.toBeInTheDocument();
+
+    setRuntimePermissions(['export.excel']);
+    rerender(
+      <DataTable
+        columns={columns}
+        filters={[{ key: 'status', label: '状态', options: [{ label: '已生效', value: '已生效' }], type: 'select' }]}
+        quickSearch
+        rowKey="id"
+        rows={rows}
+        toolbar={{ export: { scope: 'quotes', permission: 'export.excel', onExport } }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
+    fireEvent.change(await screen.findByLabelText('状态'), { target: { value: '已生效' } });
+    fireEvent.click(screen.getByRole('button', { name: '导出' }));
+
+    expect(onExport).toHaveBeenCalledWith({
+      columns,
+      rows: [{ id: '1', name: '报价 A', status: '已生效' }],
+      scope: 'quotes'
+    });
+  });
+
+  it('renders FilterBar, PageHeader, DetailDrawer, and VersionTimeline', () => {
+    render(
+      <>
+        <PageHeader breadcrumbs={[{ label: '产品中心' }]} title="鹰嘴豆奶" code="BR-RTD-CP-BOX-001" status="已上市" locked />
+        <FilterBar
+          filters={[{ key: 'channel', label: '渠道', type: 'select', options: [{ label: '抖音', value: 'douyin' }] }]}
+          value={{ channel: 'douyin' }}
+          onChange={() => undefined}
+          quickSearch
+        />
+        <DetailDrawer open title="报价 Q-2026-0481" subtitle="抖音" onClose={() => undefined}>
+          弹窗内容
+        </DetailDrawer>
+        <VersionTimeline
+          currentId="v2"
+          versions={[
+            { id: 'v2', versionNo: 'v2', status: '已生效', effectiveFrom: '2026-05-01', effectiveTo: null },
+            { id: 'v1', versionNo: 'v1', status: '已失效', effectiveFrom: '2026-01-01', effectiveTo: '2026-04-30' }
+          ]}
+        />
+      </>
+    );
+
+    expect(screen.getByText('鹰嘴豆奶')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('搜索')).toBeInTheDocument();
+    expect(screen.getByText('弹窗内容')).toBeInTheDocument();
+    expect(screen.getByText('v2')).toBeInTheDocument();
+  });
+
+  it('renders DetailDrawer as a close-button-only adaptive modal', () => {
+    const onClose = vi.fn();
+    const { container } = render(
+      <DetailDrawer open title="用户详情" subtitle="U-FIN-01" width="xl" onClose={onClose}>
+        弹窗内容
+      </DetailDrawer>
+    );
+
+    const dialog = screen.getByRole('dialog');
+    const backdrop = container.querySelector('.ds-modal-backdrop') as HTMLElement;
+
+    expect(dialog).toHaveClass('ds-modal');
+    expect(dialog).not.toHaveClass('ds-drawer');
+    expect(container.querySelector('.ds-drawer')).not.toBeInTheDocument();
+    expect(container.querySelector('.ds-drawer-backdrop')).not.toBeInTheDocument();
+    expect(backdrop).toHaveAttribute('role', 'presentation');
+
+    fireEvent.click(backdrop);
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByLabelText('关闭'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders ConfirmDialog with accessible labelling, focus, and escape cancel', () => {
+    const onCancel = vi.fn();
+    const onConfirm = vi.fn();
+
+    render(
+      <ConfirmDialog
+        confirmText="删除用户"
+        description="删除后该用户将从账户目录移除。"
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+        open
+        requireTyping="DELETE"
+        risk="danger"
+        title="删除用户"
+      />
+    );
+
+    const dialog = screen.getByRole('dialog', { name: '删除用户' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toHaveAccessibleDescription('删除后该用户将从账户目录移除。');
+    expect(screen.getByRole('heading', { name: '删除用户' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '取消' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: '删除用户' })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('输入 DELETE'), { target: { value: 'DELETE' } });
+    fireEvent.click(screen.getByRole('button', { name: '删除用户' }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders DetailDrawer workspace layout from the shared modal component', () => {
+    render(
+      <DetailDrawer layout="workspace" open title="参数管理" subtitle="产品中心" width="xl" onClose={() => undefined}>
+        工作区内容
+      </DetailDrawer>
+    );
+
+    const dialog = screen.getByRole('dialog');
+    const content = dialog.querySelector('.ds-modal__content');
+
+    expect(dialog).toHaveClass('ds-modal');
+    expect(dialog).toHaveClass('ds-modal--xl');
+    expect(dialog).toHaveClass('ds-modal--workspace');
+    expect(content).toHaveClass('ds-modal__content--workspace');
+  });
+
+  it('moves page header explanations behind an accessible hover trigger', () => {
+    const { container } = render(<PageHeader description="这里是标题附近的说明，不应常驻页面正文。" title="经营数据表" />);
+
+    expect(container.querySelector('.ds-page-header__description')).not.toBeInTheDocument();
+    const trigger = screen.getByRole('button', { name: '页面说明' });
+    const tooltip = screen.getByRole('tooltip');
+
+    expect(trigger).toHaveAttribute('aria-describedby', tooltip.id);
+    expect(tooltip).toHaveTextContent('这里是标题附近的说明，不应常驻页面正文。');
+  });
+
+  it('renders info tooltip copy in a top-layer portal with wrapped typography', () => {
+    const { container } = render(<InfoTooltip content="品牌、产品名称、分类、规格、产品编码、备注、成本和建议零售价呈现。" />);
+    const trigger = screen.getByRole('button', { name: '说明' });
+    const tooltip = screen.getByRole('tooltip');
+
+    expect(container.querySelector('.ds-info-tooltip__content')).not.toBeInTheDocument();
+    expect(document.body).toContainElement(tooltip);
+    expect(cssRule('.ds-info-tooltip__content')).toContain('overflow-wrap: anywhere');
+    expect(cssRule('.ds-info-tooltip__content')).toContain('word-break: break-word');
+
+    expect(tooltip).not.toHaveClass('ds-info-tooltip__content--visible');
+    fireEvent.mouseEnter(trigger);
+    expect(tooltip).toHaveClass('ds-info-tooltip__content--visible');
+    fireEvent.mouseLeave(trigger);
+    expect(tooltip).not.toHaveClass('ds-info-tooltip__content--visible');
+  });
+
+  it('keeps horizontal overflow on table wrappers instead of the whole app content', () => {
+    expect(cssRule('.ds-app-content')).toContain('overflow-x: hidden');
+    expect(cssRule('.ds-app-content')).toContain('overflow-y: auto');
+    expect(cssRule('.ds-table-shell')).toContain('min-width: 0');
+    expect(cssRule('.ds-table-shell')).toContain('max-width: 100%');
+    expect(cssRule('.ds-table-shell')).toContain('align-self: start');
+    expect(cssRule('.ds-table-wrap')).toContain('overflow-x: auto');
+    expect(cssRule('.ds-table-wrap')).toContain('overflow-y: auto');
+    expect(cssRule('.ds-table-wrap')).toContain('max-height: var(--ds-table-max-height, min(62vh, 640px))');
+    expect(cssRule('.ds-table-wrap')).toContain('scrollbar-color: transparent transparent');
+    expect(cssRule('.ds-table-wrap')).toContain('scrollbar-width: none');
+    expect(cssRule('.ds-table')).toContain('width: max(100%, var(--ds-table-min-width, 100%))');
+    expect(cssRule('.ds-table')).toContain('table-layout: auto');
+    expect(cssRule('.ds-table--fit-content')).toContain('width: max-content');
+    expect(cssRule('.ds-table--fit-content')).toContain('min-width: var(--ds-table-min-width, max-content)');
+    expect(cssRule('.ds-table__sort')).toContain('justify-content: center');
+    expect(cssRule(':root', 'src/design-system/tokens/tokens.css')).toContain('--table-part-header-font-size: var(--font-size-xs)');
+    expect(cssRule(':root', 'src/design-system/tokens/tokens.css')).toContain('--table-part-header-font-weight: var(--font-weight-semibold)');
+    expect(cssRule('.ds-table th')).toContain('font-size: var(--table-part-header-font-size)');
+    expect(cssRule('.ds-table th')).toContain('font-weight: var(--table-part-header-font-weight)');
+    expect(cssRule(':root', 'src/design-system/tokens/tokens.css')).toContain('--table-part-row-stripe-bg: var(--color-surface-sunken)');
+    expect(cssRule('.ds-table tbody tr')).toContain('--table-row-bg: var(--color-surface-card)');
+    expect(cssRule('.ds-table tbody tr:nth-child(even)')).toContain('--table-row-bg: var(--table-part-row-stripe-bg)');
+    expect(cssRule('.ds-table .ds-table__cell--frozen')).toContain('background: var(--table-row-bg, var(--color-surface-card))');
+
+    const productSheetRule = cssRule('.product-detail__sheet-shell', 'src/features/product/ProductDetailPage.css');
+    expect(productSheetRule).toContain('width: 100%');
+    expect(productSheetRule).toContain('max-width: 100%');
+    expect(productSheetRule).toContain('max-height: var(--ds-table-max-height, min(62vh, 640px))');
+    expect(productSheetRule).toContain('overflow: auto');
+    expect(productSheetRule).toContain('overscroll-behavior: contain');
+    expect(productSheetRule).toContain('scrollbar-color: transparent transparent');
+    expect(productSheetRule).toContain('scrollbar-width: none');
+    expect(cssRule('.product-detail__sheet-table th', 'src/features/product/ProductDetailPage.css')).toContain('font-size: var(--table-part-header-font-size)');
+    expect(cssRule('.product-detail__sheet-param-row th', 'src/features/product/ProductDetailPage.css')).not.toContain('font-size');
+    expect(cssRule('.product-detail__sheet-label-trigger', 'src/features/product/ProductDetailPage.css')).toContain('position: relative');
+    expect(cssRule('.product-detail__sheet-header-popover--visible', 'src/features/product/ProductDetailPage.css')).toContain('opacity: 1');
+    expect(cssRule('.product-detail__sheet-table tbody tr:nth-child(even)', 'src/features/product/ProductDetailPage.css')).toContain(
+      '--product-detail-sheet-row-bg: var(--table-part-row-stripe-bg)'
+    );
+  });
+
+  it('keeps DataTable chrome compact around the table body', () => {
+    expect(cssRule('.ds-data-table')).toContain('gap: var(--space-2)');
+    expect(cssRule('.ds-table-control-bar')).toContain('padding: var(--space-2) var(--space-3)');
+    expect(cssRule('.ds-table-control-bar')).toContain('min-height: var(--space-8)');
+    expect(cssRule('.ds-table-toolbar')).toContain('padding: var(--space-2) var(--space-4)');
+    expect(cssRule('.ds-table-toolbar')).toContain('min-height: var(--space-8)');
+    expect(cssRule(':root', 'src/design-system/tokens/tokens.css')).toContain('--table-density-standard-cell-padding-x: 10px');
+
+    const productTablePanelRule = cssRule('.product-detail__panel:has(.ds-data-table)', 'src/features/product/ProductDetailPage.css');
+    expect(productTablePanelRule).toContain('gap: var(--space-3)');
+    expect(productTablePanelRule).toContain('padding: var(--space-4)');
+  });
+
+  it('keeps product sheet text cells centered and numeric result cells right aligned', () => {
+    expect(cssRule('.product-detail__sheet-table th,\n.product-detail__sheet-table td', 'src/features/product/ProductDetailPage.css')).toContain('text-align: center');
+    expect(cssRule('.product-detail__sheet-reference-cell', 'src/features/product/ProductDetailPage.css')).toContain('justify-content: center');
+    expect(cssRule('.product-detail__sheet-reference-cell--number', 'src/features/product/ProductDetailPage.css')).toContain('justify-content: flex-end');
+    expect(cssRule('.product-detail__sheet-source-indicator', 'src/features/product/ProductDetailPage.css')).toContain('width: var(--space-4)');
+    expect(cssRule('.product-detail__sheet-cell-lock-button', 'src/features/product/ProductDetailPage.css')).toContain('width: var(--space-5)');
+  });
+
+  it('keeps workspace modal shell sizing centralized in DetailDrawer styles', () => {
+    const modalRule = cssRule('.ds-modal--workspace', 'src/design-system/styles.css');
+    const contentRule = cssRule('.ds-modal__content--workspace', 'src/design-system/styles.css');
+    const designSystemCss = readFileSync('src/design-system/styles.css', 'utf8');
+    const productCss = readFileSync('src/features/product/ProductDetailPage.css', 'utf8');
+
+    expect(modalRule).toContain('width: min(1180px, calc(100vw - var(--space-8)))');
+    expect(modalRule).not.toMatch(/(^|\n)\s*height:/);
+    expect(modalRule).toContain('max-height: min(86vh, 820px)');
+    expect(contentRule).toContain('display: grid');
+    expect(contentRule).toContain('align-content: start');
+    expect(contentRule).toContain('overflow: hidden');
+    expect(contentRule).toContain('padding: var(--space-4)');
+    expect(designSystemCss).not.toMatch(/(^|\n)\s*height: calc\(100vh - var\(--space-4\)\)/);
+    expect(productCss).not.toContain('body:has(.product-detail__catalog-manager) .ds-modal');
+    expect(productCss).not.toContain('body:has(.product-detail__maintenance-editor) .ds-modal');
+  });
+
+  it('keeps product catalog parameter management in a stable modal workspace', () => {
+    const workspaceRule = cssRule('.product-detail__catalog-workspace', 'src/features/product/ProductDetailPage.css');
+    const navItemRule = cssRule('.product-detail__catalog-nav-item', 'src/features/product/ProductDetailPage.css');
+    const navHintRule = cssRule('.product-detail__catalog-nav-hint', 'src/features/product/ProductDetailPage.css');
+
+    expect(workspaceRule).toContain('grid-template-rows: minmax(164px, auto) minmax(0, 1fr)');
+    expect(navItemRule).toContain("grid-template-areas: 'label meta'");
+    expect(navItemRule).toContain('min-height: 48px');
+    expect(navHintRule).toContain('position: absolute');
+    expect(navHintRule).toContain('z-index: var(--z-tooltip, 1400)');
+  });
+
+  it('keeps product detail maintenance dialogs aligned with parameter management sizing', () => {
+    const editorRule = cssRule('.product-detail__maintenance-editor', 'src/features/product/ProductDetailPage.css');
+    const workspaceRule = cssRule('.product-detail__maintenance-workspace', 'src/features/product/ProductDetailPage.css');
+    const navRule = cssRule('.product-detail__maintenance-editor > .product-detail__catalog-nav', 'src/features/product/ProductDetailPage.css');
+
+    expect(editorRule).toContain('grid-template-columns: minmax(172px, 204px) minmax(0, 1fr)');
+    expect(editorRule).toContain('height: 100%');
+    expect(workspaceRule).toContain('height: 100%');
+    expect(workspaceRule).toContain('overflow: hidden');
+    expect(navRule).toContain('overflow: auto');
+  });
+
+  it('keeps compact core page cards from clipping long copy', () => {
+    const cardRule = cssRule('.core-page__template-card', 'src/features/core/CorePages.css');
+    const cardValueRule = cssRule('.core-page__template-card .ds-value', 'src/features/core/CorePages.css');
+    const detailGridRule = cssRule('.core-page__detail-grid', 'src/features/core/CorePages.css');
+
+    expect(cardRule).toContain('min-width: 0');
+    expect(cardRule).toContain('overflow-wrap: anywhere');
+    expect(cardValueRule).toContain('white-space: normal');
+    expect(detailGridRule).toContain('minmax(0, 1fr)');
+  });
+});

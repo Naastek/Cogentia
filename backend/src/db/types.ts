@@ -1,0 +1,147 @@
+import type { ProductDetailRecord, ProductRecord, ProductRelationRecord, RoleRecord, VersionRecord } from '../data/seed.js';
+
+export type DeleteMode = 'archived' | 'hard_deleted';
+export type DeletionMetadata = {
+  canHardDelete?: boolean;
+  deleteMode?: DeleteMode;
+  hasReferences?: boolean;
+};
+
+export type ProductListRecord = ProductRecord & DeletionMetadata;
+
+export interface AuthenticatedUser {
+  id: string;
+  loginAccount: string;
+  email?: string;
+  name: string;
+  roleId: string;
+  roleLabel: string;
+  status: string;
+  permissions: string[];
+  tokenVersion: number;
+  passwordSet?: boolean;
+  passwordResetRequired?: boolean;
+}
+
+export interface UserWithPassword extends AuthenticatedUser {
+  passwordHash: string | null;
+}
+
+export interface ProductRepository {
+  listProducts: () => ProductListRecord[];
+  findProduct: (productId: string) => ProductDetailRecord | undefined;
+  listSalesUnits: (productId?: string) => Array<Record<string, unknown>>;
+  listProductRelations: (productId: string) => ProductRelationRecord[];
+  replaceProductRelations: (
+    productId: string,
+    relatedProductIds: string[],
+    operator: string
+  ) => { status: 'ok'; relations: ProductRelationRecord[] } | { status: 'not_found' | 'invalid_self_relation' | 'invalid_related_product' };
+  listCostVersions: (productId: string) => VersionRecord[];
+  listPriceVersions: (productId: string) => VersionRecord[];
+  createProduct: (input: Record<string, unknown>, operator: string) => ProductRecord;
+  updateProduct: (productId: string, input: Record<string, unknown>, operator: string) => ProductRecord | undefined;
+  deleteProduct: (productId: string, operator: string) => (ProductRecord & DeletionMetadata) | undefined;
+  addCostVersion: (productId: string, input: Record<string, unknown>, operator: string) => VersionRecord | undefined;
+  addPriceVersion: (productId: string, input: Record<string, unknown>, operator: string) => VersionRecord | undefined;
+  createSalesUnit: (input: Record<string, unknown>, operator: string) => Record<string, string | number>;
+  updateSalesUnit: (salesUnitId: string, input: Record<string, unknown>, operator: string) => Record<string, string | number> | undefined;
+  deleteSalesUnit: (salesUnitId: string, operator: string) => Record<string, unknown> | undefined;
+  updateSalesUnitStatus: (salesUnitId: string, status: string, operator: string) => Record<string, string | number> | undefined;
+}
+
+export type ProductCatalogKind = 'brands' | 'categories' | 'productCodeSegments' | 'specifications' | 'lifecycleStages';
+
+export interface ProductCatalogOption {
+  id: string;
+  kind: ProductCatalogKind;
+  name: string;
+  code: string;
+  owner?: string;
+  status: string;
+}
+
+export interface ProductCatalogRepository {
+  listOptions: () => {
+    brands: ProductCatalogOption[];
+    categories: ProductCatalogOption[];
+    productCodeSegments: ProductCatalogOption[];
+    specifications: ProductCatalogOption[];
+    lifecycleStages: ProductCatalogOption[];
+    owners: Array<{ id: string; name: string; role: string; label: string; status: string }>;
+  };
+  createOption: (kind: ProductCatalogKind, input: Record<string, unknown>, operator: string) => ProductCatalogOption;
+  updateOption: (kind: ProductCatalogKind, optionId: string, input: Record<string, unknown>, operator: string) => ProductCatalogOption | undefined;
+  deleteOption: (kind: ProductCatalogKind, optionId: string, operator: string) => ProductCatalogOption | undefined;
+}
+
+export interface ChannelQuoteRepository {
+  listQuotes: () => Array<Record<string, unknown>>;
+  listQuoteHistory: () => Array<Record<string, unknown>>;
+  listInfluencerCommissions: () => Array<Record<string, unknown>>;
+  createQuote: (input: Record<string, unknown>, operator: string) => Record<string, unknown>;
+}
+
+export interface PlatformShopRecord extends Record<string, unknown> {
+  id: string;
+  shopCode: string;
+  channel: string;
+  platform: string;
+  shop: string;
+  owner: string;
+  skuMappings: number;
+  frontStoreUrl: string;
+  importTemplate: string;
+  salesReportScope: string;
+  settlementEntity: string;
+  status: string;
+}
+
+export interface PlatformShopRepository {
+  listShops: () => PlatformShopRecord[];
+  updateShop: (shopId: string, input: Record<string, unknown>, operator: string) => PlatformShopRecord | undefined;
+}
+
+export interface ProfitRepository {
+  getSummary: () => Record<string, unknown>;
+  listChannelContribution: () => Array<Record<string, unknown>>;
+  listInfluencers: () => Array<Record<string, unknown>>;
+  listSalesUnits: () => Array<Record<string, unknown>>;
+  listExpenseLedger: () => Array<Record<string, unknown>>;
+  addExpenseLedger: (input: Record<string, unknown>, operator: string) => Record<string, unknown>;
+}
+
+export interface AuditRepository {
+  listAuditLogs: () => Array<Record<string, unknown>>;
+}
+
+export interface UserRepository {
+  getUserById: (userId: string) => AuthenticatedUser | undefined;
+  getUserByLoginAccount: (loginAccount: string) => UserWithPassword | undefined;
+  getUserByEmail: (email: string) => UserWithPassword | undefined;
+  listUsers: () => AuthenticatedUser[];
+  createUser: (input: Record<string, unknown>, operator: string) => Record<string, unknown>;
+  updateUser: (userId: string, input: Record<string, unknown>, operator: string) => Record<string, unknown> | undefined;
+  changePassword: (
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+    operator: string
+  ) => { status: 'ok'; user: AuthenticatedUser } | { status: 'not_found' | 'invalid_current_password' };
+  deleteUser: (userId: string, operator: string) => Record<string, unknown> | undefined;
+  listRoles: () => Array<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string }>;
+  createRole: (input: Record<string, unknown>, operator: string) => Record<string, unknown>;
+  updateRole: (roleId: string, input: Record<string, unknown>, operator: string) => Record<string, unknown> | undefined;
+  deleteRole: (roleId: string, operator: string) => Record<string, unknown> | undefined;
+  listPermissions: () => string[];
+}
+
+export interface RepositoryBundle {
+  products: ProductRepository;
+  productCatalog: ProductCatalogRepository;
+  platformShops: PlatformShopRepository;
+  channelQuotes: ChannelQuoteRepository;
+  profit: ProfitRepository;
+  users: UserRepository;
+  audit: AuditRepository;
+}

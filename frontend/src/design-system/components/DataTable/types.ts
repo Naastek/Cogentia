@@ -1,0 +1,84 @@
+import type { ReactNode } from 'react';
+import type { StatusSemantic, TableDensity } from '../../tokens';
+
+export interface Column<T = Record<string, unknown>> {
+  key: keyof T & string;
+  title: string;
+  width?: number | 'auto';
+  align?: 'left' | 'right' | 'center';
+  frozen?: 'left' | 'right' | boolean;
+  sortable?: boolean;
+  type?: 'text' | 'money' | 'percent' | 'date' | 'quantity' | 'status';
+  sensitive?: boolean;
+  render?: (row: T) => ReactNode;
+}
+
+export interface SortState {
+  field: string;
+  direction: 'asc' | 'desc';
+}
+
+export type DataTableFilterValue = Record<string, unknown>;
+
+export interface DataTableFilterDef<T = Record<string, unknown>> {
+  key: string;
+  label: string;
+  type: 'select' | 'multiSelect' | 'dateRange' | 'boolean' | 'search' | 'numberRange';
+  options?: Array<{ label: string; value: string | number }>;
+  placeholder?: string;
+  field?: keyof T & string;
+  match?: (row: T, value: unknown, filterValue: DataTableFilterValue) => boolean;
+}
+
+export interface SelectionState<T = Record<string, unknown>> {
+  selectedKeys: Array<string | number>;
+  onChange: (keys: Array<string | number>, rows: T[]) => void;
+}
+
+export interface DataTableExportPayload<T = Record<string, unknown>> {
+  scope: string;
+  columns: Column<T>[];
+  rows: T[];
+}
+
+export interface DataTableProps<T = Record<string, unknown>> {
+  columns: Column<T>[];
+  rows: T[];
+  rowKey: keyof T & string;
+  density?: TableDensity | 'default';
+  fit?: 'fill' | 'content';
+  sort?: SortState;
+  sorts?: SortState[];
+  sortMode?: 'single' | 'multiple';
+  onSortChange?: (sort: SortState) => void;
+  onSortsChange?: (sorts: SortState[]) => void;
+  filters?: DataTableFilterDef<T>[];
+  filterValue?: DataTableFilterValue;
+  defaultFilterValue?: DataTableFilterValue;
+  filterMode?: 'instant' | 'apply';
+  manualFiltering?: boolean;
+  quickSearch?: boolean;
+  onFilterChange?: (value: DataTableFilterValue) => void;
+  onFilteredRowsChange?: (rows: T[]) => void;
+  filterPredicate?: (row: T, value: DataTableFilterValue) => boolean;
+  selection?: SelectionState<T>;
+  pagination?: { page: number; pageSize: number; total: number; mode?: 'paged' | 'virtual' };
+  loading?: boolean;
+  error?: { message: string; code?: string } | null;
+  noPermission?: boolean;
+  requiredPermission?: string;
+  emptyState?: { title: string; description?: string };
+  rowStatus?: (row: T) => StatusSemantic | undefined;
+  toolbar?: {
+    densityToggle?: boolean;
+    columnToggle?: boolean;
+    export?: {
+      scope: string;
+      permission?: string;
+      onExport?: (payload: DataTableExportPayload<T>) => void | Promise<void>;
+    };
+  };
+  frozenLeft?: number;
+  frozenRight?: number;
+  onRowClick?: (row: T) => void;
+}

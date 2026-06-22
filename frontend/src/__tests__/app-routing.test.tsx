@@ -1,0 +1,1993 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { App } from '../App';
+import { matchRoute, routeDefinitions } from '../app/routes';
+import { clearApiAuthToken, getStoredAuthToken, setApiAuthToken } from '../api/services/auth';
+import { configureApiClient } from '../api/client';
+import { SkuChannelPage } from '../features/core/CorePages';
+import { setRuntimePermissions } from '../lib/permission';
+
+const originalFetch = globalThis.fetch;
+const preferenceStorage = new Map<string, string>();
+const preferenceLocalStorage = {
+  getItem: (key: string) => preferenceStorage.get(key) ?? null,
+  setItem: (key: string, value: string) => {
+    preferenceStorage.set(key, value);
+  },
+  removeItem: (key: string) => {
+    preferenceStorage.delete(key);
+  },
+  clear: () => preferenceStorage.clear()
+};
+
+function jsonResponse(payload: unknown, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    headers: { 'Content-Type': 'application/json' },
+    status
+  });
+}
+
+function dispatchBeforeUnload() {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event;
+}
+
+describe('app routing', () => {
+  beforeEach(() => {
+    clearApiAuthToken();
+    setRuntimePermissions([]);
+    configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
+    globalThis.fetch = originalFetch;
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: preferenceLocalStorage });
+    window.localStorage.clear();
+    document.documentElement.removeAttribute('data-theme');
+    document.documentElement.removeAttribute('data-density');
+    document.documentElement.removeAttribute('data-reduce-motion');
+    delete (window as Window & { __cogentiaImportedSalesRows?: Array<Record<string, unknown>> }).__cogentiaImportedSalesRows;
+  });
+
+  afterEach(() => {
+    clearApiAuthToken();
+    setRuntimePermissions([]);
+    globalThis.fetch = originalFetch;
+    window.localStorage.clear();
+    document.documentElement.removeAttribute('data-theme');
+    document.documentElement.removeAttribute('data-density');
+    document.documentElement.removeAttribute('data-reduce-motion');
+    delete (window as Window & { __cogentiaImportedSalesRows?: Array<Record<string, unknown>> }).__cogentiaImportedSalesRows;
+  });
+
+  it('keeps product and goods routes in separate centers', () => {
+    expect(routeDefinitions.find((route) => route.id === 'products')).toEqual(
+      expect.objectContaining({ path: '/products', centerId: 'product', title: '产品中心' })
+    );
+    expect(routeDefinitions.find((route) => route.id === 'sales-units')).toEqual(
+      expect.objectContaining({ path: '/sales-units', centerId: 'goods', title: '商品中心' })
+    );
+    expect(matchRoute('/sales-units')).toEqual(expect.objectContaining({ centerId: 'goods', pageId: 'sales-units' }));
+  });
+
+  it('organizes goods details with tabs inside the goods center page', () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    if (!route) {
+      throw new Error('sales-units route is missing');
+    }
+    setRuntimePermissions(['salesUnit.edit', 'export.excel']);
+
+    render(<SkuChannelPage route={route} />);
+
+    expect(screen.getByRole('heading', { name: '商品中心' })).toBeInTheDocument();
+    expect(screen.getByText('商品列表')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /清单/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
+    const createDialog = screen.getByRole('dialog');
+    fireEvent.change(within(createDialog).getByLabelText('SKU'), { target: { value: 'SU-TAB-01' } });
+    fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '组合装商品' } });
+    fireEvent.change(within(createDialog).getByLabelText('关联产品编码'), { target: { value: 'P-COMBO-01' } });
+    fireEvent.change(within(createDialog).getByLabelText('组成'), { target: { value: '产品A x 2 / 产品B x 1' } });
+    fireEvent.change(within(createDialog).getByLabelText('平台编码'), { target: { value: 'DY-COMBO-01/TM-COMBO-01' } });
+    fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
+
+    fireEvent.click(screen.getByText('SU-TAB-01'));
+    const detailDialog = screen.getByRole('dialog');
+    expect(within(detailDialog).getByRole('tab', { name: '概览' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(detailDialog).getByRole('tab', { name: '组成结构' })).toBeInTheDocument();
+    expect(within(detailDialog).getByRole('tab', { name: '平台/仓库编码' })).toBeInTheDocument();
+    expect(within(detailDialog).getByRole('tab', { name: '包装条码' })).toBeInTheDocument();
+    expect(within(detailDialog).getByRole('tab', { name: '渠道发布' })).toBeInTheDocument();
+    expect(within(detailDialog).getByRole('tab', { name: '变更记录' })).toBeInTheDocument();
+
+    fireEvent.click(within(detailDialog).getByRole('tab', { name: '平台/仓库编码' }));
+    expect(within(detailDialog).getByText('仓库编码')).toBeInTheDocument();
+    expect(within(detailDialog).getByText('DY-COMBO-01/TM-COMBO-01')).toBeInTheDocument();
+
+    fireEvent.click(within(detailDialog).getByRole('tab', { name: '包装条码' }));
+    expect(within(detailDialog).getByText('包装规格')).toBeInTheDocument();
+    expect(within(detailDialog).getByText('条码')).toBeInTheDocument();
+  });
+
+  it('routes protected pages through authentication', () => {
+    window.history.pushState({}, '', '/products/P-RTD-CP');
+
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: '登录Cogentia' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '登录账号' })).toHaveValue('');
+  });
+
+  it('renders a not-found page for unknown authenticated routes', async () => {
+    window.history.pushState({}, '', '/unknown-admin-path');
+    setApiAuthToken('admin-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view']
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '页面不存在' })).toBeInTheDocument();
+    expect(screen.queryByText('今日经营看板')).not.toBeInTheDocument();
+  });
+
+  it('renders my account page for any authenticated user and saves password plus theme preferences', async () => {
+    window.history.pushState({}, '', '/account/me');
+    setApiAuthToken('user-token');
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      requests.push({ method: init?.method ?? 'GET', url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-SA-01',
+            loginAccount: 'sales01',
+            name: '销售同事',
+            roleId: 'sales_assistant',
+            roleLabel: '销售助理',
+            permissions: ['sales.view'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      if (url.endsWith('/auth/password')) {
+        return jsonResponse({
+          data: {
+            token: 'changed-password-token',
+            user: {
+              id: 'U-SA-01',
+              loginAccount: 'sales01',
+              name: '销售同事',
+              roleId: 'sales_assistant',
+              roleLabel: '销售助理',
+              permissions: ['sales.view'],
+              passwordSet: true,
+              passwordResetRequired: false
+            }
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument();
+    expect(screen.getByText('sales01')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '深色' }));
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    expect(window.localStorage.getItem('cogentia:user-preferences:U-SA-01')).toContain('"theme":"dark"');
+
+    fireEvent.change(screen.getByLabelText('当前密码'), { target: { value: 'Initial123!' } });
+    fireEvent.change(screen.getByLabelText('新密码'), { target: { value: 'Personal123!' } });
+    fireEvent.change(screen.getByLabelText('确认新密码'), { target: { value: 'Personal123!' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存密码' }));
+
+    await screen.findByText('密码已更新');
+    expect(getStoredAuthToken()).toBe('changed-password-token');
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        url: 'http://127.0.0.1:8787/api/auth/password',
+        body: { currentPassword: 'Initial123!', newPassword: 'Personal123!' }
+      })
+    );
+  });
+
+  it('switches accounts from the authenticated shell without returning to the login form', async () => {
+    window.history.pushState({}, '', '/account/me');
+    setApiAuthToken('admin-token');
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'system.view', 'user.manage'],
+            passwordSet: true,
+            passwordResetRequired: false,
+            canSwitchAccount: true
+          }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'U-ADMIN-01',
+              loginAccount: 'junyu',
+              name: '王钧宇',
+              role: '系统管理员',
+              roleId: 'system_admin',
+              passwordSet: true,
+              passwordResetRequired: false,
+              status: '启用'
+            },
+            {
+              id: 'U-PM-01',
+              loginAccount: 'caiyan',
+              name: '蔡燕',
+              role: '产品经理',
+              roleId: 'product_manager',
+              passwordSet: true,
+              passwordResetRequired: false,
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/auth/switch-user')) {
+        return jsonResponse({
+          data: {
+            token: 'target-token',
+            user: {
+              id: 'U-PM-01',
+              loginAccount: 'caiyan',
+              name: '蔡燕',
+              roleId: 'product_manager',
+              roleLabel: '产品经理',
+              permissions: ['dashboard.view', 'product.view'],
+              passwordSet: true,
+              passwordResetRequired: false,
+              canSwitchAccount: true
+            }
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '切换账户' }));
+    const switchDialog = await screen.findByRole('dialog', { name: '切换账户' });
+    expect(within(switchDialog).queryByLabelText('密码')).not.toBeInTheDocument();
+    fireEvent.click(within(switchDialog).getByRole('button', { name: '切换到 蔡燕' }));
+
+    await waitFor(() => expect(getStoredAuthToken()).toBe('target-token'));
+    expect((await screen.findAllByText('蔡燕')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('caiyan')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '登录Cogentia' })).not.toBeInTheDocument();
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        url: 'http://127.0.0.1:8787/api/auth/switch-user',
+        body: { userId: 'U-PM-01' }
+      })
+    );
+  });
+
+  it('clears imported sales rows from browser globals when the authenticated user logs out', async () => {
+    window.history.pushState({}, '', '/unknown-admin-path');
+    setApiAuthToken('admin-token');
+    (window as Window & { __cogentiaImportedSalesRows?: Array<Record<string, unknown>> }).__cogentiaImportedSalesRows = [
+      { id: 'SR-PRIVATE-1', orderNo: 'SO-PRIVATE', paidAmount: 199 }
+    ];
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view']
+          }
+        });
+      }
+      if (url.endsWith('/auth/logout')) {
+        return jsonResponse({ data: { message: '已退出登录，前端已清除本地登录凭证。' } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: '页面不存在' })).toBeInTheDocument();
+
+    window.dispatchEvent(new Event('rbos:logout'));
+
+    await screen.findByRole('heading', { name: '登录Cogentia' });
+    expect((window as Window & { __cogentiaImportedSalesRows?: Array<Record<string, unknown>> }).__cogentiaImportedSalesRows).toBeUndefined();
+  });
+
+  it('renders sales imports without Node web storage warnings', async () => {
+    window.history.pushState({}, '', '/sales-import');
+    setApiAuthToken('admin-token');
+    const warnings: Error[] = [];
+    const onWarning = (warning: Error) => warnings.push(warning);
+    let productRequests = 0;
+    process.on('warning', onWarning);
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'sales.view', 'sales.import']
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        productRequests += 1;
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    try {
+      await act(async () => {
+        render(<App />);
+        await Promise.resolve();
+      });
+
+      await screen.findByRole('heading', { name: '销售报表' });
+      await waitFor(() => expect(productRequests).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(warnings.map((warning) => warning.message)).not.toContain('`--localstorage-file` was provided without a valid path');
+    } finally {
+      process.off('warning', onWarning);
+    }
+  });
+
+  it('keeps the authenticated admin identity in the product shell', async () => {
+    window.history.pushState({}, '', '/products');
+    setApiAuthToken('admin-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'product.view', 'product.field.view', 'product.create', 'product.edit']
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({
+          data: [
+            {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productNote: '原始备注',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            productCodeSegments: [{ id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText('王钧宇')).toBeInTheDocument());
+    expect(screen.getByText('系统管理员')).toBeInTheDocument();
+    expect(screen.queryByText('产品经理')).not.toBeInTheDocument();
+    const catalogButton = await screen.findByRole('button', { name: '参数管理' });
+    expect(catalogButton.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '管理品牌/品类/产品/规格' })).not.toBeInTheDocument();
+  });
+
+  it('uses DataTable header filters on the product list route', async () => {
+    window.history.pushState({}, '', '/products');
+    setApiAuthToken('admin-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'product.view', 'product.field.view', 'product.create', 'product.edit', 'export.excel']
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({
+          data: [
+            {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productNote: '原始备注',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            },
+            {
+              productId: 'P-FZ-XRN',
+              productCode: 'BR-RTD-ALT-BOX-002',
+              productName: '杏仁奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '杏仁奶',
+              specification: '200g*12 袋/箱',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '试销期',
+              status: '启用'
+            }
+          ],
+          meta: { total: 2 }
+        });
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            productCodeSegments: [
+              { id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' },
+              { id: 'PCS-XRN', kind: 'productCodeSegments', name: '杏仁奶', code: 'XRN', owner: 'U-PM-01 / 蔡燕', status: '启用' }
+            ],
+            specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            lifecycleStages: [
+              { id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', owner: 'U-PM-01 / 蔡燕', status: '启用' },
+              { id: 'LIFE-TRIAL', kind: 'lifecycleStages', name: '试销期', code: 'TRIAL', owner: 'U-PM-01 / 蔡燕', status: '启用' }
+            ],
+            owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    const { container } = render(<App />);
+
+    await waitFor(() => expect(screen.getByText('鹰嘴豆奶')).toBeInTheDocument());
+    expect(screen.queryByText('产品总数')).not.toBeInTheDocument();
+    expect(screen.queryByText('未维护项')).not.toBeInTheDocument();
+    expect(screen.queryByText('价格体系完整')).not.toBeInTheDocument();
+
+    const productTable = container.querySelector('.product-detail__panel table');
+    if (!productTable) {
+      throw new Error('product list table is missing');
+    }
+    const productHeaders = Array.from(productTable.querySelectorAll('thead th')).map((header) => (header.textContent?.replace(/\s+/g, '') ?? '').replace(/[↑↓]\d*$/, ''));
+    expect(productHeaders.slice(0, 9)).toEqual(['品牌', '产品名称', '分类', '规格', '产品编码', '备注', '负责人', '测算成本', '标准售价']);
+    expect(productHeaders).not.toContain('底价');
+    const productNameHeader = Array.from(productTable.querySelectorAll('thead th')).find((header) => header.textContent?.includes('产品名称'));
+    const brandHeader = Array.from(productTable.querySelectorAll('thead th')).find((header) => header.textContent?.includes('品牌'));
+    expect(productNameHeader).toHaveAttribute('data-frozen', 'left');
+    expect(productNameHeader).toHaveAttribute('data-align', 'center');
+    expect(brandHeader).not.toHaveAttribute('data-frozen');
+    expect(brandHeader).toHaveAttribute('data-align', 'center');
+    expect(within(productTable as HTMLElement).getByText('鹰嘴豆奶').closest('td')).toHaveAttribute('data-align', 'center');
+    expect(within(productTable as HTMLElement).getByRole('button', { name: '取消冻结产品名称列' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(productTable as HTMLElement).getByRole('button', { name: '冻结品牌列' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('button', { name: '设置冻结列' })).not.toBeInTheDocument();
+    expect(within(productTable as HTMLElement).getByText('原始备注')).toBeInTheDocument();
+    expect(container.querySelector('.ds-filter-bar')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '生命周期筛选' }));
+    expect(within(screen.getByLabelText('生命周期')).getByRole('option', { name: '试销期' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('生命周期'), { target: { value: '试销期' } });
+
+    expect(screen.queryByText('鹰嘴豆奶')).not.toBeInTheDocument();
+    expect(screen.getByText('杏仁奶')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '移除筛选 生命周期: 试销期' })).toBeInTheDocument();
+  });
+
+  it('opens a cost model sheet and references the summed cost in the price system', async () => {
+    window.history.pushState({}, '', '/products');
+    setApiAuthToken('admin-token');
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      requests.push({ method: init?.method ?? 'GET', url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'product.view', 'product.field.view', 'product.edit', 'cost.edit', 'price.edit']
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({
+          data: [
+            {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productNote: '试算备注',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/products/P-RTD-CP')) {
+        return jsonResponse({
+          data: {
+            product: {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productNote: '试算备注',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            },
+            costVersions: [
+              {
+                id: 'CV-001',
+                versionNo: 'v1',
+                status: '已生效',
+                effectiveFrom: '2026-06-01',
+                effectiveTo: null,
+                changeReason: '初始成本',
+                snapshot: {
+                  estimatedBomCost: 99,
+                  teamCost: 45.1,
+                  materialCost: 28.2,
+                  packagingCost: 7.1,
+                  processingCost: 4.5,
+                  lossCost: 2.7
+                }
+              }
+            ],
+            priceVersions: [
+              {
+                id: 'PV-001',
+                versionNo: 'v1',
+                status: '已生效',
+                effectiveFrom: '2026-06-01',
+                effectiveTo: null,
+                changeReason: '初始价格',
+                snapshot: { msrp: 199, standardPrice: 159, channelGuidancePrice: 149, floorPrice: 99 }
+              }
+            ],
+            relatedSalesUnits: []
+          }
+        });
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/products/P-RTD-CP/price-versions')) {
+        return jsonResponse({ data: { id: 'PV-002', snapshot: { standardPrice: 159.2 } } }, 201);
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            productCodeSegments: [{ id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    const { container } = render(<App />);
+
+    await screen.findByText('鹰嘴豆奶');
+    const pageHeaderActions = container.querySelector('.ds-page-header__actions');
+    if (!pageHeaderActions) {
+      throw new Error('product page header actions are missing');
+    }
+    fireEvent.click(within(pageHeaderActions as HTMLElement).getByRole('button', { name: '测算成本' }));
+
+    const costDialog = await screen.findByRole('dialog');
+    expect(within(costDialog).queryByText('离开产品列表查看全产品成本模型与公式汇总')).not.toBeInTheDocument();
+    expect(within(costDialog).queryByText('公式已试算')).not.toBeInTheDocument();
+    expect(within(costDialog).queryByText('产品数')).not.toBeInTheDocument();
+    expect(within(costDialog).queryByText('原料成本合计')).not.toBeInTheDocument();
+    expect(within(costDialog).queryByText('包材成本合计')).not.toBeInTheDocument();
+    expect(within(costDialog).queryByText('测算成本合计')).not.toBeInTheDocument();
+    expect(within(costDialog).queryByLabelText('测算成本参数栏')).not.toBeInTheDocument();
+    const costRegion = within(costDialog).getByRole('region', { name: '测算成本模型可编辑表格' });
+    const costHeaders = Array.from(costRegion.querySelectorAll('thead tr:nth-child(2) th')).map(
+      (header) => header.querySelector('.product-detail__sheet-label-info > span:first-child')?.textContent?.replace(/\s+/g, '') ?? ''
+    );
+    expect(costHeaders.slice(0, 17)).toEqual([
+      '品牌',
+      '产品名称',
+      '备注',
+      '产品编码',
+      '内料成本',
+      '加工费用',
+      '内包装成本',
+      '其他成本',
+      '总最小单位成本',
+      '箱规/盒规',
+      '内盒成本',
+      '快递箱成本',
+      '其他包材成本',
+      '总包材成本',
+      '出厂成本',
+      '快递成本',
+      '线上成本'
+    ]);
+    expect(costRegion.querySelector('thead tr:nth-child(2) th:nth-child(5)')).toHaveClass('product-detail__sheet-cell--minimum-group');
+    expect(costRegion.querySelector('thead tr:nth-child(2) th:nth-child(9)')).toHaveClass('product-detail__sheet-cell--cost-total');
+    expect(costRegion.querySelector('thead tr:nth-child(2) th:nth-child(11)')).toHaveClass('product-detail__sheet-cell--packaging-group');
+    expect(costRegion.querySelector('thead tr:nth-child(2) th:nth-child(14)')).toHaveClass('product-detail__sheet-cell--cost-total');
+    expect(costRegion.querySelector('thead tr:nth-child(2) th:nth-child(15)')).toHaveClass('product-detail__sheet-cell--cost-highlight');
+    expect(costRegion.querySelector('thead tr:nth-child(2) th:nth-child(17)')).toHaveClass('product-detail__sheet-cell--cost-highlight');
+    expect(costRegion.querySelector('thead tr:nth-child(1) th:nth-child(12) .product-detail__sheet-header-popover')).not.toBeInTheDocument();
+    const shippingBoxHeader = costRegion.querySelector('thead tr:nth-child(2) th:nth-child(12)');
+    expect(shippingBoxHeader).toBeTruthy();
+    expect(within(shippingBoxHeader as HTMLElement).getByRole('button', { name: '快递箱成本字段说明' })).toBeInTheDocument();
+    const quantitySpecHeader = costRegion.querySelector('thead tr:nth-child(2) th:nth-child(10)');
+    expect(quantitySpecHeader).toBeTruthy();
+    const quantitySpecTrigger = within(quantitySpecHeader as HTMLElement).getByRole('button', { name: '箱规/盒规字段说明' });
+    fireEvent.mouseEnter(quantitySpecTrigger);
+    const quantitySpecTooltipText = document.body.querySelector('.product-detail__sheet-header-popover')?.textContent ?? '';
+    expect(quantitySpecTooltipText.match(/数量规格/g)?.length).toBe(1);
+    fireEvent.mouseLeave(quantitySpecTrigger);
+    await waitFor(() => expect(document.body.querySelector('.product-detail__sheet-header-popover')).not.toBeInTheDocument());
+    const onlineCostWidth = Number.parseInt((costRegion.querySelector('colgroup col:nth-child(17)') as HTMLTableColElement).style.width, 10);
+    expect(onlineCostWidth).toBeLessThanOrEqual(144);
+    await waitFor(() => expect(within(costRegion).getAllByText('¥42.50').length).toBeGreaterThan(0));
+    const minimumUnitHeader = costRegion.querySelector('thead tr:nth-child(2) th:nth-child(9)');
+    expect(minimumUnitHeader).toBeTruthy();
+    fireEvent.mouseEnter(within(minimumUnitHeader as HTMLElement).getByRole('button', { name: '总最小单位成本字段说明' }));
+    const minimumUnitFormulaInput = (await screen.findByLabelText('总最小单位成本列公式')) as HTMLInputElement;
+    expect(minimumUnitFormulaInput).toHaveValue('=E+F+G+H');
+    expect(minimumUnitFormulaInput).toBeDisabled();
+    expect(costRegion.querySelector('tbody tr:first-child td:nth-child(5) .product-detail__sheet-source-indicator[data-source-kind="number"]')).toBeInTheDocument();
+    expect(costRegion.querySelector('tbody tr:first-child td:nth-child(9) .product-detail__sheet-source-indicator[data-source-kind="formula"]')).toBeInTheDocument();
+
+    fireEvent.click(within(costDialog).getByRole('button', { name: '编辑测算成本' }));
+    expect(minimumUnitFormulaInput).not.toBeDisabled();
+    const minimumUnitButton = costRegion.querySelector('tbody tr:first-child td:nth-child(9) button.product-detail__sheet-result-button');
+    const minimumUnitCell = costRegion.querySelector('tbody tr:first-child td:nth-child(9)');
+    expect(minimumUnitButton).toBeTruthy();
+    expect(minimumUnitCell).toBeTruthy();
+    fireEvent.click(minimumUnitButton as HTMLButtonElement);
+    expect(within(costDialog).getByText('总最小单位成本为公式单元格，请先解锁本行后再修改。')).toBeInTheDocument();
+    fireEvent.click(within(minimumUnitCell as HTMLElement).getByRole('button', { name: '解锁鹰嘴豆奶总最小单位成本公式' }));
+    fireEvent.click(minimumUnitButton as HTMLButtonElement);
+    const rowMinimumFormulaInput = await within(minimumUnitCell as HTMLElement).findByDisplayValue('=E+F+G+H');
+    fireEvent.change(rowMinimumFormulaInput, { target: { value: '=E+F+G+H+1' } });
+    fireEvent.blur(rowMinimumFormulaInput);
+    fireEvent.change(minimumUnitFormulaInput, { target: { value: '=E+F+G+H+2' } });
+    await waitFor(() => expect(within(costRegion).getAllByText('¥43.50').length).toBeGreaterThan(0));
+    const innerMaterialCellButton = costRegion.querySelector('tbody tr:first-child td:nth-child(5) button');
+    expect(innerMaterialCellButton).toBeTruthy();
+    fireEvent.click(innerMaterialCellButton as HTMLButtonElement);
+    const innerMaterialInput = await within(costRegion).findByDisplayValue('28.2');
+    fireEvent.change(innerMaterialInput, { target: { value: '30' } });
+    await waitFor(() => expect(within(costRegion).getAllByText('¥45.30').length).toBeGreaterThan(0));
+    const promptSpy = vi.spyOn(window, 'prompt').mockReturnValue(null);
+    const innerMaterialCell = costRegion.querySelector('tbody tr:first-child td:nth-child(5)');
+    expect(innerMaterialCell).toBeTruthy();
+    fireEvent.contextMenu(innerMaterialCell as HTMLTableCellElement);
+    const noteTextarea = within(innerMaterialCell as HTMLTableCellElement).getByLabelText('内料成本备注');
+    fireEvent.change(noteTextarea, { target: { value: '工厂全包报价' } });
+    fireEvent.click(within(innerMaterialCell as HTMLTableCellElement).getByRole('button', { name: '保存' }));
+    expect(promptSpy).not.toHaveBeenCalled();
+    expect(within(innerMaterialCell as HTMLTableCellElement).getByRole('button', { name: '编辑内料成本备注' })).toHaveTextContent('工厂全包报价');
+    expect((innerMaterialCell as HTMLTableCellElement).querySelector('.product-detail__sheet-note-dot')).toBeInTheDocument();
+    promptSpy.mockRestore();
+
+    fireEvent.click(within(costDialog).getAllByRole('button', { name: '关闭' }).at(-1) as HTMLButtonElement);
+    fireEvent.click(within(pageHeaderActions as HTMLElement).getByRole('button', { name: '价格体系' }));
+
+    const priceDialog = await screen.findByRole('dialog');
+    expect(within(priceDialog).queryByText('离开产品列表查看全产品成本、价格与公式试算')).not.toBeInTheDocument();
+    expect(within(priceDialog).queryByText('公式已试算')).not.toBeInTheDocument();
+    expect(within(priceDialog).queryByText('产品数')).not.toBeInTheDocument();
+    expect(within(priceDialog).queryByText('测算成本合计')).not.toBeInTheDocument();
+    expect(within(priceDialog).queryByText('标准售价试算合计')).not.toBeInTheDocument();
+    expect(within(priceDialog).queryByText('单位毛利合计')).not.toBeInTheDocument();
+    expect(within(priceDialog).queryByLabelText('价格体系参数栏')).not.toBeInTheDocument();
+    const priceRegion = within(priceDialog).getByRole('region', { name: '价格体系可编辑表格' });
+    const priceCostCell = priceRegion.querySelector('tbody tr:first-child td:nth-child(5)');
+    const legacyRowToken = ['{', 'row', '}'].join('');
+    const expectedDealHeader = priceRegion.querySelector('thead tr:nth-child(2) th:nth-child(8)');
+    expect(expectedDealHeader).toBeTruthy();
+    const expectedDealHeaderTrigger = within(expectedDealHeader as HTMLElement).getByRole('button', { name: '线上预计成交价字段说明' });
+    fireEvent.mouseEnter(expectedDealHeaderTrigger);
+    const expectedDealFormulaInput = (await screen.findByLabelText('线上预计成交价列公式')) as HTMLInputElement;
+    expect(expectedDealFormulaInput).toHaveValue('=ROUND(F*G,2)');
+    expect(expectedDealFormulaInput.value.includes(legacyRowToken)).toBe(false);
+    expect(expectedDealFormulaInput).toBeDisabled();
+    expect(priceRegion.querySelector('thead tr:nth-child(1) th:nth-child(8) .product-detail__sheet-header-popover')).not.toBeInTheDocument();
+    expect(within(priceRegion.querySelector('thead tr:nth-child(2) th:nth-child(8)') as HTMLElement).getByRole('button', { name: '线上预计成交价字段说明' })).toBeInTheDocument();
+    const priceOnlineCostWidth = Number.parseInt((priceRegion.querySelector('colgroup col:nth-child(5)') as HTMLTableColElement).style.width, 10);
+    expect(priceOnlineCostWidth).toBeLessThanOrEqual(132);
+    expect(within(priceRegion).getAllByText('线上测算成本').length).toBeGreaterThan(0);
+    expect(priceCostCell).toBeTruthy();
+    await waitFor(() => expect(within(priceCostCell as HTMLElement).getByText('¥45.30')).toBeInTheDocument());
+    expect(within(priceCostCell as HTMLElement).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(priceRegion.querySelector('tbody tr:first-child td:nth-child(8) .product-detail__sheet-source-indicator[data-source-kind="formula"]')).toBeInTheDocument();
+    expect(priceRegion.querySelector('tbody tr:first-child td:nth-child(9) .product-detail__sheet-source-indicator[data-source-kind="formula"]')).toBeInTheDocument();
+    fireEvent.click(within(priceDialog).getByRole('button', { name: '编辑价格体系' }));
+    expect(expectedDealFormulaInput).not.toBeDisabled();
+    const expectedDealCell = priceRegion.querySelector('tbody tr:first-child td:nth-child(8)');
+    const expectedDealButton = expectedDealCell?.querySelector('button.product-detail__sheet-result-button');
+    expect(expectedDealCell).toBeTruthy();
+    expect(expectedDealButton).toBeTruthy();
+    fireEvent.click(expectedDealButton as HTMLButtonElement);
+    expect(within(priceDialog).getByText('线上预计成交价为公式单元格，请先解锁本行后再修改。')).toBeInTheDocument();
+    fireEvent.click(within(expectedDealCell as HTMLElement).getByRole('button', { name: '解锁鹰嘴豆奶线上预计成交价公式' }));
+    fireEvent.click(expectedDealButton as HTMLButtonElement);
+    const expectedDealRowInput = await within(expectedDealCell as HTMLElement).findByDisplayValue('=ROUND(F*G,2)');
+    fireEvent.change(expectedDealRowInput, { target: { value: '=ROUND(F*0.8,2)' } });
+    fireEvent.blur(expectedDealRowInput);
+    fireEvent.change(expectedDealFormulaInput, { target: { value: '=ROUND(F*0.75,2)' } });
+    await waitFor(() => expect(within(expectedDealCell as HTMLElement).getByText('¥159.20')).toBeInTheDocument());
+
+    fireEvent.click(within(priceDialog).getByRole('button', { name: '保存价格体系' }));
+    await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/products/P-RTD-CP/price-versions'))).toBe(true));
+    const priceVersionRequest = requests.find((request) => request.method === 'POST' && request.url.endsWith('/products/P-RTD-CP/price-versions'));
+    const priceBody = priceVersionRequest?.body as Record<string, unknown>;
+    expect(priceBody.priceColumnFormulas).toMatchObject({ expectedDealPrice: '=ROUND(F*0.75,2)' });
+    expect(priceBody.priceFormulaOverrides).toMatchObject({ expectedDealPrice: '=ROUND(F*0.8,2)' });
+    expect((priceBody.priceInputSources as Record<string, unknown> | undefined) ?? {}).not.toHaveProperty('expectedDealPrice');
+  });
+
+  it('shows cost maintenance dates and confirms maintenance without cost changes', async () => {
+    window.history.pushState({}, '', '/products');
+    setApiAuthToken('admin-token');
+    const today = new Date().toISOString().slice(0, 10);
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      requests.push({ method: init?.method ?? 'GET', url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'product.view', 'product.field.view', 'product.edit', 'cost.edit']
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({
+          data: [
+            {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productNote: '试算备注',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/products/P-RTD-CP') && (init?.method ?? 'GET') === 'GET') {
+        return jsonResponse({
+          data: {
+            product: {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productNote: '试算备注',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            },
+            costVersions: [
+              {
+                id: 'CV-001',
+                versionNo: 'v1',
+                status: '已生效',
+                effectiveFrom: '2026-06-01',
+                effectiveTo: null,
+                changeReason: '初始成本',
+                snapshot: {
+                  estimatedBomCost: 42.5,
+                  materialCost: 28.2,
+                  packagingCost: 7.1,
+                  processingCost: 4.5,
+                  lossCost: 2.7
+                }
+              }
+            ],
+            priceVersions: [],
+            relatedSalesUnits: []
+          }
+        });
+      }
+      if (url.endsWith('/products/P-RTD-CP/cost-versions')) {
+        return jsonResponse({ data: { id: 'CV-002', snapshot: { estimatedBomCost: 42.5 } } }, 201);
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            productCodeSegments: [{ id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    const { container } = render(<App />);
+
+    await screen.findByText('鹰嘴豆奶');
+    const pageHeaderActions = container.querySelector('.ds-page-header__actions');
+    if (!pageHeaderActions) {
+      throw new Error('product page header actions are missing');
+    }
+    fireEvent.click(within(pageHeaderActions as HTMLElement).getByRole('button', { name: '测算成本' }));
+
+    const costDialog = await screen.findByRole('dialog');
+    const costRegion = within(costDialog).getByRole('region', { name: '测算成本模型可编辑表格' });
+    const costHeaders = Array.from(costRegion.querySelectorAll('thead tr:nth-child(2) th')).map(
+      (header) => header.querySelector('.product-detail__sheet-label-info > span:first-child')?.textContent?.replace(/\s+/g, '') ?? ''
+    );
+    expect(costHeaders).toContain('维护日期');
+    expect(costHeaders).not.toContain('成本状态');
+    expect(within(costRegion).getByText('2026-06-01')).toBeInTheDocument();
+
+    fireEvent.click(within(costRegion).getByRole('button', { name: '确认维护鹰嘴豆奶成本日期' }));
+
+    await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/products/P-RTD-CP/cost-versions'))).toBe(true));
+    const manualCostVersionRequest = requests.find((request) => request.method === 'POST' && request.url.endsWith('/products/P-RTD-CP/cost-versions'));
+    const manualCostVersionBody = manualCostVersionRequest?.body as Record<string, unknown>;
+    expect(manualCostVersionBody).toEqual(
+      expect.objectContaining({
+        effectiveFrom: today,
+        changeReason: '工作台确认维护日期'
+      })
+    );
+    expect(Number(manualCostVersionBody.estimatedBomCost)).toBeCloseTo(42.5);
+  });
+
+  it('updates the cost maintenance date automatically when cost inputs change', async () => {
+    window.history.pushState({}, '', '/products');
+    setApiAuthToken('admin-token');
+    const today = new Date().toISOString().slice(0, 10);
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      requests.push({ method: init?.method ?? 'GET', url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'product.view', 'product.field.view', 'product.edit', 'cost.edit']
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({
+          data: [
+            {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productNote: '试算备注',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/products/P-RTD-CP') && (init?.method ?? 'GET') === 'GET') {
+        return jsonResponse({
+          data: {
+            product: {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productNote: '试算备注',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            },
+            costVersions: [
+              {
+                id: 'CV-001',
+                versionNo: 'v1',
+                status: '已生效',
+                effectiveFrom: '2026-06-01',
+                effectiveTo: null,
+                changeReason: '初始成本',
+                snapshot: {
+                  estimatedBomCost: 42.5,
+                  materialCost: 28.2,
+                  packagingCost: 7.1,
+                  processingCost: 4.5,
+                  lossCost: 2.7
+                }
+              }
+            ],
+            priceVersions: [],
+            relatedSalesUnits: []
+          }
+        });
+      }
+      if (url.endsWith('/products/P-RTD-CP/cost-versions')) {
+        return jsonResponse({ data: { id: 'CV-002', snapshot: { estimatedBomCost: 44.3 } } }, 201);
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            productCodeSegments: [{ id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    const { container } = render(<App />);
+
+    await screen.findByText('鹰嘴豆奶');
+    const pageHeaderActions = container.querySelector('.ds-page-header__actions');
+    if (!pageHeaderActions) {
+      throw new Error('product page header actions are missing');
+    }
+    fireEvent.click(within(pageHeaderActions as HTMLElement).getByRole('button', { name: '测算成本' }));
+
+    const costDialog = await screen.findByRole('dialog');
+    const costRegion = within(costDialog).getByRole('region', { name: '测算成本模型可编辑表格' });
+    fireEvent.click(within(costDialog).getByRole('button', { name: '编辑测算成本' }));
+    const innerMaterialCellButton = costRegion.querySelector('tbody tr:first-child td:nth-child(5) button');
+    expect(innerMaterialCellButton).toBeTruthy();
+    fireEvent.click(innerMaterialCellButton as HTMLButtonElement);
+    const innerMaterialInput = await within(costRegion).findByDisplayValue('28.2');
+    fireEvent.change(innerMaterialInput, { target: { value: '30' } });
+
+    expect(within(costRegion).getByText(today)).toBeInTheDocument();
+    fireEvent.click(within(costDialog).getByRole('button', { name: '保存测算成本' }));
+
+    await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/products/P-RTD-CP/cost-versions'))).toBe(true));
+    const savedCostVersionRequest = requests.find((request) => request.method === 'POST' && request.url.endsWith('/products/P-RTD-CP/cost-versions'));
+    const savedCostVersionBody = savedCostVersionRequest?.body as Record<string, unknown>;
+    expect(savedCostVersionBody).toEqual(expect.objectContaining({ effectiveFrom: today }));
+    expect(Number(savedCostVersionBody.estimatedBomCost)).toBeCloseTo(44.3);
+  });
+
+  it('keeps calculated cost columns formula-backed and carries cell notes when saving detail edits', async () => {
+    window.history.pushState({}, '', '/products');
+    setApiAuthToken('admin-token');
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      requests.push({ method: init?.method ?? 'GET', url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'product.view', 'product.field.view', 'product.edit', 'cost.edit']
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({
+          data: [
+            {
+              productId: 'P-WH-RD',
+              productCode: 'FZ-WH-RD-001',
+              productName: '五黑红枣饮',
+              brandName: '馥植 Fiteaze',
+              category: '冲调饮品',
+              productCodeSegment: '五黑红枣饮',
+              specification: '10 袋/盒',
+              productNote: '试算备注',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/products/P-WH-RD') && (init?.method ?? 'GET') === 'GET') {
+        return jsonResponse({
+          data: {
+            product: {
+              productId: 'P-WH-RD',
+              productCode: 'FZ-WH-RD-001',
+              productName: '五黑红枣饮',
+              brandName: '馥植 Fiteaze',
+              category: '冲调饮品',
+              productCodeSegment: '五黑红枣饮',
+              specification: '10 袋/盒',
+              productNote: '试算备注',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            },
+            costVersions: [
+              {
+                id: 'CV-WH-001',
+                versionNo: 'v1',
+                status: '已生效',
+                effectiveFrom: '2026-06-01',
+                effectiveTo: null,
+                changeReason: '初始成本',
+                snapshot: {
+                  innerMaterialCost: 28.2,
+                  processingCost: 4.5,
+                  innerPackagingCost: 0,
+                  otherCost: 2.7,
+                  minimumUnitCost: 35.4,
+                  materialCost: 35.4,
+                  quantitySpec: 1,
+                  innerBoxCost: 4,
+                  shippingBoxCost: 3.1,
+                  otherPackagingCost: 0,
+                  packagingCost: 7.1,
+                  factoryCost: 42.5,
+                  estimatedBomCost: 42.5,
+                  onlineCost: 42.5,
+                  costInputSources: {
+                    innerMaterialCost: 'manual',
+                    processingCost: 'manual',
+                    innerPackagingCost: 'manual',
+                    otherCost: 'manual',
+                    quantitySpec: 'manual',
+                    innerBoxCost: 'manual',
+                    shippingBoxCost: 'manual',
+                    otherPackagingCost: 'manual'
+                  },
+                  costCellNotes: { otherCost: '原有其他成分备注' }
+                }
+              }
+            ],
+            priceVersions: [],
+            relatedSalesUnits: []
+          }
+        });
+      }
+      if (url.endsWith('/products/P-WH-RD/cost-versions')) {
+        return jsonResponse({ data: { id: 'CV-WH-002', snapshot: { estimatedBomCost: 43.5 } } }, 201);
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            categories: [{ id: 'CAT-DRINK', kind: 'categories', name: '冲调饮品', code: 'DRINK', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            productCodeSegments: [{ id: 'PCS-WH', kind: 'productCodeSegments', name: '五黑红枣饮', code: 'WH', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            specifications: [{ id: 'SPEC-10', kind: 'specifications', name: '10 袋/盒', code: '10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    const { container } = render(<App />);
+
+    await screen.findByText('五黑红枣饮');
+    const pageHeaderActions = container.querySelector('.ds-page-header__actions');
+    if (!pageHeaderActions) {
+      throw new Error('product page header actions are missing');
+    }
+    fireEvent.click(within(pageHeaderActions as HTMLElement).getByRole('button', { name: '测算成本' }));
+
+    const costDialog = await screen.findByRole('dialog');
+    const costRegion = within(costDialog).getByRole('region', { name: '测算成本模型可编辑表格' });
+    expect(costRegion.querySelector('tbody tr:first-child td:nth-child(9) .product-detail__sheet-source-indicator[data-source-kind="formula"]')).toBeInTheDocument();
+    expect(within(costRegion).getByRole('button', { name: '编辑其他成本备注' })).toHaveTextContent('原有其他成分备注');
+
+    fireEvent.click(within(costDialog).getByRole('button', { name: '编辑测算成本' }));
+    const minimumUnitButton = costRegion.querySelector('tbody tr:first-child td:nth-child(9) button.product-detail__sheet-result-button');
+    expect(minimumUnitButton).toBeTruthy();
+    const minimumUnitCell = costRegion.querySelector('tbody tr:first-child td:nth-child(9)');
+    expect(minimumUnitCell).toBeTruthy();
+    fireEvent.click(minimumUnitButton as HTMLButtonElement);
+    expect((minimumUnitCell as HTMLTableCellElement).querySelector('.product-detail__sheet-input--formula')).not.toBeInTheDocument();
+    expect(within(costDialog).getByText('总最小单位成本为公式单元格，请先解锁本行后再修改。')).toBeInTheDocument();
+    fireEvent.click(within(minimumUnitCell as HTMLTableCellElement).getByRole('button', { name: '解锁五黑红枣饮总最小单位成本公式' }));
+    fireEvent.click(minimumUnitButton as HTMLButtonElement);
+    const minimumUnitInput = await within(minimumUnitCell as HTMLTableCellElement).findByDisplayValue('=E+F+G+H');
+    fireEvent.change(minimumUnitInput, { target: { value: '=E+F+G+H+1' } });
+    fireEvent.blur(minimumUnitInput);
+    const otherCostButton = costRegion.querySelector('tbody tr:first-child td:nth-child(8) button');
+    expect(otherCostButton).toBeTruthy();
+    fireEvent.click(otherCostButton as HTMLButtonElement);
+    const otherCostInput = await within(costRegion).findByDisplayValue('2.7');
+    fireEvent.change(otherCostInput, { target: { value: '3.7' } });
+    await waitFor(() => expect(within(costRegion).getAllByText('¥44.50').length).toBeGreaterThan(0));
+
+    fireEvent.click(within(costDialog).getByRole('button', { name: '保存测算成本' }));
+    await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/products/P-WH-RD/cost-versions'))).toBe(true));
+    const costVersionRequest = requests.find((request) => request.method === 'POST' && request.url.endsWith('/products/P-WH-RD/cost-versions'));
+    const body = costVersionRequest?.body as Record<string, unknown>;
+    expect(body.costCellNotes).toMatchObject({ otherCost: '原有其他成分备注' });
+    expect(body.costColumnFormulas).toMatchObject({ minimumUnitCost: '=E+F+G+H' });
+    expect(body.costFormulaOverrides).toMatchObject({ minimumUnitCost: '=E+F+G+H+1' });
+    expect(body.costInputSources).toMatchObject({ otherCost: 'manual' });
+    expect(body.costInputSources as Record<string, unknown>).not.toHaveProperty('minimumUnitCost');
+    expect(Number(body.estimatedBomCost)).toBeCloseTo(44.5);
+  });
+
+  it('opens product details from table rows instead of a page header product profile action', async () => {
+    window.history.pushState({}, '', '/products');
+    setApiAuthToken('admin-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'product.view', 'product.field.view', 'product.create', 'product.edit']
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({
+          data: [
+            {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productNote: '原始备注',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/products/P-RTD-CP')) {
+        return jsonResponse({
+          data: {
+            product: {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productNote: '原始备注',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            },
+            costVersions: [],
+            priceVersions: [],
+            relatedSalesUnits: []
+          }
+        });
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            productCodeSegments: [{ id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    await screen.findAllByRole('heading', { name: '产品中心' });
+    expect(screen.getByText('产品列表')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /清单/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '产品资料' })).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByText('鹰嘴豆奶'));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('产品详情')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('BR-RTD-CP-BOX-001').length).toBeGreaterThan(0);
+    expect(within(dialog).getByRole('button', { name: '基础资料' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(dialog).getByRole('button', { name: '成本版本' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '价格体系' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '毛利预览' })).toBeInTheDocument();
+    expect(within(dialog).getByText('待维护项')).toBeInTheDocument();
+    expect(within(dialog).getByText('成本未维护、价格体系未维护')).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '价格体系' }));
+    expect(within(dialog).getByRole('button', { name: '价格体系' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '编辑产品' }));
+    const editDialog = await screen.findByRole('dialog');
+    expect(within(editDialog).getByText('编辑产品')).toBeInTheDocument();
+    expect(within(editDialog).getByRole('button', { name: '价格体系' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(editDialog).getByText('待维护项')).toBeInTheDocument();
+    expect(within(editDialog).getByText('成本未维护、价格体系未维护')).toBeInTheDocument();
+  });
+
+  it('replaces existing product code segments when saving by an existing code', async () => {
+    window.history.pushState({}, '', '/products');
+    setApiAuthToken('admin-token');
+    let catalogUpdated = false;
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      requests.push({ method: init?.method ?? 'GET', url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'product.view', 'product.field.view', 'product.create', 'product.edit']
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({
+          data: [
+            {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            productCodeSegments: [
+              { id: 'PCS-CP', kind: 'productCodeSegments', name: catalogUpdated ? '五黑红枣饮' : '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }
+            ],
+            specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
+          }
+        });
+      }
+      if (url.endsWith('/product-catalog/productCodeSegments')) {
+        catalogUpdated = true;
+        return jsonResponse(
+          { data: { id: 'PCS-CP', kind: 'productCodeSegments', name: '五黑红枣饮', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' } },
+          201
+        );
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '参数管理' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '产品' }));
+    fireEvent.change(within(dialog).getByLabelText('产品名称'), { target: { value: '五黑红枣饮' } });
+    fireEvent.change(within(dialog).getByLabelText('产品编码'), { target: { value: 'CP' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '新增目录项' }));
+
+    await waitFor(() => expect(within(dialog).getByText('五黑红枣饮')).toBeInTheDocument());
+    expect(within(dialog).queryByText('鹰嘴豆奶')).not.toBeInTheDocument();
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        url: 'http://127.0.0.1:8787/api/product-catalog/productCodeSegments',
+        body: expect.objectContaining({ name: '五黑红枣饮', code: 'CP' })
+      })
+    );
+  });
+
+  it('refreshes product rows after catalog parameter edits cascade to products', async () => {
+    window.history.pushState({}, '', '/products');
+    setApiAuthToken('admin-token');
+    let catalogUpdated = false;
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      requests.push({ method: init?.method ?? 'GET', url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'product.view', 'product.field.view', 'product.create', 'product.edit']
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({
+          data: [
+            {
+              productId: 'P-RTD-CP',
+              productCode: catalogUpdated ? 'BR-RTD-WHHZ-BOX-001' : 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            productCodeSegments: [
+              {
+                id: 'PCS-CP',
+                kind: 'productCodeSegments',
+                name: '鹰嘴豆奶',
+                code: catalogUpdated ? 'WHHZ' : 'CP',
+                owner: 'U-PM-01 / 蔡燕',
+                status: '启用'
+              }
+            ],
+            specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
+          }
+        });
+      }
+      if (url.endsWith('/product-catalog/productCodeSegments/PCS-CP')) {
+        catalogUpdated = true;
+        return jsonResponse({
+          data: { id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'WHHZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText('BR-RTD-CP-BOX-001')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: '参数管理' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('参数管理')).toBeInTheDocument();
+    expect(within(dialog).queryByText('管理品牌/品类/产品/规格')).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '产品' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '编辑目录项' }));
+    fireEvent.change(within(dialog).getByLabelText('产品编码'), { target: { value: 'WHHZ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存修改' }));
+
+    await waitFor(() => expect(screen.getByText('BR-RTD-WHHZ-BOX-001')).toBeInTheDocument());
+    expect(screen.queryByText('BR-RTD-CP-BOX-001')).not.toBeInTheDocument();
+    expect(requests.filter((request) => request.method === 'GET' && request.url === 'http://127.0.0.1:8787/api/products')).toHaveLength(2);
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        method: 'PATCH',
+        url: 'http://127.0.0.1:8787/api/product-catalog/productCodeSegments/PCS-CP',
+        body: expect.objectContaining({ code: 'WHHZ' })
+      })
+    );
+  });
+
+  it('edits product financial maintenance from the product list drawer', async () => {
+    window.history.pushState({}, '', '/products');
+    setApiAuthToken('admin-token');
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      requests.push({ method: init?.method ?? 'GET', url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'product.view', 'product.field.view', 'product.create', 'product.edit', 'cost.edit', 'price.edit']
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({
+          data: [
+            {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/products/P-RTD-CP') && (init?.method ?? 'GET') === 'GET') {
+        return jsonResponse({
+          data: {
+            product: {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            },
+            costVersions: [
+              {
+                id: 'CV-001',
+                versionNo: 'v1',
+                status: '已生效',
+                effectiveFrom: '2026-06-01',
+                effectiveTo: null,
+                changeReason: '初始成本',
+                snapshot: { estimatedBomCost: 42.5, materialCost: 28.2, packagingCost: 7.1 }
+              }
+            ],
+            priceVersions: [
+              {
+                id: 'PV-001',
+                versionNo: 'v1',
+                status: '已生效',
+                effectiveFrom: '2026-06-01',
+                effectiveTo: null,
+                changeReason: '初始价格',
+                snapshot: { msrp: 199, standardPrice: 159, channelGuidancePrice: 149, floorPrice: 99 }
+              }
+            ],
+            relatedSalesUnits: []
+          }
+        });
+      }
+      if (url.endsWith('/products/P-RTD-CP/cost-versions')) {
+        return jsonResponse({ data: { id: 'CV-002', snapshot: { estimatedBomCost: 51.2 } } }, 201);
+      }
+      if (url.endsWith('/products/P-RTD-CP/price-versions')) {
+        return jsonResponse({ data: { id: 'PV-002', snapshot: { standardPrice: 168, floorPrice: 108 } } }, 201);
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            productCodeSegments: [{ id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
+          }
+        });
+      }
+      if (url.endsWith('/products/P-RTD-CP') && init?.method === 'PATCH') {
+        return jsonResponse({
+          data: {
+            productId: 'P-RTD-CP',
+            productCode: 'BR-RTD-CP-BOX-001',
+            productName: '鹰嘴豆奶升级',
+            brandName: '馥植 Fiteaze',
+            category: '植物蛋白饮品',
+            productCodeSegment: '鹰嘴豆奶',
+            specification: '180g*10 袋/箱',
+            productNote: '售卖型试喝装备注',
+            productOwner: 'U-PM-01 / 蔡燕',
+            lifecycleStage: '已上市',
+            status: '启用'
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByLabelText('编辑产品'));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('产品备注'), { target: { value: '售卖型试喝装备注' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '成本版本' }));
+    fireEvent.change(within(dialog).getByLabelText('原料成本'), { target: { value: '31.2' } });
+    fireEvent.change(within(dialog).getByLabelText('包材成本'), { target: { value: '8' } });
+    fireEvent.change(within(dialog).getByLabelText('加工成本'), { target: { value: '7' } });
+    fireEvent.change(within(dialog).getByLabelText('损耗成本'), { target: { value: '5' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '价格体系' }));
+    fireEvent.change(within(dialog).getByLabelText('标准售价'), { target: { value: '168' } });
+    fireEvent.change(within(dialog).getByLabelText('最低允许价'), { target: { value: '108' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '毛利预览' }));
+    expect(within(dialog).getByText('单位毛利')).toBeInTheDocument();
+    expect(dispatchBeforeUnload().defaultPrevented).toBe(true);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存产品' }));
+
+    await waitFor(() =>
+      expect(requests).toContainEqual(
+        expect.objectContaining({
+          method: 'POST',
+          url: 'http://127.0.0.1:8787/api/products/P-RTD-CP/cost-versions',
+          body: expect.objectContaining({ estimatedBomCost: 51.2 })
+        })
+      )
+    );
+    const costVersionRequest = requests.find((request) => request.method === 'POST' && request.url === 'http://127.0.0.1:8787/api/products/P-RTD-CP/cost-versions');
+    expect(costVersionRequest?.body).not.toHaveProperty('teamCost');
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        method: 'PATCH',
+        url: 'http://127.0.0.1:8787/api/products/P-RTD-CP',
+        body: expect.objectContaining({ productNote: '售卖型试喝装备注' })
+      })
+    );
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        url: 'http://127.0.0.1:8787/api/products/P-RTD-CP/price-versions',
+        body: expect.objectContaining({ standardPrice: 168, floorPrice: 108 })
+      })
+    );
+    await waitFor(() => expect(dispatchBeforeUnload().defaultPrevented).toBe(false));
+  });
+
+  it('keeps product identity fields read-only in cost and price workbench drawers', async () => {
+    window.history.pushState({}, '', '/products');
+    setApiAuthToken('admin-token');
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'product.view', 'product.field.view', 'product.create', 'product.edit', 'cost.edit', 'price.edit']
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({
+          data: [
+            {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              productNote: '售卖型试喝装备注'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/products/P-RTD-CP') && (init?.method ?? 'GET') === 'GET') {
+        return jsonResponse({
+          data: {
+            product: {
+              productId: 'P-RTD-CP',
+              productCode: 'BR-RTD-CP-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '馥植 Fiteaze',
+              category: '植物蛋白饮品',
+              productCodeSegment: '鹰嘴豆奶',
+              specification: '180g*10 袋/箱',
+              productNote: '售卖型试喝装备注',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            },
+            costVersions: [
+              {
+                id: 'CV-001',
+                versionNo: 'v1',
+                status: '已生效',
+                effectiveFrom: '2026-06-01',
+                effectiveTo: null,
+                changeReason: '初始成本',
+                snapshot: { estimatedBomCost: 42.5, teamCost: 48, materialCost: 28.2, packagingCost: 7.1, processingCost: 4.5, lossCost: 2.7 }
+              }
+            ],
+            priceVersions: [
+              {
+                id: 'PV-001',
+                versionNo: 'v1',
+                status: '已生效',
+                effectiveFrom: '2026-06-01',
+                effectiveTo: null,
+                changeReason: '初始价格',
+                snapshot: { msrp: 199, standardPrice: 159, channelGuidancePrice: 149, floorPrice: 99 }
+              }
+            ],
+            relatedSalesUnits: []
+          }
+        });
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            productCodeSegments: [{ id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
+            lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', status: '启用' }],
+            owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+    await screen.findByText('鹰嘴豆奶');
+
+    fireEvent.click(screen.getAllByRole('button', { name: '测算成本' })[0]);
+    const costDialog = screen.getByRole('dialog');
+    expect(within(costDialog).queryByDisplayValue('鹰嘴豆奶')).not.toBeInTheDocument();
+    expect(within(costDialog).queryByDisplayValue('BR-RTD-CP-BOX-001')).not.toBeInTheDocument();
+    expect(within(costDialog).queryByText('团队成本')).not.toBeInTheDocument();
+    fireEvent.click(within(costDialog).getByRole('button', { name: '编辑测算成本' }));
+    const innerMaterialButton = costDialog.querySelector('tbody tr:first-child td:nth-child(5) button');
+    expect(innerMaterialButton).toBeTruthy();
+    fireEvent.click(innerMaterialButton as HTMLButtonElement);
+    const innerMaterialInput = await within(costDialog).findByDisplayValue('28.2');
+    fireEvent.change(innerMaterialInput, { target: { value: '30' } });
+    expect(dispatchBeforeUnload().defaultPrevented).toBe(true);
+
+    fireEvent.click(within(costDialog).getByRole('button', { name: '取消编辑' }));
+    expect(dispatchBeforeUnload().defaultPrevented).toBe(false);
+    fireEvent.click(within(costDialog).getAllByRole('button', { name: '关闭' }).at(-1) as HTMLButtonElement);
+    fireEvent.click(screen.getAllByRole('button', { name: '价格体系' })[0]);
+    const priceDialog = screen.getByRole('dialog');
+    expect(within(priceDialog).queryByDisplayValue('鹰嘴豆奶')).not.toBeInTheDocument();
+    expect(within(priceDialog).queryByDisplayValue('BR-RTD-CP-BOX-001')).not.toBeInTheDocument();
+    fireEvent.click(within(priceDialog).getByRole('button', { name: '编辑价格体系' }));
+    fireEvent.change(within(priceDialog).getByDisplayValue('199'), { target: { value: '188' } });
+    expect(dispatchBeforeUnload().defaultPrevented).toBe(true);
+  });
+
+  it('includes directly related products in the sales report only when requested', async () => {
+    window.history.pushState({}, '', '/sales-import');
+    setApiAuthToken('admin-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'sales.view', 'sales.import', 'product.view']
+          }
+        });
+      }
+      if (url.endsWith('/sales-import/preview')) {
+        return jsonResponse({
+          data: {
+            batchId: 'BATCH-RELATED-PRODUCTS',
+            status: '待确认',
+            rows: [
+              { rowNo: 1, order_no: 'DY-STD', platform_sku: 'SKU-CP-BOX', amount: 100, quantity: 1 },
+              { rowNo: 2, order_no: 'DY-TRIAL', platform_sku: 'SKU-GRAIN-2BOX', amount: 20, quantity: 1 }
+            ],
+            fieldMapping: [],
+            validationErrors: []
+          }
+        });
+      }
+      if (url.endsWith('/sales-import/confirm')) {
+        return jsonResponse({ data: { batchId: 'BATCH-RELATED-PRODUCTS', status: '已保存' } });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({
+          data: [
+            {
+              productId: 'P-STANDARD',
+              productCode: 'BR-CAT-STD-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '测试品牌',
+              category: '测试品类',
+              productCodeSegment: '测试片段',
+              specification: '整箱装',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            },
+            {
+              productId: 'P-TRIAL',
+              productCode: 'BR-CAT-STD-TRY-001',
+              productName: '鹰嘴豆黑米奶',
+              brandName: '测试品牌',
+              category: '测试品类',
+              productCodeSegment: '测试片段',
+              specification: '试喝装',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            }
+          ],
+          meta: { total: 2 }
+        });
+      }
+      if (url.endsWith('/products/P-STANDARD')) {
+        return jsonResponse({
+          data: {
+            product: {
+              productId: 'P-STANDARD',
+              productCode: 'BR-CAT-STD-BOX-001',
+              productName: '鹰嘴豆奶',
+              brandName: '测试品牌',
+              category: '测试品类',
+              productCodeSegment: '测试片段',
+              specification: '整箱装',
+              productOwner: 'U-PM-01 / 蔡燕',
+              lifecycleStage: '已上市',
+              status: '启用'
+            },
+            productRelations: [
+              {
+                relationId: 'PR-1',
+                productId: 'P-STANDARD',
+                relatedProductId: 'P-TRIAL',
+                relatedProductCode: 'BR-CAT-STD-TRY-001',
+                relatedProductName: '鹰嘴豆黑米奶',
+                relatedSpecification: '试喝装'
+              }
+            ],
+            costVersions: [],
+            priceVersions: [],
+            relatedSalesUnits: []
+          }
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '生成预览' }));
+    fireEvent.click(await screen.findByRole('button', { name: '保存导入记录' }));
+
+    const salesReportSection = (await screen.findByRole('heading', { name: '销售状态看板' })).closest('section') as HTMLElement;
+    fireEvent.click(within(salesReportSection).getByLabelText('产品筛选'));
+    const filterLayer = await screen.findByRole('group', { name: '产品筛选选单' });
+    fireEvent.change(within(filterLayer).getByLabelText('产品'), { target: { value: '鹰嘴豆奶' } });
+
+    await waitFor(() => expect(screen.getByText('当前筛选销售额：¥100')).toBeInTheDocument());
+    fireEvent.click(screen.getByLabelText('包含关联产品'));
+
+    await waitFor(() => expect(screen.getByText('当前筛选销售额：¥120')).toBeInTheDocument());
+    expect(screen.getByText('包含：鹰嘴豆奶、鹰嘴豆黑米奶')).toBeInTheDocument();
+  });
+
+  it('refreshes the profit dashboard from backend data instead of using a placeholder action', async () => {
+    window.history.pushState({}, '', '/profit-dashboard');
+    setApiAuthToken('admin-token');
+    let summaryCalls = 0;
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'profit.view', 'profit.field.view', 'profit.expense.edit', 'export.excel']
+          }
+        });
+      }
+      if (url.endsWith('/profit-dashboard/summary')) {
+        summaryCalls += 1;
+        return jsonResponse({
+          data: {
+            salesAmount: summaryCalls * 1000,
+            refunds: 0,
+            netSales: summaryCalls * 1000,
+            productGrossProfit: summaryCalls * 500,
+            fulfillmentProfit: summaryCalls * 400,
+            channelContributionProfit: summaryCalls * 300,
+            contributionMargin: 30,
+            expenseRatio: 10,
+            refundRatio: 0
+          }
+        });
+      }
+      if (url.endsWith('/profit-dashboard/channel-contribution')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      if (url.endsWith('/profit-dashboard/influencers')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      if (url.endsWith('/profit-dashboard/sales-units')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      if (url.endsWith('/profit-dashboard/expense-ledger')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: '利润看板' })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '刷新数据' }));
+
+    await waitFor(() => expect(summaryCalls).toBeGreaterThanOrEqual(2));
+  });
+});

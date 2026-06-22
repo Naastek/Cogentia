@@ -1,0 +1,48 @@
+import { MoneyText, PercentText, QuantityText } from '../../primitives';
+import { LoadingSkeleton } from '../LoadingSkeleton';
+import { NoPermissionState } from '../NoPermissionState';
+import type { KpiCardProps } from './types';
+
+function renderValue(props: KpiCardProps) {
+  if (props.noData || props.value === null) {
+    return <span className="ds-value ds-value--empty">—</span>;
+  }
+  if (typeof props.value === 'string') {
+    return <span>{props.value}</span>;
+  }
+  if (props.format === 'money') {
+    return <MoneyText value={props.value} sensitive={props.sensitive} />;
+  }
+  if (props.format === 'percent') {
+    return <PercentText value={props.value} sensitive={props.sensitive} />;
+  }
+  if (props.format === 'quantity') {
+    return <QuantityText value={props.value} unit={props.unit} sensitive={props.sensitive} />;
+  }
+  return <span className="ds-value">{new Intl.NumberFormat('zh-CN').format(props.value)}</span>;
+}
+
+export function KpiCard(props: KpiCardProps) {
+  const className = `ds-kpi-card ds-kpi-card--${props.status ?? 'normal'}${props.onClick ? ' ds-kpi-card--clickable' : ''}`;
+  const Wrapper = props.onClick ? 'button' : 'div';
+
+  return (
+    <Wrapper className={className} onClick={props.onClick} title={props.caliperHint}>
+      <div className="ds-kpi-card__title">{props.title}</div>
+      {props.loading ? (
+        <LoadingSkeleton rows={1} variant="kpi" />
+      ) : props.noPermission ? (
+        <NoPermissionState description="无权限查看该指标" />
+      ) : (
+        <div className="ds-kpi-card__value">{renderValue(props)}</div>
+      )}
+      {props.trend ? (
+        <div className="ds-kpi-card__meta">
+          <PercentText value={props.trend.value} kind="trend" direction={props.trend.direction} />
+          {props.trend.label ? <span>{props.trend.label}</span> : null}
+        </div>
+      ) : null}
+      {props.children}
+    </Wrapper>
+  );
+}

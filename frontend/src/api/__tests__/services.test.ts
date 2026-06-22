@@ -1,0 +1,203 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { configureApiClient } from '../client';
+import { clearApiAuthToken, getStoredAuthToken, login, logout, setApiAuthToken } from '../services/auth';
+import {
+  createProductCatalogOption,
+  deleteProduct,
+  deleteProductCatalogOption,
+  deleteSalesUnit,
+  listProductCatalogOptions,
+  listProducts,
+  updateSalesUnit
+} from '../services/products';
+import { listPlatformShops, updatePlatformShop } from '../services/platformShops';
+import { createAccountUser, deleteAccountUser, filterOwnerOptionsByRole, listAccountUsers } from '../services/users';
+
+type FetchCall = Parameters<typeof fetch>;
+type FetchHandler = (input: FetchCall[0], init?: FetchCall[1]) => Response | Promise<Response>;
+
+const originalFetch = globalThis.fetch;
+
+function jsonResponse(payload: unknown, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    headers: { 'Content-Type': 'application/json' },
+    status
+  });
+}
+
+function installFetch(handler: FetchHandler) {
+  const calls: FetchCall[] = [];
+  globalThis.fetch = (async (input, init) => {
+    calls.push([input, init]);
+    return handler(input, init);
+  }) as typeof fetch;
+  return calls;
+}
+
+function installFetchQueue(responses: Response[]) {
+  return installFetch(() => {
+    const response = responses.shift();
+    if (!response) {
+      throw new Error('No queued response for fetch call');
+    }
+    return response;
+  });
+}
+
+describe('API services', () => {
+  beforeEach(() => {
+    configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
+  });
+
+  afterEach(() => {
+    clearApiAuthToken();
+    globalThis.fetch = originalFetch;
+  });
+
+  it('calls product endpoints through the normalized API envelope', async () => {
+    const calls = installFetch(() => jsonResponse({ data: [{ productCode: 'TB-TC-TS-001' }], meta: { total: 1 } }));
+
+    const products = await listProducts();
+
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/products', expect.objectContaining({ method: 'GET' })]);
+    expect(products.data[0]?.productCode).toBe('TB-TC-TS-001');
+  });
+
+  it('calls account and catalog write endpoints', async () => {
+    const calls = installFetch(() => jsonResponse({ data: { id: 'ok', role: '销售助理', name: '周舟', status: '启用' } }));
+
+    await createAccountUser({ name: '周舟', role: '销售助理', status: '启用' });
+    await deleteAccountUser('U-QA-01');
+    await createProductCatalogOption('categories', { name: '测试品类', code: 'TEST' });
+    await deleteProductCatalogOption('categories', 'CAT-QA-01');
+    await deleteProduct('P-QA-01');
+    await updateSalesUnit('SU-QA-01', { name: '更新 SKU', status: '启用' });
+    await deleteSalesUnit('SU-QA-01');
+
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/users', expect.objectContaining({ method: 'POST' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/users/U-QA-01', expect.objectContaining({ method: 'DELETE' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/product-catalog/categories', expect.objectContaining({ method: 'POST' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/product-catalog/categories/CAT-QA-01', expect.objectContaining({ method: 'DELETE' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/products/P-QA-01', expect.objectContaining({ method: 'DELETE' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/sales-units/SU-QA-01', expect.objectContaining({ method: 'PATCH' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/sales-units/SU-QA-01', expect.objectContaining({ method: 'DELETE' })]);
+  });
+
+  it('filters owner options from returned account users', () => {
+    const owners = filterOwnerOptionsByRole(
+      [
+        { id: 'U-PM-01', name: '蔡燕', role: '产品经理', status: '启用' },
+        { id: 'U-PM-02', name: '周舟', role: '产品经理', status: '停用' },
+        { id: 'U-ECM-01', name: '陈君权', role: '电商经理', status: '启用' }
+      ],
+      '产品经理'
+    );
+
+    expect(owners.map((owner) => owner.label)).toEqual(['U-PM-01 / 蔡燕']);
+  });
+
+  it('stores the auth token and sends it on API requests', async () => {
+    const calls = installFetchQueue([
+      jsonResponse({
+        data: {
+          token: 'token-123',
+          user: { id: 'U-ADMIN-01', loginAccount: 'junyu', name: '王钧宇', roleId: 'system_admin', roleLabel: '系统管理员', permissions: ['dashboard.view'] }
+        }
+      }),
+      jsonResponse({ data: [{ id: 'U-ADMIN-01', name: '王钧宇', role: '系统管理员', status: '启用' }] }),
+      jsonResponse({ data: { message: '已退出登录，前端已清除本地登录凭证。' } })
+    ]);
+
+    const session = await login('junyu', 'Admin123321');
+    await listAccountUsers();
+    await logout();
+
+    expect(session.data.user.roleLabel).toBe('系统管理员');
+    expect(calls[1]).toEqual(['http://127.0.0.1:8787/api/users', expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer token-123' }) })]);
+    expect(getStoredAuthToken()).toBeUndefined();
+  });
+
+  it('stores auth tokens in memory without Node web storage warnings during tests', async () => {
+    const warnings: Error[] = [];
+    const onWarning = (warning: Error) => warnings.push(warning);
+    process.on('warning', onWarning);
+
+    try {
+      setApiAuthToken('browser-token');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(getStoredAuthToken()).toBe('browser-token');
+      expect(warnings.map((warning) => warning.message)).not.toContain('`--localstorage-file` was provided without a valid path');
+    } finally {
+      process.off('warning', onWarning);
+    }
+  });
+
+  it('does not persist auth tokens to browser localStorage', () => {
+    const originalProcess = (globalThis as typeof globalThis & { process?: unknown }).process;
+    const originalStorage = window.localStorage;
+    const setItem = vi.fn();
+    const getItem = vi.fn();
+    const removeItem = vi.fn();
+
+    Object.defineProperty(globalThis, 'process', { configurable: true, value: undefined });
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: { getItem, removeItem, setItem }
+    });
+
+    try {
+      setApiAuthToken('browser-token');
+
+      expect(getStoredAuthToken()).toBe('browser-token');
+      expect(setItem).not.toHaveBeenCalled();
+      expect(getItem).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(globalThis, 'process', { configurable: true, value: originalProcess });
+      Object.defineProperty(window, 'localStorage', { configurable: true, value: originalStorage });
+    }
+  });
+
+  it('loads catalog dictionaries from the configured backend', async () => {
+    installFetch(() => jsonResponse({ data: { brands: [], categories: [], productCodeSegments: [], specifications: [], owners: [] } }));
+
+    const catalog = await listProductCatalogOptions();
+
+    expect(catalog.data.productCodeSegments).toEqual([]);
+  });
+
+  it('preserves backend error status, code, and message for business failures', async () => {
+    installFetch(() =>
+      jsonResponse(
+        {
+          error: {
+            code: 'SETTLEMENT_MONTH_LOCKED',
+            message: '结算月份 2026-05 已锁账，不能继续写入。'
+          }
+        },
+        409
+      )
+    );
+
+    await expect(listProducts()).rejects.toMatchObject({
+      status: 409,
+      code: 'SETTLEMENT_MONTH_LOCKED',
+      message: '结算月份 2026-05 已锁账，不能继续写入。'
+    });
+  });
+
+  it('calls platform shop endpoints through the normalized API envelope', async () => {
+    const calls = installFetch(() =>
+      jsonResponse({ data: { id: 'SHOP-DY-FZGH', shopCode: 'SHOP-DY-FZGH', channel: 'douyin_shop', platform: '抖音店铺', shop: '馥植广荟官方旗舰店', status: '启用' } })
+    );
+
+    await listPlatformShops();
+    await updatePlatformShop('SHOP-DOUYIN', { shopCode: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店' });
+
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/platform-shops', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/platform-shops/SHOP-DOUYIN',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ shopCode: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店' }) })
+    ]);
+  });
+});

@@ -1,0 +1,41 @@
+import type { Response } from 'express';
+
+export interface ApiMeta {
+  page?: number;
+  pageSize?: number;
+  total?: number;
+  requestId?: string;
+}
+
+export interface ApiResponse<T> {
+  data: T;
+  meta?: ApiMeta;
+}
+
+export interface ApiErrorEnvelope {
+  error: {
+    code: string;
+    message: string;
+    requestId?: string;
+  };
+}
+
+export function sendData<T>(response: Response, data: T, meta?: ApiMeta) {
+  response.json({
+    data,
+    meta: {
+      requestId: response.locals.requestId,
+      ...meta
+    }
+  } satisfies ApiResponse<T>);
+}
+
+export function sendError(response: Response, status: number, code: string, message: string) {
+  response.status(status).json({
+    error: {
+      code,
+      message,
+      requestId: response.locals.requestId
+    }
+  } satisfies ApiErrorEnvelope);
+}

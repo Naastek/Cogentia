@@ -1,0 +1,435 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { App } from '../App';
+import { clearApiAuthToken } from '../api/services/auth';
+import { configureApiClient } from '../api/client';
+import { routeDefinitions } from '../app/routes';
+import { PlatformBrandPage, UserListPage } from '../features/core/CorePages';
+import { setRuntimeUser } from '../lib/permission';
+
+const originalFetch = globalThis.fetch;
+
+function jsonResponse(payload: unknown, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    headers: { 'Content-Type': 'application/json' },
+    status
+  });
+}
+
+describe('admin interaction shell', () => {
+  beforeEach(() => {
+    clearApiAuthToken();
+    configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
+    setRuntimeUser({
+      id: 'U-ADMIN-01',
+      label: '系统管理员',
+      name: '王钧宇',
+      permissions: ['system.view', 'platformShop.manage'],
+      roleId: 'system_admin',
+      source: 'real'
+    });
+    globalThis.fetch = originalFetch;
+  });
+
+  afterEach(() => {
+    clearApiAuthToken();
+    setRuntimeUser(undefined);
+    globalThis.fetch = originalFetch;
+  });
+
+  it('renders login before authenticated backend data is available', () => {
+    window.history.pushState({}, '', '/products');
+
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: '登录Cogentia' })).toBeInTheDocument();
+  });
+
+  it('renders the owned platform shop list with explicit shop codes', () => {
+    const route = routeDefinitions.find((item) => item.id === 'platform-brands');
+    if (!route) {
+      throw new Error('platform-brands route is missing');
+    }
+
+    render(<PlatformBrandPage route={route} />);
+
+    const shopListSection = screen.getByRole('heading', { name: '店铺列表' }).closest('section');
+    if (!shopListSection) {
+      throw new Error('shop list section is missing');
+    }
+    const shopList = within(shopListSection);
+    expect(shopList.getByText('微信视频号')).toBeInTheDocument();
+    expect(shopList.getByText('馥植 Fiteaze')).toBeInTheDocument();
+    expect(shopList.getAllByText('馥植旗舰店')).toHaveLength(3);
+    expect(shopList.getByText('馥植Fiteaze官方店')).toBeInTheDocument();
+    expect(shopList.getByText('馥植广荟食品专卖店')).toBeInTheDocument();
+    expect(shopList.getByText('馥植官方旗舰店')).toBeInTheDocument();
+    expect(shopList.getByText('7 条记录')).toBeInTheDocument();
+    const shopHeaders = within(shopListSection.querySelector('table') as HTMLTableElement)
+      .getAllByRole('columnheader')
+      .map((header) => (header.textContent?.replace(/\s+/g, '') ?? '').replace(/[↑↓]\d*$/, ''));
+    expect(shopHeaders.slice(0, 4)).toEqual(['店铺', '平台', '编码', '负责人']);
+    expect(shopList.getByRole('columnheader', { name: '编码' })).toBeInTheDocument();
+    expect(shopList.getByText('SHOP-WEIXIN-VIDEO')).toBeInTheDocument();
+    expect(shopList.getByText('SHOP-PDD')).toBeInTheDocument();
+    expect(shopList.getByText('SHOP-TMALL')).toBeInTheDocument();
+    expect(shopList.getByText('SHOP-TAOBAO')).toBeInTheDocument();
+    expect(shopList.getByText('SHOP-DOUYIN')).toBeInTheDocument();
+    expect(shopList.getByText('SHOP-JD')).toBeInTheDocument();
+    expect(shopList.getByText('SHOP-XIAOHONGSHU')).toBeInTheDocument();
+
+    fireEvent.click(shopList.getAllByLabelText('查看店铺')[0]);
+    expect(screen.getAllByText(/SHOP-/).length).toBeGreaterThan(0);
+  });
+
+  it('keeps platform shop write controls hidden for read-only system viewers', () => {
+    const route = routeDefinitions.find((item) => item.id === 'platform-brands');
+    if (!route) {
+      throw new Error('platform-brands route is missing');
+    }
+    setRuntimeUser({
+      id: 'U-AUDIT-01',
+      label: '只读管理员',
+      name: '审计员',
+      permissions: ['system.view'],
+      roleId: 'readonly_admin',
+      source: 'real'
+    });
+
+    render(<PlatformBrandPage route={route} />);
+
+    const shopListSection = screen.getByRole('heading', { name: '店铺列表' }).closest('section');
+    if (!shopListSection) {
+      throw new Error('shop list section is missing');
+    }
+    const shopList = within(shopListSection);
+    expect(shopList.getByText('SHOP-DOUYIN')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '新增店铺平台' })).not.toBeInTheDocument();
+    expect(shopList.queryByLabelText('编辑店铺')).not.toBeInTheDocument();
+    expect(shopList.queryByLabelText('停用店铺')).not.toBeInTheDocument();
+    expect(shopList.queryByLabelText('删除店铺')).not.toBeInTheDocument();
+
+    fireEvent.click(shopList.getAllByLabelText('查看店铺')[0]);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: '编辑档案' })).not.toBeInTheDocument();
+  });
+
+  it('defaults shop owner selection to the first enabled ecommerce manager', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'platform-brands');
+    if (!route) {
+      throw new Error('platform-brands route is missing');
+    }
+    const fetchStub = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/users')) {
+        return jsonResponse({
+          data: [
+            { id: 'U-ECM-02', name: '李晓', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' },
+            { id: 'U-ECM-01', name: '陈君权', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' },
+            { id: 'U-SALES-01', name: '张颖', role: '销售', roleId: 'sales', status: '启用' }
+          ]
+        });
+      }
+      return jsonResponse({ data: [] });
+    });
+    globalThis.fetch = fetchStub as typeof fetch;
+
+    render(<PlatformBrandPage route={route} />);
+    await waitFor(() => expect(fetchStub).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('button', { name: '新增店铺平台' }));
+
+    const ownerSelect = screen.getByLabelText('负责人');
+    expect(ownerSelect.tagName).toBe('SELECT');
+    expect(ownerSelect).toHaveValue('U-ECM-01 / 陈君权');
+    expect(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /U-ECOMMERCE-/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'U-SALES-01 / 张颖' })).not.toBeInTheDocument();
+  });
+
+  it('does not fake success for unsupported platform shop creation', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'platform-brands');
+    if (!route) {
+      throw new Error('platform-brands route is missing');
+    }
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/platform-shops')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [{ id: 'U-ECM-01', name: '陈君权', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' }] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<PlatformBrandPage route={route} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增店铺平台' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('店铺编码'), { target: { value: 'SHOP-NEW-REAL' } });
+    fireEvent.change(within(dialog).getByLabelText('店铺名称'), { target: { value: '新增测试店铺' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存店铺档案' }));
+
+    await screen.findByText('新增店铺平台暂未接入后端，未保存任何变更。');
+    expect(screen.queryByText('SHOP-NEW-REAL')).not.toBeInTheDocument();
+  });
+
+  it('keeps a newly set initial password in memory so the admin can copy it', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'users');
+    if (!route) {
+      throw new Error('users route is missing');
+    }
+    const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/users') && method === 'POST') {
+        return jsonResponse({
+          data: {
+            id: 'U-FIN-99',
+            name: '新成员',
+            loginAccount: 'copy-user',
+            role: '财务',
+            roleId: 'finance',
+            passwordSet: true,
+            passwordResetRequired: true,
+            status: '启用'
+          }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [{ id: 'finance', role: '财务', label: '财务', code: 'FIN', permissions: ['system.view'], sensitiveProfit: false, status: '启用' }]
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<UserListPage route={route} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增用户' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('登录账号'), { target: { value: 'copy-user' } });
+    fireEvent.change(within(dialog).getByLabelText('初始密码'), { target: { value: 'InitialCopy123!' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '新增用户' }));
+
+    expect(await screen.findByText('InitialCopy123!')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '复制 新成员 初始密码' }));
+
+    await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith('登录账号: copy-user\n初始密码: InitialCopy123!'));
+    const createRequest = requests.find((request) => request.method === 'POST' && request.url.endsWith('/users'));
+    expect(createRequest?.body).toEqual(expect.objectContaining({ initialPassword: 'InitialCopy123!' }));
+  });
+
+  it('does not send read-only password status fields when toggling a user status', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'users');
+    if (!route) {
+      throw new Error('users route is missing');
+    }
+    const requests: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      requests.push({ method, url, body });
+      if (url.endsWith('/users/U-FIN-01') && method === 'PATCH') {
+        return jsonResponse({
+          data: {
+            id: 'U-FIN-01',
+            name: '田娜',
+            loginAccount: 'tina',
+            role: '财务',
+            roleId: 'finance',
+            passwordSet: true,
+            passwordResetRequired: true,
+            status: '停用'
+          }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'U-FIN-01',
+              name: '田娜',
+              loginAccount: 'tina',
+              role: '财务',
+              roleId: 'finance',
+              passwordSet: true,
+              passwordResetRequired: true,
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [{ id: 'finance', role: '财务', label: '财务', code: 'FIN', permissions: ['system.view'], sensitiveProfit: false, status: '启用' }]
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<UserListPage route={route} />);
+
+    const tinaRow = await screen.findByRole('row', { name: /田娜.*tina.*财务/ });
+    fireEvent.click(within(tinaRow).getByRole('button', { name: '停用' }));
+
+    await waitFor(() => expect(requests.some((request) => request.method === 'PATCH')).toBe(true));
+    const patchRequest = requests.find((request) => request.method === 'PATCH');
+    expect(patchRequest?.body).toEqual({
+      name: '田娜',
+      loginAccount: 'tina',
+      role: '财务',
+      roleId: 'finance',
+      status: '停用'
+    });
+  });
+
+  it('keeps initial password reset out of the edit user drawer and uses a separate action', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'users');
+    if (!route) {
+      throw new Error('users route is missing');
+    }
+    const requests: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      requests.push({ method, url, body });
+      if (url.endsWith('/users/U-FIN-01') && method === 'PATCH') {
+        return jsonResponse({
+          data: {
+            id: 'U-FIN-01',
+            name: '田娜',
+            loginAccount: 'tina',
+            role: '财务',
+            roleId: 'finance',
+            passwordSet: true,
+            passwordResetRequired: true,
+            status: '启用'
+          }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'U-FIN-01',
+              name: '田娜',
+              loginAccount: 'tina',
+              role: '财务',
+              roleId: 'finance',
+              passwordSet: true,
+              passwordResetRequired: false,
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [{ id: 'finance', role: '财务', label: '财务', code: 'FIN', permissions: ['system.view'], sensitiveProfit: false, status: '启用' }]
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<UserListPage route={route} />);
+
+    const tinaRow = await screen.findByRole('row', { name: /田娜.*tina.*财务/ });
+    fireEvent.click(within(tinaRow).getByLabelText('编辑用户'));
+    const editDialog = screen.getByRole('dialog');
+    expect(within(editDialog).getByText('编辑用户')).toBeInTheDocument();
+    expect(within(editDialog).queryByLabelText('重置密码')).not.toBeInTheDocument();
+    expect(within(editDialog).queryByLabelText('初始密码')).not.toBeInTheDocument();
+    fireEvent.click(within(editDialog).getByRole('button', { name: '取消' }));
+
+    fireEvent.click(within(tinaRow).getByRole('button', { name: '设置 田娜 初始密码' }));
+    const passwordDialog = screen.getByRole('dialog', { name: '设置初始密码' });
+    fireEvent.change(within(passwordDialog).getByLabelText('新的初始密码'), { target: { value: 'SeparateInitial123!' } });
+    fireEvent.click(within(passwordDialog).getByRole('button', { name: '保存初始密码' }));
+
+    await waitFor(() => expect(requests.some((request) => request.body?.initialPassword === 'SeparateInitial123!')).toBe(true));
+    expect(await screen.findByText('SeparateInitial123!')).toBeInTheDocument();
+  });
+
+  it('edits a platform shop code from a parameter-style drawer and refreshes the shared shop source', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'platform-brands');
+    if (!route) {
+      throw new Error('platform-brands route is missing');
+    }
+    let shopUpdated = false;
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    const shopRows = () => [
+      { id: 'SHOP-WEIXIN-VIDEO', shopCode: 'SHOP-WEIXIN-VIDEO', channel: 'weixin_video', platform: '微信视频号', shop: '馥植 Fiteaze', owner: 'U-ECM-01 / 陈君权', skuMappings: 0, frontStoreUrl: 'https://store.example.test/weixin', importTemplate: '微信视频号订单模板', salesReportScope: '视频号小店销售报表', settlementEntity: '微信视频号', status: '启用' },
+      { id: shopUpdated ? 'SHOP-DY-FZGH' : 'SHOP-DOUYIN', shopCode: shopUpdated ? 'SHOP-DY-FZGH' : 'SHOP-DOUYIN', channel: 'douyin_shop', platform: '抖音店铺', shop: shopUpdated ? '馥植广荟官方旗舰店' : '馥植广荟食品专卖店', owner: 'U-ECM-01 / 陈君权', skuMappings: 2, frontStoreUrl: 'https://store.example.test/douyin', importTemplate: '抖音店铺订单模板', salesReportScope: '抖音店铺销售报表', settlementEntity: '抖音', status: '启用' }
+    ];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      requests.push({ method: init?.method ?? 'GET', url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/platform-shops')) {
+        return jsonResponse({ data: shopRows(), meta: { total: shopRows().length } });
+      }
+      if (url.endsWith('/platform-shops/SHOP-DOUYIN')) {
+        shopUpdated = true;
+        return jsonResponse({ data: shopRows()[1] });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [{ id: 'U-ECM-01', name: '陈君权', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' }] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<PlatformBrandPage route={route} />);
+
+    expect(await screen.findByText('SHOP-DOUYIN')).toBeInTheDocument();
+    const douyinRow = screen.getByRole('row', { name: /馥植广荟食品专卖店.*抖音店铺.*SHOP-DOUYIN/ });
+    fireEvent.click(within(douyinRow).getByLabelText('编辑店铺'));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: '基础资料' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '前台归属' })).toBeInTheDocument();
+    expect(within(dialog).getByText('店铺目录')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('店铺编码'), { target: { value: 'SHOP-DY-FZGH' } });
+    fireEvent.change(within(dialog).getByLabelText('店铺名称'), { target: { value: '馥植广荟官方旗舰店' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存店铺档案' }));
+
+    await waitFor(() => expect(screen.getAllByText('SHOP-DY-FZGH').length).toBeGreaterThan(0));
+    expect(screen.queryByText('SHOP-DOUYIN')).not.toBeInTheDocument();
+    expect(requests.filter((request) => request.method === 'GET' && request.url === 'http://127.0.0.1:8787/api/platform-shops')).toHaveLength(2);
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        method: 'PATCH',
+        url: 'http://127.0.0.1:8787/api/platform-shops/SHOP-DOUYIN',
+        body: expect.objectContaining({ shopCode: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店' })
+      })
+    );
+  });
+
+  it('switches the edited shop from the shop directory inside the drawer', () => {
+    const route = routeDefinitions.find((item) => item.id === 'platform-brands');
+    if (!route) {
+      throw new Error('platform-brands route is missing');
+    }
+
+    render(<PlatformBrandPage route={route} />);
+
+    const douyinRow = screen.getByRole('row', { name: /馥植广荟食品专卖店.*抖音店铺.*SHOP-DOUYIN/ });
+    fireEvent.click(within(douyinRow).getByLabelText('编辑店铺'));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText('店铺编码')).toHaveValue('SHOP-DOUYIN');
+    const weixinDirectoryRow = within(dialog).getByRole('row', { name: /SHOP-WEIXIN-VIDEO.*微信视频号.*馥植 Fiteaze/ });
+    fireEvent.click(weixinDirectoryRow);
+
+    expect(within(dialog).getByLabelText('店铺编码')).toHaveValue('SHOP-WEIXIN-VIDEO');
+    expect(within(dialog).getByLabelText('店铺名称')).toHaveValue('馥植 Fiteaze');
+  });
+});

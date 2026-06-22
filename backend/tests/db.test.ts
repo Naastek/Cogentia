@@ -1,0 +1,260 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { openStagingDatabase } from '../src/db/connection.js';
+import { runMigrations } from '../src/db/migrate.js';
+import { createSqliteRepositories } from '../src/db/repositories/sqliteRepositories.js';
+import { seedStagingDatabase } from '../src/db/seed.js';
+
+const requiredTables = [
+  'users',
+  'roles',
+  'permissions',
+  'products',
+  'product_relations',
+  'product_cost_versions',
+  'product_price_versions',
+  'sales_units',
+  'sales_unit_components',
+  'channel_quotes',
+  'product_catalog_options',
+  'quote_history',
+  'influencer_commissions',
+  'profit_expense_ledger',
+  'month_close_snapshots',
+  'performance_attributions',
+  'api_keys',
+  'audit_logs'
+];
+
+describe('SQLite staging persistence', () => {
+  const dirs: string[] = [];
+  const envSnapshot: Record<string, string | undefined> = {};
+
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    for (const [key, value] of Object.entries(envSnapshot)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+      delete envSnapshot[key];
+    }
+  });
+
+  function setEnv(key: string, value: string | undefined) {
+    if (!(key in envSnapshot)) {
+      envSnapshot[key] = process.env[key];
+    }
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
+
+  it('migrates required staging tables and persists seeded records across reopen', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-'));
+    dirs.push(dir);
+    const dbPath = join(dir, 'staging.sqlite');
+
+    const first = openStagingDatabase(dbPath);
+    runMigrations(first);
+    seedStagingDatabase(first);
+
+    const tableRows = first.database
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+      .all() as Array<{ name: string }>;
+    expect(tableRows.map((row) => row.name)).toEqual(expect.arrayContaining(requiredTables));
+
+    const firstRepos = createSqliteRepositories(first);
+    expect(firstRepos.products.listProducts()).toEqual([]);
+    expect(firstRepos.channelQuotes.listQuotes()).toEqual([]);
+    expect(firstRepos.productCatalog.listOptions().brands).toEqual([]);
+    expect(firstRepos.profit.getSummary()).toEqual({});
+    expect(firstRepos.users.listRoles().some((role) => role.id === 'finance')).toBe(true);
+    expect(firstRepos.users.listRoles().some((role) => role.id === 'retail_director' || role.label === '零售总监')).toBe(false);
+    expect(firstRepos.users.listRoles().some((role) => role.id === 'executive_viewer' || role.label === '高层查看者')).toBe(false);
+    expect(firstRepos.users.listRoles().some((role) => role.id === 'supervisor' && role.label === 'Supervisor')).toBe(true);
+    expect(firstRepos.users.listUsers().find((user) => user.id === 'U-ADMIN-01')?.roleId).toBe('system_admin');
+    expect(firstRepos.users.listUsers().find((user) => user.id === 'U-ADMIN-01')?.loginAccount).toBe('junyu');
+    first.close();
+
+    expect(existsSync(dbPath)).toBe(true);
+
+    const reopened = openStagingDatabase(dbPath);
+    const reopenedRepos = createSqliteRepositories(reopened);
+
+    expect(reopenedRepos.products.listProducts()).toEqual([]);
+    expect(reopenedRepos.profit.getSummary()).toEqual({});
+    reopened.close();
+  });
+
+  it('refuses to open the repository staging database from tests', () => {
+    const repositoryStagingPath = resolve(__dirname, '..', 'data', 'staging.sqlite');
+
+    expect(() => openStagingDatabase(repositoryStagingPath)).toThrow(/Refusing to open non-temporary SQLite database during tests/);
+  });
+
+  it('does not delete legacy auth rows or rewrite product codes during migrations', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-existing-'));
+    dirs.push(dir);
+    const dbPath = join(dir, 'staging.sqlite');
+    const db = openStagingDatabase(dbPath);
+
+    runMigrations(db);
+    db.database
+      .prepare(
+        `INSERT INTO roles (id, label, name, permissions_json, data_json)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run('retail_director', '零售总监', '零售总监', JSON.stringify(['system.view']), JSON.stringify({ id: 'retail_director', label: '零售总监', name: '零售总监', permissions: ['system.view'] }));
+    db.database
+      .prepare(
+        `INSERT INTO users (id, email, name, role_id, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run('U-DIRECTOR-01', 'director@example.com', '旧用户', 'retail_director', '启用', JSON.stringify({ id: 'U-DIRECTOR-01', loginAccount: 'director', name: '旧用户', roleId: 'retail_director', status: '启用' }));
+    db.database
+      .prepare(
+        `INSERT INTO products (product_id, product_code, product_name, status, data_json)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run('P-CUSTOM-01', 'CUSTOM-KEEP-99', '自定义编码产品', '启用', JSON.stringify({ productId: 'P-CUSTOM-01', productCode: 'CUSTOM-KEEP-99', productName: '自定义编码产品', category: '自定义', specification: '自定义', status: '启用' }));
+
+    runMigrations(db);
+
+    const role = db.database.prepare('SELECT id FROM roles WHERE id = ?').get('retail_director') as { id: string } | undefined;
+    const user = db.database.prepare('SELECT id FROM users WHERE id = ?').get('U-DIRECTOR-01') as { id: string } | undefined;
+    const product = db.database.prepare('SELECT product_code FROM products WHERE product_id = ?').get('P-CUSTOM-01') as { product_code: string } | undefined;
+
+    expect(role?.id).toBe('retail_director');
+    expect(user?.id).toBe('U-DIRECTOR-01');
+    expect(product?.product_code).toBe('CUSTOM-KEEP-99');
+    db.close();
+  });
+
+  it('does not mutate existing system-admin permissions during normal seed startup', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-admin-perms-'));
+    dirs.push(dir);
+    const dbPath = join(dir, 'staging.sqlite');
+    const db = openStagingDatabase(dbPath);
+
+    runMigrations(db);
+    db.database
+      .prepare(
+        `INSERT INTO roles (id, label, name, permissions_json, data_json)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run('system_admin', '系统管理员', '王钧宇', JSON.stringify(['system.view']), JSON.stringify({ id: 'system_admin', label: '系统管理员', code: 'ADMIN', name: '王钧宇', permissions: ['system.view'] }));
+    db.database
+      .prepare(
+        `INSERT INTO app_metadata (key, value)
+         VALUES ('staging_seed_initialized', 'true')`
+      )
+      .run();
+
+    seedStagingDatabase(db);
+
+    const role = db.database.prepare('SELECT permissions_json FROM roles WHERE id = ?').get('system_admin') as { permissions_json: string };
+    const permissions = JSON.parse(role.permissions_json) as string[];
+    expect(permissions).toEqual(['system.view']);
+    db.close();
+  });
+
+  it('only syncs system-admin permissions when the explicit seed permission sync switch is enabled', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-admin-perms-opt-in-'));
+    dirs.push(dir);
+    const dbPath = join(dir, 'staging.sqlite');
+    const db = openStagingDatabase(dbPath);
+
+    runMigrations(db);
+    db.database
+      .prepare(
+        `INSERT INTO roles (id, label, name, permissions_json, data_json)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run('system_admin', '系统管理员', '王钧宇', JSON.stringify(['system.view']), JSON.stringify({ id: 'system_admin', label: '系统管理员', code: 'ADMIN', name: '王钧宇', permissions: ['system.view'] }));
+    db.database
+      .prepare(
+        `INSERT INTO app_metadata (key, value)
+         VALUES ('staging_seed_initialized', 'true')`
+      )
+      .run();
+
+    setEnv('ENABLE_SEED_PERMISSION_SYNC', 'true');
+    seedStagingDatabase(db);
+
+    const role = db.database.prepare('SELECT permissions_json FROM roles WHERE id = ?').get('system_admin') as { permissions_json: string };
+    const permissions = JSON.parse(role.permissions_json) as string[];
+    expect(permissions).toEqual(expect.arrayContaining(['user.manage', 'role.manage', 'audit.view', 'platformShop.manage']));
+    db.close();
+  });
+
+  it('blocks legacy data repair in production even when the dangerous switch is set', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-prod-repair-'));
+    dirs.push(dir);
+    const db = openStagingDatabase(join(dir, 'staging.sqlite'));
+
+    setEnv('NODE_ENV', 'production');
+    setEnv('ENABLE_LEGACY_DATA_REPAIR', 'true');
+
+    expect(() => runMigrations(db)).toThrow(/ENABLE_LEGACY_DATA_REPAIR cannot run in production/);
+    db.close();
+  });
+
+  it('formalises product-code and catalog-code uniqueness on clean databases', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-unique-'));
+    dirs.push(dir);
+    const db = openStagingDatabase(join(dir, 'staging.sqlite'));
+
+    runMigrations(db);
+    seedStagingDatabase(db);
+
+    const index = (name: string) =>
+      db.database.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?").get(name) as { name: string } | undefined;
+    expect(index('idx_products_product_code_unique')).toBeTruthy();
+    expect(index('idx_product_catalog_options_code_unique')).toBeTruthy();
+    db.close();
+  });
+
+  it('keeps startup safe and lossless when legacy data already has duplicate product codes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-dup-'));
+    dirs.push(dir);
+    const db = openStagingDatabase(join(dir, 'staging.sqlite'));
+
+    // Simulate a database created before the unique index existed: the products
+    // table holds duplicate codes and there is no unique index yet.
+    db.database.exec(
+      `CREATE TABLE products (
+        product_id TEXT PRIMARY KEY,
+        product_code TEXT NOT NULL,
+        product_name TEXT NOT NULL,
+        status TEXT NOT NULL,
+        data_json TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`
+    );
+    const insert = db.database.prepare('INSERT INTO products (product_id, product_code, product_name, status, data_json) VALUES (?, ?, ?, ?, ?)');
+    insert.run('P-DUP-1', 'DUP-001', '甲', '启用', JSON.stringify({ productId: 'P-DUP-1', productCode: 'DUP-001' }));
+    insert.run('P-DUP-2', 'DUP-001', '乙', '启用', JSON.stringify({ productId: 'P-DUP-2', productCode: 'DUP-001' }));
+
+    // Must not throw (a thrown UNIQUE would abort the transaction and block startup).
+    expect(() => runMigrations(db)).not.toThrow();
+
+    const index = (name: string) =>
+      db.database.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?").get(name) as { name: string } | undefined;
+    expect(index('idx_products_product_code_unique')).toBeUndefined();
+    expect(index('idx_products_product_code')).toBeTruthy();
+
+    // No duplicate row was destroyed — data integrity preserved for manual cleanup.
+    const count = db.database.prepare('SELECT COUNT(*) AS c FROM products').get() as { c: number };
+    expect(count.c).toBe(2);
+    db.close();
+  });
+});

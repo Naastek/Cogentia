@@ -1,0 +1,333 @@
+import {
+  BarChart3,
+  Boxes,
+  ChevronsLeft,
+  ChevronsRight,
+  KeyRound,
+  LogOut,
+  Package,
+  Repeat2,
+  Settings,
+  ShieldCheck,
+  ShoppingBag,
+  Store,
+  Tags,
+  Truck
+} from 'lucide-react';
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState
+} from 'react';
+import { hasPermission } from '@lib/permission';
+import { zhCN } from '../../../i18n/zhCN';
+import { reservedCenters } from './reservedCenters';
+import type { NavCenter, SidebarProps } from './types';
+
+function canSee(center: NavCenter, explicitPermissions?: string[]) {
+  if (!center.permission) {
+    return true;
+  }
+  if (explicitPermissions) {
+    return explicitPermissions.includes(center.permission);
+  }
+  return hasPermission(center.permission);
+}
+
+const centerIcons = {
+  dashboard: BarChart3,
+  product: Package,
+  goods: Boxes,
+  channel: Tags,
+  sales: ShoppingBag,
+  inventory: Truck,
+  performance: ShoppingBag,
+  'profit-dashboard': BarChart3,
+  'api-keys': KeyRound,
+  'month-close': Settings,
+  operations: Settings,
+  'account-admin': ShieldCheck,
+  'platform-admin': Store,
+  system: KeyRound
+} as const;
+
+const deferredCenterIds = new Set<string>();
+const lightIconProps = { size: 18, strokeWidth: 1.55 } as const;
+const developmentStages = ['1.0', '2.0', '3.0', '4.0'] as const;
+const developmentStageLabels: Record<(typeof developmentStages)[number], string> = {
+  '1.0': '1.0 版本',
+  '2.0': '2.0 版本',
+  '3.0': '3.0 版本',
+  '4.0': '4.0 版本'
+};
+const resizeStep = 12;
+const scrollIndicatorDuration = 700;
+
+function clampWidth(width: number, minWidth: number, maxWidth: number) {
+  return Math.min(maxWidth, Math.max(minWidth, width));
+}
+
+function isSystemAdminRole(user?: { role: string }) {
+  return user?.role === zhCN.roles.system_admin;
+}
+
+export function Sidebar({
+  centers = reservedCenters,
+  activeCenter = 'dashboard',
+  activePage,
+  collapsed = false,
+  permissions,
+  user = { name: '未登录用户', role: '未认证' },
+  width,
+  minWidth = 184,
+  maxWidth = 304,
+  onLogout,
+  onResize,
+  onToggleCollapsed,
+  onSelectCenter,
+  onNavigate,
+  onSwitchAccount
+}: SidebarProps) {
+  const visible = centers.filter((center) => {
+    if (!canSee(center, permissions)) {
+      return false;
+    }
+    const pages = center.pages?.filter((page) => canSee(page, permissions)) ?? [];
+    return pages.length > 0 || !center.pages || center.pages.length === 0;
+  });
+  const usesDevelopmentStages = isSystemAdminRole(user);
+  const orderedVisible = usesDevelopmentStages
+    ? [...visible].sort((first, second) => (first.developmentOrder ?? 999) - (second.developmentOrder ?? 999))
+    : visible;
+  const primaryCenters = orderedVisible.filter((center) => !deferredCenterIds.has(center.id));
+  const deferredCenters = orderedVisible.filter((center) => deferredCenterIds.has(center.id));
+  const sidebarStyle = width ? ({ '--sidebar-width': `${width}px` } as CSSProperties) : undefined;
+  const [navScrolling, setNavScrolling] = useState(false);
+  const navScrollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (navScrollTimerRef.current) {
+        window.clearTimeout(navScrollTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleNavScroll = useCallback(() => {
+    setNavScrolling(true);
+
+    if (navScrollTimerRef.current) {
+      window.clearTimeout(navScrollTimerRef.current);
+    }
+
+    navScrollTimerRef.current = window.setTimeout(() => {
+      setNavScrolling(false);
+      navScrollTimerRef.current = null;
+    }, scrollIndicatorDuration);
+  }, []);
+
+  function resizeTo(nextWidth: number) {
+    onResize?.(clampWidth(nextWidth, minWidth, maxWidth));
+  }
+
+  function handleResizeKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (collapsed || !onResize || !width) {
+      return;
+    }
+
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      resizeTo(width - resizeStep);
+      return;
+    }
+
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      resizeTo(width + resizeStep);
+      return;
+    }
+
+    if (event.key === 'Home') {
+      event.preventDefault();
+      resizeTo(minWidth);
+      return;
+    }
+
+    if (event.key === 'End') {
+      event.preventDefault();
+      resizeTo(maxWidth);
+    }
+  }
+
+  function handleResizePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (collapsed || !onResize || !width) {
+      return;
+    }
+
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = width;
+    const previousCursor = document.body.style.cursor;
+    const previousUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    function handlePointerMove(moveEvent: PointerEvent) {
+      resizeTo(startWidth + moveEvent.clientX - startX);
+    }
+
+    function stopResize() {
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousUserSelect;
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', stopResize);
+      window.removeEventListener('pointercancel', stopResize);
+    }
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', stopResize);
+    window.addEventListener('pointercancel', stopResize);
+  }
+
+  function handleRouteClick(event: MouseEvent<HTMLAnchorElement>, href?: string) {
+    if (!href || !onNavigate || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+
+    event.preventDefault();
+    onNavigate(href);
+  }
+
+  function renderCenter(center: NavCenter) {
+    const pages = center.pages?.filter((page) => canSee(page, permissions)) ?? [];
+    const firstHref = pages[0]?.href;
+    const showPages = !collapsed && pages.length > 1;
+    const activePageVisible = pages.some((page) => page.id === activePage);
+    const centerCurrent = center.id === activeCenter && (!activePage || !showPages || !activePageVisible);
+    const CenterIcon = centerIcons[center.id as keyof typeof centerIcons] ?? Boxes;
+    const tooltipId = `nav-tooltip-${center.id}`;
+    const tooltipText = center.description;
+    const commonItemProps = {
+      'aria-current': centerCurrent ? ('page' as const) : undefined,
+      'aria-describedby': tooltipText ? tooltipId : undefined,
+      'aria-label': center.label,
+      className: 'ds-nav__item',
+      title: collapsed ? center.label : undefined
+    };
+
+    return (
+      <div className="ds-nav__group" data-center={center.id} key={center.id}>
+        {firstHref ? (
+          <a {...commonItemProps} href={firstHref} onClick={(event) => handleRouteClick(event, firstHref)}>
+            <CenterIcon aria-hidden className="ds-nav__icon" {...lightIconProps} />
+            {!collapsed ? (
+              <span className="ds-nav__copy">
+                <span className="ds-nav__label">{center.label}</span>
+              </span>
+            ) : null}
+            {tooltipText ? <span className="ds-nav__tooltip" id={tooltipId} role="tooltip">{tooltipText}</span> : null}
+            {!collapsed && center.alerts?.danger ? <span className="ds-chip">{center.alerts.danger}</span> : null}
+          </a>
+        ) : (
+          <button
+            {...commonItemProps}
+            onClick={() => onSelectCenter?.(center.id)}
+            type="button"
+          >
+            <CenterIcon aria-hidden className="ds-nav__icon" {...lightIconProps} />
+            {!collapsed ? (
+              <span className="ds-nav__copy">
+                <span className="ds-nav__label">{center.label}</span>
+              </span>
+            ) : null}
+            {tooltipText ? <span className="ds-nav__tooltip" id={tooltipId} role="tooltip">{tooltipText}</span> : null}
+            {!collapsed && center.alerts?.danger ? <span className="ds-chip">{center.alerts.danger}</span> : null}
+          </button>
+        )}
+        {showPages ? (
+          <div className="ds-nav__pages">
+            {pages.map((page) => (
+              <a aria-current={page.id === activePage ? 'page' : undefined} className="ds-nav__page" href={page.href} key={page.id} onClick={(event) => handleRouteClick(event, page.href)}>
+                {page.label}
+              </a>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  function renderPrimaryNavigation() {
+    if (!usesDevelopmentStages) {
+      return primaryCenters.map(renderCenter);
+    }
+
+    return developmentStages
+      .map((stage) => ({
+        stage,
+        centers: primaryCenters.filter((center) => center.developmentStage === stage)
+      }))
+      .filter((section) => section.centers.length > 0)
+      .map((section) => (
+        <section aria-label={developmentStageLabels[section.stage]} className="ds-nav__stage" key={section.stage}>
+          {!collapsed ? <span className="ds-nav__stage-title">{developmentStageLabels[section.stage]}</span> : null}
+          {section.centers.map(renderCenter)}
+        </section>
+      ));
+  }
+
+  return (
+    <aside className="ds-sidebar" data-collapsed={collapsed} style={sidebarStyle}>
+      <div className="ds-sidebar__brand">
+        {!collapsed ? <strong>{zhCN.companyName}</strong> : null}
+        <button aria-label={collapsed ? '展开侧边栏' : '折叠侧边栏'} className="ds-sidebar__collapse" onClick={onToggleCollapsed} type="button">
+          {collapsed ? <ChevronsRight aria-hidden /> : <ChevronsLeft aria-hidden />}
+        </button>
+      </div>
+      <nav aria-label="主导航" className={navScrolling ? 'ds-nav ds-nav--scrolling' : 'ds-nav'} onScroll={handleNavScroll}>
+        <div className="ds-nav__primary">{renderPrimaryNavigation()}</div>
+        {deferredCenters.length > 0 ? <div className="ds-nav__deferred">{deferredCenters.map(renderCenter)}</div> : null}
+      </nav>
+      <div className="ds-sidebar__account">
+        {!collapsed ? (
+          <div className="ds-sidebar__user" title={user.name}>
+            <strong>{user.name}</strong>
+            <span className="ds-value ds-value--muted">{user.role}</span>
+          </div>
+        ) : null}
+        <div className="ds-sidebar__account-actions">
+          {onSwitchAccount ? (
+            <button aria-label="快速切换账户" className="ds-sidebar__account-button" onClick={onSwitchAccount} title="切换账户" type="button">
+              <Repeat2 aria-hidden />
+            </button>
+          ) : null}
+          {onLogout ? (
+            <button aria-label="退出登录" className="ds-sidebar__account-button" onClick={onLogout} title="退出登录" type="button">
+              <LogOut aria-hidden />
+            </button>
+          ) : null}
+        </div>
+      </div>
+      {!collapsed && onResize && width ? (
+        <div
+          aria-label="调整侧边栏宽度"
+          aria-orientation="vertical"
+          aria-valuemax={maxWidth}
+          aria-valuemin={minWidth}
+          aria-valuenow={width}
+          className="ds-sidebar__resizer"
+          onKeyDown={handleResizeKeyDown}
+          onPointerDown={handleResizePointerDown}
+          role="separator"
+          tabIndex={0}
+          title="拖拽调整侧边栏宽度"
+        />
+      ) : null}
+    </aside>
+  );
+}

@@ -1,0 +1,38 @@
+export interface ApiMeta {
+  page?: number;
+  pageSize?: number;
+  total?: number;
+  requestId?: string;
+}
+
+export interface ApiResponse<T> {
+  data: T;
+  meta?: ApiMeta;
+}
+
+export interface CurrentUserDto {
+  id: string;
+  loginAccount?: string;
+  email?: string;
+  name: string;
+  roleId: string;
+  roleLabel: string;
+  status?: string;
+  permissions: string[];
+  passwordSet?: boolean;
+  passwordResetRequired?: boolean;
+  canSwitchAccount?: boolean;
+}
+
+export interface AuthSessionDto {
+  token: string;
+  user: CurrentUserDto;
+}
+
+export interface RoleDto {
+  id: string;
+  label: string;
+  code?: string;
+  name: string;
+  permissions: string[];
+}
