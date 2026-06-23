@@ -19,7 +19,7 @@ import {
 import type { Column, SortState } from '@ds/components';
 import { usePermission } from '@lib/permission';
 import { useMonthCloseLock } from '@lib/month-close';
-import type { RouteDefinition } from '../../app/routes';
+import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import {
   confirmSalesImport,
   createMonthCloseBatch,
@@ -123,7 +123,7 @@ function queryState() {
 
 function CoreShell({ route, children }: { route: RouteDefinition; children: React.ReactNode }) {
   return (
-    <AppShell activeCenter={route.centerId} activePage={route.pageId}>
+    <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters}>
       {children}
     </AppShell>
   );

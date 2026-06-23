@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeBasePath, stripAppBasePath, withAppBasePath } from './basePath';
+import { normalizeBasePath, stripAppBasePath, toAppHistoryPath, withAppBasePath } from './basePath';
 
 describe('base path helpers', () => {
   it('normalizes empty and root base paths to root deployment behavior', () => {
@@ -19,5 +19,11 @@ describe('base path helpers', () => {
   it('does not strip unrelated shared-origin paths', () => {
     expect(stripAppBasePath('/stoka/products', '/cogentia')).toBe('/stoka/products');
     expect(stripAppBasePath('/hwsc/api/catalog', '/cogentia')).toBe('/hwsc/api/catalog');
+  });
+
+  it('keeps runtime navigation inside the configured app base path', () => {
+    expect(toAppHistoryPath('/products', '/cogentia')).toBe('/cogentia/products');
+    expect(toAppHistoryPath('/cogentia/products', '/cogentia')).toBe('/cogentia/products');
+    expect(toAppHistoryPath('/', '/cogentia')).toBe('/cogentia/');
   });
 });

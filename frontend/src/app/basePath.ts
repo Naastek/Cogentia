@@ -39,3 +39,15 @@ export function withAppBasePath(path: string | undefined, basePath = appBasePath
   }
   return normalizedPath === '/' ? `${base}/` : `${base}${normalizedPath}`;
 }
+
+export function toAppHistoryPath(path: string, basePath = appBasePath) {
+  const base = normalizeBasePath(basePath);
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  if (!base) {
+    return normalizedPath;
+  }
+  if (normalizedPath === base || normalizedPath.startsWith(`${base}/`)) {
+    return normalizedPath;
+  }
+  return normalizedPath === '/' ? `${base}/` : `${base}${normalizedPath}`;
+}

@@ -1,5 +1,5 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
-import { stripAppBasePath } from './app/basePath';
+import { stripAppBasePath, toAppHistoryPath } from './app/basePath';
 import { appNavCenters, matchRoute, type RouteDefinition } from './app/routes';
 import { DesignSystemPreview } from './design-system/preview';
 import { AppShell, DetailDrawer, EmptyState, LoadingSkeleton, NoPermissionState, PageHeader } from './design-system';
@@ -306,8 +306,9 @@ export function App() {
       if (typeof href !== 'string' || !href.startsWith('/')) {
         return;
       }
-      if (stripAppBasePath(window.location.pathname) !== href) {
-        window.history.pushState({}, '', href);
+      const nextPath = toAppHistoryPath(href);
+      if (`${window.location.pathname}${window.location.search}` !== nextPath) {
+        window.history.pushState({}, '', nextPath);
       }
       setRouteVersion((version) => version + 1);
     }

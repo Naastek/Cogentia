@@ -23,6 +23,7 @@ import {
 } from '@ds';
 import { ProfitWaterfall } from '@bc';
 import { zhCN } from '../../i18n/zhCN';
+import { appNavCenters } from '../../app/routes';
 import type { Column } from '@ds/components/DataTable';
 
 const tableRows = [
@@ -61,7 +62,7 @@ export function DesignSystemPreview() {
   const [filters, setFilters] = useState<Record<string, unknown>>({ channel: 'douyin' });
 
   return (
-    <AppShell activeCenter="dashboard">
+    <AppShell activeCenter="dashboard" navModel={appNavCenters}>
       <div className="ds-preview">
         <PageHeader
           breadcrumbs={[{ label: '开发预览' }]}

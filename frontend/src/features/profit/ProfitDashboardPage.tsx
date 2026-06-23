@@ -35,6 +35,7 @@ import {
   type ProfitSummary,
   type SalesUnitProfitRow
 } from '../../api/services/profitDashboard';
+import { appNavCenters } from '../../app/routes';
 import './ProfitDashboardPage.css';
 
 type FilterValue = Record<string, unknown>;
@@ -52,6 +53,7 @@ function ProfitDashboardShell({ children }: { children: React.ReactNode }) {
     <AppShell
       activeCenter="profit-dashboard"
       activePage="profit-dashboard"
+      navModel={appNavCenters}
     >
       {children}
     </AppShell>

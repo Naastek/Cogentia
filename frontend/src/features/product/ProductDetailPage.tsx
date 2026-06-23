@@ -30,6 +30,7 @@ import {
 import type { Column, SortState, VersionNode } from '@ds/components';
 import { getRuntimeUser, usePermission } from '@lib/permission';
 import { useUnsavedChangesWarning } from '@lib/navigation/useUnsavedChangesWarning';
+import { appNavCenters } from '../../app/routes';
 import {
   addProductCostVersion,
   addProductPriceVersion,
@@ -817,6 +818,7 @@ function ProductShell({ children, activePage = 'product-detail' }: { children: R
     <AppShell
       activeCenter="product"
       activePage={activePage}
+      navModel={appNavCenters}
     >
       {children}
     </AppShell>

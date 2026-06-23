@@ -25,9 +25,9 @@ services:
     build:
       context: ./frontend
       args:
-        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
-        VITE_APP_BASE_PATH: ${VITE_APP_BASE_PATH:-}
-        VITE_ASSET_BASE: ${VITE_ASSET_BASE:-/}
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/cogentia/api}
+        VITE_APP_BASE_PATH: ${VITE_APP_BASE_PATH:-/cogentia}
+        VITE_ASSET_BASE: ${VITE_ASSET_BASE:-/cogentia/}
     depends_on:
       backend:
         condition: service_healthy

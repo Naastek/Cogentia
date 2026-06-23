@@ -32,6 +32,7 @@ import {
   type InfluencerCommissionRecord,
   type QuoteHistoryRecord
 } from '../../api/services/channelQuotes';
+import { appNavCenters } from '../../app/routes';
 import './ChannelQuotePage.css';
 
 type FilterValue = Record<string, unknown>;
@@ -76,6 +77,7 @@ function ChannelQuoteShell({
     <AppShell
       activeCenter="channel"
       activePage="channel-quotes"
+      navModel={appNavCenters}
     >
       {children}
     </AppShell>
