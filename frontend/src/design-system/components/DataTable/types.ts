@@ -70,6 +70,7 @@ export interface DataTableProps<T = Record<string, unknown>> {
   emptyState?: { title: string; description?: string };
   rowStatus?: (row: T) => StatusSemantic | undefined;
   toolbar?: {
+    accessory?: ReactNode;
     densityToggle?: boolean;
     columnToggle?: boolean;
     export?: {

@@ -217,6 +217,13 @@ type PriceSheetRow = {
   formulaStatus: string;
 };
 
+type PriceDisplayMode = 'online' | 'offline';
+
+const priceDisplayModes: Array<{ key: PriceDisplayMode; label: string }> = [
+  { key: 'online', label: '线上版' },
+  { key: 'offline', label: '线下版' }
+];
+
 const defaultExpectedDealRateInput = '0.85';
 const defaultCostColumnFormulas: Record<CostColumnFormulaKey, string> = { ...defaultCostSheetFormulas };
 const defaultPriceColumnFormulas: Record<PriceColumnFormulaKey, string> = {
@@ -250,6 +257,33 @@ function SheetSourceIndicator({ kind }: { kind: SheetCellSourceKind }) {
     <span aria-label={`来源：${label}`} className="product-detail__sheet-source-indicator" data-source-kind={kind} title={`来源：${label}`}>
       {symbol}
     </span>
+  );
+}
+
+function PriceDisplayModeSwitch({
+  label,
+  onChange,
+  value
+}: {
+  label: string;
+  onChange: (mode: PriceDisplayMode) => void;
+  value: PriceDisplayMode;
+}) {
+  return (
+    <div aria-label={label} className="product-detail__price-mode-switch" role="group">
+      {priceDisplayModes.map((mode) => (
+        <button
+          aria-pressed={value === mode.key}
+          className="product-detail__price-mode-button"
+          data-active={value === mode.key || undefined}
+          key={mode.key}
+          onClick={() => onChange(mode.key)}
+          type="button"
+        >
+          {mode.label}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -426,6 +460,40 @@ const priceSheetColumns = [
 
 type CostSheetColumnKey = (typeof costSheetColumns)[number]['key'];
 type PriceSheetColumnKey = (typeof priceSheetColumns)[number]['key'];
+
+const onlinePriceSheetColumnKeys: PriceSheetColumnKey[] = [
+  'brandName',
+  'productName',
+  'productNote',
+  'productCode',
+  'onlineCost',
+  'msrp',
+  'expectedDealRate',
+  'expectedDealPrice',
+  'onlineMsrpProfitRate',
+  'onlineDealProfitRate',
+  'formulaStatus'
+];
+const offlinePriceSheetColumnKeys: PriceSheetColumnKey[] = ['brandName', 'productName', 'productNote', 'productCode', 'offlineCost', 'offlineMsrp', 'supplyPrice', 'ownProfitRate', 'formulaStatus'];
+const priceSheetColumnLabelsByMode: Record<PriceDisplayMode, Partial<Record<PriceSheetColumnKey, string>>> = {
+  online: {},
+  offline: {
+    offlineCost: '出厂成本',
+    offlineMsrp: '建议线上零售价',
+    ownProfitRate: '总利润（线下版）'
+  }
+};
+
+function priceSheetColumnsForDisplayMode(mode: PriceDisplayMode) {
+  const visibleKeys = new Set(mode === 'online' ? onlinePriceSheetColumnKeys : offlinePriceSheetColumnKeys);
+  const labels = priceSheetColumnLabelsByMode[mode];
+  return priceSheetColumns
+    .filter((column) => visibleKeys.has(column.key))
+    .map((column) => ({
+      ...column,
+      label: labels[column.key] ?? column.label
+    }));
+}
 
 const defaultFrozenCostSheetColumns: CostSheetColumnKey[] = ['brandName', 'productName'];
 const defaultFrozenPriceSheetColumns: PriceSheetColumnKey[] = ['brandName', 'productName'];
@@ -2155,6 +2223,7 @@ export function ProductListPage() {
   const [costWorkbenchSaving, setCostWorkbenchSaving] = useState(false);
   const [priceWorkbenchEditing, setPriceWorkbenchEditing] = useState(false);
   const [priceWorkbenchSaving, setPriceWorkbenchSaving] = useState(false);
+  const [priceDisplayMode, setPriceDisplayMode] = useState<PriceDisplayMode>('online');
   const [inlineSkuFilters, setInlineSkuFilters] = useState<Record<string, unknown>>({});
   const [inlineSkuSort, setInlineSkuSort] = useState<SortState>({ field: 'salesUnitId', direction: 'asc' });
   const [productEditSection, setProductEditSection] = useState<ProductEditSection>('profile');
@@ -2269,10 +2338,19 @@ export function ProductListPage() {
   const rows = productProfileRows.map((profile) => {
     const detail = productDetailFor(profile.productId);
     const maintenanceIssues = productMaintenanceIssues(profile, detail);
-    const cost = detail?.costVersions[0] ? costModelTotalFromVersion(detail.costVersions[0]) : null;
-    const standardPrice = detail?.priceVersions[0] ? snapshotNumber(detail.priceVersions[0], 'standardPrice') : null;
-    const floorPrice = detail?.priceVersions[0] ? snapshotNumber(detail.priceVersions[0], 'floorPrice') : null;
-    const margin = rowMargin(standardPrice, cost);
+    const costVersion = detail?.costVersions[0];
+    const priceVersion = detail?.priceVersions[0];
+    const offlineCost = costVersion ? costModelTotalFromVersion(costVersion) : null;
+    const onlineCost = snapshotNumber(costVersion, 'onlineCost') ?? offlineCost;
+    const msrp = snapshotNumber(priceVersion, 'msrp');
+    const expectedDealPrice = snapshotNumber(priceVersion, 'expectedDealPrice') ?? snapshotNumber(priceVersion, 'standardPrice');
+    const supplyPrice = snapshotNumber(priceVersion, 'supplyPrice') ?? snapshotNumber(priceVersion, 'channelGuidancePrice');
+    const floorPrice = snapshotNumber(priceVersion, 'floorPrice');
+    const onlineMsrpMargin = rowMargin(msrp, onlineCost);
+    const onlineDealMargin = rowMargin(expectedDealPrice, onlineCost);
+    const offlineMargin = rowMargin(supplyPrice, offlineCost);
+    const standardPrice = expectedDealPrice;
+    const margin = rowMargin(standardPrice, offlineCost);
     return {
       __selected: profile.productId === selectedProductId,
       id: profile.productId,
@@ -2285,7 +2363,15 @@ export function ProductListPage() {
       specification: profile.specification,
       productNote: profile.productNote,
       productOwner: profile.productOwner,
-      cost,
+      cost: offlineCost,
+      onlineCost,
+      onlineMsrp: msrp,
+      expectedDealPrice,
+      onlineMsrpProfitRate: snapshotNumber(priceVersion, 'onlineMsrpProfitRate') ?? onlineMsrpMargin.grossProfitRate,
+      onlineDealProfitRate: snapshotNumber(priceVersion, 'onlineDealProfitRate') ?? onlineDealMargin.grossProfitRate,
+      offlineCost,
+      supplyPrice,
+      offlineProfitRate: snapshotNumber(priceVersion, 'ownProfitRate') ?? offlineMargin.grossProfitRate,
       standardPrice,
       floorPrice,
       grossProfit: margin.grossProfit,
@@ -2591,8 +2677,9 @@ export function ProductListPage() {
     const savedPriceFormulaOverrides = priceFormulaOverridesFromVersion(priceVersion);
     const rowNumber = index + 2;
     const costRow = costSheetRowsByProductId.get(profile.productId);
-    const onlineCost = costRow?.values.onlineCost ?? null;
-    const offlineCost = costRow?.values.factoryCost ?? null;
+    const costVersion = detail?.costVersions[0];
+    const onlineCost = snapshotNumber(costVersion, 'onlineCost') ?? costRow?.values.onlineCost ?? null;
+    const offlineCost = costModelTotalFromVersion(costVersion) ?? costRow?.values.factoryCost ?? null;
     const msrpInput = priceSheetEditValue(priceSheetEdits, profile.productId, 'msrp', numberSheetInput(snapshotNumber(priceVersion, 'msrp')));
     const expectedDealRateInput = priceSheetEditValue(
       priceSheetEdits,
@@ -2685,7 +2772,8 @@ export function ProductListPage() {
       formulaStatus
     };
   });
-  const priceSheetColumnWidths = priceSheetColumns.map((column) => {
+  const visiblePriceSheetColumns = priceSheetColumnsForDisplayMode(priceDisplayMode);
+  const priceSheetColumnWidths = visiblePriceSheetColumns.map((column) => {
     const limits = priceSheetColumnWidthLimits[column.key];
     const values = priceSheetRows.map((row) => {
       switch (column.key) {
@@ -2715,7 +2803,7 @@ export function ProductListPage() {
   const priceSheetTableWidth = priceSheetColumnWidths.reduce((sum, width) => sum + width, 0);
   let priceFrozenOffset = 0;
   const priceFrozenColumnSet = new Set(priceFrozenColumns);
-  const priceSheetStickyColumns = priceSheetColumns.map((column, index) => {
+  const priceSheetStickyColumns = visiblePriceSheetColumns.map((column, index) => {
     const frozen = priceFrozenColumnSet.has(column.key);
     const left = frozen ? priceFrozenOffset : undefined;
     if (frozen) {
@@ -2761,7 +2849,7 @@ export function ProductListPage() {
       } else {
         selected.add(key);
       }
-      return priceSheetColumns.map((column) => column.key).filter((columnKey) => selected.has(columnKey));
+      return visiblePriceSheetColumns.map((column) => column.key).filter((columnKey) => selected.has(columnKey));
     });
   }
 
@@ -3388,7 +3476,7 @@ function formulaCellId(productId: string, key: string) {
 
   function renderPriceFormulaDataCell(
     row: PriceSheetRow,
-    column: (typeof priceSheetColumns)[number],
+    column: ReturnType<typeof priceSheetColumnsForDisplayMode>[number],
     index: number,
     formulaKey: PriceColumnFormulaKey,
     formulaValue: string,
@@ -3456,7 +3544,7 @@ function formulaCellId(productId: string, key: string) {
     );
   }
 
-  function renderPriceSheetDataCell(row: PriceSheetRow, column: (typeof priceSheetColumns)[number], index: number) {
+  function renderPriceSheetDataCell(row: PriceSheetRow, column: ReturnType<typeof priceSheetColumnsForDisplayMode>[number], index: number) {
     const commonProps = { className: priceSheetCellClassName(index, column.key), style: priceSheetCellStyle(index) };
     switch (column.key) {
       case 'brandName': return <td {...commonProps}>{renderSheetReferenceValue(row.brandName || '—')}</td>;
@@ -3532,61 +3620,72 @@ function formulaCellId(productId: string, key: string) {
     { key: 'price', label: '价格体系', meta: selectedProductPriceSystem, hint: '标准售价、指导价、底价' },
     { key: 'margin', label: '毛利预览', meta: '自动计算', hint: '按标准售价 - 测算成本' }
   ];
-  const baseColumns: Column<ProductTableRow>[] = [
+  const profileColumns: Column<ProductTableRow>[] = [
     { key: 'brandName', sortable: true, title: '品牌', width: 'auto' },
     { frozen: 'left', key: 'productName', sortable: true, title: '产品名称', width: 'auto' },
     { key: 'category', sortable: true, title: '分类', width: 'auto' },
     { key: 'specification', sortable: true, title: '规格', width: 'auto' },
     { key: 'productCode', sortable: true, title: '产品编码', width: 'auto' },
     { key: 'productNote', sortable: true, title: '备注', width: 'auto' },
-    { key: 'productOwner', sortable: true, title: '负责人', width: 'auto' },
-    { key: 'cost', sensitive: !canViewSensitive, sortable: true, title: '测算成本', type: 'money', width: 'auto' },
-    { key: 'standardPrice', sortable: true, title: '标准售价', type: 'money', width: 'auto' },
-    { key: 'grossProfit', sensitive: !canViewSensitive, sortable: true, title: '单位毛利', type: 'money', width: 'auto' },
-    { key: 'grossProfitRate', sensitive: !canViewSensitive, sortable: true, title: '毛利率', type: 'percent', width: 'auto' },
+    { key: 'productOwner', sortable: true, title: '负责人', width: 'auto' }
+  ];
+  const onlinePriceColumns: Column<ProductTableRow>[] = [
+    { key: 'onlineCost', sensitive: !canViewSensitive, sortable: true, title: '线上测算成本', type: 'money', width: 'auto' },
+    { key: 'onlineMsrp', sensitive: !canViewSensitive, sortable: true, title: '线上建议零售价', type: 'money', width: 'auto' },
+    { key: 'expectedDealPrice', sensitive: !canViewSensitive, sortable: true, title: '预计成交价', type: 'money', width: 'auto' },
+    { key: 'onlineMsrpProfitRate', sensitive: !canViewSensitive, sortable: true, title: '总利润（建议零售价版）', type: 'percent', width: 'auto' },
+    { key: 'onlineDealProfitRate', sensitive: !canViewSensitive, sortable: true, title: '总利润（预计成交价版）', type: 'percent', width: 'auto' }
+  ];
+  const offlinePriceColumns: Column<ProductTableRow>[] = [
+    { key: 'offlineCost', sensitive: !canViewSensitive, sortable: true, title: '出厂成本', type: 'money', width: 'auto' },
+    { key: 'onlineMsrp', sensitive: !canViewSensitive, sortable: true, title: '建议线上零售价', type: 'money', width: 'auto' },
+    { key: 'supplyPrice', sensitive: !canViewSensitive, sortable: true, title: '供货价', type: 'money', width: 'auto' },
+    { key: 'offlineProfitRate', sensitive: !canViewSensitive, sortable: true, title: '总利润（线下版）', type: 'percent', width: 'auto' }
+  ];
+  const statusColumns: Column<ProductTableRow>[] = [
     { key: 'priceSystem', sortable: true, title: '价格体系', width: 'auto' },
     { key: 'lifecycleStage', sortable: true, title: '生命周期', type: 'status', width: 'auto' },
-    { key: 'status', sortable: true, title: '状态', type: 'status', width: 'auto' },
-    {
-      key: 'action',
-      title: '操作',
-      render: (row) => {
-        const profile = profileFromRow(row);
-        return (
-          <div className="product-detail__row-actions">
-            <OperationButton
-              ariaLabel="查看产品"
-              kind="view"
-              onClick={(event) => {
-                event.stopPropagation();
-                openViewProductDrawer(profile);
-              }}
-            />
-            <OperationButton
-              ariaLabel="编辑产品"
-              disabled={!canMaintainProduct}
-              kind="edit"
-              onClick={(event) => {
-                event.stopPropagation();
-                openEditProductDrawer(profile);
-              }}
-            />
-            <OperationButton
-              ariaLabel={profile.status === '已归档' && profile.canHardDelete ? '彻底删除产品' : '归档产品'}
-              disabled={!canEditProduct}
-              kind="delete"
-              onClick={(event) => {
-                event.stopPropagation();
-                setProductDeleteTarget(profile);
-              }}
-            />
-          </div>
-        );
-      },
-      width: 248
-    }
+    { key: 'status', sortable: true, title: '状态', type: 'status', width: 'auto' }
   ];
-  const columns = baseColumns;
+  const actionColumn: Column<ProductTableRow> = {
+    key: 'action',
+    title: '操作',
+    render: (row) => {
+      const profile = profileFromRow(row);
+      return (
+        <div className="product-detail__row-actions">
+          <OperationButton
+            ariaLabel="查看产品"
+            kind="view"
+            onClick={(event) => {
+              event.stopPropagation();
+              openViewProductDrawer(profile);
+            }}
+          />
+          <OperationButton
+            ariaLabel="编辑产品"
+            disabled={!canMaintainProduct}
+            kind="edit"
+            onClick={(event) => {
+              event.stopPropagation();
+              openEditProductDrawer(profile);
+            }}
+          />
+          <OperationButton
+            ariaLabel={profile.status === '已归档' && profile.canHardDelete ? '彻底删除产品' : '归档产品'}
+            disabled={!canEditProduct}
+            kind="delete"
+            onClick={(event) => {
+              event.stopPropagation();
+              setProductDeleteTarget(profile);
+            }}
+          />
+        </div>
+      );
+    },
+    width: 248
+  };
+  const columns = [...profileColumns, ...(priceDisplayMode === 'online' ? onlinePriceColumns : offlinePriceColumns), ...statusColumns, actionColumn];
 
   function selectProduct(productId: string) {
     setSelectedProductId(productId);
@@ -4198,7 +4297,11 @@ function formulaCellId(productId: string, key: string) {
             rowStatus={(row) => (row.lifecycleStage === '清货' ? 'warning' : 'active')}
             rows={filteredRows}
             sort={productSort}
-            toolbar={{ columnToggle: true, densityToggle: true }}
+            toolbar={{
+              accessory: <PriceDisplayModeSwitch label="产品列表价格口径" value={priceDisplayMode} onChange={setPriceDisplayMode} />,
+              columnToggle: true,
+              densityToggle: true
+            }}
           />
         </section>
       </div>
@@ -4301,23 +4404,26 @@ function formulaCellId(productId: string, key: string) {
       >
         <div className="product-detail__drawer-body">
           {inlineMessage ? <span className="product-detail__subtle">{inlineMessage}</span> : null}
+          <div className="product-detail__sheet-toolbar">
+            <PriceDisplayModeSwitch label="价格体系价格口径" value={priceDisplayMode} onChange={setPriceDisplayMode} />
+          </div>
           <div className="product-detail__sheet-shell" role="region" aria-label="价格体系可编辑表格">
             <table className="product-detail__sheet-table" style={{ width: priceSheetTableWidth }}>
               <colgroup>
                 {priceSheetColumnWidths.map((width, index) => (
-                  <col key={priceSheetColumns[index]?.key ?? index} style={{ width }} />
+                  <col key={visiblePriceSheetColumns[index]?.key ?? index} style={{ width }} />
                 ))}
               </colgroup>
               <thead>
                 <tr className="product-detail__sheet-letter-row">
-                  {priceSheetColumns.map((column, index) => (
+                  {visiblePriceSheetColumns.map((column, index) => (
                     <th className={priceSheetCellClassName(index, column.key)} key={column.key} style={priceSheetCellStyle(index)}>
                       <span className="product-detail__sheet-letter-label">{spreadsheetColumnName(index)}</span>
                     </th>
                   ))}
                 </tr>
                 <tr className="product-detail__sheet-label-row">
-                  {priceSheetColumns.map((column, index) => {
+                  {visiblePriceSheetColumns.map((column, index) => {
                     const frozen = priceSheetStickyColumns[index]?.frozen ?? false;
                     const formulaKey = column.key in priceColumnFormulas ? (column.key as PriceColumnFormulaKey) : undefined;
                     return (
@@ -4350,7 +4456,7 @@ function formulaCellId(productId: string, key: string) {
               <tbody>
                 {priceSheetRows.map((row) => (
                   <tr key={row.id}>
-                    {priceSheetColumns.map((column, index) => (
+                    {visiblePriceSheetColumns.map((column, index) => (
                       <Fragment key={column.key}>{renderPriceSheetDataCell(row, column, index)}</Fragment>
                     ))}
                   </tr>

@@ -1378,7 +1378,8 @@ export function DataTable<T extends Record<string, unknown>>({
       {toolbar ? (
         <div className="ds-table-toolbar">
           <span className="ds-value ds-value--muted">{visibleRows.length} 条记录</span>
-          <div>
+          <div className="ds-table-toolbar__actions">
+            {toolbar.accessory}
             {canExport ? (
               <button className="ds-button" onClick={exportVisibleRows} type="button">
                 导出
