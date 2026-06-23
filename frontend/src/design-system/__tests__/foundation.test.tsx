@@ -861,7 +861,18 @@ describe('design-system foundation', () => {
     expect(productSheetRule).toContain('overflow: auto');
     expect(productSheetRule).toContain('overscroll-behavior: contain');
     expect(productSheetRule).toContain('scrollbar-color: transparent transparent');
-    expect(productSheetRule).toContain('scrollbar-width: none');
+    expect(productSheetRule).toContain('scrollbar-gutter: stable');
+    expect(productSheetRule).toContain('scrollbar-width: thin');
+
+    const productSheetScrollbarRule = cssRule('.product-detail__sheet-shell::-webkit-scrollbar', 'src/features/product/ProductDetailPage.css');
+    expect(productSheetScrollbarRule).toContain('width: 6px');
+    expect(productSheetScrollbarRule).toContain('height: 6px');
+
+    const productCss = readFileSync('src/features/product/ProductDetailPage.css', 'utf8');
+    expect(productSheetRule).not.toContain('scrollbar-width: none');
+    expect(productCss).not.toContain(
+      '.product-detail__sheet-shell:hover::-webkit-scrollbar,\n.product-detail__sheet-shell:focus-within::-webkit-scrollbar'
+    );
     expect(cssRule('.product-detail__sheet-table th', 'src/features/product/ProductDetailPage.css')).toContain('font-size: var(--table-part-header-font-size)');
     expect(cssRule('.product-detail__sheet-param-row th', 'src/features/product/ProductDetailPage.css')).not.toContain('font-size');
     expect(cssRule('.product-detail__sheet-label-trigger', 'src/features/product/ProductDetailPage.css')).toContain('position: relative');
@@ -882,6 +893,22 @@ describe('design-system foundation', () => {
     const productTablePanelRule = cssRule('.product-detail__panel:has(.ds-data-table)', 'src/features/product/ProductDetailPage.css');
     expect(productTablePanelRule).toContain('gap: var(--space-3)');
     expect(productTablePanelRule).toContain('padding: var(--space-4)');
+  });
+
+  it('lets the product list table use the available page height before scrolling', () => {
+    const pageRule = cssRule('.product-detail--product-list', 'src/features/product/ProductDetailPage.css');
+    const panelRule = cssRule('.product-detail__panel--product-list', 'src/features/product/ProductDetailPage.css');
+    const tableRule = cssRule('.product-detail__panel--product-list .ds-data-table', 'src/features/product/ProductDetailPage.css');
+    const wrapRule = cssRule('.product-detail__panel--product-list .ds-table-wrap', 'src/features/product/ProductDetailPage.css');
+
+    expect(pageRule).toContain('min-height: calc(100vh - (var(--space-7) * 2))');
+    expect(pageRule).toContain('display: flex');
+    expect(pageRule).toContain('flex-direction: column');
+    expect(panelRule).toContain('flex: 1 1 auto');
+    expect(panelRule).toContain('grid-template-rows: auto minmax(0, 1fr)');
+    expect(tableRule).toContain('grid-template-rows: auto minmax(0, 1fr)');
+    expect(wrapRule).toContain('max-height: none');
+    expect(wrapRule).toContain('min-height: 0');
   });
 
   it('keeps product sheet text cells centered and numeric result cells right aligned', () => {

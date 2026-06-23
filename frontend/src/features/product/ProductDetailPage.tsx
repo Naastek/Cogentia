@@ -4091,7 +4091,7 @@ function formulaCellId(productId: string, key: string) {
 
   return (
     <ProductShell activePage="products">
-      <div className="product-detail">
+      <div className="product-detail product-detail--product-list">
         <PageHeader
           description="以产品基础资料为主，维护编码、品牌、分类、成本、规格和价格体系；销售表现进入销售报表查看。"
           primaryAction={
@@ -4145,7 +4145,7 @@ function formulaCellId(productId: string, key: string) {
           type="file"
         />
         {inlineMessage ? <span className="product-detail__subtle">{inlineMessage}</span> : null}
-        <section className="product-detail__panel">
+        <section className="product-detail__panel product-detail__panel--product-list">
           <PanelHeader
             action={
               <div className="product-detail__panel-actions">
