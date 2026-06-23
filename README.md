@@ -79,6 +79,8 @@ bash scripts/check-all.sh
 
 目标假设：单台服务器、Docker Compose、SQLite 持久化卷。
 
+部署目录应是私有 Git remote 的 checkout，而不是 rsync/scp 同步出来的散文件目录。服务器仅保留未入库的 `.env` 与 Docker volume 中的 SQLite 数据；源码、脚本、Compose 配置都通过 Git 追踪。
+
 共享服务器的 SSH、真实公网地址、路径前缀、端口、Nginx 片段、Compose project、volume 和其他项目占用资源不保存在本仓库。统一读取：
 
 ```text
@@ -112,6 +114,16 @@ AUTH_SECRET=$(openssl rand -hex 32)
 3. `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/cogentia/cogentia-deploy.env`。
 
 共享服务器实际占用的端口、路径和 Nginx 配置只记录在该外部目录。`AUTH_SECRET` 仍必须由操作者提供真实强随机值，不得使用占位值。
+
+一次性建立新服务器 checkout 时：
+
+```bash
+git clone <private-cogentia-remote> <server-checkout-dir>
+cd <server-checkout-dir>
+cp .env.example .env
+```
+
+编辑 `.env`，填入该服务器自己的真实部署值和强随机 `AUTH_SECRET`。`.env` 必须留在服务器本地，不能提交、不能复制到仓库文档或审计日志中。
 
 启动：
 
@@ -151,9 +163,9 @@ Docker volume 备份必须使用 SQLite 在线备份接口，不能只复制 `/d
 
 ```bash
 ENV_FILE="$(scripts/resolve-deploy-env.sh)"
-docker compose --env-file "$ENV_FILE" -f docker-compose.staging.yml exec backend \
+scripts/compose.sh --env-file "$ENV_FILE" -f docker-compose.staging.yml exec backend \
   sqlite3 /data/staging.sqlite ".backup '/data/staging-backup.sqlite'"
-docker compose --env-file "$ENV_FILE" -f docker-compose.staging.yml cp backend:/data/staging-backup.sqlite ./staging-backup.sqlite
+scripts/compose.sh --env-file "$ENV_FILE" -f docker-compose.staging.yml cp backend:/data/staging-backup.sqlite ./staging-backup.sqlite
 ```
 
 恢复时先停止服务，再替换 SQLite 文件，最后重新启动：
@@ -176,11 +188,11 @@ DB_PATH=backend/data/staging.sqlite bash scripts/backup-sqlite.sh
 
 ```bash
 ENV_FILE="$(scripts/resolve-deploy-env.sh)"
-docker compose --env-file "$ENV_FILE" -f docker-compose.staging.yml exec backend \
+scripts/compose.sh --env-file "$ENV_FILE" -f docker-compose.staging.yml exec backend \
   sqlite3 /data/staging.sqlite ".backup '/data/pre-local-restore-YYYYMMDDHHMMSS.sqlite'"
-docker compose --env-file "$ENV_FILE" -f docker-compose.staging.yml down
+scripts/compose.sh --env-file "$ENV_FILE" -f docker-compose.staging.yml down
 # 在当前 COMPOSE_PROJECT_NAME 对应的 sqlite-data volume 内替换 /data/staging.sqlite，并删除 /data/staging.sqlite-wal、/data/staging.sqlite-shm
-docker compose --env-file "$ENV_FILE" -f docker-compose.staging.yml up -d --build
+scripts/compose.sh --env-file "$ENV_FILE" -f docker-compose.staging.yml up -d --build
 ```
 
 替换后必须验证 `PRAGMA integrity_check;` 为 `ok`，并对比本地和服务器关键表计数：`users`、`roles`、`platform_shops`、`products`、`product_catalog_options`、`product_cost_versions`、`product_price_versions`。
@@ -192,7 +204,7 @@ git pull
 bash scripts/staging-up.sh
 ```
 
-当前工作区不是 Git 仓库时，使用同等方式同步文件后运行 `scripts/staging-up.sh`。
+如果部署目录不是 Git 仓库，先迁移为私有 remote 的 checkout，再恢复服务器本地 `.env`。不要继续用 rsync/scp 覆盖部署目录，否则无法可靠确认线上运行的 commit。
 
 ## 路由
 
