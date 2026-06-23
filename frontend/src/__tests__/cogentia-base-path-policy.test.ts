@@ -18,8 +18,8 @@ function walkFiles(root: string): string[] {
   });
 }
 
-describe('Cogentia shared-server base path policy', () => {
-  it('renders all app shells with the /cogentia-aware navigation model', () => {
+describe('shared-origin base path policy', () => {
+  it('renders all app shells with explicit base-path-aware navigation models', () => {
     const shellUsages = walkFiles(join(frontendRoot, 'src'))
       .filter((file) => file.endsWith('.tsx'))
       .filter((file) => !file.endsWith(join('design-system', 'layout', 'AppShell', 'Component.tsx')))
@@ -33,11 +33,11 @@ describe('Cogentia shared-server base path policy', () => {
     expect(shellUsages).toEqual([]);
   });
 
-  it('defaults staging frontend build arguments to the Cogentia route prefix', () => {
+  it('keeps staging frontend build argument defaults generic', () => {
     const compose = readFileSync(join(repositoryRoot, 'docker-compose.staging.yml'), 'utf8');
 
-    expect(compose).toContain('VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/cogentia/api}');
-    expect(compose).toContain('VITE_APP_BASE_PATH: ${VITE_APP_BASE_PATH:-/cogentia}');
-    expect(compose).toContain('VITE_ASSET_BASE: ${VITE_ASSET_BASE:-/cogentia/}');
+    expect(compose).toContain('VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}');
+    expect(compose).toContain('VITE_APP_BASE_PATH: ${VITE_APP_BASE_PATH:-}');
+    expect(compose).toContain('VITE_ASSET_BASE: ${VITE_ASSET_BASE:-/}');
   });
 });

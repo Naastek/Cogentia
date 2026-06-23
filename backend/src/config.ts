@@ -35,7 +35,8 @@ const placeholderAuthSecrets = new Set([
   'dev-only-staging-auth-secret-change-before-production',
   'change-me',
   'change-me-in-production',
-  'changeme'
+  'changeme',
+  'TODO-set-strong-random-secret-before-use'
 ]);
 
 function resolveAuthSecret(environment: string) {

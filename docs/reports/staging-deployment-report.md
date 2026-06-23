@@ -13,7 +13,7 @@
 - `docker-compose.staging.yml`：单机 Compose，前端 + 后端 + SQLite volume。
 - `.env.example`、`frontend/.env.staging.example`、`backend/.env.staging.example`：仅占位，不含真实密钥。
 - `scripts/staging-build.sh`、`scripts/staging-up.sh`、`scripts/staging-down.sh`、`scripts/backup-sqlite.sh`。
-- 根 `README.md` 已更新为中文部署说明。
+- 根 `README.md` 已更新为中文部署说明；共享服务器真实资源信息已迁出仓库，统一读取 `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1`。
 
 ## 启动流程
 
@@ -22,6 +22,8 @@ cp .env.example .env
 # 编辑 .env，替换 AUTH_SECRET / CORS_ORIGIN
 bash scripts/staging-up.sh
 ```
+
+共享服务器部署时，不在仓库内复制真实 SSH、端口、路径或公网地址；使用共享目录下的 `server-access.md` 与 `cogentia/` 运维文件。
 
 默认访问：
 

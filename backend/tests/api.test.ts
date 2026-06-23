@@ -134,7 +134,7 @@ describe('backend API foundation', () => {
 
   it('allows configured local frontend origins for browser API requests', async () => {
     const previousCorsOrigin = process.env.CORS_ORIGIN;
-    process.env.CORS_ORIGIN = 'http://127.0.0.1:5173,http://127.0.0.1:5176';
+    process.env.CORS_ORIGIN = 'http://127.0.0.1:5173,http://127.0.0.1:5180';
     const app = appForTest('rbos-cors-');
     if (previousCorsOrigin === undefined) {
       delete process.env.CORS_ORIGIN;
@@ -150,10 +150,10 @@ describe('backend API foundation', () => {
       .expect('Access-Control-Allow-Origin', 'http://127.0.0.1:5173');
     await request(app)
       .options('/api/auth/login')
-      .set('Origin', 'http://127.0.0.1:5176')
+      .set('Origin', 'http://127.0.0.1:5180')
       .set('Access-Control-Request-Method', 'POST')
       .expect(204)
-      .expect('Access-Control-Allow-Origin', 'http://127.0.0.1:5176');
+      .expect('Access-Control-Allow-Origin', 'http://127.0.0.1:5180');
   });
 
   it('serves product and sales unit endpoints with API envelopes', async () => {

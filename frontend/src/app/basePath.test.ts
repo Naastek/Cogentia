@@ -9,21 +9,21 @@ describe('base path helpers', () => {
   });
 
   it('adds and strips a subpath base for shared-origin deployment', () => {
-    expect(normalizeBasePath('cogentia/')).toBe('/cogentia');
-    expect(stripAppBasePath('/cogentia/products', '/cogentia')).toBe('/products');
-    expect(stripAppBasePath('/cogentia', '/cogentia')).toBe('/');
-    expect(withAppBasePath('/products', '/cogentia')).toBe('/cogentia/products');
-    expect(withAppBasePath('/', '/cogentia')).toBe('/cogentia/');
+    expect(normalizeBasePath('app-one/')).toBe('/app-one');
+    expect(stripAppBasePath('/app-one/products', '/app-one')).toBe('/products');
+    expect(stripAppBasePath('/app-one', '/app-one')).toBe('/');
+    expect(withAppBasePath('/products', '/app-one')).toBe('/app-one/products');
+    expect(withAppBasePath('/', '/app-one')).toBe('/app-one/');
   });
 
   it('does not strip unrelated shared-origin paths', () => {
-    expect(stripAppBasePath('/stoka/products', '/cogentia')).toBe('/stoka/products');
-    expect(stripAppBasePath('/hwsc/api/catalog', '/cogentia')).toBe('/hwsc/api/catalog');
+    expect(stripAppBasePath('/other-app/products', '/app-one')).toBe('/other-app/products');
+    expect(stripAppBasePath('/other-api/catalog', '/app-one')).toBe('/other-api/catalog');
   });
 
   it('keeps runtime navigation inside the configured app base path', () => {
-    expect(toAppHistoryPath('/products', '/cogentia')).toBe('/cogentia/products');
-    expect(toAppHistoryPath('/cogentia/products', '/cogentia')).toBe('/cogentia/products');
-    expect(toAppHistoryPath('/', '/cogentia')).toBe('/cogentia/');
+    expect(toAppHistoryPath('/products', '/app-one')).toBe('/app-one/products');
+    expect(toAppHistoryPath('/app-one/products', '/app-one')).toBe('/app-one/products');
+    expect(toAppHistoryPath('/', '/app-one')).toBe('/app-one/');
   });
 });

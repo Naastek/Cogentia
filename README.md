@@ -77,15 +77,23 @@ bash scripts/check-all.sh
 
 ## 预发部署
 
-目标假设：单台云服务器、Docker Compose、SQLite 持久化卷。
+目标假设：单台服务器、Docker Compose、SQLite 持久化卷。
 
-服务器要求：
+共享服务器的 SSH、真实公网地址、路径前缀、端口、Nginx 片段、Compose project、volume 和其他项目占用资源不保存在本仓库。统一读取：
+
+```text
+/Users/junyu/DevProjects/SC Server Info/tencent cloud 1
+```
+
+部署前先读该目录下的 `server-access.md` 和 `cogentia/README.md`。不要把其中的真实服务器值、密钥、端口占用或其他项目资源复制回本仓库。
+
+通用服务器要求：
 
 - Docker Engine 和 Docker Compose Plugin
 - 至少 1 vCPU / 1GB RAM
 - 可写磁盘用于 Docker volume
 
-首次配置：
+本地或新环境首次配置：
 
 ```bash
 cp .env.example .env
@@ -95,13 +103,15 @@ cp .env.example .env
 
 ```bash
 AUTH_SECRET=$(openssl rand -hex 32)
-STAGING_HTTP_BIND=127.0.0.1
-STAGING_HTTP_PORT=18080
-CORS_ORIGIN=https://111.231.23.215
-VITE_API_BASE_URL=/cogentia/api
-VITE_APP_BASE_PATH=/cogentia
-VITE_ASSET_BASE=/cogentia/
 ```
+
+共享服务器部署时，部署脚本会按以下顺序解析 env 文件：
+
+1. `COGENTIA_DEPLOY_ENV` 指定的文件。
+2. 当前 checkout 内的 `.env`。
+3. `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/cogentia/cogentia-deploy.env`。
+
+共享服务器实际占用的端口、路径和 Nginx 配置只记录在该外部目录。`AUTH_SECRET` 仍必须由操作者提供真实强随机值，不得使用占位值。
 
 启动：
 
@@ -124,32 +134,10 @@ bash scripts/staging-down.sh
 健康检查：
 
 ```bash
-curl http://127.0.0.1:18080/health
+curl "http://127.0.0.1:${STAGING_HTTP_PORT:-8080}/health"
 ```
 
 前端通过 Nginx 提供静态文件，并将 `/api` 代理到后端。后端健康检查为 `/health`。
-
-### 共享服务器资源占用
-
-部署到 `111.231.23.215` 时，Cogentia 使用独立前缀和 loopback 端口，避开 Trada 与 HWSC：
-
-- 公网入口：`https://111.231.23.215/cogentia/`
-- 公网 API：`/cogentia/api/*`
-- 公网健康检查：`/cogentia/health`
-- 服务器目录：`/opt/cogentia/current`
-- Docker Compose project：`cogentia-staging`
-- 宿主机监听：`127.0.0.1:18080`（由 Nginx `/cogentia/` 反代）
-- Compose 内部后端端口：`8787`
-- SQLite volume：`cogentia-staging_sqlite-data`（数据库路径 `/data/staging.sqlite`）
-- 运行配置：`/opt/cogentia/current/.env`
-
-该部署不得复用 Trada 的 `/`、`/login`、`/passauth/`、`/formdesk/`、`/stoka/`、`/seal/`、`/internal/passauth/`、`127.0.0.1:5176`、`8791`、`3000`、`8792`，也不得复用 HWSC 的 `/hwsc/`、`/hwsc/api/*`、`127.0.0.1:3101`。
-
-共享服务器上的公网健康检查：
-
-```bash
-curl -k https://111.231.23.215/cogentia/health
-```
 
 ## SQLite 备份与恢复
 
@@ -162,9 +150,10 @@ bash scripts/backup-sqlite.sh
 Docker volume 备份必须使用 SQLite 在线备份接口，不能只复制 `/data/staging.sqlite` 主文件，否则 WAL 中尚未 checkpoint 的写入可能丢失：
 
 ```bash
-docker compose -f docker-compose.staging.yml exec backend \
+ENV_FILE="$(scripts/resolve-deploy-env.sh)"
+docker compose --env-file "$ENV_FILE" -f docker-compose.staging.yml exec backend \
   sqlite3 /data/staging.sqlite ".backup '/data/staging-backup.sqlite'"
-docker compose -f docker-compose.staging.yml cp backend:/data/staging-backup.sqlite ./staging-backup.sqlite
+docker compose --env-file "$ENV_FILE" -f docker-compose.staging.yml cp backend:/data/staging-backup.sqlite ./staging-backup.sqlite
 ```
 
 恢复时先停止服务，再替换 SQLite 文件，最后重新启动：
@@ -186,11 +175,12 @@ DB_PATH=backend/data/staging.sqlite bash scripts/backup-sqlite.sh
 服务器上先在线备份当前 volume 内数据库，再停止服务、删除旧 WAL/SHM 文件、替换 `/data/staging.sqlite`，最后重启：
 
 ```bash
-docker compose --env-file .env -f docker-compose.staging.yml exec backend \
+ENV_FILE="$(scripts/resolve-deploy-env.sh)"
+docker compose --env-file "$ENV_FILE" -f docker-compose.staging.yml exec backend \
   sqlite3 /data/staging.sqlite ".backup '/data/pre-local-restore-YYYYMMDDHHMMSS.sqlite'"
-docker compose --env-file .env -f docker-compose.staging.yml down
-# 在 cogentia-staging_sqlite-data volume 内替换 /data/staging.sqlite，并删除 /data/staging.sqlite-wal、/data/staging.sqlite-shm
-docker compose --env-file .env -f docker-compose.staging.yml up -d --build
+docker compose --env-file "$ENV_FILE" -f docker-compose.staging.yml down
+# 在当前 COMPOSE_PROJECT_NAME 对应的 sqlite-data volume 内替换 /data/staging.sqlite，并删除 /data/staging.sqlite-wal、/data/staging.sqlite-shm
+docker compose --env-file "$ENV_FILE" -f docker-compose.staging.yml up -d --build
 ```
 
 替换后必须验证 `PRAGMA integrity_check;` 为 `ok`，并对比本地和服务器关键表计数：`users`、`roles`、`platform_shops`、`products`、`product_catalog_options`、`product_cost_versions`、`product_price_versions`。

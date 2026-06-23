@@ -8,9 +8,12 @@ describe('backend config safety', () => {
     process.env = { ...originalEnv };
   });
 
-  it('rejects placeholder auth secrets in production', () => {
+  it.each([
+    'replace-with-staging-only-random-string',
+    'TODO-set-strong-random-secret-before-use'
+  ])('rejects placeholder auth secret %s in production', (placeholderSecret) => {
     process.env.NODE_ENV = 'production';
-    process.env.AUTH_SECRET = 'replace-with-staging-only-random-string';
+    process.env.AUTH_SECRET = placeholderSecret;
 
     expect(() => loadConfig()).toThrow(/AUTH_SECRET must be a non-placeholder production secret/);
   });
