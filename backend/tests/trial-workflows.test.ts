@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
 describe('sales import, month close, and commission trial workflows', () => {
   const envRestores: Array<() => void> = [];
@@ -28,7 +29,9 @@ describe('sales import, month close, and commission trial workflows', () => {
 
   function appForTest() {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-trial-')), 'staging.sqlite');
-    return createApp({ dbPath });
+    const app = createApp({ dbPath });
+    seedDefaultTestUsers(app.locals.stagingDatabase);
+    return app;
   }
 
   async function adminToken(app: ReturnType<typeof createApp>) {

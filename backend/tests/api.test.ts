@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
+import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
 describe('backend API foundation', () => {
   type TestApp = ReturnType<typeof createApp>;
@@ -29,6 +30,7 @@ describe('backend API foundation', () => {
     const dir = mkdtempSync(join(tmpdir(), prefix));
     dirs.push(dir);
     const app = createApp({ dbPath: join(dir, 'staging.sqlite') });
+    seedDefaultTestUsers(app.locals.stagingDatabase);
     apps.push(app);
     return app;
   }
@@ -390,7 +392,7 @@ describe('backend API foundation', () => {
     expect(catalog.body.data.categories).toEqual([]);
     expect(catalog.body.data.productCodeSegments).toEqual([]);
     expect(catalog.body.data.specifications).toEqual([]);
-    expect(catalog.body.data.lifecycleStages.map((stage: { name: string }) => stage.name)).toEqual(['准备上市', '已上市', '清货']);
+    expect(catalog.body.data.lifecycleStages).toEqual([]);
     expect(catalog.body.data.owners.map((owner: { label: string }) => owner.label)).toEqual(['U-PM-01 / 蔡燕']);
     expect(catalog.body.data.owners.map((owner: { role: string }) => owner.role)).toEqual(['产品经理']);
     expect(created.body.data.code).toBe('TEST');
@@ -451,6 +453,26 @@ describe('backend API foundation', () => {
     const app = appForTest();
     const token = await adminToken(app);
     const fixture = await createProductFixture(app, token);
+    const shopFixture = {
+      id: 'SHOP-DOUYIN',
+      shopCode: 'SHOP-DOUYIN',
+      channel: 'douyin_shop',
+      platform: '抖音店铺',
+      shop: '馥植广荟食品专卖店',
+      owner: 'U-ECM-01 / 陈君权',
+      skuMappings: 0,
+      frontStoreUrl: 'https://store.example.test/douyin/fzgh',
+      importTemplate: '抖音店铺订单模板',
+      salesReportScope: '抖音店铺销售报表',
+      settlementEntity: '抖音',
+      status: '启用'
+    };
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(shopFixture.id, shopFixture.channel, shopFixture.platform, shopFixture.shop, shopFixture.status, JSON.stringify(shopFixture));
 
     const shops = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${token}`).expect(200);
     expect(shops.body.data.some((row: { shopCode: string; shop: string }) => row.shopCode === 'SHOP-DOUYIN' && row.shop === '馥植广荟食品专卖店')).toBe(true);
@@ -819,6 +841,7 @@ describe('backend API foundation', () => {
     database.close();
 
     const repairedApp = createApp({ dbPath });
+    seedDefaultTestUsers(repairedApp.locals.stagingDatabase);
     apps.push(repairedApp);
     const token = (
       await request(repairedApp).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)

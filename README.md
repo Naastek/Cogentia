@@ -27,13 +27,29 @@ npm run dev
 VITE_API_BASE_URL=http://127.0.0.1:8787/api npm run dev
 ```
 
-默认种子账号（登录使用“登录账号”，不是邮箱）：
+首次管理员账号不再由 seed 自动创建。空库需要手动初始化首个管理员，且只允许在 `users` 为空时运行：
 
-- 管理员：`junyu / Admin123321`
-- 其他角色账号使用初始密码 `Demo123!`，首次登录后强制修改密码。
-- 账号与角色映射以 `backend/src/db/seed.ts` 中的 `seedUsers` 为准。
+```bash
+cd backend
+npm run db:bootstrap-admin -- \
+  --login-account <登录账号> \
+  --name <姓名> \
+  --initial-password '<初始密码>' \
+  --role-id system_admin
+```
 
-> 以上为初始化种子/演示账号。正式使用前必须删除或重置这些默认密码，并设置强随机 `AUTH_SECRET`。
+该命令不会在应用启动、Docker 启动、migration 或 seed 中自动运行。新账号首次登录后必须修改初始密码。
+
+## 数据初始化边界
+
+`backend/src/db/seed.ts` 只初始化角色与权限，且采用幂等写入。以下数据均视为数据库业务数据，不允许由 seed 自动创建、补默认值或覆盖：
+
+- 员工账号、登录账号、初始密码。
+- 平台店铺、店铺映射、渠道配置。
+- 产品中心、商品/SKU、产品目录字典、生命周期目录、成本/价格版本。
+- 销售报表、业绩提成、费用、利润、导入、月结等经营数据。
+
+`ENABLE_SEED_PERMISSION_SYNC=true` 只允许显式同步 `system_admin` 的角色权限，不写用户或任何业务表。业务数据应来自 SQLite 数据库迁移、后台维护或受控导入；预发上线时以受信任的 SQLite 快照为准。
 
 ## 检查
 
@@ -158,6 +174,26 @@ bash scripts/staging-down.sh
 # 替换 Docker volume 内的 /data/staging.sqlite
 bash scripts/staging-up.sh
 ```
+
+### 用本地 SQLite 替换预发库
+
+当本地 `backend/data/staging.sqlite` 被确认为可信源库时，预发库可整体替换。线上现有数据替换前仍需备份，仅用于事故回滚：
+
+```bash
+DB_PATH=backend/data/staging.sqlite bash scripts/backup-sqlite.sh
+```
+
+服务器上先在线备份当前 volume 内数据库，再停止服务、删除旧 WAL/SHM 文件、替换 `/data/staging.sqlite`，最后重启：
+
+```bash
+docker compose --env-file .env -f docker-compose.staging.yml exec backend \
+  sqlite3 /data/staging.sqlite ".backup '/data/pre-local-restore-YYYYMMDDHHMMSS.sqlite'"
+docker compose --env-file .env -f docker-compose.staging.yml down
+# 在 cogentia-staging_sqlite-data volume 内替换 /data/staging.sqlite，并删除 /data/staging.sqlite-wal、/data/staging.sqlite-shm
+docker compose --env-file .env -f docker-compose.staging.yml up -d --build
+```
+
+替换后必须验证 `PRAGMA integrity_check;` 为 `ok`，并对比本地和服务器关键表计数：`users`、`roles`、`platform_shops`、`products`、`product_catalog_options`、`product_cost_versions`、`product_price_versions`。
 
 ## 更新部署
 

@@ -7,6 +7,7 @@
     "dev": "NODE_OPTIONS=--disable-warning=ExperimentalWarning tsx watch src/server.ts",
     "db:migrate": "NODE_OPTIONS=--disable-warning=ExperimentalWarning tsx src/db/migrate.ts",
     "db:seed": "NODE_OPTIONS=--disable-warning=ExperimentalWarning tsx src/db/seed.ts",
+    "db:bootstrap-admin": "NODE_OPTIONS=--disable-warning=ExperimentalWarning tsx src/db/bootstrapAdmin.ts",
     "db:backup": "bash ../scripts/backup-sqlite.sh",
     "typecheck": "tsc -p tsconfig.json --pretty false",
     "test": "NODE_OPTIONS=--disable-warning=ExperimentalWarning vitest run",

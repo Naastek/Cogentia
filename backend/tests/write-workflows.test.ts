@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
 describe('core write workflows', () => {
   const futureWriteEnvKey = 'ENABLE_FUTURE_WRITE_APIS';
@@ -20,6 +21,12 @@ describe('core write workflows', () => {
         process.env[futureWriteEnvKey] = previous;
       }
     }
+  }
+
+  function createTestApp(dbPath: string) {
+    const app = createApp({ dbPath });
+    seedDefaultTestUsers(app.locals.stagingDatabase);
+    return app;
   }
 
   async function createCatalogFragments(app: ReturnType<typeof createApp>, token: string) {
@@ -47,7 +54,7 @@ describe('core write workflows', () => {
 
   it('archives referenced products and only permanently deletes archived products with no references', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-delete-product-')), 'staging.sqlite');
-    const app = createApp({ dbPath });
+    const app = createTestApp(dbPath);
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -120,7 +127,7 @@ describe('core write workflows', () => {
 
   it('does not reseed, repair, or overwrite user-maintained product data across restart', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-no-reseed-')), 'staging.sqlite');
-    const app = createApp({ dbPath });
+    const app = createTestApp(dbPath);
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -164,7 +171,7 @@ describe('core write workflows', () => {
 
     app.locals.stagingDatabase.close();
 
-    const restarted = createApp({ dbPath });
+    const restarted = createTestApp(dbPath);
     const restartedToken = (
       await request(restarted).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -182,7 +189,7 @@ describe('core write workflows', () => {
 
   it('updates, archives, and then permanently deletes sales units instead of physically deleting on first action', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-write-')), 'staging.sqlite');
-    const app = createApp({ dbPath });
+    const app = createTestApp(dbPath);
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -248,7 +255,7 @@ describe('core write workflows', () => {
 
   it('generates product codes from catalog fragments instead of trusting manual input', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-code-')), 'staging.sqlite');
-    const app = createApp({ dbPath });
+    const app = createTestApp(dbPath);
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -276,7 +283,7 @@ describe('core write workflows', () => {
 
   it('derives missing product code segment codes from product name initials', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-initial-code-')), 'staging.sqlite');
-    const app = createApp({ dbPath });
+    const app = createTestApp(dbPath);
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -316,7 +323,7 @@ describe('core write workflows', () => {
 
   it('keeps products aligned when a catalog category is renamed by code', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-catalog-rename-')), 'staging.sqlite');
-    const app = createApp({ dbPath });
+    const app = createTestApp(dbPath);
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -353,7 +360,7 @@ describe('core write workflows', () => {
 
   it('rebuilds product codes when a product code segment code changes', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-segment-code-sync-')), 'staging.sqlite');
-    const app = createApp({ dbPath });
+    const app = createTestApp(dbPath);
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -392,7 +399,7 @@ describe('core write workflows', () => {
 
   it('rebuilds product codes when a product specification code changes', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-spec-code-sync-')), 'staging.sqlite');
-    const app = createApp({ dbPath });
+    const app = createTestApp(dbPath);
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -429,7 +436,7 @@ describe('core write workflows', () => {
 
   it('persists product notes and exposes simple bidirectional product relations', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-product-relations-')), 'staging.sqlite');
-    const app = createApp({ dbPath });
+    const app = createTestApp(dbPath);
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -486,7 +493,7 @@ describe('core write workflows', () => {
 
   it('preserves user-supplied owners instead of replacing unknown owners with the first default user', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-owner-preserve-')), 'staging.sqlite');
-    const app = createApp({ dbPath });
+    const app = createTestApp(dbPath);
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -513,7 +520,7 @@ describe('core write workflows', () => {
 
   it('persists core writes across restart and records audit logs', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-write-')), 'staging.sqlite');
-    const app = createApp({ dbPath });
+    const app = createTestApp(dbPath);
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -593,7 +600,7 @@ describe('core write workflows', () => {
 
     app.locals.stagingDatabase.close();
 
-    const restarted = createApp({ dbPath });
+    const restarted = createTestApp(dbPath);
     const restartedToken = (
       await request(restarted).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -615,7 +622,7 @@ describe('core write workflows', () => {
 
   it('keeps unopened future write APIs closed by default', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-future-gate-')), 'staging.sqlite');
-    const app = createApp({ dbPath });
+    const app = createTestApp(dbPath);
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -642,7 +649,7 @@ describe('core write workflows', () => {
 
   it('validates sales import amounts and rejects confirmation after month close', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-import-guard-')), 'staging.sqlite');
-    const app = createApp({ dbPath });
+    const app = createTestApp(dbPath);
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;

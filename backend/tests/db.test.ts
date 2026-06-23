@@ -57,7 +57,7 @@ describe('SQLite staging persistence', () => {
     }
   }
 
-  it('migrates required staging tables and persists seeded records across reopen', () => {
+  it('migrates required staging tables and only seeds foundational roles and permissions', () => {
     const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-'));
     dirs.push(dir);
     const dbPath = join(dir, 'staging.sqlite');
@@ -74,14 +74,21 @@ describe('SQLite staging persistence', () => {
     const firstRepos = createSqliteRepositories(first);
     expect(firstRepos.products.listProducts()).toEqual([]);
     expect(firstRepos.channelQuotes.listQuotes()).toEqual([]);
-    expect(firstRepos.productCatalog.listOptions().brands).toEqual([]);
+    expect(firstRepos.productCatalog.listOptions()).toMatchObject({
+      brands: [],
+      categories: [],
+      productCodeSegments: [],
+      specifications: [],
+      lifecycleStages: []
+    });
     expect(firstRepos.profit.getSummary()).toEqual({});
     expect(firstRepos.users.listRoles().some((role) => role.id === 'finance')).toBe(true);
     expect(firstRepos.users.listRoles().some((role) => role.id === 'retail_director' || role.label === '零售总监')).toBe(false);
     expect(firstRepos.users.listRoles().some((role) => role.id === 'executive_viewer' || role.label === '高层查看者')).toBe(false);
     expect(firstRepos.users.listRoles().some((role) => role.id === 'supervisor' && role.label === 'Supervisor')).toBe(true);
-    expect(firstRepos.users.listUsers().find((user) => user.id === 'U-ADMIN-01')?.roleId).toBe('system_admin');
-    expect(firstRepos.users.listUsers().find((user) => user.id === 'U-ADMIN-01')?.loginAccount).toBe('junyu');
+    expect(firstRepos.users.listUsers()).toEqual([]);
+    expect((first.database.prepare('SELECT COUNT(*) AS count FROM platform_shops').get() as { count: number }).count).toBe(0);
+    expect((first.database.prepare('SELECT COUNT(*) AS count FROM product_catalog_options').get() as { count: number }).count).toBe(0);
     first.close();
 
     expect(existsSync(dbPath)).toBe(true);
@@ -90,6 +97,7 @@ describe('SQLite staging persistence', () => {
     const reopenedRepos = createSqliteRepositories(reopened);
 
     expect(reopenedRepos.products.listProducts()).toEqual([]);
+    expect(reopenedRepos.users.listUsers()).toEqual([]);
     expect(reopenedRepos.profit.getSummary()).toEqual({});
     reopened.close();
   });

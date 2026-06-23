@@ -4,14 +4,17 @@ import { tmpdir } from 'node:os';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
 describe('staging auth and RBAC', () => {
   const app = createApp({ dbPath: join(mkdtempSync(join(tmpdir(), 'rbos-auth-')), 'staging.sqlite') });
+  seedDefaultTestUsers(app.locals.stagingDatabase);
   type TestApp = ReturnType<typeof createApp>;
 
   function freshApp(prefix = 'rbos-auth-case-') {
     const dir = mkdtempSync(join(tmpdir(), prefix));
     const testApp = createApp({ dbPath: join(dir, 'staging.sqlite') });
+    seedDefaultTestUsers(testApp.locals.stagingDatabase);
     return {
       app: testApp,
       cleanup: () => {
@@ -43,7 +46,7 @@ describe('staging auth and RBAC', () => {
     return loginWith(testApp, loginAccount, nextPassword);
   }
 
-  it('logs in a seeded user and resolves the current user from a signed token', async () => {
+  it('logs in an explicit test user and resolves the current user from a signed token', async () => {
     const session = await login();
 
     expect(session.token).toMatch(/\./);
@@ -61,6 +64,18 @@ describe('staging auth and RBAC', () => {
 
     expect(response.body.error.code).toBe('INVALID_CREDENTIALS');
     expect(JSON.stringify(response.body)).not.toContain('wrong-password');
+  });
+
+  it('does not create a default login account for a new database', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-auth-empty-'));
+    const emptyApp = createApp({ dbPath: join(dir, 'staging.sqlite') });
+    try {
+      const response = await request(emptyApp).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(401);
+      expect(response.body.error.code).toBe('INVALID_CREDENTIALS');
+    } finally {
+      emptyApp.locals.stagingDatabase?.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('requires auth and enforces role permissions on protected APIs', async () => {
