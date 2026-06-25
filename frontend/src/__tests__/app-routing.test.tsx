@@ -67,18 +67,78 @@ describe('app routing', () => {
     expect(matchRoute('/sales-units')).toEqual(expect.objectContaining({ centerId: 'goods', pageId: 'sales-units' }));
   });
 
-  it('organizes goods details with tabs inside the goods center page', () => {
+  it('loads and persists goods center sales units through the API', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-units');
     if (!route) {
       throw new Error('sales-units route is missing');
     }
     setRuntimePermissions(['salesUnit.edit', 'export.excel']);
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/sales-units') && method === 'GET') {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SU-BACKEND-01',
+              salesUnitId: 'SU-BACKEND-01',
+              salesUnitCode: 'SU-API-01',
+              name: '后端商品',
+              productId: 'P-COMBO-01',
+              productCode: 'P-COMBO-01',
+              productName: '组合产品',
+              componentsSummary: '后端组成',
+              externalCodes: 'DY-BE',
+              owner: 'U-ECM-01 / 陈君权',
+              listingStatus: '已上架',
+              quoteStatus: '已生效',
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/products') && method === 'GET') {
+        return jsonResponse({
+          data: [
+            {
+              productId: 'P-COMBO-01',
+              productCode: 'P-COMBO-01',
+              productName: '组合产品',
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/sales-units') && method === 'POST') {
+        return jsonResponse({
+          data: {
+            id: 'SU-CREATED-01',
+            salesUnitId: 'SU-CREATED-01',
+            salesUnitCode: 'SU-TAB-01',
+            name: '组合装商品',
+            productId: 'P-COMBO-01',
+            productCode: 'P-COMBO-01',
+            productName: '组合产品',
+            componentsSummary: '产品A x 2 / 产品B x 1',
+            externalCodes: 'DY-COMBO-01/TM-COMBO-01',
+            owner: '',
+            listingStatus: '暂停销售',
+            quoteStatus: '暂停销售',
+            status: '启用'
+          }
+        }, 201);
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
 
     render(<SkuChannelPage route={route} />);
 
     expect(screen.getByRole('heading', { name: '商品中心' })).toBeInTheDocument();
     expect(screen.getByText('商品列表')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /清单/ })).not.toBeInTheDocument();
+    expect(await screen.findByText('SU-API-01')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
     const createDialog = screen.getByRole('dialog');
@@ -88,6 +148,17 @@ describe('app routing', () => {
     fireEvent.change(within(createDialog).getByLabelText('组成'), { target: { value: '产品A x 2 / 产品B x 1' } });
     fireEvent.change(within(createDialog).getByLabelText('平台编码'), { target: { value: 'DY-COMBO-01/TM-COMBO-01' } });
     fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
+
+    await waitFor(() =>
+      expect(requests).toContainEqual(
+        expect.objectContaining({
+          method: 'POST',
+          url: 'http://127.0.0.1:8787/api/sales-units',
+          body: expect.objectContaining({ salesUnitCode: 'SU-TAB-01', productId: 'P-COMBO-01' })
+        })
+      )
+    );
+    expect(await screen.findByText('SU-TAB-01')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('SU-TAB-01'));
     const detailDialog = screen.getByRole('dialog');

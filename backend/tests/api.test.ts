@@ -526,6 +526,65 @@ describe('backend API foundation', () => {
     expect(cascadedQuote).toEqual(expect.objectContaining({ shopCode: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店', channel: 'douyin_shop', channelLabel: '抖音店铺' }));
   });
 
+  it('expires prior active quotes using the resolved platform shop channel', async () => {
+    enableFutureWritesForTest();
+    const app = appForTest();
+    const token = await adminToken(app);
+    const fixture = await createProductFixture(app, token);
+    const shopFixture = {
+      id: 'SHOP-DOUYIN',
+      shopCode: 'SHOP-DOUYIN',
+      channel: 'douyin_shop',
+      platform: '抖音店铺',
+      shop: '馥植广荟食品专卖店',
+      owner: 'U-ECM-01 / 陈君权',
+      skuMappings: 0,
+      frontStoreUrl: 'https://store.example.test/douyin/fzgh',
+      importTemplate: '抖音店铺订单模板',
+      salesReportScope: '抖音店铺销售报表',
+      settlementEntity: '抖音',
+      status: '启用'
+    };
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(shopFixture.id, shopFixture.channel, shopFixture.platform, shopFixture.shop, shopFixture.status, JSON.stringify(shopFixture));
+
+    const first = await request(app)
+      .post('/api/channel-quotes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        channel: 'douyin_shop',
+        shopCode: 'SHOP-DOUYIN',
+        salesUnitCode: fixture.salesUnitCode,
+        quotePrice: 128,
+        floorPrice: 99,
+        effectiveFrom: '2026-06-02',
+        ownerUser: '系统管理员'
+      })
+      .expect(201);
+    await request(app)
+      .post('/api/channel-quotes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        shopCode: 'SHOP-DOUYIN',
+        salesUnitCode: fixture.salesUnitCode,
+        quotePrice: 138,
+        floorPrice: 99,
+        effectiveFrom: '2026-06-03',
+        ownerUser: '系统管理员'
+      })
+      .expect(201);
+
+    const quotes = await request(app).get('/api/channel-quotes').set('Authorization', `Bearer ${token}`).expect(200);
+    const quoteRows = quotes.body.data.filter((row: { salesUnitCode: string; channel: string }) => row.salesUnitCode === fixture.salesUnitCode && row.channel === 'douyin_shop');
+
+    expect(quoteRows.filter((row: { quoteStatus: string }) => row.quoteStatus === 'active')).toHaveLength(1);
+    expect(quoteRows.find((row: { id: string }) => row.id === first.body.data.id)).toMatchObject({ quoteStatus: 'expired', status: '已失效' });
+  });
+
   it('does not return field-level sensitive values to users without field permissions', async () => {
     enableFutureWritesForTest();
     const app = appForTest();
@@ -585,6 +644,70 @@ describe('backend API foundation', () => {
     expect(profit.body.data.totalExpense).toBeNull();
     expect(ledger.body.data[0].amount).toBeNull();
     expect(forbiddenProfit.body.error.code).toBe('FORBIDDEN');
+  });
+
+  it('masks sensitive financial write responses without field permissions', async () => {
+    enableFutureWritesForTest();
+    const app = appForTest();
+    const admin = await adminToken(app);
+
+    await request(app)
+      .post('/api/roles')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ role: '费用录入员', code: 'EXPONLY', permissions: ['profit.expense.edit'], status: '启用' })
+      .expect(201);
+    await request(app)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '费用录入员', loginAccount: 'expenseonly', initialPassword: 'Expense123!', role: '费用录入员', status: '启用' })
+      .expect(201);
+    await request(app)
+      .post('/api/roles')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ role: '绩效录入员', code: 'PERFONLY', permissions: ['performance.edit', 'commission.preview'], status: '启用' })
+      .expect(201);
+    await request(app)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '绩效录入员', loginAccount: 'perfonly', initialPassword: 'Perf12345!', role: '绩效录入员', status: '启用' })
+      .expect(201);
+
+    const expenseInitialToken = await tokenFor(app, 'expenseonly', 'Expense123!');
+    await request(app)
+      .post('/api/auth/password')
+      .set('Authorization', `Bearer ${expenseInitialToken}`)
+      .send({ currentPassword: 'Expense123!', newPassword: 'Expense456!' })
+      .expect(200);
+    const expenseToken = await tokenFor(app, 'expenseonly', 'Expense456!');
+    const performanceInitialToken = await tokenFor(app, 'perfonly', 'Perf12345!');
+    await request(app)
+      .post('/api/auth/password')
+      .set('Authorization', `Bearer ${performanceInitialToken}`)
+      .send({ currentPassword: 'Perf12345!', newPassword: 'Perf67890!' })
+      .expect(200);
+    const performanceToken = await tokenFor(app, 'perfonly', 'Perf67890!');
+
+    const expense = await request(app)
+      .post('/api/profit-dashboard/expense-ledger')
+      .set('Authorization', `Bearer ${expenseToken}`)
+      .send({ expenseDate: '2026-06-03', category: '平台服务费', amount: 1200, settlementMonth: '2026-06', source: '接口测试', owner: '费用录入员' })
+      .expect(201);
+    const attribution = await request(app)
+      .post('/api/performance-attributions')
+      .set('Authorization', `Bearer ${performanceToken}`)
+      .send({ owner: '销售A', salesAmount: 1000, ratio: 50, settlementMonth: '2026-06' })
+      .expect(201);
+    const commission = await request(app)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${performanceToken}`)
+      .send({ baseAmount: 1000, tiers: [{ threshold: 0, rate: 0.05 }] })
+      .expect(200);
+
+    expect(expense.body.data.amount).toBeNull();
+    expect(attribution.body.data.salesAmount).toBeNull();
+    expect(attribution.body.data.attributionAmount).toBeNull();
+    expect(commission.body.data.baseAmount).toBeNull();
+    expect(commission.body.data.commissionAmount).toBeNull();
   });
 
   it('masks inherited cost and price snapshots in write responses without field permissions', async () => {

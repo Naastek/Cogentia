@@ -330,10 +330,28 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
   }
 
   function normalizeSalesUnitRecord(row: Record<string, unknown>) {
+    const referenceCounts = salesUnitReferenceCounts(row);
+    const hasReferences = Object.values(referenceCounts).some((count) => count > 0);
     return {
       ...row,
       owner: ownerLabelByRole('电商经理', row.owner, ''),
-      canHardDelete: row.status === archivedStatus
+      hasReferences,
+      canHardDelete: row.status === archivedStatus && !hasReferences
+    };
+  }
+
+  function salesUnitReferenceCounts(row: Record<string, unknown>) {
+    const salesUnitCode = text(row.salesUnitCode);
+    if (!salesUnitCode) {
+      return {
+        channelQuotes: 0,
+        quoteHistory: 0
+      };
+    }
+    const singleCount = (sql: string) => (db.database.prepare(sql).get(salesUnitCode) as { count: number } | undefined)?.count ?? 0;
+    return {
+      channelQuotes: singleCount('SELECT COUNT(*) AS count FROM channel_quotes WHERE sales_unit_code = ?'),
+      quoteHistory: singleCount("SELECT COUNT(*) AS count FROM quote_history WHERE json_extract(data_json, '$.salesUnitCode') = ?")
     };
   }
 
@@ -1498,7 +1516,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         if (!row) {
           return undefined;
         }
-        if (row.status === archivedStatus) {
+        const referenceCounts = salesUnitReferenceCounts(row);
+        const hasReferences = Object.values(referenceCounts).some((count) => count > 0);
+        if (row.status === archivedStatus && !hasReferences) {
           db.database.exec('BEGIN');
           try {
             db.database.prepare('DELETE FROM sales_unit_components WHERE sales_unit_id = ?').run(salesUnitId);
@@ -1515,8 +1535,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         db.database
           .prepare('UPDATE sales_units SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
           .run(archivedStatus, json(archivedRow), salesUnitId);
-        audit(db, operator, '归档销售单元', `销售单元 ${salesUnitId}`, { salesUnitId });
-        return { ...archivedRow, deleteMode: 'archived', canHardDelete: true };
+        audit(db, operator, '归档销售单元', `销售单元 ${salesUnitId}`, { salesUnitId, referenceCounts, canHardDelete: !hasReferences });
+        return { ...archivedRow, deleteMode: 'archived', canHardDelete: !hasReferences, hasReferences };
       },
       updateSalesUnitStatus(salesUnitId: string, status: string, operator: string) {
         const row = parseJson<Record<string, string | number>>(
@@ -1740,7 +1760,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           const existingRows = listJson<Record<string, unknown>>(db.database.prepare('SELECT data_json FROM channel_quotes').all() as JsonRow[]);
           const updateQuote = db.database.prepare('UPDATE channel_quotes SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
           for (const row of existingRows) {
-            if (row.salesUnitCode === salesUnitCode && row.channel === channel && row.quoteStatus === 'active') {
+            if (row.salesUnitCode === salesUnitCode && row.channel === quote.channel && row.quoteStatus === 'active') {
               const expired = { ...row, quoteStatus: 'expired', status: '已失效', effectiveTo: effectiveFrom };
               updateQuote.run('已失效', json(expired), String(row.id));
             }

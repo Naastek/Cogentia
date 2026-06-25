@@ -46,7 +46,16 @@ import {
   type AccountRoleDto
 } from '../../api/services/users';
 import { listPlatformShops, updatePlatformShop, type PlatformShopRecord } from '../../api/services/platformShops';
-import { getProduct, listProducts, type ProductListRecord } from '../../api/services/products';
+import {
+  createSalesUnit,
+  deleteSalesUnit,
+  getProduct,
+  listProducts,
+  listSalesUnits,
+  updateSalesUnit,
+  type ProductListRecord,
+  type ProductTableRow
+} from '../../api/services/products';
 import type { CurrentUserDto } from '../../api/types';
 import './CorePages.css';
 
@@ -556,6 +565,45 @@ function inventoryRowsByProduct(rows: CoreRow[]) {
   });
 }
 
+function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
+  const salesUnitCode = String(row.salesUnitCode ?? row.salesUnitId ?? row.id ?? '');
+  const backendSalesUnitId = String(row.salesUnitId ?? row.id ?? salesUnitCode);
+  const productCode = String(row.productCode ?? row.productId ?? '');
+  const externalCodes = String(row.externalCodes ?? '');
+  const numberValue = (value: unknown, fallback = 0) => {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return value;
+    }
+    if (typeof value === 'string' && value.trim()) {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : fallback;
+    }
+    return fallback;
+  };
+  const externalCodeCount = externalCodes ? Math.max(1, externalCodes.split('/').length) : 0;
+  return {
+    ...row,
+    id: backendSalesUnitId,
+    backendSalesUnitId,
+    salesUnitId: salesUnitCode,
+    salesUnitCode,
+    productCode,
+    productId: String(row.productId ?? productCode),
+    productName: String(row.productName ?? ''),
+    name: String(row.name ?? salesUnitCode),
+    componentsSummary: String(row.componentsSummary ?? ''),
+    externalCodes,
+    owner: String(row.owner ?? ''),
+    listingStatus: String(row.listingStatus ?? '待发布'),
+    quoteStatus: String(row.quoteStatus ?? '未报价'),
+    status: String(row.status ?? '启用'),
+    channelCount: numberValue(row.channelCount, externalCodeCount),
+    qty30d: numberValue(row.qty30d),
+    netSales30d: numberValue(row.netSales30d),
+    grossProfit30d: numberValue(row.grossProfit30d)
+  } as unknown as CoreRow;
+}
+
 function DashboardSalesRecordTable({ rows }: { rows: CoreRow[] }) {
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'importedAt', direction: 'desc' });
@@ -694,6 +742,32 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
   });
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'salesUnitId', direction: 'asc' });
+  const [productRows, setProductRows] = useState<ProductListRecord[]>([]);
+  const applySkuRows = useCallback((rows: ProductTableRow[]) => {
+    setSkuRows(rows.map(salesUnitApiRowToCoreRow));
+  }, []);
+  useEffect(() => {
+    let active = true;
+    Promise.all([listSalesUnits(), listProducts()])
+      .then(([salesUnitsResponse, productsResponse]) => {
+        if (!active) {
+          return;
+        }
+        applySkuRows(salesUnitsResponse.data);
+        setProductRows(productsResponse.data);
+      })
+      .catch(() => {
+        if (!active) {
+          return;
+        }
+        setSkuRows([]);
+        setProductRows([]);
+        setSkuMessage('商品列表加载失败，请检查登录状态和权限。');
+      });
+    return () => {
+      active = false;
+    };
+  }, [applySkuRows]);
   const filteredSkuRows = sortedRows(
     skuRows.filter((row) => {
       const keyword = String(filters.keyword ?? '').trim();
@@ -715,9 +789,19 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
   const selectedSku = filteredSkuRows.find((row) => String(row.salesUnitId) === selectedSkuId) ?? filteredSkuRows[0] ?? skuRows[0];
   const productOptions = Array.from(
     new Map(
-      skuRows
-        .filter((row) => row.productCode)
-        .map((row) => [String(row.productCode), { productCode: String(row.productCode), productName: String(row.productName ?? '') }])
+      [
+        ...productRows.map((product) => [product.productCode, { productId: product.productId, productCode: product.productCode, productName: product.productName }]),
+        ...skuRows
+          .filter((row) => row.productCode)
+          .map((row) => [
+            String(row.productCode),
+            {
+              productId: String(row.productId ?? row.productCode ?? ''),
+              productCode: String(row.productCode),
+              productName: String(row.productName ?? '')
+            }
+          ])
+      ] as Array<[string, { productId: string; productCode: string; productName: string }]>
     ).values()
   );
   function productForSkuForm(productCode: string) {
@@ -819,60 +903,92 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
     setSkuDrawerMode('edit');
   }
 
-  function saveSkuDrawer() {
+  async function saveSkuDrawer() {
+    const product = productForSkuForm(skuForm.productCode);
+    const input = {
+      salesUnitCode: skuForm.salesUnitId,
+      name: skuForm.name,
+      productId: product?.productId ?? skuForm.productCode,
+      componentsSummary: skuForm.componentsSummary,
+      externalCodes: skuForm.externalCodes,
+      owner: skuForm.owner,
+      listingStatus: skuForm.listingStatus,
+      quoteStatus: skuForm.quoteStatus,
+      status: skuForm.status
+    };
     if (skuDrawerMode === 'create') {
-      const nextSku: CoreRow = {
-        ...skuForm,
-        id: skuForm.salesUnitId,
-        productName: '',
-        channelCount: skuForm.externalCodes ? Math.max(1, skuForm.externalCodes.split('/').length) : 0,
-        qty30d: 0,
-        netSales30d: 0,
-        grossProfit30d: 0
-      };
-      setSkuRows((rows) => [nextSku, ...rows]);
-      setSelectedSkuId(skuForm.salesUnitId);
-      setFilters({});
-      setSkuDrawerMode(null);
-      setSkuMessage(`${skuForm.salesUnitId} 已新增，可继续维护平台编码、渠道发布和报价状态`);
+      try {
+        const response = await createSalesUnit(input);
+        const nextSku = salesUnitApiRowToCoreRow({
+          ...response.data,
+          productCode: product?.productCode ?? skuForm.productCode,
+          productName: product?.productName ?? '',
+          externalCodes: skuForm.externalCodes,
+          listingStatus: skuForm.listingStatus,
+          quoteStatus: skuForm.quoteStatus
+        });
+        setSkuRows((rows) => [nextSku, ...rows.filter((row) => String(row.backendSalesUnitId) !== String(nextSku.backendSalesUnitId))]);
+        setSelectedSkuId(String(nextSku.salesUnitId));
+        setFilters({});
+        setSkuDrawerMode(null);
+        setSkuMessage(`${String(nextSku.salesUnitId)} 已新增，可继续维护平台编码、渠道发布和报价状态`);
+      } catch {
+        setSkuMessage('商品新增失败，请确认关联产品和权限。');
+      }
       return;
     }
 
     if (skuDrawerMode === 'edit' && selectedSku) {
-      const rowId = String(selectedSku.salesUnitId);
-      const product = productForSkuForm(skuForm.productCode);
-      setSkuRows((rows) =>
-        rows.map((row) =>
-          String(row.salesUnitId) === rowId
-            ? {
-                ...row,
-                ...skuForm,
-                id: skuForm.salesUnitId,
-                productName: product?.productName ?? row.productName,
-                channelCount: skuForm.externalCodes ? Math.max(1, skuForm.externalCodes.split('/').length) : 0
-              }
-            : row
-        )
-      );
-      setSelectedSkuId(skuForm.salesUnitId);
-      setSkuDrawerMode(null);
-      setSkuMessage(`${skuForm.salesUnitId} 的商品资料已保存`);
+      const backendSalesUnitId = String(selectedSku.backendSalesUnitId ?? selectedSku.id ?? selectedSku.salesUnitId);
+      try {
+        const response = await updateSalesUnit(backendSalesUnitId, input);
+        const updatedSku = salesUnitApiRowToCoreRow({
+          ...response.data,
+          productCode: product?.productCode ?? skuForm.productCode,
+          productName: product?.productName ?? String(selectedSku.productName ?? ''),
+          externalCodes: skuForm.externalCodes,
+          listingStatus: skuForm.listingStatus,
+          quoteStatus: skuForm.quoteStatus
+        });
+        setSkuRows((rows) => rows.map((row) => (String(row.backendSalesUnitId) === backendSalesUnitId ? updatedSku : row)));
+        setSelectedSkuId(String(updatedSku.salesUnitId));
+        setSkuDrawerMode(null);
+        setSkuMessage(`${String(updatedSku.salesUnitId)} 的商品资料已保存`);
+      } catch {
+        setSkuMessage('商品保存失败，请确认关联产品和权限。');
+      }
     }
   }
 
-  function deleteSku(row: CoreRow) {
+  async function deleteSku(row: CoreRow) {
     const salesUnitId = String(row.salesUnitId ?? '');
-    setSkuRows((rows) => rows.filter((item) => String(item.salesUnitId) !== salesUnitId));
-    setSelectedSkuId((currentId) => {
-      if (currentId !== salesUnitId) {
-        return currentId;
+    const backendSalesUnitId = String(row.backendSalesUnitId ?? row.id ?? salesUnitId);
+    try {
+      const response = await deleteSalesUnit(backendSalesUnitId);
+      const responseRow = response.data ? salesUnitApiRowToCoreRow(response.data) : null;
+      setSkuRows((rows) => {
+        if (!responseRow || response.data?.deleteMode === 'hard_deleted') {
+          return rows.filter((item) => String(item.backendSalesUnitId) !== backendSalesUnitId);
+        }
+        return rows.map((item) => (String(item.backendSalesUnitId) === backendSalesUnitId ? responseRow : item));
+      });
+      setSelectedSkuId((currentId) => {
+        if (currentId !== salesUnitId) {
+          return currentId;
+        }
+        return String(skuRows.find((item) => String(item.salesUnitId) !== salesUnitId)?.salesUnitId ?? '');
+      });
+      setSkuDeleteTarget(null);
+      setSkuViewDrawerOpen(false);
+      setSkuDrawerMode(null);
+      if (response.data?.deleteMode === 'hard_deleted') {
+        setSkuMessage(`${salesUnitId} 已彻底删除`);
+      } else {
+        setSkuMessage(`${salesUnitId} 已归档`);
       }
-      return String(skuRows.find((item) => String(item.salesUnitId) !== salesUnitId)?.salesUnitId ?? '');
-    });
-    setSkuDeleteTarget(null);
-    setSkuViewDrawerOpen(false);
-    setSkuDrawerMode(null);
-    setSkuMessage(`${salesUnitId} 已删除`);
+    } catch {
+      setSkuMessage('商品删除失败，请检查引用状态和权限。');
+    }
   }
 
   return (
@@ -1030,7 +1146,7 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
       <DetailDrawer
         footerActions={[
           { key: 'cancel', label: '取消', onClick: () => setSkuDrawerMode(null) },
-          { key: 'save', label: skuDrawerMode === 'create' ? '新增商品' : '保存商品', onClick: saveSkuDrawer, variant: 'primary' }
+          { key: 'save', label: skuDrawerMode === 'create' ? '新增商品' : '保存商品', onClick: () => void saveSkuDrawer(), variant: 'primary' }
         ]}
         onClose={() => setSkuDrawerMode(null)}
         open={skuDrawerMode !== null}
@@ -1097,7 +1213,7 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
         onCancel={() => setSkuDeleteTarget(null)}
         onConfirm={() => {
           if (skuDeleteTarget) {
-            deleteSku(skuDeleteTarget);
+            void deleteSku(skuDeleteTarget);
           }
         }}
         open={Boolean(skuDeleteTarget)}

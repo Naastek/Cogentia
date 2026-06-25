@@ -253,6 +253,57 @@ describe('core write workflows', () => {
     app.locals.stagingDatabase.close();
   });
 
+  it('does not permanently delete archived sales units while quote references remain', async () => {
+    await withFutureWritesEnabled(async () => {
+      const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-reference-delete-')), 'staging.sqlite');
+      const app = createTestApp(dbPath);
+      const token = (
+        await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
+      ).body.data.token as string;
+
+      const product = await request(app)
+        .post('/api/products')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          productName: 'SKU 引用保护产品',
+          brandName: '测试品牌',
+          category: '测试品类',
+          productCodeSegment: '测试片段',
+          specification: '测试规格',
+          status: '启用'
+        })
+        .expect(201);
+      const productId = product.body.data.productId as string;
+      const salesUnit = await request(app)
+        .post('/api/sales-units')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ productId, salesUnitCode: 'SU-REF-PROTECTED', name: '引用保护 SKU' })
+        .expect(201);
+      const salesUnitId = salesUnit.body.data.salesUnitId as string;
+
+      await request(app)
+        .post('/api/channel-quotes')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ channel: 'direct', salesUnitCode: 'SU-REF-PROTECTED', quotePrice: 120, floorPrice: 99, effectiveFrom: '2026-06-02' })
+        .expect(201);
+
+      await request(app).delete(`/api/sales-units/${salesUnitId}`).set('Authorization', `Bearer ${token}`).expect(200);
+      const protectedDelete = await request(app).delete(`/api/sales-units/${salesUnitId}`).set('Authorization', `Bearer ${token}`).expect(200);
+      const salesUnits = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
+
+      expect(protectedDelete.body.data).toMatchObject({
+        salesUnitId,
+        status: '已归档',
+        deleteMode: 'archived',
+        canHardDelete: false,
+        hasReferences: true
+      });
+      expect(salesUnits.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === salesUnitId)?.status).toBe('已归档');
+
+      app.locals.stagingDatabase.close();
+    });
+  });
+
   it('generates product codes from catalog fragments instead of trusting manual input', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-code-')), 'staging.sqlite');
     const app = createTestApp(dbPath);

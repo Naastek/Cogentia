@@ -314,7 +314,13 @@ const profitFieldKeys = new Set([
   'influencerCommission',
   'adSpend',
   'salesCommission',
-  'otherChannelExpenses'
+  'otherChannelExpenses',
+  'attributionAmount',
+  'baseAmount',
+  'appliedRate',
+  'commissionAmount',
+  'threshold',
+  'rate'
 ]);
 
 function sanitizeProfitRecord<T extends Record<string, unknown>>(row: T, allowed: boolean): T {
@@ -878,7 +884,7 @@ export function createApp(options: CreateAppOptions = {}) {
     }
     const row = repositories.profit.addExpenseLedger(request.body as Record<string, unknown>, operatorName(response));
     response.status(201);
-    sendData(response, row);
+    sendData(response, sanitizeProfitRecord(row, hasApiPermission(response, 'profit.field.view')));
   });
 
   app.post('/api/sales-import/preview', requirePermission('sales.import'), (request, response) => {
@@ -985,12 +991,12 @@ export function createApp(options: CreateAppOptions = {}) {
       throw error;
     }
     response.status(201);
-    sendData(response, row);
+    sendData(response, sanitizeProfitRecord(row, hasApiPermission(response, 'profit.field.view')));
   });
 
   app.post('/api/commission/preview', requirePermission('commission.preview'), (request, response) => {
     try {
-      sendData(response, previewCommission(request.body as Record<string, unknown>));
+      sendData(response, sanitizeProfitRecord(previewCommission(request.body as Record<string, unknown>), hasApiPermission(response, 'profit.field.view')));
     } catch (error) {
       if (sendWorkflowError(response, error)) {
         return;
