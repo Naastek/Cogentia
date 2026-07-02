@@ -1,0 +1,106 @@
+import { readFileSync } from 'node:fs';
+import { render, screen } from '@testing-library/react';
+import { AppShell } from '../design-system/layout/AppShell';
+import {
+  appNavCenters,
+  cogentiaModules,
+  isLegacyRedirect,
+  legacyRedirects,
+  matchRoute,
+  routeDefinitions
+} from './routes';
+
+describe('Cogentia module registry', () => {
+  it('defines the frozen eleven centers from UX v2 without legacy platform centers', () => {
+    expect(cogentiaModules.map((module) => module.center.id)).toEqual([
+      'workbench',
+      'product',
+      'goods',
+      'sales',
+      'sources',
+      'inventory',
+      'profit',
+      'performance',
+      'month-close',
+      'integration',
+      'system'
+    ]);
+
+    expect(appNavCenters).toHaveLength(11);
+    expect(appNavCenters.map((center) => center.id)).not.toContain('dashboard');
+    expect(appNavCenters.map((center) => center.id)).not.toContain('channel');
+    expect(appNavCenters.map((center) => center.id)).not.toContain('platform-admin');
+    expect(appNavCenters.map((center) => center.id)).not.toContain('account-admin');
+  });
+
+  it('keeps route, permission, and page pattern metadata in one registry-backed source', () => {
+    expect(routeDefinitions.find((route) => route.id === 'workbench')).toEqual(
+      expect.objectContaining({ path: '/workbench', centerId: 'workbench', pageId: 'workbench', type: 'analytics' })
+    );
+    expect(routeDefinitions.find((route) => route.id === 'sales-quotes')).toEqual(
+      expect.objectContaining({ path: '/sales/quotes', centerId: 'sales', permission: 'quote.view', type: 'list' })
+    );
+    expect(cogentiaModules.find((module) => module.center.id === 'goods')?.pages).toHaveLength(1);
+    expect(routeDefinitions.find((route) => route.id === 'sales-unit-external-codes')).toBeUndefined();
+    expect(matchRoute('/sales-units/external-codes')).toBeNull();
+    expect(routeDefinitions.find((route) => route.id === 'integration-api-keys')).toEqual(
+      expect.objectContaining({ path: '/integration/api-keys', centerId: 'integration', permission: 'api.view', type: 'settings' })
+    );
+    expect(routeDefinitions.find((route) => route.id === 'integration-connectors')).toEqual(
+      expect.objectContaining({ path: '/integration/connectors', centerId: 'integration', permission: 'system.view', type: 'settings' })
+    );
+    expect(matchRoute('/products/P-RTD-CP')).toEqual(
+      expect.objectContaining({ id: 'product-detail', centerId: 'product', pageId: 'product-detail', type: 'object-detail' })
+    );
+  });
+
+  it('keeps every registered route represented in the center navigation model', () => {
+    const navPageIdsByCenter = new Map(
+      appNavCenters.map((center) => [center.id, new Set((center.pages ?? []).map((page) => page.id))])
+    );
+
+    for (const route of routeDefinitions) {
+      expect(navPageIdsByCenter.get(route.centerId)?.has(route.pageId)).toBe(true);
+    }
+  });
+
+  it('matches old routes as client-side replace redirects', () => {
+    expect(legacyRedirects).toContainEqual({ from: '/dashboard', to: '/workbench', replace: true });
+    expect(matchRoute('/channel-quotes')).toEqual({ from: '/channel-quotes', to: '/sales/quotes', replace: true });
+    expect(matchRoute('/system/users-roles')).toEqual({ from: '/system/users-roles', to: '/system/roles', replace: true });
+    expect(isLegacyRedirect(matchRoute('/profit-dashboard'))).toBe(true);
+  });
+});
+
+describe('AppShell topbar contract', () => {
+  it('keeps the month-close topbar action neutral when no page passes live status data', () => {
+    render(
+      <AppShell activeCenter="workbench" activePage="workbench" navModel={appNavCenters}>
+        <div>content</div>
+      </AppShell>
+    );
+
+    expect(screen.getByRole('banner')).toHaveClass('ds-topbar');
+    expect(screen.getByRole('button', { name: '打开月结工作台' })).toBeInTheDocument();
+    expect(screen.queryByText('同步中')).not.toBeInTheDocument();
+    expect(screen.queryByText('未开始')).not.toBeInTheDocument();
+  });
+
+  it('renders a concrete month-close status only when live status data is provided', () => {
+    render(
+      <AppShell activeCenter="workbench" activePage="workbench" monthClose={{ month: '2026-07', status: '已锁账' }} navModel={appNavCenters}>
+        <div>content</div>
+      </AppShell>
+    );
+
+    expect(screen.getByRole('button', { name: '月结状态：2026-07 已锁账' })).toBeInTheDocument();
+  });
+
+  it('keeps mobile content visible below the persistent topbar', () => {
+    const styles = readFileSync(`${process.cwd()}/src/design-system/styles.css`, 'utf8');
+
+    expect(styles).toMatch(
+      /@media \(max-width: 720px\)[\s\S]*\.ds-app-shell--with-topbar\s*{[^}]*grid-template-rows:\s*var\(--space-12\) 1fr;/
+    );
+  });
+});

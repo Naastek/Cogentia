@@ -24,13 +24,12 @@ export function AppShell({ children, activeCenter, activePage, navModel, monthCl
     onNavigate ?? ((href: string) => window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } })));
   const effectiveSwitchAccount =
     onSwitchAccount ?? (runtimeUser?.canSwitchAccount ? () => window.dispatchEvent(new Event('rbos:switch-account')) : undefined);
-  const hasTopbar = Boolean(monthClose);
   const effectiveSidebarWidth = sidebarCollapsed ? sidebarCollapsedWidth : sidebarWidth;
   const shellStyle = { '--sidebar-width': `${effectiveSidebarWidth}px` } as CSSProperties;
 
   return (
-    <div className={`ds-app-shell${sidebarCollapsed ? ' ds-app-shell--collapsed' : ''}${hasTopbar ? ' ds-app-shell--with-topbar' : ''}`} style={shellStyle}>
-      {hasTopbar ? <Topbar monthClose={monthClose} /> : null}
+    <div className={`ds-app-shell ds-app-shell--with-topbar${sidebarCollapsed ? ' ds-app-shell--collapsed' : ''}`} style={shellStyle}>
+      <Topbar monthClose={monthClose} onLogout={effectiveLogout} onJumpMonthClose={() => effectiveNavigate('/month-close')} user={effectiveUser} />
       <Sidebar
         activeCenter={activeCenter}
         activePage={activePage}

@@ -5,6 +5,7 @@ export interface NavCenter {
   developmentStage?: '1.0' | '2.0' | '3.0' | '4.0';
   developmentOrder?: number;
   permission?: string;
+  allowedRoleLabels?: string[];
   alerts?: { warning?: number; danger?: number };
   pages?: Array<{ id: string; label: string; href?: string; permission?: string }>;
 }

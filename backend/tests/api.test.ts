@@ -67,6 +67,30 @@ describe('backend API foundation', () => {
     return tokenFor(app, loginAccount, nextPassword);
   }
 
+  it('snapshots the future write API gate when the app starts', async () => {
+    enableFutureWritesForTest();
+    const app = appForTest('rbos-api-future-gate-snapshot-');
+    const token = await adminToken(app);
+    delete process.env.ENABLE_FUTURE_WRITE_APIS;
+
+    const response = await request(app)
+      .post('/api/channel-quotes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        channel: 'direct',
+        channelLabel: '直营',
+        shop: '测试客户',
+        salesUnitCode: 'SU-FUTURE-GATE',
+        quotePrice: -10,
+        floorPrice: 99,
+        effectiveFrom: '2026-06-02',
+        ownerUser: '系统管理员'
+      })
+      .expect(400);
+
+    expect(response.body.error.code).toBe('INVALID_QUOTE_PAYLOAD');
+  });
+
   async function createCatalogFragments(app: TestApp, token: string) {
     await request(app)
       .post('/api/product-catalog/brands')

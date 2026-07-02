@@ -33,6 +33,7 @@ describe('design-system foundation', () => {
       expect(resolveStatus('导入成功')).toBe('success');
       expect(resolveStatus('月结锁定')).toBe('locked');
       expect(resolveStatus('待维护')).toBe('pending');
+      expect(resolveStatus('待锁账')).toBe('pending');
       expect(resolveStatus('unknown')).toBe('archived');
       expect(warn).toHaveBeenCalledWith('[design-system] Unknown status "unknown", falling back to archived.');
     } finally {

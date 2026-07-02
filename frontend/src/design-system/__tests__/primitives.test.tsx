@@ -1,0 +1,113 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { Button } from '../primitives/Button/Component';
+import { Checkbox } from '../primitives/Checkbox/Component';
+import { Chip } from '../primitives/Chip/Component';
+import { FormField } from '../primitives/FormField/Component';
+import { Input } from '../primitives/Input/Component';
+import { Panel } from '../primitives/Panel/Component';
+import { SegmentedControl } from '../primitives/SegmentedControl/Component';
+import { Select } from '../primitives/Select/Component';
+import { Switch } from '../primitives/Switch/Component';
+
+describe('design-system primitives', () => {
+  it('renders button variants and loading state with className escape hatches', () => {
+    render(
+      <Button className="qa-button" loading variant="primary">
+        保存
+      </Button>
+    );
+
+    const button = screen.getByRole('button', { name: '保存' });
+    expect(button).toHaveClass('ds-button', 'ds-button--primary', 'qa-button');
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText('加载中')).toBeInTheDocument();
+  });
+
+  it('renders inputs and form field metadata accessibly', () => {
+    render(
+      <FormField error="SKU 必填" hint="用于库存同步" htmlFor="sku" label="SKU">
+        <Input className="qa-input" id="sku" placeholder="输入 SKU" />
+      </FormField>
+    );
+
+    expect(screen.getByText('SKU')).toHaveAttribute('for', 'sku');
+    expect(screen.getByPlaceholderText('输入 SKU')).toHaveClass('ds-input', 'qa-input');
+    expect(screen.getByPlaceholderText('输入 SKU')).toHaveAttribute('aria-describedby', 'sku-hint sku-error');
+    expect(screen.getByPlaceholderText('输入 SKU')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('用于库存同步')).toHaveAttribute('id', 'sku-hint');
+    expect(screen.getByText('SKU 必填')).toHaveAttribute('id', 'sku-error');
+  });
+
+  it('renders select options and disables interaction while loading', () => {
+    render(
+      <Select
+        defaultValue=""
+        loading
+        options={[
+          { label: '直营', value: 'direct' },
+          { label: '分销', value: 'distribution' }
+        ]}
+        placeholder="选择渠道"
+      />
+    );
+
+    const select = screen.getByRole('combobox');
+    expect(select).toHaveClass('ds-select');
+    expect(select).toBeDisabled();
+    expect(select).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('option', { name: '加载中' })).toBeInTheDocument();
+  });
+
+  it('renders checkbox and switch states with loading safeguards', () => {
+    const onToggle = vi.fn();
+
+    const { rerender } = render(<Checkbox checked className="qa-checkbox" label="需要复核" onChange={() => undefined} />);
+
+    const checkbox = screen.getByRole('checkbox', { name: '需要复核' });
+    expect(checkbox).toBeChecked();
+    expect(checkbox).toHaveClass('qa-checkbox');
+
+    rerender(<Switch checked label="启用自动调价" loading onCheckedChange={onToggle} />);
+
+    const toggle = screen.getByRole('switch', { name: '启用自动调价' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveAttribute('aria-busy', 'true');
+
+    fireEvent.click(toggle);
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it('renders segmented controls, panels, and interactive chips', () => {
+    const onValueChange = vi.fn();
+    const onRemove = vi.fn();
+
+    render(
+      <Panel actions={<Button variant="ghost">更多</Button>} className="qa-panel" description="按角色切换视图" title="权限面板">
+        <SegmentedControl
+          ariaLabel="视图模式"
+          onValueChange={onValueChange}
+          options={[
+            { label: '按角色', value: 'role' },
+            { label: '按部门', value: 'department' }
+          ]}
+          value="role"
+        />
+        <Chip onRemove={onRemove}>华东大区</Chip>
+      </Panel>
+    );
+
+    expect(screen.getByText('权限面板')).toBeInTheDocument();
+    expect(screen.getByText('按角色切换视图')).toBeInTheDocument();
+    expect(screen.getByText('更多').closest('button')).toHaveClass('ds-button', 'ds-button--ghost');
+    expect(screen.getByText('权限面板').closest('.ds-panel')).toHaveClass('qa-panel');
+    expect(screen.getByRole('button', { name: '按角色' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: '按部门' }));
+    expect(onValueChange).toHaveBeenCalledWith('department');
+
+    fireEvent.click(screen.getByRole('button', { name: '移除华东大区' }));
+    expect(onRemove).toHaveBeenCalledTimes(1);
+  });
+});

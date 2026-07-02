@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { AuthenticatedShell } from './app/AuthenticatedShell';
 import { stripAppBasePath, toAppHistoryPath } from './app/basePath';
-import { appNavCenters, matchRoute, type RouteDefinition } from './app/routes';
+import { appNavCenters, isLegacyRedirect, matchRoute, type RouteDefinition } from './app/routes';
 import { DesignSystemPreview } from './design-system/preview';
 import { AppShell, DetailDrawer, EmptyState, LoadingSkeleton, NoPermissionState, PageHeader } from './design-system';
 import { changePassword as changePasswordRequest, getAuthenticatedUser, getStoredAuthToken, login as loginRequest, logout as logoutRequest, switchAuthenticatedUser } from './api/services/auth';
@@ -249,7 +250,7 @@ function PlaceholderPage({ route }: { route: RouteDefinition }) {
 function NotFoundPage({ user }: { user: CurrentUserDto }) {
   return (
     <AppShell
-      activeCenter="dashboard"
+      activeCenter="workbench"
       activePage="not-found"
       navModel={appNavCenters}
       permissions={user.permissions}
@@ -289,13 +290,29 @@ export function App() {
   const [switchingUserId, setSwitchingUserId] = useState<string | undefined>();
   const [, setRouteVersion] = useState(0);
   const path = currentPath();
-  const route = matchRoute(path);
+  const routeMatch = matchRoute(path);
+  const legacyRedirect = isLegacyRedirect(routeMatch) ? routeMatch : null;
+  const route: RouteDefinition | null = routeMatch && !isLegacyRedirect(routeMatch) ? routeMatch : null;
   const currentUser = session.status === 'authenticated' ? session.user : undefined;
   const currentUserId = currentUser?.id;
-  const canAccessRoute = !route?.permission || Boolean(currentUser?.permissions.includes(route.permission));
-  const match = path.match(/^\/products\/([^/]+)$/);
+  const routeCenter = route ? appNavCenters.find((center) => center.id === route.centerId) : undefined;
+  const canAccessRoute =
+    (!route?.permission || Boolean(currentUser?.permissions.includes(route.permission))) &&
+    (!routeCenter?.allowedRoleLabels || Boolean(currentUser?.roleLabel && routeCenter.allowedRoleLabels.includes(currentUser.roleLabel)));
+  const productMatch = path.match(/^\/products\/([^/]+)$/);
+  const salesUnitMatch = path.match(/^\/sales-units\/([^/]+)$/);
+  const monthCloseMatch = path.match(/^\/month-close\/([^/]+)$/);
 
   syncRuntimeUser(session);
+
+  useEffect(() => {
+    if (!legacyRedirect) {
+      return;
+    }
+    const preservedLocationState = `${window.location.search}${window.location.hash}`;
+    window.history.replaceState({}, '', toAppHistoryPath(`${legacyRedirect.to}${preservedLocationState}`));
+    setRouteVersion((version) => version + 1);
+  }, [legacyRedirect]);
 
   useEffect(() => {
     function syncPath() {
@@ -307,7 +324,7 @@ export function App() {
         return;
       }
       const nextPath = toAppHistoryPath(href);
-      if (`${window.location.pathname}${window.location.search}` !== nextPath) {
+      if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== nextPath) {
         window.history.pushState({}, '', nextPath);
       }
       setRouteVersion((version) => version + 1);
@@ -449,14 +466,21 @@ export function App() {
     return <AuthLoadingPage />;
   }
 
+  if (legacyRedirect) {
+    return <AuthLoadingPage />;
+  }
+
   if (session.status !== 'authenticated') {
     return <LoginPage error={loginError} loading={loginLoading} onLogin={handleLogin} />;
   }
 
   function renderAuthenticatedPage(page: ReactNode) {
-    return (
+    if (!currentUser) {
+      return <AuthLoadingPage />;
+    }
+
+    const dialogs = (
       <>
-        {page}
         {currentUser?.canSwitchAccount ? (
           <AccountSwitchDialog
             currentUser={currentUser}
@@ -472,13 +496,19 @@ export function App() {
         {currentUser?.passwordResetRequired ? <InitialPasswordResetDialog user={currentUser} onSave={handleInitialPasswordSave} /> : null}
       </>
     );
+
+    return (
+      <AuthenticatedShell dialogs={dialogs} user={currentUser}>
+        {page}
+      </AuthenticatedShell>
+    );
   }
 
   if (route && !canAccessRoute && currentUser) {
     return renderAuthenticatedPage(<GuardedNoPermission route={route} user={currentUser} />);
   }
 
-  if (route?.id === 'dashboard-root' || route?.id === 'dashboard') {
+  if (route?.id === 'workbench') {
     return renderAuthenticatedPage(<CoreDashboardPage importedRows={importedSalesRows} route={route} />);
   }
 
@@ -494,16 +524,20 @@ export function App() {
     return renderAuthenticatedPage(<SkuChannelPage route={route} />);
   }
 
-  if (path === '/channel-quotes') {
+  if (route?.id === 'sales-quotes') {
     return renderAuthenticatedPage(<ChannelQuotePage />);
   }
 
-  if (path === '/profit-dashboard') {
+  if (route?.id === 'profit-dashboard') {
     return renderAuthenticatedPage(<ProfitDashboardPage />);
   }
 
-  if (match) {
-    return renderAuthenticatedPage(<ProductDetailPage productId={decodeURIComponent(match[1])} />);
+  if (productMatch) {
+    return renderAuthenticatedPage(<ProductDetailPage productId={decodeURIComponent(productMatch[1])} />);
+  }
+
+  if (route?.id === 'sales-unit-detail') {
+    return renderAuthenticatedPage(<SkuChannelPage route={route} initialSalesUnitId={decodeURIComponent(salesUnitMatch?.[1] ?? '')} />);
   }
 
   if (route?.id === 'sales-import') {
@@ -514,15 +548,15 @@ export function App() {
     return renderAuthenticatedPage(<InventoryFulfillmentPage route={route} />);
   }
 
-  if (route?.id === 'month-close') {
-    return renderAuthenticatedPage(<MonthClosePage route={route} />);
+  if (route?.id === 'month-close' || route?.id === 'month-close-workspace') {
+    return renderAuthenticatedPage(<MonthClosePage route={route} initialSettlementMonth={decodeURIComponent(monthCloseMatch?.[1] ?? '')} />);
   }
 
   if (route?.id === 'performance') {
     return renderAuthenticatedPage(<PerformanceCommissionPage route={route} />);
   }
 
-  if (route?.id === 'users-roles') {
+  if (route?.id === 'system-roles') {
     return renderAuthenticatedPage(<UsersRolesPermissionsPage route={route} />);
   }
 
@@ -530,19 +564,19 @@ export function App() {
     return renderAuthenticatedPage(<MyAccountPage route={route} user={session.user} onPasswordChange={handleInitialPasswordSave} />);
   }
 
-  if (route?.id === 'users') {
+  if (route?.id === 'system-users') {
     return renderAuthenticatedPage(<UserListPage route={route} />);
   }
 
-  if (route?.id === 'permissions') {
+  if (route?.id === 'system-permissions') {
     return renderAuthenticatedPage(<PermissionMatrixPage route={route} />);
   }
 
-  if (route?.id === 'platform-brands') {
+  if (route?.id === 'integration-connectors') {
     return renderAuthenticatedPage(<PlatformBrandPage route={route} />);
   }
 
-  if (route?.id === 'api-keys') {
+  if (route?.id === 'integration-api-keys') {
     return renderAuthenticatedPage(<ApiKeysPage route={route} />);
   }
 

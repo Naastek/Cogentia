@@ -19,6 +19,7 @@
   --color-surface-hover: #F8FAFC;
   --color-surface-selected: #EFF6FF;
   --color-surface-header: #F7F8FA;
+  --color-overlay-backdrop: rgba(26, 36, 51, 0.42);
 
   --color-text-primary: #020617;
   --color-text-secondary: #475569;
@@ -226,6 +227,7 @@
   --color-surface-hover: #22304A;
   --color-surface-selected: #252D3B;
   --color-surface-header: #202B3D;
+  --color-overlay-backdrop: rgba(0, 0, 0, 0.56);
 
   --color-text-primary: #F8FAFC;
   --color-text-secondary: #CBD5E1;
