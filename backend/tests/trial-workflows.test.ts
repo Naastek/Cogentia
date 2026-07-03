@@ -121,10 +121,52 @@ describe('sales import, month close, and commission trial workflows', () => {
       .send({ owner: '王娇娇', role: '销售', salesAmount: 1000, ratio: 160, settlementMonth: '2026-06' })
       .expect(400);
     await request(app)
+      .post('/api/performance-attributions')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ owner: '王娇娇', role: '销售', salesAmount: '', ratio: 60, settlementMonth: '2026-06' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_NUMERIC_VALUE');
+      });
+    await request(app)
+      .post('/api/performance-attributions')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ owner: '王娇娇', role: '销售', salesAmount: 1000, ratio: '', settlementMonth: '2026-06' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_NUMERIC_VALUE');
+      });
+    await request(app)
       .post('/api/commission/preview')
       .set('Authorization', `Bearer ${token}`)
       .send({ planName: '非法阶梯', baseAmount: -120000, tiers: [{ threshold: 0, rate: 1.2 }] })
       .expect(400);
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('rolls back performance attribution when audit logging fails', async () => {
+    enableFutureWritesForTest();
+    const app = appForTest();
+    const token = await adminToken(app);
+    const database = app.locals.stagingDatabase.database;
+    database.exec(`
+      CREATE TRIGGER fail_performance_attribution_audit
+      BEFORE INSERT ON audit_logs
+      WHEN NEW.action = '新增业绩归因'
+      BEGIN
+        SELECT RAISE(FAIL, 'forced audit failure');
+      END;
+    `);
+
+    await request(app)
+      .post('/api/performance-attributions')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ owner: '王娇娇', role: '销售', salesAmount: 1000, ratio: 60, settlementMonth: '2026-06' })
+      .expect(500);
+
+    const count = database.prepare('SELECT COUNT(*) AS count FROM performance_attributions').get() as { count: number };
+    expect(count.count).toBe(0);
 
     app.locals.stagingDatabase.close();
   });

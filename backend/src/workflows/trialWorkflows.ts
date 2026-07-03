@@ -42,6 +42,9 @@ function fail(statusCode: number, code: string, publicMessage: string): never {
 
 function strictNumberValue(value: unknown, label: string, options: { min?: number; max?: number; fallback?: number } = {}) {
   const empty = value === undefined || value === null || (typeof value === 'string' && !value.trim());
+  if (empty && options.fallback === undefined) {
+    fail(400, 'INVALID_NUMERIC_VALUE', `${label}必须是有效数字。`);
+  }
   const parsed = empty && options.fallback !== undefined ? options.fallback : typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(parsed)) {
     fail(400, 'INVALID_NUMERIC_VALUE', `${label}必须是有效数字。`);
@@ -270,13 +273,20 @@ export function createPerformanceAttribution(db: StagingDatabase, input: Record<
     settlementMonth,
     status: '待确认'
   };
-  db.database
-    .prepare(
-      `INSERT INTO performance_attributions (id, owner, attribution_ratio, attribution_amount, status, data_json)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    )
-    .run(row.id, row.owner, row.ratio, row.attributionAmount, row.status, json(row));
-  audit(db, operator, '新增业绩归因', `归因 ${row.id}`, { attributionId: row.id });
+  db.database.exec('BEGIN');
+  try {
+    db.database
+      .prepare(
+        `INSERT INTO performance_attributions (id, owner, attribution_ratio, attribution_amount, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(row.id, row.owner, row.ratio, row.attributionAmount, row.status, json(row));
+    audit(db, operator, '新增业绩归因', `归因 ${row.id}`, { attributionId: row.id });
+    db.database.exec('COMMIT');
+  } catch (error) {
+    db.database.exec('ROLLBACK');
+    throw error;
+  }
   return row;
 }
 
