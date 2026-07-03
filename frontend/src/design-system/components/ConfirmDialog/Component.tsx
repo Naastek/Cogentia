@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useMotionPresence } from '../useMotionPresence';
 import type { ConfirmDialogProps } from './types';
 
 export function ConfirmDialog({
@@ -16,6 +17,8 @@ export function ConfirmDialog({
   const titleId = useId();
   const descriptionId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const surfaceRef = useRef<HTMLElement>(null);
+  const { motionState, present } = useMotionPresence(open);
 
   useEffect(() => {
     if (!open) {
@@ -25,24 +28,37 @@ export function ConfirmDialog({
     cancelRef.current?.focus();
   }, [open]);
 
-  if (!open) {
+  useEffect(() => {
+    if (motionState !== 'closing') {
+      return;
+    }
+    const activeElement = document.activeElement;
+    if (activeElement instanceof HTMLElement && surfaceRef.current?.contains(activeElement)) {
+      activeElement.blur();
+    }
+  }, [motionState]);
+
+  if (!present) {
     return null;
   }
   const disabled = loading || (requireTyping ? typed !== requireTyping : false);
 
   return (
-    <div className="ds-dialog-backdrop" role="presentation">
+    <div className="ds-dialog-backdrop" data-state={motionState} role="presentation">
       <section
         aria-describedby={description ? descriptionId : undefined}
+        aria-hidden={motionState === 'closing' ? true : undefined}
         aria-labelledby={titleId}
-        aria-modal="true"
+        aria-modal={motionState === 'closing' ? undefined : true}
         className="ds-dialog"
+        data-state={motionState}
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !loading) {
             event.stopPropagation();
             onCancel();
           }
         }}
+        ref={surfaceRef}
         role="dialog"
       >
         <div className="ds-dialog__body">

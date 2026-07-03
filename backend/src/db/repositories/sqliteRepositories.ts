@@ -731,8 +731,11 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     const expenses = listJson<Record<string, unknown>>(
       db.database.prepare('SELECT data_json FROM profit_expense_ledger ORDER BY expense_date, id').all() as JsonRow[]
     );
+    const attributions = listJson<Record<string, unknown>>(
+      db.database.prepare('SELECT data_json FROM performance_attributions ORDER BY created_at, id').all() as JsonRow[]
+    );
 
-    if (activeQuotes.length === 0 && expenses.length === 0) {
+    if (activeQuotes.length === 0 && expenses.length === 0 && attributions.length === 0) {
       return {
         summary: {} as Record<string, unknown>,
         channelContribution: [] as Array<Record<string, unknown>>,
@@ -840,6 +843,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     const influencerAggs = new Map<string, InfluencerAgg>();
     let totalExpense = 0;
     let expenseMonth = '';
+    let attributionMonth = '';
     for (const expense of expenses) {
       const amount = profitNumber(expense.amount);
       totalExpense += amount;
@@ -863,6 +867,12 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           influencerAggs.set(key, inf);
         }
         inf.influencerCommission += amount;
+      }
+    }
+
+    for (const attribution of attributions) {
+      if (!attributionMonth) {
+        attributionMonth = text(attribution.settlementMonth);
       }
     }
 
@@ -896,7 +906,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       })
       .sort((left, right) => left.channel.localeCompare(right.channel));
 
-    const influencers = Array.from(influencerAggs.values())
+    const expenseInfluencers = Array.from(influencerAggs.values())
       .map((inf, index) => {
         const channelAgg = channelAggs.get(inf.channel);
         const channelInfluencerCommission = channelAgg?.influencerCommission ?? inf.influencerCommission;
@@ -918,6 +928,27 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         };
       })
       .sort((left, right) => left.influencer.localeCompare(right.influencer));
+    const attributionInfluencers = attributions
+      .map((attribution, index) => {
+        const salesAmount = profitNumber(attribution.salesAmount);
+        const attributionAmount = profitNumber(attribution.attributionAmount);
+        return {
+          id: text(attribution.id, `ATTR-INF-${index + 1}`),
+          influencer: text(attribution.owner, '未指派归因人'),
+          channel: '业绩归因',
+          campaign: text(attribution.role, '业绩归因'),
+          salesAmount: round2(salesAmount),
+          netSales: round2(salesAmount),
+          attributionAmount: round2(attributionAmount),
+          influencerCommission: 0,
+          adSpend: 0,
+          contributionProfit: round2(attributionAmount),
+          contributionMargin: profitRatio(attributionAmount, salesAmount),
+          status: text(attribution.status, '待确认')
+        };
+      })
+      .sort((left, right) => left.influencer.localeCompare(right.influencer));
+    const influencers = [...expenseInfluencers, ...attributionInfluencers];
 
     const salesUnits = Array.from(salesUnitAggs.values())
       .map((unit) => {
@@ -949,7 +980,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     const refunds = 0;
     const salesAmount = round2(totalNetSales + refunds);
     const settlementMonth =
-      Array.from(channelAggs.values()).find((agg) => agg.settlementMonth)?.settlementMonth || expenseMonth || '';
+      Array.from(channelAggs.values()).find((agg) => agg.settlementMonth)?.settlementMonth || expenseMonth || attributionMonth || '';
     const summary = {
       settlementMonth,
       salesAmount,

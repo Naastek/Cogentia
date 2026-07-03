@@ -115,6 +115,84 @@ describe('design-system foundation', () => {
     expect(primaryFocusRule).toContain('color: var(--color-brand-on-primary)');
   });
 
+  it('wires complete motion coverage through shared duration and easing tokens', () => {
+    const styles = readFileSync('src/design-system/styles.css', 'utf8');
+    const tokens = readFileSync('src/design-system/tokens/tokens.css', 'utf8');
+    const presenceHook = readFileSync('src/design-system/components/useMotionPresence.ts', 'utf8');
+    const rootTokens = cssRule(':root', 'src/design-system/tokens/tokens.css');
+    const reducedTokens = cssRule(":root[data-reduce-motion='true']", 'src/design-system/tokens/tokens.css');
+
+    [
+      '--motion-duration-instant',
+      '--motion-duration-fast',
+      '--motion-duration-base',
+      '--motion-duration-route',
+      '--motion-duration-overlay',
+      '--motion-duration-feedback',
+      '--motion-duration-skeleton',
+      '--motion-easing-standard',
+      '--motion-easing-entrance',
+      '--motion-easing-exit',
+      '--motion-distance-xs',
+      '--motion-distance-sm',
+      '--motion-stagger-step'
+    ].forEach((token) => expect(rootTokens).toContain(token));
+
+    [
+      '--motion-duration-instant',
+      '--motion-duration-fast',
+      '--motion-duration-base',
+      '--motion-duration-route',
+      '--motion-duration-overlay',
+      '--motion-duration-feedback',
+      '--motion-duration-skeleton'
+    ].forEach((token) => expect(reducedTokens).toContain(`${token}: 0ms`));
+
+    expect(tokens).toContain('--motion-easing-entrance');
+
+    [
+      '@keyframes ds-route-enter',
+      '@keyframes ds-item-enter',
+      '@keyframes ds-overlay-backdrop-enter',
+      '@keyframes ds-overlay-surface-enter',
+      '@keyframes ds-overlay-backdrop-exit',
+      '@keyframes ds-overlay-surface-exit',
+      '@keyframes ds-feedback-enter',
+      '@keyframes ds-progress-indeterminate',
+      '@keyframes ds-chart-enter',
+      '@media (prefers-reduced-motion: reduce)'
+    ].forEach((hook) => expect(styles).toContain(hook));
+
+    expect(cssRule('.ds-app-content > *')).toContain('animation: ds-route-enter var(--motion-duration-route) var(--motion-easing-entrance)');
+    expect(cssRule('.ds-table tbody tr')).toContain('animation: ds-item-enter var(--motion-duration-base) var(--motion-easing-entrance)');
+    expect(cssRule('.ds-table tbody tr')).toContain('animation-fill-mode: backwards');
+    expect(cssRule('.ds-modal-backdrop,\n.ds-dialog-backdrop')).toContain('animation: ds-overlay-backdrop-enter var(--motion-duration-overlay) var(--motion-easing-standard)');
+    expect(cssRule('.ds-modal,\n.ds-dialog')).toContain('animation: ds-overlay-surface-enter var(--motion-duration-overlay) var(--motion-easing-entrance)');
+    expect(cssRule(".ds-modal-backdrop[data-state='closing'],\n.ds-dialog-backdrop[data-state='closing']")).toContain('animation: ds-overlay-backdrop-exit var(--motion-duration-overlay) var(--motion-easing-exit)');
+    expect(cssRule(".ds-modal[data-state='closing'],\n.ds-dialog[data-state='closing']")).toContain('animation: ds-overlay-surface-exit var(--motion-duration-overlay) var(--motion-easing-exit)');
+    expect(cssRule('.ds-button')).toContain('transform var(--motion-duration-fast) var(--motion-easing-standard)');
+    expect(cssRule('.ds-skeleton::after')).toContain('animation: ds-skeleton var(--motion-duration-skeleton) linear infinite');
+    expect(cssRule('.ds-progress--indeterminate::after')).toContain('animation: ds-progress-indeterminate var(--motion-duration-skeleton) linear infinite');
+    expect(cssRule('.ds-feedback,\n.ds-toast,\n.auth-error')).toContain('animation: ds-feedback-enter var(--motion-duration-feedback) var(--motion-easing-entrance)');
+    expect(cssRule('.ds-kpi-card,\n.core-page__panel,\n.ds-preview__section')).toContain('animation: ds-chart-enter var(--motion-duration-route) var(--motion-easing-entrance)');
+    expect(cssRule('.ds-kpi-card,\n.core-page__panel,\n.ds-preview__section')).toContain('animation-fill-mode: backwards');
+    expect(cssRule('.bc-waterfall')).toContain('animation: ds-chart-enter var(--motion-duration-route) var(--motion-easing-entrance)');
+    expect(cssRule('.profit-dashboard__panel', 'src/features/profit/ProfitDashboardPage.css')).toContain('animation: ds-chart-enter var(--motion-duration-route) var(--motion-easing-entrance)');
+    expect(presenceHook).toContain("--motion-duration-overlay");
+
+    [
+      'src/design-system/styles.css',
+      'src/features/product/ProductDetailPage.css',
+      'src/features/core/CorePages.css',
+      'src/features/profit/ProfitDashboardPage.css'
+    ].forEach((filePath) => {
+      const css = readFileSync(filePath, 'utf8');
+      expect(css).not.toMatch(/\b(?:140|150)ms\s+ease\b/);
+      expect(css).not.toContain('var(--duration-fast)');
+      expect(css).not.toContain('var(--ease-standard)');
+    });
+  });
+
   it('renders DataTable normal and empty states', () => {
     const columns = [
       { key: 'name' as const, title: '名称', type: 'text' as const },

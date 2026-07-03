@@ -5,8 +5,7 @@
   min-width: 0;
 }
 
-.profit-dashboard > *,
-.profit-dashboard__panel {
+.profit-dashboard > * {
   min-width: 0;
 }
 
@@ -18,11 +17,14 @@
 
 .profit-dashboard__panel {
   display: grid;
+  min-width: 0;
   gap: var(--space-4);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-md);
   background: var(--color-surface-card);
   padding: var(--space-5);
+  animation: ds-chart-enter var(--motion-duration-route) var(--motion-easing-entrance);
+  animation-fill-mode: backwards;
 }
 
 .profit-dashboard__section-header {

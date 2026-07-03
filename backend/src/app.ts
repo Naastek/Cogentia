@@ -316,6 +316,7 @@ const profitFieldKeys = new Set([
   'salesCommission',
   'otherChannelExpenses',
   'attributionAmount',
+  'ratio',
   'baseAmount',
   'appliedRate',
   'commissionAmount',

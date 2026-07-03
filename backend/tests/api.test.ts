@@ -729,6 +729,7 @@ describe('backend API foundation', () => {
 
     expect(expense.body.data.amount).toBeNull();
     expect(attribution.body.data.salesAmount).toBeNull();
+    expect(attribution.body.data.ratio).toBeNull();
     expect(attribution.body.data.attributionAmount).toBeNull();
     expect(commission.body.data.baseAmount).toBeNull();
     expect(commission.body.data.commissionAmount).toBeNull();
@@ -1134,6 +1135,11 @@ describe('backend API foundation', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ expenseDate: '2026-06-04', category: '达人合作费用', channel: 'direct', amount: 300, settlementMonth: '2026-06', source: '达人A', owner: '系统管理员' })
       .expect(201);
+    const attribution = await request(app)
+      .post('/api/performance-attributions')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ owner: '销售A', role: '销售', salesAmount: 1000, ratio: 50, settlementMonth: '2026-06' })
+      .expect(201);
     const quotesAfterWrite = await request(app).get('/api/channel-quotes').set('Authorization', `Bearer ${token}`).expect(200);
     const ledgerAfterWrite = await request(app).get('/api/profit-dashboard/expense-ledger').set('Authorization', `Bearer ${token}`).expect(200);
     const summaryAfterWrite = await request(app).get('/api/profit-dashboard/summary').set('Authorization', `Bearer ${token}`).expect(200);
@@ -1143,6 +1149,7 @@ describe('backend API foundation', () => {
 
     expect(quotesAfterWrite.body.data.some((row: { id: string }) => row.id === quote.body.data.id)).toBe(true);
     expect(ledgerAfterWrite.body.data.some((row: { id: string; amount: number }) => row.id === expense.body.data.id && row.amount === 1200)).toBe(true);
+    expect(attribution.body.data.attributionAmount).toBe(500);
 
     // 看板聚合来自真实写入：净销售来自报价，费用来自费用台账。
     expect(summaryAfterWrite.body.data.netSales).toBe(120);
@@ -1159,19 +1166,109 @@ describe('backend API foundation', () => {
     expect(directRow.channelContributionProfit).toBe(-180);
     expect(unattributedRow.platformCommission).toBe(1200);
 
-    expect(influencersAfterWrite.body.data).toHaveLength(1);
-    expect(influencersAfterWrite.body.data[0]).toMatchObject({
+    const expenseInfluencerRow = influencersAfterWrite.body.data.find((row: { influencer: string }) => row.influencer === '达人A');
+    const attributionInfluencerRow = influencersAfterWrite.body.data.find((row: { id: string }) => row.id === attribution.body.data.id);
+    expect(influencersAfterWrite.body.data).toHaveLength(2);
+    expect(expenseInfluencerRow).toMatchObject({
       influencer: '达人A',
       channel: 'direct',
       influencerCommission: 300,
       netSales: 120,
       contributionProfit: -180
     });
+    expect(attributionInfluencerRow).toMatchObject({
+      id: attribution.body.data.id,
+      influencer: '销售A',
+      channel: '业绩归因',
+      campaign: '销售',
+      salesAmount: 1000,
+      attributionAmount: 500,
+      contributionProfit: 500
+    });
 
     const salesUnitRow = salesUnitsAfterWrite.body.data.find((row: { salesUnitCode: string }) => row.salesUnitCode === 'SU-MANUAL-001');
     expect(salesUnitRow).toBeTruthy();
     expect(salesUnitRow.netSales).toBe(120);
     expect(salesUnitRow.quantity).toBe(1);
+
+    const ecommerceToken = await activatedTokenFor(app, 'chenjunquan', 'EcommerceProfit123!');
+    const financeToken = await activatedTokenFor(app, 'tina', 'FinanceProfit123!');
+
+    const redactedSummary = await request(app).get('/api/profit-dashboard/summary').set('Authorization', `Bearer ${ecommerceToken}`).expect(200);
+    const redactedContribution = await request(app).get('/api/profit-dashboard/channel-contribution').set('Authorization', `Bearer ${ecommerceToken}`).expect(200);
+    const redactedInfluencers = await request(app).get('/api/profit-dashboard/influencers').set('Authorization', `Bearer ${ecommerceToken}`).expect(200);
+    const redactedSalesUnits = await request(app).get('/api/profit-dashboard/sales-units').set('Authorization', `Bearer ${ecommerceToken}`).expect(200);
+    const visibleSummary = await request(app).get('/api/profit-dashboard/summary').set('Authorization', `Bearer ${financeToken}`).expect(200);
+    const visibleContribution = await request(app).get('/api/profit-dashboard/channel-contribution').set('Authorization', `Bearer ${financeToken}`).expect(200);
+    const visibleInfluencers = await request(app).get('/api/profit-dashboard/influencers').set('Authorization', `Bearer ${financeToken}`).expect(200);
+    const visibleSalesUnits = await request(app).get('/api/profit-dashboard/sales-units').set('Authorization', `Bearer ${financeToken}`).expect(200);
+
+    expect(Object.keys(redactedSummary.body.data)).toEqual(expect.arrayContaining(['settlementMonth', 'netSales', 'totalExpense']));
+    expect(redactedSummary.body.data.settlementMonth).toBe('2026-06');
+    expect(redactedSummary.body.data.netSales).toBeNull();
+    expect(redactedSummary.body.data.totalExpense).toBeNull();
+    expect(redactedSummary.body.data.channelContributionProfit).toBeNull();
+    expect(visibleSummary.body.data.netSales).toBe(120);
+    expect(visibleSummary.body.data.totalExpense).toBe(1500);
+    expect(visibleSummary.body.data.channelContributionProfit).toBe(-1380);
+
+    const redactedDirectRow = redactedContribution.body.data.find((row: { channel: string }) => row.channel === 'direct');
+    const visibleDirectRow = visibleContribution.body.data.find((row: { channel: string }) => row.channel === 'direct');
+    expect(redactedContribution.body.data.length).toBeGreaterThan(0);
+    expect(redactedDirectRow).toMatchObject({
+      channel: 'direct',
+      netSales: null,
+      influencerCommission: null,
+      channelContributionProfit: null
+    });
+    expect(visibleDirectRow).toMatchObject({
+      channel: 'direct',
+      netSales: 120,
+      influencerCommission: 300,
+      channelContributionProfit: -180
+    });
+
+    const redactedExpenseInfluencerRow = redactedInfluencers.body.data.find((row: { influencer: string }) => row.influencer === '达人A');
+    const redactedAttributionInfluencerRow = redactedInfluencers.body.data.find((row: { id: string }) => row.id === attribution.body.data.id);
+    const visibleExpenseInfluencerRow = visibleInfluencers.body.data.find((row: { influencer: string }) => row.influencer === '达人A');
+    const visibleAttributionInfluencerRow = visibleInfluencers.body.data.find((row: { id: string }) => row.id === attribution.body.data.id);
+    expect(redactedInfluencers.body.data).toHaveLength(2);
+    expect(redactedExpenseInfluencerRow).toMatchObject({
+      influencer: '达人A',
+      channel: 'direct',
+      netSales: null,
+      influencerCommission: null,
+      contributionProfit: null
+    });
+    expect(redactedAttributionInfluencerRow).toMatchObject({
+      id: attribution.body.data.id,
+      influencer: '销售A',
+      channel: '业绩归因',
+      salesAmount: null,
+      attributionAmount: null,
+      contributionProfit: null
+    });
+    expect(visibleExpenseInfluencerRow).toMatchObject({
+      influencer: '达人A',
+      channel: 'direct',
+      netSales: 120,
+      influencerCommission: 300,
+      contributionProfit: -180
+    });
+    expect(visibleAttributionInfluencerRow).toMatchObject({
+      id: attribution.body.data.id,
+      influencer: '销售A',
+      channel: '业绩归因',
+      salesAmount: 1000,
+      attributionAmount: 500,
+      contributionProfit: 500
+    });
+
+    const redactedSalesUnitRow = redactedSalesUnits.body.data.find((row: { salesUnitCode: string }) => row.salesUnitCode === 'SU-MANUAL-001');
+    const visibleSalesUnitRow = visibleSalesUnits.body.data.find((row: { salesUnitCode: string }) => row.salesUnitCode === 'SU-MANUAL-001');
+    expect(redactedSalesUnits.body.data.length).toBeGreaterThan(0);
+    expect(redactedSalesUnitRow).toMatchObject({ salesUnitCode: 'SU-MANUAL-001', quantity: 1, netSales: null, contributionProfit: null });
+    expect(visibleSalesUnitRow).toMatchObject({ salesUnitCode: 'SU-MANUAL-001', quantity: 1, netSales: 120, contributionProfit: 120 });
   });
 
   it('serves current user, roles, and permissions for an authenticated admin', async () => {

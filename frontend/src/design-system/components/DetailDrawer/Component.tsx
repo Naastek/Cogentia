@@ -1,9 +1,11 @@
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { StatusBadge } from '../../primitives';
 import { ErrorState } from '../ErrorState';
 import { LoadingSkeleton } from '../LoadingSkeleton';
 import { NoPermissionState } from '../NoPermissionState';
 import { getOperationButtonKind, OperationButton } from '../OperationButton';
+import { useMotionPresence } from '../useMotionPresence';
 import type { DetailDrawerProps } from './types';
 
 export function DetailDrawer({
@@ -20,7 +22,20 @@ export function DetailDrawer({
   onClose,
   children
 }: DetailDrawerProps) {
-  if (!open) {
+  const { motionState, present } = useMotionPresence(open);
+  const surfaceRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (motionState !== 'closing') {
+      return;
+    }
+    const activeElement = document.activeElement;
+    if (activeElement instanceof HTMLElement && surfaceRef.current?.contains(activeElement)) {
+      activeElement.blur();
+    }
+  }, [motionState]);
+
+  if (!present) {
     return null;
   }
 
@@ -39,8 +54,16 @@ export function DetailDrawer({
 
   return (
     <>
-      <div aria-hidden="true" className="ds-modal-backdrop" role="presentation" />
-      <section aria-label={title} aria-modal="true" className={`ds-modal ds-modal--${width}${layout === 'workspace' ? ' ds-modal--workspace' : ''}`} role="dialog">
+      <div aria-hidden="true" className="ds-modal-backdrop" data-state={motionState} role="presentation" />
+      <section
+        aria-hidden={motionState === 'closing' ? true : undefined}
+        aria-label={title}
+        aria-modal={motionState === 'closing' ? undefined : true}
+        className={`ds-modal ds-modal--${width}${layout === 'workspace' ? ' ds-modal--workspace' : ''}`}
+        data-state={motionState}
+        ref={surfaceRef}
+        role="dialog"
+      >
         <header className="ds-modal__header">
           <div>
             <strong>{title}</strong>
