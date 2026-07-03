@@ -28,6 +28,130 @@ button:disabled {
   cursor: not-allowed;
 }
 
+@keyframes ds-route-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance-sm));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ds-item-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance-xs));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ds-overlay-backdrop-enter {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ds-overlay-surface-enter {
+  from {
+    opacity: 0;
+    transform: var(--motion-surface-rest-transform, translateY(0)) translateY(var(--motion-distance-sm)) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: var(--motion-surface-rest-transform, translateY(0)) translateY(0) scale(1);
+  }
+}
+
+@keyframes ds-overlay-backdrop-exit {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes ds-overlay-surface-exit {
+  from {
+    opacity: 1;
+    transform: var(--motion-surface-rest-transform, translateY(0)) translateY(0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: var(--motion-surface-rest-transform, translateY(0)) translateY(var(--motion-distance-xs)) scale(0.98);
+  }
+}
+
+@keyframes ds-feedback-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance-xs));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ds-progress-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes ds-chart-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance-md));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-duration-instant: 0ms;
+    --motion-duration-fast: 0ms;
+    --motion-duration-base: 0ms;
+    --motion-duration-route: 0ms;
+    --motion-duration-overlay: 0ms;
+    --motion-duration-feedback: 0ms;
+    --motion-duration-skeleton: 0ms;
+    --motion-distance-xs: 0px;
+    --motion-distance-sm: 0px;
+    --motion-distance-md: 0px;
+    --motion-stagger-step: 0ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}
+
 .ds-value {
   color: var(--color-text-primary);
   font-family: var(--font-family-numeric);
@@ -171,19 +295,25 @@ button:disabled {
     background var(--motion-duration-fast) var(--motion-easing-standard),
     border-color var(--motion-duration-fast) var(--motion-easing-standard),
     box-shadow var(--motion-duration-fast) var(--motion-easing-standard),
-    color var(--motion-duration-fast) var(--motion-easing-standard);
+    color var(--motion-duration-fast) var(--motion-easing-standard),
+    transform var(--motion-duration-fast) var(--motion-easing-standard);
 }
 
 .ds-button:hover:not(:disabled) {
   border-color: var(--color-border-strong);
   background: var(--color-surface-hover);
   box-shadow: var(--shadow-xs);
+  transform: translateY(-1px);
 }
 
 .ds-button:focus-visible:not(:disabled) {
   border-color: var(--color-border-focus);
   box-shadow: var(--shadow-focus);
   outline: none;
+}
+
+.ds-button:active:not(:disabled) {
+  transform: translateY(0) scale(0.99);
 }
 
 .ds-button--primary {
@@ -259,6 +389,13 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.ds-kpi-card,
+.core-page__panel,
+.ds-preview__section {
+  animation: ds-chart-enter var(--motion-duration-route) var(--motion-easing-entrance);
+  animation-fill-mode: backwards;
+}
+
 .ds-kpi-card {
   display: grid;
   gap: var(--space-3);
@@ -270,6 +407,16 @@ button:disabled {
 
 .ds-kpi-card--clickable {
   cursor: pointer;
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-easing-standard),
+    box-shadow var(--motion-duration-fast) var(--motion-easing-standard),
+    transform var(--motion-duration-fast) var(--motion-easing-standard);
+}
+
+.ds-kpi-card--clickable:hover {
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
 }
 
 .ds-kpi-card--warning {
@@ -345,6 +492,52 @@ button:disabled {
   to {
     transform: translateX(100%);
   }
+}
+
+.ds-progress {
+  position: relative;
+  min-height: var(--space-2);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-subtle);
+}
+
+.ds-progress__bar {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.ds-progress__bar::before {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 42%;
+  border-radius: var(--radius-pill);
+  background: var(--color-brand-primary);
+  content: '';
+  animation: ds-progress-indeterminate var(--motion-duration-skeleton) var(--motion-easing-standard) infinite;
+}
+
+.ds-progress--indeterminate {
+  position: relative;
+  min-height: var(--space-2);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-subtle);
+}
+
+.ds-progress--indeterminate::after {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 42%;
+  border-radius: var(--radius-pill);
+  background: var(--color-brand-primary);
+  content: '';
+  animation: ds-progress-indeterminate var(--motion-duration-skeleton) linear infinite;
 }
 
 .ds-skeleton-list {
@@ -786,7 +979,7 @@ button:disabled {
   flex: none;
   opacity: 0.68;
   padding: 0;
-  transition: background-color 150ms ease, color 150ms ease, opacity 150ms ease;
+  transition: background-color var(--motion-duration-fast) var(--motion-easing-standard), color var(--motion-duration-fast) var(--motion-easing-standard), opacity var(--motion-duration-fast) var(--motion-easing-standard);
 }
 
 .ds-table-filter-button:hover,
@@ -834,7 +1027,7 @@ button:disabled {
   flex: none;
   opacity: 0.68;
   padding: 0;
-  transition: background-color 150ms ease, color 150ms ease, opacity 150ms ease;
+  transition: background-color var(--motion-duration-fast) var(--motion-easing-standard), color var(--motion-duration-fast) var(--motion-easing-standard), opacity var(--motion-duration-fast) var(--motion-easing-standard);
 }
 
 .ds-table-freeze-button:hover,
@@ -960,6 +1153,12 @@ button:disabled {
 .ds-table tbody tr {
   --table-row-bg: var(--color-surface-card);
   background: var(--table-row-bg);
+  animation: ds-item-enter var(--motion-duration-base) var(--motion-easing-entrance);
+  animation-delay: var(--row-enter-delay, var(--motion-duration-instant));
+  animation-fill-mode: backwards;
+  transition:
+    background var(--motion-duration-fast) var(--motion-easing-standard),
+    box-shadow var(--motion-duration-fast) var(--motion-easing-standard);
 }
 
 .ds-table tbody tr:nth-child(even) {
@@ -1084,9 +1283,32 @@ button:disabled {
   inset: 0;
   z-index: var(--z-modal-backdrop);
   background: rgba(26, 36, 51, 0.32);
+  animation: ds-overlay-backdrop-enter var(--motion-duration-overlay) var(--motion-easing-standard);
+}
+
+.ds-modal,
+.ds-dialog {
+  --motion-surface-rest-transform: translateY(0);
+  animation: ds-overlay-surface-enter var(--motion-duration-overlay) var(--motion-easing-entrance);
+  animation-fill-mode: both;
+}
+
+.ds-modal-backdrop[data-state='closing'],
+.ds-dialog-backdrop[data-state='closing'] {
+  animation: ds-overlay-backdrop-exit var(--motion-duration-overlay) var(--motion-easing-exit);
+  animation-fill-mode: both;
+  pointer-events: none;
+}
+
+.ds-modal[data-state='closing'],
+.ds-dialog[data-state='closing'] {
+  animation: ds-overlay-surface-exit var(--motion-duration-overlay) var(--motion-easing-exit);
+  animation-fill-mode: both;
+  pointer-events: none;
 }
 
 .ds-modal {
+  --motion-surface-rest-transform: translate(-50%, -50%);
   position: fixed;
   top: 50%;
   left: 50%;
@@ -1100,7 +1322,7 @@ button:disabled {
   border-radius: var(--radius-lg);
   background: var(--color-surface-overlay);
   box-shadow: var(--shadow-lg);
-  transform: translate(-50%, -50%);
+  transform: var(--motion-surface-rest-transform);
 }
 
 .ds-modal--md {
@@ -1214,11 +1436,13 @@ button:disabled {
 }
 
 .ds-dialog {
+  --motion-surface-rest-transform: translateY(0);
   width: min(520px, calc(100vw - var(--space-8)));
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-lg);
   background: var(--color-surface-overlay);
   box-shadow: var(--shadow-lg);
+  transform: var(--motion-surface-rest-transform);
 }
 
 .ds-dialog__body {
@@ -1596,7 +1820,7 @@ button:disabled {
   padding: var(--space-3);
   pointer-events: none;
   transform: translate(-4px, -50%);
-  transition: opacity 140ms ease, transform 140ms ease;
+  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard), transform var(--motion-duration-fast) var(--motion-easing-standard);
   white-space: normal;
 }
 
@@ -1824,6 +2048,16 @@ button:disabled {
   scrollbar-width: none;
 }
 
+.ds-app-content > * {
+  animation: ds-route-enter var(--motion-duration-route) var(--motion-easing-entrance);
+  animation-fill-mode: backwards;
+}
+
+.auth-page {
+  animation: ds-route-enter var(--motion-duration-route) var(--motion-easing-entrance);
+  animation-fill-mode: backwards;
+}
+
 .ds-app-content:hover,
 .ds-app-content:focus-within {
   scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) transparent;
@@ -1929,6 +2163,13 @@ button:disabled {
   color: var(--color-status-danger-fg);
 }
 
+.ds-feedback,
+.ds-toast,
+.auth-error {
+  animation: ds-feedback-enter var(--motion-duration-feedback) var(--motion-easing-entrance);
+  animation-fill-mode: backwards;
+}
+
 .ds-page-header {
   display: grid;
   gap: var(--space-3);
@@ -1997,7 +2238,7 @@ button:disabled {
   background: transparent;
   color: var(--color-text-tertiary);
   padding: 0;
-  transition: color var(--motion-duration-fast) ease, background var(--motion-duration-fast) ease, border-color var(--motion-duration-fast) ease;
+  transition: color var(--motion-duration-fast) var(--motion-easing-standard), background var(--motion-duration-fast) var(--motion-easing-standard), border-color var(--motion-duration-fast) var(--motion-easing-standard);
 }
 
 .ds-info-tooltip__trigger:hover,
@@ -2034,7 +2275,7 @@ button:disabled {
   pointer-events: none;
   text-wrap: pretty;
   transform: translateY(-4px);
-  transition: opacity var(--motion-duration-fast) ease, transform var(--motion-duration-fast) ease;
+  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard), transform var(--motion-duration-fast) var(--motion-easing-standard);
   white-space: normal;
   word-break: break-word;
 }
@@ -2102,6 +2343,8 @@ button:disabled {
   border-radius: var(--radius-md);
   background: var(--color-surface-card);
   padding: var(--space-5);
+  animation: ds-chart-enter var(--motion-duration-route) var(--motion-easing-entrance);
+  animation-fill-mode: backwards;
 }
 
 .bc-waterfall__note {

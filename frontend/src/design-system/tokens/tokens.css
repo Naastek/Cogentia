@@ -199,10 +199,20 @@
   --chart-waterfall-subtotal: #3F4A63;
   --chart-waterfall-connector: #C4CAD6;
 
+  --motion-duration-instant: 0ms;
   --motion-duration-fast: 140ms;
   --motion-duration-base: 200ms;
+  --motion-duration-route: 260ms;
+  --motion-duration-overlay: 220ms;
+  --motion-duration-feedback: 240ms;
   --motion-duration-skeleton: 1200ms;
   --motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --motion-easing-entrance: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-easing-exit: cubic-bezier(0.4, 0, 1, 1);
+  --motion-distance-xs: 4px;
+  --motion-distance-sm: 8px;
+  --motion-distance-md: 14px;
+  --motion-stagger-step: 24ms;
 }
 
 :root[data-theme='dark'] {
@@ -248,9 +258,17 @@
 }
 
 :root[data-reduce-motion='true'] {
+  --motion-duration-instant: 0ms;
   --motion-duration-fast: 0ms;
   --motion-duration-base: 0ms;
+  --motion-duration-route: 0ms;
+  --motion-duration-overlay: 0ms;
+  --motion-duration-feedback: 0ms;
   --motion-duration-skeleton: 0ms;
+  --motion-distance-xs: 0px;
+  --motion-distance-sm: 0px;
+  --motion-distance-md: 0px;
+  --motion-stagger-step: 0ms;
 }
 
 :root[data-density='compact'] {
