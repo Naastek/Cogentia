@@ -44,10 +44,10 @@ export interface ProductRepository {
   deleteProduct: (productId: string, operator: string) => (ProductRecord & DeletionMetadata) | undefined;
   addCostVersion: (productId: string, input: Record<string, unknown>, operator: string) => VersionRecord | undefined;
   addPriceVersion: (productId: string, input: Record<string, unknown>, operator: string) => VersionRecord | undefined;
-  createSalesUnit: (input: Record<string, unknown>, operator: string) => Record<string, string | number>;
-  updateSalesUnit: (salesUnitId: string, input: Record<string, unknown>, operator: string) => Record<string, string | number> | undefined;
+  createSalesUnit: (input: Record<string, unknown>, operator: string) => Record<string, unknown>;
+  updateSalesUnit: (salesUnitId: string, input: Record<string, unknown>, operator: string) => Record<string, unknown> | undefined;
   deleteSalesUnit: (salesUnitId: string, operator: string) => Record<string, unknown> | undefined;
-  updateSalesUnitStatus: (salesUnitId: string, status: string, operator: string) => Record<string, string | number> | undefined;
+  updateSalesUnitStatus: (salesUnitId: string, status: string, operator: string) => Record<string, unknown> | undefined;
 }
 
 export type ProductCatalogKind = 'brands' | 'categories' | 'productCodeSegments' | 'specifications' | 'lifecycleStages';
@@ -69,6 +69,7 @@ export interface ProductCatalogRepository {
     specifications: ProductCatalogOption[];
     lifecycleStages: ProductCatalogOption[];
     owners: Array<{ id: string; name: string; role: string; label: string; status: string }>;
+    salesUnitOwners: Array<{ id: string; name: string; role: string; label: string; status: string }>;
   };
   createOption: (kind: ProductCatalogKind, input: Record<string, unknown>, operator: string) => ProductCatalogOption;
   updateOption: (kind: ProductCatalogKind, optionId: string, input: Record<string, unknown>, operator: string) => ProductCatalogOption | undefined;
@@ -115,6 +116,13 @@ export interface AuditRepository {
   listAuditLogs: () => Array<Record<string, unknown>>;
 }
 
+export interface InventoryRepository {
+  listWarehouses: () => Array<Record<string, unknown>>;
+  listSnapshots: (filters?: { cutoffDate?: string; warehouseId?: string }) => Array<Record<string, unknown>>;
+  previewSnapshots: (input: Record<string, unknown>) => Record<string, unknown>;
+  confirmSnapshots: (input: Record<string, unknown>, operator: string) => Array<Record<string, unknown>>;
+}
+
 export interface UserRepository {
   getUserById: (userId: string) => AuthenticatedUser | undefined;
   getUserByLoginAccount: (loginAccount: string) => UserWithPassword | undefined;
@@ -139,6 +147,7 @@ export interface UserRepository {
 export interface RepositoryBundle {
   products: ProductRepository;
   productCatalog: ProductCatalogRepository;
+  inventory: InventoryRepository;
   platformShops: PlatformShopRepository;
   channelQuotes: ChannelQuoteRepository;
   profit: ProfitRepository;

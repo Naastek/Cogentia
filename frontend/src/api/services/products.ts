@@ -22,6 +22,7 @@ export interface ProductCatalogDictionaries {
   specifications: ProductCatalogOption[];
   lifecycleStages: ProductCatalogOption[];
   owners: OwnerOption[];
+  salesUnitOwners?: OwnerOption[];
 }
 
 export interface ProductRecord {
@@ -247,7 +248,8 @@ export function emptyProductCatalog(): ProductCatalogDictionaries {
     productCodeSegments: [],
     specifications: [],
     lifecycleStages: [],
-    owners: []
+    owners: [],
+    salesUnitOwners: []
   };
 }
 

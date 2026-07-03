@@ -1,10 +1,23 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { vi } from 'vitest';
 import { App } from '../App';
 import { matchRoute, routeDefinitions } from '../app/routes';
 import { clearApiAuthToken, getStoredAuthToken, setApiAuthToken } from '../api/services/auth';
 import { configureApiClient } from '../api/client';
-import { SkuChannelPage } from '../features/core/CorePages';
+import { InventoryFulfillmentPage, SkuChannelPage } from '../features/core/CorePages';
 import { setRuntimePermissions } from '../lib/permission';
+
+const writeExcelFileMocks = vi.hoisted(() => {
+  const toFile = vi.fn(() => Promise.resolve());
+  return {
+    toFile,
+    writeExcelFile: vi.fn(() => ({ toFile }))
+  };
+});
+
+vi.mock('write-excel-file/browser', () => ({
+  default: writeExcelFileMocks.writeExcelFile
+}));
 
 const originalFetch = globalThis.fetch;
 const preferenceStorage = new Map<string, string>();
@@ -32,6 +45,18 @@ function dispatchBeforeUnload() {
   return event;
 }
 
+function addCompositionRow(container: HTMLElement, productInput: string, quantity = '1') {
+  fireEvent.click(within(container).getByRole('button', { name: '添加组合产品' }));
+  const productInputs = within(container).getAllByRole('combobox', { name: '组合产品' });
+  const quantityInputs = within(container).getAllByLabelText('件数');
+  fireEvent.change(productInputs[productInputs.length - 1], { target: { value: productInput } });
+  fireEvent.change(quantityInputs[quantityInputs.length - 1], { target: { value: quantity } });
+}
+
+function setInventoryCutoffDate(value = '2026-06-28') {
+  fireEvent.change(screen.getByLabelText('截止日期'), { target: { value } });
+}
+
 describe('app routing', () => {
   beforeEach(() => {
     clearApiAuthToken();
@@ -40,6 +65,8 @@ describe('app routing', () => {
     globalThis.fetch = originalFetch;
     Object.defineProperty(window, 'localStorage', { configurable: true, value: preferenceLocalStorage });
     window.localStorage.clear();
+    writeExcelFileMocks.writeExcelFile.mockClear();
+    writeExcelFileMocks.toFile.mockClear();
     document.documentElement.removeAttribute('data-theme');
     document.documentElement.removeAttribute('data-density');
     document.documentElement.removeAttribute('data-reduce-motion');
@@ -147,7 +174,7 @@ describe('app routing', () => {
     const createDialog = screen.getByRole('dialog');
     fireEvent.change(within(createDialog).getByLabelText('SKU'), { target: { value: 'SU-TAB-01' } });
     fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '组合装商品' } });
-    fireEvent.change(within(createDialog).getByLabelText('组成'), { target: { value: '产品A x 2 / 产品B x 1' } });
+    addCompositionRow(createDialog, 'P-COMBO-01', '2');
     fireEvent.change(within(createDialog).getByLabelText('平台编码'), { target: { value: 'DY-COMBO-01/TM-COMBO-01' } });
     fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
 
@@ -156,7 +183,12 @@ describe('app routing', () => {
         expect.objectContaining({
           method: 'POST',
           url: 'http://127.0.0.1:8787/api/sales-units',
-          body: expect.objectContaining({ salesUnitCode: 'SU-TAB-01', productId: '' })
+          body: expect.objectContaining({
+            salesUnitCode: 'SU-TAB-01',
+            productId: 'P-COMBO-01',
+            productCode: 'P-COMBO-01',
+            components: [{ productId: 'P-COMBO-01', quantity: 2 }]
+          })
         })
       )
     );
@@ -236,7 +268,7 @@ describe('app routing', () => {
     const createDialog = screen.getByRole('dialog');
     fireEvent.change(within(createDialog).getByLabelText('SKU'), { target: { value: 'SU-NORMALIZED-01' } });
     fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '规范化关联商品' } });
-    fireEvent.change(within(createDialog).getByLabelText('关联产品（可选）'), { target: { value: '  p-combo-01  ' } });
+    addCompositionRow(createDialog, '  p-combo-01  ');
     fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
 
     await waitFor(() =>
@@ -247,7 +279,8 @@ describe('app routing', () => {
           body: expect.objectContaining({
             salesUnitCode: 'SU-NORMALIZED-01',
             productId: 'P-COMBO-01',
-            productCode: 'P-COMBO-01'
+            productCode: 'P-COMBO-01',
+            components: [{ productId: 'P-COMBO-01', quantity: 1 }]
           })
         })
       )
@@ -294,10 +327,10 @@ describe('app routing', () => {
     const createDialog = screen.getByRole('dialog');
     fireEvent.change(within(createDialog).getByLabelText('SKU'), { target: { value: 'SU-UNKNOWN-01' } });
     fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '未知关联商品' } });
-    fireEvent.change(within(createDialog).getByLabelText('关联产品（可选）'), { target: { value: ' missing-code-01 ' } });
+    addCompositionRow(createDialog, ' missing-code-01 ');
     fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
 
-    expect(await screen.findByText('产品编码 MISSING-CODE-01 不存在，请检查或留空表示不关联产品')).toBeInTheDocument();
+    expect(await screen.findByText('产品编码/名称 MISSING-CODE-01 不存在，请检查或留空表示不关联产品')).toBeInTheDocument();
     expect(requests.some((request) => request.method === 'POST')).toBe(false);
   });
 
@@ -357,10 +390,10 @@ describe('app routing', () => {
     const createDialog = screen.getByRole('dialog');
     fireEvent.change(within(createDialog).getByLabelText('SKU'), { target: { value: 'SU-ORPHAN-COPY' } });
     fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '复用孤儿编码商品' } });
-    fireEvent.change(within(createDialog).getByLabelText('关联产品（可选）'), { target: { value: ' orphan-code-01 ' } });
+    addCompositionRow(createDialog, ' orphan-code-01 ');
     fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
 
-    expect(await screen.findByText('产品编码 ORPHAN-CODE-01 不存在，请检查或留空表示不关联产品')).toBeInTheDocument();
+    expect(await screen.findByText('产品编码/名称 ORPHAN-CODE-01 不存在，请检查或留空表示不关联产品')).toBeInTheDocument();
     expect(requests.some((request) => request.method === 'POST')).toBe(false);
   });
 
@@ -433,11 +466,533 @@ describe('app routing', () => {
     expect(await screen.findByText('SU-API-01')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '编辑商品' }));
     const editDialog = screen.getByRole('dialog');
-    fireEvent.change(within(editDialog).getByLabelText('关联产品（可选）'), { target: { value: ' missing-code-01 ' } });
+    fireEvent.change(within(editDialog).getByRole('combobox', { name: '组合产品' }), { target: { value: ' missing-code-01 ' } });
     fireEvent.click(within(editDialog).getByRole('button', { name: '保存商品' }));
 
-    expect(await screen.findByText('产品编码 MISSING-CODE-01 不存在，请检查或留空表示不关联产品')).toBeInTheDocument();
+    expect(await screen.findByText('产品编码/名称 MISSING-CODE-01 不存在，请检查或留空表示不关联产品')).toBeInTheDocument();
     expect(requests.some((request) => request.method === 'PATCH')).toBe(false);
+  });
+
+  it('reloads the selected warehouse view after confirming inventory snapshots', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'inventory');
+    if (!route) {
+      throw new Error('inventory route is missing');
+    }
+    setRuntimePermissions(['inventory.view', 'inventory.manage']);
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/inventory/warehouses')) {
+        return jsonResponse({
+          data: [
+            { id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' },
+            { id: 'WH-HN-CZ', name: '湖南郴州', status: '启用' }
+          ]
+        });
+      }
+      if (url.includes('/inventory/snapshots?') && method === 'GET') {
+        if (url.includes('warehouseId=WH-AH-CZ')) {
+          return jsonResponse({
+            data: [
+              {
+                id: 'INV-AH-01',
+                cutoffDate: '2026-06-28',
+                warehouseId: 'WH-AH-CZ',
+                warehouseName: '滁州润佳',
+                productId: 'P-AH-01',
+                productCode: 'P-AH-01',
+                productName: '滁州库存产品',
+                pieceQuantity: 12,
+                boxQuantity: 1,
+                unitsPerBox: 12,
+                status: '启用'
+              }
+            ]
+          });
+        }
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/inventory/snapshots/preview') && method === 'POST') {
+        return jsonResponse({
+          data: {
+            rows: [
+              {
+                warehouseId: 'WH-AH-CZ',
+                warehouseName: '滁州润佳',
+                productId: 'P-AH-01',
+                productCode: 'P-AH-01',
+                productName: '滁州库存产品',
+                reportProductName: '滁州库存产品',
+                pieceQuantity: 12,
+                boxQuantity: 1,
+                unitsPerBox: 12,
+                matchStatus: 'matched'
+              }
+            ]
+          }
+        });
+      }
+      if (url.endsWith('/inventory/snapshots/confirm') && method === 'POST') {
+        return jsonResponse({
+          data: [
+            {
+              id: 'INV-AH-01',
+              warehouseId: 'WH-AH-CZ',
+              warehouseName: '滁州润佳',
+              productCode: 'P-AH-01',
+              productName: '滁州库存产品',
+              pieceQuantity: 12,
+              status: '启用'
+            },
+            {
+              id: 'INV-HN-01',
+              warehouseId: 'WH-HN-CZ',
+              warehouseName: '湖南郴州',
+              productCode: 'P-HN-01',
+              productName: '湖南库存产品',
+              pieceQuantity: 6,
+              status: '启用'
+            }
+          ]
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<InventoryFulfillmentPage route={route} />);
+
+    await screen.findByText('库存状态总览');
+    setInventoryCutoffDate();
+    await screen.findByText('滁州润佳');
+    fireEvent.change(screen.getAllByLabelText('仓库')[0], { target: { value: 'WH-AH-CZ' } });
+    await screen.findByText('滁州库存产品');
+
+    fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
+      target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    await screen.findByText('匹配产品编码');
+    fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
+
+    await waitFor(() =>
+      expect(
+        requests.filter((request) => request.method === 'GET' && request.url.includes('/inventory/snapshots?cutoffDate=2026-06-28&warehouseId=WH-AH-CZ')).length
+      ).toBeGreaterThanOrEqual(2)
+    );
+    expect(screen.getByText('滁州库存产品')).toBeInTheDocument();
+    expect(screen.queryByText('湖南库存产品')).not.toBeInTheDocument();
+  });
+
+  it('applies the inventory table warehouse filter to visible and exported rows in the all-warehouse view', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'inventory');
+    if (!route) {
+      throw new Error('inventory route is missing');
+    }
+    setRuntimePermissions(['inventory.view', 'export.excel']);
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/inventory/warehouses')) {
+        return jsonResponse({
+          data: [
+            { id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' },
+            { id: 'WH-HN-CZ', name: '湖南郴州', status: '启用' }
+          ]
+        });
+      }
+      if (url.includes('/inventory/snapshots?') && method === 'GET') {
+        return jsonResponse({
+          data: [
+            {
+              id: 'INV-AH-01',
+              cutoffDate: '2026-06-28',
+              warehouseId: 'WH-AH-CZ',
+              warehouseName: '滁州润佳',
+              productId: 'P-AH-01',
+              productCode: 'P-AH-01',
+              productName: '滁州库存产品',
+              pieceQuantity: 12,
+              boxQuantity: 1,
+              unitsPerBox: 12,
+              status: '启用'
+            },
+            {
+              id: 'INV-HN-01',
+              cutoffDate: '2026-06-28',
+              warehouseId: 'WH-HN-CZ',
+              warehouseName: '湖南郴州',
+              productId: 'P-HN-01',
+              productCode: 'P-HN-01',
+              productName: '湖南库存产品',
+              pieceQuantity: 6,
+              boxQuantity: 1,
+              unitsPerBox: 6,
+              status: '启用'
+            }
+          ]
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<InventoryFulfillmentPage route={route} />);
+
+    await screen.findByText('库存状态总览');
+    setInventoryCutoffDate();
+    await screen.findByText('滁州库存产品');
+    expect(screen.getByText('湖南库存产品')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '仓库筛选' }));
+    const filterLayer = await screen.findByRole('group', { name: '仓库筛选选单' });
+    fireEvent.change(within(filterLayer).getByLabelText('仓库'), { target: { value: '滁州润佳' } });
+
+    await waitFor(() => expect(screen.queryByText('湖南库存产品')).not.toBeInTheDocument());
+    expect(screen.getByText('滁州库存产品')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '导出' }));
+    await waitFor(() => expect(writeExcelFileMocks.writeExcelFile).toHaveBeenCalled());
+    const writeCalls = writeExcelFileMocks.writeExcelFile.mock.calls as unknown as Array<[unknown]>;
+    const exportedRows = JSON.stringify(writeCalls[0]?.[0]);
+    expect(exportedRows).toContain('滁州库存产品');
+    expect(exportedRows).not.toContain('湖南库存产品');
+  });
+
+  it('requires unmatched inventory preview rows to be mapped or skipped before confirm', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'inventory');
+    if (!route) {
+      throw new Error('inventory route is missing');
+    }
+    setRuntimePermissions(['inventory.view', 'inventory.manage']);
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/inventory/warehouses')) {
+        return jsonResponse({ data: [{ id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' }] });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({
+          data: [
+            {
+              productId: 'P-MANUAL-01',
+              productCode: 'MANUAL-01',
+              productName: '手工匹配产品',
+              brandName: '测试品牌',
+              productCodeSegment: '测试',
+              specification: '标准',
+              category: '测试',
+              unit: '箱',
+              lifecycleStage: '已上市',
+              productOwner: 'U-SCM-01 / 刘晓阳',
+              productNote: '',
+              status: '启用',
+              isSellable: true,
+              isStockManaged: true
+            }
+          ]
+        });
+      }
+      if (url.includes('/inventory/snapshots?') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/inventory/snapshots/preview') && method === 'POST') {
+        return jsonResponse({
+          data: {
+            rows: [
+              {
+                warehouseId: 'WH-AH-CZ',
+                warehouseName: '滁州润佳',
+                productId: '',
+                productCode: '',
+                productName: '未知报表品名',
+                reportProductName: '未知报表品名',
+                pieceQuantity: 12,
+                boxQuantity: 1,
+                unitsPerBox: 12,
+                matchStatus: 'unmatched'
+              },
+              {
+                warehouseId: 'WH-AH-CZ',
+                warehouseName: '滁州润佳',
+                productId: '',
+                productCode: '',
+                productName: '跳过报表品名',
+                reportProductName: '跳过报表品名',
+                pieceQuantity: 6,
+                boxQuantity: 0,
+                unitsPerBox: 12,
+                matchStatus: 'unmatched'
+              }
+            ]
+          }
+        });
+      }
+      if (url.endsWith('/inventory/snapshots/confirm') && method === 'POST') {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<InventoryFulfillmentPage route={route} />);
+
+    await screen.findByText('库存状态总览');
+    setInventoryCutoffDate();
+    fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
+      target: { value: '1\t滁州润佳\t未知报表品名\t12\t12\t1\t20271128\t测试\n2\t滁州润佳\t跳过报表品名\t12\t6\t0\t20271128\t测试' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    await waitFor(() => expect(screen.getAllByText('未知报表品名').length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
+    await screen.findByText('还有 2 行未处理，请为未匹配行选择产品或标记跳过。');
+    expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))).toBe(false);
+
+    fireEvent.change(screen.getByRole('combobox', { name: '未知报表品名匹配产品' }), { target: { value: 'MANUAL-01' } });
+    const mappedRowSkip = screen.getByRole('checkbox', { name: '跳过 未知报表品名' });
+    fireEvent.click(mappedRowSkip);
+    fireEvent.click(mappedRowSkip);
+    fireEvent.click(screen.getByRole('checkbox', { name: '跳过 跳过报表品名' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
+
+    await waitFor(() => expect(requests.filter((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))).toHaveLength(1));
+    expect(requests.find((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))?.body).toMatchObject({
+      rows: [
+        expect.objectContaining({ productId: 'P-MANUAL-01', productCode: 'MANUAL-01', productName: '手工匹配产品', matchStatus: 'manual', skip: false }),
+        expect.objectContaining({ reportProductName: '跳过报表品名', skip: true })
+      ]
+    });
+  });
+
+  it('keeps inventory preview rows visible and reports backend confirm failures', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'inventory');
+    if (!route) {
+      throw new Error('inventory route is missing');
+    }
+    setRuntimePermissions(['inventory.view', 'inventory.manage']);
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/inventory/warehouses')) {
+        return jsonResponse({ data: [{ id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' }] });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.includes('/inventory/snapshots?') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/inventory/snapshots/preview') && method === 'POST') {
+        return jsonResponse({
+          data: {
+            rows: [
+              {
+                warehouseId: 'WH-AH-CZ',
+                warehouseName: '滁州润佳',
+                productId: 'P-AH-01',
+                productCode: 'P-AH-01',
+                productName: '滁州库存产品',
+                reportProductName: '滁州库存产品',
+                pieceQuantity: 12,
+                boxQuantity: 1,
+                unitsPerBox: 12,
+                matchStatus: 'matched'
+              }
+            ]
+          }
+        });
+      }
+      if (url.endsWith('/inventory/snapshots/confirm') && method === 'POST') {
+        return jsonResponse({ error: { code: 'INVENTORY_UNMATCHED_PRODUCT', message: '存在未匹配产品的库存行，请手工指定产品或跳过后再确认。' } }, 400);
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<InventoryFulfillmentPage route={route} />);
+
+    await screen.findByText('库存状态总览');
+    setInventoryCutoffDate();
+    fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
+      target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    await screen.findByText('匹配产品编码');
+    fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
+
+    expect(await screen.findByText('库存写入失败：存在未匹配产品的库存行，请手工指定产品或跳过后再确认。')).toBeInTheDocument();
+    expect(screen.getAllByText('滁州库存产品').length).toBeGreaterThan(0);
+  });
+
+  it('clears inventory preview rows when the cutoff date changes before confirm', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'inventory');
+    if (!route) {
+      throw new Error('inventory route is missing');
+    }
+    setRuntimePermissions(['inventory.view', 'inventory.manage']);
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/inventory/warehouses')) {
+        return jsonResponse({ data: [{ id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' }] });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.includes('/inventory/snapshots?') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/inventory/snapshots/preview') && method === 'POST') {
+        return jsonResponse({
+          data: {
+            rows: [
+              {
+                cutoffDate: '2026-06-28',
+                warehouseId: 'WH-AH-CZ',
+                warehouseName: '滁州润佳',
+                productId: 'P-AH-01',
+                productCode: 'P-AH-01',
+                productName: '滁州库存产品',
+                reportProductName: '滁州库存产品',
+                pieceQuantity: 12,
+                boxQuantity: 1,
+                matchStatus: 'matched'
+              }
+            ]
+          }
+        });
+      }
+      if (url.endsWith('/inventory/snapshots/confirm') && method === 'POST') {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<InventoryFulfillmentPage route={route} />);
+
+    await screen.findByText('库存状态总览');
+    setInventoryCutoffDate('2026-06-28');
+    fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
+      target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    await screen.findByText('匹配产品编码');
+
+    setInventoryCutoffDate('2026-06-29');
+    expect(await screen.findByText('截止日期已变更，请重新生成预览。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
+
+    expect(await screen.findByText('请先生成预览。')).toBeInTheDocument();
+    expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))).toBe(false);
+  });
+
+  it('reports inventory preview failures without clearing pasted rows', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'inventory');
+    if (!route) {
+      throw new Error('inventory route is missing');
+    }
+    setRuntimePermissions(['inventory.view', 'inventory.manage']);
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/inventory/warehouses')) {
+        return jsonResponse({ data: [{ id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' }] });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.includes('/inventory/snapshots?') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/inventory/snapshots/preview') && method === 'POST') {
+        return jsonResponse({ error: { code: 'INVALID_INVENTORY_DATE', message: '库存截止日期必须是有效日期。' } }, 400);
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<InventoryFulfillmentPage route={route} />);
+
+    await screen.findByText('库存状态总览');
+    fireEvent.change(screen.getByLabelText('截止日期'), { target: { value: 'bad-date' } });
+    const pasteInput = screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注');
+    fireEvent.change(pasteInput, { target: { value: '1\t滁州润佳\t滁州库存产品\tN/A\toops\tbad\t20271128\t测试' } });
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+
+    expect(await screen.findByText('库存预览失败：库存截止日期必须是有效日期。')).toBeInTheDocument();
+    expect(pasteInput).toHaveValue('1\t滁州润佳\t滁州库存产品\tN/A\toops\tbad\t20271128\t测试');
+    expect(requests.find((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/preview'))?.body).toMatchObject({
+      rows: [expect.objectContaining({ unitsPerBox: 'N/A', pieceQuantity: 'oops', boxQuantity: 'bad' })]
+    });
+  });
+
+  it('defaults the inventory cutoff date to the current browser date', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'inventory');
+    if (!route) {
+      throw new Error('inventory route is missing');
+    }
+    setRuntimePermissions(['inventory.view']);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-07-04T08:00:00+08:00'));
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/inventory/warehouses')) {
+        return jsonResponse({ data: [{ id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' }] });
+      }
+      if (url.includes('/inventory/snapshots?')) {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    try {
+      await act(async () => {
+        render(<InventoryFulfillmentPage route={route} />);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(screen.getByText('库存状态总览')).toBeInTheDocument();
+      expect(screen.getByLabelText('截止日期')).toHaveValue('2026-07-04');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not fetch product master data for read-only inventory users', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'inventory');
+    if (!route) {
+      throw new Error('inventory route is missing');
+    }
+    setRuntimePermissions(['inventory.view']);
+    const requests: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url });
+      if (url.endsWith('/inventory/warehouses')) {
+        return jsonResponse({ data: [{ id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' }] });
+      }
+      if (url.includes('/inventory/snapshots?') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({ error: { code: 'FORBIDDEN' } }, 403);
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<InventoryFulfillmentPage route={route} />);
+
+    await screen.findByText('库存状态总览');
+    setInventoryCutoffDate();
+    await waitFor(() => expect(requests.some((request) => request.url.endsWith('/inventory/snapshots?cutoffDate=2026-06-28'))).toBe(true));
+    expect(requests.some((request) => request.url.endsWith('/products'))).toBe(false);
+    expect(screen.queryByText('产品主数据加载失败，未匹配库存行暂不能手工指定产品。')).not.toBeInTheDocument();
   });
 
   it('routes protected pages through authentication', () => {

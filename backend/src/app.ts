@@ -266,10 +266,15 @@ const quoteFieldKeys = [
   'commissionAmount',
   'fixedFee',
   'commissionEstimate',
+  'estimatedProductCost',
+  'estimatedFulfillmentCost',
+  'estimatedProfit',
+  'estimatedProfitRate',
   'belowFloor',
   'status'
 ];
 const quoteRequiredNumberKeys = ['quotePrice', 'floorPrice'];
+const inventorySensitiveFieldKeys = ['currentCost', 'remainingValue'];
 
 function sanitizeQuoteRows<T extends Record<string, unknown>>(rows: T[], allowed: boolean) {
   if (allowed) {
@@ -278,6 +283,19 @@ function sanitizeQuoteRows<T extends Record<string, unknown>>(rows: T[], allowed
   return rows.map((row) => {
     const sanitized = { ...row };
     quoteFieldKeys.forEach((key) => {
+      delete sanitized[key];
+    });
+    return sanitized;
+  });
+}
+
+function sanitizeInventoryRows<T extends Record<string, unknown>>(rows: T[], allowed: boolean) {
+  if (allowed) {
+    return rows;
+  }
+  return rows.map((row) => {
+    const sanitized = { ...row };
+    inventorySensitiveFieldKeys.forEach((key) => {
       delete sanitized[key];
     });
     return sanitized;
@@ -352,7 +370,7 @@ function sanitizeProfitRows<T extends Record<string, unknown>>(rows: T[], allowe
 }
 
 const auditAlwaysRedactedKeys = new Set(['password', 'passwordHash', 'initialPassword', 'currentPassword', 'newPassword']);
-const auditProductKeys = new Set([...costVersionNumberKeys, ...priceVersionNumberKeys]);
+const auditProductKeys = new Set([...costVersionNumberKeys, ...priceVersionNumberKeys, ...inventorySensitiveFieldKeys]);
 const auditQuoteKeys = new Set(quoteFieldKeys);
 const auditProfitKeys = profitFieldKeys;
 
@@ -418,16 +436,34 @@ function bodyText(body: unknown, key: string) {
   return typeof value === 'string' && value.trim() ? value.trim() : '';
 }
 
-function settlementMonthFromBody(body: unknown, dateKey: string) {
-  const explicitMonth = bodyText(body, 'settlementMonth');
-  if (explicitMonth) {
-    return explicitMonth;
+function isValidSettlementMonth(value: string) {
+  if (!/^\d{4}-\d{2}$/.test(value)) {
+    return false;
   }
+  const monthNumber = Number(value.slice(5, 7));
+  return monthNumber >= 1 && monthNumber <= 12;
+}
+
+function dateScopedSettlementMonthFromBody(body: unknown, response: Response, dateKey: string) {
+  const explicitMonth = bodyText(body, 'settlementMonth');
   const date = bodyText(body, dateKey);
-  return date.length >= 7 ? date.slice(0, 7) : new Date().toISOString().slice(0, 7);
+  const derivedMonth = date.length >= 7 ? date.slice(0, 7) : new Date().toISOString().slice(0, 7);
+  if (explicitMonth && !isValidSettlementMonth(explicitMonth)) {
+    sendError(response, 400, 'INVALID_SETTLEMENT_MONTH', '结算月份必须是有效的 YYYY-MM。');
+    return undefined;
+  }
+  if (explicitMonth && isValidSettlementMonth(derivedMonth) && explicitMonth !== derivedMonth) {
+    sendError(response, 400, 'SETTLEMENT_MONTH_MISMATCH', '显式结算月份必须与业务日期所属月份一致。');
+    return undefined;
+  }
+  return derivedMonth;
 }
 
 function rejectLockedSettlementMonth(database: StagingDatabase | undefined, response: Response, settlementMonth: string) {
+  if (!isValidSettlementMonth(settlementMonth)) {
+    sendError(response, 400, 'INVALID_SETTLEMENT_MONTH', '结算月份必须是有效的 YYYY-MM。');
+    return true;
+  }
   if (database && isSettlementMonthLocked(database, settlementMonth)) {
     sendError(response, 409, 'SETTLEMENT_MONTH_LOCKED', `结算月份 ${settlementMonth} 已锁账，不能继续写入。`);
     return true;
@@ -805,6 +841,38 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, row);
   });
 
+  app.get('/api/inventory/warehouses', requirePermission('inventory.view'), (_request, response) => {
+    const rows = repositories.inventory.listWarehouses();
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.get('/api/inventory/snapshots', requirePermission('inventory.view'), (request, response) => {
+    const cutoffDate = typeof request.query.cutoffDate === 'string' ? request.query.cutoffDate : undefined;
+    const warehouseId = typeof request.query.warehouseId === 'string' ? request.query.warehouseId : undefined;
+    const rows = sanitizeInventoryRows(
+      repositories.inventory.listSnapshots({ cutoffDate, warehouseId }),
+      hasApiPermission(response, 'product.field.view')
+    );
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.post('/api/inventory/snapshots/preview', requirePermission('inventory.manage'), (request, response) => {
+    sendData(response, repositories.inventory.previewSnapshots(request.body as Record<string, unknown>));
+  });
+
+  app.post('/api/inventory/snapshots/confirm', requirePermission('inventory.manage'), (request, response) => {
+    const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'cutoffDate');
+    if (!settlementMonth || rejectLockedSettlementMonth(initialized.database, response, settlementMonth)) {
+      return;
+    }
+    const rows = sanitizeInventoryRows(
+      repositories.inventory.confirmSnapshots(request.body as Record<string, unknown>, operatorName(response)),
+      hasApiPermission(response, 'product.field.view')
+    );
+    response.status(201);
+    sendData(response, rows, { total: rows.length });
+  });
+
   app.get('/api/channel-quotes', requirePermission('quote.view'), (_request, response) => {
     const rows = sanitizeQuoteRows(repositories.channelQuotes.listQuotes(), hasApiPermission(response, 'quote.field.view'));
     sendData(response, rows, { total: rows.length });
@@ -812,6 +880,10 @@ export function createApp(options: CreateAppOptions = {}) {
 
   app.post('/api/channel-quotes', requirePermission('quote.create'), (request, response) => {
     if (!requireFutureWriteApi(response)) {
+      return;
+    }
+    const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'effectiveFrom');
+    if (!settlementMonth) {
       return;
     }
     if (!hasAllFiniteBodyNumbers(request.body, quoteRequiredNumberKeys)) {
@@ -826,10 +898,10 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 400, 'INVALID_QUOTE_PAYLOAD', '报价、底价和佣金字段必须是有效的非负数字，报价和底价必须大于 0。');
       return;
     }
-    if (rejectLockedSettlementMonth(initialized.database, response, settlementMonthFromBody(request.body, 'effectiveFrom'))) {
+    if (rejectLockedSettlementMonth(initialized.database, response, settlementMonth)) {
       return;
     }
-    const quote = repositories.channelQuotes.createQuote(request.body as Record<string, unknown>, operatorName(response));
+    const quote = repositories.channelQuotes.createQuote({ ...(request.body as Record<string, unknown>), settlementMonth }, operatorName(response));
     response.status(201);
     sendData(response, sanitizeQuoteRows([quote], hasApiPermission(response, 'quote.field.view'))[0]);
   });
@@ -872,6 +944,10 @@ export function createApp(options: CreateAppOptions = {}) {
     if (!requireFutureWriteApi(response)) {
       return;
     }
+    const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'expenseDate');
+    if (!settlementMonth) {
+      return;
+    }
     if (!hasAllFiniteBodyNumbers(request.body, ['amount'])) {
       sendError(response, 400, 'INVALID_EXPENSE_PAYLOAD', '费用金额必须是有效数字；空字段不会按 0 保存。');
       return;
@@ -880,10 +956,10 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 400, 'INVALID_EXPENSE_PAYLOAD', '费用金额必须大于 0。');
       return;
     }
-    if (rejectLockedSettlementMonth(initialized.database, response, settlementMonthFromBody(request.body, 'expenseDate'))) {
+    if (rejectLockedSettlementMonth(initialized.database, response, settlementMonth)) {
       return;
     }
-    const row = repositories.profit.addExpenseLedger(request.body as Record<string, unknown>, operatorName(response));
+    const row = repositories.profit.addExpenseLedger({ ...(request.body as Record<string, unknown>), settlementMonth }, operatorName(response));
     response.status(201);
     sendData(response, sanitizeProfitRecord(row, hasApiPermission(response, 'profit.field.view')));
   });

@@ -126,6 +126,23 @@ describe('backend API foundation', () => {
     return { product, productId, salesUnitCode: salesUnit.body.data.salesUnitCode as string };
   }
 
+  async function createSimpleProduct(app: TestApp, token: string, suffix: string, productName = `组合测试产品 ${suffix}`) {
+    const response = await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productCode: `COMBO-PRODUCT-${suffix}`,
+        productName,
+        brandName: '组合测试品牌',
+        category: '组合测试品类',
+        productCodeSegment: '组合测试片段',
+        specification: '标准规格',
+        status: '启用'
+      })
+      .expect(201);
+    return response.body.data as { productId: string; productCode: string; productName: string };
+  }
+
   it('serves health status', async () => {
     const app = appForTest();
     const response = await request(app).get('/health').expect(200);
@@ -183,6 +200,576 @@ describe('backend API foundation', () => {
     expect(product.body.data.product.status).toBe('启用');
     expect(costVersions.body.data[0].versionNo).toBe('v1');
     expect(salesUnits.body.data.some((row: { salesUnitCode: string }) => row.salesUnitCode === 'SU-API-001')).toBe(true);
+  });
+
+  it('requires product and sales unit names instead of silently filling defaults', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const product = await createSimpleProduct(app, token, 'NAME-001');
+
+    await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productCode: 'MISSING-NAME-001',
+        productName: '   ',
+        brandName: '测试品牌',
+        category: '测试品类',
+        productCodeSegment: '测试片段',
+        specification: '测试规格',
+        status: '启用'
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('PRODUCT_NAME_REQUIRED');
+      });
+
+    await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ productId: product.productId, salesUnitCode: 'SU-MISSING-NAME', name: '  ' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SALES_UNIT_NAME_REQUIRED');
+      });
+  });
+
+  it('preserves an explicitly blank product owner instead of assigning a default owner', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+
+    const created = await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productCode: 'BLANK-OWNER-001',
+        productName: '空负责人产品',
+        productOwner: '',
+        brandName: '测试品牌',
+        category: '测试品类',
+        productCodeSegment: '测试片段',
+        specification: '测试规格',
+        status: '启用'
+      })
+      .expect(201);
+
+    expect(created.body.data.productOwner).toBe('');
+    const products = await request(app).get('/api/products').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(products.body.data.find((row: { productCode: string }) => row.productCode === 'BLANK-OWNER-001')?.productOwner).toBe('');
+  });
+
+  it('persists sales units as validated product compositions and keeps legacy product filtering compatible', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const first = await createSimpleProduct(app, token, 'A', '组合产品 A');
+    const second = await createSimpleProduct(app, token, 'B', '组合产品 B');
+
+    const created = await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        salesUnitCode: 'SU-COMBO-001',
+        name: '双产品组合商品',
+        owner: 'U-ECM-01 / 陈君权',
+        components: [
+          { productId: first.productId, quantity: 2 },
+          { productId: second.productId, quantity: 3 }
+        ],
+        listingStatus: '暂停销售',
+        status: '待维护'
+      })
+      .expect(201);
+
+    expect(created.body.data.productId).toBe(first.productId);
+    expect(created.body.data.components).toEqual([
+      expect.objectContaining({ productId: first.productId, productCode: first.productCode, productName: first.productName, quantity: 2 }),
+      expect.objectContaining({ productId: second.productId, productCode: second.productCode, productName: second.productName, quantity: 3 })
+    ]);
+    expect(created.body.data.componentsSummary).toBe('组合产品 A × 2 + 组合产品 B × 3');
+
+    const secondProductSalesUnits = await request(app).get(`/api/sales-units?productId=${second.productId}`).set('Authorization', `Bearer ${token}`).expect(200);
+    expect(secondProductSalesUnits.body.data.map((row: { salesUnitCode: string }) => row.salesUnitCode)).toContain('SU-COMBO-001');
+
+    await request(app)
+      .patch('/api/sales-units/SU-COMBO-001')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: '无关联组合商品', components: [] })
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.data.productId).toBe('');
+        expect(response.body.data.components).toEqual([]);
+      });
+
+    const firstProductSalesUnits = await request(app).get(`/api/sales-units?productId=${first.productId}`).set('Authorization', `Bearer ${token}`).expect(200);
+    expect(firstProductSalesUnits.body.data.map((row: { salesUnitCode: string }) => row.salesUnitCode)).not.toContain('SU-COMBO-001');
+  });
+
+  it('uses all sales unit component quantities for quote and profit cost estimates', async () => {
+    enableFutureWritesForTest();
+    const app = appForTest();
+    const token = await adminToken(app);
+    await createCatalogFragments(app, token);
+    const first = await createSimpleProduct(app, token, 'COST-A', '组合成本产品 A');
+    const second = await createSimpleProduct(app, token, 'COST-B', '组合成本产品 B');
+    await request(app)
+      .post(`/api/products/${first.productId}/cost-versions`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ effectiveFrom: '2026-06-01', onlineCost: 10, expressCost: 1, changeReason: '组合成本 A' })
+      .expect(201);
+    await request(app)
+      .post(`/api/products/${second.productId}/cost-versions`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ effectiveFrom: '2026-06-01', onlineCost: 5, expressCost: 2, changeReason: '组合成本 B' })
+      .expect(201);
+    await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        salesUnitCode: 'SU-COMBO-COST',
+        name: '组合成本商品',
+        components: [
+          { productId: first.productId, quantity: 2 },
+          { productId: second.productId, quantity: 3 }
+        ]
+      })
+      .expect(201);
+
+    const quote = await request(app)
+      .post('/api/channel-quotes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ channel: 'direct', channelLabel: '直营', shop: '测试客户', salesUnitCode: 'SU-COMBO-COST', quotePrice: 100, floorPrice: 80, effectiveFrom: '2026-06-02' })
+      .expect(201);
+    expect(quote.body.data).toMatchObject({
+      estimatedProductCost: 35,
+      estimatedFulfillmentCost: 8,
+      estimatedProfit: 57,
+      estimatedProfitRate: 0.57
+    });
+
+    const salesUnits = await request(app).get('/api/profit-dashboard/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
+    const salesUnitRow = salesUnits.body.data.find((row: { salesUnitCode: string }) => row.salesUnitCode === 'SU-COMBO-COST');
+    expect(salesUnitRow).toMatchObject({
+      netSales: 100,
+      contributionProfit: 57
+    });
+  });
+
+  it('rejects invalid sales unit composition rows atomically', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const first = await createSimpleProduct(app, token, 'INVALID-A');
+
+    await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        salesUnitCode: 'SU-COMBO-DUP',
+        name: '重复组合商品',
+        components: [
+          { productId: first.productId, quantity: 1 },
+          { productId: first.productId, quantity: 2 }
+        ]
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('DUPLICATE_SALES_UNIT_COMPONENT');
+      });
+
+    await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        salesUnitCode: 'SU-COMBO-BAD-QTY',
+        name: '数量错误组合商品',
+        components: [{ productId: first.productId, quantity: 0 }]
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_SALES_UNIT_COMPONENT_QUANTITY');
+      });
+
+    const salesUnits = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(salesUnits.body.data.map((row: { salesUnitCode: string }) => row.salesUnitCode)).not.toEqual(
+      expect.arrayContaining(['SU-COMBO-DUP', 'SU-COMBO-BAD-QTY'])
+    );
+  });
+
+  it('returns SKU owner candidates only for ecommerce and supply-chain roles', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+
+    const response = await request(app).get('/api/product-catalog/options').set('Authorization', `Bearer ${token}`).expect(200);
+
+    expect(response.body.data.salesUnitOwners.map((owner: { role: string }) => owner.role)).toEqual(['电商经理', '供应链经理', '供应链经理']);
+    expect(response.body.data.salesUnitOwners.map((owner: { label: string }) => owner.label)).toEqual([
+      'U-ECM-01 / 陈君权',
+      'U-SCM-01 / 刘晓阳',
+      'U-SCM-02 / 李子钊'
+    ]);
+  });
+
+  it('manages daily product inventory snapshots with preview mapping, atomic confirm, correction overwrite, RBAC, and value masking', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChain123!');
+    const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesUser123!');
+    const first = await createSimpleProduct(app, admin, 'INV-A', '鹰嘴豆粉抹茶味盒装 (25g*15条)');
+    const second = await createSimpleProduct(app, admin, 'INV-B', '鹰嘴豆奶箱装 (180g*10袋)');
+
+    await request(app)
+      .post(`/api/products/${first.productId}/cost-versions`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ effectiveFrom: '2026-06-01', factoryCost: 12.5, changeReason: '库存货值测试成本' })
+      .expect(201);
+
+    await request(app).get('/api/inventory/warehouses').set('Authorization', `Bearer ${salesToken}`).expect(403);
+    const warehouses = await request(app).get('/api/inventory/warehouses').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+    expect(warehouses.body.data.map((row: { name: string }) => row.name)).toEqual(['滁州润佳', '湖南郴州']);
+
+    const preview = await request(app)
+      .post('/api/inventory/snapshots/preview')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-06-28',
+        rows: [
+          {
+            warehouseName: '滁州润佳',
+            productName: first.productName,
+            unitsPerBox: 15,
+            pieceQuantity: 155,
+            boxQuantity: 10,
+            expiryDate: '20271128',
+            remark: '155瓶无标签'
+          },
+          {
+            warehouseName: '滁州润佳',
+            productName: '不存在库存报表品名',
+            unitsPerBox: 10,
+            pieceQuantity: 20,
+            boxQuantity: 2
+          }
+        ]
+      })
+      .expect(200);
+
+    expect(preview.body.data.rows[0]).toMatchObject({ productId: first.productId, productCode: first.productCode, matchStatus: 'matched' });
+    expect(preview.body.data.rows[1]).toMatchObject({ productId: '', matchStatus: 'unmatched' });
+
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ cutoffDate: '2026-06-28', rows: preview.body.data.rows })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVENTORY_UNMATCHED_PRODUCT');
+      });
+
+    const emptySnapshots = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-06-28').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(emptySnapshots.body.data).toEqual([]);
+
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-06-27',
+        rows: [
+          {
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '滁州润佳',
+            productId: first.productId,
+            productName: first.productName,
+            unitsPerBox: 15,
+            pieceQuantity: 30,
+            boxQuantity: 2
+          },
+          {
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '滁州润佳',
+            productName: '明确跳过的报表品名',
+            pieceQuantity: 10,
+            skip: true
+          }
+        ]
+      })
+      .expect(201);
+    const skippedSnapshots = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-06-27').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(skippedSnapshots.body.data).toHaveLength(1);
+    expect(skippedSnapshots.body.data[0]).toMatchObject({ productId: first.productId, pieceQuantity: 30 });
+
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-06-28',
+        rows: [
+          { ...preview.body.data.rows[0], productId: first.productId },
+          { ...preview.body.data.rows[1], warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州', productId: second.productId, productCode: second.productCode, productName: second.productName }
+        ]
+      })
+      .expect(201);
+
+    const redacted = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-06-28').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+    expect(redacted.body.data).toHaveLength(2);
+    expect(redacted.body.data[0]).not.toHaveProperty('remainingValue');
+    expect(redacted.body.data[0]).not.toHaveProperty('currentCost');
+
+    const visible = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-06-28').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(visible.body.data.find((row: { productId: string }) => row.productId === first.productId)).toMatchObject({
+      pieceQuantity: 155,
+      remainingValue: 1937.5,
+      currentCost: 12.5
+    });
+    expect(visible.body.data.find((row: { productId: string }) => row.productId === second.productId)).toMatchObject({
+      productName: second.productName,
+      reportProductName: '不存在库存报表品名',
+      pieceQuantity: 20,
+      boxQuantity: 2
+    });
+
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-06-28',
+        rows: [
+          {
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '滁州润佳',
+            productId: first.productId,
+            productName: first.productName,
+            unitsPerBox: 15,
+            pieceQuantity: 200,
+            boxQuantity: 13,
+            remark: '校正覆盖'
+          }
+        ]
+      })
+      .expect(201);
+
+    const corrected = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-06-28&warehouseId=WH-AH-CZ').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(corrected.body.data).toHaveLength(1);
+    expect(corrected.body.data[0]).toMatchObject({ productId: first.productId, pieceQuantity: 200, boxQuantity: 13, remainingValue: 2500 });
+  });
+
+  it('keeps duplicate product-name inventory rows unmatched until explicitly mapped', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainDuplicateName123!');
+    await createSimpleProduct(app, admin, 'DUP-NAME-A', '重复库存品名');
+    await createSimpleProduct(app, admin, 'DUP-NAME-B', '重复库存品名');
+
+    const preview = await request(app)
+      .post('/api/inventory/snapshots/preview')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-07-03',
+        rows: [{ warehouseName: '滁州润佳', productName: '重复库存品名', unitsPerBox: 12, pieceQuantity: 12, boxQuantity: 1 }]
+      })
+      .expect(200);
+
+    expect(preview.body.data.rows[0]).toMatchObject({ productId: '', productCode: '', productName: '重复库存品名', matchStatus: 'unmatched' });
+  });
+
+  it('filters inventory snapshots by warehouse even when no cutoff date is supplied', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainWarehouseOnly123!');
+    const product = await createSimpleProduct(app, admin, 'INV-WH-FILTER', '仓库筛选产品');
+
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-07-03',
+        rows: [
+          { warehouseId: 'WH-AH-CZ', warehouseName: '滁州润佳', productId: product.productId, productName: product.productName, pieceQuantity: 7 },
+          { warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州', productId: product.productId, productName: product.productName, pieceQuantity: 11 }
+        ]
+      })
+      .expect(201);
+
+    const filtered = await request(app).get('/api/inventory/snapshots?warehouseId=WH-AH-CZ').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(filtered.body.data).toHaveLength(1);
+    expect(filtered.body.data[0]).toMatchObject({ warehouseId: 'WH-AH-CZ', pieceQuantity: 7 });
+  });
+
+  it('rejects non-numeric inventory quantities at preview time', async () => {
+    const app = appForTest();
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainInvalidQuantity123!');
+
+    await request(app)
+      .post('/api/inventory/snapshots/preview')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-07-03',
+        rows: [{ warehouseName: '滁州润佳', productName: '异常数量产品', unitsPerBox: 12, pieceQuantity: 'oops', boxQuantity: 'bad' }]
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_INVENTORY_QUANTITY');
+      });
+  });
+
+  it('requires explicit product mapping before confirming previously unmatched inventory rows', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainForUnmatched123!');
+    const product = await createSimpleProduct(app, admin, 'INV-EXPLICIT', '后来新增的报表品名');
+
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-06-30',
+        rows: [
+          {
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '滁州润佳',
+            productId: '',
+            productName: product.productName,
+            reportProductName: product.productName,
+            pieceQuantity: 18,
+            boxQuantity: 1,
+            matchStatus: 'unmatched'
+          }
+        ]
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVENTORY_UNMATCHED_PRODUCT');
+      });
+
+    const snapshots = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-06-30').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(snapshots.body.data).toEqual([]);
+  });
+
+  it('rejects inventory confirm rows whose cutoff date differs from the request scope', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainForDateScope123!');
+    const product = await createSimpleProduct(app, admin, 'INV-DATE-SCOPE', '日期范围测试产品');
+
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-07-01',
+        rows: [
+          {
+            cutoffDate: '2026-06-30',
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '滁州润佳',
+            productId: product.productId,
+            productName: product.productName,
+            pieceQuantity: 18,
+            boxQuantity: 1
+          }
+        ]
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_INVENTORY_DATE');
+      });
+
+    const oldDate = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-06-30').set('Authorization', `Bearer ${admin}`).expect(200);
+    const newDate = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-07-01').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(oldDate.body.data).toEqual([]);
+    expect(newDate.body.data).toEqual([]);
+  });
+
+  it('uses skipped inventory rows as an overwrite scope without persisting them', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainForSkip123!');
+    const product = await createSimpleProduct(app, admin, 'INV-SKIP-SCOPE', '跳过覆盖测试产品');
+
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-06-29',
+        rows: [
+          {
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '滁州润佳',
+            productId: product.productId,
+            productName: product.productName,
+            pieceQuantity: 99,
+            boxQuantity: 9
+          }
+        ]
+      })
+      .expect(201);
+
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-06-29',
+        rows: [
+          {
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '滁州润佳',
+            productName: '本次明确跳过的报表品名',
+            pieceQuantity: 10,
+            skip: true
+          },
+          {
+            warehouseId: 'WH-HN-CZ',
+            warehouseName: '湖南郴州',
+            productId: product.productId,
+            productName: product.productName,
+            pieceQuantity: 7,
+            boxQuantity: 1
+          }
+        ]
+      })
+      .expect(201);
+
+    const clearedWarehouse = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-06-29&warehouseId=WH-AH-CZ').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(clearedWarehouse.body.data).toEqual([]);
+    const remainingSnapshots = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-06-29').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(remainingSnapshots.body.data).toHaveLength(1);
+    expect(remainingSnapshots.body.data[0]).toMatchObject({ warehouseId: 'WH-HN-CZ', productId: product.productId, pieceQuantity: 7 });
+  });
+
+  it('rejects duplicate inventory rows for the same date, warehouse, and product with a dedicated error', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainForDuplicate123!');
+    const product = await createSimpleProduct(app, admin, 'INV-DUPLICATE', '重复库存行测试产品');
+
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-07-02',
+        rows: [
+          {
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '滁州润佳',
+            productId: product.productId,
+            productName: product.productName,
+            pieceQuantity: 18,
+            boxQuantity: 1
+          },
+          {
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '滁州润佳',
+            productId: product.productId,
+            productName: product.productName,
+            pieceQuantity: 20,
+            boxQuantity: 2
+          }
+        ]
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('DUPLICATE_INVENTORY_SNAPSHOT');
+      });
+
+    const snapshots = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-07-02').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(snapshots.body.data).toEqual([]);
   });
 
   it('persists team cost as a separate cost-version field for SKU and sales handoff', async () => {
@@ -884,6 +1471,112 @@ describe('backend API foundation', () => {
       .set('Authorization', `Bearer ${admin}`)
       .send({ expenseDate: '2026-06-04', category: '平台服务费', amount: 1200, settlementMonth: '2026-06', source: '接口测试', owner: '系统管理员' })
       .expect(409);
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        cutoffDate: '2026-06-04',
+        rows: [
+          {
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '滁州润佳',
+            productId: fixture.productId,
+            productName: '接口测试产品',
+            pieceQuantity: 10,
+            boxQuantity: 1
+          }
+        ]
+      })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+      });
+  });
+
+  it('derives lock months from date-scoped write fields and rejects mismatched explicit settlement months', async () => {
+    enableFutureWritesForTest();
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const fixture = await createProductFixture(app, admin);
+
+    await request(app).post('/api/month-close/2026-07/lock').set('Authorization', `Bearer ${admin}`).send({}).expect(200);
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        cutoffDate: '2026-07-16',
+        rows: [
+          {
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '滁州润佳',
+            productId: fixture.productId,
+            productName: '接口测试产品',
+            pieceQuantity: 10,
+            boxQuantity: 1
+          }
+        ]
+      })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+      });
+
+    await request(app)
+      .post('/api/channel-quotes')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        channel: 'direct',
+        channelLabel: '直营',
+        shop: '测试客户',
+        salesUnitCode: fixture.salesUnitCode,
+        quotePrice: 120,
+        floorPrice: 99,
+        effectiveFrom: '2026-07-15',
+        settlementMonth: '2026-06',
+        ownerUser: '系统管理员'
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SETTLEMENT_MONTH_MISMATCH');
+      });
+    await request(app)
+      .post('/api/profit-dashboard/expense-ledger')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ expenseDate: '2026-07-15', category: '平台服务费', amount: 1200, settlementMonth: '2026-06', source: '接口测试', owner: '系统管理员' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SETTLEMENT_MONTH_MISMATCH');
+      });
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        cutoffDate: '2026-07-15',
+        settlementMonth: '2026-06',
+        rows: [
+          {
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '滁州润佳',
+            productId: fixture.productId,
+            productName: '接口测试产品',
+            pieceQuantity: 10,
+            boxQuantity: 1
+          }
+        ]
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SETTLEMENT_MONTH_MISMATCH');
+      });
+
+    await request(app)
+      .post('/api/profit-dashboard/expense-ledger')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ expenseDate: '2026-08-03', category: '平台服务费', amount: 1200, source: '接口测试', owner: '系统管理员' })
+      .expect(201)
+      .expect((response) => {
+        expect(response.body.data.settlementMonth).toBe('2026-08');
+      });
   });
 
   it('preserves existing product data during startup while bootstrapping auth data', async () => {

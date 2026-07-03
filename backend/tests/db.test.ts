@@ -18,6 +18,8 @@ const requiredTables = [
   'sales_units',
   'sales_units_optional',
   'sales_unit_components',
+  'warehouses',
+  'inventory_snapshots',
   'channel_quotes',
   'product_catalog_options',
   'quote_history',
@@ -175,7 +177,7 @@ describe('SQLite staging persistence', () => {
     db.close();
   });
 
-  it('only syncs system-admin permissions when the explicit seed permission sync switch is enabled', () => {
+  it('only syncs seeded role permissions when the explicit seed permission sync switch is enabled', () => {
     const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-admin-perms-opt-in-'));
     dirs.push(dir);
     const dbPath = join(dir, 'staging.sqlite');
@@ -190,6 +192,18 @@ describe('SQLite staging persistence', () => {
       .run('system_admin', '系统管理员', '王钧宇', JSON.stringify(['system.view']), JSON.stringify({ id: 'system_admin', label: '系统管理员', code: 'ADMIN', name: '王钧宇', permissions: ['system.view'] }));
     db.database
       .prepare(
+        `INSERT INTO roles (id, label, name, permissions_json, data_json)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(
+        'supply_chain',
+        '供应链经理',
+        '刘晓阳',
+        JSON.stringify(['dashboard.view']),
+        JSON.stringify({ id: 'supply_chain', label: '供应链经理', code: 'SCM', name: '刘晓阳', permissions: ['dashboard.view'] })
+      );
+    db.database
+      .prepare(
         `INSERT INTO app_metadata (key, value)
          VALUES ('staging_seed_initialized', 'true')`
       )
@@ -198,9 +212,12 @@ describe('SQLite staging persistence', () => {
     setEnv('ENABLE_SEED_PERMISSION_SYNC', 'true');
     seedStagingDatabase(db);
 
-    const role = db.database.prepare('SELECT permissions_json FROM roles WHERE id = ?').get('system_admin') as { permissions_json: string };
-    const permissions = JSON.parse(role.permissions_json) as string[];
-    expect(permissions).toEqual(expect.arrayContaining(['user.manage', 'role.manage', 'audit.view', 'platformShop.manage']));
+    const adminRole = db.database.prepare('SELECT permissions_json FROM roles WHERE id = ?').get('system_admin') as { permissions_json: string };
+    const adminPermissions = JSON.parse(adminRole.permissions_json) as string[];
+    expect(adminPermissions).toEqual(expect.arrayContaining(['user.manage', 'role.manage', 'audit.view', 'platformShop.manage']));
+    const supplyChainRole = db.database.prepare('SELECT permissions_json FROM roles WHERE id = ?').get('supply_chain') as { permissions_json: string };
+    const supplyChainPermissions = JSON.parse(supplyChainRole.permissions_json) as string[];
+    expect(supplyChainPermissions).toEqual(expect.arrayContaining(['dashboard.view', 'product.view', 'inventory.view', 'inventory.manage', 'monthClose.view']));
     db.close();
   });
 

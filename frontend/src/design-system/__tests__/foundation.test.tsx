@@ -13,7 +13,8 @@ import {
   VersionTimeline,
   PageHeader,
   InfoTooltip,
-  ConfirmDialog
+  ConfirmDialog,
+  Combobox
 } from '@ds';
 import { resolveStatus } from '@ds/tokens/status-map';
 import { setRuntimePermissions } from '@lib/permission';
@@ -274,6 +275,70 @@ describe('design-system foundation', () => {
 
     render(<DataTable columns={columns} rows={[]} rowKey="id" />);
     expect(screen.getByText('暂无数据')).toBeInTheDocument();
+  });
+
+  it('dedupes combobox options by trimmed name and lets typed users browse the full list', () => {
+    render(
+      <Combobox
+        ariaLabel="共享组合框"
+        onChange={vi.fn()}
+        options={[
+          { value: '标准规格', label: '标准规格 / STD' },
+          { value: ' 标准规格 ', label: '标准规格 / DUP' },
+          { value: '抹茶味盒装', label: '抹茶味盒装 / MATCHA' },
+          { value: '鹰嘴豆奶箱装', label: '鹰嘴豆奶箱装 / MILK' }
+        ]}
+        value="抹茶"
+      />
+    );
+
+    const combobox = screen.getByRole('combobox', { name: '共享组合框' });
+    fireEvent.focus(combobox);
+
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['标准规格', '抹茶味盒装', '鹰嘴豆奶箱装']);
+    expect(screen.queryByText('STD')).not.toBeInTheDocument();
+    expect(screen.queryByText('DUP')).not.toBeInTheDocument();
+  });
+
+  it('keeps duplicate combobox labels when option values are distinct', () => {
+    render(
+      <Combobox
+        ariaLabel="产品选择"
+        onChange={vi.fn()}
+        options={[
+          { value: 'DUP-001', label: '同名产品 / DUP-001' },
+          { value: 'DUP-002', label: '同名产品 / DUP-002' }
+        ]}
+        value=""
+      />
+    );
+
+    fireEvent.focus(screen.getByRole('combobox', { name: '产品选择' }));
+
+    expect(screen.getByRole('option', { name: '同名产品 / DUP-001' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '同名产品 / DUP-002' })).toBeInTheDocument();
+  });
+
+  it('commits combobox options with keyboard navigation', () => {
+    const onChange = vi.fn();
+    render(
+      <Combobox
+        ariaLabel="键盘组合框"
+        onChange={onChange}
+        options={[
+          { value: 'STD', label: '标准规格 / STD' },
+          { value: 'MATCHA', label: '抹茶味盒装 / MATCHA' }
+        ]}
+        value=""
+      />
+    );
+
+    const combobox = screen.getByRole('combobox', { name: '键盘组合框' });
+    fireEvent.focus(combobox);
+    fireEvent.keyDown(combobox, { key: 'ArrowDown' });
+    fireEvent.keyDown(combobox, { key: 'Enter' });
+
+    expect(onChange).toHaveBeenCalledWith('STD');
   });
 
   it('renders frozen DataTable columns as sticky cells', () => {

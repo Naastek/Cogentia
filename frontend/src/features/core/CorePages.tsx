@@ -47,6 +47,7 @@ import {
   type AccountRoleDto
 } from '../../api/services/users';
 import { listPlatformShops, updatePlatformShop, type PlatformShopRecord } from '../../api/services/platformShops';
+import { confirmInventorySnapshot, listInventorySnapshots, listWarehouses, previewInventorySnapshot } from '../../api/services/inventory';
 import {
   createSalesUnit,
   deleteSalesUnit,
@@ -63,6 +64,12 @@ import './CorePages.css';
 
 export type CoreRow = Record<string, string | number | boolean | null>;
 type GoodsDetailTab = 'overview' | 'components' | 'external-codes' | 'packaging' | 'channel-listings' | 'audit-log';
+type GoodsComponentForm = {
+  id: string;
+  productId: string;
+  productInput: string;
+  quantity: string;
+};
 type InitialPasswordCopyState = {
   loginAccount: string;
   initialPassword: string;
@@ -100,8 +107,6 @@ const commissionRuleRows: CoreRow[] = [];
 const correctionBatchRows: CoreRow[] = [];
 const expressCorrectionRows: CoreRow[] = [];
 const fieldMappingRows: CoreRow[] = [];
-const inventoryAlertRows: CoreRow[] = [];
-const inventoryUploadRows: CoreRow[] = [];
 const permissionMatrixRows: CoreRow[] = [];
 const personalPerformanceRows: CoreRow[] = [];
 const platformShopRows: CoreRow[] = [
@@ -122,10 +127,14 @@ const salesImportRows: CoreRow[] = [];
 const salesRecordRows: CoreRow[] = [];
 const settlementRows: CoreRow[] = [];
 const userRows: CoreRow[] = [];
-const warehouseInventoryRows: CoreRow[] = [];
 
 function noop() {
   return undefined;
+}
+
+function todayDateInputValue(date = new Date()) {
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return localDate.toISOString().slice(0, 10);
 }
 
 function queryState() {
@@ -539,7 +548,7 @@ function RolePermissionMatrixTable({
   );
 }
 
-function sortedRows(rows: CoreRow[], sort: SortState) {
+function sortedRows<T extends Record<string, unknown>>(rows: T[], sort: SortState) {
   return [...rows].sort((a, b) => {
     const left = a[sort.field];
     const right = b[sort.field];
@@ -555,16 +564,21 @@ function sortedRows(rows: CoreRow[], sort: SortState) {
   });
 }
 
-function inventoryRowsByProduct(rows: CoreRow[]) {
-  const seen = new Set<string>();
-  return rows.filter((row) => {
-    const key = String(row.productCode ?? row.product ?? row.id);
-    if (seen.has(key)) {
-      return false;
-    }
-    seen.add(key);
-    return true;
-  });
+let goodsComponentIdSequence = 0;
+
+function nextGoodsComponentId() {
+  goodsComponentIdSequence += 1;
+  return `goods-component-${goodsComponentIdSequence}`;
+}
+
+function matchGoodsProduct(products: Array<Pick<ProductListRecord, 'productId' | 'productCode' | 'productName'>>, value: string) {
+  const normalized = value.trim();
+  return products.find(
+    (product) =>
+      product.productName === normalized ||
+      product.productCode.toUpperCase() === normalized.toUpperCase() ||
+      product.productId === normalized
+  );
 }
 
 function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
@@ -734,6 +748,7 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
     salesUnitId: '',
     name: '',
     componentsSummary: '',
+    components: [] as GoodsComponentForm[],
     productCode: '',
     externalCodes: '',
     owner: '',
@@ -795,6 +810,49 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
     }
     return productOptions.find((product) => normalizeProductCodeInput(product.productCode) === normalizedProductCode);
   }
+  function componentRowsFromSku(row?: ProductTableRow) {
+    const components = Array.isArray(row?.components) ? row.components : [];
+    if (components.length > 0) {
+      return components.map((component) => {
+        const record = component && typeof component === 'object' ? (component as Record<string, unknown>) : {};
+        const productId = String(record.productId ?? '');
+        const product = productOptions.find((option) => option.productId === productId);
+        return {
+          id: nextGoodsComponentId(),
+          productId,
+          productInput: product?.productName ?? String(record.productName ?? ''),
+          quantity: String(record.quantity ?? '1')
+        };
+      });
+    }
+    const product = productForSkuForm(String(row?.productCode ?? ''));
+    return product
+      ? [
+          {
+            id: nextGoodsComponentId(),
+            productId: product.productId,
+            productInput: product.productName,
+            quantity: '1'
+          }
+        ]
+      : [];
+  }
+  function componentRowsInput(components: GoodsComponentForm[]) {
+    return components
+      .map((component) => {
+        const product = productOptions.find((option) => option.productId === component.productId) ?? matchGoodsProduct(productOptions, component.productInput);
+        return product ? { productId: product.productId, quantity: Number(component.quantity) } : null;
+      })
+      .filter((component): component is { productId: string; quantity: number } => Boolean(component));
+  }
+  function invalidComponentRow(components: GoodsComponentForm[]) {
+    return components.find((component) => {
+      if (!component.productInput.trim()) {
+        return false;
+      }
+      return !(productOptions.find((option) => option.productId === component.productId) ?? matchGoodsProduct(productOptions, component.productInput));
+    });
+  }
   const skuColumns: Column<CoreRow>[] = [
     { key: 'salesUnitId', sortable: true, title: 'SKU', width: 132 },
     { key: 'name', sortable: true, title: 'SKU 名称', width: 220 },
@@ -802,8 +860,8 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
     { key: 'owner', sortable: true, title: '负责人', width: 180 },
     { key: 'componentsSummary', title: '组成', width: 220 },
     { key: 'externalCodes', title: '平台编码', width: 260 },
-    { key: 'listingStatus', sortable: true, title: '渠道发布', type: 'status', width: 112 },
-    statusColumn,
+    { key: 'listingStatus', sortable: true, title: '渠道发布状态', type: 'status', width: 132 },
+    { key: 'status', sortable: true, title: '资料状态', type: 'status', width: 100 },
     {
       key: 'action',
       title: '操作',
@@ -846,6 +904,7 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
       salesUnitId: '',
       name: '',
       componentsSummary: '',
+      components: [],
       productCode: '',
       externalCodes: '',
       owner: '',
@@ -877,6 +936,7 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
       salesUnitId: String(targetSku.salesUnitId ?? ''),
       name: String(targetSku.name ?? ''),
       componentsSummary: String(targetSku.componentsSummary ?? ''),
+      components: componentRowsFromSku(targetSku as ProductTableRow),
       productCode: String(targetSku.productCode ?? ''),
       externalCodes: String(targetSku.externalCodes ?? ''),
       owner: String(targetSku.owner ?? ''),
@@ -889,18 +949,23 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
   }
 
   async function saveSkuDrawer() {
-    const normalizedProductCode = normalizeProductCodeInput(skuForm.productCode);
-    const product = productForSkuForm(skuForm.productCode);
-    if (normalizedProductCode && !product) {
-      setSkuMessage(`产品编码 ${normalizedProductCode} 不存在，请检查或留空表示不关联产品`);
+    if (!skuForm.name.trim()) {
+      setSkuMessage('商品名称为必填项。');
       return;
     }
+    const invalidComponent = invalidComponentRow(skuForm.components);
+    if (invalidComponent) {
+      setSkuMessage(`产品编码/名称 ${normalizeProductCodeInput(invalidComponent.productInput)} 不存在，请检查或留空表示不关联产品`);
+      return;
+    }
+    const components = componentRowsInput(skuForm.components);
+    const primaryProduct = components[0] ? productOptions.find((product) => product.productId === components[0].productId) : undefined;
     const input = {
       salesUnitCode: skuForm.salesUnitId,
       name: skuForm.name,
-      productId: product?.productId ?? '',
-      productCode: product?.productCode ?? '',
-      componentsSummary: skuForm.componentsSummary,
+      productId: primaryProduct?.productId ?? '',
+      productCode: primaryProduct?.productCode ?? '',
+      components,
       externalCodes: skuForm.externalCodes,
       owner: skuForm.owner,
       listingStatus: skuForm.listingStatus,
@@ -911,8 +976,8 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
         const response = await createSalesUnit(input);
         const nextSku = salesUnitApiRowToCoreRow({
           ...response.data,
-          productCode: product?.productCode ?? String(response.data.productCode ?? ''),
-          productName: product?.productName ?? String(response.data.productName ?? ''),
+          productCode: primaryProduct?.productCode ?? String(response.data.productCode ?? ''),
+          productName: primaryProduct?.productName ?? String(response.data.productName ?? ''),
           externalCodes: skuForm.externalCodes,
           listingStatus: skuForm.listingStatus
         });
@@ -933,8 +998,8 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
         const response = await updateSalesUnit(backendSalesUnitId, input);
         const updatedSku = salesUnitApiRowToCoreRow({
           ...response.data,
-          productCode: product?.productCode ?? String(response.data.productCode ?? ''),
-          productName: product?.productName ?? String(response.data.productName ?? ''),
+          productCode: primaryProduct?.productCode ?? String(response.data.productCode ?? ''),
+          productName: primaryProduct?.productName ?? String(response.data.productName ?? ''),
           externalCodes: skuForm.externalCodes,
           listingStatus: skuForm.listingStatus
         });
@@ -996,7 +1061,7 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
           filters={[
             {
               key: 'listingStatus',
-              label: '渠道发布',
+              label: '渠道发布状态',
               options: [
                 { label: '已上架', value: '已上架' },
                 { label: '暂停销售', value: '暂停销售' }
@@ -1135,18 +1200,66 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
             <span>商品名称</span>
             <input className="ds-input" value={skuForm.name} onChange={(event) => setSkuForm((form) => ({ ...form, name: event.target.value }))} />
           </label>
-          <label className="core-page__write-field">
-            <span>关联产品（可选）</span>
-            <Combobox
-              options={productOptions.map((product) => ({ label: product.productName ? `${product.productCode} / ${product.productName}` : product.productCode, value: product.productCode }))}
-              value={skuForm.productCode}
-              onChange={(value) => setSkuForm((form) => ({ ...form, productCode: value }))}
-            />
-          </label>
-          <label className="core-page__write-field">
-            <span>组成</span>
-            <input className="ds-input" value={skuForm.componentsSummary} onChange={(event) => setSkuForm((form) => ({ ...form, componentsSummary: event.target.value }))} />
-          </label>
+          <div className="core-page__write-field core-page__write-field--wide">
+            <span>组合明细</span>
+            <div className="core-page__component-list">
+              {skuForm.components.map((component) => (
+                <div className="core-page__component-row" key={component.id}>
+                  <label className="core-page__write-field">
+                    <span>组合产品</span>
+                    <Combobox
+                      ariaLabel="组合产品"
+                      options={productOptions.map((product) => ({ label: `${product.productName} / ${product.productCode}`, value: product.productCode }))}
+                      value={component.productInput}
+                      onChange={(value) => {
+                        const product = matchGoodsProduct(productOptions, value);
+                        setSkuForm((form) => ({
+                          ...form,
+                          components: form.components.map((item) => (item.id === component.id ? { ...item, productInput: value, productId: product?.productId ?? '' } : item))
+                        }));
+                      }}
+                    />
+                  </label>
+                  <label className="core-page__write-field">
+                    <span>件数</span>
+                    <input
+                      aria-label="件数"
+                      className="ds-input"
+                      inputMode="numeric"
+                      min="1"
+                      onChange={(event) =>
+                        setSkuForm((form) => ({
+                          ...form,
+                          components: form.components.map((item) => (item.id === component.id ? { ...item, quantity: event.target.value } : item))
+                        }))
+                      }
+                      type="number"
+                      value={component.quantity}
+                    />
+                  </label>
+                  <button
+                    className="ds-button ds-button--secondary"
+                    onClick={() => setSkuForm((form) => ({ ...form, components: form.components.filter((item) => item.id !== component.id) }))}
+                    type="button"
+                  >
+                    移除
+                  </button>
+                </div>
+              ))}
+              <button
+                className="ds-button ds-button--secondary"
+                onClick={() =>
+                  setSkuForm((form) => ({
+                    ...form,
+                    components: [...form.components, { id: nextGoodsComponentId(), productId: '', productInput: '', quantity: '1' }]
+                  }))
+                }
+                type="button"
+              >
+                添加组合产品
+              </button>
+            </div>
+          </div>
           <label className="core-page__write-field">
             <span>平台编码</span>
             <input className="ds-input" value={skuForm.externalCodes} onChange={(event) => setSkuForm((form) => ({ ...form, externalCodes: event.target.value }))} />
@@ -1156,14 +1269,14 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
             <input className="ds-input" value={skuForm.owner} onChange={(event) => setSkuForm((form) => ({ ...form, owner: event.target.value }))} />
           </label>
           <label className="core-page__write-field">
-            <span>渠道发布</span>
+            <span>渠道发布状态</span>
             <select className="ds-select" value={skuForm.listingStatus} onChange={(event) => setSkuForm((form) => ({ ...form, listingStatus: event.target.value }))}>
               <option value="已上架">已上架</option>
               <option value="暂停销售">暂停销售</option>
             </select>
           </label>
           <label className="core-page__write-field">
-            <span>状态</span>
+            <span>资料状态</span>
             <select className="ds-select" value={skuForm.status} onChange={(event) => setSkuForm((form) => ({ ...form, status: event.target.value }))}>
               <option value="启用">启用</option>
               <option value="停用">停用</option>
@@ -1809,151 +1922,282 @@ export function SalesImportPage({
 }
 
 export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) {
+  const canManageInventory = usePermission('inventory.manage');
   const [filters, setFilters] = useState<Record<string, unknown>>({});
-  const [sort, setSort] = useState<SortState>({ field: 'available', direction: 'asc' });
-  const [uploadFilters, setUploadFilters] = useState<Record<string, unknown>>({});
-  const [uploadSort, setUploadSort] = useState<SortState>({ field: 'uploadedAt', direction: 'desc' });
-  const [alertFilters, setAlertFilters] = useState<Record<string, unknown>>({});
-  const [alertSort, setAlertSort] = useState<SortState>({ field: 'days', direction: 'asc' });
-  const [inventoryRowsState, setInventoryRowsState] = useState<CoreRow[]>(warehouseInventoryRows);
-  const [uploadRowsState, setUploadRowsState] = useState<CoreRow[]>(inventoryUploadRows);
+  const [sort, setSort] = useState<SortState>({ field: 'productCode', direction: 'asc' });
+  const [previewSort, setPreviewSort] = useState<SortState>({ field: 'productName', direction: 'asc' });
+  const [warehouses, setWarehouses] = useState<ProductTableRow[]>([]);
+  const [productRows, setProductRows] = useState<ProductListRecord[]>([]);
+  const [warehouseId, setWarehouseId] = useState('all');
+  const [cutoffDate, setCutoffDate] = useState(() => todayDateInputValue());
+  const [snapshotRows, setSnapshotRows] = useState<ProductTableRow[]>([]);
+  const [previewRows, setPreviewRows] = useState<ProductTableRow[]>([]);
+  const [pasteText, setPasteText] = useState('');
   const [inventoryMessage, setInventoryMessage] = useState<string | null>(null);
-  const inventoryPreviewRows: CoreRow[] = [
-    { id: 'INV-PREVIEW-001', warehouse: '上海主仓', productCode: 'BR-RTD-CP-BOX-001', product: '鹰嘴豆奶', onHand: 6520, available: 6280, safetyStock: 900, updatedAt: '本次上传', updatedBy: '刘晓阳', status: '启用' },
-    { id: 'INV-PREVIEW-002', warehouse: '杭州直播仓', productCode: 'BR-NUT-SPREAD-JAR-001', product: '100% 花生酱', onHand: 1120, available: 980, safetyStock: 1160, updatedAt: '本次上传', updatedBy: '刘晓阳', status: '库存预警' }
-  ];
-  const updatedWarehouses = new Set(uploadRowsState.map((row) => String(row.warehouse)));
-  const updatedProducts = uploadRowsState.reduce((sum, row) => sum + Number(row.products ?? 0), 0);
-  const warningProducts = inventoryRowsByProduct(inventoryRowsState).filter((row) => row.status === '库存预警');
-  const latestUpload = uploadRowsState
-    .map((row) => String(row.uploadedAt ?? ''))
-    .sort()
-    .at(-1);
+  const selectedWarehouseName = warehouseId === 'all' ? '全部仓库' : String(warehouses.find((warehouse) => warehouse.id === warehouseId)?.name ?? warehouseId);
   const inventoryRows = sortedRows(
-    inventoryRowsState.filter((row) => {
+    snapshotRows.filter((row) => {
       const keyword = String(filters.keyword ?? '').trim();
-      const warehouse = String(filters.warehouse ?? '');
       const status = String(filters.status ?? '');
+      const warehouseName = String(filters.warehouseName ?? '');
       return (
-        (!keyword || String(row.product).includes(keyword) || String(row.productCode).includes(keyword)) &&
-        (!warehouse || row.warehouse === warehouse) &&
-        (!status || row.status === status)
+        (!keyword || String(row.productName).includes(keyword) || String(row.productCode).includes(keyword)) &&
+        (!status || row.status === status) &&
+        (!warehouseName || row.warehouseName === warehouseName)
       );
     }),
     sort
   );
-  const visibleUploadRows = sortedRows(
-    uploadRowsState.filter((row) => {
-      const keyword = String(uploadFilters.keyword ?? '').trim();
-      const warehouse = String(uploadFilters.warehouse ?? '');
-      const status = String(uploadFilters.status ?? '');
-      return (
-        (!keyword || String(row.fileName).includes(keyword) || String(row.uploadedBy).includes(keyword)) &&
-        (!warehouse || row.warehouse === warehouse) &&
-        (!status || row.status === status)
-      );
-    }),
-    uploadSort
-  );
-  const visibleAlertRows = sortedRows(
-    inventoryAlertRows.filter((row) => {
-      const keyword = String(alertFilters.keyword ?? '').trim();
-      const warehouse = String(alertFilters.warehouse ?? '');
-      const alertType = String(alertFilters.alertType ?? '');
-      return (
-        (!keyword || String(row.product).includes(keyword) || String(row.warehouse).includes(keyword)) &&
-        (!warehouse || row.warehouse === warehouse) &&
-        (!alertType || row.alertType === alertType)
-      );
-    }),
-    alertSort
-  );
+  const visiblePreviewRows = sortedRows(previewRows, previewSort);
+  const totalPieces = snapshotRows.reduce((sum, row) => sum + Number(row.pieceQuantity ?? 0), 0);
+  const totalBoxes = snapshotRows.reduce((sum, row) => sum + Number(row.boxQuantity ?? 0), 0);
+  const valueRows = snapshotRows.filter((row) => typeof row.remainingValue === 'number');
+  const totalValue = valueRows.reduce((sum, row) => sum + Number(row.remainingValue ?? 0), 0);
+  const productCount = new Set(snapshotRows.map((row) => String(row.productId ?? '')).filter(Boolean)).size;
+  const warehouseOptions = [
+    { label: '全部仓库', value: 'all' },
+    ...warehouses.map((warehouse) => ({ label: String(warehouse.name ?? warehouse.id), value: String(warehouse.id) }))
+  ];
+  const inventoryProductOptions = productRows
+    .filter((product) => product.status !== '归档')
+    .map((product) => ({ productId: product.productId, productCode: normalizeProductCodeInput(product.productCode), productName: product.productName }));
+  const inventoryComboboxOptions = inventoryProductOptions.map((product) => ({
+    label: `${product.productCode} ${product.productName}`,
+    value: product.productCode
+  }));
 
-  function uploadInventoryExcel() {
-    setInventoryRowsState((rows) => {
-      const nextRows = rows.map((row) => {
-        const previewRow = inventoryPreviewRows.find((preview) => preview.productCode === row.productCode && preview.warehouse === row.warehouse);
-        return previewRow ? { ...row, ...previewRow, id: row.id } : row;
+  const reloadInventory = useCallback(async () => {
+    const response = await listInventorySnapshots({ cutoffDate, warehouseId: warehouseId === 'all' ? undefined : warehouseId });
+    setSnapshotRows(response.data);
+  }, [cutoffDate, warehouseId]);
+
+  useEffect(() => {
+    void listWarehouses()
+      .then((response) => setWarehouses(response.data))
+      .catch(() => setInventoryMessage('仓库主数据加载失败，请检查权限。'));
+  }, []);
+
+  useEffect(() => {
+    if (!canManageInventory) {
+      setProductRows([]);
+      return;
+    }
+    void listProducts()
+      .then((response) => setProductRows(response.data))
+      .catch(() => setInventoryMessage('产品主数据加载失败，未匹配库存行暂不能手工指定产品。'));
+  }, [canManageInventory]);
+
+  useEffect(() => {
+    void reloadInventory().catch(() => setInventoryMessage('库存快照加载失败，请检查权限或日期格式。'));
+  }, [reloadInventory]);
+
+  function parsedPasteRows() {
+    return pasteText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .filter((line) => !line.includes('货物名称') && !line.includes('合计'))
+      .map((line) => {
+        const cells = line.split(/\t|,/).map((cell) => cell.trim());
+        const offset = cells.length >= 8 ? 1 : 0;
+        return {
+          warehouseName: cells[offset] || selectedWarehouseName,
+          productName: cells[offset + 1] ?? '',
+          unitsPerBox: cells[offset + 2] || undefined,
+          pieceQuantity: cells[offset + 3] ?? '',
+          boxQuantity: cells[offset + 4] ?? '',
+          expiryDate: cells[offset + 5] ?? '',
+          remark: cells[offset + 6] ?? ''
+        };
       });
-      const missingRows = inventoryPreviewRows.filter((preview) => !rows.some((row) => row.productCode === preview.productCode && row.warehouse === preview.warehouse));
-      return [...missingRows, ...nextRows];
-    });
-    setUploadRowsState((rows) => [
-      {
-        id: 'INV-UP-CURRENT',
-        fileName: '本次库存上传-20260618.xlsx',
-        warehouse: '多仓',
-        products: inventoryPreviewRows.length,
-        uploadedBy: '刘晓阳',
-        uploadedAt: '本次上传',
-        status: '校验通过'
-      },
-      ...rows.filter((row) => row.id !== 'INV-UP-CURRENT')
-    ]);
-    setInventoryMessage(`库存 Excel 已上传：${inventoryPreviewRows.length} 个产品库存已更新。`);
+  }
+
+  async function previewInventoryRows() {
+    if (!canManageInventory) {
+      setInventoryMessage('当前账号没有库存写入权限。');
+      return;
+    }
+    const rows = parsedPasteRows();
+    if (rows.length === 0) {
+      setInventoryMessage('请先粘贴库存表格行。');
+      return;
+    }
+    try {
+      const response = await previewInventorySnapshot({ cutoffDate, rows });
+      setPreviewRows(
+        Array.isArray(response.data.rows)
+          ? (response.data.rows as ProductTableRow[]).map((row, index) => ({
+              ...row,
+              previewRowId: `${String(row.warehouseId ?? row.warehouseName ?? 'warehouse')}::${String(row.reportProductName ?? row.productName ?? 'product')}::${index}`,
+              inventoryProductInput: String(row.productCode ?? row.productId ?? ''),
+              skip: false
+            }))
+          : []
+      );
+      setInventoryMessage(`已生成 ${Array.isArray(response.data.rows) ? response.data.rows.length : 0} 行预览；未匹配产品需补充后再确认。`);
+    } catch (error) {
+      setPreviewRows([]);
+      setInventoryMessage(error instanceof Error ? `库存预览失败：${error.message}` : '库存预览失败，请检查库存表格和权限。');
+    }
+  }
+
+  function productForInventoryInput(value: string) {
+    const normalized = normalizeProductCodeInput(value);
+    return inventoryProductOptions.find(
+      (product) => product.productId === value || normalizeProductCodeInput(product.productCode) === normalized || product.productName === value.trim()
+    );
+  }
+
+  function updatePreviewProduct(rowId: string, value: string) {
+    const product = productForInventoryInput(value);
+    setPreviewRows((currentRows) =>
+      currentRows.map((row) => {
+        if (String(row.previewRowId) !== rowId) {
+          return row;
+        }
+        return product
+          ? {
+              ...row,
+              inventoryProductInput: product.productCode,
+              productId: product.productId,
+              productCode: product.productCode,
+              productName: product.productName,
+              matchStatus: row.matchStatus === 'unmatched' ? 'manual' : row.matchStatus,
+              skip: false
+            }
+          : {
+              ...row,
+              inventoryProductInput: value,
+              productId: '',
+              productCode: '',
+              productName: String(row.reportProductName ?? row.productName ?? ''),
+              matchStatus: 'unmatched',
+              skip: false
+            };
+      })
+    );
+  }
+
+  function togglePreviewSkip(rowId: string, skip: boolean) {
+    setPreviewRows((currentRows) =>
+      currentRows.map((row) =>
+        String(row.previewRowId) === rowId
+          ? {
+              ...row,
+              skip,
+              matchStatus: skip ? 'skipped' : row.productId ? (row.matchStatus === 'skipped' ? 'manual' : row.matchStatus) : 'unmatched'
+            }
+          : row
+      )
+    );
+  }
+
+  function unresolvedPreviewRows() {
+    return previewRows.filter((row) => row.skip !== true && row.skip !== 'true' && !String(row.productId ?? '').trim());
+  }
+
+  function updateCutoffDate(value: string) {
+    setCutoffDate(value);
+    if (previewRows.length > 0) {
+      setPreviewRows([]);
+      setInventoryMessage('截止日期已变更，请重新生成预览。');
+    }
+  }
+
+  async function confirmPreviewRows() {
+    if (!canManageInventory) {
+      setInventoryMessage('当前账号没有库存写入权限。');
+      return;
+    }
+    if (previewRows.length === 0) {
+      setInventoryMessage('请先生成预览。');
+      return;
+    }
+    const unresolvedRows = unresolvedPreviewRows();
+    if (unresolvedRows.length > 0) {
+      setInventoryMessage(`还有 ${unresolvedRows.length} 行未处理，请为未匹配行选择产品或标记跳过。`);
+      return;
+    }
+    try {
+      await confirmInventorySnapshot({ cutoffDate, rows: previewRows });
+      await reloadInventory();
+      setPreviewRows([]);
+      setInventoryMessage(`${cutoffDate} 库存快照已确认；同仓同日数据已按本次预览整体校正。`);
+    } catch (error) {
+      setInventoryMessage(error instanceof Error ? `库存写入失败：${error.message}` : '库存写入失败，请检查预览行和权限。');
+    }
   }
 
   return (
-    <PageFrame description="先看整体库存状态，再进入库存更新表维护每日库存。" route={route}>
+    <PageFrame description="按产品维度查看每日库存快照，并按仓库校正覆盖。" route={route}>
       <Section title="库存状态总览">
         <div className="core-page__import-summary">
           <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">已更新仓库</span>
-            <strong>{updatedWarehouses.size}</strong>
-            <span className="ds-value ds-value--muted">{Array.from(updatedWarehouses).join('、')}</span>
+            <span className="ds-value ds-value--muted">当前仓库</span>
+            <strong>{selectedWarehouseName}</strong>
+            <span className="ds-value ds-value--muted">{cutoffDate}</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">覆盖产品</span>
-            <strong>{updatedProducts}</strong>
-            <span className="ds-value ds-value--muted">来自每日库存 Excel 上传记录。</span>
+            <strong>{productCount}</strong>
+            <span className="ds-value ds-value--muted">产品编码与产品中心一致。</span>
           </div>
           <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">库存预警产品</span>
-            <strong>{warningProducts.length}</strong>
-            <span className="ds-value ds-value--muted">{warningProducts.map((row) => String(row.product)).join('、') || '暂无'}</span>
+            <span className="ds-value ds-value--muted">散件 / 箱数</span>
+            <strong>{totalPieces}</strong>
+            <span className="ds-value ds-value--muted">{totalBoxes} 箱/盒</span>
           </div>
           <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">最近更新时间</span>
-            <strong>{latestUpload ? latestUpload.slice(11) : '—'}</strong>
-            <span className="ds-value ds-value--muted">{latestUpload || '暂无上传记录'}</span>
+            <span className="ds-value ds-value--muted">剩余货值</span>
+            <strong>{valueRows.length > 0 ? `¥${totalValue.toFixed(2)}` : '无权限'}</strong>
+            <span className="ds-value ds-value--muted">按当前成本版本估算。</span>
           </div>
         </div>
       </Section>
       <Section
         action={
           <div className="core-page__inline">
-            <span className="ds-value ds-value--muted">模板字段：产品编码、仓库、剩余数量、可用数量</span>
-            <button className="ds-button ds-button--primary" onClick={uploadInventoryExcel} type="button">
-              上传库存 Excel
-            </button>
+            <label className="core-page__inline-control">
+              <span className="ds-value ds-value--muted">截止日期</span>
+              <input className="ds-input" value={cutoffDate} onChange={(event) => updateCutoffDate(event.target.value)} />
+            </label>
+            <label className="core-page__inline-control">
+              <span className="ds-value ds-value--muted">仓库</span>
+              <select className="ds-select" value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}>
+                {warehouseOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
             {inventoryMessage ? <span className="ds-value ds-value--muted">{inventoryMessage}</span> : null}
           </div>
         }
-        title="库存更新"
+        title="库存"
       >
         <DataTable
           columns={[
             { key: 'productCode', sortable: true, title: '产品编码' },
-            { key: 'product', sortable: true, title: '产品' },
-            { key: 'warehouse', sortable: true, title: '仓库' },
-            { key: 'onHand', sortable: true, title: '剩余数量', type: 'quantity' },
-            { key: 'available', sortable: true, title: '可用数量', type: 'quantity' },
-            { key: 'safetyStock', sortable: true, title: '安全库存', type: 'quantity' },
-            { key: 'updatedAt', sortable: true, title: '更新时间' },
-            { key: 'updatedBy', title: '更新人' },
-            statusColumn
+            { key: 'productName', sortable: true, title: '产品' },
+            { key: 'warehouseName', sortable: true, title: '仓库' },
+            { key: 'pieceQuantity', sortable: true, title: '散件数', type: 'quantity' },
+            { key: 'boxQuantity', sortable: true, title: '箱数', type: 'quantity' },
+            { key: 'unitsPerBox', sortable: true, title: '箱规', type: 'quantity' },
+            { key: 'expiryDate', sortable: true, title: '有效期' },
+            { key: 'productionDate', sortable: true, title: '生产日期' },
+            { key: 'remainingValue', sensitive: snapshotRows.some((row) => !('remainingValue' in row)), sortable: true, title: '剩余货值', type: 'money' },
+            { key: 'remark', title: '备注' },
+            { key: 'status', sortable: true, title: '状态', type: 'status' }
           ]}
           density="compact"
           emptyState={{ title: '暂无库存记录', description: '当前筛选没有命中产品库存。' }}
           filters={[
             {
-              key: 'warehouse',
+              key: 'warehouseName',
               label: '仓库',
               type: 'select',
-              options: [
-                { label: '上海主仓', value: '上海主仓' },
-                { label: '广州前置仓', value: '广州前置仓' }
-              ]
+              options: warehouseOptions.filter((option) => option.value !== 'all').map((option) => ({ label: option.label, value: option.label }))
             },
             {
               key: 'status',
@@ -1971,97 +2215,83 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           onSortChange={setSort}
           quickSearch
           rowKey="id"
-          rowStatus={statusFor}
+          rowStatus={(row) => (String(row.status ?? '') === '库存预警' ? 'warning' : 'active')}
           rows={inventoryRows}
           sort={sort}
           toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'inventory_products', permission: 'export.excel' } }}
         />
       </Section>
-      <Section title="每日库存上传记录">
-        <DataTable
-          columns={[
-            { key: 'fileName', sortable: true, title: '文件' },
-            { key: 'warehouse', sortable: true, title: '仓库' },
-            { key: 'products', sortable: true, title: '产品数', type: 'quantity' },
-            { key: 'uploadedBy', sortable: true, title: '上传人' },
-            { key: 'uploadedAt', sortable: true, title: '上传时间' },
-            statusColumn
-          ]}
-          density="compact"
-          emptyState={{ title: '暂无上传记录', description: '当前筛选没有命中库存上传记录。' }}
-          filters={[
-            {
-              key: 'warehouse',
-              label: '仓库',
-              type: 'select',
-              options: [
-                { label: '上海主仓', value: '上海主仓' },
-                { label: '广州前置仓', value: '广州前置仓' },
-                { label: '多仓', value: '多仓' }
-              ]
-            },
-            {
-              key: 'status',
-              label: '状态',
-              type: 'select',
-              options: [
-                { label: '校验通过', value: '校验通过' },
-                { label: '待复核', value: '待复核' }
-              ]
-            }
-          ]}
-          filterValue={uploadFilters}
-          manualFiltering
-          onFilterChange={setUploadFilters}
-          onSortChange={setUploadSort}
-          quickSearch
-          rowKey="id"
-          rowStatus={statusFor}
-          rows={visibleUploadRows}
-          sort={uploadSort}
-          toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'inventory_uploads', permission: 'export.excel' } }}
+      <Section
+        action={
+          <div className="core-page__inline">
+            <button className="ds-button ds-button--secondary" disabled={!canManageInventory} onClick={() => void previewInventoryRows()} type="button">
+              生成预览
+            </button>
+            <button className="ds-button ds-button--primary" disabled={!canManageInventory} onClick={() => void confirmPreviewRows()} type="button">
+              确认写入
+            </button>
+          </div>
+        }
+        title="每日库存粘贴导入"
+      >
+        <textarea
+          className="ds-input"
+          onChange={(event) => setPasteText(event.target.value)}
+          placeholder="粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注"
+          rows={5}
+          value={pasteText}
         />
-      </Section>
-      <Section title="库存预警">
         <DataTable
           columns={[
-            { key: 'product', sortable: true, title: '产品' },
-            { key: 'warehouse', sortable: true, title: '仓库' },
-            { key: 'alertType', sortable: true, title: '预警' },
-            { key: 'days', sortable: true, title: '可售天数', type: 'quantity' },
-            statusColumn
+            { key: 'warehouseName', sortable: true, title: '仓库' },
+            { key: 'reportProductName', sortable: true, title: '报表品名' },
+            { key: 'productCode', sortable: true, title: '匹配产品编码' },
+            { key: 'productName', sortable: true, title: '匹配产品' },
+            {
+              key: 'inventoryProductInput',
+              title: '手工处理',
+              render: (row) => {
+                if (row.matchStatus !== 'unmatched' && row.matchStatus !== 'manual' && row.matchStatus !== 'skipped') {
+                  return <span className="ds-value ds-value--muted">自动匹配</span>;
+                }
+                const rowId = String(row.previewRowId);
+                const reportProductName = String(row.reportProductName ?? row.productName ?? '库存行');
+                return (
+                  <div className="core-page__row-actions">
+                    <Combobox
+                      ariaLabel={`${reportProductName}匹配产品`}
+                      disabled={row.skip === true}
+                      onChange={(value) => updatePreviewProduct(rowId, value)}
+                      options={inventoryComboboxOptions}
+                      placeholder="选择产品"
+                      value={String(row.inventoryProductInput ?? row.productId ?? '')}
+                    />
+                    <label className="core-page__inline-control">
+                      <input
+                        aria-label={`跳过 ${reportProductName}`}
+                        checked={row.skip === true || row.skip === 'true'}
+                        onChange={(event) => togglePreviewSkip(rowId, event.target.checked)}
+                        type="checkbox"
+                      />
+                      <span>跳过</span>
+                    </label>
+                  </div>
+                );
+              }
+            },
+            { key: 'pieceQuantity', sortable: true, title: '散件数', type: 'quantity' },
+            { key: 'boxQuantity', sortable: true, title: '箱数', type: 'quantity' },
+            { key: 'unitsPerBox', sortable: true, title: '箱规', type: 'quantity' },
+            { key: 'expiryDate', sortable: true, title: '有效期' },
+            { key: 'matchStatus', sortable: true, title: '匹配状态', type: 'status' }
           ]}
           density="compact"
-          emptyState={{ title: '暂无库存预警', description: '当前筛选没有命中库存预警。' }}
-          filters={[
-            {
-              key: 'warehouse',
-              label: '仓库',
-              type: 'select',
-              options: [
-                { label: '上海主仓', value: '上海主仓' },
-                { label: '广州前置仓', value: '广州前置仓' }
-              ]
-            },
-            {
-              key: 'alertType',
-              label: '预警类型',
-              type: 'select',
-              options: [
-                { label: '低于安全库存', value: '低于安全库存' },
-                { label: '补货观察', value: '补货观察' }
-              ]
-            }
-          ]}
-          filterValue={alertFilters}
-          manualFiltering
-          onFilterChange={setAlertFilters}
-          onSortChange={setAlertSort}
-          quickSearch
-          rowKey="id"
-          rowStatus={statusFor}
-          rows={visibleAlertRows}
-          sort={alertSort}
+          emptyState={{ title: '暂无预览', description: '粘贴库存表格行后生成预览。' }}
+          onSortChange={setPreviewSort}
+          rowKey="previewRowId"
+          rowStatus={(row) => (row.skip === true ? 'disabled' : row.matchStatus === 'unmatched' ? 'warning' : 'active')}
+          rows={visiblePreviewRows}
+          sort={previewSort}
           toolbar={{ densityToggle: true }}
         />
       </Section>

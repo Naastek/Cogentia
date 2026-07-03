@@ -1,4 +1,4 @@
-import { Fragment, type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Calculator, Check, FileDown, FileUp, Lock, Pin, PinOff, Plus, Settings, Unlock } from 'lucide-react';
 import readExcelFile from 'read-excel-file/browser';
@@ -731,10 +731,6 @@ function lifecycleStageOptions(catalog: ProductCatalogDictionaries, currentValue
   });
 }
 
-function defaultLifecycleStage(catalog: ProductCatalogDictionaries) {
-  return lifecycleStageOptions(catalog)[0]?.name ?? '准备上市';
-}
-
 function catalogCodeKey(value: unknown) {
   return String(value ?? '').trim().toUpperCase();
 }
@@ -771,11 +767,11 @@ function catalogOptionsWithSavedOption(catalog: ProductCatalogDictionaries, kind
 }
 
 function skuOwnerOptions(catalog: ProductCatalogDictionaries) {
-  return catalog.owners;
+  return (catalog.salesUnitOwners ?? []).length > 0 ? (catalog.salesUnitOwners ?? []) : (catalog.owners ?? []);
 }
 
 function catalogComboboxOptions(options: ProductCatalogOption[]) {
-  return options.map((option) => ({ label: option.code ? `${option.name} / ${option.code}` : option.name, value: option.name }));
+  return options.map((option) => ({ value: option.name }));
 }
 
 function productCodeApiErrorMessage(error: unknown) {
@@ -785,6 +781,7 @@ function productCodeApiErrorMessage(error: unknown) {
 
   const fallbackMessages: Record<string, string> = {
     PRODUCT_CODE_REQUIRED: '产品编码为必填项。',
+    PRODUCT_NAME_REQUIRED: '产品名称为必填项。',
     INVALID_PRODUCT_CODE: '产品编码只能包含大写字母、数字和连字符，且不能以连字符开头或结尾。',
     DUPLICATE_PRODUCT_CODE: '产品编码已存在，请更换后再保存。'
   };
@@ -814,10 +811,18 @@ type ProductWriteProfileForm = ProductProfileForm & Pick<ProductRecord, 'status'
 type InlineSkuForm = {
   name: string;
   componentsSummary: string;
+  components: SalesUnitComponentForm[];
   externalCodes: string;
   owner: string;
   listingStatus: string;
   status: string;
+};
+
+type SalesUnitComponentForm = {
+  id: string;
+  productId: string;
+  productInput: string;
+  quantity: string;
 };
 
 type ProductEditSection = 'profile' | 'cost' | 'price' | 'margin';
@@ -864,17 +869,176 @@ function productProfileFormHasChanges(form: ProductProfileForm, baseline: Produc
 }
 
 function newProductFormFromCatalog(catalog: ProductCatalogDictionaries): NewProductForm {
+  void catalog;
   return {
     productCode: '',
     productName: '',
-    brandName: catalog.brands[0]?.name ?? '',
-    category: catalog.categories[0]?.name ?? '',
-    productCodeSegment: catalog.productCodeSegments[0]?.name ?? '',
-    specification: catalog.specifications[0]?.name ?? '',
-    productOwner: defaultProductOwnerLabel(catalog),
-    lifecycleStage: defaultLifecycleStage(catalog),
+    brandName: '',
+    category: '',
+    productCodeSegment: '',
+    specification: '',
+    productOwner: '',
+    lifecycleStage: '',
     productNote: ''
   };
+}
+
+let salesUnitComponentIdSequence = 0;
+
+function nextSalesUnitComponentId() {
+  salesUnitComponentIdSequence += 1;
+  return `component-${salesUnitComponentIdSequence}`;
+}
+
+type SalesUnitProductOption = Pick<ProductListRecord, 'productId' | 'productCode' | 'productName'>;
+
+function productComboboxOptions(products: SalesUnitProductOption[]) {
+  return products.map((product) => ({ label: `${product.productName} / ${product.productCode}`, value: product.productCode }));
+}
+
+function productDisplayName(products: SalesUnitProductOption[], productId: string) {
+  return products.find((product) => product.productId === productId)?.productName ?? '';
+}
+
+function matchProductInput(products: SalesUnitProductOption[], value: string) {
+  const normalized = value.trim();
+  return products.find(
+    (product) =>
+      product.productName === normalized ||
+      product.productCode.toUpperCase() === normalized.toUpperCase() ||
+      product.productId === normalized
+  );
+}
+
+function defaultSalesUnitComponents(product: Pick<ProductRecord, 'productId' | 'productName'>): SalesUnitComponentForm[] {
+  return [
+    {
+      id: nextSalesUnitComponentId(),
+      productId: product.productId,
+      productInput: product.productName,
+      quantity: '1'
+    }
+  ];
+}
+
+function salesUnitComponentsFromRow(row: ProductTableRow, products: SalesUnitProductOption[], fallbackProduct?: Pick<ProductRecord, 'productId' | 'productName'>) {
+  if (Array.isArray(row.components)) {
+    return row.components.map((component) => {
+      const record = component && typeof component === 'object' ? (component as Record<string, unknown>) : {};
+      const productId = String(record.productId ?? '');
+      return {
+        id: nextSalesUnitComponentId(),
+        productId,
+        productInput: productDisplayName(products, productId) || String(record.productName ?? ''),
+        quantity: String(record.quantity ?? '1')
+      };
+    });
+  }
+  const productId = String(row.productId ?? fallbackProduct?.productId ?? '');
+  if (!productId) {
+    return [];
+  }
+  return [
+    {
+      id: nextSalesUnitComponentId(),
+      productId,
+      productInput: productDisplayName(products, productId) || String(row.productName ?? fallbackProduct?.productName ?? ''),
+      quantity: '1'
+    }
+  ];
+}
+
+function salesUnitComponentsInput(components: SalesUnitComponentForm[], products: SalesUnitProductOption[]) {
+  return components
+    .map((component) => {
+      const product = products.find((item) => item.productId === component.productId) ?? matchProductInput(products, component.productInput);
+      if (!product) {
+        return null;
+      }
+      return {
+        productId: product.productId,
+        quantity: Number(component.quantity)
+      };
+    })
+    .filter((component): component is { productId: string; quantity: number } => Boolean(component));
+}
+
+function invalidSalesUnitComponent(components: SalesUnitComponentForm[], products: SalesUnitProductOption[]) {
+  return components.find((component) => {
+    if (!component.productInput.trim()) {
+      return false;
+    }
+    return !(products.find((item) => item.productId === component.productId) ?? matchProductInput(products, component.productInput));
+  });
+}
+
+function invalidSalesUnitComponentMessage(component: SalesUnitComponentForm) {
+  return `产品编码/名称 ${component.productInput.trim()} 不存在，请检查或留空表示不关联产品`;
+}
+
+function SalesUnitComponentsEditor({
+  products,
+  components,
+  onChange
+}: {
+  products: SalesUnitProductOption[];
+  components: SalesUnitComponentForm[];
+  onChange: (components: SalesUnitComponentForm[]) => void;
+}) {
+  const options = productComboboxOptions(products);
+  const updateComponent = (componentId: string, patch: Partial<SalesUnitComponentForm>) => {
+    onChange(components.map((component) => (component.id === componentId ? { ...component, ...patch } : component)));
+  };
+
+  return (
+    <div className="product-detail__write-field product-detail__write-field--wide">
+      <span>组合明细</span>
+      <div className="product-detail__component-list">
+        {components.map((component) => (
+          <div className="product-detail__component-row" key={component.id}>
+            <label className="product-detail__component-product">
+              <span>组合产品</span>
+              <Combobox
+                ariaLabel="组合产品"
+                options={options}
+                value={component.productInput || productDisplayName(products, component.productId)}
+                onChange={(value) => {
+                  const product = matchProductInput(products, value);
+                  updateComponent(component.id, { productInput: value, productId: product?.productId ?? '' });
+                }}
+              />
+            </label>
+            <label className="product-detail__component-quantity">
+              <span>件数</span>
+              <input
+                aria-label="件数"
+                className="ds-input"
+                inputMode="numeric"
+                min="1"
+                onChange={(event) => updateComponent(component.id, { quantity: event.target.value })}
+                type="number"
+                value={component.quantity}
+              />
+            </label>
+            <button
+              className="ds-button ds-button--secondary"
+              onClick={() => onChange(components.filter((item) => item.id !== component.id))}
+              type="button"
+            >
+              移除
+            </button>
+          </div>
+        ))}
+        <button
+          className="ds-button ds-button--secondary"
+          onClick={() => onChange([...components, { id: nextSalesUnitComponentId(), productId: '', productInput: '', quantity: '1' }])}
+          type="button"
+        >
+          添加组合产品
+        </button>
+      </div>
+    </div>
+  );
 }
 
 type ProductWriteCostForm = {
@@ -1004,6 +1168,7 @@ function PanelHeader({
 
 function ProductWritePanel({
   detail,
+  products,
   canEditProduct,
   canManageCost,
   canManagePrice,
@@ -1014,6 +1179,7 @@ function ProductWritePanel({
   onSaved
 }: {
   detail: ProductDetail;
+  products: ProductListRecord[];
   canEditProduct: boolean;
   canManageCost: boolean;
   canManagePrice: boolean;
@@ -1041,9 +1207,15 @@ function ProductWritePanel({
   const [salesUnitForm, setSalesUnitForm] = useState({
     salesUnitCode: `${detail.product.productCode}-SKU`,
     name: `${detail.product.productName} SKU`,
-    owner: ''
+    owner: '',
+    components: defaultSalesUnitComponents(detail.product)
   });
   const [salesUnitFormDirty, setSalesUnitFormDirty] = useState(false);
+  const salesUnitProducts = useMemo(() => {
+    return products.some((product) => product.productId === detail.product.productId)
+      ? products
+      : [detail.product as ProductListRecord, ...products];
+  }, [detail.product, products]);
 
   function updateProductField(key: keyof ProductWriteProfileForm, value: string) {
     setProductFormDirty(true);
@@ -1104,11 +1276,16 @@ function ProductWritePanel({
       setPriceFormDirty(false);
     }
     if (type === 'sku') {
-      setSalesUnitForm({ salesUnitCode: `${detail.product.productCode}-SKU`, name: `${detail.product.productName} SKU`, owner: catalogOptions.owners[0]?.label ?? '' });
+      setSalesUnitForm({
+        salesUnitCode: `${detail.product.productCode}-SKU`,
+        name: `${detail.product.productName} SKU`,
+        owner: skuOwnerOptions(catalogOptions)[0]?.label ?? '',
+        components: defaultSalesUnitComponents(detail.product)
+      });
       setSalesUnitFormDirty(false);
     }
     setMaintenanceDrawer(type);
-  }, [catalogOptions.owners, detail, openProductMaintenanceDrawer]);
+  }, [catalogOptions, detail, openProductMaintenanceDrawer]);
 
   useEffect(() => {
     if (requestedAction && handledMaintenanceRequestIdRef.current !== requestedAction.id) {
@@ -1130,9 +1307,14 @@ function ProductWritePanel({
       setPriceForm(productWritePriceFormFromDetail(detail));
     }
     if (!salesUnitFormDirty) {
-      setSalesUnitForm({ salesUnitCode: `${detail.product.productCode}-SKU`, name: `${detail.product.productName} SKU`, owner: catalogOptions.owners[0]?.label ?? '' });
+      setSalesUnitForm({
+        salesUnitCode: `${detail.product.productCode}-SKU`,
+        name: `${detail.product.productName} SKU`,
+        owner: skuOwnerOptions(catalogOptions)[0]?.label ?? '',
+        components: defaultSalesUnitComponents(detail.product)
+      });
     }
-  }, [catalogOptions.owners, costFormDirty, detail, priceFormDirty, productFormDirty, salesUnitFormDirty]);
+  }, [catalogOptions, costFormDirty, detail, priceFormDirty, productFormDirty, salesUnitFormDirty]);
 
   useEffect(() => {
     void refreshCatalogOptions();
@@ -1278,6 +1460,25 @@ function ProductWritePanel({
     }
   }
 
+  async function saveWriteSalesUnit() {
+    if (!salesUnitForm.name.trim()) {
+      setMessage('商品名称为必填项。');
+      return;
+    }
+    const invalidComponent = invalidSalesUnitComponent(salesUnitForm.components, salesUnitProducts);
+    if (invalidComponent) {
+      setMessage(invalidSalesUnitComponentMessage(invalidComponent));
+      return;
+    }
+    await runWrite('商品', () =>
+      createSalesUnit({
+        ...salesUnitForm,
+        productId: detail.product.productId,
+        components: salesUnitComponentsInput(salesUnitForm.components, salesUnitProducts)
+      })
+    );
+  }
+
   if (!canEditProduct && !canManageCost && !canManagePrice && !canManageSalesUnit) {
     return null;
   }
@@ -1307,7 +1508,7 @@ function ProductWritePanel({
               </button>
             ) : null}
             {canManageSalesUnit ? (
-              <button className="product-detail__action-card" onClick={() => openMaintenanceDrawer('sku')} type="button">
+              <button aria-label="关联商品" className="product-detail__action-card" onClick={() => openMaintenanceDrawer('sku')} type="button">
                 <strong>关联商品</strong>
                 <span>为当前产品创建新的销售商品。</span>
               </button>
@@ -1511,7 +1712,12 @@ function ProductWritePanel({
       <DetailDrawer
         footerActions={[
           { key: 'cancel', label: '取消', onClick: () => setMaintenanceDrawer(null) },
-          { key: 'create-sku', label: '新增商品', onClick: () => runWrite('商品', () => createSalesUnit({ ...salesUnitForm, productId: detail.product.productId })), variant: 'primary' }
+          {
+            key: 'create-sku',
+            label: '新增商品',
+            onClick: () => void saveWriteSalesUnit(),
+            variant: 'primary'
+          }
         ]}
         onClose={() => setMaintenanceDrawer(null)}
         open={maintenanceDrawer === 'sku'}
@@ -1538,6 +1744,14 @@ function ProductWritePanel({
                 ))}
               </select>
             </label>
+            <SalesUnitComponentsEditor
+              components={salesUnitForm.components}
+              products={salesUnitProducts}
+              onChange={(components) => {
+                setSalesUnitFormDirty(true);
+                setSalesUnitForm((form) => ({ ...form, components }));
+              }}
+            />
         </div>
       </DetailDrawer>
     </>
@@ -2224,6 +2438,7 @@ export function ProductListPage() {
   const [inlineSkuForm, setInlineSkuForm] = useState<InlineSkuForm>({
     name: '',
     componentsSummary: '',
+    components: [],
     externalCodes: '',
     owner: defaultSkuOwner,
     listingStatus: '暂停销售',
@@ -3882,6 +4097,11 @@ function formulaCellId(productId: string, key: string) {
       setInlineMessage(productCodeValidation.error);
       return;
     }
+    if (!newProductForm.productName.trim()) {
+      setProductEditSection('profile');
+      setInlineMessage('产品名称为必填项。');
+      return;
+    }
 
     const productInput = { ...newProductForm, productCode: productCodeValidation.productCode };
     setNewProductCodeError(null);
@@ -4075,6 +4295,7 @@ function formulaCellId(productId: string, key: string) {
     setInlineSkuForm({
       name: `${selectedProductProfile.productName} SKU`,
       componentsSummary: selectedProductProfile.productName,
+      components: defaultSalesUnitComponents(selectedProductProfile),
       externalCodes: '待维护',
       owner: defaultSkuOwner,
       listingStatus: '暂停销售',
@@ -4089,8 +4310,9 @@ function formulaCellId(productId: string, key: string) {
     setInlineSkuForm({
       name: String(row.name ?? ''),
       componentsSummary: String(row.componentsSummary ?? ''),
+      components: salesUnitComponentsFromRow(row, productProfileRows, selectedProductProfile),
       externalCodes: String(row.externalCodes ?? ''),
-      owner: defaultProductOwnerLabel(catalogOptions, row.owner),
+      owner: String(row.owner ?? defaultSkuOwner),
       listingStatus: String(row.listingStatus ?? '暂停销售'),
       status: String(row.status ?? '待维护')
     });
@@ -4099,12 +4321,22 @@ function formulaCellId(productId: string, key: string) {
   }
 
   async function addInlineSku() {
+    if (!inlineSkuForm.name.trim()) {
+      setInlineMessage('商品名称为必填项。');
+      return;
+    }
+    const invalidComponent = invalidSalesUnitComponent(inlineSkuForm.components, productProfileRows);
+    if (invalidComponent) {
+      setInlineMessage(invalidSalesUnitComponentMessage(invalidComponent));
+      return;
+    }
     setInlineMessage('正在新增商品...');
     try {
       const response = await createSalesUnit({
         productId: selectedProductId,
         salesUnitCode: `${selectedProductProfile.productCode}-${inlineSkuRows.length + 1}`,
-        ...inlineSkuForm
+        ...inlineSkuForm,
+        components: salesUnitComponentsInput(inlineSkuForm.components, productProfileRows)
       });
       await reloadProductList();
       setSelectedInlineSkuId(String(response.data.salesUnitId ?? response.data.salesUnitCode ?? ''));
@@ -4120,10 +4352,22 @@ function formulaCellId(productId: string, key: string) {
     if (!selectedInlineSku) {
       return;
     }
+    if (!inlineSkuForm.name.trim()) {
+      setInlineMessage('商品名称为必填项。');
+      return;
+    }
+    const invalidComponent = invalidSalesUnitComponent(inlineSkuForm.components, productProfileRows);
+    if (invalidComponent) {
+      setInlineMessage(invalidSalesUnitComponentMessage(invalidComponent));
+      return;
+    }
     const rowId = String(selectedInlineSku.salesUnitId);
     setInlineMessage('正在保存商品...');
     try {
-      const response = await updateSalesUnit(rowId, inlineSkuForm);
+      const response = await updateSalesUnit(rowId, {
+        ...inlineSkuForm,
+        components: salesUnitComponentsInput(inlineSkuForm.components, productProfileRows)
+      });
       await reloadProductList(selectedProductId);
       setSelectedInlineSkuId(String(response.data.salesUnitId ?? rowId));
       setCreateDrawer(null);
@@ -4473,8 +4717,8 @@ function formulaCellId(productId: string, key: string) {
               { key: 'owner', sortable: true, title: '负责人', width: 180 },
               { key: 'componentsSummary', sortable: true, title: '组成', width: 220 },
               { key: 'externalCodes', sortable: true, title: '外部编码', width: 220 },
-              { key: 'listingStatus', sortable: true, title: '发布状态', type: 'status', width: 112 },
-              { key: 'status', sortable: true, title: '状态', type: 'status', width: 96 },
+              { key: 'listingStatus', sortable: true, title: '渠道发布状态', type: 'status', width: 132 },
+              { key: 'status', sortable: true, title: '资料状态', type: 'status', width: 100 },
               {
                 key: 'action',
                 title: '操作',
@@ -4512,7 +4756,7 @@ function formulaCellId(productId: string, key: string) {
             filters={[
               {
                 key: 'listingStatus',
-                label: '发布状态',
+                label: '渠道发布状态',
                 options: [
                   { label: '已上架', value: '已上架' },
                   { label: '暂停销售', value: '暂停销售' }
@@ -4521,7 +4765,7 @@ function formulaCellId(productId: string, key: string) {
               },
               {
                 key: 'status',
-                label: '状态',
+                label: '资料状态',
                 options: [
                   { label: '启用', value: '启用' },
                   { label: '待维护', value: '待维护' }
@@ -4569,10 +4813,10 @@ function formulaCellId(productId: string, key: string) {
           <Field label="负责人">{String(selectedInlineSku?.owner ?? defaultSkuOwner)}</Field>
           <Field label="组成">{String(selectedInlineSku?.componentsSummary ?? '')}</Field>
           <Field label="外部编码">{String(selectedInlineSku?.externalCodes ?? '')}</Field>
-          <Field label="发布状态">
+          <Field label="渠道发布状态">
             <StatusBadge status={String(selectedInlineSku?.listingStatus ?? '')} size="sm" />
           </Field>
-          <Field label="状态">
+          <Field label="资料状态">
             <StatusBadge status={String(selectedInlineSku?.status ?? '')} size="sm" />
           </Field>
         </div>
@@ -4653,6 +4897,7 @@ function formulaCellId(productId: string, key: string) {
                   </Field>
                   <Field label="负责人">
                     <select aria-label="负责人" className="ds-select" value={newProductForm.productOwner} onChange={(event) => updateNewProductField('productOwner', event.target.value)}>
+                      <option value="">未选择</option>
                       {catalogOptions.owners.map((owner) => (
                         <option key={owner.id} value={owner.label}>
                           {owner.label}
@@ -5116,10 +5361,11 @@ function formulaCellId(productId: string, key: string) {
             <span>SKU 名称</span>
             <input className="ds-input" value={inlineSkuForm.name} onChange={(event) => setInlineSkuForm((form) => ({ ...form, name: event.target.value }))} />
           </label>
-          <label className="product-detail__write-field">
-            <span>组成</span>
-            <input className="ds-input" value={inlineSkuForm.componentsSummary} onChange={(event) => setInlineSkuForm((form) => ({ ...form, componentsSummary: event.target.value }))} />
-          </label>
+          <SalesUnitComponentsEditor
+            components={inlineSkuForm.components}
+            products={productProfileRows}
+            onChange={(components) => setInlineSkuForm((form) => ({ ...form, components }))}
+          />
           <label className="product-detail__write-field">
             <span>外部编码</span>
             <input className="ds-input" value={inlineSkuForm.externalCodes} onChange={(event) => setInlineSkuForm((form) => ({ ...form, externalCodes: event.target.value }))} />
@@ -5135,14 +5381,14 @@ function formulaCellId(productId: string, key: string) {
             </select>
           </label>
           <label className="product-detail__write-field">
-            <span>发布状态</span>
+            <span>渠道发布状态</span>
             <select className="ds-select" value={inlineSkuForm.listingStatus} onChange={(event) => setInlineSkuForm((form) => ({ ...form, listingStatus: event.target.value }))}>
               <option value="已上架">已上架</option>
               <option value="暂停销售">暂停销售</option>
             </select>
           </label>
           <label className="product-detail__write-field">
-            <span>状态</span>
+            <span>资料状态</span>
             <select className="ds-select" value={inlineSkuForm.status} onChange={(event) => setInlineSkuForm((form) => ({ ...form, status: event.target.value }))}>
               <option value="启用">启用</option>
               <option value="待维护">待维护</option>
@@ -5544,8 +5790,8 @@ function SalesUnitsTab({
     { key: 'name', sortable: true, title: '名称', width: 220 },
     { key: 'owner', sortable: true, title: '负责人', width: 180 },
     { key: 'componentsSummary', sortable: true, title: '组成', width: 220 },
-    { key: 'listingStatus', sortable: true, title: '渠道发布', type: 'status', width: 120 },
-    { key: 'status', sortable: true, title: '状态', type: 'status', width: 100 }
+    { key: 'listingStatus', sortable: true, title: '渠道发布状态', type: 'status', width: 132 },
+    { key: 'status', sortable: true, title: '资料状态', type: 'status', width: 100 }
   ];
   const operationsColumns: Column<ProductTableRow>[] = [
     { key: 'qty30d', sortable: true, title: '近 30 天销量', type: 'quantity', width: 120 },
@@ -5591,8 +5837,8 @@ function SalesUnitsTab({
         density="standard"
         emptyState={{ title: '暂无关联商品', description: '当前筛选下没有匹配的商品 SKU。' }}
         filters={[
-          { key: 'listingStatus', label: '渠道发布', options: filterOptions.listingStatuses, type: 'select' },
-          { key: 'status', label: '状态', options: filterOptions.statuses, type: 'select' }
+          { key: 'listingStatus', label: '渠道发布状态', options: filterOptions.listingStatuses, type: 'select' },
+          { key: 'status', label: '资料状态', options: filterOptions.statuses, type: 'select' }
         ]}
         filterValue={filters}
         frozenLeft={1}
@@ -6229,6 +6475,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
           canManagePrice={canManagePrice}
           canManageSalesUnit={canManageSalesUnit}
           detail={detail}
+          products={allProducts}
           renderPanel={activeTab === 'overview'}
           requestedAction={maintenanceRequest}
           onRequestedActionHandled={clearHandledMaintenanceRequest}
