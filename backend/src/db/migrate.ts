@@ -80,6 +80,15 @@ const migrations = [
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (product_id) REFERENCES products(product_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS sales_units_optional (
+    id TEXT PRIMARY KEY,
+    product_id TEXT,
+    sales_unit_code TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
   `CREATE TABLE IF NOT EXISTS sales_unit_components (
     id TEXT PRIMARY KEY,
     sales_unit_id TEXT NOT NULL,
@@ -236,6 +245,8 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_product_catalog_options_kind ON product_catalog_options(kind)',
   'CREATE INDEX IF NOT EXISTS idx_product_price_versions_product ON product_price_versions(product_id)',
   'CREATE INDEX IF NOT EXISTS idx_sales_units_product ON sales_units(product_id)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_units_optional_product ON sales_units_optional(product_id)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_units_optional_code ON sales_units_optional(sales_unit_code)',
   'CREATE INDEX IF NOT EXISTS idx_product_relations_product ON product_relations(product_id)',
   'CREATE INDEX IF NOT EXISTS idx_product_relations_related_product ON product_relations(related_product_id)',
   'CREATE INDEX IF NOT EXISTS idx_quote_history_quote ON quote_history(quote_id)',
@@ -276,6 +287,7 @@ const jsonDataTables = [
   'product_cost_versions',
   'product_price_versions',
   'sales_units',
+  'sales_units_optional',
   'sales_unit_components',
   'product_relations',
   'channel_quotes',
@@ -293,116 +305,6 @@ const jsonDataTables = [
   'api_keys',
   'audit_logs'
 ] as const;
-
-type CatalogOption = { kind: string; name: string; code: string };
-type ProductJson = {
-  productId?: string;
-  productCode?: string;
-  productName?: string;
-  brandName?: string;
-  category?: string;
-  productCodeSegment?: string;
-  specification?: string;
-};
-
-const pinyinInitialBoundaries = [
-  ['A', '阿'],
-  ['B', '芭'],
-  ['C', '嚓'],
-  ['D', '咑'],
-  ['E', '妸'],
-  ['F', '发'],
-  ['G', '旮'],
-  ['H', '哈'],
-  ['J', '击'],
-  ['K', '喀'],
-  ['L', '垃'],
-  ['M', '妈'],
-  ['N', '拿'],
-  ['O', '噢'],
-  ['P', '啪'],
-  ['Q', '七'],
-  ['R', '然'],
-  ['S', '撒'],
-  ['T', '他'],
-  ['W', '挖'],
-  ['X', '昔'],
-  ['Y', '压'],
-  ['Z', '匝']
-] as const;
-
-const pinyinCollator = new Intl.Collator('zh-CN-u-co-pinyin');
-
-function text(value: unknown, fallback = '') {
-  return typeof value === 'string' && value.trim() ? value.trim() : fallback;
-}
-
-function characterInitial(character: string) {
-  if (/^[a-z0-9]$/i.test(character)) {
-    return character.toUpperCase();
-  }
-  if (!/[\u3400-\u9fff]/.test(character)) {
-    return '';
-  }
-  let initial = 'Z';
-  for (const [letter, boundary] of pinyinInitialBoundaries) {
-    if (pinyinCollator.compare(character, boundary) >= 0) {
-      initial = letter;
-    } else {
-      break;
-    }
-  }
-  return initial;
-}
-
-function initialCode(value: string, fallback: string) {
-  return Array.from(value).map(characterInitial).join('').replace(/[^A-Z0-9]/g, '') || fallback;
-}
-
-function rebuildProductCodesWithSpecification(db: StagingDatabase) {
-  const catalogRows = (db.database.prepare('SELECT data_json FROM product_catalog_options').all() as Array<{ data_json: string }>).map(
-    (row) => JSON.parse(row.data_json) as CatalogOption
-  );
-  const catalogCode = (kind: string, name: string, fallback: string) => {
-    const normalized = name.trim();
-    const matched = catalogRows.find((option) => option.kind === kind && (option.name === normalized || option.code.toUpperCase() === normalized.toUpperCase()));
-    return text(matched?.code, fallback).toUpperCase();
-  };
-  const prefixFor = (product: ProductJson) => {
-    const brandName = text(product.brandName, '未填写品牌');
-    const category = text(product.category, '未分类');
-    const segmentSource = text(product.productName, text(product.productCodeSegment, '产品'));
-    const segmentName = text(product.productCodeSegment, segmentSource);
-    const specification = text(product.specification, '未填写');
-    const brandCode = catalogCode('brands', brandName, 'BR');
-    const categoryCode = catalogCode('categories', category, 'CAT');
-    const segmentCode = catalogCode('productCodeSegments', segmentName, initialCode(segmentSource, 'PROD'));
-    const specificationCode = catalogCode('specifications', specification, initialCode(specification, 'SPEC'));
-    return [brandCode, categoryCode, segmentCode, specificationCode].filter(Boolean).join('-');
-  };
-  const rows = db.database.prepare('SELECT product_id, product_code, data_json FROM products ORDER BY product_code, product_id').all() as Array<{
-    product_id: string;
-    product_code: string;
-    data_json: string;
-  }>;
-  const countsByPrefix = new Map<string, number>();
-  const update = db.database.prepare(
-    `UPDATE products
-     SET product_code = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
-     WHERE product_id = ?`
-  );
-
-  for (const row of rows) {
-    const product = JSON.parse(row.data_json) as ProductJson;
-    const prefix = prefixFor(product);
-    const nextSequence = (countsByPrefix.get(prefix) ?? 0) + 1;
-    countsByPrefix.set(prefix, nextSequence);
-    const nextCode = `${prefix}-${String(nextSequence).padStart(3, '0')}`;
-    if (row.product_code !== nextCode || product.productCode !== nextCode) {
-      update.run(nextCode, JSON.stringify({ ...product, productCode: nextCode }), row.product_id);
-    }
-  }
-}
 
 function canonicalizeUserIds(db: StagingDatabase) {
   for (const [fromPrefix, toPrefix] of canonicalUserIdReplacements) {
@@ -432,7 +334,6 @@ function canonicalizeUserIds(db: StagingDatabase) {
 
 function runLegacyDataRepair(db: StagingDatabase) {
   canonicalizeUserIds(db);
-  rebuildProductCodesWithSpecification(db);
   for (const account of seedAccountLogins) {
     db.database
       .prepare(

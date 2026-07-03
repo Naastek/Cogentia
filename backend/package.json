@@ -10,7 +10,7 @@
     "db:bootstrap-admin": "NODE_OPTIONS=--disable-warning=ExperimentalWarning tsx src/db/bootstrapAdmin.ts",
     "db:backup": "bash ../scripts/backup-sqlite.sh",
     "typecheck": "tsc -p tsconfig.json --pretty false",
-    "test": "NODE_OPTIONS=--disable-warning=ExperimentalWarning vitest run",
+    "test": "NODE_OPTIONS=--disable-warning=ExperimentalWarning vitest run --no-file-parallelism",
     "build": "tsc -p tsconfig.json",
     "lint": "eslint . --max-warnings=0"
   },

@@ -1,8 +1,15 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
-import { ProductListPage } from './ProductDetailPage';
+import { ProductDetailPage, ProductListPage } from './ProductDetailPage';
 import { setRuntimePermissions } from '../../lib/permission';
+import { productCostExportHeaders, productExportHeaders, productPriceExportHeaders } from './productBulkMaintenance';
+
+const readExcelFileMock = vi.hoisted(() => vi.fn());
+
+vi.mock('read-excel-file/browser', () => ({
+  default: readExcelFileMock
+}));
 
 const originalFetch = globalThis.fetch;
 
@@ -12,6 +19,25 @@ function jsonResponse(payload: unknown, status = 200) {
     status
   });
 }
+
+function dispatchBeforeUnload() {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+type ProductTestFetchState = {
+  requests: Array<{ method: string; url: string; body?: unknown }>;
+  products: typeof product[];
+};
 
 const product = {
   productId: 'P-PRICE-001',
@@ -78,44 +104,106 @@ const priceVersion = {
   }
 };
 
-function installProductFetch() {
-  globalThis.fetch = (async (input) => {
-    const url = String(input);
-    if (url.endsWith('/products')) {
-      return jsonResponse({ data: [product] });
+function productDetailPayload(row: typeof product) {
+  return {
+    product: row,
+    costVersions: row.productId === product.productId ? [costVersion] : [],
+    priceVersions: row.productId === product.productId ? [priceVersion] : [],
+    relatedSalesUnits: [],
+    productRelations: [],
+    inventoryByWarehouse: [],
+    salesTrend: [],
+    profitSteps: [],
+    auditLog: []
+  };
+}
+
+function productCatalogOptionsPayload(brandName = '测试品牌') {
+  return {
+    data: {
+      brands: [{ id: 'BRAND-TB', kind: 'brands', name: brandName, code: 'TB', status: '启用' }],
+      categories: [{ id: 'CAT-TC', kind: 'categories', name: '测试品类', code: 'TC', status: '启用' }],
+      productCodeSegments: [{ id: 'SEG-PRICE', kind: 'productCodeSegments', name: '测试产品', code: 'PRICE', status: '启用' }],
+      specifications: [{ id: 'SPEC-STD', kind: 'specifications', name: '标准规格', code: 'STD', status: '启用' }],
+      lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', status: '启用' }],
+      owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
     }
-    if (url.endsWith('/sales-units')) {
+  };
+}
+
+function installProductFetch(options: { catalogResponses?: Array<Response | Promise<Response>> } = {}): ProductTestFetchState {
+  const catalogResponses = [...(options.catalogResponses ?? [])];
+  const state: ProductTestFetchState = {
+    requests: [],
+    products: [product]
+  };
+  globalThis.fetch = (async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    state.requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (url.endsWith('/products') && method === 'GET') {
+      return jsonResponse({ data: state.products });
+    }
+    if (url.endsWith('/products') && method === 'POST') {
+      const body = init?.body ? (JSON.parse(String(init.body)) as Partial<typeof product>) : {};
+      if (body.productCode === 'DUPLICATE-CODE-01') {
+        return jsonResponse({ error: { code: 'DUPLICATE_PRODUCT_CODE', message: '后端提示：产品编码已存在，请更换后再保存。' } }, 409);
+      }
+      const created = {
+        ...product,
+        ...body,
+        productId: 'P-MANUAL-001',
+        productCode: String(body.productCode ?? ''),
+        productName: String(body.productName ?? ''),
+        brandName: String(body.brandName ?? ''),
+        category: String(body.category ?? ''),
+        productCodeSegment: String(body.productCodeSegment ?? ''),
+        specification: String(body.specification ?? ''),
+        productOwner: String(body.productOwner ?? ''),
+        lifecycleStage: String(body.lifecycleStage ?? '准备上市'),
+        productNote: String(body.productNote ?? ''),
+        status: '启用'
+      };
+      state.products = [created, ...state.products];
+      return jsonResponse({ data: created }, 201);
+    }
+    const costVersionMatch = url.match(/\/products\/([^/]+)\/cost-versions$/);
+    if (costVersionMatch) {
+      const productId = decodeURIComponent(costVersionMatch[1] ?? '');
+      if (method === 'POST') {
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        return jsonResponse({ data: { id: `COST-${productId}`, versionNo: 'C2', status: '已生效', snapshot: body } }, 201);
+      }
+      return jsonResponse({ data: productId === product.productId ? [costVersion] : [] });
+    }
+    const priceVersionMatch = url.match(/\/products\/([^/]+)\/price-versions$/);
+    if (priceVersionMatch) {
+      const productId = decodeURIComponent(priceVersionMatch[1] ?? '');
+      if (method === 'POST') {
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        return jsonResponse({ data: { id: `PRICE-${productId}`, versionNo: 'P2', status: '已生效', snapshot: body } }, 201);
+      }
+      return jsonResponse({ data: productId === product.productId ? [priceVersion] : [] });
+    }
+    if (url.endsWith(`/products/${product.productId}`) && method === 'PATCH') {
+      const body = init?.body ? (JSON.parse(String(init.body)) as Partial<typeof product>) : {};
+      const updated = { ...state.products[0], ...body };
+      state.products = [updated, ...state.products.slice(1)];
+      return jsonResponse({ data: updated });
+    }
+    if (url.includes('/sales-units')) {
       return jsonResponse({ data: [] });
     }
     if (url.endsWith('/product-catalog/options')) {
-      return jsonResponse({
-        data: {
-          brands: [{ id: 'BRAND-TB', kind: 'brands', name: '测试品牌', code: 'TB', status: '启用' }],
-          categories: [{ id: 'CAT-TC', kind: 'categories', name: '测试品类', code: 'TC', status: '启用' }],
-          productCodeSegments: [{ id: 'SEG-PRICE', kind: 'productCodeSegments', name: '测试产品', code: 'PRICE', status: '启用' }],
-          specifications: [{ id: 'SPEC-STD', kind: 'specifications', name: '标准规格', code: 'STD', status: '启用' }],
-          lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', status: '启用' }],
-          owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
-        }
-      });
+      return catalogResponses.shift() ?? jsonResponse(productCatalogOptionsPayload());
     }
-    if (url.endsWith('/products/P-PRICE-001')) {
-      return jsonResponse({
-        data: {
-          product,
-          costVersions: [costVersion],
-          priceVersions: [priceVersion],
-          relatedSalesUnits: [],
-          productRelations: [],
-          inventoryByWarehouse: [],
-          salesTrend: [],
-          profitSteps: [],
-          auditLog: []
-        }
-      });
+    const detailProduct = state.products.find((row) => url.endsWith(`/products/${row.productId}`));
+    if (detailProduct) {
+      return jsonResponse({ data: productDetailPayload(detailProduct) });
     }
     throw new Error(`Unexpected product test fetch: ${url}`);
   }) as typeof fetch;
+  return state;
 }
 
 describe('ProductListPage price display modes', () => {
@@ -126,6 +214,7 @@ describe('ProductListPage price display modes', () => {
   });
 
   afterEach(() => {
+    readExcelFileMock.mockReset();
     setRuntimePermissions([]);
     globalThis.fetch = originalFetch;
   });
@@ -180,5 +269,243 @@ describe('ProductListPage price display modes', () => {
     expect(within(drawer).getByText('总利润（线下版）')).toBeInTheDocument();
     expect(within(drawer).getByText('¥35.30')).toBeInTheDocument();
     expect(within(drawer).queryByText('线上测算成本')).not.toBeInTheDocument();
+  });
+
+  it('creates a product from a grouped workspace with manual code and editable catalog values', async () => {
+    const state = installProductFetch();
+    render(<ProductListPage />);
+
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增产品' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增产品' });
+
+    expect(within(drawer).getByRole('button', { name: '基础资料' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(drawer).getByRole('button', { name: '成本版本' })).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: '价格体系' })).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: '毛利预览' })).toBeInTheDocument();
+
+    fireEvent.change(within(drawer).getByLabelText('产品编码'), { target: { value: 'MANUAL-CODE-01' } });
+    fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '手工编码新品' } });
+    fireEvent.change(within(drawer).getByLabelText('品牌'), { target: { value: '测试品牌' } });
+    fireEvent.change(within(drawer).getByLabelText('分类'), { target: { value: '新输入分类' } });
+    fireEvent.change(within(drawer).getByLabelText('产品'), { target: { value: '新输入产品线' } });
+    fireEvent.change(within(drawer).getByLabelText('规格'), { target: { value: '新输入规格' } });
+    fireEvent.change(within(drawer).getByLabelText('生命周期'), { target: { value: '试销中' } });
+    fireEvent.change(within(drawer).getByLabelText('产品备注'), { target: { value: '字典外新值应保存回显' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '新增产品' }));
+
+    await waitFor(() =>
+      expect(state.requests).toContainEqual(
+        expect.objectContaining({
+          method: 'POST',
+          url: 'http://127.0.0.1:8787/api/products',
+          body: expect.objectContaining({
+            productCode: 'MANUAL-CODE-01',
+            productName: '手工编码新品',
+            category: '新输入分类',
+            productCodeSegment: '新输入产品线',
+            specification: '新输入规格',
+            lifecycleStage: '试销中'
+          })
+        })
+      )
+    );
+    expect(await screen.findByText('MANUAL-CODE-01')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('MANUAL-CODE-01'));
+    const detailDrawer = await screen.findByRole('dialog', { name: '产品详情' });
+    expect(within(detailDrawer).getByText('新输入分类')).toBeInTheDocument();
+    expect(within(detailDrawer).getByText('新输入规格')).toBeInTheDocument();
+  });
+
+  it('rejects invalid manual product codes before creating a product', async () => {
+    const state = installProductFetch();
+    render(<ProductListPage />);
+
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增产品' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增产品' });
+
+    fireEvent.change(within(drawer).getByLabelText('产品编码'), { target: { value: 'BAD/CODE-01' } });
+    fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '非法编码新品' } });
+    fireEvent.change(within(drawer).getByLabelText('品牌'), { target: { value: '测试品牌' } });
+    fireEvent.change(within(drawer).getByLabelText('分类'), { target: { value: '测试品类' } });
+    fireEvent.change(within(drawer).getByLabelText('产品'), { target: { value: '测试产品' } });
+    fireEvent.change(within(drawer).getByLabelText('规格'), { target: { value: '标准规格' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '新增产品' }));
+
+    expect(await within(drawer).findByText('产品编码需为 1-64 位大写字母、数字或连字符，不能以连字符开头或结尾。')).toBeInTheDocument();
+    expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/products'))).toBe(false);
+  });
+
+  it('shows duplicate product code errors when creating a product', async () => {
+    installProductFetch();
+    render(<ProductListPage />);
+
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增产品' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增产品' });
+
+    fireEvent.change(within(drawer).getByLabelText('产品编码'), { target: { value: 'DUPLICATE-CODE-01' } });
+    fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '重复编码新品' } });
+    fireEvent.change(within(drawer).getByLabelText('品牌'), { target: { value: '测试品牌' } });
+    fireEvent.change(within(drawer).getByLabelText('分类'), { target: { value: '测试品类' } });
+    fireEvent.change(within(drawer).getByLabelText('产品'), { target: { value: '测试产品' } });
+    fireEvent.change(within(drawer).getByLabelText('规格'), { target: { value: '标准规格' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '新增产品' }));
+
+    expect(await screen.findByText('后端提示：产品编码已存在，请更换后再保存。')).toBeInTheDocument();
+  });
+
+  it('imports cost and price rows for products created earlier in the same workbook', async () => {
+    const state = installProductFetch();
+    readExcelFileMock.mockResolvedValueOnce([
+      {
+        sheet: '产品资料',
+        data: [
+          [...productExportHeaders],
+          ['NEW-CODE-01', '同表导入新品', '测试品牌', 'TB', '测试品类', 'TC', '测试产品', 'PRICE', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
+        ]
+      },
+      {
+        sheet: '成本体系',
+        data: [
+          [...productCostExportHeaders],
+          [' new-code-01 ', '同表导入新品', '2026-07-01', 35.3, 42.3, '', '', '', '', '', '', '', '', '', '', '', '同表导入成本']
+        ]
+      },
+      {
+        sheet: '价格体系',
+        data: [
+          [...productPriceExportHeaders],
+          ['new-code-01', '同表导入新品', '2026-07-01', 42.3, 200, 0.88, '', '', '', 35.3, 200, '', 150, '', '', '同表导入价格']
+        ]
+      }
+    ]);
+    render(<ProductListPage />);
+
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
+      target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+
+    await waitFor(() =>
+      expect(state.requests).toContainEqual(
+        expect.objectContaining({
+          method: 'POST',
+          url: 'http://127.0.0.1:8787/api/products',
+          body: expect.objectContaining({ productCode: 'NEW-CODE-01', productName: '同表导入新品' })
+        })
+      )
+    );
+    await waitFor(() => expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/products/P-MANUAL-001/cost-versions'))).toBe(true));
+    expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/products/P-MANUAL-001/price-versions'))).toBe(true);
+    expect(await screen.findByText(/新增成本版本 1 条，新增价格版本 1 条。/)).toBeInTheDocument();
+  });
+
+  it('shows product code errors from workbook imports', async () => {
+    installProductFetch();
+    readExcelFileMock.mockResolvedValueOnce([
+      {
+        sheet: '产品资料',
+        data: [
+          [...productExportHeaders],
+          ['DUPLICATE-CODE-01', '重复编码导入新品', '测试品牌', 'TB', '测试品类', 'TC', '测试产品', 'PRICE', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
+        ]
+      }
+    ]);
+    render(<ProductListPage />);
+
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
+      target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+
+    expect(await screen.findByText('导入失败：后端提示：产品编码已存在，请更换后再保存。')).toBeInTheDocument();
+  });
+
+  it('does not warn about unsaved changes in the create product drawer until the user edits it', async () => {
+    render(<ProductListPage />);
+
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增产品' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增产品' });
+    await waitFor(() => expect(within(drawer).getByLabelText('品牌')).toHaveValue('测试品牌'));
+
+    expect(dispatchBeforeUnload().defaultPrevented).toBe(false);
+
+    fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '实际编辑新品' } });
+
+    await waitFor(() => expect(dispatchBeforeUnload().defaultPrevented).toBe(true));
+  });
+
+  it('preserves create product edits made before the catalog refresh finishes', async () => {
+    const delayedCatalog = deferred<Response>();
+    installProductFetch({
+      catalogResponses: [jsonResponse(productCatalogOptionsPayload()), delayedCatalog.promise]
+    });
+    render(<ProductListPage />);
+
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增产品' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增产品' });
+    fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '刷新前输入新品' } });
+    expect(dispatchBeforeUnload().defaultPrevented).toBe(true);
+
+    await act(async () => {
+      delayedCatalog.resolve(jsonResponse(productCatalogOptionsPayload('刷新后品牌')));
+      await delayedCatalog.promise;
+    });
+
+    expect(within(drawer).getByLabelText('产品名称')).toHaveValue('刷新前输入新品');
+    expect(dispatchBeforeUnload().defaultPrevented).toBe(true);
+  });
+
+  it('keeps the detail maintenance drawer as an edit-only surface for the current product', async () => {
+    const state = installProductFetch();
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑资料' }));
+    let drawer = await screen.findByRole('dialog', { name: '产品资料' });
+    await waitFor(() => expect(state.requests.filter((request) => request.url.endsWith('/product-catalog/options'))).toHaveLength(3));
+    const productCodeInput = within(drawer).getByLabelText('产品编码');
+
+    expect(productCodeInput).toHaveValue('TB-TC-PRICE-001');
+    expect(productCodeInput).toHaveAttribute('readonly');
+    expect(within(drawer).getByRole('button', { name: '保存产品资料' })).toBeInTheDocument();
+    expect(within(drawer).queryByRole('button', { name: '新建产品' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(drawer).getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '产品资料' })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '编辑资料' }));
+    drawer = await screen.findByRole('dialog', { name: '产品资料' });
+    await waitFor(() => expect(state.requests.filter((request) => request.url.endsWith('/product-catalog/options')).length).toBeGreaterThanOrEqual(5));
+
+    fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '保存后产品名' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '保存产品资料' }));
+
+    await waitFor(() =>
+      expect(state.requests).toContainEqual(
+        expect.objectContaining({
+          method: 'PATCH',
+          url: `http://127.0.0.1:8787/api/products/${product.productId}`,
+          body: expect.objectContaining({
+            productCode: 'TB-TC-PRICE-001',
+            productName: '保存后产品名'
+          })
+        })
+      )
+    );
+    expect(await screen.findByRole('heading', { name: '保存后产品名' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '产品资料' })).not.toBeInTheDocument();
   });
 });

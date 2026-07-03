@@ -72,35 +72,40 @@ describe('Cogentia module registry', () => {
   });
 });
 
-describe('AppShell topbar contract', () => {
-  it('keeps the month-close topbar action neutral when no page passes live status data', () => {
+describe('AppShell layout contract', () => {
+  it('renders the sidebar shell without the retired topbar when no page passes live status data', () => {
     render(
       <AppShell activeCenter="workbench" activePage="workbench" navModel={appNavCenters}>
         <div>content</div>
       </AppShell>
     );
 
-    expect(screen.getByRole('banner')).toHaveClass('ds-topbar');
-    expect(screen.getByRole('button', { name: '打开月结工作台' })).toBeInTheDocument();
+    expect(screen.getByRole('complementary')).toHaveClass('ds-sidebar');
+    expect(screen.getByRole('main')).toHaveClass('ds-app-content');
+    expect(screen.queryByRole('banner')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '打开月结工作台' })).not.toBeInTheDocument();
     expect(screen.queryByText('同步中')).not.toBeInTheDocument();
     expect(screen.queryByText('未开始')).not.toBeInTheDocument();
   });
 
-  it('renders a concrete month-close status only when live status data is provided', () => {
+  it('does not render the retired month-close topbar status when live status data is provided', () => {
     render(
       <AppShell activeCenter="workbench" activePage="workbench" monthClose={{ month: '2026-07', status: '已锁账' }} navModel={appNavCenters}>
         <div>content</div>
       </AppShell>
     );
 
-    expect(screen.getByRole('button', { name: '月结状态：2026-07 已锁账' })).toBeInTheDocument();
+    expect(screen.getByRole('complementary')).toHaveClass('ds-sidebar');
+    expect(screen.queryByRole('button', { name: /月结状态/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('已锁账')).not.toBeInTheDocument();
   });
 
-  it('keeps mobile content visible below the persistent topbar', () => {
+  it('keeps mobile content in the single-row shell after topbar removal', () => {
     const styles = readFileSync(`${process.cwd()}/src/design-system/styles.css`, 'utf8');
 
     expect(styles).toMatch(
-      /@media \(max-width: 720px\)[\s\S]*\.ds-app-shell--with-topbar\s*{[^}]*grid-template-rows:\s*var\(--space-12\) 1fr;/
+      /@media \(max-width: 720px\)[\s\S]*\.ds-app-shell\s*{[^}]*grid-template-columns:\s*1fr;[^}]*grid-template-rows:\s*1fr;/
     );
+    expect(styles).not.toContain('.ds-app-shell--with-topbar');
   });
 });

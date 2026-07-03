@@ -1,18 +1,22 @@
 import type { ReactNode } from 'react';
 import type { NavCenter } from '../Sidebar';
-import type { TopbarProps } from '../Topbar';
+
+type ShellUser = {
+  name: string;
+  role: string;
+};
 
 export interface AppShellProps {
   children: ReactNode;
   activeCenter?: string;
   activePage?: string;
   navModel?: NavCenter[];
-  monthClose?: TopbarProps['monthClose'];
-  user?: TopbarProps['user'];
+  monthClose?: { month: string; status: string };
+  user?: ShellUser;
   permissions?: string[];
   collapsed?: boolean;
   onCollapse?: () => void;
-  onLogout?: TopbarProps['onLogout'];
+  onLogout?: () => void;
   onNavigate?: (href: string) => void;
   onSwitchAccount?: () => void;
 }

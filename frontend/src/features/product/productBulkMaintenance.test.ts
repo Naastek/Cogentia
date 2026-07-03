@@ -6,6 +6,7 @@ import {
   hasProductSpreadsheetHeaders,
   productCostExportHeaders,
   productExportHeaders,
+  productImportCompletionMessage,
   productPriceExportHeaders,
   productRowsForExport,
   productSpreadsheetRowsFromSheet
@@ -261,6 +262,71 @@ describe('product bulk maintenance helpers', () => {
     });
   });
 
+  it('normalizes product codes before matching imported cost and price rows', () => {
+    const helpers = productBulkMaintenance as unknown as {
+      productCostSpreadsheetRowsFromSheet?: (sheetRows: unknown[][]) => Array<Record<string, unknown>>;
+      productPriceSpreadsheetRowsFromSheet?: (sheetRows: unknown[][]) => Array<Record<string, unknown>>;
+      buildProductFinancialImportPlan?: (
+        costRows: Array<Record<string, unknown>>,
+        priceRows: Array<Record<string, unknown>>,
+        products: ProductRecord[]
+      ) => {
+        costVersionsToCreate: Array<{ productId: string; input: Record<string, unknown> }>;
+        priceVersionsToCreate: Array<{ productId: string; input: Record<string, unknown> }>;
+        skippedRows: number;
+      };
+    };
+
+    const costRows = helpers.productCostSpreadsheetRowsFromSheet?.([
+      [...productCostExportHeaders],
+      [' tb-tc-ts-001 ', '测试产品', '2026-07-01', 35.3, '', '', '', '', '', '', '', '', '', '', '', '', '小写编码成本']
+    ]) ?? [];
+    const priceRows = helpers.productPriceSpreadsheetRowsFromSheet?.([
+      [...productPriceExportHeaders],
+      [' tb-tc-ts-001 ', '测试产品', '2026-07-01', 42.3, 200, 0.88, '', '', '', 35.3, 200, '', 150, '', '', '小写编码价格']
+    ]) ?? [];
+
+    const plan = helpers.buildProductFinancialImportPlan?.(costRows, priceRows, products);
+
+    expect(plan?.costVersionsToCreate).toHaveLength(1);
+    expect(plan?.priceVersionsToCreate).toHaveLength(1);
+    expect(plan?.skippedRows).toBe(0);
+  });
+
+  it('skips financial rows whose product code is duplicated in existing products', () => {
+    const helpers = productBulkMaintenance as unknown as {
+      productCostSpreadsheetRowsFromSheet?: (sheetRows: unknown[][]) => Array<Record<string, unknown>>;
+      productPriceSpreadsheetRowsFromSheet?: (sheetRows: unknown[][]) => Array<Record<string, unknown>>;
+      buildProductFinancialImportPlan?: (
+        costRows: Array<Record<string, unknown>>,
+        priceRows: Array<Record<string, unknown>>,
+        products: ProductRecord[]
+      ) => {
+        costVersionsToCreate: Array<{ productId: string; input: Record<string, unknown> }>;
+        priceVersionsToCreate: Array<{ productId: string; input: Record<string, unknown> }>;
+        skippedRows: number;
+      };
+    };
+    const duplicateProducts: ProductRecord[] = [
+      { ...products[0], productId: 'P-DUP-1', productCode: 'DUP-001', productName: '重复编码产品 A' },
+      { ...products[0], productId: 'P-DUP-2', productCode: 'DUP-001', productName: '重复编码产品 B' }
+    ];
+    const costRows = helpers.productCostSpreadsheetRowsFromSheet?.([
+      [...productCostExportHeaders],
+      ['DUP-001', '重复编码产品', '2026-07-01', 35.3, '', '', '', '', '', '', '', '', '', '', '', '', '重复编码成本']
+    ]) ?? [];
+    const priceRows = helpers.productPriceSpreadsheetRowsFromSheet?.([
+      [...productPriceExportHeaders],
+      ['dup-001', '重复编码产品', '2026-07-01', 42.3, 200, 0.88, '', '', '', 35.3, 200, '', 150, '', '', '重复编码价格']
+    ]) ?? [];
+
+    const plan = helpers.buildProductFinancialImportPlan?.(costRows, priceRows, duplicateProducts);
+
+    expect(plan?.costVersionsToCreate).toEqual([]);
+    expect(plan?.priceVersionsToCreate).toEqual([]);
+    expect(plan?.skippedRows).toBe(2);
+  });
+
   it('keeps imported cost calculation precision until money values are displayed', () => {
     const helpers = productBulkMaintenance as unknown as {
       productCostSpreadsheetRowsFromSheet?: (sheetRows: unknown[][]) => Array<Record<string, unknown>>;
@@ -368,7 +434,7 @@ describe('product bulk maintenance helpers', () => {
       [],
       [...productExportHeaders],
       ['TB-TC-TS-001', '测试产品升级款', '测试品牌', 'TB', '测试品类', 'TC', '测试片段', 'TS', '升级规格', '', 'U-PM-01 / 蔡燕', '准备上市', '升级款备注'],
-      ['', '全新燕麦奶', '新品牌', '', '新饮品', '', '燕麦奶', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '新品备注']
+      ['NEW-OAT-01', '全新燕麦奶', '新品牌', '', '新饮品', '', '燕麦奶', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '新品备注']
     ]);
 
     const plan = buildProductImportPlan(
@@ -381,6 +447,7 @@ describe('product bulk maintenance helpers', () => {
       {
         productId: 'P-TEST-001',
         input: {
+          productCode: 'TB-TC-TS-001',
           productName: '测试产品升级款',
           brandName: '测试品牌',
           category: '测试品类',
@@ -394,6 +461,7 @@ describe('product bulk maintenance helpers', () => {
     ]);
     expect(plan.productsToCreate).toEqual([
       {
+        productCode: 'NEW-OAT-01',
         productName: '全新燕麦奶',
         brandName: '新品牌',
         category: '新饮品',
@@ -411,6 +479,104 @@ describe('product bulk maintenance helpers', () => {
       { kind: 'productCodeSegments', input: { name: '燕麦奶', code: 'QXYMN', owner: 'U-PM-01 / 蔡燕', status: '启用' } },
       { kind: 'specifications', input: { name: '250ml*12 盒/箱', code: 'SPEC002', owner: 'U-PM-01 / 蔡燕', status: '启用' } }
     ]);
+  });
+
+  it('skips new product import rows without a user-supplied product code', () => {
+    const spreadsheetRows = productSpreadsheetRowsFromSheet([
+      [...productExportHeaders],
+      ['', '缺编码新品', '新品牌', '', '新饮品', '', '燕麦奶', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '新品备注']
+    ]);
+
+    const plan = buildProductImportPlan(spreadsheetRows, products, catalog);
+
+    expect(plan.productsToCreate).toEqual([]);
+    expect(plan.catalogOptionsToCreate).toEqual([]);
+    expect(plan.skippedRows).toBe(1);
+  });
+
+  it('skips product rows whose product code is duplicated in existing products', () => {
+    const duplicateProducts: ProductRecord[] = [
+      { ...products[0], productId: 'P-DUP-1', productCode: 'DUP-001', productName: '重复编码产品 A' },
+      { ...products[0], productId: 'P-DUP-2', productCode: 'DUP-001', productName: '重复编码产品 B' }
+    ];
+    const spreadsheetRows = productSpreadsheetRowsFromSheet([
+      [...productExportHeaders],
+      ['dup-001', '重复编码产品改名', '重复品牌', '', '重复品类', '', '重复产品', '', '重复规格', '', 'U-PM-01 / 蔡燕', '准备上市', '重复编码备注']
+    ]);
+
+    const plan = buildProductImportPlan(spreadsheetRows, duplicateProducts, catalog);
+
+    expect(plan.productsToUpdate).toEqual([]);
+    expect(plan.productsToCreate).toEqual([]);
+    expect(plan.catalogOptionsToCreate).toEqual([]);
+    expect(plan.catalogOptionsToUpdate).toEqual([]);
+    expect(plan.skippedRows).toBe(1);
+  });
+
+  it('reports skipped rows in the product import completion message', () => {
+    expect(
+      productImportCompletionMessage(
+        {
+          catalogOptionsToCreate: [],
+          catalogOptionsToUpdate: [],
+          productsToCreate: [],
+          productsToUpdate: [],
+          skippedRows: 2
+        },
+        {
+          costVersionsToCreate: [],
+          priceVersionsToCreate: [],
+          skippedRows: 1
+        }
+      )
+    ).toContain('跳过产品资料 2 行，跳过成本/价格 1 行');
+  });
+
+  it('skips same-file duplicate product codes before creating new products', () => {
+    const spreadsheetRows = productSpreadsheetRowsFromSheet([
+      [...productExportHeaders],
+      ['DUPLICATE-CODE-01', '重复编码新品 A', '新品牌 A', '', '新饮品', '', '燕麦奶 A', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '新品 A'],
+      ['DUPLICATE-CODE-01', '重复编码新品 B', '新品牌 B', '', '新饮品', '', '燕麦奶 B', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '新品 B']
+    ]);
+
+    const plan = buildProductImportPlan(spreadsheetRows, products, catalog);
+
+    expect(plan.productsToCreate).toEqual([]);
+    expect(plan.productsToUpdate).toEqual([]);
+    expect(plan.catalogOptionsToCreate).toEqual([]);
+    expect(plan.catalogOptionsToUpdate).toEqual([]);
+    expect(plan.skippedRows).toBe(2);
+  });
+
+  it('skips product rows with slash codes before planning catalog changes', () => {
+    const spreadsheetRows = productSpreadsheetRowsFromSheet([
+      [...productExportHeaders],
+      ['BAD/CODE-01', '非法斜杠编码新品', '斜杠品牌', '', '斜杠品类', '', '斜杠产品', '', '斜杠规格', '', 'U-PM-01 / 蔡燕', '准备上市', '非法编码备注']
+    ]);
+
+    const plan = buildProductImportPlan(spreadsheetRows, products, catalog);
+
+    expect(plan.productsToCreate).toEqual([]);
+    expect(plan.productsToUpdate).toEqual([]);
+    expect(plan.catalogOptionsToCreate).toEqual([]);
+    expect(plan.catalogOptionsToUpdate).toEqual([]);
+    expect(plan.skippedRows).toBe(1);
+  });
+
+  it('skips product rows with overlong codes before planning catalog changes', () => {
+    const overlongProductCode = 'A'.repeat(65);
+    const spreadsheetRows = productSpreadsheetRowsFromSheet([
+      [...productExportHeaders],
+      [overlongProductCode, '超长编码新品', '超长品牌', '', '超长品类', '', '超长产品', '', '超长规格', '', 'U-PM-01 / 蔡燕', '准备上市', '超长编码备注']
+    ]);
+
+    const plan = buildProductImportPlan(spreadsheetRows, products, catalog);
+
+    expect(plan.productsToCreate).toEqual([]);
+    expect(plan.productsToUpdate).toEqual([]);
+    expect(plan.catalogOptionsToCreate).toEqual([]);
+    expect(plan.catalogOptionsToUpdate).toEqual([]);
+    expect(plan.skippedRows).toBe(1);
   });
 
   it('updates catalog names by uploaded code instead of creating duplicate categories with generated codes', () => {
@@ -431,7 +597,7 @@ describe('product bulk maintenance helpers', () => {
   it('derives missing product code segment names and codes from product name initials during import', () => {
     const spreadsheetRows = productSpreadsheetRowsFromSheet([
       [...productExportHeaders],
-      ['', 'Sample Drink', '测试品牌', 'TB', '测试品类', 'TC', '', '', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '准备上市']
+      ['SAMPLE-DRINK-01', 'Sample Drink', '测试品牌', 'TB', '测试品类', 'TC', '', '', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '准备上市']
     ]);
 
     const plan = buildProductImportPlan(spreadsheetRows, [], catalog);
@@ -446,7 +612,7 @@ describe('product bulk maintenance helpers', () => {
   it('uses uploaded category codes as category identity when category names are blank', () => {
     const spreadsheetRows = productSpreadsheetRowsFromSheet([
       [...productExportHeaders],
-      ['', 'Sample Drink', '馥植 Fiteaze', '', '', 'RTD', '', '', '180g*10袋/箱', '', '', '']
+      ['SAMPLE-DRINK-02', 'Sample Drink', '馥植 Fiteaze', '', '', 'RTD', '', '', '180g*10袋/箱', '', '', '']
     ]);
 
     const plan = buildProductImportPlan(spreadsheetRows, [], catalog);
@@ -505,7 +671,7 @@ describe('product bulk maintenance helpers', () => {
         '负责人',
         '生命周期'
       ],
-      ['', '传统模板产品', '测试品牌', 'TB', '测试品类', 'TC', '旧模板产品', 'LEGACY', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '准备上市']
+      ['LEGACY-PRODUCT-01', '传统模板产品', '测试品牌', 'TB', '测试品类', 'TC', '旧模板产品', 'LEGACY', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '准备上市']
     ]);
 
     const plan = buildProductImportPlan(spreadsheetRows, [], catalog);

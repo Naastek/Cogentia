@@ -120,6 +120,7 @@ describe('backend API foundation', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'API-PRODUCT-001',
         productName: '接口测试产品',
         brandName: '测试品牌',
         category: '测试品类',
@@ -215,6 +216,7 @@ describe('backend API foundation', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'TEAM-COST-001',
         productName: '团队成本测试产品',
         brandName: '团队成本品牌',
         category: '团队成本品类',
@@ -252,6 +254,7 @@ describe('backend API foundation', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'EMPTY-NUMERIC-001',
         productName: '空值防覆盖测试产品',
         brandName: '空值防覆盖品牌',
         category: '空值防覆盖品类',

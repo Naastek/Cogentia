@@ -11,10 +11,15 @@ export const businessStatusMap: Record<string, StatusSemantic> = {
   管库存: 'active',
   成本必填: 'active',
   成本与价格已配置: 'active',
+  可维护: 'active',
   导入成功: 'success',
   保存成功: 'success',
   校验通过: 'success',
+  已保存: 'success',
+  已核算: 'success',
+  已生成快照: 'success',
   待确认: 'pending',
+  待发布: 'pending',
   待锁账: 'pending',
   待复核: 'warning',
   审核中: 'pending',
@@ -24,6 +29,7 @@ export const businessStatusMap: Record<string, StatusSemantic> = {
   测试中: 'pending',
   准备上市: 'pending',
   试销期: 'pending',
+  试销中: 'pending',
   小范围试销: 'pending',
   待生效: 'pending',
   待维护: 'pending',
@@ -48,6 +54,7 @@ export const businessStatusMap: Record<string, StatusSemantic> = {
   历史只读: 'locked',
   停用: 'disabled',
   归档: 'archived',
+  已归档: 'archived',
   已失效: 'archived',
   已作废: 'archived',
   已下架: 'archived',
@@ -77,7 +84,7 @@ export function resolveStatus(input: string): StatusSemantic {
   }
 
   if (import.meta.env.DEV) {
-    console.warn(`[design-system] Unknown status "${input}", falling back to archived.`);
+    console.warn(`[design-system] Unknown status "${input}", falling back to disabled.`);
   }
-  return 'archived';
+  return 'disabled';
 }

@@ -63,6 +63,7 @@ describe('core write workflows', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'DELETE-PRODUCT-01',
         productName: '待删除产品',
         brandName: '测试品牌',
         category: '测试品类',
@@ -106,6 +107,7 @@ describe('core write workflows', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'DELETE-DRAFT-01',
         productName: '无引用草稿产品',
         brandName: '测试品牌',
         category: '测试品类',
@@ -136,6 +138,7 @@ describe('core write workflows', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'NO-RESEED-DELETE-01',
         productName: '用户删除后不应恢复的产品',
         brandName: '测试品牌',
         category: '测试品类',
@@ -150,6 +153,7 @@ describe('core write workflows', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'NO-RESEED-KEEP-01',
         productName: '无线充电器 Pro',
         brandName: '真实品牌',
         category: '真实品类',
@@ -198,6 +202,7 @@ describe('core write workflows', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'SKU-WRITE-01',
         productName: 'SKU 写入测试产品',
         brandName: '测试品牌',
         category: '测试品类',
@@ -253,6 +258,236 @@ describe('core write workflows', () => {
     app.locals.stagingDatabase.close();
   });
 
+  it('preserves existing sales unit components on non-association updates', async () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-components-')), 'staging.sqlite');
+    const app = createTestApp(dbPath);
+    const token = (
+      await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
+    ).body.data.token as string;
+
+    const firstProduct = await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productCode: 'SKU-COMP-A',
+        productName: '组件产品 A',
+        brandName: '测试品牌',
+        category: '测试品类',
+        productCodeSegment: '测试片段',
+        specification: '测试规格',
+        status: '启用'
+      })
+      .expect(201);
+    const secondProduct = await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productCode: 'SKU-COMP-B',
+        productName: '组件产品 B',
+        brandName: '测试品牌',
+        category: '测试品类',
+        productCodeSegment: '测试片段',
+        specification: '测试规格',
+        status: '启用'
+      })
+      .expect(201);
+    const firstProductId = firstProduct.body.data.productId as string;
+    const secondProductId = secondProduct.body.data.productId as string;
+
+    const salesUnit = await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ productId: firstProductId, salesUnitCode: 'SU-COMP-PRESERVE', name: '组合商品' })
+      .expect(201);
+    const salesUnitId = salesUnit.body.data.salesUnitId as string;
+
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT OR REPLACE INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(`${salesUnitId}-${firstProductId}`, salesUnitId, firstProductId, 2, JSON.stringify({ productId: firstProductId, quantity: 2 }));
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT OR REPLACE INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(`${salesUnitId}-${secondProductId}`, salesUnitId, secondProductId, 3, JSON.stringify({ productId: secondProductId, quantity: 3 }));
+
+    await request(app)
+      .patch(`/api/sales-units/${salesUnitId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ salesUnitCode: 'SU-COMP-PRESERVE', name: '组合商品已编辑', listingStatus: '已上架' })
+      .expect(200);
+
+    const components = app.locals.stagingDatabase.database
+      .prepare('SELECT product_id, quantity FROM sales_unit_components WHERE sales_unit_id = ? ORDER BY product_id')
+      .all(salesUnitId) as Array<{ product_id: string; quantity: number }>;
+    expect(components).toEqual([
+      { product_id: firstProductId, quantity: 2 },
+      { product_id: secondProductId, quantity: 3 }
+    ].sort((left, right) => left.product_id.localeCompare(right.product_id)));
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('creates and maintains sales units without requiring a product association first', async () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-productless-sales-unit-')), 'staging.sqlite');
+    const app = createTestApp(dbPath);
+    const token = (
+      await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
+    ).body.data.token as string;
+
+    const salesUnit = await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        salesUnitCode: 'SU-PARAM-ONLY',
+        name: '供应链参数商品',
+        componentsSummary: '供应链先维护包装与平台编码',
+        externalCodes: 'DY-PARAM-ONLY',
+        owner: 'U-SCM-01 / 刘晓阳',
+        listingStatus: '暂停销售',
+        status: '启用'
+      })
+      .expect(201);
+
+    expect(salesUnit.body.data).toMatchObject({
+      salesUnitCode: 'SU-PARAM-ONLY',
+      name: '供应链参数商品',
+      productId: '',
+      componentsSummary: '供应链先维护包装与平台编码',
+      externalCodes: 'DY-PARAM-ONLY',
+      owner: 'U-SCM-01 / 刘晓阳',
+      listingStatus: '暂停销售',
+      status: '启用'
+    });
+
+    const listed = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(listed.body.data.some((row: { salesUnitCode: string }) => row.salesUnitCode === 'SU-PARAM-ONLY')).toBe(true);
+
+    const filtered = await request(app).get('/api/sales-units?productId=P-MISSING').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(filtered.body.data.some((row: { salesUnitCode: string }) => row.salesUnitCode === 'SU-PARAM-ONLY')).toBe(false);
+
+    const archived = await request(app).delete(`/api/sales-units/${salesUnit.body.data.salesUnitId}`).set('Authorization', `Bearer ${token}`).expect(200);
+    expect(archived.body.data).toMatchObject({ salesUnitCode: 'SU-PARAM-ONLY', status: '已归档', deleteMode: 'archived', canHardDelete: true });
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('moves sales units between optional and product-linked storage when product association changes', async () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-association-')), 'staging.sqlite');
+    const app = createTestApp(dbPath);
+    const token = (
+      await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
+    ).body.data.token as string;
+
+    const product = await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productCode: 'SKU-ASSOC-01',
+        productName: 'SKU 关联测试产品',
+        brandName: '测试品牌',
+        category: '测试品类',
+        productCodeSegment: '测试片段',
+        specification: '测试规格',
+        status: '启用'
+      })
+      .expect(201);
+    const productId = product.body.data.productId as string;
+
+    const salesUnit = await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ salesUnitCode: 'SU-ASSOC-MOVE', name: '先维护参数商品', productCode: 'NOT-A-REAL-PRODUCT' })
+      .expect(201);
+    const salesUnitId = salesUnit.body.data.salesUnitId as string;
+    expect(salesUnit.body.data).toMatchObject({ productId: '', productCode: '', productName: '' });
+
+    const attached = await request(app)
+      .patch(`/api/sales-units/${salesUnitId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ productId, salesUnitCode: 'SU-ASSOC-MOVE', name: '已关联产品商品', productCode: 'SHOULD-BE-IGNORED' })
+      .expect(200);
+
+    expect(attached.body.data).toMatchObject({
+      productId,
+      productCode: 'SKU-ASSOC-01',
+      productName: 'SKU 关联测试产品'
+    });
+    expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM sales_unit_components WHERE sales_unit_id = ?').get(salesUnitId) as { count: number }).count).toBe(1);
+
+    const linkedList = await request(app).get(`/api/sales-units?productId=${productId}`).set('Authorization', `Bearer ${token}`).expect(200);
+    expect(linkedList.body.data.some((row: { salesUnitId: string }) => row.salesUnitId === salesUnitId)).toBe(true);
+
+    const detached = await request(app)
+      .patch(`/api/sales-units/${salesUnitId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ productId: '', salesUnitCode: 'SU-ASSOC-MOVE', name: '清空关联商品', productCode: 'NOT-A-REAL-PRODUCT' })
+      .expect(200);
+
+    expect(detached.body.data).toMatchObject({ productId: '', productCode: '', productName: '' });
+    expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM sales_unit_components WHERE sales_unit_id = ?').get(salesUnitId) as { count: number }).count).toBe(0);
+
+    const detachedList = await request(app).get(`/api/sales-units?productId=${productId}`).set('Authorization', `Bearer ${token}`).expect(200);
+    expect(detachedList.body.data.some((row: { salesUnitId: string }) => row.salesUnitId === salesUnitId)).toBe(false);
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('returns current product names for linked sales units after product rename', async () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-product-rename-')), 'staging.sqlite');
+    const app = createTestApp(dbPath);
+    const token = (
+      await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
+    ).body.data.token as string;
+
+    const product = await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productCode: 'SKU-RENAME-01',
+        productName: 'SKU 关联改名前产品',
+        brandName: '测试品牌',
+        category: '测试品类',
+        productCodeSegment: '测试片段',
+        specification: '测试规格',
+        status: '启用'
+      })
+      .expect(201);
+    const productId = product.body.data.productId as string;
+
+    const salesUnit = await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ productId, salesUnitCode: 'SU-RENAME-LINKED', name: '关联改名商品' })
+      .expect(201);
+    const salesUnitId = salesUnit.body.data.salesUnitId as string;
+
+    await request(app)
+      .patch(`/api/products/${productId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ productName: 'SKU 关联改名后产品' })
+      .expect(200);
+
+    const salesUnits = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(salesUnits.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === salesUnitId)).toMatchObject({
+      productId,
+      productCode: 'SKU-RENAME-01',
+      productName: 'SKU 关联改名后产品'
+    });
+
+    const detail = await request(app).get(`/api/products/${productId}`).set('Authorization', `Bearer ${token}`).expect(200);
+    expect(detail.body.data.relatedSalesUnits.find((row: { salesUnitId: string }) => row.salesUnitId === salesUnitId)).toMatchObject({
+      productId,
+      productCode: 'SKU-RENAME-01',
+      productName: 'SKU 关联改名后产品'
+    });
+
+    app.locals.stagingDatabase.close();
+  });
+
   it('does not permanently delete archived sales units while quote references remain', async () => {
     await withFutureWritesEnabled(async () => {
       const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-reference-delete-')), 'staging.sqlite');
@@ -265,6 +500,7 @@ describe('core write workflows', () => {
         .post('/api/products')
         .set('Authorization', `Bearer ${token}`)
         .send({
+          productCode: 'SKU-REF-01',
           productName: 'SKU 引用保护产品',
           brandName: '测试品牌',
           category: '测试品类',
@@ -304,7 +540,7 @@ describe('core write workflows', () => {
     });
   });
 
-  it('generates product codes from catalog fragments instead of trusting manual input', async () => {
+  it('requires, preserves, and uniquely validates user-supplied product codes', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-code-')), 'staging.sqlite');
     const app = createTestApp(dbPath);
     const token = (
@@ -312,11 +548,27 @@ describe('core write workflows', () => {
     ).body.data.token as string;
     await createCatalogFragments(app, token);
 
+    await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productName: '缺少编码产品',
+        brandName: '测试品牌',
+        category: '测试品类',
+        productCodeSegment: '测试片段',
+        specification: '测试规格',
+        status: '启用'
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('PRODUCT_CODE_REQUIRED');
+      });
+
     const product = await request(app)
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
-        productCode: 'MANUAL-SHOULD-BE-IGNORED',
+        productCode: 'manual-keep-01',
         productName: '测试产品编码',
         brandName: '测试品牌',
         category: '测试品类',
@@ -326,13 +578,46 @@ describe('core write workflows', () => {
       })
       .expect(201);
 
-    expect(product.body.data.productCode).toBe('TB-TC-TS-SPEC-001');
+    expect(product.body.data.productCode).toBe('MANUAL-KEEP-01');
     expect(product.body.data.productCodeSegment).toBe('测试片段');
+
+    await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productCode: 'MANUAL-KEEP-01',
+        productName: '重复编码产品',
+        brandName: '测试品牌',
+        category: '测试品类',
+        productCodeSegment: '测试片段',
+        specification: '测试规格',
+        status: '启用'
+      })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('DUPLICATE_PRODUCT_CODE');
+      });
+
+    const updated = await request(app)
+      .patch(`/api/products/${product.body.data.productId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productCode: 'SHOULD-NOT-CHANGE-01',
+        productName: '测试产品编码已改名',
+        brandName: '测试品牌',
+        category: '测试品类',
+        productCodeSegment: '测试片段',
+        specification: '测试规格',
+        status: '启用'
+      })
+      .expect(200);
+
+    expect(updated.body.data.productCode).toBe('MANUAL-KEEP-01');
 
     app.locals.stagingDatabase.close();
   });
 
-  it('derives missing product code segment codes from product name initials', async () => {
+  it('keeps manually entered product codes when catalog-only fields change', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-initial-code-')), 'staging.sqlite');
     const app = createTestApp(dbPath);
     const token = (
@@ -359,6 +644,7 @@ describe('core write workflows', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'SAMPLE-DRINK-01',
         productName: 'Sample Drink',
         brandName: '测试品牌',
         category: '测试品类',
@@ -367,7 +653,7 @@ describe('core write workflows', () => {
       .expect(201);
 
     expect(product.body.data.productCodeSegment).toBe('Sample Drink');
-    expect(product.body.data.productCode).toBe('TB-TC-SAMPLEDRINK-STD-001');
+    expect(product.body.data.productCode).toBe('SAMPLE-DRINK-01');
 
     app.locals.stagingDatabase.close();
   });
@@ -384,6 +670,7 @@ describe('core write workflows', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'CATALOG-RENAME-01',
         productName: '目录同步测试产品',
         brandName: '测试品牌',
         category: '测试品类',
@@ -409,7 +696,7 @@ describe('core write workflows', () => {
     app.locals.stagingDatabase.close();
   });
 
-  it('rebuilds product codes when a product code segment code changes', async () => {
+  it('keeps product codes stable when a product code segment code changes', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-segment-code-sync-')), 'staging.sqlite');
     const app = createTestApp(dbPath);
     const token = (
@@ -421,6 +708,7 @@ describe('core write workflows', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'SEGMENT-SYNC-01',
         productName: '编码同步测试产品',
         brandName: '测试品牌',
         category: '测试品类',
@@ -428,7 +716,7 @@ describe('core write workflows', () => {
         specification: '测试规格'
       })
       .expect(201);
-    expect(product.body.data.productCode).toBe('TB-TC-TS-SPEC-001');
+    expect(product.body.data.productCode).toBe('SEGMENT-SYNC-01');
 
     const catalog = await request(app).get('/api/product-catalog/options').set('Authorization', `Bearer ${token}`).expect(200);
     const segment = catalog.body.data.productCodeSegments.find((row: { code: string }) => row.code === 'TS') as { id: string };
@@ -442,13 +730,13 @@ describe('core write workflows', () => {
     const products = await request(app).get('/api/products').set('Authorization', `Bearer ${token}`).expect(200);
     const updatedProduct = await request(app).get(`/api/products/${product.body.data.productId}`).set('Authorization', `Bearer ${token}`).expect(200);
 
-    expect(products.body.data.find((row: { productId: string }) => row.productId === product.body.data.productId)?.productCode).toBe('TB-TC-TP-SPEC-001');
-    expect(updatedProduct.body.data.product.productCode).toBe('TB-TC-TP-SPEC-001');
+    expect(products.body.data.find((row: { productId: string }) => row.productId === product.body.data.productId)?.productCode).toBe('SEGMENT-SYNC-01');
+    expect(updatedProduct.body.data.product.productCode).toBe('SEGMENT-SYNC-01');
 
     app.locals.stagingDatabase.close();
   });
 
-  it('rebuilds product codes when a product specification code changes', async () => {
+  it('keeps product codes stable when a product specification code changes', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-spec-code-sync-')), 'staging.sqlite');
     const app = createTestApp(dbPath);
     const token = (
@@ -460,6 +748,7 @@ describe('core write workflows', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'SPEC-SYNC-01',
         productName: '规格同步测试产品',
         brandName: '测试品牌',
         category: '测试品类',
@@ -467,7 +756,7 @@ describe('core write workflows', () => {
         specification: '测试规格'
       })
       .expect(201);
-    expect(product.body.data.productCode).toBe('TB-TC-TS-SPEC-001');
+    expect(product.body.data.productCode).toBe('SPEC-SYNC-01');
 
     const catalog = await request(app).get('/api/product-catalog/options').set('Authorization', `Bearer ${token}`).expect(200);
     const specification = catalog.body.data.specifications.find((row: { code: string }) => row.code === 'SPEC') as { id: string };
@@ -480,7 +769,7 @@ describe('core write workflows', () => {
 
     const updatedProduct = await request(app).get(`/api/products/${product.body.data.productId}`).set('Authorization', `Bearer ${token}`).expect(200);
 
-    expect(updatedProduct.body.data.product.productCode).toBe('TB-TC-TS-TRY-001');
+    expect(updatedProduct.body.data.product.productCode).toBe('SPEC-SYNC-01');
 
     app.locals.stagingDatabase.close();
   });
@@ -497,6 +786,7 @@ describe('core write workflows', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'REL-STANDARD-01',
         productName: '关联标准装',
         brandName: '测试品牌',
         category: '测试品类',
@@ -509,6 +799,7 @@ describe('core write workflows', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'REL-TRIAL-01',
         productName: '关联试喝装',
         brandName: '测试品牌',
         category: '测试品类',
@@ -553,6 +844,7 @@ describe('core write workflows', () => {
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
       .send({
+        productCode: 'OWNER-PRESERVE-01',
         productName: '负责人保留测试',
         brandName: '测试品牌',
         category: '测试品类',

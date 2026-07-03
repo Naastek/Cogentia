@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } 
 import { Copy, KeyRound, Laptop, Moon, ShieldCheck, Sun, UserCircle, UsersRound } from 'lucide-react';
 import {
   AppShell,
+  Combobox,
   ConfirmDialog,
   DataTable,
   DetailDrawer,
@@ -57,6 +58,7 @@ import {
   type ProductTableRow
 } from '../../api/services/products';
 import type { CurrentUserDto } from '../../api/types';
+import { normalizeProductCodeInput } from '@lib/productCodeValidation';
 import './CorePages.css';
 
 export type CoreRow = Record<string, string | number | boolean | null>;
@@ -595,7 +597,6 @@ function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
     externalCodes,
     owner: String(row.owner ?? ''),
     listingStatus: String(row.listingStatus ?? '待发布'),
-    quoteStatus: String(row.quoteStatus ?? '未报价'),
     status: String(row.status ?? '启用'),
     channelCount: numberValue(row.channelCount, externalCodeCount),
     qty30d: numberValue(row.qty30d),
@@ -738,7 +739,6 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     externalCodes: '',
     owner: '',
     listingStatus: '暂停销售',
-    quoteStatus: '暂停销售',
     status: '启用'
   });
   const [filters, setFilters] = useState<Record<string, unknown>>({});
@@ -776,7 +776,6 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     skuRows.filter((row) => {
       const keyword = String(filters.keyword ?? '').trim();
       const listingStatus = String(filters.listingStatus ?? '');
-      const quoteStatus = String(filters.quoteStatus ?? '');
       return (
         (!keyword ||
           String(row.salesUnitId).includes(keyword) ||
@@ -784,8 +783,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           String(row.productCode).includes(keyword) ||
           String(row.owner).includes(keyword) ||
           String(row.externalCodes).includes(keyword)) &&
-        (!listingStatus || row.listingStatus === listingStatus) &&
-        (!quoteStatus || row.quoteStatus === quoteStatus)
+        (!listingStatus || row.listingStatus === listingStatus)
       );
     }),
     sort
@@ -822,25 +820,15 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     setSkuMessage(null);
     setSkuViewDrawerOpen(true);
   }, [initialSalesUnitId, skuRows, skuRowsLoaded]);
-  const productOptions = Array.from(
-    new Map(
-      [
-        ...productRows.map((product) => [product.productCode, { productId: product.productId, productCode: product.productCode, productName: product.productName }]),
-        ...skuRows
-          .filter((row) => row.productCode)
-          .map((row) => [
-            String(row.productCode),
-            {
-              productId: String(row.productId ?? row.productCode ?? ''),
-              productCode: String(row.productCode),
-              productName: String(row.productName ?? '')
-            }
-          ])
-      ] as Array<[string, { productId: string; productCode: string; productName: string }]>
-    ).values()
-  );
+  const productOptions = productRows
+    .filter((product) => normalizeProductCodeInput(product.productCode))
+    .map((product) => ({ productId: product.productId, productCode: normalizeProductCodeInput(product.productCode), productName: product.productName }));
   function productForSkuForm(productCode: string) {
-    return productOptions.find((product) => product.productCode === productCode);
+    const normalizedProductCode = normalizeProductCodeInput(productCode);
+    if (!normalizedProductCode) {
+      return undefined;
+    }
+    return productOptions.find((product) => normalizeProductCodeInput(product.productCode) === normalizedProductCode);
   }
   const skuColumns: Column<CoreRow>[] = [
     { key: 'salesUnitId', sortable: true, title: 'SKU', width: 132 },
@@ -850,7 +838,6 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     { key: 'componentsSummary', title: '组成', width: 220 },
     { key: 'externalCodes', title: '平台编码', width: 260 },
     { key: 'listingStatus', sortable: true, title: '渠道发布', type: 'status', width: 112 },
-    { key: 'quoteStatus', sortable: true, title: '报价状态', type: 'status', width: 112 },
     statusColumn,
     {
       key: 'action',
@@ -898,7 +885,6 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       externalCodes: '',
       owner: '',
       listingStatus: '暂停销售',
-      quoteStatus: '暂停销售',
       status: '启用'
     });
     setSkuMessage(null);
@@ -931,7 +917,6 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       externalCodes: String(targetSku.externalCodes ?? ''),
       owner: String(targetSku.owner ?? ''),
       listingStatus: String(targetSku.listingStatus ?? '暂停销售'),
-      quoteStatus: String(targetSku.quoteStatus ?? '暂停销售'),
       status: String(targetSku.status ?? '启用')
     });
     setSkuMessage(null);
@@ -940,16 +925,21 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   }
 
   async function saveSkuDrawer() {
+    const normalizedProductCode = normalizeProductCodeInput(skuForm.productCode);
     const product = productForSkuForm(skuForm.productCode);
+    if (normalizedProductCode && !product) {
+      setSkuMessage(`产品编码 ${normalizedProductCode} 不存在，请检查或留空表示不关联产品`);
+      return;
+    }
     const input = {
       salesUnitCode: skuForm.salesUnitId,
       name: skuForm.name,
-      productId: product?.productId ?? skuForm.productCode,
+      productId: product?.productId ?? '',
+      productCode: product?.productCode ?? '',
       componentsSummary: skuForm.componentsSummary,
       externalCodes: skuForm.externalCodes,
       owner: skuForm.owner,
       listingStatus: skuForm.listingStatus,
-      quoteStatus: skuForm.quoteStatus,
       status: skuForm.status
     };
     if (skuDrawerMode === 'create') {
@@ -957,19 +947,18 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         const response = await createSalesUnit(input);
         const nextSku = salesUnitApiRowToCoreRow({
           ...response.data,
-          productCode: product?.productCode ?? skuForm.productCode,
-          productName: product?.productName ?? '',
+          productCode: product?.productCode ?? String(response.data.productCode ?? ''),
+          productName: product?.productName ?? String(response.data.productName ?? ''),
           externalCodes: skuForm.externalCodes,
-          listingStatus: skuForm.listingStatus,
-          quoteStatus: skuForm.quoteStatus
+          listingStatus: skuForm.listingStatus
         });
         setSkuRows((rows) => [nextSku, ...rows.filter((row) => String(row.backendSalesUnitId) !== String(nextSku.backendSalesUnitId))]);
         setSelectedSkuId(String(nextSku.salesUnitId));
         setFilters({});
         setSkuDrawerMode(null);
-        setSkuMessage(`${String(nextSku.salesUnitId)} 已新增，可继续维护平台编码、渠道发布和报价状态`);
+        setSkuMessage(`${String(nextSku.salesUnitId)} 已新增，可继续维护平台编码和渠道发布`);
       } catch {
-        setSkuMessage('商品新增失败，请确认关联产品和权限。');
+        setSkuMessage('商品新增失败，请确认 SKU 编码和权限。');
       }
       return;
     }
@@ -980,18 +969,17 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         const response = await updateSalesUnit(backendSalesUnitId, input);
         const updatedSku = salesUnitApiRowToCoreRow({
           ...response.data,
-          productCode: product?.productCode ?? skuForm.productCode,
-          productName: product?.productName ?? String(selectedSku.productName ?? ''),
+          productCode: product?.productCode ?? String(response.data.productCode ?? ''),
+          productName: product?.productName ?? String(response.data.productName ?? ''),
           externalCodes: skuForm.externalCodes,
-          listingStatus: skuForm.listingStatus,
-          quoteStatus: skuForm.quoteStatus
+          listingStatus: skuForm.listingStatus
         });
         setSkuRows((rows) => rows.map((row) => (String(row.backendSalesUnitId) === backendSalesUnitId ? updatedSku : row)));
         setSelectedSkuId(String(updatedSku.salesUnitId));
         setSkuDrawerMode(null);
         setSkuMessage(`${String(updatedSku.salesUnitId)} 的商品资料已保存`);
       } catch {
-        setSkuMessage('商品保存失败，请确认关联产品和权限。');
+        setSkuMessage('商品保存失败，请确认 SKU 编码和权限。');
       }
     }
   }
@@ -1028,12 +1016,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   }
 
   return (
-    <PageFrame description="商品中心集中维护商品 SKU、组成结构、外部编码、包装条码、渠道发布和报价状态；点击行打开详情窗口。" route={route}>
-      <div className="core-page__kpis">
-        <KpiCard format="number" title="商品总数" value={skuRows.length} />
-        <KpiCard format="number" title="外部编码映射" value={skuRows.reduce((sum, row) => sum + Number(row.channelCount ?? 0), 0)} />
-        <KpiCard format="number" title="已上架商品" value={skuRows.filter((row) => row.listingStatus === '已上架').length} />
-      </div>
+    <PageFrame description="商品中心集中维护商品 SKU、组成结构、外部编码、包装条码和渠道发布；点击行打开详情窗口。" route={route}>
       {skuMessage ? <span className="ds-value ds-value--muted">{skuMessage}</span> : null}
       <Section
         action={
@@ -1052,15 +1035,6 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
               label: '渠道发布',
               options: [
                 { label: '已上架', value: '已上架' },
-                { label: '暂停销售', value: '暂停销售' }
-              ],
-              type: 'select'
-            },
-            {
-              key: 'quoteStatus',
-              label: '报价状态',
-              options: [
-                { label: '已生效', value: '已生效' },
                 { label: '暂停销售', value: '暂停销售' }
               ],
               type: 'select'
@@ -1087,7 +1061,6 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         ]}
         onClose={() => setSkuViewDrawerOpen(false)}
         open={skuViewDrawerOpen && Boolean(selectedSku)}
-        status={String(selectedSku?.status ?? '')}
         subtitle={String(selectedSku?.salesUnitId ?? '')}
         title="商品详情"
         width="lg"
@@ -1160,7 +1133,6 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">渠道发布</span>
               <strong>{String(selectedSku?.listingStatus ?? '')}</strong>
-              <span className="ds-value ds-value--muted">报价状态：{String(selectedSku?.quoteStatus ?? '')}</span>
             </div>
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">外部编码数</span>
@@ -1186,7 +1158,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         ]}
         onClose={() => setSkuDrawerMode(null)}
         open={skuDrawerMode !== null}
-        subtitle={skuDrawerMode === 'create' ? '选择关联产品并补充平台编码' : skuForm.salesUnitId}
+        subtitle={skuDrawerMode === 'create' ? '补充必要参数；关联产品可留空' : skuForm.salesUnitId}
         title={skuDrawerMode === 'create' ? '新增商品' : '编辑商品'}
         width="lg"
       >
@@ -1200,8 +1172,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             <input className="ds-input" value={skuForm.name} onChange={(event) => setSkuForm((form) => ({ ...form, name: event.target.value }))} />
           </label>
           <label className="core-page__write-field">
-            <span>关联产品编码</span>
-            <input className="ds-input" value={skuForm.productCode} onChange={(event) => setSkuForm((form) => ({ ...form, productCode: event.target.value }))} />
+            <span>关联产品（可选）</span>
+            <Combobox
+              options={productOptions.map((product) => ({ label: product.productName ? `${product.productCode} / ${product.productName}` : product.productCode, value: product.productCode }))}
+              value={skuForm.productCode}
+              onChange={(value) => setSkuForm((form) => ({ ...form, productCode: value }))}
+            />
           </label>
           <label className="core-page__write-field">
             <span>组成</span>
@@ -1223,13 +1199,6 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             </select>
           </label>
           <label className="core-page__write-field">
-            <span>报价状态</span>
-            <select className="ds-select" value={skuForm.quoteStatus} onChange={(event) => setSkuForm((form) => ({ ...form, quoteStatus: event.target.value }))}>
-              <option value="已生效">已生效</option>
-              <option value="暂停销售">暂停销售</option>
-            </select>
-          </label>
-          <label className="core-page__write-field">
             <span>状态</span>
             <select className="ds-select" value={skuForm.status} onChange={(event) => setSkuForm((form) => ({ ...form, status: event.target.value }))}>
               <option value="启用">启用</option>
@@ -1238,11 +1207,6 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           </label>
         </div>
       </DetailDrawer>
-      <Section
-        action={<StatusBadge status="测试中" />}
-        description="商品中心维护商品 SKU、渠道发布和发布状态；渠道报价作为独立页面维护，按选中的 SKU 关联查看。"
-        title="渠道报价关系"
-      />
       <ConfirmDialog
         confirmText="删除商品"
         description={`删除后 ${String(skuDeleteTarget?.salesUnitId ?? '')} 将不再出现在商品列表。`}

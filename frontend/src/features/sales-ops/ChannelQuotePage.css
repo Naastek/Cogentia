@@ -197,7 +197,6 @@
     display: none;
   }
 
-  body:has(.channel-quotes) .ds-topbar,
   body:has(.channel-quotes) .ds-page-header__main,
   body:has(.channel-quotes) .ds-page-header__actions,
   .channel-quotes__section-header {

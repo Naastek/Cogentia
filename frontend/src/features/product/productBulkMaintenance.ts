@@ -5,6 +5,7 @@ import {
   defaultCostSheetFormulas,
   type CostSheetCellInputs
 } from './costModel';
+import { normalizeProductCodeInput, validateProductCodeInput } from '@lib/productCodeValidation';
 
 type ProductCodeCatalogKind = Exclude<ProductCatalogKind, 'lifecycleStages'>;
 
@@ -15,7 +16,7 @@ type ProductBulkProfile = Pick<
 
 type ProductProfileInput = Pick<
   ProductRecord,
-  'productName' | 'brandName' | 'category' | 'productCodeSegment' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'
+  'productCode' | 'productName' | 'brandName' | 'category' | 'productCodeSegment' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'
 >;
 
 export type ProductSpreadsheetRow = Record<string, unknown>;
@@ -76,6 +77,16 @@ export interface ProductFinancialImportPlan {
   costVersionsToCreate: Array<{ productId: string; input: Record<string, number | string> }>;
   priceVersionsToCreate: Array<{ productId: string; input: Record<string, number | string> }>;
   skippedRows: number;
+}
+
+export function productImportCompletionMessage(plan: ProductImportPlan, financialPlan: ProductFinancialImportPlan) {
+  const skippedParts = [
+    plan.skippedRows > 0 ? `跳过产品资料 ${plan.skippedRows} 行` : '',
+    financialPlan.skippedRows > 0 ? `跳过成本/价格 ${financialPlan.skippedRows} 行` : ''
+  ].filter(Boolean);
+  const skippedSummary = skippedParts.length > 0 ? `，${skippedParts.join('，')}` : '';
+
+  return `导入完成：新增 ${plan.productsToCreate.length} 条，更新 ${plan.productsToUpdate.length} 条，新增目录项 ${plan.catalogOptionsToCreate.length} 个，更新目录项 ${plan.catalogOptionsToUpdate.length} 个，新增成本版本 ${financialPlan.costVersionsToCreate.length} 条，新增价格版本 ${financialPlan.priceVersionsToCreate.length} 条${skippedSummary}。`;
 }
 
 export const productExportHeaders = [
@@ -255,7 +266,9 @@ function productSegmentNameFromRow(row: ProductSpreadsheetRow, productName: stri
 
 function profileInput(row: ProductSpreadsheetRow, existing: ProductBulkProfile | undefined, catalog: ProductCatalogDictionaries): ProductProfileInput {
   const productName = text(row.产品名称, existing?.productName ?? '未命名产品');
+  const productCode = normalizeProductCodeInput(row.产品编码) || existing?.productCode || '';
   return {
+    productCode,
     productName,
     brandName: catalogNameFromRow(row, catalog, 'brands', existing?.brandName ?? ''),
     category: catalogNameFromRow(row, catalog, 'categories', existing?.category ?? ''),
@@ -573,23 +586,44 @@ function assignCalculatedCostInput(input: Record<string, number | string>, key: 
   }
 }
 
+function indexUniqueProductsByCode(products: ProductBulkProfile[]) {
+  const productsByCode = new Map<string, ProductBulkProfile>();
+  const duplicateCodes = new Set<string>();
+
+  for (const product of products) {
+    const productCode = normalizeProductCodeInput(product.productCode);
+    if (!productCode || duplicateCodes.has(productCode)) {
+      continue;
+    }
+    if (productsByCode.has(productCode)) {
+      productsByCode.delete(productCode);
+      duplicateCodes.add(productCode);
+      continue;
+    }
+    productsByCode.set(productCode, product);
+  }
+
+  return { productsByCode, duplicateCodes };
+}
+
 export function buildProductFinancialImportPlan(
   costRows: ProductSpreadsheetRow[],
   priceRows: ProductSpreadsheetRow[],
   existingProducts: ProductBulkProfile[]
 ): ProductFinancialImportPlan {
-  const productsByCode = new Map(existingProducts.map((product) => [product.productCode, product]));
+  const { productsByCode, duplicateCodes } = indexUniqueProductsByCode(existingProducts);
   const costVersionsToCreate: ProductFinancialImportPlan['costVersionsToCreate'] = [];
   const priceVersionsToCreate: ProductFinancialImportPlan['priceVersionsToCreate'] = [];
   let skippedRows = 0;
 
   for (const row of costRows) {
-    const product = productsByCode.get(text(row.产品编码));
+    const productCode = normalizeProductCodeInput(row.产品编码);
+    const product = productsByCode.get(productCode);
     const costInputs = costInputsFromSpreadsheetRow(row);
     const hasCostInput = costSheetCellKeys.some((key) => Boolean(costInputs[key]?.trim()));
     const costCalculation = calculateCostSheetRow(costInputs, defaultCostSheetFormulas);
     const factoryCost = costCalculation.values.factoryCost;
-    if (!product || !hasCostInput || typeof factoryCost !== 'number') {
+    if (duplicateCodes.has(productCode) || !product || !hasCostInput || typeof factoryCost !== 'number') {
       skippedRows += 1;
       continue;
     }
@@ -641,7 +675,8 @@ export function buildProductFinancialImportPlan(
   }
 
   for (const row of priceRows) {
-    const product = productsByCode.get(text(row.产品编码));
+    const productCode = normalizeProductCodeInput(row.产品编码);
+    const product = productsByCode.get(productCode);
     const msrp = numberFromSpreadsheetCell(row.线上建议零售价) ?? numberFromSpreadsheetCell(row.建议零售价);
     const expectedDealRate = numberFromSpreadsheetCell(row.预计成交折扣) ?? numberFromSpreadsheetCell(row.标准售价折扣) ?? defaultStandardPriceDiscount;
     const expectedDealPrice =
@@ -650,7 +685,7 @@ export function buildProductFinancialImportPlan(
       numberFromSpreadsheetCell(row.标准售价) ??
       (msrp === null ? null : roundedMoney(msrp * expectedDealRate));
     const supplyPrice = numberFromSpreadsheetCell(row.供货价) ?? numberFromSpreadsheetCell(row.渠道指导价);
-    if (!product || msrp === null || expectedDealPrice === null || supplyPrice === null) {
+    if (duplicateCodes.has(productCode) || !product || msrp === null || expectedDealPrice === null || supplyPrice === null) {
       skippedRows += 1;
       continue;
     }
@@ -681,7 +716,8 @@ export function buildProductImportPlan(
   const usedCodesByKind = Object.fromEntries(
     (Object.keys(workingCatalog) as ProductCodeCatalogKind[]).map((kind) => [kind, new Set(workingCatalog[kind].map((option) => option.code.toUpperCase()))])
   ) as Record<ProductCodeCatalogKind, Set<string>>;
-  const existingByCode = new Map(existingProducts.map((product) => [product.productCode, product]));
+  const { productsByCode: existingByCode, duplicateCodes: duplicateExistingCodes } = indexUniqueProductsByCode(existingProducts);
+  const uploadedCodeCounts = new Map<string, number>();
   const catalogOptionsToCreate: ProductCatalogCreation[] = [];
   const catalogOptionsToUpdate: ProductCatalogUpdate[] = [];
   const productsToUpdate: ProductImportPlan['productsToUpdate'] = [];
@@ -748,14 +784,31 @@ export function buildProductImportPlan(
   }
 
   for (const row of spreadsheetRows) {
-    const productCode = text(row.产品编码);
-    const existing = productCode ? existingByCode.get(productCode) : undefined;
-    const input = profileInput(row, existing, catalog);
+    const productCode = normalizeProductCodeInput(row.产品编码);
+    if (productCode) {
+      uploadedCodeCounts.set(productCode, (uploadedCodeCounts.get(productCode) ?? 0) + 1);
+    }
+  }
 
-    if (!productCode && !input.productName) {
+  for (const row of spreadsheetRows) {
+    const productCodeValidation = validateProductCodeInput(row.产品编码);
+    const productCode = productCodeValidation.productCode;
+
+    if (productCodeValidation.error) {
       skippedRows += 1;
       continue;
     }
+    if ((uploadedCodeCounts.get(productCode) ?? 0) > 1) {
+      skippedRows += 1;
+      continue;
+    }
+    if (duplicateExistingCodes.has(productCode)) {
+      skippedRows += 1;
+      continue;
+    }
+
+    const existing = existingByCode.get(productCode);
+    const input = profileInput(row, existing, catalog);
 
     ensureCatalogOption('brands', row, input.productOwner, input.brandName);
     ensureCatalogOption('categories', row, input.productOwner, input.category);
