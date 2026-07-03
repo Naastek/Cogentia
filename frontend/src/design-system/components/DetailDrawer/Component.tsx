@@ -53,8 +53,7 @@ export function DetailDrawer({
   }
 
   return (
-    <>
-      <div aria-hidden="true" className="ds-modal-backdrop" data-state={motionState} role="presentation" />
+    <div className="ds-modal-backdrop" data-state={motionState} role="presentation">
       <section
         aria-hidden={motionState === 'closing' ? true : undefined}
         aria-label={title}
@@ -85,6 +84,6 @@ export function DetailDrawer({
           </footer>
         ) : null}
       </section>
-    </>
+    </div>
   );
 }
