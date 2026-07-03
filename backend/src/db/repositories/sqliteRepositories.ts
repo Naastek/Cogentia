@@ -106,56 +106,6 @@ function slug(value: string) {
     .replace(/^_+|_+$/g, '');
 }
 
-const pinyinInitialBoundaries = [
-  ['A', '阿'],
-  ['B', '芭'],
-  ['C', '嚓'],
-  ['D', '咑'],
-  ['E', '妸'],
-  ['F', '发'],
-  ['G', '旮'],
-  ['H', '哈'],
-  ['J', '击'],
-  ['K', '喀'],
-  ['L', '垃'],
-  ['M', '妈'],
-  ['N', '拿'],
-  ['O', '噢'],
-  ['P', '啪'],
-  ['Q', '七'],
-  ['R', '然'],
-  ['S', '撒'],
-  ['T', '他'],
-  ['W', '挖'],
-  ['X', '昔'],
-  ['Y', '压'],
-  ['Z', '匝']
-] as const;
-
-const pinyinCollator = new Intl.Collator('zh-CN-u-co-pinyin');
-
-function characterInitial(character: string) {
-  if (/^[a-z0-9]$/i.test(character)) {
-    return character.toUpperCase();
-  }
-  if (!/[\u3400-\u9fff]/.test(character)) {
-    return '';
-  }
-  let initial = 'Z';
-  for (const [letter, boundary] of pinyinInitialBoundaries) {
-    if (pinyinCollator.compare(character, boundary) >= 0) {
-      initial = letter;
-    } else {
-      break;
-    }
-  }
-  return initial;
-}
-
-function productNameInitialCode(value: string) {
-  return Array.from(value).map(characterInitial).join('').replace(/[^A-Z0-9]/g, '');
-}
-
 const defaultRoleCodes: Record<string, string> = {
   product_manager: 'PM',
   产品经理: 'PM',
@@ -306,7 +256,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return {
       costVersions: singleCount('SELECT COUNT(*) AS count FROM product_cost_versions WHERE product_id = ?'),
       priceVersions: singleCount('SELECT COUNT(*) AS count FROM product_price_versions WHERE product_id = ?'),
-      salesUnits: singleCount('SELECT COUNT(*) AS count FROM sales_units WHERE product_id = ?'),
+      salesUnits:
+        singleCount('SELECT COUNT(*) AS count FROM sales_units WHERE product_id = ?') +
+        singleCount('SELECT COUNT(*) AS count FROM sales_units_optional WHERE product_id = ?'),
       salesUnitComponents: singleCount('SELECT COUNT(*) AS count FROM sales_unit_components WHERE product_id = ?'),
       productRelations: count('SELECT COUNT(*) AS count FROM product_relations WHERE product_id = ? OR related_product_id = ?')
     };
@@ -332,8 +284,13 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
   function normalizeSalesUnitRecord(row: Record<string, unknown>) {
     const referenceCounts = salesUnitReferenceCounts(row);
     const hasReferences = Object.values(referenceCounts).some((count) => count > 0);
+    const product = productSummary(text(row.productId));
     return {
       ...row,
+      productId: text(row.productId),
+      salesUnitCode: text(row.salesUnitCode),
+      productCode: product?.productCode ?? text(row.productCode, text(row.productId)),
+      productName: product?.productName ?? text(row.productName, ''),
       owner: ownerLabelByRole('电商经理', row.owner, ''),
       hasReferences,
       canHardDelete: row.status === archivedStatus && !hasReferences
@@ -441,52 +398,6 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       channelQuotes: updateJsonTable('channel_quotes'),
       quoteHistory: updateJsonTable('quote_history')
     };
-  }
-
-  function catalogOptionsByKind(kind: ProductCatalogKind) {
-    return listJson<ProductCatalogOption>(
-      db.database.prepare('SELECT data_json FROM product_catalog_options WHERE kind = ? ORDER BY name').all(kind) as JsonRow[]
-    );
-  }
-
-  function codeFromNameInitials(value: string, fallback: string) {
-    const initials = productNameInitialCode(value.trim());
-    return initials || fallback;
-  }
-
-  function catalogCode(kind: ProductCatalogKind, name: string, fallback = 'NEW') {
-    const normalizedName = name.trim();
-    const matched = catalogOptionsByKind(kind).find(
-      (option) => option.name === normalizedName || option.code.toUpperCase() === normalizedName.toUpperCase()
-    );
-    return text(matched?.code, fallback).toUpperCase();
-  }
-
-  function productCodePrefix(product: Pick<ProductRecord, 'brandName' | 'category' | 'productName' | 'specification'> & { productCodeSegment?: string }) {
-    const brandCode = catalogCode('brands', text(product.brandName, '未填写品牌'), 'BR');
-    const categoryCode = catalogCode('categories', text(product.category, '未分类'), 'CAT');
-    const segmentSource = text(product.productName, text(product.productCodeSegment, '产品'));
-    const segmentName = text(product.productCodeSegment, segmentSource);
-    const segmentCode = catalogCode('productCodeSegments', segmentName, codeFromNameInitials(segmentSource, 'PROD'));
-    const specification = text(product.specification, '未填写');
-    const specificationCode = catalogCode('specifications', specification, codeFromNameInitials(specification, 'SPEC'));
-    return [brandCode, categoryCode, segmentCode, specificationCode].filter(Boolean).join('-');
-  }
-
-  function nextProductCode(prefix: string, excludeProductId?: string) {
-    const rows = db.database.prepare('SELECT product_id, product_code FROM products WHERE product_code LIKE ?').all(`${prefix}-%`) as Array<{
-      product_id: string;
-      product_code: string;
-    }>;
-    const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const nextSequence = rows.reduce((max, row) => {
-      if (excludeProductId && row.product_id === excludeProductId) {
-        return max;
-      }
-      const match = row.product_code.match(new RegExp(`^${escapedPrefix}-(\\d+)$`));
-      return match ? Math.max(max, Number(match[1])) : max;
-    }, 0);
-    return `${prefix}-${String(nextSequence + 1).padStart(3, '0')}`;
   }
 
   function findRoleByIdOrLabel(value: string) {
@@ -607,37 +518,17 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         updatedCount += 1;
         continue;
       }
-      const nextPrefix = productCodePrefix({
-        productName: nextProduct.productName,
-        brandName: nextProduct.brandName,
-        category: nextProduct.category,
-        productCodeSegment: nextProduct.productCodeSegment ?? nextProduct.productName,
-        specification: nextProduct.specification
-      });
-      const productCode =
-        nextProduct.productCode.startsWith(`${nextPrefix}-`)
-          ? nextProduct.productCode
-          : nextProductCodeForCatalogSync(nextPrefix, nextProduct.productId);
-      const syncedProduct = {
-        ...nextProduct,
-        productCode
-      };
-
       db.database
         .prepare(
           `UPDATE products
            SET product_code = ?, product_name = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
            WHERE product_id = ?`
         )
-        .run(syncedProduct.productCode, syncedProduct.productName, syncedProduct.status, json(syncedProduct), syncedProduct.productId);
+        .run(nextProduct.productCode, nextProduct.productName, nextProduct.status, json(nextProduct), nextProduct.productId);
       updatedCount += 1;
     }
 
     return updatedCount;
-  }
-
-  function nextProductCodeForCatalogSync(prefix: string, productId: string) {
-    return nextProductCode(prefix, productId);
   }
 
   function relationKey(productId: string, relatedProductId: string) {
@@ -648,6 +539,58 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return parseJson<ProductRecord>(
       db.database.prepare('SELECT data_json FROM products WHERE product_id = ?').get(productId) as JsonRow | undefined
     );
+  }
+
+  function normalizeProductCodeInput(value: unknown) {
+    const code = text(value).toUpperCase();
+    if (!code) {
+      throw new Error('PRODUCT_CODE_REQUIRED');
+    }
+    if (!/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(code) || code.length > 64) {
+      throw new Error('INVALID_PRODUCT_CODE');
+    }
+    return code;
+  }
+
+  function productCodeExists(productCode: string, excludeProductId?: string) {
+    const row = db.database
+      .prepare('SELECT product_id FROM products WHERE upper(product_code) = upper(?) AND product_id <> ? LIMIT 1')
+      .get(productCode, excludeProductId ?? '') as { product_id: string } | undefined;
+    return Boolean(row);
+  }
+
+  function productSummary(productId: string) {
+    const product = productById(productId);
+    return product ? { productId: product.productId, productCode: product.productCode, productName: product.productName } : undefined;
+  }
+
+  type SalesUnitTable = 'sales_units' | 'sales_units_optional';
+
+  function salesUnitRowsFromTable(table: SalesUnitTable, productId?: string) {
+    const statement = productId
+      ? db.database.prepare(`SELECT data_json FROM ${table} WHERE product_id = ? ORDER BY sales_unit_code`)
+      : db.database.prepare(`SELECT data_json FROM ${table} ORDER BY sales_unit_code`);
+    return listJson<Record<string, unknown>>((productId ? statement.all(productId) : statement.all()) as JsonRow[]);
+  }
+
+  function findSalesUnitStorage(salesUnitId: string) {
+    for (const table of ['sales_units', 'sales_units_optional'] as SalesUnitTable[]) {
+      const row = parseJson<Record<string, string | number>>(
+        db.database.prepare(`SELECT data_json FROM ${table} WHERE id = ?`).get(salesUnitId) as JsonRow | undefined
+      );
+      if (row) {
+        return { table, row };
+      }
+    }
+    return undefined;
+  }
+
+  function salesUnitCodeExists(salesUnitCode: string, excludeSalesUnitId?: string) {
+    const matches = (table: SalesUnitTable) =>
+      db.database
+        .prepare(`SELECT id FROM ${table} WHERE upper(sales_unit_code) = upper(?) AND id <> ? LIMIT 1`)
+        .get(salesUnitCode, excludeSalesUnitId ?? '') as { id: string } | undefined;
+    return Boolean(matches('sales_units') || matches('sales_units_optional'));
   }
 
   function listProductRelations(productId: string) {
@@ -707,11 +650,17 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     if (!salesUnitCode) {
       return { productCost: 0, expressCost: 0 };
     }
-    const unitRow = parseJson<{ productId?: string }>(
-      db.database.prepare('SELECT data_json FROM sales_units WHERE sales_unit_code = ? ORDER BY id LIMIT 1').get(salesUnitCode) as
-        | JsonRow
-        | undefined
-    );
+    const unitRow =
+      parseJson<{ productId?: string }>(
+        db.database.prepare('SELECT data_json FROM sales_units WHERE sales_unit_code = ? ORDER BY id LIMIT 1').get(salesUnitCode) as
+          | JsonRow
+          | undefined
+      ) ??
+      parseJson<{ productId?: string }>(
+        db.database.prepare('SELECT data_json FROM sales_units_optional WHERE sales_unit_code = ? ORDER BY id LIMIT 1').get(salesUnitCode) as
+          | JsonRow
+          | undefined
+      );
     const productId = text(unitRow?.productId);
     if (!productId) {
       return { productCost: 0, expressCost: 0 };
@@ -1025,13 +974,10 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           productRelations: this.listProductRelations(productId)
         };
       },
-      listSalesUnits(productId?: string) {
-        const statement = productId
-          ? db.database.prepare('SELECT data_json FROM sales_units WHERE product_id = ? ORDER BY sales_unit_code')
-          : db.database.prepare('SELECT data_json FROM sales_units ORDER BY sales_unit_code');
-        return listJson<Record<string, unknown>>(
-          (productId ? statement.all(productId) : statement.all()) as JsonRow[]
-        ).map(normalizeSalesUnitRecord);
+      listSalesUnits(productId?: string): Array<Record<string, unknown>> {
+        return [...salesUnitRowsFromTable('sales_units', productId), ...salesUnitRowsFromTable('sales_units_optional', productId)]
+          .map(normalizeSalesUnitRecord)
+          .sort((left, right) => String(left.salesUnitCode ?? '').localeCompare(String(right.salesUnitCode ?? ''), 'zh-CN'));
       },
       listProductRelations(productId: string) {
         return listProductRelations(productId);
@@ -1097,7 +1043,10 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         const category = text(input.category, '未分类');
         const productCodeSegment = text(input.productCodeSegment, productName);
         const specification = text(input.specification, '未填写');
-        const productCode = nextProductCode(productCodePrefix({ productName, brandName, category, productCodeSegment, specification }));
+        const productCode = normalizeProductCodeInput(input.productCode);
+        if (productCodeExists(productCode)) {
+          throw new Error('DUPLICATE_PRODUCT_CODE');
+        }
         const product = {
           productId,
           productCode,
@@ -1138,18 +1087,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           productCodeSegment: text(input.productCodeSegment, product.productCodeSegment ?? text(input.productName, product.productName)),
           specification: text(input.specification, product.specification)
         };
-        const currentPrefix = productCodePrefix({
-          productName: product.productName,
-          brandName: product.brandName,
-          category: product.category,
-          productCodeSegment: product.productCodeSegment ?? product.productName,
-          specification: product.specification
-        });
-        const nextPrefix = productCodePrefix(nextProfile);
-        const productCode = currentPrefix === nextPrefix ? product.productCode : nextProductCode(nextPrefix, productId);
         const nextProduct = {
           ...product,
-          productCode,
+          productCode: product.productCode,
           productName: nextProfile.productName,
           brandName: nextProfile.brandName,
           productCodeSegment: nextProfile.productCodeSegment,
@@ -1208,23 +1148,24 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           archivedBy: operator,
           archiveReason: hasReferences ? '存在业务引用，执行归档保护。' : '首次删除先归档，二次确认后才允许彻底删除。'
         };
-        const salesUnits = listJson<Record<string, unknown>>(
-          db.database.prepare('SELECT data_json FROM sales_units WHERE product_id = ?').all(productId) as JsonRow[]
-        );
+        const salesUnits = [
+          ...salesUnitRowsFromTable('sales_units', productId).map((row) => ({ table: 'sales_units' as const, row })),
+          ...salesUnitRowsFromTable('sales_units_optional', productId).map((row) => ({ table: 'sales_units_optional' as const, row }))
+        ];
 
         db.database.exec('BEGIN');
         try {
           db.database
             .prepare('UPDATE products SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE product_id = ?')
             .run(archivedProduct.status, json(archivedProduct), productId);
-          for (const row of salesUnits) {
+          for (const { row, table } of salesUnits) {
             const salesUnitId = String(row.salesUnitId ?? '');
             if (!salesUnitId) {
               continue;
             }
             const archivedSalesUnit = { ...row, status: archivedStatus, archivedAt, archivedBy: operator };
             db.database
-              .prepare('UPDATE sales_units SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+              .prepare(`UPDATE ${table} SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
               .run(archivedStatus, json(archivedSalesUnit), salesUnitId);
           }
           audit(db, operator, '归档产品', `产品 ${productId}`, { productId, referenceCounts, canHardDelete: !hasReferences });
@@ -1477,83 +1418,129 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       createSalesUnit(input: Record<string, unknown>, operator: string) {
         const productId = text(input.productId);
         const salesUnitId = text(input.salesUnitId, `SU-${randomUUID().slice(0, 8).toUpperCase()}`);
+        const salesUnitCode = text(input.salesUnitCode, salesUnitId);
+        if (salesUnitCodeExists(salesUnitCode)) {
+          throw new Error('DUPLICATE_SALES_UNIT_CODE');
+        }
+        const product = productId ? productSummary(productId) : undefined;
+        if (productId && !product) {
+          throw new Error('INVALID_SALES_UNIT_PRODUCT');
+        }
         const row = {
           salesUnitId,
-          salesUnitCode: text(input.salesUnitCode, salesUnitId),
+          salesUnitCode,
           name: text(input.name, '未命名销售单元'),
-          productId,
-          componentsSummary: text(input.componentsSummary, productId ? `${productId} × 1` : '未配置组件'),
+          productId: product?.productId ?? '',
+          productCode: product?.productCode ?? '',
+          productName: product?.productName ?? '',
+          componentsSummary: text(input.componentsSummary, product ? `${product.productId} × 1` : '未配置组件'),
+          externalCodes: text(input.externalCodes),
           owner: ownerLabelByRole('电商经理', input.owner, operator),
-          listingStatus: '待发布',
-          status: '启用',
+          listingStatus: text(input.listingStatus, '待发布'),
+          status: text(input.status, '启用'),
           qty30d: 0,
           netSales30d: 0,
           grossProfit30d: 0
         } as Record<string, string | number>;
+        const table: SalesUnitTable = product ? 'sales_units' : 'sales_units_optional';
         db.database
           .prepare(
-            `INSERT INTO sales_units (id, product_id, sales_unit_code, status, data_json, updated_at)
+            `INSERT INTO ${table} (id, product_id, sales_unit_code, status, data_json, updated_at)
              VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
           )
-          .run(salesUnitId, productId, row.salesUnitCode, row.status, json(row));
-        db.database
-          .prepare(
-            `INSERT OR REPLACE INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json)
-             VALUES (?, ?, ?, ?, ?)`
-          )
-          .run(`${salesUnitId}-${productId}`, salesUnitId, productId, 1, json({ productId, quantity: 1 }));
+          .run(salesUnitId, row.productId, row.salesUnitCode, row.status, json(row));
+        if (product) {
+          db.database
+            .prepare(
+              `INSERT OR REPLACE INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json)
+               VALUES (?, ?, ?, ?, ?)`
+            )
+            .run(`${salesUnitId}-${product.productId}`, salesUnitId, product.productId, 1, json({ productId: product.productId, quantity: 1 }));
+        }
         audit(db, operator, '创建销售单元', `销售单元 ${salesUnitId}`, { salesUnitId, productId });
         return row;
       },
       updateSalesUnit(salesUnitId: string, input: Record<string, unknown>, operator: string) {
-        const row = parseJson<Record<string, string | number>>(
-          db.database.prepare('SELECT data_json FROM sales_units WHERE id = ?').get(salesUnitId) as JsonRow | undefined
-        );
-        if (!row) {
+        const stored = findSalesUnitStorage(salesUnitId);
+        if (!stored) {
           return undefined;
         }
+        const { row, table } = stored;
+        const salesUnitCode = text(input.salesUnitCode, String(row.salesUnitCode ?? salesUnitId));
+        if (salesUnitCodeExists(salesUnitCode, salesUnitId)) {
+          throw new Error('DUPLICATE_SALES_UNIT_CODE');
+        }
+        const requestedProductId = Object.prototype.hasOwnProperty.call(input, 'productId') ? text(input.productId) : text(row.productId);
+        const product = requestedProductId ? productSummary(requestedProductId) : undefined;
+        if (requestedProductId && !product) {
+          throw new Error('INVALID_SALES_UNIT_PRODUCT');
+        }
+        const nextTable: SalesUnitTable = product ? 'sales_units' : 'sales_units_optional';
+        const associationChanged = nextTable !== table || text(row.productId) !== (product?.productId ?? '');
         const nextRow = {
           ...row,
-          salesUnitCode: text(input.salesUnitCode, String(row.salesUnitCode ?? salesUnitId)),
+          salesUnitCode,
           name: text(input.name, String(row.name ?? '未命名销售单元')),
-          productId: text(input.productId, String(row.productId ?? '')),
+          productId: product?.productId ?? '',
+          productCode: product?.productCode ?? '',
+          productName: product?.productName ?? '',
           componentsSummary: text(input.componentsSummary, String(row.componentsSummary ?? '未配置组件')),
           externalCodes: text(input.externalCodes, String(row.externalCodes ?? '')),
           owner: ownerLabelByRole('电商经理', input.owner, String(row.owner ?? operator)),
           listingStatus: text(input.listingStatus, String(row.listingStatus ?? '待发布')),
           status: text(input.status, String(row.status ?? '启用'))
         } as Record<string, string | number>;
-        db.database
-          .prepare(
-            `UPDATE sales_units
-             SET product_id = ?, sales_unit_code = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?`
-          )
-          .run(nextRow.productId, nextRow.salesUnitCode, nextRow.status, json(nextRow), salesUnitId);
-        db.database.prepare('DELETE FROM sales_unit_components WHERE sales_unit_id = ?').run(salesUnitId);
-        db.database
-          .prepare(
-            `INSERT OR REPLACE INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json)
-             VALUES (?, ?, ?, ?, ?)`
-          )
-          .run(`${salesUnitId}-${nextRow.productId}`, salesUnitId, nextRow.productId, 1, json({ productId: nextRow.productId, quantity: 1 }));
-        audit(db, operator, '编辑销售单元', `销售单元 ${salesUnitId}`, { before: row, after: nextRow });
+        db.database.exec('BEGIN');
+        try {
+          if (associationChanged) {
+            db.database.prepare('DELETE FROM sales_unit_components WHERE sales_unit_id = ?').run(salesUnitId);
+          }
+          if (nextTable === table) {
+            db.database
+              .prepare(
+                `UPDATE ${table}
+                 SET product_id = ?, sales_unit_code = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ?`
+              )
+              .run(nextRow.productId, nextRow.salesUnitCode, nextRow.status, json(nextRow), salesUnitId);
+          } else {
+            db.database.prepare(`DELETE FROM ${table} WHERE id = ?`).run(salesUnitId);
+            db.database
+              .prepare(
+                `INSERT INTO ${nextTable} (id, product_id, sales_unit_code, status, data_json, updated_at)
+                 VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+              )
+              .run(salesUnitId, nextRow.productId, nextRow.salesUnitCode, nextRow.status, json(nextRow));
+          }
+          if (associationChanged && product) {
+            db.database
+              .prepare(
+                `INSERT OR REPLACE INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json)
+                 VALUES (?, ?, ?, ?, ?)`
+              )
+              .run(`${salesUnitId}-${product.productId}`, salesUnitId, product.productId, 1, json({ productId: product.productId, quantity: 1 }));
+          }
+          audit(db, operator, '编辑销售单元', `销售单元 ${salesUnitId}`, { before: row, after: nextRow });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
         return nextRow;
       },
       deleteSalesUnit(salesUnitId: string, operator: string) {
-        const row = parseJson<Record<string, unknown>>(
-          db.database.prepare('SELECT data_json FROM sales_units WHERE id = ?').get(salesUnitId) as JsonRow | undefined
-        );
-        if (!row) {
+        const stored = findSalesUnitStorage(salesUnitId);
+        if (!stored) {
           return undefined;
         }
+        const { row, table } = stored;
         const referenceCounts = salesUnitReferenceCounts(row);
         const hasReferences = Object.values(referenceCounts).some((count) => count > 0);
         if (row.status === archivedStatus && !hasReferences) {
           db.database.exec('BEGIN');
           try {
             db.database.prepare('DELETE FROM sales_unit_components WHERE sales_unit_id = ?').run(salesUnitId);
-            db.database.prepare('DELETE FROM sales_units WHERE id = ?').run(salesUnitId);
+            db.database.prepare(`DELETE FROM ${table} WHERE id = ?`).run(salesUnitId);
             audit(db, operator, '彻底删除销售单元', `销售单元 ${salesUnitId}`, { salesUnitId, previousStatus: row.status });
             db.database.exec('COMMIT');
           } catch (error) {
@@ -1564,21 +1551,20 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         }
         const archivedRow = { ...row, status: archivedStatus, archivedAt: nowIso(), archivedBy: operator };
         db.database
-          .prepare('UPDATE sales_units SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+          .prepare(`UPDATE ${table} SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
           .run(archivedStatus, json(archivedRow), salesUnitId);
         audit(db, operator, '归档销售单元', `销售单元 ${salesUnitId}`, { salesUnitId, referenceCounts, canHardDelete: !hasReferences });
         return { ...archivedRow, deleteMode: 'archived', canHardDelete: !hasReferences, hasReferences };
       },
       updateSalesUnitStatus(salesUnitId: string, status: string, operator: string) {
-        const row = parseJson<Record<string, string | number>>(
-          db.database.prepare('SELECT data_json FROM sales_units WHERE id = ?').get(salesUnitId) as JsonRow | undefined
-        );
-        if (!row) {
+        const stored = findSalesUnitStorage(salesUnitId);
+        if (!stored) {
           return undefined;
         }
+        const { row, table } = stored;
         const nextRow = { ...row, status: text(status, String(row.status)) };
         db.database
-          .prepare('UPDATE sales_units SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+          .prepare(`UPDATE ${table} SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
           .run(nextRow.status, json(nextRow), salesUnitId);
         audit(db, operator, '停用或恢复销售单元', `销售单元 ${salesUnitId}`, { before: row.status, after: nextRow.status });
         return nextRow;

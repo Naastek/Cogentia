@@ -51,16 +51,23 @@ function cssAtRule(name: string, filePath = 'src/design-system/styles.css') {
 }
 
 describe('design-system foundation', () => {
-  it('resolves known business statuses and falls back to archived', () => {
+  it('resolves known business statuses and falls back to disabled', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     try {
       expect(resolveStatus('已生效')).toBe('active');
       expect(resolveStatus('导入成功')).toBe('success');
+      expect(resolveStatus('已保存')).toBe('success');
+      expect(resolveStatus('已生成快照')).toBe('success');
+      expect(resolveStatus('已核算')).toBe('success');
       expect(resolveStatus('月结锁定')).toBe('locked');
+      expect(resolveStatus('待锁账')).toBe('pending');
+      expect(resolveStatus('待发布')).toBe('pending');
       expect(resolveStatus('待维护')).toBe('pending');
-      expect(resolveStatus('unknown')).toBe('archived');
-      expect(warn).toHaveBeenCalledWith('[design-system] Unknown status "unknown", falling back to archived.');
+      expect(resolveStatus('试销中')).toBe('pending');
+      expect(resolveStatus('已归档')).toBe('archived');
+      expect(resolveStatus('unknown')).toBe('disabled');
+      expect(warn).toHaveBeenCalledWith('[design-system] Unknown status "unknown", falling back to disabled.');
     } finally {
       warn.mockRestore();
     }
@@ -1059,14 +1066,15 @@ describe('design-system foundation', () => {
     const designSystemCss = readFileSync('src/design-system/styles.css', 'utf8');
     const productCss = readFileSync('src/features/product/ProductDetailPage.css', 'utf8');
 
-    expect(modalRule).toContain('width: min(1180px, 100%)');
-    expect(modalRule).not.toMatch(/(^|\n)\s*height:/);
-    expect(modalRule).toContain('max-height: min(86vh, 820px)');
+    expect(modalRule).toContain('width: min(1120px, calc(100vw - var(--space-8)))');
+    expect(modalRule).toContain('height: min(82vh, 840px)');
+    expect(modalRule).toContain('max-width: calc(100vw - var(--space-8))');
+    expect(modalRule).toContain('max-height: calc(100vh - var(--space-8))');
     expect(contentRule).toContain('display: grid');
     expect(contentRule).toContain('align-content: start');
     expect(contentRule).toContain('overflow: hidden');
     expect(contentRule).toContain('padding: var(--space-4)');
-    expect(designSystemCss).not.toMatch(/(^|\n)\s*height: calc\(100vh - var\(--space-4\)\)/);
+    expect(designSystemCss.match(/(^|\n)\s*height: calc\(100vh - var\(--space-4\)\)/g)).toHaveLength(1);
     expect(productCss).not.toContain('body:has(.product-detail__catalog-manager) .ds-modal');
     expect(productCss).not.toContain('body:has(.product-detail__maintenance-editor) .ds-modal');
   });

@@ -16,6 +16,7 @@ const requiredTables = [
   'product_cost_versions',
   'product_price_versions',
   'sales_units',
+  'sales_units_optional',
   'sales_unit_components',
   'channel_quotes',
   'product_catalog_options',

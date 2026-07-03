@@ -130,7 +130,6 @@
     display: none;
   }
 
-  body:has(.profit-dashboard) .ds-topbar,
   body:has(.profit-dashboard) .ds-page-header__main,
   body:has(.profit-dashboard) .ds-page-header__actions,
   .profit-dashboard__section-header {

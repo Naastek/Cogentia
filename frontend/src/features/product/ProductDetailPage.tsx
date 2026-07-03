@@ -3,11 +3,13 @@ import { createPortal } from 'react-dom';
 import { Calculator, Check, FileDown, FileUp, Lock, Pin, PinOff, Plus, Settings, Unlock } from 'lucide-react';
 import readExcelFile from 'read-excel-file/browser';
 import writeExcelFile from 'write-excel-file/browser';
+import { ApiError } from '../../api/client';
 import { ProfitWaterfall } from '@bc';
 import {
   AppShell,
   AuditLogTimeline,
   ChangeDiffPanel,
+  Combobox,
   ConfirmDialog,
   DataTable,
   DateText,
@@ -47,7 +49,6 @@ import {
   listProducts,
   listProductCatalogOptions,
   listSalesUnits,
-  previewProductCode,
   replaceProductRelations,
   updateProductCatalogOption,
   updateProduct,
@@ -69,9 +70,11 @@ import {
   buildProductMaintenanceWorkbook,
   hasProductSpreadsheetHeaders,
   productCostSpreadsheetRowsFromSheet,
+  productImportCompletionMessage,
   productPriceSpreadsheetRowsFromSheet,
   productSpreadsheetRowsFromSheet
 } from './productBulkMaintenance';
+import { validateProductCodeInput } from '@lib/productCodeValidation';
 import {
   calculateCostSheetRow,
   costSheetCellKeys,
@@ -771,12 +774,30 @@ function skuOwnerOptions(catalog: ProductCatalogDictionaries) {
   return catalog.owners;
 }
 
-function productCodeForProfile(
-  catalog: ProductCatalogDictionaries,
-  profile: Pick<ProductProfileForm, 'brandName' | 'category' | 'productCodeSegment' | 'specification'>,
-  existingProductCodes: string[] = []
-) {
-  return previewProductCode(catalog, profile.brandName, profile.category, profile.productCodeSegment, profile.specification, existingProductCodes);
+function catalogComboboxOptions(options: ProductCatalogOption[]) {
+  return options.map((option) => ({ label: option.code ? `${option.name} / ${option.code}` : option.name, value: option.name }));
+}
+
+function productCodeApiErrorMessage(error: unknown) {
+  if (!(error instanceof ApiError)) {
+    return null;
+  }
+
+  const fallbackMessages: Record<string, string> = {
+    PRODUCT_CODE_REQUIRED: '产品编码为必填项。',
+    INVALID_PRODUCT_CODE: '产品编码只能包含大写字母、数字和连字符，且不能以连字符开头或结尾。',
+    DUPLICATE_PRODUCT_CODE: '产品编码已存在，请更换后再保存。'
+  };
+  const fallback = fallbackMessages[error.code];
+  if (!fallback) {
+    return null;
+  }
+  return error.message.trim() || fallback;
+}
+
+function productImportErrorMessage(error: unknown) {
+  const productCodeMessage = productCodeApiErrorMessage(error);
+  return productCodeMessage ? `导入失败：${productCodeMessage}` : '导入失败：请确认上传的是按“导出 XLSX”生成的产品资料表格。';
 }
 
 type ProductProfileForm = Pick<ProductRecord, 'productCode' | 'productName' | 'category' | 'productCodeSegment' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'> & {
@@ -785,6 +806,8 @@ type ProductProfileForm = Pick<ProductRecord, 'productCode' | 'productName' | 'c
   canHardDelete?: boolean;
   hasReferences?: boolean;
 };
+
+type NewProductForm = Pick<ProductProfileForm, 'productCode' | 'productName' | 'brandName' | 'category' | 'productCodeSegment' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'>;
 
 type ProductWriteProfileForm = ProductProfileForm & Pick<ProductRecord, 'status'>;
 
@@ -838,6 +861,20 @@ const productProfileFormKeys: Array<keyof ProductProfileForm> = [
 
 function productProfileFormHasChanges(form: ProductProfileForm, baseline: ProductProfileForm) {
   return productProfileFormKeys.some((key) => String(form[key] ?? '') !== String(baseline[key] ?? ''));
+}
+
+function newProductFormFromCatalog(catalog: ProductCatalogDictionaries): NewProductForm {
+  return {
+    productCode: '',
+    productName: '',
+    brandName: catalog.brands[0]?.name ?? '',
+    category: catalog.categories[0]?.name ?? '',
+    productCodeSegment: catalog.productCodeSegments[0]?.name ?? '',
+    specification: catalog.specifications[0]?.name ?? '',
+    productOwner: defaultProductOwnerLabel(catalog),
+    lifecycleStage: defaultLifecycleStage(catalog),
+    productNote: ''
+  };
 }
 
 type ProductWriteCostForm = {
@@ -967,23 +1004,23 @@ function PanelHeader({
 
 function ProductWritePanel({
   detail,
-  canCreateProduct,
   canEditProduct,
   canManageCost,
   canManagePrice,
   canManageSalesUnit,
   requestedAction,
   renderPanel,
+  onRequestedActionHandled,
   onSaved
 }: {
   detail: ProductDetail;
-  canCreateProduct: boolean;
   canEditProduct: boolean;
   canManageCost: boolean;
   canManagePrice: boolean;
   canManageSalesUnit: boolean;
   requestedAction?: ProductMaintenanceRequest;
   renderPanel: boolean;
+  onRequestedActionHandled?: (requestId: number) => void;
   onSaved: () => void;
 }) {
   const [message, setMessage] = useState<string | null>(null);
@@ -1000,6 +1037,7 @@ function ProductWritePanel({
   const [costFormDirty, setCostFormDirty] = useState(false);
   const [priceForm, setPriceForm] = useState<ProductWritePriceForm>(() => productWritePriceFormFromDetail(detail));
   const [priceFormDirty, setPriceFormDirty] = useState(false);
+  const handledMaintenanceRequestIdRef = useRef<number | null>(null);
   const [salesUnitForm, setSalesUnitForm] = useState({
     salesUnitCode: `${detail.product.productCode}-SKU`,
     name: `${detail.product.productName} SKU`,
@@ -1009,12 +1047,7 @@ function ProductWritePanel({
 
   function updateProductField(key: keyof ProductWriteProfileForm, value: string) {
     setProductFormDirty(true);
-    setProductForm((form) => {
-      const next = { ...form, [key]: value };
-      return key === 'brandName' || key === 'category' || key === 'productCodeSegment' || key === 'specification'
-        ? { ...next, productCode: productCodeForProfile(catalogOptions, next, []) }
-        : next;
-    });
+    setProductForm((form) => ({ ...form, [key]: value }));
   }
 
   function updateCostField(key: keyof typeof costForm, value: string) {
@@ -1078,10 +1111,12 @@ function ProductWritePanel({
   }, [catalogOptions.owners, detail, openProductMaintenanceDrawer]);
 
   useEffect(() => {
-    if (requestedAction) {
+    if (requestedAction && handledMaintenanceRequestIdRef.current !== requestedAction.id) {
+      handledMaintenanceRequestIdRef.current = requestedAction.id;
       openMaintenanceDrawer(requestedAction.type);
+      onRequestedActionHandled?.(requestedAction.id);
     }
-  }, [openMaintenanceDrawer, requestedAction]);
+  }, [onRequestedActionHandled, openMaintenanceDrawer, requestedAction]);
 
 
   useEffect(() => {
@@ -1243,7 +1278,7 @@ function ProductWritePanel({
     }
   }
 
-  if (!canCreateProduct && !canEditProduct && !canManageCost && !canManagePrice && !canManageSalesUnit) {
+  if (!canEditProduct && !canManageCost && !canManagePrice && !canManageSalesUnit) {
     return null;
   }
 
@@ -1253,7 +1288,7 @@ function ProductWritePanel({
         <section className="product-detail__panel">
           <PanelHeader description="把不同维护动作收拢为独立窗口；先选择要维护的对象，再进入对应表单。" title="产品资料维护" />
           <div className="product-detail__action-grid">
-            {canCreateProduct || canEditProduct ? (
+            {canEditProduct ? (
               <button className="product-detail__action-card" onClick={openProductMaintenanceDrawer} type="button">
                 <strong>产品资料</strong>
                 <span>维护编码、名称、规格、分类和状态。</span>
@@ -1286,8 +1321,7 @@ function ProductWritePanel({
           { key: 'cancel', label: '取消', onClick: () => setMaintenanceDrawer(null) },
           ...(canEditProduct
             ? [{ key: 'save-product', label: '保存产品资料', onClick: () => runWrite('产品资料', () => updateProduct(detail.product.productId, productForm)), variant: 'primary' as const }]
-            : []),
-          ...(canCreateProduct ? [{ key: 'create-product', label: '新建产品', onClick: () => runWrite('新建产品', () => createProduct(productForm)) }] : [])
+            : [])
         ]}
         onClose={() => setMaintenanceDrawer(null)}
         open={maintenanceDrawer === 'product'}
@@ -1306,43 +1340,19 @@ function ProductWritePanel({
             </label>
             <label className="product-detail__write-field">
               <span>品牌</span>
-              <select className="ds-select" value={productForm.brandName} onChange={(event) => updateProductField('brandName', event.target.value)}>
-                {catalogOptions.brands.map((row) => (
-                  <option key={row.id} value={row.name}>
-                    {row.name}
-                  </option>
-                ))}
-              </select>
+              <Combobox options={catalogComboboxOptions(catalogOptions.brands)} value={productForm.brandName} onChange={(value) => updateProductField('brandName', value)} />
             </label>
             <label className="product-detail__write-field">
               <span>分类</span>
-              <select className="ds-select" value={productForm.category} onChange={(event) => updateProductField('category', event.target.value)}>
-                {catalogOptions.categories.map((row) => (
-                  <option key={row.id} value={row.name}>
-                    {row.name}
-                  </option>
-                ))}
-              </select>
+              <Combobox options={catalogComboboxOptions(catalogOptions.categories)} value={productForm.category} onChange={(value) => updateProductField('category', value)} />
             </label>
             <label className="product-detail__write-field">
               <span>产品</span>
-              <select className="ds-select" value={productForm.productCodeSegment} onChange={(event) => updateProductField('productCodeSegment', event.target.value)}>
-                {catalogOptions.productCodeSegments.map((row) => (
-                  <option key={row.id} value={row.name}>
-                    {row.name}
-                  </option>
-                ))}
-              </select>
+              <Combobox options={catalogComboboxOptions(catalogOptions.productCodeSegments)} value={productForm.productCodeSegment} onChange={(value) => updateProductField('productCodeSegment', value)} />
             </label>
             <label className="product-detail__write-field">
               <span>规格</span>
-              <select className="ds-select" value={productForm.specification} onChange={(event) => updateProductField('specification', event.target.value)}>
-                {catalogOptions.specifications.map((row) => (
-                  <option key={row.id} value={row.name}>
-                    {row.name}
-                  </option>
-                ))}
-              </select>
+              <Combobox options={catalogComboboxOptions(catalogOptions.specifications)} value={productForm.specification} onChange={(value) => updateProductField('specification', value)} />
             </label>
             <label className="product-detail__write-field">
               <span>负责人</span>
@@ -1356,13 +1366,7 @@ function ProductWritePanel({
             </label>
             <label className="product-detail__write-field">
               <span>生命周期</span>
-              <select className="ds-select" value={productForm.lifecycleStage} onChange={(event) => updateProductField('lifecycleStage', event.target.value)}>
-                {lifecycleStageOptions(catalogOptions, [productForm.lifecycleStage]).map((row) => (
-                  <option key={row.id} value={row.name}>
-                    {row.name}
-                  </option>
-                ))}
-              </select>
+              <Combobox options={catalogComboboxOptions(lifecycleStageOptions(catalogOptions, [productForm.lifecycleStage]))} value={productForm.lifecycleStage} onChange={(value) => updateProductField('lifecycleStage', value)} />
             </label>
             <label className="product-detail__write-field">
               <span>状态</span>
@@ -2164,6 +2168,7 @@ export function ProductListPage() {
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
   const [inlineMessage, setInlineMessage] = useState<string | null>(null);
+  const [newProductCodeError, setNewProductCodeError] = useState<string | null>(null);
   const [productImporting, setProductImporting] = useState(false);
   const [createDrawer, setCreateDrawer] = useState<'product' | 'product-view' | 'product-edit' | 'cost-workbench' | 'price-workbench' | 'product-sku-list' | 'sku-view' | 'sku-create' | 'sku-edit' | null>(null);
   const [catalogDrawerOpen, setCatalogDrawerOpen] = useState(false);
@@ -2174,25 +2179,14 @@ export function ProductListPage() {
   const [catalogForm, setCatalogForm] = useState({ name: '', code: '', owner: '', status: '启用' });
   const [productDeleteTarget, setProductDeleteTarget] = useState<(ProductProfileForm & { productId: string }) | null>(null);
   const [skuDeleteTarget, setSkuDeleteTarget] = useState<ProductTableRow | null>(null);
-  const defaultBrandName = catalogOptions.brands[0]?.name ?? '';
-  const defaultCategory = catalogOptions.categories[0]?.name ?? '';
-  const defaultProductCodeSegment = catalogOptions.productCodeSegments[0]?.name ?? '';
-  const defaultSpecification = catalogOptions.specifications[0]?.name ?? '';
-  const defaultOwner = defaultProductOwnerLabel(catalogOptions);
-  const defaultLifecycle = defaultLifecycleStage(catalogOptions);
+  const defaultNewProductForm = newProductFormFromCatalog(catalogOptions);
+  const defaultLifecycle = defaultNewProductForm.lifecycleStage;
   const skuManagerOptions = skuOwnerOptions(catalogOptions);
   const defaultSkuOwner = skuManagerOptions[0]?.label ?? '';
-  const [newProductForm, setNewProductForm] = useState({
-    productCode: '',
-    productName: '',
-    brandName: defaultBrandName,
-    category: defaultCategory,
-    productCodeSegment: defaultProductCodeSegment,
-    specification: defaultSpecification,
-    productOwner: defaultOwner,
-    lifecycleStage: defaultLifecycle,
-    productNote: ''
-  });
+  const [newProductForm, setNewProductForm] = useState<NewProductForm>(defaultNewProductForm);
+  const [newProductFormBaseline, setNewProductFormBaseline] = useState<NewProductForm>(defaultNewProductForm);
+  const newProductFormEditedRef = useRef(false);
+  const newProductCatalogRefreshIdRef = useRef(0);
   const [productEditForm, setProductEditForm] = useState<ProductProfileForm>({
     productCode: '',
     productName: '',
@@ -2289,7 +2283,7 @@ export function ProductListPage() {
     createDrawer === 'product-edit' &&
       (productProfileFormHasChanges(productEditForm, selectedProductProfile) || productFinancialDirty.cost || productFinancialDirty.price)
   );
-  const hasUnsavedNewProductChanges = Boolean(createDrawer === 'product' && (newProductForm.productName.trim() || newProductForm.productNote.trim()));
+  const hasUnsavedNewProductChanges = Boolean(createDrawer === 'product' && productProfileFormHasChanges(newProductForm, newProductFormBaseline));
   useUnsavedChangesWarning(
     hasUnsavedCostWorkbenchChanges || hasUnsavedPriceWorkbenchChanges || hasUnsavedProductDrawerChanges || hasUnsavedNewProductChanges,
     '当前产品中心有未保存改动，离开后这些内容将丢失。'
@@ -3692,6 +3686,7 @@ function formulaCellId(productId: string, key: string) {
     setSelectedInlineSkuId(String(inlineSkuRows.find((row) => row.productId === productId)?.salesUnitId ?? ''));
     setInlineSkuFilters({});
     setInlineMessage(null);
+    setNewProductCodeError(null);
     setCreateDrawer(null);
   }
 
@@ -3755,30 +3750,16 @@ function formulaCellId(productId: string, key: string) {
     };
   }, []);
 
-  function productCodes(excludeProductId?: string) {
-    return productProfileRows.filter((profile) => profile.productId !== excludeProductId).map((profile) => profile.productCode);
-  }
-
-  function updateGeneratedProductCode<T extends ProductProfileForm>(form: T, existingProductCodes: string[]) {
-    return { ...form, productCode: productCodeForProfile(catalogOptions, form, existingProductCodes) };
-  }
-
   function updateNewProductField(key: keyof typeof newProductForm, value: string) {
-    setNewProductForm((form) => {
-      const next = { ...form, [key]: value };
-      return key === 'brandName' || key === 'category' || key === 'productCodeSegment' || key === 'specification'
-        ? updateGeneratedProductCode(next, productCodes())
-        : next;
-    });
+    if (key === 'productCode') {
+      setNewProductCodeError(null);
+    }
+    newProductFormEditedRef.current = true;
+    setNewProductForm((form) => ({ ...form, [key]: value }));
   }
 
   function updateEditProductField(key: keyof ProductProfileForm, value: string) {
-    setProductEditForm((form) => {
-      const next = { ...form, [key]: value };
-      return key === 'brandName' || key === 'category' || key === 'productCodeSegment' || key === 'specification'
-        ? updateGeneratedProductCode(next, productCodes(selectedProductId))
-        : next;
-    });
+    setProductEditForm((form) => ({ ...form, [key]: value }));
   }
 
   function updateProductFinancialField(key: keyof ProductFinancialForm, value: string) {
@@ -3894,15 +3875,25 @@ function formulaCellId(productId: string, key: string) {
   }
 
   async function addProduct() {
+    const productCodeValidation = validateProductCodeInput(newProductForm.productCode);
+    if (productCodeValidation.error) {
+      setProductEditSection('profile');
+      setNewProductCodeError(productCodeValidation.error);
+      setInlineMessage(productCodeValidation.error);
+      return;
+    }
+
+    const productInput = { ...newProductForm, productCode: productCodeValidation.productCode };
+    setNewProductCodeError(null);
     setInlineMessage('正在新增产品...');
     try {
-      const response = await createProduct(newProductForm);
+      const response = await createProduct(productInput);
       await reloadProductList(response.data.productId);
       setSelectedInlineSkuId('');
       setCreateDrawer(null);
       setInlineMessage(`${response.data.productName} 已新增，可继续补充产品资料、成本和价格体系`);
-    } catch {
-      setInlineMessage('新增产品失败，请检查登录状态和权限。');
+    } catch (error) {
+      setInlineMessage(productCodeApiErrorMessage(error) ?? '新增产品失败，请检查登录状态和权限。');
     }
   }
 
@@ -3913,24 +3904,22 @@ function formulaCellId(productId: string, key: string) {
   }
 
   function openCreateProductDrawer() {
+    newProductCatalogRefreshIdRef.current += 1;
+    const refreshId = newProductCatalogRefreshIdRef.current;
+    newProductFormEditedRef.current = false;
+    const currentDefaults = newProductFormFromCatalog(catalogOptions);
+    setNewProductForm(currentDefaults);
+    setNewProductFormBaseline(currentDefaults);
     void refreshCatalogOptions().then((options) => {
-      const nextBrand = options.brands[0]?.name ?? '';
-      const nextCategory = options.categories[0]?.name ?? '';
-      const nextSegment = options.productCodeSegments[0]?.name ?? '';
-      const nextSpecification = options.specifications[0]?.name ?? '';
-      const nextForm = {
-        productCode: productCodeForProfile(options, { brandName: nextBrand, category: nextCategory, productCodeSegment: nextSegment, specification: nextSpecification }, productCodes()),
-        productName: '',
-        brandName: nextBrand,
-        category: nextCategory,
-        productCodeSegment: nextSegment,
-        specification: nextSpecification,
-        productOwner: defaultProductOwnerLabel(options),
-        lifecycleStage: defaultLifecycleStage(options),
-        productNote: ''
-      };
+      if (newProductCatalogRefreshIdRef.current !== refreshId || newProductFormEditedRef.current) {
+        return;
+      }
+      const nextForm = newProductFormFromCatalog(options);
       setNewProductForm(nextForm);
+      setNewProductFormBaseline(nextForm);
     });
+    setNewProductCodeError(null);
+    setProductEditSection('profile');
     setCreateDrawer('product');
   }
 
@@ -4022,12 +4011,10 @@ function formulaCellId(productId: string, key: string) {
         setInlineMessage('模板识别成功：没有可导入的产品行，请填写产品数据后再上传。');
         return;
       }
+      const costSpreadsheetRows = productCostSpreadsheetRowsFromSheet(costSheetRows as unknown[][]);
+      const priceSpreadsheetRows = productPriceSpreadsheetRowsFromSheet(priceSheetRows as unknown[][]);
       const plan = buildProductImportPlan(spreadsheetRows, productProfileRows, catalogOptions);
-      const financialPlan = buildProductFinancialImportPlan(
-        productCostSpreadsheetRowsFromSheet(costSheetRows as unknown[][]),
-        productPriceSpreadsheetRowsFromSheet(priceSheetRows as unknown[][]),
-        productProfileRows
-      );
+      const productsForFinancialImport = new Map(productProfileRows.map((profile) => [profile.productId, profile]));
       for (const update of plan.catalogOptionsToUpdate) {
         await updateProductCatalogOption(update.kind, update.optionId, update.input);
       }
@@ -4035,11 +4022,14 @@ function formulaCellId(productId: string, key: string) {
         await createProductCatalogOption(option.kind, option.input);
       }
       for (const update of plan.productsToUpdate) {
-        await updateProduct(update.productId, update.input);
+        const response = await updateProduct(update.productId, update.input);
+        productsForFinancialImport.set(response.data.productId, response.data);
       }
       for (const input of plan.productsToCreate) {
-        await createProduct(input);
+        const response = await createProduct(input);
+        productsForFinancialImport.set(response.data.productId, response.data);
       }
+      const financialPlan = buildProductFinancialImportPlan(costSpreadsheetRows, priceSpreadsheetRows, Array.from(productsForFinancialImport.values()));
       for (const version of financialPlan.costVersionsToCreate) {
         await addProductCostVersion(version.productId, version.input);
       }
@@ -4048,11 +4038,9 @@ function formulaCellId(productId: string, key: string) {
       }
 
       await reloadProductList();
-      setInlineMessage(
-        `导入完成：新增 ${plan.productsToCreate.length} 条，更新 ${plan.productsToUpdate.length} 条，新增目录项 ${plan.catalogOptionsToCreate.length} 个，更新目录项 ${plan.catalogOptionsToUpdate.length} 个，新增成本版本 ${financialPlan.costVersionsToCreate.length} 条，新增价格版本 ${financialPlan.priceVersionsToCreate.length} 条。`
-      );
-    } catch {
-      setInlineMessage('导入失败：请确认上传的是按“导出 XLSX”生成的产品资料表格。');
+      setInlineMessage(productImportCompletionMessage(plan, financialPlan));
+    } catch (error) {
+      setInlineMessage(productImportErrorMessage(error));
     } finally {
       setProductImporting(false);
       if (productImportInputRef.current) {
@@ -4596,85 +4584,124 @@ function formulaCellId(productId: string, key: string) {
         ]}
         onClose={() => setCreateDrawer(null)}
         open={createDrawer === 'product'}
-        subtitle="先建立基础资料，后续再补成本、价格和 SKU"
+        subtitle="手工输入产品编码，创建后继续维护成本和价格体系"
         title="新增产品"
-        width="lg"
+        layout="workspace"
+        width="xl"
       >
-        <div className="product-detail__write-grid">
-          <label className="product-detail__write-field">
-            <span>产品编码</span>
-            <input className="ds-input" readOnly value={newProductForm.productCode} onChange={(event) => updateNewProductField('productCode', event.target.value)} />
-          </label>
-          <label className="product-detail__write-field">
-            <span>产品名称</span>
-            <input className="ds-input" value={newProductForm.productName} onChange={(event) => updateNewProductField('productName', event.target.value)} />
-          </label>
-          <label className="product-detail__write-field">
-            <span>品牌</span>
-            <select className="ds-select" value={newProductForm.brandName} onChange={(event) => updateNewProductField('brandName', event.target.value)}>
-              {catalogOptions.brands.map((row) => (
-                <option key={row.id} value={row.name}>
-                  {row.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="product-detail__write-field">
-            <span>分类</span>
-            <select className="ds-select" value={newProductForm.category} onChange={(event) => updateNewProductField('category', event.target.value)}>
-              {catalogOptions.categories.map((row) => (
-                <option key={row.id} value={row.name}>
-                  {row.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="product-detail__write-field">
-            <span>产品</span>
-            <select className="ds-select" value={newProductForm.productCodeSegment} onChange={(event) => updateNewProductField('productCodeSegment', event.target.value)}>
-              {catalogOptions.productCodeSegments.map((row) => (
-                <option key={row.id} value={row.name}>
-                  {row.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="product-detail__write-field">
-            <span>规格</span>
-            <select className="ds-select" value={newProductForm.specification} onChange={(event) => updateNewProductField('specification', event.target.value)}>
-              {catalogOptions.specifications.map((row) => (
-                <option key={row.id} value={row.name}>
-                  {row.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="product-detail__write-field">
-            <span>负责人</span>
-            <select className="ds-select" value={newProductForm.productOwner} onChange={(event) => updateNewProductField('productOwner', event.target.value)}>
-              {catalogOptions.owners.map((owner) => (
-                <option key={owner.id} value={owner.label}>
-                  {owner.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="product-detail__write-field">
-            <span>生命周期</span>
-            <select className="ds-select" value={newProductForm.lifecycleStage} onChange={(event) => updateNewProductField('lifecycleStage', event.target.value)}>
-              {lifecycleStageOptions(catalogOptions, [newProductForm.lifecycleStage]).map((row) => (
-                <option key={row.id} value={row.name}>
-                  {row.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="product-detail__write-field product-detail__write-field--wide">
-            <span>产品备注</span>
-            <textarea className="ds-input" value={newProductForm.productNote} onChange={(event) => updateNewProductField('productNote', event.target.value)} />
-          </label>
-          <div className="product-detail__write-actions">
-            <CatalogManagementButton onClick={() => openCatalogManager()} />
+        <div className="product-detail__maintenance-editor">
+          <nav aria-label="产品维护类型" className="product-detail__catalog-nav">
+            {productEditSections.map((section) => {
+              const selected = productEditSection === section.key;
+              return (
+                <button
+                  aria-label={section.label}
+                  aria-pressed={selected}
+                  className="product-detail__catalog-nav-item"
+                  data-selected={selected || undefined}
+                  key={section.key}
+                  onClick={() => setProductEditSection(section.key)}
+                  type="button"
+                >
+                  <span className="product-detail__catalog-nav-label">{section.label}</span>
+                  <span className="product-detail__catalog-nav-meta">{section.key === 'profile' ? '必填' : '创建后维护'}</span>
+                  <span className="product-detail__catalog-nav-hint">{section.hint}</span>
+                </button>
+              );
+            })}
+          </nav>
+          <div className="product-detail__maintenance-workspace">
+            {productEditSection === 'profile' ? (
+              <section aria-label="基础资料编辑区" className="product-detail__maintenance-section">
+                <div className="product-detail__catalog-editor-header">
+                  <div>
+                    <strong>基础资料</strong>
+                    <span>产品编码由用户录入；目录字段支持选择已有项或直接键入新值。</span>
+                  </div>
+                  <CatalogManagementButton onClick={() => openCatalogManager()} />
+                </div>
+                <div className="product-detail__compact-grid product-detail__compact-grid--editor">
+                  <Field label="产品编码">
+                    <input
+                      aria-describedby={newProductCodeError ? 'new-product-code-error' : undefined}
+                      aria-invalid={Boolean(newProductCodeError)}
+                      aria-label="产品编码"
+                      className="ds-input"
+                      value={newProductForm.productCode}
+                      onChange={(event) => updateNewProductField('productCode', event.target.value)}
+                    />
+                    {newProductCodeError ? (
+                      <span className="product-detail__field-error" id="new-product-code-error" role="alert">
+                        {newProductCodeError}
+                      </span>
+                    ) : null}
+                  </Field>
+                  <Field label="产品名称">
+                    <input aria-label="产品名称" className="ds-input" value={newProductForm.productName} onChange={(event) => updateNewProductField('productName', event.target.value)} />
+                  </Field>
+                  <Field label="品牌">
+                    <Combobox ariaLabel="品牌" options={catalogComboboxOptions(catalogOptions.brands)} value={newProductForm.brandName} onChange={(value) => updateNewProductField('brandName', value)} />
+                  </Field>
+                  <Field label="分类">
+                    <Combobox ariaLabel="分类" options={catalogComboboxOptions(catalogOptions.categories)} value={newProductForm.category} onChange={(value) => updateNewProductField('category', value)} />
+                  </Field>
+                  <Field label="产品">
+                    <Combobox ariaLabel="产品" options={catalogComboboxOptions(catalogOptions.productCodeSegments)} value={newProductForm.productCodeSegment} onChange={(value) => updateNewProductField('productCodeSegment', value)} />
+                  </Field>
+                  <Field label="规格">
+                    <Combobox ariaLabel="规格" options={catalogComboboxOptions(catalogOptions.specifications)} value={newProductForm.specification} onChange={(value) => updateNewProductField('specification', value)} />
+                  </Field>
+                  <Field label="负责人">
+                    <select aria-label="负责人" className="ds-select" value={newProductForm.productOwner} onChange={(event) => updateNewProductField('productOwner', event.target.value)}>
+                      {catalogOptions.owners.map((owner) => (
+                        <option key={owner.id} value={owner.label}>
+                          {owner.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="生命周期">
+                    <Combobox ariaLabel="生命周期" options={catalogComboboxOptions(lifecycleStageOptions(catalogOptions, [newProductForm.lifecycleStage]))} value={newProductForm.lifecycleStage} onChange={(value) => updateNewProductField('lifecycleStage', value)} />
+                  </Field>
+                  <Field label="产品备注" className="product-detail__field--wide">
+                    <textarea aria-label="产品备注" className="ds-input" value={newProductForm.productNote} onChange={(event) => updateNewProductField('productNote', event.target.value)} />
+                  </Field>
+                </div>
+              </section>
+            ) : null}
+            {productEditSection === 'cost' ? (
+              <section aria-label="成本版本编辑区" className="product-detail__maintenance-section">
+                <div className="product-detail__catalog-editor-header">
+                  <div>
+                    <strong>成本版本</strong>
+                    <span>创建产品后从产品详情维护成本版本。</span>
+                  </div>
+                  <span className="ds-chip">创建后维护</span>
+                </div>
+              </section>
+            ) : null}
+            {productEditSection === 'price' ? (
+              <section aria-label="价格体系编辑区" className="product-detail__maintenance-section">
+                <div className="product-detail__catalog-editor-header">
+                  <div>
+                    <strong>价格体系</strong>
+                    <span>创建产品后从产品详情维护价格版本。</span>
+                  </div>
+                  <span className="ds-chip">创建后维护</span>
+                </div>
+              </section>
+            ) : null}
+            {productEditSection === 'margin' ? (
+              <section aria-label="毛利预览区" className="product-detail__maintenance-section">
+                <div className="product-detail__catalog-editor-header">
+                  <div>
+                    <strong>毛利预览</strong>
+                    <span>创建产品并维护成本、价格后展示。</span>
+                  </div>
+                  <span className="ds-chip">派生值</span>
+                </div>
+              </section>
+            ) : null}
           </div>
         </div>
       </DetailDrawer>
@@ -4734,7 +4761,7 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>基础资料</strong>
-                    <span>产品编码由品牌、分类、产品和规格生成，编辑时从同一维护项调整。</span>
+                    <span>产品编码创建后只读；目录字段来自参数管理，也保留录入值。</span>
                   </div>
                   <StatusBadge status={selectedProductProfile.lifecycleStage} size="sm" />
                 </div>
@@ -4894,7 +4921,7 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>基础资料</strong>
-                    <span>产品编码由品牌、分类、产品和规格自动生成；目录项可进入参数管理维护。</span>
+                    <span>产品编码创建后只读；目录字段支持选择已有项或直接键入新值。</span>
                   </div>
                   <CatalogManagementButton onClick={() => openCatalogManager()} />
                 </div>
@@ -4906,40 +4933,16 @@ function formulaCellId(productId: string, key: string) {
                     <input aria-label="产品名称" className="ds-input" disabled={!canEditProduct} value={productEditForm.productName} onChange={(event) => updateEditProductField('productName', event.target.value)} />
                   </Field>
                   <Field label="品牌">
-                    <select aria-label="品牌" className="ds-select" disabled={!canEditProduct} value={productEditForm.brandName} onChange={(event) => updateEditProductField('brandName', event.target.value)}>
-                      {catalogOptions.brands.map((row) => (
-                        <option key={row.id} value={row.name}>
-                          {row.name}
-                        </option>
-                      ))}
-                    </select>
+                    <Combobox ariaLabel="品牌" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.brands)} value={productEditForm.brandName} onChange={(value) => updateEditProductField('brandName', value)} />
                   </Field>
                   <Field label="分类">
-                    <select aria-label="分类" className="ds-select" disabled={!canEditProduct} value={productEditForm.category} onChange={(event) => updateEditProductField('category', event.target.value)}>
-                      {catalogOptions.categories.map((row) => (
-                        <option key={row.id} value={row.name}>
-                          {row.name}
-                        </option>
-                      ))}
-                    </select>
+                    <Combobox ariaLabel="分类" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.categories)} value={productEditForm.category} onChange={(value) => updateEditProductField('category', value)} />
                   </Field>
                   <Field label="产品">
-                    <select aria-label="产品" className="ds-select" disabled={!canEditProduct} value={productEditForm.productCodeSegment} onChange={(event) => updateEditProductField('productCodeSegment', event.target.value)}>
-                      {catalogOptions.productCodeSegments.map((row) => (
-                        <option key={row.id} value={row.name}>
-                          {row.name}
-                        </option>
-                      ))}
-                    </select>
+                    <Combobox ariaLabel="产品" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.productCodeSegments)} value={productEditForm.productCodeSegment} onChange={(value) => updateEditProductField('productCodeSegment', value)} />
                   </Field>
                   <Field label="规格">
-                    <select aria-label="规格" className="ds-select" disabled={!canEditProduct} value={productEditForm.specification} onChange={(event) => updateEditProductField('specification', event.target.value)}>
-                      {catalogOptions.specifications.map((row) => (
-                        <option key={row.id} value={row.name}>
-                          {row.name}
-                        </option>
-                      ))}
-                    </select>
+                    <Combobox ariaLabel="规格" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.specifications)} value={productEditForm.specification} onChange={(value) => updateEditProductField('specification', value)} />
                   </Field>
                   <Field label="负责人">
                     <select aria-label="负责人" className="ds-select" disabled={!canEditProduct} value={productEditForm.productOwner} onChange={(event) => updateEditProductField('productOwner', event.target.value)}>
@@ -4951,13 +4954,7 @@ function formulaCellId(productId: string, key: string) {
                     </select>
                   </Field>
                   <Field label="生命周期">
-                    <select aria-label="生命周期" className="ds-select" disabled={!canEditProduct} value={productEditForm.lifecycleStage} onChange={(event) => updateEditProductField('lifecycleStage', event.target.value)}>
-                      {lifecycleStageOptions(catalogOptions, [productEditForm.lifecycleStage]).map((row) => (
-                        <option key={row.id} value={row.name}>
-                          {row.name}
-                        </option>
-                      ))}
-                    </select>
+                    <Combobox ariaLabel="生命周期" disabled={!canEditProduct} options={catalogComboboxOptions(lifecycleStageOptions(catalogOptions, [productEditForm.lifecycleStage]))} value={productEditForm.lifecycleStage} onChange={(value) => updateEditProductField('lifecycleStage', value)} />
                   </Field>
                   <Field label="产品备注" className="product-detail__field--wide">
                     <textarea aria-label="产品备注" className="ds-input" disabled={!canEditProduct} value={productEditForm.productNote} onChange={(event) => updateEditProductField('productNote', event.target.value)} />
@@ -5947,7 +5944,6 @@ function ProductDrawer({
 export function ProductDetailPage({ productId }: { productId: string }) {
   const canViewPage = usePermission('product.view');
   const canViewSensitive = usePermission('product.field.view');
-  const canCreateProduct = usePermission('product.create');
   const canEditProduct = usePermission('product.edit');
   const canManageCost = usePermission('cost.edit');
   const canManagePrice = usePermission('price.edit');
@@ -5958,6 +5954,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   const [activeTab, setActiveTabState] = useState<ProductTabKey>(initialTab);
   const [drawer, setDrawer] = useState<DrawerState>(null);
   const [maintenanceRequest, setMaintenanceRequest] = useState<ProductMaintenanceRequest>(null);
+  const nextMaintenanceRequestIdRef = useRef(0);
   const [pageMessage, setPageMessage] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [allProducts, setAllProducts] = useState<ProductListRecord[]>([]);
@@ -6018,6 +6015,10 @@ export function ProductDetailPage({ productId }: { productId: string }) {
       setUrlTab('overview');
     }
   }, [activeTab, isProductManager]);
+
+  const clearHandledMaintenanceRequest = useCallback((requestId: number) => {
+    setMaintenanceRequest((current) => (current?.id === requestId ? null : current));
+  }, []);
 
   const statePage = ProductStatePage({ productId });
   if (statePage) {
@@ -6092,7 +6093,8 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   function requestMaintenance(type: ProductMaintenanceAction, message?: string) {
     setDrawer(null);
     setPageMessage(message ?? null);
-    setMaintenanceRequest((current) => ({ id: (current?.id ?? 0) + 1, type }));
+    nextMaintenanceRequestIdRef.current += 1;
+    setMaintenanceRequest({ id: nextMaintenanceRequestIdRef.current, type });
   }
 
   function addRelationDraft() {
@@ -6222,7 +6224,6 @@ export function ProductDetailPage({ productId }: { productId: string }) {
         {pageMessage ? <span className="product-detail__subtle">{pageMessage}</span> : null}
         {activeTab === 'overview' ? <ProductKpis canViewSensitive={canViewSensitive} detail={detail} isProductManager={isProductManager} setActiveTab={setActiveTab} /> : null}
         <ProductWritePanel
-          canCreateProduct={canCreateProduct}
           canEditProduct={canEditProduct}
           canManageCost={canManageCost}
           canManagePrice={canManagePrice}
@@ -6230,6 +6231,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
           detail={detail}
           renderPanel={activeTab === 'overview'}
           requestedAction={maintenanceRequest}
+          onRequestedActionHandled={clearHandledMaintenanceRequest}
           onSaved={() => setReloadToken((value) => value + 1)}
         />
         {content}

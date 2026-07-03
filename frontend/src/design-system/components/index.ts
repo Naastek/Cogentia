@@ -1,5 +1,6 @@
 export * from './AuditLogTimeline';
 export * from './ChangeDiffPanel';
+export * from './Combobox';
 export * from './ConfirmDialog';
 export * from './DataTable';
 export * from './DetailDrawer';

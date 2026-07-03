@@ -1,7 +1,6 @@
 import { type CSSProperties, useState } from 'react';
 import { getRuntimeUser } from '@lib/permission';
 import { Sidebar } from '../Sidebar';
-import { Topbar } from '../Topbar';
 import type { AppShellProps } from './types';
 
 const sidebarMinWidth = 184;
@@ -13,7 +12,7 @@ function clampSidebarWidth(width: number) {
   return Math.min(sidebarMaxWidth, Math.max(sidebarMinWidth, width));
 }
 
-export function AppShell({ children, activeCenter, activePage, navModel, monthClose, user, permissions, onLogout, onNavigate, onSwitchAccount, collapsed = false }: AppShellProps) {
+export function AppShell({ children, activeCenter, activePage, navModel, user, permissions, onLogout, onNavigate, onSwitchAccount, collapsed = false }: AppShellProps) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(collapsed);
   const [sidebarWidth, setSidebarWidth] = useState(sidebarDefaultWidth);
   const runtimeUser = getRuntimeUser();
@@ -24,13 +23,11 @@ export function AppShell({ children, activeCenter, activePage, navModel, monthCl
     onNavigate ?? ((href: string) => window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } })));
   const effectiveSwitchAccount =
     onSwitchAccount ?? (runtimeUser?.canSwitchAccount ? () => window.dispatchEvent(new Event('rbos:switch-account')) : undefined);
-  const hasTopbar = Boolean(monthClose);
   const effectiveSidebarWidth = sidebarCollapsed ? sidebarCollapsedWidth : sidebarWidth;
   const shellStyle = { '--sidebar-width': `${effectiveSidebarWidth}px` } as CSSProperties;
 
   return (
-    <div className={`ds-app-shell${sidebarCollapsed ? ' ds-app-shell--collapsed' : ''}${hasTopbar ? ' ds-app-shell--with-topbar' : ''}`} style={shellStyle}>
-      {hasTopbar ? <Topbar monthClose={monthClose} /> : null}
+    <div className={`ds-app-shell${sidebarCollapsed ? ' ds-app-shell--collapsed' : ''}`} style={shellStyle}>
       <Sidebar
         activeCenter={activeCenter}
         activePage={activePage}
