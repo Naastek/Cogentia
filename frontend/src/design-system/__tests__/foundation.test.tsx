@@ -24,6 +24,32 @@ function cssRule(selector: string, filePath = 'src/design-system/styles.css') {
   return css.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[^}]+)\\}`))?.groups?.body ?? '';
 }
 
+function cssAtRule(name: string, filePath = 'src/design-system/styles.css') {
+  const css = readFileSync(filePath, 'utf8');
+  const start = css.indexOf(name);
+  if (start === -1) {
+    return '';
+  }
+  const openBrace = css.indexOf('{', start);
+  if (openBrace === -1) {
+    return '';
+  }
+  let depth = 0;
+  for (let index = openBrace; index < css.length; index += 1) {
+    const char = css[index];
+    if (char === '{') {
+      depth += 1;
+    }
+    if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return css.slice(openBrace + 1, index);
+      }
+    }
+  }
+  return '';
+}
+
 describe('design-system foundation', () => {
   it('resolves known business statuses and falls back to archived', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -159,6 +185,7 @@ describe('design-system foundation', () => {
       '@keyframes ds-feedback-enter',
       '@keyframes ds-progress-indeterminate',
       '@keyframes ds-chart-enter',
+      '@keyframes ds-skeleton',
       '@media (prefers-reduced-motion: reduce)'
     ].forEach((hook) => expect(styles).toContain(hook));
 
@@ -172,6 +199,8 @@ describe('design-system foundation', () => {
     expect(cssRule('.ds-button')).toContain('transform var(--motion-duration-fast) var(--motion-easing-standard)');
     expect(cssRule('.ds-skeleton::after')).toContain('animation: ds-skeleton var(--motion-duration-skeleton) linear infinite');
     expect(cssRule('.ds-progress--indeterminate::after')).toContain('animation: ds-progress-indeterminate var(--motion-duration-skeleton) linear infinite');
+    expect(styles).toContain(":root[data-reduce-motion='true'] .ds-skeleton::after");
+    expect(styles).toContain('.ds-progress--indeterminate::after {\n    animation: none;');
     expect(cssRule('.ds-feedback,\n.ds-toast,\n.auth-error')).toContain('animation: ds-feedback-enter var(--motion-duration-feedback) var(--motion-easing-entrance)');
     expect(cssRule('.ds-kpi-card,\n.core-page__panel,\n.ds-preview__section')).toContain('animation: ds-chart-enter var(--motion-duration-route) var(--motion-easing-entrance)');
     expect(cssRule('.ds-kpi-card,\n.core-page__panel,\n.ds-preview__section')).toContain('animation-fill-mode: backwards');
@@ -190,6 +219,32 @@ describe('design-system foundation', () => {
       expect(css).not.toContain('var(--duration-fast)');
       expect(css).not.toContain('var(--ease-standard)');
     });
+  });
+
+  it('keeps transform animations separate from modal centering and sticky table layout', () => {
+    const modalBackdropRule = cssRule('.ds-modal-backdrop,\n.ds-dialog-backdrop');
+    const modalRule = cssRule('.ds-modal');
+    const routeEnterKeyframes = cssAtRule('@keyframes ds-route-enter');
+    const overlayEnterKeyframes = cssAtRule('@keyframes ds-overlay-surface-enter');
+    const overlayExitKeyframes = cssAtRule('@keyframes ds-overlay-surface-exit');
+    const tableEnterKeyframes = cssAtRule('@keyframes ds-item-enter');
+    const chartEnterKeyframes = cssAtRule('@keyframes ds-chart-enter');
+    const tableFilterLayerRule = cssRule('.ds-table-filter-layer');
+    const waterfallChartRule = cssRule('.bc-waterfall__chart');
+
+    expect(modalBackdropRule).toContain('display: grid');
+    expect(modalBackdropRule).toContain('place-items: center');
+    expect(modalRule).not.toContain('position: fixed');
+    expect(modalRule).not.toContain('top: 50%');
+    expect(modalRule).not.toContain('left: 50%');
+    expect(modalRule).not.toContain('translate(-50%, -50%)');
+    expect(routeEnterKeyframes).not.toContain('transform:');
+    expect(overlayEnterKeyframes).not.toContain('--motion-surface-rest-transform');
+    expect(overlayExitKeyframes).not.toContain('--motion-surface-rest-transform');
+    expect(tableEnterKeyframes).not.toContain('transform:');
+    expect(chartEnterKeyframes).not.toContain('transform:');
+    expect(tableFilterLayerRule).toContain('z-index: var(--z-tooltip)');
+    expect(waterfallChartRule).toContain('overflow-x: auto');
   });
 
   it('renders DataTable normal and empty states', () => {
@@ -819,6 +874,7 @@ describe('design-system foundation', () => {
     const backdrop = container.querySelector('.ds-modal-backdrop') as HTMLElement;
 
     expect(dialog).toHaveClass('ds-modal');
+    expect(backdrop).toContainElement(dialog);
     expect(dialog).not.toHaveClass('ds-drawer');
     expect(container.querySelector('.ds-drawer')).not.toBeInTheDocument();
     expect(container.querySelector('.ds-drawer-backdrop')).not.toBeInTheDocument();
@@ -1003,7 +1059,7 @@ describe('design-system foundation', () => {
     const designSystemCss = readFileSync('src/design-system/styles.css', 'utf8');
     const productCss = readFileSync('src/features/product/ProductDetailPage.css', 'utf8');
 
-    expect(modalRule).toContain('width: min(1180px, calc(100vw - var(--space-8)))');
+    expect(modalRule).toContain('width: min(1180px, 100%)');
     expect(modalRule).not.toMatch(/(^|\n)\s*height:/);
     expect(modalRule).toContain('max-height: min(86vh, 820px)');
     expect(contentRule).toContain('display: grid');

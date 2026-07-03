@@ -31,24 +31,20 @@ button:disabled {
 @keyframes ds-route-enter {
   from {
     opacity: 0;
-    transform: translateY(var(--motion-distance-sm));
   }
 
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
 @keyframes ds-item-enter {
   from {
     opacity: 0;
-    transform: translateY(var(--motion-distance-xs));
   }
 
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -65,12 +61,12 @@ button:disabled {
 @keyframes ds-overlay-surface-enter {
   from {
     opacity: 0;
-    transform: var(--motion-surface-rest-transform, translateY(0)) translateY(var(--motion-distance-sm)) scale(0.98);
+    transform: translateY(var(--motion-distance-sm)) scale(0.98);
   }
 
   to {
     opacity: 1;
-    transform: var(--motion-surface-rest-transform, translateY(0)) translateY(0) scale(1);
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -87,12 +83,12 @@ button:disabled {
 @keyframes ds-overlay-surface-exit {
   from {
     opacity: 1;
-    transform: var(--motion-surface-rest-transform, translateY(0)) translateY(0) scale(1);
+    transform: translateY(0) scale(1);
   }
 
   to {
     opacity: 0;
-    transform: var(--motion-surface-rest-transform, translateY(0)) translateY(var(--motion-distance-xs)) scale(0.98);
+    transform: translateY(var(--motion-distance-xs)) scale(0.98);
   }
 }
 
@@ -121,12 +117,10 @@ button:disabled {
 @keyframes ds-chart-enter {
   from {
     opacity: 0;
-    transform: translateY(var(--motion-distance-md));
   }
 
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -538,6 +532,20 @@ button:disabled {
   background: var(--color-brand-primary);
   content: '';
   animation: ds-progress-indeterminate var(--motion-duration-skeleton) linear infinite;
+}
+
+:root[data-reduce-motion='true'] .ds-skeleton::after,
+:root[data-reduce-motion='true'] .ds-progress__bar::before,
+:root[data-reduce-motion='true'] .ds-progress--indeterminate::after {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-skeleton::after,
+  .ds-progress__bar::before,
+  .ds-progress--indeterminate::after {
+    animation: none;
+  }
 }
 
 .ds-skeleton-list {
@@ -1053,7 +1061,7 @@ button:disabled {
 
 .ds-table-filter-layer {
   position: fixed;
-  z-index: var(--z-dropdown);
+  z-index: var(--z-tooltip);
   display: grid;
   gap: var(--space-2);
   border: 1px solid var(--color-border-default);
@@ -1282,13 +1290,16 @@ button:disabled {
   position: fixed;
   inset: 0;
   z-index: var(--z-modal-backdrop);
+  display: grid;
+  place-items: center;
+  overflow: auto;
   background: rgba(26, 36, 51, 0.32);
+  padding: var(--space-4);
   animation: ds-overlay-backdrop-enter var(--motion-duration-overlay) var(--motion-easing-standard);
 }
 
 .ds-modal,
 .ds-dialog {
-  --motion-surface-rest-transform: translateY(0);
   animation: ds-overlay-surface-enter var(--motion-duration-overlay) var(--motion-easing-entrance);
   animation-fill-mode: both;
 }
@@ -1308,21 +1319,17 @@ button:disabled {
 }
 
 .ds-modal {
-  --motion-surface-rest-transform: translate(-50%, -50%);
-  position: fixed;
-  top: 50%;
-  left: 50%;
+  position: relative;
   z-index: var(--z-modal);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  width: min(var(--modal-max-width), calc(100vw - var(--space-8)));
-  min-width: min(var(--modal-min-width), calc(100vw - var(--space-8)));
+  width: min(var(--modal-max-width), 100%);
+  min-width: min(var(--modal-min-width), 100%);
   max-height: min(88vh, 920px);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-lg);
   background: var(--color-surface-overlay);
   box-shadow: var(--shadow-lg);
-  transform: var(--motion-surface-rest-transform);
 }
 
 .ds-modal--md {
@@ -1341,7 +1348,7 @@ button:disabled {
 }
 
 .ds-modal--workspace {
-  width: min(1180px, calc(100vw - var(--space-8)));
+  width: min(1180px, 100%);
   max-height: min(86vh, 820px);
 }
 
@@ -1416,14 +1423,14 @@ button:disabled {
 
 @media (max-width: 900px) {
   .ds-modal--workspace {
-    width: calc(100vw - var(--space-4));
+    width: 100%;
     max-height: calc(100vh - var(--space-4));
   }
 }
 
 @media (max-width: 720px) {
   .ds-modal {
-    width: calc(100vw - var(--space-4));
+    width: 100%;
     min-width: 0;
     max-height: calc(100vh - var(--space-4));
   }
@@ -1431,18 +1438,14 @@ button:disabled {
 
 .ds-dialog-backdrop {
   z-index: var(--z-dialog);
-  display: grid;
-  place-items: center;
 }
 
 .ds-dialog {
-  --motion-surface-rest-transform: translateY(0);
-  width: min(520px, calc(100vw - var(--space-8)));
+  width: min(520px, 100%);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-lg);
   background: var(--color-surface-overlay);
   box-shadow: var(--shadow-lg);
-  transform: var(--motion-surface-rest-transform);
 }
 
 .ds-dialog__body {
@@ -1804,11 +1807,10 @@ button:disabled {
 }
 
 .ds-nav__tooltip {
-  position: absolute;
-  z-index: calc(var(--z-sidebar) + 1);
-  top: 50%;
-  left: calc(100% + var(--space-2));
+  position: fixed;
+  z-index: var(--z-tooltip);
   width: 224px;
+  max-width: calc(100vw - var(--space-8));
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   background: var(--color-surface-card);
@@ -1825,7 +1827,8 @@ button:disabled {
 }
 
 .ds-nav__item:hover .ds-nav__tooltip,
-.ds-nav__item:focus-visible .ds-nav__tooltip {
+.ds-nav__item:focus-visible .ds-nav__tooltip,
+.ds-nav__tooltip--visible {
   opacity: 1;
   transform: translate(0, -50%);
 }
@@ -2358,7 +2361,9 @@ button:disabled {
   align-items: end;
   gap: var(--space-3);
   min-height: 260px;
+  overflow-x: auto;
   border-bottom: 1px solid var(--color-border-default);
+  padding-bottom: var(--space-2);
 }
 
 .bc-waterfall__step {

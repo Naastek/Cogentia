@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   type CSSProperties,
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -24,6 +25,7 @@ import {
   useRef,
   useState
 } from 'react';
+import { createPortal } from 'react-dom';
 import { hasPermission } from '@lib/permission';
 import { zhCN } from '../../../i18n/zhCN';
 import { reservedCenters } from './reservedCenters';
@@ -108,6 +110,7 @@ export function Sidebar({
   const deferredCenters = orderedVisible.filter((center) => deferredCenterIds.has(center.id));
   const sidebarStyle = width ? ({ '--sidebar-width': `${width}px` } as CSSProperties) : undefined;
   const [navScrolling, setNavScrolling] = useState(false);
+  const [activeTooltip, setActiveTooltip] = useState<{ id: string; style: CSSProperties; text: string } | null>(null);
   const navScrollTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -120,6 +123,7 @@ export function Sidebar({
 
   const handleNavScroll = useCallback(() => {
     setNavScrolling(true);
+    setActiveTooltip(null);
 
     if (navScrollTimerRef.current) {
       window.clearTimeout(navScrollTimerRef.current);
@@ -203,6 +207,25 @@ export function Sidebar({
     onNavigate(href);
   }
 
+  function showCenterTooltip(target: HTMLElement, tooltipId: string, tooltipText?: string) {
+    if (!tooltipText) {
+      return;
+    }
+    const rect = target.getBoundingClientRect();
+    setActiveTooltip({
+      id: tooltipId,
+      text: tooltipText,
+      style: {
+        left: rect.right + 8,
+        top: rect.top + rect.height / 2
+      }
+    });
+  }
+
+  function hideCenterTooltip(tooltipId: string) {
+    setActiveTooltip((current) => (current?.id === tooltipId ? null : current));
+  }
+
   function renderCenter(center: NavCenter) {
     const pages = center.pages?.filter((page) => canSee(page, permissions)) ?? [];
     const firstHref = pages[0]?.href;
@@ -217,6 +240,10 @@ export function Sidebar({
       'aria-describedby': tooltipText ? tooltipId : undefined,
       'aria-label': center.label,
       className: 'ds-nav__item',
+      onBlur: () => hideCenterTooltip(tooltipId),
+      onFocus: (event: FocusEvent<HTMLElement>) => showCenterTooltip(event.currentTarget, tooltipId, tooltipText),
+      onMouseEnter: (event: MouseEvent<HTMLElement>) => showCenterTooltip(event.currentTarget, tooltipId, tooltipText),
+      onMouseLeave: () => hideCenterTooltip(tooltipId),
       title: collapsed ? center.label : undefined
     };
 
@@ -230,7 +257,6 @@ export function Sidebar({
                 <span className="ds-nav__label">{center.label}</span>
               </span>
             ) : null}
-            {tooltipText ? <span className="ds-nav__tooltip" id={tooltipId} role="tooltip">{tooltipText}</span> : null}
             {!collapsed && center.alerts?.danger ? <span className="ds-chip">{center.alerts.danger}</span> : null}
           </a>
         ) : (
@@ -245,7 +271,6 @@ export function Sidebar({
                 <span className="ds-nav__label">{center.label}</span>
               </span>
             ) : null}
-            {tooltipText ? <span className="ds-nav__tooltip" id={tooltipId} role="tooltip">{tooltipText}</span> : null}
             {!collapsed && center.alerts?.danger ? <span className="ds-chip">{center.alerts.danger}</span> : null}
           </button>
         )}
@@ -282,52 +307,62 @@ export function Sidebar({
   }
 
   return (
-    <aside className="ds-sidebar" data-collapsed={collapsed} style={sidebarStyle}>
-      <div className="ds-sidebar__brand">
-        {!collapsed ? <strong>{zhCN.companyName}</strong> : null}
-        <button aria-label={collapsed ? '展开侧边栏' : '折叠侧边栏'} className="ds-sidebar__collapse" onClick={onToggleCollapsed} type="button">
-          {collapsed ? <ChevronsRight aria-hidden /> : <ChevronsLeft aria-hidden />}
-        </button>
-      </div>
-      <nav aria-label="主导航" className={navScrolling ? 'ds-nav ds-nav--scrolling' : 'ds-nav'} onScroll={handleNavScroll}>
-        <div className="ds-nav__primary">{renderPrimaryNavigation()}</div>
-        {deferredCenters.length > 0 ? <div className="ds-nav__deferred">{deferredCenters.map(renderCenter)}</div> : null}
-      </nav>
-      <div className="ds-sidebar__account">
-        {!collapsed ? (
-          <div className="ds-sidebar__user" title={user.name}>
-            <strong>{user.name}</strong>
-            <span className="ds-value ds-value--muted">{user.role}</span>
-          </div>
-        ) : null}
-        <div className="ds-sidebar__account-actions">
-          {onSwitchAccount ? (
-            <button aria-label="快速切换账户" className="ds-sidebar__account-button" onClick={onSwitchAccount} title="切换账户" type="button">
-              <Repeat2 aria-hidden />
-            </button>
-          ) : null}
-          {onLogout ? (
-            <button aria-label="退出登录" className="ds-sidebar__account-button" onClick={onLogout} title="退出登录" type="button">
-              <LogOut aria-hidden />
-            </button>
-          ) : null}
+    <>
+      <aside className="ds-sidebar" data-collapsed={collapsed} style={sidebarStyle}>
+        <div className="ds-sidebar__brand">
+          {!collapsed ? <strong>{zhCN.companyName}</strong> : null}
+          <button aria-label={collapsed ? '展开侧边栏' : '折叠侧边栏'} className="ds-sidebar__collapse" onClick={onToggleCollapsed} type="button">
+            {collapsed ? <ChevronsRight aria-hidden /> : <ChevronsLeft aria-hidden />}
+          </button>
         </div>
-      </div>
-      {!collapsed && onResize && width ? (
-        <div
-          aria-label="调整侧边栏宽度"
-          aria-orientation="vertical"
-          aria-valuemax={maxWidth}
-          aria-valuemin={minWidth}
-          aria-valuenow={width}
-          className="ds-sidebar__resizer"
-          onKeyDown={handleResizeKeyDown}
-          onPointerDown={handleResizePointerDown}
-          role="separator"
-          tabIndex={0}
-          title="拖拽调整侧边栏宽度"
-        />
-      ) : null}
-    </aside>
+        <nav aria-label="主导航" className={navScrolling ? 'ds-nav ds-nav--scrolling' : 'ds-nav'} onScroll={handleNavScroll}>
+          <div className="ds-nav__primary">{renderPrimaryNavigation()}</div>
+          {deferredCenters.length > 0 ? <div className="ds-nav__deferred">{deferredCenters.map(renderCenter)}</div> : null}
+        </nav>
+        <div className="ds-sidebar__account">
+          {!collapsed ? (
+            <div className="ds-sidebar__user" title={user.name}>
+              <strong>{user.name}</strong>
+              <span className="ds-value ds-value--muted">{user.role}</span>
+            </div>
+          ) : null}
+          <div className="ds-sidebar__account-actions">
+            {onSwitchAccount ? (
+              <button aria-label="快速切换账户" className="ds-sidebar__account-button" onClick={onSwitchAccount} title="切换账户" type="button">
+                <Repeat2 aria-hidden />
+              </button>
+            ) : null}
+            {onLogout ? (
+              <button aria-label="退出登录" className="ds-sidebar__account-button" onClick={onLogout} title="退出登录" type="button">
+                <LogOut aria-hidden />
+              </button>
+            ) : null}
+          </div>
+        </div>
+        {!collapsed && onResize && width ? (
+          <div
+            aria-label="调整侧边栏宽度"
+            aria-orientation="vertical"
+            aria-valuemax={maxWidth}
+            aria-valuemin={minWidth}
+            aria-valuenow={width}
+            className="ds-sidebar__resizer"
+            onKeyDown={handleResizeKeyDown}
+            onPointerDown={handleResizePointerDown}
+            role="separator"
+            tabIndex={0}
+            title="拖拽调整侧边栏宽度"
+          />
+        ) : null}
+      </aside>
+      {activeTooltip && typeof document !== 'undefined'
+        ? createPortal(
+            <span className="ds-nav__tooltip ds-nav__tooltip--visible" id={activeTooltip.id} role="tooltip" style={activeTooltip.style}>
+              {activeTooltip.text}
+            </span>,
+            document.body
+          )
+        : null}
+    </>
   );
 }

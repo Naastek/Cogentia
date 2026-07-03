@@ -82,6 +82,28 @@ describe('Sidebar', () => {
     expect(container.querySelector('[data-center="goods"] .ds-nav__pages')).not.toBeInTheDocument();
   });
 
+  it('portals nav tooltips outside the scroll container', () => {
+    const { container } = render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员' }}
+      />
+    );
+
+    const productLink = screen.getByRole('link', { name: '产品中心' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    fireEvent.mouseEnter(productLink);
+    const tooltip = screen.getByRole('tooltip');
+    expect(tooltip).toHaveClass('ds-nav__tooltip--visible');
+    expect(document.body).toContainElement(tooltip);
+    expect(container.querySelector('.ds-nav')).not.toContainElement(tooltip);
+
+    fireEvent.mouseLeave(productLink);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
   it('intercepts sidebar route links so authenticated navigation does not reload the app', () => {
     const onNavigate = vi.fn();
     const props = {
