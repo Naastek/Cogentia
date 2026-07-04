@@ -3,6 +3,7 @@ import {
   Boxes,
   ChevronsLeft,
   ChevronsRight,
+  CircleDollarSign,
   KeyRound,
   LogOut,
   Package,
@@ -10,7 +11,7 @@ import {
   Settings,
   ShieldCheck,
   ShoppingBag,
-  Store,
+  Target,
   Tags,
   Truck
 } from 'lucide-react';
@@ -41,22 +42,23 @@ function canSee(center: NavCenter, explicitPermissions?: string[]) {
   return hasPermission(center.permission);
 }
 
+function canSeeCenterForRole(center: NavCenter, user?: { role: string }) {
+  return !center.allowedRoleLabels || center.allowedRoleLabels.includes(user?.role ?? '');
+}
+
 const centerIcons = {
-  dashboard: BarChart3,
+  workbench: BarChart3,
   product: Package,
   goods: Boxes,
-  channel: Tags,
+  sources: Target,
   sales: ShoppingBag,
   'sales-operations': ShoppingBag,
   inventory: Truck,
-  performance: ShoppingBag,
-  'profit-dashboard': BarChart3,
-  'api-keys': KeyRound,
+  performance: Tags,
+  profit: CircleDollarSign,
+  integration: KeyRound,
   'month-close': Settings,
-  operations: Settings,
-  'account-admin': ShieldCheck,
-  'platform-admin': Store,
-  system: KeyRound
+  system: ShieldCheck
 } as const;
 
 const deferredCenterIds = new Set<string>();
@@ -81,7 +83,7 @@ function isSystemAdminRole(user?: { role: string }) {
 
 export function Sidebar({
   centers = reservedCenters,
-  activeCenter = 'dashboard',
+  activeCenter = 'workbench',
   activePage,
   collapsed = false,
   permissions,
@@ -97,6 +99,9 @@ export function Sidebar({
   onSwitchAccount
 }: SidebarProps) {
   const visible = centers.filter((center) => {
+    if (!canSeeCenterForRole(center, user)) {
+      return false;
+    }
     if (!canSee(center, permissions)) {
       return false;
     }

@@ -482,12 +482,12 @@ function rejectLockedSettlementMonth(database: StagingDatabase | undefined, resp
   return false;
 }
 
-function futureWriteApisEnabled() {
+function futureWriteApisEnabledAtStartup() {
   return process.env.ENABLE_FUTURE_WRITE_APIS === 'true';
 }
 
-function requireFutureWriteApi(response: Response) {
-  if (!futureWriteApisEnabled()) {
+function requireFutureWriteApi(response: Response, enabled: boolean) {
+  if (!enabled) {
     sendError(response, 404, 'FUTURE_MODULE_NOT_ENABLED', '该阶段写接口尚未正式开放。');
     return false;
   }
@@ -517,6 +517,7 @@ export function createApp(options: CreateAppOptions = {}) {
   const failedLoginAttempts = new Map<string, { count: number; lockedUntil?: number }>();
   const maxFailedLoginAttempts = 5;
   const loginLockMs = 15 * 60 * 1000;
+  const futureWriteApisEnabled = futureWriteApisEnabledAtStartup();
   app.locals.stagingDatabase = initialized.database;
 
   app.use(cors({ origin: corsOrigin(config) }));
@@ -894,7 +895,7 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/channel-quotes', requirePermission('quote.create'), (request, response) => {
-    if (!requireFutureWriteApi(response)) {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
       return;
     }
     const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'effectiveFrom');
@@ -956,7 +957,7 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/profit-dashboard/expense-ledger', requirePermission('profit.expense.edit'), (request, response) => {
-    if (!requireFutureWriteApi(response)) {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
       return;
     }
     const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'expenseDate');
@@ -1118,7 +1119,7 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/month-close', requirePermission('monthClose.lock'), (request, response) => {
-    if (!requireFutureWriteApi(response)) {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
       return;
     }
     const database = requireDatabase(initialized.database, response);
@@ -1144,7 +1145,7 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/month-close/:settlementMonth/lock', requirePermission('monthClose.lock'), (request, response) => {
-    if (!requireFutureWriteApi(response)) {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
       return;
     }
     const database = requireDatabase(initialized.database, response);
@@ -1155,7 +1156,7 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/performance-attributions', requirePermission('performance.edit'), (request, response) => {
-    if (!requireFutureWriteApi(response)) {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
       return;
     }
     const database = requireDatabase(initialized.database, response);
@@ -1187,7 +1188,7 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/commission/snapshot', requirePermission('commission.preview'), (request, response) => {
-    if (!requireFutureWriteApi(response)) {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
       return;
     }
     const database = requireDatabase(initialized.database, response);

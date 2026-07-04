@@ -35,18 +35,18 @@ describe('Sidebar', () => {
 
     expect(orderedLabels).toEqual([
       '1.0 版本',
+      '工作台',
       '产品中心',
       '商品中心',
-      '库存管理',
-      '平台店铺',
       '销售运营中心',
-      '账户管理',
+      '库存与履约中心',
+      '系统管理',
       '2.0 版本',
-      'Dashboard',
-      '业绩与提成',
-      '利润看板',
+      '客户与业务来源',
+      '成本与利润中心',
+      '业绩与提成中心',
       '3.0 版本',
-      'API 密钥',
+      '数据开放与集成',
       '4.0 版本',
       '月结与校正'
     ]);
@@ -67,7 +67,7 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: '商品中心' })).toHaveAttribute('title', '商品中心');
   });
 
-  it('keeps product and goods as separate one-entry centers', () => {
+  it('keeps product and goods as separate single-entry centers', () => {
     const { container } = render(
       <Sidebar
         centers={reservedCenters}
@@ -81,6 +81,20 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: /清单/ })).not.toBeInTheDocument();
     expect(container.querySelector('[data-center="product"] .ds-nav__pages')).not.toBeInTheDocument();
     expect(container.querySelector('[data-center="goods"] .ds-nav__pages')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '外部编码映射' })).not.toBeInTheDocument();
+  });
+
+  it('shows connector navigation to system viewers even without api.view', () => {
+    render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={['system.view']}
+        user={{ name: '系统只读员', role: '系统管理员' }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: '数据开放与集成' })).toHaveAttribute('href', '/integration/connectors');
+    expect(screen.queryByRole('link', { name: 'API 密钥' })).not.toBeInTheDocument();
   });
 
   it('groups sales operations pages and filters them by page permission', () => {
@@ -92,11 +106,12 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales-dashboard');
-    expect(screen.getByRole('link', { name: '销售看板' })).toHaveAttribute('href', '/sales-dashboard');
-    expect(screen.getByRole('link', { name: '数据导入' })).toHaveAttribute('href', '/sales-import');
-    expect(screen.getByRole('link', { name: '负责人规则' })).toHaveAttribute('href', '/sales-owner-rules');
-    expect(screen.getByRole('link', { name: '渠道报价' })).toHaveAttribute('href', '/channel-quotes');
+    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/dashboard');
+    expect(screen.getByRole('link', { name: '销售看板' })).toHaveAttribute('href', '/sales/dashboard');
+    expect(screen.getByRole('link', { name: '数据导入' })).toHaveAttribute('href', '/sales/import');
+    expect(screen.getByRole('link', { name: '负责人规则' })).toHaveAttribute('href', '/sales/owner-rules');
+    expect(screen.getByRole('link', { name: '渠道报价' })).toHaveAttribute('href', '/sales/quotes');
+    expect(screen.queryByRole('link', { name: '达人合作规则' })).not.toBeInTheDocument();
 
     rerender(
       <Sidebar
@@ -106,7 +121,7 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales-import');
+    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/import');
     expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '销售看板' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '负责人规则' })).not.toBeInTheDocument();
@@ -160,7 +175,7 @@ describe('Sidebar', () => {
 
     expect(userListAllowed).toBe(false);
     expect(userListEvent.defaultPrevented).toBe(true);
-    expect(onNavigate).toHaveBeenCalledWith('/account/users');
+    expect(onNavigate).toHaveBeenCalledWith('/system/users');
   });
 
   it('shows product and goods centers according to their independent permissions', () => {

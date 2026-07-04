@@ -36,6 +36,7 @@ export const businessStatusMap: Record<string, StatusSemantic> = {
   小范围试销: 'pending',
   待生效: 'pending',
   待维护: 'pending',
+  未开始: 'pending',
   未维护: 'warning',
   unmatched: 'warning',
   skipped: 'disabled',

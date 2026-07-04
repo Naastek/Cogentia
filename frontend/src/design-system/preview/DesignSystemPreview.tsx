@@ -62,7 +62,7 @@ export function DesignSystemPreview() {
   const [filters, setFilters] = useState<Record<string, unknown>>({ channel: 'douyin' });
 
   return (
-    <AppShell activeCenter="dashboard" navModel={appNavCenters}>
+    <AppShell activeCenter="system" activePage="design-system" navModel={appNavCenters}>
       <div className="ds-preview">
         <PageHeader
           breadcrumbs={[{ label: '开发预览' }]}

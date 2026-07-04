@@ -735,10 +735,11 @@ export function DashboardPage({ route, importedRows = [] }: { route: RouteDefini
   );
 }
 
-export function SkuChannelPage({ route }: { route: RouteDefinition }) {
+export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefinition; initialSalesUnitId?: string }) {
   const canEditSku = usePermission('salesUnit.edit');
   const [skuRows, setSkuRows] = useState<CoreRow[]>([]);
-  const [selectedSkuId, setSelectedSkuId] = useState('');
+  const [skuRowsLoaded, setSkuRowsLoaded] = useState(false);
+  const [selectedSkuId, setSelectedSkuId] = useState(initialSalesUnitId ?? '');
   const [skuMessage, setSkuMessage] = useState<string | null>(null);
   const [skuDrawerMode, setSkuDrawerMode] = useState<'create' | 'edit' | null>(null);
   const [skuViewDrawerOpen, setSkuViewDrawerOpen] = useState(false);
@@ -763,6 +764,7 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
   }, []);
   useEffect(() => {
     let active = true;
+    setSkuRowsLoaded(false);
     Promise.all([listSalesUnits(), listProducts()])
       .then(([salesUnitsResponse, productsResponse]) => {
         if (!active) {
@@ -770,6 +772,7 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
         }
         applySkuRows(salesUnitsResponse.data);
         setProductRows(productsResponse.data);
+        setSkuRowsLoaded(true);
       })
       .catch(() => {
         if (!active) {
@@ -777,6 +780,7 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
         }
         setSkuRows([]);
         setProductRows([]);
+        setSkuRowsLoaded(true);
         setSkuMessage('商品列表加载失败，请检查登录状态和权限。');
       });
     return () => {
@@ -800,6 +804,37 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
     sort
   );
   const selectedSku = filteredSkuRows.find((row) => String(row.salesUnitId) === selectedSkuId) ?? filteredSkuRows[0] ?? skuRows[0];
+  useEffect(() => {
+    if (initialSalesUnitId) {
+      return;
+    }
+
+    setSelectedSkuId('');
+    setSkuDetailTab('overview');
+    setSkuMessage(null);
+    setSkuViewDrawerOpen(false);
+  }, [initialSalesUnitId]);
+  useEffect(() => {
+    if (!initialSalesUnitId || !skuRowsLoaded) {
+      return;
+    }
+
+    const targetSku = skuRows.find((row) =>
+      [row.salesUnitId, row.salesUnitCode, row.backendSalesUnitId, row.id].some((value) => String(value ?? '') === initialSalesUnitId)
+    );
+    if (!targetSku) {
+      setSelectedSkuId(initialSalesUnitId);
+      setSkuViewDrawerOpen(false);
+      setSkuMessage(`未找到商品 ${initialSalesUnitId}`);
+      return;
+    }
+
+    setSelectedSkuId(String(targetSku.salesUnitId));
+    setSkuDetailTab('overview');
+    setSkuDrawerMode(null);
+    setSkuMessage(null);
+    setSkuViewDrawerOpen(true);
+  }, [initialSalesUnitId, skuRows, skuRowsLoaded]);
   const productOptions = productRows
     .filter((product) => normalizeProductCodeInput(product.productCode))
     .map((product) => ({ productId: product.productId, productCode: normalizeProductCodeInput(product.productCode), productName: product.productName }));
@@ -923,6 +958,7 @@ export function SkuChannelPage({ route }: { route: RouteDefinition }) {
     setSelectedSkuId(String(targetSku.salesUnitId));
     setSkuDetailTab('overview');
     setSkuDrawerMode(null);
+    setSkuMessage(null);
     setSkuViewDrawerOpen(true);
   }
 
@@ -2299,12 +2335,19 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   );
 }
 
-export function MonthClosePage({ route }: { route: RouteDefinition }) {
+const defaultSettlementMonth = '2026-06';
+
+export function MonthClosePage({ route, initialSettlementMonth }: { route: RouteDefinition; initialSettlementMonth?: string }) {
   const canLockMonth = usePermission('monthClose.lock');
-  const [settlementMonth, setSettlementMonth] = useState('2026-06');
+  const [settlementMonth, setSettlementMonth] = useState(initialSettlementMonth || defaultSettlementMonth);
   const [monthCloseResult, setMonthCloseResult] = useState<Record<string, unknown> | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const monthLock = useMonthCloseLock(settlementMonth);
+  useEffect(() => {
+    setSettlementMonth(initialSettlementMonth || defaultSettlementMonth);
+    setMonthCloseResult(null);
+    setMessage(null);
+  }, [initialSettlementMonth]);
   // A fresh create/lock action is authoritative for the month the user just acted on;
   // otherwise fall back to the backend state fetched for the queried month.
   const lockedForView =

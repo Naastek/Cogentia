@@ -1015,55 +1015,55 @@ describe('core write workflows', () => {
   });
 
   it('persists core writes across restart and records audit logs', async () => {
-    const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-write-')), 'staging.sqlite');
-    const app = createTestApp(dbPath);
-    const token = (
-      await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
-    ).body.data.token as string;
+    await withFutureWritesEnabled(async () => {
+      const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-write-')), 'staging.sqlite');
+      const app = createTestApp(dbPath);
+      const token = (
+        await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
+      ).body.data.token as string;
 
-    const product = await request(app)
-      .post('/api/products')
-      .set('Authorization', `Bearer ${token}`)
-      .send({ productCode: 'TEST-P-01', productName: '测试产品', specification: '标准款', category: '测试分类', status: '启用' })
-      .expect(201);
-    const productId = product.body.data.productId as string;
-    expect(product.body.data.productOwner).toBe('U-PM-01 / 蔡燕');
-    expect(product.body.data.brandName).toBe('未填写品牌');
-    expect(product.body.data.lifecycleStage).toBe('准备上市');
+      const product = await request(app)
+        .post('/api/products')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ productCode: 'TEST-P-01', productName: '测试产品', specification: '标准款', category: '测试分类', status: '启用' })
+        .expect(201);
+      const productId = product.body.data.productId as string;
+      expect(product.body.data.productOwner).toBe('U-PM-01 / 蔡燕');
+      expect(product.body.data.brandName).toBe('未填写品牌');
+      expect(product.body.data.lifecycleStage).toBe('准备上市');
 
-    await request(app)
-      .patch(`/api/products/${productId}`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ productName: '测试产品改名', specification: '升级款', category: '测试分类', status: '启用' })
-      .expect(200);
+      await request(app)
+        .patch(`/api/products/${productId}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ productName: '测试产品改名', specification: '升级款', category: '测试分类', status: '启用' })
+        .expect(200);
 
-    await request(app)
-      .post(`/api/products/${productId}/cost-versions`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ effectiveFrom: '2026-06-01', estimatedBomCost: 42.5, materialCost: 28.2, packagingCost: 7.1, changeReason: '预发测试新增成本版本' })
-      .expect(201);
+      await request(app)
+        .post(`/api/products/${productId}/cost-versions`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ effectiveFrom: '2026-06-01', estimatedBomCost: 42.5, materialCost: 28.2, packagingCost: 7.1, changeReason: '预发测试新增成本版本' })
+        .expect(201);
 
-    await request(app)
-      .post(`/api/products/${productId}/price-versions`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ effectiveFrom: '2026-06-01', msrp: 199, standardPrice: 159, channelGuidancePrice: 149, floorPrice: 99, changeReason: '预发测试新增价格版本' })
-      .expect(201);
+      await request(app)
+        .post(`/api/products/${productId}/price-versions`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ effectiveFrom: '2026-06-01', msrp: 199, standardPrice: 159, channelGuidancePrice: 149, floorPrice: 99, changeReason: '预发测试新增价格版本' })
+        .expect(201);
 
-    const salesUnit = await request(app)
-      .post('/api/sales-units')
-      .set('Authorization', `Bearer ${token}`)
-      .send({ productId, salesUnitCode: 'SU-TEST-01', name: '测试销售单元', components: [{ productId, quantity: 1 }] })
-      .expect(201);
-    expect(salesUnit.body.data.owner).toBe('U-ECM-01 / 陈君权');
+      const salesUnit = await request(app)
+        .post('/api/sales-units')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ productId, salesUnitCode: 'SU-TEST-01', name: '测试销售单元', components: [{ productId, quantity: 1 }] })
+        .expect(201);
+      expect(salesUnit.body.data.owner).toBe('U-ECM-01 / 陈君权');
 
-    await request(app)
-      .patch(`/api/sales-units/${salesUnit.body.data.salesUnitId}`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ status: '停用' })
-      .expect(200);
+      await request(app)
+        .patch(`/api/sales-units/${salesUnit.body.data.salesUnitId}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ status: '停用' })
+        .expect(200);
 
-    const quote = await withFutureWritesEnabled(() =>
-      request(app)
+      const quote = await request(app)
         .post('/api/channel-quotes')
         .set('Authorization', `Bearer ${token}`)
         .send({
@@ -1077,43 +1077,41 @@ describe('core write workflows', () => {
           effectiveFrom: '2026-06-02',
           ownerUser: '系统管理员'
         })
-        .expect(201)
-    );
+        .expect(201);
 
-    expect(quote.body.data.belowFloor).toBe(true);
-    expect(quote.body.data.status).toBe('低于底价');
+      expect(quote.body.data.belowFloor).toBe(true);
+      expect(quote.body.data.status).toBe('低于底价');
 
-    await withFutureWritesEnabled(() =>
-      request(app)
+      await request(app)
         .post('/api/profit-dashboard/expense-ledger')
         .set('Authorization', `Bearer ${token}`)
         .send({ expenseDate: '2026-06-03', category: '平台服务费', amount: 1200, settlementMonth: '2026-06', source: '预发测试', owner: '系统管理员' })
         .expect(201)
         .expect((response) => {
           expect(response.body.data.category).toBe('平台服务费');
-        })
-    );
+        });
 
-    app.locals.stagingDatabase.close();
+      app.locals.stagingDatabase.close();
 
-    const restarted = createTestApp(dbPath);
-    const restartedToken = (
-      await request(restarted).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
-    ).body.data.token as string;
+      const restarted = createTestApp(dbPath);
+      const restartedToken = (
+        await request(restarted).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
+      ).body.data.token as string;
 
-    const persistedProduct = await request(restarted).get(`/api/products/${productId}`).set('Authorization', `Bearer ${restartedToken}`).expect(200);
-    const persistedQuotes = await request(restarted).get('/api/channel-quotes').set('Authorization', `Bearer ${restartedToken}`).expect(200);
-    const persistedLedger = await request(restarted).get('/api/profit-dashboard/expense-ledger').set('Authorization', `Bearer ${restartedToken}`).expect(200);
-    const auditLogs = await request(restarted).get('/api/audit-logs').set('Authorization', `Bearer ${restartedToken}`).expect(200);
+      const persistedProduct = await request(restarted).get(`/api/products/${productId}`).set('Authorization', `Bearer ${restartedToken}`).expect(200);
+      const persistedQuotes = await request(restarted).get('/api/channel-quotes').set('Authorization', `Bearer ${restartedToken}`).expect(200);
+      const persistedLedger = await request(restarted).get('/api/profit-dashboard/expense-ledger').set('Authorization', `Bearer ${restartedToken}`).expect(200);
+      const auditLogs = await request(restarted).get('/api/audit-logs').set('Authorization', `Bearer ${restartedToken}`).expect(200);
 
-    expect(persistedProduct.body.data.product.productName).toBe('测试产品改名');
-    expect(persistedProduct.body.data.costVersions[0].changeReason).toBe('预发测试新增成本版本');
-    expect(persistedProduct.body.data.priceVersions[0].snapshot.floorPrice).toBe(99);
-    expect(persistedQuotes.body.data.some((row: { id: string }) => row.id === quote.body.data.id)).toBe(true);
-    expect(persistedLedger.body.data.some((row: { category: string; amount: number }) => row.category === '平台服务费' && row.amount === 1200)).toBe(true);
-    expect(auditLogs.body.data.filter((row: { target: string }) => row.target.includes(productId)).length).toBeGreaterThanOrEqual(3);
+      expect(persistedProduct.body.data.product.productName).toBe('测试产品改名');
+      expect(persistedProduct.body.data.costVersions[0].changeReason).toBe('预发测试新增成本版本');
+      expect(persistedProduct.body.data.priceVersions[0].snapshot.floorPrice).toBe(99);
+      expect(persistedQuotes.body.data.some((row: { id: string }) => row.id === quote.body.data.id)).toBe(true);
+      expect(persistedLedger.body.data.some((row: { category: string; amount: number }) => row.category === '平台服务费' && row.amount === 1200)).toBe(true);
+      expect(auditLogs.body.data.filter((row: { target: string }) => row.target.includes(productId)).length).toBeGreaterThanOrEqual(3);
 
-    restarted.locals.stagingDatabase.close();
+      restarted.locals.stagingDatabase.close();
+    });
   });
 
   it('keeps unopened future write APIs closed by default', async () => {

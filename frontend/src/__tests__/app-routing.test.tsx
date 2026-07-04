@@ -86,19 +86,19 @@ describe('app routing', () => {
 
   it('keeps product and goods routes in separate centers', () => {
     expect(routeDefinitions.find((route) => route.id === 'products')).toEqual(
-      expect.objectContaining({ path: '/products', centerId: 'product', title: '产品中心' })
+      expect.objectContaining({ path: '/products', centerId: 'product', title: '产品列表' })
     );
     expect(routeDefinitions.find((route) => route.id === 'sales-units')).toEqual(
-      expect.objectContaining({ path: '/sales-units', centerId: 'goods', title: '商品中心' })
+      expect.objectContaining({ path: '/sales-units', centerId: 'goods', title: '商品列表' })
     );
     expect(matchRoute('/sales-units')).toEqual(expect.objectContaining({ centerId: 'goods', pageId: 'sales-units' }));
   });
 
-  it('routes sales operations pages with their own permissions under one center', () => {
+  it('routes sales operations pages with their own permissions under the sales center', () => {
     expect(routeDefinitions.find((route) => route.id === 'sales-dashboard')).toEqual(
       expect.objectContaining({
-        path: '/sales-dashboard',
-        centerId: 'sales-operations',
+        path: '/sales/dashboard',
+        centerId: 'sales',
         pageId: 'sales-dashboard',
         permission: 'sales.view',
         title: '销售看板'
@@ -106,8 +106,8 @@ describe('app routing', () => {
     );
     expect(routeDefinitions.find((route) => route.id === 'sales-import')).toEqual(
       expect.objectContaining({
-        path: '/sales-import',
-        centerId: 'sales-operations',
+        path: '/sales/import',
+        centerId: 'sales',
         pageId: 'sales-import',
         permission: 'sales.import',
         title: '数据导入'
@@ -115,23 +115,26 @@ describe('app routing', () => {
     );
     expect(routeDefinitions.find((route) => route.id === 'sales-owner-rules')).toEqual(
       expect.objectContaining({
-        path: '/sales-owner-rules',
-        centerId: 'sales-operations',
+        path: '/sales/owner-rules',
+        centerId: 'sales',
         pageId: 'sales-owner-rules',
         permission: 'sales.rule.manage',
         title: '负责人规则'
       })
     );
-    expect(routeDefinitions.find((route) => route.id === 'channel-quotes')).toEqual(
-      expect.objectContaining({ path: '/channel-quotes', centerId: 'sales-operations', pageId: 'channel-quotes', permission: 'quote.view' })
+    expect(routeDefinitions.find((route) => route.id === 'sales-quotes')).toEqual(
+      expect.objectContaining({ path: '/sales/quotes', centerId: 'sales', pageId: 'sales-quotes', permission: 'quote.view' })
     );
     expect(routeDefinitions.some((route) => route.centerId === 'channel')).toBe(false);
-    expect(matchRoute('/sales-dashboard')).toEqual(expect.objectContaining({ centerId: 'sales-operations', pageId: 'sales-dashboard' }));
-    expect(matchRoute('/sales-owner-rules')).toEqual(expect.objectContaining({ centerId: 'sales-operations', pageId: 'sales-owner-rules' }));
+    expect(routeDefinitions.find((route) => route.id === 'sales-commission-rules')).toBeUndefined();
+    expect(matchRoute('/sales-dashboard')).toEqual({ from: '/sales-dashboard', to: '/sales/dashboard', replace: true });
+    expect(matchRoute('/sales-owner-rules')).toEqual({ from: '/sales-owner-rules', to: '/sales/owner-rules', replace: true });
+    expect(matchRoute('/sales/dashboard')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-dashboard' }));
+    expect(matchRoute('/sales/owner-rules')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-owner-rules' }));
   });
 
   it('renders the sales dashboard route through App and calls Phase 1 sales APIs', async () => {
-    window.history.pushState({}, '', '/sales-dashboard');
+    window.history.pushState({}, '', '/sales/dashboard');
     setApiAuthToken('sales-token');
     const requests: Array<{ method: string; url: string }> = [];
     globalThis.fetch = (async (input, init) => {
@@ -180,7 +183,7 @@ describe('app routing', () => {
   });
 
   it('guards the owner rules route with sales.rule.manage before page fetches', async () => {
-    window.history.pushState({}, '', '/sales-owner-rules');
+    window.history.pushState({}, '', '/sales/owner-rules');
     setApiAuthToken('sales-token');
     const requests: Array<{ method: string; url: string }> = [];
     globalThis.fetch = (async (input, init) => {
@@ -209,6 +212,256 @@ describe('app routing', () => {
     expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
     expect(screen.getByText('sales.rule.manage')).toBeInTheDocument();
     expect(requests.some((request) => request.url.includes('/sales-owner-rules'))).toBe(false);
+  });
+
+  it('opens goods detail deep links in the goods detail drawer', async () => {
+    window.history.pushState({}, '', '/sales-units/SU-BACKEND-01');
+    setApiAuthToken('admin-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'salesUnit.view']
+          }
+        });
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SU-BACKEND-01',
+              salesUnitId: 'SU-BACKEND-01',
+              salesUnitCode: 'SU-BACKEND-01',
+              name: '后端商品',
+              productCode: 'P-COMBO-01',
+              productName: '组合产品',
+              componentsSummary: '后端组成',
+              externalCodes: 'DY-BE',
+              owner: 'U-ECM-01 / 陈君权',
+              listingStatus: '已上架',
+              quoteStatus: '已生效',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    const detail = await screen.findByRole('dialog', { name: '商品详情' });
+    expect(within(detail).getByText('后端商品')).toBeInTheDocument();
+    expect(within(detail).getByText('SKU：SU-BACKEND-01')).toBeInTheDocument();
+  });
+
+  it('closes goods detail drawers when navigating from a deep link back to the list route', async () => {
+    window.history.pushState({}, '', '/sales-units/SU-BACKEND-01');
+    setApiAuthToken('admin-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'salesUnit.view']
+          }
+        });
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SU-BACKEND-01',
+              salesUnitId: 'SU-BACKEND-01',
+              salesUnitCode: 'SU-BACKEND-01',
+              name: '后端商品',
+              productCode: 'P-COMBO-01',
+              productName: '组合产品',
+              componentsSummary: '后端组成',
+              externalCodes: 'DY-BE',
+              owner: 'U-ECM-01 / 陈君权',
+              listingStatus: '已上架',
+              quoteStatus: '已生效',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('dialog', { name: '商品详情' })).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/sales-units' } }));
+    });
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '商品详情' })).not.toBeInTheDocument());
+    expect(window.location.pathname).toBe('/sales-units');
+  });
+
+  it('clears missing goods deep-link errors when returning to the list route', async () => {
+    window.history.pushState({}, '', '/sales-units/SU-MISSING-99');
+    setApiAuthToken('admin-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'salesUnit.view']
+          }
+        });
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText('未找到商品 SU-MISSING-99')).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/sales-units' } }));
+    });
+
+    await waitFor(() => expect(screen.queryByText('未找到商品 SU-MISSING-99')).not.toBeInTheDocument());
+    expect(window.location.pathname).toBe('/sales-units');
+  });
+
+  it('clears missing goods deep-link errors after opening a valid SKU', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    if (!route) {
+      throw new Error('Missing sales-units route fixture');
+    }
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SU-BACKEND-01',
+              salesUnitId: 'SU-BACKEND-01',
+              salesUnitCode: 'SU-BACKEND-01',
+              name: '后端商品',
+              productCode: 'P-COMBO-01',
+              productName: '组合产品',
+              componentsSummary: '后端组成',
+              externalCodes: 'DY-BE',
+              owner: 'U-ECM-01 / 陈君权',
+              listingStatus: '已上架',
+              quoteStatus: '已生效',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage initialSalesUnitId="SU-MISSING-99" route={route} />);
+
+    expect(await screen.findByText('未找到商品 SU-MISSING-99')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看 SKU' }));
+
+    await waitFor(() => expect(screen.queryByText('未找到商品 SU-MISSING-99')).not.toBeInTheDocument());
+    expect(screen.getByRole('dialog', { name: '商品详情' })).toBeInTheDocument();
+  });
+
+  it('pre-fills month-close workspace deep links from the path month and resets on the list route', async () => {
+    window.history.pushState({}, '', '/month-close/2026-07');
+    setApiAuthToken('admin-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-FIN-01',
+            loginAccount: 'tina',
+            name: 'Tina',
+            roleId: 'finance',
+            roleLabel: '财务',
+            permissions: ['dashboard.view', 'monthClose.view']
+          }
+        });
+      }
+      if (url.endsWith('/month-close/2026-07')) {
+        return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByDisplayValue('2026-07')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '月结校正工作台' })).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/month-close' } }));
+    });
+
+    await waitFor(() => expect(screen.getByDisplayValue('2026-06')).toBeInTheDocument());
+    expect(window.location.pathname).toBe('/month-close');
+  });
+
+  it('applies source center role gating to direct source routes', async () => {
+    window.history.pushState({}, '', '/sources/attribution');
+    setApiAuthToken('finance-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-FIN-01',
+            loginAccount: 'tina',
+            name: 'Tina',
+            roleId: 'finance',
+            roleLabel: '财务',
+            permissions: ['dashboard.view', 'performance.view']
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText('无权限查看')).toBeInTheDocument();
+    expect(screen.getByText('当前角色不能进入该路由')).toBeInTheDocument();
   });
 
   it('loads and persists goods center sales units through the API', async () => {
@@ -277,8 +530,8 @@ describe('app routing', () => {
 
     render(<SkuChannelPage route={route} />);
 
-    expect(screen.getByRole('heading', { name: '商品中心' })).toBeInTheDocument();
-    expect(screen.getByText('商品列表')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: '商品列表' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '商品列表' })).toBeInTheDocument();
     expect(screen.queryByText('商品总数')).not.toBeInTheDocument();
     expect(screen.queryByText('外部编码映射')).not.toBeInTheDocument();
     expect(screen.queryByText('已上架商品')).not.toBeInTheDocument();
@@ -380,7 +633,7 @@ describe('app routing', () => {
 
     render(<SkuChannelPage route={route} />);
 
-    await screen.findByText('商品列表');
+    await screen.findByRole('heading', { level: 1, name: '商品列表' });
     fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
     const createDialog = screen.getByRole('dialog');
     fireEvent.change(within(createDialog).getByLabelText('SKU'), { target: { value: 'SU-NORMALIZED-01' } });
@@ -439,7 +692,7 @@ describe('app routing', () => {
 
     render(<SkuChannelPage route={route} />);
 
-    await screen.findByText('商品列表');
+    await screen.findByRole('heading', { level: 1, name: '商品列表' });
     fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
     const createDialog = screen.getByRole('dialog');
     fireEvent.change(within(createDialog).getByLabelText('SKU'), { target: { value: 'SU-UNKNOWN-01' } });
@@ -1379,6 +1632,29 @@ describe('app routing', () => {
     } finally {
       process.off('warning', onWarning);
     }
+  });
+
+  it('preserves search and hash state when replacing legacy routes', async () => {
+    window.history.pushState({}, '', '/channel-quotes?state=edit#draft');
+
+    render(<App />);
+
+    await waitFor(() => expect(window.location.pathname).toBe('/sales/quotes'));
+    expect(window.location.search).toBe('?state=edit');
+    expect(window.location.hash).toBe('#draft');
+  });
+
+  it('clears stale hash state when in-app navigation targets the same path without a fragment', async () => {
+    window.history.pushState({}, '', '/sales/quotes#draft');
+
+    render(<App />);
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/sales/quotes' } }));
+    });
+
+    expect(window.location.pathname).toBe('/sales/quotes');
+    expect(window.location.hash).toBe('');
   });
 
   it('keeps the authenticated admin identity in the product shell', async () => {

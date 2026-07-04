@@ -107,7 +107,7 @@ function updateSalesOwnerRule(ruleId: string, input: Partial<SalesOwnerRuleInput
 
 function SalesOwnerRulesShell({ children }: { children: React.ReactNode }) {
   return (
-    <AppShell activeCenter="sales-operations" activePage="sales-owner-rules" navModel={appNavCenters}>
+    <AppShell activeCenter="sales" activePage="sales-owner-rules" navModel={appNavCenters}>
       {children}
     </AppShell>
   );

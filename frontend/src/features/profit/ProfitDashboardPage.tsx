@@ -51,7 +51,7 @@ function queryState() {
 function ProfitDashboardShell({ children }: { children: React.ReactNode }) {
   return (
     <AppShell
-      activeCenter="profit-dashboard"
+      activeCenter="profit"
       activePage="profit-dashboard"
       navModel={appNavCenters}
     >

@@ -45,9 +45,9 @@ describe('admin interaction shell', () => {
   });
 
   it('renders the owned platform shop list with explicit shop codes', () => {
-    const route = routeDefinitions.find((item) => item.id === 'platform-brands');
+    const route = routeDefinitions.find((item) => item.id === 'integration-connectors');
     if (!route) {
-      throw new Error('platform-brands route is missing');
+      throw new Error('integration-connectors route is missing');
     }
 
     render(<PlatformBrandPage route={route} />);
@@ -82,9 +82,9 @@ describe('admin interaction shell', () => {
   });
 
   it('keeps platform shop write controls hidden for read-only system viewers', () => {
-    const route = routeDefinitions.find((item) => item.id === 'platform-brands');
+    const route = routeDefinitions.find((item) => item.id === 'integration-connectors');
     if (!route) {
-      throw new Error('platform-brands route is missing');
+      throw new Error('integration-connectors route is missing');
     }
     setRuntimeUser({
       id: 'U-AUDIT-01',
@@ -114,9 +114,9 @@ describe('admin interaction shell', () => {
   });
 
   it('defaults shop owner selection to the first enabled ecommerce manager', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'platform-brands');
+    const route = routeDefinitions.find((item) => item.id === 'integration-connectors');
     if (!route) {
-      throw new Error('platform-brands route is missing');
+      throw new Error('integration-connectors route is missing');
     }
     const fetchStub = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -147,9 +147,9 @@ describe('admin interaction shell', () => {
   });
 
   it('does not fake success for unsupported platform shop creation', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'platform-brands');
+    const route = routeDefinitions.find((item) => item.id === 'integration-connectors');
     if (!route) {
-      throw new Error('platform-brands route is missing');
+      throw new Error('integration-connectors route is missing');
     }
     globalThis.fetch = (async (input) => {
       const url = String(input);
@@ -175,9 +175,9 @@ describe('admin interaction shell', () => {
   });
 
   it('keeps a newly set initial password in memory so the admin can copy it', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'users');
+    const route = routeDefinitions.find((item) => item.id === 'system-users');
     if (!route) {
-      throw new Error('users route is missing');
+      throw new Error('system-users route is missing');
     }
     const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
@@ -228,9 +228,9 @@ describe('admin interaction shell', () => {
   });
 
   it('does not send read-only password status fields when toggling a user status', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'users');
+    const route = routeDefinitions.find((item) => item.id === 'system-users');
     if (!route) {
-      throw new Error('users route is missing');
+      throw new Error('system-users route is missing');
     }
     const requests: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
     globalThis.fetch = (async (input, init) => {
@@ -293,9 +293,9 @@ describe('admin interaction shell', () => {
   });
 
   it('keeps initial password reset out of the edit user drawer and uses a separate action', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'users');
+    const route = routeDefinitions.find((item) => item.id === 'system-users');
     if (!route) {
-      throw new Error('users route is missing');
+      throw new Error('system-users route is missing');
     }
     const requests: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
     globalThis.fetch = (async (input, init) => {
@@ -361,9 +361,9 @@ describe('admin interaction shell', () => {
   });
 
   it('edits a platform shop code from a parameter-style drawer and refreshes the shared shop source', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'platform-brands');
+    const route = routeDefinitions.find((item) => item.id === 'integration-connectors');
     if (!route) {
-      throw new Error('platform-brands route is missing');
+      throw new Error('integration-connectors route is missing');
     }
     let shopUpdated = false;
     const requests: Array<{ method: string; url: string; body?: unknown }> = [];
@@ -414,9 +414,9 @@ describe('admin interaction shell', () => {
   });
 
   it('switches the edited shop from the shop directory inside the drawer', () => {
-    const route = routeDefinitions.find((item) => item.id === 'platform-brands');
+    const route = routeDefinitions.find((item) => item.id === 'integration-connectors');
     if (!route) {
-      throw new Error('platform-brands route is missing');
+      throw new Error('integration-connectors route is missing');
     }
 
     render(<PlatformBrandPage route={route} />);

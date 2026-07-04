@@ -1515,6 +1515,103 @@ button:disabled {
   z-index: var(--z-dialog);
 }
 
+.ds-overlay-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-dialog) + 10 + var(--overlay-stack-offset, 0));
+  background: var(--color-overlay-backdrop);
+  opacity: 0;
+  transition:
+    opacity var(--motion-duration-base) var(--motion-easing-standard),
+    visibility var(--motion-duration-base) var(--motion-easing-standard);
+}
+
+.ds-overlay-backdrop[data-state='opening'],
+.ds-overlay-backdrop[data-state='open'] {
+  opacity: 1;
+}
+
+.ds-overlay-backdrop[data-state='closing'] {
+  opacity: 0;
+}
+
+.ds-overlay-surface {
+  position: fixed;
+  z-index: calc(var(--z-dialog) + 20 + var(--overlay-stack-offset, 0));
+  border: 1px solid var(--color-border-default);
+  background: var(--color-surface-overlay);
+  box-shadow: var(--shadow-lg);
+  color: var(--color-text-primary);
+  overflow: auto;
+  opacity: 0;
+  transition:
+    opacity var(--motion-duration-base) var(--motion-easing-standard),
+    transform var(--motion-duration-base) var(--motion-easing-standard);
+}
+
+.ds-overlay-surface:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-lg), var(--shadow-focus);
+}
+
+.ds-overlay-surface--modal {
+  top: 50%;
+  left: 50%;
+  width: min(640px, calc(100vw - var(--space-8)));
+  max-height: calc(100vh - var(--space-10));
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+  transform: translate(-50%, calc(-50% + var(--space-4))) scale(0.98);
+}
+
+.ds-overlay-surface--drawer {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(480px, 100vw);
+  height: 100vh;
+  border-right: 0;
+  border-radius: 0;
+  padding: var(--space-6);
+  transform: translateX(100%);
+}
+
+.ds-overlay-surface[data-state='opening'],
+.ds-overlay-surface[data-state='open'] {
+  opacity: 1;
+}
+
+.ds-overlay-surface--modal[data-state='opening'],
+.ds-overlay-surface--modal[data-state='open'] {
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.ds-overlay-surface--modal[data-state='closing'] {
+  transform: translate(-50%, calc(-50% + var(--space-4))) scale(0.98);
+}
+
+.ds-overlay-surface--drawer[data-state='opening'],
+.ds-overlay-surface--drawer[data-state='open'] {
+  transform: translateX(0);
+}
+
+.ds-overlay-surface--drawer[data-state='closing'] {
+  transform: translateX(100%);
+}
+
+@media (max-width: 720px) {
+  .ds-overlay-surface--modal {
+    width: calc(100vw - var(--space-4));
+    max-height: calc(100vh - var(--space-6));
+    padding: var(--space-5);
+  }
+
+  .ds-overlay-surface--drawer {
+    width: min(100vw, 420px);
+    padding: var(--space-5);
+  }
+}
+
 .ds-dialog {
   width: min(520px, 100%);
   border: 1px solid var(--color-border-default);

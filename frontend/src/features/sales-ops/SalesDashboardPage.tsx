@@ -271,7 +271,7 @@ async function listSalesRefunds(filters: SalesDashboardFilters): Promise<SalesRe
 function SalesDashboardShell({ children }: { children: React.ReactNode }) {
   return (
     <AppShell
-      activeCenter="sales-operations"
+      activeCenter="sales"
       activePage="sales-dashboard"
       navModel={appNavCenters}
     >

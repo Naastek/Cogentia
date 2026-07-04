@@ -73,8 +73,8 @@ function ChannelQuoteShell({
 }) {
   return (
     <AppShell
-      activeCenter="sales-operations"
-      activePage="channel-quotes"
+      activeCenter="sales"
+      activePage="sales-quotes"
       navModel={appNavCenters}
     >
       {children}
