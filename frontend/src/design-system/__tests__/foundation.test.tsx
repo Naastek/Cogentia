@@ -260,7 +260,8 @@ describe('design-system foundation', () => {
     const pageHeaderRule = cssRule('.ds-page-header');
 
     expect(appContentRule).toContain('padding: var(--space-6)');
-    expect(pageHeaderRule).toContain('margin-bottom: var(--space-4)');
+    expect(pageHeaderRule).toContain('gap: var(--space-3)');
+    expect(pageHeaderRule).not.toContain('margin-bottom');
   });
 
   it('renders DataTable normal and empty states', () => {
@@ -1018,6 +1019,7 @@ describe('design-system foundation', () => {
   it('moves page header explanations behind an accessible hover trigger', () => {
     const { container } = render(<PageHeader description="这里是标题附近的说明，不应常驻页面正文。" title="经营数据表" />);
 
+    expect(cssRule('.ds-page-header')).not.toContain('margin-bottom');
     expect(container.querySelector('.ds-page-header__description')).not.toBeInTheDocument();
     const trigger = screen.getByRole('button', { name: '页面说明' });
     const tooltip = screen.getByRole('tooltip');
@@ -1108,6 +1110,19 @@ describe('design-system foundation', () => {
     const productTablePanelRule = cssRule('.product-detail__panel:has(.ds-data-table)', 'src/features/product/ProductDetailPage.css');
     expect(productTablePanelRule).toContain('gap: var(--space-3)');
     expect(productTablePanelRule).toContain('padding: var(--space-4)');
+
+    const coreTablePanelRule = cssRule('.core-page__panel:has(.ds-data-table)', 'src/features/core/CorePages.css');
+    const coreTableWrapRule = cssRule('.core-page__panel:has(.ds-data-table) .ds-table-wrap', 'src/features/core/CorePages.css');
+    expect(coreTablePanelRule).toContain('gap: var(--space-3)');
+    expect(coreTableWrapRule).toContain('max-height: var(--ds-table-max-height, calc(100dvh - var(--core-page-table-offset, 240px)))');
+    expect(coreTableWrapRule).toContain('overflow: auto');
+
+    const coreComponentRowRule = cssRule('.core-page__component-row', 'src/features/core/CorePages.css');
+    const quantityStepperRule = cssRule('.ds-quantity-stepper', 'src/features/product/SalesUnitFormControls.css');
+    const coreComponentActionRule = cssRule('.core-page__component-action', 'src/features/core/CorePages.css');
+    expect(coreComponentRowRule).toContain('grid-template-columns: minmax(0, 1fr) minmax(120px, max-content) max-content');
+    expect(quantityStepperRule).toContain('grid-template-columns: var(--space-8) minmax(56px, 1fr) var(--space-8)');
+    expect(coreComponentActionRule).toContain('justify-self: end');
   });
 
   it('lets the product list table scroll without clipping page-bottom content', () => {
@@ -1116,14 +1131,15 @@ describe('design-system foundation', () => {
     const tableRule = cssRule('.product-detail__panel--product-list .ds-data-table', 'src/features/product/ProductDetailPage.css');
     const wrapRule = cssRule('.product-detail__panel--product-list .ds-table-wrap', 'src/features/product/ProductDetailPage.css');
 
-    expect(pageRule).toContain('min-height: 0');
+    expect(pageRule).toContain('gap: var(--space-4)');
+    expect(pageRule).toContain('min-height: calc(100dvh - var(--product-list-viewport-offset, 40px))');
     expect(pageRule).toContain('display: flex');
     expect(pageRule).toContain('flex-direction: column');
-    expect(panelRule).toContain('flex: 1 1 auto');
-    expect(panelRule).toContain('grid-template-rows: auto auto');
+    expect(panelRule).not.toContain('flex: 1 1 auto');
+    expect(panelRule).toContain('grid-template-rows: auto minmax(0, auto)');
     expect(tableRule).toContain('grid-template-rows: auto minmax(0, 1fr)');
     expect(tableRule).not.toContain('overflow: hidden');
-    expect(wrapRule).toContain('max-height: var(--ds-table-max-height, min(62vh, 640px))');
+    expect(wrapRule).toContain('max-height: var(--ds-table-max-height, calc(100dvh - var(--product-list-table-offset, 240px)))');
     expect(wrapRule).toContain('min-height: 0');
     expect(wrapRule).toContain('overflow: auto');
   });

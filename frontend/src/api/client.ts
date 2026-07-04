@@ -14,12 +14,14 @@ let memoryAuthToken: string | undefined;
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly details?: unknown;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, details?: unknown) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -59,18 +61,20 @@ export function clearApiAuthToken() {
 async function throwApiError(response: Response): Promise<never> {
   let code = `HTTP_${response.status}`;
   let message = `API request failed: ${response.status}`;
+  let details: unknown;
   try {
-    const payload = (await response.json()) as { error?: { code?: unknown; message?: unknown } };
+    const payload = (await response.json()) as { error?: { code?: unknown; message?: unknown; details?: unknown } };
     if (typeof payload.error?.code === 'string' && payload.error.code.trim()) {
       code = payload.error.code;
     }
     if (typeof payload.error?.message === 'string' && payload.error.message.trim()) {
       message = payload.error.message;
     }
+    details = payload.error?.details;
   } catch {
     // Keep the generic HTTP error when the backend does not return JSON.
   }
-  throw new ApiError(response.status, code, message);
+  throw new ApiError(response.status, code, message, details);
 }
 
 export async function apiGet<T>(path: string): Promise<ApiResponse<T>> {

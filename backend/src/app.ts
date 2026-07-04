@@ -41,6 +41,7 @@ interface CreateAppOptions {
   repositories?: RepositoryBundle;
   database?: StagingDatabase;
   dbPath?: string;
+  futureWriteApisEnabled?: boolean;
 }
 
 function corsOrigin(config: BackendConfig): CorsOptions['origin'] {
@@ -82,7 +83,31 @@ function canSwitchAccount(response: Response, user: AuthenticatedUser | undefine
   return Boolean(operator && operator.status === '启用' && !operator.passwordResetRequired && operator.permissions.includes('user.manage'));
 }
 
-function sanitizeUser(user: AuthenticatedUser, options: { canSwitchAccount?: boolean } = {}) {
+type ImpersonationSummary = {
+  active: true;
+  readOnly: true;
+  actorId: string;
+  actorName: string;
+};
+
+function impersonationSummary(actor: AuthenticatedUser | undefined, target: AuthenticatedUser | undefined): ImpersonationSummary | undefined {
+  if (!actor || !target || actor.id === target.id) {
+    return undefined;
+  }
+  return {
+    active: true,
+    readOnly: true,
+    actorId: actor.id,
+    actorName: actor.name
+  };
+}
+
+function currentImpersonationSummary(response: Response, user: AuthenticatedUser | undefined = response.locals.user) {
+  const actor = response.locals.actorUser as AuthenticatedUser | undefined;
+  return actor && user && actor.id !== user.id ? impersonationSummary(actor, user) : undefined;
+}
+
+function sanitizeUser(user: AuthenticatedUser, options: { canSwitchAccount?: boolean; impersonation?: ImpersonationSummary } = {}) {
   return {
     id: user.id,
     loginAccount: user.loginAccount,
@@ -94,7 +119,8 @@ function sanitizeUser(user: AuthenticatedUser, options: { canSwitchAccount?: boo
     permissions: user.permissions,
     passwordSet: user.passwordSet,
     passwordResetRequired: user.passwordResetRequired,
-    canSwitchAccount: Boolean(options.canSwitchAccount)
+    canSwitchAccount: Boolean(options.canSwitchAccount),
+    ...(options.impersonation ? { impersonation: options.impersonation } : {})
   };
 }
 
@@ -104,17 +130,18 @@ function sendCurrentUser(_request: Request, response: Response) {
     return;
   }
 
-  sendData(response, sanitizeUser(response.locals.user, { canSwitchAccount: canSwitchAccount(response) }));
+  sendData(response, sanitizeUser(response.locals.user, { canSwitchAccount: canSwitchAccount(response), impersonation: currentImpersonationSummary(response) }));
 }
 
 function signSessionToken(user: AuthenticatedUser, config: BackendConfig, actor?: AuthenticatedUser) {
   const actorClaims =
     actor && actor.id !== user.id
       ? {
-          actorSub: actor.id,
-          actorRoleId: actor.roleId,
-          actorTokenVersion: actor.tokenVersion
-        }
+        actorSub: actor.id,
+        actorRoleId: actor.roleId,
+        actorTokenVersion: actor.tokenVersion,
+        impersonation: true as const
+      }
       : {};
   return signAuthToken(
     {
@@ -452,6 +479,239 @@ function productCatalogKind(value: string) {
   return productCatalogKinds.has(value) ? (value as ProductCatalogKind) : undefined;
 }
 
+function text(value: unknown, fallback = '') {
+  const normalized = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+  return normalized || fallback;
+}
+
+type ProductImportSource = {
+  sheet: string;
+  row: number;
+  field?: string;
+};
+
+type ProductImportErrorDetail = ProductImportSource & {
+  reason: string;
+  permission?: string;
+};
+
+type ProductImportOperation = {
+  kind?: unknown;
+  optionId?: unknown;
+  productId?: unknown;
+  productCode?: unknown;
+  input?: unknown;
+  source?: unknown;
+};
+
+class ProductImportValidationError extends Error {
+  readonly details: ProductImportErrorDetail[];
+
+  constructor(details: ProductImportErrorDetail[]) {
+    super('PRODUCT_IMPORT_VALIDATION_FAILED');
+    this.details = details;
+  }
+}
+
+function plainBodyRecord(value: unknown) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+function importOperations(value: unknown): ProductImportOperation[] {
+  return Array.isArray(value) ? (value.filter((item) => item && typeof item === 'object') as ProductImportOperation[]) : [];
+}
+
+function importInput(operation: ProductImportOperation) {
+  const input = plainBodyRecord(operation.input);
+  if (!input) {
+    throw new ProductImportValidationError([
+      {
+        ...importSource(operation.source),
+        reason: '导入行缺少结构化 input 数据。'
+      }
+    ]);
+  }
+  return input;
+}
+
+function importSource(value: unknown, fallback: Partial<ProductImportSource> = {}): ProductImportSource {
+  const source = plainBodyRecord(value);
+  const rawRow = source?.row;
+  const row = typeof rawRow === 'number' && Number.isFinite(rawRow) ? rawRow : typeof rawRow === 'string' && rawRow.trim() ? Number(rawRow) : NaN;
+  const detail: ProductImportSource = {
+    sheet: text(source?.sheet, fallback.sheet ?? '产品资料'),
+    row: Number.isFinite(row) ? row : fallback.row ?? 0
+  };
+  const field = text(source?.field, fallback.field);
+  return field ? { ...detail, field } : detail;
+}
+
+function productImportPlan(body: unknown) {
+  const payload = plainBodyRecord(body);
+  const productPlan = plainBodyRecord(payload?.productPlan) ?? {};
+  const financialPlan = plainBodyRecord(payload?.financialPlan) ?? {};
+  return {
+    catalogOptionsToCreate: importOperations(productPlan.catalogOptionsToCreate),
+    catalogOptionsToUpdate: importOperations(productPlan.catalogOptionsToUpdate),
+    productsToCreate: importOperations(productPlan.productsToCreate),
+    productsToUpdate: importOperations(productPlan.productsToUpdate),
+    costVersionsToCreate: importOperations(financialPlan.costVersionsToCreate),
+    priceVersionsToCreate: importOperations(financialPlan.priceVersionsToCreate),
+    skippedProductRows: Number(productPlan.skippedRows ?? 0) || 0,
+    skippedFinancialRows: Number(financialPlan.skippedRows ?? 0) || 0
+  };
+}
+
+function importPlanRowCount(plan: ReturnType<typeof productImportPlan>) {
+  return plan.productsToCreate.length + plan.productsToUpdate.length + plan.costVersionsToCreate.length + plan.priceVersionsToCreate.length;
+}
+
+function importPermissions(plan: ReturnType<typeof productImportPlan>) {
+  const permissions = new Set<string>();
+  if (plan.catalogOptionsToCreate.length > 0 || plan.catalogOptionsToUpdate.length > 0 || plan.productsToUpdate.length > 0) {
+    permissions.add('product.edit');
+  }
+  if (plan.productsToCreate.length > 0) {
+    permissions.add('product.create');
+  }
+  if (plan.costVersionsToCreate.length > 0) {
+    permissions.add('cost.edit');
+  }
+  if (plan.priceVersionsToCreate.length > 0) {
+    permissions.add('price.edit');
+  }
+  return Array.from(permissions);
+}
+
+function operationSheetForPermission(permission: string) {
+  if (permission === 'cost.edit') {
+    return '成本体系';
+  }
+  if (permission === 'price.edit') {
+    return '价格体系';
+  }
+  return '产品资料';
+}
+
+function importPermissionDetails(response: Response, permissions: string[]) {
+  return permissions
+    .filter((permission) => !hasApiPermission(response, permission))
+    .map((permission) => ({
+      sheet: operationSheetForPermission(permission),
+      field: '权限',
+      permission,
+      reason: `当前账号缺少导入所需权限：${permission}`
+    }));
+}
+
+function collectNumberValidationDetails(
+  operations: ProductImportOperation[],
+  keys: string[],
+  options: { sheet: string; label: string; rangeMessage: string; ratioKeys?: string[] }
+) {
+  const details: ProductImportErrorDetail[] = [];
+  for (const operation of operations) {
+    const input = importInput(operation);
+    const source = importSource(operation.source, { sheet: options.sheet });
+    const malformedKey = keys.find((key) => key in input && !isBlankBodyNumber(input[key]) && bodyNumberValue(input[key]) === undefined);
+    if (malformedKey) {
+      details.push({ ...source, field: source.field ?? malformedKey, reason: `${options.label}数字必须是有效数字；空字段不会按 0 保存。` });
+      continue;
+    }
+    if (!hasFiniteBodyNumber(input, keys)) {
+      details.push({ ...source, reason: `请至少填写一个有效的${options.label}数字；空字段不会按 0 保存。` });
+      continue;
+    }
+    if (hasInvalidBodyNumberRange(input, keys, { min: 0 })) {
+      details.push({ ...source, reason: options.rangeMessage });
+      continue;
+    }
+    if (options.ratioKeys?.length && hasInvalidBodyNumberRange(input, options.ratioKeys, { min: 0, max: 1 })) {
+      details.push({ ...source, reason: options.rangeMessage });
+    }
+  }
+  return details;
+}
+
+function importCatalogKind(operation: ProductImportOperation) {
+  return typeof operation.kind === 'string' ? productCatalogKind(operation.kind) : undefined;
+}
+
+function importOperationProductCode(operation: ProductImportOperation, input?: Record<string, unknown>) {
+  return typeof operation.productCode === 'string' && operation.productCode.trim()
+    ? operation.productCode.trim().toUpperCase()
+    : typeof input?.productCode === 'string'
+      ? input.productCode.trim().toUpperCase()
+      : '';
+}
+
+function importFailureFromRepositoryError(error: unknown, operation: ProductImportOperation, fallbackSheet: string): ProductImportErrorDetail {
+  const source = importSource(operation.source, { sheet: fallbackSheet });
+  if (error instanceof Error) {
+    const reasons: Record<string, string> = {
+      PRODUCT_CODE_REQUIRED: '产品编码为必填项。',
+      PRODUCT_NAME_REQUIRED: '产品名称为必填项。',
+      INVALID_PRODUCT_CODE: '产品编码只能包含大写字母、数字和连字符，且不能以连字符开头或结尾。',
+      DUPLICATE_PRODUCT_CODE: '产品编码已存在，请更换后再导入。',
+      INVALID_NUMERIC_VALUE: '数字必须是有效数字且不能小于 0；空字段不会按 0 保存。'
+    };
+    return { ...source, reason: reasons[error.message] ?? error.message };
+  }
+  return { ...source, reason: '导入行写入失败。' };
+}
+
+function findCatalogOptionByCode(repositories: RepositoryBundle, kind: ProductCatalogKind, code: string) {
+  const dictionaries = repositories.productCatalog.listOptions();
+  return dictionaries[kind].find((option) => option.code.toUpperCase() === code.toUpperCase());
+}
+
+type ProductCodeLookupValue = {
+  productId: string;
+  ambiguous: boolean;
+};
+
+function productCodeLookupKey(productCode: string) {
+  return productCode.toUpperCase();
+}
+
+function markProductCodeLookup(lookup: Map<string, ProductCodeLookupValue>, product: { productCode: string; productId: string }) {
+  const key = productCodeLookupKey(product.productCode);
+  const existing = lookup.get(key);
+  if (!existing) {
+    lookup.set(key, { productId: product.productId, ambiguous: false });
+    return;
+  }
+  lookup.set(key, { productId: existing.productId, ambiguous: existing.ambiguous || existing.productId !== product.productId });
+}
+
+function productCodeLookup(products: Array<{ productCode: string; productId: string }>) {
+  const lookup = new Map<string, ProductCodeLookupValue>();
+  for (const product of products) {
+    markProductCodeLookup(lookup, product);
+  }
+  return lookup;
+}
+
+function financialImportProductId(
+  operation: ProductImportOperation,
+  input: Record<string, unknown>,
+  lookup: Map<string, ProductCodeLookupValue>,
+  sheet: string
+) {
+  const explicitProductId = text(operation.productId);
+  if (explicitProductId) {
+    return explicitProductId;
+  }
+  const productCode = importOperationProductCode(operation, input);
+  const resolved = lookup.get(productCodeLookupKey(productCode));
+  if (resolved?.ambiguous) {
+    throw new ProductImportValidationError([
+      { ...importSource(operation.source, { sheet }), field: '产品编码', reason: '产品编码存在重复，无法唯一定位。' }
+    ]);
+  }
+  return text(resolved?.productId ?? '');
+}
+
 function requireDatabase(database: StagingDatabase | undefined, response: Response) {
   if (!database) {
     sendError(response, 500, 'DATABASE_UNAVAILABLE', '当前应用实例未挂载预发数据库。');
@@ -574,12 +834,25 @@ export function createApp(options: CreateAppOptions = {}) {
   const failedLoginAttempts = new Map<string, { count: number; lockedUntil?: number }>();
   const maxFailedLoginAttempts = 5;
   const loginLockMs = 15 * 60 * 1000;
-  const futureWriteApisEnabled = futureWriteApisEnabledAtStartup();
+  const futureWriteApisEnabled = options.futureWriteApisEnabled ?? futureWriteApisEnabledAtStartup();
   app.locals.stagingDatabase = initialized.database;
 
   app.use(cors({ origin: corsOrigin(config) }));
   app.use(express.json({ limit: '1mb' }));
   app.use(requestContext(repositories.users, config.authSecret, revokedTokenIds));
+  app.use((request, response, next) => {
+    const isWriteMethod = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method);
+    const isAllowedImpersonationControl =
+      request.path === '/api/auth/logout' || request.path === '/api/auth/switch-user' || request.path === '/api/auth/exit-switch';
+    const actor = response.locals.actorUser as AuthenticatedUser | undefined;
+    const user = response.locals.user as AuthenticatedUser | undefined;
+    const switchedSession = response.locals.authClaims?.impersonation === true || Boolean(actor && user && actor.id !== user.id);
+    if (isWriteMethod && switchedSession && !isAllowedImpersonationControl) {
+      sendError(response, 403, 'IMPERSONATION_READ_ONLY', '模拟观察模式为只读，不能执行写入操作。');
+      return;
+    }
+    next();
+  });
   app.use((request, _response, next) => {
     if (config.environment !== 'test') {
       console.info(`${request.method} ${request.path}`);
@@ -660,7 +933,28 @@ export function createApp(options: CreateAppOptions = {}) {
     }
 
     const token = signSessionToken(targetUser, config, operator);
-    sendData(response, { token, user: sanitizeUser(targetUser, { canSwitchAccount: canSwitchAccount(response, targetUser) }) });
+    sendData(response, {
+      token,
+      user: sanitizeUser(targetUser, {
+        canSwitchAccount: canSwitchAccount(response, targetUser),
+        impersonation: impersonationSummary(operator, targetUser)
+      })
+    });
+  });
+
+  app.post('/api/auth/exit-switch', (_request, response) => {
+    const currentUser = response.locals.user as AuthenticatedUser | undefined;
+    const actor = response.locals.actorUser as AuthenticatedUser | undefined;
+    if (!currentUser) {
+      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再退出模拟观察。');
+      return;
+    }
+    if (!actor || actor.id === currentUser.id) {
+      sendError(response, 400, 'NOT_IN_SWITCH', '当前会话不在模拟观察模式。');
+      return;
+    }
+    const token = signSessionToken(actor, config);
+    sendData(response, { token, user: sanitizeUser(actor, { canSwitchAccount: canSwitchAccount(response, actor) }) });
   });
 
   app.post('/api/auth/password', (request, response) => {
@@ -687,7 +981,13 @@ export function createApp(options: CreateAppOptions = {}) {
     }
     if (result.status === 'ok') {
       const token = signSessionToken(result.user, config, switchOperator(response));
-      sendData(response, { token, user: sanitizeUser(result.user, { canSwitchAccount: canSwitchAccount(response, result.user) }) });
+      sendData(response, {
+        token,
+        user: sanitizeUser(result.user, {
+          canSwitchAccount: canSwitchAccount(response, result.user),
+          impersonation: currentImpersonationSummary(response, result.user)
+        })
+      });
     }
   });
 
@@ -701,6 +1001,170 @@ export function createApp(options: CreateAppOptions = {}) {
   app.get('/api/products', requirePermission('product.view'), (_request, response) => {
     const rows = repositories.products.listProducts();
     sendData(response, rows, { total: rows.length });
+  });
+
+  app.post('/api/products/import-workbook', (request, response) => {
+    const user = response.locals.user as AuthenticatedUser | undefined;
+    if (!user) {
+      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再导入产品资料。');
+      return;
+    }
+    if (user.passwordResetRequired) {
+      sendError(response, 403, 'PASSWORD_RESET_REQUIRED', '请先修改初始密码后再访问业务接口。');
+      return;
+    }
+
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+
+    let plan: ReturnType<typeof productImportPlan>;
+    try {
+      plan = productImportPlan(request.body);
+      if (importPlanRowCount(plan) > 1000) {
+        sendError(response, 400, 'PRODUCT_IMPORT_TOO_LARGE', '单次产品导入最多支持 1000 行。');
+        return;
+      }
+      const missingPermissions = importPermissionDetails(response, importPermissions(plan));
+      if (missingPermissions.length > 0) {
+        sendError(response, 403, 'PRODUCT_IMPORT_PERMISSION_DENIED', '导入包含当前账号无权限维护的 sheet。', missingPermissions);
+        return;
+      }
+
+      const validationDetails = [
+        ...collectNumberValidationDetails(plan.costVersionsToCreate, costVersionNumberKeys, {
+          sheet: '成本体系',
+          label: '成本',
+          rangeMessage: '成本数字不能小于 0。'
+        }),
+        ...collectNumberValidationDetails(plan.priceVersionsToCreate, priceVersionNumberKeys, {
+          sheet: '价格体系',
+          label: '价格',
+          rangeMessage: '价格数字不能小于 0，折扣比例必须在 0 到 1 之间。',
+          ratioKeys: ['expectedDealRate']
+        })
+      ];
+      if (validationDetails.length > 0) {
+        sendError(response, 400, 'PRODUCT_IMPORT_VALIDATION_FAILED', '产品导入校验失败，已全部回滚。', validationDetails);
+        return;
+      }
+    } catch (error) {
+      if (error instanceof ProductImportValidationError) {
+        sendError(response, 400, 'PRODUCT_IMPORT_VALIDATION_FAILED', '产品导入校验失败，已全部回滚。', error.details);
+        return;
+      }
+      throw error;
+    }
+
+    const counts = {
+      catalogOptionsCreated: 0,
+      catalogOptionsUpdated: 0,
+      productsCreated: 0,
+      productsUpdated: 0,
+      costVersionsCreated: 0,
+      priceVersionsCreated: 0,
+      skippedProductRows: plan.skippedProductRows,
+      skippedFinancialRows: plan.skippedFinancialRows
+    };
+    const productIdsByCode = productCodeLookup(repositories.products.listProducts());
+
+    database.database.exec('BEGIN');
+    try {
+      for (const operation of plan.catalogOptionsToUpdate) {
+        const kind = importCatalogKind(operation);
+        const optionId = text(operation.optionId);
+        if (!kind || !optionId) {
+          throw new ProductImportValidationError([{ ...importSource(operation.source), reason: '目录项更新缺少合法 kind 或 optionId。' }]);
+        }
+        const option = repositories.productCatalog.updateOption(kind, optionId, importInput(operation), operatorName(response));
+        if (!option) {
+          throw new ProductImportValidationError([{ ...importSource(operation.source), reason: '目录项不存在，无法更新。' }]);
+        }
+        counts.catalogOptionsUpdated += 1;
+      }
+      for (const operation of plan.catalogOptionsToCreate) {
+        const kind = importCatalogKind(operation);
+        if (!kind) {
+          throw new ProductImportValidationError([{ ...importSource(operation.source), reason: '目录类型不合法。' }]);
+        }
+        const input = importInput(operation);
+        const existing = findCatalogOptionByCode(repositories, kind, text(input.code));
+        repositories.productCatalog.createOption(kind, input, operatorName(response));
+        if (existing) {
+          counts.catalogOptionsUpdated += 1;
+        } else {
+          counts.catalogOptionsCreated += 1;
+        }
+      }
+      for (const operation of plan.productsToCreate) {
+        try {
+          const product = repositories.products.createProduct(importInput(operation), operatorName(response));
+          markProductCodeLookup(productIdsByCode, product);
+          counts.productsCreated += 1;
+        } catch (error) {
+          throw new ProductImportValidationError([importFailureFromRepositoryError(error, operation, '产品资料')]);
+        }
+      }
+      for (const operation of plan.productsToUpdate) {
+        try {
+          const productId = text(operation.productId);
+          const product = productId ? repositories.products.updateProduct(productId, importInput(operation), operatorName(response)) : undefined;
+          if (!product) {
+            throw new Error('产品不存在，无法更新。');
+          }
+          markProductCodeLookup(productIdsByCode, product);
+          counts.productsUpdated += 1;
+        } catch (error) {
+          throw new ProductImportValidationError([importFailureFromRepositoryError(error, operation, '产品资料')]);
+        }
+      }
+      for (const operation of plan.costVersionsToCreate) {
+        const input = importInput(operation);
+        const productId = financialImportProductId(operation, input, productIdsByCode, '成本体系');
+        if (!productId) {
+          throw new ProductImportValidationError([{ ...importSource(operation.source, { sheet: '成本体系' }), reason: '产品编码未匹配到可维护产品。' }]);
+        }
+        try {
+          const version = repositories.products.addCostVersion(productId, input, operatorName(response));
+          if (!version) {
+            throw new Error('产品不存在，无法新增成本版本。');
+          }
+          counts.costVersionsCreated += 1;
+        } catch (error) {
+          throw new ProductImportValidationError([importFailureFromRepositoryError(error, operation, '成本体系')]);
+        }
+      }
+      for (const operation of plan.priceVersionsToCreate) {
+        const input = importInput(operation);
+        const productId = financialImportProductId(operation, input, productIdsByCode, '价格体系');
+        if (!productId) {
+          throw new ProductImportValidationError([{ ...importSource(operation.source, { sheet: '价格体系' }), reason: '产品编码未匹配到可维护产品。' }]);
+        }
+        try {
+          const version = repositories.products.addPriceVersion(productId, input, operatorName(response));
+          if (!version) {
+            throw new Error('产品不存在，无法新增价格版本。');
+          }
+          counts.priceVersionsCreated += 1;
+        } catch (error) {
+          throw new ProductImportValidationError([importFailureFromRepositoryError(error, operation, '价格体系')]);
+        }
+      }
+      database.database.exec('COMMIT');
+    } catch (error) {
+      if (database.database.isTransaction) {
+        database.database.exec('ROLLBACK');
+      }
+      if (error instanceof ProductImportValidationError) {
+        sendError(response, 400, 'PRODUCT_IMPORT_VALIDATION_FAILED', '产品导入校验失败，已全部回滚。', error.details);
+        return;
+      }
+      throw error;
+    }
+
+    response.status(201);
+    sendData(response, { counts });
   });
 
   app.get('/api/product-catalog/options', requirePermission('product.view'), (_request, response) => {

@@ -74,19 +74,89 @@ export interface ProductImportPlan {
 }
 
 export interface ProductFinancialImportPlan {
-  costVersionsToCreate: Array<{ productId: string; input: Record<string, number | string> }>;
-  priceVersionsToCreate: Array<{ productId: string; input: Record<string, number | string> }>;
+  costVersionsToCreate: Array<{ productId?: string; productCode?: string; input: Record<string, number | string> }>;
+  priceVersionsToCreate: Array<{ productId?: string; productCode?: string; input: Record<string, number | string> }>;
   skippedRows: number;
 }
 
-export function productImportCompletionMessage(plan: ProductImportPlan, financialPlan: ProductFinancialImportPlan) {
+export interface ProductImportSource {
+  sheet: string;
+  row: number;
+  field?: string;
+}
+
+const sourceProperty = '__source';
+const productCodeProperty = '__productCode';
+
+function withHiddenProperty<T extends object, K extends string, V>(value: T, key: K, propertyValue: V): T & { [P in K]?: V } {
+  Object.defineProperty(value, key, {
+    configurable: true,
+    enumerable: false,
+    value: propertyValue,
+    writable: true
+  });
+  return value as T & { [P in K]?: V };
+}
+
+function withSource<T extends object>(value: T, source: ProductImportSource) {
+  return withHiddenProperty(value, sourceProperty, source);
+}
+
+function withProductCode<T extends object>(value: T, productCode: string) {
+  return withHiddenProperty(value, productCodeProperty, productCode);
+}
+
+function sourceOf(value: unknown): ProductImportSource | undefined {
+  const source = value && typeof value === 'object' ? (value as { [sourceProperty]?: ProductImportSource })[sourceProperty] : undefined;
+  return source?.sheet && typeof source.row === 'number' ? source : undefined;
+}
+
+function sourceWithField(row: ProductSpreadsheetRow, sheet: string, field: string) {
+  const source = sourceOf(row);
+  return {
+    sheet: source?.sheet ?? sheet,
+    row: source?.row ?? 0,
+    field
+  };
+}
+
+function hiddenProductCode(value: unknown) {
+  return value && typeof value === 'object' ? (value as { [productCodeProperty]?: string })[productCodeProperty] : undefined;
+}
+
+export interface ProductImportCompletionCounts {
+  catalogOptionsCreated: number;
+  catalogOptionsUpdated: number;
+  productsCreated: number;
+  productsUpdated: number;
+  costVersionsCreated: number;
+  priceVersionsCreated: number;
+  skippedProductRows: number;
+  skippedFinancialRows: number;
+}
+
+export function productImportCompletionMessage(counts: ProductImportCompletionCounts): string;
+export function productImportCompletionMessage(plan: ProductImportPlan, financialPlan: ProductFinancialImportPlan): string;
+export function productImportCompletionMessage(planOrCounts: ProductImportPlan | ProductImportCompletionCounts, financialPlan?: ProductFinancialImportPlan) {
+  const counts = financialPlan
+    ? {
+      catalogOptionsCreated: (planOrCounts as ProductImportPlan).catalogOptionsToCreate.length,
+      catalogOptionsUpdated: (planOrCounts as ProductImportPlan).catalogOptionsToUpdate.length,
+      productsCreated: (planOrCounts as ProductImportPlan).productsToCreate.length,
+      productsUpdated: (planOrCounts as ProductImportPlan).productsToUpdate.length,
+      costVersionsCreated: financialPlan.costVersionsToCreate.length,
+      priceVersionsCreated: financialPlan.priceVersionsToCreate.length,
+      skippedProductRows: (planOrCounts as ProductImportPlan).skippedRows,
+      skippedFinancialRows: financialPlan.skippedRows
+    }
+    : (planOrCounts as ProductImportCompletionCounts);
   const skippedParts = [
-    plan.skippedRows > 0 ? `跳过产品资料 ${plan.skippedRows} 行` : '',
-    financialPlan.skippedRows > 0 ? `跳过成本/价格 ${financialPlan.skippedRows} 行` : ''
+    counts.skippedProductRows > 0 ? `跳过产品资料 ${counts.skippedProductRows} 行` : '',
+    counts.skippedFinancialRows > 0 ? `跳过成本/价格 ${counts.skippedFinancialRows} 行` : ''
   ].filter(Boolean);
   const skippedSummary = skippedParts.length > 0 ? `，${skippedParts.join('，')}` : '';
 
-  return `导入完成：新增 ${plan.productsToCreate.length} 条，更新 ${plan.productsToUpdate.length} 条，新增目录项 ${plan.catalogOptionsToCreate.length} 个，更新目录项 ${plan.catalogOptionsToUpdate.length} 个，新增成本版本 ${financialPlan.costVersionsToCreate.length} 条，新增价格版本 ${financialPlan.priceVersionsToCreate.length} 条${skippedSummary}。`;
+  return `导入完成：新增 ${counts.productsCreated} 条，更新 ${counts.productsUpdated} 条，新增目录项 ${counts.catalogOptionsCreated} 个，更新目录项 ${counts.catalogOptionsUpdated} 个，新增成本版本 ${counts.costVersionsCreated} 条，新增价格版本 ${counts.priceVersionsCreated} 条${skippedSummary}。`;
 }
 
 export const productExportHeaders = [
@@ -305,7 +375,7 @@ export function hasProductSpreadsheetHeaders(sheetRows: unknown[][]) {
   return productSpreadsheetHeaderRowIndex(sheetRows) >= 0;
 }
 
-export function productSpreadsheetRowsFromSheet(sheetRows: unknown[][]): ProductSpreadsheetRow[] {
+export function productSpreadsheetRowsFromSheet(sheetRows: unknown[][], sheet = '产品资料'): ProductSpreadsheetRow[] {
   const headerRowIndex = productSpreadsheetHeaderRowIndex(sheetRows);
   if (headerRowIndex < 0) {
     return [];
@@ -314,18 +384,21 @@ export function productSpreadsheetRowsFromSheet(sheetRows: unknown[][]): Product
   const headers = (sheetRows[headerRowIndex] ?? []).map(spreadsheetCellText);
   return sheetRows
     .slice(headerRowIndex + 1)
-    .map((row) =>
-      headers.reduce<ProductSpreadsheetRow>((record, header, index) => {
-        if (header) {
-          record[header] = spreadsheetCellText(row[index]);
-        }
-        return record;
-      }, {})
+    .map((row, offset) =>
+      withSource(
+        headers.reduce<ProductSpreadsheetRow>((record, header, index) => {
+          if (header) {
+            record[header] = spreadsheetCellText(row[index]);
+          }
+          return record;
+        }, {}),
+        { sheet, row: headerRowIndex + offset + 2 }
+      )
     )
     .filter((row) => recognizedProductHeaders.some((header) => spreadsheetCellText(row[header])));
 }
 
-export function productCostSpreadsheetRowsFromSheet(sheetRows: unknown[][]): ProductSpreadsheetRow[] {
+export function productCostSpreadsheetRowsFromSheet(sheetRows: unknown[][], sheet = '成本体系'): ProductSpreadsheetRow[] {
   const headerRowIndex = costSpreadsheetHeaderRowIndex(sheetRows);
   if (headerRowIndex < 0) {
     return [];
@@ -334,18 +407,21 @@ export function productCostSpreadsheetRowsFromSheet(sheetRows: unknown[][]): Pro
   const headers = (sheetRows[headerRowIndex] ?? []).map(spreadsheetCellText);
   return sheetRows
     .slice(headerRowIndex + 1)
-    .map((row) =>
-      headers.reduce<ProductSpreadsheetRow>((record, header, index) => {
-        if (header) {
-          record[header] = spreadsheetCellText(row[index]);
-        }
-        return record;
-      }, {})
+    .map((row, offset) =>
+      withSource(
+        headers.reduce<ProductSpreadsheetRow>((record, header, index) => {
+          if (header) {
+            record[header] = spreadsheetCellText(row[index]);
+          }
+          return record;
+        }, {}),
+        { sheet, row: headerRowIndex + offset + 2 }
+      )
     )
     .filter((row) => recognizedCostHeaders.some((header) => spreadsheetCellText(row[header])));
 }
 
-export function productPriceSpreadsheetRowsFromSheet(sheetRows: unknown[][]): ProductSpreadsheetRow[] {
+export function productPriceSpreadsheetRowsFromSheet(sheetRows: unknown[][], sheet = '价格体系'): ProductSpreadsheetRow[] {
   const headerRowIndex = priceSpreadsheetHeaderRowIndex(sheetRows);
   if (headerRowIndex < 0) {
     return [];
@@ -354,13 +430,16 @@ export function productPriceSpreadsheetRowsFromSheet(sheetRows: unknown[][]): Pr
   const headers = (sheetRows[headerRowIndex] ?? []).map(spreadsheetCellText);
   return sheetRows
     .slice(headerRowIndex + 1)
-    .map((row) =>
-      headers.reduce<ProductSpreadsheetRow>((record, header, index) => {
+    .map((row, offset) =>
+      withSource(
+        headers.reduce<ProductSpreadsheetRow>((record, header, index) => {
         if (header) {
           record[header] = spreadsheetCellText(row[index]);
         }
         return record;
-      }, {})
+        }, {}),
+        { sheet, row: headerRowIndex + offset + 2 }
+      )
     )
     .filter((row) => recognizedPriceHeaders.some((header) => spreadsheetCellText(row[header])));
 }
@@ -668,10 +747,18 @@ export function buildProductFinancialImportPlan(
     if (costInputHasValue(costInputs, 'expressCost')) {
       assignCalculatedCostInput(input, 'expressCost', costCalculation.values.expressCost);
     }
-    costVersionsToCreate.push({
-      productId: product.productId,
-      input
-    });
+    costVersionsToCreate.push(
+      withProductCode(
+        withSource(
+          {
+            productId: product.productId,
+            input
+          },
+          sourceWithField(row, '成本体系', '出厂成本')
+        ),
+        product.productCode
+      )
+    );
   }
 
   for (const row of priceRows) {
@@ -689,19 +776,27 @@ export function buildProductFinancialImportPlan(
       skippedRows += 1;
       continue;
     }
-    priceVersionsToCreate.push({
-      productId: product.productId,
-      input: {
-        effectiveFrom: text(row.生效日期, new Date().toISOString().slice(0, 10)),
-        msrp,
-        expectedDealRate,
-        expectedDealPrice,
-        standardPrice: expectedDealPrice,
-        supplyPrice,
-        channelGuidancePrice: supplyPrice,
-        changeReason: text(row.变更原因, '批量维护价格体系')
-      }
-    });
+    priceVersionsToCreate.push(
+      withProductCode(
+        withSource(
+          {
+            productId: product.productId,
+            input: {
+              effectiveFrom: text(row.生效日期, new Date().toISOString().slice(0, 10)),
+              msrp,
+              expectedDealRate,
+              expectedDealPrice,
+              standardPrice: expectedDealPrice,
+              supplyPrice,
+              channelGuidancePrice: supplyPrice,
+              changeReason: text(row.变更原因, '批量维护价格体系')
+            }
+          },
+          sourceWithField(row, '价格体系', '线上建议零售价')
+        ),
+        product.productCode
+      )
+    );
   }
 
   return { costVersionsToCreate, priceVersionsToCreate, skippedRows };
@@ -725,15 +820,20 @@ export function buildProductImportPlan(
   const queuedCatalogUpdates = new Set<string>();
   let skippedRows = 0;
 
-  function queueCatalogUpdate(kind: ProductCodeCatalogKind, option: ProductCatalogOption, input: ProductCatalogUpdate['input']) {
+  function catalogSourceField(kind: ProductCodeCatalogKind) {
+    return catalogFieldMap[kind].nameHeaders[0] ?? '产品资料';
+  }
+
+  function queueCatalogUpdate(kind: ProductCodeCatalogKind, option: ProductCatalogOption, input: ProductCatalogUpdate['input'], source: ProductImportSource) {
     const updateKey = `${kind}:${option.id}`;
     if (!queuedCatalogUpdates.has(updateKey)) {
-      catalogOptionsToUpdate.push({ kind, optionId: option.id, input });
+      catalogOptionsToUpdate.push(withSource({ kind, optionId: option.id, input }, source));
       queuedCatalogUpdates.add(updateKey);
     } else {
       const existingUpdate = catalogOptionsToUpdate.find((update) => update.kind === kind && update.optionId === option.id);
       if (existingUpdate) {
         existingUpdate.input = input;
+        withSource(existingUpdate, source);
       }
     }
   }
@@ -746,11 +846,12 @@ export function buildProductImportPlan(
     }
     const requestedCode = codeText(preferredCode) || codeTextFromHeaders(row, codeHeaders);
     const usedCodes = usedCodesByKind[kind];
+    const source = sourceWithField(row, '产品资料', catalogSourceField(kind));
     const existingByCode = requestedCode ? findCatalogOptionByCode(workingCatalog[kind], requestedCode) : undefined;
     if (existingByCode) {
       const input = { name, code: requestedCode, owner, status: '启用' };
       if (existingByCode.name !== name || existingByCode.code.toUpperCase() !== requestedCode || existingByCode.status !== '启用') {
-        queueCatalogUpdate(kind, existingByCode, input);
+        queueCatalogUpdate(kind, existingByCode, input, source);
         Object.assign(existingByCode, input);
       }
       return;
@@ -763,7 +864,7 @@ export function buildProductImportPlan(
         const input = { name, code: requestedCode, owner, status: '启用' };
         usedCodes.delete(previousCode);
         usedCodes.add(requestedCode);
-        queueCatalogUpdate(kind, existingByName, input);
+        queueCatalogUpdate(kind, existingByName, input, source);
         Object.assign(existingByName, input);
       }
       return;
@@ -780,7 +881,7 @@ export function buildProductImportPlan(
       status: '启用'
     };
     workingCatalog[kind].push(option);
-    catalogOptionsToCreate.push({ kind, input: { name, code, owner, status: '启用' } });
+    catalogOptionsToCreate.push(withSource({ kind, input: { name, code, owner, status: '启用' } }, source));
   }
 
   for (const row of spreadsheetRows) {
@@ -816,11 +917,74 @@ export function buildProductImportPlan(
     ensureCatalogOption('specifications', row, input.productOwner, input.specification);
 
     if (existing) {
-      productsToUpdate.push({ productId: existing.productId, input });
+      productsToUpdate.push(withSource({ productId: existing.productId, input }, sourceWithField(row, '产品资料', '产品编码')));
     } else {
-      productsToCreate.push(input);
+      productsToCreate.push(withSource(input, sourceWithField(row, '产品资料', '产品编码')));
     }
   }
 
   return { catalogOptionsToCreate, catalogOptionsToUpdate, productsToUpdate, productsToCreate, skippedRows };
+}
+
+function materializeSource(value: unknown, fallback: ProductImportSource): ProductImportSource {
+  return sourceOf(value) ?? fallback;
+}
+
+function materializeCatalogCreate(operation: ProductCatalogCreation) {
+  return {
+    kind: operation.kind,
+    input: operation.input,
+    source: materializeSource(operation, { sheet: '产品资料', row: 0 })
+  };
+}
+
+function materializeCatalogUpdate(operation: ProductCatalogUpdate) {
+  return {
+    kind: operation.kind,
+    optionId: operation.optionId,
+    input: operation.input,
+    source: materializeSource(operation, { sheet: '产品资料', row: 0 })
+  };
+}
+
+function materializeProductUpdate(operation: ProductImportPlan['productsToUpdate'][number]) {
+  return {
+    productId: operation.productId,
+    input: operation.input,
+    source: materializeSource(operation, { sheet: '产品资料', row: 0, field: '产品编码' })
+  };
+}
+
+function materializeFinancialOperation(operation: ProductFinancialImportPlan['costVersionsToCreate'][number], fallback: ProductImportSource) {
+  const productCode = operation.productCode ?? hiddenProductCode(operation);
+  return {
+    ...(operation.productId ? { productId: operation.productId } : {}),
+    ...(productCode ? { productCode } : {}),
+    input: operation.input,
+    source: materializeSource(operation, fallback)
+  };
+}
+
+export function buildProductWorkbookImportRequest(productPlan: ProductImportPlan, financialPlan: ProductFinancialImportPlan) {
+  return {
+    productPlan: {
+      catalogOptionsToCreate: productPlan.catalogOptionsToCreate.map(materializeCatalogCreate),
+      catalogOptionsToUpdate: productPlan.catalogOptionsToUpdate.map(materializeCatalogUpdate),
+      productsToCreate: productPlan.productsToCreate.map((input) => ({
+        input,
+        source: materializeSource(input, { sheet: '产品资料', row: 0, field: '产品编码' })
+      })),
+      productsToUpdate: productPlan.productsToUpdate.map(materializeProductUpdate),
+      skippedRows: productPlan.skippedRows
+    },
+    financialPlan: {
+      costVersionsToCreate: financialPlan.costVersionsToCreate.map((operation) =>
+        materializeFinancialOperation(operation, { sheet: '成本体系', row: 0, field: '出厂成本' })
+      ),
+      priceVersionsToCreate: financialPlan.priceVersionsToCreate.map((operation) =>
+        materializeFinancialOperation(operation, { sheet: '价格体系', row: 0, field: '线上建议零售价' })
+      ),
+      skippedRows: financialPlan.skippedRows
+    }
+  };
 }

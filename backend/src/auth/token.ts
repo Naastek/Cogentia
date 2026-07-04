@@ -7,6 +7,7 @@ export interface AuthTokenClaims {
   actorSub?: string;
   actorRoleId?: string;
   actorTokenVersion?: number;
+  impersonation?: true;
   jti: string;
   exp: number;
 }
@@ -59,6 +60,7 @@ export function verifyAuthToken(token: string | undefined, secret: string): Auth
     !claims.jti ||
     typeof claims.tokenVersion !== 'number' ||
     (claims.actorSub && (!claims.actorRoleId || typeof claims.actorTokenVersion !== 'number')) ||
+    (claims.impersonation !== undefined && claims.impersonation !== true) ||
     !claims.exp ||
     claims.exp < Math.floor(Date.now() / 1000)
   ) {

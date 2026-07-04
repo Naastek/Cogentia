@@ -5,6 +5,8 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { hashPassword, verifyPassword } from '../src/auth/password.js';
+import { signAuthToken } from '../src/auth/token.js';
+import { loadConfig } from '../src/config.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
 describe('staging auth and RBAC', () => {
@@ -45,6 +47,11 @@ describe('staging auth and RBAC', () => {
       .send({ currentPassword: 'Demo123!', newPassword: nextPassword })
       .expect(200);
     return loginWith(testApp, loginAccount, nextPassword);
+  }
+
+  function tokenVersionFor(testApp: TestApp, userId: string) {
+    const row = testApp.locals.stagingDatabase.database.prepare('SELECT data_json FROM users WHERE id = ?').get(userId) as { data_json: string };
+    return (JSON.parse(row.data_json) as { tokenVersion: number }).tokenVersion;
   }
 
   it('logs in an explicit test user and resolves the current user from a signed token', async () => {
@@ -225,6 +232,21 @@ describe('staging auth and RBAC', () => {
     expect(response.body.data.message).toBe('已退出登录，前端已清除本地登录凭证。');
   });
 
+  it('rejects exit-switch for a normal non-switched session without issuing a new token', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const session = await loginWith(caseApp, 'junyu', 'Admin123321');
+
+      const response = await request(caseApp).post('/api/auth/exit-switch').set('Authorization', `Bearer ${session.token}`).send({}).expect(400);
+
+      expect(response.body.error.code).toBe('NOT_IN_SWITCH');
+      expect(response.body).not.toHaveProperty('data');
+      expect(JSON.stringify(response.body)).not.toContain(session.token);
+    } finally {
+      cleanup();
+    }
+  });
+
   it('lets user managers switch to an enabled settled account without knowing that password', async () => {
     const { app: caseApp, cleanup } = freshApp();
     try {
@@ -248,7 +270,7 @@ describe('staging auth and RBAC', () => {
     }
   });
 
-  it('attributes writes through a switched account to the real actor', async () => {
+  it('treats switched-account sessions as read-only simulations and restores actor writes after exit', async () => {
     const { app: caseApp, cleanup } = freshApp();
     try {
       await activateSeedUser(caseApp, 'caiyan', 'ProductSettledForAudit123!');
@@ -260,31 +282,126 @@ describe('staging auth and RBAC', () => {
         .expect(200);
       const switchedToken = switched.body.data.token as string;
 
-      const product = await request(caseApp)
+      expect(switched.body.data.user.impersonation).toEqual(
+        expect.objectContaining({ active: true, readOnly: true, actorId: 'U-ADMIN-01', actorName: '王钧宇' })
+      );
+      const currentSimulation = await request(caseApp).get('/api/auth/me').set('Authorization', `Bearer ${switchedToken}`).expect(200);
+      expect(currentSimulation.body.data.impersonation).toEqual(expect.objectContaining({ active: true, readOnly: true }));
+
+      const blockedWrite = await request(caseApp)
         .post('/api/products')
         .set('Authorization', `Bearer ${switchedToken}`)
         .send({
-          productCode: 'SWITCH-AUDIT-001',
-          productName: '切换账号审计产品',
-          brandName: '切换账号审计品牌',
-          category: '切换账号审计品类',
-          productCodeSegment: '切换账号审计片段',
+          productCode: 'SWITCH-READONLY-001',
+          productName: '切换账号只读产品',
+          brandName: '切换账号只读品牌',
+          category: '切换账号只读品类',
+          productCodeSegment: '切换账号只读片段',
+          specification: '标准规格',
+          status: '启用'
+        })
+        .expect(403);
+      expect(blockedWrite.body.error.code).toBe('IMPERSONATION_READ_ONLY');
+
+      const legacySwitchedToken = signAuthToken(
+        {
+          sub: 'U-PM-01',
+          roleId: 'product_manager',
+          tokenVersion: tokenVersionFor(caseApp, 'U-PM-01'),
+          actorSub: 'U-ADMIN-01',
+          actorRoleId: 'system_admin',
+          actorTokenVersion: tokenVersionFor(caseApp, 'U-ADMIN-01')
+        },
+        loadConfig().authSecret,
+        60 * 60
+      );
+      const legacyCurrent = await request(caseApp).get('/api/auth/me').set('Authorization', `Bearer ${legacySwitchedToken}`).expect(200);
+      expect(legacyCurrent.body.data.impersonation).toEqual(expect.objectContaining({ active: true, readOnly: true }));
+      const blockedLegacyWrite = await request(caseApp)
+        .post('/api/products')
+        .set('Authorization', `Bearer ${legacySwitchedToken}`)
+        .send({
+          productCode: 'SWITCH-LEGACY-READONLY-001',
+          productName: '旧切换令牌只读产品',
+          brandName: '旧切换令牌只读品牌',
+          category: '旧切换令牌只读品类',
+          productCodeSegment: '旧切换令牌只读片段',
+          specification: '标准规格',
+          status: '启用'
+        })
+        .expect(403);
+      expect(blockedLegacyWrite.body.error.code).toBe('IMPERSONATION_READ_ONLY');
+
+      await request(caseApp).get('/api/products').set('Authorization', `Bearer ${switchedToken}`).expect(200);
+      await request(caseApp).post('/api/auth/logout').set('Authorization', `Bearer ${switchedToken}`).send({}).expect(200);
+
+      const switchedAgain = await request(caseApp)
+        .post('/api/auth/switch-user')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ userId: 'U-PM-01' })
+        .expect(200);
+      const restored = await request(caseApp)
+        .post('/api/auth/exit-switch')
+        .set('Authorization', `Bearer ${switchedAgain.body.data.token}`)
+        .send({})
+        .expect(200);
+      expect(restored.body.data.user).toEqual(expect.objectContaining({ id: 'U-ADMIN-01', loginAccount: 'junyu' }));
+      expect(restored.body.data.user).not.toHaveProperty('impersonation');
+
+      await request(caseApp)
+        .post('/api/products')
+        .set('Authorization', `Bearer ${restored.body.data.token}`)
+        .send({
+          productCode: 'SWITCH-RESTORED-001',
+          productName: '退出模拟后可写产品',
+          brandName: '退出模拟品牌',
+          category: '退出模拟品类',
+          productCodeSegment: '退出模拟片段',
           specification: '标准规格',
           status: '启用'
         })
         .expect(201);
-      const productId = product.body.data.productId as string;
+    } finally {
+      cleanup();
+    }
+  });
 
-      const costVersion = await request(caseApp)
-        .post(`/api/products/${productId}/cost-versions`)
-        .set('Authorization', `Bearer ${switchedToken}`)
-        .send({ effectiveFrom: '2026-07-03', estimatedBomCost: 12.5, changeReason: '切换账号审计成本' })
+  it('applies target-user read permissions and field redaction during switched-account simulation', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      await activateSeedUser(caseApp, 'liuxiaoyang', 'SupplySettledForSimulation123!');
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+      const product = await request(caseApp)
+        .post('/api/products')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({
+          productCode: 'SIM-REDACT-001',
+          productName: '模拟观察脱敏产品',
+          brandName: '模拟观察品牌',
+          category: '模拟观察品类',
+          productCodeSegment: '模拟观察片段',
+          specification: '标准规格',
+          status: '启用'
+        })
         .expect(201);
-      expect(costVersion.body.data.createdBy).toBe('王钧宇（代 蔡燕）');
+      await request(caseApp)
+        .post(`/api/products/${product.body.data.productId}/cost-versions`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ effectiveFrom: '2026-07-03', estimatedBomCost: 12.5, changeReason: '模拟观察脱敏成本' })
+        .expect(201);
 
-      const auditLogs = await request(caseApp).get('/api/audit-logs').set('Authorization', `Bearer ${admin.token}`).expect(200);
-      const costAudit = auditLogs.body.data.find((row: { action: string; target: string }) => row.action === '新增成本版本' && row.target === `产品 ${productId}`);
-      expect(costAudit).toEqual(expect.objectContaining({ operator: '王钧宇（代 蔡燕）' }));
+      const switched = await request(caseApp)
+        .post('/api/auth/switch-user')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ userId: 'U-SCM-01' })
+        .expect(200);
+      const detail = await request(caseApp)
+        .get(`/api/products/${product.body.data.productId}`)
+        .set('Authorization', `Bearer ${switched.body.data.token}`)
+        .expect(200);
+
+      expect(detail.body.data.product.productName).toBe('模拟观察脱敏产品');
+      expect(detail.body.data.costVersions[0].snapshot).toEqual({});
     } finally {
       cleanup();
     }

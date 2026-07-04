@@ -463,6 +463,15 @@ function applyIntegrityConstraints(db: StagingDatabase) {
   } else {
     db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_product_catalog_options_code_unique ON product_catalog_options(kind, upper(code))');
   }
+  const duplicateCatalogName = db.database
+    .prepare('SELECT kind, name FROM product_catalog_options GROUP BY kind, name HAVING COUNT(*) > 1 LIMIT 1')
+    .get() as { kind: string; name: string } | undefined;
+  if (duplicateCatalogName) {
+    warn(
+      `[migrate] 检测到重复产品目录名称（${duplicateCatalogName.kind}/${duplicateCatalogName.name}），稳定 optionId 回填将跳过歧义项；请在产品中心手工确认。`
+    );
+  }
+  db.database.exec('CREATE INDEX IF NOT EXISTS idx_product_catalog_options_name ON product_catalog_options(kind, name)');
 
   const duplicateSalesOrder = db.database
     .prepare(

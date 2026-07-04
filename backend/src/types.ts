@@ -17,6 +17,7 @@ export interface ApiErrorEnvelope {
     code: string;
     message: string;
     requestId?: string;
+    details?: unknown;
   };
 }
 
@@ -30,12 +31,13 @@ export function sendData<T>(response: Response, data: T, meta?: ApiMeta) {
   } satisfies ApiResponse<T>);
 }
 
-export function sendError(response: Response, status: number, code: string, message: string) {
+export function sendError(response: Response, status: number, code: string, message: string, details?: unknown) {
   response.status(status).json({
     error: {
       code,
       message,
-      requestId: response.locals.requestId
+      requestId: response.locals.requestId,
+      ...(details === undefined ? {} : { details })
     }
   } satisfies ApiErrorEnvelope);
 }

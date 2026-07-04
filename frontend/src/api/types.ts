@@ -22,6 +22,12 @@ export interface CurrentUserDto {
   passwordSet?: boolean;
   passwordResetRequired?: boolean;
   canSwitchAccount?: boolean;
+  impersonation?: {
+    active: boolean;
+    readOnly: boolean;
+    actorId?: string;
+    actorName?: string;
+  };
 }
 
 export interface AuthSessionDto {

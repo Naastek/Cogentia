@@ -1,0 +1,40 @@
+.ds-quantity-stepper {
+  display: grid;
+  grid-template-columns: var(--space-8) minmax(56px, 1fr) var(--space-8);
+  align-items: center;
+  min-width: 120px;
+  overflow: hidden;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-card);
+}
+
+.ds-quantity-stepper .ds-input {
+  min-height: var(--space-8);
+  border: 0;
+  border-inline: 1px solid var(--color-border-subtle);
+  border-radius: 0;
+  text-align: center;
+}
+
+.ds-quantity-stepper__button {
+  display: inline-grid;
+  width: var(--space-8);
+  height: var(--space-8);
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.ds-quantity-stepper__button:hover:not(:disabled),
+.ds-quantity-stepper__button:focus-visible {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.ds-quantity-stepper__button:disabled {
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
+}

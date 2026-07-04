@@ -298,6 +298,23 @@ export function addProductPriceVersion(productId: string, input: Record<string, 
   return apiPost(`/products/${encodeURIComponent(productId)}/price-versions`, input);
 }
 
+export interface ProductWorkbookImportResult {
+  counts: {
+    catalogOptionsCreated: number;
+    catalogOptionsUpdated: number;
+    productsCreated: number;
+    productsUpdated: number;
+    costVersionsCreated: number;
+    priceVersionsCreated: number;
+    skippedProductRows: number;
+    skippedFinancialRows: number;
+  };
+}
+
+export function importProductWorkbookPlan(input: Record<string, unknown>): Promise<ApiResponse<ProductWorkbookImportResult>> {
+  return apiPost('/products/import-workbook', input);
+}
+
 export function createSalesUnit(input: Record<string, unknown>): Promise<ApiResponse<ProductTableRow>> {
   return apiPost('/sales-units', input);
 }

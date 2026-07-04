@@ -67,6 +67,8 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 - 利润看板的 summary / 渠道贡献 / 达人 / 销售单元接口读取 `month_close_snapshots` 中 `snapshot_type='profit_dashboard'` 的快照，但当前**没有任何代码写入该快照**，因此这些聚合为空；费用台账（`profit_expense_ledger`）是真实写入。补齐利润聚合属财务模块开发，须在该模块正式开放前完成。
 - `frontend/src/lib/month-close/useMonthCloseLock.ts` 与 `MonthClosePage` 的“锁账状态”为前端静态桩，不反映后端真实锁状态；后端锁是权威的（写入仍会被 409 拦截）。修复属财务模块开发。
 - 登录失败限流与登出吊销集合为内存态、按账号键，重启即失效；正式使用下建议升级为持久化 + IP 维度（见第 6 节）。
+- M9（下一版本决策）：库存估值/报价利润中的“当前成本”当前取最新版本行，不筛 `effective_from` / `effective_to` / `status`；未来生效的成本版本会立即影响估值。是否支持未来生效语义待下一版本决策，勿当作 bug 顺手改。
+- M10（下一版本决策）：销售导入/手工订单允许 `settlementMonth` 与 `orderDate` 属不同月份，锁账检查只看最终结算月；账期归属规则（订单日期是否强制决定结算月、允许的跨月偏移）待该功能实际开发时决策。
 
 ## 6. 正式使用须知（产品中心已上线，强制）
 

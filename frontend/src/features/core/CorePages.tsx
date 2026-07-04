@@ -51,15 +51,20 @@ import { confirmInventorySnapshot, listInventorySnapshots, listWarehouses, previ
 import {
   createSalesUnit,
   deleteSalesUnit,
+  emptyProductCatalog,
   getProduct,
+  listProductCatalogOptions,
   listProducts,
   listSalesUnits,
   updateSalesUnit,
+  type ProductCatalogDictionaries,
   type ProductListRecord,
   type ProductTableRow
 } from '../../api/services/products';
 import type { CurrentUserDto } from '../../api/types';
 import { normalizeProductCodeInput } from '@lib/productCodeValidation';
+import { normalizedQuantityValue, ownerSubmitValue, skuOwnerOptions } from '../product/SalesUnitFormControlHelpers';
+import { OwnerSelect, QuantityStepper } from '../product/SalesUnitFormControls';
 import './CorePages.css';
 
 export type CoreRow = Record<string, string | number | boolean | null>;
@@ -92,7 +97,7 @@ const defaultAccountPreferences: AccountPreferences = {
 const goodsDetailTabs: Array<{ key: GoodsDetailTab; label: string }> = [
   { key: 'overview', label: '概览' },
   { key: 'components', label: '组成结构' },
-  { key: 'external-codes', label: '平台/仓库编码' },
+  { key: 'external-codes', label: '组合/仓库编码' },
   { key: 'packaging', label: '包装条码' },
   { key: 'channel-listings', label: '渠道发布' },
   { key: 'audit-log', label: '变更记录' }
@@ -832,6 +837,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'salesUnitId', direction: 'asc' });
   const [productRows, setProductRows] = useState<ProductListRecord[]>([]);
+  const [skuCatalogOptions, setSkuCatalogOptions] = useState<ProductCatalogDictionaries>(() => emptyProductCatalog());
   const applySkuRows = useCallback((rows: ProductTableRow[]) => {
     setSkuRows(rows.map(salesUnitApiRowToCoreRow));
   }, []);
@@ -860,6 +866,24 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       active = false;
     };
   }, [applySkuRows]);
+  useEffect(() => {
+    let active = true;
+    listProductCatalogOptions()
+      .then((response) => {
+        if (active) {
+          setSkuCatalogOptions(response.data);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setSkuCatalogOptions(emptyProductCatalog());
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const skuOwnerSelectOptions = skuOwnerOptions(skuCatalogOptions);
   const filteredSkuRows = sortedRows(
     skuRows.filter((row) => {
       const keyword = String(filters.keyword ?? '').trim();
@@ -950,7 +974,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     return components
       .map((component) => {
         const product = productOptions.find((option) => option.productId === component.productId) ?? matchGoodsProduct(productOptions, component.productInput);
-        return product ? { productId: product.productId, quantity: Number(component.quantity) } : null;
+        return product ? { productId: product.productId, quantity: Number(normalizedQuantityValue(component.quantity)) } : null;
       })
       .filter((component): component is { productId: string; quantity: number } => Boolean(component));
   }
@@ -963,12 +987,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     });
   }
   const skuColumns: Column<CoreRow>[] = [
-    { key: 'salesUnitId', sortable: true, title: 'SKU', width: 132 },
-    { key: 'name', sortable: true, title: 'SKU 名称', width: 220 },
+    { key: 'salesUnitId', sortable: true, title: '商品编码', width: 132 },
+    { key: 'name', sortable: true, title: '商品名称', width: 220 },
     { key: 'productCode', sortable: true, title: '关联产品', width: 128 },
     { key: 'owner', sortable: true, title: '负责人', width: 180 },
     { key: 'componentsSummary', title: '组成', width: 220 },
-    { key: 'externalCodes', title: '平台编码', width: 260 },
+    { key: 'externalCodes', title: '组合编码', width: 260 },
     { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
     {
       key: 'action',
@@ -1015,7 +1039,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       components: [],
       productCode: '',
       externalCodes: '',
-      owner: '',
+      owner: skuOwnerSelectOptions[0]?.id ?? '',
       listingStatus: '暂停销售',
       status: '停用'
     });
@@ -1090,7 +1114,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       productCode: primaryProduct?.productCode ?? '',
       components,
       externalCodes: skuForm.externalCodes,
-      owner: skuForm.owner
+      owner: ownerSubmitValue(skuOwnerSelectOptions, skuForm.owner)
     };
     if (skuDrawerMode === 'create' || skuSalesStatusDirty) {
       input.listingStatus = salesStatus.listingStatus;
@@ -1109,7 +1133,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         setSelectedSkuId(String(nextSku.salesUnitId));
         setFilters({});
         setSkuDrawerMode(null);
-        setSkuMessage(`${String(nextSku.salesUnitId)} 已新增，可继续维护平台编码和渠道发布`);
+        setSkuMessage(`${String(nextSku.salesUnitId)} 已新增，可继续维护组合编码和渠道发布`);
       } catch {
         setSkuMessage('商品新增失败，请确认 SKU 编码和权限。');
       }
@@ -1168,7 +1192,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   }
 
   return (
-    <PageFrame description="商品中心集中维护商品 SKU、组成结构、外部编码、包装条码和渠道发布；点击行打开详情窗口。" route={route}>
+    <PageFrame description="商品中心集中维护商品 SKU、组成结构、组合编码、包装条码和渠道发布；点击行打开详情窗口。" route={route}>
       {skuMessage ? <span className="ds-value ds-value--muted">{skuMessage}</span> : null}
       <Section
         action={
@@ -1221,7 +1245,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">商品名称</span>
               <strong>{String(selectedSku?.name ?? '')}</strong>
-              <span className="ds-value ds-value--muted">SKU：{String(selectedSku?.salesUnitId ?? '')}</span>
+              <span className="ds-value ds-value--muted">商品编码：{String(selectedSku?.salesUnitId ?? '')}</span>
               <span className="ds-value ds-value--muted">负责人：{String(selectedSku?.owner ?? '')}</span>
             </div>
             <div className="core-page__template-card">
@@ -1252,9 +1276,9 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         {skuDetailTab === 'external-codes' ? (
           <div className="core-page__detail-grid">
             <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">平台编码</span>
+              <span className="ds-value ds-value--muted">组合编码</span>
               <strong>{String(selectedSku?.externalCodes ?? '') || '—'}</strong>
-              <span className="ds-value ds-value--muted">销售导入按平台编码匹配商品 SKU。</span>
+              <span className="ds-value ds-value--muted">销售导入按组合编码匹配商品。</span>
             </div>
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">仓库编码</span>
@@ -1284,7 +1308,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
               <strong><StatusBadge status={salesUnitDisplayStatus(selectedSku)} size="sm" /></strong>
             </div>
             <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">外部编码数</span>
+              <span className="ds-value ds-value--muted">组合编码数</span>
               <strong>{Number(selectedSku?.channelCount ?? 0)}</strong>
               <span className="ds-value ds-value--muted">编码映射不再作为独立侧边栏入口。</span>
             </div>
@@ -1313,12 +1337,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       >
         <div className="core-page__write-grid">
           <label className="core-page__write-field">
-            <span>SKU</span>
-            <input className="ds-input" value={skuForm.salesUnitId} onChange={(event) => setSkuForm((form) => ({ ...form, salesUnitId: event.target.value }))} />
-          </label>
-          <label className="core-page__write-field">
             <span>商品名称</span>
             <input className="ds-input" value={skuForm.name} onChange={(event) => setSkuForm((form) => ({ ...form, name: event.target.value }))} />
+          </label>
+          <label className="core-page__write-field">
+            <span>商品编码</span>
+            <input className="ds-input" value={skuForm.salesUnitId} onChange={(event) => setSkuForm((form) => ({ ...form, salesUnitId: event.target.value }))} />
           </label>
           <div className="core-page__write-field core-page__write-field--wide">
             <span>组合明细</span>
@@ -1342,23 +1366,18 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
                   </label>
                   <label className="core-page__write-field">
                     <span>件数</span>
-                    <input
-                      aria-label="件数"
-                      className="ds-input"
-                      inputMode="numeric"
-                      min="1"
-                      onChange={(event) =>
+                    <QuantityStepper
+                      value={component.quantity}
+                      onChange={(value) =>
                         setSkuForm((form) => ({
                           ...form,
-                          components: form.components.map((item) => (item.id === component.id ? { ...item, quantity: event.target.value } : item))
+                          components: form.components.map((item) => (item.id === component.id ? { ...item, quantity: value } : item))
                         }))
                       }
-                      type="number"
-                      value={component.quantity}
                     />
                   </label>
                   <button
-                    className="ds-button ds-button--secondary"
+                    className="ds-button ds-button--secondary core-page__component-action"
                     onClick={() => setSkuForm((form) => ({ ...form, components: form.components.filter((item) => item.id !== component.id) }))}
                     type="button"
                   >
@@ -1381,12 +1400,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             </div>
           </div>
           <label className="core-page__write-field">
-            <span>平台编码</span>
+            <span>组合编码</span>
             <input className="ds-input" value={skuForm.externalCodes} onChange={(event) => setSkuForm((form) => ({ ...form, externalCodes: event.target.value }))} />
           </label>
           <label className="core-page__write-field">
             <span>负责人</span>
-            <input className="ds-input" value={skuForm.owner} onChange={(event) => setSkuForm((form) => ({ ...form, owner: event.target.value }))} />
+            <OwnerSelect options={skuOwnerSelectOptions} value={skuForm.owner} onChange={(value) => setSkuForm((form) => ({ ...form, owner: value }))} />
           </label>
           <label className="core-page__write-field">
             <span>销售状态</span>

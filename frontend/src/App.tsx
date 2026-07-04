@@ -4,7 +4,15 @@ import { stripAppBasePath, toAppHistoryPath } from './app/basePath';
 import { appNavCenters, isLegacyRedirect, matchRoute, type RouteDefinition } from './app/routes';
 import { DesignSystemPreview } from './design-system/preview';
 import { AppShell, DetailDrawer, EmptyState, LoadingSkeleton, NoPermissionState, PageHeader } from './design-system';
-import { changePassword as changePasswordRequest, getAuthenticatedUser, getStoredAuthToken, login as loginRequest, logout as logoutRequest, switchAuthenticatedUser } from './api/services/auth';
+import {
+  changePassword as changePasswordRequest,
+  exitAuthenticatedUserSwitch,
+  getAuthenticatedUser,
+  getStoredAuthToken,
+  login as loginRequest,
+  logout as logoutRequest,
+  switchAuthenticatedUser
+} from './api/services/auth';
 import { clearApiAuthToken } from './api/client';
 import { listAccountUsers, type AccountUserDto } from './api/services/users';
 import type { CurrentUserDto } from './api/types';
@@ -53,6 +61,7 @@ function syncRuntimeUser(session: SessionState) {
     label: session.user.roleLabel,
     permissions: session.user.permissions,
     canSwitchAccount: session.user.canSwitchAccount,
+    impersonation: session.user.impersonation,
     source: 'real'
   });
 }
@@ -412,6 +421,14 @@ export function App() {
     }
   }
 
+  async function handleExitAccountSwitch() {
+    const response = await exitAuthenticatedUserSwitch();
+    setImportedSalesRows([]);
+    clearImportedSalesRuntimeCache();
+    setSwitchDialogOpen(false);
+    setSession({ status: 'authenticated', user: response.data.user });
+  }
+
   async function handleLogout() {
     try {
       await logoutRequest();
@@ -514,7 +531,7 @@ export function App() {
     );
 
     return (
-      <AuthenticatedShell key={currentUser.id} dialogs={dialogs} user={currentUser}>
+      <AuthenticatedShell key={currentUser.id} dialogs={dialogs} onExitImpersonation={() => void handleExitAccountSwitch()} user={currentUser}>
         {page}
       </AuthenticatedShell>
     );

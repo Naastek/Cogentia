@@ -26,10 +26,49 @@ describe('backend API foundation', () => {
     }
   });
 
-  function appForTest(prefix = 'rbos-api-') {
+  function appForTest(prefix = 'rbos-api-', options: { futureWriteApisEnabled?: boolean } = {}) {
     const dir = mkdtempSync(join(tmpdir(), prefix));
     dirs.push(dir);
-    const app = createApp({ dbPath: join(dir, 'staging.sqlite') });
+    const app = createApp({ dbPath: join(dir, 'staging.sqlite'), futureWriteApisEnabled: options.futureWriteApisEnabled });
+    seedDefaultTestUsers(app.locals.stagingDatabase);
+    apps.push(app);
+    return app;
+  }
+
+  function appForTestWithLegacyDuplicateProductCodes() {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-api-legacy-dup-code-'));
+    dirs.push(dir);
+    const dbPath = join(dir, 'staging.sqlite');
+    const db = openStagingDatabase(dbPath);
+    db.database.exec(
+      `CREATE TABLE products (
+        product_id TEXT PRIMARY KEY,
+        product_code TEXT NOT NULL,
+        product_name TEXT NOT NULL,
+        status TEXT NOT NULL,
+        data_json TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`
+    );
+    const insert = db.database.prepare('INSERT INTO products (product_id, product_code, product_name, status, data_json) VALUES (?, ?, ?, ?, ?)');
+    insert.run(
+      'P-IMPORT-DUP-A',
+      'IMPORT-DUP-CODE-001',
+      '重复编码产品 A',
+      '启用',
+      JSON.stringify({ productId: 'P-IMPORT-DUP-A', productCode: 'IMPORT-DUP-CODE-001', productName: '重复编码产品 A', status: '启用' })
+    );
+    insert.run(
+      'P-IMPORT-DUP-B',
+      'IMPORT-DUP-CODE-001',
+      '重复编码产品 B',
+      '启用',
+      JSON.stringify({ productId: 'P-IMPORT-DUP-B', productCode: 'IMPORT-DUP-CODE-001', productName: '重复编码产品 B', status: '启用' })
+    );
+    db.close();
+
+    const app = createApp({ dbPath });
     seedDefaultTestUsers(app.locals.stagingDatabase);
     apps.push(app);
     return app;
@@ -226,6 +265,285 @@ describe('backend API foundation', () => {
     expect(salesUnits.body.data.some((row: { salesUnitCode: string }) => row.salesUnitCode === 'SU-API-001')).toBe(true);
   });
 
+  it('imports product workbooks as one transaction and returns precise row locations for failures', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+
+    const failed = await request(app)
+      .post('/api/products/import-workbook')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productPlan: {
+          catalogOptionsToCreate: [
+            {
+              kind: 'brands',
+              input: { name: '导入失败品牌', code: 'IMPBAD', owner: 'U-PM-01 / 蔡燕', status: '启用' },
+              source: { sheet: '产品资料', row: 2, field: '品牌' }
+            }
+          ],
+          catalogOptionsToUpdate: [],
+          productsToCreate: [
+            {
+              input: {
+                productCode: 'IMPORT-ROLLBACK-001',
+                productName: '应回滚导入产品',
+                brandName: '导入失败品牌',
+                category: '导入失败品类',
+                productCodeSegment: '导入失败片段',
+                specification: '标准规格',
+                productOwner: 'U-PM-01 / 蔡燕',
+                lifecycleStage: '准备上市',
+                productNote: ''
+              },
+              source: { sheet: '产品资料', row: 2, field: '产品编码' }
+            }
+          ],
+          productsToUpdate: [],
+          skippedRows: 0
+        },
+        financialPlan: {
+          costVersionsToCreate: [
+            {
+              productCode: 'IMPORT-ROLLBACK-001',
+              input: { effectiveFrom: '2026-07-01', estimatedBomCost: 'not-a-number', changeReason: '导入失败成本' },
+              source: { sheet: '成本体系', row: 2, field: 'estimatedBomCost' }
+            }
+          ],
+          priceVersionsToCreate: [],
+          skippedRows: 0
+        }
+      })
+      .expect(400);
+
+    expect(failed.body.error.code).toBe('PRODUCT_IMPORT_VALIDATION_FAILED');
+    expect(failed.body.error.details).toEqual([
+      expect.objectContaining({ sheet: '成本体系', row: 2, field: 'estimatedBomCost', reason: expect.stringContaining('有效数字') })
+    ]);
+
+    const products = await request(app).get('/api/products').set('Authorization', `Bearer ${token}`).expect(200);
+    const catalog = await request(app).get('/api/product-catalog/options').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(products.body.data.some((row: { productCode: string }) => row.productCode === 'IMPORT-ROLLBACK-001')).toBe(false);
+    expect(catalog.body.data.brands.some((row: { code: string }) => row.code === 'IMPBAD')).toBe(false);
+  });
+
+  it('rejects product workbook imports when any required sheet permission is missing', async () => {
+    const app = appForTest();
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainImport403!');
+
+    const response = await request(app)
+      .post('/api/products/import-workbook')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        productPlan: {
+          catalogOptionsToCreate: [],
+          catalogOptionsToUpdate: [],
+          productsToCreate: [
+            {
+              input: {
+                productCode: 'IMPORT-FORBIDDEN-001',
+                productName: '无权限导入产品',
+                brandName: '无权限品牌',
+                category: '无权限品类',
+                productCodeSegment: '无权限片段',
+                specification: '标准规格',
+                productOwner: 'U-PM-01 / 蔡燕',
+                lifecycleStage: '准备上市',
+                productNote: ''
+              },
+              source: { sheet: '产品资料', row: 2, field: '产品编码' }
+            }
+          ],
+          productsToUpdate: [],
+          skippedRows: 0
+        },
+        financialPlan: { costVersionsToCreate: [], priceVersionsToCreate: [], skippedRows: 0 }
+      })
+      .expect(403);
+
+    expect(response.body.error.code).toBe('PRODUCT_IMPORT_PERMISSION_DENIED');
+    expect(response.body.error.details).toEqual(
+      expect.arrayContaining([expect.objectContaining({ sheet: '产品资料', field: '权限', permission: 'product.create' })])
+    );
+    expect(response.body.error.details[0]).not.toHaveProperty('row');
+  });
+
+  it('imports product workbook catalog, product, cost, and price rows with old completion counts', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+
+    const imported = await request(app)
+      .post('/api/products/import-workbook')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productPlan: {
+          catalogOptionsToCreate: [
+            { kind: 'brands', input: { name: '导入品牌', code: 'IMPBR', owner: 'U-PM-01 / 蔡燕', status: '启用' }, source: { sheet: '产品资料', row: 2, field: '品牌' } },
+            { kind: 'categories', input: { name: '导入品类', code: 'IMPCAT', owner: 'U-PM-01 / 蔡燕', status: '启用' }, source: { sheet: '产品资料', row: 2, field: '品类' } },
+            {
+              kind: 'productCodeSegments',
+              input: { name: '导入片段', code: 'IMPSEG', owner: 'U-PM-01 / 蔡燕', status: '启用' },
+              source: { sheet: '产品资料', row: 2, field: '产品' }
+            },
+            { kind: 'specifications', input: { name: '导入规格', code: 'IMPSPEC', owner: 'U-PM-01 / 蔡燕', status: '启用' }, source: { sheet: '产品资料', row: 2, field: '规格' } }
+          ],
+          catalogOptionsToUpdate: [],
+          productsToCreate: [
+            {
+              input: {
+                productCode: 'IMPORT-SUCCESS-001',
+                productName: '成功导入产品',
+                brandName: '导入品牌',
+                category: '导入品类',
+                productCodeSegment: '导入片段',
+                specification: '导入规格',
+                productOwner: 'U-PM-01 / 蔡燕',
+                lifecycleStage: '准备上市',
+                productNote: ''
+              },
+              source: { sheet: '产品资料', row: 2, field: '产品编码' }
+            }
+          ],
+          productsToUpdate: [],
+          skippedRows: 0
+        },
+        financialPlan: {
+          costVersionsToCreate: [
+            {
+              productCode: 'IMPORT-SUCCESS-001',
+              input: { effectiveFrom: '2026-07-01', estimatedBomCost: 35.3, factoryCost: 35.3, onlineCost: 42.3, changeReason: '批量导入成本' },
+              source: { sheet: '成本体系', row: 2, field: '出厂成本' }
+            }
+          ],
+          priceVersionsToCreate: [
+            {
+              productCode: 'IMPORT-SUCCESS-001',
+              input: { effectiveFrom: '2026-07-01', msrp: 200, expectedDealRate: 0.88, expectedDealPrice: 176, standardPrice: 176, supplyPrice: 150, changeReason: '批量导入价格' },
+              source: { sheet: '价格体系', row: 2, field: '线上建议零售价' }
+            }
+          ],
+          skippedRows: 0
+        }
+      })
+      .expect(201);
+
+    expect(imported.body.data.counts).toMatchObject({
+      catalogOptionsCreated: 4,
+      catalogOptionsUpdated: 0,
+      productsCreated: 1,
+      productsUpdated: 0,
+      costVersionsCreated: 1,
+      priceVersionsCreated: 1,
+      skippedProductRows: 0,
+      skippedFinancialRows: 0
+    });
+    const products = await request(app).get('/api/products').set('Authorization', `Bearer ${token}`).expect(200);
+    const product = products.body.data.find((row: { productCode: string }) => row.productCode === 'IMPORT-SUCCESS-001');
+    expect(product).toMatchObject({ productName: '成功导入产品' });
+    const detail = await request(app).get(`/api/products/${product.productId}`).set('Authorization', `Bearer ${token}`).expect(200);
+    expect(detail.body.data.costVersions).toHaveLength(1);
+    expect(detail.body.data.priceVersions).toHaveLength(1);
+  });
+
+  it('updates workbook catalog options before creating options that reuse freed codes', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const originalCategory = await request(app)
+      .post('/api/product-catalog/categories')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: '旧目录项 A', code: 'REUSEA', owner: 'U-PM-01 / 蔡燕', status: '启用' })
+      .expect(201);
+
+    const imported = await request(app)
+      .post('/api/products/import-workbook')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productPlan: {
+          catalogOptionsToCreate: [
+            {
+              kind: 'categories',
+              input: { name: '新目录项 B', code: 'REUSEA', owner: 'U-PM-01 / 蔡燕', status: '启用' },
+              source: { sheet: '产品资料', row: 2, field: '品类' }
+            }
+          ],
+          catalogOptionsToUpdate: [
+            {
+              kind: 'categories',
+              optionId: originalCategory.body.data.id,
+              input: { name: '旧目录项 A 改码', code: 'REUSEA2', owner: 'U-PM-01 / 蔡燕', status: '启用' },
+              source: { sheet: '产品资料', row: 2, field: '品类' }
+            }
+          ],
+          productsToCreate: [
+            {
+              input: {
+                productCode: 'IMPORT-REUSE-CODE-001',
+                productName: '复用目录编码导入产品',
+                brandName: '复用测试品牌',
+                category: '新目录项 B',
+                productCodeSegment: '复用测试片段',
+                specification: '标准规格',
+                productOwner: 'U-PM-01 / 蔡燕',
+                lifecycleStage: '准备上市',
+                productNote: ''
+              },
+              source: { sheet: '产品资料', row: 2, field: '产品编码' }
+            }
+          ],
+          productsToUpdate: [],
+          skippedRows: 0
+        },
+        financialPlan: { costVersionsToCreate: [], priceVersionsToCreate: [], skippedRows: 0 }
+      })
+      .expect(201);
+
+    expect(imported.body.data.counts).toMatchObject({ catalogOptionsCreated: 1, catalogOptionsUpdated: 1, productsCreated: 1 });
+    const catalog = await request(app).get('/api/product-catalog/options').set('Authorization', `Bearer ${token}`).expect(200);
+    const categories = catalog.body.data.categories as Array<{ id: string; name: string; code: string }>;
+    const updatedA = categories.find((row) => row.name === '旧目录项 A 改码');
+    const createdB = categories.find((row) => row.name === '新目录项 B');
+    expect(updatedA).toMatchObject({ id: originalCategory.body.data.id, code: 'REUSEA2' });
+    expect(createdB).toMatchObject({ code: 'REUSEA' });
+
+    const products = await request(app).get('/api/products').set('Authorization', `Bearer ${token}`).expect(200);
+    const product = products.body.data.find((row: { productCode: string }) => row.productCode === 'IMPORT-REUSE-CODE-001');
+    const detail = await request(app).get(`/api/products/${product.productId}`).set('Authorization', `Bearer ${token}`).expect(200);
+    expect(detail.body.data.product).toMatchObject({
+      category: '新目录项 B',
+      catalogOptionIds: expect.objectContaining({ categories: createdB?.id })
+    });
+  });
+
+  it('rejects workbook financial rows whose product code matches duplicate legacy products and rolls back', async () => {
+    const app = appForTestWithLegacyDuplicateProductCodes();
+    const token = await adminToken(app);
+
+    const response = await request(app)
+      .post('/api/products/import-workbook')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productPlan: { catalogOptionsToCreate: [], catalogOptionsToUpdate: [], productsToCreate: [], productsToUpdate: [], skippedRows: 0 },
+        financialPlan: {
+          costVersionsToCreate: [
+            {
+              productCode: 'IMPORT-DUP-CODE-001',
+              input: { effectiveFrom: '2026-07-01', estimatedBomCost: 12.3, changeReason: '重复编码导入成本' },
+              source: { sheet: '成本体系', row: 3, field: '出厂成本' }
+            }
+          ],
+          priceVersionsToCreate: [],
+          skippedRows: 0
+        }
+      })
+      .expect(400);
+
+    expect(response.body.error.code).toBe('PRODUCT_IMPORT_VALIDATION_FAILED');
+    expect(response.body.error.details).toEqual([
+      expect.objectContaining({ sheet: '成本体系', row: 3, field: '产品编码', reason: '产品编码存在重复，无法唯一定位。' })
+    ]);
+    const costCount = app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM product_cost_versions').get() as { count: number };
+    expect(costCount.count).toBe(0);
+  });
+
   it('requires product and sales unit names instead of silently filling defaults', async () => {
     const app = appForTest();
     const token = await adminToken(app);
@@ -333,8 +651,7 @@ describe('backend API foundation', () => {
   });
 
   it('uses all sales unit component quantities for quote and profit cost estimates', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest('rbos-api-', { futureWriteApisEnabled: true });
     const token = await adminToken(app);
     await createCatalogFragments(app, token);
     const first = await createSimpleProduct(app, token, 'COST-A', '组合成本产品 A');
@@ -1139,8 +1456,7 @@ describe('backend API foundation', () => {
   });
 
   it('cascades platform shop code edits to channel quote records', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest('rbos-api-', { futureWriteApisEnabled: true });
     const token = await adminToken(app);
     const fixture = await createProductFixture(app, token);
     const shopFixture = {
@@ -1217,8 +1533,7 @@ describe('backend API foundation', () => {
   });
 
   it('blocks platform shop cascades when affected quote settlement months are locked', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest('rbos-api-', { futureWriteApisEnabled: true });
     const token = await adminToken(app);
     const fixture = await createProductFixture(app, token);
     const shopFixture = {
@@ -1374,8 +1689,7 @@ describe('backend API foundation', () => {
   });
 
   it('expires prior active quotes using the resolved platform shop channel', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest('rbos-api-', { futureWriteApisEnabled: true });
     const token = await adminToken(app);
     const fixture = await createProductFixture(app, token);
     const shopFixture = {
@@ -1433,8 +1747,7 @@ describe('backend API foundation', () => {
   });
 
   it('does not return field-level sensitive values to users without field permissions', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest('rbos-api-', { futureWriteApisEnabled: true });
     const admin = await adminToken(app);
     const fixture = await createProductFixture(app, admin);
 
@@ -1494,8 +1807,7 @@ describe('backend API foundation', () => {
   });
 
   it('masks sensitive financial write responses without field permissions', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest('rbos-api-', { futureWriteApisEnabled: true });
     const admin = await adminToken(app);
 
     await request(app)
@@ -1634,8 +1946,7 @@ describe('backend API foundation', () => {
   });
 
   it('redacts sensitive audit payload values for audit viewers without field permissions', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest('rbos-api-', { futureWriteApisEnabled: true });
     const admin = await adminToken(app);
 
     await request(app)
@@ -1668,8 +1979,7 @@ describe('backend API foundation', () => {
   });
 
   it('rejects locked-month writes and invalid numeric values on financial APIs', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest('rbos-api-', { futureWriteApisEnabled: true });
     const admin = await adminToken(app);
     const fixture = await createProductFixture(app, admin);
 
@@ -1751,8 +2061,7 @@ describe('backend API foundation', () => {
   });
 
   it('derives lock months from date-scoped write fields and rejects mismatched explicit settlement months', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest('rbos-api-', { futureWriteApisEnabled: true });
     const admin = await adminToken(app);
     const fixture = await createProductFixture(app, admin);
 
@@ -2009,8 +2318,7 @@ describe('backend API foundation', () => {
   });
 
   it('serves channel quote and profit dashboard endpoints from real writes', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest('rbos-api-', { futureWriteApisEnabled: true });
     const token = await adminToken(app);
     const quotes = await request(app).get('/api/channel-quotes').set('Authorization', `Bearer ${token}`).expect(200);
     const summary = await request(app).get('/api/profit-dashboard/summary').set('Authorization', `Bearer ${token}`).expect(200);

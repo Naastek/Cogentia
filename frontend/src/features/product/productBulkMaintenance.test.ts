@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { ProductCatalogDictionaries, ProductRecord } from '../../api/services/products';
 import * as productBulkMaintenance from './productBulkMaintenance';
 import {
+  buildProductFinancialImportPlan,
   buildProductImportPlan,
+  buildProductWorkbookImportRequest,
   hasProductSpreadsheetHeaders,
+  productCostSpreadsheetRowsFromSheet,
   productCostExportHeaders,
   productExportHeaders,
   productImportCompletionMessage,
   productPriceExportHeaders,
+  productPriceSpreadsheetRowsFromSheet,
   productRowsForExport,
   productSpreadsheetRowsFromSheet
 } from './productBulkMaintenance';
@@ -481,6 +485,56 @@ describe('product bulk maintenance helpers', () => {
     ]);
   });
 
+  it('keeps workbook sheet row locations on planned product and financial import operations', () => {
+    const spreadsheetRows = productSpreadsheetRowsFromSheet([
+      ['产品资料批量维护'],
+      [],
+      [...productExportHeaders],
+      ['NEW-SOURCE-01', '带定位新品', '新品牌', '', '新饮品', '', '燕麦奶', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '']
+    ]);
+    const costRows = productCostSpreadsheetRowsFromSheet([
+      ['成本体系'],
+      [...productCostExportHeaders],
+      ['NEW-SOURCE-01', '带定位新品', '2026-07-01', 35.3, 42.3, '', '', '', '', '', '', '', '', '', '', '', '带定位成本']
+    ]);
+    const priceRows = productPriceSpreadsheetRowsFromSheet([
+      ['价格体系'],
+      [...productPriceExportHeaders],
+      ['NEW-SOURCE-01', '带定位新品', '2026-07-01', 42.3, 200, 0.88, '', '', '', 35.3, 200, '', 150, '', '', '带定位价格']
+    ]);
+
+    const plan = buildProductImportPlan(spreadsheetRows, [], catalog);
+    const financialPlan = buildProductFinancialImportPlan(costRows, priceRows, [
+      {
+        productId: 'P-NEW-SOURCE',
+        productCode: 'NEW-SOURCE-01',
+        productName: '带定位新品',
+        brandName: '新品牌',
+        category: '新饮品',
+        productCodeSegment: '燕麦奶',
+        specification: '250ml*12 盒/箱',
+        productOwner: 'U-PM-01 / 蔡燕',
+        lifecycleStage: '准备上市',
+        productNote: ''
+      }
+    ]);
+    const request = buildProductWorkbookImportRequest(plan, financialPlan);
+
+    expect(request.productPlan.productsToCreate[0]).toMatchObject({
+      source: { sheet: '产品资料', row: 4, field: '产品编码' },
+      input: expect.objectContaining({ productCode: 'NEW-SOURCE-01' })
+    });
+    expect(request.productPlan.catalogOptionsToCreate[0]).toMatchObject({ source: { sheet: '产品资料', row: 4 } });
+    expect(request.financialPlan.costVersionsToCreate[0]).toMatchObject({
+      productCode: 'NEW-SOURCE-01',
+      source: { sheet: '成本体系', row: 3, field: '出厂成本' }
+    });
+    expect(request.financialPlan.priceVersionsToCreate[0]).toMatchObject({
+      productCode: 'NEW-SOURCE-01',
+      source: { sheet: '价格体系', row: 3, field: '线上建议零售价' }
+    });
+  });
+
   it('skips new product import rows without a user-supplied product code', () => {
     const spreadsheetRows = productSpreadsheetRowsFromSheet([
       [...productExportHeaders],
@@ -530,6 +584,21 @@ describe('product bulk maintenance helpers', () => {
         }
       )
     ).toContain('跳过产品资料 2 行，跳过成本/价格 1 行');
+  });
+
+  it('renders product import completion counts from the backend response', () => {
+    expect(
+      productImportCompletionMessage({
+        catalogOptionsCreated: 2,
+        catalogOptionsUpdated: 1,
+        productsCreated: 3,
+        productsUpdated: 4,
+        costVersionsCreated: 5,
+        priceVersionsCreated: 6,
+        skippedProductRows: 7,
+        skippedFinancialRows: 8
+      })
+    ).toBe('导入完成：新增 3 条，更新 4 条，新增目录项 2 个，更新目录项 1 个，新增成本版本 5 条，新增价格版本 6 条，跳过产品资料 7 行，跳过成本/价格 8 行。');
   });
 
   it('skips same-file duplicate product codes before creating new products', () => {

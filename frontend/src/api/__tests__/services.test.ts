@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { configureApiClient } from '../client';
-import { clearApiAuthToken, getStoredAuthToken, login, logout, setApiAuthToken } from '../services/auth';
+import { clearApiAuthToken, exitAuthenticatedUserSwitch, getStoredAuthToken, login, logout, setApiAuthToken } from '../services/auth';
 import {
   createProductCatalogOption,
   deleteProduct,
@@ -8,6 +8,7 @@ import {
   deleteSalesUnit,
   listProductCatalogOptions,
   listProducts,
+  importProductWorkbookPlan,
   updateSalesUnit
 } from '../services/products';
 import { listPlatformShops, updatePlatformShop } from '../services/platformShops';
@@ -116,6 +117,56 @@ describe('API services', () => {
     expect(session.data.user.roleLabel).toBe('系统管理员');
     expect(calls[1]).toEqual(['http://127.0.0.1:8787/api/users', expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer token-123' }) })]);
     expect(getStoredAuthToken()).toBeUndefined();
+  });
+
+  it('stores the restored actor token when exiting switched-account simulation', async () => {
+    setApiAuthToken('simulation-token');
+    const calls = installFetch(() =>
+      jsonResponse({
+        data: {
+          token: 'actor-token',
+          user: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'user.manage'],
+            canSwitchAccount: true
+          }
+        }
+      })
+    );
+
+    const response = await exitAuthenticatedUserSwitch();
+
+    expect(response.data.token).toBe('actor-token');
+    expect(getStoredAuthToken()).toBe('actor-token');
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/auth/exit-switch', expect.objectContaining({ method: 'POST' })]);
+  });
+
+  it('submits product workbook import plans to the transactional backend endpoint', async () => {
+    const calls = installFetch(() => jsonResponse({ data: { counts: { productsCreated: 1 } } }));
+
+    const response = await importProductWorkbookPlan({
+      productPlan: {
+        catalogOptionsToCreate: [],
+        catalogOptionsToUpdate: [],
+        productsToCreate: [{ input: { productCode: 'IMPORT-001', productName: '导入产品' }, source: { sheet: '产品资料', row: 2, field: '产品编码' } }],
+        productsToUpdate: [],
+        skippedRows: 0
+      },
+      financialPlan: { costVersionsToCreate: [], priceVersionsToCreate: [], skippedRows: 0 }
+    });
+
+    expect(response.data.counts.productsCreated).toBe(1);
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/products/import-workbook',
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.stringContaining('IMPORT-001')
+      })
+    ]);
   });
 
   it('stores auth tokens in memory without Node web storage warnings during tests', async () => {

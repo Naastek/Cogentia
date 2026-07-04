@@ -1,6 +1,6 @@
 import { Fragment, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Calculator, Check, FileDown, FileUp, Lock, Minus, Pin, PinOff, Plus, Settings, Unlock } from 'lucide-react';
+import { Calculator, Check, FileDown, FileUp, Lock, Pin, PinOff, Plus, Settings, Unlock } from 'lucide-react';
 import readExcelFile from 'read-excel-file/browser';
 import writeExcelFile from 'write-excel-file/browser';
 import { ApiError } from '../../api/client';
@@ -46,6 +46,7 @@ import {
   getProduct,
   getProductCostVersions,
   getProductPriceVersions,
+  importProductWorkbookPlan,
   listProducts,
   listProductCatalogOptions,
   listSalesUnits,
@@ -68,6 +69,7 @@ import {
   buildProductFinancialImportPlan,
   buildProductImportPlan,
   buildProductMaintenanceWorkbook,
+  buildProductWorkbookImportRequest,
   hasProductSpreadsheetHeaders,
   productCostSpreadsheetRowsFromSheet,
   productImportCompletionMessage,
@@ -85,7 +87,19 @@ import {
   type CostSheetCellValues,
   type CostSheetFormulaKey
 } from './costModel';
+import {
+  normalizedQuantityValue,
+  ownerSelectValue,
+  ownerSubmitValue,
+  ownerText,
+  skuOwnerOptions,
+  type OwnerSelectOption
+} from './SalesUnitFormControlHelpers';
+import { OwnerSelect, QuantityStepper } from './SalesUnitFormControls';
 import './ProductDetailPage.css';
+
+const productImportOperationLimit = 1000;
+const productImportTooLargeMessage = `导入失败：单次产品导入最多支持 ${productImportOperationLimit} 行。`;
 
 const productTabs: Array<{ key: ProductTabKey; label: string; count?: number }> = [
   { key: 'overview', label: '概览' },
@@ -766,80 +780,6 @@ function catalogOptionsWithSavedOption(catalog: ProductCatalogDictionaries, kind
   };
 }
 
-function skuOwnerOptions(catalog: ProductCatalogDictionaries) {
-  return (catalog.salesUnitOwners ?? []).length > 0 ? (catalog.salesUnitOwners ?? []) : (catalog.owners ?? []);
-}
-
-type OwnerSelectOption = ProductCatalogDictionaries['owners'][number];
-
-function ownerText(value: unknown) {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-function ownerMatchesValue(owner: OwnerSelectOption, value: string) {
-  return owner.id === value || owner.label === value || owner.name === value;
-}
-
-function ownerSelectValue(options: OwnerSelectOption[], value: unknown) {
-  const requested = ownerText(value);
-  if (!requested) {
-    return '';
-  }
-  return options.find((owner) => ownerMatchesValue(owner, requested))?.id ?? requested;
-}
-
-function ownerSubmitValue(options: OwnerSelectOption[], value: unknown) {
-  const requested = ownerText(value);
-  if (!requested) {
-    return '';
-  }
-  return options.find((owner) => ownerMatchesValue(owner, requested))?.id ?? requested;
-}
-
-function ownerOptionsWithCurrentValue(options: OwnerSelectOption[], value: unknown) {
-  const requested = ownerText(value);
-  if (!requested || options.some((owner) => ownerMatchesValue(owner, requested))) {
-    return options;
-  }
-  return [
-    {
-      id: requested,
-      name: requested,
-      role: '历史负责人',
-      label: requested,
-      status: '启用'
-    },
-    ...options
-  ];
-}
-
-function OwnerSelect({
-  ariaLabel = '负责人',
-  disabled,
-  includeEmpty = false,
-  options,
-  value,
-  onChange
-}: {
-  ariaLabel?: string;
-  disabled?: boolean;
-  includeEmpty?: boolean;
-  options: OwnerSelectOption[];
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <select aria-label={ariaLabel} className="ds-select" disabled={disabled} value={ownerSelectValue(options, value)} onChange={(event) => onChange(event.target.value)}>
-      {includeEmpty ? <option value="">未选择</option> : null}
-      {ownerOptionsWithCurrentValue(options, value).map((owner) => (
-        <option key={owner.id} value={owner.id}>
-          {owner.label}
-        </option>
-      ))}
-    </select>
-  );
-}
-
 function salesUnitStatusFromListingStatus(listingStatus: unknown, fallback = '停用') {
   const fallbackStatus = ownerText(fallback);
   if (fallbackStatus === '已归档') {
@@ -965,6 +905,18 @@ function productCodeApiErrorMessage(error: unknown) {
 }
 
 function productImportErrorMessage(error: unknown) {
+  if (error instanceof ApiError && Array.isArray(error.details) && error.details.length > 0) {
+    const firstDetail = error.details[0] as { sheet?: unknown; row?: unknown; field?: unknown; reason?: unknown };
+    const sheet = typeof firstDetail.sheet === 'string' && firstDetail.sheet.trim() ? firstDetail.sheet.trim() : '产品资料';
+    const row = typeof firstDetail.row === 'number' && Number.isFinite(firstDetail.row) ? ` 第 ${firstDetail.row} 行` : '';
+    const field = typeof firstDetail.field === 'string' && firstDetail.field.trim() ? ` ${firstDetail.field.trim()}` : '';
+    const reason = typeof firstDetail.reason === 'string' && firstDetail.reason.trim() ? firstDetail.reason.trim() : error.message;
+    return `导入失败：${sheet}${row}${field}：${reason}`;
+  }
+  if (error instanceof ApiError && error.code === 'PRODUCT_IMPORT_TOO_LARGE') {
+    const message = error.message.trim();
+    return message ? `导入失败：${message}` : productImportTooLargeMessage;
+  }
   const productCodeMessage = productCodeApiErrorMessage(error);
   return productCodeMessage ? `导入失败：${productCodeMessage}` : '导入失败：请确认上传的是按“导出 XLSX”生成的产品资料表格。';
 }
@@ -1149,11 +1101,7 @@ function invalidSalesUnitComponentMessage(component: SalesUnitComponentForm) {
 }
 
 function normalizedComponentQuantity(value: unknown) {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 1) {
-    return '1';
-  }
-  return String(Math.trunc(parsed));
+  return normalizedQuantityValue(value);
 }
 
 function SalesUnitComponentsEditor({
@@ -1169,72 +1117,38 @@ function SalesUnitComponentsEditor({
   const updateComponent = (componentId: string, patch: Partial<SalesUnitComponentForm>) => {
     onChange(components.map((component) => (component.id === componentId ? { ...component, ...patch } : component)));
   };
-  const updateQuantity = (componentId: string, quantity: number) => {
-    updateComponent(componentId, { quantity: normalizedComponentQuantity(quantity) });
-  };
 
   return (
     <div className="product-detail__write-field product-detail__write-field--wide">
       <span>组合明细</span>
       <div className="product-detail__component-list">
-        {components.map((component) => {
-          const quantity = Number.parseInt(component.quantity, 10) || 1;
-          return (
-            <div className="product-detail__component-row" key={component.id}>
-              <label className="product-detail__component-product">
-                <span>组合产品</span>
-                <Combobox
-                  ariaLabel="组合产品"
-                  options={options}
-                  value={component.productInput || productDisplayName(products, component.productId)}
-                  onChange={(value) => {
-                    const product = matchProductInput(products, value);
-                    updateComponent(component.id, { productInput: value, productId: product?.productId ?? '' });
-                  }}
-                />
-              </label>
-              <label className="product-detail__component-quantity">
-                <span>件数</span>
-                <div className="product-detail__quantity-stepper">
-                  <button
-                    aria-label="减少件数"
-                    className="product-detail__quantity-button"
-                    disabled={quantity <= 1}
-                    onClick={() => updateQuantity(component.id, quantity - 1)}
-                    type="button"
-                  >
-                    <Minus aria-hidden="true" size={16} />
-                  </button>
-                  <input
-                    aria-label="件数"
-                    className="ds-input"
-                    inputMode="numeric"
-                    min="1"
-                    onChange={(event) => updateComponent(component.id, { quantity: normalizedComponentQuantity(event.target.value) })}
-                    step="1"
-                    type="number"
-                    value={component.quantity}
-                  />
-                  <button
-                    aria-label="增加件数"
-                    className="product-detail__quantity-button"
-                    onClick={() => updateQuantity(component.id, quantity + 1)}
-                    type="button"
-                  >
-                    <Plus aria-hidden="true" size={16} />
-                  </button>
-                </div>
-              </label>
-              <button
-                className="ds-button ds-button--secondary product-detail__component-action"
-                onClick={() => onChange(components.filter((item) => item.id !== component.id))}
-                type="button"
-              >
-                移除
-              </button>
-            </div>
-          );
-        })}
+        {components.map((component) => (
+          <div className="product-detail__component-row" key={component.id}>
+            <label className="product-detail__component-product">
+              <span>组合产品</span>
+              <Combobox
+                ariaLabel="组合产品"
+                options={options}
+                value={component.productInput || productDisplayName(products, component.productId)}
+                onChange={(value) => {
+                  const product = matchProductInput(products, value);
+                  updateComponent(component.id, { productInput: value, productId: product?.productId ?? '' });
+                }}
+              />
+            </label>
+            <label className="product-detail__component-quantity">
+              <span>件数</span>
+              <QuantityStepper value={component.quantity} onChange={(value) => updateComponent(component.id, { quantity: normalizedComponentQuantity(value) })} />
+            </label>
+            <button
+              className="ds-button ds-button--secondary product-detail__component-action"
+              onClick={() => onChange(components.filter((item) => item.id !== component.id))}
+              type="button"
+            >
+              移除
+            </button>
+          </div>
+        ))}
         <button
           className="ds-button ds-button--secondary"
           onClick={() => onChange([...components, { id: nextSalesUnitComponentId(), productId: '', productInput: '', quantity: '1' }])}
@@ -4462,12 +4376,8 @@ function formulaCellId(productId: string, key: string) {
       const costSheetRows = workbookSheets.find((sheet) => sheet.sheet === '成本体系')?.data ?? [];
       const priceSheetRows = workbookSheets.find((sheet) => sheet.sheet === '价格体系')?.data ?? [];
       const sheetRows = productSheetRows as unknown[][];
-      if (sheetRows.length > 1001) {
-        setInlineMessage('导入失败：一次最多导入 1000 行产品资料。');
-        return;
-      }
 
-      const spreadsheetRows = productSpreadsheetRowsFromSheet(sheetRows as unknown[][]);
+      const spreadsheetRows = productSpreadsheetRowsFromSheet(sheetRows as unknown[][], '产品资料');
       if (!hasProductSpreadsheetHeaders(sheetRows as unknown[][])) {
         setInlineMessage('导入失败：请确认上传的是按“导出 XLSX”生成的产品资料表格。');
         return;
@@ -4476,34 +4386,51 @@ function formulaCellId(productId: string, key: string) {
         setInlineMessage('模板识别成功：没有可导入的产品行，请填写产品数据后再上传。');
         return;
       }
-      const costSpreadsheetRows = productCostSpreadsheetRowsFromSheet(costSheetRows as unknown[][]);
-      const priceSpreadsheetRows = productPriceSpreadsheetRowsFromSheet(priceSheetRows as unknown[][]);
+      const costSpreadsheetRows = productCostSpreadsheetRowsFromSheet(costSheetRows as unknown[][], '成本体系');
+      const priceSpreadsheetRows = productPriceSpreadsheetRowsFromSheet(priceSheetRows as unknown[][], '价格体系');
       const plan = buildProductImportPlan(spreadsheetRows, productProfileRows, catalogOptions);
-      const productsForFinancialImport = new Map(productProfileRows.map((profile) => [profile.productId, profile]));
-      for (const update of plan.catalogOptionsToUpdate) {
-        await updateProductCatalogOption(update.kind, update.optionId, update.input);
-      }
-      for (const option of plan.catalogOptionsToCreate) {
-        await createProductCatalogOption(option.kind, option.input);
-      }
+      const productsForFinancialImport = new Map(productProfileRows.map((profile) => [profile.productCode, profile]));
       for (const update of plan.productsToUpdate) {
-        const response = await updateProduct(update.productId, update.input);
-        productsForFinancialImport.set(response.data.productId, response.data);
+        const existing = productProfileRows.find((profile) => profile.productId === update.productId);
+        productsForFinancialImport.set(update.input.productCode, {
+          ...(existing ?? {}),
+          productId: update.productId,
+          productCode: update.input.productCode,
+          productName: update.input.productName,
+          brandName: update.input.brandName,
+          category: update.input.category,
+          productCodeSegment: update.input.productCodeSegment,
+          specification: update.input.specification,
+          productOwner: update.input.productOwner,
+          lifecycleStage: update.input.lifecycleStage,
+          productNote: update.input.productNote
+        });
       }
       for (const input of plan.productsToCreate) {
-        const response = await createProduct(input);
-        productsForFinancialImport.set(response.data.productId, response.data);
+        productsForFinancialImport.set(input.productCode, {
+          productId: '',
+          productCode: input.productCode,
+          productName: input.productName,
+          brandName: input.brandName,
+          category: input.category,
+          productCodeSegment: input.productCodeSegment,
+          specification: input.specification,
+          productOwner: input.productOwner,
+          lifecycleStage: input.lifecycleStage,
+          productNote: input.productNote
+        });
       }
       const financialPlan = buildProductFinancialImportPlan(costSpreadsheetRows, priceSpreadsheetRows, Array.from(productsForFinancialImport.values()));
-      for (const version of financialPlan.costVersionsToCreate) {
-        await addProductCostVersion(version.productId, version.input);
+      const importOperationCount =
+        plan.productsToCreate.length + plan.productsToUpdate.length + financialPlan.costVersionsToCreate.length + financialPlan.priceVersionsToCreate.length;
+      if (importOperationCount > productImportOperationLimit) {
+        setInlineMessage(productImportTooLargeMessage);
+        return;
       }
-      for (const version of financialPlan.priceVersionsToCreate) {
-        await addProductPriceVersion(version.productId, version.input);
-      }
+      const importResponse = await importProductWorkbookPlan(buildProductWorkbookImportRequest(plan, financialPlan));
 
       await reloadProductList();
-      setInlineMessage(productImportCompletionMessage(plan, financialPlan));
+      setInlineMessage(productImportCompletionMessage(importResponse.data.counts));
     } catch (error) {
       setInlineMessage(productImportErrorMessage(error));
     } finally {
@@ -4964,7 +4891,7 @@ function formulaCellId(productId: string, key: string) {
               { key: 'name', sortable: true, title: 'SKU 名称', width: 220 },
               { key: 'owner', sortable: true, title: '负责人', width: 180 },
               { key: 'componentsSummary', sortable: true, title: '组成', width: 220 },
-              { key: 'externalCodes', sortable: true, title: '外部编码', width: 220 },
+              { key: 'externalCodes', sortable: true, title: '组合编码', width: 220 },
               { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
               {
                 key: 'action',
@@ -5052,7 +4979,7 @@ function formulaCellId(productId: string, key: string) {
           <Field label="SKU 名称">{String(selectedInlineSku?.name ?? '')}</Field>
           <Field label="负责人">{String(selectedInlineSku?.owner ?? defaultSkuOwner)}</Field>
           <Field label="组成">{String(selectedInlineSku?.componentsSummary ?? '')}</Field>
-          <Field label="外部编码">{String(selectedInlineSku?.externalCodes ?? '')}</Field>
+          <Field label="组合编码">{String(selectedInlineSku?.externalCodes ?? '')}</Field>
           <Field label="销售状态">
             <StatusBadge status={salesUnitDisplayStatus(selectedInlineSku)} size="sm" />
           </Field>
@@ -5599,7 +5526,7 @@ function formulaCellId(productId: string, key: string) {
             onChange={(components) => setInlineSkuForm((form) => ({ ...form, components }))}
           />
           <label className="product-detail__write-field">
-            <span>外部编码</span>
+            <span>组合编码</span>
             <input className="ds-input" value={inlineSkuForm.externalCodes} onChange={(event) => setInlineSkuForm((form) => ({ ...form, externalCodes: event.target.value }))} />
           </label>
           <label className="product-detail__write-field">
@@ -6316,7 +6243,7 @@ function SalesUnitDrawerContent({
           <div className="product-detail__panel-title">
             <div className="ds-heading-with-help">
               <h2>编辑商品资料</h2>
-              <InfoTooltip content="商品 SKU 是渠道销售和编码匹配的入口，可在这里维护名称、组成和外部编码。" label="编辑商品资料说明" />
+              <InfoTooltip content="商品 SKU 是渠道销售和编码匹配的入口，可在这里维护名称、组成和组合编码。" label="编辑商品资料说明" />
             </div>
           </div>
           {canEdit ? (
@@ -6340,7 +6267,7 @@ function SalesUnitDrawerContent({
             <input className="ds-input" value={form.componentsSummary} onChange={(event) => updateField('componentsSummary', event.target.value)} />
           </label>
           <label className="product-detail__write-field">
-            <span>外部编码</span>
+            <span>组合编码</span>
             <input className="ds-input" value={form.externalCodes} onChange={(event) => updateField('externalCodes', event.target.value)} />
           </label>
           <label className="product-detail__write-field">

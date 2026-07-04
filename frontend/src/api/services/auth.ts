@@ -38,3 +38,9 @@ export async function switchAuthenticatedUser(userId: string): Promise<ApiRespon
   setApiAuthToken(response.data.token);
   return response;
 }
+
+export async function exitAuthenticatedUserSwitch(): Promise<ApiResponse<AuthSessionDto>> {
+  const response = await apiPost<AuthSessionDto>('/auth/exit-switch', {});
+  setApiAuthToken(response.data.token);
+  return response;
+}

@@ -1699,6 +1699,36 @@ button:disabled {
   transition: grid-template-columns var(--motion-duration-base) var(--motion-easing-standard);
 }
 
+.ds-impersonation-banner {
+  position: fixed;
+  top: var(--space-3);
+  left: 50%;
+  z-index: calc(var(--z-dialog) + 1);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: min(720px, calc(100vw - var(--space-6)));
+  transform: translateX(-50%);
+  border: 1px solid var(--color-status-warning-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-status-warning-bg);
+  box-shadow: var(--shadow-md);
+  color: var(--color-status-warning-fg);
+  padding: var(--space-2) var(--space-3);
+}
+
+.ds-impersonation-banner > div {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ds-impersonation-banner strong,
+.ds-impersonation-banner span {
+  overflow-wrap: anywhere;
+}
+
 .ds-app-shell--collapsed {
   --sidebar-width: 64px;
 }
@@ -2325,7 +2355,6 @@ button:disabled {
   gap: var(--space-3);
   max-width: 100%;
   min-width: 0;
-  margin-bottom: var(--space-4);
 }
 
 .ds-page-header__crumbs {

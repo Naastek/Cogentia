@@ -385,4 +385,149 @@ describe('SQLite staging persistence', () => {
     expect(count.c).toBe(2);
     db.close();
   });
+
+  it('syncs product catalog edits by stable option id instead of same-kind duplicate names', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-option-id-sync-'));
+    dirs.push(dir);
+    const db = openStagingDatabase(join(dir, 'staging.sqlite'));
+    runMigrations(db);
+    seedStagingDatabase(db);
+    const repos = createSqliteRepositories(db);
+
+    const firstBrand = repos.productCatalog.createOption('brands', { name: '同名品牌', code: 'DUPA', owner: 'U-PM-01 / 蔡燕', status: '启用' }, '测试员');
+    const secondBrand = repos.productCatalog.createOption('brands', { name: '同名品牌', code: 'DUPB', owner: 'U-PM-01 / 蔡燕', status: '启用' }, '测试员');
+    const firstProduct = repos.products.createProduct(
+      {
+        productCode: 'OPTION-ID-A-001',
+        productName: '稳定关联产品 A',
+        brandName: '同名品牌',
+        category: '稳定品类',
+        productCodeSegment: '稳定片段',
+        specification: '标准规格',
+        catalogOptionIds: { brands: firstBrand.id }
+      },
+      '测试员'
+    );
+    const secondProduct = repos.products.createProduct(
+      {
+        productCode: 'OPTION-ID-B-001',
+        productName: '稳定关联产品 B',
+        brandName: '同名品牌',
+        category: '稳定品类',
+        productCodeSegment: '稳定片段',
+        specification: '标准规格',
+        catalogOptionIds: { brands: secondBrand.id }
+      },
+      '测试员'
+    );
+
+    const savedSecondProduct = repos.products.updateProduct(secondProduct.productId, { productName: '稳定关联产品 B 更新', brandName: '同名品牌' }, '测试员');
+    expect(savedSecondProduct).toMatchObject({
+      brandName: '同名品牌',
+      catalogOptionIds: expect.objectContaining({ brands: secondBrand.id })
+    });
+
+    repos.productCatalog.updateOption('brands', firstBrand.id, { name: '同名品牌已改名', code: 'DUPA', owner: 'U-PM-01 / 蔡燕', status: '启用' }, '测试员');
+
+    expect(repos.products.findProduct(firstProduct.productId)?.product).toMatchObject({
+      brandName: '同名品牌已改名',
+      catalogOptionIds: expect.objectContaining({ brands: firstBrand.id })
+    });
+    expect(repos.products.findProduct(secondProduct.productId)?.product).toMatchObject({
+      brandName: '同名品牌',
+      catalogOptionIds: expect.objectContaining({ brands: secondBrand.id })
+    });
+    db.close();
+  });
+
+  it('syncs legacy products by the catalog option snapshot from before a rename', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-legacy-catalog-sync-'));
+    dirs.push(dir);
+    const db = openStagingDatabase(join(dir, 'staging.sqlite'));
+    runMigrations(db);
+    seedStagingDatabase(db);
+    const repos = createSqliteRepositories(db);
+
+    const category = repos.productCatalog.createOption('categories', { name: '旧名称品类', code: 'OLD-CAT', owner: 'U-PM-01 / 蔡燕', status: '启用' }, '测试员');
+    db.database
+      .prepare('INSERT INTO products (product_id, product_code, product_name, status, data_json) VALUES (?, ?, ?, ?, ?)')
+      .run(
+        'P-LEGACY-CATEGORY-SYNC',
+        'LEGACY-CATEGORY-SYNC-001',
+        '旧目录引用产品',
+        '启用',
+        JSON.stringify({
+          productId: 'P-LEGACY-CATEGORY-SYNC',
+          productCode: 'LEGACY-CATEGORY-SYNC-001',
+          productName: '旧目录引用产品',
+          brandName: '旧品牌',
+          category: '旧名称品类',
+          productCodeSegment: '旧片段',
+          specification: '标准规格',
+          lifecycleStage: '准备上市',
+          status: '启用'
+        })
+      );
+
+    repos.productCatalog.updateOption('categories', category.id, { name: '新名称品类', code: 'NEW-CAT', owner: 'U-PM-01 / 蔡燕', status: '启用' }, '测试员');
+
+    expect(repos.products.findProduct('P-LEGACY-CATEGORY-SYNC')?.product).toMatchObject({
+      category: '新名称品类',
+      catalogOptionIds: expect.objectContaining({ categories: category.id })
+    });
+    db.close();
+  });
+
+  it('backfills missing product catalog option ids idempotently and skips ambiguous duplicate names', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-option-id-backfill-'));
+    dirs.push(dir);
+    const db = openStagingDatabase(join(dir, 'staging.sqlite'));
+    runMigrations(db);
+    seedStagingDatabase(db);
+    const repos = createSqliteRepositories(db) as ReturnType<typeof createSqliteRepositories> & {
+      productCatalog: ReturnType<typeof createSqliteRepositories>['productCatalog'] & {
+        backfillProductCatalogOptionIds: (operator: string) => { updated: number; skipped: number; warnings: string[] };
+      };
+    };
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    try {
+      const uniqueBrand = repos.productCatalog.createOption('brands', { name: '唯一旧品牌', code: 'UNIQUELEGACY', owner: 'U-PM-01 / 蔡燕', status: '启用' }, '测试员');
+      repos.productCatalog.createOption('categories', { name: '重名旧品类', code: 'DUPCAT1', owner: 'U-PM-01 / 蔡燕', status: '启用' }, '测试员');
+      repos.productCatalog.createOption('categories', { name: '重名旧品类', code: 'DUPCAT2', owner: 'U-PM-01 / 蔡燕', status: '启用' }, '测试员');
+      db.database
+        .prepare('INSERT INTO products (product_id, product_code, product_name, status, data_json) VALUES (?, ?, ?, ?, ?)')
+        .run(
+          'P-LEGACY-OPTION-01',
+          'LEGACY-OPTION-001',
+          '旧数据产品',
+          '启用',
+          JSON.stringify({
+            productId: 'P-LEGACY-OPTION-01',
+            productCode: 'LEGACY-OPTION-001',
+            productName: '旧数据产品',
+            brandName: '唯一旧品牌',
+            category: '重名旧品类',
+            productCodeSegment: '旧片段',
+            specification: '标准规格',
+            lifecycleStage: '准备上市',
+            status: '启用'
+          })
+        );
+
+      const first = repos.productCatalog.backfillProductCatalogOptionIds('测试员');
+      const second = repos.productCatalog.backfillProductCatalogOptionIds('测试员');
+      const product = repos.products.findProduct('P-LEGACY-OPTION-01')?.product as unknown as Record<string, unknown>;
+
+      expect(first).toMatchObject({ updated: 1, skipped: 1 });
+      expect(first.warnings[0]).toContain('重名旧品类');
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('重名旧品类'));
+      expect(second).toMatchObject({ updated: 0, skipped: 1 });
+      expect(product.catalogOptionIds).toEqual({ brands: uniqueBrand.id });
+      expect(product.category).toBe('重名旧品类');
+    } finally {
+      warnSpy.mockRestore();
+      db.close();
+    }
+  });
 });

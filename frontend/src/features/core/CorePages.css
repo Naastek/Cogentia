@@ -2,7 +2,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  gap: var(--space-6);
+  gap: var(--space-4);
 }
 
 .core-page > * {
@@ -23,6 +23,26 @@
   border-radius: var(--radius-md);
   background: var(--color-surface-card);
   padding: var(--space-5);
+}
+
+.core-page__panel:has(.ds-data-table) {
+  gap: var(--space-3);
+  grid-template-rows: auto minmax(0, auto);
+  min-height: 0;
+  padding: var(--space-4);
+}
+
+.core-page__panel:has(.ds-data-table) .ds-data-table,
+.core-page__panel:has(.ds-data-table) .ds-table-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+.core-page__panel:has(.ds-data-table) .ds-table-wrap {
+  max-height: var(--ds-table-max-height, calc(100dvh - var(--core-page-table-offset, 240px)));
+  min-height: 0;
+  overflow: auto;
 }
 
 .core-page__section-header {
@@ -380,9 +400,13 @@
 
 .core-page__component-row {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) 96px auto;
+  grid-template-columns: minmax(0, 1fr) minmax(120px, max-content) max-content;
   gap: var(--space-3);
   align-items: end;
+}
+
+.core-page__component-action {
+  justify-self: end;
 }
 
 .core-page__component-row .ds-button {

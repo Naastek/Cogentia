@@ -2,34 +2,14 @@ import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import request from 'supertest';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
 describe('sales import, month close, and commission trial workflows', () => {
-  const envRestores: Array<() => void> = [];
-
-  afterEach(() => {
-    for (const restore of envRestores.splice(0)) {
-      restore();
-    }
-  });
-
-  function enableFutureWritesForTest() {
-    const previous = process.env.ENABLE_FUTURE_WRITE_APIS;
-    process.env.ENABLE_FUTURE_WRITE_APIS = 'true';
-    envRestores.push(() => {
-      if (previous === undefined) {
-        delete process.env.ENABLE_FUTURE_WRITE_APIS;
-      } else {
-        process.env.ENABLE_FUTURE_WRITE_APIS = previous;
-      }
-    });
-  }
-
-  function appForTest() {
+  function appForTest(options: { futureWriteApisEnabled?: boolean } = {}) {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-trial-')), 'staging.sqlite');
-    const app = createApp({ dbPath });
+    const app = createApp({ dbPath, futureWriteApisEnabled: options.futureWriteApisEnabled });
     seedDefaultTestUsers(app.locals.stagingDatabase);
     return app;
   }
@@ -41,8 +21,7 @@ describe('sales import, month close, and commission trial workflows', () => {
   }
 
   it('previews and posts sales import, locks month, and snapshots commission trial', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest({ futureWriteApisEnabled: true });
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
@@ -106,8 +85,7 @@ describe('sales import, month close, and commission trial workflows', () => {
   });
 
   it('rejects invalid numeric values in trial workflow writes', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest({ futureWriteApisEnabled: true });
     const token = await adminToken(app);
 
     await request(app)
@@ -175,8 +153,7 @@ describe('sales import, month close, and commission trial workflows', () => {
   });
 
   it('rolls back month-close lock state when lock audit logging fails', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest({ futureWriteApisEnabled: true });
     const token = await adminToken(app);
     const database = app.locals.stagingDatabase.database;
     await request(app).post('/api/month-close').set('Authorization', `Bearer ${token}`).send({ settlementMonth: '2026-06' }).expect(201);
@@ -207,8 +184,7 @@ describe('sales import, month close, and commission trial workflows', () => {
   });
 
   it('rolls back performance attribution when audit logging fails', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest({ futureWriteApisEnabled: true });
     const token = await adminToken(app);
     const database = app.locals.stagingDatabase.database;
     database.exec(`
@@ -260,8 +236,7 @@ describe('sales import, month close, and commission trial workflows', () => {
   });
 
   it('rolls back commission snapshots when snapshot audit logging fails', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest({ futureWriteApisEnabled: true });
     const token = await adminToken(app);
     const database = app.locals.stagingDatabase.database;
     database.exec(`

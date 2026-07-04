@@ -5,6 +5,8 @@ import type { StagingDatabase } from '../connection.js';
 import type { AuthenticatedUser, PlatformShopRecord, ProductCatalogKind, ProductCatalogOption, ProductListRecord, RepositoryBundle, UserWithPassword } from '../types.js';
 
 type JsonRow = { data_json: string };
+type ProductCatalogOptionIds = Partial<Record<ProductCatalogKind, string>>;
+type ProductRecordWithCatalogOptionIds = ProductRecord & { catalogOptionIds?: ProductCatalogOptionIds };
 type UserAuthRow = {
   id: string;
   email: string;
@@ -260,6 +262,21 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       label: owner.label,
       status: owner.status
     }));
+  }
+
+  function withTransaction<T>(operation: () => T): T {
+    if (db.database.isTransaction) {
+      return operation();
+    }
+    db.database.exec('BEGIN');
+    try {
+      const result = operation();
+      db.database.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.database.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   function ownerLabelByRole(roleLabel: string, requestedOwner: unknown, fallback = '') {
@@ -618,21 +635,158 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return 'specification';
   }
 
+  const productCatalogKindList = ['brands', 'categories', 'productCodeSegments', 'specifications', 'lifecycleStages'] as const satisfies readonly ProductCatalogKind[];
+
+  function catalogOptionIdsFrom(value: unknown): ProductCatalogOptionIds {
+    const record = plainRecord(value);
+    if (!record) {
+      return {};
+    }
+    const ids: ProductCatalogOptionIds = {};
+    for (const kind of productCatalogKindList) {
+      const id = text(record[kind]);
+      if (id) {
+        ids[kind] = id;
+      }
+    }
+    return ids;
+  }
+
+  function productCatalogOptionById(kind: ProductCatalogKind, optionId: string) {
+    return parseJson<ProductCatalogOption>(
+      db.database.prepare('SELECT data_json FROM product_catalog_options WHERE id = ? AND kind = ?').get(optionId, kind) as JsonRow | undefined
+    );
+  }
+
+  function catalogOptionsByName(kind: ProductCatalogKind, name: string) {
+    return listJson<ProductCatalogOption>(
+      db.database.prepare('SELECT data_json FROM product_catalog_options WHERE kind = ? AND name = ? ORDER BY id LIMIT 2').all(kind, name) as JsonRow[]
+    );
+  }
+
+  function catalogOptionsByCode(kind: ProductCatalogKind, code: string) {
+    return listJson<ProductCatalogOption>(
+      db.database.prepare('SELECT data_json FROM product_catalog_options WHERE kind = ? AND upper(code) = ? ORDER BY id LIMIT 2').all(kind, code.toUpperCase()) as JsonRow[]
+    );
+  }
+
+  function uniqueCatalogOptionByValue(kind: ProductCatalogKind, value: unknown) {
+    const normalized = text(value);
+    if (!normalized) {
+      return { option: undefined, ambiguous: false };
+    }
+    const codeMatches = catalogOptionsByCode(kind, normalized);
+    if (codeMatches.length === 1) {
+      return { option: codeMatches[0], ambiguous: false };
+    }
+    if (codeMatches.length > 1) {
+      return { option: undefined, ambiguous: true };
+    }
+    const nameMatches = catalogOptionsByName(kind, normalized);
+    if (nameMatches.length === 1) {
+      return { option: nameMatches[0], ambiguous: false };
+    }
+    return { option: undefined, ambiguous: nameMatches.length > 1 };
+  }
+
+  function catalogOptionMatchesValue(option: ProductCatalogOption | undefined, value: unknown) {
+    if (!option) {
+      return false;
+    }
+    const normalized = text(value);
+    if (!normalized) {
+      return false;
+    }
+    return option.name === normalized || Boolean(option.code && option.code.toUpperCase() === normalized.toUpperCase());
+  }
+
+  function productCatalogOptionIdsForInput(input: Record<string, unknown>, previous?: ProductRecordWithCatalogOptionIds) {
+    const ids: ProductCatalogOptionIds = previous ? { ...catalogOptionIdsFrom(previous.catalogOptionIds) } : {};
+    const explicitIds = catalogOptionIdsFrom(input.catalogOptionIds);
+    for (const kind of productCatalogKindList) {
+      const explicitId = explicitIds[kind];
+      const field = productCatalogField(kind);
+      if (explicitId) {
+        if (productCatalogOptionById(kind, explicitId)) {
+          ids[kind] = explicitId;
+        }
+        continue;
+      }
+      if (!previous || hasInputField(input, field)) {
+        if (hasInputField(input, field) && catalogOptionMatchesValue(productCatalogOptionById(kind, ids[kind] ?? ''), input[field])) {
+          continue;
+        }
+        const resolved = uniqueCatalogOptionByValue(kind, input[field]);
+        if (resolved.option) {
+          ids[kind] = resolved.option.id;
+        } else if (hasInputField(input, field)) {
+          delete ids[kind];
+        }
+      }
+    }
+    return ids;
+  }
+
+  function assignCatalogOptionIds(product: ProductRecord, input: Record<string, unknown>, previous?: ProductRecordWithCatalogOptionIds): ProductRecordWithCatalogOptionIds {
+    const catalogOptionIds = productCatalogOptionIdsForInput(input, previous);
+    const nextProduct = { ...product } as ProductRecordWithCatalogOptionIds;
+    if (Object.keys(catalogOptionIds).length === 0) {
+      delete nextProduct.catalogOptionIds;
+      return nextProduct;
+    }
+    return {
+      ...nextProduct,
+      catalogOptionIds
+    };
+  }
+
+  function writeProductData(product: ProductRecordWithCatalogOptionIds) {
+    db.database
+      .prepare(
+        `UPDATE products
+         SET product_code = ?, product_name = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE product_id = ?`
+      )
+      .run(product.productCode, product.productName, product.status, json(product), product.productId);
+  }
+
+  function legacyCatalogReferenceMatches(kind: ProductCatalogKind, product: ProductRecordWithCatalogOptionIds, previous: ProductCatalogOption) {
+    const currentValue = text(product[productCatalogField(kind)]);
+    if (!currentValue) {
+      return false;
+    }
+    if (previous.code && currentValue.toUpperCase() === previous.code.toUpperCase()) {
+      return catalogOptionsByCode(kind, previous.code).filter((option) => option.id !== previous.id).length === 0;
+    }
+    if (currentValue === previous.name) {
+      return catalogOptionsByName(kind, previous.name).filter((option) => option.id !== previous.id).length === 0;
+    }
+    return false;
+  }
+
   function syncProductsForCatalogOptionUpdate(kind: ProductCatalogKind, previous: ProductCatalogOption, next: ProductCatalogOption) {
     const field = productCatalogField(kind);
-    const products = listJson<ProductRecord>(db.database.prepare('SELECT data_json FROM products ORDER BY product_code').all() as JsonRow[]);
+    const products = listJson<ProductRecordWithCatalogOptionIds>(db.database.prepare('SELECT data_json FROM products ORDER BY product_code').all() as JsonRow[]);
     let updatedCount = 0;
 
     for (const product of products) {
-      const currentValue = text(product[field]);
-      if (currentValue !== previous.name && currentValue.toUpperCase() !== previous.code.toUpperCase()) {
+      const catalogOptionIds = catalogOptionIdsFrom(product.catalogOptionIds);
+      const explicitId = catalogOptionIds[kind];
+      if (explicitId && explicitId !== previous.id) {
+        continue;
+      }
+      if (!explicitId && !legacyCatalogReferenceMatches(kind, product, previous)) {
         continue;
       }
 
       const nextProduct = {
         ...product,
-        [field]: next.name
-      };
+        [field]: next.name,
+        catalogOptionIds: {
+          ...catalogOptionIds,
+          [kind]: next.id
+        }
+      } as ProductRecordWithCatalogOptionIds;
       if (kind === 'lifecycleStages') {
         db.database
           .prepare(
@@ -644,17 +798,56 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         updatedCount += 1;
         continue;
       }
-      db.database
-        .prepare(
-          `UPDATE products
-           SET product_code = ?, product_name = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
-           WHERE product_id = ?`
-        )
-        .run(nextProduct.productCode, nextProduct.productName, nextProduct.status, json(nextProduct), nextProduct.productId);
+      writeProductData(nextProduct);
       updatedCount += 1;
     }
 
     return updatedCount;
+  }
+
+  function backfillProductCatalogOptionIds(operator: string) {
+    const products = listJson<ProductRecordWithCatalogOptionIds>(db.database.prepare('SELECT data_json FROM products ORDER BY product_code').all() as JsonRow[]);
+    const warnings: string[] = [];
+    let updated = 0;
+    let skipped = 0;
+
+    for (const product of products) {
+      const nextIds = { ...catalogOptionIdsFrom(product.catalogOptionIds) };
+      let changed = false;
+      for (const kind of productCatalogKindList) {
+        if (nextIds[kind]) {
+          continue;
+        }
+        const field = productCatalogField(kind);
+        const value = text(product[field]);
+        if (!value) {
+          continue;
+        }
+        const resolved = uniqueCatalogOptionByValue(kind, value);
+        if (resolved.ambiguous) {
+          skipped += 1;
+          warnings.push(`产品 ${product.productCode} 的 ${kind} 值「${value}」匹配到同 kind 重名目录项，跳过稳定 optionId 回填。`);
+          continue;
+        }
+        if (resolved.option) {
+          nextIds[kind] = resolved.option.id;
+          changed = true;
+        }
+      }
+      if (!changed) {
+        continue;
+      }
+      writeProductData({ ...product, catalogOptionIds: nextIds });
+      updated += 1;
+    }
+
+    for (const warning of warnings) {
+      console.warn(warning);
+    }
+    if (updated > 0) {
+      audit(db, operator, '回填产品目录项稳定 ID', '产品目录', { updated, skipped });
+    }
+    return { updated, skipped, warnings };
   }
 
   function relationKey(productId: string, relatedProductId: string) {
@@ -1530,7 +1723,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         }
         const hasProductOwner = Object.prototype.hasOwnProperty.call(input, 'productOwner');
         const productOwner = hasProductOwner && text(input.productOwner) === '' ? '' : ownerLabelByRole('产品经理', input.productOwner, operator);
-        const product = {
+        const product = assignCatalogOptionIds({
           productId,
           productCode,
           productName,
@@ -1546,7 +1739,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           isSellable: true,
           isStockManaged: true,
           isCostRequired: true
-        } as ProductRecord;
+        } as ProductRecord, input);
         db.database
           .prepare(
             `INSERT INTO products (product_id, product_code, product_name, status, data_json, updated_at)
@@ -1576,7 +1769,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         const hasProductOwner = Object.prototype.hasOwnProperty.call(input, 'productOwner');
         const productOwner =
           hasProductOwner && text(input.productOwner) === '' ? '' : ownerLabelByRole('产品经理', input.productOwner, product.productOwner);
-        const nextProduct = {
+        const nextProduct = assignCatalogOptionIds({
           ...product,
           productCode: product.productCode,
           productName: nextProfile.productName,
@@ -1589,14 +1782,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           unit: text(input.unit, product.unit),
           productNote: text(input.productNote, product.productNote ?? ''),
           status: text(input.status, product.status)
-        };
-        db.database
-          .prepare(
-            `UPDATE products
-             SET product_code = ?, product_name = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
-             WHERE product_id = ?`
-          )
-          .run(nextProduct.productCode, nextProduct.productName, nextProduct.status, json(nextProduct), productId);
+        }, input, product as ProductRecordWithCatalogOptionIds);
+        writeProductData(nextProduct);
         audit(db, operator, '编辑产品', `产品 ${productId}`, { before: product, after: nextProduct });
         return nextProduct;
       },
@@ -1813,8 +2000,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           createdAt: nowIso(),
           snapshot
         } as VersionRecord;
-        db.database.exec('BEGIN');
-        try {
+        withTransaction(() => {
           db.database
             .prepare(
               `INSERT INTO product_cost_versions (id, product_id, version_no, status, effective_from, effective_to, data_json)
@@ -1822,11 +2008,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
             )
             .run(version.id, product.productId, version.versionNo, version.status, version.effectiveFrom, version.effectiveTo, json(version));
           audit(db, operator, '新增成本版本', `产品 ${productId}`, { versionId: version.id });
-          db.database.exec('COMMIT');
-        } catch (error) {
-          db.database.exec('ROLLBACK');
-          throw error;
-        }
+        });
         return version;
       },
       addPriceVersion(productId: string, input: Record<string, unknown>, operator: string) {
@@ -1888,8 +2070,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           createdAt: nowIso(),
           snapshot
         } as VersionRecord;
-        db.database.exec('BEGIN');
-        try {
+        withTransaction(() => {
           db.database
             .prepare(
               `INSERT INTO product_price_versions (id, product_id, version_no, status, effective_from, effective_to, data_json)
@@ -1897,11 +2078,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
             )
             .run(version.id, product.productId, version.versionNo, version.status, version.effectiveFrom, version.effectiveTo, json(version));
           audit(db, operator, '新增价格版本', `产品 ${productId}`, { versionId: version.id });
-          db.database.exec('COMMIT');
-        } catch (error) {
-          db.database.exec('ROLLBACK');
-          throw error;
-        }
+        });
         return version;
       },
       createSalesUnit(input: Record<string, unknown>, operator: string) {
@@ -2105,8 +2282,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
             owner: ownerLabelByRole('产品经理', input.owner, existingByCode.owner ?? operator),
             status: text(input.status, existingByCode.status)
           };
-          db.database.exec('BEGIN');
-          try {
+          withTransaction(() => {
             db.database
               .prepare(
                 `UPDATE product_catalog_options
@@ -2116,11 +2292,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
               .run(nextOption.name, nextOption.code, nextOption.status, json(nextOption), existingByCode.id, kind);
             const syncedProducts = syncProductsForCatalogOptionUpdate(kind, existingByCode, nextOption);
             audit(db, operator, '更新产品目录项', `${kind} ${existingByCode.id}`, { before: existingByCode, after: nextOption, syncedProducts });
-            db.database.exec('COMMIT');
-          } catch (error) {
-            db.database.exec('ROLLBACK');
-            throw error;
-          }
+          });
           return nextOption;
         }
 
@@ -2155,8 +2327,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           owner: ownerLabelByRole('产品经理', input.owner, option.owner ?? operator),
           status: text(input.status, option.status)
         };
-        db.database.exec('BEGIN');
-        try {
+        withTransaction(() => {
           db.database
             .prepare(
               `UPDATE product_catalog_options
@@ -2166,11 +2337,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
             .run(nextOption.name, nextOption.code, nextOption.status, json(nextOption), optionId, kind);
           const syncedProducts = syncProductsForCatalogOptionUpdate(kind, option, nextOption);
           audit(db, operator, '编辑产品目录项', `${kind} ${optionId}`, { before: option, after: nextOption, syncedProducts });
-          db.database.exec('COMMIT');
-        } catch (error) {
-          db.database.exec('ROLLBACK');
-          throw error;
-        }
+        });
         return nextOption;
       },
       deleteOption(kind: ProductCatalogKind, optionId: string, operator: string) {
@@ -2183,6 +2350,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         db.database.prepare('DELETE FROM product_catalog_options WHERE id = ? AND kind = ?').run(optionId, kind);
         audit(db, operator, '删除产品目录项', `${kind} ${option.name}`, { option });
         return option;
+      },
+      backfillProductCatalogOptionIds(operator: string) {
+        return backfillProductCatalogOptionIds(operator);
       }
     },
     inventory: {

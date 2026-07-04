@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Can } from '@lib/permission/Can';
 import { maskSensitiveValue } from '@lib/permission/mask';
 import { setRuntimePermissions, usePermission } from '@lib/permission/usePermission';
+import { setRuntimeUser } from '@lib/permission/roles';
 import { useMonthCloseLock } from '@lib/month-close/useMonthCloseLock';
 
 const originalFetch = globalThis.fetch;
@@ -53,6 +54,8 @@ function Probe({ month }: { month: string }) {
 describe('permission and month-close helpers', () => {
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    setRuntimeUser(undefined);
+    setRuntimePermissions([]);
   });
 
   it('masks sensitive values by category', () => {
@@ -76,6 +79,35 @@ describe('permission and month-close helpers', () => {
     expect(screen.getByText('visible')).toBeInTheDocument();
     expect(screen.getByText('blocked')).toBeInTheDocument();
     expect(screen.getByText('exportable')).toBeInTheDocument();
+  });
+
+  it('keeps switched-account simulation read-only while preserving read permissions', () => {
+    setRuntimeUser({
+      id: 'U-PM-01',
+      roleId: 'product_manager',
+      name: '蔡燕',
+      label: '产品经理',
+      permissions: ['product.view', 'product.create', 'product.edit', 'cost.edit', 'price.edit'],
+      impersonation: { active: true, readOnly: true, actorId: 'U-ADMIN-01', actorName: '王钧宇' },
+      source: 'real'
+    });
+
+    expect(screen.queryByText('unused')).not.toBeInTheDocument();
+    render(
+      <>
+        <Can permission="product.view">readable</Can>
+        <Can permission="product.edit" fallback="write-blocked">
+          writable
+        </Can>
+        <Can anyOf={['cost.edit', 'price.edit']} fallback="financial-blocked">
+          financial-writable
+        </Can>
+      </>
+    );
+
+    expect(screen.getByText('readable')).toBeInTheDocument();
+    expect(screen.getByText('write-blocked')).toBeInTheDocument();
+    expect(screen.getByText('financial-blocked')).toBeInTheDocument();
   });
 
   it('reflects the backend lock state for a locked settlement month', async () => {

@@ -74,6 +74,7 @@ export interface ProductCatalogRepository {
   createOption: (kind: ProductCatalogKind, input: Record<string, unknown>, operator: string) => ProductCatalogOption;
   updateOption: (kind: ProductCatalogKind, optionId: string, input: Record<string, unknown>, operator: string) => ProductCatalogOption | undefined;
   deleteOption: (kind: ProductCatalogKind, optionId: string, operator: string) => ProductCatalogOption | undefined;
+  backfillProductCatalogOptionIds: (operator: string) => { updated: number; skipped: number; warnings: string[] };
 }
 
 export interface ChannelQuoteRepository {

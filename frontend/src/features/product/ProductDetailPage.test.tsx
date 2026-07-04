@@ -180,6 +180,77 @@ function installProductFetch(options: { catalogResponses?: Array<Response | Prom
       state.products = [created, ...state.products];
       return jsonResponse({ data: created }, 201);
     }
+    if (url.endsWith('/products/import-workbook') && method === 'POST') {
+      const body = init?.body
+        ? (JSON.parse(String(init.body)) as {
+            productPlan?: {
+              productsToCreate?: Array<{ input?: Partial<typeof product>; source?: { sheet?: string; row?: number; field?: string } }>;
+              productsToUpdate?: Array<{ productId?: string; input?: Partial<typeof product> }>;
+              catalogOptionsToCreate?: unknown[];
+              catalogOptionsToUpdate?: unknown[];
+              skippedRows?: number;
+            };
+            financialPlan?: { costVersionsToCreate?: unknown[]; priceVersionsToCreate?: unknown[]; skippedRows?: number };
+          })
+        : {};
+      if (body.productPlan?.productsToCreate?.some((row) => row.input?.productCode === 'DUPLICATE-CODE-01')) {
+        return jsonResponse(
+          {
+            error: {
+              code: 'PRODUCT_IMPORT_VALIDATION_FAILED',
+              message: '产品资料 第 2 行 产品编码：产品编码已存在，请更换后再导入。',
+              details: [{ sheet: '产品资料', row: 2, field: '产品编码', reason: '产品编码已存在，请更换后再导入。' }]
+            }
+          },
+          400
+        );
+      }
+      if (body.productPlan?.productsToCreate?.some((row) => row.input?.productCode === 'SERVER-LIMIT-001')) {
+        return jsonResponse(
+          {
+            error: {
+              code: 'PRODUCT_IMPORT_TOO_LARGE',
+              message: '单次产品导入最多支持 1000 行。'
+            }
+          },
+          400
+        );
+      }
+      const createdRows = body.productPlan?.productsToCreate ?? [];
+      const createdProducts = createdRows.map((row, index) => ({
+        ...product,
+        ...row.input,
+        productId: `P-MANUAL-${String(index + 1).padStart(3, '0')}`,
+        productCode: String(row.input?.productCode ?? ''),
+        productName: String(row.input?.productName ?? ''),
+        brandName: String(row.input?.brandName ?? ''),
+        category: String(row.input?.category ?? ''),
+        productCodeSegment: String(row.input?.productCodeSegment ?? ''),
+        specification: String(row.input?.specification ?? ''),
+        productOwner: String(row.input?.productOwner ?? ''),
+        lifecycleStage: String(row.input?.lifecycleStage ?? '准备上市'),
+        productNote: String(row.input?.productNote ?? ''),
+        status: '启用'
+      }));
+      state.products = [...createdProducts, ...state.products];
+      return jsonResponse(
+        {
+          data: {
+            counts: {
+              catalogOptionsCreated: body.productPlan?.catalogOptionsToCreate?.length ?? 0,
+              catalogOptionsUpdated: body.productPlan?.catalogOptionsToUpdate?.length ?? 0,
+              productsCreated: createdRows.length,
+              productsUpdated: body.productPlan?.productsToUpdate?.length ?? 0,
+              costVersionsCreated: body.financialPlan?.costVersionsToCreate?.length ?? 0,
+              priceVersionsCreated: body.financialPlan?.priceVersionsToCreate?.length ?? 0,
+              skippedProductRows: body.productPlan?.skippedRows ?? 0,
+              skippedFinancialRows: body.financialPlan?.skippedRows ?? 0
+            }
+          }
+        },
+        201
+      );
+    }
     const costVersionMatch = url.match(/\/products\/([^/]+)\/cost-versions$/);
     if (costVersionMatch) {
       const productId = decodeURIComponent(costVersionMatch[1] ?? '');
@@ -262,15 +333,22 @@ describe('ProductListPage price display modes', () => {
   });
 
   it('keeps product list scrolling on the page rather than clipping the table body', () => {
-    expect(cssRule('.product-detail--product-list')).toContain('min-height: 0');
+    const pageRule = cssRule('.product-detail--product-list');
+
+    expect(pageRule).toContain('display: flex');
+    expect(pageRule).toContain('flex-direction: column');
+    expect(pageRule).toContain('gap: var(--space-4)');
+    expect(pageRule).toContain('min-height: calc(100dvh - var(--product-list-viewport-offset, 40px))');
     expect(cssRule('.product-detail__panel--product-list .ds-data-table')).not.toContain('overflow: hidden');
     expect(cssRule('.product-detail__panel--product-list .ds-table-shell')).not.toContain('overflow: hidden');
-    expect(cssRule('.product-detail__panel--product-list .ds-table-wrap')).toContain('max-height: var(--ds-table-max-height, min(62vh, 640px))');
+    expect(cssRule('.product-detail__panel--product-list .ds-table-wrap')).toContain(
+      'max-height: var(--ds-table-max-height, calc(100dvh - var(--product-list-table-offset, 240px)))'
+    );
   });
 
   it('keeps sales unit composition rows in separate product quantity and action columns', () => {
     const componentRowRule = cssRule('.product-detail__component-row');
-    const quantityStepperRule = cssRule('.product-detail__quantity-stepper');
+    const quantityStepperRule = cssRule('.ds-quantity-stepper', 'src/features/product/SalesUnitFormControls.css');
     const actionRule = cssRule('.product-detail__component-action');
 
     expect(componentRowRule).toContain('grid-template-columns: minmax(0, 1fr) minmax(120px, max-content) max-content');
@@ -469,14 +547,181 @@ describe('ProductListPage price display modes', () => {
       expect(state.requests).toContainEqual(
         expect.objectContaining({
           method: 'POST',
-          url: 'http://127.0.0.1:8787/api/products',
-          body: expect.objectContaining({ productCode: 'NEW-CODE-01', productName: '同表导入新品' })
+          url: 'http://127.0.0.1:8787/api/products/import-workbook',
+          body: expect.objectContaining({
+            productPlan: expect.objectContaining({
+              productsToCreate: [expect.objectContaining({ input: expect.objectContaining({ productCode: 'NEW-CODE-01', productName: '同表导入新品' }) })]
+            }),
+            financialPlan: expect.objectContaining({
+              costVersionsToCreate: [expect.objectContaining({ productCode: 'NEW-CODE-01' })],
+              priceVersionsToCreate: [expect.objectContaining({ productCode: 'NEW-CODE-01' })]
+            })
+          })
         })
       )
     );
-    await waitFor(() => expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/products/P-MANUAL-001/cost-versions'))).toBe(true));
-    expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/products/P-MANUAL-001/price-versions'))).toBe(true);
+    expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/cost-versions'))).toBe(false);
+    expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/price-versions'))).toBe(false);
     expect(await screen.findByText(/新增成本版本 1 条，新增价格版本 1 条。/)).toBeInTheDocument();
+  });
+
+  it('allows more than 1000 parsed workbook rows when the effective import operations stay within the backend limit', async () => {
+    const state = installProductFetch();
+    readExcelFileMock.mockResolvedValueOnce([
+      {
+        sheet: '产品资料',
+        data: [
+          [...productExportHeaders],
+          ...Array.from({ length: 1000 }, (_, index) => [
+            '',
+            `跳过空编码产品 ${index + 1}`,
+            '测试品牌',
+            'TB',
+            '测试品类',
+            'TC',
+            '测试产品',
+            'PRICE',
+            '标准规格',
+            'STD',
+            'U-PM-01 / 蔡燕',
+            '已上市',
+            ''
+          ]),
+          ['LIMIT-OK-001', '有效导入新品', '测试品牌', 'TB', '测试品类', 'TC', '测试产品', 'PRICE', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
+        ]
+      }
+    ]);
+    render(<ProductListPage />);
+
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
+      target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+
+    await waitFor(() =>
+      expect(state.requests).toContainEqual(
+        expect.objectContaining({
+          method: 'POST',
+          url: 'http://127.0.0.1:8787/api/products/import-workbook',
+          body: expect.objectContaining({
+            productPlan: expect.objectContaining({
+              productsToCreate: [expect.objectContaining({ input: expect.objectContaining({ productCode: 'LIMIT-OK-001' }) })],
+              skippedRows: 1000
+            })
+          })
+        })
+      )
+    );
+    expect(await screen.findByText(/新增 1 条，更新 0 条/)).toBeInTheDocument();
+  });
+
+  it('uses the backend limit copy when product update and financial import operations are above 1000', async () => {
+    const state = installProductFetch();
+    readExcelFileMock.mockResolvedValueOnce([
+      {
+        sheet: '产品资料',
+        data: [
+          [...productExportHeaders],
+          [product.productCode, '有效更新产品', '测试品牌', 'TB', '测试品类', 'TC', '测试产品', 'PRICE', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
+        ]
+      },
+      {
+        sheet: '成本体系',
+        data: [
+          [...productCostExportHeaders],
+          ...Array.from({ length: 500 }, (_, index) => [
+            product.productCode,
+            product.productName,
+            '2026-07-01',
+            35.3 + index / 100,
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            `批量成本 ${index + 1}`
+          ])
+        ]
+      },
+      {
+        sheet: '价格体系',
+        data: [
+          [...productPriceExportHeaders],
+          ...Array.from({ length: 500 }, (_, index) => [
+            product.productCode,
+            product.productName,
+            '2026-07-01',
+            42.3,
+            200 + index / 100,
+            0.88,
+            '',
+            '',
+            '',
+            35.3,
+            200,
+            '',
+            150,
+            '',
+            '',
+            `批量价格 ${index + 1}`
+          ])
+        ]
+      }
+    ]);
+    render(<ProductListPage />);
+
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
+      target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+
+    expect(await screen.findByText('导入失败：单次产品导入最多支持 1000 行。')).toBeInTheDocument();
+    expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/products/import-workbook'))).toBe(false);
+  });
+
+  it('shows the backend too-large copy when the workbook import API returns PRODUCT_IMPORT_TOO_LARGE', async () => {
+    installProductFetch();
+    readExcelFileMock.mockResolvedValueOnce([
+      {
+        sheet: '产品资料',
+        data: [
+          [...productExportHeaders],
+          [
+            'SERVER-LIMIT-001',
+            '服务端限制新品',
+            '测试品牌',
+            'TB',
+            '测试品类',
+            'TC',
+            '测试产品',
+            'PRICE',
+            '标准规格',
+            'STD',
+            'U-PM-01 / 蔡燕',
+            '已上市',
+            ''
+          ]
+        ]
+      }
+    ]);
+    render(<ProductListPage />);
+
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
+      target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+
+    expect(await screen.findByText('导入失败：单次产品导入最多支持 1000 行。')).toBeInTheDocument();
   });
 
   it('shows product code errors from workbook imports', async () => {
@@ -498,7 +743,7 @@ describe('ProductListPage price display modes', () => {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
 
-    expect(await screen.findByText('导入失败：后端提示：产品编码已存在，请更换后再保存。')).toBeInTheDocument();
+    expect(await screen.findByText('导入失败：产品资料 第 2 行 产品编码：产品编码已存在，请更换后再导入。')).toBeInTheDocument();
   });
 
   it('does not warn about unsaved changes in the create product drawer until the user edits it', async () => {

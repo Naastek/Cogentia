@@ -10,12 +10,8 @@ describe('sales operations center backend phase 1', () => {
   type TestApp = ReturnType<typeof createApp>;
   const apps: TestApp[] = [];
   const dirs: string[] = [];
-  const envRestores: Array<() => void> = [];
 
   afterEach(() => {
-    for (const restore of envRestores.splice(0)) {
-      restore();
-    }
     for (const app of apps.splice(0)) {
       app.locals.stagingDatabase?.close();
     }
@@ -24,25 +20,13 @@ describe('sales operations center backend phase 1', () => {
     }
   });
 
-  function appForTest(prefix = 'rbos-sales-ops-') {
+  function appForTest(prefix = 'rbos-sales-ops-', options: { futureWriteApisEnabled?: boolean } = {}) {
     const dir = mkdtempSync(join(tmpdir(), prefix));
     dirs.push(dir);
-    const app = createApp({ dbPath: join(dir, 'staging.sqlite') });
+    const app = createApp({ dbPath: join(dir, 'staging.sqlite'), futureWriteApisEnabled: options.futureWriteApisEnabled });
     seedDefaultTestUsers(app.locals.stagingDatabase);
     apps.push(app);
     return app;
-  }
-
-  function enableFutureWritesForTest() {
-    const previous = process.env.ENABLE_FUTURE_WRITE_APIS;
-    process.env.ENABLE_FUTURE_WRITE_APIS = 'true';
-    envRestores.push(() => {
-      if (previous === undefined) {
-        delete process.env.ENABLE_FUTURE_WRITE_APIS;
-      } else {
-        process.env.ENABLE_FUTURE_WRITE_APIS = previous;
-      }
-    });
   }
 
   async function adminToken(app: TestApp) {
@@ -394,8 +378,7 @@ describe('sales operations center backend phase 1', () => {
   });
 
   it('rejects non-canonical settlement months on monthly write APIs', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest('rbos-sales-ops-', { futureWriteApisEnabled: true });
     const token = await adminToken(app);
 
     await request(app)
@@ -635,8 +618,7 @@ describe('sales operations center backend phase 1', () => {
   });
 
   it('returns quote cost and profit fields only to users with quote field permission', async () => {
-    enableFutureWritesForTest();
-    const app = appForTest();
+    const app = appForTest('rbos-sales-ops-', { futureWriteApisEnabled: true });
     const admin = await adminToken(app);
     const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesQuote123!');
     const fixture = await createProductFixture(app, admin);

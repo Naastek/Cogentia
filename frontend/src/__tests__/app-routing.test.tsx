@@ -266,7 +266,7 @@ describe('app routing', () => {
 
     const detail = await screen.findByRole('dialog', { name: '商品详情' });
     expect(within(detail).getByText('后端商品')).toBeInTheDocument();
-    expect(within(detail).getByText('SKU：SU-BACKEND-01')).toBeInTheDocument();
+    expect(within(detail).getByText('商品编码：SU-BACKEND-01')).toBeInTheDocument();
   });
 
   it('closes goods detail drawers when navigating from a deep link back to the list route', async () => {
@@ -511,6 +511,22 @@ describe('app routing', () => {
           ]
         });
       }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [],
+            categories: [],
+            productCodeSegments: [],
+            specifications: [],
+            lifecycleStages: [],
+            owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }],
+            salesUnitOwners: [
+              { id: 'U-ECM-01', name: '陈君权', role: '电商经理', label: 'U-ECM-01 / 陈君权', status: '启用' },
+              { id: 'U-SCM-01', name: '刘晓阳', role: '供应链经理', label: 'U-SCM-01 / 刘晓阳', status: '启用' }
+            ]
+          }
+        });
+      }
       if (url.endsWith('/sales-units') && method === 'POST') {
         return jsonResponse({
           data: {
@@ -549,10 +565,26 @@ describe('app routing', () => {
     expect(within(createDialog).getByLabelText('销售状态')).toHaveValue('暂停销售');
     expect(within(createDialog).queryByLabelText('渠道发布状态')).not.toBeInTheDocument();
     expect(within(createDialog).queryByLabelText('资料状态')).not.toBeInTheDocument();
-    fireEvent.change(within(createDialog).getByLabelText('SKU'), { target: { value: 'SU-TAB-01' } });
     fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '组合装商品' } });
+    expect(
+      Array.from(createDialog.querySelectorAll('.core-page__write-grid > .core-page__write-field > span'))
+        .map((label) => label.textContent)
+        .slice(0, 2)
+    ).toEqual(['商品名称', '商品编码']);
+    expect(within(createDialog).getByLabelText('商品编码')).toBeInTheDocument();
+    expect(within(createDialog).getByRole('combobox', { name: '负责人' })).toHaveTextContent('U-ECM-01 / 陈君权');
+    expect(within(createDialog).getByRole('combobox', { name: '负责人' })).toHaveTextContent('U-SCM-01 / 刘晓阳');
+    expect(within(createDialog).getByRole('combobox', { name: '负责人' })).not.toHaveTextContent('U-PM-01 / 蔡燕');
+    fireEvent.change(within(createDialog).getByLabelText('商品编码'), { target: { value: 'SU-TAB-01' } });
+    fireEvent.change(within(createDialog).getByRole('combobox', { name: '负责人' }), { target: { value: 'U-ECM-01' } });
     addCompositionRow(createDialog, 'P-COMBO-01', '2');
-    fireEvent.change(within(createDialog).getByLabelText('平台编码'), { target: { value: 'DY-COMBO-01/TM-COMBO-01' } });
+    const componentRow = createDialog.querySelector('.core-page__component-row');
+    expect(componentRow?.querySelector('.ds-quantity-stepper')).toBeInTheDocument();
+    expect(within(componentRow as HTMLElement).getByRole('spinbutton', { name: '件数' })).toHaveValue(2);
+    expect(within(componentRow as HTMLElement).getByRole('button', { name: '减少件数' })).toBeInTheDocument();
+    expect(within(componentRow as HTMLElement).getByRole('button', { name: '增加件数' })).toBeInTheDocument();
+    expect(within(componentRow as HTMLElement).getByRole('button', { name: '移除' })).toHaveClass('core-page__component-action');
+    fireEvent.change(within(createDialog).getByLabelText('组合编码'), { target: { value: 'DY-COMBO-01/TM-COMBO-01' } });
     fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
 
     await waitFor(() =>
@@ -566,6 +598,7 @@ describe('app routing', () => {
             productCode: 'P-COMBO-01',
             listingStatus: '暂停销售',
             status: '停用',
+            owner: 'U-ECM-01',
             components: [{ productId: 'P-COMBO-01', quantity: 2 }]
           })
         })
@@ -577,13 +610,14 @@ describe('app routing', () => {
     const detailDialog = screen.getByRole('dialog');
     expect(within(detailDialog).getByRole('tab', { name: '概览' })).toHaveAttribute('aria-selected', 'true');
     expect(within(detailDialog).getByRole('tab', { name: '组成结构' })).toBeInTheDocument();
-    expect(within(detailDialog).getByRole('tab', { name: '平台/仓库编码' })).toBeInTheDocument();
+    expect(within(detailDialog).getByRole('tab', { name: '组合/仓库编码' })).toBeInTheDocument();
     expect(within(detailDialog).getByRole('tab', { name: '包装条码' })).toBeInTheDocument();
     expect(within(detailDialog).getByRole('tab', { name: '渠道发布' })).toBeInTheDocument();
     expect(within(detailDialog).getByRole('tab', { name: '变更记录' })).toBeInTheDocument();
     expect(within(detailDialog).queryByText(/报价状态/)).not.toBeInTheDocument();
 
-    fireEvent.click(within(detailDialog).getByRole('tab', { name: '平台/仓库编码' }));
+    fireEvent.click(within(detailDialog).getByRole('tab', { name: '组合/仓库编码' }));
+    expect(within(detailDialog).getByText('组合编码')).toBeInTheDocument();
     expect(within(detailDialog).getByText('仓库编码')).toBeInTheDocument();
     expect(within(detailDialog).getByText('DY-COMBO-01/TM-COMBO-01')).toBeInTheDocument();
 
@@ -645,7 +679,7 @@ describe('app routing', () => {
     await screen.findByRole('heading', { level: 1, name: '商品列表' });
     fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
     const createDialog = screen.getByRole('dialog');
-    fireEvent.change(within(createDialog).getByLabelText('SKU'), { target: { value: 'SU-NORMALIZED-01' } });
+    fireEvent.change(within(createDialog).getByLabelText('商品编码'), { target: { value: 'SU-NORMALIZED-01' } });
     fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '规范化关联商品' } });
     addCompositionRow(createDialog, '  p-combo-01  ');
     fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
@@ -704,7 +738,7 @@ describe('app routing', () => {
     await screen.findByRole('heading', { level: 1, name: '商品列表' });
     fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
     const createDialog = screen.getByRole('dialog');
-    fireEvent.change(within(createDialog).getByLabelText('SKU'), { target: { value: 'SU-UNKNOWN-01' } });
+    fireEvent.change(within(createDialog).getByLabelText('商品编码'), { target: { value: 'SU-UNKNOWN-01' } });
     fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '未知关联商品' } });
     addCompositionRow(createDialog, ' missing-code-01 ');
     fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
@@ -767,7 +801,7 @@ describe('app routing', () => {
     expect(await screen.findByText('SU-ORPHAN-ROW')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
     const createDialog = screen.getByRole('dialog');
-    fireEvent.change(within(createDialog).getByLabelText('SKU'), { target: { value: 'SU-ORPHAN-COPY' } });
+    fireEvent.change(within(createDialog).getByLabelText('商品编码'), { target: { value: 'SU-ORPHAN-COPY' } });
     fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '复用孤儿编码商品' } });
     addCompositionRow(createDialog, ' orphan-code-01 ');
     fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
@@ -876,7 +910,7 @@ describe('app routing', () => {
               productName: '',
               componentsSummary: '',
               externalCodes: 'DY-LEGACY',
-              owner: 'U-ECM-01 / 陈君权',
+              owner: '存量手填负责人',
               listingStatus: '已上架',
               status: '停用'
             }
@@ -885,6 +919,22 @@ describe('app routing', () => {
       }
       if (url.endsWith('/products') && method === 'GET') {
         return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [],
+            categories: [],
+            productCodeSegments: [],
+            specifications: [],
+            lifecycleStages: [],
+            owners: [],
+            salesUnitOwners: [
+              { id: 'U-ECM-01', name: '陈君权', role: '电商经理', label: 'U-ECM-01 / 陈君权', status: '启用' },
+              { id: 'U-SCM-01', name: '刘晓阳', role: '供应链经理', label: 'U-SCM-01 / 刘晓阳', status: '启用' }
+            ]
+          }
+        });
       }
       if (url.endsWith('/sales-units/SU-LEGACY-DISABLED') && method === 'PATCH') {
         return jsonResponse({
@@ -898,7 +948,7 @@ describe('app routing', () => {
             productName: '',
             componentsSummary: '',
             externalCodes: 'DY-LEGACY',
-            owner: 'U-ECM-01 / 陈君权',
+            owner: '存量手填负责人',
             listingStatus: '已上架',
             status: '停用'
           }
@@ -916,13 +966,20 @@ describe('app routing', () => {
 
     fireEvent.click(within(row).getByRole('button', { name: '编辑商品' }));
     const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
+    expect(
+      Array.from(editDialog.querySelectorAll('.core-page__write-grid > .core-page__write-field > span'))
+        .map((label) => label.textContent)
+        .slice(0, 2)
+    ).toEqual(['商品名称', '商品编码']);
     expect(within(editDialog).getByLabelText('销售状态')).toHaveValue('暂停销售');
+    expect(within(editDialog).getByRole('combobox', { name: '负责人' })).toHaveTextContent('存量手填负责人');
+    expect(within(editDialog).getByRole('combobox', { name: '负责人' })).toHaveTextContent('U-ECM-01 / 陈君权');
     fireEvent.change(within(editDialog).getByLabelText('商品名称'), { target: { value: '存量停用商品已改名' } });
     fireEvent.click(within(editDialog).getByRole('button', { name: '保存商品' }));
 
     await waitFor(() => expect(requests.some((request) => request.method === 'PATCH')).toBe(true));
     const patchRequest = requests.find((request) => request.method === 'PATCH');
-    expect(patchRequest?.body).toEqual(expect.objectContaining({ name: '存量停用商品已改名' }));
+    expect(patchRequest?.body).toEqual(expect.objectContaining({ name: '存量停用商品已改名', owner: '存量手填负责人' }));
     expect(patchRequest?.body).not.toHaveProperty('listingStatus');
     expect(patchRequest?.body).not.toHaveProperty('status');
   });
@@ -1852,6 +1909,68 @@ describe('app routing', () => {
         method: 'POST',
         url: 'http://127.0.0.1:8787/api/auth/switch-user',
         body: { userId: 'U-PM-01' }
+      })
+    );
+  });
+
+  it('shows switched-account simulation as read-only and exits back to the actor session', async () => {
+    window.history.pushState({}, '', '/account/me');
+    setApiAuthToken('simulation-token');
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-PM-01',
+            loginAccount: 'caiyan',
+            name: '蔡燕',
+            roleId: 'product_manager',
+            roleLabel: '产品经理',
+            permissions: ['dashboard.view', 'product.view', 'product.create', 'product.edit', 'cost.edit', 'price.edit'],
+            passwordSet: true,
+            passwordResetRequired: false,
+            canSwitchAccount: true,
+            impersonation: { active: true, readOnly: true, actorId: 'U-ADMIN-01', actorName: '王钧宇' }
+          }
+        });
+      }
+      if (url.endsWith('/auth/exit-switch')) {
+        return jsonResponse({
+          data: {
+            token: 'actor-token',
+            user: {
+              id: 'U-ADMIN-01',
+              loginAccount: 'junyu',
+              name: '王钧宇',
+              roleId: 'system_admin',
+              roleLabel: '系统管理员',
+              permissions: ['dashboard.view', 'system.view', 'user.manage'],
+              passwordSet: true,
+              passwordResetRequired: false,
+              canSwitchAccount: true
+            }
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText('模拟观察(只读)')).toBeInTheDocument();
+    expect(screen.getByText('以 蔡燕 视角查看，所有写入操作已禁用。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '退出模拟' }));
+
+    await waitFor(() => expect(getStoredAuthToken()).toBe('actor-token'));
+    await waitFor(() => expect(screen.queryByText('模拟观察(只读)')).not.toBeInTheDocument());
+    expect(screen.getAllByText('王钧宇').length).toBeGreaterThan(0);
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        url: 'http://127.0.0.1:8787/api/auth/exit-switch'
       })
     );
   });
