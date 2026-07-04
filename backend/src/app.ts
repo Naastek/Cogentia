@@ -129,7 +129,12 @@ function signSessionToken(user: AuthenticatedUser, config: BackendConfig, actor?
 }
 
 function operatorName(response: Response) {
-  return response.locals.user?.name ?? '系统';
+  const user = response.locals.user as AuthenticatedUser | undefined;
+  const actor = response.locals.actorUser as AuthenticatedUser | undefined;
+  if (actor && user && actor.id !== user.id) {
+    return `${actor.name}（代 ${user.name}）`;
+  }
+  return user?.name ?? '系统';
 }
 
 function hasForbiddenUserPasswordWrite(input: unknown) {
@@ -208,6 +213,18 @@ function bodyNumberValue(value: unknown) {
   return undefined;
 }
 
+function isBlankBodyNumber(value: unknown) {
+  return value === undefined || value === null || (typeof value === 'string' && !value.trim());
+}
+
+function hasMalformedBodyNumbers(body: unknown, keys: string[]) {
+  if (!body || typeof body !== 'object') {
+    return false;
+  }
+  const record = body as Record<string, unknown>;
+  return keys.some((key) => key in record && !isBlankBodyNumber(record[key]) && bodyNumberValue(record[key]) === undefined);
+}
+
 function hasInvalidBodyNumberRange(body: unknown, keys: string[], options: { min?: number; max?: number; inclusiveMin?: boolean } = {}) {
   if (!body || typeof body !== 'object') {
     return false;
@@ -263,7 +280,11 @@ const priceVersionNumberKeys = [
   'supplyPrice',
   'channelGuidancePrice',
   'floorPrice',
-  'internalReferencePrice'
+  'internalReferencePrice',
+  'onlineMsrpProfitRate',
+  'onlineDealProfitRate',
+  'ownProfitRate',
+  'channelProfitRate'
 ];
 
 const quoteFieldKeys = [
@@ -480,6 +501,42 @@ function rejectLockedSettlementMonth(database: StagingDatabase | undefined, resp
     return true;
   }
   return false;
+}
+
+function dataJsonRecord(row: { data_json: string } | undefined) {
+  return row ? (JSON.parse(row.data_json) as Record<string, unknown>) : undefined;
+}
+
+function quoteMonthsAffectedByPlatformShopCascade(database: StagingDatabase | undefined, shopId: string) {
+  if (!database) {
+    return [];
+  }
+  const previous = dataJsonRecord(database.database.prepare('SELECT data_json FROM platform_shops WHERE id = ?').get(shopId) as { data_json: string } | undefined);
+  if (!previous) {
+    return [];
+  }
+  const months = new Set<string>();
+  for (const tableName of ['channel_quotes', 'quote_history'] as const) {
+    const rows = database.database.prepare(`SELECT data_json FROM ${tableName}`).all() as Array<{ data_json: string }>;
+    for (const jsonRow of rows) {
+      const row = dataJsonRecord(jsonRow);
+      if (!row) {
+        continue;
+      }
+      const previousShopCode = bodyText(previous, 'shopCode');
+      const rowShopCode = bodyText(row, 'shopCode');
+      const matchesByCode = Boolean(previousShopCode) && rowShopCode === previousShopCode;
+      const matchesByLegacyName = !row.shopCode && row.shop === previous.shop && row.channel === previous.channel;
+      if (!matchesByCode && !matchesByLegacyName) {
+        continue;
+      }
+      const settlementMonth = bodyText(row, 'settlementMonth') || bodyText(row, 'settlement_month');
+      if (isValidSettlementMonth(settlementMonth)) {
+        months.add(settlementMonth);
+      }
+    }
+  }
+  return Array.from(months);
 }
 
 function futureWriteApisEnabledAtStartup() {
@@ -699,6 +756,11 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', 'SKU 映射数必须是有效数字；空字段不会按 0 保存。');
       return;
     }
+    for (const settlementMonth of quoteMonthsAffectedByPlatformShopCascade(initialized.database, request.params.shopId)) {
+      if (rejectLockedSettlementMonth(initialized.database, response, settlementMonth)) {
+        return;
+      }
+    }
     const shop = repositories.platformShops.updateShop(request.params.shopId, request.body as Record<string, unknown>, operatorName(response));
     if (!shop) {
       sendError(response, 404, 'NOT_FOUND', '店铺不存在。');
@@ -774,6 +836,10 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 404, 'NOT_FOUND', '产品不存在，无法新增成本版本。');
       return;
     }
+    if (hasMalformedBodyNumbers(request.body, costVersionNumberKeys)) {
+      sendError(response, 400, 'INVALID_COST_VERSION_PAYLOAD', '成本数字必须是有效数字；空字段不会按 0 保存。');
+      return;
+    }
     if (!hasFiniteBodyNumber(request.body, costVersionNumberKeys)) {
       sendError(response, 400, 'INVALID_COST_VERSION_PAYLOAD', '请至少填写一个有效的成本数字；空字段不会按 0 保存。');
       return;
@@ -805,6 +871,10 @@ export function createApp(options: CreateAppOptions = {}) {
     const product = repositories.products.findProduct(request.params.productId);
     if (!product) {
       sendError(response, 404, 'NOT_FOUND', '产品不存在，无法新增价格版本。');
+      return;
+    }
+    if (hasMalformedBodyNumbers(request.body, priceVersionNumberKeys)) {
+      sendError(response, 400, 'INVALID_PRICE_VERSION_PAYLOAD', '价格数字必须是有效数字；空字段不会按 0 保存。');
       return;
     }
     if (!hasFiniteBodyNumber(request.body, priceVersionNumberKeys)) {
@@ -873,7 +943,11 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/inventory/snapshots/preview', requirePermission('inventory.manage'), (request, response) => {
-    sendData(response, repositories.inventory.previewSnapshots(request.body as Record<string, unknown>));
+    const preview = repositories.inventory.previewSnapshots(request.body as Record<string, unknown>);
+    const rows = Array.isArray(preview.rows)
+      ? sanitizeInventoryRows(preview.rows as Array<Record<string, unknown>>, hasApiPermission(response, 'product.field.view'))
+      : preview.rows;
+    sendData(response, { ...preview, rows });
   });
 
   app.post('/api/inventory/snapshots/confirm', requirePermission('inventory.manage'), (request, response) => {
@@ -900,6 +974,10 @@ export function createApp(options: CreateAppOptions = {}) {
     }
     const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'effectiveFrom');
     if (!settlementMonth) {
+      return;
+    }
+    if (hasMalformedBodyNumbers(request.body, [...quoteRequiredNumberKeys, 'commissionRate', 'fixedFee', 'commissionEstimate'])) {
+      sendError(response, 400, 'INVALID_QUOTE_PAYLOAD', '报价、底价和佣金字段必须是有效数字；空字段不会按 0 保存。');
       return;
     }
     if (!hasAllFiniteBodyNumbers(request.body, quoteRequiredNumberKeys)) {

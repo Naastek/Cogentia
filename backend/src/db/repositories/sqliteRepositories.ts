@@ -44,8 +44,18 @@ function optionalNumberValue(value: unknown) {
   return undefined;
 }
 
-function optionalNonNegativeNumberValue(value: unknown) {
+function isBlankNumberInput(value: unknown) {
+  return value === undefined || value === null || (typeof value === 'string' && !value.trim());
+}
+
+function optionalNonNegativeNumberValue(value: unknown, options: { rejectMalformed?: boolean } = {}) {
   const parsed = optionalNumberValue(value);
+  if (parsed === undefined) {
+    if (options.rejectMalformed && !isBlankNumberInput(value)) {
+      throw new Error('INVALID_NUMERIC_VALUE');
+    }
+    return undefined;
+  }
   if (parsed !== undefined && parsed < 0) {
     throw new Error('INVALID_NUMERIC_VALUE');
   }
@@ -93,7 +103,7 @@ function firstNumberValue(...values: Array<number | undefined>) {
 function latestVersionRow(db: StagingDatabase, table: 'product_cost_versions' | 'product_price_versions', productId: string) {
   return parseJson<VersionRecord>(
     db.database
-      .prepare(`SELECT data_json FROM ${table} WHERE product_id = ? ORDER BY effective_from DESC, version_no DESC LIMIT 1`)
+      .prepare(`SELECT data_json FROM ${table} WHERE product_id = ? ORDER BY effective_from DESC, CAST(SUBSTR(version_no, 2) AS INTEGER) DESC, version_no DESC LIMIT 1`)
       .get(productId) as JsonRow | undefined
   );
 }
@@ -486,7 +496,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           : db.database.prepare('UPDATE quote_history SET status = ?, data_json = ? WHERE id = ?');
       let changed = 0;
       rows.forEach((row) => {
-        const matchesByCode = String(row.shopCode ?? '') === previous.shopCode;
+        const previousShopCode = text(previous.shopCode);
+        const rowShopCode = text(row.shopCode);
+        const matchesByCode = Boolean(previousShopCode) && rowShopCode === previousShopCode;
         const matchesByLegacyName = !row.shopCode && row.shop === previous.shop && row.channel === previous.channel;
         if (!matchesByCode && !matchesByLegacyName) {
           return;
@@ -1491,14 +1503,14 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       listCostVersions(productId: string) {
         return listJson<VersionRecord>(
           db.database
-            .prepare('SELECT data_json FROM product_cost_versions WHERE product_id = ? ORDER BY effective_from DESC, version_no DESC')
+            .prepare('SELECT data_json FROM product_cost_versions WHERE product_id = ? ORDER BY effective_from DESC, CAST(SUBSTR(version_no, 2) AS INTEGER) DESC, version_no DESC')
             .all(productId) as JsonRow[]
         );
       },
       listPriceVersions(productId: string) {
         return listJson<VersionRecord>(
           db.database
-            .prepare('SELECT data_json FROM product_price_versions WHERE product_id = ? ORDER BY effective_from DESC, version_no DESC')
+            .prepare('SELECT data_json FROM product_price_versions WHERE product_id = ? ORDER BY effective_from DESC, CAST(SUBSTR(version_no, 2) AS INTEGER) DESC, version_no DESC')
             .all(productId) as JsonRow[]
         );
       },
@@ -1669,7 +1681,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         const count = (db.database.prepare('SELECT COUNT(*) AS count FROM product_cost_versions WHERE product_id = ?').get(productId) as { count: number }).count;
         const previous = latestVersionRow(db, 'product_cost_versions', productId);
         const snapshot: Record<string, unknown> = { ...(previous?.snapshot ?? {}) };
-        const inputNumber = (key: string) => optionalNonNegativeNumberValue(input[key]);
+        const inputNumber = (key: string) => optionalNonNegativeNumberValue(input[key], { rejectMalformed: true });
         const inputHasNumber = (key: string) => inputNumber(key) !== undefined;
         const minimumDetailKeys = ['innerMaterialCost', 'processingCost', 'innerPackagingCost', 'otherCost'] as const;
         const packagingDetailKeys = ['innerBoxCost', 'shippingBoxCost', 'otherPackagingCost'] as const;
@@ -1827,7 +1839,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         const count = (db.database.prepare('SELECT COUNT(*) AS count FROM product_price_versions WHERE product_id = ?').get(productId) as { count: number }).count;
         const previous = latestVersionRow(db, 'product_price_versions', productId);
         const snapshot: Record<string, unknown> = { ...(previous?.snapshot ?? {}) };
-        const inputNumber = (key: string) => optionalNonNegativeNumberValue(input[key]);
+        const inputNumber = (key: string) => optionalNonNegativeNumberValue(input[key], { rejectMalformed: true });
         const priceColumnFormulaKeys = ['expectedDealPrice', 'onlineMsrpProfitRate', 'onlineDealProfitRate', 'ownProfitRate', 'channelProfitRate'] as const;
         assignSnapshotNumber(snapshot, 'msrp', inputNumber('msrp'));
         assignSnapshotNumber(snapshot, 'expectedDealRate', inputNumber('expectedDealRate'));
@@ -2187,7 +2199,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         const rows = Array.isArray(input.rows) ? input.rows : [];
         return {
           cutoffDate,
-          rows: rows.map((row) => normalizeInventoryInputRow(row, cutoffDate, { requireProduct: false }))
+          rows: rows.map((row) => enrichedInventorySnapshot(normalizeInventoryInputRow(row, cutoffDate, { requireProduct: false })))
         };
       },
       confirmSnapshots(input: Record<string, unknown>, operator: string) {
@@ -2341,9 +2353,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           discountValue: text(input.discountValue, '无'),
           commissionMode: text(input.commissionMode, 'none'),
           commissionModeLabel: text(input.commissionModeLabel, '未配置佣金'),
-          commissionRate: optionalNonNegativeNumberValue(input.commissionRate) ?? 0,
-          fixedFee: optionalNonNegativeNumberValue(input.fixedFee) ?? 0,
-          commissionEstimate: optionalNonNegativeNumberValue(input.commissionEstimate) ?? 0,
+          commissionRate: optionalNonNegativeNumberValue(input.commissionRate, { rejectMalformed: true }) ?? 0,
+          fixedFee: optionalNonNegativeNumberValue(input.fixedFee, { rejectMalformed: true }) ?? 0,
+          commissionEstimate: optionalNonNegativeNumberValue(input.commissionEstimate, { rejectMalformed: true }) ?? 0,
           estimatedProductCost: round2(productCost),
           estimatedFulfillmentCost: round2(expressCost),
           estimatedProfit,

@@ -485,7 +485,9 @@ function applyIntegrityConstraints(db: StagingDatabase) {
 
 export function runMigrations(db: StagingDatabase) {
   if (process.env.ENABLE_LEGACY_DATA_REPAIR === 'true' && process.env.NODE_ENV === 'production') {
-    throw new Error('ENABLE_LEGACY_DATA_REPAIR cannot run in production.');
+    const message = 'ENABLE_LEGACY_DATA_REPAIR cannot run in production.';
+    console.warn(`[migrate] ${message}`);
+    throw new Error(message);
   }
   db.database.exec('BEGIN');
   try {

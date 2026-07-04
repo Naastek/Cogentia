@@ -583,6 +583,39 @@ describe('backend API foundation', () => {
     expect(corrected.body.data[0]).toMatchObject({ productId: first.productId, pieceQuantity: 200, boxQuantity: 13, remainingValue: 2500 });
   });
 
+  it('redacts inventory preview values for users without product field permission', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainPreviewMask123!');
+    const product = await createSimpleProduct(app, admin, 'INV-PREVIEW-MASK', '预览货值脱敏产品');
+
+    await request(app)
+      .post(`/api/products/${product.productId}/cost-versions`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ effectiveFrom: '2026-07-01', factoryCost: 12.5, changeReason: '预览货值测试成本' })
+      .expect(201);
+
+    const previewPayload = {
+      cutoffDate: '2026-07-03',
+      rows: [{ warehouseName: '滁州润佳', productName: product.productName, pieceQuantity: 8, boxQuantity: 1 }]
+    };
+
+    const visible = await request(app)
+      .post('/api/inventory/snapshots/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send(previewPayload)
+      .expect(200);
+    expect(visible.body.data.rows[0]).toMatchObject({ currentCost: 12.5, remainingValue: 100 });
+
+    const redacted = await request(app)
+      .post('/api/inventory/snapshots/preview')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send(previewPayload)
+      .expect(200);
+    expect(redacted.body.data.rows[0]).not.toHaveProperty('currentCost');
+    expect(redacted.body.data.rows[0]).not.toHaveProperty('remainingValue');
+  });
+
   it('keeps duplicate product-name inventory rows unmatched until explicitly mapped', async () => {
     const app = appForTest();
     const admin = await adminToken(app);
@@ -876,6 +909,41 @@ describe('backend API foundation', () => {
       .expect((response) => {
         expect(response.body.error.code).toBe('INVALID_PRICE_VERSION_PAYLOAD');
       });
+    await request(app)
+      .post(`/api/products/${productId}/cost-versions`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ effectiveFrom: '2026-06-01', estimatedBomCost: 'not-a-number', factoryCost: 42.5, changeReason: ' malformed cost ' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_COST_VERSION_PAYLOAD');
+      });
+    await request(app)
+      .post(`/api/products/${productId}/price-versions`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ effectiveFrom: '2026-06-01', standardPrice: 159, floorPrice: 'not-a-number', changeReason: ' malformed price ' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_PRICE_VERSION_PAYLOAD');
+      });
+    await request(app)
+      .post(`/api/products/${productId}/price-versions`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        effectiveFrom: '2026-06-01',
+        standardPrice: 159,
+        floorPrice: 99,
+        onlineMsrpProfitRate: 'not-a-number',
+        changeReason: 'malformed optional profit rate'
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_PRICE_VERSION_PAYLOAD');
+      });
+    const priceVersionsAfterMalformedOptional = await request(app)
+      .get(`/api/products/${productId}/price-versions`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(priceVersionsAfterMalformedOptional.body.data).toEqual([]);
 
     const costVersion = await request(app)
       .post(`/api/products/${productId}/cost-versions`)
@@ -1146,6 +1214,163 @@ describe('backend API foundation', () => {
     expect(shopsAfterUpdate.body.data.some((row: { shopCode: string }) => row.shopCode === 'SHOP-DOUYIN')).toBe(false);
     expect(shopsAfterUpdate.body.data.some((row: { shopCode: string }) => row.shopCode === 'SHOP-DY-FZGH')).toBe(true);
     expect(cascadedQuote).toEqual(expect.objectContaining({ shopCode: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店', channel: 'douyin_shop', channelLabel: '抖音店铺' }));
+  });
+
+  it('blocks platform shop cascades when affected quote settlement months are locked', async () => {
+    enableFutureWritesForTest();
+    const app = appForTest();
+    const token = await adminToken(app);
+    const fixture = await createProductFixture(app, token);
+    const shopFixture = {
+      id: 'SHOP-LOCKED',
+      shopCode: 'SHOP-LOCKED',
+      channel: 'douyin_shop',
+      platform: '抖音店铺',
+      shop: '锁账前店铺',
+      owner: 'U-ECM-01 / 陈君权',
+      skuMappings: 0,
+      frontStoreUrl: 'https://store.example.test/douyin/locked',
+      importTemplate: '抖音店铺订单模板',
+      salesReportScope: '抖音店铺销售报表',
+      settlementEntity: '抖音',
+      status: '启用'
+    };
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(shopFixture.id, shopFixture.channel, shopFixture.platform, shopFixture.shop, shopFixture.status, JSON.stringify(shopFixture));
+
+    const quote = await request(app)
+      .post('/api/channel-quotes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        channel: 'douyin_shop',
+        channelLabel: '抖音店铺',
+        shopCode: 'SHOP-LOCKED',
+        shop: '锁账前店铺',
+        salesUnitCode: fixture.salesUnitCode,
+        quotePrice: 128,
+        floorPrice: 99,
+        effectiveFrom: '2026-06-02',
+        ownerUser: '系统管理员'
+      })
+      .expect(201);
+    await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${token}`).send({}).expect(200);
+
+    await request(app)
+      .patch('/api/platform-shops/SHOP-LOCKED')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        shopCode: 'SHOP-LOCKED-NEW',
+        channel: 'douyin_shop',
+        platform: '抖音店铺',
+        shop: '锁账后店铺',
+        owner: 'U-ECM-01 / 陈君权',
+        status: '启用'
+      })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+      });
+
+    const shopsAfterBlockedUpdate = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${token}`).expect(200);
+    const quotesAfterBlockedUpdate = await request(app).get('/api/channel-quotes').set('Authorization', `Bearer ${token}`).expect(200);
+    const unchangedQuote = quotesAfterBlockedUpdate.body.data.find((row: { id: string }) => row.id === quote.body.data.id);
+
+    expect(shopsAfterBlockedUpdate.body.data.some((row: { shopCode: string }) => row.shopCode === 'SHOP-LOCKED-NEW')).toBe(false);
+    expect(shopsAfterBlockedUpdate.body.data.some((row: { shopCode: string }) => row.shopCode === 'SHOP-LOCKED')).toBe(true);
+    expect(unchangedQuote).toEqual(expect.objectContaining({ shopCode: 'SHOP-LOCKED', shop: '锁账前店铺', settlementMonth: '2026-06' }));
+  });
+
+  it('does not block legacy shop cascades for unrelated locked quotes without shop codes', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const database = app.locals.stagingDatabase.database;
+    const legacyShop = {
+      id: 'SHOP-LEGACY',
+      channel: 'legacy_channel',
+      platform: '历史渠道',
+      shop: '历史店铺',
+      owner: 'U-ECM-01 / 陈君权',
+      status: '启用'
+    };
+    database
+      .prepare(
+        `INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(legacyShop.id, legacyShop.channel, legacyShop.platform, legacyShop.shop, legacyShop.status, JSON.stringify(legacyShop));
+
+    database
+      .prepare(
+        `INSERT INTO channel_quotes (id, channel, channel_label, sales_unit_code, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        'QUOTE-LEGACY-LOCKED-OTHER',
+        'other_channel',
+        '其它渠道',
+        'SU-OTHER',
+        '已生效',
+        JSON.stringify({
+          id: 'QUOTE-LEGACY-LOCKED-OTHER',
+          channel: 'other_channel',
+          channelLabel: '其它渠道',
+          shop: '其它店铺',
+          salesUnitCode: 'SU-OTHER',
+          settlementMonth: '2026-06',
+          status: '已生效'
+        })
+      );
+    database
+      .prepare(
+        `INSERT INTO channel_quotes (id, channel, channel_label, sales_unit_code, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        'QUOTE-LEGACY-MATCH',
+        'legacy_channel',
+        '历史渠道',
+        'SU-LEGACY',
+        '已生效',
+        JSON.stringify({
+          id: 'QUOTE-LEGACY-MATCH',
+          channel: 'legacy_channel',
+          channelLabel: '历史渠道',
+          shop: '历史店铺',
+          salesUnitCode: 'SU-LEGACY',
+          settlementMonth: '2026-07',
+          status: '已生效'
+        })
+      );
+    database
+      .prepare(
+        `INSERT INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json)
+         VALUES ('SNAP-LEGACY-LOCKED', '2026-06', 1, 'month_close', '{}')`
+      )
+      .run();
+
+    await request(app)
+      .patch('/api/platform-shops/SHOP-LEGACY')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        channel: 'legacy_channel',
+        platform: '历史渠道',
+        shop: '历史店铺新名称',
+        owner: 'U-ECM-01 / 陈君权',
+        status: '启用'
+      })
+      .expect(200);
+
+    const quotes = await request(app).get('/api/channel-quotes').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(quotes.body.data.find((row: { id: string }) => row.id === 'QUOTE-LEGACY-MATCH')).toEqual(
+      expect.objectContaining({ shop: '历史店铺新名称', shopCode: 'SHOP-LEGACY', settlementMonth: '2026-07' })
+    );
+    expect(quotes.body.data.find((row: { id: string }) => row.id === 'QUOTE-LEGACY-LOCKED-OTHER')).toEqual(
+      expect.objectContaining({ shop: '其它店铺', settlementMonth: '2026-06' })
+    );
   });
 
   it('expires prior active quotes using the resolved platform shop channel', async () => {
@@ -1453,14 +1678,14 @@ describe('backend API foundation', () => {
       .set('Authorization', `Bearer ${admin}`)
       .send({ effectiveFrom: '2026-06-02', teamCost: -1, changeReason: '非法负数成本' })
       .expect(400);
-    // Profit-rate fields are validated deep in the repository; a negative value must
-    // surface as a clean 400 envelope, never a 500 that leaks the internal error code.
+    // Profit-rate fields are part of the price-version payload and should be
+    // rejected by the route-level validator before repository writes.
     const negativeRate = await request(app)
       .post(`/api/products/${fixture.productId}/price-versions`)
       .set('Authorization', `Bearer ${admin}`)
       .send({ effectiveFrom: '2026-06-02', floorPrice: 99, ownProfitRate: -5, changeReason: '非法负数利润率' })
       .expect(400);
-    expect(negativeRate.body.error.code).toBe('INVALID_NUMERIC_VALUE');
+    expect(negativeRate.body.error.code).toBe('INVALID_PRICE_VERSION_PAYLOAD');
     expect(negativeRate.body.error.message).not.toContain('INVALID_NUMERIC_VALUE');
     await request(app)
       .post('/api/channel-quotes')
@@ -1807,6 +2032,27 @@ describe('backend API foundation', () => {
       .expect((response) => {
         expect(response.body.error.code).toBe('INVALID_QUOTE_PAYLOAD');
       });
+    await request(app)
+      .post('/api/channel-quotes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        channel: 'direct',
+        channelLabel: '直营',
+        shop: '测试客户',
+        salesUnitCode: 'SU-BLANK-001',
+        quotePrice: 120,
+        floorPrice: 99,
+        commissionRate: 'not-a-number',
+        fixedFee: 'not-a-number',
+        commissionEstimate: 'not-a-number',
+        effectiveFrom: '2026-06-02'
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_QUOTE_PAYLOAD');
+      });
+    const quotesAfterMalformedCommission = await request(app).get('/api/channel-quotes').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(quotesAfterMalformedCommission.body.data).toEqual([]);
 
     const quote = await request(app)
       .post('/api/channel-quotes')

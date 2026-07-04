@@ -153,26 +153,26 @@ curl "http://127.0.0.1:${STAGING_HTTP_PORT:-8080}/health"
 
 ## SQLite 备份与恢复
 
-本地开发备份：
+本地文件模式（适合开发机 `backend/data/staging.sqlite`）：
 
 ```bash
-bash scripts/backup-sqlite.sh
+bash scripts/backup-sqlite.sh --local
 ```
 
-Docker volume 备份必须使用 SQLite 在线备份接口，不能只复制 `/data/staging.sqlite` 主文件，否则 WAL 中尚未 checkpoint 的写入可能丢失：
+Docker volume 模式（适合服务器 Compose 部署）会在 `backend` 容器内执行 SQLite 在线备份，优先用容器内 `sqlite3`，没有 `sqlite3` 时使用 Node 24 `node:sqlite` backup API，并把备份产物复制到宿主机 `backend/backups/`：
 
 ```bash
 ENV_FILE="$(scripts/resolve-deploy-env.sh)"
-scripts/compose.sh --env-file "$ENV_FILE" -f docker-compose.staging.yml exec backend \
-  sqlite3 /data/staging.sqlite ".backup '/data/staging-backup.sqlite'"
-scripts/compose.sh --env-file "$ENV_FILE" -f docker-compose.staging.yml cp backend:/data/staging-backup.sqlite ./staging-backup.sqlite
+COGENTIA_DEPLOY_ENV="$ENV_FILE" bash scripts/backup-sqlite.sh --docker
 ```
 
-恢复时先停止服务，再替换 SQLite 文件，最后重新启动：
+自动模式保持本地兼容：如果 `DB_PATH` 指向的本地 DB 文件存在，则走本地模式；否则尝试 Docker 模式。Docker volume 备份必须使用上述在线备份接口，不能只复制 `/data/staging.sqlite` 主文件，否则 WAL 中尚未 checkpoint 的写入可能丢失。
+
+恢复时必须先停止服务。脚本会在恢复前做停止校验：本地模式用 `lsof` 检查目标 DB/WAL/SHM 是否仍被进程打开；Docker 模式用 `docker compose ps` 确认 `backend` 没有运行。
 
 ```bash
 bash scripts/staging-down.sh
-# 替换 Docker volume 内的 /data/staging.sqlite
+COGENTIA_DEPLOY_ENV="$(scripts/resolve-deploy-env.sh)" bash scripts/restore-sqlite.sh --docker backend/backups/staging-YYYYMMDD-HHMMSS.sqlite
 bash scripts/staging-up.sh
 ```
 
@@ -181,18 +181,17 @@ bash scripts/staging-up.sh
 当本地 `backend/data/staging.sqlite` 被确认为可信源库时，预发库可整体替换。线上现有数据替换前仍需备份，仅用于事故回滚：
 
 ```bash
-DB_PATH=backend/data/staging.sqlite bash scripts/backup-sqlite.sh
+DB_PATH=backend/data/staging.sqlite bash scripts/backup-sqlite.sh --local
 ```
 
-服务器上先在线备份当前 volume 内数据库，再停止服务、删除旧 WAL/SHM 文件、替换 `/data/staging.sqlite`，最后重启：
+服务器上先在线备份当前 volume 内数据库，再停止服务、用 Docker restore 模式替换 `/data/staging.sqlite`，最后重启：
 
 ```bash
 ENV_FILE="$(scripts/resolve-deploy-env.sh)"
-scripts/compose.sh --env-file "$ENV_FILE" -f docker-compose.staging.yml exec backend \
-  sqlite3 /data/staging.sqlite ".backup '/data/pre-local-restore-YYYYMMDDHHMMSS.sqlite'"
-scripts/compose.sh --env-file "$ENV_FILE" -f docker-compose.staging.yml down
-# 在当前 COMPOSE_PROJECT_NAME 对应的 sqlite-data volume 内替换 /data/staging.sqlite，并删除 /data/staging.sqlite-wal、/data/staging.sqlite-shm
-scripts/compose.sh --env-file "$ENV_FILE" -f docker-compose.staging.yml up -d --build
+COGENTIA_DEPLOY_ENV="$ENV_FILE" bash scripts/backup-sqlite.sh --docker
+bash scripts/staging-down.sh
+COGENTIA_DEPLOY_ENV="$ENV_FILE" bash scripts/restore-sqlite.sh --docker /absolute/path/to/verified-local.sqlite
+bash scripts/staging-up.sh
 ```
 
 替换后必须验证 `PRAGMA integrity_check;` 为 `ok`，并对比本地和服务器关键表计数：`users`、`roles`、`platform_shops`、`products`、`product_catalog_options`、`product_cost_versions`、`product_price_versions`。

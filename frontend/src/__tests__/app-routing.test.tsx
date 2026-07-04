@@ -39,6 +39,10 @@ function jsonResponse(payload: unknown, status = 200) {
   });
 }
 
+function requestAuthHeader(init?: RequestInit) {
+  return init?.headers ? new Headers(init.headers).get('Authorization') ?? undefined : undefined;
+}
+
 function dispatchBeforeUnload() {
   const event = new Event('beforeunload', { cancelable: true });
   window.dispatchEvent(event);
@@ -1674,6 +1678,175 @@ describe('app routing', () => {
     expect((await screen.findAllByText('蔡燕')).length).toBeGreaterThan(0);
     expect(await screen.findByText('caiyan')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '登录Cogentia' })).not.toBeInTheDocument();
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        url: 'http://127.0.0.1:8787/api/auth/switch-user',
+        body: { userId: 'U-PM-01' }
+      })
+    );
+  });
+
+  it('clears the in-memory auth token when restoring /auth/me is rejected', async () => {
+    window.history.pushState({}, '', '/account/me');
+    setApiAuthToken('expired-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({ error: { code: 'UNAUTHORIZED', message: '登录已失效' } }, 401);
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '登录Cogentia' })).toBeInTheDocument();
+    expect(getStoredAuthToken()).toBeUndefined();
+  });
+
+  it('remounts product detail and refetches sensitive state after account switching', async () => {
+    window.history.pushState({}, '', '/products/P-SWITCH-01');
+    setApiAuthToken('admin-token');
+    const requests: Array<{ auth?: string; method: string; url: string; body?: unknown }> = [];
+    const productDetailRequests: Array<{ auth?: string; productName: string }> = [];
+    const productFor = (productName: string) => ({
+      productId: 'P-SWITCH-01',
+      productCode: 'TB-SWITCH-001',
+      productName,
+      brandName: '测试品牌',
+      productCodeSegment: '账户切换',
+      specification: '标准规格',
+      category: '测试品类',
+      unit: '箱',
+      lifecycleStage: '已上市',
+      productOwner: 'U-PM-01 / 蔡燕',
+      isSellable: true,
+      isStockManaged: true,
+      isCostRequired: true,
+      productNote: '',
+      status: '启用'
+    });
+
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const auth = requestAuthHeader(init);
+      requests.push({ auth, method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['dashboard.view', 'product.view', 'product.field.view', 'system.view', 'user.manage'],
+            passwordSet: true,
+            passwordResetRequired: false,
+            canSwitchAccount: true
+          }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'U-ADMIN-01',
+              loginAccount: 'junyu',
+              name: '王钧宇',
+              role: '系统管理员',
+              roleId: 'system_admin',
+              passwordSet: true,
+              passwordResetRequired: false,
+              status: '启用'
+            },
+            {
+              id: 'U-PM-01',
+              loginAccount: 'caiyan',
+              name: '蔡燕',
+              role: '产品经理',
+              roleId: 'product_manager',
+              passwordSet: true,
+              passwordResetRequired: false,
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/auth/switch-user')) {
+        return jsonResponse({
+          data: {
+            token: 'target-token',
+            user: {
+              id: 'U-PM-01',
+              loginAccount: 'caiyan',
+              name: '蔡燕',
+              roleId: 'product_manager',
+              roleLabel: '产品经理',
+              permissions: ['dashboard.view', 'product.view', 'product.field.view'],
+              passwordSet: true,
+              passwordResetRequired: false,
+              canSwitchAccount: true
+            }
+          }
+        });
+      }
+      if (url.endsWith('/products/P-SWITCH-01') && method === 'GET') {
+        const productName = auth === 'Bearer target-token' ? '蔡燕可见产品' : '管理员残留产品';
+        productDetailRequests.push({ auth, productName });
+        return jsonResponse({
+          data: {
+            product: productFor(productName),
+            costVersions: [],
+            priceVersions: [],
+            relatedSalesUnits: [],
+            productRelations: [],
+            inventoryByWarehouse: [],
+            salesTrend: [],
+            profitSteps: [],
+            auditLog: []
+          }
+        });
+      }
+      if (url.endsWith('/products/P-SWITCH-01/cost-versions') || url.endsWith('/products/P-SWITCH-01/price-versions')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.includes('/sales-units')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [],
+            categories: [],
+            productCodeSegments: [],
+            specifications: [],
+            lifecycleStages: [],
+            owners: [],
+            salesUnitOwners: []
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({ data: [productFor(auth === 'Bearer target-token' ? '蔡燕可见产品' : '管理员残留产品')] });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '管理员残留产品' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '快速切换账户' }));
+    const switchDialog = await screen.findByRole('dialog', { name: '切换账户' });
+    fireEvent.click(within(switchDialog).getByRole('button', { name: '切换到 蔡燕' }));
+
+    await waitFor(() => expect(getStoredAuthToken()).toBe('target-token'));
+    expect(screen.queryByRole('heading', { name: '管理员残留产品' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '蔡燕可见产品' })).toBeInTheDocument();
+    expect(productDetailRequests).toEqual([
+      { auth: 'Bearer admin-token', productName: '管理员残留产品' },
+      { auth: 'Bearer target-token', productName: '蔡燕可见产品' }
+    ]);
     expect(requests).toContainEqual(
       expect.objectContaining({
         method: 'POST',

@@ -145,6 +145,67 @@ describe('sales import, month close, and commission trial workflows', () => {
     app.locals.stagingDatabase.close();
   });
 
+  it('rejects correction writes when a locked month-close snapshot is hidden behind an unlocked batch', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const database = app.locals.stagingDatabase.database;
+    database
+      .prepare(
+        `INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
+         VALUES ('MC-2026-06', '2026-06', 0, '待锁账', '{}', '{}')`
+      )
+      .run();
+    database
+      .prepare(
+        `INSERT INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json)
+         VALUES ('SNAP-2026-06', '2026-06', 1, 'month_close', '{}')`
+      )
+      .run();
+
+    await request(app)
+      .post('/api/corrections')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ orderNo: 'SO-SNAPSHOT-LOCKED', partialRefundAmount: 12, reason: '快照锁账', settlementMonth: '2026-06' })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+      });
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('rolls back month-close lock state when lock audit logging fails', async () => {
+    enableFutureWritesForTest();
+    const app = appForTest();
+    const token = await adminToken(app);
+    const database = app.locals.stagingDatabase.database;
+    await request(app).post('/api/month-close').set('Authorization', `Bearer ${token}`).send({ settlementMonth: '2026-06' }).expect(201);
+    database.exec(`
+      CREATE TRIGGER fail_month_close_lock_audit
+      BEFORE INSERT ON audit_logs
+      WHEN NEW.action = '锁定月结'
+      BEGIN
+        SELECT RAISE(FAIL, 'forced lock audit failure');
+      END;
+    `);
+
+    await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${token}`).send({}).expect(500);
+
+    const batch = database.prepare('SELECT locked, status FROM month_close_batches WHERE settlement_month = ?').get('2026-06') as {
+      locked: number;
+      status: string;
+    };
+    const snapshotCount = database
+      .prepare("SELECT COUNT(*) AS count FROM month_close_snapshots WHERE settlement_month = ? AND snapshot_type = 'month_close'")
+      .get('2026-06') as { count: number };
+    const lockAuditCount = database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '锁定月结'").get() as { count: number };
+    expect(batch).toMatchObject({ locked: 0, status: '待锁账' });
+    expect(snapshotCount.count).toBe(0);
+    expect(lockAuditCount.count).toBe(0);
+
+    app.locals.stagingDatabase.close();
+  });
+
   it('rolls back performance attribution when audit logging fails', async () => {
     enableFutureWritesForTest();
     const app = appForTest();
@@ -166,6 +227,86 @@ describe('sales import, month close, and commission trial workflows', () => {
       .expect(500);
 
     const count = database.prepare('SELECT COUNT(*) AS count FROM performance_attributions').get() as { count: number };
+    expect(count.count).toBe(0);
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('rolls back correction rows when correction audit logging fails', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const database = app.locals.stagingDatabase.database;
+    database.exec(`
+      CREATE TRIGGER fail_correction_audit
+      BEFORE INSERT ON audit_logs
+      WHEN NEW.action = '新增退款校正'
+      BEGIN
+        SELECT RAISE(FAIL, 'forced correction audit failure');
+      END;
+    `);
+
+    await request(app)
+      .post('/api/corrections')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ orderNo: 'SO-CORRECTION-ROLLBACK', partialRefundAmount: 20, reason: '审计失败回滚', settlementMonth: '2026-06' })
+      .expect(500);
+
+    const count = database.prepare('SELECT COUNT(*) AS count FROM correction_rows WHERE order_no = ?').get('SO-CORRECTION-ROLLBACK') as {
+      count: number;
+    };
+    expect(count.count).toBe(0);
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('rolls back commission snapshots when snapshot audit logging fails', async () => {
+    enableFutureWritesForTest();
+    const app = appForTest();
+    const token = await adminToken(app);
+    const database = app.locals.stagingDatabase.database;
+    database.exec(`
+      CREATE TRIGGER fail_commission_snapshot_audit
+      BEFORE INSERT ON audit_logs
+      WHEN NEW.action = '生成提成快照'
+      BEGIN
+        SELECT RAISE(FAIL, 'forced commission snapshot audit failure');
+      END;
+    `);
+
+    await request(app)
+      .post('/api/commission/snapshot')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ settlementMonth: '2026-06', previewId: 'CPV-ROLLBACK' })
+      .expect(500);
+
+    const count = database
+      .prepare('SELECT COUNT(*) AS count FROM commission_settlement_snapshots WHERE settlement_month = ?')
+      .get('2026-06') as { count: number };
+    expect(count.count).toBe(0);
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('rolls back sales import preview batches when preview audit logging fails', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const database = app.locals.stagingDatabase.database;
+    database.exec(`
+      CREATE TRIGGER fail_sales_import_preview_audit
+      BEFORE INSERT ON audit_logs
+      WHEN NEW.action = '预览销售导入'
+      BEGIN
+        SELECT RAISE(FAIL, 'forced preview audit failure');
+      END;
+    `);
+
+    await request(app)
+      .post('/api/sales-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ csv: 'order_no,amount\nSO-PREVIEW-ROLLBACK,100' })
+      .expect(500);
+
+    const count = database.prepare('SELECT COUNT(*) AS count FROM sales_import_batches').get() as { count: number };
     expect(count.count).toBe(0);
 
     app.locals.stagingDatabase.close();

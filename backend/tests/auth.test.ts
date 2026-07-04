@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { hashPassword, verifyPassword } from '../src/auth/password.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
 describe('staging auth and RBAC', () => {
@@ -247,6 +248,48 @@ describe('staging auth and RBAC', () => {
     }
   });
 
+  it('attributes writes through a switched account to the real actor', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      await activateSeedUser(caseApp, 'caiyan', 'ProductSettledForAudit123!');
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+      const switched = await request(caseApp)
+        .post('/api/auth/switch-user')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ userId: 'U-PM-01' })
+        .expect(200);
+      const switchedToken = switched.body.data.token as string;
+
+      const product = await request(caseApp)
+        .post('/api/products')
+        .set('Authorization', `Bearer ${switchedToken}`)
+        .send({
+          productCode: 'SWITCH-AUDIT-001',
+          productName: '切换账号审计产品',
+          brandName: '切换账号审计品牌',
+          category: '切换账号审计品类',
+          productCodeSegment: '切换账号审计片段',
+          specification: '标准规格',
+          status: '启用'
+        })
+        .expect(201);
+      const productId = product.body.data.productId as string;
+
+      const costVersion = await request(caseApp)
+        .post(`/api/products/${productId}/cost-versions`)
+        .set('Authorization', `Bearer ${switchedToken}`)
+        .send({ effectiveFrom: '2026-07-03', estimatedBomCost: 12.5, changeReason: '切换账号审计成本' })
+        .expect(201);
+      expect(costVersion.body.data.createdBy).toBe('王钧宇（代 蔡燕）');
+
+      const auditLogs = await request(caseApp).get('/api/audit-logs').set('Authorization', `Bearer ${admin.token}`).expect(200);
+      const costAudit = auditLogs.body.data.find((row: { action: string; target: string }) => row.action === '新增成本版本' && row.target === `产品 ${productId}`);
+      expect(costAudit).toEqual(expect.objectContaining({ operator: '王钧宇（代 蔡燕）' }));
+    } finally {
+      cleanup();
+    }
+  });
+
   it('rejects account switching without manager authority or to an initial-password user', async () => {
     const { app: caseApp, cleanup } = freshApp();
     try {
@@ -267,6 +310,24 @@ describe('staging auth and RBAC', () => {
       expect(blockedInitialPassword.body.error.code).toBe('TARGET_PASSWORD_RESET_REQUIRED');
     } finally {
       cleanup();
+    }
+  });
+
+  it('fails closed for malformed password hashes and unsupported scrypt costs', () => {
+    expect(verifyPassword('Secret123!', hashPassword('Secret123!'))).toBe(true);
+
+    const malformedHashes = [
+      'scrypt$not-a-number$salt$key',
+      'scrypt$Infinity$salt$key',
+      'scrypt$8192$salt$key',
+      'scrypt$2097152$salt$key',
+      'scrypt$16384$salt',
+      'argon2$16384$salt$key'
+    ];
+
+    for (const passwordHash of malformedHashes) {
+      expect(() => verifyPassword('Secret123!', passwordHash)).not.toThrow();
+      expect(verifyPassword('Secret123!', passwordHash)).toBe(false);
     }
   });
 

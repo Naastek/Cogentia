@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { createSqliteRepositories } from '../src/db/repositories/sqliteRepositories.js';
@@ -225,12 +225,18 @@ describe('SQLite staging persistence', () => {
     const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-prod-repair-'));
     dirs.push(dir);
     const db = openStagingDatabase(join(dir, 'staging.sqlite'));
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     setEnv('NODE_ENV', 'production');
     setEnv('ENABLE_LEGACY_DATA_REPAIR', 'true');
 
-    expect(() => runMigrations(db)).toThrow(/ENABLE_LEGACY_DATA_REPAIR cannot run in production/);
-    db.close();
+    try {
+      expect(() => runMigrations(db)).toThrow(/ENABLE_LEGACY_DATA_REPAIR cannot run in production/);
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('ENABLE_LEGACY_DATA_REPAIR cannot run in production'));
+    } finally {
+      warnSpy.mockRestore();
+      db.close();
+    }
   });
 
   it('formalises product-code and catalog-code uniqueness on clean databases', () => {
@@ -245,6 +251,102 @@ describe('SQLite staging persistence', () => {
       db.database.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?").get(name) as { name: string } | undefined;
     expect(index('idx_products_product_code_unique')).toBeTruthy();
     expect(index('idx_product_catalog_options_code_unique')).toBeTruthy();
+    db.close();
+  });
+
+  it('orders product versions numerically when effective dates match', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-version-sort-'));
+    dirs.push(dir);
+    const db = openStagingDatabase(join(dir, 'staging.sqlite'));
+
+    runMigrations(db);
+    seedStagingDatabase(db);
+    const repos = createSqliteRepositories(db);
+    const product = repos.products.createProduct(
+      {
+        productCode: 'VERSION-SORT-001',
+        productName: '版本排序测试产品',
+        brandName: '版本排序品牌',
+        category: '版本排序品类',
+        productCodeSegment: '版本排序片段',
+        specification: '标准规格',
+        status: '启用'
+      },
+      '测试员'
+    );
+    const insertVersion = db.database.prepare(
+      `INSERT INTO product_cost_versions (id, product_id, version_no, status, effective_from, data_json)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    );
+    for (let index = 1; index <= 11; index += 1) {
+      insertVersion.run(
+        `CV-SORT-${index}`,
+        product.productId,
+        `v${index}`,
+        '已生效',
+        '2026-07-01',
+        JSON.stringify({
+          id: `CV-SORT-${index}`,
+          versionNo: `v${index}`,
+          status: '已生效',
+          effectiveFrom: '2026-07-01',
+          effectiveTo: null,
+          changeReason: `版本 ${index}`,
+          snapshot: { factoryCost: index, onlineCost: index, expressCost: 0 }
+        })
+      );
+    }
+    repos.products.createSalesUnit({ productId: product.productId, salesUnitCode: 'SU-VERSION-SORT', name: '版本排序商品' }, '测试员');
+
+    const detail = repos.products.findProduct(product.productId);
+    const quote = repos.channelQuotes.createQuote(
+      { channel: 'direct', channelLabel: '直营', shop: '测试客户', salesUnitCode: 'SU-VERSION-SORT', quotePrice: 100, floorPrice: 80 },
+      '测试员'
+    );
+
+    expect(detail?.costVersions[0].versionNo).toBe('v11');
+    expect(quote.estimatedProductCost).toBe(11);
+    db.close();
+  });
+
+  it('rejects malformed quote commission fields before repository persistence', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-quote-commission-'));
+    dirs.push(dir);
+    const db = openStagingDatabase(join(dir, 'staging.sqlite'));
+
+    runMigrations(db);
+    seedStagingDatabase(db);
+    const repos = createSqliteRepositories(db);
+    const product = repos.products.createProduct(
+      {
+        productCode: 'QUOTE-COMMISSION-001',
+        productName: '报价佣金校验产品',
+        brandName: '报价佣金品牌',
+        category: '报价佣金品类',
+        productCodeSegment: '报价佣金片段',
+        specification: '标准规格',
+        status: '启用'
+      },
+      '测试员'
+    );
+    repos.products.createSalesUnit({ productId: product.productId, salesUnitCode: 'SU-QUOTE-COMMISSION', name: '报价佣金销售单元' }, '测试员');
+
+    expect(() =>
+      repos.channelQuotes.createQuote(
+        {
+          channel: 'direct',
+          channelLabel: '直营',
+          shop: '测试客户',
+          salesUnitCode: 'SU-QUOTE-COMMISSION',
+          quotePrice: 100,
+          floorPrice: 80,
+          commissionRate: 'not-a-number'
+        },
+        '测试员'
+      )
+    ).toThrow(/INVALID_NUMERIC_VALUE/);
+    const count = db.database.prepare('SELECT COUNT(*) AS count FROM channel_quotes').get() as { count: number };
+    expect(count.count).toBe(0);
     db.close();
   });
 

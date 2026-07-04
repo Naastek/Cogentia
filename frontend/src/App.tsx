@@ -5,6 +5,7 @@ import { appNavCenters, isLegacyRedirect, matchRoute, type RouteDefinition } fro
 import { DesignSystemPreview } from './design-system/preview';
 import { AppShell, DetailDrawer, EmptyState, LoadingSkeleton, NoPermissionState, PageHeader } from './design-system';
 import { changePassword as changePasswordRequest, getAuthenticatedUser, getStoredAuthToken, login as loginRequest, logout as logoutRequest, switchAuthenticatedUser } from './api/services/auth';
+import { clearApiAuthToken } from './api/client';
 import { listAccountUsers, type AccountUserDto } from './api/services/users';
 import type { CurrentUserDto } from './api/types';
 import {
@@ -58,6 +59,15 @@ function syncRuntimeUser(session: SessionState) {
 
 function clearImportedSalesRuntimeCache() {
   delete (window as Window & { __cogentiaImportedSalesRows?: unknown }).__cogentiaImportedSalesRows;
+}
+
+function isAuthRejectedError(error: unknown) {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'status' in error &&
+    ((error as { status?: unknown }).status === 401 || (error as { status?: unknown }).status === 403)
+  );
 }
 
 function LoginPage({
@@ -340,7 +350,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!getStoredAuthToken()) {
+    const authToken = getStoredAuthToken();
+    if (!authToken) {
       setSession({ status: 'unauthenticated' });
       return;
     }
@@ -353,7 +364,10 @@ export function App() {
           setSession({ status: 'authenticated', user: response.data });
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        if (isAuthRejectedError(error) && getStoredAuthToken() === authToken) {
+          clearApiAuthToken();
+        }
         if (!cancelled) {
           setSession({ status: 'unauthenticated' });
         }
@@ -500,7 +514,7 @@ export function App() {
     );
 
     return (
-      <AuthenticatedShell dialogs={dialogs} user={currentUser}>
+      <AuthenticatedShell key={currentUser.id} dialogs={dialogs} user={currentUser}>
         {page}
       </AuthenticatedShell>
     );

@@ -40,6 +40,15 @@ export interface OwnerAssignmentRule extends Record<string, unknown> {
   enabled: boolean;
 }
 
+export interface SkippedSalesOrderImportRow extends Record<string, unknown> {
+  rowNo?: number;
+  orderNo: string;
+  platform: string;
+  shop: string;
+  reason: 'DUPLICATE_SALES_ORDER';
+  message: string;
+}
+
 export class SalesOperationError extends Error {
   constructor(
     public readonly statusCode: number,
@@ -182,10 +191,10 @@ function audit(db: StagingDatabase, operator: string, action: string, target: st
 export function isSettlementMonthLockedForSales(db: StagingDatabase, settlementMonth: string) {
   const row = db.database
     .prepare(
-      `SELECT locked FROM month_close_batches WHERE settlement_month = ?
-       UNION ALL
-       SELECT locked FROM month_close_snapshots WHERE settlement_month = ? AND snapshot_type = 'month_close'
-       LIMIT 1`
+      `SELECT (
+         EXISTS(SELECT 1 FROM month_close_batches WHERE settlement_month = ? AND locked = 1)
+         OR EXISTS(SELECT 1 FROM month_close_snapshots WHERE settlement_month = ? AND snapshot_type = 'month_close' AND locked = 1)
+       ) AS locked`
     )
     .get(settlementMonth, settlementMonth) as { locked: number } | undefined;
   return row?.locked === 1;
@@ -374,7 +383,7 @@ function sanitizeSalesOrderRecord(order: SalesOrderRecord) {
 function insertSalesOrder(db: StagingDatabase, order: SalesOrderRecord) {
   db.database
     .prepare(
-      `INSERT OR IGNORE INTO sales_orders (
+      `INSERT INTO sales_orders (
          id, order_no, platform, channel, shop, sales_unit_code, owner_user,
          settlement_month, order_date, status, source, import_batch_id, data_json, updated_at
        )
@@ -406,6 +415,18 @@ function findSalesOrderByScope(db: StagingDatabase, order: SalesOrderRecord) {
   return found ? sanitizeSalesOrderRecord(found) : undefined;
 }
 
+function salesOrderScopeKey(order: SalesOrderRecord) {
+  return JSON.stringify([order.orderNo, order.platform, order.shop]);
+}
+
+function duplicateSalesOrderMessage(order: SalesOrderRecord) {
+  return `销售订单 ${order.orderNo} / ${order.platform} / ${order.shop} 已存在，不能重复保存。`;
+}
+
+function failDuplicateSalesOrder(order: SalesOrderRecord): never {
+  fail(409, 'DUPLICATE_SALES_ORDER', duplicateSalesOrderMessage(order));
+}
+
 export function materializeImportedSalesOrders(
   db: StagingDatabase,
   batchId: string,
@@ -414,6 +435,7 @@ export function materializeImportedSalesOrders(
   fallbackSettlementMonth = ''
 ) {
   const saved: SalesOrderRecord[] = [];
+  const skipped: SkippedSalesOrderImportRow[] = [];
   rows.forEach((row, index) => {
     const order = normalizeSalesOrder(db, row, {
       source: 'import',
@@ -422,10 +444,21 @@ export function materializeImportedSalesOrders(
       fallbackSettlementMonth: text(row.settlementMonth ?? row.settlement_month, fallbackSettlementMonth),
       sequence: index + 1
     });
+    if (findSalesOrderByScope(db, order)) {
+      skipped.push({
+        rowNo: order.rowNo,
+        orderNo: order.orderNo,
+        platform: order.platform,
+        shop: order.shop,
+        reason: 'DUPLICATE_SALES_ORDER',
+        message: duplicateSalesOrderMessage(order)
+      });
+      return;
+    }
     insertSalesOrder(db, order);
     saved.push(findSalesOrderByScope(db, order) ?? order);
   });
-  return saved;
+  return { saved, skipped };
 }
 
 export function createManualSalesOrders(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
@@ -436,6 +469,14 @@ export function createManualSalesOrders(db: StagingDatabase, input: Record<strin
   const orders = rawOrders.map((row, index) => normalizeSalesOrder(db, row, { source: 'manual', operator, sequence: index + 1 }));
   for (const settlementMonth of Array.from(new Set(orders.map((order) => order.settlementMonth)))) {
     assertSettlementMonthOpen(db, settlementMonth);
+  }
+  const seenScopes = new Set<string>();
+  for (const order of orders) {
+    const scopeKey = salesOrderScopeKey(order);
+    if (seenScopes.has(scopeKey) || findSalesOrderByScope(db, order)) {
+      failDuplicateSalesOrder(order);
+    }
+    seenScopes.add(scopeKey);
   }
   const saved: SalesOrderRecord[] = [];
   db.database.exec('BEGIN');

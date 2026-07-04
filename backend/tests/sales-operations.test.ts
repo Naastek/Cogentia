@@ -257,6 +257,62 @@ describe('sales operations center backend phase 1', () => {
       });
   });
 
+  it('rejects manual sales orders when a locked month-close snapshot is hidden behind an unlocked batch', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const database = app.locals.stagingDatabase.database;
+    database
+      .prepare(
+        `INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
+         VALUES ('MC-2026-07', '2026-07', 0, '待锁账', '{}', '{}')`
+      )
+      .run();
+    database
+      .prepare(
+        `INSERT INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json)
+         VALUES ('SNAP-2026-07', '2026-07', 1, 'month_close', '{}')`
+      )
+      .run();
+
+    await request(app)
+      .post('/api/sales-orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ orderNo: 'SO-SALES-SNAPSHOT-LOCKED', amount: 120, quantity: 1, settlementMonth: '2026-07', orderDate: '2026-07-04' })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+      });
+  });
+
+  it('rejects duplicate manual sales orders by order number, platform, and shop', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const order = {
+      orderNo: 'SO-MANUAL-DUPLICATE',
+      platform: '手工渠道',
+      shop: '重复客户',
+      amount: 120,
+      quantity: 1,
+      settlementMonth: '2026-06',
+      orderDate: '2026-06-04'
+    };
+    await request(app).post('/api/sales-orders').set('Authorization', `Bearer ${token}`).send(order).expect(201);
+
+    await request(app)
+      .post('/api/sales-orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ ...order, amount: 240 })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('DUPLICATE_SALES_ORDER');
+      });
+
+    const count = app.locals.stagingDatabase.database
+      .prepare('SELECT COUNT(*) AS count FROM sales_orders WHERE order_no = ? AND platform = ? AND shop = ?')
+      .get(order.orderNo, order.platform, order.shop) as { count: number };
+    expect(count.count).toBe(1);
+  });
+
   it('rejects manual sales orders when refund amount exceeds order amount', async () => {
     const app = appForTest();
     const token = await adminToken(app);
@@ -405,6 +461,50 @@ describe('sales operations center backend phase 1', () => {
       .prepare('SELECT settlement_month FROM sales_orders WHERE order_no = ?')
       .get('SO-FALLBACK-MONTH') as { settlement_month: string };
     expect(order.settlement_month).toBe('2026-05');
+  });
+
+  it('marks duplicate imported sales orders as skipped without counting them as saved', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    await request(app)
+      .post('/api/sales-orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        orderNo: 'SO-IMPORT-DUPLICATE',
+        platform: '抖音',
+        shop: '重复导入店铺',
+        amount: 100,
+        quantity: 1,
+        settlementMonth: '2026-06',
+        orderDate: '2026-06-03'
+      })
+      .expect(201);
+
+    const csv =
+      'order_no,platform,shop,amount,quantity,settlement_month,order_date\n' +
+      'SO-IMPORT-DUPLICATE,抖音,重复导入店铺,150,1,2026-06,2026-06-04\n' +
+      'SO-IMPORT-UNIQUE,抖音,重复导入店铺,180,1,2026-06,2026-06-04';
+    const preview = await request(app).post('/api/sales-import/preview').set('Authorization', `Bearer ${token}`).send({ csv }).expect(201);
+    const confirmed = await request(app)
+      .post('/api/sales-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(200);
+
+    expect(confirmed.body.data).toMatchObject({
+      orderCount: 1,
+      savedCount: 1,
+      skippedCount: 1
+    });
+    expect(confirmed.body.data.skippedRows[0]).toMatchObject({ orderNo: 'SO-IMPORT-DUPLICATE', reason: 'DUPLICATE_SALES_ORDER' });
+    const duplicateCount = app.locals.stagingDatabase.database
+      .prepare('SELECT COUNT(*) AS count FROM sales_orders WHERE order_no = ? AND platform = ? AND shop = ?')
+      .get('SO-IMPORT-DUPLICATE', '抖音', '重复导入店铺') as { count: number };
+    const uniqueCount = app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM sales_orders WHERE order_no = ?').get('SO-IMPORT-UNIQUE') as {
+      count: number;
+    };
+    expect(duplicateCount.count).toBe(1);
+    expect(uniqueCount.count).toBe(1);
   });
 
   it('creates manual sales order batches and combines refunds with correction rows', async () => {

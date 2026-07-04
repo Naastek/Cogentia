@@ -43,6 +43,18 @@ function fail(statusCode: number, code: string, publicMessage: string): never {
   throw new WorkflowError(statusCode, code, publicMessage);
 }
 
+function withTransaction<T>(db: StagingDatabase, work: () => T): T {
+  db.database.exec('BEGIN');
+  try {
+    const result = work();
+    db.database.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.database.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 function isValidSettlementMonth(month: string) {
   if (!/^\d{4}-\d{2}$/.test(month)) {
     return false;
@@ -80,10 +92,10 @@ function strictNumberValue(value: unknown, label: string, options: { min?: numbe
 export function isSettlementMonthLocked(db: StagingDatabase, settlementMonth: string) {
   const row = db.database
     .prepare(
-      `SELECT locked FROM month_close_batches WHERE settlement_month = ?
-       UNION ALL
-       SELECT locked FROM month_close_snapshots WHERE settlement_month = ? AND snapshot_type = 'month_close'
-       LIMIT 1`
+      `SELECT (
+         EXISTS(SELECT 1 FROM month_close_batches WHERE settlement_month = ? AND locked = 1)
+         OR EXISTS(SELECT 1 FROM month_close_snapshots WHERE settlement_month = ? AND snapshot_type = 'month_close' AND locked = 1)
+       ) AS locked`
     )
     .get(settlementMonth, settlementMonth) as { locked: number } | undefined;
   return row?.locked === 1;
@@ -176,13 +188,15 @@ export function previewSalesImport(db: StagingDatabase, input: Record<string, un
     fallbackSettlementMonth,
     createdBy: operator
   };
-  db.database
-    .prepare(
-      `INSERT INTO sales_import_batches (id, status, rows_json, mapping_json, validation_json, data_json)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    )
-    .run(batch.batchId, batch.status, json(rows), json(mapping), json(validationErrors), json(batch));
-  audit(db, operator, '预览销售导入', `导入批次 ${batch.batchId}`, { batchId: batch.batchId, rowCount: rows.length, errorCount: validationErrors.length });
+  withTransaction(db, () => {
+    db.database
+      .prepare(
+        `INSERT INTO sales_import_batches (id, status, rows_json, mapping_json, validation_json, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(batch.batchId, batch.status, json(rows), json(mapping), json(validationErrors), json(batch));
+    audit(db, operator, '预览销售导入', `导入批次 ${batch.batchId}`, { batchId: batch.batchId, rowCount: rows.length, errorCount: validationErrors.length });
+  });
   return batch;
 }
 
@@ -216,12 +230,17 @@ export function confirmSalesImport(db: StagingDatabase, input: Record<string, un
       text(existingBatch.fallbackSettlementMonth) ||
       (settlementMonths.length === 1 ? settlementMonths[0] : '');
     const salesOrders = materializeImportedSalesOrders(db, batchId, importedRows, operator, fallbackSettlementMonth);
-    const orderCount = salesOrders.length;
-    Object.assign(batch, { orderCount });
+    const orderCount = salesOrders.saved.length;
+    Object.assign(batch, {
+      orderCount,
+      savedCount: salesOrders.saved.length,
+      skippedCount: salesOrders.skipped.length,
+      skippedRows: salesOrders.skipped
+    });
     db.database
       .prepare('UPDATE sales_import_batches SET status = ?, data_json = ?, posted_at = CURRENT_TIMESTAMP WHERE id = ?')
       .run('已保存', json(batch), batchId);
-    audit(db, operator, '保存销售导入记录', `导入批次 ${batchId}`, { batchId, orderCount });
+    audit(db, operator, '保存销售导入记录', `导入批次 ${batchId}`, { batchId, orderCount, skippedCount: salesOrders.skipped.length });
     db.database.exec('COMMIT');
   } catch (error) {
     db.database.exec('ROLLBACK');
@@ -241,18 +260,19 @@ export function createCorrection(db: StagingDatabase, input: Record<string, unkn
     status: '待复核',
     createdBy: operator
   };
-  db.database
-    .prepare(
-      `INSERT INTO correction_rows (id, order_no, settlement_month, partial_refund_amount, reason, status, data_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(correction.id, correction.orderNo, correction.settlementMonth, correction.partialRefundAmount, correction.reason, correction.status, json(correction));
-  audit(db, operator, '新增退款校正', `校正 ${correction.id}`, { correctionId: correction.id, orderNo: correction.orderNo });
+  withTransaction(db, () => {
+    db.database
+      .prepare(
+        `INSERT INTO correction_rows (id, order_no, settlement_month, partial_refund_amount, reason, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(correction.id, correction.orderNo, correction.settlementMonth, correction.partialRefundAmount, correction.reason, correction.status, json(correction));
+    audit(db, operator, '新增退款校正', `校正 ${correction.id}`, { correctionId: correction.id, orderNo: correction.orderNo });
+  });
   return correction;
 }
 
-export function createMonthCloseBatch(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
-  const settlementMonth = requireSettlementMonth(input.settlementMonth);
+function createMonthCloseBatchInTransaction(db: StagingDatabase, settlementMonth: string, operator: string) {
   const existing = db.database.prepare('SELECT data_json FROM month_close_batches WHERE settlement_month = ?').get(settlementMonth) as
     | { data_json: string }
     | undefined;
@@ -278,21 +298,28 @@ export function createMonthCloseBatch(db: StagingDatabase, input: Record<string,
   return batch;
 }
 
+export function createMonthCloseBatch(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
+  const settlementMonth = requireSettlementMonth(input.settlementMonth);
+  return withTransaction(db, () => createMonthCloseBatchInTransaction(db, settlementMonth, operator));
+}
+
 export function lockMonthClose(db: StagingDatabase, settlementMonth: string, operator: string) {
   const normalizedSettlementMonth = requireSettlementMonth(settlementMonth);
-  const batch = createMonthCloseBatch(db, { settlementMonth: normalizedSettlementMonth }, operator);
-  const locked = { ...batch, locked: true, status: '已锁账', lockedAt: nowIso(), lockedBy: operator };
-  db.database
-    .prepare('UPDATE month_close_batches SET locked = 1, status = ?, data_json = ?, locked_at = CURRENT_TIMESTAMP WHERE settlement_month = ?')
-    .run('已锁账', json(locked), normalizedSettlementMonth);
-  db.database
-    .prepare(
-      `INSERT OR REPLACE INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json)
-       VALUES (?, ?, ?, ?, ?)`
-    )
-    .run(`month-close-${normalizedSettlementMonth}`, normalizedSettlementMonth, 1, 'month_close', json(locked));
-  audit(db, operator, '锁定月结', `月结 ${normalizedSettlementMonth}`, { settlementMonth: normalizedSettlementMonth });
-  return locked;
+  return withTransaction(db, () => {
+    const batch = createMonthCloseBatchInTransaction(db, normalizedSettlementMonth, operator);
+    const locked = { ...batch, locked: true, status: '已锁账', lockedAt: nowIso(), lockedBy: operator };
+    db.database
+      .prepare('UPDATE month_close_batches SET locked = 1, status = ?, data_json = ?, locked_at = CURRENT_TIMESTAMP WHERE settlement_month = ?')
+      .run('已锁账', json(locked), normalizedSettlementMonth);
+    db.database
+      .prepare(
+        `INSERT OR REPLACE INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(`month-close-${normalizedSettlementMonth}`, normalizedSettlementMonth, 1, 'month_close', json(locked));
+    audit(db, operator, '锁定月结', `月结 ${normalizedSettlementMonth}`, { settlementMonth: normalizedSettlementMonth });
+    return locked;
+  });
 }
 
 export function getMonthCloseBatch(db: StagingDatabase, settlementMonth: string) {
@@ -363,12 +390,14 @@ export function snapshotCommission(db: StagingDatabase, input: Record<string, un
     status: '已生成快照',
     createdBy: operator
   };
-  db.database
-    .prepare(
-      `INSERT INTO commission_settlement_snapshots (id, settlement_month, status, data_json)
-       VALUES (?, ?, ?, ?)`
-    )
-    .run(row.id, row.settlementMonth, row.status, json(row));
-  audit(db, operator, '生成提成快照', `提成快照 ${row.id}`, { snapshotId: row.id, previewId: row.previewId });
+  withTransaction(db, () => {
+    db.database
+      .prepare(
+        `INSERT INTO commission_settlement_snapshots (id, settlement_month, status, data_json)
+         VALUES (?, ?, ?, ?)`
+      )
+      .run(row.id, row.settlementMonth, row.status, json(row));
+    audit(db, operator, '生成提成快照', `提成快照 ${row.id}`, { snapshotId: row.id, previewId: row.previewId });
+  });
   return row;
 }
