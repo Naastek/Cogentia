@@ -310,6 +310,9 @@ describe('backend API foundation', () => {
       expect.objectContaining({ productId: second.productId, productCode: second.productCode, productName: second.productName, quantity: 3 })
     ]);
     expect(created.body.data.componentsSummary).toBe('组合产品 A × 2 + 组合产品 B × 3');
+    expect(created.body.data.owner).toBe('U-ECM-01 / 陈君权');
+    expect(created.body.data.listingStatus).toBe('暂停销售');
+    expect(created.body.data.status).toBe('停用');
 
     const secondProductSalesUnits = await request(app).get(`/api/sales-units?productId=${second.productId}`).set('Authorization', `Bearer ${token}`).expect(200);
     expect(secondProductSalesUnits.body.data.map((row: { salesUnitCode: string }) => row.salesUnitCode)).toContain('SU-COMBO-001');
@@ -317,11 +320,12 @@ describe('backend API foundation', () => {
     await request(app)
       .patch('/api/sales-units/SU-COMBO-001')
       .set('Authorization', `Bearer ${token}`)
-      .send({ name: '无关联组合商品', components: [] })
+      .send({ name: '无关联组合商品', components: [], listingStatus: '已上架' })
       .expect(200)
       .expect((response) => {
         expect(response.body.data.productId).toBe('');
         expect(response.body.data.components).toEqual([]);
+        expect(response.body.data.status).toBe('启用');
       });
 
     const firstProductSalesUnits = await request(app).get(`/api/sales-units?productId=${first.productId}`).set('Authorization', `Bearer ${token}`).expect(200);
@@ -424,6 +428,10 @@ describe('backend API foundation', () => {
 
     const response = await request(app).get('/api/product-catalog/options').set('Authorization', `Bearer ${token}`).expect(200);
 
+    expect(response.body.data.owners[0]).toMatchObject({ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕' });
+    expect(response.body.data.owners[0]).not.toHaveProperty('loginAccount');
+    expect(response.body.data.owners[0]).not.toHaveProperty('passwordHash');
+    expect(response.body.data.owners[0]).not.toHaveProperty('permissions');
     expect(response.body.data.salesUnitOwners.map((owner: { role: string }) => owner.role)).toEqual(['电商经理', '供应链经理', '供应链经理']);
     expect(response.body.data.salesUnitOwners.map((owner: { label: string }) => owner.label)).toEqual([
       'U-ECM-01 / 陈君权',

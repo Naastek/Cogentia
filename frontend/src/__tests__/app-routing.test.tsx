@@ -521,7 +521,7 @@ describe('app routing', () => {
             externalCodes: 'DY-COMBO-01/TM-COMBO-01',
             owner: '',
             listingStatus: '暂停销售',
-            status: '启用'
+            status: '停用'
           }
         }, 201);
       }
@@ -542,6 +542,9 @@ describe('app routing', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
     const createDialog = screen.getByRole('dialog');
+    expect(within(createDialog).getByLabelText('销售状态')).toHaveValue('暂停销售');
+    expect(within(createDialog).queryByLabelText('渠道发布状态')).not.toBeInTheDocument();
+    expect(within(createDialog).queryByLabelText('资料状态')).not.toBeInTheDocument();
     fireEvent.change(within(createDialog).getByLabelText('SKU'), { target: { value: 'SU-TAB-01' } });
     fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '组合装商品' } });
     addCompositionRow(createDialog, 'P-COMBO-01', '2');
@@ -557,6 +560,8 @@ describe('app routing', () => {
             salesUnitCode: 'SU-TAB-01',
             productId: 'P-COMBO-01',
             productCode: 'P-COMBO-01',
+            listingStatus: '暂停销售',
+            status: '停用',
             components: [{ productId: 'P-COMBO-01', quantity: 2 }]
           })
         })
@@ -624,7 +629,7 @@ describe('app routing', () => {
             externalCodes: '',
             owner: '',
             listingStatus: '暂停销售',
-            status: '启用'
+            status: '停用'
           }
         }, 201);
       }
@@ -730,7 +735,7 @@ describe('app routing', () => {
               externalCodes: '',
               owner: '',
               listingStatus: '暂停销售',
-              status: '启用'
+              status: '停用'
             }
           ]
         });
@@ -841,6 +846,128 @@ describe('app routing', () => {
 
     expect(await screen.findByText('产品编码/名称 MISSING-CODE-01 不存在，请检查或留空表示不关联产品')).toBeInTheDocument();
     expect(requests.some((request) => request.method === 'PATCH')).toBe(false);
+  });
+
+  it('does not rewrite legacy disabled goods center sales status on unrelated edits', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    if (!route) {
+      throw new Error('sales-units route is missing');
+    }
+    setRuntimePermissions(['salesUnit.edit']);
+    const requests: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/sales-units') && method === 'GET') {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SU-LEGACY-DISABLED',
+              salesUnitId: 'SU-LEGACY-DISABLED',
+              salesUnitCode: 'SU-LEGACY-DISABLED',
+              name: '存量停用商品',
+              productId: '',
+              productCode: '',
+              productName: '',
+              componentsSummary: '',
+              externalCodes: 'DY-LEGACY',
+              owner: 'U-ECM-01 / 陈君权',
+              listingStatus: '已上架',
+              status: '停用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/products') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/sales-units/SU-LEGACY-DISABLED') && method === 'PATCH') {
+        return jsonResponse({
+          data: {
+            id: 'SU-LEGACY-DISABLED',
+            salesUnitId: 'SU-LEGACY-DISABLED',
+            salesUnitCode: 'SU-LEGACY-DISABLED',
+            name: String(requests.at(-1)?.body?.name ?? '存量停用商品'),
+            productId: '',
+            productCode: '',
+            productName: '',
+            componentsSummary: '',
+            externalCodes: 'DY-LEGACY',
+            owner: 'U-ECM-01 / 陈君权',
+            listingStatus: '已上架',
+            status: '停用'
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage route={route} />);
+
+    expect(await screen.findByText('SU-LEGACY-DISABLED')).toBeInTheDocument();
+    const row = screen.getByText('存量停用商品').closest('tr') as HTMLElement;
+    expect(row).toHaveAttribute('data-status', 'warning');
+    expect(within(row).getByText('暂停销售')).toBeInTheDocument();
+
+    fireEvent.click(within(row).getByRole('button', { name: '编辑商品' }));
+    const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
+    expect(within(editDialog).getByLabelText('销售状态')).toHaveValue('暂停销售');
+    fireEvent.change(within(editDialog).getByLabelText('商品名称'), { target: { value: '存量停用商品已改名' } });
+    fireEvent.click(within(editDialog).getByRole('button', { name: '保存商品' }));
+
+    await waitFor(() => expect(requests.some((request) => request.method === 'PATCH')).toBe(true));
+    const patchRequest = requests.find((request) => request.method === 'PATCH');
+    expect(patchRequest?.body).toEqual(expect.objectContaining({ name: '存量停用商品已改名' }));
+    expect(patchRequest?.body).not.toHaveProperty('listingStatus');
+    expect(patchRequest?.body).not.toHaveProperty('status');
+  });
+
+  it('keeps archived goods center sales units visually archived after sales status unification', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    if (!route) {
+      throw new Error('sales-units route is missing');
+    }
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/sales-units') && method === 'GET') {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SU-ARCHIVED-LEGACY',
+              salesUnitId: 'SU-ARCHIVED-LEGACY',
+              salesUnitCode: 'SU-ARCHIVED-LEGACY',
+              name: '已归档商品',
+              productId: '',
+              productCode: '',
+              productName: '',
+              componentsSummary: '',
+              externalCodes: 'DY-ARCHIVED',
+              owner: 'U-ECM-01 / 陈君权',
+              listingStatus: '已上架',
+              status: '已归档'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/products') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage route={route} />);
+
+    expect(await screen.findByText('SU-ARCHIVED-LEGACY')).toBeInTheDocument();
+    const row = screen.getByText('已归档商品').closest('tr') as HTMLElement;
+    expect(row).toHaveAttribute('data-status', 'archived');
+    expect(within(row).getByText('已归档')).toBeInTheDocument();
+
+    fireEvent.click(row);
+    const detailDialog = await screen.findByRole('dialog', { name: '商品详情' });
+    expect(within(detailDialog).getAllByText('已归档').length).toBeGreaterThan(0);
+    expect(within(detailDialog).getAllByTestId('status-badge').some((badge) => badge.getAttribute('data-status') === 'archived')).toBe(true);
   });
 
   it('reloads the selected warehouse view after confirming inventory snapshots', async () => {

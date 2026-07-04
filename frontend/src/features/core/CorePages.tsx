@@ -581,11 +581,82 @@ function matchGoodsProduct(products: Array<Pick<ProductListRecord, 'productId' |
   );
 }
 
+function salesUnitText(value: unknown) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function salesUnitStatusFromListingStatus(listingStatus: unknown, fallback = '停用') {
+  const fallbackStatus = salesUnitText(fallback);
+  if (fallbackStatus === '已归档') {
+    return '已归档';
+  }
+  const normalized = salesUnitText(listingStatus);
+  if (normalized === '已上架') {
+    return '启用';
+  }
+  if (normalized === '暂停销售') {
+    return '停用';
+  }
+  return fallbackStatus || '停用';
+}
+
+function listingStatusFromSalesUnitStatus(status: unknown, fallback = '暂停销售') {
+  const normalized = salesUnitText(status);
+  if (normalized === '启用') {
+    return '已上架';
+  }
+  if (normalized === '停用') {
+    return '暂停销售';
+  }
+  return fallback;
+}
+
+function normalizeSalesUnitListingStatus(listingStatus: unknown, status?: unknown) {
+  const normalizedListingStatus = salesUnitText(listingStatus);
+  const normalizedStatus = salesUnitText(status);
+  if (normalizedStatus === '停用' || normalizedListingStatus === '暂停销售') {
+    return '暂停销售';
+  }
+  return normalizedListingStatus || listingStatusFromSalesUnitStatus(normalizedStatus, '暂停销售');
+}
+
+function salesUnitFormStatusState(listingStatus: unknown, status: unknown, fallback = '停用') {
+  if (salesUnitText(status) === '已归档') {
+    return {
+      listingStatus: '已归档',
+      status: '已归档'
+    };
+  }
+  const normalizedListingStatus = normalizeSalesUnitListingStatus(listingStatus, status);
+  return {
+    listingStatus: normalizedListingStatus,
+    status: salesUnitStatusFromListingStatus(normalizedListingStatus, salesUnitText(status) || fallback)
+  };
+}
+
+function salesUnitRowStatus(row: CoreRow) {
+  if (row.status === '已归档') {
+    return 'archived' as const;
+  }
+  return row.status === '停用' || row.listingStatus === '暂停销售' ? 'warning' as const : 'active' as const;
+}
+
+function salesUnitDisplayStatus(row?: CoreRow) {
+  if (row?.status === '已归档') {
+    return '已归档';
+  }
+  if (row?.status === '停用' || row?.listingStatus === '暂停销售') {
+    return '暂停销售';
+  }
+  return String(row?.listingStatus ?? '');
+}
+
 function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
   const salesUnitCode = String(row.salesUnitCode ?? row.salesUnitId ?? row.id ?? '');
   const backendSalesUnitId = String(row.salesUnitId ?? row.id ?? salesUnitCode);
   const productCode = String(row.productCode ?? row.productId ?? '');
   const externalCodes = String(row.externalCodes ?? '');
+  const salesStatus = salesUnitFormStatusState(row.listingStatus, row.status, '启用');
   const numberValue = (value: unknown, fallback = 0) => {
     if (typeof value === 'number' && Number.isFinite(value)) {
       return value;
@@ -610,8 +681,9 @@ function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
     componentsSummary: String(row.componentsSummary ?? ''),
     externalCodes,
     owner: String(row.owner ?? ''),
-    listingStatus: String(row.listingStatus ?? '待发布'),
-    status: String(row.status ?? '启用'),
+    listingStatus: salesStatus.listingStatus,
+    status: salesStatus.status,
+    salesDisplayStatus: salesUnitDisplayStatus({ listingStatus: salesStatus.listingStatus, status: salesStatus.status }),
     channelCount: numberValue(row.channelCount, externalCodeCount),
     qty30d: numberValue(row.qty30d),
     netSales30d: numberValue(row.netSales30d),
@@ -754,8 +826,9 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     externalCodes: '',
     owner: '',
     listingStatus: '暂停销售',
-    status: '启用'
+    status: '停用'
   });
+  const [skuSalesStatusDirty, setSkuSalesStatusDirty] = useState(false);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'salesUnitId', direction: 'asc' });
   const [productRows, setProductRows] = useState<ProductListRecord[]>([]);
@@ -790,7 +863,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   const filteredSkuRows = sortedRows(
     skuRows.filter((row) => {
       const keyword = String(filters.keyword ?? '').trim();
-      const listingStatus = String(filters.listingStatus ?? '');
+      const salesDisplayStatus = String(filters.salesDisplayStatus ?? '');
       return (
         (!keyword ||
           String(row.salesUnitId).includes(keyword) ||
@@ -798,11 +871,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           String(row.productCode).includes(keyword) ||
           String(row.owner).includes(keyword) ||
           String(row.externalCodes).includes(keyword)) &&
-        (!listingStatus || row.listingStatus === listingStatus)
+        (!salesDisplayStatus || row.salesDisplayStatus === salesDisplayStatus)
       );
     }),
     sort
   );
+  const skuSalesDisplayStatusOptions = Array.from(new Set(skuRows.map((row) => String(row.salesDisplayStatus ?? '')).filter(Boolean))).map((value) => ({ label: value, value }));
   const selectedSku = filteredSkuRows.find((row) => String(row.salesUnitId) === selectedSkuId) ?? filteredSkuRows[0] ?? skuRows[0];
   useEffect(() => {
     if (initialSalesUnitId) {
@@ -895,8 +969,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     { key: 'owner', sortable: true, title: '负责人', width: 180 },
     { key: 'componentsSummary', title: '组成', width: 220 },
     { key: 'externalCodes', title: '平台编码', width: 260 },
-    { key: 'listingStatus', sortable: true, title: '渠道发布状态', type: 'status', width: 132 },
-    { key: 'status', sortable: true, title: '资料状态', type: 'status', width: 100 },
+    { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
     {
       key: 'action',
       title: '操作',
@@ -944,8 +1017,9 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       externalCodes: '',
       owner: '',
       listingStatus: '暂停销售',
-      status: '启用'
+      status: '停用'
     });
+    setSkuSalesStatusDirty(true);
     setSkuMessage(null);
     setSkuDrawerMode('create');
   }
@@ -968,6 +1042,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       return;
     }
     setSelectedSkuId(String(targetSku.salesUnitId));
+    const salesStatus = salesUnitFormStatusState(targetSku.listingStatus, targetSku.status, '启用');
     setSkuForm({
       salesUnitId: String(targetSku.salesUnitId ?? ''),
       name: String(targetSku.name ?? ''),
@@ -976,9 +1051,10 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       productCode: String(targetSku.productCode ?? ''),
       externalCodes: String(targetSku.externalCodes ?? ''),
       owner: String(targetSku.owner ?? ''),
-      listingStatus: String(targetSku.listingStatus ?? '暂停销售'),
-      status: String(targetSku.status ?? '启用')
+      listingStatus: salesStatus.listingStatus,
+      status: salesStatus.status
     });
+    setSkuSalesStatusDirty(false);
     setSkuMessage(null);
     setSkuViewDrawerOpen(false);
     setSkuDrawerMode('edit');
@@ -996,17 +1072,30 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     }
     const components = componentRowsInput(skuForm.components);
     const primaryProduct = components[0] ? productOptions.find((product) => product.productId === components[0].productId) : undefined;
-    const input = {
+    const salesStatus = salesUnitFormStatusState(skuForm.listingStatus, skuForm.status);
+    const input: {
+      salesUnitCode: string;
+      name: string;
+      productId: string;
+      productCode: string;
+      components: Array<{ productId: string; quantity: number }>;
+      externalCodes: string;
+      owner: string;
+      listingStatus?: string;
+      status?: string;
+    } = {
       salesUnitCode: skuForm.salesUnitId,
       name: skuForm.name,
       productId: primaryProduct?.productId ?? '',
       productCode: primaryProduct?.productCode ?? '',
       components,
       externalCodes: skuForm.externalCodes,
-      owner: skuForm.owner,
-      listingStatus: skuForm.listingStatus,
-      status: skuForm.status
+      owner: skuForm.owner
     };
+    if (skuDrawerMode === 'create' || skuSalesStatusDirty) {
+      input.listingStatus = salesStatus.listingStatus;
+      input.status = salesStatus.status;
+    }
     if (skuDrawerMode === 'create') {
       try {
         const response = await createSalesUnit(input);
@@ -1014,8 +1103,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           ...response.data,
           productCode: primaryProduct?.productCode ?? String(response.data.productCode ?? ''),
           productName: primaryProduct?.productName ?? String(response.data.productName ?? ''),
-          externalCodes: skuForm.externalCodes,
-          listingStatus: skuForm.listingStatus
+          externalCodes: skuForm.externalCodes
         });
         setSkuRows((rows) => [nextSku, ...rows.filter((row) => String(row.backendSalesUnitId) !== String(nextSku.backendSalesUnitId))]);
         setSelectedSkuId(String(nextSku.salesUnitId));
@@ -1036,8 +1124,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           ...response.data,
           productCode: primaryProduct?.productCode ?? String(response.data.productCode ?? ''),
           productName: primaryProduct?.productName ?? String(response.data.productName ?? ''),
-          externalCodes: skuForm.externalCodes,
-          listingStatus: skuForm.listingStatus
+          externalCodes: skuForm.externalCodes
         });
         setSkuRows((rows) => rows.map((row) => (String(row.backendSalesUnitId) === backendSalesUnitId ? updatedSku : row)));
         setSelectedSkuId(String(updatedSku.salesUnitId));
@@ -1096,12 +1183,9 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           density="standard"
           filters={[
             {
-              key: 'listingStatus',
-              label: '渠道发布状态',
-              options: [
-                { label: '已上架', value: '已上架' },
-                { label: '暂停销售', value: '暂停销售' }
-              ],
+              key: 'salesDisplayStatus',
+              label: '销售状态',
+              options: skuSalesDisplayStatusOptions,
               type: 'select'
             }
           ]}
@@ -1113,7 +1197,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           onSortChange={setSort}
           quickSearch
           rowKey="salesUnitId"
-          rowStatus={(row) => (row.listingStatus === '暂停销售' || row.status === '停用' ? 'warning' : 'active')}
+          rowStatus={salesUnitRowStatus}
           rows={filteredSkuRows}
           sort={sort}
           toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'sales_units', permission: 'export.excel' } }}
@@ -1126,6 +1210,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         ]}
         onClose={() => setSkuViewDrawerOpen(false)}
         open={skuViewDrawerOpen && Boolean(selectedSku)}
+        status={salesUnitDisplayStatus(selectedSku)}
         subtitle={String(selectedSku?.salesUnitId ?? '')}
         title="商品详情"
         width="lg"
@@ -1145,9 +1230,8 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
               <span className="ds-value ds-value--muted">{String(selectedSku?.productName ?? '—')}</span>
             </div>
             <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">状态</span>
-              <strong>{String(selectedSku?.status ?? '')}</strong>
-              <span className="ds-value ds-value--muted">渠道发布：{String(selectedSku?.listingStatus ?? '')}</span>
+              <span className="ds-value ds-value--muted">销售状态</span>
+              <strong><StatusBadge status={salesUnitDisplayStatus(selectedSku)} size="sm" /></strong>
             </div>
           </div>
         ) : null}
@@ -1196,8 +1280,8 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         {skuDetailTab === 'channel-listings' ? (
           <div className="core-page__detail-grid">
             <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">渠道发布</span>
-              <strong>{String(selectedSku?.listingStatus ?? '')}</strong>
+              <span className="ds-value ds-value--muted">销售状态</span>
+              <strong><StatusBadge status={salesUnitDisplayStatus(selectedSku)} size="sm" /></strong>
             </div>
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">外部编码数</span>
@@ -1305,17 +1389,23 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             <input className="ds-input" value={skuForm.owner} onChange={(event) => setSkuForm((form) => ({ ...form, owner: event.target.value }))} />
           </label>
           <label className="core-page__write-field">
-            <span>渠道发布状态</span>
-            <select className="ds-select" value={skuForm.listingStatus} onChange={(event) => setSkuForm((form) => ({ ...form, listingStatus: event.target.value }))}>
+            <span>销售状态</span>
+            <select
+              className="ds-select"
+              value={skuForm.listingStatus}
+              onChange={(event) => {
+                const listingStatus = event.target.value;
+                setSkuSalesStatusDirty(true);
+                setSkuForm((form) => ({
+                  ...form,
+                  listingStatus,
+                  status: salesUnitStatusFromListingStatus(listingStatus, form.status)
+                }));
+              }}
+            >
+              {skuForm.status === '已归档' ? <option value="已归档">已归档</option> : null}
               <option value="已上架">已上架</option>
               <option value="暂停销售">暂停销售</option>
-            </select>
-          </label>
-          <label className="core-page__write-field">
-            <span>资料状态</span>
-            <select className="ds-select" value={skuForm.status} onChange={(event) => setSkuForm((form) => ({ ...form, status: event.target.value }))}>
-              <option value="启用">启用</option>
-              <option value="停用">停用</option>
             </select>
           </label>
         </div>

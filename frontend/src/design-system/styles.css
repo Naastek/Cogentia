@@ -1226,6 +1226,10 @@ button:disabled {
   --row-status-color: var(--color-status-danger-dot);
 }
 
+.ds-table__row-status[data-status='archived'] {
+  --row-status-color: var(--color-status-archived-dot);
+}
+
 .ds-table-empty {
   padding: var(--space-4);
 }
@@ -2195,7 +2199,7 @@ button:disabled {
   min-width: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: var(--space-7);
+  padding: var(--space-6);
   scrollbar-color: transparent transparent;
   scrollbar-width: none;
 }
@@ -2321,7 +2325,7 @@ button:disabled {
   gap: var(--space-3);
   max-width: 100%;
   min-width: 0;
-  margin-bottom: var(--space-6);
+  margin-bottom: var(--space-4);
 }
 
 .ds-page-header__crumbs {

@@ -225,33 +225,130 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
   }
 
   function ownerOptionsByRole(roleLabel: string) {
-    return (db.database.prepare(`${userSelect} WHERE users.status = '启用' AND roles.label = ? ORDER BY users.id`).all(roleLabel) as UserAuthRow[]).map((row) => ({
-      id: row.id,
-      name: row.name,
-      role: row.role_label,
-      label: `${row.id} / ${row.name}`,
-      status: row.status
-    }));
+    return (db.database.prepare(`${userSelect} WHERE users.status = '启用' AND roles.label = ? ORDER BY users.id`).all(roleLabel) as UserAuthRow[]).map((row) => {
+      const data = JSON.parse(row.data_json) as Record<string, unknown>;
+      return {
+        id: row.id,
+        name: row.name,
+        loginAccount: text(data.loginAccount ?? row.email, row.email),
+        role: row.role_label,
+        label: `${row.id} / ${row.name}`,
+        status: row.status
+      };
+    });
   }
 
   function ownerOptionsByRoles(roleLabels: string[]) {
     return roleLabels.flatMap((roleLabel) => ownerOptionsByRole(roleLabel));
   }
 
+  function publicOwnerOptions(owners: Array<ReturnType<typeof ownerOptionsByRole>[number]>) {
+    return owners.map((owner) => ({
+      id: owner.id,
+      name: owner.name,
+      role: owner.role,
+      label: owner.label,
+      status: owner.status
+    }));
+  }
+
   function ownerLabelByRole(roleLabel: string, requestedOwner: unknown, fallback = '') {
     const owners = ownerOptionsByRole(roleLabel);
     const requested = text(requestedOwner);
-    const matched = owners.find((owner) => {
-      return owner.label === requested || owner.id === requested;
-    });
+    const matched = owners.find((owner) => owner.label === requested || owner.id === requested || owner.loginAccount === requested);
     return matched?.label ?? (requested || owners[0]?.label || fallback);
   }
 
   function ownerLabelByRoles(roleLabels: string[], requestedOwner: unknown, fallback = '') {
     const owners = ownerOptionsByRoles(roleLabels);
     const requested = text(requestedOwner);
-    const matched = owners.find((owner) => owner.label === requested || owner.id === requested);
+    const matched = owners.find((owner) => owner.label === requested || owner.id === requested || owner.loginAccount === requested);
     return matched?.label ?? (requested || owners[0]?.label || fallback);
+  }
+
+  function salesUnitStatusForListingStatus(listingStatus: unknown, fallback: string) {
+    const normalized = text(listingStatus);
+    if (normalized === '已上架') {
+      return '启用';
+    }
+    if (normalized === '暂停销售') {
+      return '停用';
+    }
+    return fallback;
+  }
+
+  function listingStatusForSalesUnitStatus(status: unknown, fallback: string) {
+    const normalized = text(status);
+    if (normalized === '启用') {
+      return '已上架';
+    }
+    if (normalized === '停用') {
+      return '暂停销售';
+    }
+    return fallback;
+  }
+
+  function hasInputField(input: Record<string, unknown>, field: string) {
+    return Object.prototype.hasOwnProperty.call(input, field);
+  }
+
+  function normalizedSalesUnitStatus(status: unknown, listingStatus: unknown, fallback: string) {
+    if (fallback === archivedStatus) {
+      return archivedStatus;
+    }
+    const requestedStatus = text(status, fallback);
+    if (requestedStatus === archivedStatus) {
+      return archivedStatus;
+    }
+    return salesUnitStatusForListingStatus(listingStatus, requestedStatus);
+  }
+
+  function normalizedSalesUnitState(input: Record<string, unknown>, currentListingStatus: unknown, currentStatus: unknown) {
+    const hasListingStatus = hasInputField(input, 'listingStatus');
+    const hasStatus = hasInputField(input, 'status');
+    if (!hasListingStatus && !hasStatus) {
+      return {
+        listingStatus: currentListingStatus,
+        status: currentStatus
+      };
+    }
+
+    const currentStatusText = text(currentStatus, '启用');
+    if (currentStatusText === archivedStatus) {
+      return {
+        listingStatus: currentListingStatus,
+        status: archivedStatus
+      };
+    }
+    const currentListingStatusText = text(currentListingStatus, listingStatusForSalesUnitStatus(currentStatusText, '待发布'));
+    if (hasStatus) {
+      const requestedStatus = text(input.status, currentStatusText);
+      const requestedListingStatus = hasListingStatus
+        ? text(input.listingStatus, currentListingStatusText)
+        : listingStatusForSalesUnitStatus(requestedStatus, currentListingStatusText);
+      if (requestedStatus === archivedStatus) {
+        return {
+          listingStatus: requestedListingStatus,
+          status: archivedStatus
+        };
+      }
+      if (requestedStatus === '停用' || requestedListingStatus === '暂停销售') {
+        return {
+          listingStatus: '暂停销售',
+          status: '停用'
+        };
+      }
+      return {
+        listingStatus: hasListingStatus ? requestedListingStatus : listingStatusForSalesUnitStatus(requestedStatus, requestedListingStatus),
+        status: requestedStatus
+      };
+    }
+
+    const requestedListingStatus = text(input.listingStatus, currentListingStatusText);
+    return {
+      listingStatus: requestedListingStatus,
+      status: currentStatusText === archivedStatus ? archivedStatus : salesUnitStatusForListingStatus(requestedListingStatus, currentStatusText)
+    };
   }
 
   function normalizeProductRecord(product: ProductRecord) {
@@ -1807,6 +1904,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         }
         const components = normalizeSalesUnitComponents(input);
         const primaryProduct = components[0];
+        const salesUnitState = normalizedSalesUnitState(input, '待发布', '启用');
+        const listingStatus = text(salesUnitState.listingStatus, '待发布');
+        const status = text(salesUnitState.status, '启用');
         const row = {
           salesUnitId,
           salesUnitCode,
@@ -1818,8 +1918,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           componentsSummary: salesUnitComponentsSummary(input, components),
           externalCodes: text(input.externalCodes),
           owner: ownerLabelByRoles(['电商经理', '供应链经理'], input.owner, operator),
-          listingStatus: text(input.listingStatus, '待发布'),
-          status: text(input.status, '启用'),
+          listingStatus,
+          status,
           qty30d: 0,
           netSales30d: 0,
           grossProfit30d: 0
@@ -1866,6 +1966,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           nextTable !== table ||
           JSON.stringify(previousComponents.map((component) => [component.productId, component.quantity])) !==
             JSON.stringify(components.map((component) => [component.productId, component.quantity]));
+        const salesUnitState = normalizedSalesUnitState(input, row.listingStatus, row.status);
         const nextRow = {
           ...row,
           salesUnitCode,
@@ -1877,8 +1978,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           componentsSummary: salesUnitComponentsSummary(input, components, row),
           externalCodes: text(input.externalCodes, String(row.externalCodes ?? '')),
           owner: ownerLabelByRoles(['电商经理', '供应链经理'], input.owner, String(row.owner ?? operator)),
-          listingStatus: text(input.listingStatus, String(row.listingStatus ?? '待发布')),
-          status: text(input.status, String(row.status ?? '启用'))
+          listingStatus: salesUnitState.listingStatus,
+          status: salesUnitState.status
         } as Record<string, unknown>;
         db.database.exec('BEGIN');
         try {
@@ -1946,10 +2047,16 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           return undefined;
         }
         const { row, table } = stored;
-        const nextRow = { ...row, status: text(status, String(row.status)) };
+        const storedId = text(row.salesUnitId ?? row.id, salesUnitId);
+        const requestedStatus = text(status, text(row.status, '启用'));
+        const listingStatus = row.status === archivedStatus
+          ? text(row.listingStatus, listingStatusForSalesUnitStatus(row.status, '待发布'))
+          : listingStatusForSalesUnitStatus(requestedStatus, text(row.listingStatus, '待发布'));
+        const nextStatus = normalizedSalesUnitStatus(requestedStatus, listingStatus, text(row.status, '启用'));
+        const nextRow = { ...row, listingStatus, status: nextStatus };
         db.database
           .prepare(`UPDATE ${table} SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
-          .run(nextRow.status, json(nextRow), salesUnitId);
+          .run(nextRow.status, json(nextRow), storedId);
         audit(db, operator, '停用或恢复销售单元', `销售单元 ${salesUnitId}`, { before: row.status, after: nextRow.status });
         return nextRow;
       }
@@ -1959,8 +2066,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         const rows = listJson<ProductCatalogOption>(
           db.database.prepare('SELECT data_json FROM product_catalog_options ORDER BY kind, name').all() as JsonRow[]
         ).map((row) => ({ ...row, owner: ownerLabelByRole('产品经理', row.owner, row.owner) }));
-        const owners = ownerOptionsByRole('产品经理');
-        const salesUnitOwners = ownerOptionsByRoles(['电商经理', '供应链经理']);
+        const owners = publicOwnerOptions(ownerOptionsByRole('产品经理'));
+        const salesUnitOwners = publicOwnerOptions(ownerOptionsByRoles(['电商经理', '供应链经理']));
         return {
           brands: rows.filter((row) => row.kind === 'brands'),
           categories: rows.filter((row) => row.kind === 'categories'),

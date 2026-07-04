@@ -306,10 +306,6 @@ export function updateSalesUnit(salesUnitId: string, input: Record<string, unkno
   return apiPatch(`/sales-units/${encodeURIComponent(salesUnitId)}`, input);
 }
 
-export function updateSalesUnitStatus(salesUnitId: string, status: string): Promise<ApiResponse<ProductTableRow>> {
-  return apiPatch(`/sales-units/${encodeURIComponent(salesUnitId)}`, { status });
-}
-
 export function deleteSalesUnit(salesUnitId: string): Promise<ApiResponse<ProductTableRow | null>> {
   return apiDelete(`/sales-units/${encodeURIComponent(salesUnitId)}`);
 }

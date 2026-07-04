@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
@@ -32,6 +33,12 @@ function deferred<T>() {
     resolve = done;
   });
   return { promise, resolve };
+}
+
+function cssRule(selector: string, filePath = 'src/features/product/ProductDetailPage.css') {
+  const css = readFileSync(filePath, 'utf8');
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return css.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[^}]+)\\}`))?.groups?.body ?? '';
 }
 
 type ProductTestFetchState = {
@@ -127,7 +134,11 @@ function productCatalogOptionsPayload(brandName = '测试品牌') {
       productCodeSegments: [{ id: 'SEG-PRICE', kind: 'productCodeSegments', name: '测试产品', code: 'PRICE', status: '启用' }],
       specifications: [{ id: 'SPEC-STD', kind: 'specifications', name: '标准规格', code: 'STD', status: '启用' }],
       lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', status: '启用' }],
-      owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
+      owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }],
+      salesUnitOwners: [
+        { id: 'U-ECM-01', name: '陈君权', role: '电商经理', label: 'U-ECM-01 / 陈君权', status: '启用' },
+        { id: 'U-SCM-01', name: '刘晓阳', role: '供应链经理', label: 'U-SCM-01 / 刘晓阳', status: '启用' }
+      ]
     }
   };
 }
@@ -207,10 +218,24 @@ function installProductFetch(options: { catalogResponses?: Array<Response | Prom
           : String(body.componentsSummary ?? ''),
         externalCodes: String(body.externalCodes ?? ''),
         listingStatus: String(body.listingStatus ?? '暂停销售'),
-        status: String(body.status ?? '待维护')
+        status: String(body.status ?? '停用')
       };
       state.salesUnits = [created, ...state.salesUnits];
       return jsonResponse({ data: created }, 201);
+    }
+    const salesUnitMatch = url.match(/\/sales-units\/([^/?]+)$/);
+    if (salesUnitMatch && method === 'PATCH') {
+      const salesUnitId = decodeURIComponent(salesUnitMatch[1] ?? '');
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      const index = state.salesUnits.findIndex((row) => String(row.salesUnitId ?? row.salesUnitCode) === salesUnitId);
+      const updated = {
+        ...(index >= 0 ? state.salesUnits[index] : { salesUnitId, salesUnitCode: salesUnitId }),
+        ...body
+      };
+      if (index >= 0) {
+        state.salesUnits = state.salesUnits.map((row, rowIndex) => (rowIndex === index ? updated : row));
+      }
+      return jsonResponse({ data: updated });
     }
     if (url.includes('/sales-units') && method === 'GET') {
       const productId = new URL(url).searchParams.get('productId');
@@ -234,6 +259,23 @@ describe('ProductListPage price display modes', () => {
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
     setRuntimePermissions(['product.view', 'product.field.view', 'product.create', 'product.edit', 'cost.edit', 'price.edit', 'export.excel']);
     installProductFetch();
+  });
+
+  it('keeps product list scrolling on the page rather than clipping the table body', () => {
+    expect(cssRule('.product-detail--product-list')).toContain('min-height: 0');
+    expect(cssRule('.product-detail__panel--product-list .ds-data-table')).not.toContain('overflow: hidden');
+    expect(cssRule('.product-detail__panel--product-list .ds-table-shell')).not.toContain('overflow: hidden');
+    expect(cssRule('.product-detail__panel--product-list .ds-table-wrap')).toContain('max-height: var(--ds-table-max-height, min(62vh, 640px))');
+  });
+
+  it('keeps sales unit composition rows in separate product quantity and action columns', () => {
+    const componentRowRule = cssRule('.product-detail__component-row');
+    const quantityStepperRule = cssRule('.product-detail__quantity-stepper');
+    const actionRule = cssRule('.product-detail__component-action');
+
+    expect(componentRowRule).toContain('grid-template-columns: minmax(0, 1fr) minmax(120px, max-content) max-content');
+    expect(quantityStepperRule).toContain('grid-template-columns: var(--space-8) minmax(56px, 1fr) var(--space-8)');
+    expect(actionRule).toContain('justify-self: end');
   });
 
   afterEach(() => {
@@ -517,10 +559,11 @@ describe('ProductListPage price display modes', () => {
 
     fireEvent.change(within(drawer).getByLabelText('SKU 名称'), { target: { value: '双产品组合商品' } });
     fireEvent.change(within(drawer).getAllByLabelText('组合产品')[0], { target: { value: '价格口径测试产品' } });
-    fireEvent.change(within(drawer).getAllByLabelText('件数')[0], { target: { value: '2' } });
+    fireEvent.click(within(drawer).getAllByRole('button', { name: '增加件数' })[0]);
     fireEvent.click(within(drawer).getByRole('button', { name: '添加组合产品' }));
     fireEvent.change(within(drawer).getAllByLabelText('组合产品')[1], { target: { value: '组合配方第二产品' } });
-    fireEvent.change(within(drawer).getAllByLabelText('件数')[1], { target: { value: '3' } });
+    fireEvent.click(within(drawer).getAllByRole('button', { name: '增加件数' })[1]);
+    fireEvent.click(within(drawer).getAllByRole('button', { name: '增加件数' })[1]);
     await waitFor(() => expect(within(drawer).getByLabelText('SKU 名称')).toHaveValue('双产品组合商品'));
     fireEvent.click(within(drawer).getByRole('button', { name: '新增商品' }));
 
@@ -532,6 +575,9 @@ describe('ProductListPage price display modes', () => {
           body: expect.objectContaining({
             productId: product.productId,
             name: '双产品组合商品',
+            owner: 'U-ECM-01',
+            listingStatus: '暂停销售',
+            status: '停用',
             components: [
               expect.objectContaining({ productId: product.productId, quantity: 2 }),
               expect.objectContaining({ productId: 'P-COMBO-002', quantity: 3 })
@@ -557,6 +603,135 @@ describe('ProductListPage price display modes', () => {
 
     expect(await screen.findByText('产品编码/名称 不存在产品 不存在，请检查或留空表示不关联产品')).toBeInTheDocument();
     expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/sales-units'))).toBe(false);
+  });
+
+  it('keeps archived sales unit rows visually archived after sales status unification', async () => {
+    const state = installProductFetch();
+    state.salesUnits.push({
+      salesUnitId: 'SU-ARCHIVED-001',
+      salesUnitCode: 'SU-ARCHIVED-001',
+      name: '已归档商品',
+      productId: product.productId,
+      owner: 'U-ECM-01 / 陈君权',
+      componentsSummary: '价格口径测试产品 × 1',
+      externalCodes: '',
+      listingStatus: '已上架',
+      status: '已归档',
+      qty30d: 0,
+      netSales30d: 0,
+      grossProfit30d: 0
+    });
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /关联商品/ }));
+
+    const archivedCell = await screen.findByText('已归档商品');
+    const archivedRow = archivedCell.closest('tr') as HTMLElement;
+    expect(archivedRow).toHaveAttribute('data-status', 'archived');
+    expect(within(archivedRow).getByText('已归档')).toBeInTheDocument();
+
+    fireEvent.click(archivedRow);
+    const archivedDrawer = await screen.findByRole('dialog', { name: '已归档商品' });
+    expect(within(archivedDrawer).getAllByTestId('status-badge').some((badge) => badge.getAttribute('data-status') === 'archived')).toBe(true);
+  });
+
+  it('marks legacy disabled sales units as warning even when their listing status is still listed', async () => {
+    const state = installProductFetch();
+    setRuntimePermissions(['product.view', 'product.field.view', 'salesUnit.view', 'salesUnit.edit']);
+    state.salesUnits.push({
+      salesUnitId: 'SU-LEGACY-DISABLED',
+      salesUnitCode: 'SU-LEGACY-DISABLED',
+      name: '存量停用商品',
+      productId: product.productId,
+      owner: 'U-ECM-01 / 陈君权',
+      componentsSummary: '价格口径测试产品 × 1',
+      externalCodes: '',
+      listingStatus: '已上架',
+      status: '停用',
+      qty30d: 0,
+      netSales30d: 0,
+      grossProfit30d: 0
+    });
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /关联商品/ }));
+
+    const disabledCell = await screen.findByText('存量停用商品');
+    const disabledRow = disabledCell.closest('tr');
+    expect(disabledRow).toHaveAttribute('data-status', 'warning');
+    expect(within(disabledRow as HTMLElement).getByText('暂停销售')).toBeInTheDocument();
+
+    fireEvent.click(disabledRow as HTMLElement);
+    const detailDrawer = await screen.findByRole('dialog', { name: '存量停用商品' });
+    expect(within(detailDrawer).getAllByTestId('status-badge').some((badge) => badge.textContent?.includes('暂停销售'))).toBe(true);
+
+    fireEvent.change(within(detailDrawer).getByLabelText('SKU 名称'), { target: { value: '存量停用商品已改名' } });
+    fireEvent.click(within(detailDrawer).getByRole('button', { name: '保存商品' }));
+
+    await waitFor(() =>
+      expect(state.requests).toContainEqual(
+        expect.objectContaining({
+          method: 'PATCH',
+          url: 'http://127.0.0.1:8787/api/sales-units/SU-LEGACY-DISABLED',
+          body: expect.objectContaining({ name: '存量停用商品已改名' })
+        })
+      )
+    );
+    const patchRequest = state.requests.find((request) => request.method === 'PATCH' && request.url.endsWith('/sales-units/SU-LEGACY-DISABLED'));
+    expect(patchRequest?.body).not.toHaveProperty('listingStatus');
+    expect(patchRequest?.body).not.toHaveProperty('status');
+  });
+
+  it('does not rewrite legacy disabled inline sales unit status from the product list drawer', async () => {
+    const state = installProductFetch();
+    setRuntimePermissions(['product.view', 'product.field.view', 'salesUnit.view', 'salesUnit.edit']);
+    state.salesUnits.push({
+      salesUnitId: 'SU-INLINE-LEGACY-DISABLED',
+      salesUnitCode: 'SU-INLINE-LEGACY-DISABLED',
+      name: '行内存量停用商品',
+      productId: product.productId,
+      owner: 'U-ECM-01 / 陈君权',
+      componentsSummary: '价格口径测试产品 × 1',
+      externalCodes: '',
+      listingStatus: '已上架',
+      status: '停用',
+      qty30d: 0,
+      netSales30d: 0,
+      grossProfit30d: 0
+    });
+    render(<ProductListPage />);
+
+    const productCell = await screen.findByText('价格口径测试产品');
+    fireEvent.click(productCell.closest('tr') as HTMLElement);
+    const productDrawer = await screen.findByRole('dialog', { name: '产品详情' });
+    fireEvent.click(within(productDrawer).getByRole('button', { name: '查看关联商品' }));
+
+    const skuListDrawer = await screen.findByRole('dialog', { name: '产品关联商品' });
+    const disabledCell = await within(skuListDrawer).findByText('行内存量停用商品');
+    const disabledRow = disabledCell.closest('tr') as HTMLElement;
+    expect(disabledRow).toHaveAttribute('data-status', 'warning');
+    expect(within(disabledRow).getByText('暂停销售')).toBeInTheDocument();
+
+    fireEvent.click(within(disabledRow).getByRole('button', { name: '编辑' }));
+    const editDrawer = await screen.findByRole('dialog', { name: '编辑商品' });
+    expect(within(editDrawer).getByLabelText('销售状态')).toHaveValue('暂停销售');
+    fireEvent.change(within(editDrawer).getByLabelText('SKU 名称'), { target: { value: '行内存量停用商品已改名' } });
+    fireEvent.click(within(editDrawer).getByRole('button', { name: '保存商品' }));
+
+    await waitFor(() =>
+      expect(state.requests).toContainEqual(
+        expect.objectContaining({
+          method: 'PATCH',
+          url: 'http://127.0.0.1:8787/api/sales-units/SU-INLINE-LEGACY-DISABLED',
+          body: expect.objectContaining({ name: '行内存量停用商品已改名' })
+        })
+      )
+    );
+    const patchRequest = state.requests.find((request) => request.method === 'PATCH' && request.url.endsWith('/sales-units/SU-INLINE-LEGACY-DISABLED'));
+    expect(patchRequest?.body).not.toHaveProperty('listingStatus');
+    expect(patchRequest?.body).not.toHaveProperty('status');
   });
 
   it('keeps the detail maintenance drawer as an edit-only surface for the current product', async () => {

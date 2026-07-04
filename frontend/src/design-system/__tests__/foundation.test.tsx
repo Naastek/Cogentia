@@ -255,6 +255,14 @@ describe('design-system foundation', () => {
     expect(waterfallChartRule).toContain('overflow-x: auto');
   });
 
+  it('keeps shared page chrome spacing compact', () => {
+    const appContentRule = cssRule('.ds-app-content');
+    const pageHeaderRule = cssRule('.ds-page-header');
+
+    expect(appContentRule).toContain('padding: var(--space-6)');
+    expect(pageHeaderRule).toContain('margin-bottom: var(--space-4)');
+  });
+
   it('renders DataTable normal and empty states', () => {
     const columns = [
       { key: 'name' as const, title: '名称', type: 'text' as const },
@@ -1094,6 +1102,7 @@ describe('design-system foundation', () => {
     expect(cssRule('.ds-table-control-bar')).toContain('min-height: var(--space-8)');
     expect(cssRule('.ds-table-toolbar')).toContain('padding: var(--space-2) var(--space-4)');
     expect(cssRule('.ds-table-toolbar')).toContain('min-height: var(--space-8)');
+    expect(cssRule(".ds-table__row-status[data-status='archived']")).toContain('--row-status-color: var(--color-status-archived-dot)');
     expect(cssRule(':root', 'src/design-system/tokens/tokens.css')).toContain('--table-density-standard-cell-padding-x: 10px');
 
     const productTablePanelRule = cssRule('.product-detail__panel:has(.ds-data-table)', 'src/features/product/ProductDetailPage.css');
@@ -1101,20 +1110,22 @@ describe('design-system foundation', () => {
     expect(productTablePanelRule).toContain('padding: var(--space-4)');
   });
 
-  it('lets the product list table use the available page height before scrolling', () => {
+  it('lets the product list table scroll without clipping page-bottom content', () => {
     const pageRule = cssRule('.product-detail--product-list', 'src/features/product/ProductDetailPage.css');
     const panelRule = cssRule('.product-detail__panel--product-list', 'src/features/product/ProductDetailPage.css');
     const tableRule = cssRule('.product-detail__panel--product-list .ds-data-table', 'src/features/product/ProductDetailPage.css');
     const wrapRule = cssRule('.product-detail__panel--product-list .ds-table-wrap', 'src/features/product/ProductDetailPage.css');
 
-    expect(pageRule).toContain('min-height: calc(100vh - (var(--space-7) * 2))');
+    expect(pageRule).toContain('min-height: 0');
     expect(pageRule).toContain('display: flex');
     expect(pageRule).toContain('flex-direction: column');
     expect(panelRule).toContain('flex: 1 1 auto');
-    expect(panelRule).toContain('grid-template-rows: auto minmax(0, 1fr)');
+    expect(panelRule).toContain('grid-template-rows: auto auto');
     expect(tableRule).toContain('grid-template-rows: auto minmax(0, 1fr)');
-    expect(wrapRule).toContain('max-height: none');
+    expect(tableRule).not.toContain('overflow: hidden');
+    expect(wrapRule).toContain('max-height: var(--ds-table-max-height, min(62vh, 640px))');
     expect(wrapRule).toContain('min-height: 0');
+    expect(wrapRule).toContain('overflow: auto');
   });
 
   it('keeps product sheet text cells centered and numeric result cells right aligned', () => {

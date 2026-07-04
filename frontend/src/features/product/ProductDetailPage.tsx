@@ -1,6 +1,6 @@
 import { Fragment, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Calculator, Check, FileDown, FileUp, Lock, Pin, PinOff, Plus, Settings, Unlock } from 'lucide-react';
+import { Calculator, Check, FileDown, FileUp, Lock, Minus, Pin, PinOff, Plus, Settings, Unlock } from 'lucide-react';
 import readExcelFile from 'read-excel-file/browser';
 import writeExcelFile from 'write-excel-file/browser';
 import { ApiError } from '../../api/client';
@@ -770,6 +770,178 @@ function skuOwnerOptions(catalog: ProductCatalogDictionaries) {
   return (catalog.salesUnitOwners ?? []).length > 0 ? (catalog.salesUnitOwners ?? []) : (catalog.owners ?? []);
 }
 
+type OwnerSelectOption = ProductCatalogDictionaries['owners'][number];
+
+function ownerText(value: unknown) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function ownerMatchesValue(owner: OwnerSelectOption, value: string) {
+  return owner.id === value || owner.label === value || owner.name === value;
+}
+
+function ownerSelectValue(options: OwnerSelectOption[], value: unknown) {
+  const requested = ownerText(value);
+  if (!requested) {
+    return '';
+  }
+  return options.find((owner) => ownerMatchesValue(owner, requested))?.id ?? requested;
+}
+
+function ownerSubmitValue(options: OwnerSelectOption[], value: unknown) {
+  const requested = ownerText(value);
+  if (!requested) {
+    return '';
+  }
+  return options.find((owner) => ownerMatchesValue(owner, requested))?.id ?? requested;
+}
+
+function ownerOptionsWithCurrentValue(options: OwnerSelectOption[], value: unknown) {
+  const requested = ownerText(value);
+  if (!requested || options.some((owner) => ownerMatchesValue(owner, requested))) {
+    return options;
+  }
+  return [
+    {
+      id: requested,
+      name: requested,
+      role: '历史负责人',
+      label: requested,
+      status: '启用'
+    },
+    ...options
+  ];
+}
+
+function OwnerSelect({
+  ariaLabel = '负责人',
+  disabled,
+  includeEmpty = false,
+  options,
+  value,
+  onChange
+}: {
+  ariaLabel?: string;
+  disabled?: boolean;
+  includeEmpty?: boolean;
+  options: OwnerSelectOption[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <select aria-label={ariaLabel} className="ds-select" disabled={disabled} value={ownerSelectValue(options, value)} onChange={(event) => onChange(event.target.value)}>
+      {includeEmpty ? <option value="">未选择</option> : null}
+      {ownerOptionsWithCurrentValue(options, value).map((owner) => (
+        <option key={owner.id} value={owner.id}>
+          {owner.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function salesUnitStatusFromListingStatus(listingStatus: unknown, fallback = '停用') {
+  const fallbackStatus = ownerText(fallback);
+  if (fallbackStatus === '已归档') {
+    return '已归档';
+  }
+  const status = ownerText(listingStatus);
+  if (status === '已上架') {
+    return '启用';
+  }
+  if (status === '暂停销售') {
+    return '停用';
+  }
+  return fallback;
+}
+
+function listingStatusFromSalesUnitStatus(status: unknown, fallback = '暂停销售') {
+  const normalized = ownerText(status);
+  if (normalized === '启用') {
+    return '已上架';
+  }
+  if (normalized === '停用') {
+    return '暂停销售';
+  }
+  return fallback;
+}
+
+function normalizeSalesUnitListingStatus(listingStatus: unknown, status?: unknown) {
+  const normalizedListingStatus = ownerText(listingStatus);
+  const normalizedStatus = ownerText(status);
+  if (normalizedStatus === '停用' || normalizedListingStatus === '暂停销售') {
+    return '暂停销售';
+  }
+  return normalizedListingStatus || listingStatusFromSalesUnitStatus(normalizedStatus, '暂停销售');
+}
+
+function salesUnitFormInput<T extends InlineSkuForm | { owner: string; listingStatus: string; status?: string }>(
+  form: T,
+  owners: OwnerSelectOption[],
+  options: { includeSalesStatus?: boolean } = {}
+) {
+  const listingStatus = normalizeSalesUnitListingStatus(form.listingStatus, form.status);
+  const baseInput = {
+    ...form,
+    owner: ownerSubmitValue(owners, form.owner)
+  };
+  if (!(options.includeSalesStatus ?? true)) {
+    const input: Record<string, unknown> = { ...baseInput };
+    delete input.listingStatus;
+    delete input.status;
+    return input as Omit<T, 'listingStatus' | 'status'> & { owner: string };
+  }
+  return {
+    ...baseInput,
+    listingStatus,
+    status: salesUnitStatusFromListingStatus(listingStatus, form.status ?? '停用')
+  };
+}
+
+function salesUnitFormStatusState(listingStatus: unknown, status: unknown, fallback = '停用') {
+  if (ownerText(status) === '已归档') {
+    return {
+      listingStatus: '已归档',
+      status: '已归档'
+    };
+  }
+  const normalizedListingStatus = normalizeSalesUnitListingStatus(listingStatus, status);
+  return {
+    listingStatus: normalizedListingStatus,
+    status: salesUnitStatusFromListingStatus(normalizedListingStatus, ownerText(status) || fallback)
+  };
+}
+
+function salesUnitDisplayStatus(row?: Record<string, unknown>) {
+  if (row?.status === '已归档') {
+    return '已归档';
+  }
+  if (row?.status === '停用' || row?.listingStatus === '暂停销售') {
+    return '暂停销售';
+  }
+  return String(row?.listingStatus ?? '');
+}
+
+function normalizeSalesUnitDisplayRow<T extends ProductTableRow>(row: T): T {
+  const salesStatus = salesUnitFormStatusState(row.listingStatus, row.status, '启用');
+  const displayRow = {
+    ...row,
+    listingStatus: salesStatus.listingStatus,
+    status: salesStatus.status
+  };
+  return {
+    ...displayRow,
+    salesDisplayStatus: salesUnitDisplayStatus(displayRow)
+  } as T;
+}
+
+function salesUnitRowStatus(row: Record<string, unknown>) {
+  if (row.status === '已归档') {
+    return 'archived' as const;
+  }
+  return row.status === '停用' || row.listingStatus === '暂停销售' ? 'warning' as const : 'active' as const;
+}
+
 function catalogComboboxOptions(options: ProductCatalogOption[]) {
   return options.map((option) => ({ value: option.name }));
 }
@@ -976,6 +1148,14 @@ function invalidSalesUnitComponentMessage(component: SalesUnitComponentForm) {
   return `产品编码/名称 ${component.productInput.trim()} 不存在，请检查或留空表示不关联产品`;
 }
 
+function normalizedComponentQuantity(value: unknown) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    return '1';
+  }
+  return String(Math.trunc(parsed));
+}
+
 function SalesUnitComponentsEditor({
   products,
   components,
@@ -989,46 +1169,72 @@ function SalesUnitComponentsEditor({
   const updateComponent = (componentId: string, patch: Partial<SalesUnitComponentForm>) => {
     onChange(components.map((component) => (component.id === componentId ? { ...component, ...patch } : component)));
   };
+  const updateQuantity = (componentId: string, quantity: number) => {
+    updateComponent(componentId, { quantity: normalizedComponentQuantity(quantity) });
+  };
 
   return (
     <div className="product-detail__write-field product-detail__write-field--wide">
       <span>组合明细</span>
       <div className="product-detail__component-list">
-        {components.map((component) => (
-          <div className="product-detail__component-row" key={component.id}>
-            <label className="product-detail__component-product">
-              <span>组合产品</span>
-              <Combobox
-                ariaLabel="组合产品"
-                options={options}
-                value={component.productInput || productDisplayName(products, component.productId)}
-                onChange={(value) => {
-                  const product = matchProductInput(products, value);
-                  updateComponent(component.id, { productInput: value, productId: product?.productId ?? '' });
-                }}
-              />
-            </label>
-            <label className="product-detail__component-quantity">
-              <span>件数</span>
-              <input
-                aria-label="件数"
-                className="ds-input"
-                inputMode="numeric"
-                min="1"
-                onChange={(event) => updateComponent(component.id, { quantity: event.target.value })}
-                type="number"
-                value={component.quantity}
-              />
-            </label>
-            <button
-              className="ds-button ds-button--secondary"
-              onClick={() => onChange(components.filter((item) => item.id !== component.id))}
-              type="button"
-            >
-              移除
-            </button>
-          </div>
-        ))}
+        {components.map((component) => {
+          const quantity = Number.parseInt(component.quantity, 10) || 1;
+          return (
+            <div className="product-detail__component-row" key={component.id}>
+              <label className="product-detail__component-product">
+                <span>组合产品</span>
+                <Combobox
+                  ariaLabel="组合产品"
+                  options={options}
+                  value={component.productInput || productDisplayName(products, component.productId)}
+                  onChange={(value) => {
+                    const product = matchProductInput(products, value);
+                    updateComponent(component.id, { productInput: value, productId: product?.productId ?? '' });
+                  }}
+                />
+              </label>
+              <label className="product-detail__component-quantity">
+                <span>件数</span>
+                <div className="product-detail__quantity-stepper">
+                  <button
+                    aria-label="减少件数"
+                    className="product-detail__quantity-button"
+                    disabled={quantity <= 1}
+                    onClick={() => updateQuantity(component.id, quantity - 1)}
+                    type="button"
+                  >
+                    <Minus aria-hidden="true" size={16} />
+                  </button>
+                  <input
+                    aria-label="件数"
+                    className="ds-input"
+                    inputMode="numeric"
+                    min="1"
+                    onChange={(event) => updateComponent(component.id, { quantity: normalizedComponentQuantity(event.target.value) })}
+                    step="1"
+                    type="number"
+                    value={component.quantity}
+                  />
+                  <button
+                    aria-label="增加件数"
+                    className="product-detail__quantity-button"
+                    onClick={() => updateQuantity(component.id, quantity + 1)}
+                    type="button"
+                  >
+                    <Plus aria-hidden="true" size={16} />
+                  </button>
+                </div>
+              </label>
+              <button
+                className="ds-button ds-button--secondary product-detail__component-action"
+                onClick={() => onChange(components.filter((item) => item.id !== component.id))}
+                type="button"
+              >
+                移除
+              </button>
+            </div>
+          );
+        })}
         <button
           className="ds-button ds-button--secondary"
           onClick={() => onChange([...components, { id: nextSalesUnitComponentId(), productId: '', productInput: '', quantity: '1' }])}
@@ -1208,6 +1414,8 @@ function ProductWritePanel({
     salesUnitCode: `${detail.product.productCode}-SKU`,
     name: `${detail.product.productName} SKU`,
     owner: '',
+    listingStatus: '暂停销售',
+    status: '停用',
     components: defaultSalesUnitComponents(detail.product)
   });
   const [salesUnitFormDirty, setSalesUnitFormDirty] = useState(false);
@@ -1279,7 +1487,9 @@ function ProductWritePanel({
       setSalesUnitForm({
         salesUnitCode: `${detail.product.productCode}-SKU`,
         name: `${detail.product.productName} SKU`,
-        owner: skuOwnerOptions(catalogOptions)[0]?.label ?? '',
+        owner: skuOwnerOptions(catalogOptions)[0]?.id ?? '',
+        listingStatus: '暂停销售',
+        status: '停用',
         components: defaultSalesUnitComponents(detail.product)
       });
       setSalesUnitFormDirty(false);
@@ -1310,7 +1520,9 @@ function ProductWritePanel({
       setSalesUnitForm({
         salesUnitCode: `${detail.product.productCode}-SKU`,
         name: `${detail.product.productName} SKU`,
-        owner: skuOwnerOptions(catalogOptions)[0]?.label ?? '',
+        owner: skuOwnerOptions(catalogOptions)[0]?.id ?? '',
+        listingStatus: '暂停销售',
+        status: '停用',
         components: defaultSalesUnitComponents(detail.product)
       });
     }
@@ -1472,7 +1684,7 @@ function ProductWritePanel({
     }
     await runWrite('商品', () =>
       createSalesUnit({
-        ...salesUnitForm,
+        ...salesUnitFormInput(salesUnitForm, skuOwnerOptions(catalogOptions)),
         productId: detail.product.productId,
         components: salesUnitComponentsInput(salesUnitForm.components, salesUnitProducts)
       })
@@ -1521,7 +1733,20 @@ function ProductWritePanel({
         footerActions={[
           { key: 'cancel', label: '取消', onClick: () => setMaintenanceDrawer(null) },
           ...(canEditProduct
-            ? [{ key: 'save-product', label: '保存产品资料', onClick: () => runWrite('产品资料', () => updateProduct(detail.product.productId, productForm)), variant: 'primary' as const }]
+            ? [
+                {
+                  key: 'save-product',
+                  label: '保存产品资料',
+                  onClick: () =>
+                    runWrite('产品资料', () =>
+                      updateProduct(detail.product.productId, {
+                        ...productForm,
+                        productOwner: ownerSubmitValue(catalogOptions.owners, productForm.productOwner)
+                      })
+                    ),
+                  variant: 'primary' as const
+                }
+              ]
             : [])
         ]}
         onClose={() => setMaintenanceDrawer(null)}
@@ -1532,12 +1757,12 @@ function ProductWritePanel({
       >
         <div className="product-detail__write-grid">
             <label className="product-detail__write-field">
-              <span>产品编码</span>
-              <input className="ds-input" readOnly value={productForm.productCode} />
-            </label>
-            <label className="product-detail__write-field">
               <span>产品名称</span>
               <input className="ds-input" value={productForm.productName} onChange={(event) => updateProductField('productName', event.target.value)} />
+            </label>
+            <label className="product-detail__write-field">
+              <span>产品编码</span>
+              <input className="ds-input" readOnly value={productForm.productCode} />
             </label>
             <label className="product-detail__write-field">
               <span>品牌</span>
@@ -1557,13 +1782,7 @@ function ProductWritePanel({
             </label>
             <label className="product-detail__write-field">
               <span>负责人</span>
-              <select className="ds-select" value={productForm.productOwner} onChange={(event) => updateProductField('productOwner', event.target.value)}>
-                {catalogOptions.owners.map((owner) => (
-                  <option key={owner.id} value={owner.label}>
-                    {owner.label}
-                  </option>
-                ))}
-              </select>
+              <OwnerSelect options={catalogOptions.owners} value={productForm.productOwner} onChange={(value) => updateProductField('productOwner', value)} />
             </label>
             <label className="product-detail__write-field">
               <span>生命周期</span>
@@ -1727,21 +1946,41 @@ function ProductWritePanel({
       >
         <div className="product-detail__write-grid">
             <label className="product-detail__write-field">
-              <span>SKU 编码</span>
-              <input className="ds-input" value={salesUnitForm.salesUnitCode} onChange={(event) => { setSalesUnitFormDirty(true); setSalesUnitForm((form) => ({ ...form, salesUnitCode: event.target.value })); }} />
-            </label>
-            <label className="product-detail__write-field">
               <span>SKU 名称</span>
               <input className="ds-input" value={salesUnitForm.name} onChange={(event) => { setSalesUnitFormDirty(true); setSalesUnitForm((form) => ({ ...form, name: event.target.value })); }} />
             </label>
             <label className="product-detail__write-field">
+              <span>SKU 编码</span>
+              <input className="ds-input" value={salesUnitForm.salesUnitCode} onChange={(event) => { setSalesUnitFormDirty(true); setSalesUnitForm((form) => ({ ...form, salesUnitCode: event.target.value })); }} />
+            </label>
+            <label className="product-detail__write-field">
               <span>负责人</span>
-              <select className="ds-select" value={salesUnitForm.owner} onChange={(event) => { setSalesUnitFormDirty(true); setSalesUnitForm((form) => ({ ...form, owner: event.target.value })); }}>
-                {skuOwnerOptions(catalogOptions).map((owner) => (
-                  <option key={owner.id} value={owner.label}>
-                    {owner.label}
-                  </option>
-                ))}
+              <OwnerSelect
+                options={skuOwnerOptions(catalogOptions)}
+                value={salesUnitForm.owner}
+                onChange={(value) => {
+                  setSalesUnitFormDirty(true);
+                  setSalesUnitForm((form) => ({ ...form, owner: value }));
+                }}
+              />
+            </label>
+            <label className="product-detail__write-field">
+              <span>销售状态</span>
+              <select
+                className="ds-select"
+                value={salesUnitForm.listingStatus}
+                onChange={(event) => {
+                  const listingStatus = event.target.value;
+                  setSalesUnitFormDirty(true);
+                  setSalesUnitForm((form) => ({
+                    ...form,
+                    listingStatus,
+                    status: salesUnitStatusFromListingStatus(listingStatus)
+                  }));
+                }}
+              >
+                <option value="已上架">已上架</option>
+                <option value="暂停销售">暂停销售</option>
               </select>
             </label>
             <SalesUnitComponentsEditor
@@ -2396,7 +2635,7 @@ export function ProductListPage() {
   const defaultNewProductForm = newProductFormFromCatalog(catalogOptions);
   const defaultLifecycle = defaultNewProductForm.lifecycleStage;
   const skuManagerOptions = skuOwnerOptions(catalogOptions);
-  const defaultSkuOwner = skuManagerOptions[0]?.label ?? '';
+  const defaultSkuOwner = skuManagerOptions[0]?.id ?? '';
   const [newProductForm, setNewProductForm] = useState<NewProductForm>(defaultNewProductForm);
   const [newProductFormBaseline, setNewProductFormBaseline] = useState<NewProductForm>(defaultNewProductForm);
   const newProductFormEditedRef = useRef(false);
@@ -2442,8 +2681,9 @@ export function ProductListPage() {
     externalCodes: '',
     owner: defaultSkuOwner,
     listingStatus: '暂停销售',
-    status: '待维护'
+    status: '停用'
   });
+  const [inlineSkuSalesStatusDirty, setInlineSkuSalesStatusDirty] = useState(false);
   const [productFinancialForm, setProductFinancialForm] = useState<ProductFinancialForm>(() => productFinancialFormFromDetail());
   const [productFinancialDirty, setProductFinancialDirty] = useState<ProductFinancialDirtyState>({ cost: false, price: false });
   const [productProfileRows, setProductProfileRows] = useState<Array<ProductProfileForm & { productId: string }>>([]);
@@ -2453,16 +2693,14 @@ export function ProductListPage() {
   const selectedInlineSkuRows = inlineSkuRows.filter((row) => row.productId === selectedProductId);
   const filteredInlineSkuRows = selectedInlineSkuRows.filter((row) => {
     const keyword = String(inlineSkuFilters.keyword ?? '').trim();
-    const listingStatus = String(inlineSkuFilters.listingStatus ?? '');
-    const status = String(inlineSkuFilters.status ?? '');
+    const salesDisplayStatus = String(inlineSkuFilters.salesDisplayStatus ?? '');
     return (
       (!keyword ||
         String(row.salesUnitId).includes(keyword) ||
         String(row.name).includes(keyword) ||
         String(row.componentsSummary).includes(keyword) ||
         String(row.externalCodes).includes(keyword)) &&
-      (!listingStatus || row.listingStatus === listingStatus) &&
-      (!status || row.status === status)
+      (!salesDisplayStatus || row.salesDisplayStatus === salesDisplayStatus)
     );
   });
   const selectedInlineSku =
@@ -3947,7 +4185,7 @@ function formulaCellId(productId: string, key: string) {
         }
         setProductProfileRows(profiles);
         setProductDetailsById(detailMap);
-        setInlineSkuRows(salesUnitsResponse.data);
+        setInlineSkuRows(salesUnitsResponse.data.map(normalizeSalesUnitDisplayRow));
         setCatalogOptions(catalogResponse.data);
         setSelectedProductId((current) => current || (profiles[0]?.productId ?? ''));
         setSelectedInlineSkuId((current) => current || String(salesUnitsResponse.data[0]?.salesUnitId ?? ''));
@@ -4078,7 +4316,7 @@ function formulaCellId(productId: string, key: string) {
     const detailMap = await loadProductDetailMap(profiles);
     setProductProfileRows(profiles);
     setProductDetailsById(detailMap);
-    setInlineSkuRows(salesUnitsResponse.data);
+    setInlineSkuRows(salesUnitsResponse.data.map(normalizeSalesUnitDisplayRow));
     setCatalogOptions(catalogResponse.data);
     setSelectedProductId((current) => {
       const nextId = preferredProductId ?? current;
@@ -4103,7 +4341,11 @@ function formulaCellId(productId: string, key: string) {
       return;
     }
 
-    const productInput = { ...newProductForm, productCode: productCodeValidation.productCode };
+    const productInput = {
+      ...newProductForm,
+      productCode: productCodeValidation.productCode,
+      productOwner: ownerSubmitValue(catalogOptions.owners, newProductForm.productOwner)
+    };
     setNewProductCodeError(null);
     setInlineMessage('正在新增产品...');
     try {
@@ -4181,7 +4423,10 @@ function formulaCellId(productId: string, key: string) {
       let savedProductName = productEditForm.productName;
       const savedParts: string[] = [];
       if (canEditProduct) {
-        const response = await updateProduct(selectedProductId, productEditForm);
+        const response = await updateProduct(selectedProductId, {
+          ...productEditForm,
+          productOwner: ownerSubmitValue(catalogOptions.owners, productEditForm.productOwner)
+        });
         savedProductName = response.data.productName;
         savedParts.push('产品资料');
       }
@@ -4299,23 +4544,26 @@ function formulaCellId(productId: string, key: string) {
       externalCodes: '待维护',
       owner: defaultSkuOwner,
       listingStatus: '暂停销售',
-      status: '待维护'
+      status: '停用'
     });
+    setInlineSkuSalesStatusDirty(true);
     setInlineMessage(null);
     setCreateDrawer('sku-create');
   }
 
   function openEditInlineSkuDrawer(row: ProductTableRow) {
     setSelectedInlineSkuId(String(row.salesUnitId));
+    const salesStatus = salesUnitFormStatusState(row.listingStatus, row.status);
     setInlineSkuForm({
       name: String(row.name ?? ''),
       componentsSummary: String(row.componentsSummary ?? ''),
       components: salesUnitComponentsFromRow(row, productProfileRows, selectedProductProfile),
       externalCodes: String(row.externalCodes ?? ''),
-      owner: String(row.owner ?? defaultSkuOwner),
-      listingStatus: String(row.listingStatus ?? '暂停销售'),
-      status: String(row.status ?? '待维护')
+      owner: ownerSelectValue(skuManagerOptions, String(row.owner ?? defaultSkuOwner)),
+      listingStatus: salesStatus.listingStatus,
+      status: salesStatus.status
     });
+    setInlineSkuSalesStatusDirty(false);
     setInlineMessage(null);
     setCreateDrawer('sku-edit');
   }
@@ -4335,7 +4583,7 @@ function formulaCellId(productId: string, key: string) {
       const response = await createSalesUnit({
         productId: selectedProductId,
         salesUnitCode: `${selectedProductProfile.productCode}-${inlineSkuRows.length + 1}`,
-        ...inlineSkuForm,
+        ...salesUnitFormInput(inlineSkuForm, skuManagerOptions),
         components: salesUnitComponentsInput(inlineSkuForm.components, productProfileRows)
       });
       await reloadProductList();
@@ -4365,7 +4613,7 @@ function formulaCellId(productId: string, key: string) {
     setInlineMessage('正在保存商品...');
     try {
       const response = await updateSalesUnit(rowId, {
-        ...inlineSkuForm,
+        ...salesUnitFormInput(inlineSkuForm, skuManagerOptions, { includeSalesStatus: inlineSkuSalesStatusDirty }),
         components: salesUnitComponentsInput(inlineSkuForm.components, productProfileRows)
       });
       await reloadProductList(selectedProductId);
@@ -4717,8 +4965,7 @@ function formulaCellId(productId: string, key: string) {
               { key: 'owner', sortable: true, title: '负责人', width: 180 },
               { key: 'componentsSummary', sortable: true, title: '组成', width: 220 },
               { key: 'externalCodes', sortable: true, title: '外部编码', width: 220 },
-              { key: 'listingStatus', sortable: true, title: '渠道发布状态', type: 'status', width: 132 },
-              { key: 'status', sortable: true, title: '资料状态', type: 'status', width: 100 },
+              { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
               {
                 key: 'action',
                 title: '操作',
@@ -4755,20 +5002,12 @@ function formulaCellId(productId: string, key: string) {
             emptyState={{ title: '暂无关联商品', description: '当前筛选没有命中该产品的商品 SKU。' }}
             filters={[
               {
-                key: 'listingStatus',
-                label: '渠道发布状态',
+                key: 'salesDisplayStatus',
+                label: '销售状态',
                 options: [
                   { label: '已上架', value: '已上架' },
-                  { label: '暂停销售', value: '暂停销售' }
-                ],
-                type: 'select'
-              },
-              {
-                key: 'status',
-                label: '资料状态',
-                options: [
-                  { label: '启用', value: '启用' },
-                  { label: '待维护', value: '待维护' }
+                  { label: '暂停销售', value: '暂停销售' },
+                  { label: '已归档', value: '已归档' }
                 ],
                 type: 'select'
               }
@@ -4782,6 +5021,7 @@ function formulaCellId(productId: string, key: string) {
               setCreateDrawer('sku-view');
             }}
             quickSearch
+            rowStatus={salesUnitRowStatus}
             rowKey="salesUnitId"
             rows={filteredInlineSkuRows.map((row) => ({ ...row, __selected: String(row.salesUnitId) === String(selectedInlineSku?.salesUnitId) })) as ProductTableRow[]}
             sort={inlineSkuSort}
@@ -4802,7 +5042,7 @@ function formulaCellId(productId: string, key: string) {
         ]}
         onClose={() => setCreateDrawer(null)}
         open={createDrawer === 'sku-view' && Boolean(selectedInlineSku)}
-        status={String(selectedInlineSku?.status ?? '')}
+        status={salesUnitDisplayStatus(selectedInlineSku)}
         subtitle={String(selectedInlineSku?.salesUnitId ?? '')}
         title="商品详情"
         width="lg"
@@ -4813,11 +5053,8 @@ function formulaCellId(productId: string, key: string) {
           <Field label="负责人">{String(selectedInlineSku?.owner ?? defaultSkuOwner)}</Field>
           <Field label="组成">{String(selectedInlineSku?.componentsSummary ?? '')}</Field>
           <Field label="外部编码">{String(selectedInlineSku?.externalCodes ?? '')}</Field>
-          <Field label="渠道发布状态">
-            <StatusBadge status={String(selectedInlineSku?.listingStatus ?? '')} size="sm" />
-          </Field>
-          <Field label="资料状态">
-            <StatusBadge status={String(selectedInlineSku?.status ?? '')} size="sm" />
+          <Field label="销售状态">
+            <StatusBadge status={salesUnitDisplayStatus(selectedInlineSku)} size="sm" />
           </Field>
         </div>
       </DetailDrawer>
@@ -4865,6 +5102,9 @@ function formulaCellId(productId: string, key: string) {
                   <CatalogManagementButton onClick={() => openCatalogManager()} />
                 </div>
                 <div className="product-detail__compact-grid product-detail__compact-grid--editor">
+                  <Field label="产品名称">
+                    <input aria-label="产品名称" className="ds-input" value={newProductForm.productName} onChange={(event) => updateNewProductField('productName', event.target.value)} />
+                  </Field>
                   <Field label="产品编码">
                     <input
                       aria-describedby={newProductCodeError ? 'new-product-code-error' : undefined}
@@ -4880,9 +5120,6 @@ function formulaCellId(productId: string, key: string) {
                       </span>
                     ) : null}
                   </Field>
-                  <Field label="产品名称">
-                    <input aria-label="产品名称" className="ds-input" value={newProductForm.productName} onChange={(event) => updateNewProductField('productName', event.target.value)} />
-                  </Field>
                   <Field label="品牌">
                     <Combobox ariaLabel="品牌" options={catalogComboboxOptions(catalogOptions.brands)} value={newProductForm.brandName} onChange={(value) => updateNewProductField('brandName', value)} />
                   </Field>
@@ -4896,14 +5133,7 @@ function formulaCellId(productId: string, key: string) {
                     <Combobox ariaLabel="规格" options={catalogComboboxOptions(catalogOptions.specifications)} value={newProductForm.specification} onChange={(value) => updateNewProductField('specification', value)} />
                   </Field>
                   <Field label="负责人">
-                    <select aria-label="负责人" className="ds-select" value={newProductForm.productOwner} onChange={(event) => updateNewProductField('productOwner', event.target.value)}>
-                      <option value="">未选择</option>
-                      {catalogOptions.owners.map((owner) => (
-                        <option key={owner.id} value={owner.label}>
-                          {owner.label}
-                        </option>
-                      ))}
-                    </select>
+                    <OwnerSelect includeEmpty options={catalogOptions.owners} value={newProductForm.productOwner} onChange={(value) => updateNewProductField('productOwner', value)} />
                   </Field>
                   <Field label="生命周期">
                     <Combobox ariaLabel="生命周期" options={catalogComboboxOptions(lifecycleStageOptions(catalogOptions, [newProductForm.lifecycleStage]))} value={newProductForm.lifecycleStage} onChange={(value) => updateNewProductField('lifecycleStage', value)} />
@@ -5171,11 +5401,11 @@ function formulaCellId(productId: string, key: string) {
                   <CatalogManagementButton onClick={() => openCatalogManager()} />
                 </div>
                 <div className="product-detail__compact-grid product-detail__compact-grid--editor">
-                  <Field label="产品编码">
-                    <input aria-label="产品编码" className="ds-input" readOnly value={productEditForm.productCode} onChange={(event) => updateEditProductField('productCode', event.target.value)} />
-                  </Field>
                   <Field label="产品名称">
                     <input aria-label="产品名称" className="ds-input" disabled={!canEditProduct} value={productEditForm.productName} onChange={(event) => updateEditProductField('productName', event.target.value)} />
+                  </Field>
+                  <Field label="产品编码">
+                    <input aria-label="产品编码" className="ds-input" readOnly value={productEditForm.productCode} onChange={(event) => updateEditProductField('productCode', event.target.value)} />
                   </Field>
                   <Field label="品牌">
                     <Combobox ariaLabel="品牌" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.brands)} value={productEditForm.brandName} onChange={(value) => updateEditProductField('brandName', value)} />
@@ -5190,13 +5420,7 @@ function formulaCellId(productId: string, key: string) {
                     <Combobox ariaLabel="规格" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.specifications)} value={productEditForm.specification} onChange={(value) => updateEditProductField('specification', value)} />
                   </Field>
                   <Field label="负责人">
-                    <select aria-label="负责人" className="ds-select" disabled={!canEditProduct} value={productEditForm.productOwner} onChange={(event) => updateEditProductField('productOwner', event.target.value)}>
-                      {catalogOptions.owners.map((owner) => (
-                        <option key={owner.id} value={owner.label}>
-                          {owner.label}
-                        </option>
-                      ))}
-                    </select>
+                    <OwnerSelect disabled={!canEditProduct} options={catalogOptions.owners} value={productEditForm.productOwner} onChange={(value) => updateEditProductField('productOwner', value)} />
                   </Field>
                   <Field label="生命周期">
                     <Combobox ariaLabel="生命周期" disabled={!canEditProduct} options={catalogComboboxOptions(lifecycleStageOptions(catalogOptions, [productEditForm.lifecycleStage]))} value={productEditForm.lifecycleStage} onChange={(value) => updateEditProductField('lifecycleStage', value)} />
@@ -5361,6 +5585,14 @@ function formulaCellId(productId: string, key: string) {
             <span>SKU 名称</span>
             <input className="ds-input" value={inlineSkuForm.name} onChange={(event) => setInlineSkuForm((form) => ({ ...form, name: event.target.value }))} />
           </label>
+          <label className="product-detail__write-field">
+            <span>SKU 编码</span>
+            <input
+              className="ds-input"
+              readOnly
+              value={createDrawer === 'sku-edit' ? String(selectedInlineSku?.salesUnitId ?? '') : `${selectedProductProfile.productCode}-${inlineSkuRows.length + 1}`}
+            />
+          </label>
           <SalesUnitComponentsEditor
             components={inlineSkuForm.components}
             products={productProfileRows}
@@ -5372,26 +5604,26 @@ function formulaCellId(productId: string, key: string) {
           </label>
           <label className="product-detail__write-field">
             <span>负责人</span>
-            <select className="ds-select" value={inlineSkuForm.owner} onChange={(event) => setInlineSkuForm((form) => ({ ...form, owner: event.target.value }))}>
-              {skuManagerOptions.map((owner) => (
-                <option key={owner.id} value={owner.label}>
-                  {owner.label}
-                </option>
-              ))}
-            </select>
+            <OwnerSelect options={skuManagerOptions} value={inlineSkuForm.owner} onChange={(value) => setInlineSkuForm((form) => ({ ...form, owner: value }))} />
           </label>
           <label className="product-detail__write-field">
-            <span>渠道发布状态</span>
-            <select className="ds-select" value={inlineSkuForm.listingStatus} onChange={(event) => setInlineSkuForm((form) => ({ ...form, listingStatus: event.target.value }))}>
+            <span>销售状态</span>
+            <select
+              className="ds-select"
+              value={inlineSkuForm.listingStatus}
+              onChange={(event) => {
+                const listingStatus = event.target.value;
+                setInlineSkuSalesStatusDirty(true);
+                setInlineSkuForm((form) => ({
+                  ...form,
+                  listingStatus,
+                  status: salesUnitStatusFromListingStatus(listingStatus)
+                }));
+              }}
+            >
+              {inlineSkuForm.status === '已归档' ? <option value="已归档">已归档</option> : null}
               <option value="已上架">已上架</option>
               <option value="暂停销售">暂停销售</option>
-            </select>
-          </label>
-          <label className="product-detail__write-field">
-            <span>资料状态</span>
-            <select className="ds-select" value={inlineSkuForm.status} onChange={(event) => setInlineSkuForm((form) => ({ ...form, status: event.target.value }))}>
-              <option value="启用">启用</option>
-              <option value="待维护">待维护</option>
             </select>
           </label>
         </div>
@@ -5790,8 +6022,7 @@ function SalesUnitsTab({
     { key: 'name', sortable: true, title: '名称', width: 220 },
     { key: 'owner', sortable: true, title: '负责人', width: 180 },
     { key: 'componentsSummary', sortable: true, title: '组成', width: 220 },
-    { key: 'listingStatus', sortable: true, title: '渠道发布状态', type: 'status', width: 132 },
-    { key: 'status', sortable: true, title: '资料状态', type: 'status', width: 100 }
+    { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 }
   ];
   const operationsColumns: Column<ProductTableRow>[] = [
     { key: 'qty30d', sortable: true, title: '近 30 天销量', type: 'quantity', width: 120 },
@@ -5812,20 +6043,17 @@ function SalesUnitsTab({
     ),
     width: 100
   };
-  const columns = isProductManager ? [...baseColumns, actionColumn] : [...baseColumns.slice(0, 5), ...operationsColumns, baseColumns[5], actionColumn];
+  const columns = isProductManager ? [...baseColumns, actionColumn] : [...baseColumns, ...operationsColumns, actionColumn];
   const filterOptions = {
-    listingStatuses: Array.from(new Set(rows.map((row) => String(row.listingStatus ?? '')).filter(Boolean))).map((value) => ({ label: value, value })),
-    statuses: Array.from(new Set(rows.map((row) => String(row.status ?? '')).filter(Boolean))).map((value) => ({ label: value, value }))
+    salesDisplayStatuses: Array.from(new Set(rows.map((row) => String(row.salesDisplayStatus ?? '')).filter(Boolean))).map((value) => ({ label: value, value }))
   };
   const filteredRows = rows.filter((row) => {
     const keyword = String(filters.keyword ?? '').trim();
-    const listingStatus = String(filters.listingStatus ?? '');
-    const status = String(filters.status ?? '');
+    const salesDisplayStatus = String(filters.salesDisplayStatus ?? '');
     const haystack = [row.salesUnitId, row.name, row.owner, row.componentsSummary, row.externalCodes].join(' ');
     return (
       (!keyword || haystack.includes(keyword)) &&
-      (!listingStatus || row.listingStatus === listingStatus) &&
-      (!status || row.status === status)
+      (!salesDisplayStatus || row.salesDisplayStatus === salesDisplayStatus)
     );
   });
 
@@ -5837,8 +6065,7 @@ function SalesUnitsTab({
         density="standard"
         emptyState={{ title: '暂无关联商品', description: '当前筛选下没有匹配的商品 SKU。' }}
         filters={[
-          { key: 'listingStatus', label: '渠道发布状态', options: filterOptions.listingStatuses, type: 'select' },
-          { key: 'status', label: '资料状态', options: filterOptions.statuses, type: 'select' }
+          { key: 'salesDisplayStatus', label: '销售状态', options: filterOptions.salesDisplayStatuses, type: 'select' }
         ]}
         filterValue={filters}
         frozenLeft={1}
@@ -5849,7 +6076,7 @@ function SalesUnitsTab({
         onRowClick={onOpenSalesUnit}
         quickSearch
         rowKey="salesUnitId"
-        rowStatus={(row) => (row.status === '停用' || row.listingStatus === '暂停销售' ? 'warning' : 'active')}
+        rowStatus={salesUnitRowStatus}
         rows={filteredRows}
         sort={sort}
         toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'product_sales_units', permission: 'export.excel' } }}
@@ -6029,28 +6256,38 @@ function SalesUnitDrawerContent({
   canViewSensitive: boolean;
   onSaved: (salesUnitId: string) => void;
 }) {
+  const initialSalesStatus = salesUnitFormStatusState(row.listingStatus, row.status, '启用');
   const [form, setForm] = useState({
     name: String(row.name ?? ''),
     componentsSummary: String(row.componentsSummary ?? ''),
     externalCodes: String(row.externalCodes ?? ''),
     owner: String(row.owner ?? ''),
-    listingStatus: String(row.listingStatus ?? '已上架'),
-    status: String(row.status ?? '启用')
+    listingStatus: initialSalesStatus.listingStatus,
+    status: initialSalesStatus.status
   });
+  const [catalogOptions, setCatalogOptions] = useState<ProductCatalogDictionaries>(() => cloneCatalogOptions());
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [salesStatusDirty, setSalesStatusDirty] = useState(false);
+  const drawerOwnerOptions = useMemo(() => skuOwnerOptions(catalogOptions), [catalogOptions]);
 
   useEffect(() => {
+    const salesStatus = salesUnitFormStatusState(row.listingStatus, row.status, '启用');
     setForm({
       name: String(row.name ?? ''),
       componentsSummary: String(row.componentsSummary ?? ''),
       externalCodes: String(row.externalCodes ?? ''),
       owner: String(row.owner ?? ''),
-      listingStatus: String(row.listingStatus ?? '已上架'),
-      status: String(row.status ?? '启用')
+      listingStatus: salesStatus.listingStatus,
+      status: salesStatus.status
     });
+    setSalesStatusDirty(false);
     setMessage(null);
   }, [row]);
+
+  useEffect(() => {
+    void listProductCatalogOptions().then((response) => setCatalogOptions(response.data));
+  }, []);
 
   function updateField(field: keyof typeof form, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -6062,7 +6299,7 @@ function SalesUnitDrawerContent({
     setSaving(true);
     setMessage('正在保存商品...');
     try {
-      await updateSalesUnit(salesUnitId, form);
+      await updateSalesUnit(salesUnitId, salesUnitFormInput(form, drawerOwnerOptions, { includeSalesStatus: salesStatusDirty }));
       setMessage(`${salesUnitId} 的 SKU 内容已保存`);
       onSaved(salesUnitId);
     } catch {
@@ -6091,12 +6328,12 @@ function SalesUnitDrawerContent({
         {message ? <span className="product-detail__subtle">{message}</span> : null}
         <div className="product-detail__write-grid">
           <label className="product-detail__write-field">
-            <span>SKU</span>
-            <input className="ds-input" readOnly value={String(row.salesUnitId)} />
-          </label>
-          <label className="product-detail__write-field">
             <span>SKU 名称</span>
             <input className="ds-input" value={form.name} onChange={(event) => updateField('name', event.target.value)} />
+          </label>
+          <label className="product-detail__write-field">
+            <span>SKU 编码</span>
+            <input className="ds-input" readOnly value={String(row.salesUnitId)} />
           </label>
           <label className="product-detail__write-field">
             <span>组成</span>
@@ -6108,20 +6345,28 @@ function SalesUnitDrawerContent({
           </label>
           <label className="product-detail__write-field">
             <span>负责人</span>
-            <input className="ds-input" value={form.owner} onChange={(event) => updateField('owner', event.target.value)} />
+            <OwnerSelect disabled={!canEdit} options={drawerOwnerOptions} value={form.owner} onChange={(value) => updateField('owner', value)} />
           </label>
           <label className="product-detail__write-field">
-            <span>发布状态</span>
-            <select className="ds-select" value={form.listingStatus} onChange={(event) => updateField('listingStatus', event.target.value)}>
+            <span>销售状态</span>
+            <select
+              className="ds-select"
+              disabled={!canEdit}
+              value={form.listingStatus}
+              onChange={(event) => {
+                const listingStatus = event.target.value;
+                setSalesStatusDirty(true);
+                setForm((current) => ({
+                  ...current,
+                  listingStatus,
+                  status: salesUnitStatusFromListingStatus(listingStatus)
+                }));
+                setMessage(null);
+              }}
+            >
+              {form.status === '已归档' ? <option value="已归档">已归档</option> : null}
               <option value="已上架">已上架</option>
               <option value="暂停销售">暂停销售</option>
-            </select>
-          </label>
-          <label className="product-detail__write-field">
-            <span>状态</span>
-            <select className="ds-select" value={form.status} onChange={(event) => updateField('status', event.target.value)}>
-              <option value="启用">启用</option>
-              <option value="停用">停用</option>
             </select>
           </label>
         </div>
@@ -6163,7 +6408,7 @@ function ProductDrawer({
       <DetailDrawer
         onClose={onClose}
         open
-        status={String(drawer.row.status)}
+        status={salesUnitDisplayStatus(drawer.row)}
         subtitle={String(drawer.row.salesUnitId)}
         title={String(drawer.row.name)}
         width="md"
@@ -6226,7 +6471,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
               ...productResponse.data,
               costVersions: costResponse.data,
               priceVersions: priceResponse.data,
-              relatedSalesUnits: salesUnitResponse.data
+              relatedSalesUnits: salesUnitResponse.data.map(normalizeSalesUnitDisplayRow)
           })
           : null;
         setAllProducts(productsResponse.data);
