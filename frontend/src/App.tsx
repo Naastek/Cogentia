@@ -15,7 +15,6 @@ import {
   PermissionMatrixPage,
   PlatformBrandPage,
   PerformanceCommissionPage,
-  SalesImportPage,
   SkuChannelPage,
   type CoreRow,
   UserListPage,
@@ -24,6 +23,9 @@ import {
 import { ProductDetailPage, ProductListPage } from './features/product/ProductDetailPage';
 import { ProfitDashboardPage } from './features/profit/ProfitDashboardPage';
 import { ChannelQuotePage } from './features/sales-ops/ChannelQuotePage';
+import { SalesDashboardPage } from './features/sales-ops/SalesDashboardPage';
+import { SalesImportPage } from './features/sales-ops/SalesImportPage';
+import { SalesOwnerRulesPage } from './features/sales-ops/SalesOwnerRulesPage';
 import { zhCN } from './i18n/zhCN';
 import { setRuntimeUser } from './lib/permission';
 
@@ -494,6 +496,18 @@ export function App() {
     return renderAuthenticatedPage(<SkuChannelPage route={route} />);
   }
 
+  if (route?.id === 'sales-dashboard') {
+    return renderAuthenticatedPage(<SalesDashboardPage />);
+  }
+
+  if (route?.id === 'sales-import') {
+    return renderAuthenticatedPage(<SalesImportPage importedRows={importedSalesRows} onImportedRowsChange={setImportedSalesRows} route={route} />);
+  }
+
+  if (route?.id === 'sales-owner-rules') {
+    return renderAuthenticatedPage(<SalesOwnerRulesPage />);
+  }
+
   if (path === '/channel-quotes') {
     return renderAuthenticatedPage(<ChannelQuotePage />);
   }
@@ -504,10 +518,6 @@ export function App() {
 
   if (match) {
     return renderAuthenticatedPage(<ProductDetailPage productId={decodeURIComponent(match[1])} />);
-  }
-
-  if (route?.id === 'sales-import') {
-    return renderAuthenticatedPage(<SalesImportPage importedRows={importedSalesRows} onImportedRowsChange={setImportedSalesRows} route={route} />);
   }
 
   if (route?.id === 'inventory') {

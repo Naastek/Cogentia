@@ -1,0 +1,402 @@
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { AppShell, DataTable, EmptyState, ErrorState, LoadingSkeleton, NoPermissionState, OperationButton, PageHeader, StatusBadge } from '@ds';
+import type { Column, SortState } from '@ds/components';
+import { usePermission } from '@lib/permission';
+import { apiGet, apiPatch, apiPost } from '../../api/client';
+import type { ApiResponse } from '../../api/types';
+import { appNavCenters } from '../../app/routes';
+import './SalesOwnerRulesPage.css';
+
+const requiredPermission = 'sales.rule.manage';
+
+export interface SalesOwnerRule extends Record<string, unknown> {
+  enabled: boolean;
+  id: string;
+  keyword: string;
+  ownerUser: string;
+  platform: string;
+  priority: number;
+  salesUnitCode: string;
+  shop: string;
+}
+
+interface SalesOwnerRuleInput extends Record<string, unknown> {
+  enabled: boolean;
+  keyword: string;
+  ownerUser: string;
+  platform: string;
+  priority: number;
+  salesUnitCode: string;
+  shop: string;
+}
+
+interface SalesOwnerRuleRow extends SalesOwnerRule {
+  actions: string;
+  enabledLabel: string;
+}
+
+type RuleFormState = {
+  enabled: boolean;
+  keyword: string;
+  ownerUser: string;
+  platform: string;
+  priority: string;
+  salesUnitCode: string;
+  shop: string;
+};
+
+type Feedback = {
+  text: string;
+  tone: 'danger' | 'success';
+};
+
+function emptyForm(): RuleFormState {
+  return {
+    enabled: true,
+    keyword: '',
+    ownerUser: '',
+    platform: '',
+    priority: '0',
+    salesUnitCode: '',
+    shop: ''
+  };
+}
+
+function safeText(value: unknown) {
+  const text = String(value ?? '').trim();
+  return text || '—';
+}
+
+function normalizePriority(value: unknown) {
+  const priority = typeof value === 'number' ? value : Number(value ?? 0);
+  return Number.isFinite(priority) ? priority : 0;
+}
+
+function normalizeRule(rule: Partial<SalesOwnerRule>): SalesOwnerRule {
+  return {
+    enabled: Boolean(rule.enabled),
+    id: String(rule.id ?? ''),
+    keyword: String(rule.keyword ?? ''),
+    ownerUser: String(rule.ownerUser ?? ''),
+    platform: String(rule.platform ?? ''),
+    priority: normalizePriority(rule.priority),
+    salesUnitCode: String(rule.salesUnitCode ?? ''),
+    shop: String(rule.shop ?? '')
+  };
+}
+
+function toRows(rules: SalesOwnerRule[]): SalesOwnerRuleRow[] {
+  return rules.map((rule) => ({
+    ...rule,
+    actions: '',
+    enabledLabel: rule.enabled ? '启用' : '停用'
+  }));
+}
+
+function listSalesOwnerRules(): Promise<ApiResponse<SalesOwnerRule[]>> {
+  return apiGet('/sales-owner-rules');
+}
+
+function createSalesOwnerRule(input: SalesOwnerRuleInput): Promise<ApiResponse<SalesOwnerRule>> {
+  return apiPost('/sales-owner-rules', input);
+}
+
+function updateSalesOwnerRule(ruleId: string, input: Partial<SalesOwnerRuleInput>): Promise<ApiResponse<SalesOwnerRule>> {
+  return apiPatch(`/sales-owner-rules/${encodeURIComponent(ruleId)}`, input);
+}
+
+function SalesOwnerRulesShell({ children }: { children: React.ReactNode }) {
+  return (
+    <AppShell activeCenter="sales-operations" activePage="sales-owner-rules" navModel={appNavCenters}>
+      {children}
+    </AppShell>
+  );
+}
+
+function PanelHeader({ title, description }: { description?: string; title: string }) {
+  return (
+    <div className="sales-owner-rules__section-header">
+      <div>
+        <h2>{title}</h2>
+        {description ? <p>{description}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+function buildInput(form: RuleFormState): SalesOwnerRuleInput | null {
+  const priority = Number(form.priority);
+  if (!Number.isInteger(priority) || priority < 0) {
+    return null;
+  }
+
+  const input = {
+    enabled: form.enabled,
+    keyword: form.keyword.trim(),
+    ownerUser: form.ownerUser.trim(),
+    platform: form.platform.trim(),
+    priority,
+    salesUnitCode: form.salesUnitCode.trim(),
+    shop: form.shop.trim()
+  };
+
+  if (!input.ownerUser) {
+    return null;
+  }
+
+  return input;
+}
+
+export function SalesOwnerRulesPage() {
+  const canManageRules = usePermission(requiredPermission);
+  const createPanelRef = useRef<HTMLElement | null>(null);
+  const [rules, setRules] = useState<SalesOwnerRule[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [form, setForm] = useState<RuleFormState>(() => emptyForm());
+  const [saving, setSaving] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [sort, setSort] = useState<SortState>({ field: 'priority', direction: 'desc' });
+
+  useEffect(() => {
+    if (!canManageRules) {
+      setLoading(false);
+      return undefined;
+    }
+
+    let active = true;
+    setLoading(true);
+    setError(null);
+    void listSalesOwnerRules()
+      .then((response) => {
+        if (!active) {
+          return;
+        }
+        setRules(response.data.map(normalizeRule));
+        setLoading(false);
+      })
+      .catch((loadError: unknown) => {
+        if (!active) {
+          return;
+        }
+        setRules([]);
+        setError(loadError instanceof Error ? loadError.message : '销售负责人规则加载失败');
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [canManageRules, reloadToken]);
+
+  const rows = useMemo(() => toRows(rules), [rules]);
+  const enabledCount = rules.filter((rule) => rule.enabled).length;
+  const disabledCount = rules.length - enabledCount;
+
+  function updateFormField<K extends keyof RuleFormState>(key: K, value: RuleFormState[K]) {
+    setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  async function submitRule(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const input = buildInput(form);
+    if (!input) {
+      setFeedback({ text: '请填写负责人，并确认优先级为非负整数。', tone: 'danger' });
+      return;
+    }
+
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const response = await createSalesOwnerRule(input);
+      const created = normalizeRule(response.data);
+      setRules((current) => [created, ...current.filter((rule) => rule.id !== created.id)]);
+      setForm(emptyForm());
+      setFeedback({ text: '销售负责人规则已新增。', tone: 'success' });
+    } catch (createError) {
+      setFeedback({ text: createError instanceof Error ? createError.message : '新增规则失败', tone: 'danger' });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleRule(row: SalesOwnerRule) {
+    const nextEnabled = !row.enabled;
+    setTogglingId(row.id);
+    setFeedback(null);
+    try {
+      const response = await updateSalesOwnerRule(row.id, { enabled: nextEnabled });
+      const updated = normalizeRule(response.data);
+      setRules((current) => current.map((rule) => (rule.id === row.id ? updated : rule)));
+      setFeedback({ text: `规则 ${safeText(row.id)} 已${nextEnabled ? '启用' : '停用'}。`, tone: 'success' });
+    } catch (toggleError) {
+      setFeedback({ text: toggleError instanceof Error ? toggleError.message : '更新规则状态失败', tone: 'danger' });
+    } finally {
+      setTogglingId(null);
+    }
+  }
+
+  const columns: Array<Column<SalesOwnerRuleRow>> = [
+    { key: 'platform', title: '平台', width: 120, sortable: true, render: (row) => safeText(row.platform) },
+    { key: 'shop', title: '店铺', width: 160, sortable: true, render: (row) => safeText(row.shop) },
+    { key: 'salesUnitCode', title: '销售单元', width: 160, sortable: true, render: (row) => safeText(row.salesUnitCode) },
+    { key: 'keyword', title: '关键词', width: 180, sortable: true, render: (row) => safeText(row.keyword) },
+    { key: 'priority', title: '优先级', align: 'right', width: 104, sortable: true, render: (row) => row.priority },
+    { key: 'ownerUser', title: '负责人', width: 180, sortable: true, render: (row) => safeText(row.ownerUser) },
+    {
+      key: 'enabledLabel',
+      title: '启用状态',
+      width: 104,
+      sortable: true,
+      render: (row) => <StatusBadge status={row.enabledLabel} size="sm" />
+    },
+    {
+      key: 'actions',
+      title: '操作',
+      width: 132,
+      render: (row) => (
+        <OperationButton
+          ariaLabel={`${row.enabled ? '停用' : '启用'}规则 ${safeText(row.id)}`}
+          disabled={togglingId === row.id}
+          kind={row.enabled ? 'disable' : 'enable'}
+          label={togglingId === row.id ? '处理中' : row.enabled ? '停用' : '启用'}
+          onClick={() => void toggleRule(row)}
+        />
+      )
+    }
+  ];
+
+  if (!canManageRules) {
+    return (
+      <SalesOwnerRulesShell>
+        <NoPermissionState description="当前角色不能管理销售负责人规则" requiredPermission={requiredPermission} />
+      </SalesOwnerRulesShell>
+    );
+  }
+
+  if (loading) {
+    return (
+      <SalesOwnerRulesShell>
+        <div className="sales-owner-rules">
+          <span className="ds-chip">销售负责人规则加载中</span>
+          <LoadingSkeleton rows={2} variant="detail" />
+          <LoadingSkeleton rows={8} variant="table" />
+        </div>
+      </SalesOwnerRulesShell>
+    );
+  }
+
+  if (error) {
+    return (
+      <SalesOwnerRulesShell>
+        <ErrorState description={error} errorCode="SALES_OWNER_RULES_API_ERROR" onRetry={() => setReloadToken((value) => value + 1)} />
+      </SalesOwnerRulesShell>
+    );
+  }
+
+  return (
+    <SalesOwnerRulesShell>
+      <div className="sales-owner-rules">
+        <PageHeader
+          description="配置平台、店铺、销售单元和关键词到销售负责人的归属规则；后端权限 sales.rule.manage 是写入边界。"
+          meta={
+            <div className="sales-owner-rules__meta-row">
+              <span className="ds-chip">全部 {rules.length}</span>
+              <span className="ds-chip">启用 {enabledCount}</span>
+              <span className="ds-chip">停用 {disabledCount}</span>
+            </div>
+          }
+          secondaryActions={[
+            {
+              key: 'refresh',
+              label: '刷新',
+              onClick: () => setReloadToken((value) => value + 1)
+            },
+            {
+              key: 'create-anchor',
+              label: '填写新规则',
+              onClick: () => createPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+              variant: 'primary'
+            }
+          ]}
+          status={enabledCount > 0 ? '启用' : '待维护'}
+          title="销售负责人规则"
+        />
+
+        {feedback ? (
+          <div className="sales-owner-rules__message" data-tone={feedback.tone} role={feedback.tone === 'danger' ? 'alert' : 'status'}>
+            {feedback.text}
+          </div>
+        ) : null}
+
+        <section className="sales-owner-rules__panel" ref={createPanelRef}>
+          <PanelHeader description="规则越具体、优先级越高，越适合放在前面。保存后立即使用后端创建接口。" title="新增规则" />
+          <form className="sales-owner-rules__form" noValidate onSubmit={(event) => void submitRule(event)}>
+            <label className="sales-owner-rules__field">
+              <span>规则平台</span>
+              <input className="ds-input" onChange={(event) => updateFormField('platform', event.target.value)} value={form.platform} />
+            </label>
+            <label className="sales-owner-rules__field">
+              <span>规则店铺</span>
+              <input className="ds-input" onChange={(event) => updateFormField('shop', event.target.value)} value={form.shop} />
+            </label>
+            <label className="sales-owner-rules__field">
+              <span>销售单元编码</span>
+              <input className="ds-input" onChange={(event) => updateFormField('salesUnitCode', event.target.value)} value={form.salesUnitCode} />
+            </label>
+            <label className="sales-owner-rules__field">
+              <span>匹配关键词</span>
+              <input className="ds-input" onChange={(event) => updateFormField('keyword', event.target.value)} value={form.keyword} />
+            </label>
+            <label className="sales-owner-rules__field">
+              <span>优先级</span>
+              <input
+                className="ds-input"
+                inputMode="numeric"
+                min="0"
+                onChange={(event) => updateFormField('priority', event.target.value)}
+                step="1"
+                type="number"
+                value={form.priority}
+              />
+            </label>
+            <label className="sales-owner-rules__field">
+              <span>负责人</span>
+              <input className="ds-input" onChange={(event) => updateFormField('ownerUser', event.target.value)} value={form.ownerUser} />
+            </label>
+            <label className="sales-owner-rules__checkbox">
+              <input checked={form.enabled} onChange={(event) => updateFormField('enabled', event.target.checked)} type="checkbox" />
+              <span>默认启用</span>
+            </label>
+            <div className="sales-owner-rules__form-actions">
+              <button className="ds-button ds-button--primary" disabled={saving} type="submit">
+                {saving ? '保存中' : '新增规则'}
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section className="sales-owner-rules__panel">
+          <PanelHeader description="列表来自 GET /api/sales-owner-rules；状态按钮只 PATCH enabled 字段。" title="规则列表" />
+          {rows.length === 0 ? (
+            <EmptyState description="新增第一条规则后会在这里展示平台、店铺、销售单元、关键词和负责人。" title="暂无销售负责人规则" />
+          ) : (
+            <DataTable<SalesOwnerRuleRow>
+              columns={columns}
+              density="compact"
+              emptyState={{ title: '暂无销售负责人规则', description: '新增后会显示在当前列表中。' }}
+              onSortChange={setSort}
+              quickSearch
+              rowKey="id"
+              rows={rows}
+              sort={sort}
+              toolbar={{ densityToggle: true, columnToggle: true }}
+            />
+          )}
+        </section>
+      </div>
+    </SalesOwnerRulesShell>
+  );
+}

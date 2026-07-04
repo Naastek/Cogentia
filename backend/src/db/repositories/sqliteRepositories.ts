@@ -324,7 +324,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     const singleCount = (sql: string) => (db.database.prepare(sql).get(salesUnitCode) as { count: number } | undefined)?.count ?? 0;
     return {
       channelQuotes: singleCount('SELECT COUNT(*) AS count FROM channel_quotes WHERE sales_unit_code = ?'),
-      quoteHistory: singleCount("SELECT COUNT(*) AS count FROM quote_history WHERE json_extract(data_json, '$.salesUnitCode') = ?")
+      quoteHistory: singleCount("SELECT COUNT(*) AS count FROM quote_history WHERE json_extract(data_json, '$.salesUnitCode') = ?"),
+      salesOrders: singleCount('SELECT COUNT(*) AS count FROM sales_orders WHERE sales_unit_code = ?')
     };
   }
 

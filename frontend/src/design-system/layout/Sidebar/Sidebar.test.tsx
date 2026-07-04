@@ -9,6 +9,8 @@ const adminPermissions = [
   'salesUnit.view',
   'quote.view',
   'sales.view',
+  'sales.import',
+  'sales.rule.manage',
   'inventory.view',
   'system.view',
   'performance.view',
@@ -37,11 +39,10 @@ describe('Sidebar', () => {
       '商品中心',
       '库存管理',
       '平台店铺',
-      '销售报表',
+      '销售运营中心',
       '账户管理',
       '2.0 版本',
       'Dashboard',
-      '渠道报价',
       '业绩与提成',
       '利润看板',
       '3.0 版本',
@@ -80,6 +81,36 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: /清单/ })).not.toBeInTheDocument();
     expect(container.querySelector('[data-center="product"] .ds-nav__pages')).not.toBeInTheDocument();
     expect(container.querySelector('[data-center="goods"] .ds-nav__pages')).not.toBeInTheDocument();
+  });
+
+  it('groups sales operations pages and filters them by page permission', () => {
+    const { rerender } = render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={['sales.view', 'sales.import', 'sales.rule.manage', 'quote.view']}
+        user={{ name: '王钧宇', role: '系统管理员' }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales-dashboard');
+    expect(screen.getByRole('link', { name: '销售看板' })).toHaveAttribute('href', '/sales-dashboard');
+    expect(screen.getByRole('link', { name: '数据导入' })).toHaveAttribute('href', '/sales-import');
+    expect(screen.getByRole('link', { name: '负责人规则' })).toHaveAttribute('href', '/sales-owner-rules');
+    expect(screen.getByRole('link', { name: '渠道报价' })).toHaveAttribute('href', '/channel-quotes');
+
+    rerender(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={['sales.import']}
+        user={{ name: '销售助理', role: '销售助理' }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales-import');
+    expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '销售看板' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '负责人规则' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '渠道报价' })).not.toBeInTheDocument();
   });
 
   it('portals nav tooltips outside the scroll container', () => {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { StagingDatabase } from '../db/connection.js';
+import { materializeImportedSalesOrders, resolveOwnerForImportRow } from './salesOperations.js';
 
 function json(value: unknown) {
   return JSON.stringify(value);
@@ -22,8 +23,10 @@ function optionalImportNumber(value: unknown) {
 }
 
 function settlementMonthValue(row: Record<string, unknown>, fallback: string) {
-  const month = text(row.settlement_month ?? row.settlementMonth, fallback);
-  return /^\d{4}-\d{2}$/.test(month) ? month : '';
+  const explicit = text(row.settlement_month ?? row.settlementMonth);
+  const orderDate = text(row.order_date ?? row.orderDate);
+  const month = explicit || (/^\d{4}-\d{2}-\d{2}$/.test(orderDate) ? orderDate.slice(0, 7) : fallback);
+  return isValidSettlementMonth(month) ? month : '';
 }
 
 export class WorkflowError extends Error {
@@ -38,6 +41,22 @@ export class WorkflowError extends Error {
 
 function fail(statusCode: number, code: string, publicMessage: string): never {
   throw new WorkflowError(statusCode, code, publicMessage);
+}
+
+function isValidSettlementMonth(month: string) {
+  if (!/^\d{4}-\d{2}$/.test(month)) {
+    return false;
+  }
+  const monthNumber = Number(month.slice(5, 7));
+  return monthNumber >= 1 && monthNumber <= 12;
+}
+
+function requireSettlementMonth(value: unknown, fallback = new Date().toISOString().slice(0, 7)) {
+  const settlementMonth = text(value, fallback);
+  if (!isValidSettlementMonth(settlementMonth)) {
+    fail(400, 'INVALID_SETTLEMENT_MONTH', '结算月份必须是有效的 YYYY-MM。');
+  }
+  return settlementMonth;
 }
 
 function strictNumberValue(value: unknown, label: string, options: { min?: number; max?: number; fallback?: number } = {}) {
@@ -71,9 +90,11 @@ export function isSettlementMonthLocked(db: StagingDatabase, settlementMonth: st
 }
 
 function assertSettlementMonthOpen(db: StagingDatabase, settlementMonth: string) {
-  if (isSettlementMonthLocked(db, settlementMonth)) {
-    fail(409, 'SETTLEMENT_MONTH_LOCKED', `结算月份 ${settlementMonth} 已锁账，不能继续写入。`);
+  const normalizedSettlementMonth = requireSettlementMonth(settlementMonth);
+  if (isSettlementMonthLocked(db, normalizedSettlementMonth)) {
+    fail(409, 'SETTLEMENT_MONTH_LOCKED', `结算月份 ${normalizedSettlementMonth} 已锁账，不能继续写入。`);
   }
+  return normalizedSettlementMonth;
 }
 
 function audit(db: StagingDatabase, operator: string, action: string, target: string, payload: Record<string, unknown>) {
@@ -98,7 +119,10 @@ function parseCsv(csv: string) {
 }
 
 export function previewSalesImport(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
-  const rows = parseCsv(text(input.csv));
+  const rows: Array<Record<string, unknown>> = parseCsv(text(input.csv)).map((row): Record<string, unknown> => ({
+    ...row,
+    ownerUser: resolveOwnerForImportRow(db, row)
+  }));
   const fallbackSettlementMonth = text(input.settlementMonth, new Date().toISOString().slice(0, 7));
   const validationErrors = rows.flatMap((row) => {
     const errors: Array<{ rowNo: number; field: string; message: string }> = [];
@@ -120,15 +144,27 @@ export function previewSalesImport(db: StagingDatabase, input: Record<string, un
     if (!settlementMonthValue(row, fallbackSettlementMonth)) {
       errors.push({ rowNo: Number(row.rowNo ?? 0), field: 'settlement_month', message: '结算月份必须是 YYYY-MM' });
     }
+    const orderDate = text(row.order_date ?? row.orderDate);
+    if (orderDate && !/^\d{4}-\d{2}-\d{2}$/.test(orderDate)) {
+      errors.push({ rowNo: Number(row.rowNo ?? 0), field: 'order_date', message: '订单日期必须是 YYYY-MM-DD' });
+    }
     return errors;
   });
   const settlementMonths = Array.from(new Set(rows.map((row) => settlementMonthValue(row, fallbackSettlementMonth)).filter(Boolean)));
   const mapping = [
     { sourceField: 'order_no', targetField: '订单号', required: true },
+    { sourceField: 'platform', targetField: '平台', required: false },
+    { sourceField: 'channel', targetField: '渠道', required: false },
+    { sourceField: 'shop', targetField: '店铺', required: false },
+    { sourceField: 'sales_unit_code', targetField: '销售单元/SKU', required: false },
     { sourceField: 'amount', targetField: '销售金额', required: true },
+    { sourceField: 'quantity', targetField: '数量', required: false },
     { sourceField: 'settlement_month', targetField: '结算月份', required: true },
+    { sourceField: 'order_date', targetField: '订单日期', required: false },
     { sourceField: 'owner', targetField: '归因人', required: false },
-    { sourceField: 'refund_amount', targetField: '部分退款金额', required: false }
+    { sourceField: 'ownerUser', targetField: '识别负责人', required: false },
+    { sourceField: 'refund_amount', targetField: '部分退款金额', required: false },
+    { sourceField: 'return_quantity', targetField: '退货数量', required: false }
   ];
   const batch = {
     batchId: `IMP-${randomUUID().slice(0, 8).toUpperCase()}`,
@@ -137,6 +173,7 @@ export function previewSalesImport(db: StagingDatabase, input: Record<string, un
     fieldMapping: mapping,
     validationErrors,
     settlementMonths,
+    fallbackSettlementMonth,
     createdBy: operator
   };
   db.database
@@ -174,10 +211,17 @@ export function confirmSalesImport(db: StagingDatabase, input: Record<string, un
   const batch = { ...existingBatch, status: '已保存', postedAt: nowIso(), postedBy: operator };
   db.database.exec('BEGIN');
   try {
+    const importedRows = Array.isArray(existingBatch.rows) ? (existingBatch.rows as Array<Record<string, unknown>>) : [];
+    const fallbackSettlementMonth =
+      text(existingBatch.fallbackSettlementMonth) ||
+      (settlementMonths.length === 1 ? settlementMonths[0] : '');
+    const salesOrders = materializeImportedSalesOrders(db, batchId, importedRows, operator, fallbackSettlementMonth);
+    const orderCount = salesOrders.length;
+    Object.assign(batch, { orderCount });
     db.database
       .prepare('UPDATE sales_import_batches SET status = ?, data_json = ?, posted_at = CURRENT_TIMESTAMP WHERE id = ?')
       .run('已保存', json(batch), batchId);
-    audit(db, operator, '保存销售导入记录', `导入批次 ${batchId}`, { batchId });
+    audit(db, operator, '保存销售导入记录', `导入批次 ${batchId}`, { batchId, orderCount });
     db.database.exec('COMMIT');
   } catch (error) {
     db.database.exec('ROLLBACK');
@@ -187,8 +231,7 @@ export function confirmSalesImport(db: StagingDatabase, input: Record<string, un
 }
 
 export function createCorrection(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
-  const settlementMonth = text(input.settlementMonth, new Date().toISOString().slice(0, 7));
-  assertSettlementMonthOpen(db, settlementMonth);
+  const settlementMonth = assertSettlementMonthOpen(db, text(input.settlementMonth, new Date().toISOString().slice(0, 7)));
   const correction = {
     id: `COR-${randomUUID().slice(0, 8).toUpperCase()}`,
     orderNo: text(input.orderNo),
@@ -209,7 +252,7 @@ export function createCorrection(db: StagingDatabase, input: Record<string, unkn
 }
 
 export function createMonthCloseBatch(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
-  const settlementMonth = text(input.settlementMonth, new Date().toISOString().slice(0, 7));
+  const settlementMonth = requireSettlementMonth(input.settlementMonth);
   const existing = db.database.prepare('SELECT data_json FROM month_close_batches WHERE settlement_month = ?').get(settlementMonth) as
     | { data_json: string }
     | undefined;
@@ -236,18 +279,19 @@ export function createMonthCloseBatch(db: StagingDatabase, input: Record<string,
 }
 
 export function lockMonthClose(db: StagingDatabase, settlementMonth: string, operator: string) {
-  const batch = createMonthCloseBatch(db, { settlementMonth }, operator);
+  const normalizedSettlementMonth = requireSettlementMonth(settlementMonth);
+  const batch = createMonthCloseBatch(db, { settlementMonth: normalizedSettlementMonth }, operator);
   const locked = { ...batch, locked: true, status: '已锁账', lockedAt: nowIso(), lockedBy: operator };
   db.database
     .prepare('UPDATE month_close_batches SET locked = 1, status = ?, data_json = ?, locked_at = CURRENT_TIMESTAMP WHERE settlement_month = ?')
-    .run('已锁账', json(locked), settlementMonth);
+    .run('已锁账', json(locked), normalizedSettlementMonth);
   db.database
     .prepare(
       `INSERT OR REPLACE INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json)
        VALUES (?, ?, ?, ?, ?)`
     )
-    .run(`month-close-${settlementMonth}`, settlementMonth, 1, 'month_close', json(locked));
-  audit(db, operator, '锁定月结', `月结 ${settlementMonth}`, { settlementMonth });
+    .run(`month-close-${normalizedSettlementMonth}`, normalizedSettlementMonth, 1, 'month_close', json(locked));
+  audit(db, operator, '锁定月结', `月结 ${normalizedSettlementMonth}`, { settlementMonth: normalizedSettlementMonth });
   return locked;
 }
 
@@ -259,8 +303,7 @@ export function getMonthCloseBatch(db: StagingDatabase, settlementMonth: string)
 }
 
 export function createPerformanceAttribution(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
-  const settlementMonth = text(input.settlementMonth, new Date().toISOString().slice(0, 7));
-  assertSettlementMonthOpen(db, settlementMonth);
+  const settlementMonth = assertSettlementMonthOpen(db, text(input.settlementMonth, new Date().toISOString().slice(0, 7)));
   const salesAmount = strictNumberValue(input.salesAmount, '销售金额', { min: 0 });
   const ratio = strictNumberValue(input.ratio, '归因比例', { min: 0, max: 100 });
   const row = {
@@ -312,8 +355,7 @@ export function previewCommission(input: Record<string, unknown>) {
 }
 
 export function snapshotCommission(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
-  const settlementMonth = text(input.settlementMonth, new Date().toISOString().slice(0, 7));
-  assertSettlementMonthOpen(db, settlementMonth);
+  const settlementMonth = assertSettlementMonthOpen(db, text(input.settlementMonth, new Date().toISOString().slice(0, 7)));
   const row = {
     id: `CSS-${randomUUID().slice(0, 8).toUpperCase()}`,
     settlementMonth,

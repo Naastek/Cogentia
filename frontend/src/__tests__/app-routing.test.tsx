@@ -94,6 +94,123 @@ describe('app routing', () => {
     expect(matchRoute('/sales-units')).toEqual(expect.objectContaining({ centerId: 'goods', pageId: 'sales-units' }));
   });
 
+  it('routes sales operations pages with their own permissions under one center', () => {
+    expect(routeDefinitions.find((route) => route.id === 'sales-dashboard')).toEqual(
+      expect.objectContaining({
+        path: '/sales-dashboard',
+        centerId: 'sales-operations',
+        pageId: 'sales-dashboard',
+        permission: 'sales.view',
+        title: '销售看板'
+      })
+    );
+    expect(routeDefinitions.find((route) => route.id === 'sales-import')).toEqual(
+      expect.objectContaining({
+        path: '/sales-import',
+        centerId: 'sales-operations',
+        pageId: 'sales-import',
+        permission: 'sales.import',
+        title: '数据导入'
+      })
+    );
+    expect(routeDefinitions.find((route) => route.id === 'sales-owner-rules')).toEqual(
+      expect.objectContaining({
+        path: '/sales-owner-rules',
+        centerId: 'sales-operations',
+        pageId: 'sales-owner-rules',
+        permission: 'sales.rule.manage',
+        title: '负责人规则'
+      })
+    );
+    expect(routeDefinitions.find((route) => route.id === 'channel-quotes')).toEqual(
+      expect.objectContaining({ path: '/channel-quotes', centerId: 'sales-operations', pageId: 'channel-quotes', permission: 'quote.view' })
+    );
+    expect(routeDefinitions.some((route) => route.centerId === 'channel')).toBe(false);
+    expect(matchRoute('/sales-dashboard')).toEqual(expect.objectContaining({ centerId: 'sales-operations', pageId: 'sales-dashboard' }));
+    expect(matchRoute('/sales-owner-rules')).toEqual(expect.objectContaining({ centerId: 'sales-operations', pageId: 'sales-owner-rules' }));
+  });
+
+  it('renders the sales dashboard route through App and calls Phase 1 sales APIs', async () => {
+    window.history.pushState({}, '', '/sales-dashboard');
+    setApiAuthToken('sales-token');
+    const requests: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-SA-01',
+            loginAccount: 'sales01',
+            name: '销售同事',
+            roleId: 'sales_assistant',
+            roleLabel: '销售助理',
+            permissions: ['sales.view'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      if (url.includes('/sales-dashboard/summary')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      if (url.includes('/sales-orders')) {
+        return jsonResponse({ data: [], meta: { total: 0, page: 1, pageSize: 10 } });
+      }
+      if (url.includes('/sales-refunds')) {
+        return jsonResponse({
+          data: {
+            summary: { refundAmount: 0, returnQuantity: 0, orderRefundAmount: 0, correctionRefundAmount: 0 },
+            rows: []
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '销售看板' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(requests.some((request) => request.url.includes('/sales-dashboard/summary'))).toBe(true);
+      expect(requests.some((request) => request.url.includes('/sales-orders'))).toBe(true);
+      expect(requests.some((request) => request.url.includes('/sales-refunds'))).toBe(true);
+    });
+  });
+
+  it('guards the owner rules route with sales.rule.manage before page fetches', async () => {
+    window.history.pushState({}, '', '/sales-owner-rules');
+    setApiAuthToken('sales-token');
+    const requests: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-SA-01',
+            loginAccount: 'sales01',
+            name: '销售同事',
+            roleId: 'sales_assistant',
+            roleLabel: '销售助理',
+            permissions: ['sales.view'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(screen.getByText('sales.rule.manage')).toBeInTheDocument();
+    expect(requests.some((request) => request.url.includes('/sales-owner-rules'))).toBe(false);
+  });
+
   it('loads and persists goods center sales units through the API', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-units');
     if (!route) {
@@ -1255,9 +1372,9 @@ describe('app routing', () => {
         await Promise.resolve();
       });
 
-      await screen.findByRole('heading', { name: '销售报表' });
-      await waitFor(() => expect(productRequests).toBe(1));
+      await screen.findByRole('heading', { name: '数据导入' });
       await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(productRequests).toBe(0);
       expect(warnings.map((warning) => warning.message)).not.toContain('`--localstorage-file` was provided without a valid path');
     } finally {
       process.off('warning', onWarning);
@@ -2706,11 +2823,14 @@ describe('app routing', () => {
     expect(dispatchBeforeUnload().defaultPrevented).toBe(true);
   });
 
-  it('includes directly related products in the sales report only when requested', async () => {
+  it('confirms sales import preview rows into the authenticated App runtime cache', async () => {
     window.history.pushState({}, '', '/sales-import');
     setApiAuthToken('admin-token');
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
     globalThis.fetch = (async (input) => {
       const url = String(input);
+      const method = 'GET';
+      requests.push({ method, url });
       if (url.endsWith('/auth/me')) {
         return jsonResponse({
           data: {
@@ -2719,7 +2839,7 @@ describe('app routing', () => {
             name: '王钧宇',
             roleId: 'system_admin',
             roleLabel: '系统管理员',
-            permissions: ['dashboard.view', 'sales.view', 'sales.import', 'product.view']
+            permissions: ['dashboard.view', 'sales.view', 'sales.import']
           }
         });
       }
@@ -2740,86 +2860,17 @@ describe('app routing', () => {
       if (url.endsWith('/sales-import/confirm')) {
         return jsonResponse({ data: { batchId: 'BATCH-RELATED-PRODUCTS', status: '已保存' } });
       }
-      if (url.endsWith('/products')) {
-        return jsonResponse({
-          data: [
-            {
-              productId: 'P-STANDARD',
-              productCode: 'BR-CAT-STD-BOX-001',
-              productName: '鹰嘴豆奶',
-              brandName: '测试品牌',
-              category: '测试品类',
-              productCodeSegment: '测试片段',
-              specification: '整箱装',
-              productOwner: 'U-PM-01 / 蔡燕',
-              lifecycleStage: '已上市',
-              status: '启用'
-            },
-            {
-              productId: 'P-TRIAL',
-              productCode: 'BR-CAT-STD-TRY-001',
-              productName: '鹰嘴豆黑米奶',
-              brandName: '测试品牌',
-              category: '测试品类',
-              productCodeSegment: '测试片段',
-              specification: '试喝装',
-              productOwner: 'U-PM-01 / 蔡燕',
-              lifecycleStage: '已上市',
-              status: '启用'
-            }
-          ],
-          meta: { total: 2 }
-        });
-      }
-      if (url.endsWith('/products/P-STANDARD')) {
-        return jsonResponse({
-          data: {
-            product: {
-              productId: 'P-STANDARD',
-              productCode: 'BR-CAT-STD-BOX-001',
-              productName: '鹰嘴豆奶',
-              brandName: '测试品牌',
-              category: '测试品类',
-              productCodeSegment: '测试片段',
-              specification: '整箱装',
-              productOwner: 'U-PM-01 / 蔡燕',
-              lifecycleStage: '已上市',
-              status: '启用'
-            },
-            productRelations: [
-              {
-                relationId: 'PR-1',
-                productId: 'P-STANDARD',
-                relatedProductId: 'P-TRIAL',
-                relatedProductCode: 'BR-CAT-STD-TRY-001',
-                relatedProductName: '鹰嘴豆黑米奶',
-                relatedSpecification: '试喝装'
-              }
-            ],
-            costVersions: [],
-            priceVersions: [],
-            relatedSalesUnits: []
-          }
-        });
-      }
       return jsonResponse({ data: [] });
     }) as typeof fetch;
 
     render(<App />);
 
     fireEvent.click(await screen.findByRole('button', { name: '生成预览' }));
-    fireEvent.click(await screen.findByRole('button', { name: '保存导入记录' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认入账' }));
 
-    const salesReportSection = (await screen.findByRole('heading', { name: '销售状态看板' })).closest('section') as HTMLElement;
-    fireEvent.click(within(salesReportSection).getByLabelText('产品筛选'));
-    const filterLayer = await screen.findByRole('group', { name: '产品筛选选单' });
-    fireEvent.change(within(filterLayer).getByLabelText('产品'), { target: { value: '鹰嘴豆奶' } });
-
-    await waitFor(() => expect(screen.getByText('当前筛选销售额：¥100')).toBeInTheDocument());
-    fireEvent.click(screen.getByLabelText('包含关联产品'));
-
-    await waitFor(() => expect(screen.getByText('当前筛选销售额：¥120')).toBeInTheDocument());
-    expect(screen.getByText('包含：鹰嘴豆奶、鹰嘴豆黑米奶')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('已暂存导入行：2')).toBeInTheDocument());
+    expect(requests.some((request) => request.url.endsWith('/sales-import/confirm'))).toBe(true);
+    expect(requests.some((request) => request.url.endsWith('/products'))).toBe(false);
   });
 
   it('refreshes the profit dashboard from backend data instead of using a placeholder action', async () => {

@@ -47,6 +47,7 @@ const centerIcons = {
   goods: Boxes,
   channel: Tags,
   sales: ShoppingBag,
+  'sales-operations': ShoppingBag,
   inventory: Truck,
   performance: ShoppingBag,
   'profit-dashboard': BarChart3,

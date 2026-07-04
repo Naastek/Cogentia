@@ -203,6 +203,36 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     posted_at TEXT
   )`,
+  `CREATE TABLE IF NOT EXISTS sales_orders (
+    id TEXT PRIMARY KEY,
+    order_no TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    shop TEXT NOT NULL,
+    sales_unit_code TEXT NOT NULL,
+    owner_user TEXT,
+    settlement_month TEXT NOT NULL,
+    order_date TEXT,
+    status TEXT NOT NULL,
+    source TEXT NOT NULL,
+    import_batch_id TEXT,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS owner_assignment_rules (
+    id TEXT PRIMARY KEY,
+    platform TEXT,
+    shop TEXT,
+    sales_unit_code TEXT,
+    keyword TEXT,
+    priority INTEGER NOT NULL DEFAULT 0,
+    owner_user TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
   `CREATE TABLE IF NOT EXISTS correction_rows (
     id TEXT PRIMARY KEY,
     order_no TEXT NOT NULL,
@@ -279,6 +309,15 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_quote_history_quote ON quote_history(quote_id)',
   'CREATE INDEX IF NOT EXISTS idx_month_close_snapshots_month ON month_close_snapshots(settlement_month)',
   'CREATE INDEX IF NOT EXISTS idx_sales_import_batches_status ON sales_import_batches(status)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_orders_order_no ON sales_orders(order_no)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_orders_platform_channel ON sales_orders(platform, channel)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_orders_shop ON sales_orders(shop)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_orders_sales_unit ON sales_orders(sales_unit_code)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_orders_owner_user ON sales_orders(owner_user)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_orders_settlement_month ON sales_orders(settlement_month)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_orders_order_date ON sales_orders(order_date)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_orders_status ON sales_orders(status)',
+  'CREATE INDEX IF NOT EXISTS idx_owner_assignment_rules_match ON owner_assignment_rules(enabled, platform, shop, sales_unit_code, priority)',
   'CREATE INDEX IF NOT EXISTS idx_correction_rows_month ON correction_rows(settlement_month)',
   'CREATE INDEX IF NOT EXISTS idx_commission_snapshots_month ON commission_settlement_snapshots(settlement_month)'
 ];
@@ -327,6 +366,8 @@ const jsonDataTables = [
   'month_close_snapshots',
   'performance_attributions',
   'sales_import_batches',
+  'sales_orders',
+  'owner_assignment_rules',
   'correction_rows',
   'month_close_batches',
   'commission_plan_versions',
@@ -421,6 +462,24 @@ function applyIntegrityConstraints(db: StagingDatabase) {
     db.database.exec('CREATE INDEX IF NOT EXISTS idx_product_catalog_options_code ON product_catalog_options(kind, upper(code))');
   } else {
     db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_product_catalog_options_code_unique ON product_catalog_options(kind, upper(code))');
+  }
+
+  const duplicateSalesOrder = db.database
+    .prepare(
+      `SELECT order_no, platform, shop
+       FROM sales_orders
+       GROUP BY order_no, platform, shop
+       HAVING COUNT(*) > 1
+       LIMIT 1`
+    )
+    .get() as { order_no: string; platform: string; shop: string } | undefined;
+  if (duplicateSalesOrder) {
+    warn(
+      `[migrate] 检测到重复销售订单（${duplicateSalesOrder.order_no}/${duplicateSalesOrder.platform}/${duplicateSalesOrder.shop}），暂不建立唯一索引；请先去重。`
+    );
+    db.database.exec('CREATE INDEX IF NOT EXISTS idx_sales_orders_order_scope ON sales_orders(order_no, platform, shop)');
+  } else {
+    db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_orders_order_scope_unique ON sales_orders(order_no, platform, shop)');
   }
 }
 

@@ -18,7 +18,7 @@ export interface ChannelQuoteRecord extends Record<string, unknown> {
   id: string;
   quoteVersion?: string;
   quoteStatus: QuoteLifecycle;
-  status: string;
+  status?: string;
   channel: ChannelKey;
   channelLabel: string;
   shop: string;

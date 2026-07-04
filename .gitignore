@@ -17,3 +17,4 @@ outputs/
 backend/data/*.sqlite
 backend/data/*.sqlite-*
 backend/backups/
+.worktree-backups/

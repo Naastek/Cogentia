@@ -26,6 +26,16 @@ import {
   snapshotCommission,
   WorkflowError
 } from './workflows/trialWorkflows.js';
+import {
+  createManualSalesOrders,
+  createOwnerAssignmentRule,
+  listOwnerAssignmentRules,
+  listSalesDashboardSummary,
+  listSalesOrders,
+  listSalesRefunds,
+  SalesOperationError,
+  updateOwnerAssignmentRule
+} from './workflows/salesOperations.js';
 
 interface CreateAppOptions {
   repositories?: RepositoryBundle;
@@ -370,6 +380,7 @@ function sanitizeProfitRows<T extends Record<string, unknown>>(rows: T[], allowe
 }
 
 const auditAlwaysRedactedKeys = new Set(['password', 'passwordHash', 'initialPassword', 'currentPassword', 'newPassword']);
+const auditOmittedKeys = new Set(['raw']);
 const auditProductKeys = new Set([...costVersionNumberKeys, ...priceVersionNumberKeys, ...inventorySensitiveFieldKeys]);
 const auditQuoteKeys = new Set(quoteFieldKeys);
 const auditProfitKeys = profitFieldKeys;
@@ -404,14 +415,14 @@ function sanitizeAuditPayload(value: unknown, response: Response): unknown {
   if (!value || typeof value !== 'object') {
     return value;
   }
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>).map(([key, item]) => {
-      if (!canViewAuditValue(response, key)) {
-        return [key, redactAuditValue(item)];
-      }
-      return [key, sanitizeAuditPayload(item, response)];
-    })
-  );
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (auditOmittedKeys.has(key)) {
+      continue;
+    }
+    sanitized[key] = canViewAuditValue(response, key) ? sanitizeAuditPayload(item, response) : redactAuditValue(item);
+  }
+  return sanitized;
 }
 
 const productCatalogKinds = new Set(['brands', 'categories', 'productCodeSegments', 'specifications', 'lifecycleStages']);
@@ -485,6 +496,10 @@ function requireFutureWriteApi(response: Response) {
 
 function sendWorkflowError(response: Response, error: unknown) {
   if (error instanceof WorkflowError) {
+    sendError(response, error.statusCode, error.code, error.publicMessage);
+    return true;
+  }
+  if (error instanceof SalesOperationError) {
     sendError(response, error.statusCode, error.code, error.publicMessage);
     return true;
   }
@@ -993,6 +1008,95 @@ export function createApp(options: CreateAppOptions = {}) {
       return;
     }
     sendData(response, batch);
+  });
+
+  app.get('/api/sales-dashboard/summary', requirePermission('sales.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    const rows = listSalesDashboardSummary(database, request.query as Record<string, unknown>);
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.get('/api/sales-orders', requirePermission('sales.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    const result = listSalesOrders(database, request.query as Record<string, unknown>);
+    sendData(response, result.rows, { total: result.total, page: result.page, pageSize: result.pageSize });
+  });
+
+  app.post('/api/sales-orders', requirePermission('sales.import'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    try {
+      const orders = createManualSalesOrders(database, request.body as Record<string, unknown>, operatorName(response));
+      response.status(201);
+      sendData(response, orders);
+    } catch (error) {
+      if (sendWorkflowError(response, error)) {
+        return;
+      }
+      throw error;
+    }
+  });
+
+  app.get('/api/sales-refunds', requirePermission('sales.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    sendData(response, listSalesRefunds(database, request.query as Record<string, unknown>));
+  });
+
+  app.get('/api/sales-owner-rules', requirePermission('sales.rule.manage'), (_request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    const rows = listOwnerAssignmentRules(database);
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.post('/api/sales-owner-rules', requirePermission('sales.rule.manage'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    try {
+      const rule = createOwnerAssignmentRule(database, request.body as Record<string, unknown>, operatorName(response));
+      response.status(201);
+      sendData(response, rule);
+    } catch (error) {
+      if (sendWorkflowError(response, error)) {
+        return;
+      }
+      throw error;
+    }
+  });
+
+  app.patch('/api/sales-owner-rules/:ruleId', requirePermission('sales.rule.manage'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    try {
+      const rule = updateOwnerAssignmentRule(database, request.params.ruleId, request.body as Record<string, unknown>, operatorName(response));
+      if (!rule) {
+        sendError(response, 404, 'NOT_FOUND', '销售负责人规则不存在。');
+        return;
+      }
+      sendData(response, rule);
+    } catch (error) {
+      if (sendWorkflowError(response, error)) {
+        return;
+      }
+      throw error;
+    }
   });
 
   app.post('/api/corrections', requirePermission('sales.import'), (request, response) => {
