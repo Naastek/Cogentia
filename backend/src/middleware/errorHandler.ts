@@ -18,9 +18,19 @@ const domainValidationErrors: Record<string, { status: number; message: string }
   INVALID_QUOTE_PAYLOAD: { status: 400, message: '报价金额和底价必须是有效的正数。' },
   INVALID_EXPENSE_PAYLOAD: { status: 400, message: '费用金额必须是有效的正数。' },
   PRODUCT_CODE_REQUIRED: { status: 400, message: '产品编码为必填项。' },
+  PRODUCT_NAME_REQUIRED: { status: 400, message: '产品名称为必填项。' },
   INVALID_PRODUCT_CODE: { status: 400, message: '产品编码只能包含大写字母、数字和连字符，且不能以连字符开头或结尾。' },
   DUPLICATE_PRODUCT_CODE: { status: 409, message: '产品编码已存在，请更换后再保存。' },
+  SALES_UNIT_NAME_REQUIRED: { status: 400, message: '商品名称为必填项。' },
   INVALID_SALES_UNIT_PRODUCT: { status: 400, message: '关联产品不存在；如暂不关联产品，请留空。' },
+  DUPLICATE_SALES_UNIT_COMPONENT: { status: 400, message: '同一商品组合中不能重复添加同一个产品。' },
+  INVALID_SALES_UNIT_COMPONENT_QUANTITY: { status: 400, message: '组合产品件数必须是正整数。' },
+  INVALID_INVENTORY_DATE: { status: 400, message: '库存截止日期必须是有效日期。' },
+  INVALID_INVENTORY_WAREHOUSE: { status: 400, message: '库存仓库不存在。' },
+  INVALID_INVENTORY_PRODUCT: { status: 400, message: '库存产品不存在。' },
+  INVALID_INVENTORY_QUANTITY: { status: 400, message: '库存数量和箱规必须是有效的非负数字。' },
+  DUPLICATE_INVENTORY_SNAPSHOT: { status: 400, message: '同一截止日期、仓库和产品只能保留一行库存。' },
+  INVENTORY_UNMATCHED_PRODUCT: { status: 400, message: '存在未匹配产品的库存行，请手工指定产品或跳过后再确认。' },
   DUPLICATE_SALES_UNIT_CODE: { status: 409, message: 'SKU 编码已存在，请更换后再保存。' }
 };
 

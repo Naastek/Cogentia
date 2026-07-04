@@ -234,6 +234,10 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     }));
   }
 
+  function ownerOptionsByRoles(roleLabels: string[]) {
+    return roleLabels.flatMap((roleLabel) => ownerOptionsByRole(roleLabel));
+  }
+
   function ownerLabelByRole(roleLabel: string, requestedOwner: unknown, fallback = '') {
     const owners = ownerOptionsByRole(roleLabel);
     const requested = text(requestedOwner);
@@ -243,10 +247,18 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return matched?.label ?? (requested || owners[0]?.label || fallback);
   }
 
+  function ownerLabelByRoles(roleLabels: string[], requestedOwner: unknown, fallback = '') {
+    const owners = ownerOptionsByRoles(roleLabels);
+    const requested = text(requestedOwner);
+    const matched = owners.find((owner) => owner.label === requested || owner.id === requested);
+    return matched?.label ?? (requested || owners[0]?.label || fallback);
+  }
+
   function normalizeProductRecord(product: ProductRecord) {
+    const hasProductOwner = Object.prototype.hasOwnProperty.call(product, 'productOwner');
     return {
       ...product,
-      productOwner: ownerLabelByRole('产品经理', product.productOwner, product.productOwner)
+      productOwner: hasProductOwner && text(product.productOwner) === '' ? '' : ownerLabelByRole('产品经理', product.productOwner, product.productOwner)
     };
   }
 
@@ -260,6 +272,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         singleCount('SELECT COUNT(*) AS count FROM sales_units WHERE product_id = ?') +
         singleCount('SELECT COUNT(*) AS count FROM sales_units_optional WHERE product_id = ?'),
       salesUnitComponents: singleCount('SELECT COUNT(*) AS count FROM sales_unit_components WHERE product_id = ?'),
+      inventorySnapshots: singleCount('SELECT COUNT(*) AS count FROM inventory_snapshots WHERE product_id = ?'),
       productRelations: count('SELECT COUNT(*) AS count FROM product_relations WHERE product_id = ? OR related_product_id = ?')
     };
   }
@@ -284,14 +297,17 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
   function normalizeSalesUnitRecord(row: Record<string, unknown>) {
     const referenceCounts = salesUnitReferenceCounts(row);
     const hasReferences = Object.values(referenceCounts).some((count) => count > 0);
-    const product = productSummary(text(row.productId));
+    const components = salesUnitComponentsForRecord(row);
+    const firstComponent = components[0];
     return {
       ...row,
-      productId: text(row.productId),
+      productId: firstComponent?.productId ?? text(row.productId),
       salesUnitCode: text(row.salesUnitCode),
-      productCode: product?.productCode ?? text(row.productCode, text(row.productId)),
-      productName: product?.productName ?? text(row.productName, ''),
-      owner: ownerLabelByRole('电商经理', row.owner, ''),
+      productCode: firstComponent?.productCode ?? text(row.productCode, text(row.productId)),
+      productName: firstComponent?.productName ?? text(row.productName, ''),
+      components,
+      componentsSummary: text(row.componentsSummary, componentsSummary(components)),
+      owner: ownerLabelByRoles(['电商经理', '供应链经理'], row.owner, ''),
       hasReferences,
       canHardDelete: row.status === archivedStatus && !hasReferences
     };
@@ -564,9 +580,184 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return product ? { productId: product.productId, productCode: product.productCode, productName: product.productName } : undefined;
   }
 
+  type SalesUnitComponent = {
+    productId: string;
+    productCode: string;
+    productName: string;
+    quantity: number;
+  };
+
+  function componentsSummary(components: SalesUnitComponent[]) {
+    return components.length > 0 ? components.map((component) => `${component.productName} × ${component.quantity}`).join(' + ') : '未配置组件';
+  }
+
+  function salesUnitComponentsSummary(input: Record<string, unknown>, components: SalesUnitComponent[], previous?: Record<string, unknown>) {
+    const hasStructuredComponents = Object.prototype.hasOwnProperty.call(input, 'components');
+    if (!hasStructuredComponents) {
+      const explicitSummary = text(input.componentsSummary);
+      if (explicitSummary) {
+        return explicitSummary;
+      }
+      const previousSummary = text(previous?.componentsSummary);
+      if (previousSummary) {
+        return previousSummary;
+      }
+    }
+    return componentsSummary(components);
+  }
+
+  function salesUnitComponentsForRecord(row: Record<string, unknown>): SalesUnitComponent[] {
+    const salesUnitId = text(row.salesUnitId ?? row.id);
+    const componentRows = salesUnitId
+      ? (db.database
+          .prepare(
+            `SELECT component.product_id, component.quantity, component.data_json
+             FROM sales_unit_components component
+             WHERE component.sales_unit_id = ?
+             ORDER BY COALESCE(json_extract(component.data_json, '$.sortOrder'), 9999), component.created_at, component.id`
+          )
+          .all(salesUnitId) as Array<{ product_id: string; quantity: number; data_json: string }>)
+      : [];
+
+    const storedComponents = componentRows
+      .map((componentRow) => {
+        const product = productSummary(componentRow.product_id);
+        if (!product) {
+          return undefined;
+        }
+        const data = JSON.parse(componentRow.data_json) as Record<string, unknown>;
+        return {
+          productId: product.productId,
+          productCode: product.productCode,
+          productName: product.productName,
+          quantity: optionalNumberValue(data.quantity) ?? componentRow.quantity
+        };
+      })
+      .filter((component): component is SalesUnitComponent => Boolean(component));
+    if (storedComponents.length > 0) {
+      return storedComponents;
+    }
+
+    const embeddedComponents = Array.isArray(row.components) ? row.components : [];
+    const parsedEmbedded = embeddedComponents
+      .map((component) => {
+        const record = plainRecord(component);
+        const product = productSummary(text(record?.productId));
+        if (!record || !product) {
+          return undefined;
+        }
+        return {
+          productId: product.productId,
+          productCode: product.productCode,
+          productName: product.productName,
+          quantity: optionalNumberValue(record.quantity) ?? 1
+        };
+      })
+      .filter((component): component is SalesUnitComponent => Boolean(component));
+    if (parsedEmbedded.length > 0) {
+      return parsedEmbedded;
+    }
+
+    const legacyProduct = productSummary(text(row.productId));
+    return legacyProduct ? [{ ...legacyProduct, quantity: 1 }] : [];
+  }
+
+  function normalizeSalesUnitComponents(input: Record<string, unknown>, previous?: Record<string, unknown>) {
+    const hasComponents = Object.prototype.hasOwnProperty.call(input, 'components');
+    const rawComponents = hasComponents ? input.components : undefined;
+    const componentRecords = Array.isArray(rawComponents) ? rawComponents : undefined;
+    const components: SalesUnitComponent[] = [];
+    const seenProductIds = new Set<string>();
+
+    if (componentRecords) {
+      for (const rawComponent of componentRecords) {
+        const record = plainRecord(rawComponent);
+        const productId = text(record?.productId);
+        if (!record || !productId) {
+          throw new Error('INVALID_SALES_UNIT_PRODUCT');
+        }
+        const product = productSummary(productId);
+        if (!product) {
+          throw new Error('INVALID_SALES_UNIT_PRODUCT');
+        }
+        if (seenProductIds.has(product.productId)) {
+          throw new Error('DUPLICATE_SALES_UNIT_COMPONENT');
+        }
+        const quantity = optionalNumberValue(record.quantity);
+        if (quantity === undefined || quantity <= 0 || !Number.isInteger(quantity)) {
+          throw new Error('INVALID_SALES_UNIT_COMPONENT_QUANTITY');
+        }
+        seenProductIds.add(product.productId);
+        components.push({ ...product, quantity });
+      }
+      return components;
+    }
+
+    if (hasComponents) {
+      throw new Error('INVALID_SALES_UNIT_PRODUCT');
+    }
+
+    if (Object.prototype.hasOwnProperty.call(input, 'productId')) {
+      const productId = text(input.productId);
+      if (!productId) {
+        return [];
+      }
+      const product = productSummary(productId);
+      if (!product) {
+        throw new Error('INVALID_SALES_UNIT_PRODUCT');
+      }
+      return [{ ...product, quantity: 1 }];
+    }
+
+    if (previous) {
+      return salesUnitComponentsForRecord(previous);
+    }
+
+    return [];
+  }
+
+  function writeSalesUnitComponents(salesUnitId: string, components: SalesUnitComponent[]) {
+    db.database.prepare('DELETE FROM sales_unit_components WHERE sales_unit_id = ?').run(salesUnitId);
+    if (components.length === 0) {
+      return;
+    }
+    const insert = db.database.prepare(
+      `INSERT INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json)
+       VALUES (?, ?, ?, ?, ?)`
+    );
+    components.forEach((component, index) => {
+      insert.run(
+        `${salesUnitId}-${component.productId}`,
+        salesUnitId,
+        component.productId,
+        component.quantity,
+        json({
+          productId: component.productId,
+          productCode: component.productCode,
+          productName: component.productName,
+          quantity: component.quantity,
+          sortOrder: index
+        })
+      );
+    });
+  }
+
   type SalesUnitTable = 'sales_units' | 'sales_units_optional';
 
   function salesUnitRowsFromTable(table: SalesUnitTable, productId?: string) {
+    if (productId && table === 'sales_units') {
+      return listJson<Record<string, unknown>>(
+        db.database
+          .prepare(
+            `SELECT DISTINCT sales_units.data_json
+             FROM sales_units
+             LEFT JOIN sales_unit_components components ON components.sales_unit_id = sales_units.id
+             WHERE sales_units.product_id = ? OR components.product_id = ?
+             ORDER BY sales_units.sales_unit_code`
+          )
+          .all(productId, productId) as JsonRow[]
+      );
+    }
     const statement = productId
       ? db.database.prepare(`SELECT data_json FROM ${table} WHERE product_id = ? ORDER BY sales_unit_code`)
       : db.database.prepare(`SELECT data_json FROM ${table} ORDER BY sales_unit_code`);
@@ -575,8 +766,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
 
   function findSalesUnitStorage(salesUnitId: string) {
     for (const table of ['sales_units', 'sales_units_optional'] as SalesUnitTable[]) {
-      const row = parseJson<Record<string, string | number>>(
-        db.database.prepare(`SELECT data_json FROM ${table} WHERE id = ?`).get(salesUnitId) as JsonRow | undefined
+      const row = parseJson<Record<string, unknown>>(
+        db.database.prepare(`SELECT data_json FROM ${table} WHERE id = ? OR sales_unit_code = ?`).get(salesUnitId, salesUnitId) as JsonRow | undefined
       );
       if (row) {
         return { table, row };
@@ -588,9 +779,176 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
   function salesUnitCodeExists(salesUnitCode: string, excludeSalesUnitId?: string) {
     const matches = (table: SalesUnitTable) =>
       db.database
-        .prepare(`SELECT id FROM ${table} WHERE upper(sales_unit_code) = upper(?) AND id <> ? LIMIT 1`)
-        .get(salesUnitCode, excludeSalesUnitId ?? '') as { id: string } | undefined;
+        .prepare(`SELECT id FROM ${table} WHERE upper(sales_unit_code) = upper(?) AND id <> ? AND upper(sales_unit_code) <> upper(?) LIMIT 1`)
+        .get(salesUnitCode, excludeSalesUnitId ?? '', excludeSalesUnitId ?? '') as { id: string } | undefined;
     return Boolean(matches('sales_units') || matches('sales_units_optional'));
+  }
+
+  function normalizeDateInput(value: unknown, errorCode = 'INVALID_INVENTORY_DATE') {
+    const raw = text(value);
+    const match = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/) ?? raw.match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (!match) {
+      throw new Error(errorCode);
+    }
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+      throw new Error(errorCode);
+    }
+    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+
+  function optionalDateInput(value: unknown) {
+    return text(value) ? normalizeDateInput(value) : '';
+  }
+
+  function nonNegativeInventoryNumber(value: unknown, fallback = 0) {
+    if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) {
+      return fallback;
+    }
+    const parsed = optionalNumberValue(value);
+    if (parsed === undefined || parsed < 0) {
+      throw new Error('INVALID_INVENTORY_QUANTITY');
+    }
+    return parsed;
+  }
+
+  function optionalPositiveInteger(value: unknown) {
+    if (value === undefined || value === null || text(value) === '') {
+      return null;
+    }
+    const parsed = optionalNumberValue(value);
+    if (parsed === undefined || parsed <= 0 || !Number.isInteger(parsed)) {
+      throw new Error('INVALID_INVENTORY_QUANTITY');
+    }
+    return parsed;
+  }
+
+  function warehouseByIdOrName(input: { warehouseId?: unknown; warehouseName?: unknown }) {
+    const warehouseId = text(input.warehouseId);
+    const warehouseName = text(input.warehouseName);
+    const row = parseJson<Record<string, unknown>>(
+      warehouseId
+        ? (db.database.prepare('SELECT data_json FROM warehouses WHERE id = ?').get(warehouseId) as JsonRow | undefined)
+        : warehouseName
+          ? (db.database.prepare('SELECT data_json FROM warehouses WHERE name = ?').get(warehouseName) as JsonRow | undefined)
+          : undefined
+    );
+    return row;
+  }
+
+  function productByIdOrExactName(input: { productId?: unknown; productName?: unknown }) {
+    const productId = text(input.productId);
+    if (productId) {
+      return productById(productId);
+    }
+    const productName = text(input.productName);
+    if (!productName) {
+      return undefined;
+    }
+    const matches = listJson<ProductRecord>(
+      db.database.prepare('SELECT data_json FROM products WHERE product_name = ? ORDER BY product_code LIMIT 2').all(productName) as JsonRow[]
+    );
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+
+  function currentProductCost(productId: string) {
+    const version = latestVersionRow(db, 'product_cost_versions', productId);
+    const snapshot = version?.snapshot ?? {};
+    return firstNumberValue(
+      snapshotNumberValue(snapshot, 'factoryCost'),
+      snapshotNumberValue(snapshot, 'estimatedBomCost'),
+      snapshotNumberValue(snapshot, 'offlineCost'),
+      snapshotNumberValue(snapshot, 'onlineCost')
+    );
+  }
+
+  function normalizeInventoryInputRow(rawRow: unknown, fallbackCutoffDate: string, options: { requireProduct: boolean; requireExplicitProductId?: boolean }) {
+    const record = plainRecord(rawRow);
+    if (!record) {
+      throw new Error('INVALID_INVENTORY_QUANTITY');
+    }
+    const cutoffDate = normalizeDateInput(record.cutoffDate ?? fallbackCutoffDate);
+    const warehouse = warehouseByIdOrName(record);
+    if (!warehouse) {
+      throw new Error('INVALID_INVENTORY_WAREHOUSE');
+    }
+    if (options.requireExplicitProductId && !text(record.productId)) {
+      throw new Error('INVENTORY_UNMATCHED_PRODUCT');
+    }
+    const product = productByIdOrExactName(record);
+    if (!product && options.requireProduct) {
+      throw new Error(text(record.productId) ? 'INVALID_INVENTORY_PRODUCT' : 'INVENTORY_UNMATCHED_PRODUCT');
+    }
+    const unitsPerBox = optionalPositiveInteger(record.unitsPerBox);
+    const pieceQuantity = nonNegativeInventoryNumber(record.pieceQuantity ?? record.pieces ?? record.quantity, 0);
+    const boxQuantity = nonNegativeInventoryNumber(record.boxQuantity ?? record.boxes, 0);
+    const normalizedProduct = product
+      ? {
+          productId: product.productId,
+          productCode: product.productCode,
+          productName: product.productName,
+          matchStatus: 'matched'
+        }
+      : {
+          productId: '',
+          productCode: '',
+          productName: text(record.productName),
+          matchStatus: 'unmatched'
+        };
+    return {
+      cutoffDate,
+      warehouseId: text(warehouse.id),
+      warehouseName: text(warehouse.name),
+      reportProductName: text(record.reportProductName ?? record.productName),
+      ...normalizedProduct,
+      unitsPerBox,
+      pieceQuantity,
+      boxQuantity,
+      expiryDate: optionalDateInput(record.expiryDate ?? record.expirationDate),
+      productionDate: optionalDateInput(record.productionDate),
+      remark: text(record.remark ?? record.note),
+      status: text(record.status, '有效')
+    };
+  }
+
+  function enrichedInventorySnapshot(row: Record<string, unknown>) {
+    const productId = text(row.productId);
+    const pieceQuantity = optionalNumberValue(row.pieceQuantity) ?? 0;
+    const currentCost = productId ? currentProductCost(productId) : undefined;
+    return {
+      ...row,
+      currentCost: currentCost ?? null,
+      remainingValue: currentCost === undefined ? null : round2(pieceQuantity * currentCost)
+    };
+  }
+
+  function listInventorySnapshotRows(filters: { cutoffDate?: string; warehouseId?: string } = {}) {
+    const cutoffDate = filters.cutoffDate ? normalizeDateInput(filters.cutoffDate) : '';
+    const warehouseId = text(filters.warehouseId);
+    const rows =
+      cutoffDate && warehouseId
+        ? listJson<Record<string, unknown>>(
+            db.database
+              .prepare('SELECT data_json FROM inventory_snapshots WHERE cutoff_date = ? AND warehouse_id = ? ORDER BY warehouse_id, product_code')
+              .all(cutoffDate, warehouseId) as JsonRow[]
+          )
+        : cutoffDate
+          ? listJson<Record<string, unknown>>(
+              db.database.prepare('SELECT data_json FROM inventory_snapshots WHERE cutoff_date = ? ORDER BY warehouse_id, product_code').all(cutoffDate) as JsonRow[]
+            )
+          : warehouseId
+            ? listJson<Record<string, unknown>>(
+                db.database
+                  .prepare('SELECT data_json FROM inventory_snapshots WHERE warehouse_id = ? ORDER BY cutoff_date DESC, warehouse_id, product_code')
+                  .all(warehouseId) as JsonRow[]
+              )
+          : listJson<Record<string, unknown>>(
+              db.database.prepare('SELECT data_json FROM inventory_snapshots ORDER BY cutoff_date DESC, warehouse_id, product_code').all() as JsonRow[]
+            );
+    return rows.map(enrichedInventorySnapshot);
   }
 
   function listProductRelations(productId: string) {
@@ -634,6 +992,10 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return denominator > 0 ? round2(numerator / denominator) : 0;
   }
 
+  function profitRatio4(numerator: number, denominator: number): number {
+    return denominator > 0 ? Math.round(((numerator / denominator) + Number.EPSILON) * 10000) / 10000 : 0;
+  }
+
   type ExpenseBucketKey = 'platformCommission' | 'influencerCommission' | 'adSpend' | 'salesCommission' | 'otherChannelExpenses';
 
   // 费用台账分类 -> 渠道贡献费用桶（与 addExpenseLedger 的归一化分类保持一致）
@@ -651,25 +1013,31 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       return { productCost: 0, expressCost: 0 };
     }
     const unitRow =
-      parseJson<{ productId?: string }>(
+      parseJson<Record<string, unknown>>(
         db.database.prepare('SELECT data_json FROM sales_units WHERE sales_unit_code = ? ORDER BY id LIMIT 1').get(salesUnitCode) as
           | JsonRow
           | undefined
       ) ??
-      parseJson<{ productId?: string }>(
+      parseJson<Record<string, unknown>>(
         db.database.prepare('SELECT data_json FROM sales_units_optional WHERE sales_unit_code = ? ORDER BY id LIMIT 1').get(salesUnitCode) as
           | JsonRow
           | undefined
       );
-    const productId = text(unitRow?.productId);
-    if (!productId) {
+    if (!unitRow) {
       return { productCost: 0, expressCost: 0 };
     }
-    const costVersion = latestVersionRow(db, 'product_cost_versions', productId);
-    const snapshot = (costVersion?.snapshot ?? {}) as Record<string, unknown>;
-    const productCost = profitNumber(snapshot.onlineCost ?? snapshot.offlineCost ?? snapshot.factoryCost);
-    const expressCost = profitNumber(snapshot.expressCost);
-    return { productCost, expressCost };
+    return salesUnitComponentsForRecord(unitRow).reduce(
+      (sum, component) => {
+        const costVersion = latestVersionRow(db, 'product_cost_versions', component.productId);
+        const snapshot = (costVersion?.snapshot ?? {}) as Record<string, unknown>;
+        const quantity = component.quantity > 0 ? component.quantity : 1;
+        return {
+          productCost: sum.productCost + profitNumber(snapshot.onlineCost ?? snapshot.offlineCost ?? snapshot.factoryCost) * quantity,
+          expressCost: sum.expressCost + profitNumber(snapshot.expressCost) * quantity
+        };
+      },
+      { productCost: 0, expressCost: 0 }
+    );
   }
 
   // 利润看板聚合：从真实写入（渠道报价 + 费用台账 + 成本版本）按需在读取时派生，
@@ -1038,7 +1406,10 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       },
       createProduct(input: Record<string, unknown>, operator: string) {
         const productId = text(input.productId, `P-${randomUUID().slice(0, 8).toUpperCase()}`);
-        const productName = text(input.productName, '未命名产品');
+        const productName = text(input.productName);
+        if (!productName) {
+          throw new Error('PRODUCT_NAME_REQUIRED');
+        }
         const brandName = text(input.brandName, '未填写品牌');
         const category = text(input.category, '未分类');
         const productCodeSegment = text(input.productCodeSegment, productName);
@@ -1047,6 +1418,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         if (productCodeExists(productCode)) {
           throw new Error('DUPLICATE_PRODUCT_CODE');
         }
+        const hasProductOwner = Object.prototype.hasOwnProperty.call(input, 'productOwner');
+        const productOwner = hasProductOwner && text(input.productOwner) === '' ? '' : ownerLabelByRole('产品经理', input.productOwner, operator);
         const product = {
           productId,
           productCode,
@@ -1057,7 +1430,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           category,
           unit: text(input.unit, '箱'),
           lifecycleStage: text(input.lifecycleStage, '准备上市'),
-          productOwner: ownerLabelByRole('产品经理', input.productOwner, operator),
+          productOwner,
           productNote: text(input.productNote),
           status: text(input.status, '启用'),
           isSellable: true,
@@ -1080,6 +1453,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         if (!product) {
           return undefined;
         }
+        if (Object.prototype.hasOwnProperty.call(input, 'productName') && !text(input.productName)) {
+          throw new Error('PRODUCT_NAME_REQUIRED');
+        }
         const nextProfile = {
           productName: text(input.productName, product.productName),
           brandName: text(input.brandName, product.brandName),
@@ -1087,6 +1463,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           productCodeSegment: text(input.productCodeSegment, product.productCodeSegment ?? text(input.productName, product.productName)),
           specification: text(input.specification, product.specification)
         };
+        const hasProductOwner = Object.prototype.hasOwnProperty.call(input, 'productOwner');
+        const productOwner =
+          hasProductOwner && text(input.productOwner) === '' ? '' : ownerLabelByRole('产品经理', input.productOwner, product.productOwner);
         const nextProduct = {
           ...product,
           productCode: product.productCode,
@@ -1095,7 +1474,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           productCodeSegment: nextProfile.productCodeSegment,
           specification: nextProfile.specification,
           category: nextProfile.category,
-          productOwner: ownerLabelByRole('产品经理', input.productOwner, product.productOwner),
+          productOwner,
           lifecycleStage: text(input.lifecycleStage, product.lifecycleStage),
           unit: text(input.unit, product.unit),
           productNote: text(input.productNote, product.productNote ?? ''),
@@ -1416,49 +1795,53 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         return version;
       },
       createSalesUnit(input: Record<string, unknown>, operator: string) {
-        const productId = text(input.productId);
         const salesUnitId = text(input.salesUnitId, `SU-${randomUUID().slice(0, 8).toUpperCase()}`);
         const salesUnitCode = text(input.salesUnitCode, salesUnitId);
         if (salesUnitCodeExists(salesUnitCode)) {
           throw new Error('DUPLICATE_SALES_UNIT_CODE');
         }
-        const product = productId ? productSummary(productId) : undefined;
-        if (productId && !product) {
-          throw new Error('INVALID_SALES_UNIT_PRODUCT');
+        const name = text(input.name);
+        if (!name) {
+          throw new Error('SALES_UNIT_NAME_REQUIRED');
         }
+        const components = normalizeSalesUnitComponents(input);
+        const primaryProduct = components[0];
         const row = {
           salesUnitId,
           salesUnitCode,
-          name: text(input.name, '未命名销售单元'),
-          productId: product?.productId ?? '',
-          productCode: product?.productCode ?? '',
-          productName: product?.productName ?? '',
-          componentsSummary: text(input.componentsSummary, product ? `${product.productId} × 1` : '未配置组件'),
+          name,
+          productId: primaryProduct?.productId ?? '',
+          productCode: primaryProduct?.productCode ?? '',
+          productName: primaryProduct?.productName ?? '',
+          components,
+          componentsSummary: salesUnitComponentsSummary(input, components),
           externalCodes: text(input.externalCodes),
-          owner: ownerLabelByRole('电商经理', input.owner, operator),
+          owner: ownerLabelByRoles(['电商经理', '供应链经理'], input.owner, operator),
           listingStatus: text(input.listingStatus, '待发布'),
           status: text(input.status, '启用'),
           qty30d: 0,
           netSales30d: 0,
           grossProfit30d: 0
-        } as Record<string, string | number>;
-        const table: SalesUnitTable = product ? 'sales_units' : 'sales_units_optional';
-        db.database
-          .prepare(
-            `INSERT INTO ${table} (id, product_id, sales_unit_code, status, data_json, updated_at)
-             VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
-          )
-          .run(salesUnitId, row.productId, row.salesUnitCode, row.status, json(row));
-        if (product) {
+        } as Record<string, unknown>;
+        const table: SalesUnitTable = components.length > 0 ? 'sales_units' : 'sales_units_optional';
+        db.database.exec('BEGIN');
+        try {
           db.database
             .prepare(
-              `INSERT OR REPLACE INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json)
-               VALUES (?, ?, ?, ?, ?)`
+              `INSERT INTO ${table} (id, product_id, sales_unit_code, status, data_json, updated_at)
+               VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
             )
-            .run(`${salesUnitId}-${product.productId}`, salesUnitId, product.productId, 1, json({ productId: product.productId, quantity: 1 }));
+            .run(salesUnitId, String(row.productId ?? ''), String(row.salesUnitCode ?? ''), String(row.status ?? '启用'), json(row));
+          if (table === 'sales_units') {
+            writeSalesUnitComponents(salesUnitId, components);
+          }
+          audit(db, operator, '创建销售单元', `销售单元 ${salesUnitId}`, { salesUnitId, components });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
         }
-        audit(db, operator, '创建销售单元', `销售单元 ${salesUnitId}`, { salesUnitId, productId });
-        return row;
+        return normalizeSalesUnitRecord(row);
       },
       updateSalesUnit(salesUnitId: string, input: Record<string, unknown>, operator: string) {
         const stored = findSalesUnitStorage(salesUnitId);
@@ -1466,35 +1849,38 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           return undefined;
         }
         const { row, table } = stored;
+        const storedId = String(row.salesUnitId ?? salesUnitId);
         const salesUnitCode = text(input.salesUnitCode, String(row.salesUnitCode ?? salesUnitId));
-        if (salesUnitCodeExists(salesUnitCode, salesUnitId)) {
+        if (salesUnitCodeExists(salesUnitCode, storedId)) {
           throw new Error('DUPLICATE_SALES_UNIT_CODE');
         }
-        const requestedProductId = Object.prototype.hasOwnProperty.call(input, 'productId') ? text(input.productId) : text(row.productId);
-        const product = requestedProductId ? productSummary(requestedProductId) : undefined;
-        if (requestedProductId && !product) {
-          throw new Error('INVALID_SALES_UNIT_PRODUCT');
+        if (Object.prototype.hasOwnProperty.call(input, 'name') && !text(input.name)) {
+          throw new Error('SALES_UNIT_NAME_REQUIRED');
         }
-        const nextTable: SalesUnitTable = product ? 'sales_units' : 'sales_units_optional';
-        const associationChanged = nextTable !== table || text(row.productId) !== (product?.productId ?? '');
+        const components = normalizeSalesUnitComponents(input, row);
+        const primaryProduct = components[0];
+        const nextTable: SalesUnitTable = components.length > 0 ? 'sales_units' : 'sales_units_optional';
+        const previousComponents = salesUnitComponentsForRecord(row);
+        const associationChanged =
+          nextTable !== table ||
+          JSON.stringify(previousComponents.map((component) => [component.productId, component.quantity])) !==
+            JSON.stringify(components.map((component) => [component.productId, component.quantity]));
         const nextRow = {
           ...row,
           salesUnitCode,
-          name: text(input.name, String(row.name ?? '未命名销售单元')),
-          productId: product?.productId ?? '',
-          productCode: product?.productCode ?? '',
-          productName: product?.productName ?? '',
-          componentsSummary: text(input.componentsSummary, String(row.componentsSummary ?? '未配置组件')),
+          name: text(input.name, String(row.name ?? '')),
+          productId: primaryProduct?.productId ?? '',
+          productCode: primaryProduct?.productCode ?? '',
+          productName: primaryProduct?.productName ?? '',
+          components,
+          componentsSummary: salesUnitComponentsSummary(input, components, row),
           externalCodes: text(input.externalCodes, String(row.externalCodes ?? '')),
-          owner: ownerLabelByRole('电商经理', input.owner, String(row.owner ?? operator)),
+          owner: ownerLabelByRoles(['电商经理', '供应链经理'], input.owner, String(row.owner ?? operator)),
           listingStatus: text(input.listingStatus, String(row.listingStatus ?? '待发布')),
           status: text(input.status, String(row.status ?? '启用'))
-        } as Record<string, string | number>;
+        } as Record<string, unknown>;
         db.database.exec('BEGIN');
         try {
-          if (associationChanged) {
-            db.database.prepare('DELETE FROM sales_unit_components WHERE sales_unit_id = ?').run(salesUnitId);
-          }
           if (nextTable === table) {
             db.database
               .prepare(
@@ -1502,23 +1888,19 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
                  SET product_id = ?, sales_unit_code = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
                  WHERE id = ?`
               )
-              .run(nextRow.productId, nextRow.salesUnitCode, nextRow.status, json(nextRow), salesUnitId);
+              .run(String(nextRow.productId ?? ''), String(nextRow.salesUnitCode ?? ''), String(nextRow.status ?? '启用'), json(nextRow), storedId);
           } else {
-            db.database.prepare(`DELETE FROM ${table} WHERE id = ?`).run(salesUnitId);
+            db.database.prepare('DELETE FROM sales_unit_components WHERE sales_unit_id = ?').run(storedId);
+            db.database.prepare(`DELETE FROM ${table} WHERE id = ?`).run(storedId);
             db.database
               .prepare(
                 `INSERT INTO ${nextTable} (id, product_id, sales_unit_code, status, data_json, updated_at)
                  VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
               )
-              .run(salesUnitId, nextRow.productId, nextRow.salesUnitCode, nextRow.status, json(nextRow));
+              .run(storedId, String(nextRow.productId ?? ''), String(nextRow.salesUnitCode ?? ''), String(nextRow.status ?? '启用'), json(nextRow));
           }
-          if (associationChanged && product) {
-            db.database
-              .prepare(
-                `INSERT OR REPLACE INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json)
-                 VALUES (?, ?, ?, ?, ?)`
-              )
-              .run(`${salesUnitId}-${product.productId}`, salesUnitId, product.productId, 1, json({ productId: product.productId, quantity: 1 }));
+          if (associationChanged || nextTable === 'sales_units') {
+            writeSalesUnitComponents(storedId, nextTable === 'sales_units' ? components : []);
           }
           audit(db, operator, '编辑销售单元', `销售单元 ${salesUnitId}`, { before: row, after: nextRow });
           db.database.exec('COMMIT');
@@ -1526,7 +1908,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           db.database.exec('ROLLBACK');
           throw error;
         }
-        return nextRow;
+        return normalizeSalesUnitRecord(nextRow);
       },
       deleteSalesUnit(salesUnitId: string, operator: string) {
         const stored = findSalesUnitStorage(salesUnitId);
@@ -1534,13 +1916,14 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           return undefined;
         }
         const { row, table } = stored;
+        const storedId = text(row.salesUnitId ?? row.id, salesUnitId);
         const referenceCounts = salesUnitReferenceCounts(row);
         const hasReferences = Object.values(referenceCounts).some((count) => count > 0);
         if (row.status === archivedStatus && !hasReferences) {
           db.database.exec('BEGIN');
           try {
-            db.database.prepare('DELETE FROM sales_unit_components WHERE sales_unit_id = ?').run(salesUnitId);
-            db.database.prepare(`DELETE FROM ${table} WHERE id = ?`).run(salesUnitId);
+            db.database.prepare('DELETE FROM sales_unit_components WHERE sales_unit_id = ?').run(storedId);
+            db.database.prepare(`DELETE FROM ${table} WHERE id = ?`).run(storedId);
             audit(db, operator, '彻底删除销售单元', `销售单元 ${salesUnitId}`, { salesUnitId, previousStatus: row.status });
             db.database.exec('COMMIT');
           } catch (error) {
@@ -1552,7 +1935,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         const archivedRow = { ...row, status: archivedStatus, archivedAt: nowIso(), archivedBy: operator };
         db.database
           .prepare(`UPDATE ${table} SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
-          .run(archivedStatus, json(archivedRow), salesUnitId);
+          .run(archivedStatus, json(archivedRow), storedId);
         audit(db, operator, '归档销售单元', `销售单元 ${salesUnitId}`, { salesUnitId, referenceCounts, canHardDelete: !hasReferences });
         return { ...archivedRow, deleteMode: 'archived', canHardDelete: !hasReferences, hasReferences };
       },
@@ -1576,13 +1959,15 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           db.database.prepare('SELECT data_json FROM product_catalog_options ORDER BY kind, name').all() as JsonRow[]
         ).map((row) => ({ ...row, owner: ownerLabelByRole('产品经理', row.owner, row.owner) }));
         const owners = ownerOptionsByRole('产品经理');
+        const salesUnitOwners = ownerOptionsByRoles(['电商经理', '供应链经理']);
         return {
           brands: rows.filter((row) => row.kind === 'brands'),
           categories: rows.filter((row) => row.kind === 'categories'),
           productCodeSegments: rows.filter((row) => row.kind === 'productCodeSegments'),
           specifications: rows.filter((row) => row.kind === 'specifications'),
           lifecycleStages: rows.filter((row) => row.kind === 'lifecycleStages'),
-          owners
+          owners,
+          salesUnitOwners
         };
       },
       createOption(kind: ProductCatalogKind, input: Record<string, unknown>, operator: string) {
@@ -1680,6 +2065,94 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         return option;
       }
     },
+    inventory: {
+      listWarehouses() {
+        return listJson<Record<string, unknown>>(
+          db.database.prepare('SELECT data_json FROM warehouses ORDER BY id').all() as JsonRow[]
+        );
+      },
+      listSnapshots(filters: { cutoffDate?: string; warehouseId?: string } = {}) {
+        return listInventorySnapshotRows(filters);
+      },
+      previewSnapshots(input: Record<string, unknown>) {
+        const cutoffDate = normalizeDateInput(input.cutoffDate);
+        const rows = Array.isArray(input.rows) ? input.rows : [];
+        return {
+          cutoffDate,
+          rows: rows.map((row) => normalizeInventoryInputRow(row, cutoffDate, { requireProduct: false }))
+        };
+      },
+      confirmSnapshots(input: Record<string, unknown>, operator: string) {
+        const cutoffDate = normalizeDateInput(input.cutoffDate);
+        const rawRows = Array.isArray(input.rows) ? input.rows : [];
+        const normalizedRows = rawRows.map((row) => {
+          const record = plainRecord(row);
+          return {
+            row: normalizeInventoryInputRow(row, cutoffDate, {
+              requireProduct: !(record?.skip === true || record?.skip === 'true'),
+              requireExplicitProductId: !(record?.skip === true || record?.skip === 'true')
+            }),
+            skip: record?.skip === true || record?.skip === 'true'
+          };
+        });
+        for (const normalized of normalizedRows) {
+          if (normalized.row.cutoffDate !== cutoffDate) {
+            throw new Error('INVALID_INVENTORY_DATE');
+          }
+        }
+        const rows = normalizedRows
+          .filter((row) => !row.skip)
+          .map((row) => row.row);
+        const scopes = Array.from(new Set(normalizedRows.map((row) => row.row.warehouseId)));
+        const uniqueKeys = new Set<string>();
+        for (const row of rows) {
+          const key = `${row.cutoffDate}::${row.warehouseId}::${row.productId}`;
+          if (uniqueKeys.has(key)) {
+            throw new Error('DUPLICATE_INVENTORY_SNAPSHOT');
+          }
+          uniqueKeys.add(key);
+        }
+
+        db.database.exec('BEGIN');
+        try {
+          for (const warehouseId of scopes) {
+            db.database.prepare('DELETE FROM inventory_snapshots WHERE cutoff_date = ? AND warehouse_id = ?').run(cutoffDate, warehouseId);
+          }
+          const insert = db.database.prepare(
+            `INSERT INTO inventory_snapshots
+               (id, cutoff_date, warehouse_id, product_id, product_code, product_name, status, data_json, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+          );
+          for (const row of rows) {
+            const id = `INV-${row.cutoffDate}-${row.warehouseId}-${row.productId}`;
+            const snapshot = {
+              id,
+              cutoffDate: row.cutoffDate,
+              warehouseId: row.warehouseId,
+              warehouseName: row.warehouseName,
+              productId: row.productId,
+              productCode: row.productCode,
+              productName: row.productName,
+              reportProductName: row.reportProductName,
+              unitsPerBox: row.unitsPerBox,
+              pieceQuantity: row.pieceQuantity,
+              boxQuantity: row.boxQuantity,
+              expiryDate: row.expiryDate,
+              productionDate: row.productionDate,
+              remark: row.remark,
+              status: row.status
+            };
+            insert.run(id, row.cutoffDate, row.warehouseId, row.productId, row.productCode, row.productName, row.status, json(snapshot));
+          }
+          audit(db, operator, '确认库存快照', `库存 ${cutoffDate}`, { cutoffDate, warehouseIds: scopes, rowCount: rows.length });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+        return listInventorySnapshotRows({ cutoffDate });
+      }
+    },
     platformShops: {
       listShops() {
         return listPlatformShopRows();
@@ -1738,6 +2211,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         const channel = text(input.channel, 'manual');
         const effectiveFrom = text(input.effectiveFrom, new Date().toISOString().slice(0, 10));
         const platformShop = findPlatformShop({ shopCode: input.shopCode, shop: input.shop, channel });
+        const { productCost, expressCost } = unitCostForSalesUnit(salesUnitCode);
+        const estimatedProfit = round2(quotePrice - productCost - expressCost);
+        const estimatedProfitRate = profitRatio4(estimatedProfit, quotePrice);
 
         const id = `Q-${randomUUID().slice(0, 8).toUpperCase()}`;
         const quote = {
@@ -1760,6 +2236,12 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           commissionRate: optionalNonNegativeNumberValue(input.commissionRate) ?? 0,
           fixedFee: optionalNonNegativeNumberValue(input.fixedFee) ?? 0,
           commissionEstimate: optionalNonNegativeNumberValue(input.commissionEstimate) ?? 0,
+          estimatedProductCost: round2(productCost),
+          estimatedFulfillmentCost: round2(expressCost),
+          estimatedProfit,
+          estimatedProfitRate,
+          quotedGrossProfit: estimatedProfit,
+          quotedGrossProfitRate: estimatedProfitRate,
           commissionBase: '报价金额',
           settlementMethod: '线下结算',
           effectiveFrom,
@@ -1835,14 +2317,15 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         if (amount === undefined || amount <= 0) {
           throw new Error('INVALID_EXPENSE_PAYLOAD');
         }
+        const expenseDate = text(input.expenseDate, new Date().toISOString().slice(0, 10));
         const row = {
           id,
-          expenseDate: text(input.expenseDate, new Date().toISOString().slice(0, 10)),
+          expenseDate,
           category,
           source: text(input.source, '手工录入'),
           channel: text(input.channel, '未归属'),
           amount,
-          settlementMonth: text(input.settlementMonth, new Date().toISOString().slice(0, 7)),
+          settlementMonth: text(input.settlementMonth, expenseDate.slice(0, 7)),
           status: '待复核',
           owner: text(input.owner, operator),
           locked: false

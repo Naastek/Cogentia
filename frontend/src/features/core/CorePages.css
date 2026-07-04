@@ -373,6 +373,29 @@
   grid-column: 1 / -1;
 }
 
+.core-page__component-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.core-page__component-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) 96px auto;
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.core-page__component-row .ds-button {
+  min-height: 36px;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .core-page__component-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 .core-page__catalog-actions {
   display: flex;
   flex-wrap: wrap;

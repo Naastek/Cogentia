@@ -127,6 +127,66 @@ describe('core write workflows', () => {
     app.locals.stagingDatabase.close();
   });
 
+  it('does not permanently delete archived products while inventory snapshots remain', async () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-delete-product-inventory-')), 'staging.sqlite');
+    const app = createTestApp(dbPath);
+    const token = (
+      await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
+    ).body.data.token as string;
+
+    const product = await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productCode: 'DELETE-INVENTORY-01',
+        productName: '有库存快照产品',
+        brandName: '测试品牌',
+        category: '测试品类',
+        productCodeSegment: '测试片段',
+        specification: '测试规格',
+        status: '启用'
+      })
+      .expect(201);
+    const productId = product.body.data.productId as string;
+    const snapshot = {
+      id: `INV-DELETE-${productId}`,
+      cutoffDate: '2026-06-28',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '滁州润佳',
+      productId,
+      productCode: 'DELETE-INVENTORY-01',
+      productName: '有库存快照产品',
+      pieceQuantity: 12,
+      boxQuantity: 1,
+      unitsPerBox: 12,
+      status: '已确认'
+    };
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO inventory_snapshots (id, cutoff_date, warehouse_id, product_id, product_code, product_name, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        snapshot.id,
+        snapshot.cutoffDate,
+        snapshot.warehouseId,
+        productId,
+        snapshot.productCode,
+        snapshot.productName,
+        snapshot.status,
+        JSON.stringify(snapshot)
+      );
+
+    const archived = await request(app).delete(`/api/products/${productId}`).set('Authorization', `Bearer ${token}`).expect(200);
+    expect(archived.body.data).toMatchObject({ productId, status: '已归档', deleteMode: 'archived', canHardDelete: false, hasReferences: true });
+
+    const protectedDelete = await request(app).delete(`/api/products/${productId}`).set('Authorization', `Bearer ${token}`).expect(200);
+    expect(protectedDelete.body.data).toMatchObject({ productId, status: '已归档', deleteMode: 'archived', canHardDelete: false, hasReferences: true });
+    await request(app).get(`/api/products/${productId}`).set('Authorization', `Bearer ${token}`).expect(200);
+
+    app.locals.stagingDatabase.close();
+  });
+
   it('does not reseed, repair, or overwrite user-maintained product data across restart', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-no-reseed-')), 'staging.sqlite');
     const app = createTestApp(dbPath);
@@ -252,6 +312,47 @@ describe('core write workflows', () => {
     const permanentlyDeleted = await request(app).delete(`/api/sales-units/${salesUnitId}`).set('Authorization', `Bearer ${token}`).expect(200);
     expect(permanentlyDeleted.body.data).toMatchObject({ salesUnitId, deleteMode: 'hard_deleted' });
 
+    const afterDelete = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(afterDelete.body.data.some((row: { salesUnitId: string }) => row.salesUnitId === salesUnitId)).toBe(false);
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('archives and permanently deletes sales units when addressed by code', async () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-delete-code-')), 'staging.sqlite');
+    const app = createTestApp(dbPath);
+    const token = (
+      await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
+    ).body.data.token as string;
+
+    const product = await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productCode: 'SKU-DELETE-CODE-01',
+        productName: '按编码删除测试产品',
+        brandName: '测试品牌',
+        category: '测试品类',
+        productCodeSegment: '测试片段',
+        specification: '测试规格',
+        status: '启用'
+      })
+      .expect(201);
+    const productId = product.body.data.productId as string;
+    const salesUnit = await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ productId, salesUnitCode: 'SU-DELETE-BY-CODE', name: '按编码删除 SKU' })
+      .expect(201);
+    const salesUnitId = salesUnit.body.data.salesUnitId as string;
+
+    const archived = await request(app).delete('/api/sales-units/SU-DELETE-BY-CODE').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(archived.body.data).toMatchObject({ salesUnitId, salesUnitCode: 'SU-DELETE-BY-CODE', status: '已归档', deleteMode: 'archived' });
+    const afterArchive = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(afterArchive.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === salesUnitId)?.status).toBe('已归档');
+
+    const permanentlyDeleted = await request(app).delete('/api/sales-units/SU-DELETE-BY-CODE').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(permanentlyDeleted.body.data).toMatchObject({ salesUnitId, salesUnitCode: 'SU-DELETE-BY-CODE', deleteMode: 'hard_deleted' });
     const afterDelete = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
     expect(afterDelete.body.data.some((row: { salesUnitId: string }) => row.salesUnitId === salesUnitId)).toBe(false);
 

@@ -37,6 +37,7 @@ function deferred<T>() {
 type ProductTestFetchState = {
   requests: Array<{ method: string; url: string; body?: unknown }>;
   products: typeof product[];
+  salesUnits: Array<Record<string, unknown>>;
 };
 
 const product = {
@@ -135,7 +136,8 @@ function installProductFetch(options: { catalogResponses?: Array<Response | Prom
   const catalogResponses = [...(options.catalogResponses ?? [])];
   const state: ProductTestFetchState = {
     requests: [],
-    products: [product]
+    products: [product],
+    salesUnits: []
   };
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
@@ -191,8 +193,29 @@ function installProductFetch(options: { catalogResponses?: Array<Response | Prom
       state.products = [updated, ...state.products.slice(1)];
       return jsonResponse({ data: updated });
     }
-    if (url.includes('/sales-units')) {
-      return jsonResponse({ data: [] });
+    if (url.endsWith('/sales-units') && method === 'POST') {
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      const created = {
+        salesUnitId: String(body.salesUnitCode ?? 'SU-CREATED-001'),
+        salesUnitCode: String(body.salesUnitCode ?? 'SU-CREATED-001'),
+        name: String(body.name ?? ''),
+        productId: String(body.productId ?? ''),
+        owner: String(body.owner ?? ''),
+        components: body.components,
+        componentsSummary: Array.isArray(body.components)
+          ? body.components.map((row) => `${String((row as Record<string, unknown>).productName ?? (row as Record<string, unknown>).productId)} × ${String((row as Record<string, unknown>).quantity)}`).join(' + ')
+          : String(body.componentsSummary ?? ''),
+        externalCodes: String(body.externalCodes ?? ''),
+        listingStatus: String(body.listingStatus ?? '暂停销售'),
+        status: String(body.status ?? '待维护')
+      };
+      state.salesUnits = [created, ...state.salesUnits];
+      return jsonResponse({ data: created }, 201);
+    }
+    if (url.includes('/sales-units') && method === 'GET') {
+      const productId = new URL(url).searchParams.get('productId');
+      const rows = productId ? state.salesUnits.filter((row) => row.productId === productId) : state.salesUnits;
+      return jsonResponse({ data: rows });
     }
     if (url.endsWith('/product-catalog/options')) {
       return catalogResponses.shift() ?? jsonResponse(productCatalogOptionsPayload());
@@ -284,6 +307,13 @@ describe('ProductListPage price display modes', () => {
     expect(within(drawer).getByRole('button', { name: '成本版本' })).toBeInTheDocument();
     expect(within(drawer).getByRole('button', { name: '价格体系' })).toBeInTheDocument();
     expect(within(drawer).getByRole('button', { name: '毛利预览' })).toBeInTheDocument();
+    expect(within(drawer).getByLabelText('产品编码')).toHaveValue('');
+    expect(within(drawer).getByLabelText('产品名称')).toHaveValue('');
+    expect(within(drawer).getByLabelText('品牌')).toHaveValue('');
+    expect(within(drawer).getByLabelText('分类')).toHaveValue('');
+    expect(within(drawer).getByLabelText('产品')).toHaveValue('');
+    expect(within(drawer).getByLabelText('规格')).toHaveValue('');
+    expect(within(drawer).getByLabelText('生命周期')).toHaveValue('');
 
     fireEvent.change(within(drawer).getByLabelText('产品编码'), { target: { value: 'MANUAL-CODE-01' } });
     fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '手工编码新品' } });
@@ -436,7 +466,7 @@ describe('ProductListPage price display modes', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '新增产品' }));
     const drawer = await screen.findByRole('dialog', { name: '新增产品' });
-    await waitFor(() => expect(within(drawer).getByLabelText('品牌')).toHaveValue('测试品牌'));
+    await waitFor(() => expect(within(drawer).getByLabelText('品牌')).toHaveValue(''));
 
     expect(dispatchBeforeUnload().defaultPrevented).toBe(false);
 
@@ -466,6 +496,67 @@ describe('ProductListPage price display modes', () => {
 
     expect(within(drawer).getByLabelText('产品名称')).toHaveValue('刷新前输入新品');
     expect(dispatchBeforeUnload().defaultPrevented).toBe(true);
+  });
+
+  it('creates a sales unit with editable product composition rows', async () => {
+    const state = installProductFetch();
+    state.products.push({
+      ...product,
+      productId: 'P-COMBO-002',
+      productCode: 'TB-TC-COMBO-002',
+      productName: '组合配方第二产品',
+      productCodeSegment: '组合产品',
+      specification: '组合规格'
+    });
+    setRuntimePermissions(['product.view', 'product.field.view', 'salesUnit.view', 'salesUnit.edit']);
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '关联商品' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增商品' });
+
+    fireEvent.change(within(drawer).getByLabelText('SKU 名称'), { target: { value: '双产品组合商品' } });
+    fireEvent.change(within(drawer).getAllByLabelText('组合产品')[0], { target: { value: '价格口径测试产品' } });
+    fireEvent.change(within(drawer).getAllByLabelText('件数')[0], { target: { value: '2' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '添加组合产品' }));
+    fireEvent.change(within(drawer).getAllByLabelText('组合产品')[1], { target: { value: '组合配方第二产品' } });
+    fireEvent.change(within(drawer).getAllByLabelText('件数')[1], { target: { value: '3' } });
+    await waitFor(() => expect(within(drawer).getByLabelText('SKU 名称')).toHaveValue('双产品组合商品'));
+    fireEvent.click(within(drawer).getByRole('button', { name: '新增商品' }));
+
+    await waitFor(() =>
+      expect(state.requests).toContainEqual(
+        expect.objectContaining({
+          method: 'POST',
+          url: 'http://127.0.0.1:8787/api/sales-units',
+          body: expect.objectContaining({
+            productId: product.productId,
+            name: '双产品组合商品',
+            components: [
+              expect.objectContaining({ productId: product.productId, quantity: 2 }),
+              expect.objectContaining({ productId: 'P-COMBO-002', quantity: 3 })
+            ]
+          })
+        })
+      )
+    );
+  });
+
+  it('rejects unmatched product composition rows before creating a sales unit', async () => {
+    const state = installProductFetch();
+    setRuntimePermissions(['product.view', 'product.field.view', 'salesUnit.view', 'salesUnit.edit']);
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '关联商品' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增商品' });
+
+    fireEvent.change(within(drawer).getByLabelText('SKU 名称'), { target: { value: '错误组合商品' } });
+    fireEvent.change(within(drawer).getAllByLabelText('组合产品')[0], { target: { value: '不存在产品' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '新增商品' }));
+
+    expect(await screen.findByText('产品编码/名称 不存在产品 不存在，请检查或留空表示不关联产品')).toBeInTheDocument();
+    expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/sales-units'))).toBe(false);
   });
 
   it('keeps the detail maintenance drawer as an edit-only surface for the current product', async () => {

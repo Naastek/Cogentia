@@ -12,6 +12,7 @@ import {
 } from '../services/products';
 import { listPlatformShops, updatePlatformShop } from '../services/platformShops';
 import { createAccountUser, deleteAccountUser, filterOwnerOptionsByRole, listAccountUsers } from '../services/users';
+import { confirmInventorySnapshot, listInventorySnapshots, listWarehouses, previewInventorySnapshot } from '../services/inventory';
 
 type FetchCall = Parameters<typeof fetch>;
 type FetchHandler = (input: FetchCall[0], init?: FetchCall[1]) => Response | Promise<Response>;
@@ -198,6 +199,39 @@ describe('API services', () => {
     expect(calls).toContainEqual([
       'http://127.0.0.1:8787/api/platform-shops/SHOP-DOUYIN',
       expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ shopCode: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店' }) })
+    ]);
+  });
+
+  it('calls inventory warehouse and snapshot endpoints through normalized envelopes', async () => {
+    const calls = installFetch(() =>
+      jsonResponse({
+        data: {
+          rows: [
+            {
+              warehouseName: '滁州润佳',
+              productName: '鹰嘴豆奶箱装 (180g*10袋)',
+              productId: 'P-MILK-001',
+              matchStatus: 'matched'
+            }
+          ]
+        }
+      })
+    );
+
+    await listWarehouses();
+    await listInventorySnapshots({ cutoffDate: '2026-06-28', warehouseId: 'WH-AH-CZ' });
+    await previewInventorySnapshot({ cutoffDate: '2026-06-28', rows: [{ warehouseName: '滁州润佳', productName: '鹰嘴豆奶箱装 (180g*10袋)' }] });
+    await confirmInventorySnapshot({ cutoffDate: '2026-06-28', rows: [{ warehouseId: 'WH-AH-CZ', productId: 'P-MILK-001', unitsPerBox: 10, pieceQuantity: 80 }] });
+
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/warehouses', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/snapshots?cutoffDate=2026-06-28&warehouseId=WH-AH-CZ', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/inventory/snapshots/preview',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ cutoffDate: '2026-06-28', rows: [{ warehouseName: '滁州润佳', productName: '鹰嘴豆奶箱装 (180g*10袋)' }] }) })
+    ]);
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/inventory/snapshots/confirm',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ cutoffDate: '2026-06-28', rows: [{ warehouseId: 'WH-AH-CZ', productId: 'P-MILK-001', unitsPerBox: 10, pieceQuantity: 80 }] }) })
     ]);
   });
 });

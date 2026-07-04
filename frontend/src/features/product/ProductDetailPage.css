@@ -1742,6 +1742,35 @@
   grid-column: 1 / -1;
 }
 
+.product-detail__component-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.product-detail__component-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) 96px auto;
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.product-detail__component-product,
+.product-detail__component-quantity {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.product-detail__component-row .ds-button {
+  min-height: 36px;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .product-detail__component-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 .product-detail__metric-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
