@@ -328,6 +328,185 @@ describe('design-system foundation', () => {
     expect(screen.getByRole('option', { name: '同名产品 / DUP-002' })).toBeInTheDocument();
   });
 
+  it('portals combobox options outside clipped modal content', () => {
+    const { container } = render(
+      <div className="ds-modal__content" data-testid="modal-content" style={{ maxHeight: 80, overflow: 'hidden' }}>
+        <Combobox
+          ariaLabel="组合产品"
+          onChange={vi.fn()}
+          options={[
+            { value: 'P-001', label: '鹰嘴豆奶 / P-001' },
+            { value: 'P-002', label: '黑芝麻丸 / P-002' }
+          ]}
+          value=""
+        />
+      </div>
+    );
+
+    fireEvent.focus(screen.getByRole('combobox', { name: '组合产品' }));
+
+    const listbox = screen.getByRole('listbox');
+    expect(document.body).toContainElement(listbox);
+    expect(container.querySelector('.ds-modal__content')).not.toContainElement(listbox);
+  });
+
+  it('keeps portaled combobox options within cramped viewports when flipping', () => {
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(80);
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(320);
+
+    try {
+      const { container } = render(
+        <div className="ds-modal__content" style={{ maxHeight: 80, overflow: 'hidden' }}>
+          <Combobox
+            ariaLabel="紧凑组合产品"
+            onChange={vi.fn()}
+            options={Array.from({ length: 12 }, (_, index) => ({ value: `P-${index}`, label: `测试产品 ${index}` }))}
+            value=""
+          />
+        </div>
+      );
+      const wrap = container.querySelector('.ds-combobox-wrap') as HTMLElement;
+      vi.spyOn(wrap, 'getBoundingClientRect').mockReturnValue({
+        bottom: 76,
+        height: 32,
+        left: 12,
+        right: 252,
+        top: 44,
+        width: 240,
+        x: 12,
+        y: 44,
+        toJSON: () => undefined
+      });
+
+      fireEvent.focus(screen.getByRole('combobox', { name: '紧凑组合产品' }));
+
+      const listbox = screen.getByRole('listbox');
+      const top = Number.parseFloat(listbox.style.top);
+      const maxHeight = Number.parseFloat(listbox.style.maxHeight);
+      expect(top).toBeGreaterThanOrEqual(4);
+      expect(top + maxHeight).toBeLessThanOrEqual(80);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('repositions and dismisses portaled combobox options from viewport events', () => {
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(640);
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(960);
+    try {
+      const { container } = render(
+        <div className="ds-modal__content" style={{ maxHeight: 120, overflow: 'hidden' }}>
+          <Combobox ariaLabel="事件组合产品" onChange={vi.fn()} options={[{ value: 'P-1', label: '测试产品' }]} value="" />
+        </div>
+      );
+      const wrap = container.querySelector('.ds-combobox-wrap') as HTMLElement;
+      const rectSpy = vi.spyOn(wrap, 'getBoundingClientRect');
+      rectSpy.mockReturnValue({
+        bottom: 64,
+        height: 32,
+        left: 20,
+        right: 260,
+        top: 32,
+        width: 240,
+        x: 20,
+        y: 32,
+        toJSON: () => undefined
+      });
+
+      fireEvent.focus(screen.getByRole('combobox', { name: '事件组合产品' }));
+      const listbox = screen.getByRole('listbox');
+      expect(listbox.style.top).toBe('68px');
+
+      rectSpy.mockReturnValue({
+        bottom: 96,
+        height: 32,
+        left: 20,
+        right: 260,
+        top: 64,
+        width: 240,
+        x: 20,
+        y: 64,
+        toJSON: () => undefined
+      });
+      fireEvent.scroll(window);
+      expect(listbox.style.top).toBe('100px');
+
+      rectSpy.mockReturnValue({
+        bottom: 128,
+        height: 32,
+        left: 20,
+        right: 260,
+        top: 96,
+        width: 240,
+        x: 20,
+        y: 96,
+        toJSON: () => undefined
+      });
+      fireEvent.resize(window);
+      expect(listbox.style.top).toBe('132px');
+
+      fireEvent.mouseDown(document.body);
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('scrolls the active combobox option into view during keyboard navigation', () => {
+    const scrollIntoView = vi.fn();
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+
+    try {
+      render(
+        <Combobox
+          ariaLabel="键盘长列表"
+          onChange={vi.fn()}
+          options={Array.from({ length: 8 }, (_, index) => ({ value: `P-${index}`, label: `测试产品 ${index}` }))}
+          value=""
+        />
+      );
+
+      const combobox = screen.getByRole('combobox', { name: '键盘长列表' });
+      fireEvent.focus(combobox);
+      fireEvent.keyDown(combobox, { key: 'ArrowDown' });
+      fireEvent.keyDown(combobox, { key: 'ArrowDown' });
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    } finally {
+      if (originalScrollIntoView) {
+        Element.prototype.scrollIntoView = originalScrollIntoView;
+      } else {
+        delete (Element.prototype as Partial<Element>).scrollIntoView;
+      }
+    }
+  });
+
+  it('keeps keyboard navigation stable when scrollIntoView is unavailable', () => {
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+
+    try {
+      render(
+        <Combobox
+          ariaLabel="无滚动 API 组合框"
+          onChange={vi.fn()}
+          options={Array.from({ length: 4 }, (_, index) => ({ value: `P-${index}`, label: `测试产品 ${index}` }))}
+          value=""
+        />
+      );
+
+      const combobox = screen.getByRole('combobox', { name: '无滚动 API 组合框' });
+      fireEvent.focus(combobox);
+      expect(() => fireEvent.keyDown(combobox, { key: 'ArrowDown' })).not.toThrow();
+      expect(screen.getByRole('option', { name: '测试产品 0' })).toHaveAttribute('aria-selected', 'true');
+    } finally {
+      if (originalScrollIntoView) {
+        Element.prototype.scrollIntoView = originalScrollIntoView;
+      }
+    }
+  });
+
   it('commits combobox options with keyboard navigation', () => {
     const onChange = vi.fn();
     render(

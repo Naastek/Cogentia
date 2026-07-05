@@ -13,7 +13,7 @@ export const zhCN = {
     goodsList: '商品列表',
     salesUnitDetail: '商品详情',
     salesUnitList: '商品列表',
-    externalCodes: '外部编码映射',
+    externalCodes: '仓库SKU编码',
     channel: '渠道报价',
     channelQuotes: '渠道报价',
     sales: '销售运营中心',

@@ -553,7 +553,7 @@ describe('app routing', () => {
     expect(screen.getByRole('heading', { level: 1, name: '商品列表' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: '商品列表' })).toBeInTheDocument();
     expect(screen.queryByText('商品总数')).not.toBeInTheDocument();
-    expect(screen.queryByText('外部编码映射')).not.toBeInTheDocument();
+    expect(screen.queryByText('仓库SKU编码')).not.toBeInTheDocument();
     expect(screen.queryByText('已上架商品')).not.toBeInTheDocument();
     expect(screen.queryByText('渠道报价关系')).not.toBeInTheDocument();
     expect(screen.queryByText('报价状态')).not.toBeInTheDocument();
@@ -584,7 +584,7 @@ describe('app routing', () => {
     expect(within(componentRow as HTMLElement).getByRole('button', { name: '减少件数' })).toBeInTheDocument();
     expect(within(componentRow as HTMLElement).getByRole('button', { name: '增加件数' })).toBeInTheDocument();
     expect(within(componentRow as HTMLElement).getByRole('button', { name: '移除' })).toHaveClass('core-page__component-action');
-    fireEvent.change(within(createDialog).getByLabelText('组合编码'), { target: { value: 'DY-COMBO-01/TM-COMBO-01' } });
+    fireEvent.change(within(createDialog).getByLabelText('仓库SKU编码'), { target: { value: 'DY-COMBO-01/TM-COMBO-01' } });
     fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
 
     await waitFor(() =>
@@ -610,14 +610,14 @@ describe('app routing', () => {
     const detailDialog = screen.getByRole('dialog');
     expect(within(detailDialog).getByRole('tab', { name: '概览' })).toHaveAttribute('aria-selected', 'true');
     expect(within(detailDialog).getByRole('tab', { name: '组成结构' })).toBeInTheDocument();
-    expect(within(detailDialog).getByRole('tab', { name: '组合/仓库编码' })).toBeInTheDocument();
+    expect(within(detailDialog).getByRole('tab', { name: '仓库SKU编码' })).toBeInTheDocument();
     expect(within(detailDialog).getByRole('tab', { name: '包装条码' })).toBeInTheDocument();
     expect(within(detailDialog).getByRole('tab', { name: '渠道发布' })).toBeInTheDocument();
     expect(within(detailDialog).getByRole('tab', { name: '变更记录' })).toBeInTheDocument();
     expect(within(detailDialog).queryByText(/报价状态/)).not.toBeInTheDocument();
 
-    fireEvent.click(within(detailDialog).getByRole('tab', { name: '组合/仓库编码' }));
-    expect(within(detailDialog).getByText('组合编码')).toBeInTheDocument();
+    fireEvent.click(within(detailDialog).getByRole('tab', { name: '仓库SKU编码' }));
+    expect(within(detailDialog).getAllByText('仓库SKU编码')).toHaveLength(2);
     expect(within(detailDialog).getByText('仓库编码')).toBeInTheDocument();
     expect(within(detailDialog).getByText('DY-COMBO-01/TM-COMBO-01')).toBeInTheDocument();
 

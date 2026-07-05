@@ -1,7 +1,11 @@
 import { ChevronDown } from 'lucide-react';
-import { useMemo, useRef, useState, useId } from 'react';
-import type { FocusEvent, KeyboardEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, useId } from 'react';
+import { createPortal } from 'react-dom';
+import type { CSSProperties, FocusEvent, KeyboardEvent } from 'react';
 import type { ComboboxOption, ComboboxProps } from './types';
+
+const listGap = 4;
+const defaultListMaxHeight = 240;
 
 function uniqueOptions(options: ComboboxOption[]) {
   const seen = new Set<string>();
@@ -25,18 +29,97 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
   const generatedId = useId();
   const listId = `${generatedId}-options`;
   const containerRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useState(false);
   const [showAll, setShowAll] = useState(true);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [listStyle, setListStyle] = useState<CSSProperties>({});
   const inputClassName = ['ds-input', 'ds-combobox', className].filter(Boolean).join(' ');
   const normalizedOptions = useMemo(() => uniqueOptions(options), [options]);
   const query = value.trim().toLowerCase();
   const filteredOptions = query ? normalizedOptions.filter((option) => option.searchText.includes(query)) : normalizedOptions;
   const visibleOptions = showAll || filteredOptions.length === 0 ? normalizedOptions : filteredOptions;
   const activeOptionId = open && activeIndex >= 0 && visibleOptions[activeIndex] ? `${listId}-${activeIndex}` : undefined;
+  const canUseDom = typeof document !== 'undefined';
+
+  useLayoutEffect(() => {
+    if (!open || visibleOptions.length === 0 || !canUseDom) {
+      return undefined;
+    }
+
+    function updateListPosition() {
+      const container = containerRef.current;
+      if (!container) {
+        return;
+      }
+      const rect = container.getBoundingClientRect();
+      const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+      const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
+      const availableBelow = Math.max(0, viewportHeight - rect.bottom - listGap);
+      const availableAbove = Math.max(0, rect.top - listGap);
+      const shouldFlip = availableBelow < defaultListMaxHeight && availableAbove > availableBelow;
+      const selectedSpace = shouldFlip ? availableAbove : availableBelow;
+      const viewportSpace = Math.max(0, viewportHeight - listGap * 2);
+      const maxHeight = Math.min(defaultListMaxHeight, selectedSpace || viewportSpace, viewportSpace);
+      const desiredTop = shouldFlip ? rect.top - listGap - maxHeight : rect.bottom + listGap;
+      const top = Math.min(Math.max(listGap, desiredTop), Math.max(listGap, viewportHeight - listGap - maxHeight));
+      const left = Math.min(Math.max(listGap, rect.left), Math.max(listGap, viewportWidth - rect.width - listGap));
+
+      setListStyle({
+        left,
+        maxHeight,
+        top,
+        width: rect.width
+      });
+    }
+
+    updateListPosition();
+    window.addEventListener('resize', updateListPosition);
+    window.addEventListener('scroll', updateListPosition, true);
+
+    return () => {
+      window.removeEventListener('resize', updateListPosition);
+      window.removeEventListener('scroll', updateListPosition, true);
+    };
+  }, [canUseDom, open, visibleOptions.length]);
+
+  useLayoutEffect(() => {
+    if (!open || !canUseDom) {
+      return undefined;
+    }
+
+    function closeWhenClickLeaves(event: MouseEvent | TouchEvent) {
+      const target = event.target as Node | null;
+      if (target && (containerRef.current?.contains(target) || listRef.current?.contains(target))) {
+        return;
+      }
+      setOpen(false);
+      setActiveIndex(-1);
+    }
+
+    document.addEventListener('mousedown', closeWhenClickLeaves);
+    document.addEventListener('touchstart', closeWhenClickLeaves);
+
+    return () => {
+      document.removeEventListener('mousedown', closeWhenClickLeaves);
+      document.removeEventListener('touchstart', closeWhenClickLeaves);
+    };
+  }, [canUseDom, open]);
+
+  useLayoutEffect(() => {
+    if (!open || !activeOptionId || !canUseDom) {
+      return;
+    }
+
+    const activeOption = document.getElementById(activeOptionId);
+    if (typeof activeOption?.scrollIntoView === 'function') {
+      activeOption.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeOptionId, canUseDom, open]);
 
   function closeWhenFocusLeaves(event: FocusEvent<HTMLDivElement>) {
-    if (!containerRef.current?.contains(event.relatedTarget as Node | null)) {
+    const nextFocus = event.relatedTarget as Node | null;
+    if (!containerRef.current?.contains(nextFocus) && !listRef.current?.contains(nextFocus)) {
       setOpen(false);
       setActiveIndex(-1);
     }
@@ -83,6 +166,28 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
     }
   }
 
+  const optionList =
+    open && visibleOptions.length > 0 ? (
+      <ul ref={listRef} className="ds-combobox__list" id={listId} role="listbox" style={listStyle}>
+        {visibleOptions.map((option, index) => (
+          <li
+            aria-selected={index === activeIndex || option.value === value}
+            className="ds-combobox__option"
+            id={`${listId}-${index}`}
+            key={option.value}
+            onMouseDown={(event) => {
+              event.preventDefault();
+              selectOption(option.value);
+            }}
+            onMouseEnter={() => setActiveIndex(index)}
+            role="option"
+          >
+            {option.label}
+          </li>
+        ))}
+      </ul>
+    ) : null;
+
   return (
     <div ref={containerRef} className="ds-combobox-wrap" onBlur={closeWhenFocusLeaves}>
       <input
@@ -123,26 +228,7 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
       >
         <ChevronDown aria-hidden="true" size={16} strokeWidth={1.8} />
       </button>
-      {open && visibleOptions.length > 0 ? (
-        <ul className="ds-combobox__list" id={listId} role="listbox">
-          {visibleOptions.map((option, index) => (
-            <li
-              aria-selected={index === activeIndex || option.value === value}
-              className="ds-combobox__option"
-              id={`${listId}-${index}`}
-              key={option.value}
-              onMouseDown={(event) => {
-                event.preventDefault();
-                selectOption(option.value);
-              }}
-              onMouseEnter={() => setActiveIndex(index)}
-              role="option"
-            >
-              {option.label}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {optionList && canUseDom ? createPortal(optionList, document.body) : optionList}
     </div>
   );
 }

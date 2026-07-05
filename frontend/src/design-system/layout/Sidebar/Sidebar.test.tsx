@@ -81,7 +81,7 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: /清单/ })).not.toBeInTheDocument();
     expect(container.querySelector('[data-center="product"] .ds-nav__pages')).not.toBeInTheDocument();
     expect(container.querySelector('[data-center="goods"] .ds-nav__pages')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '外部编码映射' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '仓库SKU编码' })).not.toBeInTheDocument();
   });
 
   it('shows connector navigation to system viewers even without api.view', () => {

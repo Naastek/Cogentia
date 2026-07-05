@@ -97,7 +97,7 @@ const defaultAccountPreferences: AccountPreferences = {
 const goodsDetailTabs: Array<{ key: GoodsDetailTab; label: string }> = [
   { key: 'overview', label: '概览' },
   { key: 'components', label: '组成结构' },
-  { key: 'external-codes', label: '组合/仓库编码' },
+  { key: 'external-codes', label: '仓库SKU编码' },
   { key: 'packaging', label: '包装条码' },
   { key: 'channel-listings', label: '渠道发布' },
   { key: 'audit-log', label: '变更记录' }
@@ -992,7 +992,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     { key: 'productCode', sortable: true, title: '关联产品', width: 128 },
     { key: 'owner', sortable: true, title: '负责人', width: 180 },
     { key: 'componentsSummary', title: '组成', width: 220 },
-    { key: 'externalCodes', title: '组合编码', width: 260 },
+    { key: 'externalCodes', title: '仓库SKU编码', width: 260 },
     { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
     {
       key: 'action',
@@ -1133,7 +1133,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         setSelectedSkuId(String(nextSku.salesUnitId));
         setFilters({});
         setSkuDrawerMode(null);
-        setSkuMessage(`${String(nextSku.salesUnitId)} 已新增，可继续维护组合编码和渠道发布`);
+        setSkuMessage(`${String(nextSku.salesUnitId)} 已新增，可继续维护仓库SKU编码和渠道发布`);
       } catch {
         setSkuMessage('商品新增失败，请确认 SKU 编码和权限。');
       }
@@ -1192,7 +1192,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   }
 
   return (
-    <PageFrame description="商品中心集中维护商品 SKU、组成结构、组合编码、包装条码和渠道发布；点击行打开详情窗口。" route={route}>
+    <PageFrame description="商品中心集中维护商品 SKU、组成结构、仓库SKU编码、包装条码和渠道发布；点击行打开详情窗口。" route={route}>
       {skuMessage ? <span className="ds-value ds-value--muted">{skuMessage}</span> : null}
       <Section
         action={
@@ -1276,9 +1276,9 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         {skuDetailTab === 'external-codes' ? (
           <div className="core-page__detail-grid">
             <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">组合编码</span>
+              <span className="ds-value ds-value--muted">仓库SKU编码</span>
               <strong>{String(selectedSku?.externalCodes ?? '') || '—'}</strong>
-              <span className="ds-value ds-value--muted">销售导入按组合编码匹配商品。</span>
+              <span className="ds-value ds-value--muted">销售导入按仓库SKU编码匹配商品。</span>
             </div>
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">仓库编码</span>
@@ -1308,7 +1308,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
               <strong><StatusBadge status={salesUnitDisplayStatus(selectedSku)} size="sm" /></strong>
             </div>
             <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">组合编码数</span>
+              <span className="ds-value ds-value--muted">仓库SKU编码数</span>
               <strong>{Number(selectedSku?.channelCount ?? 0)}</strong>
               <span className="ds-value ds-value--muted">编码映射不再作为独立侧边栏入口。</span>
             </div>
@@ -1400,7 +1400,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             </div>
           </div>
           <label className="core-page__write-field">
-            <span>组合编码</span>
+            <span>仓库SKU编码</span>
             <input className="ds-input" value={skuForm.externalCodes} onChange={(event) => setSkuForm((form) => ({ ...form, externalCodes: event.target.value }))} />
           </label>
           <label className="core-page__write-field">

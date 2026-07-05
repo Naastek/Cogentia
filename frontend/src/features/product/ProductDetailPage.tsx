@@ -4891,7 +4891,7 @@ function formulaCellId(productId: string, key: string) {
               { key: 'name', sortable: true, title: 'SKU 名称', width: 220 },
               { key: 'owner', sortable: true, title: '负责人', width: 180 },
               { key: 'componentsSummary', sortable: true, title: '组成', width: 220 },
-              { key: 'externalCodes', sortable: true, title: '组合编码', width: 220 },
+              { key: 'externalCodes', sortable: true, title: '仓库SKU编码', width: 220 },
               { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
               {
                 key: 'action',
@@ -4979,7 +4979,7 @@ function formulaCellId(productId: string, key: string) {
           <Field label="SKU 名称">{String(selectedInlineSku?.name ?? '')}</Field>
           <Field label="负责人">{String(selectedInlineSku?.owner ?? defaultSkuOwner)}</Field>
           <Field label="组成">{String(selectedInlineSku?.componentsSummary ?? '')}</Field>
-          <Field label="组合编码">{String(selectedInlineSku?.externalCodes ?? '')}</Field>
+          <Field label="仓库SKU编码">{String(selectedInlineSku?.externalCodes ?? '')}</Field>
           <Field label="销售状态">
             <StatusBadge status={salesUnitDisplayStatus(selectedInlineSku)} size="sm" />
           </Field>
@@ -5526,7 +5526,7 @@ function formulaCellId(productId: string, key: string) {
             onChange={(components) => setInlineSkuForm((form) => ({ ...form, components }))}
           />
           <label className="product-detail__write-field">
-            <span>组合编码</span>
+            <span>仓库SKU编码</span>
             <input className="ds-input" value={inlineSkuForm.externalCodes} onChange={(event) => setInlineSkuForm((form) => ({ ...form, externalCodes: event.target.value }))} />
           </label>
           <label className="product-detail__write-field">
@@ -6243,7 +6243,7 @@ function SalesUnitDrawerContent({
           <div className="product-detail__panel-title">
             <div className="ds-heading-with-help">
               <h2>编辑商品资料</h2>
-              <InfoTooltip content="商品 SKU 是渠道销售和编码匹配的入口，可在这里维护名称、组成和组合编码。" label="编辑商品资料说明" />
+              <InfoTooltip content="商品 SKU 是渠道销售和编码匹配的入口，可在这里维护名称、组成和仓库SKU编码。" label="编辑商品资料说明" />
             </div>
           </div>
           {canEdit ? (
@@ -6267,7 +6267,7 @@ function SalesUnitDrawerContent({
             <input className="ds-input" value={form.componentsSummary} onChange={(event) => updateField('componentsSummary', event.target.value)} />
           </label>
           <label className="product-detail__write-field">
-            <span>组合编码</span>
+            <span>仓库SKU编码</span>
             <input className="ds-input" value={form.externalCodes} onChange={(event) => updateField('externalCodes', event.target.value)} />
           </label>
           <label className="product-detail__write-field">
