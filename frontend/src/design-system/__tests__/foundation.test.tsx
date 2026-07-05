@@ -352,13 +352,18 @@ describe('design-system foundation', () => {
     expect(container.querySelector('.ds-modal__content')).not.toContainElement(listbox);
   });
 
-  it('styles portaled combobox options as an opaque elevated surface', () => {
+  it('styles portaled combobox options with visible scroll-edge shadows', () => {
+    const lightTokenRule = cssRule(':root', 'src/design-system/tokens/tokens.css');
+    const darkTokenRule = cssRule(":root[data-theme='dark']", 'src/design-system/tokens/tokens.css');
     const listRule = cssRule('.ds-combobox__list');
     const scrollRule = cssRule('.ds-combobox__scroll');
     const optionRule = cssRule('.ds-combobox__option');
     const optionStateRule = cssRule(".ds-combobox__option:hover,\n.ds-combobox__option[aria-selected='true']");
     const scrollbarTrackRule = cssRule('.ds-combobox__scroll::-webkit-scrollbar-track');
+    const normalizedScrollRule = scrollRule.replace(/\s+/g, ' ');
 
+    expect(lightTokenRule).toContain('--color-scroll-edge-shadow: color-mix(in srgb, var(--color-text-primary) 16%, transparent)');
+    expect(darkTokenRule).toContain('--color-scroll-edge-shadow: rgba(255, 255, 255, 0.14)');
     expect(listRule).toContain('z-index: var(--z-tooltip)');
     expect(listRule).toContain('border-radius: var(--radius-md)');
     expect(listRule).toContain('display: flex');
@@ -367,8 +372,15 @@ describe('design-system foundation', () => {
     expect(listRule).toContain('box-shadow: var(--shadow-lg)');
     expect(scrollRule).toContain('overflow-y: auto');
     expect(scrollRule).toContain('overscroll-behavior: none');
+    expect(normalizedScrollRule.match(/linear-gradient/g)).toHaveLength(2);
+    expect(normalizedScrollRule.match(/radial-gradient/g)).toHaveLength(2);
+    expect(normalizedScrollRule).toContain('var(--color-surface-overlay)');
+    expect(normalizedScrollRule).toContain('var(--color-scroll-edge-shadow)');
+    expect(scrollRule).toContain('background-repeat: no-repeat');
+    expect(scrollRule).toContain('background-size: 100% 28px, 100% 28px, 100% 16px, 100% 16px');
+    expect(scrollRule).toContain('background-attachment: local, local, scroll, scroll');
     expect(scrollRule).toContain('scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) var(--color-surface-overlay)');
-    expect(optionRule).toContain('background-color: var(--color-surface-overlay)');
+    expect(optionRule).toContain('background-color: transparent');
     expect(optionStateRule).toContain('background-color: var(--color-surface-hover)');
     expect(scrollbarTrackRule).toContain('background-color: var(--color-surface-overlay)');
   });

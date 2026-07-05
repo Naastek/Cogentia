@@ -1485,7 +1485,28 @@ button:disabled {
   padding: var(--space-1);
   overflow-y: auto;
   overscroll-behavior: none;
-  background: transparent;
+  background:
+    linear-gradient(
+      var(--color-surface-overlay),
+      color-mix(in srgb, var(--color-surface-overlay), transparent)
+    ) top,
+    linear-gradient(
+      color-mix(in srgb, var(--color-surface-overlay), transparent),
+      var(--color-surface-overlay)
+    ) bottom,
+    radial-gradient(
+      farthest-side at 50% 0,
+      var(--color-scroll-edge-shadow),
+      color-mix(in srgb, var(--color-scroll-edge-shadow) 0%, transparent)
+    ) top,
+    radial-gradient(
+      farthest-side at 50% 100%,
+      var(--color-scroll-edge-shadow),
+      color-mix(in srgb, var(--color-scroll-edge-shadow) 0%, transparent)
+    ) bottom;
+  background-attachment: local, local, scroll, scroll;
+  background-repeat: no-repeat;
+  background-size: 100% 28px, 100% 28px, 100% 16px, 100% 16px;
   list-style: none;
   scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) var(--color-surface-overlay);
   scrollbar-width: thin;
@@ -1501,7 +1522,7 @@ button:disabled {
   align-items: center;
   padding: 0 var(--space-3);
   border-radius: var(--radius-sm);
-  background-color: var(--color-surface-overlay);
+  background-color: transparent;
   color: var(--color-text-primary);
   cursor: pointer;
   font-size: var(--font-size-sm);
