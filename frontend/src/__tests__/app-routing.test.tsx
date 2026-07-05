@@ -14,9 +14,15 @@ const writeExcelFileMocks = vi.hoisted(() => {
     writeExcelFile: vi.fn(() => ({ toFile }))
   };
 });
+const readSheetMock = vi.hoisted(() => vi.fn());
 
 vi.mock('write-excel-file/browser', () => ({
   default: writeExcelFileMocks.writeExcelFile
+}));
+
+vi.mock('read-excel-file/browser', () => ({
+  default: readSheetMock,
+  readSheet: readSheetMock
 }));
 
 const originalFetch = globalThis.fetch;
@@ -71,6 +77,7 @@ describe('app routing', () => {
     window.localStorage.clear();
     writeExcelFileMocks.writeExcelFile.mockClear();
     writeExcelFileMocks.toFile.mockClear();
+    readSheetMock.mockReset();
     document.documentElement.removeAttribute('data-theme');
     document.documentElement.removeAttribute('data-density');
     document.documentElement.removeAttribute('data-reduce-motion');
@@ -618,12 +625,288 @@ describe('app routing', () => {
 
     fireEvent.click(within(detailDialog).getByRole('tab', { name: '仓库SKU编码' }));
     expect(within(detailDialog).getAllByText('仓库SKU编码')).toHaveLength(2);
-    expect(within(detailDialog).getByText('仓库编码')).toBeInTheDocument();
-    expect(within(detailDialog).getByText('DY-COMBO-01/TM-COMBO-01')).toBeInTheDocument();
+    expect(within(detailDialog).getByText('组合编码')).toBeInTheDocument();
+    expect(within(detailDialog).getAllByText('DY-COMBO-01/TM-COMBO-01')).toHaveLength(2);
 
     fireEvent.click(within(detailDialog).getByRole('tab', { name: '包装条码' }));
     expect(within(detailDialog).getByText('包装规格')).toBeInTheDocument();
     expect(within(detailDialog).getByText('条码')).toBeInTheDocument();
+  });
+
+  it('exports the warehouse-code template with fixed headers and backend rows', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    if (!route) {
+      throw new Error('sales-units route is missing');
+    }
+    setRuntimePermissions(['salesUnit.view']);
+    const requests: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url });
+      if (url.endsWith('/sales-units') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/products') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [],
+            categories: [],
+            productCodeSegments: [],
+            specifications: [],
+            lifecycleStages: [],
+            owners: [],
+            salesUnitOwners: []
+          }
+        });
+      }
+      if (url.endsWith('/sales-units/warehouse-codes/export') && method === 'GET') {
+        return jsonResponse({
+          data: [{ productName: '鹰嘴豆奶', shippingCode: 'WH-CP-001', warehouseName: '上海仓' }]
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage route={route} />);
+
+    await screen.findByRole('heading', { level: 1, name: '商品列表' });
+    fireEvent.click(screen.getByRole('button', { name: '导出/下载模板' }));
+
+    await waitFor(() => expect(writeExcelFileMocks.writeExcelFile).toHaveBeenCalled());
+    expect(requests).toContainEqual({
+      method: 'GET',
+      url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/export'
+    });
+    expect(writeExcelFileMocks.writeExcelFile).toHaveBeenCalledWith(
+      [
+        [
+          { value: '商品名称', type: String },
+          { value: '编码', type: String },
+          { value: '所在仓库', type: String }
+        ],
+        [
+          { value: '鹰嘴豆奶', type: String },
+          { value: 'WH-CP-001', type: String, format: '@' },
+          { value: '上海仓', type: String }
+        ]
+      ],
+      expect.objectContaining({
+        columns: [{ width: 24 }, { width: 18 }, { width: 18 }],
+        sheet: '仓库编码'
+      })
+    );
+    expect(writeExcelFileMocks.toFile).toHaveBeenCalledWith(expect.stringContaining('仓库编码'));
+  });
+
+  it('previews warehouse-code imports and confirms only selected editable rows', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    if (!route) {
+      throw new Error('sales-units route is missing');
+    }
+    setRuntimePermissions(['salesUnit.view', 'salesUnit.edit']);
+    readSheetMock.mockResolvedValueOnce({
+      objects: [
+        { productName: '鹰嘴豆奶', shippingCode: '001234567890', warehouseName: '上海仓' },
+        { productName: '杏仁奶', shippingCode: '123456789012345678', warehouseName: '北京仓' },
+        { productName: '缺列商品', shippingCode: 'WH-MISSING' }
+      ],
+      errors: []
+    });
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    let confirmedWarehouseCodes = false;
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ method, url, body });
+      if (url.endsWith('/sales-units') && method === 'GET') {
+        return jsonResponse({
+          data: confirmedWarehouseCodes
+            ? [
+                {
+                  id: 'SU-WH-CP',
+                  salesUnitId: 'SU-WH-CP',
+                  salesUnitCode: 'SU-WH-CP',
+                  name: '鹰嘴豆奶',
+                  productId: '',
+                  productCode: '',
+                  productName: '',
+                  componentsSummary: '',
+                  externalCodes: '',
+                  warehouseCodeSummary: '上海仓: WH-CP-001',
+                  warehouseCodeCount: 1,
+                  owner: '',
+                  listingStatus: '已上架',
+                  status: '启用'
+                }
+              ]
+            : []
+        });
+      }
+      if (url.endsWith('/products') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [],
+            categories: [],
+            productCodeSegments: [],
+            specifications: [],
+            lifecycleStages: [],
+            owners: [],
+            salesUnitOwners: []
+          }
+        });
+      }
+      if (url.endsWith('/sales-units/warehouse-codes/preview') && method === 'POST') {
+        return jsonResponse({
+          data: {
+            counts: { total: 4, create: 1, update: 1, unchanged: 1, error: 1 },
+            rows: [
+              {
+                rowId: 'row-create',
+                rowNo: 2,
+                action: 'create',
+                productName: '鹰嘴豆奶',
+                shippingCode: '001234567890',
+                warehouseName: '上海仓',
+                unmatchedSalesUnit: true,
+                warnings: ['未匹配到唯一商品，将不关联SKU'],
+                errors: [],
+                next: { productName: '鹰嘴豆奶', shippingCode: '001234567890', warehouseName: '上海仓' }
+              },
+              {
+                rowId: 'row-update',
+                rowNo: 3,
+                action: 'update',
+                productName: '杏仁奶',
+                shippingCode: '123456789012345678',
+                warehouseName: '北京仓',
+                errors: [],
+                existing: { productName: '杏仁奶旧名', shippingCode: '123456789012345678', warehouseName: '广州仓', warehouseId: 'WH-GZ' },
+                next: { productName: '杏仁奶', shippingCode: '123456789012345678', warehouseName: '北京仓', warehouseId: 'WH-BJ' }
+              },
+              {
+                rowId: 'row-unchanged',
+                rowNo: 4,
+                action: 'unchanged',
+                productName: '燕麦奶',
+                shippingCode: 'WH-OM-001',
+                warehouseName: '上海仓',
+                errors: []
+              },
+              {
+                rowId: 'row-error',
+                rowNo: 5,
+                action: 'error',
+                productName: '',
+                shippingCode: 'WH-BAD',
+                warehouseName: '',
+                errors: ['缺列：商品名称、所在仓库']
+              }
+            ]
+          }
+        });
+      }
+      if (url.endsWith('/sales-units/warehouse-codes/confirm') && method === 'POST') {
+        confirmedWarehouseCodes = true;
+        return jsonResponse({ data: { created: 1, updated: 0, skipped: 0 } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage route={route} />);
+
+    await screen.findByRole('heading', { level: 1, name: '商品列表' });
+    const input = screen.getByLabelText('导入仓库编码');
+    const workbookFile = new File(['xlsx'], 'warehouse-codes.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    });
+    fireEvent.change(input, { target: { files: [workbookFile] } });
+
+    const previewDialog = await screen.findByRole('dialog', { name: '导入仓库编码确认' });
+    expect(readSheetMock).toHaveBeenCalledWith(
+      workbookFile,
+      expect.objectContaining({
+        schema: {
+          productName: { column: '商品名称', type: String },
+          shippingCode: { column: '编码', type: String },
+          warehouseName: { column: '所在仓库', type: String }
+        },
+        parseNumber: expect.any(Function)
+      })
+    );
+    const readSheetOptions = readSheetMock.mock.calls[0]?.[1] as { parseNumber?: (value: string) => string } | undefined;
+    expect(readSheetOptions?.parseNumber?.('123456789012345678')).toBe('123456789012345678');
+    expect(
+      requests.find((request) => request.url.endsWith('/sales-units/warehouse-codes/preview'))?.body
+    ).toMatchObject({
+      rows: [
+        { rowNo: 2, productName: '鹰嘴豆奶', shippingCode: '001234567890', warehouseName: '上海仓' },
+        { rowNo: 3, productName: '杏仁奶', shippingCode: '123456789012345678', warehouseName: '北京仓' },
+        expect.not.objectContaining({ warehouseName: expect.anything() })
+      ]
+    });
+    expect(within(previewDialog).getAllByText('新增').length).toBeGreaterThan(0);
+    expect(within(previewDialog).getAllByText('修改/覆盖').length).toBeGreaterThan(0);
+    expect(within(previewDialog).getByText('无变化')).toBeInTheDocument();
+    expect(within(previewDialog).getAllByText('错误').length).toBeGreaterThan(0);
+    expect(within(previewDialog).getByText('杏仁奶旧名')).toBeInTheDocument();
+    expect(within(previewDialog).getAllByText('杏仁奶').length).toBeGreaterThan(0);
+    expect(within(previewDialog).getByText('广州仓')).toBeInTheDocument();
+    expect(within(previewDialog).getAllByText('北京仓').length).toBeGreaterThan(0);
+    expect(within(previewDialog).getByText('未匹配到唯一商品，将不关联SKU')).toBeInTheDocument();
+    expect(within(previewDialog).getByText('缺列：商品名称、所在仓库')).toBeInTheDocument();
+
+    expect(within(previewDialog).getByRole('checkbox', { name: '选择第 2 行' })).toBeChecked();
+    const updateCheckbox = within(previewDialog).getByRole('checkbox', { name: '选择第 3 行' });
+    expect(updateCheckbox).toBeChecked();
+    fireEvent.click(updateCheckbox);
+    expect(updateCheckbox).not.toBeChecked();
+    fireEvent.click(updateCheckbox);
+    expect(updateCheckbox).toBeChecked();
+
+    const unchangedCheckbox = within(previewDialog).getByRole('checkbox', { name: '第 4 行不可选择' });
+    const errorCheckbox = within(previewDialog).getByRole('checkbox', { name: '第 5 行不可选择' });
+    expect(unchangedCheckbox).toBeDisabled();
+    expect(unchangedCheckbox).not.toBeChecked();
+    expect(errorCheckbox).toBeDisabled();
+    fireEvent.click(errorCheckbox);
+    expect(errorCheckbox).not.toBeChecked();
+
+    fireEvent.click(within(previewDialog).getByRole('button', { name: '确认导入' }));
+
+    await waitFor(() =>
+      expect(requests).toContainEqual(
+        expect.objectContaining({
+          method: 'POST',
+          url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm',
+          body: {
+            rows: [
+              expect.objectContaining({
+                action: 'create',
+                rowId: 'row-create',
+                rowNo: 2,
+                shippingCode: '001234567890'
+              }),
+              expect.objectContaining({
+                action: 'update',
+                rowId: 'row-update',
+                rowNo: 3,
+                shippingCode: '123456789012345678'
+              })
+            ]
+          }
+        })
+      )
+    );
+    expect(await screen.findByText('仓库编码导入完成：新增 1，更新 0，跳过 0')).toBeInTheDocument();
+    expect(await screen.findByText('上海仓: WH-CP-001')).toBeInTheDocument();
   });
 
   it('normalizes manually typed product codes before creating goods center sales units', async () => {

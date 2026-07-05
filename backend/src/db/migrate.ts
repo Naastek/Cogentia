@@ -117,6 +117,18 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS sales_unit_warehouse_codes (
+    id TEXT PRIMARY KEY,
+    shipping_code TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    warehouse_id TEXT NOT NULL,
+    sales_unit_id TEXT,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
+  )`,
   `CREATE TABLE IF NOT EXISTS inventory_snapshots (
     id TEXT PRIMARY KEY,
     cutoff_date TEXT NOT NULL,
@@ -302,6 +314,9 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_product_relations_product ON product_relations(product_id)',
   'CREATE INDEX IF NOT EXISTS idx_product_relations_related_product ON product_relations(related_product_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouses_status ON warehouses(status)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_warehouse ON sales_unit_warehouse_codes(warehouse_id)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_sales_unit ON sales_unit_warehouse_codes(sales_unit_id)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_product_name ON sales_unit_warehouse_codes(product_name)',
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_snapshots_day_warehouse_product ON inventory_snapshots(cutoff_date, warehouse_id, product_id)',
   'CREATE INDEX IF NOT EXISTS idx_inventory_snapshots_cutoff ON inventory_snapshots(cutoff_date)',
   'CREATE INDEX IF NOT EXISTS idx_inventory_snapshots_warehouse ON inventory_snapshots(warehouse_id)',
@@ -357,6 +372,7 @@ const jsonDataTables = [
   'sales_unit_components',
   'product_relations',
   'warehouses',
+  'sales_unit_warehouse_codes',
   'inventory_snapshots',
   'channel_quotes',
   'platform_shops',
@@ -489,6 +505,18 @@ function applyIntegrityConstraints(db: StagingDatabase) {
     db.database.exec('CREATE INDEX IF NOT EXISTS idx_sales_orders_order_scope ON sales_orders(order_no, platform, shop)');
   } else {
     db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_orders_order_scope_unique ON sales_orders(order_no, platform, shop)');
+  }
+
+  const duplicateWarehouseShippingCode = db.database
+    .prepare('SELECT shipping_code FROM sales_unit_warehouse_codes GROUP BY shipping_code HAVING COUNT(*) > 1 LIMIT 1')
+    .get() as { shipping_code: string } | undefined;
+  if (duplicateWarehouseShippingCode) {
+    warn(
+      `[migrate] 检测到重复仓库编码（如 ${duplicateWarehouseShippingCode.shipping_code}），暂不建立唯一索引；请先去重。`
+    );
+    db.database.exec('CREATE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_shipping_code ON sales_unit_warehouse_codes(shipping_code)');
+  } else {
+    db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_shipping_code_unique ON sales_unit_warehouse_codes(shipping_code)');
   }
 }
 

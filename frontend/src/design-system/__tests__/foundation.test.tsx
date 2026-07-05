@@ -363,6 +363,12 @@ describe('design-system foundation', () => {
     expect(scrollbarTrackRule).toContain('background-color: var(--color-surface-overlay)');
   });
 
+  it('keeps component-list add buttons from stretching under combobox overlays', () => {
+    const addButtonRule = cssRule('.core-page__component-list > .ds-button', 'src/features/core/CorePages.css');
+
+    expect(addButtonRule).toContain('justify-self: start');
+  });
+
   it('keeps portaled combobox options within cramped viewports when flipping', () => {
     vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(80);
     vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(320);

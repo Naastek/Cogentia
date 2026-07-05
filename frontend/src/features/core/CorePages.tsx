@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
-import { Copy, KeyRound, Laptop, Moon, ShieldCheck, Sun, UserCircle, UsersRound } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { readSheet, type Schema } from 'read-excel-file/browser';
+import writeExcelFile from 'write-excel-file/browser';
+import { Copy, Download, KeyRound, Laptop, Moon, ShieldCheck, Sun, Upload, UserCircle, UsersRound } from 'lucide-react';
 import {
   AppShell,
   Combobox,
@@ -50,16 +52,22 @@ import { listPlatformShops, updatePlatformShop, type PlatformShopRecord } from '
 import { confirmInventorySnapshot, listInventorySnapshots, listWarehouses, previewInventorySnapshot } from '../../api/services/inventory';
 import {
   createSalesUnit,
+  confirmSalesUnitWarehouseCodes,
   deleteSalesUnit,
   emptyProductCatalog,
+  exportSalesUnitWarehouseCodes,
   getProduct,
   listProductCatalogOptions,
   listProducts,
   listSalesUnits,
+  previewSalesUnitWarehouseCodes,
   updateSalesUnit,
   type ProductCatalogDictionaries,
   type ProductListRecord,
-  type ProductTableRow
+  type ProductTableRow,
+  type SalesUnitWarehouseCodeInputRow,
+  type SalesUnitWarehouseCodePreview,
+  type SalesUnitWarehouseCodePreviewRow
 } from '../../api/services/products';
 import type { CurrentUserDto } from '../../api/types';
 import { normalizeProductCodeInput } from '@lib/productCodeValidation';
@@ -102,6 +110,20 @@ const goodsDetailTabs: Array<{ key: GoodsDetailTab; label: string }> = [
   { key: 'channel-listings', label: '渠道发布' },
   { key: 'audit-log', label: '变更记录' }
 ];
+
+const warehouseCodeHeaders = ['商品名称', '编码', '所在仓库'] as const;
+const warehouseCodeColumns = [{ width: 24 }, { width: 18 }, { width: 18 }];
+type WarehouseCodeHeader = (typeof warehouseCodeHeaders)[number];
+type WarehouseCodeSheetRow = {
+  productName?: string | null;
+  shippingCode?: string | null;
+  warehouseName?: string | null;
+};
+const warehouseCodeImportSchema: Schema<WarehouseCodeSheetRow, WarehouseCodeHeader> = {
+  productName: { column: '商品名称', type: String },
+  shippingCode: { column: '编码', type: String },
+  warehouseName: { column: '所在仓库', type: String }
+};
 
 const accessLogRows: CoreRow[] = [];
 const apiKeyRows: CoreRow[] = [];
@@ -661,6 +683,7 @@ function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
   const backendSalesUnitId = String(row.salesUnitId ?? row.id ?? salesUnitCode);
   const productCode = String(row.productCode ?? row.productId ?? '');
   const externalCodes = String(row.externalCodes ?? '');
+  const warehouseCodeSummary = String(row.warehouseCodeSummary ?? '');
   const salesStatus = salesUnitFormStatusState(row.listingStatus, row.status, '启用');
   const numberValue = (value: unknown, fallback = 0) => {
     if (typeof value === 'number' && Number.isFinite(value)) {
@@ -673,6 +696,7 @@ function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
     return fallback;
   };
   const externalCodeCount = externalCodes ? Math.max(1, externalCodes.split('/').length) : 0;
+  const displayedWarehouseCodes = warehouseCodeSummary || externalCodes;
   return {
     ...row,
     id: backendSalesUnitId,
@@ -685,15 +709,90 @@ function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
     name: String(row.name ?? salesUnitCode),
     componentsSummary: String(row.componentsSummary ?? ''),
     externalCodes,
+    warehouseCodeSummary: displayedWarehouseCodes,
     owner: String(row.owner ?? ''),
     listingStatus: salesStatus.listingStatus,
     status: salesStatus.status,
     salesDisplayStatus: salesUnitDisplayStatus({ listingStatus: salesStatus.listingStatus, status: salesStatus.status }),
-    channelCount: numberValue(row.channelCount, externalCodeCount),
+    channelCount: numberValue(row.warehouseCodeCount, numberValue(row.channelCount, externalCodeCount)),
     qty30d: numberValue(row.qty30d),
     netSales30d: numberValue(row.netSales30d),
     grossProfit30d: numberValue(row.grossProfit30d)
   } as unknown as CoreRow;
+}
+
+function warehouseCodeCellValue(value: unknown) {
+  if (value === null || value === undefined) {
+    return '';
+  }
+  if (value instanceof Date) {
+    return value.toISOString().slice(0, 10);
+  }
+  return String(value).trim();
+}
+
+function warehouseCodeTextCell(value: unknown) {
+  return { value: warehouseCodeCellValue(value), type: String };
+}
+
+function warehouseCodeShippingCodeCell(value: unknown) {
+  return { value: warehouseCodeCellValue(value), type: String, format: '@' };
+}
+
+function warehouseCodeInputRowsFromSheetObjects(objects: WarehouseCodeSheetRow[]): SalesUnitWarehouseCodeInputRow[] {
+  return objects
+    .map((row, index) => {
+      const inputRow: SalesUnitWarehouseCodeInputRow = { rowNo: index + 2 };
+      if (Object.prototype.hasOwnProperty.call(row, 'productName')) {
+        inputRow.productName = warehouseCodeCellValue(row.productName);
+      }
+      if (Object.prototype.hasOwnProperty.call(row, 'shippingCode')) {
+        inputRow.shippingCode = warehouseCodeCellValue(row.shippingCode);
+      }
+      if (Object.prototype.hasOwnProperty.call(row, 'warehouseName')) {
+        inputRow.warehouseName = warehouseCodeCellValue(row.warehouseName);
+      }
+      return inputRow;
+    })
+    .filter((row) => [row.productName, row.shippingCode, row.warehouseName].some((value) => String(value ?? '').trim()));
+}
+
+function warehouseCodePreviewRowKey(row: SalesUnitWarehouseCodePreviewRow) {
+  return row.rowId || `${row.rowNo}-${row.action}-${row.shippingCode}`;
+}
+
+function warehouseCodeRowIsEligible(row: SalesUnitWarehouseCodePreviewRow) {
+  return row.action === 'create' || row.action === 'update';
+}
+
+function warehouseCodeActionLabel(action: SalesUnitWarehouseCodePreviewRow['action']) {
+  if (action === 'create') {
+    return '新增';
+  }
+  if (action === 'update') {
+    return '修改/覆盖';
+  }
+  if (action === 'unchanged') {
+    return '无变化';
+  }
+  return '错误';
+}
+
+function warehouseCodeChangedFields(row: SalesUnitWarehouseCodePreviewRow) {
+  if (row.action !== 'update') {
+    return [];
+  }
+  const fields: Array<{ key: keyof Pick<SalesUnitWarehouseCodePreviewRow, 'productName' | 'warehouseName'> | 'salesUnitId'; label: string }> = [
+    { key: 'productName', label: '商品名称' },
+    { key: 'warehouseName', label: '所在仓库' },
+    { key: 'salesUnitId', label: '匹配商品' }
+  ];
+  return fields.flatMap((field) => {
+    const previous = String(row.existing?.[field.key] ?? '');
+    const fallbackNext = field.key === 'salesUnitId' ? '' : row[field.key];
+    const next = String(row.next?.[field.key] ?? fallbackNext ?? '');
+    return previous !== next ? [{ ...field, previous, next }] : [];
+  });
 }
 
 function DashboardSalesRecordTable({ rows }: { rows: CoreRow[] }) {
@@ -814,10 +913,14 @@ export function DashboardPage({ route, importedRows = [] }: { route: RouteDefini
 
 export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefinition; initialSalesUnitId?: string }) {
   const canEditSku = usePermission('salesUnit.edit');
+  const canExportWarehouseCodes = usePermission('salesUnit.view');
+  const warehouseCodeImportInputRef = useRef<HTMLInputElement>(null);
   const [skuRows, setSkuRows] = useState<CoreRow[]>([]);
   const [skuRowsLoaded, setSkuRowsLoaded] = useState(false);
   const [selectedSkuId, setSelectedSkuId] = useState(initialSalesUnitId ?? '');
   const [skuMessage, setSkuMessage] = useState<string | null>(null);
+  const [warehouseCodePreview, setWarehouseCodePreview] = useState<SalesUnitWarehouseCodePreview | null>(null);
+  const [selectedWarehouseCodeRows, setSelectedWarehouseCodeRows] = useState<Set<string>>(() => new Set());
   const [skuDrawerMode, setSkuDrawerMode] = useState<'create' | 'edit' | null>(null);
   const [skuViewDrawerOpen, setSkuViewDrawerOpen] = useState(false);
   const [skuDetailTab, setSkuDetailTab] = useState<GoodsDetailTab>('overview');
@@ -894,7 +997,8 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           String(row.name).includes(keyword) ||
           String(row.productCode).includes(keyword) ||
           String(row.owner).includes(keyword) ||
-          String(row.externalCodes).includes(keyword)) &&
+          String(row.externalCodes).includes(keyword) ||
+          String(row.warehouseCodeSummary).includes(keyword)) &&
         (!salesDisplayStatus || row.salesDisplayStatus === salesDisplayStatus)
       );
     }),
@@ -992,7 +1096,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     { key: 'productCode', sortable: true, title: '关联产品', width: 128 },
     { key: 'owner', sortable: true, title: '负责人', width: 180 },
     { key: 'componentsSummary', title: '组成', width: 220 },
-    { key: 'externalCodes', title: '仓库SKU编码', width: 260 },
+    { key: 'warehouseCodeSummary', title: '仓库SKU编码', width: 260 },
     { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
     {
       key: 'action',
@@ -1191,14 +1295,136 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     }
   }
 
+  async function refreshSkuListAfterWarehouseCodeImport() {
+    const [salesUnitsResponse, productsResponse] = await Promise.all([listSalesUnits(), listProducts()]);
+    applySkuRows(salesUnitsResponse.data);
+    setProductRows(productsResponse.data);
+    setSkuRowsLoaded(true);
+  }
+
+  async function exportWarehouseCodeTemplate() {
+    setSkuMessage('正在导出仓库编码模板...');
+    try {
+      const response = await exportSalesUnitWarehouseCodes();
+      const rows = [
+        warehouseCodeHeaders.map(warehouseCodeTextCell),
+        ...response.data.map((row) => [warehouseCodeTextCell(row.productName), warehouseCodeShippingCodeCell(row.shippingCode), warehouseCodeTextCell(row.warehouseName)])
+      ];
+      await writeExcelFile(rows, {
+        sheet: '仓库编码',
+        columns: warehouseCodeColumns
+      }).toFile(`仓库编码_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      setSkuMessage(response.data.length > 0 ? `已导出 ${response.data.length} 条仓库编码。` : '已下载仓库编码模板。');
+    } catch {
+      setSkuMessage('仓库编码导出失败，请检查登录状态和导出权限。');
+    }
+  }
+
+  async function importWarehouseCodeWorkbook(file: File | undefined) {
+    if (!file) {
+      return;
+    }
+    setSkuMessage('正在预览仓库编码导入...');
+    try {
+      const sheet = await readSheet(file, {
+        schema: warehouseCodeImportSchema,
+        parseNumber: (value) => value
+      });
+      if ((sheet.errors ?? []).length > 0) {
+        throw new Error('WAREHOUSE_CODE_IMPORT_PARSE_ERROR');
+      }
+      const rows = warehouseCodeInputRowsFromSheetObjects(sheet.objects ?? []);
+      if (rows.length === 0) {
+        setSkuMessage('模板中没有可导入的仓库编码行。');
+        return;
+      }
+      const response = await previewSalesUnitWarehouseCodes(rows);
+      setWarehouseCodePreview(response.data);
+      setSelectedWarehouseCodeRows(new Set(response.data.rows.filter(warehouseCodeRowIsEligible).map(warehouseCodePreviewRowKey)));
+      setSkuMessage(
+        `仓库编码预览：新增 ${response.data.counts.create}，更新 ${response.data.counts.update}，无变化 ${response.data.counts.unchanged}，错误 ${response.data.counts.error}`
+      );
+    } catch {
+      setSkuMessage('仓库编码导入预览失败，请确认文件格式和权限。');
+    } finally {
+      if (warehouseCodeImportInputRef.current) {
+        warehouseCodeImportInputRef.current.value = '';
+      }
+    }
+  }
+
+  function toggleWarehouseCodeRow(row: SalesUnitWarehouseCodePreviewRow, checked: boolean) {
+    if (!warehouseCodeRowIsEligible(row)) {
+      return;
+    }
+    const rowKey = warehouseCodePreviewRowKey(row);
+    setSelectedWarehouseCodeRows((current) => {
+      const next = new Set(current);
+      if (checked) {
+        next.add(rowKey);
+      } else {
+        next.delete(rowKey);
+      }
+      return next;
+    });
+  }
+
+  function toggleAllWarehouseCodeRows(checked: boolean) {
+    const eligibleRows = warehouseCodePreview?.rows.filter(warehouseCodeRowIsEligible) ?? [];
+    setSelectedWarehouseCodeRows(checked ? new Set(eligibleRows.map(warehouseCodePreviewRowKey)) : new Set());
+  }
+
+  async function confirmWarehouseCodeImport() {
+    if (!warehouseCodePreview) {
+      return;
+    }
+    const selectedRows = warehouseCodePreview.rows.filter((row) => warehouseCodeRowIsEligible(row) && selectedWarehouseCodeRows.has(warehouseCodePreviewRowKey(row)));
+    if (selectedRows.length === 0) {
+      setSkuMessage('请至少选择一行新增或修改记录。');
+      return;
+    }
+    setSkuMessage('正在确认仓库编码导入...');
+    try {
+      const response = await confirmSalesUnitWarehouseCodes(selectedRows);
+      await refreshSkuListAfterWarehouseCodeImport();
+      setWarehouseCodePreview(null);
+      setSelectedWarehouseCodeRows(new Set());
+      setSkuMessage(`仓库编码导入完成：新增 ${response.data.created}，更新 ${response.data.updated}，跳过 ${response.data.skipped}`);
+    } catch {
+      setSkuMessage('仓库编码导入确认失败，请检查错误行和权限。');
+    }
+  }
+
+  const eligibleWarehouseCodeRows = warehouseCodePreview?.rows.filter(warehouseCodeRowIsEligible) ?? [];
+  const selectedWarehouseCodeRowCount = eligibleWarehouseCodeRows.filter((row) => selectedWarehouseCodeRows.has(warehouseCodePreviewRowKey(row))).length;
+  const allEligibleWarehouseCodeRowsSelected = eligibleWarehouseCodeRows.length > 0 && selectedWarehouseCodeRowCount === eligibleWarehouseCodeRows.length;
+
   return (
     <PageFrame description="商品中心集中维护商品 SKU、组成结构、仓库SKU编码、包装条码和渠道发布；点击行打开详情窗口。" route={route}>
       {skuMessage ? <span className="ds-value ds-value--muted">{skuMessage}</span> : null}
       <Section
         action={
-          <button className="ds-button ds-button--primary" disabled={!canEditSku} onClick={openCreateSkuDrawer} type="button">
-            新增商品
-          </button>
+          <div className="core-page__section-actions">
+            <button className="ds-button" disabled={!canExportWarehouseCodes} onClick={() => void exportWarehouseCodeTemplate()} type="button">
+              <Download aria-hidden size={16} />
+              导出/下载模板
+            </button>
+            <button className="ds-button" disabled={!canEditSku} onClick={() => warehouseCodeImportInputRef.current?.click()} type="button">
+              <Upload aria-hidden size={16} />
+              导入
+            </button>
+            <input
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              aria-label="导入仓库编码"
+              className="core-page__file-input"
+              onChange={(event) => void importWarehouseCodeWorkbook(event.target.files?.[0])}
+              ref={warehouseCodeImportInputRef}
+              type="file"
+            />
+            <button className="ds-button ds-button--primary" disabled={!canEditSku} onClick={openCreateSkuDrawer} type="button">
+              新增商品
+            </button>
+          </div>
         }
         title="商品列表"
       >
@@ -1277,13 +1503,13 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           <div className="core-page__detail-grid">
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">仓库SKU编码</span>
-              <strong>{String(selectedSku?.externalCodes ?? '') || '—'}</strong>
-              <span className="ds-value ds-value--muted">销售导入按仓库SKU编码匹配商品。</span>
+              <strong>{String(selectedSku?.warehouseCodeSummary ?? '') || '—'}</strong>
+              <span className="ds-value ds-value--muted">导入的仓库发货编码按仓库展示。</span>
             </div>
             <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">仓库编码</span>
-              <strong>{String(selectedSku?.salesUnitId ?? '')}</strong>
-              <span className="ds-value ds-value--muted">当前沿用内部 SKU，可在后续导入中补充仓库专属编码。</span>
+              <span className="ds-value ds-value--muted">组合编码</span>
+              <strong>{String(selectedSku?.externalCodes ?? '') || '—'}</strong>
+              <span className="ds-value ds-value--muted">手工维护的组合编码仍保留在商品资料中。</span>
             </div>
           </div>
         ) : null}
@@ -1428,6 +1654,100 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             </select>
           </label>
         </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          {
+            key: 'cancel',
+            label: '取消',
+            onClick: () => {
+              setWarehouseCodePreview(null);
+              setSelectedWarehouseCodeRows(new Set());
+            }
+          },
+          { key: 'confirm', label: '确认导入', onClick: () => void confirmWarehouseCodeImport(), variant: 'primary' }
+        ]}
+        onClose={() => {
+          setWarehouseCodePreview(null);
+          setSelectedWarehouseCodeRows(new Set());
+        }}
+        open={Boolean(warehouseCodePreview)}
+        subtitle={warehouseCodePreview ? `共 ${warehouseCodePreview.counts.total} 行，已选择 ${selectedWarehouseCodeRowCount} 行` : undefined}
+        title="导入仓库编码确认"
+        width="xl"
+      >
+        {warehouseCodePreview ? (
+          <div className="core-page__warehouse-import">
+            <div className="core-page__import-summary">
+              <div className="core-page__template-card">
+                <span className="ds-value ds-value--muted">总行数</span>
+                <strong>{warehouseCodePreview.counts.total}</strong>
+              </div>
+              <div className="core-page__template-card">
+                <span className="ds-value ds-value--muted">新增</span>
+                <strong>{warehouseCodePreview.counts.create}</strong>
+              </div>
+              <div className="core-page__template-card">
+                <span className="ds-value ds-value--muted">修改/覆盖</span>
+                <strong>{warehouseCodePreview.counts.update}</strong>
+              </div>
+              <div className="core-page__template-card">
+                <span className="ds-value ds-value--muted">错误</span>
+                <strong>{warehouseCodePreview.counts.error}</strong>
+              </div>
+            </div>
+            <label className="core-page__checkbox">
+              <input checked={allEligibleWarehouseCodeRowsSelected} onChange={(event) => toggleAllWarehouseCodeRows(event.target.checked)} type="checkbox" />
+              <span>全选可导入行</span>
+            </label>
+            <div className="core-page__warehouse-rows">
+              {warehouseCodePreview.rows.map((row) => {
+                const rowKey = warehouseCodePreviewRowKey(row);
+                const eligible = warehouseCodeRowIsEligible(row);
+                const checked = eligible && selectedWarehouseCodeRows.has(rowKey);
+                const changedFields = warehouseCodeChangedFields(row);
+                return (
+                  <div className={`core-page__warehouse-row core-page__warehouse-row--${row.action}`} key={rowKey}>
+                    <label className="core-page__warehouse-row-check">
+                      <input
+                        aria-label={eligible ? `选择第 ${row.rowNo} 行` : `第 ${row.rowNo} 行不可选择`}
+                        checked={checked}
+                        disabled={!eligible}
+                        onChange={(event) => toggleWarehouseCodeRow(row, event.target.checked)}
+                        type="checkbox"
+                      />
+                    </label>
+                    <div className="core-page__warehouse-row-body">
+                      <div className="core-page__warehouse-row-head">
+                        <strong>第 {row.rowNo} 行</strong>
+                        <span className={`core-page__warehouse-action core-page__warehouse-action--${row.action}`}>{warehouseCodeActionLabel(row.action)}</span>
+                      </div>
+                      <div className="core-page__warehouse-row-values">
+                        <span>{row.productName || '—'}</span>
+                        <span>{row.shippingCode || '—'}</span>
+                        <span>{row.warehouseName || '—'}</span>
+                      </div>
+                      {changedFields.length > 0 ? (
+                        <div className="core-page__warehouse-diffs">
+                          {changedFields.map((field) => (
+                            <div className="core-page__warehouse-diff" key={field.key}>
+                              <span>{field.label}</span>
+                              <span>{field.previous || '—'}</span>
+                              <span aria-hidden>→</span>
+                              <strong>{field.next || '—'}</strong>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                      {row.warnings && row.warnings.length > 0 ? <div className="core-page__warehouse-warnings">{row.warnings.join('；')}</div> : null}
+                      {row.errors.length > 0 ? <div className="core-page__warehouse-errors">{row.errors.join('；')}</div> : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
       </DetailDrawer>
       <ConfirmDialog
         confirmText="删除商品"

@@ -31,7 +31,8 @@ const domainValidationErrors: Record<string, { status: number; message: string }
   INVALID_INVENTORY_QUANTITY: { status: 400, message: '库存数量和箱规必须是有效的非负数字。' },
   DUPLICATE_INVENTORY_SNAPSHOT: { status: 400, message: '同一截止日期、仓库和产品只能保留一行库存。' },
   INVENTORY_UNMATCHED_PRODUCT: { status: 400, message: '存在未匹配产品的库存行，请手工指定产品或跳过后再确认。' },
-  DUPLICATE_SALES_UNIT_CODE: { status: 409, message: 'SKU 编码已存在，请更换后再保存。' }
+  DUPLICATE_SALES_UNIT_CODE: { status: 409, message: 'SKU 编码已存在，请更换后再保存。' },
+  SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID: { status: 400, message: '仓库编码导入存在错误，请修正后再确认。' }
 };
 
 export function errorHandler(error: unknown, _request: Request, response: Response, _next: NextFunction) {

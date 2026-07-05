@@ -2,7 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { hashPassword, verifyPassword } from '../../auth/password.js';
 import type { ProductRecord, RoleRecord, VersionRecord } from '../../data/seed.js';
 import type { StagingDatabase } from '../connection.js';
-import type { AuthenticatedUser, PlatformShopRecord, ProductCatalogKind, ProductCatalogOption, ProductListRecord, RepositoryBundle, UserWithPassword } from '../types.js';
+import type {
+  AuthenticatedUser,
+  PlatformShopRecord,
+  ProductCatalogKind,
+  ProductCatalogOption,
+  ProductListRecord,
+  RepositoryBundle,
+  SalesUnitWarehouseCodeMapping,
+  SalesUnitWarehouseCodePreview,
+  SalesUnitWarehouseCodePreviewRow,
+  UserWithPassword
+} from '../types.js';
 
 type JsonRow = { data_json: string };
 type ProductCatalogOptionIds = Partial<Record<ProductCatalogKind, string>>;
@@ -423,6 +434,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     const hasReferences = Object.values(referenceCounts).some((count) => count > 0);
     const components = salesUnitComponentsForRecord(row);
     const firstComponent = components[0];
+    const warehouseCodes = salesUnitWarehouseCodesForRecord(row);
     return {
       ...row,
       productId: firstComponent?.productId ?? text(row.productId),
@@ -431,6 +443,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       productName: firstComponent?.productName ?? text(row.productName, ''),
       components,
       componentsSummary: text(row.componentsSummary, componentsSummary(components)),
+      warehouseCodes,
+      warehouseCodeSummary: warehouseCodes.map((mapping) => `${mapping.warehouseName}: ${mapping.shippingCode}`).join(' / '),
+      warehouseCodeCount: warehouseCodes.length,
       owner: ownerLabelByRoles(['电商经理', '供应链经理'], row.owner, ''),
       hasReferences,
       canHardDelete: row.status === archivedStatus && !hasReferences
@@ -439,17 +454,32 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
 
   function salesUnitReferenceCounts(row: Record<string, unknown>) {
     const salesUnitCode = text(row.salesUnitCode);
-    if (!salesUnitCode) {
-      return {
-        channelQuotes: 0,
-        quoteHistory: 0
-      };
-    }
-    const singleCount = (sql: string) => (db.database.prepare(sql).get(salesUnitCode) as { count: number } | undefined)?.count ?? 0;
+    const salesUnitId = text(row.salesUnitId ?? row.id);
+    const salesUnitName = text(row.name);
+    const singleCount = (sql: string) => (salesUnitCode ? (db.database.prepare(sql).get(salesUnitCode) as { count: number } | undefined)?.count ?? 0 : 0);
+    const warehouseCodeCount =
+      salesUnitId || salesUnitName
+        ? (
+            db.database
+              .prepare(
+                `SELECT COUNT(*) AS count
+                 FROM sales_unit_warehouse_codes
+                 WHERE (? <> '' AND sales_unit_id = ?)
+                    OR (
+                      ? <> ''
+                      AND sales_unit_id IS NULL
+                      AND product_name = ?
+                      AND COALESCE(json_extract(data_json, '$.unmatchedSalesUnit'), 0) != 1
+                    )`
+              )
+              .get(salesUnitId, salesUnitId, salesUnitName, salesUnitName) as { count: number } | undefined
+          )?.count ?? 0
+        : 0;
     return {
       channelQuotes: singleCount('SELECT COUNT(*) AS count FROM channel_quotes WHERE sales_unit_code = ?'),
       quoteHistory: singleCount("SELECT COUNT(*) AS count FROM quote_history WHERE json_extract(data_json, '$.salesUnitCode') = ?"),
-      salesOrders: singleCount('SELECT COUNT(*) AS count FROM sales_orders WHERE sales_unit_code = ?')
+      salesOrders: singleCount('SELECT COUNT(*) AS count FROM sales_orders WHERE sales_unit_code = ?'),
+      warehouseCodes: warehouseCodeCount
     };
   }
 
@@ -1140,6 +1170,251 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           : undefined
     );
     return row;
+  }
+
+  function warehouseByExactName(warehouseName: string) {
+    return parseJson<Record<string, unknown>>(
+      db.database.prepare('SELECT data_json FROM warehouses WHERE name = ?').get(warehouseName) as JsonRow | undefined
+    );
+  }
+
+  function activeSalesUnitIdsByExactName(productName: string) {
+    const ids: string[] = [];
+    for (const table of ['sales_units', 'sales_units_optional'] as SalesUnitTable[]) {
+      const rows = db.database
+        .prepare(`SELECT id, data_json FROM ${table} WHERE status = '启用' AND json_extract(data_json, '$.name') = ? ORDER BY id`)
+        .all(productName) as Array<{ id: string } & JsonRow>;
+      for (const row of rows) {
+        const data = JSON.parse(row.data_json) as Record<string, unknown>;
+        ids.push(text(data.salesUnitId ?? data.id, row.id));
+      }
+    }
+    return ids;
+  }
+
+  function activeSalesUnitIdByExactName(productName: string) {
+    const ids = activeSalesUnitIdsByExactName(productName);
+    return ids.length === 1 ? ids[0] : undefined;
+  }
+
+  function salesUnitNameById(salesUnitId: string) {
+    const stored = findSalesUnitStorage(salesUnitId);
+    return stored ? text(stored.row.name) : '';
+  }
+
+  type StoredWarehouseCodeRow = {
+    id: string;
+    shipping_code: string;
+    product_name: string;
+    warehouse_id: string;
+    sales_unit_id: string | null;
+    status: string;
+    data_json: string;
+  };
+
+  function salesUnitWarehouseCodeRowsByShippingCode(shippingCode: string) {
+    return db.database
+      .prepare(
+        `SELECT id, shipping_code, product_name, warehouse_id, sales_unit_id, status, data_json
+         FROM sales_unit_warehouse_codes
+         WHERE shipping_code = ?
+         ORDER BY id`
+      )
+      .all(shippingCode) as StoredWarehouseCodeRow[];
+  }
+
+  function warehouseCodeMappingFromRow(row: StoredWarehouseCodeRow): SalesUnitWarehouseCodeMapping {
+    const data = JSON.parse(row.data_json) as Record<string, unknown>;
+    const warehouse = parseJson<Record<string, unknown>>(
+      db.database.prepare('SELECT data_json FROM warehouses WHERE id = ?').get(row.warehouse_id) as JsonRow | undefined
+    );
+    const salesUnitId = text(row.sales_unit_id);
+    return {
+      productName: (salesUnitId ? salesUnitNameById(salesUnitId) : '') || row.product_name,
+      shippingCode: row.shipping_code,
+      warehouseName: text(warehouse?.name ?? data.warehouseName),
+      warehouseId: row.warehouse_id,
+      ...(salesUnitId ? { salesUnitId } : {})
+    };
+  }
+
+  function salesUnitWarehouseCodesForRecord(row: Record<string, unknown>): SalesUnitWarehouseCodeMapping[] {
+    const salesUnitId = text(row.salesUnitId ?? row.id);
+    const salesUnitName = text(row.name);
+    if (!salesUnitId && !salesUnitName) {
+      return [];
+    }
+    const rows = db.database
+      .prepare(
+        `SELECT codes.id, codes.shipping_code, codes.product_name, codes.warehouse_id, codes.sales_unit_id, codes.status, codes.data_json
+         FROM sales_unit_warehouse_codes codes
+         WHERE (? <> '' AND codes.sales_unit_id = ?)
+            OR (
+              ? <> ''
+              AND codes.sales_unit_id IS NULL
+              AND codes.product_name = ?
+              AND COALESCE(json_extract(codes.data_json, '$.unmatchedSalesUnit'), 0) != 1
+            )
+         ORDER BY codes.shipping_code`
+      )
+      .all(salesUnitId, salesUnitId, salesUnitName, salesUnitName) as StoredWarehouseCodeRow[];
+    return rows.map(warehouseCodeMappingFromRow);
+  }
+
+  function hasOwnField(record: Record<string, unknown>, field: string) {
+    return Object.prototype.hasOwnProperty.call(record, field);
+  }
+
+  function importRowNo(record: Record<string, unknown> | undefined, index: number) {
+    const parsed = optionalNumberValue(record?.rowNo);
+    return parsed !== undefined && Number.isInteger(parsed) && parsed > 0 ? parsed : index + 1;
+  }
+
+  function importRowId(record: Record<string, unknown> | undefined, rowNo: number) {
+    return text(record?.rowId, String(rowNo));
+  }
+
+  function selectedImportRow(record: Record<string, unknown> | undefined) {
+    return record?.selected !== false && record?.selected !== 'false';
+  }
+
+  function previewSalesUnitWarehouseCodeImport(input: Record<string, unknown>, options: { selectedOnly?: boolean } = {}): SalesUnitWarehouseCodePreview {
+    const rawRows = Array.isArray(input.rows) ? input.rows : [];
+    const sourceRows = options.selectedOnly ? rawRows.filter((row) => selectedImportRow(plainRecord(row))) : rawRows;
+    const normalizedRecords = sourceRows.map((rawRow, index) => {
+      const record = plainRecord(rawRow);
+      const shippingCode = text(record?.shippingCode);
+      return { rawRow, record, index, shippingCode };
+    });
+    const codeCounts = new Map<string, number>();
+    for (const row of normalizedRecords) {
+      if (row.shippingCode) {
+        codeCounts.set(row.shippingCode, (codeCounts.get(row.shippingCode) ?? 0) + 1);
+      }
+    }
+
+    const rows: SalesUnitWarehouseCodePreviewRow[] = normalizedRecords.map(({ record, index, shippingCode }) => {
+      const rowNo = importRowNo(record, index);
+      const rowId = importRowId(record, rowNo);
+      const errors: string[] = [];
+      if (!record) {
+        errors.push('缺列：productName、shippingCode、warehouseName。');
+      }
+
+      const missingColumns = record ? ['productName', 'shippingCode', 'warehouseName'].filter((field) => !hasOwnField(record, field)) : [];
+      if (missingColumns.length > 0) {
+        errors.push(`缺列：${missingColumns.join('、')}。`);
+      }
+
+      const productName = text(record?.productName);
+      const warehouseName = text(record?.warehouseName);
+      const warnings: string[] = [];
+      if (!productName) {
+        errors.push('商品名称不能为空。');
+      }
+      if (!shippingCode) {
+        errors.push('仓库编码不能为空。');
+      }
+      if (!warehouseName) {
+        errors.push('仓库名称不能为空。');
+      }
+      if (shippingCode && (codeCounts.get(shippingCode) ?? 0) > 1) {
+        errors.push('仓库编码在导入文件中重复。');
+      }
+
+      const warehouse = warehouseName ? warehouseByExactName(warehouseName) : undefined;
+      if (warehouseName && !warehouse) {
+        errors.push('仓库不存在。');
+      }
+
+      const existingRows = shippingCode ? salesUnitWarehouseCodeRowsByShippingCode(shippingCode) : [];
+      if (existingRows.length > 1) {
+        errors.push('系统中已存在重复仓库编码，请先清理后再导入。');
+      }
+      const existingRow = existingRows.length === 1 ? existingRows[0] : undefined;
+      const existing = existingRow ? warehouseCodeMappingFromRow(existingRow) : undefined;
+      const warehouseId = text(warehouse?.id);
+      const salesUnitId = productName ? activeSalesUnitIdByExactName(productName) : undefined;
+      const unmatchedSalesUnit = Boolean(productName && !salesUnitId);
+      if (unmatchedSalesUnit) {
+        warnings.push('未匹配到唯一商品，将不关联SKU');
+      }
+      const next: SalesUnitWarehouseCodeMapping | undefined =
+        errors.length === 0
+          ? {
+              productName,
+              shippingCode,
+              warehouseName,
+              warehouseId,
+              ...(salesUnitId ? { salesUnitId } : {}),
+              ...(unmatchedSalesUnit ? { unmatchedSalesUnit } : {})
+            }
+          : undefined;
+      let action: SalesUnitWarehouseCodePreviewRow['action'] = 'error';
+      if (next) {
+        if (!existing) {
+          action = 'create';
+        } else if (
+          existing.productName === next.productName &&
+          existing.warehouseId === next.warehouseId &&
+          text(existing.salesUnitId) === text(next.salesUnitId)
+        ) {
+          action = 'unchanged';
+        } else {
+          action = 'update';
+        }
+      }
+
+      return {
+        rowId,
+        rowNo,
+        action,
+        productName,
+        shippingCode,
+        warehouseName,
+        ...(warehouseId ? { warehouseId } : {}),
+        errors,
+        ...(warnings.length > 0 ? { warnings } : {}),
+        ...(unmatchedSalesUnit ? { unmatchedSalesUnit } : {}),
+        ...(existing ? { existing } : {}),
+        ...(next ? { next } : {})
+      };
+    });
+
+    const counts = rows.reduce(
+      (sum, row) => {
+        sum[row.action] += 1;
+        return sum;
+      },
+      { total: rows.length, create: 0, update: 0, unchanged: 0, error: 0 }
+    );
+    return { rows, counts };
+  }
+
+  function warehouseCodeDataJson(input: SalesUnitWarehouseCodeMapping & { id: string; status: string }) {
+    return json({
+      id: input.id,
+      productName: input.productName,
+      shippingCode: input.shippingCode,
+      warehouseId: input.warehouseId,
+      warehouseName: input.warehouseName,
+      salesUnitId: input.salesUnitId ?? null,
+      unmatchedSalesUnit: input.unmatchedSalesUnit === true,
+      status: input.status
+    });
+  }
+
+  function warehouseCodePreviewMappingMatches(left: Record<string, unknown> | undefined, right: SalesUnitWarehouseCodeMapping | undefined) {
+    if (!left || !right) {
+      return false;
+    }
+    return (
+      text(left.productName) === text(right.productName) &&
+      text(left.shippingCode) === text(right.shippingCode) &&
+      text(left.warehouseName) === text(right.warehouseName) &&
+      text(left.warehouseId) === text(right.warehouseId) &&
+      text(left.salesUnitId) === text(right.salesUnitId)
+    );
   }
 
   function productByIdOrExactName(input: { productId?: unknown; productName?: unknown }) {
@@ -2353,6 +2628,104 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       },
       backfillProductCatalogOptionIds(operator: string) {
         return backfillProductCatalogOptionIds(operator);
+      }
+    },
+    salesUnitWarehouseCodes: {
+      listExportRows() {
+        return (
+          db.database
+            .prepare(
+              `SELECT codes.id, codes.shipping_code, codes.product_name, codes.warehouse_id, codes.sales_unit_id, codes.status, codes.data_json
+               FROM sales_unit_warehouse_codes codes
+               ORDER BY codes.shipping_code`
+            )
+            .all() as StoredWarehouseCodeRow[]
+        ).map((row) => {
+          const mapping = warehouseCodeMappingFromRow(row);
+          return {
+            productName: mapping.productName,
+            shippingCode: mapping.shippingCode,
+            warehouseName: mapping.warehouseName
+          };
+        });
+      },
+      previewImport(input: Record<string, unknown>) {
+        return previewSalesUnitWarehouseCodeImport(input);
+      },
+      confirmImport(input: Record<string, unknown>, operator: string) {
+        const selectedRecords = (Array.isArray(input.rows) ? input.rows : [])
+          .map((row) => plainRecord(row))
+          .filter((record) => selectedImportRow(record));
+        const preview = previewSalesUnitWarehouseCodeImport(input, { selectedOnly: true });
+        if (preview.counts.error > 0) {
+          throw new Error('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
+        }
+        const previewStateDrifted = preview.rows.some((row, index) => {
+          const requestedAction = text(selectedRecords[index]?.action);
+          if (requestedAction && requestedAction !== row.action) {
+            return true;
+          }
+          const requestedExisting = plainRecord(selectedRecords[index]?.existing);
+          if ((requestedAction === 'update' || requestedAction === 'unchanged') && requestedExisting) {
+            return !warehouseCodePreviewMappingMatches(requestedExisting, row.existing);
+          }
+          return false;
+        });
+        if (previewStateDrifted) {
+          throw new Error('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
+        }
+
+        let created = 0;
+        let updated = 0;
+        let skipped = 0;
+        db.database.exec('BEGIN');
+        try {
+          const insert = db.database.prepare(
+            `INSERT INTO sales_unit_warehouse_codes
+               (id, shipping_code, product_name, warehouse_id, sales_unit_id, status, data_json, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+          );
+          const update = db.database.prepare(
+            `UPDATE sales_unit_warehouse_codes
+             SET product_name = ?,
+                 warehouse_id = ?,
+                 sales_unit_id = ?,
+                 status = ?,
+                 data_json = ?,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?`
+          );
+          for (const row of preview.rows) {
+            if (row.action === 'unchanged') {
+              skipped += 1;
+              continue;
+            }
+            if (!row.next) {
+              throw new Error('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
+            }
+            const existingRows = salesUnitWarehouseCodeRowsByShippingCode(row.next.shippingCode);
+            if (existingRows.length > 1) {
+              throw new Error('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
+            }
+            const existingRow = existingRows[0];
+            const id = existingRow?.id ?? `SUWC-${randomUUID().slice(0, 8).toUpperCase()}`;
+            const status = '有效';
+            const dataJson = warehouseCodeDataJson({ ...row.next, id, status });
+            if (existingRow) {
+              update.run(row.next.productName, row.next.warehouseId, row.next.salesUnitId ?? null, status, dataJson, id);
+              updated += 1;
+            } else {
+              insert.run(id, row.next.shippingCode, row.next.productName, row.next.warehouseId, row.next.salesUnitId ?? null, status, dataJson);
+              created += 1;
+            }
+          }
+          audit(db, operator, '确认销售单元仓库编码导入', '销售单元仓库编码', { created, updated, skipped });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+        return { created, updated, skipped };
       }
     },
     inventory: {

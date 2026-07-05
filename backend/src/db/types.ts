@@ -124,6 +124,49 @@ export interface InventoryRepository {
   confirmSnapshots: (input: Record<string, unknown>, operator: string) => Array<Record<string, unknown>>;
 }
 
+export type SalesUnitWarehouseCodeAction = 'create' | 'update' | 'unchanged' | 'error';
+
+export interface SalesUnitWarehouseCodeMapping {
+  productName: string;
+  shippingCode: string;
+  warehouseName: string;
+  warehouseId: string;
+  salesUnitId?: string;
+  unmatchedSalesUnit?: boolean;
+}
+
+export interface SalesUnitWarehouseCodePreviewRow {
+  rowId: string;
+  rowNo: number;
+  action: SalesUnitWarehouseCodeAction;
+  productName: string;
+  shippingCode: string;
+  warehouseName: string;
+  warehouseId?: string;
+  errors: string[];
+  warnings?: string[];
+  unmatchedSalesUnit?: boolean;
+  existing?: SalesUnitWarehouseCodeMapping;
+  next?: SalesUnitWarehouseCodeMapping;
+}
+
+export interface SalesUnitWarehouseCodePreview {
+  rows: SalesUnitWarehouseCodePreviewRow[];
+  counts: {
+    total: number;
+    create: number;
+    update: number;
+    unchanged: number;
+    error: number;
+  };
+}
+
+export interface SalesUnitWarehouseCodeRepository {
+  listExportRows: () => Array<{ productName: string; shippingCode: string; warehouseName: string }>;
+  previewImport: (input: Record<string, unknown>) => SalesUnitWarehouseCodePreview;
+  confirmImport: (input: Record<string, unknown>, operator: string) => { created: number; updated: number; skipped: number };
+}
+
 export interface UserRepository {
   getUserById: (userId: string) => AuthenticatedUser | undefined;
   getUserByLoginAccount: (loginAccount: string) => UserWithPassword | undefined;
@@ -149,6 +192,7 @@ export interface RepositoryBundle {
   products: ProductRepository;
   productCatalog: ProductCatalogRepository;
   inventory: InventoryRepository;
+  salesUnitWarehouseCodes: SalesUnitWarehouseCodeRepository;
   platformShops: PlatformShopRepository;
   channelQuotes: ChannelQuoteRepository;
   profit: ProfitRepository;

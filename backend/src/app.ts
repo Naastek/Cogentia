@@ -1367,6 +1367,21 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, rows, { total: rows.length });
   });
 
+  app.get('/api/sales-units/warehouse-codes/export', requirePermission('salesUnit.view'), (_request, response) => {
+    const rows = repositories.salesUnitWarehouseCodes.listExportRows();
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.post('/api/sales-units/warehouse-codes/preview', requirePermission('salesUnit.edit'), (request, response) => {
+    const preview = repositories.salesUnitWarehouseCodes.previewImport(request.body as Record<string, unknown>);
+    sendData(response, preview);
+  });
+
+  app.post('/api/sales-units/warehouse-codes/confirm', requirePermission('salesUnit.edit'), (request, response) => {
+    const result = repositories.salesUnitWarehouseCodes.confirmImport(request.body as Record<string, unknown>, operatorName(response));
+    sendData(response, result);
+  });
+
   app.post('/api/sales-units', requirePermission('salesUnit.edit'), (request, response) => {
     const row = repositories.products.createSalesUnit(request.body as Record<string, unknown>, operatorName(response));
     response.status(201);

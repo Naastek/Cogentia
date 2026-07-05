@@ -58,6 +58,34 @@
   font-size: var(--font-size-lg);
 }
 
+.core-page__section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.core-page__section-actions .ds-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.core-page__file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .core-page__dropzone {
   display: grid;
   gap: var(--space-2);
@@ -268,6 +296,125 @@
   line-height: var(--line-height-tight);
 }
 
+.core-page__warehouse-import {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.core-page__warehouse-rows {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.core-page__warehouse-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-card);
+  padding: var(--space-3);
+}
+
+.core-page__warehouse-row--unchanged {
+  background: var(--color-surface-sunken);
+  opacity: 0.72;
+}
+
+.core-page__warehouse-row--error {
+  border-color: var(--color-status-danger-border);
+  background: var(--color-status-danger-bg);
+}
+
+.core-page__warehouse-row-check {
+  display: flex;
+  align-items: flex-start;
+  padding-top: 2px;
+}
+
+.core-page__warehouse-row-body {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.core-page__warehouse-row-head,
+.core-page__warehouse-row-values,
+.core-page__warehouse-diff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.core-page__warehouse-row-head strong,
+.core-page__warehouse-row-values span,
+.core-page__warehouse-diff span,
+.core-page__warehouse-diff strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.core-page__warehouse-row-values {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.core-page__warehouse-row-values span:not(:last-child)::after {
+  content: '/';
+  margin-left: var(--space-2);
+  color: var(--color-text-tertiary);
+}
+
+.core-page__warehouse-action {
+  border-radius: var(--radius-xs);
+  padding: 2px var(--space-2);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.core-page__warehouse-action--create,
+.core-page__warehouse-action--update {
+  background: var(--color-status-active-bg);
+  color: var(--color-status-active-fg);
+}
+
+.core-page__warehouse-action--error {
+  background: var(--color-status-danger-dot);
+  color: var(--color-text-inverse);
+}
+
+.core-page__warehouse-diffs {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.core-page__warehouse-diff {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.core-page__warehouse-diff strong {
+  color: var(--color-text-primary);
+}
+
+.core-page__warehouse-warnings {
+  color: var(--color-status-warning-fg);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.core-page__warehouse-errors {
+  color: var(--color-status-danger-fg);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
 .core-page__role-detail,
 .core-page__management-detail {
   display: grid;
@@ -396,6 +543,11 @@
 .core-page__component-list {
   display: grid;
   gap: var(--space-3);
+}
+
+.core-page__component-list > .ds-button {
+  justify-self: start;
+  max-width: 100%;
 }
 
 .core-page__component-row {

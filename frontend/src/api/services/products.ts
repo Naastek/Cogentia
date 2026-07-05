@@ -311,8 +311,72 @@ export interface ProductWorkbookImportResult {
   };
 }
 
+export interface SalesUnitWarehouseCodeInputRow {
+  rowNo?: number;
+  productName?: string;
+  shippingCode?: string;
+  warehouseName?: string;
+}
+
+export interface SalesUnitWarehouseCodeRecord {
+  productName: string;
+  shippingCode: string;
+  warehouseName: string;
+  warehouseId?: string;
+  salesUnitId?: string;
+  unmatchedSalesUnit?: boolean;
+}
+
+export type SalesUnitWarehouseCodePreviewAction = 'create' | 'update' | 'unchanged' | 'error';
+
+export interface SalesUnitWarehouseCodePreviewRow extends SalesUnitWarehouseCodeInputRow {
+  rowId: string;
+  rowNo: number;
+  action: SalesUnitWarehouseCodePreviewAction;
+  productName: string;
+  shippingCode: string;
+  warehouseName: string;
+  warehouseId?: string;
+  errors: string[];
+  warnings?: string[];
+  unmatchedSalesUnit?: boolean;
+  existing?: SalesUnitWarehouseCodeRecord;
+  next?: SalesUnitWarehouseCodeRecord;
+}
+
+export interface SalesUnitWarehouseCodePreviewCounts {
+  total: number;
+  create: number;
+  update: number;
+  unchanged: number;
+  error: number;
+}
+
+export interface SalesUnitWarehouseCodePreview {
+  rows: SalesUnitWarehouseCodePreviewRow[];
+  counts: SalesUnitWarehouseCodePreviewCounts;
+}
+
+export interface SalesUnitWarehouseCodeConfirmResult {
+  created: number;
+  updated: number;
+  skipped: number;
+}
+
 export function importProductWorkbookPlan(input: Record<string, unknown>): Promise<ApiResponse<ProductWorkbookImportResult>> {
   return apiPost('/products/import-workbook', input);
+}
+
+export function exportSalesUnitWarehouseCodes(): Promise<ApiResponse<SalesUnitWarehouseCodeInputRow[]>> {
+  return apiGet('/sales-units/warehouse-codes/export');
+}
+
+export function previewSalesUnitWarehouseCodes(rows: SalesUnitWarehouseCodeInputRow[]): Promise<ApiResponse<SalesUnitWarehouseCodePreview>> {
+  return apiPost('/sales-units/warehouse-codes/preview', { rows });
+}
+
+export function confirmSalesUnitWarehouseCodes(rows: SalesUnitWarehouseCodePreviewRow[]): Promise<ApiResponse<SalesUnitWarehouseCodeConfirmResult>> {
+  return apiPost('/sales-units/warehouse-codes/confirm', { rows });
 }
 
 export function createSalesUnit(input: Record<string, unknown>): Promise<ApiResponse<ProductTableRow>> {

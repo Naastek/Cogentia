@@ -1,0 +1,574 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import request from 'supertest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
+
+describe('sales-unit warehouse code import/export API', () => {
+  type TestApp = ReturnType<typeof createApp>;
+  const apps: TestApp[] = [];
+  const dirs: string[] = [];
+
+  afterEach(() => {
+    for (const app of apps.splice(0)) {
+      app.locals.stagingDatabase?.close();
+    }
+    for (const dir of dirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function appForTest() {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-warehouse-codes-'));
+    dirs.push(dir);
+    const app = createApp({ dbPath: join(dir, 'staging.sqlite') });
+    seedDefaultTestUsers(app.locals.stagingDatabase);
+    apps.push(app);
+    return app;
+  }
+
+  async function tokenFor(app: TestApp, loginAccount: string, password = 'Demo123!') {
+    const response = await request(app).post('/api/auth/login').send({ loginAccount, password }).expect(200);
+    return response.body.data.token as string;
+  }
+
+  async function adminToken(app: TestApp) {
+    return tokenFor(app, 'junyu', 'Admin123321');
+  }
+
+  async function activatedTokenFor(app: TestApp, loginAccount: string, nextPassword: string) {
+    const initialToken = await tokenFor(app, loginAccount);
+    await request(app).post('/api/auth/password').set('Authorization', `Bearer ${initialToken}`).send({ currentPassword: 'Demo123!', newPassword: nextPassword }).expect(200);
+    return tokenFor(app, loginAccount, nextPassword);
+  }
+
+  async function createSalesUnit(app: TestApp, token: string, suffix: string, name: string, status = '启用') {
+    const product = await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ productCode: `WHC-${suffix}`, productName: `仓编基础产品 ${suffix}` })
+      .expect(201);
+    const productId = product.body.data.productId as string;
+
+    const salesUnit = await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ productId, salesUnitCode: `SU-WHC-${suffix}`, name, status, components: [{ productId, quantity: 1 }] })
+      .expect(201);
+
+    return salesUnit.body.data as { salesUnitId: string; name: string };
+  }
+
+  function insertWarehouseCode(
+    app: TestApp,
+    input: { id: string; productName: string; shippingCode: string; warehouseId: string; warehouseName: string; salesUnitId?: string | null }
+  ) {
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO sales_unit_warehouse_codes (id, shipping_code, product_name, warehouse_id, sales_unit_id, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        input.id,
+        input.shippingCode,
+        input.productName,
+        input.warehouseId,
+        input.salesUnitId ?? null,
+        '有效',
+        JSON.stringify({
+          id: input.id,
+          productName: input.productName,
+          shippingCode: input.shippingCode,
+          warehouseId: input.warehouseId,
+          warehouseName: input.warehouseName,
+          salesUnitId: input.salesUnitId ?? null,
+          status: '有效'
+        })
+      );
+  }
+
+  it('previews create/update/unchanged/error rows and validation failures', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const salesUnit = await createSalesUnit(app, admin, 'A', '仓编商品 A');
+    insertWarehouseCode(app, {
+      id: 'SUWC-EXISTING-A',
+      productName: '仓编商品 A',
+      shippingCode: 'SHIP-UNCHANGED',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '滁州润佳',
+      salesUnitId: salesUnit.salesUnitId
+    });
+    insertWarehouseCode(app, {
+      id: 'SUWC-EXISTING-B',
+      productName: '旧商品名',
+      shippingCode: 'SHIP-UPDATE',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '滁州润佳',
+      salesUnitId: null
+    });
+
+    const preview = await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        rows: [
+          { rowNo: 2, productName: '仓编商品 A', shippingCode: 'SHIP-CREATE', warehouseName: '滁州润佳' },
+          { rowNo: 3, productName: '仓编商品 A', shippingCode: 'SHIP-UPDATE', warehouseName: '湖南郴州' },
+          { rowNo: 4, productName: '仓编商品 A', shippingCode: 'SHIP-UNCHANGED', warehouseName: '滁州润佳' },
+          { rowNo: 5, productName: '仓编商品 A', shippingCode: 'SHIP-MISSING-WH', warehouseName: '不存在仓库' },
+          { rowNo: 6, productName: '', shippingCode: 'SHIP-EMPTY-NAME', warehouseName: '滁州润佳' },
+          { rowNo: 7, productName: '仓编商品 A', shippingCode: '   ', warehouseName: '滁州润佳' },
+          { rowNo: 8, productName: '仓编商品 A', shippingCode: 'SHIP-DUP', warehouseName: '滁州润佳' },
+          { rowNo: 9, productName: '仓编商品 A', shippingCode: 'SHIP-DUP', warehouseName: '滁州润佳' },
+          { rowNo: 10, productName: '仓编商品 A', warehouseName: '滁州润佳' }
+        ]
+      })
+      .expect(200);
+
+    const rows = preview.body.data.rows as Array<{ rowNo: number; action: string; errors: string[]; warehouseId?: string; existing?: unknown; next?: unknown }>;
+    expect(preview.body.data.counts).toEqual({ total: 9, create: 1, update: 1, unchanged: 1, error: 6 });
+    expect(rows[0]).toMatchObject({ rowNo: 2, action: 'create', warehouseId: 'WH-AH-CZ' });
+    expect(rows[0].next).toMatchObject({ salesUnitId: salesUnit.salesUnitId });
+    expect(rows[1]).toMatchObject({ rowNo: 3, action: 'update', warehouseId: 'WH-HN-CZ' });
+    expect(rows[1].existing).toMatchObject({ productName: '旧商品名', warehouseId: 'WH-AH-CZ' });
+    expect(rows[2]).toMatchObject({ rowNo: 4, action: 'unchanged', warehouseId: 'WH-AH-CZ' });
+    expect(rows[3].errors.join('\n')).toContain('仓库不存在');
+    expect(rows[4].errors.join('\n')).toContain('商品名称不能为空');
+    expect(rows[5].errors.join('\n')).toContain('仓库编码不能为空');
+    expect(rows[6].errors.join('\n')).toContain('仓库编码在导入文件中重复');
+    expect(rows[7].errors.join('\n')).toContain('仓库编码在导入文件中重复');
+    expect(rows[8].errors.join('\n')).toContain('缺列');
+  });
+
+  it('confirms selected valid rows atomically and exports all mappings', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const salesUnit = await createSalesUnit(app, admin, 'B', '仓编商品 B');
+    insertWarehouseCode(app, {
+      id: 'SUWC-EXISTING-C',
+      productName: '仓编商品 B',
+      shippingCode: 'SHIP-SKIP',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '滁州润佳',
+      salesUnitId: salesUnit.salesUnitId
+    });
+    insertWarehouseCode(app, {
+      id: 'SUWC-EXISTING-D',
+      productName: '待覆盖商品',
+      shippingCode: 'SHIP-OVERWRITE',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '滁州润佳',
+      salesUnitId: null
+    });
+
+    const confirm = await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        rows: [
+          { rowNo: 2, action: 'create', productName: '仓编商品 B', shippingCode: 'SHIP-NEW', warehouseName: '湖南郴州' },
+          { rowNo: 3, action: 'update', productName: '仓编商品 B', shippingCode: 'SHIP-OVERWRITE', warehouseName: '湖南郴州' },
+          { rowNo: 4, action: 'unchanged', productName: '仓编商品 B', shippingCode: 'SHIP-SKIP', warehouseName: '滁州润佳' },
+          { rowNo: 5, action: 'create', productName: '未选中行', shippingCode: 'SHIP-IGNORED', warehouseName: '滁州润佳', selected: false }
+        ]
+      })
+      .expect(200);
+
+    expect(confirm.body.data).toEqual({ created: 1, updated: 1, skipped: 1 });
+
+    const exported = await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(exported.body.meta.total).toBe(3);
+    expect(exported.body.data).toEqual(
+      expect.arrayContaining([
+        { productName: '仓编商品 B', shippingCode: 'SHIP-NEW', warehouseName: '湖南郴州' },
+        { productName: '仓编商品 B', shippingCode: 'SHIP-OVERWRITE', warehouseName: '湖南郴州' },
+        { productName: '仓编商品 B', shippingCode: 'SHIP-SKIP', warehouseName: '滁州润佳' }
+      ])
+    );
+    expect(exported.body.data).not.toEqual(expect.arrayContaining([expect.objectContaining({ shippingCode: 'SHIP-IGNORED' })]));
+
+    const salesUnits = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(salesUnits.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === salesUnit.salesUnitId)).toMatchObject({
+      warehouseCodeCount: 3,
+      warehouseCodeSummary: expect.stringContaining('SHIP-NEW'),
+      warehouseCodes: expect.arrayContaining([
+        expect.objectContaining({ shippingCode: 'SHIP-NEW', warehouseName: '湖南郴州' }),
+        expect.objectContaining({ shippingCode: 'SHIP-OVERWRITE', warehouseName: '湖南郴州' }),
+        expect.objectContaining({ shippingCode: 'SHIP-SKIP', warehouseName: '滁州润佳' })
+      ])
+    });
+  });
+
+  it('marks unmatched, duplicate-name, and inactive sales-unit rows with non-blocking warnings', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    await createSalesUnit(app, admin, 'DUP-A', '仓编商品同名');
+    await createSalesUnit(app, admin, 'DUP-B', '仓编商品同名');
+    const pausedSalesUnit = await createSalesUnit(app, admin, 'PAUSED', '仓编商品暂停', '停用');
+
+    const preview = await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        rows: [
+          { rowNo: 2, productName: '仓编商品不存在', shippingCode: 'SHIP-NO-MATCH', warehouseName: '滁州润佳' },
+          { rowNo: 3, productName: '仓编商品同名', shippingCode: 'SHIP-DUP-NAME', warehouseName: '湖南郴州' },
+          { rowNo: 4, productName: '仓编商品暂停', shippingCode: 'SHIP-PAUSED', warehouseName: '滁州润佳' }
+        ]
+      })
+      .expect(200);
+
+    const rows = preview.body.data.rows as Array<{
+      rowNo: number;
+      action: string;
+      errors: string[];
+      unmatchedSalesUnit?: boolean;
+      warnings?: string[];
+      next?: { salesUnitId?: string };
+    }>;
+    expect(preview.body.data.counts).toEqual({ total: 3, create: 3, update: 0, unchanged: 0, error: 0 });
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        action: 'create',
+        errors: [],
+        unmatchedSalesUnit: true,
+        warnings: expect.arrayContaining(['未匹配到唯一商品，将不关联SKU'])
+      });
+      expect(row.next?.salesUnitId).toBeUndefined();
+    }
+
+    const confirm = await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows })
+      .expect(200);
+    expect(confirm.body.data).toEqual({ created: 3, updated: 0, skipped: 0 });
+    const stored = app.locals.stagingDatabase.database
+      .prepare('SELECT shipping_code, sales_unit_id, data_json FROM sales_unit_warehouse_codes ORDER BY shipping_code')
+      .all() as Array<{ shipping_code: string; sales_unit_id: string | null; data_json: string }>;
+    expect(
+      stored.map((row) => {
+        const data = JSON.parse(row.data_json) as { unmatchedSalesUnit?: boolean };
+        return {
+          shipping_code: row.shipping_code,
+          sales_unit_id: row.sales_unit_id,
+          unmatchedSalesUnit: data.unmatchedSalesUnit
+        };
+      })
+    ).toEqual([
+      { shipping_code: 'SHIP-DUP-NAME', sales_unit_id: null, unmatchedSalesUnit: true },
+      { shipping_code: 'SHIP-NO-MATCH', sales_unit_id: null, unmatchedSalesUnit: true },
+      { shipping_code: 'SHIP-PAUSED', sales_unit_id: null, unmatchedSalesUnit: true }
+    ]);
+
+    const listed = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
+    const duplicatedNameRows = listed.body.data.filter((row: { name: string }) => row.name === '仓编商品同名') as Array<{ warehouseCodeCount: number; warehouseCodes: unknown[] }>;
+    expect(duplicatedNameRows).toHaveLength(2);
+    expect(duplicatedNameRows.every((row) => row.warehouseCodeCount === 0 && row.warehouseCodes.length === 0)).toBe(true);
+    expect(listed.body.data.find((row: { name: string }) => row.name === '仓编商品暂停')).toMatchObject({
+      warehouseCodeCount: 0,
+      warehouseCodes: []
+    });
+
+    const archivedPaused = await request(app).delete(`/api/sales-units/${pausedSalesUnit.salesUnitId}`).set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(archivedPaused.body.data).toMatchObject({
+      salesUnitId: pausedSalesUnit.salesUnitId,
+      deleteMode: 'archived',
+      hasReferences: false,
+      canHardDelete: true
+    });
+    const hardDeletedPaused = await request(app).delete(`/api/sales-units/${pausedSalesUnit.salesUnitId}`).set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(hardDeletedPaused.body.data).toMatchObject({
+      salesUnitId: pausedSalesUnit.salesUnitId,
+      deleteMode: 'hard_deleted',
+      canHardDelete: true
+    });
+  });
+
+  it('preserves text-like warehouse codes with leading zeroes and 18-digit numbers through preview and confirm', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    await createSalesUnit(app, admin, 'TEXT-CODES', '仓编商品文本编码');
+
+    const rows = [
+      { rowNo: 2, productName: '仓编商品文本编码', shippingCode: '001234567890', warehouseName: '滁州润佳' },
+      { rowNo: 3, productName: '仓编商品文本编码', shippingCode: '123456789012345678', warehouseName: '湖南郴州' }
+    ];
+
+    const preview = await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows })
+      .expect(200);
+    expect(preview.body.data.rows.map((row: { shippingCode: string }) => row.shippingCode)).toEqual(['001234567890', '123456789012345678']);
+    expect(preview.body.data.rows.map((row: { next?: { shippingCode: string } }) => row.next?.shippingCode)).toEqual(['001234567890', '123456789012345678']);
+
+    await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: preview.body.data.rows })
+      .expect(200);
+
+    const exported = await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(exported.body.data.map((row: { shippingCode: string }) => row.shippingCode)).toEqual(['001234567890', '123456789012345678']);
+  });
+
+  it('rejects stale create previews instead of overwriting a concurrently created mapping', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    await createSalesUnit(app, admin, 'RACE-A', '仓编商品并发 A');
+    const concurrentSalesUnit = await createSalesUnit(app, admin, 'RACE-B', '仓编商品并发 B');
+
+    const preview = await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: [{ rowNo: 2, productName: '仓编商品并发 A', shippingCode: 'SHIP-RACE', warehouseName: '滁州润佳' }] })
+      .expect(200);
+    expect(preview.body.data.rows[0]).toMatchObject({ action: 'create', shippingCode: 'SHIP-RACE' });
+
+    insertWarehouseCode(app, {
+      id: 'SUWC-CONCURRENT-RACE',
+      productName: '仓编商品并发 B',
+      shippingCode: 'SHIP-RACE',
+      warehouseId: 'WH-HN-CZ',
+      warehouseName: '湖南郴州',
+      salesUnitId: concurrentSalesUnit.salesUnitId
+    });
+
+    const failed = await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: preview.body.data.rows })
+      .expect(400);
+    expect(failed.body.error.code).toBe('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
+
+    const stored = app.locals.stagingDatabase.database
+      .prepare('SELECT id, product_name, warehouse_id, sales_unit_id FROM sales_unit_warehouse_codes WHERE shipping_code = ?')
+      .get('SHIP-RACE');
+    expect(stored).toEqual({
+      id: 'SUWC-CONCURRENT-RACE',
+      product_name: '仓编商品并发 B',
+      warehouse_id: 'WH-HN-CZ',
+      sales_unit_id: concurrentSalesUnit.salesUnitId
+    });
+  });
+
+  it('rejects stale update previews when the existing mapping changes before confirm', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const firstSalesUnit = await createSalesUnit(app, admin, 'STALE-A', '仓编商品旧映射');
+    const secondSalesUnit = await createSalesUnit(app, admin, 'STALE-B', '仓编商品并发改动');
+    insertWarehouseCode(app, {
+      id: 'SUWC-STALE-UPDATE',
+      productName: '仓编商品旧映射',
+      shippingCode: 'SHIP-STALE-UPDATE',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '滁州润佳',
+      salesUnitId: firstSalesUnit.salesUnitId
+    });
+
+    const preview = await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: [{ rowNo: 2, productName: '仓编商品旧映射', shippingCode: 'SHIP-STALE-UPDATE', warehouseName: '湖南郴州' }] })
+      .expect(200);
+    expect(preview.body.data.rows[0]).toMatchObject({
+      action: 'update',
+      existing: { productName: '仓编商品旧映射', warehouseId: 'WH-AH-CZ', salesUnitId: firstSalesUnit.salesUnitId }
+    });
+
+    const concurrentData = {
+      id: 'SUWC-STALE-UPDATE',
+      productName: '仓编商品并发改动',
+      shippingCode: 'SHIP-STALE-UPDATE',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '滁州润佳',
+      salesUnitId: secondSalesUnit.salesUnitId,
+      status: '有效'
+    };
+    app.locals.stagingDatabase.database
+      .prepare('UPDATE sales_unit_warehouse_codes SET product_name = ?, sales_unit_id = ?, data_json = ? WHERE id = ?')
+      .run(concurrentData.productName, concurrentData.salesUnitId, JSON.stringify(concurrentData), concurrentData.id);
+
+    const failed = await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: preview.body.data.rows })
+      .expect(400);
+    expect(failed.body.error.code).toBe('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
+
+    const stored = app.locals.stagingDatabase.database
+      .prepare('SELECT id, product_name, warehouse_id, sales_unit_id FROM sales_unit_warehouse_codes WHERE shipping_code = ?')
+      .get('SHIP-STALE-UPDATE');
+    expect(stored).toEqual({
+      id: 'SUWC-STALE-UPDATE',
+      product_name: '仓编商品并发改动',
+      warehouse_id: 'WH-AH-CZ',
+      sales_unit_id: secondSalesUnit.salesUnitId
+    });
+  });
+
+  it('surfaces exact-name warehouse codes and exports linked rows with the current sales-unit name', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const salesUnit = await createSalesUnit(app, admin, 'LINK', '仓编商品可见性');
+    insertWarehouseCode(app, {
+      id: 'SUWC-NAME-FALLBACK',
+      productName: '仓编商品可见性',
+      shippingCode: 'SHIP-NAME-FALLBACK',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '滁州润佳',
+      salesUnitId: null
+    });
+    insertWarehouseCode(app, {
+      id: 'SUWC-LINKED-OLD-NAME',
+      productName: '导入时旧名称',
+      shippingCode: 'SHIP-LINKED-OLD-NAME',
+      warehouseId: 'WH-HN-CZ',
+      warehouseName: '湖南郴州',
+      salesUnitId: salesUnit.salesUnitId
+    });
+
+    const listed = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(listed.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === salesUnit.salesUnitId)).toMatchObject({
+      warehouseCodeCount: 2,
+      warehouseCodes: expect.arrayContaining([
+        expect.objectContaining({ shippingCode: 'SHIP-NAME-FALLBACK', warehouseName: '滁州润佳' }),
+        expect.objectContaining({ shippingCode: 'SHIP-LINKED-OLD-NAME', warehouseName: '湖南郴州' })
+      ])
+    });
+
+    await request(app)
+      .patch(`/api/sales-units/${salesUnit.salesUnitId}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '仓编商品可见性-改名' })
+      .expect(200);
+
+    const exported = await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(exported.body.data).toEqual(
+      expect.arrayContaining([
+        { productName: '仓编商品可见性-改名', shippingCode: 'SHIP-LINKED-OLD-NAME', warehouseName: '湖南郴州' },
+        { productName: '仓编商品可见性', shippingCode: 'SHIP-NAME-FALLBACK', warehouseName: '滁州润佳' }
+      ])
+    );
+  });
+
+  it('treats warehouse-code mappings as sales-unit references before hard delete', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const salesUnit = await createSalesUnit(app, admin, 'DELETE', '仓编商品删除保护');
+    insertWarehouseCode(app, {
+      id: 'SUWC-DELETE-PROTECT',
+      productName: '仓编商品删除保护',
+      shippingCode: 'SHIP-DELETE-PROTECT',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '滁州润佳',
+      salesUnitId: salesUnit.salesUnitId
+    });
+
+    const archived = await request(app).delete(`/api/sales-units/${salesUnit.salesUnitId}`).set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(archived.body.data).toMatchObject({ salesUnitId: salesUnit.salesUnitId, deleteMode: 'archived', canHardDelete: false, hasReferences: true });
+
+    const secondDelete = await request(app).delete(`/api/sales-units/${salesUnit.salesUnitId}`).set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(secondDelete.body.data).toMatchObject({ salesUnitId: salesUnit.salesUnitId, deleteMode: 'archived', canHardDelete: false, hasReferences: true });
+
+    const salesUnits = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(salesUnits.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === salesUnit.salesUnitId)).toMatchObject({
+      status: '已归档',
+      warehouseCodeCount: 1
+    });
+  });
+
+  it('rejects imports for legacy duplicate shipping codes without rewriting either row', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    await createSalesUnit(app, admin, 'DUPLICATE', '仓编商品重复保护');
+    app.locals.stagingDatabase.database.exec('DROP INDEX IF EXISTS idx_sales_unit_warehouse_codes_shipping_code_unique');
+    insertWarehouseCode(app, {
+      id: 'SUWC-LEGACY-DUP-A',
+      productName: '历史重复 A',
+      shippingCode: 'SHIP-LEGACY-DUP',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '滁州润佳',
+      salesUnitId: null
+    });
+    insertWarehouseCode(app, {
+      id: 'SUWC-LEGACY-DUP-B',
+      productName: '历史重复 B',
+      shippingCode: 'SHIP-LEGACY-DUP',
+      warehouseId: 'WH-HN-CZ',
+      warehouseName: '湖南郴州',
+      salesUnitId: null
+    });
+
+    const preview = await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: [{ rowNo: 2, productName: '仓编商品重复保护', shippingCode: 'SHIP-LEGACY-DUP', warehouseName: '湖南郴州' }] })
+      .expect(200);
+    expect(preview.body.data.counts).toEqual({ total: 1, create: 0, update: 0, unchanged: 0, error: 1 });
+    expect(preview.body.data.rows[0]).toMatchObject({ action: 'error' });
+    expect(preview.body.data.rows[0].errors.join('\n')).toContain('系统中已存在重复仓库编码');
+
+    const failed = await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: [{ rowNo: 2, productName: '仓编商品重复保护', shippingCode: 'SHIP-LEGACY-DUP', warehouseName: '湖南郴州' }] })
+      .expect(400);
+    expect(failed.body.error.code).toBe('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
+    const stored = app.locals.stagingDatabase.database
+      .prepare('SELECT id, product_name, warehouse_id FROM sales_unit_warehouse_codes WHERE shipping_code = ? ORDER BY id')
+      .all('SHIP-LEGACY-DUP');
+    expect(stored).toEqual([
+      { id: 'SUWC-LEGACY-DUP-A', product_name: '历史重复 A', warehouse_id: 'WH-AH-CZ' },
+      { id: 'SUWC-LEGACY-DUP-B', product_name: '历史重复 B', warehouse_id: 'WH-HN-CZ' }
+    ]);
+  });
+
+  it('rolls back confirm when revalidation finds invalid rows', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    await createSalesUnit(app, admin, 'C', '仓编商品 C');
+
+    const failed = await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        rows: [
+          { rowNo: 2, productName: '仓编商品 C', shippingCode: 'SHIP-ROLLBACK', warehouseName: '滁州润佳' },
+          { rowNo: 3, productName: '仓编商品 C', shippingCode: 'SHIP-BAD-WH', warehouseName: '客户端伪造仓库', warehouseId: 'WH-AH-CZ' }
+        ]
+      })
+      .expect(400);
+
+    expect(failed.body.error.code).toBe('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
+    const exported = await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(exported.body.data).toEqual([]);
+  });
+
+  it('enforces sales-unit permissions and password-reset gate', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesWarehouseCode123!');
+    const resetRequiredProductManagerToken = await tokenFor(app, 'caiyan');
+
+    await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${salesToken}`).expect(403);
+    await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${salesToken}`)
+      .send({ rows: [] })
+      .expect(403);
+    await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${resetRequiredProductManagerToken}`)
+      .send({ rows: [] })
+      .expect(403)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('PASSWORD_RESET_REQUIRED');
+      });
+    await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
+  });
+});
