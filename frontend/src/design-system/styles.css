@@ -1474,9 +1474,15 @@ button:disabled {
   overflow-y: auto;
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-md);
-  background: var(--color-surface-overlay);
+  background-color: var(--color-surface-overlay);
   box-shadow: var(--shadow-lg);
   list-style: none;
+  scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) var(--color-surface-overlay);
+  scrollbar-width: thin;
+}
+
+.ds-combobox__list::-webkit-scrollbar-track {
+  background-color: var(--color-surface-overlay);
 }
 
 .ds-combobox__option {
@@ -1492,7 +1498,7 @@ button:disabled {
 
 .ds-combobox__option:hover,
 .ds-combobox__option[aria-selected='true'] {
-  background: var(--color-surface-muted);
+  background-color: var(--color-surface-hover);
 }
 
 @media (max-width: 900px) {

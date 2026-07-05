@@ -350,6 +350,19 @@ describe('design-system foundation', () => {
     expect(container.querySelector('.ds-modal__content')).not.toContainElement(listbox);
   });
 
+  it('styles portaled combobox options as an opaque elevated surface', () => {
+    const listRule = cssRule('.ds-combobox__list');
+    const optionStateRule = cssRule(".ds-combobox__option:hover,\n.ds-combobox__option[aria-selected='true']");
+    const scrollbarTrackRule = cssRule('.ds-combobox__list::-webkit-scrollbar-track');
+
+    expect(listRule).toContain('z-index: var(--z-tooltip)');
+    expect(listRule).toContain('border-radius: var(--radius-md)');
+    expect(listRule).toContain('background-color: var(--color-surface-overlay)');
+    expect(listRule).toContain('box-shadow: var(--shadow-lg)');
+    expect(optionStateRule).toContain('background-color: var(--color-surface-hover)');
+    expect(scrollbarTrackRule).toContain('background-color: var(--color-surface-overlay)');
+  });
+
   it('keeps portaled combobox options within cramped viewports when flipping', () => {
     vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(80);
     vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(320);
