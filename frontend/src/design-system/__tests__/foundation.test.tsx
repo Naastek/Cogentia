@@ -352,21 +352,26 @@ describe('design-system foundation', () => {
 
   it('styles portaled combobox options as an opaque elevated surface', () => {
     const listRule = cssRule('.ds-combobox__list');
+    const optionRule = cssRule('.ds-combobox__option');
     const optionStateRule = cssRule(".ds-combobox__option:hover,\n.ds-combobox__option[aria-selected='true']");
     const scrollbarTrackRule = cssRule('.ds-combobox__list::-webkit-scrollbar-track');
 
     expect(listRule).toContain('z-index: var(--z-tooltip)');
     expect(listRule).toContain('border-radius: var(--radius-md)');
-    expect(listRule).toContain('background-color: var(--color-surface-overlay)');
-    expect(listRule).toContain('box-shadow: var(--shadow-lg)');
+    expect(listRule).toContain('background: var(--color-surface-overlay)');
+    expect(listRule).toContain('background-clip: border-box');
+    expect(listRule).toContain('box-shadow: 0 0 0 var(--space-1) var(--color-surface-overlay), var(--shadow-lg)');
+    expect(optionRule).toContain('background-color: var(--color-surface-overlay)');
     expect(optionStateRule).toContain('background-color: var(--color-surface-hover)');
     expect(scrollbarTrackRule).toContain('background-color: var(--color-surface-overlay)');
   });
 
   it('keeps component-list add buttons from stretching under combobox overlays', () => {
     const addButtonRule = cssRule('.core-page__component-list > .ds-button', 'src/features/core/CorePages.css');
+    const productAddButtonRule = cssRule('.product-detail__component-list > .ds-button', 'src/features/product/ProductDetailPage.css');
 
     expect(addButtonRule).toContain('justify-self: start');
+    expect(productAddButtonRule).toContain('justify-self: start');
   });
 
   it('keeps portaled combobox options within cramped viewports when flipping', () => {

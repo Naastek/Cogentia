@@ -1474,8 +1474,9 @@ button:disabled {
   overflow-y: auto;
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-md);
-  background-color: var(--color-surface-overlay);
-  box-shadow: var(--shadow-lg);
+  background: var(--color-surface-overlay);
+  background-clip: border-box;
+  box-shadow: 0 0 0 var(--space-1) var(--color-surface-overlay), var(--shadow-lg);
   list-style: none;
   scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) var(--color-surface-overlay);
   scrollbar-width: thin;
@@ -1491,6 +1492,7 @@ button:disabled {
   align-items: center;
   padding: 0 var(--space-3);
   border-radius: var(--radius-sm);
+  background-color: var(--color-surface-overlay);
   color: var(--color-text-primary);
   cursor: pointer;
   font-size: var(--font-size-sm);

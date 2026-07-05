@@ -1746,6 +1746,11 @@
   gap: var(--space-3);
 }
 
+.product-detail__component-list > .ds-button {
+  justify-self: start;
+  max-width: 100%;
+}
+
 .product-detail__component-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(120px, max-content) max-content;
