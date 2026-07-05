@@ -1975,6 +1975,118 @@ describe('app routing', () => {
     );
   });
 
+  it('uses read-only simulation permissions for direct write-route access', async () => {
+    window.history.pushState({}, '', '/sales/import');
+    setApiAuthToken('simulation-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-SALES-01',
+            loginAccount: 'sales01',
+            name: '销售同事',
+            roleId: 'sales_operator',
+            roleLabel: '销售运营',
+            permissions: ['dashboard.view', 'sales.view', 'sales.import'],
+            passwordSet: true,
+            passwordResetRequired: false,
+            canSwitchAccount: true,
+            impersonation: { active: true, readOnly: true, actorId: 'U-ADMIN-01', actorName: '王钧宇' }
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(screen.getByText('sales.import')).toBeInTheDocument();
+    expect(screen.queryByText('当前角色不能上传或确认销售导入')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
+  });
+
+  it('allows a normal user with sales import permission to open the direct write route', async () => {
+    window.history.pushState({}, '', '/sales/import');
+    setApiAuthToken('sales-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-SALES-01',
+            loginAccount: 'sales01',
+            name: '销售同事',
+            roleId: 'sales_operator',
+            roleLabel: '销售运营',
+            permissions: ['dashboard.view', 'sales.view', 'sales.import'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '数据导入' })).toBeInTheDocument();
+    expect(screen.queryByText('当前角色不能进入该路由')).not.toBeInTheDocument();
+  });
+
+  it('restores direct write-route access after exiting read-only simulation', async () => {
+    window.history.pushState({}, '', '/sales/import');
+    setApiAuthToken('simulation-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-SALES-01',
+            loginAccount: 'sales01',
+            name: '销售同事',
+            roleId: 'sales_operator',
+            roleLabel: '销售运营',
+            permissions: ['dashboard.view', 'sales.view', 'sales.import'],
+            passwordSet: true,
+            passwordResetRequired: false,
+            canSwitchAccount: true,
+            impersonation: { active: true, readOnly: true, actorId: 'U-ADMIN-01', actorName: '王钧宇' }
+          }
+        });
+      }
+      if (url.endsWith('/auth/exit-switch')) {
+        return jsonResponse({
+          data: {
+            token: 'actor-token',
+            user: {
+              id: 'U-ADMIN-01',
+              loginAccount: 'junyu',
+              name: '王钧宇',
+              roleId: 'system_admin',
+              roleLabel: '系统管理员',
+              permissions: ['dashboard.view', 'sales.view', 'sales.import'],
+              passwordSet: true,
+              passwordResetRequired: false,
+              canSwitchAccount: true
+            }
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '退出模拟' }));
+
+    await waitFor(() => expect(getStoredAuthToken()).toBe('actor-token'));
+    expect(await screen.findByRole('heading', { name: '数据导入' })).toBeInTheDocument();
+    expect(screen.queryByText('当前角色不能进入该路由')).not.toBeInTheDocument();
+  });
+
   it('clears imported sales rows from browser globals when the authenticated user logs out', async () => {
     window.history.pushState({}, '', '/unknown-admin-path');
     setApiAuthToken('admin-token');

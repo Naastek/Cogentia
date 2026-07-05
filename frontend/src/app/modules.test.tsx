@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { render, screen } from '@testing-library/react';
 import { AppShell } from '../design-system/layout/AppShell';
+import { setRuntimeUser } from '../lib/permission';
 import {
   appNavCenters,
   cogentiaModules,
@@ -73,6 +74,10 @@ describe('Cogentia module registry', () => {
 });
 
 describe('AppShell layout contract', () => {
+  afterEach(() => {
+    setRuntimeUser(undefined);
+  });
+
   it('renders the sidebar shell without the retired topbar when no page passes live status data', () => {
     render(
       <AppShell activeCenter="workbench" activePage="workbench" navModel={appNavCenters}>
@@ -86,6 +91,28 @@ describe('AppShell layout contract', () => {
     expect(screen.queryByRole('button', { name: '打开月结工作台' })).not.toBeInTheDocument();
     expect(screen.queryByText('同步中')).not.toBeInTheDocument();
     expect(screen.queryByText('未开始')).not.toBeInTheDocument();
+  });
+
+  it('uses read-only simulation runtime permissions for fallback sidebar navigation', () => {
+    setRuntimeUser({
+      id: 'U-SALES-01',
+      roleId: 'sales_operator',
+      name: '销售同事',
+      label: '销售运营',
+      permissions: ['dashboard.view', 'sales.view', 'sales.import', 'sales.rule.manage'],
+      impersonation: { active: true, readOnly: true, actorId: 'U-ADMIN-01', actorName: '王钧宇' },
+      source: 'real'
+    });
+
+    render(
+      <AppShell activeCenter="sales" activePage="sales-dashboard" navModel={appNavCenters}>
+        <div>content</div>
+      </AppShell>
+    );
+
+    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/dashboard');
+    expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '负责人规则' })).not.toBeInTheDocument();
   });
 
   it('does not render the retired month-close topbar status when live status data is provided', () => {

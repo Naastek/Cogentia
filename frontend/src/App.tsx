@@ -37,7 +37,7 @@ import { SalesDashboardPage } from './features/sales-ops/SalesDashboardPage';
 import { SalesImportPage } from './features/sales-ops/SalesImportPage';
 import { SalesOwnerRulesPage } from './features/sales-ops/SalesOwnerRulesPage';
 import { zhCN } from './i18n/zhCN';
-import { setRuntimeUser } from './lib/permission';
+import { resolveRuntimePermissions, setRuntimeUser } from './lib/permission';
 
 function currentPath() {
   return stripAppBasePath(window.location.pathname);
@@ -274,7 +274,7 @@ function NotFoundPage({ user }: { user: CurrentUserDto }) {
       activeCenter="workbench"
       activePage="not-found"
       navModel={appNavCenters}
-      permissions={user.permissions}
+      permissions={resolveRuntimePermissions(user)}
       user={{ name: user.name, role: user.roleLabel }}
     >
       <PageHeader description="请从左侧导航进入已开放的业务页面。" title="页面不存在" />
@@ -289,7 +289,7 @@ function GuardedNoPermission({ route, user }: { route: RouteDefinition; user: Cu
       activeCenter={route.centerId}
       activePage={route.pageId}
       navModel={appNavCenters}
-      permissions={user.permissions}
+      permissions={resolveRuntimePermissions(user)}
       user={{ name: user.name, role: user.roleLabel }}
     >
       <NoPermissionState description="当前角色不能进入该路由" requiredPermission={route.permission} />
@@ -316,9 +316,10 @@ export function App() {
   const route: RouteDefinition | null = routeMatch && !isLegacyRedirect(routeMatch) ? routeMatch : null;
   const currentUser = session.status === 'authenticated' ? session.user : undefined;
   const currentUserId = currentUser?.id;
+  const currentUserPermissions = resolveRuntimePermissions(currentUser);
   const routeCenter = route ? appNavCenters.find((center) => center.id === route.centerId) : undefined;
   const canAccessRoute =
-    (!route?.permission || Boolean(currentUser?.permissions.includes(route.permission))) &&
+    (!route?.permission || currentUserPermissions.includes(route.permission)) &&
     (!routeCenter?.allowedRoleLabels || Boolean(currentUser?.roleLabel && routeCenter.allowedRoleLabels.includes(currentUser.roleLabel)));
   const productMatch = path.match(/^\/products\/([^/]+)$/);
   const salesUnitMatch = path.match(/^\/sales-units\/([^/]+)$/);

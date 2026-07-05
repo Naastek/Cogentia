@@ -21,14 +21,19 @@ let runtimeUser: RuntimeUser | undefined;
 
 const readOnlyBlockedPermissionSuffixes = ['.create', '.edit', '.manage', '.lock', '.import', '.void', '.preview'];
 
+type RuntimePermissionSource = Pick<RuntimeUser, 'permissions' | 'impersonation'>;
+
 function readonlySimulationPermissions(permissions: PermissionKey[]) {
   return permissions.filter((permission) => !readOnlyBlockedPermissionSuffixes.some((suffix) => permission.endsWith(suffix)));
 }
 
+export function resolveRuntimePermissions(user: RuntimePermissionSource | undefined) {
+  return user?.impersonation?.readOnly ? readonlySimulationPermissions(user.permissions) : user?.permissions ?? [];
+}
+
 export function setRuntimeUser(user: RuntimeUser | undefined) {
   runtimeUser = user;
-  const permissions = user?.impersonation?.readOnly ? readonlySimulationPermissions(user.permissions) : user?.permissions ?? [];
-  setRuntimePermissions(permissions);
+  setRuntimePermissions(resolveRuntimePermissions(user));
 }
 
 export function getRuntimeUser() {
