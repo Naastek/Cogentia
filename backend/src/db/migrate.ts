@@ -507,14 +507,47 @@ function applyIntegrityConstraints(db: StagingDatabase) {
     db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_orders_order_scope_unique ON sales_orders(order_no, platform, shop)');
   }
 
-  const duplicateWarehouseShippingCode = db.database
-    .prepare('SELECT shipping_code FROM sales_unit_warehouse_codes GROUP BY shipping_code HAVING COUNT(*) > 1 LIMIT 1')
-    .get() as { shipping_code: string } | undefined;
-  if (duplicateWarehouseShippingCode) {
+  const duplicateWarehouseShippingCodes = db.database
+    .prepare(
+      `SELECT id, shipping_code, ROW_NUMBER() OVER (PARTITION BY shipping_code ORDER BY id) AS duplicate_rank
+       FROM sales_unit_warehouse_codes
+       WHERE shipping_code IN (
+         SELECT shipping_code
+         FROM sales_unit_warehouse_codes
+         GROUP BY shipping_code
+         HAVING COUNT(*) > 1
+       )
+       ORDER BY shipping_code, id`
+    )
+    .all() as Array<{ id: string; shipping_code: string; duplicate_rank: number }>;
+  if (duplicateWarehouseShippingCodes.length > 0) {
+    const duplicateWarehouseShippingCode = duplicateWarehouseShippingCodes[0];
     warn(
       `[migrate] 检测到重复仓库编码（如 ${duplicateWarehouseShippingCode.shipping_code}），暂不建立唯一索引；请先去重。`
     );
     db.database.exec('CREATE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_shipping_code ON sales_unit_warehouse_codes(shipping_code)');
+    db.database.exec(`CREATE TRIGGER IF NOT EXISTS trg_sales_unit_warehouse_codes_shipping_code_insert_guard
+      BEFORE INSERT ON sales_unit_warehouse_codes
+      WHEN EXISTS (
+        SELECT 1
+        FROM sales_unit_warehouse_codes existing
+        WHERE existing.shipping_code = NEW.shipping_code
+          AND existing.id != NEW.id
+      )
+      BEGIN
+        SELECT RAISE(ABORT, 'SALES_UNIT_WAREHOUSE_CODE_DUPLICATE');
+      END`);
+    db.database.exec(`CREATE TRIGGER IF NOT EXISTS trg_sales_unit_warehouse_codes_shipping_code_update_guard
+      BEFORE UPDATE OF shipping_code ON sales_unit_warehouse_codes
+      WHEN EXISTS (
+        SELECT 1
+        FROM sales_unit_warehouse_codes existing
+        WHERE existing.shipping_code = NEW.shipping_code
+          AND existing.id != NEW.id
+      )
+      BEGIN
+        SELECT RAISE(ABORT, 'SALES_UNIT_WAREHOUSE_CODE_DUPLICATE');
+      END`);
   } else {
     db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_shipping_code_unique ON sales_unit_warehouse_codes(shipping_code)');
   }

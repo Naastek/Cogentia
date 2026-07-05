@@ -528,6 +528,71 @@ describe('sales-unit warehouse code import/export API', () => {
     ]);
   });
 
+  it('keeps a database uniqueness guard when legacy duplicate shipping codes exist', async () => {
+    const app = appForTest();
+    const db = app.locals.stagingDatabase.database;
+    db.exec('DROP INDEX IF EXISTS idx_sales_unit_warehouse_codes_shipping_code_unique');
+    insertWarehouseCode(app, {
+      id: 'SUWC-LEGACY-GUARD-A',
+      productName: '历史重复 A',
+      shippingCode: 'SHIP-LEGACY-GUARD',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '滁州润佳',
+      salesUnitId: null
+    });
+    insertWarehouseCode(app, {
+      id: 'SUWC-LEGACY-GUARD-B',
+      productName: '历史重复 B',
+      shippingCode: 'SHIP-LEGACY-GUARD',
+      warehouseId: 'WH-HN-CZ',
+      warehouseName: '湖南郴州',
+      salesUnitId: null
+    });
+
+    db.exec('VACUUM');
+    app.locals.stagingDatabase.close();
+    apps.splice(apps.indexOf(app), 1);
+    const restarted = createApp({ dbPath: app.locals.stagingDatabase.path });
+    apps.push(restarted);
+
+    expect(() =>
+      insertWarehouseCode(restarted, {
+        id: 'SUWC-LEGACY-GUARD-C',
+        productName: '新增重复',
+        shippingCode: 'SHIP-LEGACY-GUARD',
+        warehouseId: 'WH-AH-CZ',
+        warehouseName: '滁州润佳',
+        salesUnitId: null
+      })
+    ).toThrow();
+
+    restarted.locals.stagingDatabase.database.prepare('DELETE FROM sales_unit_warehouse_codes WHERE id = ?').run('SUWC-LEGACY-GUARD-A');
+    expect(() =>
+      insertWarehouseCode(restarted, {
+        id: 'SUWC-LEGACY-GUARD-D',
+        productName: '删除一条历史重复后新增重复',
+        shippingCode: 'SHIP-LEGACY-GUARD',
+        warehouseId: 'WH-HN-CZ',
+        warehouseName: '湖南郴州',
+        salesUnitId: null
+      })
+    ).toThrow();
+
+    insertWarehouseCode(restarted, {
+      id: 'SUWC-LEGACY-GUARD-E',
+      productName: '准备更新为重复编码',
+      shippingCode: 'SHIP-LEGACY-GUARD-UNIQUE',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '滁州润佳',
+      salesUnitId: null
+    });
+    expect(() =>
+      restarted.locals.stagingDatabase.database
+        .prepare('UPDATE sales_unit_warehouse_codes SET shipping_code = ? WHERE id = ?')
+        .run('SHIP-LEGACY-GUARD', 'SUWC-LEGACY-GUARD-E')
+    ).toThrow();
+  });
+
   it('rolls back confirm when revalidation finds invalid rows', async () => {
     const app = appForTest();
     const admin = await adminToken(app);
@@ -555,7 +620,6 @@ describe('sales-unit warehouse code import/export API', () => {
     const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesWarehouseCode123!');
     const resetRequiredProductManagerToken = await tokenFor(app, 'caiyan');
 
-    await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${salesToken}`).expect(403);
     await request(app)
       .post('/api/sales-units/warehouse-codes/preview')
       .set('Authorization', `Bearer ${salesToken}`)
@@ -569,6 +633,9 @@ describe('sales-unit warehouse code import/export API', () => {
       .expect((response) => {
         expect(response.body.error.code).toBe('PASSWORD_RESET_REQUIRED');
       });
+    const productManager = await activatedTokenFor(app, 'caiyan', 'ProductWarehouseCode123!');
+    await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${productManager}`).expect(403);
+    await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${salesToken}`).expect(403);
     await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
   });
 });

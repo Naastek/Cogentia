@@ -498,7 +498,8 @@ describe('app routing', () => {
               productCode: 'P-COMBO-01',
               productName: '组合产品',
               componentsSummary: '后端组成',
-              externalCodes: 'DY-BE',
+              externalCodes: 'DY-BE/TM-BE',
+              warehouseCodeCount: 0,
               owner: 'U-ECM-01 / 陈君权',
               listingStatus: '已上架',
               status: '启用'
@@ -628,9 +629,106 @@ describe('app routing', () => {
     expect(within(detailDialog).getByText('组合编码')).toBeInTheDocument();
     expect(within(detailDialog).getAllByText('DY-COMBO-01/TM-COMBO-01')).toHaveLength(2);
 
+    fireEvent.click(within(detailDialog).getByRole('tab', { name: '渠道发布' }));
+    expect(within(detailDialog).getByText('仓库SKU编码数').nextElementSibling).toHaveTextContent('2');
+
     fireEvent.click(within(detailDialog).getByRole('tab', { name: '包装条码' }));
     expect(within(detailDialog).getByText('包装规格')).toBeInTheDocument();
     expect(within(detailDialog).getByText('条码')).toBeInTheDocument();
+  });
+
+  it('does not export the warehouse-code workbook without export permission', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    if (!route) {
+      throw new Error('sales-units route is missing');
+    }
+    setRuntimePermissions(['salesUnit.view']);
+    const requests: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url });
+      if (url.endsWith('/sales-units') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/products') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [],
+            categories: [],
+            productCodeSegments: [],
+            specifications: [],
+            lifecycleStages: [],
+            owners: [],
+            salesUnitOwners: []
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage route={route} />);
+
+    await screen.findByRole('heading', { level: 1, name: '商品列表' });
+    const exportButton = screen.getByRole('button', { name: '导出/下载模板' });
+    expect(exportButton).toBeDisabled();
+    fireEvent.click(exportButton);
+
+    expect(writeExcelFileMocks.writeExcelFile).not.toHaveBeenCalled();
+    expect(requests).not.toContainEqual({
+      method: 'GET',
+      url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/export'
+    });
+  });
+
+  it('does not export the warehouse-code workbook without sales-unit view permission', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    if (!route) {
+      throw new Error('sales-units route is missing');
+    }
+    setRuntimePermissions(['export.excel']);
+    const requests: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url });
+      if (url.endsWith('/sales-units') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/products') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [],
+            categories: [],
+            productCodeSegments: [],
+            specifications: [],
+            lifecycleStages: [],
+            owners: [],
+            salesUnitOwners: []
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage route={route} />);
+
+    await screen.findByRole('heading', { level: 1, name: '商品列表' });
+    const exportButton = screen.getByRole('button', { name: '导出/下载模板' });
+    expect(exportButton).toBeDisabled();
+    fireEvent.click(exportButton);
+
+    expect(writeExcelFileMocks.writeExcelFile).not.toHaveBeenCalled();
+    expect(requests).not.toContainEqual({
+      method: 'GET',
+      url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/export'
+    });
   });
 
   it('exports the warehouse-code template with fixed headers and backend rows', async () => {
@@ -638,7 +736,7 @@ describe('app routing', () => {
     if (!route) {
       throw new Error('sales-units route is missing');
     }
-    setRuntimePermissions(['salesUnit.view']);
+    setRuntimePermissions(['salesUnit.view', 'export.excel']);
     const requests: Array<{ method: string; url: string }> = [];
     globalThis.fetch = (async (input, init) => {
       const url = String(input);

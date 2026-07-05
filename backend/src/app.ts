@@ -1367,10 +1367,15 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, rows, { total: rows.length });
   });
 
-  app.get('/api/sales-units/warehouse-codes/export', requirePermission('salesUnit.view'), (_request, response) => {
-    const rows = repositories.salesUnitWarehouseCodes.listExportRows();
-    sendData(response, rows, { total: rows.length });
-  });
+  app.get(
+    '/api/sales-units/warehouse-codes/export',
+    requirePermission('salesUnit.view'),
+    requirePermission('export.excel'),
+    (_request, response) => {
+      const rows = repositories.salesUnitWarehouseCodes.listExportRows();
+      sendData(response, rows, { total: rows.length });
+    }
+  );
 
   app.post('/api/sales-units/warehouse-codes/preview', requirePermission('salesUnit.edit'), (request, response) => {
     const preview = repositories.salesUnitWarehouseCodes.previewImport(request.body as Record<string, unknown>);

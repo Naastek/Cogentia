@@ -697,6 +697,9 @@ function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
   };
   const externalCodeCount = externalCodes ? Math.max(1, externalCodes.split('/').length) : 0;
   const displayedWarehouseCodes = warehouseCodeSummary || externalCodes;
+  const displayedWarehouseCodeCount = displayedWarehouseCodes ? Math.max(1, displayedWarehouseCodes.split('/').filter(Boolean).length) : 0;
+  const backendWarehouseCodeCount = numberValue(row.warehouseCodeCount, Number.NaN);
+  const fallbackWarehouseCodeCount = numberValue(row.channelCount, displayedWarehouseCodeCount);
   return {
     ...row,
     id: backendSalesUnitId,
@@ -714,7 +717,10 @@ function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
     listingStatus: salesStatus.listingStatus,
     status: salesStatus.status,
     salesDisplayStatus: salesUnitDisplayStatus({ listingStatus: salesStatus.listingStatus, status: salesStatus.status }),
-    channelCount: numberValue(row.warehouseCodeCount, numberValue(row.channelCount, externalCodeCount)),
+    channelCount:
+      Number.isFinite(backendWarehouseCodeCount) && (backendWarehouseCodeCount > 0 || displayedWarehouseCodeCount === 0)
+        ? backendWarehouseCodeCount
+        : fallbackWarehouseCodeCount || externalCodeCount,
     qty30d: numberValue(row.qty30d),
     netSales30d: numberValue(row.netSales30d),
     grossProfit30d: numberValue(row.grossProfit30d)
@@ -913,7 +919,9 @@ export function DashboardPage({ route, importedRows = [] }: { route: RouteDefini
 
 export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefinition; initialSalesUnitId?: string }) {
   const canEditSku = usePermission('salesUnit.edit');
-  const canExportWarehouseCodes = usePermission('salesUnit.view');
+  const canViewSku = usePermission('salesUnit.view');
+  const canExportExcel = usePermission('export.excel');
+  const canExportWarehouseCodes = canViewSku && canExportExcel;
   const warehouseCodeImportInputRef = useRef<HTMLInputElement>(null);
   const [skuRows, setSkuRows] = useState<CoreRow[]>([]);
   const [skuRowsLoaded, setSkuRowsLoaded] = useState(false);
