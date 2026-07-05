@@ -359,7 +359,9 @@ describe('design-system foundation', () => {
     expect(listRule).toContain('z-index: var(--z-tooltip)');
     expect(listRule).toContain('border-radius: var(--radius-md)');
     expect(listRule).toContain('background: var(--color-surface-overlay)');
+    expect(listRule).toContain('background-color: var(--color-surface-overlay)');
     expect(listRule).toContain('background-clip: border-box');
+    expect(listRule).toContain('overscroll-behavior: contain');
     expect(listRule).toContain('box-shadow: 0 0 0 var(--space-1) var(--color-surface-overlay), var(--shadow-lg)');
     expect(optionRule).toContain('background-color: var(--color-surface-overlay)');
     expect(optionStateRule).toContain('background-color: var(--color-surface-hover)');

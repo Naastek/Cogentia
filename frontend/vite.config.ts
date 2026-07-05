@@ -21,6 +21,9 @@ export default defineConfig({
             }
             return 'vendor';
           }
+          if (id.includes('/src/features/product/SalesUnitFormControl')) {
+            return 'sales-unit-form-controls';
+          }
           if (id.includes('/src/features/core/')) {
             return 'core-pages';
           }
