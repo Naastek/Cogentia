@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import request from './helpers/request.js';
+import { afterAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { hashPassword, verifyPassword } from '../src/auth/password.js';
 import { signAuthToken } from '../src/auth/token.js';
@@ -10,9 +10,15 @@ import { loadConfig } from '../src/config.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
 describe('staging auth and RBAC', () => {
-  const app = createApp({ dbPath: join(mkdtempSync(join(tmpdir(), 'rbos-auth-')), 'staging.sqlite') });
+  const sharedDir = mkdtempSync(join(tmpdir(), 'rbos-auth-'));
+  const app = createApp({ dbPath: join(sharedDir, 'staging.sqlite') });
   seedDefaultTestUsers(app.locals.stagingDatabase);
   type TestApp = ReturnType<typeof createApp>;
+
+  afterAll(() => {
+    app.locals.stagingDatabase?.close();
+    rmSync(sharedDir, { recursive: true, force: true });
+  });
 
   function freshApp(prefix = 'rbos-auth-case-') {
     const dir = mkdtempSync(join(tmpdir(), prefix));

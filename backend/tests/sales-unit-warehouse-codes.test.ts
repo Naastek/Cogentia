@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import request from 'supertest';
+import request from './helpers/request.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
@@ -617,12 +617,33 @@ describe('sales-unit warehouse code import/export API', () => {
   it('enforces sales-unit permissions and password-reset gate', async () => {
     const app = appForTest();
     const admin = await adminToken(app);
+    await request(app)
+      .post('/api/roles')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ role: '仓编只读员', code: 'WHVIEW', permissions: ['salesUnit.view'], status: '启用' })
+      .expect(201);
+    await request(app)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: '仓编只读员', loginAccount: 'warehouseviewonly', initialPassword: 'Demo123!', role: '仓编只读员', status: '启用' })
+      .expect(201);
+    const viewOnlyToken = await activatedTokenFor(app, 'warehouseviewonly', 'WarehouseViewOnly123!');
     const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesWarehouseCode123!');
     const resetRequiredProductManagerToken = await tokenFor(app, 'caiyan');
 
     await request(app)
       .post('/api/sales-units/warehouse-codes/preview')
       .set('Authorization', `Bearer ${salesToken}`)
+      .send({ rows: [] })
+      .expect(403);
+    await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${viewOnlyToken}`)
+      .send({ rows: [] })
+      .expect(403);
+    await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${viewOnlyToken}`)
       .send({ rows: [] })
       .expect(403);
     await request(app)
@@ -634,7 +655,8 @@ describe('sales-unit warehouse code import/export API', () => {
         expect(response.body.error.code).toBe('PASSWORD_RESET_REQUIRED');
       });
     const productManager = await activatedTokenFor(app, 'caiyan', 'ProductWarehouseCode123!');
-    await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${productManager}`).expect(403);
+    await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${viewOnlyToken}`).expect(200);
+    await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${productManager}`).expect(200);
     await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${salesToken}`).expect(403);
     await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
   });

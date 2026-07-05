@@ -1370,7 +1370,6 @@ export function createApp(options: CreateAppOptions = {}) {
   app.get(
     '/api/sales-units/warehouse-codes/export',
     requirePermission('salesUnit.view'),
-    requirePermission('export.excel'),
     (_request, response) => {
       const rows = repositories.salesUnitWarehouseCodes.listExportRows();
       sendData(response, rows, { total: rows.length });

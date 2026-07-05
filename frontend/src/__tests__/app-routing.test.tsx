@@ -637,7 +637,7 @@ describe('app routing', () => {
     expect(within(detailDialog).getByText('条码')).toBeInTheDocument();
   });
 
-  it('does not export the warehouse-code workbook without export permission', async () => {
+  it('exports the warehouse-code workbook with sales-unit view permission only', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-units');
     if (!route) {
       throw new Error('sales-units route is missing');
@@ -667,6 +667,11 @@ describe('app routing', () => {
           }
         });
       }
+      if (url.endsWith('/sales-units/warehouse-codes/export') && method === 'GET') {
+        return jsonResponse({
+          data: [{ productName: '鹰嘴豆奶', shippingCode: 'WH-CP-001', warehouseName: '上海仓' }]
+        });
+      }
       return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
     }) as typeof fetch;
 
@@ -674,11 +679,11 @@ describe('app routing', () => {
 
     await screen.findByRole('heading', { level: 1, name: '商品列表' });
     const exportButton = screen.getByRole('button', { name: '导出/下载模板' });
-    expect(exportButton).toBeDisabled();
+    expect(exportButton).toBeEnabled();
     fireEvent.click(exportButton);
 
-    expect(writeExcelFileMocks.writeExcelFile).not.toHaveBeenCalled();
-    expect(requests).not.toContainEqual({
+    await waitFor(() => expect(writeExcelFileMocks.writeExcelFile).toHaveBeenCalled());
+    expect(requests).toContainEqual({
       method: 'GET',
       url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/export'
     });
@@ -736,7 +741,7 @@ describe('app routing', () => {
     if (!route) {
       throw new Error('sales-units route is missing');
     }
-    setRuntimePermissions(['salesUnit.view', 'export.excel']);
+    setRuntimePermissions(['salesUnit.view']);
     const requests: Array<{ method: string; url: string }> = [];
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
@@ -798,6 +803,60 @@ describe('app routing', () => {
       })
     );
     expect(writeExcelFileMocks.toFile).toHaveBeenCalledWith(expect.stringContaining('仓库编码'));
+  });
+
+  it('does not preview warehouse-code imports with sales-unit view permission only', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    if (!route) {
+      throw new Error('sales-units route is missing');
+    }
+    setRuntimePermissions(['salesUnit.view']);
+    readSheetMock.mockResolvedValueOnce({
+      objects: [{ productName: '鹰嘴豆奶', shippingCode: 'WH-CP-001', warehouseName: '上海仓' }],
+      errors: []
+    });
+    const requests: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url });
+      if (url.endsWith('/sales-units') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/products') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [],
+            categories: [],
+            productCodeSegments: [],
+            specifications: [],
+            lifecycleStages: [],
+            owners: [],
+            salesUnitOwners: []
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage route={route} />);
+
+    await screen.findByRole('heading', { level: 1, name: '商品列表' });
+    expect(screen.getByRole('button', { name: '导入' })).toBeDisabled();
+    const input = screen.getByLabelText('导入仓库编码');
+    const workbookFile = new File(['xlsx'], 'warehouse-codes.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    });
+    fireEvent.change(input, { target: { files: [workbookFile] } });
+
+    expect(readSheetMock).not.toHaveBeenCalled();
+    expect(requests).not.toContainEqual({
+      method: 'POST',
+      url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/preview'
+    });
   });
 
   it('previews warehouse-code imports and confirms only selected editable rows', async () => {

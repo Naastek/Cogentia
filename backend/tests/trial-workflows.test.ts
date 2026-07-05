@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import request from 'supertest';
+import request from './helpers/request.js';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';

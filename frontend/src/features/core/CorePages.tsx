@@ -920,8 +920,7 @@ export function DashboardPage({ route, importedRows = [] }: { route: RouteDefini
 export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefinition; initialSalesUnitId?: string }) {
   const canEditSku = usePermission('salesUnit.edit');
   const canViewSku = usePermission('salesUnit.view');
-  const canExportExcel = usePermission('export.excel');
-  const canExportWarehouseCodes = canViewSku && canExportExcel;
+  const canExportWarehouseCodes = canViewSku;
   const warehouseCodeImportInputRef = useRef<HTMLInputElement>(null);
   const [skuRows, setSkuRows] = useState<CoreRow[]>([]);
   const [skuRowsLoaded, setSkuRowsLoaded] = useState(false);
@@ -1329,7 +1328,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   }
 
   async function importWarehouseCodeWorkbook(file: File | undefined) {
-    if (!file) {
+    if (!file || !canEditSku) {
       return;
     }
     setSkuMessage('正在预览仓库编码导入...');
