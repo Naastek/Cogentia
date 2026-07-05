@@ -660,4 +660,49 @@ describe('sales-unit warehouse code import/export API', () => {
     await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${salesToken}`).expect(403);
     await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
   });
+
+  it('allows ecommerce and supply-chain managers to operate warehouse codes without granting sensitive field access', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const product = await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ productCode: 'WHC-MASK-001', productName: '仓编脱敏产品' })
+      .expect(201);
+    await request(app)
+      .post(`/api/products/${product.body.data.productId}/cost-versions`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ effectiveFrom: '2026-07-05', estimatedBomCost: 18.8, changeReason: '仓编权限脱敏成本' })
+      .expect(201);
+    await request(app)
+      .post(`/api/products/${product.body.data.productId}/price-versions`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ effectiveFrom: '2026-07-05', standardPrice: 39.9, floorPrice: 29.9, changeReason: '仓编权限脱敏价格' })
+      .expect(201);
+
+    const ecommerceToken = await activatedTokenFor(app, 'chenjunquan', 'EcommerceWarehouseCode123!');
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyWarehouseCode123!');
+
+    for (const token of [ecommerceToken, supplyChainToken]) {
+      const current = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`).expect(200);
+      expect(current.body.data.permissions).toEqual(expect.arrayContaining(['salesUnit.view', 'salesUnit.edit']));
+      expect(current.body.data.permissions).not.toEqual(expect.arrayContaining(['product.field.view', 'profit.field.view']));
+
+      await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${token}`).expect(200);
+      await request(app)
+        .post('/api/sales-units/warehouse-codes/preview')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ rows: [] })
+        .expect(200);
+      await request(app)
+        .post('/api/sales-units/warehouse-codes/confirm')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ rows: [] })
+        .expect(200);
+    }
+
+    const supplyDetail = await request(app).get(`/api/products/${product.body.data.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+    expect(supplyDetail.body.data.costVersions[0].snapshot).toEqual({});
+    expect(supplyDetail.body.data.priceVersions[0].snapshot).toEqual({});
+  });
 });
