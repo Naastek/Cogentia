@@ -346,23 +346,28 @@ describe('design-system foundation', () => {
     fireEvent.focus(screen.getByRole('combobox', { name: '组合产品' }));
 
     const listbox = screen.getByRole('listbox');
+    expect(listbox).toHaveClass('ds-combobox__scroll');
+    expect(listbox.parentElement).toHaveClass('ds-combobox__list');
     expect(document.body).toContainElement(listbox);
     expect(container.querySelector('.ds-modal__content')).not.toContainElement(listbox);
   });
 
   it('styles portaled combobox options as an opaque elevated surface', () => {
     const listRule = cssRule('.ds-combobox__list');
+    const scrollRule = cssRule('.ds-combobox__scroll');
     const optionRule = cssRule('.ds-combobox__option');
     const optionStateRule = cssRule(".ds-combobox__option:hover,\n.ds-combobox__option[aria-selected='true']");
-    const scrollbarTrackRule = cssRule('.ds-combobox__list::-webkit-scrollbar-track');
+    const scrollbarTrackRule = cssRule('.ds-combobox__scroll::-webkit-scrollbar-track');
 
     expect(listRule).toContain('z-index: var(--z-tooltip)');
     expect(listRule).toContain('border-radius: var(--radius-md)');
+    expect(listRule).toContain('display: flex');
+    expect(listRule).toContain('overflow: hidden');
     expect(listRule).toContain('background: var(--color-surface-overlay)');
-    expect(listRule).toContain('background-color: var(--color-surface-overlay)');
-    expect(listRule).toContain('background-clip: border-box');
-    expect(listRule).toContain('overscroll-behavior: contain');
-    expect(listRule).toContain('box-shadow: 0 0 0 var(--space-1) var(--color-surface-overlay), var(--shadow-lg)');
+    expect(listRule).toContain('box-shadow: var(--shadow-lg)');
+    expect(scrollRule).toContain('overflow-y: auto');
+    expect(scrollRule).toContain('overscroll-behavior: none');
+    expect(scrollRule).toContain('scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) var(--color-surface-overlay)');
     expect(optionRule).toContain('background-color: var(--color-surface-overlay)');
     expect(optionStateRule).toContain('background-color: var(--color-surface-hover)');
     expect(scrollbarTrackRule).toContain('background-color: var(--color-surface-overlay)');
@@ -407,8 +412,9 @@ describe('design-system foundation', () => {
       fireEvent.focus(screen.getByRole('combobox', { name: '紧凑组合产品' }));
 
       const listbox = screen.getByRole('listbox');
-      const top = Number.parseFloat(listbox.style.top);
-      const maxHeight = Number.parseFloat(listbox.style.maxHeight);
+      const shell = listbox.parentElement as HTMLElement;
+      const top = Number.parseFloat(shell.style.top);
+      const maxHeight = Number.parseFloat(shell.style.maxHeight);
       expect(top).toBeGreaterThanOrEqual(4);
       expect(top + maxHeight).toBeLessThanOrEqual(80);
     } finally {
@@ -441,7 +447,8 @@ describe('design-system foundation', () => {
 
       fireEvent.focus(screen.getByRole('combobox', { name: '事件组合产品' }));
       const listbox = screen.getByRole('listbox');
-      expect(listbox.style.top).toBe('68px');
+      const shell = listbox.parentElement as HTMLElement;
+      expect(shell.style.top).toBe('68px');
 
       rectSpy.mockReturnValue({
         bottom: 96,
@@ -455,7 +462,7 @@ describe('design-system foundation', () => {
         toJSON: () => undefined
       });
       fireEvent.scroll(window);
-      expect(listbox.style.top).toBe('100px');
+      expect(shell.style.top).toBe('100px');
 
       rectSpy.mockReturnValue({
         bottom: 128,
@@ -469,7 +476,7 @@ describe('design-system foundation', () => {
         toJSON: () => undefined
       });
       fireEvent.resize(window);
-      expect(listbox.style.top).toBe('132px');
+      expect(shell.style.top).toBe('132px');
 
       fireEvent.mouseDown(document.body);
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();

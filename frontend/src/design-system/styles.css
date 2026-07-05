@@ -1469,22 +1469,29 @@ button:disabled {
   position: fixed;
   z-index: var(--z-tooltip);
   max-height: 240px;
-  margin: 0;
-  padding: var(--space-1);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  display: flex;
+  overflow: hidden;
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-md);
   background: var(--color-surface-overlay);
-  background-color: var(--color-surface-overlay);
-  background-clip: border-box;
-  box-shadow: 0 0 0 var(--space-1) var(--color-surface-overlay), var(--shadow-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.ds-combobox__scroll {
+  width: 100%;
+  max-height: inherit;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: none;
+  background: transparent;
   list-style: none;
   scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) var(--color-surface-overlay);
   scrollbar-width: thin;
 }
 
-.ds-combobox__list::-webkit-scrollbar-track {
+.ds-combobox__scroll::-webkit-scrollbar-track {
   background-color: var(--color-surface-overlay);
 }
 

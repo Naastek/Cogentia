@@ -29,7 +29,7 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
   const generatedId = useId();
   const listId = `${generatedId}-options`;
   const containerRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [showAll, setShowAll] = useState(true);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -168,24 +168,26 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
 
   const optionList =
     open && visibleOptions.length > 0 ? (
-      <ul ref={listRef} className="ds-combobox__list" id={listId} role="listbox" style={listStyle}>
-        {visibleOptions.map((option, index) => (
-          <li
-            aria-selected={index === activeIndex || option.value === value}
-            className="ds-combobox__option"
-            id={`${listId}-${index}`}
-            key={option.value}
-            onMouseDown={(event) => {
-              event.preventDefault();
-              selectOption(option.value);
-            }}
-            onMouseEnter={() => setActiveIndex(index)}
-            role="option"
-          >
-            {option.label}
-          </li>
-        ))}
-      </ul>
+      <div ref={listRef} className="ds-combobox__list" style={listStyle}>
+        <ul className="ds-combobox__scroll" id={listId} role="listbox">
+          {visibleOptions.map((option, index) => (
+            <li
+              aria-selected={index === activeIndex || option.value === value}
+              className="ds-combobox__option"
+              id={`${listId}-${index}`}
+              key={option.value}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                selectOption(option.value);
+              }}
+              onMouseEnter={() => setActiveIndex(index)}
+              role="option"
+            >
+              {option.label}
+            </li>
+          ))}
+        </ul>
+      </div>
     ) : null;
 
   return (
