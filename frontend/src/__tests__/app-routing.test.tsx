@@ -4729,7 +4729,10 @@ describe('app routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: '生成预览' }));
     fireEvent.click(await screen.findByRole('button', { name: '确认入账' }));
 
-    await waitFor(() => expect(screen.getByText('已暂存导入行：2')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('导入批次已确认入账：2 行进入销售订单。'));
+    fireEvent.click(screen.getByRole('link', { name: '工作台' }));
+    await waitFor(() => expect(screen.getByText('DY-STD')).toBeInTheDocument());
+    expect(screen.getByText('DY-TRIAL')).toBeInTheDocument();
     expect(requests.some((request) => request.url.endsWith('/sales-import/confirm'))).toBe(true);
     expect(requests.some((request) => request.url.endsWith('/products'))).toBe(false);
   });

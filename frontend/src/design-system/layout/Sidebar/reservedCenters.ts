@@ -117,7 +117,7 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'integration',
     label: zhCN.nav.dataIntegration,
-    description: '管理 API 密钥、导入模板和导出记录',
+    description: '管理 API 密钥、数据导入设置和导出记录',
     developmentStage: '3.0',
     developmentOrder: 10,
     pages: [
@@ -129,7 +129,7 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'system',
     label: zhCN.nav.systemAdmin,
-    description: '管理个人账号、用户、角色、权限、日志、规则和备份',
+    description: '管理个人账号、用户、角色、权限、日志和备份',
     developmentStage: '1.0',
     developmentOrder: 11,
     pages: [
@@ -138,9 +138,7 @@ export const reservedCenters: NavCenter[] = [
       { id: 'system-roles', label: zhCN.nav.roles, href: '/system/roles', permission: 'system.view' },
       { id: 'permissions', label: zhCN.nav.permissionMatrix, href: '/system/permissions', permission: 'system.view' },
       { id: 'system-audit-logs', label: zhCN.nav.auditLogs, href: '/system/audit-logs', permission: 'system.view' },
-      { id: 'system-business-rules', label: zhCN.nav.businessRules, href: '/system/business-rules', permission: 'system.view' },
-      { id: 'system-backups', label: zhCN.nav.backups, href: '/system/backups', permission: 'system.view' },
-      { id: 'design-system', label: zhCN.nav.designSystemPreview, href: '/dev/design-system', permission: 'system.view' }
+      { id: 'system-backups', label: zhCN.nav.backups, href: '/system/backups', permission: 'system.view' }
     ]
   }
 ];

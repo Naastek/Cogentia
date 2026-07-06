@@ -47,6 +47,10 @@ describe('Cogentia module registry', () => {
     expect(cogentiaModules.find((module) => module.center.id === 'goods')?.pages).toHaveLength(1);
     expect(routeDefinitions.find((route) => route.id === 'sales-unit-external-codes')).toBeUndefined();
     expect(matchRoute('/sales-units/external-codes')).toBeNull();
+    expect(routeDefinitions.find((route) => route.id === 'system-business-rules')).toBeUndefined();
+    expect(routeDefinitions.find((route) => route.id === 'design-system')).toBeUndefined();
+    expect(matchRoute('/system/business-rules')).toBeNull();
+    expect(matchRoute('/dev/design-system')).toBeNull();
     expect(routeDefinitions.find((route) => route.id === 'integration-api-keys')).toEqual(
       expect.objectContaining({ path: '/integration/api-keys', centerId: 'integration', permission: 'api.view', type: 'settings' })
     );
@@ -116,6 +120,17 @@ describe('AppShell layout contract', () => {
     expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/dashboard');
     expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '负责人规则' })).not.toBeInTheDocument();
+  });
+
+  it('does not expose retired system administration utility pages', () => {
+    render(
+      <AppShell activeCenter="system" activePage="system-roles" navModel={appNavCenters}>
+        <div>content</div>
+      </AppShell>
+    );
+
+    expect(screen.queryByRole('link', { name: '业务规则' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '设计系统预览' })).not.toBeInTheDocument();
   });
 
   it('does not render the retired month-close topbar status when live status data is provided', () => {

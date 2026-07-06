@@ -1,10 +1,11 @@
 import { type ChangeEvent, type Dispatch, type FormEvent, type SetStateAction, useEffect, useMemo, useState } from 'react';
 import { readSheet } from 'read-excel-file/browser';
-import { CalendarClock, CheckCircle2, ClipboardPlus, FileUp, Warehouse } from 'lucide-react';
+import { CheckCircle2, ClipboardPlus, FileUp, Settings2 } from 'lucide-react';
 import { AppShell, DataTable, EmptyState, NoPermissionState, PageHeader, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
 import { getRuntimePermissions, usePermission } from '@lib/permission';
 import { apiPost } from '../../api/client';
+import { withAppBasePath } from '../../app/basePath';
 import { appNavCenters } from '../../app/routes';
 import './SalesImportPage.css';
 
@@ -41,13 +42,6 @@ interface PreviewTableRow extends Record<string, unknown> {
   status: string;
 }
 
-interface FieldMappingTableRow extends Record<string, unknown> {
-  id: string;
-  sourceField: string;
-  targetField: string;
-  required: string;
-}
-
 interface ValidationTableRow extends Record<string, unknown> {
   id: string;
   rowNo: number;
@@ -71,11 +65,10 @@ type ManualOrderForm = {
 
 const platformOptions = [
   {
-    label: '抖音店铺',
+    label: '抖音',
     value: 'douyin_shop',
     apiPlatform: '抖音',
     codeField: 'platform_sku',
-    cadence: '每日/每周上传订单明细',
     sampleCsv: 'order_no,platform_sku,amount,quantity,ownerUser\nDY-001,SKU-CP-BOX,58,1,U-EC-01 / 陈君权'
   },
   {
@@ -83,7 +76,6 @@ const platformOptions = [
     value: 'xiaohongshu',
     apiPlatform: '小红书',
     codeField: 'item_code',
-    cadence: '按结算周期上传店铺销售表',
     sampleCsv: 'order_no,item_code,amount,quantity,owner_user\nXHS-018,SKU-HMR-BOX,129,1,U-SALE-02 / 周舟'
   },
   {
@@ -91,15 +83,13 @@ const platformOptions = [
     value: 'tmall',
     apiPlatform: '天猫',
     codeField: 'outer_id',
-    cadence: '按平台账期上传交易明细',
     sampleCsv: 'order_no,outer_id,amount,quantity,负责人\nTM-6101,SKU-HSJ-JAR,39.9,1,U-SALE-03 / 林澈'
   },
   {
-    label: '京东店铺',
+    label: '京东',
     value: 'jd',
     apiPlatform: '京东',
     codeField: 'sku_id',
-    cadence: '按月上传店铺订单与退款表',
     sampleCsv: 'order_no,sku_id,amount,quantity,ownerUser\nJD-9001,SKU-CP-BOX,58,1,U-EC-01 / 陈君权'
   }
 ];
@@ -123,17 +113,11 @@ const defaultManualForm: ManualOrderForm = {
 const previewColumns: Array<Column<PreviewTableRow>> = [
   { key: 'rowNo', sortable: true, title: '行号', type: 'quantity', width: 88 },
   { key: 'orderNo', sortable: true, title: '订单号' },
-  { key: 'salesUnitCode', sortable: true, title: '平台 SKU / 销售单元' },
+  { key: 'salesUnitCode', sortable: true, title: '商品/销售单元编码' },
   { key: 'ownerUser', sortable: true, title: '自动解析负责人', render: (row) => String(row.ownerUser || '未识别') },
   { key: 'amount', sortable: true, title: '销售金额', type: 'money' },
   { key: 'quantity', sortable: true, title: '数量', type: 'quantity' },
   { key: 'status', sortable: true, title: '状态', type: 'status', width: 112 }
-];
-
-const fieldMappingColumns: Array<Column<FieldMappingTableRow>> = [
-  { key: 'sourceField', sortable: true, title: '来源字段' },
-  { key: 'targetField', sortable: true, title: '系统字段' },
-  { key: 'required', sortable: true, title: '必填' }
 ];
 
 const validationColumns: Array<Column<ValidationTableRow>> = [
@@ -200,7 +184,7 @@ function parseCsvRows(rawCsv: string) {
   return rows;
 }
 
-function preparePreviewCsv(rawCsv: string, codeField: string, platformLabel: string) {
+function preparePreviewCsv(rawCsv: string, codeField: string, platformLabel: string, shopName: string) {
   const parsedRows = parseCsvRows(rawCsv).map((row) => row.map((cell) => cell.trim()));
   if (parsedRows.length === 0) {
     return rawCsv.trim();
@@ -219,6 +203,12 @@ function preparePreviewCsv(rawCsv: string, codeField: string, platformLabel: str
   if (!headers.includes('platform')) {
     normalizedHeaders.push('platform');
     rows.forEach((row) => row.push(platformLabel));
+  }
+
+  const normalizedShopName = shopName.trim();
+  if (normalizedShopName && !headers.includes('shop')) {
+    normalizedHeaders.push('shop');
+    rows.forEach((row) => row.push(normalizedShopName));
   }
 
   return [normalizedHeaders, ...rows].map((row) => row.map(csvCell).join(',')).join('\n');
@@ -264,15 +254,6 @@ function normalizePreviewRows(preview: SalesImportPreview | null, codeField: str
       status: errorRows.has(rowNo) ? '数据冲突' : '待确认'
     };
   });
-}
-
-function normalizeFieldMappingRows(preview: SalesImportPreview | null): FieldMappingTableRow[] {
-  return (preview?.fieldMapping ?? []).map((row, index) => ({
-    id: `field-${index}`,
-    sourceField: firstText(row, ['sourceField', 'source_field', 'source', '来源字段']) || '未识别',
-    targetField: firstText(row, ['targetField', 'target_field', 'target', '系统字段']) || '未识别',
-    required: row.required ? '是' : '否'
-  }));
 }
 
 function normalizeValidationRows(preview: SalesImportPreview | null): ValidationTableRow[] {
@@ -371,6 +352,7 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
   const canImport = usePermission('sales.import');
   const [platform, setPlatform] = useState(platformOptions[0]?.value ?? 'douyin_shop');
   const selectedPlatform = platformOptions.find((option) => option.value === platform) ?? platformOptions[0];
+  const [shopName, setShopName] = useState('');
   const [settlementMonth, setSettlementMonth] = useState('');
   const [csv, setCsv] = useState(selectedPlatform?.sampleCsv ?? '');
   const [preview, setPreview] = useState<SalesImportPreview | null>(null);
@@ -378,14 +360,13 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
   const [manualForm, setManualForm] = useState<ManualOrderForm>(defaultManualForm);
   const [manualMessage, setManualMessage] = useState<string | null>(null);
   const importedRowsControlled = Boolean(onImportedRowsChange);
-  const [localImportedRows, setLocalImportedRows] = useState<SalesImportRow[]>(() => controlledImportedRows ?? []);
-  const importedRows = importedRowsControlled ? controlledImportedRows ?? [] : localImportedRows;
+  const [, setLocalImportedRows] = useState<SalesImportRow[]>(() => controlledImportedRows ?? []);
   const setImportedRows = onImportedRowsChange ?? setLocalImportedRows;
   const previewRows = useMemo(() => normalizePreviewRows(preview, selectedPlatform?.codeField ?? 'platform_sku'), [preview, selectedPlatform]);
-  const fieldMappingRows = useMemo(() => normalizeFieldMappingRows(preview), [preview]);
   const validationRows = useMemo(() => normalizeValidationRows(preview), [preview]);
   const hasValidationErrors = validationRows.length > 0;
   const permissions = getRuntimePermissions();
+  const canViewImportSettings = permissions.includes('api.view');
 
   useEffect(() => {
     if (!importedRowsControlled && controlledImportedRows) {
@@ -424,16 +405,16 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
       return;
     }
     const body: Record<string, unknown> = {
-      csv: preparePreviewCsv(trimmedCsv, selectedPlatform?.codeField ?? 'sales_unit_code', selectedPlatform?.apiPlatform ?? selectedPlatform?.label ?? platform)
+      csv: preparePreviewCsv(trimmedCsv, selectedPlatform?.codeField ?? 'sales_unit_code', selectedPlatform?.apiPlatform ?? selectedPlatform?.label ?? platform, shopName)
     };
     if (settlementMonth) {
       body.settlementMonth = settlementMonth;
     }
-    setUploadMessage(`正在解析${selectedPlatform?.label ?? '平台'}销售数据...`);
+    setUploadMessage(`正在解析${selectedPlatform?.label ?? '数据来源'}销售数据...`);
     try {
       const response = await apiPost<SalesImportPreview>('/sales-import/preview', body);
       setPreview(response.data);
-      setUploadMessage(`已生成预览：${response.data.rows.length} 行，批次号仅用于确认核对。`);
+      setUploadMessage(`已生成预览：${response.data.rows.length} 行。`);
     } catch (error) {
       setUploadMessage(error instanceof Error ? error.message : '导入预览失败，请检查权限或文件格式。');
     }
@@ -478,7 +459,7 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
       ['orderNo', '订单号'],
       ['platform', '平台'],
       ['shop', '店铺'],
-      ['salesUnitCode', '销售 SKU'],
+      ['salesUnitCode', '销售单元编码'],
       ['ownerUser', '负责人'],
       ['amount', '销售金额'],
       ['quantity', '销售数量'],
@@ -523,54 +504,34 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
   const content = canImport ? (
     <div className="sales-import-page">
       <PageHeader
-        description="按店铺定期上传销售订单，支持 Excel/CSV、粘贴数据和手工单补录。"
-        meta={
-          <div className="sales-import-page__header-meta">
-            <StatusBadge label="sales.import" status="启用" size="sm" />
-            <span>已暂存导入行：{importedRows.length}</span>
-          </div>
-        }
+        description="上传不同月份、不同店铺的销售数据，支持 Excel/CSV、粘贴数据和手工单补录。"
         title={route?.title ?? '销售导入'}
       />
 
       <Section
-        action={<StatusBadge label="定期上传" status="待确认" />}
-        description="每个店铺使用固定入口上传销售表，先选店铺和账期，再上传 Excel/CSV 或粘贴 CSV 生成预览。批次号只在预览后作为辅助核对信息。"
-        title="店铺定期上传入口"
+        action={
+          canViewImportSettings ? (
+            <a className="ds-button" href={withAppBasePath('/integration/import-templates')}>
+              <Settings2 aria-hidden size={16} />
+              <span>数据导入设置</span>
+            </a>
+          ) : undefined
+        }
+        description="选择数据来源、店铺和账期后上传 Excel/CSV 或粘贴 CSV，生成预览后再确认入账。"
+        title="数据上传"
       >
-        <div className="sales-import-page__entry-grid" aria-label="店铺定期上传入口">
-          {platformOptions.map((option) => (
-            <button
-              aria-pressed={option.value === platform}
-              className="sales-import-page__entry-card"
-              data-active={option.value === platform}
-              key={option.value}
-              onClick={() => changePlatform(option.value)}
-              type="button"
-            >
-              <CalendarClock aria-hidden size={18} />
-              <span className="sales-import-page__eyebrow">定期上传入口</span>
-              <strong>{option.label}</strong>
-              <span>{option.cadence}</span>
-              <span>识别字段：{option.codeField}</span>
-            </button>
-          ))}
-        </div>
         <div className="sales-import-page__upload-grid">
           <div className="sales-import-page__upload-main">
             <div className="sales-import-page__form-grid sales-import-page__form-grid--three">
-              <Field label="定期上传店铺">
-                <Select ariaLabel="定期上传店铺" onValueChange={changePlatform} options={platformOptions} value={platform} />
+              <Field label="数据来源">
+                <Select ariaLabel="数据来源" onValueChange={changePlatform} options={platformOptions} value={platform} />
+              </Field>
+              <Field label="店铺名称">
+                <input className="ds-input" onChange={(event) => setShopName(event.target.value)} value={shopName} />
               </Field>
               <Field label="结算月份">
                 <input className="ds-input" onChange={(event) => setSettlementMonth(event.target.value)} type="month" value={settlementMonth} />
               </Field>
-              <div className="sales-import-page__template-card">
-                <span className="sales-import-page__eyebrow">店铺上传路径</span>
-                <strong>{selectedPlatform?.label}</strong>
-                <span>{selectedPlatform?.cadence}</span>
-                <span>SKU 字段：{selectedPlatform?.codeField}</span>
-              </div>
             </div>
             <Field label="销售 CSV / 粘贴数据">
               <textarea className="ds-input sales-import-page__textarea" onChange={(event) => setCsv(event.target.value)} value={csv} />
@@ -615,16 +576,6 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
               rows={previewRows}
               toolbar={{ densityToggle: true }}
             />
-            {fieldMappingRows.length > 0 ? (
-              <DataTable
-                columns={fieldMappingColumns}
-                density="compact"
-                emptyState={{ title: '暂无字段映射' }}
-                rowKey="id"
-                rows={fieldMappingRows}
-                toolbar={{ densityToggle: true }}
-              />
-            ) : null}
             {validationRows.length > 0 ? (
               <DataTable
                 columns={validationColumns}
@@ -637,7 +588,7 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
             ) : null}
           </div>
         ) : (
-          <EmptyState description="平台、账期和 CSV 准备好后生成预览，确认前不会写入销售订单。" title="等待生成导入预览" />
+          <EmptyState description="数据来源、账期和 CSV 准备好后生成预览，确认前不会写入销售订单。" title="等待生成导入预览" />
         )}
       </Section>
 
@@ -657,7 +608,7 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
             <Field label="店铺">
               <input className="ds-input" onChange={(event) => updateManualField('shop', event.target.value)} value={manualForm.shop} />
             </Field>
-            <Field label="销售 SKU">
+            <Field label="销售单元编码">
               <input className="ds-input" onChange={(event) => updateManualField('salesUnitCode', event.target.value)} value={manualForm.salesUnitCode} />
             </Field>
             <Field label="负责人">
@@ -696,27 +647,6 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
         </form>
       </Section>
 
-      <Section
-        action={
-          <div className="sales-import-page__status-group">
-            <StatusBadge label="规划中" status="待确认" />
-            <StatusBadge label="进行中" status="测试中" />
-          </div>
-        }
-        description="后续会把平台订单与仓库出库单做自动匹配；当前页面不调用任何出库匹配接口。"
-        title="仓库出库匹配"
-      >
-        <div className="sales-import-page__planned">
-          <Warehouse aria-hidden size={28} />
-          <div>
-            <strong>敬请期待</strong>
-            <p>将支持按平台订单号、SKU、仓库出库单和时间窗口进行匹配复核。</p>
-          </div>
-          <button className="ds-button" disabled type="button">
-            出库匹配暂不可用
-          </button>
-        </div>
-      </Section>
     </div>
   ) : (
     <div className="sales-import-page sales-import-page--empty">

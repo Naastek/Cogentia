@@ -1,0 +1,75 @@
+import { AppShell, DataTable, PageHeader, StatusBadge } from '@ds';
+import type { Column } from '@ds/components';
+import { getRuntimePermissions } from '@lib/permission';
+import { appNavCenters, type RouteDefinition } from '../../app/routes';
+import './SalesImportPage.css';
+
+type SettingRow = Record<string, string>;
+
+const fieldRuleRows: SettingRow[] = [
+  { id: 'order-no', field: '订单号', aliases: 'order_no', required: '是', status: '启用' },
+  { id: 'sales-unit', field: '商品/销售单元编码', aliases: 'platform_sku / item_code / outer_id / sku_id', required: '否', status: '启用' },
+  { id: 'amount', field: '销售金额', aliases: 'amount / salesAmount / 销售金额', required: '是', status: '启用' },
+  { id: 'quantity', field: '数量', aliases: 'quantity / qty / 数量', required: '否', status: '启用' },
+  { id: 'shop', field: '店铺名称', aliases: 'shop', required: '否', status: '启用' },
+  { id: 'settlement-month', field: '结算月份', aliases: 'settlement_month / settlementMonth', required: '是', status: '启用' }
+];
+
+const sourceRows: SettingRow[] = [
+  { id: 'douyin', source: '抖音', codeAlias: 'platform_sku', status: '启用' },
+  { id: 'xiaohongshu', source: '小红书', codeAlias: 'item_code', status: '启用' },
+  { id: 'tmall', source: '天猫', codeAlias: 'outer_id', status: '启用' },
+  { id: 'jd', source: '京东', codeAlias: 'sku_id', status: '启用' }
+];
+
+const fieldRuleColumns: Array<Column<SettingRow>> = [
+  { key: 'field', title: '系统字段', sortable: true },
+  { key: 'aliases', title: '识别字段', sortable: true },
+  { key: 'required', title: '必填', sortable: true, width: 96 },
+  { key: 'status', title: '状态', type: 'status', sortable: true, width: 112 }
+];
+
+const sourceColumns: Array<Column<SettingRow>> = [
+  { key: 'source', title: '数据来源', sortable: true },
+  { key: 'codeAlias', title: '商品/销售单元编码字段', sortable: true },
+  { key: 'status', title: '状态', type: 'status', sortable: true, width: 112 }
+];
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="sales-import-page__panel">
+      <div className="sales-import-page__section-header">
+        <div>
+          <h2>{title}</h2>
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function rowStatus(row: SettingRow) {
+  return row.status === '启用' ? 'active' : 'disabled';
+}
+
+export function DataImportSettingsPage({ route }: { route: RouteDefinition }) {
+  return (
+    <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters} permissions={getRuntimePermissions()}>
+      <div className="sales-import-page">
+        <PageHeader
+          description="维护销售数据导入使用的数据来源和字段识别规则。"
+          meta={<StatusBadge label="设置" status="启用" size="sm" />}
+          title={route.title}
+        />
+
+        <Section title="数据来源">
+          <DataTable columns={sourceColumns} density="compact" rowKey="id" rowStatus={rowStatus} rows={sourceRows} toolbar={{ densityToggle: true }} />
+        </Section>
+
+        <Section title="字段识别规则">
+          <DataTable columns={fieldRuleColumns} density="compact" rowKey="id" rowStatus={rowStatus} rows={fieldRuleRows} toolbar={{ densityToggle: true }} />
+        </Section>
+      </div>
+    </AppShell>
+  );
+}

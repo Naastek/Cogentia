@@ -1903,6 +1903,7 @@ button:disabled {
 
 .ds-sidebar__collapse svg,
 .ds-nav__icon,
+.ds-nav__expand svg,
 .ds-sidebar__logout svg {
   width: var(--space-4);
   height: var(--space-4);
@@ -2062,6 +2063,14 @@ button:disabled {
   --nav-accent-bg: #f8fafc;
 }
 
+.ds-nav__module {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
 .ds-nav__item {
   display: grid;
   grid-template-columns: var(--space-6) 1fr auto;
@@ -2079,11 +2088,39 @@ button:disabled {
   text-decoration: none;
 }
 
+.ds-nav__module > .ds-nav__item {
+  min-width: 0;
+}
+
+.ds-nav__expand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  padding: 0;
+}
+
+.ds-nav__expand:hover,
+.ds-nav__expand:focus-visible {
+  background: color-mix(in srgb, var(--nav-accent-bg) 72%, var(--color-surface-card));
+  color: var(--color-brand-primary);
+}
+
 .ds-app-shell--collapsed .ds-nav__item,
 .ds-sidebar[data-collapsed='true'] .ds-nav__item {
   grid-template-columns: 1fr;
   justify-items: center;
   padding: var(--space-3) var(--space-2);
+}
+
+.ds-app-shell--collapsed .ds-nav__module,
+.ds-sidebar[data-collapsed='true'] .ds-nav__module {
+  grid-template-columns: 1fr;
 }
 
 .ds-nav__icon {

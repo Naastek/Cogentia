@@ -2,7 +2,6 @@ import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { AuthenticatedShell } from './app/AuthenticatedShell';
 import { stripAppBasePath, toAppHistoryPath } from './app/basePath';
 import { appNavCenters, isLegacyRedirect, matchRoute, type RouteDefinition } from './app/routes';
-import { DesignSystemPreview } from './design-system/preview';
 import { AppShell, DetailDrawer, EmptyState, LoadingSkeleton, NoPermissionState, PageHeader } from './design-system';
 import {
   changePassword as changePasswordRequest,
@@ -33,6 +32,7 @@ import {
 import { ProductDetailPage, ProductListPage } from './features/product/ProductDetailPage';
 import { ProfitDashboardPage } from './features/profit/ProfitDashboardPage';
 import { ChannelQuotePage } from './features/sales-ops/ChannelQuotePage';
+import { DataImportSettingsPage } from './features/sales-ops/DataImportSettingsPage';
 import { SalesDashboardPage } from './features/sales-ops/SalesDashboardPage';
 import { SalesImportPage } from './features/sales-ops/SalesImportPage';
 import { SalesOwnerRulesPage } from './features/sales-ops/SalesOwnerRulesPage';
@@ -546,10 +546,6 @@ export function App() {
     return renderAuthenticatedPage(<CoreDashboardPage importedRows={importedSalesRows} route={route} />);
   }
 
-  if (path === '/dev/design-system') {
-    return renderAuthenticatedPage(<DesignSystemPreview />);
-  }
-
   if (route?.id === 'products') {
     return renderAuthenticatedPage(<ProductListPage />);
   }
@@ -620,6 +616,10 @@ export function App() {
 
   if (route?.id === 'integration-api-keys') {
     return renderAuthenticatedPage(<ApiKeysPage route={route} />);
+  }
+
+  if (route?.id === 'integration-import-templates') {
+    return renderAuthenticatedPage(<DataImportSettingsPage route={route} />);
   }
 
   if (route) {

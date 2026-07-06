@@ -138,9 +138,7 @@ export const cogentiaModules: CogentiaModule[] = [
       { id: 'system-roles', path: '/system/roles', title: zhCN.nav.roles, centerId: 'system', pageId: 'system-roles', type: 'settings', permission: 'system.view' },
       { id: 'system-permissions', path: '/system/permissions', title: zhCN.nav.permissionMatrix, centerId: 'system', pageId: 'permissions', type: 'settings', permission: 'system.view' },
       { id: 'system-audit-logs', path: '/system/audit-logs', title: zhCN.nav.auditLogs, centerId: 'system', pageId: 'system-audit-logs', type: 'list', permission: 'system.view' },
-      { id: 'system-business-rules', path: '/system/business-rules', title: zhCN.nav.businessRules, centerId: 'system', pageId: 'system-business-rules', type: 'settings', permission: 'system.view' },
-      { id: 'system-backups', path: '/system/backups', title: zhCN.nav.backups, centerId: 'system', pageId: 'system-backups', type: 'settings', permission: 'system.view' },
-      { id: 'design-system', path: '/dev/design-system', title: zhCN.nav.designSystemPreview, centerId: 'system', pageId: 'design-system', type: 'settings', permission: 'system.view' }
+      { id: 'system-backups', path: '/system/backups', title: zhCN.nav.backups, centerId: 'system', pageId: 'system-backups', type: 'settings', permission: 'system.view' }
     ],
     legacyRedirects: [
       { from: '/account/users', to: '/system/users', replace: true },

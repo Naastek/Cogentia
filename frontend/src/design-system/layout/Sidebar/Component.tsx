@@ -1,6 +1,8 @@
 import {
   BarChart3,
   Boxes,
+  ChevronDown,
+  ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   CircleDollarSign,
@@ -117,7 +119,19 @@ export function Sidebar({
   const sidebarStyle = width ? ({ '--sidebar-width': `${width}px` } as CSSProperties) : undefined;
   const [navScrolling, setNavScrolling] = useState(false);
   const [activeTooltip, setActiveTooltip] = useState<{ id: string; style: CSSProperties; text: string } | null>(null);
+  const shouldExpandForActivePage = useCallback(
+    (center: NavCenter) => {
+      const pages = center.pages?.filter((page) => canSee(page, permissions)) ?? [];
+      return center.id === activeCenter && Boolean(activePage) && pages.length > 1 && pages[0]?.id !== activePage && pages.some((page) => page.id === activePage);
+    },
+    [activeCenter, activePage, permissions]
+  );
+  const [expandedCenterIds, setExpandedCenterIds] = useState<Set<string>>(
+    () => new Set(orderedVisible.filter(shouldExpandForActivePage).map((center) => center.id))
+  );
   const navScrollTimerRef = useRef<number | null>(null);
+  const suppressedAutoExpandRef = useRef<string | null>(null);
+  const autoExpandKey = useCallback((center: NavCenter) => `${center.id}:${activePage ?? ''}`, [activePage]);
 
   useEffect(() => {
     return () => {
@@ -126,6 +140,25 @@ export function Sidebar({
       }
     };
   }, []);
+
+  useEffect(() => {
+    const activeNestedCenter = orderedVisible.find(shouldExpandForActivePage);
+    if (!activeNestedCenter) {
+      return;
+    }
+    if (suppressedAutoExpandRef.current === autoExpandKey(activeNestedCenter)) {
+      return;
+    }
+
+    setExpandedCenterIds((current) => {
+      if (current.has(activeNestedCenter.id)) {
+        return current;
+      }
+      const next = new Set(current);
+      next.add(activeNestedCenter.id);
+      return next;
+    });
+  }, [autoExpandKey, orderedVisible, shouldExpandForActivePage]);
 
   const handleNavScroll = useCallback(() => {
     setNavScrolling(true);
@@ -213,6 +246,25 @@ export function Sidebar({
     onNavigate(href);
   }
 
+  function toggleCenterPages(centerId: string) {
+    setExpandedCenterIds((current) => {
+      const next = new Set(current);
+      if (next.has(centerId)) {
+        next.delete(centerId);
+        const center = orderedVisible.find((item) => item.id === centerId);
+        if (center && shouldExpandForActivePage(center)) {
+          suppressedAutoExpandRef.current = autoExpandKey(center);
+        }
+      } else {
+        next.add(centerId);
+        if (suppressedAutoExpandRef.current?.startsWith(`${centerId}:`)) {
+          suppressedAutoExpandRef.current = null;
+        }
+      }
+      return next;
+    });
+  }
+
   function showCenterTooltip(target: HTMLElement, tooltipId: string, tooltipText?: string) {
     if (!tooltipText) {
       return;
@@ -235,11 +287,14 @@ export function Sidebar({
   function renderCenter(center: NavCenter) {
     const pages = center.pages?.filter((page) => canSee(page, permissions)) ?? [];
     const firstHref = pages[0]?.href;
-    const showPages = !collapsed && pages.length > 1;
+    const canTogglePages = !collapsed && pages.length > 1;
+    const pagesExpanded = canTogglePages && expandedCenterIds.has(center.id);
+    const showPages = canTogglePages && pagesExpanded;
     const activePageVisible = pages.some((page) => page.id === activePage);
     const centerCurrent = center.id === activeCenter && (!activePage || !showPages || !activePageVisible);
     const CenterIcon = centerIcons[center.id as keyof typeof centerIcons] ?? Boxes;
     const tooltipId = `nav-tooltip-${center.id}`;
+    const pagesId = `ds-nav-pages-${center.id}`;
     const tooltipText = center.description;
     const commonItemProps = {
       'aria-current': centerCurrent ? ('page' as const) : undefined,
@@ -255,33 +310,44 @@ export function Sidebar({
 
     return (
       <div className="ds-nav__group" data-center={center.id} key={center.id}>
-        {firstHref ? (
-          <a {...commonItemProps} href={firstHref} onClick={(event) => handleRouteClick(event, firstHref)}>
-            <CenterIcon aria-hidden className="ds-nav__icon" {...lightIconProps} />
-            {!collapsed ? (
-              <span className="ds-nav__copy">
-                <span className="ds-nav__label">{center.label}</span>
-              </span>
-            ) : null}
-            {!collapsed && center.alerts?.danger ? <span className="ds-chip">{center.alerts.danger}</span> : null}
-          </a>
-        ) : (
-          <button
-            {...commonItemProps}
-            onClick={() => onSelectCenter?.(center.id)}
-            type="button"
-          >
-            <CenterIcon aria-hidden className="ds-nav__icon" {...lightIconProps} />
-            {!collapsed ? (
-              <span className="ds-nav__copy">
-                <span className="ds-nav__label">{center.label}</span>
-              </span>
-            ) : null}
-            {!collapsed && center.alerts?.danger ? <span className="ds-chip">{center.alerts.danger}</span> : null}
-          </button>
-        )}
+        <div className="ds-nav__module">
+          {firstHref ? (
+            <a {...commonItemProps} href={firstHref} onClick={(event) => handleRouteClick(event, firstHref)}>
+              <CenterIcon aria-hidden className="ds-nav__icon" {...lightIconProps} />
+              {!collapsed ? (
+                <span className="ds-nav__copy">
+                  <span className="ds-nav__label">{center.label}</span>
+                </span>
+              ) : null}
+              {!collapsed && center.alerts?.danger ? <span className="ds-chip">{center.alerts.danger}</span> : null}
+            </a>
+          ) : (
+            <button {...commonItemProps} onClick={() => onSelectCenter?.(center.id)} type="button">
+              <CenterIcon aria-hidden className="ds-nav__icon" {...lightIconProps} />
+              {!collapsed ? (
+                <span className="ds-nav__copy">
+                  <span className="ds-nav__label">{center.label}</span>
+                </span>
+              ) : null}
+              {!collapsed && center.alerts?.danger ? <span className="ds-chip">{center.alerts.danger}</span> : null}
+            </button>
+          )}
+          {canTogglePages ? (
+            <button
+              aria-controls={pagesId}
+              aria-expanded={pagesExpanded}
+              aria-label={`${pagesExpanded ? '折叠' : '展开'}${center.label}页面`}
+              className="ds-nav__expand"
+              onClick={() => toggleCenterPages(center.id)}
+              title={`${pagesExpanded ? '折叠' : '展开'}${center.label}页面`}
+              type="button"
+            >
+              {pagesExpanded ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+            </button>
+          ) : null}
+        </div>
         {showPages ? (
-          <div className="ds-nav__pages">
+          <div className="ds-nav__pages" id={pagesId}>
             {pages.map((page) => (
               <a aria-current={page.id === activePage ? 'page' : undefined} className="ds-nav__page" href={page.href} key={page.id} onClick={(event) => handleRouteClick(event, page.href)}>
                 {page.label}

@@ -95,25 +95,43 @@ describe('SalesImportPage', () => {
     expect(screen.queryByRole('button', { name: '生成预览' })).not.toBeInTheDocument();
   });
 
-  it('prioritizes scheduled platform upload entry points and keeps batch metadata secondary', async () => {
+  it('keeps the upload page focused and sends the selected shop as import context', async () => {
     const calls = installSalesImportFetch();
 
     render(<SalesImportPage />);
 
-    expect(screen.getByRole('heading', { name: '店铺定期上传入口' })).toBeInTheDocument();
-    expect(screen.getAllByText('定期上传入口')).toHaveLength(4);
-    expect(screen.getByRole('button', { name: /小红书.*按结算周期上传店铺销售表/s })).toBeInTheDocument();
-    expect(screen.queryByLabelText('导入批次信息')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '数据上传' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '数据导入设置' })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '数据来源' })).toHaveValue('douyin_shop');
+    expect(screen.getByLabelText('店铺名称')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '店铺定期上传入口' })).not.toBeInTheDocument();
+    expect(screen.queryByText('定期上传入口')).not.toBeInTheDocument();
+    expect(screen.queryByText('定期上传')).not.toBeInTheDocument();
+    expect(screen.queryByText(/sales\.import/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/识别字段|SKU 字段|每日\/每周上传订单明细/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '仓库出库匹配' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /小红书.*按结算周期上传店铺销售表/s }));
-    expect(screen.getByRole('combobox', { name: '定期上传店铺' })).toHaveValue('xiaohongshu');
+    chooseSelectOption('数据来源', '小红书');
+    fireEvent.change(screen.getByLabelText('店铺名称'), { target: { value: '馥植旗舰店' } });
+    expect(screen.getByRole('combobox', { name: '数据来源' })).toHaveValue('xiaohongshu');
 
     fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
 
     expect(await screen.findByLabelText('预览批次辅助信息')).toHaveTextContent('BATCH-PERIODIC-001');
     expect(calls[0]?.body).toMatchObject({
-      csv: 'order_no,sales_unit_code,amount,quantity,owner_user,platform\nXHS-018,SKU-HMR-BOX,129,1,U-SALE-02 / 周舟,小红书'
+      csv: 'order_no,sales_unit_code,amount,quantity,owner_user,platform,shop\nXHS-018,SKU-HMR-BOX,129,1,U-SALE-02 / 周舟,小红书,馥植旗舰店'
     });
+    expect(screen.queryByRole('columnheader', { name: '来源字段' })).not.toBeInTheDocument();
+  });
+
+  it('shows the import settings shortcut only when the user can view integration settings', () => {
+    render(<SalesImportPage />);
+    expect(screen.queryByRole('link', { name: '数据导入设置' })).not.toBeInTheDocument();
+
+    setRuntimePermissions(['sales.import', 'api.view']);
+    render(<SalesImportPage />);
+
+    expect(screen.getByRole('link', { name: '数据导入设置' })).toHaveAttribute('href', '/integration/import-templates');
   });
 
   it('accepts store Excel uploads and sends the normalized sheet rows through preview', async () => {
@@ -125,7 +143,7 @@ describe('SalesImportPage', () => {
 
     render(<SalesImportPage />);
 
-    fireEvent.click(screen.getByRole('button', { name: /小红书.*按结算周期上传店铺销售表/s }));
+    chooseSelectOption('数据来源', '小红书');
     fireEvent.change(screen.getByLabelText('选择 Excel / CSV 文件'), {
       target: {
         files: [new File(['binary'], '小红书店铺销售表.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })]
@@ -146,7 +164,8 @@ describe('SalesImportPage', () => {
 
     render(<SalesImportPage />);
 
-    chooseSelectOption('定期上传店铺', '抖音店铺');
+    chooseSelectOption('数据来源', '抖音');
+    fireEvent.change(screen.getByLabelText('店铺名称'), { target: { value: '馥植广荟食品专卖店' } });
     fireEvent.change(screen.getByLabelText('结算月份'), { target: { value: '2026-06' } });
     fireEvent.change(screen.getByLabelText('销售 CSV / 粘贴数据'), {
       target: { value: 'order_no,platform_sku,amount,quantity\nDY-001,SKU-CP-BOX,58,1' }
@@ -164,11 +183,11 @@ describe('SalesImportPage', () => {
       method: 'POST',
       url: 'http://127.0.0.1:8787/api/sales-import/preview',
       body: {
-        csv: 'order_no,sales_unit_code,amount,quantity,platform\nDY-001,SKU-CP-BOX,58,1,抖音',
+        csv: 'order_no,sales_unit_code,amount,quantity,platform,shop\nDY-001,SKU-CP-BOX,58,1,抖音,馥植广荟食品专卖店',
         settlementMonth: '2026-06'
       }
     });
-    expect(await screen.findByRole('status')).toHaveTextContent('已生成预览：4 行，批次号仅用于确认核对。');
+    expect(await screen.findByRole('status')).toHaveTextContent('已生成预览：4 行。');
 
     fireEvent.click(screen.getByRole('button', { name: '确认入账' }));
 
@@ -186,7 +205,7 @@ describe('SalesImportPage', () => {
 
     render(<SalesImportPage />);
 
-    chooseSelectOption('定期上传店铺', '小红书');
+    chooseSelectOption('数据来源', '小红书');
     fireEvent.change(screen.getByLabelText('销售 CSV / 粘贴数据'), {
       target: { value: 'order_no,item_code,amount,quantity\nXHS-018,SKU-HMR-BOX,129,1' }
     });
@@ -207,7 +226,7 @@ describe('SalesImportPage', () => {
     fireEvent.change(screen.getByLabelText('手工单订单号'), { target: { value: 'SO-MANUAL-001' } });
     chooseSelectOption('手工单平台', '小红书');
     fireEvent.change(screen.getByLabelText('店铺'), { target: { value: '馥植旗舰店' } });
-    fireEvent.change(screen.getByLabelText('销售 SKU'), { target: { value: 'SKU-HMR-BOX' } });
+    fireEvent.change(screen.getByLabelText('销售单元编码'), { target: { value: 'SKU-HMR-BOX' } });
     fireEvent.change(screen.getByLabelText('负责人'), { target: { value: 'U-SALE-02 / 周舟' } });
     fireEvent.change(screen.getByLabelText('销售金额'), { target: { value: '128.5' } });
     fireEvent.change(screen.getByLabelText('销售数量'), { target: { value: '2' } });
@@ -248,12 +267,12 @@ describe('SalesImportPage', () => {
 
     render(<SalesImportPage importedRows={[{ id: 'SR-EXISTING', orderNo: 'SO-EXISTING', paidAmount: 99 }]} />);
 
-    expect(screen.getByText('已暂存导入行：1')).toBeInTheDocument();
+    expect(screen.queryByText('已暂存导入行：1')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
     await screen.findByText('U-EC-01 / 陈君权');
     fireEvent.click(screen.getByRole('button', { name: '确认入账' }));
 
-    await waitFor(() => expect(screen.getByText('已暂存导入行：5')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('导入批次已确认入账：4 行进入销售订单。'));
     expect(calls).toContainEqual({
       method: 'POST',
       url: 'http://127.0.0.1:8787/api/sales-import/confirm',
@@ -276,16 +295,16 @@ describe('SalesImportPage', () => {
     expect(calls.some((call) => call.url.endsWith('/sales-import/confirm'))).toBe(false);
   });
 
-  it('shows warehouse outbound matching as a planned placeholder without backend calls', () => {
+  it('does not show unrelated planned warehouse matching content on the import page', () => {
     const calls = installSalesImportFetch();
 
     render(<SalesImportPage />);
 
-    expect(screen.getByRole('heading', { name: '仓库出库匹配' })).toBeInTheDocument();
-    expect(screen.getAllByText('规划中').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('进行中')).toBeInTheDocument();
-    expect(screen.getByText('敬请期待')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '出库匹配暂不可用' })).toBeDisabled();
+    expect(screen.queryByRole('heading', { name: '仓库出库匹配' })).not.toBeInTheDocument();
+    expect(screen.queryByText('规划中')).not.toBeInTheDocument();
+    expect(screen.queryByText('进行中')).not.toBeInTheDocument();
+    expect(screen.queryByText('敬请期待')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '出库匹配暂不可用' })).not.toBeInTheDocument();
     expect(calls).toEqual([]);
   });
 });

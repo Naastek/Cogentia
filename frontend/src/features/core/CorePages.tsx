@@ -109,6 +109,11 @@ type UserActionMenuState = {
   left: number;
   top: number;
 };
+type RoleActionMenuState = {
+  roleId: string;
+  left: number;
+  top: number;
+};
 type ShopActionMenuState = {
   shopId: string;
   left: number;
@@ -4303,9 +4308,13 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   const [createRoleDrawerOpen, setCreateRoleDrawerOpen] = useState(false);
   const [roleDrawerMode, setRoleDrawerMode] = useState<'view' | 'edit' | 'permissions' | null>(null);
   const [roleDeleteTarget, setRoleDeleteTarget] = useState<CoreRow | null>(null);
+  const [roleActionMenu, setRoleActionMenu] = useState<RoleActionMenuState | null>(null);
+  const roleActionMenuRef = useRef<HTMLDivElement | null>(null);
+  const roleActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [newRoleForm, setNewRoleForm] = useState({ role: '运营主管', code: 'OPS', sensitiveProfit: 'false' });
   const [roleForm, setRoleForm] = useState({ role: '', code: '', sensitiveProfit: 'false', status: '启用' });
   const selectedRole = rolesState.find((row) => String(row.id) === selectedRoleId) ?? rolesState[0];
+  const roleActionMenuRow = roleActionMenu ? rolesState.find((row) => String(row.id) === roleActionMenu.roleId) : undefined;
   const selectedRoleName = String(selectedRole?.role ?? '');
   const selectedRoleUsers = usersState.filter((row) => row.role === selectedRoleName && row.status === '启用');
   const selectedRolePermissions = permissionsForRole(selectedRole);
@@ -4342,6 +4351,102 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       active = false;
     };
   }, []);
+
+  function roleMenuPositionFromEvent(event: ReactMouseEvent<HTMLElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 200;
+    const menuHeight = 240;
+    const viewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth;
+    const viewportHeight = typeof window === 'undefined' ? 768 : window.innerHeight;
+    const pointerX = event.clientX > 0 ? event.clientX : rect.right - 16;
+    const pointerY = event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
+
+    return {
+      left: Math.min(Math.max(pointerX, 12), Math.max(12, viewportWidth - menuWidth - 12)),
+      top: Math.min(Math.max(pointerY + 8, 12), Math.max(12, viewportHeight - menuHeight - 12))
+    };
+  }
+
+  function openRoleActionMenu(row: CoreRow, event: ReactMouseEvent<HTMLElement>) {
+    setSelectedRoleId(String(row.id));
+    roleActionMenuTriggerRef.current = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
+    setRoleActionMenu({ roleId: String(row.id), ...roleMenuPositionFromEvent(event) });
+  }
+
+  const closeRoleActionMenu = useCallback((options?: { restoreFocus?: boolean }) => {
+    setRoleActionMenu(null);
+    if (options?.restoreFocus) {
+      roleActionMenuTriggerRef.current?.focus();
+    }
+  }, []);
+
+  function runRoleMenuAction(action: () => void | Promise<void>) {
+    closeRoleActionMenu();
+    void action();
+  }
+
+  function handleRoleActionMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const menuItems = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+    const currentIndex = menuItems.indexOf(document.activeElement as HTMLButtonElement);
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeRoleActionMenu({ restoreFocus: true });
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      const fallbackIndex = event.key === 'ArrowUp' || event.key === 'End' ? menuItems.length - 1 : 0;
+      const nextIndex =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? menuItems.length - 1
+            : currentIndex >= 0
+              ? (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + menuItems.length) % menuItems.length
+              : fallbackIndex;
+      menuItems[nextIndex]?.focus();
+    }
+  }
+
+  useEffect(() => {
+    if (!roleActionMenu) {
+      return undefined;
+    }
+    const focusFrame = window.requestAnimationFrame(() => {
+      roleActionMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    });
+
+    function handlePointerDown(event: PointerEvent) {
+      if (event.target instanceof Node && roleActionMenuRef.current?.contains(event.target)) {
+        return;
+      }
+      closeRoleActionMenu();
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        closeRoleActionMenu();
+      }
+    }
+
+    function handleWindowMenuClose() {
+      closeRoleActionMenu();
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleWindowMenuClose);
+    window.addEventListener('scroll', handleWindowMenuClose, true);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleWindowMenuClose);
+      window.removeEventListener('scroll', handleWindowMenuClose, true);
+    };
+  }, [closeRoleActionMenu, roleActionMenu]);
 
   async function addRole() {
     if (!canManageRoles) {
@@ -4555,53 +4660,30 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
             {
               key: 'action',
               title: '操作',
+              width: 72,
               render: (row) => (
-                <div className="core-page__row-actions">
-                  <OperationButton
-                    ariaLabel="查看角色"
-                    kind="view"
+                <div className="core-page__row-actions core-page__row-actions--menu">
+                  <button
+                    aria-expanded={roleActionMenu?.roleId === String(row.id)}
+                    aria-haspopup="menu"
+                    aria-label={`打开 ${String(row.role)} 操作选单`}
+                    className="core-page__row-action-trigger"
                     onClick={(event) => {
                       event.stopPropagation();
-                      openViewRole(row);
+                      openRoleActionMenu(row, event);
                     }}
-                  />
-                  {canManageRoles ? (
-                    <>
-                      <button
-                        className="ds-button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          openRolePermissions(row);
-                        }}
-                        type="button"
-                      >
-                        权限配置
-                      </button>
-                      <OperationButton
-                        ariaLabel="编辑角色"
-                        kind="edit"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          openEditRole(row);
-                        }}
-                      />
-                      <OperationButton
-                        ariaLabel="删除角色"
-                        kind="delete"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setRoleDeleteTarget(row);
-                        }}
-                      />
-                    </>
-                  ) : null}
+                    title="操作"
+                    type="button"
+                  >
+                    <MoreHorizontal aria-hidden="true" size={16} />
+                  </button>
                 </div>
               )
             }
           ]}
           density="compact"
           emptyState={{ title: '暂无角色', description: '当前没有可管理的角色。' }}
-          onRowClick={openViewRole}
+          onRowClick={openRoleActionMenu}
           onSortChange={setRoleSort}
           rowKey="id"
           rowStatus={statusFor}
@@ -4610,6 +4692,40 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
           toolbar={{ densityToggle: true }}
         />
       </Section>
+      {roleActionMenu && roleActionMenuRow && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              aria-label={`${String(roleActionMenuRow.role)} 操作选单`}
+              className="core-page__row-action-menu"
+              onKeyDown={handleRoleActionMenuKeyDown}
+              ref={roleActionMenuRef}
+              role="menu"
+              style={{ left: roleActionMenu.left, top: roleActionMenu.top } as CSSProperties}
+            >
+              <button role="menuitem" type="button" onClick={() => runRoleMenuAction(() => openViewRole(roleActionMenuRow))}>
+                <Eye aria-hidden="true" size={15} />
+                查看角色
+              </button>
+              {canManageRoles ? (
+                <>
+                  <button role="menuitem" type="button" onClick={() => runRoleMenuAction(() => openRolePermissions(roleActionMenuRow))}>
+                    <ShieldCheck aria-hidden="true" size={15} />
+                    权限配置
+                  </button>
+                  <button role="menuitem" type="button" onClick={() => runRoleMenuAction(() => openEditRole(roleActionMenuRow))}>
+                    <PencilLine aria-hidden="true" size={15} />
+                    编辑角色
+                  </button>
+                  <button className="core-page__row-action-menu-danger" role="menuitem" type="button" onClick={() => runRoleMenuAction(() => setRoleDeleteTarget(roleActionMenuRow))}>
+                    <Trash2 aria-hidden="true" size={15} />
+                    删除角色
+                  </button>
+                </>
+              ) : null}
+            </div>,
+            document.body
+          )
+        : null}
       <DetailDrawer
         footerActions={[
           { key: 'cancel', label: '取消', onClick: () => setCreateRoleDrawerOpen(false) },
@@ -5043,7 +5159,7 @@ function ShopEditorContent({
                 <input className="ds-input" inputMode="numeric" value={form.skuMappings} onChange={(event) => onFormChange((current) => ({ ...current, skuMappings: event.target.value }))} />
               </label>
               <label className="core-page__write-field">
-                <span>导入模板</span>
+                <span>数据导入设置</span>
                 <input className="ds-input" value={form.importTemplate} onChange={(event) => onFormChange((current) => ({ ...current, importTemplate: event.target.value }))} />
               </label>
               <label className="core-page__write-field">
@@ -5558,7 +5674,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">平台</span>
             <strong>{String(selectedShop?.platform ?? '')}</strong>
-            <span className="ds-value ds-value--muted">影响销售导入模板。</span>
+            <span className="ds-value ds-value--muted">影响销售数据导入设置。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">店铺</span>
@@ -5582,7 +5698,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">平台</span>
             <strong>{String(selectedShop?.platform ?? '')}</strong>
-            <span className="ds-value ds-value--muted">销售导入模板和渠道报价按平台归属。</span>
+            <span className="ds-value ds-value--muted">销售数据导入设置和渠道报价按平台归属。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">SKU 映射</span>

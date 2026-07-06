@@ -84,6 +84,51 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: '仓库SKU编码' })).not.toBeInTheDocument();
   });
 
+  it('collapses multi-page centers behind a right-side disclosure control', () => {
+    render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员' }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: '工作台' })).toHaveAttribute('href', '/workbench');
+    expect(screen.queryByRole('link', { name: '公司总览' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '预警中心' })).not.toBeInTheDocument();
+
+    const expandWorkbench = screen.getByRole('button', { name: '展开工作台页面' });
+    expect(expandWorkbench).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(expandWorkbench);
+    expect(screen.getByRole('button', { name: '折叠工作台页面' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: '公司总览' })).toHaveAttribute('href', '/workbench');
+    expect(screen.getByRole('link', { name: '预警中心' })).toHaveAttribute('href', '/workbench/alerts');
+
+    fireEvent.click(screen.getByRole('button', { name: '折叠工作台页面' }));
+    expect(screen.queryByRole('link', { name: '公司总览' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '预警中心' })).not.toBeInTheDocument();
+  });
+
+  it('lets users manually collapse the active nested page group', () => {
+    render(
+      <Sidebar
+        activeCenter="sales"
+        activePage="sales-import"
+        centers={reservedCenters}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员' }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: '数据导入' })).toHaveAttribute('aria-current', 'page');
+
+    fireEvent.click(screen.getByRole('button', { name: '折叠销售运营中心页面' }));
+
+    expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '展开销售运营中心页面' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('does not show retired connector navigation to system viewers without api.view', () => {
     render(
       <Sidebar
@@ -108,6 +153,7 @@ describe('Sidebar', () => {
     );
 
     expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/dashboard');
+    fireEvent.click(screen.getByRole('button', { name: '展开销售运营中心页面' }));
     expect(screen.getByRole('link', { name: '销售看板' })).toHaveAttribute('href', '/sales/dashboard');
     expect(screen.getByRole('link', { name: '店铺管理' })).toHaveAttribute('href', '/sales/shops');
     expect(screen.getByRole('link', { name: '数据导入' })).toHaveAttribute('href', '/sales/import');
@@ -164,7 +210,7 @@ describe('Sidebar', () => {
 
     render(<Sidebar {...props} />);
 
-    const myAccountLink = screen.getByRole('link', { name: '我的账号' });
+    const myAccountLink = screen.getByRole('link', { name: '系统管理' });
     const myAccountEvent = new MouseEvent('click', { bubbles: true, cancelable: true });
     const myAccountAllowed = myAccountLink.dispatchEvent(myAccountEvent);
 
@@ -172,6 +218,7 @@ describe('Sidebar', () => {
     expect(myAccountEvent.defaultPrevented).toBe(true);
     expect(onNavigate).toHaveBeenCalledWith('/account/me');
 
+    fireEvent.click(screen.getByRole('button', { name: '展开系统管理页面' }));
     const userListLink = screen.getByRole('link', { name: '用户列表' });
     const userListEvent = new MouseEvent('click', { bubbles: true, cancelable: true });
     const userListAllowed = userListLink.dispatchEvent(userListEvent);

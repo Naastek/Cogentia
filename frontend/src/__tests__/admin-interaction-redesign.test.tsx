@@ -476,7 +476,7 @@ describe('admin interaction shell', () => {
     await waitFor(() => expect(requests.some((url) => url.endsWith('/permissions'))).toBe(true));
   });
 
-  it('shows full permission options on the role management page for role managers', async () => {
+  it('opens role row actions in a menu and keeps permissions available there', async () => {
     window.history.pushState({}, '', '/system/roles');
     setApiAuthToken('role-manager-token');
     globalThis.fetch = (async (input) => {
@@ -515,7 +515,35 @@ describe('admin interaction shell', () => {
 
     const roleRow = await screen.findByRole('row', { name: /运营主管.*OPS/ });
     expect(screen.getByRole('button', { name: '新增角色' })).toBeInTheDocument();
-    fireEvent.click(within(roleRow).getByRole('button', { name: '权限配置' }));
+    const actionTrigger = within(roleRow).getByRole('button', { name: '打开 运营主管 操作选单' });
+    expect(actionTrigger).toBeInTheDocument();
+    expect(within(roleRow).queryByRole('button', { name: '权限配置' })).not.toBeInTheDocument();
+
+    fireEvent.click(roleRow);
+    let actionMenu = await screen.findByRole('menu', { name: '运营主管 操作选单' });
+    expect(within(actionMenu).getByRole('menuitem', { name: '查看角色' })).toBeInTheDocument();
+    fireEvent.keyDown(actionMenu, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu', { name: '运营主管 操作选单' })).not.toBeInTheDocument());
+
+    fireEvent.click(actionTrigger);
+    actionMenu = await screen.findByRole('menu', { name: '运营主管 操作选单' });
+    const viewItem = within(actionMenu).getByRole('menuitem', { name: '查看角色' });
+    const permissionItem = within(actionMenu).getByRole('menuitem', { name: '权限配置' });
+    const deleteItem = within(actionMenu).getByRole('menuitem', { name: '删除角色' });
+    await waitFor(() => expect(viewItem).toHaveFocus());
+    fireEvent.keyDown(actionMenu, { key: 'ArrowDown' });
+    expect(permissionItem).toHaveFocus();
+    fireEvent.keyDown(actionMenu, { key: 'End' });
+    expect(deleteItem).toHaveFocus();
+    fireEvent.keyDown(actionMenu, { key: 'Home' });
+    expect(viewItem).toHaveFocus();
+    fireEvent.keyDown(actionMenu, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu', { name: '运营主管 操作选单' })).not.toBeInTheDocument());
+    expect(actionTrigger).toHaveFocus();
+
+    fireEvent.click(actionTrigger);
+    actionMenu = await screen.findByRole('menu', { name: '运营主管 操作选单' });
+    fireEvent.click(within(actionMenu).getByRole('menuitem', { name: '权限配置' }));
     const permissionsDialog = await screen.findByRole('dialog', { name: '权限配置' });
     expect(within(permissionsDialog).getByLabelText('system.view · 运营主管')).toBeChecked();
     expect(within(permissionsDialog).getByLabelText('role.manage · 运营主管')).not.toBeChecked();
