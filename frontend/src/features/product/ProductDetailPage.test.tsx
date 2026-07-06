@@ -352,7 +352,8 @@ describe('ProductListPage price display modes', () => {
 
     expect(componentRowRule).toContain('grid-template-columns: minmax(0, 1fr) minmax(120px, max-content)');
     expect(componentChoiceRule).toContain('display: inline-flex');
-    expect(quantityStepperRule).toContain('grid-template-columns: var(--space-8) minmax(56px, 1fr) var(--space-8)');
+    expect(quantityStepperRule).toContain('width: 72px');
+    expect(quantityStepperRule).not.toContain('grid-template-columns');
   });
 
   afterEach(() => {
@@ -805,12 +806,14 @@ describe('ProductListPage price display modes', () => {
     const primaryProduct = within(drawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i });
     expect(primaryProduct).toBeChecked();
     const primaryRow = primaryProduct.closest('.product-detail__component-row') as HTMLElement;
-    fireEvent.click(within(primaryRow).getByRole('button', { name: '增加件数' }));
+    expect(within(primaryRow).getByRole('spinbutton', { name: '件数' })).toHaveAttribute('step', '1');
+    expect(within(primaryRow).queryByRole('button', { name: '减少件数' })).not.toBeInTheDocument();
+    expect(within(primaryRow).queryByRole('button', { name: '增加件数' })).not.toBeInTheDocument();
+    fireEvent.change(within(primaryRow).getByRole('spinbutton', { name: '件数' }), { target: { value: '2' } });
     const secondaryProduct = within(drawer).getByRole('checkbox', { name: /组合配方第二产品.*TB-TC-COMBO-002/i });
     fireEvent.click(secondaryProduct);
     const secondaryRow = secondaryProduct.closest('.product-detail__component-row') as HTMLElement;
-    fireEvent.click(within(secondaryRow).getByRole('button', { name: '增加件数' }));
-    fireEvent.click(within(secondaryRow).getByRole('button', { name: '增加件数' }));
+    fireEvent.change(within(secondaryRow).getByRole('spinbutton', { name: '件数' }), { target: { value: '3' } });
     await waitFor(() => expect(within(drawer).getByLabelText('商品名称')).toHaveValue('双产品组合商品'));
     fireEvent.click(within(drawer).getByRole('button', { name: '新增商品' }));
 

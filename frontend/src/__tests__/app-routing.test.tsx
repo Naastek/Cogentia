@@ -621,8 +621,9 @@ describe('app routing', () => {
     const componentRow = within(createDialog).getByRole('checkbox', { name: /组合产品.*P-COMBO-01/i }).closest('.core-page__component-row');
     expect(componentRow?.querySelector('.ds-quantity-stepper')).toBeInTheDocument();
     expect(within(componentRow as HTMLElement).getByRole('spinbutton', { name: '件数' })).toHaveValue(2);
-    expect(within(componentRow as HTMLElement).getByRole('button', { name: '减少件数' })).toBeInTheDocument();
-    expect(within(componentRow as HTMLElement).getByRole('button', { name: '增加件数' })).toBeInTheDocument();
+    expect(within(componentRow as HTMLElement).getByRole('spinbutton', { name: '件数' })).toHaveAttribute('step', '1');
+    expect(within(componentRow as HTMLElement).queryByRole('button', { name: '减少件数' })).not.toBeInTheDocument();
+    expect(within(componentRow as HTMLElement).queryByRole('button', { name: '增加件数' })).not.toBeInTheDocument();
     expect(within(createDialog).queryByLabelText('仓库SKU编码')).not.toBeInTheDocument();
     fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
 

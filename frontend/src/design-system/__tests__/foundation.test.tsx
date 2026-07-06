@@ -1346,7 +1346,8 @@ describe('design-system foundation', () => {
     expect(coreComponentRowRule).toContain('grid-template-columns: minmax(0, 1fr) minmax(120px, max-content)');
     expect(coreComponentChoiceRule).toContain('display: inline-flex');
     expect(coreComponentChoiceRule).toContain('gap: var(--space-3)');
-    expect(quantityStepperRule).toContain('grid-template-columns: var(--space-8) minmax(56px, 1fr) var(--space-8)');
+    expect(quantityStepperRule).toContain('width: 72px');
+    expect(quantityStepperRule).not.toContain('grid-template-columns');
   });
 
   it('lets the product list table scroll without clipping page-bottom content', () => {
