@@ -1937,6 +1937,45 @@ describe('backend API foundation', () => {
     expect(cascadedQuote).toEqual(expect.objectContaining({ shopCode: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店', channel: 'douyin_shop', channelLabel: '抖音店铺' }));
   });
 
+  it('lets sales operations users read store management data without shop edit permission', async () => {
+    const app = appForTest('rbos-api-platform-shop-read-');
+    const shopFixture = {
+      id: 'SHOP-DY-FZGH',
+      shopCode: 'SHOP-DY-FZGH',
+      channel: 'douyin_shop',
+      platform: '抖音店铺',
+      shop: '馥植广荟官方旗舰店',
+      owner: 'U-ECM-01 / 陈君权',
+      skuMappings: 2,
+      frontStoreUrl: 'https://store.example.test/douyin/fzgh',
+      importTemplate: '抖音店铺订单模板',
+      salesReportScope: '抖音店铺销售报表',
+      settlementEntity: '抖音',
+      status: '启用'
+    };
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(shopFixture.id, shopFixture.channel, shopFixture.platform, shopFixture.shop, shopFixture.status, JSON.stringify(shopFixture));
+    const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesRead123!');
+
+    const shops = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${salesToken}`).expect(200);
+
+    expect(shops.body.data.length).toBeGreaterThan(0);
+    expect(shops.body.data[0]).toEqual(expect.objectContaining({ shopCode: expect.any(String), shop: expect.any(String) }));
+
+    await request(app)
+      .patch(`/api/platform-shops/${shops.body.data[0].id}`)
+      .set('Authorization', `Bearer ${salesToken}`)
+      .send({ shop: '普通销售不应可编辑的店铺' })
+      .expect(403)
+      .expect((response) => {
+        expect(response.body.error.message).toContain('platformShop.manage');
+      });
+  });
+
   it('blocks platform shop cascades when affected quote settlement months are locked', async () => {
     const app = appForTest('rbos-api-', { futureWriteApisEnabled: true });
     const token = await adminToken(app);

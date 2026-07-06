@@ -15,6 +15,7 @@ import {
   NoPermissionState,
   PageHeader,
   PercentText,
+  Select,
   StatusBadge
 } from '@ds';
 import type { Column } from '@ds/components';
@@ -250,13 +251,18 @@ function ExpenseWritePanel({ canEdit, onSaved }: { canEdit: boolean; onSaved: ()
         </label>
         <label className="profit-dashboard__write-field">
           <span>费用类型</span>
-          <select className="ds-select" value={form.category} onChange={(event) => updateField('category', event.target.value)}>
-            <option value="平台服务费">平台服务费</option>
-            <option value="达人合作费用">达人合作费用</option>
-            <option value="投放费用">投放费用</option>
-            <option value="销售提成">销售提成</option>
-            <option value="其他费用">其他费用</option>
-          </select>
+          <Select
+            ariaLabel="费用类型"
+            onValueChange={(nextValue) => updateField('category', nextValue)}
+            options={[
+              { label: '平台服务费', value: '平台服务费' },
+              { label: '达人合作费用', value: '达人合作费用' },
+              { label: '投放费用', value: '投放费用' },
+              { label: '销售提成', value: '销售提成' },
+              { label: '其他费用', value: '其他费用' }
+            ]}
+            value={form.category}
+          />
         </label>
         <label className="profit-dashboard__write-field">
           <span>金额</span>

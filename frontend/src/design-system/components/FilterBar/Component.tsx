@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { MultiSelect, Select } from '../../primitives';
 import type { FilterBarProps } from './types';
 
 function printable(value: unknown) {
@@ -32,6 +33,10 @@ function selectedStringValues(value: unknown) {
   return Array.isArray(value) ? value.map(String) : [];
 }
 
+function selectFilterOptions(options: FilterBarProps['filters'][number]['options']) {
+  return (options ?? []).map((option) => ({ ...option, value: String(option.value) }));
+}
+
 export function FilterBar({ filters, value, onChange, mode = 'instant', quickSearch = false, savedViews = [] }: FilterBarProps) {
   const [draft, setDraft] = useState(value);
   const active = mode === 'apply' ? draft : value;
@@ -61,37 +66,26 @@ export function FilterBar({ filters, value, onChange, mode = 'instant', quickSea
           <label className="ds-field" key={filter.key}>
             <span>{filter.label}</span>
             {filter.type === 'select' ? (
-              <select className="ds-select" onChange={(event) => update(filter.key, event.target.value)} value={String(active[filter.key] ?? '')}>
-                <option value="">{filter.placeholder ?? '全部'}</option>
-                {filter.options?.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            ) : filter.type === 'multiSelect' ? (
-              <select
-                className="ds-select ds-select--multiple"
-                multiple
-                onChange={(event) => update(filter.key, Array.from(event.target.selectedOptions).map((option) => option.value))}
-                value={selectedStringValues(active[filter.key])}
-              >
-                {filter.options?.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            ) : filter.type === 'boolean' ? (
-              <select
-                className="ds-select"
-                onChange={(event) => update(filter.key, event.target.value === '' ? '' : event.target.value === 'true')}
+              <Select
+                ariaLabel={filter.label}
+                onValueChange={(nextValue) => update(filter.key, nextValue)}
+                options={selectFilterOptions(filter.options)}
+                placeholder={filter.placeholder ?? '全部'}
                 value={String(active[filter.key] ?? '')}
-              >
-                <option value="">全部</option>
-                <option value="true">是</option>
-                <option value="false">否</option>
-              </select>
+              />
+            ) : filter.type === 'multiSelect' ? (
+              <MultiSelect ariaLabel={filter.label} onValueChange={(nextValue) => update(filter.key, nextValue)} options={selectFilterOptions(filter.options)} placeholder="全部" value={selectedStringValues(active[filter.key])} />
+            ) : filter.type === 'boolean' ? (
+              <Select
+                ariaLabel={filter.label}
+                onValueChange={(nextValue) => update(filter.key, nextValue === '' ? '' : nextValue === 'true')}
+                options={[
+                  { label: '是', value: 'true' },
+                  { label: '否', value: 'false' }
+                ]}
+                placeholder="全部"
+                value={String(active[filter.key] ?? '')}
+              />
             ) : (
               <input className="ds-input" onChange={(event) => update(filter.key, event.target.value)} placeholder={filter.placeholder} value={String(active[filter.key] ?? '')} />
             )}

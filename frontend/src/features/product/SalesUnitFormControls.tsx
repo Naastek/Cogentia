@@ -1,3 +1,4 @@
+import { Select } from '@ds';
 import {
   normalizedQuantityValue,
   ownerOptionsWithCurrentValue,
@@ -21,15 +22,19 @@ export function OwnerSelect({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const ownerOptions = ownerOptionsWithCurrentValue(options, value);
+
   return (
-    <select aria-label={ariaLabel} className="ds-select" disabled={disabled} value={ownerSelectValue(options, value)} onChange={(event) => onChange(event.target.value)}>
-      {includeEmpty ? <option value="">未选择</option> : null}
-      {ownerOptionsWithCurrentValue(options, value).map((owner) => (
-        <option key={owner.id} value={owner.id}>
-          {owner.label}
-        </option>
-      ))}
-    </select>
+    <Select
+      ariaLabel={ariaLabel}
+      disabled={disabled}
+      onValueChange={onChange}
+      options={[
+        ...(includeEmpty ? [{ label: '未选择', value: '' }] : []),
+        ...ownerOptions.map((owner) => ({ label: owner.label, value: owner.id }))
+      ]}
+      value={ownerSelectValue(ownerOptions, value)}
+    />
   );
 }
 

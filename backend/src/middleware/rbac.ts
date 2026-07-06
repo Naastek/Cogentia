@@ -20,3 +20,22 @@ export function requirePermission(permission: string) {
     next();
   };
 }
+
+export function requireAnyPermission(permissions: string[]) {
+  return (_request: Request, response: Response, next: NextFunction) => {
+    const user = response.locals.user as AuthenticatedUser | undefined;
+    if (!user) {
+      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
+      return;
+    }
+    if (!permissions.some((permission) => user.permissions.includes(permission))) {
+      sendError(response, 403, 'FORBIDDEN', `当前账号没有任一所需权限：${permissions.join(' / ')}`);
+      return;
+    }
+    if (user.passwordResetRequired) {
+      sendError(response, 403, 'PASSWORD_RESET_REQUIRED', '请先修改初始密码后再访问业务接口。');
+      return;
+    }
+    next();
+  };
+}

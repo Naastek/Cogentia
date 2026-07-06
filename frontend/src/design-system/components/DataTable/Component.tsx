@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { GripVertical, ListFilter, Pin, PinOff, Search, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import writeExcelFile from 'write-excel-file/browser';
 import { hasPermission } from '@lib/permission';
-import { DateText, MoneyText, PercentText, QuantityText, StatusBadge } from '../../primitives';
+import { DateText, MoneyText, MultiSelect, PercentText, QuantityText, Select, StatusBadge } from '../../primitives';
 import { EmptyState } from '../EmptyState';
 import { ErrorState } from '../ErrorState';
 import { LoadingSkeleton } from '../LoadingSkeleton';
@@ -42,6 +42,12 @@ const tableHeaderTitleActionGap = 8;
 
 function rowKeyValue<T>(row: T, key: keyof T & string) {
   return row[key] as string | number;
+}
+
+function isInteractiveRowClickTarget(target: EventTarget | null) {
+  return target instanceof Element
+    ? Boolean(target.closest('button, a, input, select, textarea, summary, [role="button"], [data-row-click-ignore="true"]'))
+    : false;
 }
 
 const userReferenceColumnTitlePattern = /(负责人|责任人|创建人|更新人|维护人|操作人|经办人|审核人|审批人|申请人|提交人|处理人)/;
@@ -688,6 +694,10 @@ function selectedStringValues(value: unknown) {
   return Array.isArray(value) ? value.map(String) : [];
 }
 
+function selectFilterOptions<T extends Record<string, unknown>>(filter: DataTableFilterDef<T>) {
+  return (filter.options ?? []).map((option) => ({ ...option, value: String(option.value) }));
+}
+
 function filterValueOptionLabel<T extends Record<string, unknown>>(filter: DataTableFilterDef<T>, value: unknown) {
   const option = filter.options?.find((item) => String(item.value) === String(value));
   return option?.label ?? String(value);
@@ -720,6 +730,10 @@ function activeFilterEntries(value: DataTableFilterValue) {
   return Object.entries(value).filter(([, item]) => !isEmptyFilterValue(item));
 }
 
+function isSelectListboxTarget(target: Node | null) {
+  return target instanceof Element && Boolean(target.closest('[data-ds-select-listbox="true"]'));
+}
+
 function filterValueWithUpdate(value: DataTableFilterValue, key: string, next: unknown) {
   const nextValue = { ...value };
   if (isEmptyFilterValue(next)) {
@@ -743,37 +757,32 @@ function DataTableFilterControl<T extends Record<string, unknown>>({
 
   if (filter.type === 'select') {
     control = (
-      <select className="ds-select" onChange={(event) => onChange(event.target.value)} value={String(value ?? '')}>
-        <option value="">{filter.placeholder ?? '全部'}</option>
-        {filter.options?.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      <Select
+        ariaLabel={filter.label}
+        defaultOpen
+        onValueChange={(nextValue) => onChange(nextValue)}
+        options={selectFilterOptions(filter)}
+        placeholder={filter.placeholder ?? '全部'}
+        value={String(value ?? '')}
+      />
     );
   } else if (filter.type === 'multiSelect') {
     control = (
-      <select
-        className="ds-select ds-select--multiple"
-        multiple
-        onChange={(event) => onChange(Array.from(event.target.selectedOptions).map((option) => option.value))}
-        value={selectedStringValues(value)}
-      >
-        {filter.options?.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      <MultiSelect ariaLabel={filter.label} defaultOpen onValueChange={(nextValue) => onChange(nextValue)} options={selectFilterOptions(filter)} placeholder="全部" value={selectedStringValues(value)} />
     );
   } else if (filter.type === 'boolean') {
     control = (
-      <select className="ds-select" onChange={(event) => onChange(event.target.value === '' ? '' : event.target.value === 'true')} value={String(value ?? '')}>
-        <option value="">全部</option>
-        <option value="true">是</option>
-        <option value="false">否</option>
-      </select>
+      <Select
+        ariaLabel={filter.label}
+        defaultOpen
+        onValueChange={(nextValue) => onChange(nextValue === '' ? '' : nextValue === 'true')}
+        options={[
+          { label: '是', value: 'true' },
+          { label: '否', value: 'false' }
+        ]}
+        placeholder="全部"
+        value={String(value ?? '')}
+      />
     );
   } else {
     control = (
@@ -897,6 +906,13 @@ export function DataTable<T extends Record<string, unknown>>({
   const exportConfig = toolbar?.export;
   const canExport = Boolean(exportConfig && hasPermission(exportConfig.permission));
 
+  function handleRowClick(row: T, event: MouseEvent<HTMLTableRowElement>) {
+    if (!onRowClick || isInteractiveRowClickTarget(event.target)) {
+      return;
+    }
+    onRowClick(row, event);
+  }
+
   useEffect(() => {
     if (sorts) {
       setInternalSorts((current) => (sameSorts(current, sorts) ? current : sorts));
@@ -965,7 +981,7 @@ export function DataTable<T extends Record<string, unknown>>({
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       const openFilterButton = filterButtonRefs.current[openFilterKey];
-      if (filterLayerRef.current?.contains(target) || openFilterButton?.contains(target)) {
+      if (filterLayerRef.current?.contains(target) || openFilterButton?.contains(target) || isSelectListboxTarget(target)) {
         return;
       }
       setOpenFilterKey(null);
@@ -1486,10 +1502,11 @@ export function DataTable<T extends Record<string, unknown>>({
               return (
                 <tr
                   className={status ? 'ds-table__row-status' : undefined}
+                  data-clickable={onRowClick ? true : undefined}
                   data-status={status}
                   data-selected={selected || undefined}
                   key={String(key)}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  onClick={onRowClick ? (event) => handleRowClick(row, event) : undefined}
                   style={{ '--row-enter-delay': `calc(var(--motion-stagger-step) * ${Math.min(rowIndex, 6)})` } as CSSProperties}
                 >
                   {selection ? (

@@ -23,7 +23,7 @@ describe('admin interaction shell', () => {
       id: 'U-ADMIN-01',
       label: '系统管理员',
       name: '王钧宇',
-      permissions: ['system.view', 'platformShop.manage'],
+      permissions: ['system.view', 'sales.view', 'platformShop.manage'],
       roleId: 'system_admin',
       source: 'real'
     });
@@ -45,9 +45,9 @@ describe('admin interaction shell', () => {
   });
 
   it('renders the owned platform shop list with explicit shop codes', () => {
-    const route = routeDefinitions.find((item) => item.id === 'integration-connectors');
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
     if (!route) {
-      throw new Error('integration-connectors route is missing');
+      throw new Error('sales-shops route is missing');
     }
 
     render(<PlatformBrandPage route={route} />);
@@ -82,15 +82,15 @@ describe('admin interaction shell', () => {
   });
 
   it('keeps platform shop write controls hidden for read-only system viewers', () => {
-    const route = routeDefinitions.find((item) => item.id === 'integration-connectors');
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
     if (!route) {
-      throw new Error('integration-connectors route is missing');
+      throw new Error('sales-shops route is missing');
     }
     setRuntimeUser({
       id: 'U-AUDIT-01',
       label: '只读管理员',
       name: '审计员',
-      permissions: ['system.view'],
+      permissions: ['sales.view'],
       roleId: 'readonly_admin',
       source: 'real'
     });
@@ -103,7 +103,7 @@ describe('admin interaction shell', () => {
     }
     const shopList = within(shopListSection);
     expect(shopList.getByText('SHOP-DOUYIN')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '新增店铺平台' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '新增店铺' })).not.toBeInTheDocument();
     expect(shopList.queryByLabelText('编辑店铺')).not.toBeInTheDocument();
     expect(shopList.queryByLabelText('停用店铺')).not.toBeInTheDocument();
     expect(shopList.queryByLabelText('删除店铺')).not.toBeInTheDocument();
@@ -114,9 +114,9 @@ describe('admin interaction shell', () => {
   });
 
   it('defaults shop owner selection to the first enabled ecommerce manager', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'integration-connectors');
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
     if (!route) {
-      throw new Error('integration-connectors route is missing');
+      throw new Error('sales-shops route is missing');
     }
     const fetchStub = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -136,20 +136,21 @@ describe('admin interaction shell', () => {
     render(<PlatformBrandPage route={route} />);
     await waitFor(() => expect(fetchStub).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole('button', { name: '新增店铺平台' }));
+    fireEvent.click(screen.getByRole('button', { name: '新增店铺' }));
 
-    const ownerSelect = screen.getByLabelText('负责人');
-    expect(ownerSelect.tagName).toBe('SELECT');
+    const ownerSelect = screen.getByRole('combobox', { name: '负责人' });
     expect(ownerSelect).toHaveValue('U-ECM-01 / 陈君权');
+    fireEvent.click(ownerSelect);
     expect(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /U-ECOMMERCE-/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'U-SALES-01 / 张颖' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' }));
   });
 
   it('does not fake success for unsupported platform shop creation', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'integration-connectors');
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
     if (!route) {
-      throw new Error('integration-connectors route is missing');
+      throw new Error('sales-shops route is missing');
     }
     globalThis.fetch = (async (input) => {
       const url = String(input);
@@ -164,13 +165,13 @@ describe('admin interaction shell', () => {
 
     render(<PlatformBrandPage route={route} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: '新增店铺平台' }));
+    fireEvent.click(await screen.findByRole('button', { name: '新增店铺' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('店铺编码'), { target: { value: 'SHOP-NEW-REAL' } });
     fireEvent.change(within(dialog).getByLabelText('店铺名称'), { target: { value: '新增测试店铺' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '保存店铺档案' }));
 
-    await screen.findByText('新增店铺平台暂未接入后端，未保存任何变更。');
+    await screen.findByText('新增店铺暂未接入后端，未保存任何变更。');
     expect(screen.queryByText('SHOP-NEW-REAL')).not.toBeInTheDocument();
   });
 
@@ -279,7 +280,10 @@ describe('admin interaction shell', () => {
     render(<UserListPage route={route} />);
 
     const tinaRow = await screen.findByRole('row', { name: /田娜.*tina.*财务/ });
-    fireEvent.click(within(tinaRow).getByRole('button', { name: '停用' }));
+    expect(within(tinaRow).getByRole('button', { name: '打开 田娜 操作选单' })).toBeInTheDocument();
+    expect(within(tinaRow).queryByLabelText('编辑用户')).not.toBeInTheDocument();
+    fireEvent.click(tinaRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '停用用户' }));
 
     await waitFor(() => expect(requests.some((request) => request.method === 'PATCH')).toBe(true));
     const patchRequest = requests.find((request) => request.method === 'PATCH');
@@ -344,14 +348,16 @@ describe('admin interaction shell', () => {
     render(<UserListPage route={route} />);
 
     const tinaRow = await screen.findByRole('row', { name: /田娜.*tina.*财务/ });
-    fireEvent.click(within(tinaRow).getByLabelText('编辑用户'));
+    fireEvent.click(tinaRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑用户' }));
     const editDialog = screen.getByRole('dialog');
     expect(within(editDialog).getByText('编辑用户')).toBeInTheDocument();
     expect(within(editDialog).queryByLabelText('重置密码')).not.toBeInTheDocument();
     expect(within(editDialog).queryByLabelText('初始密码')).not.toBeInTheDocument();
     fireEvent.click(within(editDialog).getByRole('button', { name: '取消' }));
 
-    fireEvent.click(within(tinaRow).getByRole('button', { name: '设置 田娜 初始密码' }));
+    fireEvent.click(tinaRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '设置初始密码' }));
     const passwordDialog = screen.getByRole('dialog', { name: '设置初始密码' });
     fireEvent.change(within(passwordDialog).getByLabelText('新的初始密码'), { target: { value: 'SeparateInitial123!' } });
     fireEvent.click(within(passwordDialog).getByRole('button', { name: '保存初始密码' }));
@@ -502,9 +508,9 @@ describe('admin interaction shell', () => {
   });
 
   it('edits a platform shop code from a parameter-style drawer and refreshes the shared shop source', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'integration-connectors');
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
     if (!route) {
-      throw new Error('integration-connectors route is missing');
+      throw new Error('sales-shops route is missing');
     }
     let shopUpdated = false;
     const requests: Array<{ method: string; url: string; body?: unknown }> = [];
@@ -555,9 +561,9 @@ describe('admin interaction shell', () => {
   });
 
   it('switches the edited shop from the shop directory inside the drawer', () => {
-    const route = routeDefinitions.find((item) => item.id === 'integration-connectors');
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
     if (!route) {
-      throw new Error('integration-connectors route is missing');
+      throw new Error('sales-shops route is missing');
     }
 
     render(<PlatformBrandPage route={route} />);

@@ -17,6 +17,7 @@ export const zhCN = {
     channelQuotes: '渠道报价',
     sales: '销售运营中心',
     salesDashboard: '销售看板',
+    storeManagement: '店铺管理',
     salesImport: '数据导入',
     salesOwnerRules: '负责人规则',
     importBatches: '导入批次',

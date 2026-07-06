@@ -51,6 +51,18 @@ function cssAtRule(name: string, filePath = 'src/design-system/styles.css') {
   return '';
 }
 
+function openSelectOptions(label: string) {
+  const trigger = screen.getByRole('combobox', { name: label });
+  if (trigger.getAttribute('aria-expanded') !== 'true') {
+    fireEvent.click(trigger);
+  }
+}
+
+function chooseSelectOption(label: string, option: string) {
+  openSelectOptions(label);
+  fireEvent.click(screen.getByRole('option', { name: option }));
+}
+
 describe('design-system foundation', () => {
   it('resolves known business statuses and falls back to disabled', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -699,11 +711,12 @@ describe('design-system foundation', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: '负责人筛选' }));
+    openSelectOptions('负责人');
 
     expect(screen.queryByRole('option', { name: 'U-PM-01 / 蔡燕' })).not.toBeInTheDocument();
     expect(screen.getByRole('option', { name: '蔡燕' })).toHaveValue('U-PM-01 / 蔡燕');
 
-    fireEvent.change(screen.getByLabelText('负责人'), { target: { value: 'U-PM-01 / 蔡燕' } });
+    fireEvent.click(screen.getByRole('option', { name: '蔡燕' }));
 
     expect(screen.getByRole('button', { name: '移除筛选 负责人: 蔡燕' })).toBeInTheDocument();
   });
@@ -724,11 +737,12 @@ describe('design-system foundation', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: '负责人筛选' }));
+    openSelectOptions('负责人');
 
     expect(screen.queryByRole('option', { name: 'U-PM-01 / 蔡燕' })).not.toBeInTheDocument();
     expect(screen.getByRole('option', { name: '蔡燕' })).toHaveValue('U-PM-01 / 蔡燕');
 
-    fireEvent.change(screen.getByLabelText('负责人'), { target: { value: 'U-PM-01 / 蔡燕' } });
+    fireEvent.click(screen.getByRole('option', { name: '蔡燕' }));
 
     expect(screen.getByRole('button', { name: '移除筛选 负责人: 蔡燕' })).toBeInTheDocument();
   });
@@ -819,13 +833,9 @@ describe('design-system foundation', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: '渠道筛选' }));
-    fireEvent.change(await screen.findByLabelText('渠道'), { target: { value: '抖音' } });
+    chooseSelectOption('渠道', '抖音');
     fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
-    const statusSelect = await screen.findByLabelText('状态') as HTMLSelectElement;
-    Array.from(statusSelect.options).forEach((option) => {
-      option.selected = option.value === '待确认';
-    });
-    fireEvent.change(statusSelect);
+    chooseSelectOption('状态', '待确认');
     expect(screen.queryByRole('button', { name: '重置' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('表格关键词搜索')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '打开表格搜索' }));
@@ -873,12 +883,53 @@ describe('design-system foundation', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开表格搜索' }));
     fireEvent.change(screen.getByLabelText('表格关键词搜索'), { target: { value: '报价' } });
     fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
-    fireEvent.change(screen.getByLabelText('状态'), { target: { value: 'pending' } });
+    chooseSelectOption('状态', '待确认');
 
     expect(screen.getByRole('button', { name: '状态筛选，已筛选' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '移除筛选 状态: 待确认' })).toBeInTheDocument();
     expect(screen.queryByText('报价 A')).not.toBeInTheDocument();
     expect(screen.getByText('报价 B')).toBeInTheDocument();
+  });
+
+  it('keeps DataTable header filter popovers open when choosing portaled Select options', () => {
+    const columns = [
+      { key: 'name' as const, title: '名称' },
+      { key: 'status' as const, title: '状态', type: 'status' as const }
+    ];
+
+    render(
+      <DataTable
+        columns={columns}
+        filters={[
+          {
+            key: 'status',
+            label: '状态',
+            options: [
+              { label: '启用', value: '启用' },
+              { label: '停用', value: '停用' }
+            ],
+            type: 'select'
+          }
+        ]}
+        rowKey="id"
+        rows={[
+          { id: '1', name: '启用商品', status: '启用' },
+          { id: '2', name: '停用商品', status: '停用' }
+        ]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
+    const option = screen.getByRole('option', { name: '启用' });
+
+    fireEvent.pointerDown(option);
+    expect(screen.getByRole('group', { name: '状态筛选选单' })).toBeInTheDocument();
+
+    fireEvent.click(option);
+
+    expect(screen.getByRole('button', { name: '移除筛选 状态: 启用' })).toBeInTheDocument();
+    expect(screen.getByText('启用商品')).toBeInTheDocument();
+    expect(screen.queryByText('停用商品')).not.toBeInTheDocument();
   });
 
   it('closes DataTable header filter popovers when clicking elsewhere in the table', () => {
@@ -969,9 +1020,9 @@ describe('design-system foundation', () => {
     expect(screen.queryByRole('button', { name: '操作筛选' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '负责人筛选' }));
-    fireEvent.change(screen.getByLabelText('负责人'), { target: { value: '蔡燕' } });
+    chooseSelectOption('负责人', '蔡燕');
     fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
-    fireEvent.change(screen.getByLabelText('状态'), { target: { value: '启用' } });
+    chooseSelectOption('状态', '启用');
 
     expect(screen.getByText('报价 A')).toBeInTheDocument();
     expect(screen.queryByText('报价 B')).not.toBeInTheDocument();
@@ -1072,9 +1123,9 @@ describe('design-system foundation', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
-    fireEvent.change(screen.getByLabelText('状态'), { target: { value: '启用' } });
+    chooseSelectOption('状态', '启用');
     fireEvent.click(screen.getByRole('button', { name: '负责人筛选' }));
-    fireEvent.change(screen.getByLabelText('负责人'), { target: { value: '蔡燕' } });
+    chooseSelectOption('负责人', '蔡燕');
 
     let chips = Array.from(container.querySelectorAll('[data-ds-filter-chip]')) as HTMLElement[];
     expect(chips.map((chip) => chip.textContent?.replace(/\s+/g, ''))).toEqual(['状态:启用', '负责人:蔡燕']);
@@ -1127,7 +1178,7 @@ describe('design-system foundation', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
-    fireEvent.change(await screen.findByLabelText('状态'), { target: { value: '已生效' } });
+    chooseSelectOption('状态', '已生效');
     fireEvent.click(screen.getByRole('button', { name: '导出' }));
 
     expect(onExport).toHaveBeenCalledWith({

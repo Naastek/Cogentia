@@ -1177,6 +1177,10 @@ button:disabled {
   --table-row-bg: var(--table-part-row-hover-bg);
 }
 
+.ds-table tbody tr[data-clickable='true'] {
+  cursor: pointer;
+}
+
 .ds-table tbody tr[data-selected='true'] {
   --table-row-bg: var(--table-part-row-selected-bg);
   box-shadow: inset 3px 0 0 var(--color-brand-primary);
@@ -1271,9 +1275,100 @@ button:disabled {
   padding: var(--space-2) var(--space-3);
 }
 
+.ds-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 152px;
+  max-width: 100%;
+  gap: var(--space-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ds-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.ds-select:focus-visible {
+  outline: 2px solid var(--color-brand-primary);
+  outline-offset: 2px;
+}
+
+.ds-select--placeholder {
+  color: var(--color-text-tertiary);
+}
+
 .ds-select--multiple {
-  min-width: 160px;
-  min-height: var(--space-16);
+  min-width: 180px;
+  min-height: var(--space-8);
+}
+
+.ds-select__value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-select__chevron {
+  flex: 0 0 auto;
+  color: var(--color-text-tertiary);
+}
+
+.ds-select__list {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-overlay);
+  box-shadow: var(--shadow-lg);
+}
+
+.ds-select__scroll {
+  display: flex;
+  width: 100%;
+  max-height: inherit;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: none;
+  padding: var(--space-1);
+}
+
+.ds-select__option {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+}
+
+.ds-select__option:hover,
+.ds-select__option[aria-selected='true'] {
+  background: var(--color-surface-hover);
+}
+
+.ds-select__option:disabled,
+.ds-select__option[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+.ds-select__option span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ds-chip {

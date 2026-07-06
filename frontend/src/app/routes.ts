@@ -63,6 +63,7 @@ export const cogentiaModules: CogentiaModule[] = [
     permissions: ['sales.view', 'sales.import', 'sales.rule.manage', 'quote.view'],
     pages: [
       { id: 'sales-dashboard', path: '/sales/dashboard', title: zhCN.nav.salesDashboard, centerId: 'sales', pageId: 'sales-dashboard', type: 'analytics', permission: 'sales.view' },
+      { id: 'sales-shops', path: '/sales/shops', title: zhCN.nav.storeManagement, centerId: 'sales', pageId: 'sales-shops', type: 'settings', permission: 'sales.view' },
       { id: 'sales-import', path: '/sales/import', title: zhCN.nav.salesImport, centerId: 'sales', pageId: 'sales-import', type: 'workflow', permission: 'sales.import' },
       { id: 'sales-owner-rules', path: '/sales/owner-rules', title: zhCN.nav.salesOwnerRules, centerId: 'sales', pageId: 'sales-owner-rules', type: 'settings', permission: 'sales.rule.manage' },
       { id: 'sales-quotes', path: '/sales/quotes', title: zhCN.nav.channelQuotes, centerId: 'sales', pageId: 'sales-quotes', type: 'list', permission: 'quote.view' }
@@ -71,7 +72,9 @@ export const cogentiaModules: CogentiaModule[] = [
       { from: '/sales-dashboard', to: '/sales/dashboard', replace: true },
       { from: '/sales-import', to: '/sales/import', replace: true },
       { from: '/sales-owner-rules', to: '/sales/owner-rules', replace: true },
-      { from: '/channel-quotes', to: '/sales/quotes', replace: true }
+      { from: '/channel-quotes', to: '/sales/quotes', replace: true },
+      { from: '/integration/connectors', to: '/sales/shops', replace: true },
+      { from: '/settings/platform-brands', to: '/sales/shops', replace: true }
     ]
   },
   {
@@ -120,12 +123,10 @@ export const cogentiaModules: CogentiaModule[] = [
     pages: [
       { id: 'integration-api-keys', path: '/integration/api-keys', title: zhCN.nav.apiKeys, centerId: 'integration', pageId: 'api-keys', type: 'settings', permission: 'api.view' },
       { id: 'integration-import-templates', path: '/integration/import-templates', title: zhCN.nav.importTemplates, centerId: 'integration', pageId: 'integration-import-templates', type: 'settings', permission: 'api.view' },
-      { id: 'integration-connectors', path: '/integration/connectors', title: zhCN.nav.connectors, centerId: 'integration', pageId: 'integration-connectors', type: 'settings', permission: 'system.view' },
       { id: 'integration-export-logs', path: '/integration/export-logs', title: zhCN.nav.exportLogs, centerId: 'integration', pageId: 'integration-export-logs', type: 'list', permission: 'api.view' }
     ],
     legacyRedirects: [
-      { from: '/data-integration/api-keys', to: '/integration/api-keys', replace: true },
-      { from: '/settings/platform-brands', to: '/integration/connectors', replace: true }
+      { from: '/data-integration/api-keys', to: '/integration/api-keys', replace: true }
     ]
   },
   {

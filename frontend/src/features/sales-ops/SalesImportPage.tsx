@@ -1,6 +1,7 @@
 import { type ChangeEvent, type Dispatch, type FormEvent, type SetStateAction, useEffect, useMemo, useState } from 'react';
+import { readSheet } from 'read-excel-file/browser';
 import { CalendarClock, CheckCircle2, ClipboardPlus, FileUp, Warehouse } from 'lucide-react';
-import { AppShell, DataTable, EmptyState, NoPermissionState, PageHeader, StatusBadge } from '@ds';
+import { AppShell, DataTable, EmptyState, NoPermissionState, PageHeader, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
 import { getRuntimePermissions, usePermission } from '@lib/permission';
 import { apiPost } from '../../api/client';
@@ -158,17 +159,55 @@ function firstText(row: Record<string, unknown>, keys: string[]) {
   return '';
 }
 
+function parseCsvRows(rawCsv: string) {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let index = 0; index < rawCsv.length; index += 1) {
+    const char = rawCsv[index];
+    if (char === '"') {
+      if (inQuotes && rawCsv[index + 1] === '"') {
+        cell += '"';
+        index += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (char === ',' && !inQuotes) {
+      row.push(cell);
+      cell = '';
+    } else if ((char === '\n' || char === '\r') && !inQuotes) {
+      row.push(cell);
+      if (row.some((item) => item.trim() !== '')) {
+        rows.push(row);
+      }
+      row = [];
+      cell = '';
+      if (char === '\r' && rawCsv[index + 1] === '\n') {
+        index += 1;
+      }
+    } else {
+      cell += char;
+    }
+  }
+
+  row.push(cell);
+  if (row.some((item) => item.trim() !== '')) {
+    rows.push(row);
+  }
+
+  return rows;
+}
+
 function preparePreviewCsv(rawCsv: string, codeField: string, platformLabel: string) {
-  const lines = rawCsv
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (lines.length === 0) {
+  const parsedRows = parseCsvRows(rawCsv).map((row) => row.map((cell) => cell.trim()));
+  if (parsedRows.length === 0) {
     return rawCsv.trim();
   }
 
-  const headers = lines[0]?.split(',').map((header) => header.trim()) ?? [];
-  const rows = lines.slice(1).map((line) => line.split(',').map((cell) => cell.trim()));
+  const headers = parsedRows[0] ?? [];
+  const rows = parsedRows.slice(1).map((row) => [...row]);
   const normalizedHeaders = [...headers];
   const salesUnitIndex = headers.indexOf('sales_unit_code');
   const platformCodeIndex = headers.indexOf(codeField);
@@ -182,7 +221,20 @@ function preparePreviewCsv(rawCsv: string, codeField: string, platformLabel: str
     rows.forEach((row) => row.push(platformLabel));
   }
 
-  return [normalizedHeaders.join(','), ...rows.map((row) => row.join(','))].join('\n');
+  return [normalizedHeaders, ...rows].map((row) => row.map(csvCell).join(',')).join('\n');
+}
+
+function csvCell(value: unknown) {
+  const text = value === undefined || value === null ? '' : String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function worksheetRowsToCsv(rows: unknown[][]) {
+  return rows.map((row) => row.map(csvCell).join(',')).join('\n').trim();
+}
+
+function isExcelFile(file: File) {
+  return /\.(xlsx|xls)$/i.test(file.name) || file.type.includes('spreadsheet') || file.type.includes('excel');
 }
 
 function numberValue(value: unknown) {
@@ -355,10 +407,14 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
     if (!file) {
       return;
     }
-    const content = await file.text();
-    setCsv(content);
-    setPreview(null);
-    setUploadMessage(`已读取文件：${file.name}`);
+    try {
+      const content = isExcelFile(file) ? worksheetRowsToCsv((await readSheet(file)) as unknown[][]) : await file.text();
+      setCsv(content);
+      setPreview(null);
+      setUploadMessage(`已读取文件：${file.name}`);
+    } catch {
+      setUploadMessage('文件读取失败，请确认上传的是平台导出的 Excel 或 CSV。');
+    }
   }
 
   async function runPreview() {
@@ -467,7 +523,7 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
   const content = canImport ? (
     <div className="sales-import-page">
       <PageHeader
-        description="按平台定期上传销售订单，支持文件、粘贴数据和手工单补录。"
+        description="按店铺定期上传销售订单，支持 Excel/CSV、粘贴数据和手工单补录。"
         meta={
           <div className="sales-import-page__header-meta">
             <StatusBadge label="sales.import" status="启用" size="sm" />
@@ -479,10 +535,10 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
 
       <Section
         action={<StatusBadge label="定期上传" status="待确认" />}
-        description="按平台固定入口上传订单明细，先选平台和账期，再粘贴 CSV 或选择文件生成预览。批次号只在预览后作为辅助核对信息。"
-        title="平台定期上传入口"
+        description="每个店铺使用固定入口上传销售表，先选店铺和账期，再上传 Excel/CSV 或粘贴 CSV 生成预览。批次号只在预览后作为辅助核对信息。"
+        title="店铺定期上传入口"
       >
-        <div className="sales-import-page__entry-grid" aria-label="定期上传平台入口">
+        <div className="sales-import-page__entry-grid" aria-label="店铺定期上传入口">
           {platformOptions.map((option) => (
             <button
               aria-pressed={option.value === platform}
@@ -503,20 +559,14 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
         <div className="sales-import-page__upload-grid">
           <div className="sales-import-page__upload-main">
             <div className="sales-import-page__form-grid sales-import-page__form-grid--three">
-              <Field label="定期上传平台">
-                <select className="ds-select" onChange={(event) => changePlatform(event.target.value)} value={platform}>
-                  {platformOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
+              <Field label="定期上传店铺">
+                <Select ariaLabel="定期上传店铺" onValueChange={changePlatform} options={platformOptions} value={platform} />
               </Field>
               <Field label="结算月份">
                 <input className="ds-input" onChange={(event) => setSettlementMonth(event.target.value)} type="month" value={settlementMonth} />
               </Field>
               <div className="sales-import-page__template-card">
-                <span className="sales-import-page__eyebrow">平台模板</span>
+                <span className="sales-import-page__eyebrow">店铺上传路径</span>
                 <strong>{selectedPlatform?.label}</strong>
                 <span>{selectedPlatform?.cadence}</span>
                 <span>SKU 字段：{selectedPlatform?.codeField}</span>
@@ -528,8 +578,8 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
             <div className="sales-import-page__actions">
               <label className="ds-button sales-import-page__file-button">
                 <FileUp aria-hidden size={16} />
-                <span>选择 CSV 文件</span>
-                <input accept=".csv,text/csv,text/plain" onChange={importFile} type="file" />
+                <span>选择 Excel / CSV 文件</span>
+                <input accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/plain" onChange={importFile} type="file" />
               </label>
               <button className="ds-button ds-button--primary" onClick={runPreview} type="button">
                 <FileUp aria-hidden size={16} />
@@ -602,13 +652,7 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
               <input className="ds-input" onChange={(event) => updateManualField('orderNo', event.target.value)} value={manualForm.orderNo} />
             </Field>
             <Field label="手工单平台">
-              <select className="ds-select" onChange={(event) => updateManualField('platform', event.target.value)} value={manualForm.platform}>
-                {platformOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+              <Select ariaLabel="手工单平台" onValueChange={(nextValue) => updateManualField('platform', nextValue)} options={platformOptions} value={manualForm.platform} />
             </Field>
             <Field label="店铺">
               <input className="ds-input" onChange={(event) => updateManualField('shop', event.target.value)} value={manualForm.shop} />

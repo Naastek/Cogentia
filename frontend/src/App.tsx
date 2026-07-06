@@ -25,10 +25,10 @@ import {
   PermissionMatrixPage,
   PlatformBrandPage,
   PerformanceCommissionPage,
+  RoleManagementPage,
   SkuChannelPage,
   type CoreRow,
-  UserListPage,
-  RoleManagementPage
+  UserListPage
 } from './features/core/CorePages';
 import { ProductDetailPage, ProductListPage } from './features/product/ProductDetailPage';
 import { ProfitDashboardPage } from './features/profit/ProfitDashboardPage';
@@ -614,7 +614,7 @@ export function App() {
     return renderAuthenticatedPage(<PermissionMatrixPage route={route} />);
   }
 
-  if (route?.id === 'integration-connectors') {
+  if (route?.id === 'sales-shops') {
     return renderAuthenticatedPage(<PlatformBrandPage route={route} />);
   }
 

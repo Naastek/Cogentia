@@ -15,6 +15,7 @@ import {
   OperationButton,
   PageHeader,
   PercentText,
+  Select,
   StatusBadge,
   VersionTimeline
 } from '@ds';
@@ -326,13 +327,15 @@ function QuoteWritePanel({ canCreate, onSaved, quotes }: { canCreate: boolean; o
       <div className="channel-quotes__write-grid">
         <label className="channel-quotes__write-field">
           <span>渠道</span>
-          <select className="ds-select" value={form.channelLabel} onChange={(event) => selectPlatform(event.target.value)}>
-            {(channelOptions.length > 0 ? channelOptions : [{ label: form.channelLabel, value: form.channel }]).map((channel) => (
-              <option key={channel.label} value={channel.label}>
-                {channel.label}
-              </option>
-            ))}
-          </select>
+          <Select
+            ariaLabel="渠道"
+            onValueChange={selectPlatform}
+            options={(channelOptions.length > 0 ? channelOptions : [{ label: form.channelLabel, value: form.channel }]).map((channel) => ({
+              label: channel.label,
+              value: channel.label
+            }))}
+            value={form.channelLabel}
+          />
         </label>
         <label className="channel-quotes__write-field">
           <span>店铺</span>
@@ -341,13 +344,12 @@ function QuoteWritePanel({ canCreate, onSaved, quotes }: { canCreate: boolean; o
         <label className="channel-quotes__write-field">
           <span>SKU 编码</span>
           {salesUnitOptions.length > 0 ? (
-            <select className="ds-select" value={form.salesUnitCode} onChange={(event) => selectSalesUnit(event.target.value)}>
-              {salesUnitOptions.map((unit) => (
-                <option key={unit.code} value={unit.code}>
-                  {unit.code} / {unit.name}
-                </option>
-              ))}
-            </select>
+            <Select
+              ariaLabel="SKU 编码"
+              onValueChange={selectSalesUnit}
+              options={salesUnitOptions.map((unit) => ({ label: `${unit.code} / ${unit.name}`, value: unit.code }))}
+              value={form.salesUnitCode}
+            />
           ) : (
             <input className="ds-input" value={form.salesUnitCode} onChange={(event) => updateField('salesUnitCode', event.target.value)} />
           )}
@@ -367,13 +369,12 @@ function QuoteWritePanel({ canCreate, onSaved, quotes }: { canCreate: boolean; o
         <label className="channel-quotes__write-field">
           <span>负责人</span>
           {ownerOptions.length > 0 ? (
-            <select className="ds-select" value={form.ownerUser} onChange={(event) => updateField('ownerUser', event.target.value)}>
-              {ownerOptions.map((owner) => (
-                <option key={owner} value={owner}>
-                  {owner}
-                </option>
-              ))}
-            </select>
+            <Select
+              ariaLabel="负责人"
+              onValueChange={(nextValue) => updateField('ownerUser', nextValue)}
+              options={ownerOptions.map((owner) => ({ label: owner, value: owner }))}
+              value={form.ownerUser}
+            />
           ) : (
             <input className="ds-input" value={form.ownerUser} onChange={(event) => updateField('ownerUser', event.target.value)} />
           )}

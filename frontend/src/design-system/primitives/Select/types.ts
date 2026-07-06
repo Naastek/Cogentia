@@ -1,4 +1,4 @@
-import type { ReactNode, SelectHTMLAttributes } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 export interface SelectOption {
   label: ReactNode;
@@ -6,9 +6,34 @@ export interface SelectOption {
   disabled?: boolean;
 }
 
-export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
-  options?: SelectOption[];
-  placeholder?: ReactNode;
+export interface SelectProps {
+  ariaLabel?: string;
+  className?: string;
+  defaultValue?: string;
+  defaultOpen?: boolean;
+  disabled?: boolean;
+  id?: string;
   loading?: boolean;
   loadingLabel?: ReactNode;
+  name?: string;
+  onBlur?: () => void;
+  onValueChange?: (value: string) => void;
+  options?: SelectOption[];
+  placeholder?: ReactNode;
+  style?: CSSProperties;
+  value?: string;
+}
+
+export interface MultiSelectProps {
+  ariaLabel?: string;
+  className?: string;
+  defaultOpen?: boolean;
+  disabled?: boolean;
+  id?: string;
+  name?: string;
+  onValueChange: (value: string[]) => void;
+  options?: SelectOption[];
+  placeholder?: ReactNode;
+  style?: CSSProperties;
+  value: string[];
 }

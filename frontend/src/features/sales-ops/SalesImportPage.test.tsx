@@ -1,8 +1,15 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { setRuntimePermissions } from '../../lib/permission';
 import { SalesImportPage } from './SalesImportPage';
+
+const readSheetMock = vi.hoisted(() => vi.fn());
+
+vi.mock('read-excel-file/browser', () => ({
+  default: readSheetMock,
+  readSheet: readSheetMock
+}));
 
 type FetchCall = {
   method: string;
@@ -58,10 +65,19 @@ function installSalesImportFetch(previewOverrides: Record<string, unknown> = {})
   return calls;
 }
 
+function chooseSelectOption(label: string, option: string) {
+  const trigger = screen.getByRole('combobox', { name: label });
+  if (trigger.getAttribute('aria-expanded') !== 'true') {
+    fireEvent.click(trigger);
+  }
+  fireEvent.click(screen.getByRole('option', { name: option }));
+}
+
 describe('SalesImportPage', () => {
   beforeEach(() => {
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
     setRuntimePermissions(['sales.import']);
+    readSheetMock.mockReset();
   });
 
   afterEach(() => {
@@ -84,13 +100,13 @@ describe('SalesImportPage', () => {
 
     render(<SalesImportPage />);
 
-    expect(screen.getByRole('heading', { name: '平台定期上传入口' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '店铺定期上传入口' })).toBeInTheDocument();
     expect(screen.getAllByText('定期上传入口')).toHaveLength(4);
     expect(screen.getByRole('button', { name: /小红书.*按结算周期上传店铺销售表/s })).toBeInTheDocument();
     expect(screen.queryByLabelText('导入批次信息')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /小红书.*按结算周期上传店铺销售表/s }));
-    expect(screen.getByLabelText('定期上传平台')).toHaveValue('xiaohongshu');
+    expect(screen.getByRole('combobox', { name: '定期上传店铺' })).toHaveValue('xiaohongshu');
 
     fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
 
@@ -100,12 +116,37 @@ describe('SalesImportPage', () => {
     });
   });
 
+  it('accepts store Excel uploads and sends the normalized sheet rows through preview', async () => {
+    const calls = installSalesImportFetch();
+    readSheetMock.mockResolvedValue([
+      ['order_no', 'item_code', 'amount', 'quantity', 'owner_user', 'buyer_note'],
+      ['XHS-019', 'SKU-HMR-BOX', 129, 1, 'U-SALE-02 / 周舟', 'ACME, Inc "VIP"']
+    ]);
+
+    render(<SalesImportPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: /小红书.*按结算周期上传店铺销售表/s }));
+    fireEvent.change(screen.getByLabelText('选择 Excel / CSV 文件'), {
+      target: {
+        files: [new File(['binary'], '小红书店铺销售表.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })]
+      }
+    });
+
+    expect(await screen.findByText('已读取文件：小红书店铺销售表.xlsx')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+
+    expect(await screen.findByText('U-EC-01 / 陈君权')).toBeInTheDocument();
+    expect(calls[0]?.body).toMatchObject({
+      csv: 'order_no,sales_unit_code,amount,quantity,owner_user,buyer_note,platform\nXHS-019,SKU-HMR-BOX,129,1,U-SALE-02 / 周舟,"ACME, Inc ""VIP""",小红书'
+    });
+  });
+
   it('previews periodic platform uploads with settlement month and displays recognized owner fallbacks', async () => {
     const calls = installSalesImportFetch();
 
     render(<SalesImportPage />);
 
-    fireEvent.change(screen.getByLabelText('定期上传平台'), { target: { value: 'douyin_shop' } });
+    chooseSelectOption('定期上传店铺', '抖音店铺');
     fireEvent.change(screen.getByLabelText('结算月份'), { target: { value: '2026-06' } });
     fireEvent.change(screen.getByLabelText('销售 CSV / 粘贴数据'), {
       target: { value: 'order_no,platform_sku,amount,quantity\nDY-001,SKU-CP-BOX,58,1' }
@@ -145,7 +186,7 @@ describe('SalesImportPage', () => {
 
     render(<SalesImportPage />);
 
-    fireEvent.change(screen.getByLabelText('定期上传平台'), { target: { value: 'xiaohongshu' } });
+    chooseSelectOption('定期上传店铺', '小红书');
     fireEvent.change(screen.getByLabelText('销售 CSV / 粘贴数据'), {
       target: { value: 'order_no,item_code,amount,quantity\nXHS-018,SKU-HMR-BOX,129,1' }
     });
@@ -164,7 +205,7 @@ describe('SalesImportPage', () => {
     render(<SalesImportPage />);
 
     fireEvent.change(screen.getByLabelText('手工单订单号'), { target: { value: 'SO-MANUAL-001' } });
-    fireEvent.change(screen.getByLabelText('手工单平台'), { target: { value: 'xiaohongshu' } });
+    chooseSelectOption('手工单平台', '小红书');
     fireEvent.change(screen.getByLabelText('店铺'), { target: { value: '馥植旗舰店' } });
     fireEvent.change(screen.getByLabelText('销售 SKU'), { target: { value: 'SKU-HMR-BOX' } });
     fireEvent.change(screen.getByLabelText('负责人'), { target: { value: 'U-SALE-02 / 周舟' } });

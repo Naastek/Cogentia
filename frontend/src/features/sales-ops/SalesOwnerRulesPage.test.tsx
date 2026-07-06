@@ -160,14 +160,14 @@ describe('SalesOwnerRulesPage', () => {
     await waitFor(() => {
       expect(requests.find((request) => request.method === 'PATCH')?.body).toEqual({ enabled: false });
     });
-    expect(screen.getByRole('button', { name: '启用规则 RULE-1' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '启用规则 RULE-1' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '启用规则 RULE-1' }));
 
     await waitFor(() => {
       expect(requests.filter((request) => request.method === 'PATCH').at(-1)?.body).toEqual({ enabled: true });
     });
-    expect(screen.getByRole('button', { name: '停用规则 RULE-1' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '停用规则 RULE-1' })).toBeInTheDocument();
   });
 
   it('allows wildcard owner rules with only owner and numeric priority', async () => {

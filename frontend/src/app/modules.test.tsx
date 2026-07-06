@@ -41,15 +41,16 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'sales-quotes')).toEqual(
       expect.objectContaining({ path: '/sales/quotes', centerId: 'sales', permission: 'quote.view', type: 'list' })
     );
+    expect(routeDefinitions.find((route) => route.id === 'sales-shops')).toEqual(
+      expect.objectContaining({ path: '/sales/shops', centerId: 'sales', pageId: 'sales-shops', permission: 'sales.view', type: 'settings' })
+    );
     expect(cogentiaModules.find((module) => module.center.id === 'goods')?.pages).toHaveLength(1);
     expect(routeDefinitions.find((route) => route.id === 'sales-unit-external-codes')).toBeUndefined();
     expect(matchRoute('/sales-units/external-codes')).toBeNull();
     expect(routeDefinitions.find((route) => route.id === 'integration-api-keys')).toEqual(
       expect.objectContaining({ path: '/integration/api-keys', centerId: 'integration', permission: 'api.view', type: 'settings' })
     );
-    expect(routeDefinitions.find((route) => route.id === 'integration-connectors')).toEqual(
-      expect.objectContaining({ path: '/integration/connectors', centerId: 'integration', permission: 'system.view', type: 'settings' })
-    );
+    expect(routeDefinitions.find((route) => route.id === 'integration-connectors')).toBeUndefined();
     expect(matchRoute('/products/P-RTD-CP')).toEqual(
       expect.objectContaining({ id: 'product-detail', centerId: 'product', pageId: 'product-detail', type: 'object-detail' })
     );
@@ -68,6 +69,8 @@ describe('Cogentia module registry', () => {
   it('matches old routes as client-side replace redirects', () => {
     expect(legacyRedirects).toContainEqual({ from: '/dashboard', to: '/workbench', replace: true });
     expect(matchRoute('/channel-quotes')).toEqual({ from: '/channel-quotes', to: '/sales/quotes', replace: true });
+    expect(matchRoute('/integration/connectors')).toEqual({ from: '/integration/connectors', to: '/sales/shops', replace: true });
+    expect(matchRoute('/settings/platform-brands')).toEqual({ from: '/settings/platform-brands', to: '/sales/shops', replace: true });
     expect(matchRoute('/system/users-roles')).toEqual({ from: '/system/users-roles', to: '/system/roles', replace: true });
     expect(isLegacyRedirect(matchRoute('/profit-dashboard'))).toBe(true);
   });

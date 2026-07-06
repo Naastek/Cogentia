@@ -11,7 +11,7 @@ import { seedStagingDatabase } from './db/seed.js';
 import type { AuthenticatedUser, ProductCatalogKind, RepositoryBundle } from './db/types.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestContext } from './middleware/requestContext.js';
-import { requirePermission } from './middleware/rbac.js';
+import { requireAnyPermission, requirePermission } from './middleware/rbac.js';
 import { sendData, sendError } from './types.js';
 import {
   confirmSalesImport,
@@ -1212,7 +1212,7 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, option);
   });
 
-  app.get('/api/platform-shops', requirePermission('system.view'), (_request, response) => {
+  app.get('/api/platform-shops', requireAnyPermission(['sales.view', 'system.view']), (_request, response) => {
     const rows = repositories.platformShops.listShops();
     sendData(response, rows, { total: rows.length });
   });

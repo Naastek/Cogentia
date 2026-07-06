@@ -35,6 +35,10 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+function openSelect(select: HTMLElement) {
+  fireEvent.click(select);
+}
+
 function cssRule(selector: string, filePath = 'src/features/product/ProductDetailPage.css') {
   const css = readFileSync(filePath, 'utf8');
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1058,11 +1062,13 @@ describe('ProductListPage price display modes', () => {
     const editDrawer = await screen.findByRole('dialog', { name: '编辑商品' });
     const salesStatusSelect = within(editDrawer).getByLabelText('销售状态');
     expect(salesStatusSelect).toHaveValue('启用');
-    expect(within(editDrawer).getByRole('option', { name: '启用' })).toBeInTheDocument();
-    expect(within(editDrawer).getByRole('option', { name: '停用' })).toBeInTheDocument();
-    expect(within(editDrawer).queryByRole('option', { name: '待发布' })).not.toBeInTheDocument();
-    expect(within(editDrawer).queryByRole('option', { name: '已上架' })).not.toBeInTheDocument();
-    expect(within(editDrawer).queryByRole('option', { name: '暂停销售' })).not.toBeInTheDocument();
+    openSelect(salesStatusSelect);
+    expect(screen.getByRole('option', { name: '启用' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '停用' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: '待发布' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: '已上架' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: '暂停销售' })).not.toBeInTheDocument();
+    fireEvent.keyDown(salesStatusSelect, { key: 'Escape' });
   });
 
   it('keeps the detail maintenance drawer as an edit-only surface for the current product', async () => {

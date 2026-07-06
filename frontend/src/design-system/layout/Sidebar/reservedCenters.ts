@@ -43,11 +43,12 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'sales',
     label: zhCN.nav.sales,
-    description: '查看销售看板、导入销售数据、维护负责人规则和渠道报价',
+    description: '查看销售看板、管理店铺档案、导入销售数据、维护负责人规则和渠道报价',
     developmentStage: '1.0',
     developmentOrder: 4,
     pages: [
       { id: 'sales-dashboard', label: zhCN.nav.salesDashboard, href: '/sales/dashboard', permission: 'sales.view' },
+      { id: 'sales-shops', label: zhCN.nav.storeManagement, href: '/sales/shops', permission: 'sales.view' },
       { id: 'sales-import', label: zhCN.nav.salesImport, href: '/sales/import', permission: 'sales.import' },
       { id: 'sales-owner-rules', label: zhCN.nav.salesOwnerRules, href: '/sales/owner-rules', permission: 'sales.rule.manage' },
       { id: 'sales-quotes', label: zhCN.nav.channelQuotes, href: '/sales/quotes', permission: 'quote.view' }
@@ -116,13 +117,12 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'integration',
     label: zhCN.nav.dataIntegration,
-    description: '管理 API 密钥、导入模板、外部系统映射和导出记录',
+    description: '管理 API 密钥、导入模板和导出记录',
     developmentStage: '3.0',
     developmentOrder: 10,
     pages: [
       { id: 'api-keys', label: zhCN.nav.apiKeys, href: '/integration/api-keys', permission: 'api.view' },
       { id: 'integration-import-templates', label: zhCN.nav.importTemplates, href: '/integration/import-templates', permission: 'api.view' },
-      { id: 'integration-connectors', label: zhCN.nav.connectors, href: '/integration/connectors', permission: 'system.view' },
       { id: 'integration-export-logs', label: zhCN.nav.exportLogs, href: '/integration/export-logs', permission: 'api.view' }
     ]
   },

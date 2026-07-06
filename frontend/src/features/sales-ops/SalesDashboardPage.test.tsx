@@ -170,6 +170,14 @@ function mockBrowserLocalDateParts(parts: { year: number; monthIndex: number; da
   vi.spyOn(Date.prototype, 'getDate').mockReturnValue(parts.day);
 }
 
+function chooseSelectOption(label: string, option: string) {
+  const trigger = screen.getByRole('combobox', { name: label });
+  if (trigger.getAttribute('aria-expanded') !== 'true') {
+    fireEvent.click(trigger);
+  }
+  fireEvent.click(screen.getByRole('option', { name: option }));
+}
+
 describe('SalesDashboardPage', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -230,8 +238,8 @@ describe('SalesDashboardPage', () => {
     expect(screen.getByText('校正退款')).toBeInTheDocument();
     expect(screen.getByText('售后补退')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('平台'), { target: { value: '天猫' } });
-    fireEvent.change(screen.getByLabelText('统计粒度'), { target: { value: 'week' } });
+    chooseSelectOption('平台', '天猫');
+    chooseSelectOption('统计粒度', '按周');
     fireEvent.change(screen.getByLabelText('周期'), { target: { value: '2026-W23' } });
 
     await waitFor(() => {
@@ -271,7 +279,7 @@ describe('SalesDashboardPage', () => {
     await waitFor(() => expect(screen.getAllByText('SU-SALES-OPS-001').length).toBeGreaterThanOrEqual(1));
     expect(screen.queryByText('¥0.00')).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('平台'), { target: { value: '天猫' } });
+    chooseSelectOption('平台', '天猫');
 
     await waitFor(() => expect(hasRequest(state, '/sales-dashboard/summary', { platform: '天猫' })).toBe(true));
     expect(screen.getByLabelText('销售看板筛选')).toBeInTheDocument();
@@ -312,7 +320,7 @@ describe('SalesDashboardPage', () => {
 
     await waitFor(() => expect(screen.getAllByText('SU-SALES-OPS-001').length).toBeGreaterThanOrEqual(1));
 
-    fireEvent.change(screen.getByLabelText('平台'), { target: { value: '天猫' } });
+    chooseSelectOption('平台', '天猫');
 
     expect(await screen.findByText('筛选后的销售看板加载失败')).toBeInTheDocument();
     expect(screen.queryAllByText('SO-DY-001')).toHaveLength(0);
@@ -392,7 +400,7 @@ describe('SalesDashboardPage', () => {
 
     await waitFor(() => expect(hasRequest(state, '/sales-dashboard/summary', { period: 'month', periodKey: '2026-07' })).toBe(true));
 
-    fireEvent.change(screen.getByLabelText('统计粒度'), { target: { value: 'week' } });
+    chooseSelectOption('统计粒度', '按周');
 
     await waitFor(() => expect(hasRequest(state, '/sales-dashboard/summary', { period: 'week', periodKey: '2026-W28' })).toBe(true));
   });

@@ -10,6 +10,7 @@ import {
   MoneyText,
   NoPermissionState,
   PageHeader,
+  Select,
   StatusBadge,
   Tabs
 } from '@ds';
@@ -518,21 +519,25 @@ function FilterPanel({
       </label>
       <label className="sales-dashboard__filter-field">
         <span>平台</span>
-        <select aria-label="平台" className="ds-select" onChange={(event) => onChange('platform', event.target.value)} value={filters.platform}>
-          <option value="">全部平台</option>
-          {platforms.map((platform) => (
-            <option key={platform} value={platform}>
-              {platform}
-            </option>
-          ))}
-        </select>
+        <Select
+          ariaLabel="平台"
+          onValueChange={(nextValue) => onChange('platform', nextValue)}
+          options={platforms.map((platform) => ({ label: platform, value: platform }))}
+          placeholder="全部平台"
+          value={filters.platform}
+        />
       </label>
       <label className="sales-dashboard__filter-field">
         <span>统计粒度</span>
-        <select aria-label="统计粒度" className="ds-select" onChange={(event) => onChange('period', event.target.value)} value={filters.period}>
-          <option value="month">按月</option>
-          <option value="week">按周</option>
-        </select>
+        <Select
+          ariaLabel="统计粒度"
+          onValueChange={(nextValue) => onChange('period', nextValue)}
+          options={[
+            { label: '按月', value: 'month' },
+            { label: '按周', value: 'week' }
+          ]}
+          value={filters.period}
+        />
       </label>
       <label className="sales-dashboard__filter-field">
         <span>周期</span>

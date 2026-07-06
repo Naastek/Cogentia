@@ -39,24 +39,50 @@ describe('design-system primitives', () => {
     expect(screen.getByText('SKU 必填')).toHaveAttribute('id', 'sku-error');
   });
 
-  it('renders select options and disables interaction while loading', () => {
+  it('renders select options through the shared custom listbox', () => {
+    const onValueChange = vi.fn();
+
     render(
       <Select
-        defaultValue=""
-        loading
+        ariaLabel="渠道"
+        onValueChange={onValueChange}
         options={[
           { label: '直营', value: 'direct' },
           { label: '分销', value: 'distribution' }
         ]}
         placeholder="选择渠道"
+        value=""
       />
     );
 
     const select = screen.getByRole('combobox');
     expect(select).toHaveClass('ds-select');
+    expect(select.tagName).not.toBe('SELECT');
+    expect(select).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(select);
+
+    expect(screen.getByRole('listbox', { name: '渠道' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: '分销' }));
+
+    expect(onValueChange).toHaveBeenCalledWith('distribution');
+  });
+
+  it('disables shared select interaction while loading', () => {
+    render(
+      <Select
+        ariaLabel="加载渠道"
+        loading
+        options={[{ label: '直营', value: 'direct' }]}
+        placeholder="选择渠道"
+        value=""
+      />
+    );
+
+    const select = screen.getByRole('combobox', { name: '加载渠道' });
     expect(select).toBeDisabled();
     expect(select).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getByRole('option', { name: '加载中' })).toBeInTheDocument();
+    expect(select).toHaveTextContent('加载中');
   });
 
   it('renders checkbox and switch states with loading safeguards', () => {

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type SetStateAction } from 'react';
+import { createPortal } from 'react-dom';
 import { readSheet, type Schema } from 'read-excel-file/browser';
 import writeExcelFile from 'write-excel-file/browser';
-import { Copy, Download, KeyRound, Laptop, Moon, ShieldCheck, Sun, Upload, UserCircle, UsersRound } from 'lucide-react';
+import { Ban, CheckCircle2, Copy, Download, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PencilLine, ShieldCheck, Sun, Trash2, Upload, UserCircle, UsersRound } from 'lucide-react';
 import {
   AppShell,
   Combobox,
@@ -17,6 +18,7 @@ import {
   NoPermissionState,
   OperationButton,
   PageHeader,
+  Select,
   StatusBadge,
   Tabs
 } from '@ds';
@@ -109,6 +111,11 @@ type AccountPreferences = {
   density: AccountDensityPreference;
   reduceMotion: boolean;
 };
+type UserActionMenuState = {
+  userId: string;
+  left: number;
+  top: number;
+};
 
 const defaultAccountPreferences: AccountPreferences = {
   theme: 'system',
@@ -142,7 +149,6 @@ const accessLogRows: CoreRow[] = [];
 const apiKeyRows: CoreRow[] = [];
 const apiScopeRows: CoreRow[] = [];
 const attributionRows: CoreRow[] = [];
-const brandRows: CoreRow[] = [];
 const commissionRuleRows: CoreRow[] = [];
 const correctionBatchRows: CoreRow[] = [];
 const expressCorrectionRows: CoreRow[] = [];
@@ -1736,11 +1742,9 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           </label>
           <label className="core-page__write-field">
             <span>销售状态</span>
-            <select
-              className="ds-select"
-              value={skuForm.listingStatus}
-              onChange={(event) => {
-                const listingStatus = event.target.value;
+            <Select
+              ariaLabel="销售状态"
+              onValueChange={(listingStatus) => {
                 setSkuSalesStatusDirty(true);
                 setSkuForm((form) => ({
                   ...form,
@@ -1748,11 +1752,13 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
                   status: salesUnitStatusFromListingStatus(listingStatus, form.status)
                 }));
               }}
-            >
-              {skuForm.status === '已归档' ? <option value="已归档">已归档</option> : null}
-              <option value="启用">启用</option>
-              <option value="停用">停用</option>
-            </select>
+              options={[
+                ...(skuForm.status === '已归档' ? [{ label: '已归档', value: '已归档' }] : []),
+                { label: '启用', value: '启用' },
+                { label: '停用', value: '停用' }
+              ]}
+              value={skuForm.listingStatus}
+            />
           </label>
         </div>
       </DetailDrawer>
@@ -2181,13 +2187,7 @@ export function SalesImportPage({
           <div className="core-page__write-grid">
             <label className="core-page__write-field">
               <span>平台</span>
-              <select className="ds-select" value={platform} onChange={(event) => changePlatform(event.target.value)}>
-                {platformOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+              <Select ariaLabel="平台" onValueChange={changePlatform} options={platformOptions} value={platform} />
             </label>
             <div className="core-page__template-card">
               <span className="ds-value">{selectedPlatform.template}</span>
@@ -3013,13 +3013,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             </label>
             <label className="core-page__inline-control">
               <span className="ds-value ds-value--muted">仓库</span>
-              <select className="ds-select" value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}>
-                {warehouseOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+              <Select ariaLabel="仓库" onValueChange={setWarehouseId} options={warehouseOptions} value={warehouseId} />
             </label>
             {inventoryMessage ? <span className="ds-value ds-value--muted">{inventoryMessage}</span> : null}
           </div>
@@ -3200,10 +3194,15 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               </label>
               <label className="core-page__write-field">
                 <span>状态</span>
-                <select className="ds-select" onChange={(event) => updateWarehouseForm('status', event.target.value)} value={warehouseForm.status ?? '启用'}>
-                  <option value="启用">启用</option>
-                  <option value="停用">停用</option>
-                </select>
+                <Select
+                  ariaLabel="状态"
+                  onValueChange={(nextValue) => updateWarehouseForm('status', nextValue)}
+                  options={[
+                    { label: '启用', value: '启用' },
+                    { label: '停用', value: '停用' }
+                  ]}
+                  value={warehouseForm.status ?? '启用'}
+                />
               </label>
             </div>
             {warehouseMessage ? <span className="ds-value ds-value--muted">{warehouseMessage}</span> : null}
@@ -3607,6 +3606,8 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   const [userDeleteTarget, setUserDeleteTarget] = useState<CoreRow | null>(null);
   const [initialPasswordTarget, setInitialPasswordTarget] = useState<CoreRow | null>(null);
   const [initialPasswordDraft, setInitialPasswordDraft] = useState('');
+  const [userActionMenu, setUserActionMenu] = useState<UserActionMenuState | null>(null);
+  const userActionMenuRef = useRef<HTMLDivElement | null>(null);
   const [newUserForm, setNewUserForm] = useState({ name: '新成员', loginAccount: '', initialPassword: '', role: String(roleRows[0]?.role ?? '财务') });
   const [userForm, setUserForm] = useState({ name: '', loginAccount: '', role: String(roleRows[0]?.role ?? '财务'), status: '启用' });
   const filteredUsers = sortedRows(
@@ -3623,6 +3624,36 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
     userSort
   );
   const selectedUser = usersState.find((row) => String(row.id) === selectedUserId) ?? usersState[0];
+  const userActionMenuRow = userActionMenu ? usersState.find((row) => String(row.id) === userActionMenu.userId) : undefined;
+
+  function userMenuPositionFromEvent(event: ReactMouseEvent<HTMLElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 200;
+    const menuHeight = 240;
+    const viewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth;
+    const viewportHeight = typeof window === 'undefined' ? 768 : window.innerHeight;
+    const pointerX = event.clientX > 0 ? event.clientX : rect.right - 16;
+    const pointerY = event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
+
+    return {
+      left: Math.min(Math.max(pointerX, 12), Math.max(12, viewportWidth - menuWidth - 12)),
+      top: Math.min(Math.max(pointerY + 8, 12), Math.max(12, viewportHeight - menuHeight - 12))
+    };
+  }
+
+  function openUserActionMenu(row: CoreRow, event: ReactMouseEvent<HTMLElement>) {
+    setSelectedUserId(String(row.id));
+    setUserActionMenu({ userId: String(row.id), ...userMenuPositionFromEvent(event) });
+  }
+
+  const closeUserActionMenu = useCallback(() => {
+    setUserActionMenu(null);
+  }, []);
+
+  function runUserMenuAction(action: () => void | Promise<void>) {
+    closeUserActionMenu();
+    void action();
+  }
 
   function rememberInitialPassword(user: CoreRow, initialPassword: string) {
     const trimmedPassword = initialPassword.trim();
@@ -3693,6 +3724,36 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       setSelectedUserId((current) => current || (usersResponse.data[0]?.id ?? ''));
     });
   }, []);
+
+  useEffect(() => {
+    if (!userActionMenu) {
+      return undefined;
+    }
+
+    function handlePointerDown(event: PointerEvent) {
+      if (event.target instanceof Node && userActionMenuRef.current?.contains(event.target)) {
+        return;
+      }
+      closeUserActionMenu();
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        closeUserActionMenu();
+      }
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', closeUserActionMenu);
+    window.addEventListener('scroll', closeUserActionMenu, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', closeUserActionMenu);
+      window.removeEventListener('scroll', closeUserActionMenu, true);
+    };
+  }, [closeUserActionMenu, userActionMenu]);
 
   async function addUser() {
     const selectedRoleForUser = rolesState.find((row) => row.role === newUserForm.role);
@@ -3914,21 +3975,23 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
             {
               key: 'action',
               title: '操作',
+              width: 72,
               render: (row) => (
-                <div className="core-page__row-actions">
-                  <OperationButton ariaLabel="查看用户" kind="view" onClick={() => openViewUser(row)} />
-                  <OperationButton ariaLabel="编辑用户" kind="edit" onClick={() => openEditUser(row)} />
+                <div className="core-page__row-actions core-page__row-actions--menu">
                   <button
-                    aria-label={`设置 ${String(row.name)} 初始密码`}
-                    className="ds-button ds-operation-button"
-                    onClick={() => openInitialPasswordReset(row)}
+                    aria-expanded={userActionMenu?.userId === String(row.id)}
+                    aria-haspopup="menu"
+                    aria-label={`打开 ${String(row.name)} 操作选单`}
+                    className="core-page__row-action-trigger"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openUserActionMenu(row, event);
+                    }}
+                    title="操作"
                     type="button"
                   >
-                    <KeyRound aria-hidden="true" className="ds-operation-button__icon" />
-                    <span>初始密码</span>
+                    <MoreHorizontal aria-hidden="true" size={16} />
                   </button>
-                  <OperationButton kind={row.status === '启用' ? 'disable' : 'enable'} onClick={() => void toggleUserStatus(row)} />
-                  <OperationButton ariaLabel="删除用户" kind="delete" onClick={() => setUserDeleteTarget(row)} />
                 </div>
               )
             }
@@ -3955,6 +4018,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           filterValue={filters}
           manualFiltering
           onFilterChange={setFilters}
+          onRowClick={openUserActionMenu}
           onSortChange={setUserSort}
           quickSearch
           rowKey="id"
@@ -3964,6 +4028,39 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           toolbar={{ densityToggle: true }}
         />
       </Section>
+      {userActionMenu && userActionMenuRow && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              aria-label={`${String(userActionMenuRow.name)} 操作选单`}
+              className="core-page__row-action-menu"
+              ref={userActionMenuRef}
+              role="menu"
+              style={{ left: userActionMenu.left, top: userActionMenu.top } as CSSProperties}
+            >
+              <button role="menuitem" type="button" onClick={() => runUserMenuAction(() => openViewUser(userActionMenuRow))}>
+                <Eye aria-hidden="true" size={15} />
+                查看用户
+              </button>
+              <button role="menuitem" type="button" onClick={() => runUserMenuAction(() => openEditUser(userActionMenuRow))}>
+                <PencilLine aria-hidden="true" size={15} />
+                编辑用户
+              </button>
+              <button role="menuitem" type="button" onClick={() => runUserMenuAction(() => openInitialPasswordReset(userActionMenuRow))}>
+                <KeyRound aria-hidden="true" size={15} />
+                设置初始密码
+              </button>
+              <button role="menuitem" type="button" onClick={() => runUserMenuAction(() => toggleUserStatus(userActionMenuRow))}>
+                {userActionMenuRow.status === '启用' ? <Ban aria-hidden="true" size={15} /> : <CheckCircle2 aria-hidden="true" size={15} />}
+                {userActionMenuRow.status === '启用' ? '停用用户' : '启用用户'}
+              </button>
+              <button className="core-page__row-action-menu-danger" role="menuitem" type="button" onClick={() => runUserMenuAction(() => setUserDeleteTarget(userActionMenuRow))}>
+                <Trash2 aria-hidden="true" size={15} />
+                删除用户
+              </button>
+            </div>,
+            document.body
+          )
+        : null}
       <DetailDrawer
         footerActions={[
           { key: 'cancel', label: '取消', onClick: () => setCreateUserDrawerOpen(false) },
@@ -4000,13 +4097,12 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           </label>
           <label className="core-page__write-field">
             <span>角色</span>
-            <select className="ds-select" value={newUserForm.role} onChange={(event) => setNewUserForm((form) => ({ ...form, role: event.target.value }))}>
-              {rolesState.map((row) => (
-                <option key={String(row.id)} value={String(row.role)}>
-                  {String(row.role)}
-                </option>
-              ))}
-            </select>
+            <Select
+              ariaLabel="角色"
+              onValueChange={(nextValue) => setNewUserForm((form) => ({ ...form, role: nextValue }))}
+              options={rolesState.map((row) => ({ label: String(row.role), value: String(row.role) }))}
+              value={newUserForm.role}
+            />
           </label>
         </div>
       </DetailDrawer>
@@ -4087,20 +4183,24 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           </label>
           <label className="core-page__write-field">
             <span>角色</span>
-            <select className="ds-select" value={userForm.role} onChange={(event) => setUserForm((form) => ({ ...form, role: event.target.value }))}>
-              {rolesState.map((row) => (
-                <option key={String(row.id)} value={String(row.role)}>
-                  {String(row.role)}
-                </option>
-              ))}
-            </select>
+            <Select
+              ariaLabel="角色"
+              onValueChange={(nextValue) => setUserForm((form) => ({ ...form, role: nextValue }))}
+              options={rolesState.map((row) => ({ label: String(row.role), value: String(row.role) }))}
+              value={userForm.role}
+            />
           </label>
           <label className="core-page__write-field">
             <span>状态</span>
-            <select className="ds-select" value={userForm.status} onChange={(event) => setUserForm((form) => ({ ...form, status: event.target.value }))}>
-              <option value="启用">启用</option>
-              <option value="停用">停用</option>
-            </select>
+            <Select
+              ariaLabel="状态"
+              onValueChange={(nextValue) => setUserForm((form) => ({ ...form, status: nextValue }))}
+              options={[
+                { label: '启用', value: '启用' },
+                { label: '停用', value: '停用' }
+              ]}
+              value={userForm.status}
+            />
           </label>
         </div>
       </DetailDrawer>
@@ -4503,10 +4603,15 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
           </label>
           <label className="core-page__write-field">
             <span>利润敏感字段</span>
-            <select className="ds-select" value={newRoleForm.sensitiveProfit} onChange={(event) => setNewRoleForm((form) => ({ ...form, sensitiveProfit: event.target.value }))}>
-              <option value="false">隐藏</option>
-              <option value="true">允许</option>
-            </select>
+            <Select
+              ariaLabel="利润敏感字段"
+              onValueChange={(nextValue) => setNewRoleForm((form) => ({ ...form, sensitiveProfit: nextValue }))}
+              options={[
+                { label: '隐藏', value: 'false' },
+                { label: '允许', value: 'true' }
+              ]}
+              value={newRoleForm.sensitiveProfit}
+            />
           </label>
         </div>
       </DetailDrawer>
@@ -4532,17 +4637,27 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
           </label>
           <label className="core-page__write-field">
             <span>利润敏感字段</span>
-            <select className="ds-select" value={roleForm.sensitiveProfit} onChange={(event) => setRoleForm((form) => ({ ...form, sensitiveProfit: event.target.value }))}>
-              <option value="false">隐藏</option>
-              <option value="true">允许</option>
-            </select>
+            <Select
+              ariaLabel="利润敏感字段"
+              onValueChange={(nextValue) => setRoleForm((form) => ({ ...form, sensitiveProfit: nextValue }))}
+              options={[
+                { label: '隐藏', value: 'false' },
+                { label: '允许', value: 'true' }
+              ]}
+              value={roleForm.sensitiveProfit}
+            />
           </label>
           <label className="core-page__write-field">
             <span>状态</span>
-            <select className="ds-select" value={roleForm.status} onChange={(event) => setRoleForm((form) => ({ ...form, status: event.target.value }))}>
-              <option value="启用">启用</option>
-              <option value="停用">停用</option>
-            </select>
+            <Select
+              ariaLabel="状态"
+              onValueChange={(nextValue) => setRoleForm((form) => ({ ...form, status: nextValue }))}
+              options={[
+                { label: '启用', value: '启用' },
+                { label: '停用', value: '停用' }
+              ]}
+              value={roleForm.status}
+            />
           </label>
         </div>
       </DetailDrawer>
@@ -4841,20 +4956,24 @@ function ShopEditorContent({
               </label>
               <label className="core-page__write-field">
                 <span>负责人</span>
-                <select className="ds-select" value={form.owner || defaultOwner} onChange={(event) => onFormChange((current) => ({ ...current, owner: event.target.value }))}>
-                  {ownerOptions.map((option) => (
-                    <option key={option.id} value={option.label}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  ariaLabel="负责人"
+                  onValueChange={(nextValue) => onFormChange((current) => ({ ...current, owner: nextValue }))}
+                  options={ownerOptions.map((option) => ({ label: option.label, value: option.label }))}
+                  value={form.owner || defaultOwner}
+                />
               </label>
               <label className="core-page__write-field">
                 <span>状态</span>
-                <select className="ds-select" value={form.status} onChange={(event) => onFormChange((current) => ({ ...current, status: event.target.value }))}>
-                  <option value="启用">启用</option>
-                  <option value="停用">停用</option>
-                </select>
+                <Select
+                  ariaLabel="状态"
+                  onValueChange={(nextValue) => onFormChange((current) => ({ ...current, status: nextValue }))}
+                  options={[
+                    { label: '启用', value: '启用' },
+                    { label: '停用', value: '停用' }
+                  ]}
+                  value={form.status}
+                />
               </label>
             </div>
           ) : null}
@@ -4938,18 +5057,12 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [trafficSort, setTrafficSort] = useState<SortState>({ field: 'month', direction: 'desc' });
   const [shopSort, setShopSort] = useState<SortState>({ field: 'platform', direction: 'asc' });
-  const [brandSort, setBrandSort] = useState<SortState>({ field: 'brand', direction: 'asc' });
   const [shopsState, setShopsState] = useState<CoreRow[]>(() => platformShopRows.map(normalizePlatformShopRow));
-  const [brandsState] = useState<CoreRow[]>(brandRows);
   const [selectedShopId, setSelectedShopId] = useState(String(platformShopRows[0]?.id ?? ''));
-  const [selectedBrandId, setSelectedBrandId] = useState(String(brandRows[0]?.id ?? ''));
   const [shopDrawerMode, setShopDrawerMode] = useState<'create' | 'view' | 'edit' | null>(null);
-  const [brandDrawerMode, setBrandDrawerMode] = useState<'create' | 'view' | 'edit' | null>(null);
   const [shopEditSection, setShopEditSection] = useState<ShopEditSection>('profile');
   const [shopDeleteTarget, setShopDeleteTarget] = useState<CoreRow | null>(null);
-  const [brandDeleteTarget, setBrandDeleteTarget] = useState<CoreRow | null>(null);
   const [newShopForm, setNewShopForm] = useState<ShopFormState>(emptyShopForm);
-  const [newBrandForm, setNewBrandForm] = useState({ brand: '', owner: '', defaultCurrency: 'CNY' });
   const [shopOwnerOptions, setShopOwnerOptions] = useState<ReturnType<typeof filterOwnerOptionsByRole>>([]);
   const [trafficRows, setTrafficRows] = useState<CoreRow[]>([]);
   const defaultShopOwner = shopOwnerOptions[0]?.label ?? '';
@@ -4963,21 +5076,11 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
       (!status || row.status === status)
     );
   });
-  const filteredBrands = brandsState.filter((row) => {
-    const keyword = String(filters.keyword ?? '').trim();
-    const status = String(filters.status ?? '');
-    return (!keyword || String(row.brand).includes(keyword) || String(row.owner).includes(keyword)) && (!status || row.status === status);
-  });
   const selectedShop = shopsState.find((row) => String(row.id) === selectedShopId) ?? shopsState[0];
-  const selectedBrand = brandsState.find((row) => String(row.id) === selectedBrandId) ?? brandsState[0];
   const canManageShops = usePermission('platformShop.manage');
   const selectableShops: CoreRow[] = sortedRows(
     filteredShops.map((row) => ({ ...row, __selected: String(row.id) === selectedShopId })),
     shopSort
-  );
-  const selectableBrands: CoreRow[] = sortedRows(
-    filteredBrands.map((row) => ({ ...row, __selected: String(row.id) === selectedBrandId })),
-    brandSort
   );
 
   const applyPlatformShopRows = useCallback((rows: Array<CoreRow | PlatformShopRecord>, preferredShopId?: string) => {
@@ -5011,6 +5114,9 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
   }, [applyPlatformShopRows]);
 
   useEffect(() => {
+    if (!canManageShops) {
+      return undefined;
+    }
     let isMounted = true;
     void listAccountUsers()
       .then((response) => {
@@ -5027,7 +5133,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [canManageShops]);
 
   function addShop() {
     const input = shopFormInput(newShopForm);
@@ -5036,7 +5142,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
       return;
     }
     setShopDrawerMode(null);
-    setMessage('新增店铺平台暂未接入后端，未保存任何变更。');
+    setMessage('新增店铺暂未接入后端，未保存任何变更。');
   }
 
   function openCreateShopDrawer() {
@@ -5080,7 +5186,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
       return;
     }
     setShopDrawerMode(null);
-    setMessage('新增店铺平台暂未接入后端，未保存任何变更。');
+    setMessage('新增店铺暂未接入后端，未保存任何变更。');
   }
 
   function deleteShop(row: CoreRow) {
@@ -5091,46 +5197,6 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
 
   function toggleShopStatus(row: CoreRow) {
     setMessage(`启停店铺 ${String(row.shop)} 暂未接入后端，未保存任何变更。`);
-  }
-
-  function addBrand() {
-    setBrandDrawerMode(null);
-    setMessage('新增品牌暂未接入后端，未保存任何变更。');
-  }
-
-  function openCreateBrandDrawer() {
-    setNewBrandForm({ brand: '', owner: '', defaultCurrency: 'CNY' });
-    setBrandDrawerMode('create');
-  }
-
-  function openViewBrandDrawer(row: CoreRow) {
-    setSelectedBrandId(String(row.id));
-    setBrandDrawerMode('view');
-  }
-
-  function openEditBrandDrawer(row: CoreRow) {
-    setSelectedBrandId(String(row.id));
-    setNewBrandForm({
-      brand: String(row.brand ?? ''),
-      owner: String(row.owner ?? ''),
-      defaultCurrency: String(row.defaultCurrency ?? 'CNY')
-    });
-    setBrandDrawerMode('edit');
-  }
-
-  function saveBrand() {
-    setBrandDrawerMode(null);
-    setMessage('品牌资料保存暂未接入后端，未保存任何变更。');
-  }
-
-  function deleteBrand(row: CoreRow) {
-    setBrandDeleteTarget(null);
-    setBrandDrawerMode(null);
-    setMessage(`删除品牌 ${String(row.brand)} 暂未接入后端，未保存任何变更。`);
-  }
-
-  function toggleBrandStatus(row: CoreRow) {
-    setMessage(`启停品牌 ${String(row.brand)} 暂未接入后端，未保存任何变更。`);
   }
 
   function importTrafficData() {
@@ -5149,10 +5215,10 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
   }
 
   return (
-    <PageFrame description="统一管理各平台店铺、SKU 映射、销售报表归属和投流数据导入。" route={route}>
+    <PageFrame description="统一管理各店铺档案、销售导入路径、SKU 映射、渠道报价归属和销售报表口径。" route={route}>
       {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
       {trafficMessage ? <span className="ds-value ds-value--muted">{trafficMessage}</span> : null}
-      <Section title="平台店铺总览">
+      <Section title="店铺管理总览">
         <div className="core-page__import-summary">
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">接入平台</span>
@@ -5169,15 +5235,10 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
             <strong>{shopsState.reduce((sum, row) => sum + Number(row.skuMappings ?? 0), 0)}</strong>
             <span className="ds-value ds-value--muted">平台编码对齐系统 SKU。</span>
           </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">品牌产品</span>
-            <strong>{brandsState.reduce((sum, row) => sum + Number(row.products ?? 0), 0)}</strong>
-            <span className="ds-value ds-value--muted">{brandsState.map((row) => String(row.brand)).join('、')}</span>
-          </div>
         </div>
       </Section>
       <Section
-        action={canManageShops ? <button className="ds-button ds-button--primary" onClick={openCreateShopDrawer} type="button">新增店铺平台</button> : undefined}
+        action={canManageShops ? <button className="ds-button ds-button--primary" onClick={openCreateShopDrawer} type="button">新增店铺</button> : undefined}
         title="店铺列表"
       >
         <DataTable<CoreRow>
@@ -5275,7 +5336,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
         onClose={() => setShopDrawerMode(null)}
         open={shopDrawerMode === 'create' || shopDrawerMode === 'edit'}
         subtitle="店铺用于销售导入、SKU 编码映射和渠道报价归属"
-        title={shopDrawerMode === 'edit' ? '编辑店铺' : '新增店铺平台'}
+        title={shopDrawerMode === 'edit' ? '编辑店铺' : '新增店铺'}
         width="lg"
       >
         <ShopEditorContent
@@ -5358,126 +5419,6 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
           </div>
         </div>
       </Section>
-      <Section
-        action={<button className="ds-button" onClick={openCreateBrandDrawer} type="button">新增品牌</button>}
-        title="品牌"
-      >
-        <DataTable<CoreRow>
-          columns={[
-            { key: 'brand', title: '品牌', sortable: true },
-            { key: 'owner', title: '负责人', sortable: true },
-            { key: 'products', title: '关联产品数', sortable: true, type: 'quantity' },
-            { key: 'defaultCurrency', title: '默认币种' },
-            statusColumn,
-            {
-              key: 'action',
-              title: '操作',
-              render: (row) => (
-                <div className="core-page__row-actions">
-                  <OperationButton
-                    ariaLabel="查看品牌"
-                    kind="view"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      openViewBrandDrawer(row);
-                    }}
-                  />
-                  <OperationButton ariaLabel="编辑品牌" kind="edit" onClick={(event) => { event.stopPropagation(); openEditBrandDrawer(row); }} />
-                  <OperationButton kind={row.status === '启用' ? 'disable' : 'enable'} onClick={(event) => { event.stopPropagation(); toggleBrandStatus(row); }} />
-                  <OperationButton ariaLabel="删除品牌" kind="delete" onClick={(event) => { event.stopPropagation(); setBrandDeleteTarget(row); }} />
-                </div>
-              )
-            }
-          ]}
-          density="compact"
-          emptyState={{ title: '暂无品牌', description: '当前筛选条件下没有匹配的品牌。' }}
-          onRowClick={(row) => setSelectedBrandId(String(row.id))}
-          onSortChange={setBrandSort}
-          rowKey="id"
-          rowStatus={statusFor}
-          rows={selectableBrands}
-          sort={brandSort}
-          toolbar={{ densityToggle: true }}
-        />
-      </Section>
-      <DetailDrawer
-        footerActions={[
-          { key: 'cancel', label: '取消', onClick: () => setBrandDrawerMode(null) },
-          { key: 'save', label: brandDrawerMode === 'edit' ? '保存品牌' : '新增品牌', onClick: brandDrawerMode === 'edit' ? saveBrand : addBrand, variant: 'primary' }
-        ]}
-        onClose={() => setBrandDrawerMode(null)}
-        open={brandDrawerMode === 'create' || brandDrawerMode === 'edit'}
-        subtitle="品牌用于产品资料、SKU、价格和报价归属"
-        title={brandDrawerMode === 'edit' ? '编辑品牌' : '新增品牌'}
-        width="md"
-      >
-        <div className="core-page__write-grid">
-          <label className="core-page__write-field">
-            <span>品牌名称</span>
-            <input className="ds-input" value={newBrandForm.brand} onChange={(event) => setNewBrandForm((form) => ({ ...form, brand: event.target.value }))} />
-          </label>
-          <label className="core-page__write-field">
-            <span>负责人</span>
-            <input className="ds-input" value={newBrandForm.owner} onChange={(event) => setNewBrandForm((form) => ({ ...form, owner: event.target.value }))} />
-          </label>
-          <label className="core-page__write-field">
-            <span>默认币种</span>
-            <select className="ds-select" value={newBrandForm.defaultCurrency} onChange={(event) => setNewBrandForm((form) => ({ ...form, defaultCurrency: event.target.value }))}>
-              <option value="CNY">CNY</option>
-              <option value="USD">USD</option>
-            </select>
-          </label>
-        </div>
-      </DetailDrawer>
-      <DetailDrawer
-        footerActions={[
-          { key: 'close', label: '关闭', onClick: () => setBrandDrawerMode(null) },
-          { key: 'edit', label: '编辑品牌', onClick: () => selectedBrand && openEditBrandDrawer(selectedBrand), variant: 'primary' }
-        ]}
-        onClose={() => setBrandDrawerMode(null)}
-        open={brandDrawerMode === 'view' && Boolean(selectedBrand)}
-        status={String(selectedBrand?.status ?? '')}
-        subtitle={String(selectedBrand?.id ?? '')}
-        title="品牌详情"
-        width="md"
-      >
-        <div className="core-page__detail-grid">
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">品牌</span>
-            <strong>{String(selectedBrand?.brand ?? '')}</strong>
-            <span className="ds-value ds-value--muted">关联产品：{Number(selectedBrand?.products ?? 0)}</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">负责人</span>
-            <strong>{String(selectedBrand?.owner ?? '')}</strong>
-            <span className="ds-value ds-value--muted">维护品牌资料和默认规则。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">默认币种</span>
-            <strong>{String(selectedBrand?.defaultCurrency ?? '')}</strong>
-            <span className="ds-value ds-value--muted">影响价格体系默认口径。</span>
-          </div>
-        </div>
-      </DetailDrawer>
-      <Section title={`品牌详情 · ${String(selectedBrand?.brand ?? '')}`}>
-        <div className="core-page__management-detail">
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">关联产品</span>
-            <strong>{Number(selectedBrand?.products ?? 0)}</strong>
-            <span className="ds-value ds-value--muted">产品资料、SKU 和报价均可关联品牌。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">默认币种</span>
-            <strong>{String(selectedBrand?.defaultCurrency ?? '')}</strong>
-            <span className="ds-value ds-value--muted">用于价格体系和跨平台报价默认口径。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">负责人</span>
-            <strong>{String(selectedBrand?.owner ?? '')}</strong>
-            <span className="ds-value ds-value--muted">维护品牌资料、关联产品和默认规则。</span>
-          </div>
-        </div>
-      </Section>
       <ConfirmDialog
         confirmText="删除店铺"
         description={`删除后 ${String(shopDeleteTarget?.shop ?? '')} 将不再参与销售导入和 SKU 映射。`}
@@ -5490,19 +5431,6 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
         open={Boolean(shopDeleteTarget)}
         risk="danger"
         title="删除店铺"
-      />
-      <ConfirmDialog
-        confirmText="删除品牌"
-        description={`删除后 ${String(brandDeleteTarget?.brand ?? '')} 将从品牌列表移除。`}
-        onCancel={() => setBrandDeleteTarget(null)}
-        onConfirm={() => {
-          if (brandDeleteTarget) {
-            deleteBrand(brandDeleteTarget);
-          }
-        }}
-        open={Boolean(brandDeleteTarget)}
-        risk="danger"
-        title="删除品牌"
       />
     </PageFrame>
   );

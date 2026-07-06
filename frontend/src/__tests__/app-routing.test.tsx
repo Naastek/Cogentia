@@ -85,6 +85,16 @@ function getTableRowByText(text: string) {
   return row as HTMLElement;
 }
 
+function chooseSelectOption(select: HTMLElement, optionName: string) {
+  fireEvent.click(select);
+  const listboxId = select.getAttribute('aria-controls');
+  const listbox = listboxId ? document.getElementById(listboxId) : screen.getByRole('listbox', { name: select.getAttribute('aria-label') ?? undefined });
+  if (!listbox) {
+    throw new Error(`No listbox found for ${select.getAttribute('aria-label') ?? 'select'}`);
+  }
+  fireEvent.click(within(listbox).getByRole('option', { name: optionName }));
+}
+
 describe('app routing', () => {
   beforeEach(() => {
     clearApiAuthToken();
@@ -142,6 +152,15 @@ describe('app routing', () => {
         title: '数据导入'
       })
     );
+    expect(routeDefinitions.find((route) => route.id === 'sales-shops')).toEqual(
+      expect.objectContaining({
+        path: '/sales/shops',
+        centerId: 'sales',
+        pageId: 'sales-shops',
+        permission: 'sales.view',
+        title: '店铺管理'
+      })
+    );
     expect(routeDefinitions.find((route) => route.id === 'sales-owner-rules')).toEqual(
       expect.objectContaining({
         path: '/sales/owner-rules',
@@ -159,6 +178,7 @@ describe('app routing', () => {
     expect(matchRoute('/sales-dashboard')).toEqual({ from: '/sales-dashboard', to: '/sales/dashboard', replace: true });
     expect(matchRoute('/sales-owner-rules')).toEqual({ from: '/sales-owner-rules', to: '/sales/owner-rules', replace: true });
     expect(matchRoute('/sales/dashboard')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-dashboard' }));
+    expect(matchRoute('/settings/platform-brands')).toEqual({ from: '/settings/platform-brands', to: '/sales/shops', replace: true });
     expect(matchRoute('/sales/owner-rules')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-owner-rules' }));
   });
 
@@ -209,6 +229,63 @@ describe('app routing', () => {
       expect(requests.some((request) => request.url.includes('/sales-orders'))).toBe(true);
       expect(requests.some((request) => request.url.includes('/sales-refunds'))).toBe(true);
     });
+  });
+
+  it('renders store management inside sales operations and loads platform shops', async () => {
+    window.history.pushState({}, '', '/sales/shops');
+    setApiAuthToken('sales-token');
+    const requests: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-SALES-01',
+            loginAccount: 'sales01',
+            name: '销售同事',
+            roleId: 'sales',
+            roleLabel: '销售',
+            permissions: ['sales.view'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      if (url.endsWith('/platform-shops')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SHOP-DY-FZGH',
+              shopCode: 'SHOP-DY-FZGH',
+              channel: 'douyin_shop',
+              platform: '抖音店铺',
+              shop: '馥植广荟官方旗舰店',
+              owner: 'U-ECM-01 / 陈君权',
+              skuMappings: 2,
+              frontStoreUrl: '',
+              importTemplate: '抖音店铺订单模板',
+              salesReportScope: '抖音店铺销售报表',
+              settlementEntity: '抖音',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ error: { code: 'FORBIDDEN' } }, 403);
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '店铺管理' })).toBeInTheDocument();
+    expect((await screen.findAllByText('SHOP-DY-FZGH')).length).toBeGreaterThan(0);
+    expect(requests.some((request) => request.url.endsWith('/platform-shops'))).toBe(true);
+    expect(requests.some((request) => request.url.endsWith('/users'))).toBe(false);
   });
 
   it('guards the owner rules route with sales.rule.manage before page fetches', async () => {
@@ -609,11 +686,14 @@ describe('app routing', () => {
         .slice(0, 2)
     ).toEqual(['商品名称', '商品编码']);
     expect(within(createDialog).getByLabelText('商品编码')).toBeInTheDocument();
-    expect(within(createDialog).getByRole('combobox', { name: '负责人' })).toHaveTextContent('U-ECM-01 / 陈君权');
-    expect(within(createDialog).getByRole('combobox', { name: '负责人' })).toHaveTextContent('U-SCM-01 / 刘晓阳');
-    expect(within(createDialog).getByRole('combobox', { name: '负责人' })).not.toHaveTextContent('U-PM-01 / 蔡燕');
+    const ownerSelect = within(createDialog).getByRole('combobox', { name: '负责人' });
+    expect(ownerSelect).toHaveTextContent('U-ECM-01 / 陈君权');
+    fireEvent.click(ownerSelect);
+    expect(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'U-SCM-01 / 刘晓阳' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'U-PM-01 / 蔡燕' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' }));
     fireEvent.change(within(createDialog).getByLabelText('商品编码'), { target: { value: 'SU-TAB-01' } });
-    fireEvent.change(within(createDialog).getByRole('combobox', { name: '负责人' }), { target: { value: 'U-ECM-01' } });
     addCompositionRow(createDialog, 'P-COMBO-01', '2');
     addCompositionRow(createDialog, 'P-COMBO-02', '1');
     expect(within(createDialog).getByRole('checkbox', { name: /组合产品.*P-COMBO-01/i })).toBeChecked();
@@ -1604,8 +1684,12 @@ describe('app routing', () => {
         .slice(0, 2)
     ).toEqual(['商品名称', '商品编码']);
     expect(within(editDialog).getByLabelText('销售状态')).toHaveValue('停用');
-    expect(within(editDialog).getByRole('combobox', { name: '负责人' })).toHaveTextContent('存量手填负责人');
-    expect(within(editDialog).getByRole('combobox', { name: '负责人' })).toHaveTextContent('U-ECM-01 / 陈君权');
+    const ownerSelect = within(editDialog).getByRole('combobox', { name: '负责人' });
+    expect(ownerSelect).toHaveTextContent('存量手填负责人');
+    fireEvent.click(ownerSelect);
+    expect(screen.getByRole('option', { name: '存量手填负责人' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: '存量手填负责人' }));
     fireEvent.change(within(editDialog).getByLabelText('商品名称'), { target: { value: '存量停用商品已改名' } });
     fireEvent.click(within(editDialog).getByRole('button', { name: '保存商品' }));
 
@@ -1674,11 +1758,13 @@ describe('app routing', () => {
     const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
     const salesStatusSelect = within(editDialog).getByLabelText('销售状态');
     expect(salesStatusSelect).toHaveValue('启用');
-    expect(within(editDialog).getByRole('option', { name: '启用' })).toBeInTheDocument();
-    expect(within(editDialog).getByRole('option', { name: '停用' })).toBeInTheDocument();
-    expect(within(editDialog).queryByRole('option', { name: '待发布' })).not.toBeInTheDocument();
-    expect(within(editDialog).queryByRole('option', { name: '已上架' })).not.toBeInTheDocument();
-    expect(within(editDialog).queryByRole('option', { name: '暂停销售' })).not.toBeInTheDocument();
+    fireEvent.click(salesStatusSelect);
+    expect(screen.getByRole('option', { name: '启用' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '停用' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: '待发布' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: '已上架' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: '暂停销售' })).not.toBeInTheDocument();
+    fireEvent.keyDown(salesStatusSelect, { key: 'Escape' });
   });
 
   it('normalizes legacy paused goods center sales status to disabled in the edit drawer', async () => {
@@ -1740,9 +1826,13 @@ describe('app routing', () => {
     const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
     const salesStatusSelect = within(editDialog).getByLabelText('销售状态');
     expect(salesStatusSelect).toHaveValue('停用');
-    expect(within(editDialog).getByRole('option', { name: '启用' })).toBeInTheDocument();
-    expect(within(editDialog).getByRole('option', { name: '停用' })).toBeInTheDocument();
-    expect(within(editDialog).queryByRole('option', { name: '暂停销售' })).not.toBeInTheDocument();
+    fireEvent.click(salesStatusSelect);
+    expect(screen.getByRole('option', { name: '启用' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '停用' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: '待发布' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: '已上架' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: '暂停销售' })).not.toBeInTheDocument();
+    fireEvent.keyDown(salesStatusSelect, { key: 'Escape' });
   });
 
   it('keeps archived goods center sales units visually archived after sales status unification', async () => {
@@ -1885,7 +1975,7 @@ describe('app routing', () => {
     await screen.findByText('库存状态总览');
     setInventoryCutoffDate();
     await screen.findAllByText('滁州润佳');
-    fireEvent.change(screen.getAllByLabelText('仓库')[0], { target: { value: 'WH-AH-CZ' } });
+    chooseSelectOption(screen.getAllByLabelText('仓库')[0], '滁州润佳');
     await screen.findByText('滁州库存产品');
 
     fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
@@ -1965,7 +2055,7 @@ describe('app routing', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '仓库筛选' }));
     const filterLayer = await screen.findByRole('group', { name: '仓库筛选选单' });
-    fireEvent.change(within(filterLayer).getByLabelText('仓库'), { target: { value: '滁州润佳' } });
+    chooseSelectOption(within(filterLayer).getByRole('combobox', { name: '仓库' }), '滁州润佳');
 
     await waitFor(() => expect(screen.queryByText('湖南库存产品')).not.toBeInTheDocument());
     expect(screen.getByText('滁州库存产品')).toBeInTheDocument();
@@ -3315,8 +3405,8 @@ describe('app routing', () => {
     expect(container.querySelector('.ds-filter-bar')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '生命周期筛选' }));
-    expect(within(screen.getByLabelText('生命周期')).getByRole('option', { name: '试销期' })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('生命周期'), { target: { value: '试销期' } });
+    const lifecycleSelect = screen.getByRole('combobox', { name: '生命周期' });
+    chooseSelectOption(lifecycleSelect, '试销期');
 
     expect(screen.queryByText('鹰嘴豆奶')).not.toBeInTheDocument();
     expect(screen.getByText('杏仁奶')).toBeInTheDocument();

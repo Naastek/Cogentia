@@ -26,6 +26,7 @@ import {
   PageHeader,
   PercentText,
   QuantityText,
+  Select,
   StatusBadge,
   VersionTimeline
 } from '@ds';
@@ -656,20 +657,24 @@ function CatalogManagerContent({
               </label>
               <label className="product-detail__write-field">
                 <span>负责人</span>
-                <select className="ds-select" onChange={(event) => onCatalogFormChange((form) => ({ ...form, owner: event.target.value }))} value={catalogForm.owner}>
-                  {catalogOptions.owners.map((owner) => (
-                    <option key={owner.id} value={owner.label}>
-                      {owner.label}
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  ariaLabel="负责人"
+                  onValueChange={(nextValue) => onCatalogFormChange((form) => ({ ...form, owner: nextValue }))}
+                  options={catalogOptions.owners.map((owner) => ({ label: owner.label, value: owner.label }))}
+                  value={catalogForm.owner}
+                />
               </label>
               <label className="product-detail__write-field">
                 <span>状态</span>
-                <select className="ds-select" onChange={(event) => onCatalogFormChange((form) => ({ ...form, status: event.target.value }))} value={catalogForm.status}>
-                  <option value="启用">启用</option>
-                  <option value="停用">停用</option>
-                </select>
+                <Select
+                  ariaLabel="状态"
+                  onValueChange={(nextValue) => onCatalogFormChange((form) => ({ ...form, status: nextValue }))}
+                  options={[
+                    { label: '启用', value: '启用' },
+                    { label: '停用', value: '停用' }
+                  ]}
+                  value={catalogForm.status}
+                />
               </label>
             </div>
             <div className="product-detail__catalog-actions">
@@ -1737,10 +1742,15 @@ function ProductWritePanel({
             </label>
             <label className="product-detail__write-field">
               <span>状态</span>
-              <select className="ds-select" value={productForm.status} onChange={(event) => updateProductField('status', event.target.value)}>
-                <option value="启用">启用</option>
-                <option value="停用">停用</option>
-              </select>
+              <Select
+                ariaLabel="状态"
+                onValueChange={(nextValue) => updateProductField('status', nextValue)}
+                options={[
+                  { label: '启用', value: '启用' },
+                  { label: '停用', value: '停用' }
+                ]}
+                value={productForm.status}
+              />
             </label>
             <label className="product-detail__write-field product-detail__write-field--wide">
               <span>产品备注</span>
@@ -1913,11 +1923,9 @@ function ProductWritePanel({
             </label>
             <label className="product-detail__write-field">
               <span>销售状态</span>
-              <select
-                className="ds-select"
-                value={salesUnitForm.listingStatus}
-                onChange={(event) => {
-                  const listingStatus = event.target.value;
+              <Select
+                ariaLabel="销售状态"
+                onValueChange={(listingStatus) => {
                   setSalesUnitFormDirty(true);
                   setSalesUnitForm((form) => ({
                     ...form,
@@ -1925,10 +1933,12 @@ function ProductWritePanel({
                     status: salesUnitStatusFromListingStatus(listingStatus)
                   }));
                 }}
-              >
-                <option value="启用">启用</option>
-                <option value="停用">停用</option>
-              </select>
+                options={[
+                  { label: '启用', value: '启用' },
+                  { label: '停用', value: '停用' }
+                ]}
+                value={salesUnitForm.listingStatus}
+              />
             </label>
             <SalesUnitComponentsEditor
               components={salesUnitForm.components}
@@ -5521,11 +5531,9 @@ function formulaCellId(productId: string, key: string) {
           </label>
           <label className="product-detail__write-field">
             <span>销售状态</span>
-            <select
-              className="ds-select"
-              value={inlineSkuForm.listingStatus}
-              onChange={(event) => {
-                const listingStatus = event.target.value;
+            <Select
+              ariaLabel="销售状态"
+              onValueChange={(listingStatus) => {
                 setInlineSkuSalesStatusDirty(true);
                 setInlineSkuForm((form) => ({
                   ...form,
@@ -5533,11 +5541,13 @@ function formulaCellId(productId: string, key: string) {
                   status: salesUnitStatusFromListingStatus(listingStatus)
                 }));
               }}
-            >
-              {inlineSkuForm.status === '已归档' ? <option value="已归档">已归档</option> : null}
-              <option value="启用">启用</option>
-              <option value="停用">停用</option>
-            </select>
+              options={[
+                ...(inlineSkuForm.status === '已归档' ? [{ label: '已归档', value: '已归档' }] : []),
+                { label: '启用', value: '启用' },
+                { label: '停用', value: '停用' }
+              ]}
+              value={inlineSkuForm.listingStatus}
+            />
           </label>
         </div>
       </DetailDrawer>
@@ -5680,14 +5690,13 @@ function OverviewTab({
           <div className="product-detail__write-grid">
             <label className="product-detail__write-field">
               <span>新增关联产品</span>
-              <select className="ds-select" value={relationCandidateId} onChange={(event) => onRelationCandidateChange(event.target.value)}>
-                <option value="">{relationOptions.length > 0 ? '选择产品' : '暂无可选产品'}</option>
-                {relationOptions.map((product) => (
-                  <option key={product.productId} value={product.productId}>
-                    {product.productName} / {product.specification}
-                  </option>
-                ))}
-              </select>
+              <Select
+                ariaLabel="新增关联产品"
+                onValueChange={onRelationCandidateChange}
+                options={relationOptions.map((product) => ({ label: `${product.productName} / ${product.specification}`, value: product.productId }))}
+                placeholder={relationOptions.length > 0 ? '选择产品' : '暂无可选产品'}
+                value={relationCandidateId}
+              />
             </label>
             <div className="product-detail__write-actions">
               <button className="ds-button" disabled={!relationCandidateId} onClick={onAddRelation} type="button">
@@ -6279,12 +6288,10 @@ function SalesUnitDrawerContent({
           </label>
           <label className="product-detail__write-field">
             <span>销售状态</span>
-            <select
-              className="ds-select"
+            <Select
+              ariaLabel="销售状态"
               disabled={!canEdit}
-              value={form.listingStatus}
-              onChange={(event) => {
-                const listingStatus = event.target.value;
+              onValueChange={(listingStatus) => {
                 setSalesStatusDirty(true);
                 setForm((current) => ({
                   ...current,
@@ -6293,11 +6300,13 @@ function SalesUnitDrawerContent({
                 }));
                 setMessage(null);
               }}
-            >
-              {form.status === '已归档' ? <option value="已归档">已归档</option> : null}
-              <option value="启用">启用</option>
-              <option value="停用">停用</option>
-            </select>
+              options={[
+                ...(form.status === '已归档' ? [{ label: '已归档', value: '已归档' }] : []),
+                { label: '启用', value: '启用' },
+                { label: '停用', value: '停用' }
+              ]}
+              value={form.listingStatus}
+            />
           </label>
         </div>
       </div>
