@@ -206,9 +206,19 @@ function preparePreviewCsv(rawCsv: string, codeField: string, platformLabel: str
   }
 
   const normalizedShopName = shopName.trim();
-  if (normalizedShopName && !headers.includes('shop')) {
-    normalizedHeaders.push('shop');
-    rows.forEach((row) => row.push(normalizedShopName));
+  const shopIndex = headers.indexOf('shop');
+  if (normalizedShopName) {
+    if (shopIndex >= 0) {
+      rows.forEach((row) => {
+        while (row.length <= shopIndex) {
+          row.push('');
+        }
+        row[shopIndex] = normalizedShopName;
+      });
+    } else {
+      normalizedHeaders.push('shop');
+      rows.forEach((row) => row.push(normalizedShopName));
+    }
   }
 
   return [normalizedHeaders, ...rows].map((row) => row.map(csvCell).join(',')).join('\n');
@@ -356,6 +366,7 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
   const [settlementMonth, setSettlementMonth] = useState('');
   const [csv, setCsv] = useState(selectedPlatform?.sampleCsv ?? '');
   const [preview, setPreview] = useState<SalesImportPreview | null>(null);
+  const [previewContext, setPreviewContext] = useState<{ source: string; shop: string; settlementMonth: string } | null>(null);
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [manualForm, setManualForm] = useState<ManualOrderForm>(defaultManualForm);
   const [manualMessage, setManualMessage] = useState<string | null>(null);
@@ -379,6 +390,7 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
     setPlatform(next.value);
     setCsv(next.sampleCsv);
     setPreview(null);
+    setPreviewContext(null);
     setUploadMessage(null);
     setManualForm((current) => ({ ...current, platform: next.value }));
   }
@@ -392,6 +404,7 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
       const content = isExcelFile(file) ? worksheetRowsToCsv((await readSheet(file)) as unknown[][]) : await file.text();
       setCsv(content);
       setPreview(null);
+      setPreviewContext(null);
       setUploadMessage(`已读取文件：${file.name}`);
     } catch {
       setUploadMessage('文件读取失败，请确认上传的是平台导出的 Excel 或 CSV。');
@@ -404,8 +417,15 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
       setUploadMessage('请先粘贴销售 CSV 或选择平台导出的文件。');
       return;
     }
+    const trimmedShopName = shopName.trim();
+    if (!trimmedShopName) {
+      setPreview(null);
+      setPreviewContext(null);
+      setUploadMessage('请输入店铺名称后再生成预览。');
+      return;
+    }
     const body: Record<string, unknown> = {
-      csv: preparePreviewCsv(trimmedCsv, selectedPlatform?.codeField ?? 'sales_unit_code', selectedPlatform?.apiPlatform ?? selectedPlatform?.label ?? platform, shopName)
+      csv: preparePreviewCsv(trimmedCsv, selectedPlatform?.codeField ?? 'sales_unit_code', selectedPlatform?.apiPlatform ?? selectedPlatform?.label ?? platform, trimmedShopName)
     };
     if (settlementMonth) {
       body.settlementMonth = settlementMonth;
@@ -414,6 +434,11 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
     try {
       const response = await apiPost<SalesImportPreview>('/sales-import/preview', body);
       setPreview(response.data);
+      setPreviewContext({
+        source: selectedPlatform?.label ?? platform,
+        shop: trimmedShopName,
+        settlementMonth: settlementMonth || '按订单日期识别'
+      });
       setUploadMessage(`已生成预览：${response.data.rows.length} 行。`);
     } catch (error) {
       setUploadMessage(error instanceof Error ? error.message : '导入预览失败，请检查权限或文件格式。');
@@ -527,7 +552,7 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
                 <Select ariaLabel="数据来源" onValueChange={changePlatform} options={platformOptions} value={platform} />
               </Field>
               <Field label="店铺名称">
-                <input className="ds-input" onChange={(event) => setShopName(event.target.value)} value={shopName} />
+                <input aria-required="true" className="ds-input" onChange={(event) => setShopName(event.target.value)} placeholder="例如：馥植旗舰店" required value={shopName} />
               </Field>
               <Field label="结算月份">
                 <input className="ds-input" onChange={(event) => setSettlementMonth(event.target.value)} type="month" value={settlementMonth} />
@@ -565,6 +590,13 @@ export function SalesImportPage({ route, importedRows: controlledImportedRows, o
               <span className="sales-import-page__eyebrow">辅助信息</span>
               <strong>{preview.batchId}</strong>
               <StatusBadge label={preview.status} status={hasValidationErrors ? '数据冲突' : preview.status} size="sm" />
+              {previewContext ? (
+                <>
+                  <span>来源：{previewContext.source}</span>
+                  <span>店铺：{previewContext.shop}</span>
+                  <span>账期：{previewContext.settlementMonth}</span>
+                </>
+              ) : null}
               <span>{preview.rows.length} 行预览</span>
               <span>{preview.validationErrors.length} 条校验异常</span>
             </div>

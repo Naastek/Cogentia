@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { AppShell, DataTable, PageHeader, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
 import { getRuntimePermissions } from '@lib/permission';
@@ -11,7 +12,7 @@ const fieldRuleRows: SettingRow[] = [
   { id: 'sales-unit', field: '商品/销售单元编码', aliases: 'platform_sku / item_code / outer_id / sku_id', required: '否', status: '启用' },
   { id: 'amount', field: '销售金额', aliases: 'amount / salesAmount / 销售金额', required: '是', status: '启用' },
   { id: 'quantity', field: '数量', aliases: 'quantity / qty / 数量', required: '否', status: '启用' },
-  { id: 'shop', field: '店铺名称', aliases: 'shop', required: '否', status: '启用' },
+  { id: 'shop', field: '店铺名称', aliases: '上传页填写，覆盖文件 shop 列', required: '是（上传页填写）', status: '启用' },
   { id: 'settlement-month', field: '结算月份', aliases: 'settlement_month / settlementMonth', required: '是', status: '启用' }
 ];
 
@@ -35,7 +36,7 @@ const sourceColumns: Array<Column<SettingRow>> = [
   { key: 'status', title: '状态', type: 'status', sortable: true, width: 112 }
 ];
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="sales-import-page__panel">
       <div className="sales-import-page__section-header">
@@ -57,7 +58,7 @@ export function DataImportSettingsPage({ route }: { route: RouteDefinition }) {
     <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters} permissions={getRuntimePermissions()}>
       <div className="sales-import-page">
         <PageHeader
-          description="维护销售数据导入使用的数据来源和字段识别规则。"
+          description="查看销售数据导入使用的数据来源和字段规范；具体店铺与账期在上传页按批次填写。"
           meta={<StatusBadge label="设置" status="启用" size="sm" />}
           title={route.title}
         />
@@ -66,7 +67,7 @@ export function DataImportSettingsPage({ route }: { route: RouteDefinition }) {
           <DataTable columns={sourceColumns} density="compact" rowKey="id" rowStatus={rowStatus} rows={sourceRows} toolbar={{ densityToggle: true }} />
         </Section>
 
-        <Section title="字段识别规则">
+        <Section title="字段规范">
           <DataTable columns={fieldRuleColumns} density="compact" rowKey="id" rowStatus={rowStatus} rows={fieldRuleRows} toolbar={{ densityToggle: true }} />
         </Section>
       </div>

@@ -54,6 +54,12 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'integration-api-keys')).toEqual(
       expect.objectContaining({ path: '/integration/api-keys', centerId: 'integration', permission: 'api.view', type: 'settings' })
     );
+    expect(routeDefinitions.find((route) => route.id === 'integration-import-templates')).toEqual(
+      expect.objectContaining({ path: '/integration/import-templates', centerId: 'integration', permission: 'api.view', type: 'settings' })
+    );
+    expect(matchRoute('/integration/import-templates')).toEqual(
+      expect.objectContaining({ id: 'integration-import-templates', centerId: 'integration', pageId: 'integration-import-templates', permission: 'api.view' })
+    );
     expect(routeDefinitions.find((route) => route.id === 'integration-connectors')).toBeUndefined();
     expect(matchRoute('/products/P-RTD-CP')).toEqual(
       expect.objectContaining({ id: 'product-detail', centerId: 'product', pageId: 'product-detail', type: 'object-detail' })

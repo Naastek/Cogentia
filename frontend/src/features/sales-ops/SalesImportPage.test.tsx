@@ -118,10 +118,41 @@ describe('SalesImportPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
 
     expect(await screen.findByLabelText('预览批次辅助信息')).toHaveTextContent('BATCH-PERIODIC-001');
+    expect(screen.getByLabelText('预览批次辅助信息')).toHaveTextContent('来源：小红书');
+    expect(screen.getByLabelText('预览批次辅助信息')).toHaveTextContent('店铺：馥植旗舰店');
     expect(calls[0]?.body).toMatchObject({
       csv: 'order_no,sales_unit_code,amount,quantity,owner_user,platform,shop\nXHS-018,SKU-HMR-BOX,129,1,U-SALE-02 / 周舟,小红书,馥植旗舰店'
     });
     expect(screen.queryByRole('columnheader', { name: '来源字段' })).not.toBeInTheDocument();
+  });
+
+  it('requires a shop name before generating a batch preview', () => {
+    const calls = installSalesImportFetch();
+
+    render(<SalesImportPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+
+    expect(screen.getByRole('status')).toHaveTextContent('请输入店铺名称后再生成预览。');
+    expect(calls).toEqual([]);
+  });
+
+  it('uses the page-level shop name even when the file contains a shop column', async () => {
+    const calls = installSalesImportFetch();
+
+    render(<SalesImportPage />);
+
+    fireEvent.change(screen.getByLabelText('店铺名称'), { target: { value: '馥植旗舰店' } });
+    fireEvent.change(screen.getByLabelText('销售 CSV / 粘贴数据'), {
+      target: { value: 'order_no,platform_sku,shop,amount,quantity\nDY-001,SKU-CP-BOX,旧店铺,58,1' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+
+    await screen.findByText('U-EC-01 / 陈君权');
+
+    expect(calls[0]?.body).toMatchObject({
+      csv: 'order_no,sales_unit_code,shop,amount,quantity,platform\nDY-001,SKU-CP-BOX,馥植旗舰店,58,1,抖音'
+    });
   });
 
   it('shows the import settings shortcut only when the user can view integration settings', () => {
@@ -144,6 +175,7 @@ describe('SalesImportPage', () => {
     render(<SalesImportPage />);
 
     chooseSelectOption('数据来源', '小红书');
+    fireEvent.change(screen.getByLabelText('店铺名称'), { target: { value: '馥植旗舰店' } });
     fireEvent.change(screen.getByLabelText('选择 Excel / CSV 文件'), {
       target: {
         files: [new File(['binary'], '小红书店铺销售表.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })]
@@ -155,7 +187,7 @@ describe('SalesImportPage', () => {
 
     expect(await screen.findByText('U-EC-01 / 陈君权')).toBeInTheDocument();
     expect(calls[0]?.body).toMatchObject({
-      csv: 'order_no,sales_unit_code,amount,quantity,owner_user,buyer_note,platform\nXHS-019,SKU-HMR-BOX,129,1,U-SALE-02 / 周舟,"ACME, Inc ""VIP""",小红书'
+      csv: 'order_no,sales_unit_code,amount,quantity,owner_user,buyer_note,platform,shop\nXHS-019,SKU-HMR-BOX,129,1,U-SALE-02 / 周舟,"ACME, Inc ""VIP""",小红书,馥植旗舰店'
     });
   });
 
@@ -206,6 +238,7 @@ describe('SalesImportPage', () => {
     render(<SalesImportPage />);
 
     chooseSelectOption('数据来源', '小红书');
+    fireEvent.change(screen.getByLabelText('店铺名称'), { target: { value: '馥植旗舰店' } });
     fireEvent.change(screen.getByLabelText('销售 CSV / 粘贴数据'), {
       target: { value: 'order_no,item_code,amount,quantity\nXHS-018,SKU-HMR-BOX,129,1' }
     });
@@ -214,7 +247,7 @@ describe('SalesImportPage', () => {
     await screen.findByText('U-EC-01 / 陈君权');
 
     expect(calls[0]?.body).toMatchObject({
-      csv: 'order_no,sales_unit_code,amount,quantity,platform\nXHS-018,SKU-HMR-BOX,129,1,小红书'
+      csv: 'order_no,sales_unit_code,amount,quantity,platform,shop\nXHS-018,SKU-HMR-BOX,129,1,小红书,馥植旗舰店'
     });
   });
 
@@ -268,6 +301,7 @@ describe('SalesImportPage', () => {
     render(<SalesImportPage importedRows={[{ id: 'SR-EXISTING', orderNo: 'SO-EXISTING', paidAmount: 99 }]} />);
 
     expect(screen.queryByText('已暂存导入行：1')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('店铺名称'), { target: { value: '馥植旗舰店' } });
     fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
     await screen.findByText('U-EC-01 / 陈君权');
     fireEvent.click(screen.getByRole('button', { name: '确认入账' }));
@@ -288,6 +322,7 @@ describe('SalesImportPage', () => {
 
     render(<SalesImportPage />);
 
+    fireEvent.change(screen.getByLabelText('店铺名称'), { target: { value: '馥植旗舰店' } });
     fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
 
     expect(await screen.findByText('销售金额不能为空')).toBeInTheDocument();

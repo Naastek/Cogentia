@@ -572,6 +572,64 @@ describe('app routing', () => {
     expect(screen.getByText('当前角色不能进入该路由')).toBeInTheDocument();
   });
 
+  it('gates the data import settings route on api.view', async () => {
+    window.history.pushState({}, '', '/integration/import-templates');
+    setApiAuthToken('sales-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-SALES-01',
+            loginAccount: 'sales01',
+            name: '销售同事',
+            roleId: 'sales_operator',
+            roleLabel: '销售运营',
+            permissions: ['dashboard.view', 'sales.view', 'sales.import'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText('无权限查看')).toBeInTheDocument();
+    expect(screen.getByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(screen.getByText('api.view')).toBeInTheDocument();
+  });
+
+  it('renders the data import settings route for integration viewers', async () => {
+    window.history.pushState({}, '', '/integration/import-templates');
+    setApiAuthToken('integration-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-OPS-01',
+            loginAccount: 'ops01',
+            name: '运营同事',
+            roleId: 'ops_admin',
+            roleLabel: '运营管理员',
+            permissions: ['dashboard.view', 'api.view'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '数据导入设置' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '字段规范' })).toBeInTheDocument();
+    expect(screen.queryByText('当前角色不能进入该路由')).not.toBeInTheDocument();
+  });
+
   it('loads and persists goods center sales units through the API', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-units');
     if (!route) {
@@ -4726,6 +4784,7 @@ describe('app routing', () => {
 
     render(<App />);
 
+    fireEvent.change(await screen.findByLabelText('店铺名称'), { target: { value: '馥植旗舰店' } });
     fireEvent.click(await screen.findByRole('button', { name: '生成预览' }));
     fireEvent.click(await screen.findByRole('button', { name: '确认入账' }));
 
