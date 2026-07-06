@@ -989,6 +989,42 @@ describe('ProductListPage price display modes', () => {
     expect(patchRequest?.body).toMatchObject({ components: [expect.objectContaining({ productId: product.productId, quantity: 1 })] });
   });
 
+  it('shows pending sales status in the inline sales unit edit drawer', async () => {
+    const state = installProductFetch();
+    setRuntimePermissions(['product.view', 'product.field.view', 'salesUnit.view', 'salesUnit.edit']);
+    state.salesUnits.push({
+      salesUnitId: 'SU-PENDING-LISTING',
+      salesUnitCode: 'SU-PENDING-LISTING',
+      name: '待发布商品',
+      productId: product.productId,
+      owner: 'U-ECM-01 / 陈君权',
+      componentsSummary: '价格口径测试产品 × 1',
+      externalCodes: '',
+      listingStatus: '待发布',
+      status: '启用',
+      qty30d: 0,
+      netSales30d: 0,
+      grossProfit30d: 0
+    });
+    render(<ProductListPage />);
+
+    const productCell = await screen.findByText('价格口径测试产品');
+    fireEvent.click(productCell.closest('tr') as HTMLElement);
+    const productDrawer = await screen.findByRole('dialog', { name: '产品详情' });
+    fireEvent.click(within(productDrawer).getByRole('button', { name: '查看关联商品' }));
+
+    const skuListDrawer = await screen.findByRole('dialog', { name: '产品关联商品' });
+    const pendingCell = await within(skuListDrawer).findByText('待发布商品');
+    const pendingRow = pendingCell.closest('tr') as HTMLElement;
+    expect(within(pendingRow).getByText('待发布')).toBeInTheDocument();
+
+    fireEvent.click(within(pendingRow).getByRole('button', { name: '编辑' }));
+    const editDrawer = await screen.findByRole('dialog', { name: '编辑商品' });
+    const salesStatusSelect = within(editDrawer).getByLabelText('销售状态');
+    expect(salesStatusSelect).toHaveValue('待发布');
+    expect(within(editDrawer).getByRole('option', { name: '待发布' })).toBeInTheDocument();
+  });
+
   it('keeps the detail maintenance drawer as an edit-only surface for the current product', async () => {
     const state = installProductFetch();
     render(<ProductDetailPage productId={product.productId} />);

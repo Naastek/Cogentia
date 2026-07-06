@@ -607,6 +607,50 @@ describe('core write workflows', () => {
     app.locals.stagingDatabase.close();
   });
 
+  it('maps a pending listing-status-only update to enabled sales unit status', async () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-pending-listing-only-')), 'staging.sqlite');
+    const app = createTestApp(dbPath);
+    const token = (
+      await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
+    ).body.data.token as string;
+
+    const salesUnit = await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        salesUnitCode: 'SU-PENDING-LISTING-ONLY',
+        name: '待发布单字段商品',
+        listingStatus: '暂停销售'
+      })
+      .expect(201);
+
+    expect(salesUnit.body.data).toMatchObject({
+      salesUnitCode: 'SU-PENDING-LISTING-ONLY',
+      listingStatus: '暂停销售',
+      status: '停用'
+    });
+
+    const updated = await request(app)
+      .patch(`/api/sales-units/${salesUnit.body.data.salesUnitId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ listingStatus: '待发布' })
+      .expect(200);
+
+    expect(updated.body.data).toMatchObject({
+      salesUnitCode: 'SU-PENDING-LISTING-ONLY',
+      listingStatus: '待发布',
+      status: '启用'
+    });
+
+    const stored = app.locals.stagingDatabase.database
+      .prepare('SELECT status, data_json FROM sales_units_optional WHERE id = ?')
+      .get(salesUnit.body.data.salesUnitId) as { status: string; data_json: string };
+    expect(stored.status).toBe('启用');
+    expect(JSON.parse(stored.data_json)).toMatchObject({ listingStatus: '待发布', status: '启用' });
+
+    app.locals.stagingDatabase.close();
+  });
+
   it('keeps archived sales units archived when later edits include sales status fields', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-archived-status-')), 'staging.sqlite');
     const app = createTestApp(dbPath);

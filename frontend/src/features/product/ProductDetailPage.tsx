@@ -790,6 +790,9 @@ function salesUnitStatusFromListingStatus(listingStatus: unknown, fallback = '�
   if (status === '已上架') {
     return '启用';
   }
+  if (status === '待发布') {
+    return '启用';
+  }
   if (status === '暂停销售') {
     return '停用';
   }
@@ -1914,6 +1917,7 @@ function ProductWritePanel({
                 }}
               >
                 <option value="已上架">已上架</option>
+                <option value="待发布">待发布</option>
                 <option value="暂停销售">暂停销售</option>
               </select>
             </label>
@@ -4942,6 +4946,7 @@ function formulaCellId(productId: string, key: string) {
                 label: '销售状态',
                 options: [
                   { label: '已上架', value: '已上架' },
+                  { label: '待发布', value: '待发布' },
                   { label: '暂停销售', value: '暂停销售' },
                   { label: '已归档', value: '已归档' }
                 ],
@@ -5523,6 +5528,7 @@ function formulaCellId(productId: string, key: string) {
             >
               {inlineSkuForm.status === '已归档' ? <option value="已归档">已归档</option> : null}
               <option value="已上架">已上架</option>
+              <option value="待发布">待发布</option>
               <option value="暂停销售">暂停销售</option>
             </select>
           </label>
@@ -6283,6 +6289,7 @@ function SalesUnitDrawerContent({
             >
               {form.status === '已归档' ? <option value="已归档">已归档</option> : null}
               <option value="已上架">已上架</option>
+              <option value="待发布">待发布</option>
               <option value="暂停销售">暂停销售</option>
             </select>
           </label>

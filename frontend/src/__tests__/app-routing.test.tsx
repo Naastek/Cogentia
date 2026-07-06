@@ -1615,6 +1615,67 @@ describe('app routing', () => {
     expect(patchRequest?.body).not.toHaveProperty('status');
   });
 
+  it('shows pending goods center sales status in the edit drawer', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    if (!route) {
+      throw new Error('sales-units route is missing');
+    }
+    setRuntimePermissions(['salesUnit.edit']);
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/sales-units') && method === 'GET') {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SU-PENDING-GOODS',
+              salesUnitId: 'SU-PENDING-GOODS',
+              salesUnitCode: 'SU-PENDING-GOODS',
+              name: '待发布核心商品',
+              productId: '',
+              productCode: '',
+              productName: '',
+              componentsSummary: '',
+              externalCodes: '',
+              owner: 'U-ECM-01 / 陈君权',
+              listingStatus: '待发布',
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/products') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [],
+            categories: [],
+            productCodeSegments: [],
+            specifications: [],
+            lifecycleStages: [],
+            owners: [],
+            salesUnitOwners: [{ id: 'U-ECM-01', name: '陈君权', role: '电商经理', label: 'U-ECM-01 / 陈君权', status: '启用' }]
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage route={route} />);
+
+    expect(await screen.findByText('SU-PENDING-GOODS')).toBeInTheDocument();
+    const row = screen.getByText('待发布核心商品').closest('tr') as HTMLElement;
+    expect(within(row).getByText('待发布')).toBeInTheDocument();
+
+    fireEvent.click(within(row).getByRole('button', { name: '编辑商品' }));
+    const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
+    const salesStatusSelect = within(editDialog).getByLabelText('销售状态');
+    expect(salesStatusSelect).toHaveValue('待发布');
+    expect(within(editDialog).getByRole('option', { name: '待发布' })).toBeInTheDocument();
+  });
+
   it('keeps archived goods center sales units visually archived after sales status unification', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-units');
     if (!route) {

@@ -311,6 +311,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     if (normalized === '已上架') {
       return '启用';
     }
+    if (normalized === '待发布') {
+      return '启用';
+    }
     if (normalized === '暂停销售') {
       return '停用';
     }

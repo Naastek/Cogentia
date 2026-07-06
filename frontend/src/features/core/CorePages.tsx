@@ -734,6 +734,9 @@ function salesUnitStatusFromListingStatus(listingStatus: unknown, fallback = '�
   if (normalized === '已上架') {
     return '启用';
   }
+  if (normalized === '待发布') {
+    return '启用';
+  }
   if (normalized === '暂停销售') {
     return '停用';
   }
@@ -1733,6 +1736,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             >
               {skuForm.status === '已归档' ? <option value="已归档">已归档</option> : null}
               <option value="已上架">已上架</option>
+              <option value="待发布">待发布</option>
               <option value="暂停销售">暂停销售</option>
             </select>
           </label>
