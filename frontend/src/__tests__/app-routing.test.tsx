@@ -576,7 +576,7 @@ describe('app routing', () => {
             componentsSummary: '组合产品 × 2 + 加赠产品 × 1',
             externalCodes: '',
             owner: '',
-            listingStatus: '暂停销售',
+            listingStatus: '停用',
             status: '停用'
           }
         }, 201);
@@ -599,7 +599,7 @@ describe('app routing', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
     const createDialog = screen.getByRole('dialog');
-    expect(within(createDialog).getByLabelText('销售状态')).toHaveValue('暂停销售');
+    expect(within(createDialog).getByLabelText('销售状态')).toHaveValue('停用');
     expect(within(createDialog).queryByLabelText('渠道发布状态')).not.toBeInTheDocument();
     expect(within(createDialog).queryByLabelText('资料状态')).not.toBeInTheDocument();
     fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '组合装商品' } });
@@ -636,7 +636,7 @@ describe('app routing', () => {
             salesUnitCode: 'SU-TAB-01',
             productId: 'P-COMBO-01',
             productCode: 'P-COMBO-01',
-            listingStatus: '暂停销售',
+            listingStatus: '停用',
             status: '停用',
             owner: 'U-ECM-01',
             components: [
@@ -1594,7 +1594,7 @@ describe('app routing', () => {
     expect(await screen.findByText('SU-LEGACY-DISABLED')).toBeInTheDocument();
     const row = screen.getByText('存量停用商品').closest('tr') as HTMLElement;
     expect(row).toHaveAttribute('data-status', 'warning');
-    expect(within(row).getByText('暂停销售')).toBeInTheDocument();
+    expect(within(row).getByText('停用')).toBeInTheDocument();
 
     fireEvent.click(within(row).getByRole('button', { name: '编辑商品' }));
     const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
@@ -1603,7 +1603,7 @@ describe('app routing', () => {
         .map((label) => label.textContent)
         .slice(0, 2)
     ).toEqual(['商品名称', '商品编码']);
-    expect(within(editDialog).getByLabelText('销售状态')).toHaveValue('暂停销售');
+    expect(within(editDialog).getByLabelText('销售状态')).toHaveValue('停用');
     expect(within(editDialog).getByRole('combobox', { name: '负责人' })).toHaveTextContent('存量手填负责人');
     expect(within(editDialog).getByRole('combobox', { name: '负责人' })).toHaveTextContent('U-ECM-01 / 陈君权');
     fireEvent.change(within(editDialog).getByLabelText('商品名称'), { target: { value: '存量停用商品已改名' } });
@@ -1616,7 +1616,7 @@ describe('app routing', () => {
     expect(patchRequest?.body).not.toHaveProperty('status');
   });
 
-  it('shows pending goods center sales status in the edit drawer', async () => {
+  it('normalizes legacy pending goods center sales status to enabled in the edit drawer', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-units');
     if (!route) {
       throw new Error('sales-units route is missing');
@@ -1668,13 +1668,81 @@ describe('app routing', () => {
 
     expect(await screen.findByText('SU-PENDING-GOODS')).toBeInTheDocument();
     const row = screen.getByText('待发布核心商品').closest('tr') as HTMLElement;
-    expect(within(row).getByText('待发布')).toBeInTheDocument();
+    expect(within(row).getByText('启用')).toBeInTheDocument();
 
     fireEvent.click(within(row).getByRole('button', { name: '编辑商品' }));
     const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
     const salesStatusSelect = within(editDialog).getByLabelText('销售状态');
-    expect(salesStatusSelect).toHaveValue('待发布');
-    expect(within(editDialog).getByRole('option', { name: '待发布' })).toBeInTheDocument();
+    expect(salesStatusSelect).toHaveValue('启用');
+    expect(within(editDialog).getByRole('option', { name: '启用' })).toBeInTheDocument();
+    expect(within(editDialog).getByRole('option', { name: '停用' })).toBeInTheDocument();
+    expect(within(editDialog).queryByRole('option', { name: '待发布' })).not.toBeInTheDocument();
+    expect(within(editDialog).queryByRole('option', { name: '已上架' })).not.toBeInTheDocument();
+    expect(within(editDialog).queryByRole('option', { name: '暂停销售' })).not.toBeInTheDocument();
+  });
+
+  it('normalizes legacy paused goods center sales status to disabled in the edit drawer', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    if (!route) {
+      throw new Error('sales-units route is missing');
+    }
+    setRuntimePermissions(['salesUnit.edit']);
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/sales-units') && method === 'GET') {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SU-PAUSED-GOODS',
+              salesUnitId: 'SU-PAUSED-GOODS',
+              salesUnitCode: 'SU-PAUSED-GOODS',
+              name: '存量暂停核心商品',
+              productId: '',
+              productCode: '',
+              productName: '',
+              componentsSummary: '',
+              externalCodes: '',
+              owner: 'U-ECM-01 / 陈君权',
+              listingStatus: '暂停销售',
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/products') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [],
+            categories: [],
+            productCodeSegments: [],
+            specifications: [],
+            lifecycleStages: [],
+            owners: [],
+            salesUnitOwners: [{ id: 'U-ECM-01', name: '陈君权', role: '电商经理', label: 'U-ECM-01 / 陈君权', status: '启用' }]
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage route={route} />);
+
+    expect(await screen.findByText('SU-PAUSED-GOODS')).toBeInTheDocument();
+    const row = screen.getByText('存量暂停核心商品').closest('tr') as HTMLElement;
+    expect(row).toHaveAttribute('data-status', 'warning');
+    expect(within(row).getByText('停用')).toBeInTheDocument();
+
+    fireEvent.click(within(row).getByRole('button', { name: '编辑商品' }));
+    const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
+    const salesStatusSelect = within(editDialog).getByLabelText('销售状态');
+    expect(salesStatusSelect).toHaveValue('停用');
+    expect(within(editDialog).getByRole('option', { name: '启用' })).toBeInTheDocument();
+    expect(within(editDialog).getByRole('option', { name: '停用' })).toBeInTheDocument();
+    expect(within(editDialog).queryByRole('option', { name: '暂停销售' })).not.toBeInTheDocument();
   });
 
   it('keeps archived goods center sales units visually archived after sales status unification', async () => {

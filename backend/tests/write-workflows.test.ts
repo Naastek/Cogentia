@@ -288,7 +288,7 @@ describe('core write workflows', () => {
         componentsSummary: 'SKU 写入测试产品 × 2',
         externalCodes: 'XHS-EDITED',
         owner: 'U-ECM-01 / 陈君权',
-        listingStatus: '已上架',
+        listingStatus: '启用',
         status: '启用'
       })
       .expect(200);
@@ -298,7 +298,7 @@ describe('core write workflows', () => {
       name: '已编辑 SKU',
       componentsSummary: 'SKU 写入测试产品 × 2',
       owner: 'U-ECM-01 / 陈君权',
-      listingStatus: '已上架',
+      listingStatus: '启用',
       status: '启用'
     });
     expect(updated.body.data).not.toHaveProperty('externalCodes');
@@ -418,7 +418,7 @@ describe('core write workflows', () => {
     await request(app)
       .patch(`/api/sales-units/${salesUnitId}`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ salesUnitCode: 'SU-COMP-PRESERVE', name: '组合商品已编辑', listingStatus: '已上架' })
+      .send({ salesUnitCode: 'SU-COMP-PRESERVE', name: '组合商品已编辑', listingStatus: '启用' })
       .expect(200);
 
     const components = app.locals.stagingDatabase.database
@@ -448,7 +448,7 @@ describe('core write workflows', () => {
         componentsSummary: '供应链先维护包装与平台编码',
         externalCodes: 'DY-PARAM-ONLY',
         owner: 'U-SCM-01 / 刘晓阳',
-        listingStatus: '暂停销售',
+        listingStatus: '停用',
         status: '启用'
       })
       .expect(201);
@@ -459,7 +459,7 @@ describe('core write workflows', () => {
       productId: '',
       componentsSummary: '供应链先维护包装与平台编码',
       owner: 'U-SCM-01 / 刘晓阳',
-      listingStatus: '暂停销售',
+      listingStatus: '停用',
       status: '停用'
     });
     expect(salesUnit.body.data).not.toHaveProperty('externalCodes');
@@ -496,20 +496,20 @@ describe('core write workflows', () => {
 
     expect(salesUnit.body.data).toMatchObject({
       salesUnitCode: 'SU-DISABLED-PRIORITY',
-      listingStatus: '暂停销售',
+      listingStatus: '停用',
       status: '停用'
     });
 
     const updated = await request(app)
       .patch(`/api/sales-units/${salesUnit.body.data.salesUnitId}`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ name: '显式停用商品已编辑', listingStatus: '已上架', status: '停用' })
+      .send({ name: '显式停用商品已编辑', listingStatus: '启用', status: '停用' })
       .expect(200);
 
     expect(updated.body.data).toMatchObject({
       salesUnitCode: 'SU-DISABLED-PRIORITY',
       name: '显式停用商品已编辑',
-      listingStatus: '暂停销售',
+      listingStatus: '停用',
       status: '停用'
     });
 
@@ -536,7 +536,7 @@ describe('core write workflows', () => {
 
     expect(salesUnit.body.data).toMatchObject({
       salesUnitCode: 'SU-STATUS-ONLY-RESTORE',
-      listingStatus: '暂停销售',
+      listingStatus: '停用',
       status: '停用'
     });
 
@@ -548,7 +548,7 @@ describe('core write workflows', () => {
 
     expect(restored.body.data).toMatchObject({
       salesUnitCode: 'SU-STATUS-ONLY-RESTORE',
-      listingStatus: '已上架',
+      listingStatus: '启用',
       status: '启用'
     });
 
@@ -556,12 +556,12 @@ describe('core write workflows', () => {
       .prepare('SELECT status, data_json FROM sales_units_optional WHERE id = ?')
       .get(salesUnit.body.data.salesUnitId) as { status: string; data_json: string };
     expect(stored.status).toBe('启用');
-    expect(JSON.parse(stored.data_json)).toMatchObject({ listingStatus: '已上架', status: '启用' });
+    expect(JSON.parse(stored.data_json)).toMatchObject({ listingStatus: '启用', status: '启用' });
 
     app.locals.stagingDatabase.close();
   });
 
-  it('preserves an explicit pending listing status when enabled status is also submitted', async () => {
+  it('normalizes legacy pending listing status to enabled when enabled status is submitted', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-explicit-pending-')), 'staging.sqlite');
     const app = createTestApp(dbPath);
     const token = (
@@ -581,7 +581,7 @@ describe('core write workflows', () => {
 
     expect(salesUnit.body.data).toMatchObject({
       salesUnitCode: 'SU-EXPLICIT-PENDING',
-      listingStatus: '待发布',
+      listingStatus: '启用',
       status: '启用'
     });
 
@@ -594,7 +594,7 @@ describe('core write workflows', () => {
     expect(updated.body.data).toMatchObject({
       salesUnitCode: 'SU-EXPLICIT-PENDING',
       name: '显式待发布商品已编辑',
-      listingStatus: '待发布',
+      listingStatus: '启用',
       status: '启用'
     });
 
@@ -602,12 +602,12 @@ describe('core write workflows', () => {
       .prepare('SELECT status, data_json FROM sales_units_optional WHERE id = ?')
       .get(salesUnit.body.data.salesUnitId) as { status: string; data_json: string };
     expect(stored.status).toBe('启用');
-    expect(JSON.parse(stored.data_json)).toMatchObject({ listingStatus: '待发布', status: '启用' });
+    expect(JSON.parse(stored.data_json)).toMatchObject({ listingStatus: '启用', status: '启用' });
 
     app.locals.stagingDatabase.close();
   });
 
-  it('maps a pending listing-status-only update to enabled sales unit status', async () => {
+  it('maps a legacy pending listing-status-only update to enabled sales unit status', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-pending-listing-only-')), 'staging.sqlite');
     const app = createTestApp(dbPath);
     const token = (
@@ -620,13 +620,13 @@ describe('core write workflows', () => {
       .send({
         salesUnitCode: 'SU-PENDING-LISTING-ONLY',
         name: '待发布单字段商品',
-        listingStatus: '暂停销售'
+        listingStatus: '停用'
       })
       .expect(201);
 
     expect(salesUnit.body.data).toMatchObject({
       salesUnitCode: 'SU-PENDING-LISTING-ONLY',
-      listingStatus: '暂停销售',
+      listingStatus: '停用',
       status: '停用'
     });
 
@@ -638,7 +638,7 @@ describe('core write workflows', () => {
 
     expect(updated.body.data).toMatchObject({
       salesUnitCode: 'SU-PENDING-LISTING-ONLY',
-      listingStatus: '待发布',
+      listingStatus: '启用',
       status: '启用'
     });
 
@@ -646,7 +646,7 @@ describe('core write workflows', () => {
       .prepare('SELECT status, data_json FROM sales_units_optional WHERE id = ?')
       .get(salesUnit.body.data.salesUnitId) as { status: string; data_json: string };
     expect(stored.status).toBe('启用');
-    expect(JSON.parse(stored.data_json)).toMatchObject({ listingStatus: '待发布', status: '启用' });
+    expect(JSON.parse(stored.data_json)).toMatchObject({ listingStatus: '启用', status: '启用' });
 
     app.locals.stagingDatabase.close();
   });
@@ -664,7 +664,7 @@ describe('core write workflows', () => {
       .send({
         salesUnitCode: 'SU-ARCHIVED-STATUS',
         name: '待归档商品',
-        listingStatus: '已上架',
+        listingStatus: '启用',
         status: '启用'
       })
       .expect(201);
@@ -679,7 +679,7 @@ describe('core write workflows', () => {
     expect(updated.body.data).toMatchObject({
       salesUnitCode: 'SU-ARCHIVED-STATUS',
       name: '归档商品已编辑',
-      listingStatus: '已上架',
+      listingStatus: '启用',
       status: '已归档'
     });
 
@@ -687,7 +687,7 @@ describe('core write workflows', () => {
       .prepare('SELECT status, data_json FROM sales_units_optional WHERE id = ?')
       .get(salesUnit.body.data.salesUnitId) as { status: string; data_json: string };
     expect(stored.status).toBe('已归档');
-    expect(JSON.parse(stored.data_json)).toMatchObject({ listingStatus: '已上架', status: '已归档' });
+    expect(JSON.parse(stored.data_json)).toMatchObject({ listingStatus: '启用', status: '已归档' });
 
     app.locals.stagingDatabase.close();
   });
@@ -731,7 +731,7 @@ describe('core write workflows', () => {
     expect(updated.body.data).toMatchObject({
       salesUnitId: legacyRow.salesUnitId,
       name: '存量停用商品已改名',
-      listingStatus: '已上架',
+      listingStatus: '停用',
       status: '停用'
     });
 
@@ -739,7 +739,59 @@ describe('core write workflows', () => {
       .prepare('SELECT status, data_json FROM sales_units_optional WHERE id = ?')
       .get(legacyRow.salesUnitId) as { status: string; data_json: string };
     expect(stored.status).toBe('停用');
-    expect(JSON.parse(stored.data_json)).toMatchObject({ listingStatus: '已上架', status: '停用' });
+    expect(JSON.parse(stored.data_json)).toMatchObject({ listingStatus: '停用', status: '停用' });
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('does not re-enable legacy paused sales units on unrelated edits', async () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-legacy-paused-')), 'staging.sqlite');
+    const app = createTestApp(dbPath);
+    const token = (
+      await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
+    ).body.data.token as string;
+    const legacyRow = {
+      salesUnitId: 'SU-LEGACY-PAUSED',
+      salesUnitCode: 'SU-LEGACY-PAUSED',
+      name: '存量暂停商品',
+      productId: '',
+      productCode: '',
+      productName: '',
+      components: [],
+      componentsSummary: '',
+      externalCodes: '',
+      owner: 'U-ECM-01 / 陈君权',
+      listingStatus: '暂停销售',
+      status: '启用',
+      qty30d: 0,
+      netSales30d: 0,
+      grossProfit30d: 0
+    };
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(legacyRow.salesUnitId, '', legacyRow.salesUnitCode, legacyRow.status, JSON.stringify(legacyRow));
+
+    const updated = await request(app)
+      .patch(`/api/sales-units/${legacyRow.salesUnitId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: '存量暂停商品已改名' })
+      .expect(200);
+
+    expect(updated.body.data).toMatchObject({
+      salesUnitId: legacyRow.salesUnitId,
+      name: '存量暂停商品已改名',
+      listingStatus: '停用',
+      status: '停用'
+    });
+
+    const stored = app.locals.stagingDatabase.database
+      .prepare('SELECT status, data_json FROM sales_units_optional WHERE id = ?')
+      .get(legacyRow.salesUnitId) as { status: string; data_json: string };
+    expect(stored.status).toBe('停用');
+    expect(JSON.parse(stored.data_json)).toMatchObject({ listingStatus: '停用', status: '停用' });
 
     app.locals.stagingDatabase.close();
   });

@@ -629,7 +629,7 @@ describe('backend API foundation', () => {
     ]);
     expect(created.body.data.componentsSummary).toBe('组合产品 A × 2 + 组合产品 B × 3');
     expect(created.body.data.owner).toBe('U-ECM-01 / 陈君权');
-    expect(created.body.data.listingStatus).toBe('暂停销售');
+    expect(created.body.data.listingStatus).toBe('停用');
     expect(created.body.data.status).toBe('停用');
 
     const secondProductSalesUnits = await request(app).get(`/api/sales-units?productId=${second.productId}`).set('Authorization', `Bearer ${token}`).expect(200);
@@ -643,11 +643,58 @@ describe('backend API foundation', () => {
       .expect((response) => {
         expect(response.body.data.productId).toBe('');
         expect(response.body.data.components).toEqual([]);
+        expect(response.body.data.listingStatus).toBe('启用');
         expect(response.body.data.status).toBe('启用');
       });
 
     const firstProductSalesUnits = await request(app).get(`/api/sales-units?productId=${first.productId}`).set('Authorization', `Bearer ${token}`).expect(200);
     expect(firstProductSalesUnits.body.data.map((row: { salesUnitCode: string }) => row.salesUnitCode)).not.toContain('SU-COMBO-001');
+  });
+
+  it('normalizes legacy sales unit statuses on API reads', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const rows = [
+      {
+        salesUnitId: 'SU-LEGACY-READ-PENDING',
+        salesUnitCode: 'SU-LEGACY-READ-PENDING',
+        name: '存量待发布商品',
+        productId: '',
+        productCode: '',
+        productName: '',
+        components: [],
+        componentsSummary: '',
+        owner: 'U-ECM-01 / 陈君权',
+        listingStatus: '待发布',
+        status: '启用'
+      },
+      {
+        salesUnitId: 'SU-LEGACY-READ-DISABLED',
+        salesUnitCode: 'SU-LEGACY-READ-DISABLED',
+        name: '存量停用商品',
+        productId: '',
+        productCode: '',
+        productName: '',
+        components: [],
+        componentsSummary: '',
+        owner: 'U-ECM-01 / 陈君权',
+        listingStatus: '已上架',
+        status: '停用'
+      }
+    ];
+    const insert = app.locals.stagingDatabase.database.prepare(
+      `INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json)
+       VALUES (?, ?, ?, ?, ?)`
+    );
+    for (const row of rows) {
+      insert.run(row.salesUnitId, '', row.salesUnitCode, row.status, JSON.stringify(row));
+    }
+
+    const response = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
+    const byCode = new Map(response.body.data.map((row: { salesUnitCode: string; listingStatus: string; status: string }) => [row.salesUnitCode, row]));
+
+    expect(byCode.get('SU-LEGACY-READ-PENDING')).toMatchObject({ listingStatus: '启用', status: '启用' });
+    expect(byCode.get('SU-LEGACY-READ-DISABLED')).toMatchObject({ listingStatus: '停用', status: '停用' });
   });
 
   it('uses all sales unit component quantities for quote and profit cost estimates', async () => {

@@ -781,42 +781,48 @@ function catalogOptionsWithSavedOption(catalog: ProductCatalogDictionaries, kind
   };
 }
 
-function salesUnitStatusFromListingStatus(listingStatus: unknown, fallback = '停用') {
-  const fallbackStatus = ownerText(fallback);
-  if (fallbackStatus === '已归档') {
+function canonicalSalesUnitStatus(status: unknown, fallback = '') {
+  const normalized = ownerText(status);
+  if (normalized === '已归档') {
     return '已归档';
   }
-  const status = ownerText(listingStatus);
-  if (status === '已上架') {
+  if (normalized === '启用' || normalized === '已上架' || normalized === '待发布') {
     return '启用';
   }
-  if (status === '待发布') {
-    return '启用';
-  }
-  if (status === '暂停销售') {
+  if (normalized === '停用' || normalized === '暂停销售') {
     return '停用';
   }
-  return fallback;
+  return ownerText(fallback);
 }
 
-function listingStatusFromSalesUnitStatus(status: unknown, fallback = '暂停销售') {
-  const normalized = ownerText(status);
-  if (normalized === '启用') {
-    return '已上架';
+function canonicalSalesUnitListingStatus(listingStatus: unknown, fallback = '') {
+  const normalized = ownerText(listingStatus);
+  if (normalized === '启用' || normalized === '已上架' || normalized === '待发布') {
+    return '启用';
   }
-  if (normalized === '停用') {
-    return '暂停销售';
+  if (normalized === '停用' || normalized === '暂停销售') {
+    return '停用';
   }
-  return fallback;
+  return ownerText(fallback);
+}
+
+function salesUnitStatusFromListingStatus(listingStatus: unknown, fallback = '停用') {
+  return canonicalSalesUnitListingStatus(listingStatus, canonicalSalesUnitStatus(fallback, fallback)) || '停用';
 }
 
 function normalizeSalesUnitListingStatus(listingStatus: unknown, status?: unknown) {
-  const normalizedListingStatus = ownerText(listingStatus);
-  const normalizedStatus = ownerText(status);
-  if (normalizedStatus === '停用' || normalizedListingStatus === '暂停销售') {
-    return '暂停销售';
+  const normalizedStatus = canonicalSalesUnitStatus(status);
+  if (normalizedStatus === '已归档') {
+    return '已归档';
   }
-  return normalizedListingStatus || listingStatusFromSalesUnitStatus(normalizedStatus, '暂停销售');
+  const normalizedListingStatus = canonicalSalesUnitListingStatus(listingStatus);
+  if (normalizedListingStatus === '停用') {
+    return '停用';
+  }
+  if (normalizedStatus === '启用' || normalizedStatus === '停用') {
+    return normalizedStatus;
+  }
+  return normalizedListingStatus || '停用';
 }
 
 function salesUnitFormInput<T extends InlineSkuForm | { owner: string; listingStatus: string; status?: string }>(
@@ -858,13 +864,17 @@ function salesUnitFormStatusState(listingStatus: unknown, status: unknown, fallb
 }
 
 function salesUnitDisplayStatus(row?: Record<string, unknown>) {
+  if (!row) {
+    return '';
+  }
   if (row?.status === '已归档') {
     return '已归档';
   }
-  if (row?.status === '停用' || row?.listingStatus === '暂停销售') {
-    return '暂停销售';
+  const salesStatus = salesUnitFormStatusState(row.listingStatus, row.status, '启用');
+  if (salesStatus.status === '启用' || salesStatus.status === '停用') {
+    return salesStatus.status;
   }
-  return String(row?.listingStatus ?? '');
+  return canonicalSalesUnitListingStatus(row.listingStatus, '');
 }
 
 function normalizeSalesUnitDisplayRow<T extends ProductTableRow>(row: T): T {
@@ -888,7 +898,7 @@ function salesUnitRowStatus(row: Record<string, unknown>) {
   if (row.status === '已归档') {
     return 'archived' as const;
   }
-  return row.status === '停用' || row.listingStatus === '暂停销售' ? 'warning' as const : 'active' as const;
+  return salesUnitFormStatusState(row.listingStatus, row.status, '启用').status === '停用' ? 'warning' as const : 'active' as const;
 }
 
 function catalogComboboxOptions(options: ProductCatalogOption[]) {
@@ -1350,7 +1360,7 @@ function ProductWritePanel({
     salesUnitCode: `${detail.product.productCode}-SKU`,
     name: `${detail.product.productName} SKU`,
     owner: '',
-    listingStatus: '暂停销售',
+    listingStatus: '停用',
     status: '停用',
     components: defaultSalesUnitComponents(detail.product)
   });
@@ -1424,7 +1434,7 @@ function ProductWritePanel({
         salesUnitCode: `${detail.product.productCode}-SKU`,
         name: `${detail.product.productName} SKU`,
         owner: skuOwnerOptions(catalogOptions)[0]?.id ?? '',
-        listingStatus: '暂停销售',
+        listingStatus: '停用',
         status: '停用',
         components: defaultSalesUnitComponents(detail.product)
       });
@@ -1457,7 +1467,7 @@ function ProductWritePanel({
         salesUnitCode: `${detail.product.productCode}-SKU`,
         name: `${detail.product.productName} SKU`,
         owner: skuOwnerOptions(catalogOptions)[0]?.id ?? '',
-        listingStatus: '暂停销售',
+        listingStatus: '停用',
         status: '停用',
         components: defaultSalesUnitComponents(detail.product)
       });
@@ -1916,9 +1926,8 @@ function ProductWritePanel({
                   }));
                 }}
               >
-                <option value="已上架">已上架</option>
-                <option value="待发布">待发布</option>
-                <option value="暂停销售">暂停销售</option>
+                <option value="启用">启用</option>
+                <option value="停用">停用</option>
               </select>
             </label>
             <SalesUnitComponentsEditor
@@ -2617,7 +2626,7 @@ export function ProductListPage() {
     componentsSummary: '',
     components: [],
     owner: defaultSkuOwner,
-    listingStatus: '暂停销售',
+    listingStatus: '停用',
     status: '停用'
   });
   const [inlineSkuSalesStatusDirty, setInlineSkuSalesStatusDirty] = useState(false);
@@ -4491,7 +4500,7 @@ function formulaCellId(productId: string, key: string) {
       componentsSummary: selectedProductProfile.productName,
       components: defaultSalesUnitComponents(selectedProductProfile),
       owner: defaultSkuOwner,
-      listingStatus: '暂停销售',
+      listingStatus: '停用',
       status: '停用'
     });
     setInlineSkuSalesStatusDirty(true);
@@ -4945,9 +4954,8 @@ function formulaCellId(productId: string, key: string) {
                 key: 'salesDisplayStatus',
                 label: '销售状态',
                 options: [
-                  { label: '已上架', value: '已上架' },
-                  { label: '待发布', value: '待发布' },
-                  { label: '暂停销售', value: '暂停销售' },
+                  { label: '启用', value: '启用' },
+                  { label: '停用', value: '停用' },
                   { label: '已归档', value: '已归档' }
                 ],
                 type: 'select'
@@ -5527,9 +5535,8 @@ function formulaCellId(productId: string, key: string) {
               }}
             >
               {inlineSkuForm.status === '已归档' ? <option value="已归档">已归档</option> : null}
-              <option value="已上架">已上架</option>
-              <option value="待发布">待发布</option>
-              <option value="暂停销售">暂停销售</option>
+              <option value="启用">启用</option>
+              <option value="停用">停用</option>
             </select>
           </label>
         </div>
@@ -6288,9 +6295,8 @@ function SalesUnitDrawerContent({
               }}
             >
               {form.status === '已归档' ? <option value="已归档">已归档</option> : null}
-              <option value="已上架">已上架</option>
-              <option value="待发布">待发布</option>
-              <option value="暂停销售">暂停销售</option>
+              <option value="启用">启用</option>
+              <option value="停用">停用</option>
             </select>
           </label>
         </div>

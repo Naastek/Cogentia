@@ -306,29 +306,44 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return matched?.label ?? (requested || owners[0]?.label || fallback);
   }
 
-  function salesUnitStatusForListingStatus(listingStatus: unknown, fallback: string) {
-    const normalized = text(listingStatus);
-    if (normalized === '已上架') {
+  function canonicalSalesUnitStatus(status: unknown, fallback = '') {
+    const normalized = text(status);
+    if (normalized === archivedStatus) {
+      return archivedStatus;
+    }
+    if (normalized === '启用' || normalized === '已上架' || normalized === '待发布') {
       return '启用';
     }
-    if (normalized === '待发布') {
-      return '启用';
-    }
-    if (normalized === '暂停销售') {
+    if (normalized === '停用' || normalized === '暂停销售') {
       return '停用';
     }
-    return fallback;
+    return text(fallback);
   }
 
-  function listingStatusForSalesUnitStatus(status: unknown, fallback: string) {
-    const normalized = text(status);
+  function canonicalSalesUnitListingStatus(listingStatus: unknown, fallback = '') {
+    const normalized = text(listingStatus);
+    if (normalized === '启用' || normalized === '已上架' || normalized === '待发布') {
+      return '启用';
+    }
+    if (normalized === '停用' || normalized === '暂停销售') {
+      return '停用';
+    }
+    return text(fallback);
+  }
+
+  function salesUnitStatusForListingStatus(listingStatus: unknown, fallback: string) {
+    return canonicalSalesUnitListingStatus(listingStatus, canonicalSalesUnitStatus(fallback, fallback));
+  }
+
+  function listingStatusForSalesUnitStatus(status: unknown, fallback = '启用') {
+    const normalized = canonicalSalesUnitStatus(status);
     if (normalized === '启用') {
-      return '已上架';
+      return '启用';
     }
     if (normalized === '停用') {
-      return '暂停销售';
+      return '停用';
     }
-    return fallback;
+    return canonicalSalesUnitListingStatus(fallback, '启用');
   }
 
   function hasInputField(input: Record<string, unknown>, field: string) {
@@ -339,35 +354,36 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     if (fallback === archivedStatus) {
       return archivedStatus;
     }
-    const requestedStatus = text(status, fallback);
+    const requestedStatus = canonicalSalesUnitStatus(status, fallback);
     if (requestedStatus === archivedStatus) {
       return archivedStatus;
     }
-    return salesUnitStatusForListingStatus(listingStatus, requestedStatus);
+    return requestedStatus === '停用' || salesUnitStatusForListingStatus(listingStatus, requestedStatus) === '停用' ? '停用' : '启用';
   }
 
   function normalizedSalesUnitState(input: Record<string, unknown>, currentListingStatus: unknown, currentStatus: unknown) {
     const hasListingStatus = hasInputField(input, 'listingStatus');
     const hasStatus = hasInputField(input, 'status');
-    if (!hasListingStatus && !hasStatus) {
-      return {
-        listingStatus: currentListingStatus,
-        status: currentStatus
-      };
-    }
-
-    const currentStatusText = text(currentStatus, '启用');
+    const currentStatusText = canonicalSalesUnitStatus(currentStatus, '启用');
+    const currentListingStatusText = canonicalSalesUnitListingStatus(currentListingStatus, listingStatusForSalesUnitStatus(currentStatusText, '启用'));
     if (currentStatusText === archivedStatus) {
       return {
-        listingStatus: currentListingStatus,
+        listingStatus: currentListingStatusText,
         status: archivedStatus
       };
     }
-    const currentListingStatusText = text(currentListingStatus, listingStatusForSalesUnitStatus(currentStatusText, '待发布'));
+    if (!hasListingStatus && !hasStatus) {
+      const status = currentStatusText === '停用' || currentListingStatusText === '停用' ? '停用' : '启用';
+      return {
+        listingStatus: listingStatusForSalesUnitStatus(status, currentListingStatusText),
+        status
+      };
+    }
+
     if (hasStatus) {
-      const requestedStatus = text(input.status, currentStatusText);
+      const requestedStatus = canonicalSalesUnitStatus(input.status, currentStatusText);
       const requestedListingStatus = hasListingStatus
-        ? text(input.listingStatus, currentListingStatusText)
+        ? canonicalSalesUnitListingStatus(input.listingStatus, listingStatusForSalesUnitStatus(requestedStatus, currentListingStatusText))
         : listingStatusForSalesUnitStatus(requestedStatus, currentListingStatusText);
       if (requestedStatus === archivedStatus) {
         return {
@@ -375,22 +391,23 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           status: archivedStatus
         };
       }
-      if (requestedStatus === '停用' || requestedListingStatus === '暂停销售') {
+      if (requestedStatus === '停用' || requestedListingStatus === '停用') {
         return {
-          listingStatus: '暂停销售',
+          listingStatus: '停用',
           status: '停用'
         };
       }
       return {
-        listingStatus: hasListingStatus ? requestedListingStatus : listingStatusForSalesUnitStatus(requestedStatus, requestedListingStatus),
-        status: requestedStatus
+        listingStatus: '启用',
+        status: '启用'
       };
     }
 
-    const requestedListingStatus = text(input.listingStatus, currentListingStatusText);
+    const requestedListingStatus = canonicalSalesUnitListingStatus(input.listingStatus, currentListingStatusText);
+    const requestedStatus = salesUnitStatusForListingStatus(requestedListingStatus, currentStatusText);
     return {
       listingStatus: requestedListingStatus,
-      status: currentStatusText === archivedStatus ? archivedStatus : salesUnitStatusForListingStatus(requestedListingStatus, currentStatusText)
+      status: requestedStatus === '停用' ? '停用' : '启用'
     };
   }
 
@@ -444,8 +461,16 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     delete salesUnitRow.warehouseCodes;
     delete salesUnitRow.warehouseCodeSummary;
     delete salesUnitRow.warehouseCodeCount;
+    const status = canonicalSalesUnitStatus(row.status, '启用');
+    const salesStatus = status === archivedStatus ? archivedStatus : normalizedSalesUnitStatus(status, row.listingStatus, '启用');
+    const listingStatus =
+      salesStatus === archivedStatus
+        ? canonicalSalesUnitListingStatus(row.listingStatus, '启用')
+        : listingStatusForSalesUnitStatus(salesStatus, canonicalSalesUnitListingStatus(row.listingStatus, '启用'));
     return {
       ...salesUnitRow,
+      listingStatus,
+      status: salesStatus,
       productId: firstComponent?.productId ?? text(row.productId),
       salesUnitCode: text(row.salesUnitCode),
       productCode: firstComponent?.productCode ?? text(row.productCode, text(row.productId)),
@@ -454,7 +479,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       componentsSummary: text(row.componentsSummary, componentsSummary(components)),
       owner: ownerLabelByRoles(['电商经理', '供应链经理'], row.owner, ''),
       hasReferences,
-      canHardDelete: row.status === archivedStatus && !hasReferences
+      canHardDelete: salesStatus === archivedStatus && !hasReferences
     };
   }
 
@@ -1408,7 +1433,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       components: [],
       componentsSummary: '',
       owner: ownerLabelByRoles(['电商经理', '供应链经理'], '', operator),
-      listingStatus: '待发布',
+      listingStatus: '启用',
       status: '启用',
       qty30d: 0,
       netSales30d: 0,
@@ -2763,8 +2788,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         }
         const components = normalizeSalesUnitComponents(input);
         const primaryProduct = components[0];
-        const salesUnitState = normalizedSalesUnitState(input, '待发布', '启用');
-        const listingStatus = text(salesUnitState.listingStatus, '待发布');
+        const salesUnitState = normalizedSalesUnitState(input, '启用', '启用');
+        const listingStatus = text(salesUnitState.listingStatus, '启用');
         const status = text(salesUnitState.status, '启用');
         const row = {
           salesUnitId,
@@ -2907,8 +2932,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         const storedId = text(row.salesUnitId ?? row.id, salesUnitId);
         const requestedStatus = text(status, text(row.status, '启用'));
         const listingStatus = row.status === archivedStatus
-          ? text(row.listingStatus, listingStatusForSalesUnitStatus(row.status, '待发布'))
-          : listingStatusForSalesUnitStatus(requestedStatus, text(row.listingStatus, '待发布'));
+          ? canonicalSalesUnitListingStatus(row.listingStatus, listingStatusForSalesUnitStatus(row.status, '启用'))
+          : listingStatusForSalesUnitStatus(requestedStatus, canonicalSalesUnitListingStatus(row.listingStatus, '启用'));
         const nextStatus = normalizedSalesUnitStatus(requestedStatus, listingStatus, text(row.status, '启用'));
         const nextRow = { ...row, listingStatus, status: nextStatus };
         db.database

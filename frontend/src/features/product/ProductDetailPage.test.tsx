@@ -287,7 +287,7 @@ function installProductFetch(options: { catalogResponses?: Array<Response | Prom
 	        componentsSummary: Array.isArray(body.components)
 	          ? body.components.map((row) => `${String((row as Record<string, unknown>).productName ?? (row as Record<string, unknown>).productId)} × ${String((row as Record<string, unknown>).quantity)}`).join(' + ')
 	          : String(body.componentsSummary ?? ''),
-	        listingStatus: String(body.listingStatus ?? '暂停销售'),
+		        listingStatus: String(body.listingStatus ?? '停用'),
         status: String(body.status ?? '停用')
       };
       state.salesUnits = [created, ...state.salesUnits];
@@ -826,7 +826,7 @@ describe('ProductListPage price display modes', () => {
             productId: product.productId,
             name: '双产品组合商品',
             owner: 'U-ECM-01',
-            listingStatus: '暂停销售',
+            listingStatus: '停用',
             status: '停用',
             components: [
               expect.objectContaining({ productId: product.productId, quantity: 2 }),
@@ -913,11 +913,11 @@ describe('ProductListPage price display modes', () => {
     const disabledCell = await screen.findByText('存量停用商品');
     const disabledRow = disabledCell.closest('tr');
     expect(disabledRow).toHaveAttribute('data-status', 'warning');
-    expect(within(disabledRow as HTMLElement).getByText('暂停销售')).toBeInTheDocument();
+    expect(within(disabledRow as HTMLElement).getByText('停用')).toBeInTheDocument();
 
     fireEvent.click(disabledRow as HTMLElement);
     const detailDrawer = await screen.findByRole('dialog', { name: '存量停用商品' });
-    expect(within(detailDrawer).getAllByTestId('status-badge').some((badge) => badge.textContent?.includes('暂停销售'))).toBe(true);
+    expect(within(detailDrawer).getAllByTestId('status-badge').some((badge) => badge.textContent?.includes('停用'))).toBe(true);
     expect(within(detailDrawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i })).toBeChecked();
 
     fireEvent.change(within(detailDrawer).getByLabelText('商品名称'), { target: { value: '存量停用商品已改名' } });
@@ -937,6 +937,39 @@ describe('ProductListPage price display modes', () => {
     expect(patchRequest?.body).not.toHaveProperty('status');
     expect(patchRequest?.body).not.toHaveProperty('externalCodes');
     expect(patchRequest?.body).toMatchObject({ components: [expect.objectContaining({ productId: product.productId, quantity: 1 })] });
+  });
+
+  it('marks legacy paused sales units as disabled even when their stored status is enabled', async () => {
+    const state = installProductFetch();
+    setRuntimePermissions(['product.view', 'product.field.view', 'salesUnit.view', 'salesUnit.edit']);
+    state.salesUnits.push({
+      salesUnitId: 'SU-LEGACY-PAUSED',
+      salesUnitCode: 'SU-LEGACY-PAUSED',
+      name: '存量暂停商品',
+      productId: product.productId,
+      owner: 'U-ECM-01 / 陈君权',
+      componentsSummary: '价格口径测试产品 × 1',
+      externalCodes: '',
+      listingStatus: '暂停销售',
+      status: '启用',
+      qty30d: 0,
+      netSales30d: 0,
+      grossProfit30d: 0
+    });
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /关联商品/ }));
+
+    const pausedCell = await screen.findByText('存量暂停商品');
+    const pausedRow = pausedCell.closest('tr');
+    expect(pausedRow).toHaveAttribute('data-status', 'warning');
+    expect(within(pausedRow as HTMLElement).getByText('停用')).toBeInTheDocument();
+
+    fireEvent.click(pausedRow as HTMLElement);
+    const detailDrawer = await screen.findByRole('dialog', { name: '存量暂停商品' });
+    expect(within(detailDrawer).getAllByTestId('status-badge').some((badge) => badge.textContent?.includes('停用'))).toBe(true);
+    expect(within(detailDrawer).getByLabelText('销售状态')).toHaveValue('停用');
   });
 
   it('does not rewrite legacy disabled inline sales unit status from the product list drawer', async () => {
@@ -967,11 +1000,11 @@ describe('ProductListPage price display modes', () => {
     const disabledCell = await within(skuListDrawer).findByText('行内存量停用商品');
     const disabledRow = disabledCell.closest('tr') as HTMLElement;
     expect(disabledRow).toHaveAttribute('data-status', 'warning');
-    expect(within(disabledRow).getByText('暂停销售')).toBeInTheDocument();
+    expect(within(disabledRow).getByText('停用')).toBeInTheDocument();
 
     fireEvent.click(within(disabledRow).getByRole('button', { name: '编辑' }));
     const editDrawer = await screen.findByRole('dialog', { name: '编辑商品' });
-    expect(within(editDrawer).getByLabelText('销售状态')).toHaveValue('暂停销售');
+    expect(within(editDrawer).getByLabelText('销售状态')).toHaveValue('停用');
     expect(within(editDrawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i })).toBeChecked();
     fireEvent.change(within(editDrawer).getByLabelText('商品名称'), { target: { value: '行内存量停用商品已改名' } });
     fireEvent.click(within(editDrawer).getByRole('button', { name: '保存商品' }));
@@ -992,7 +1025,7 @@ describe('ProductListPage price display modes', () => {
     expect(patchRequest?.body).toMatchObject({ components: [expect.objectContaining({ productId: product.productId, quantity: 1 })] });
   });
 
-  it('shows pending sales status in the inline sales unit edit drawer', async () => {
+  it('normalizes legacy pending sales status to enabled in the inline sales unit edit drawer', async () => {
     const state = installProductFetch();
     setRuntimePermissions(['product.view', 'product.field.view', 'salesUnit.view', 'salesUnit.edit']);
     state.salesUnits.push({
@@ -1019,13 +1052,17 @@ describe('ProductListPage price display modes', () => {
     const skuListDrawer = await screen.findByRole('dialog', { name: '产品关联商品' });
     const pendingCell = await within(skuListDrawer).findByText('待发布商品');
     const pendingRow = pendingCell.closest('tr') as HTMLElement;
-    expect(within(pendingRow).getByText('待发布')).toBeInTheDocument();
+    expect(within(pendingRow).getByText('启用')).toBeInTheDocument();
 
     fireEvent.click(within(pendingRow).getByRole('button', { name: '编辑' }));
     const editDrawer = await screen.findByRole('dialog', { name: '编辑商品' });
     const salesStatusSelect = within(editDrawer).getByLabelText('销售状态');
-    expect(salesStatusSelect).toHaveValue('待发布');
-    expect(within(editDrawer).getByRole('option', { name: '待发布' })).toBeInTheDocument();
+    expect(salesStatusSelect).toHaveValue('启用');
+    expect(within(editDrawer).getByRole('option', { name: '启用' })).toBeInTheDocument();
+    expect(within(editDrawer).getByRole('option', { name: '停用' })).toBeInTheDocument();
+    expect(within(editDrawer).queryByRole('option', { name: '待发布' })).not.toBeInTheDocument();
+    expect(within(editDrawer).queryByRole('option', { name: '已上架' })).not.toBeInTheDocument();
+    expect(within(editDrawer).queryByRole('option', { name: '暂停销售' })).not.toBeInTheDocument();
   });
 
   it('keeps the detail maintenance drawer as an edit-only surface for the current product', async () => {

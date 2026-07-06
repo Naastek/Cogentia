@@ -730,42 +730,48 @@ function salesUnitText(value: unknown) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function salesUnitStatusFromListingStatus(listingStatus: unknown, fallback = '停用') {
-  const fallbackStatus = salesUnitText(fallback);
-  if (fallbackStatus === '已归档') {
+function canonicalSalesUnitStatus(status: unknown, fallback = '') {
+  const normalized = salesUnitText(status);
+  if (normalized === '已归档') {
     return '已归档';
   }
-  const normalized = salesUnitText(listingStatus);
-  if (normalized === '已上架') {
+  if (normalized === '启用' || normalized === '已上架' || normalized === '待发布') {
     return '启用';
   }
-  if (normalized === '待发布') {
-    return '启用';
-  }
-  if (normalized === '暂停销售') {
+  if (normalized === '停用' || normalized === '暂停销售') {
     return '停用';
   }
-  return fallbackStatus || '停用';
+  return salesUnitText(fallback);
 }
 
-function listingStatusFromSalesUnitStatus(status: unknown, fallback = '暂停销售') {
-  const normalized = salesUnitText(status);
-  if (normalized === '启用') {
-    return '已上架';
+function canonicalSalesUnitListingStatus(listingStatus: unknown, fallback = '') {
+  const normalized = salesUnitText(listingStatus);
+  if (normalized === '启用' || normalized === '已上架' || normalized === '待发布') {
+    return '启用';
   }
-  if (normalized === '停用') {
-    return '暂停销售';
+  if (normalized === '停用' || normalized === '暂停销售') {
+    return '停用';
   }
-  return fallback;
+  return salesUnitText(fallback);
+}
+
+function salesUnitStatusFromListingStatus(listingStatus: unknown, fallback = '停用') {
+  return canonicalSalesUnitListingStatus(listingStatus, canonicalSalesUnitStatus(fallback, fallback)) || '停用';
 }
 
 function normalizeSalesUnitListingStatus(listingStatus: unknown, status?: unknown) {
-  const normalizedListingStatus = salesUnitText(listingStatus);
-  const normalizedStatus = salesUnitText(status);
-  if (normalizedStatus === '停用' || normalizedListingStatus === '暂停销售') {
-    return '暂停销售';
+  const normalizedStatus = canonicalSalesUnitStatus(status);
+  if (normalizedStatus === '已归档') {
+    return '已归档';
   }
-  return normalizedListingStatus || listingStatusFromSalesUnitStatus(normalizedStatus, '暂停销售');
+  const normalizedListingStatus = canonicalSalesUnitListingStatus(listingStatus);
+  if (normalizedListingStatus === '停用') {
+    return '停用';
+  }
+  if (normalizedStatus === '启用' || normalizedStatus === '停用') {
+    return normalizedStatus;
+  }
+  return normalizedListingStatus || '停用';
 }
 
 function salesUnitFormStatusState(listingStatus: unknown, status: unknown, fallback = '停用') {
@@ -786,17 +792,21 @@ function salesUnitRowStatus(row: CoreRow) {
   if (row.status === '已归档') {
     return 'archived' as const;
   }
-  return row.status === '停用' || row.listingStatus === '暂停销售' ? 'warning' as const : 'active' as const;
+  return salesUnitFormStatusState(row.listingStatus, row.status, '启用').status === '停用' ? 'warning' as const : 'active' as const;
 }
 
 function salesUnitDisplayStatus(row?: CoreRow) {
+  if (!row) {
+    return '';
+  }
   if (row?.status === '已归档') {
     return '已归档';
   }
-  if (row?.status === '停用' || row?.listingStatus === '暂停销售') {
-    return '暂停销售';
+  const salesStatus = salesUnitFormStatusState(row.listingStatus, row.status, '启用');
+  if (salesStatus.status === '启用' || salesStatus.status === '停用') {
+    return salesStatus.status;
   }
-  return String(row?.listingStatus ?? '');
+  return canonicalSalesUnitListingStatus(row.listingStatus, '');
 }
 
 function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
@@ -1057,7 +1067,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     name: '',
     components: [] as GoodsComponentForm[],
     owner: '',
-    listingStatus: '暂停销售',
+    listingStatus: '停用',
     status: '停用'
   });
   const [skuSalesStatusDirty, setSkuSalesStatusDirty] = useState(false);
@@ -1291,7 +1301,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       name: '',
       components: [],
       owner: skuOwnerSelectOptions[0]?.id ?? '',
-      listingStatus: '暂停销售',
+      listingStatus: '停用',
       status: '停用'
     });
     setSkuSalesStatusDirty(true);
@@ -1740,9 +1750,8 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
               }}
             >
               {skuForm.status === '已归档' ? <option value="已归档">已归档</option> : null}
-              <option value="已上架">已上架</option>
-              <option value="待发布">待发布</option>
-              <option value="暂停销售">暂停销售</option>
+              <option value="启用">启用</option>
+              <option value="停用">停用</option>
             </select>
           </label>
         </div>
