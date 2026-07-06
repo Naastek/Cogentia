@@ -86,7 +86,9 @@ function getTableRowByText(text: string) {
 }
 
 function chooseSelectOption(select: HTMLElement, optionName: string) {
-  fireEvent.click(select);
+  if (select.getAttribute('aria-expanded') !== 'true') {
+    fireEvent.click(select);
+  }
   const listboxId = select.getAttribute('aria-controls');
   const listbox = listboxId ? document.getElementById(listboxId) : screen.getByRole('listbox', { name: select.getAttribute('aria-label') ?? undefined });
   if (!listbox) {
@@ -686,9 +688,9 @@ describe('app routing', () => {
         .slice(0, 2)
     ).toEqual(['商品名称', '商品编码']);
     expect(within(createDialog).getByLabelText('商品编码')).toBeInTheDocument();
-    const ownerSelect = within(createDialog).getByRole('combobox', { name: '负责人' });
-    expect(ownerSelect).toHaveTextContent('U-ECM-01 / 陈君权');
-    fireEvent.click(ownerSelect);
+    const createOwnerSelect = within(createDialog).getByRole('combobox', { name: '负责人' });
+    expect(createOwnerSelect).toHaveTextContent('U-ECM-01 / 陈君权');
+    fireEvent.click(createOwnerSelect);
     expect(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'U-SCM-01 / 刘晓阳' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'U-PM-01 / 蔡燕' })).not.toBeInTheDocument();
@@ -1684,9 +1686,9 @@ describe('app routing', () => {
         .slice(0, 2)
     ).toEqual(['商品名称', '商品编码']);
     expect(within(editDialog).getByLabelText('销售状态')).toHaveValue('停用');
-    const ownerSelect = within(editDialog).getByRole('combobox', { name: '负责人' });
-    expect(ownerSelect).toHaveTextContent('存量手填负责人');
-    fireEvent.click(ownerSelect);
+    const editOwnerSelect = within(editDialog).getByRole('combobox', { name: '负责人' });
+    expect(editOwnerSelect).toHaveTextContent('存量手填负责人');
+    fireEvent.click(editOwnerSelect);
     expect(screen.getByRole('option', { name: '存量手填负责人' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('option', { name: '存量手填负责人' }));
@@ -1975,7 +1977,7 @@ describe('app routing', () => {
     await screen.findByText('库存状态总览');
     setInventoryCutoffDate();
     await screen.findAllByText('滁州润佳');
-    chooseSelectOption(screen.getAllByLabelText('仓库')[0], '滁州润佳');
+    chooseSelectOption(screen.getAllByRole('combobox', { name: '仓库' })[0], '滁州润佳');
     await screen.findByText('滁州库存产品');
 
     fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {

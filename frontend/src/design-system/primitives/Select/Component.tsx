@@ -92,26 +92,36 @@ function useOutsideClose(open: boolean, triggerRef: React.RefObject<HTMLElement 
       return undefined;
     }
 
+    function containsTarget(target: EventTarget | null) {
+      return target instanceof Node && (triggerRef.current?.contains(target) || listRef.current?.contains(target));
+    }
+
     function closeWhenClickLeaves(event: MouseEvent | TouchEvent) {
-      const target = event.target as Node | null;
-      if (target && (triggerRef.current?.contains(target) || listRef.current?.contains(target))) {
-        return;
+      if (!containsTarget(event.target)) {
+        close();
       }
-      close();
+    }
+
+    function closeWhenFocusLeaves(event: FocusEvent) {
+      if (!containsTarget(event.target)) {
+        close();
+      }
     }
 
     document.addEventListener('mousedown', closeWhenClickLeaves);
     document.addEventListener('touchstart', closeWhenClickLeaves);
+    document.addEventListener('focusin', closeWhenFocusLeaves);
 
     return () => {
       document.removeEventListener('mousedown', closeWhenClickLeaves);
       document.removeEventListener('touchstart', closeWhenClickLeaves);
+      document.removeEventListener('focusin', closeWhenFocusLeaves);
     };
   }, [close, listRef, open, triggerRef]);
 }
 
-function HiddenInput({ name, value }: { name?: string; value: string | string[] }) {
-  if (!name) {
+function HiddenInput({ disabled, name, value }: { disabled?: boolean; name?: string; value: string | string[] }) {
+  if (!name || disabled) {
     return null;
   }
   if (Array.isArray(value)) {
@@ -152,7 +162,7 @@ export function Select({
   const [activeIndex, setActiveIndex] = useState(-1);
   const [internalValue, setInternalValue] = useState(defaultValue);
   const currentValue = value ?? internalValue;
-  const expanded = open || defaultOpen;
+  const expanded = open;
   const enabledOptions = useMemo(() => options.filter((option) => !option.disabled), [options]);
   const selectedOption = options.find((option) => option.value === currentValue);
   const displayValue = loading ? loadingLabel : selectedOption?.label ?? placeholder ?? '';
@@ -237,14 +247,18 @@ export function Select({
       return;
     }
     if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        updateListPosition(event.currentTarget);
-        if (open && activeIndex >= 0 && options[activeIndex] && !options[activeIndex].disabled) {
-          commitValue(options[activeIndex].value);
-        } else {
-          setOpen(true);
-          setActiveIndex(indexOfCurrentValue());
-        }
+      event.preventDefault();
+      updateListPosition(event.currentTarget);
+      if (open && activeIndex >= 0 && options[activeIndex] && !options[activeIndex].disabled) {
+        commitValue(options[activeIndex].value);
+      } else {
+        setOpen(true);
+        setActiveIndex(indexOfCurrentValue());
+      }
+      return;
+    }
+    if (event.key === 'Tab' && expanded) {
+      closeMenu();
       return;
     }
     if (event.key === 'Escape' && expanded) {
@@ -264,6 +278,7 @@ export function Select({
               onClick={() => commitValue('')}
               onMouseDown={(event) => event.preventDefault()}
               role="option"
+              tabIndex={-1}
               type="button"
               value=""
             >
@@ -285,6 +300,7 @@ export function Select({
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setActiveIndex(index)}
                 role="option"
+                tabIndex={-1}
                 type="button"
                 value={option.value}
               >
@@ -324,7 +340,7 @@ export function Select({
         <span className="ds-select__value">{displayValue}</span>
         <ChevronDown aria-hidden="true" className="ds-select__chevron" size={16} strokeWidth={1.8} />
       </button>
-      <HiddenInput name={name} value={currentValue} />
+      <HiddenInput disabled={disabled || loading} name={name} value={currentValue} />
       {listbox && canUseDom ? createPortal(listbox, document.body) : listbox}
     </>
   );
@@ -351,7 +367,7 @@ export function MultiSelect({
   const [open, setOpen] = useState(defaultOpen);
   const [activeIndex, setActiveIndex] = useState(-1);
   const selectedValues = useMemo(() => new Set(value), [value]);
-  const expanded = open || defaultOpen;
+  const expanded = open;
   const selectedLabels = options.filter((option) => selectedValues.has(option.value)).map(optionText);
   const displayValue = selectedLabels.length > 0 ? selectedLabels.join('、') : placeholder;
   const { canUseDom, listStyle, updateListPosition } = useMenuPosition(expanded, triggerRef);
@@ -423,14 +439,18 @@ export function MultiSelect({
       return;
     }
     if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        updateListPosition(event.currentTarget);
-        if (open && activeIndex >= 0 && options[activeIndex] && !options[activeIndex].disabled) {
-          toggleValue(options[activeIndex].value);
-        } else {
-          setOpen(true);
-          setActiveIndex(options.findIndex((option) => !option.disabled));
-        }
+      event.preventDefault();
+      updateListPosition(event.currentTarget);
+      if (open && activeIndex >= 0 && options[activeIndex] && !options[activeIndex].disabled) {
+        toggleValue(options[activeIndex].value);
+      } else {
+        setOpen(true);
+        setActiveIndex(options.findIndex((option) => !option.disabled));
+      }
+      return;
+    }
+    if (event.key === 'Tab' && expanded) {
+      closeMenu();
       return;
     }
     if (event.key === 'Escape' && expanded) {
@@ -456,6 +476,7 @@ export function MultiSelect({
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => setActiveIndex(index)}
               role="option"
+              tabIndex={-1}
               type="button"
               value={option.value}
             >
@@ -493,7 +514,7 @@ export function MultiSelect({
         <span className="ds-select__value">{displayValue}</span>
         <ChevronDown aria-hidden="true" className="ds-select__chevron" size={16} strokeWidth={1.8} />
       </button>
-      <HiddenInput name={name} value={value} />
+      <HiddenInput disabled={disabled} name={name} value={value} />
       {listbox && canUseDom ? createPortal(listbox, document.body) : listbox}
     </>
   );

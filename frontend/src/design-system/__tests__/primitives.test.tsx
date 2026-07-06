@@ -6,7 +6,7 @@ import { FormField } from '../primitives/FormField/Component';
 import { Input } from '../primitives/Input/Component';
 import { Panel } from '../primitives/Panel/Component';
 import { SegmentedControl } from '../primitives/SegmentedControl/Component';
-import { Select } from '../primitives/Select/Component';
+import { MultiSelect, Select } from '../primitives/Select/Component';
 import { Switch } from '../primitives/Switch/Component';
 
 describe('design-system primitives', () => {
@@ -83,6 +83,54 @@ describe('design-system primitives', () => {
     expect(select).toBeDisabled();
     expect(select).toHaveAttribute('aria-busy', 'true');
     expect(select).toHaveTextContent('加载中');
+  });
+
+  it('treats defaultOpen as initial state and closes shared select popovers with keyboard focus movement', () => {
+    render(
+      <>
+        <Select
+          ariaLabel="默认打开渠道"
+          defaultOpen
+          onValueChange={() => undefined}
+          options={[
+            { label: '直营', value: 'direct' },
+            { label: '分销', value: 'distribution' }
+          ]}
+          value="direct"
+        />
+        <button type="button">下一个控件</button>
+      </>
+    );
+
+    const select = screen.getByRole('combobox', { name: '默认打开渠道' });
+    expect(select).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('option', { name: '分销' })).toHaveAttribute('tabindex', '-1');
+
+    fireEvent.keyDown(select, { key: 'Tab' });
+    expect(select).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('listbox', { name: '默认打开渠道' })).not.toBeInTheDocument();
+
+    fireEvent.click(select);
+    expect(screen.getByRole('listbox', { name: '默认打开渠道' })).toBeInTheDocument();
+    fireEvent.focus(screen.getByRole('button', { name: '下一个控件' }));
+    expect(screen.queryByRole('listbox', { name: '默认打开渠道' })).not.toBeInTheDocument();
+  });
+
+  it('keeps disabled shared select hidden inputs out of form submission', () => {
+    const { container } = render(
+      <form>
+        <Select disabled name="disabledChannel" onValueChange={() => undefined} options={[{ label: '直营', value: 'direct' }]} value="direct" />
+        <Select loading name="loadingChannel" onValueChange={() => undefined} options={[{ label: '直营', value: 'direct' }]} value="direct" />
+        <Select name="enabledChannel" onValueChange={() => undefined} options={[{ label: '分销', value: 'distribution' }]} value="distribution" />
+        <MultiSelect disabled name="disabledSegments" onValueChange={() => undefined} options={[{ label: '华东', value: 'east' }]} value={['east']} />
+      </form>
+    );
+
+    const formData = new FormData(container.querySelector('form') as HTMLFormElement);
+    expect(formData.get('disabledChannel')).toBeNull();
+    expect(formData.get('loadingChannel')).toBeNull();
+    expect(formData.get('enabledChannel')).toBe('distribution');
+    expect(formData.getAll('disabledSegments')).toEqual([]);
   });
 
   it('renders checkbox and switch states with loading safeguards', () => {

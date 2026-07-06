@@ -139,6 +139,7 @@ describe('admin interaction shell', () => {
     fireEvent.click(screen.getByRole('button', { name: '新增店铺' }));
 
     const ownerSelect = screen.getByRole('combobox', { name: '负责人' });
+    expect(ownerSelect.tagName).not.toBe('SELECT');
     expect(ownerSelect).toHaveValue('U-ECM-01 / 陈君权');
     fireEvent.click(ownerSelect);
     expect(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' })).toBeInTheDocument();
