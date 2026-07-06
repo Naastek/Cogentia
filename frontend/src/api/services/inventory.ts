@@ -27,6 +27,8 @@ export interface WarehouseInput extends Record<string, unknown> {
 export interface WarehouseUpdateInput extends Record<string, unknown> {
   name?: string;
   status?: WarehouseWritableStatus;
+  region?: string;
+  type?: string;
 }
 
 export interface WarehouseProductRecord extends Record<string, unknown> {

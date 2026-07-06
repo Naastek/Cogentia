@@ -281,7 +281,7 @@ describe('API services', () => {
     await listWarehouses();
     await listWarehouses({ includeArchived: true });
     await createWarehouse({ name: '安徽滁州润佳', code: 'WH-AH-CZ', status: '启用', region: '华东', type: '三方仓' });
-    await updateWarehouse('WH-AH-CZ', { name: '安徽滁州润佳', status: '启用' });
+    await updateWarehouse('WH-AH-CZ', { name: '安徽滁州润佳', status: '启用', region: '华东', type: '三方仓' });
     await archiveWarehouse('WH-AH-CZ');
     await listWarehouseProducts('WH-AH-CZ');
     await listInventorySnapshots({ cutoffDate: '2026-06-28', warehouseId: 'WH-AH-CZ' });
@@ -299,7 +299,7 @@ describe('API services', () => {
     ]);
     expect(calls).toContainEqual([
       'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ',
-      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ name: '安徽滁州润佳', status: '启用' }) })
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ name: '安徽滁州润佳', status: '启用', region: '华东', type: '三方仓' }) })
     ]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ', expect.objectContaining({ method: 'DELETE' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/products', expect.objectContaining({ method: 'GET' })]);

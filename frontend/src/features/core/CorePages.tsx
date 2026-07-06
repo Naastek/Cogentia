@@ -684,22 +684,22 @@ function warehouseErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : '仓库操作失败，请稍后重试。';
 }
 
-function normalizedWarehouseInput(input: WarehouseInput) {
+function normalizedWarehouseInput(input: WarehouseInput, options: { includeEmptyProfileFields?: boolean } = {}) {
   const output: WarehouseInput = { name: input.name.trim() };
   const code = input.code?.trim();
   const status = input.status?.trim();
-  const region = input.region?.trim();
-  const type = input.type?.trim();
+  const region = input.region?.trim() ?? '';
+  const type = input.type?.trim() ?? '';
   if (code) {
     output.code = code;
   }
   if (status && isWarehouseWritableStatus(status)) {
     output.status = status;
   }
-  if (region) {
+  if (region || options.includeEmptyProfileFields) {
     output.region = region;
   }
-  if (type) {
+  if (type || options.includeEmptyProfileFields) {
     output.type = type;
   }
   return output;
@@ -2656,7 +2656,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       setWarehouseMessage('当前账号没有仓库管理权限。');
       return;
     }
-    const payload = normalizedWarehouseInput(warehouseForm);
+    const editingWarehouse = warehouseFormMode === 'edit' && Boolean(selectedManagedWarehouseId);
+    const payload = normalizedWarehouseInput(warehouseForm, { includeEmptyProfileFields: editingWarehouse });
     if (!payload.name) {
       setWarehouseMessage('仓库名称必填。');
       return;
@@ -2664,8 +2665,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     setWarehouseSaving(true);
     try {
       const response =
-        warehouseFormMode === 'edit' && selectedManagedWarehouseId
-          ? await updateWarehouse(selectedManagedWarehouseId, { name: payload.name, status: payload.status })
+        editingWarehouse && selectedManagedWarehouseId
+          ? await updateWarehouse(selectedManagedWarehouseId, { name: payload.name, status: payload.status, region: payload.region, type: payload.type })
           : await createWarehouse(payload);
       await reloadWarehouses();
       setWarehouseFormMode(null);
@@ -3167,7 +3168,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       <Modal
         closeOnBackdrop={!warehouseSaving}
         closeOnEscape={!warehouseSaving}
-        description={warehouseFormMode === 'edit' ? '只调整仓库名称和启停状态。' : '创建仓库主数据后可在库存导入和清单中使用。'}
+        description={warehouseFormMode === 'edit' ? '调整仓库名称、区域、类型和启停状态。' : '创建仓库主数据后可在库存导入和清单中使用。'}
         onOpenChange={(open) => {
           if (!open && !warehouseSaving) {
             setWarehouseFormMode(null);
@@ -3180,7 +3181,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           <div className="core-page__modal-header">
             <h2>{warehouseFormMode === 'edit' ? '编辑仓库' : '新增仓库'}</h2>
             <span className="ds-value ds-value--muted">
-              {warehouseFormMode === 'edit' ? '名称和状态会直接影响库存筛选与仓库清单展示。' : '编码可留空；保存后由后端做唯一性校验。'}
+              {warehouseFormMode === 'edit' ? '仓库资料会直接影响库存筛选与仓库清单展示。' : '编码可留空；保存后由后端做唯一性校验。'}
             </span>
           </div>
           <div className="core-page__modal-body">
@@ -3203,7 +3204,6 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
                 <span>区域</span>
                 <input
                   className="ds-input"
-                  disabled={warehouseFormMode === 'edit'}
                   onChange={(event) => updateWarehouseForm('region', event.target.value)}
                   placeholder="可选"
                   value={warehouseForm.region ?? ''}
@@ -3213,7 +3213,6 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
                 <span>类型</span>
                 <input
                   className="ds-input"
-                  disabled={warehouseFormMode === 'edit'}
                   onChange={(event) => updateWarehouseForm('type', event.target.value)}
                   placeholder="可选"
                   value={warehouseForm.type ?? ''}

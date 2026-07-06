@@ -2075,7 +2075,9 @@ describe('app routing', () => {
         return jsonResponse({ data: created }, 201);
       }
       if (url.endsWith('/inventory/warehouses/WH-AH-CZ') && method === 'PATCH') {
-        warehouses = warehouses.map((warehouse) => (warehouse.id === 'WH-AH-CZ' ? { ...warehouse, name: body.name, status: body.status } : warehouse));
+        warehouses = warehouses.map((warehouse) =>
+          warehouse.id === 'WH-AH-CZ' ? { ...warehouse, name: body.name, status: body.status, region: body.region, type: body.type } : warehouse
+        );
         return jsonResponse({ data: warehouses[0] });
       }
       if (url.endsWith('/inventory/warehouses/WH-AH-CZ') && method === 'DELETE') {
@@ -2118,13 +2120,35 @@ describe('app routing', () => {
     const updatedWarehouseRow = getTableRowByText('滁州润佳');
     fireEvent.click(within(updatedWarehouseRow).getByRole('button', { name: '编辑' }));
     const editDialog = await screen.findByRole('dialog', { name: '编辑仓库' });
+    expect(within(editDialog).getByLabelText('区域')).not.toBeDisabled();
+    expect(within(editDialog).getByLabelText('类型')).not.toBeDisabled();
     fireEvent.change(within(editDialog).getByLabelText('仓库名称'), { target: { value: '安徽滁州润佳' } });
+    fireEvent.change(within(editDialog).getByLabelText('区域'), { target: { value: '安徽滁州' } });
+    fireEvent.change(within(editDialog).getByLabelText('类型'), { target: { value: '履约仓' } });
     fireEvent.click(within(editDialog).getByRole('button', { name: '保存仓库' }));
     await findTableRowByText('安徽滁州润佳');
+    expect(getTableRowByText('安徽滁州润佳')).toHaveTextContent('安徽滁州');
+    expect(getTableRowByText('安徽滁州润佳')).toHaveTextContent('履约仓');
     expect(requests.find((request) => request.method === 'PATCH' && request.url.endsWith('/inventory/warehouses/WH-AH-CZ'))?.body).toMatchObject({
       name: '安徽滁州润佳',
-      status: '启用'
+      status: '启用',
+      region: '安徽滁州',
+      type: '履约仓'
     });
+
+    fireEvent.click(within(getTableRowByText('安徽滁州润佳')).getByRole('button', { name: '编辑' }));
+    const clearDialog = await screen.findByRole('dialog', { name: '编辑仓库' });
+    fireEvent.change(within(clearDialog).getByLabelText('区域'), { target: { value: '' } });
+    fireEvent.change(within(clearDialog).getByLabelText('类型'), { target: { value: '' } });
+    fireEvent.click(within(clearDialog).getByRole('button', { name: '保存仓库' }));
+    await waitFor(() =>
+      expect(requests.filter((request) => request.method === 'PATCH' && request.url.endsWith('/inventory/warehouses/WH-AH-CZ')).at(-1)?.body).toMatchObject({
+        name: '安徽滁州润佳',
+        status: '启用',
+        region: '',
+        type: ''
+      })
+    );
 
     const archiveRow = getTableRowByText('安徽滁州润佳');
     fireEvent.click(within(archiveRow).getByRole('button', { name: '归档' }));

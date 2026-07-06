@@ -1183,9 +1183,34 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
   }
 
   function warehouseByExactName(warehouseName: string) {
-    return parseJson<Record<string, unknown>>(
-      db.database.prepare('SELECT data_json FROM warehouses WHERE name = ?').get(warehouseName) as JsonRow | undefined
-    );
+    const row = db.database.prepare('SELECT id, name, status, data_json FROM warehouses WHERE name = ?').get(warehouseName) as StoredWarehouseRow | undefined;
+    return row ? warehouseRecordFromStored(row) : undefined;
+  }
+
+  function normalizedWarehouseLookupValue(value: unknown) {
+    return text(value).replace(/\s+/g, '').toLocaleLowerCase();
+  }
+
+  function warehouseByImportName(warehouseName: string): { warehouse?: Record<string, unknown>; aliasMatched: boolean } {
+    const exact = warehouseByExactName(warehouseName);
+    if (exact) {
+      return { warehouse: exact, aliasMatched: false };
+    }
+    const normalizedImportName = normalizedWarehouseLookupValue(warehouseName);
+    if (normalizedImportName.length < 4) {
+      return { aliasMatched: false };
+    }
+    const rows = db.database
+      .prepare("SELECT id, name, status, data_json FROM warehouses WHERE status <> 'archived' ORDER BY id")
+      .all() as StoredWarehouseRow[];
+    const matches = rows.filter((row) => {
+      const normalizedStoredName = normalizedWarehouseLookupValue(row.name);
+      return (
+        normalizedStoredName.length >= 4 &&
+        (normalizedImportName.includes(normalizedStoredName) || normalizedStoredName.includes(normalizedImportName))
+      );
+    });
+    return matches.length === 1 ? { warehouse: warehouseRecordFromStored(matches[0]), aliasMatched: true } : { aliasMatched: false };
   }
 
   type StoredWarehouseRow = {
@@ -1477,16 +1502,19 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         errors.push('仓库编码在导入文件中重复。');
       }
 
-      const warehouse =
+      const warehouseResolution =
         canUseStableWarehouseId
-          ? warehouseByIdOrName({ warehouseId: requestedWarehouseId })
+          ? { warehouse: warehouseByIdOrName({ warehouseId: requestedWarehouseId }), aliasMatched: false }
           : warehouseName
-            ? warehouseByExactName(warehouseName)
-            : undefined;
+            ? warehouseByImportName(warehouseName)
+            : { warehouse: undefined, aliasMatched: false };
+      const warehouse = warehouseResolution.warehouse;
       if ((warehouseName || canUseStableWarehouseId) && !warehouse) {
         errors.push('仓库不存在。');
       } else if (text(warehouse?.status) === 'archived') {
         errors.push('仓库已归档，无法导入。');
+      } else if (warehouseResolution.aliasMatched) {
+        warnings.push(`仓库名称已按系统仓库“${text(warehouse?.name)}”匹配`);
       }
 
       const existingRows = shippingCode ? salesUnitWarehouseCodeRowsByShippingCode(shippingCode) : [];
@@ -3105,18 +3133,24 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         if (existing.status === 'archived') {
           throw new Error('WAREHOUSE_ARCHIVED');
         }
-        const current = warehouseRecordFromStored(existing);
+        const current = warehouseRecordFromStored(existing) as Record<string, unknown>;
         const hasName = Object.prototype.hasOwnProperty.call(input, 'name');
         const hasStatus = Object.prototype.hasOwnProperty.call(input, 'status');
+        const hasRegion = Object.prototype.hasOwnProperty.call(input, 'region');
+        const hasType = Object.prototype.hasOwnProperty.call(input, 'type');
         const name = hasName ? normalizeWarehouseName(input.name) : existing.name;
         const status = hasStatus ? normalizeWarehouseStatus(input.status, existing.status) : existing.status;
+        const region = hasRegion ? text(input.region) : current.region;
+        const type = hasType ? text(input.type) : current.type;
         if (name !== existing.name && warehouseNameExists(name, warehouseId)) {
           throw new Error('WAREHOUSE_NAME_DUPLICATE');
         }
         const nextWarehouse = {
           ...current,
           name,
-          status
+          status,
+          region,
+          type
         };
         db.database.exec('BEGIN');
         try {
@@ -3127,7 +3161,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
                WHERE id = ?`
             )
             .run(name, status, json(nextWarehouse), warehouseId);
-          audit(db, operator, '更新仓库', `仓库 ${warehouseId}`, { warehouseId, name, status });
+          audit(db, operator, '更新仓库', `仓库 ${warehouseId}`, { warehouseId, name, status, region, type });
           db.database.exec('COMMIT');
         } catch (error) {
           db.database.exec('ROLLBACK');
