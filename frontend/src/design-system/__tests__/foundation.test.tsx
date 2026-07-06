@@ -1341,11 +1341,12 @@ describe('design-system foundation', () => {
     expect(coreTableWrapRule).toContain('overflow: auto');
 
     const coreComponentRowRule = cssRule('.core-page__component-row', 'src/features/core/CorePages.css');
+    const coreComponentChoiceRule = cssRule('.core-page__component-choice', 'src/features/core/CorePages.css');
     const quantityStepperRule = cssRule('.ds-quantity-stepper', 'src/features/product/SalesUnitFormControls.css');
-    const coreComponentActionRule = cssRule('.core-page__component-action', 'src/features/core/CorePages.css');
-    expect(coreComponentRowRule).toContain('grid-template-columns: minmax(0, 1fr) minmax(120px, max-content) max-content');
+    expect(coreComponentRowRule).toContain('grid-template-columns: minmax(0, 1fr) minmax(120px, max-content)');
+    expect(coreComponentChoiceRule).toContain('display: inline-flex');
+    expect(coreComponentChoiceRule).toContain('gap: var(--space-3)');
     expect(quantityStepperRule).toContain('grid-template-columns: var(--space-8) minmax(56px, 1fr) var(--space-8)');
-    expect(coreComponentActionRule).toContain('justify-self: end');
   });
 
   it('lets the product list table scroll without clipping page-bottom content', () => {

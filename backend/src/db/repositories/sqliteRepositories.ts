@@ -436,18 +436,19 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     const hasReferences = Object.values(referenceCounts).some((count) => count > 0);
     const components = salesUnitComponentsForRecord(row);
     const firstComponent = components[0];
-    const warehouseCodes = salesUnitWarehouseCodesForRecord(row);
+    const salesUnitRow = { ...row };
+    delete salesUnitRow.externalCodes;
+    delete salesUnitRow.warehouseCodes;
+    delete salesUnitRow.warehouseCodeSummary;
+    delete salesUnitRow.warehouseCodeCount;
     return {
-      ...row,
+      ...salesUnitRow,
       productId: firstComponent?.productId ?? text(row.productId),
       salesUnitCode: text(row.salesUnitCode),
       productCode: firstComponent?.productCode ?? text(row.productCode, text(row.productId)),
       productName: firstComponent?.productName ?? text(row.productName, ''),
       components,
       componentsSummary: text(row.componentsSummary, componentsSummary(components)),
-      warehouseCodes,
-      warehouseCodeSummary: warehouseCodes.map((mapping) => `${mapping.warehouseName}: ${mapping.shippingCode}`).join(' / '),
-      warehouseCodeCount: warehouseCodes.length,
       owner: ownerLabelByRoles(['电商经理', '供应链经理'], row.owner, ''),
       hasReferences,
       canHardDelete: row.status === archivedStatus && !hasReferences
@@ -1403,7 +1404,6 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       productName: '',
       components: [],
       componentsSummary: '',
-      externalCodes: '',
       owner: ownerLabelByRoles(['电商经理', '供应链经理'], '', operator),
       listingStatus: '待发布',
       status: '启用',
@@ -1460,29 +1460,6 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       warehouseId: row.warehouse_id,
       ...(salesUnitId ? { salesUnitId } : {})
     };
-  }
-
-  function salesUnitWarehouseCodesForRecord(row: Record<string, unknown>): SalesUnitWarehouseCodeMapping[] {
-    const salesUnitId = text(row.salesUnitId ?? row.id);
-    const salesUnitName = text(row.name);
-    if (!salesUnitId && !salesUnitName) {
-      return [];
-    }
-    const rows = db.database
-      .prepare(
-        `SELECT codes.id, codes.shipping_code, codes.product_name, codes.warehouse_id, codes.sales_unit_id, codes.status, codes.data_json
-         FROM sales_unit_warehouse_codes codes
-         WHERE (? <> '' AND codes.sales_unit_id = ?)
-            OR (
-              ? <> ''
-              AND codes.sales_unit_id IS NULL
-              AND codes.product_name = ?
-              AND COALESCE(json_extract(codes.data_json, '$.unmatchedSalesUnit'), 0) != 1
-            )
-         ORDER BY codes.shipping_code`
-      )
-      .all(salesUnitId, salesUnitId, salesUnitName, salesUnitName) as StoredWarehouseCodeRow[];
-    return rows.map(warehouseCodeMappingFromRow);
   }
 
   function hasOwnField(record: Record<string, unknown>, field: string) {
@@ -2795,7 +2772,6 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           productName: primaryProduct?.productName ?? '',
           components,
           componentsSummary: salesUnitComponentsSummary(input, components),
-          externalCodes: text(input.externalCodes),
           owner: ownerLabelByRoles(['电商经理', '供应链经理'], input.owner, operator),
           listingStatus,
           status,
@@ -2855,7 +2831,6 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           productName: primaryProduct?.productName ?? '',
           components,
           componentsSummary: salesUnitComponentsSummary(input, components, row),
-          externalCodes: text(input.externalCodes, String(row.externalCodes ?? '')),
           owner: ownerLabelByRoles(['电商经理', '供应链经理'], input.owner, String(row.owner ?? operator)),
           listingStatus: salesUnitState.listingStatus,
           status: salesUnitState.status

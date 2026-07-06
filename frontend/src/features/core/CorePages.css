@@ -592,18 +592,37 @@
 
 .core-page__component-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(120px, max-content) max-content;
+  grid-template-columns: minmax(0, 1fr) minmax(120px, max-content);
   gap: var(--space-3);
-  align-items: end;
+  align-items: center;
 }
 
-.core-page__component-action {
-  justify-self: end;
+.core-page__component-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  color: var(--color-text-primary);
 }
 
-.core-page__component-row .ds-button {
-  min-height: 36px;
-  white-space: nowrap;
+.core-page__component-choice input {
+  margin: 0;
+}
+
+.core-page__component-choice span {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.core-page__component-choice strong,
+.core-page__component-choice small {
+  overflow-wrap: anywhere;
+}
+
+.core-page__component-choice small {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
 }
 
 @media (max-width: 720px) {

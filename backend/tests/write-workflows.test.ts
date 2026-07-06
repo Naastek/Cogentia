@@ -297,11 +297,11 @@ describe('core write workflows', () => {
       salesUnitId,
       name: '已编辑 SKU',
       componentsSummary: 'SKU 写入测试产品 × 2',
-      externalCodes: 'XHS-EDITED',
       owner: 'U-ECM-01 / 陈君权',
       listingStatus: '已上架',
       status: '启用'
     });
+    expect(updated.body.data).not.toHaveProperty('externalCodes');
 
     const archived = await request(app).delete(`/api/sales-units/${salesUnitId}`).set('Authorization', `Bearer ${token}`).expect(200);
     expect(archived.body.data).toMatchObject({ salesUnitId, status: '已归档', deleteMode: 'archived', canHardDelete: true });
@@ -458,11 +458,11 @@ describe('core write workflows', () => {
       name: '供应链参数商品',
       productId: '',
       componentsSummary: '供应链先维护包装与平台编码',
-      externalCodes: 'DY-PARAM-ONLY',
       owner: 'U-SCM-01 / 刘晓阳',
       listingStatus: '暂停销售',
       status: '停用'
     });
+    expect(salesUnit.body.data).not.toHaveProperty('externalCodes');
 
     const listed = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
     expect(listed.body.data.some((row: { salesUnitCode: string }) => row.salesUnitCode === 'SU-PARAM-ONLY')).toBe(true);

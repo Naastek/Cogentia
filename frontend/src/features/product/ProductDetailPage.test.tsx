@@ -284,11 +284,10 @@ function installProductFetch(options: { catalogResponses?: Array<Response | Prom
         productId: String(body.productId ?? ''),
         owner: String(body.owner ?? ''),
         components: body.components,
-        componentsSummary: Array.isArray(body.components)
-          ? body.components.map((row) => `${String((row as Record<string, unknown>).productName ?? (row as Record<string, unknown>).productId)} × ${String((row as Record<string, unknown>).quantity)}`).join(' + ')
-          : String(body.componentsSummary ?? ''),
-        externalCodes: String(body.externalCodes ?? ''),
-        listingStatus: String(body.listingStatus ?? '暂停销售'),
+	        componentsSummary: Array.isArray(body.components)
+	          ? body.components.map((row) => `${String((row as Record<string, unknown>).productName ?? (row as Record<string, unknown>).productId)} × ${String((row as Record<string, unknown>).quantity)}`).join(' + ')
+	          : String(body.componentsSummary ?? ''),
+	        listingStatus: String(body.listingStatus ?? '暂停销售'),
         status: String(body.status ?? '停用')
       };
       state.salesUnits = [created, ...state.salesUnits];
@@ -346,14 +345,14 @@ describe('ProductListPage price display modes', () => {
     );
   });
 
-  it('keeps sales unit composition rows in separate product quantity and action columns', () => {
+  it('keeps sales unit composition rows in separate product choice and quantity columns', () => {
     const componentRowRule = cssRule('.product-detail__component-row');
+    const componentChoiceRule = cssRule('.product-detail__component-choice');
     const quantityStepperRule = cssRule('.ds-quantity-stepper', 'src/features/product/SalesUnitFormControls.css');
-    const actionRule = cssRule('.product-detail__component-action');
 
-    expect(componentRowRule).toContain('grid-template-columns: minmax(0, 1fr) minmax(120px, max-content) max-content');
+    expect(componentRowRule).toContain('grid-template-columns: minmax(0, 1fr) minmax(120px, max-content)');
+    expect(componentChoiceRule).toContain('display: inline-flex');
     expect(quantityStepperRule).toContain('grid-template-columns: var(--space-8) minmax(56px, 1fr) var(--space-8)');
-    expect(actionRule).toContain('justify-self: end');
   });
 
   afterEach(() => {
@@ -802,14 +801,17 @@ describe('ProductListPage price display modes', () => {
     fireEvent.click(screen.getByRole('button', { name: '关联商品' }));
     const drawer = await screen.findByRole('dialog', { name: '新增商品' });
 
-    fireEvent.change(within(drawer).getByLabelText('SKU 名称'), { target: { value: '双产品组合商品' } });
-    fireEvent.change(within(drawer).getAllByLabelText('组合产品')[0], { target: { value: '价格口径测试产品' } });
-    fireEvent.click(within(drawer).getAllByRole('button', { name: '增加件数' })[0]);
-    fireEvent.click(within(drawer).getByRole('button', { name: '添加组合产品' }));
-    fireEvent.change(within(drawer).getAllByLabelText('组合产品')[1], { target: { value: '组合配方第二产品' } });
-    fireEvent.click(within(drawer).getAllByRole('button', { name: '增加件数' })[1]);
-    fireEvent.click(within(drawer).getAllByRole('button', { name: '增加件数' })[1]);
-    await waitFor(() => expect(within(drawer).getByLabelText('SKU 名称')).toHaveValue('双产品组合商品'));
+    fireEvent.change(within(drawer).getByLabelText('商品名称'), { target: { value: '双产品组合商品' } });
+    const primaryProduct = within(drawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i });
+    expect(primaryProduct).toBeChecked();
+    const primaryRow = primaryProduct.closest('.product-detail__component-row') as HTMLElement;
+    fireEvent.click(within(primaryRow).getByRole('button', { name: '增加件数' }));
+    const secondaryProduct = within(drawer).getByRole('checkbox', { name: /组合配方第二产品.*TB-TC-COMBO-002/i });
+    fireEvent.click(secondaryProduct);
+    const secondaryRow = secondaryProduct.closest('.product-detail__component-row') as HTMLElement;
+    fireEvent.click(within(secondaryRow).getByRole('button', { name: '增加件数' }));
+    fireEvent.click(within(secondaryRow).getByRole('button', { name: '增加件数' }));
+    await waitFor(() => expect(within(drawer).getByLabelText('商品名称')).toHaveValue('双产品组合商品'));
     fireEvent.click(within(drawer).getByRole('button', { name: '新增商品' }));
 
     await waitFor(() =>
@@ -831,9 +833,11 @@ describe('ProductListPage price display modes', () => {
         })
       )
     );
+    const createRequest = state.requests.find((request) => request.method === 'POST' && request.url.endsWith('/sales-units'));
+    expect(createRequest?.body).not.toHaveProperty('externalCodes');
   });
 
-  it('rejects unmatched product composition rows before creating a sales unit', async () => {
+  it('requires at least one checked product composition before creating a sales unit', async () => {
     const state = installProductFetch();
     setRuntimePermissions(['product.view', 'product.field.view', 'salesUnit.view', 'salesUnit.edit']);
     render(<ProductDetailPage productId={product.productId} />);
@@ -842,11 +846,11 @@ describe('ProductListPage price display modes', () => {
     fireEvent.click(screen.getByRole('button', { name: '关联商品' }));
     const drawer = await screen.findByRole('dialog', { name: '新增商品' });
 
-    fireEvent.change(within(drawer).getByLabelText('SKU 名称'), { target: { value: '错误组合商品' } });
-    fireEvent.change(within(drawer).getAllByLabelText('组合产品')[0], { target: { value: '不存在产品' } });
+    fireEvent.change(within(drawer).getByLabelText('商品名称'), { target: { value: '错误组合商品' } });
+    fireEvent.click(within(drawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i }));
     fireEvent.click(within(drawer).getByRole('button', { name: '新增商品' }));
 
-    expect(await screen.findByText('产品编码/名称 不存在产品 不存在，请检查或留空表示不关联产品')).toBeInTheDocument();
+    expect(await screen.findByText('至少选择一个组成产品。')).toBeInTheDocument();
     expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/sales-units'))).toBe(false);
   });
 
@@ -911,8 +915,9 @@ describe('ProductListPage price display modes', () => {
     fireEvent.click(disabledRow as HTMLElement);
     const detailDrawer = await screen.findByRole('dialog', { name: '存量停用商品' });
     expect(within(detailDrawer).getAllByTestId('status-badge').some((badge) => badge.textContent?.includes('暂停销售'))).toBe(true);
+    expect(within(detailDrawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i })).toBeChecked();
 
-    fireEvent.change(within(detailDrawer).getByLabelText('SKU 名称'), { target: { value: '存量停用商品已改名' } });
+    fireEvent.change(within(detailDrawer).getByLabelText('商品名称'), { target: { value: '存量停用商品已改名' } });
     fireEvent.click(within(detailDrawer).getByRole('button', { name: '保存商品' }));
 
     await waitFor(() =>
@@ -927,6 +932,8 @@ describe('ProductListPage price display modes', () => {
     const patchRequest = state.requests.find((request) => request.method === 'PATCH' && request.url.endsWith('/sales-units/SU-LEGACY-DISABLED'));
     expect(patchRequest?.body).not.toHaveProperty('listingStatus');
     expect(patchRequest?.body).not.toHaveProperty('status');
+    expect(patchRequest?.body).not.toHaveProperty('externalCodes');
+    expect(patchRequest?.body).toMatchObject({ components: [expect.objectContaining({ productId: product.productId, quantity: 1 })] });
   });
 
   it('does not rewrite legacy disabled inline sales unit status from the product list drawer', async () => {
@@ -962,7 +969,8 @@ describe('ProductListPage price display modes', () => {
     fireEvent.click(within(disabledRow).getByRole('button', { name: '编辑' }));
     const editDrawer = await screen.findByRole('dialog', { name: '编辑商品' });
     expect(within(editDrawer).getByLabelText('销售状态')).toHaveValue('暂停销售');
-    fireEvent.change(within(editDrawer).getByLabelText('SKU 名称'), { target: { value: '行内存量停用商品已改名' } });
+    expect(within(editDrawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i })).toBeChecked();
+    fireEvent.change(within(editDrawer).getByLabelText('商品名称'), { target: { value: '行内存量停用商品已改名' } });
     fireEvent.click(within(editDrawer).getByRole('button', { name: '保存商品' }));
 
     await waitFor(() =>
@@ -977,6 +985,8 @@ describe('ProductListPage price display modes', () => {
     const patchRequest = state.requests.find((request) => request.method === 'PATCH' && request.url.endsWith('/sales-units/SU-INLINE-LEGACY-DISABLED'));
     expect(patchRequest?.body).not.toHaveProperty('listingStatus');
     expect(patchRequest?.body).not.toHaveProperty('status');
+    expect(patchRequest?.body).not.toHaveProperty('externalCodes');
+    expect(patchRequest?.body).toMatchObject({ components: [expect.objectContaining({ productId: product.productId, quantity: 1 })] });
   });
 
   it('keeps the detail maintenance drawer as an edit-only surface for the current product', async () => {

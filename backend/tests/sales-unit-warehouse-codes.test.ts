@@ -191,15 +191,11 @@ describe('sales-unit warehouse code import/export API', () => {
     expect(exported.body.data).not.toEqual(expect.arrayContaining([expect.objectContaining({ shippingCode: 'SHIP-IGNORED' })]));
 
     const salesUnits = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
-    expect(salesUnits.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === salesUnit.salesUnitId)).toMatchObject({
-      warehouseCodeCount: 3,
-      warehouseCodeSummary: expect.stringContaining('SHIP-NEW'),
-      warehouseCodes: expect.arrayContaining([
-        expect.objectContaining({ shippingCode: 'SHIP-NEW', warehouseName: '湖南郴州景发' }),
-        expect.objectContaining({ shippingCode: 'SHIP-OVERWRITE', warehouseName: '湖南郴州景发' }),
-        expect.objectContaining({ shippingCode: 'SHIP-SKIP', warehouseName: '安徽滁州润佳' })
-      ])
-    });
+    const listedSalesUnit = salesUnits.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === salesUnit.salesUnitId);
+    expect(listedSalesUnit).toMatchObject({ salesUnitId: salesUnit.salesUnitId, name: '仓编商品 B' });
+    expect(listedSalesUnit).not.toHaveProperty('warehouseCodeCount');
+    expect(listedSalesUnit).not.toHaveProperty('warehouseCodeSummary');
+    expect(listedSalesUnit).not.toHaveProperty('warehouseCodes');
   });
 
   it('creates optional sales units for unmatched warehouse-code imports and relinks prior unlisted mappings', async () => {
@@ -250,19 +246,20 @@ describe('sales-unit warehouse code import/export API', () => {
         expect.objectContaining({
           name: '仓编商品新导入',
           productId: '',
-          productCode: '',
-          warehouseCodeCount: 1,
-          warehouseCodeSummary: expect.stringContaining('SHIP-AUTO-CREATE')
+          productCode: ''
         }),
         expect.objectContaining({
           name: '仓编商品历史导入',
           productId: '',
-          productCode: '',
-          warehouseCodeCount: 1,
-          warehouseCodeSummary: expect.stringContaining('SHIP-PRIOR-UNLISTED')
+          productCode: ''
         })
       ])
     );
+    for (const row of listed.body.data as Array<Record<string, unknown>>) {
+      expect(row).not.toHaveProperty('warehouseCodeCount');
+      expect(row).not.toHaveProperty('warehouseCodeSummary');
+      expect(row).not.toHaveProperty('warehouseCodes');
+    }
 
     const stored = app.locals.stagingDatabase.database
       .prepare('SELECT shipping_code, sales_unit_id, data_json FROM sales_unit_warehouse_codes ORDER BY shipping_code')
@@ -339,16 +336,10 @@ describe('sales-unit warehouse code import/export API', () => {
     ]);
 
     const listed = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
-    const duplicateNameRows = listed.body.data.filter((row: { name: string }) => row.name === '仓编商品同名孤儿') as Array<{
-      warehouseCodeCount: number;
-      warehouseCodes: unknown[];
-    }>;
+    const duplicateNameRows = listed.body.data.filter((row: { name: string }) => row.name === '仓编商品同名孤儿') as Array<Record<string, unknown>>;
     expect(duplicateNameRows).toHaveLength(2);
-    expect(duplicateNameRows.every((row) => row.warehouseCodeCount === 0 && row.warehouseCodes.length === 0)).toBe(true);
-    expect(listed.body.data.find((row: { name: string }) => row.name === '仓编商品停用孤儿')).toMatchObject({
-      warehouseCodeCount: 0,
-      warehouseCodes: []
-    });
+    expect(duplicateNameRows.every((row) => !('warehouseCodeCount' in row) && !('warehouseCodes' in row))).toBe(true);
+    expect(listed.body.data.find((row: { name: string }) => row.name === '仓编商品停用孤儿')).not.toHaveProperty('warehouseCodes');
   });
 
   it('marks unmatched, duplicate-name, and inactive sales-unit rows with non-blocking warnings', async () => {
@@ -422,17 +413,11 @@ describe('sales-unit warehouse code import/export API', () => {
     ]);
 
     const listed = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
-    expect(listed.body.data.find((row: { name: string }) => row.name === '仓编商品不存在')).toMatchObject({
-      warehouseCodeCount: 1,
-      warehouseCodeSummary: expect.stringContaining('SHIP-NO-MATCH')
-    });
-    const duplicatedNameRows = listed.body.data.filter((row: { name: string }) => row.name === '仓编商品同名') as Array<{ warehouseCodeCount: number; warehouseCodes: unknown[] }>;
+    expect(listed.body.data.find((row: { name: string }) => row.name === '仓编商品不存在')).toMatchObject({ name: '仓编商品不存在' });
+    const duplicatedNameRows = listed.body.data.filter((row: { name: string }) => row.name === '仓编商品同名') as Array<Record<string, unknown>>;
     expect(duplicatedNameRows).toHaveLength(2);
-    expect(duplicatedNameRows.every((row) => row.warehouseCodeCount === 0 && row.warehouseCodes.length === 0)).toBe(true);
-    expect(listed.body.data.find((row: { name: string }) => row.name === '仓编商品暂停')).toMatchObject({
-      warehouseCodeCount: 0,
-      warehouseCodes: []
-    });
+    expect(duplicatedNameRows.every((row) => !('warehouseCodeCount' in row) && !('warehouseCodes' in row))).toBe(true);
+    expect(listed.body.data.find((row: { name: string }) => row.name === '仓编商品暂停')).not.toHaveProperty('warehouseCodes');
 
     const archivedPaused = await request(app).delete(`/api/sales-units/${pausedSalesUnit.salesUnitId}`).set('Authorization', `Bearer ${admin}`).expect(200);
     expect(archivedPaused.body.data).toMatchObject({
@@ -707,13 +692,10 @@ describe('sales-unit warehouse code import/export API', () => {
     });
 
     const listed = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
-    expect(listed.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === salesUnit.salesUnitId)).toMatchObject({
-      warehouseCodeCount: 2,
-      warehouseCodes: expect.arrayContaining([
-        expect.objectContaining({ shippingCode: 'SHIP-NAME-FALLBACK', warehouseName: '安徽滁州润佳' }),
-        expect.objectContaining({ shippingCode: 'SHIP-LINKED-OLD-NAME', warehouseName: '湖南郴州景发' })
-      ])
-    });
+    const listedSalesUnit = listed.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === salesUnit.salesUnitId);
+    expect(listedSalesUnit).toMatchObject({ salesUnitId: salesUnit.salesUnitId, name: '仓编商品可见性' });
+    expect(listedSalesUnit).not.toHaveProperty('warehouseCodeCount');
+    expect(listedSalesUnit).not.toHaveProperty('warehouseCodes');
 
     await request(app)
       .patch(`/api/sales-units/${salesUnit.salesUnitId}`)
@@ -751,9 +733,9 @@ describe('sales-unit warehouse code import/export API', () => {
 
     const salesUnits = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
     expect(salesUnits.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === salesUnit.salesUnitId)).toMatchObject({
-      status: '已归档',
-      warehouseCodeCount: 1
+      status: '已归档'
     });
+    expect(salesUnits.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === salesUnit.salesUnitId)).not.toHaveProperty('warehouseCodeCount');
   });
 
   it('rejects imports for legacy duplicate shipping codes without rewriting either row', async () => {
