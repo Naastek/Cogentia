@@ -1486,14 +1486,6 @@ button:disabled {
   overflow-y: auto;
   overscroll-behavior: none;
   background:
-    linear-gradient(
-      var(--color-surface-overlay),
-      color-mix(in srgb, var(--color-surface-overlay), transparent)
-    ) top,
-    linear-gradient(
-      color-mix(in srgb, var(--color-surface-overlay), transparent),
-      var(--color-surface-overlay)
-    ) bottom,
     radial-gradient(
       farthest-side at 50% 0,
       var(--color-scroll-edge-shadow),
@@ -1504,9 +1496,9 @@ button:disabled {
       var(--color-scroll-edge-shadow),
       color-mix(in srgb, var(--color-scroll-edge-shadow) 0%, transparent)
     ) bottom;
-  background-attachment: local, local, scroll, scroll;
+  background-attachment: local, local;
   background-repeat: no-repeat;
-  background-size: 100% 28px, 100% 28px, 100% 16px, 100% 16px;
+  background-size: 100% 16px, 100% 16px;
   list-style: none;
   scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) var(--color-surface-overlay);
   scrollbar-width: thin;

@@ -372,13 +372,12 @@ describe('design-system foundation', () => {
     expect(listRule).toContain('box-shadow: var(--shadow-lg)');
     expect(scrollRule).toContain('overflow-y: auto');
     expect(scrollRule).toContain('overscroll-behavior: none');
-    expect(normalizedScrollRule.match(/linear-gradient/g)).toHaveLength(2);
-    expect(normalizedScrollRule.match(/radial-gradient/g)).toHaveLength(2);
-    expect(normalizedScrollRule).toContain('var(--color-surface-overlay)');
+    expect(normalizedScrollRule.match(/linear-gradient/g) ?? []).toHaveLength(0);
+    expect(normalizedScrollRule.match(/radial-gradient/g) ?? []).toHaveLength(2);
     expect(normalizedScrollRule).toContain('var(--color-scroll-edge-shadow)');
     expect(scrollRule).toContain('background-repeat: no-repeat');
-    expect(scrollRule).toContain('background-size: 100% 28px, 100% 28px, 100% 16px, 100% 16px');
-    expect(scrollRule).toContain('background-attachment: local, local, scroll, scroll');
+    expect(scrollRule).toContain('background-size: 100% 16px, 100% 16px');
+    expect(scrollRule).toContain('background-attachment: local, local');
     expect(scrollRule).toContain('scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) var(--color-surface-overlay)');
     expect(optionRule).toContain('background-color: transparent');
     expect(optionStateRule).toContain('background-color: var(--color-surface-hover)');
