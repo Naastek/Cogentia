@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type SetStateAction } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type SetStateAction } from 'react';
 import { readSheet, type Schema } from 'read-excel-file/browser';
+import { createPortal } from 'react-dom';
 import writeExcelFile from 'write-excel-file/browser';
 import { Ban, CheckCircle2, Copy, Download, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PencilLine, ShieldCheck, Sun, Trash2, Upload, UserCircle, UsersRound } from 'lucide-react';
 import {
@@ -104,6 +104,11 @@ type InitialPasswordCopyState = {
   initialPassword: string;
   copied: boolean;
 };
+type UserActionMenuState = {
+  userId: string;
+  left: number;
+  top: number;
+};
 type AccountThemePreference = 'light' | 'dark' | 'system';
 type AccountDensityPreference = 'compact' | 'standard' | 'comfortable';
 type AccountPreferences = {
@@ -111,12 +116,6 @@ type AccountPreferences = {
   density: AccountDensityPreference;
   reduceMotion: boolean;
 };
-type UserActionMenuState = {
-  userId: string;
-  left: number;
-  top: number;
-};
-
 const defaultAccountPreferences: AccountPreferences = {
   theme: 'system',
   density: 'standard',
@@ -3608,6 +3607,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   const [initialPasswordDraft, setInitialPasswordDraft] = useState('');
   const [userActionMenu, setUserActionMenu] = useState<UserActionMenuState | null>(null);
   const userActionMenuRef = useRef<HTMLDivElement | null>(null);
+  const userActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [newUserForm, setNewUserForm] = useState({ name: '新成员', loginAccount: '', initialPassword: '', role: String(roleRows[0]?.role ?? '财务') });
   const [userForm, setUserForm] = useState({ name: '', loginAccount: '', role: String(roleRows[0]?.role ?? '财务'), status: '启用' });
   const filteredUsers = sortedRows(
@@ -3643,16 +3643,45 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
 
   function openUserActionMenu(row: CoreRow, event: ReactMouseEvent<HTMLElement>) {
     setSelectedUserId(String(row.id));
+    userActionMenuTriggerRef.current = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
     setUserActionMenu({ userId: String(row.id), ...userMenuPositionFromEvent(event) });
   }
 
-  const closeUserActionMenu = useCallback(() => {
+  const closeUserActionMenu = useCallback((options?: { restoreFocus?: boolean }) => {
     setUserActionMenu(null);
+    if (options?.restoreFocus) {
+      userActionMenuTriggerRef.current?.focus();
+    }
   }, []);
 
   function runUserMenuAction(action: () => void | Promise<void>) {
     closeUserActionMenu();
     void action();
+  }
+
+  function handleUserActionMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const menuItems = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+    const currentIndex = menuItems.indexOf(document.activeElement as HTMLButtonElement);
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeUserActionMenu({ restoreFocus: true });
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      const fallbackIndex = event.key === 'ArrowUp' || event.key === 'End' ? menuItems.length - 1 : 0;
+      const nextIndex =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? menuItems.length - 1
+            : currentIndex >= 0
+              ? (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + menuItems.length) % menuItems.length
+              : fallbackIndex;
+      menuItems[nextIndex]?.focus();
+    }
   }
 
   function rememberInitialPassword(user: CoreRow, initialPassword: string) {
@@ -3729,6 +3758,9 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
     if (!userActionMenu) {
       return undefined;
     }
+    const focusFrame = window.requestAnimationFrame(() => {
+      userActionMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    });
 
     function handlePointerDown(event: PointerEvent) {
       if (event.target instanceof Node && userActionMenuRef.current?.contains(event.target)) {
@@ -3743,15 +3775,20 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       }
     }
 
+    function handleWindowMenuClose() {
+      closeUserActionMenu();
+    }
+
     document.addEventListener('pointerdown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('resize', closeUserActionMenu);
-    window.addEventListener('scroll', closeUserActionMenu, true);
+    window.addEventListener('resize', handleWindowMenuClose);
+    window.addEventListener('scroll', handleWindowMenuClose, true);
     return () => {
+      window.cancelAnimationFrame(focusFrame);
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('resize', closeUserActionMenu);
-      window.removeEventListener('scroll', closeUserActionMenu, true);
+      window.removeEventListener('resize', handleWindowMenuClose);
+      window.removeEventListener('scroll', handleWindowMenuClose, true);
     };
   }, [closeUserActionMenu, userActionMenu]);
 
@@ -4033,6 +4070,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
             <div
               aria-label={`${String(userActionMenuRow.name)} 操作选单`}
               className="core-page__row-action-menu"
+              onKeyDown={handleUserActionMenuKeyDown}
               ref={userActionMenuRef}
               role="menu"
               style={{ left: userActionMenu.left, top: userActionMenu.top } as CSSProperties}

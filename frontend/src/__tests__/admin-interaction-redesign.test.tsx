@@ -283,7 +283,12 @@ describe('admin interaction shell', () => {
     const tinaRow = await screen.findByRole('row', { name: /田娜.*tina.*财务/ });
     expect(within(tinaRow).getByRole('button', { name: '打开 田娜 操作选单' })).toBeInTheDocument();
     expect(within(tinaRow).queryByLabelText('编辑用户')).not.toBeInTheDocument();
+    expect(within(tinaRow).queryByRole('button', { name: '停用' })).not.toBeInTheDocument();
     fireEvent.click(tinaRow);
+    const userMenu = screen.getByRole('menu', { name: '田娜 操作选单' });
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: '查看用户' })).toHaveFocus());
+    fireEvent.keyDown(userMenu, { key: 'ArrowDown' });
+    expect(screen.getByRole('menuitem', { name: '编辑用户' })).toHaveFocus();
     fireEvent.click(screen.getByRole('menuitem', { name: '停用用户' }));
 
     await waitFor(() => expect(requests.some((request) => request.method === 'PATCH')).toBe(true));

@@ -46,7 +46,11 @@ function rowKeyValue<T>(row: T, key: keyof T & string) {
 
 function isInteractiveRowClickTarget(target: EventTarget | null) {
   return target instanceof Element
-    ? Boolean(target.closest('button, a, input, select, textarea, summary, [role="button"], [data-row-click-ignore="true"]'))
+    ? Boolean(
+        target.closest(
+          'button, a, input, select, textarea, summary, [role="button"], [role="checkbox"], [role="combobox"], [role="link"], [role="menuitem"], [role="option"], [role="radio"], [role="switch"], [role="tab"], [data-row-click-ignore="true"]'
+        )
+      )
     : false;
 }
 
