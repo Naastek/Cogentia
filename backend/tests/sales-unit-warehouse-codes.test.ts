@@ -202,6 +202,155 @@ describe('sales-unit warehouse code import/export API', () => {
     });
   });
 
+  it('creates optional sales units for unmatched warehouse-code imports and relinks prior unlisted mappings', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    insertWarehouseCode(app, {
+      id: 'SUWC-PRIOR-UNLISTED',
+      productName: '仓编商品历史导入',
+      shippingCode: 'SHIP-PRIOR-UNLISTED',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '安徽滁州润佳',
+      salesUnitId: null
+    });
+
+    const preview = await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        rows: [
+          { rowNo: 2, productName: '仓编商品新导入', shippingCode: 'SHIP-AUTO-CREATE', warehouseName: '湖南郴州景发' },
+          { rowNo: 3, productName: '仓编商品历史导入', shippingCode: 'SHIP-PRIOR-UNLISTED', warehouseName: '安徽滁州润佳' }
+        ]
+      })
+      .expect(200);
+
+    expect(preview.body.data.counts).toEqual({ total: 2, create: 1, update: 1, unchanged: 0, error: 0 });
+    expect(preview.body.data.rows[0]).toMatchObject({
+      action: 'create',
+      next: { createSalesUnit: true },
+      warnings: expect.arrayContaining(['未匹配到现有商品，确认后将创建无产品关联商品并绑定仓库编码'])
+    });
+    expect(preview.body.data.rows[1]).toMatchObject({
+      action: 'update',
+      next: { createSalesUnit: true },
+      existing: { shippingCode: 'SHIP-PRIOR-UNLISTED' }
+    });
+
+    const confirm = await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: preview.body.data.rows })
+      .expect(200);
+    expect(confirm.body.data).toEqual({ created: 1, updated: 1, skipped: 0 });
+
+    const listed = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(listed.body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: '仓编商品新导入',
+          productId: '',
+          productCode: '',
+          warehouseCodeCount: 1,
+          warehouseCodeSummary: expect.stringContaining('SHIP-AUTO-CREATE')
+        }),
+        expect.objectContaining({
+          name: '仓编商品历史导入',
+          productId: '',
+          productCode: '',
+          warehouseCodeCount: 1,
+          warehouseCodeSummary: expect.stringContaining('SHIP-PRIOR-UNLISTED')
+        })
+      ])
+    );
+
+    const stored = app.locals.stagingDatabase.database
+      .prepare('SELECT shipping_code, sales_unit_id, data_json FROM sales_unit_warehouse_codes ORDER BY shipping_code')
+      .all() as Array<{ shipping_code: string; sales_unit_id: string | null; data_json: string }>;
+    expect(stored.every((row) => row.sales_unit_id)).toBe(true);
+    expect(stored.map((row) => JSON.parse(row.data_json) as { unmatchedSalesUnit?: boolean })).toEqual([
+      expect.objectContaining({ unmatchedSalesUnit: false }),
+      expect.objectContaining({ unmatchedSalesUnit: false })
+    ]);
+  });
+
+  it('marks legacy orphan warehouse-code mappings unmatched when names resolve ambiguously', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    await createSalesUnit(app, admin, 'ORPHAN-DUP-A', '仓编商品同名孤儿');
+    await createSalesUnit(app, admin, 'ORPHAN-DUP-B', '仓编商品同名孤儿');
+    await createSalesUnit(app, admin, 'ORPHAN-PAUSED', '仓编商品停用孤儿', '停用');
+    insertWarehouseCode(app, {
+      id: 'SUWC-ORPHAN-DUP',
+      productName: '仓编商品同名孤儿',
+      shippingCode: 'SHIP-ORPHAN-DUP',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '安徽滁州润佳',
+      salesUnitId: null
+    });
+    insertWarehouseCode(app, {
+      id: 'SUWC-ORPHAN-PAUSED',
+      productName: '仓编商品停用孤儿',
+      shippingCode: 'SHIP-ORPHAN-PAUSED',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '安徽滁州润佳',
+      salesUnitId: null
+    });
+
+    const preview = await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        rows: [
+          { rowNo: 2, productName: '仓编商品同名孤儿', shippingCode: 'SHIP-ORPHAN-DUP', warehouseName: '安徽滁州润佳' },
+          { rowNo: 3, productName: '仓编商品停用孤儿', shippingCode: 'SHIP-ORPHAN-PAUSED', warehouseName: '安徽滁州润佳' }
+        ]
+      })
+      .expect(200);
+
+    expect(preview.body.data.counts).toEqual({ total: 2, create: 0, update: 2, unchanged: 0, error: 0 });
+    for (const row of preview.body.data.rows as Array<{ action: string; unmatchedSalesUnit?: boolean; next?: { unmatchedSalesUnit?: boolean } }>) {
+      expect(row).toMatchObject({
+        action: 'update',
+        unmatchedSalesUnit: true,
+        next: { unmatchedSalesUnit: true }
+      });
+    }
+
+    const confirm = await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: preview.body.data.rows })
+      .expect(200);
+    expect(confirm.body.data).toEqual({ created: 0, updated: 2, skipped: 0 });
+
+    const stored = app.locals.stagingDatabase.database
+      .prepare('SELECT shipping_code, sales_unit_id, data_json FROM sales_unit_warehouse_codes ORDER BY shipping_code')
+      .all() as Array<{ shipping_code: string; sales_unit_id: string | null; data_json: string }>;
+    expect(
+      stored.map((row) => ({
+        shippingCode: row.shipping_code,
+        salesUnitId: row.sales_unit_id,
+        unmatchedSalesUnit: (JSON.parse(row.data_json) as { unmatchedSalesUnit?: boolean }).unmatchedSalesUnit
+      }))
+    ).toEqual([
+      { shippingCode: 'SHIP-ORPHAN-DUP', salesUnitId: null, unmatchedSalesUnit: true },
+      { shippingCode: 'SHIP-ORPHAN-PAUSED', salesUnitId: null, unmatchedSalesUnit: true }
+    ]);
+
+    const listed = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
+    const duplicateNameRows = listed.body.data.filter((row: { name: string }) => row.name === '仓编商品同名孤儿') as Array<{
+      warehouseCodeCount: number;
+      warehouseCodes: unknown[];
+    }>;
+    expect(duplicateNameRows).toHaveLength(2);
+    expect(duplicateNameRows.every((row) => row.warehouseCodeCount === 0 && row.warehouseCodes.length === 0)).toBe(true);
+    expect(listed.body.data.find((row: { name: string }) => row.name === '仓编商品停用孤儿')).toMatchObject({
+      warehouseCodeCount: 0,
+      warehouseCodes: []
+    });
+  });
+
   it('marks unmatched, duplicate-name, and inactive sales-unit rows with non-blocking warnings', async () => {
     const app = appForTest();
     const admin = await adminToken(app);
@@ -227,17 +376,25 @@ describe('sales-unit warehouse code import/export API', () => {
       errors: string[];
       unmatchedSalesUnit?: boolean;
       warnings?: string[];
-      next?: { salesUnitId?: string };
+      next?: { salesUnitId?: string; createSalesUnit?: boolean };
     }>;
     expect(preview.body.data.counts).toEqual({ total: 3, create: 3, update: 0, unchanged: 0, error: 0 });
-    for (const row of rows) {
+    expect(rows[0]).toMatchObject({
+      action: 'create',
+      errors: [],
+      warnings: expect.arrayContaining(['未匹配到现有商品，确认后将创建无产品关联商品并绑定仓库编码']),
+      next: { createSalesUnit: true }
+    });
+    expect(rows[0].unmatchedSalesUnit).toBeUndefined();
+    for (const row of rows.slice(1)) {
       expect(row).toMatchObject({
         action: 'create',
         errors: [],
         unmatchedSalesUnit: true,
-        warnings: expect.arrayContaining(['未匹配到唯一商品，将不关联SKU'])
+        warnings: expect.arrayContaining(['未匹配到唯一启用商品，将不关联SKU'])
       });
       expect(row.next?.salesUnitId).toBeUndefined();
+      expect(row.next?.createSalesUnit).toBeUndefined();
     }
 
     const confirm = await request(app)
@@ -260,11 +417,15 @@ describe('sales-unit warehouse code import/export API', () => {
       })
     ).toEqual([
       { shipping_code: 'SHIP-DUP-NAME', sales_unit_id: null, unmatchedSalesUnit: true },
-      { shipping_code: 'SHIP-NO-MATCH', sales_unit_id: null, unmatchedSalesUnit: true },
+      { shipping_code: 'SHIP-NO-MATCH', sales_unit_id: expect.any(String), unmatchedSalesUnit: false },
       { shipping_code: 'SHIP-PAUSED', sales_unit_id: null, unmatchedSalesUnit: true }
     ]);
 
     const listed = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(listed.body.data.find((row: { name: string }) => row.name === '仓编商品不存在')).toMatchObject({
+      warehouseCodeCount: 1,
+      warehouseCodeSummary: expect.stringContaining('SHIP-NO-MATCH')
+    });
     const duplicatedNameRows = listed.body.data.filter((row: { name: string }) => row.name === '仓编商品同名') as Array<{ warehouseCodeCount: number; warehouseCodes: unknown[] }>;
     expect(duplicatedNameRows).toHaveLength(2);
     expect(duplicatedNameRows.every((row) => row.warehouseCodeCount === 0 && row.warehouseCodes.length === 0)).toBe(true);
@@ -354,6 +515,33 @@ describe('sales-unit warehouse code import/export API', () => {
       warehouse_id: 'WH-HN-CZ',
       sales_unit_id: concurrentSalesUnit.salesUnitId
     });
+  });
+
+  it('rejects stale auto-create previews when a matching sales unit appears before confirm', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+
+    const preview = await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: [{ rowNo: 2, productName: '仓编商品并发补建', shippingCode: 'SHIP-STALE-AUTO-CREATE', warehouseName: '安徽滁州润佳' }] })
+      .expect(200);
+    expect(preview.body.data.rows[0]).toMatchObject({
+      action: 'create',
+      next: { createSalesUnit: true }
+    });
+
+    await createSalesUnit(app, admin, 'STALE-AUTO-CREATE', '仓编商品并发补建');
+
+    const failed = await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: preview.body.data.rows })
+      .expect(400);
+    expect(failed.body.error.code).toBe('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
+
+    const stored = app.locals.stagingDatabase.database.prepare('SELECT id FROM sales_unit_warehouse_codes WHERE shipping_code = ?').get('SHIP-STALE-AUTO-CREATE');
+    expect(stored).toBeUndefined();
   });
 
   it('rejects stale update previews when the existing mapping changes before confirm', async () => {

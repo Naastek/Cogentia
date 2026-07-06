@@ -340,6 +340,7 @@ export interface SalesUnitWarehouseCodeRecord {
   warehouseId?: string;
   salesUnitId?: string;
   unmatchedSalesUnit?: boolean;
+  createSalesUnit?: boolean;
 }
 
 export type SalesUnitWarehouseCodePreviewAction = 'create' | 'update' | 'unchanged' | 'error';

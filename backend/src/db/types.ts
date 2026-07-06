@@ -137,6 +137,7 @@ export interface SalesUnitWarehouseCodeMapping {
   warehouseId: string;
   salesUnitId?: string;
   unmatchedSalesUnit?: boolean;
+  createSalesUnit?: boolean;
 }
 
 export interface SalesUnitWarehouseCodePreviewRow {

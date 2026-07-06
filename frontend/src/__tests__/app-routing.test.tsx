@@ -1038,10 +1038,9 @@ describe('app routing', () => {
                 productName: '鹰嘴豆奶',
                 shippingCode: '001234567890',
                 warehouseName: '上海仓',
-                unmatchedSalesUnit: true,
-                warnings: ['未匹配到唯一商品，将不关联SKU'],
+                warnings: ['未匹配到现有商品，确认后将创建无产品关联商品并绑定仓库编码'],
                 errors: [],
-                next: { productName: '鹰嘴豆奶', shippingCode: '001234567890', warehouseName: '上海仓' }
+                next: { productName: '鹰嘴豆奶', shippingCode: '001234567890', warehouseName: '上海仓', createSalesUnit: true }
               },
               {
                 rowId: 'row-update',
@@ -1123,7 +1122,7 @@ describe('app routing', () => {
     expect(within(previewDialog).getAllByText('杏仁奶').length).toBeGreaterThan(0);
     expect(within(previewDialog).getByText('广州仓')).toBeInTheDocument();
     expect(within(previewDialog).getAllByText('北京仓').length).toBeGreaterThan(0);
-    expect(within(previewDialog).getByText('未匹配到唯一商品，将不关联SKU')).toBeInTheDocument();
+    expect(within(previewDialog).getByText('未匹配到现有商品，确认后将创建无产品关联商品并绑定仓库编码')).toBeInTheDocument();
     expect(within(previewDialog).getByText('缺列：商品名称、所在仓库')).toBeInTheDocument();
 
     expect(within(previewDialog).getByRole('checkbox', { name: '选择第 2 行' })).toBeChecked();

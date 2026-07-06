@@ -1344,12 +1344,13 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return { key: `name:${text(row.product_name)}` };
   }
 
-  function activeSalesUnitIdsByExactName(productName: string) {
+  function salesUnitIdsByExactName(productName: string, filters: { activeOnly?: boolean } = {}) {
     const ids: string[] = [];
     for (const table of ['sales_units', 'sales_units_optional'] as SalesUnitTable[]) {
-      const rows = db.database
-        .prepare(`SELECT id, data_json FROM ${table} WHERE status = '启用' AND json_extract(data_json, '$.name') = ? ORDER BY id`)
-        .all(productName) as Array<{ id: string } & JsonRow>;
+      const statement = filters.activeOnly
+        ? db.database.prepare(`SELECT id, data_json FROM ${table} WHERE status = '启用' AND json_extract(data_json, '$.name') = ? ORDER BY id`)
+        : db.database.prepare(`SELECT id, data_json FROM ${table} WHERE json_extract(data_json, '$.name') = ? ORDER BY id`);
+      const rows = statement.all(productName) as Array<{ id: string } & JsonRow>;
       for (const row of rows) {
         const data = JSON.parse(row.data_json) as Record<string, unknown>;
         ids.push(text(data.salesUnitId ?? data.id, row.id));
@@ -1358,9 +1359,66 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return ids;
   }
 
+  function activeSalesUnitIdsByExactName(productName: string) {
+    return salesUnitIdsByExactName(productName, { activeOnly: true });
+  }
+
   function activeSalesUnitIdByExactName(productName: string) {
     const ids = activeSalesUnitIdsByExactName(productName);
     return ids.length === 1 ? ids[0] : undefined;
+  }
+
+  function warehouseCodeImportSalesUnitResolution(productName: string): Pick<SalesUnitWarehouseCodeMapping, 'salesUnitId' | 'unmatchedSalesUnit' | 'createSalesUnit'> {
+    const activeIds = activeSalesUnitIdsByExactName(productName);
+    if (activeIds.length === 1) {
+      return { salesUnitId: activeIds[0] };
+    }
+    if (activeIds.length === 0 && salesUnitIdsByExactName(productName).length === 0) {
+      return { createSalesUnit: true };
+    }
+    return { unmatchedSalesUnit: true };
+  }
+
+  function createOptionalSalesUnitForWarehouseCode(mapping: SalesUnitWarehouseCodeMapping, operator: string) {
+    const name = text(mapping.productName);
+    if (!name) {
+      return undefined;
+    }
+    const activeSalesUnitId = activeSalesUnitIdByExactName(name);
+    if (activeSalesUnitId) {
+      return activeSalesUnitId;
+    }
+    if (salesUnitIdsByExactName(name).length > 0) {
+      return undefined;
+    }
+    const salesUnitId = `SU-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const requestedSalesUnitCode = text(mapping.shippingCode, salesUnitId);
+    const salesUnitCode = salesUnitCodeExists(requestedSalesUnitCode) ? salesUnitId : requestedSalesUnitCode;
+    const row = {
+      salesUnitId,
+      salesUnitCode,
+      name,
+      productId: '',
+      productCode: '',
+      productName: '',
+      components: [],
+      componentsSummary: '',
+      externalCodes: '',
+      owner: ownerLabelByRoles(['电商经理', '供应链经理'], '', operator),
+      listingStatus: '待发布',
+      status: '启用',
+      qty30d: 0,
+      netSales30d: 0,
+      grossProfit30d: 0
+    } as Record<string, unknown>;
+    db.database
+      .prepare(
+        `INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+      )
+      .run(salesUnitId, '', salesUnitCode, '启用', json(row));
+    audit(db, operator, '创建销售单元', `销售单元 ${salesUnitId}`, { salesUnitId, source: 'warehouse_code_import' });
+    return salesUnitId;
   }
 
   function salesUnitNameById(salesUnitId: string) {
@@ -1525,10 +1583,15 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       const existing = existingRow ? warehouseCodeMappingFromRow(existingRow) : undefined;
       const warehouseId = text(warehouse?.id);
       const resolvedWarehouseName = text(warehouse?.name ?? warehouseName);
-      const salesUnitId = productName ? activeSalesUnitIdByExactName(productName) : undefined;
-      const unmatchedSalesUnit = Boolean(productName && !salesUnitId);
+      const salesUnitResolution = productName ? warehouseCodeImportSalesUnitResolution(productName) : {};
+      const salesUnitId = salesUnitResolution.salesUnitId;
+      const createSalesUnit = salesUnitResolution.createSalesUnit === true;
+      const unmatchedSalesUnit = Boolean(productName && salesUnitResolution.unmatchedSalesUnit === true);
+      if (createSalesUnit) {
+        warnings.push('未匹配到现有商品，确认后将创建无产品关联商品并绑定仓库编码');
+      }
       if (unmatchedSalesUnit) {
-        warnings.push('未匹配到唯一商品，将不关联SKU');
+        warnings.push('未匹配到唯一启用商品，将不关联SKU');
       }
       const next: SalesUnitWarehouseCodeMapping | undefined =
         errors.length === 0
@@ -1538,6 +1601,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
               warehouseName: resolvedWarehouseName,
               warehouseId,
               ...(salesUnitId ? { salesUnitId } : {}),
+              ...(createSalesUnit ? { createSalesUnit } : {}),
               ...(unmatchedSalesUnit ? { unmatchedSalesUnit } : {})
             }
           : undefined;
@@ -1546,9 +1610,11 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         if (!existing) {
           action = 'create';
         } else if (
+          !next.createSalesUnit &&
           existing.productName === next.productName &&
           existing.warehouseId === next.warehouseId &&
-          text(existing.salesUnitId) === text(next.salesUnitId)
+          text(existing.salesUnitId) === text(next.salesUnitId) &&
+          (existing.unmatchedSalesUnit === true) === (next.unmatchedSalesUnit === true)
         ) {
           action = 'unchanged';
         } else {
@@ -1614,7 +1680,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       warehouseName: text(record.warehouseName),
       warehouseId: text(record.warehouseId),
       salesUnitId: text(record.salesUnitId),
-      unmatchedSalesUnit: record.unmatchedSalesUnit === true
+      unmatchedSalesUnit: record.unmatchedSalesUnit === true,
+      createSalesUnit: record.createSalesUnit === true
     };
   }
 
@@ -1663,7 +1730,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       text(left.productName) === text(right.productName) &&
       text(left.shippingCode) === text(right.shippingCode) &&
       warehouseMatches &&
-      text(left.salesUnitId) === text(right.salesUnitId)
+      text(left.salesUnitId) === text(right.salesUnitId) &&
+      (left.unmatchedSalesUnit === true) === (right.unmatchedSalesUnit === true) &&
+      (left.createSalesUnit === true) === (right.createSalesUnit === true)
     );
   }
 
@@ -3015,6 +3084,10 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           if ((requestedAction === 'update' || requestedAction === 'unchanged') && requestedExisting) {
             return !warehouseCodePreviewMappingMatches(requestedExisting, row.existing);
           }
+          const requestedNext = plainRecord(selectedRecords[index]?.next);
+          if ((requestedAction === 'create' || requestedAction === 'update' || requestedAction === 'unchanged') && requestedNext) {
+            return !warehouseCodePreviewMappingMatches(requestedNext, row.next);
+          }
           return false;
         });
         if (previewStateDrifted) {
@@ -3056,12 +3129,24 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
             const existingRow = existingRows[0];
             const id = existingRow?.id ?? `SUWC-${randomUUID().slice(0, 8).toUpperCase()}`;
             const status = '有效';
-            const dataJson = warehouseCodeDataJson({ ...row.next, id, status });
+            const salesUnitId = text(row.next.salesUnitId) || (row.next.createSalesUnit ? text(createOptionalSalesUnitForWarehouseCode(row.next, operator)) : '');
+            if (row.next.createSalesUnit && !salesUnitId) {
+              throw new Error('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
+            }
+            const persistedNext: SalesUnitWarehouseCodeMapping = {
+              productName: row.next.productName,
+              shippingCode: row.next.shippingCode,
+              warehouseName: row.next.warehouseName,
+              warehouseId: row.next.warehouseId,
+              ...(salesUnitId ? { salesUnitId } : {}),
+              ...(!salesUnitId && row.next.unmatchedSalesUnit ? { unmatchedSalesUnit: true } : {})
+            };
+            const dataJson = warehouseCodeDataJson({ ...persistedNext, id, status });
             if (existingRow) {
-              update.run(row.next.productName, row.next.warehouseId, row.next.salesUnitId ?? null, status, dataJson, id);
+              update.run(persistedNext.productName, persistedNext.warehouseId, persistedNext.salesUnitId ?? null, status, dataJson, id);
               updated += 1;
             } else {
-              insert.run(id, row.next.shippingCode, row.next.productName, row.next.warehouseId, row.next.salesUnitId ?? null, status, dataJson);
+              insert.run(id, persistedNext.shippingCode, persistedNext.productName, persistedNext.warehouseId, persistedNext.salesUnitId ?? null, status, dataJson);
               created += 1;
             }
           }
