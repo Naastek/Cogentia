@@ -1,7 +1,54 @@
-import { apiGet, apiPost } from '../client';
+import { apiDelete, apiGet, apiPatch, apiPost } from '../client';
 import type { ApiResponse } from '../types';
 
-export type WarehouseRecord = Record<string, unknown>;
+export type WarehouseWritableStatus = '启用' | '停用';
+export type WarehouseStatus = WarehouseWritableStatus | 'archived' | string;
+
+export interface WarehouseRecord extends Record<string, unknown> {
+  id: string;
+  code?: string;
+  name: string;
+  status: WarehouseStatus;
+  region?: string;
+  type?: string;
+  productCount?: number;
+  archivedAt?: string;
+  archivedBy?: string;
+}
+
+export interface WarehouseInput extends Record<string, unknown> {
+  name: string;
+  code?: string;
+  status?: WarehouseWritableStatus;
+  region?: string;
+  type?: string;
+}
+
+export interface WarehouseUpdateInput extends Record<string, unknown> {
+  name?: string;
+  status?: WarehouseWritableStatus;
+}
+
+export interface WarehouseProductRecord extends Record<string, unknown> {
+  warehouseId: string;
+  warehouseName: string;
+  productId: string;
+  productCode: string;
+  productName: string;
+  reportProductName?: string;
+  unitsPerBox?: number | string | null;
+  pieceQuantity?: number | null;
+  boxQuantity?: number | null;
+  expiryDate?: string | null;
+  productionDate?: string | null;
+  remark?: string | null;
+  status?: string;
+  shippingCodes: string[];
+  source?: string;
+  currentCost?: number;
+  remainingValue?: number;
+}
+
 export type InventorySnapshotRecord = Record<string, unknown>;
 export type InventorySnapshotPreview = Record<string, unknown>;
 export type InventorySnapshotPayload = {
@@ -9,8 +56,29 @@ export type InventorySnapshotPayload = {
   rows: Array<Record<string, unknown>>;
 };
 
-export function listWarehouses(): Promise<ApiResponse<WarehouseRecord[]>> {
-  return apiGet('/inventory/warehouses');
+export function listWarehouses(filters: { includeArchived?: boolean } = {}): Promise<ApiResponse<WarehouseRecord[]>> {
+  const params = new URLSearchParams();
+  if (filters.includeArchived === true) {
+    params.set('includeArchived', 'true');
+  }
+  const query = params.toString();
+  return apiGet(`/inventory/warehouses${query ? `?${query}` : ''}`);
+}
+
+export function createWarehouse(input: WarehouseInput): Promise<ApiResponse<WarehouseRecord>> {
+  return apiPost('/inventory/warehouses', input);
+}
+
+export function updateWarehouse(warehouseId: string, input: WarehouseUpdateInput): Promise<ApiResponse<WarehouseRecord>> {
+  return apiPatch(`/inventory/warehouses/${encodeURIComponent(warehouseId)}`, input);
+}
+
+export function archiveWarehouse(warehouseId: string): Promise<ApiResponse<WarehouseRecord>> {
+  return apiDelete(`/inventory/warehouses/${encodeURIComponent(warehouseId)}`);
+}
+
+export function listWarehouseProducts(warehouseId: string): Promise<ApiResponse<WarehouseProductRecord[]>> {
+  return apiGet(`/inventory/warehouses/${encodeURIComponent(warehouseId)}/products`);
 }
 
 export function listInventorySnapshots(filters: { cutoffDate?: string; warehouseId?: string } = {}): Promise<ApiResponse<InventorySnapshotRecord[]>> {

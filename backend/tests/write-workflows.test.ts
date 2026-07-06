@@ -152,7 +152,7 @@ describe('core write workflows', () => {
       id: `INV-DELETE-${productId}`,
       cutoffDate: '2026-06-28',
       warehouseId: 'WH-AH-CZ',
-      warehouseName: '滁州润佳',
+      warehouseName: '安徽滁州润佳',
       productId,
       productCode: 'DELETE-INVENTORY-01',
       productName: '有库存快照产品',

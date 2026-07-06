@@ -61,6 +61,7 @@ import {
   type ProductDetail,
   type ProductListRecord,
   type ProductRecord,
+  type ProductInventoryByWarehouseRecord,
   type ProductSalesTrendPoint,
   type ProductTabKey,
   type ProductTableRow
@@ -6012,17 +6013,25 @@ function SalesUnitsTab({
   );
 }
 
-function InventoryTab({ rows }: { rows: ProductTableRow[] }) {
+function InventoryTab({ rows }: { rows: ProductInventoryByWarehouseRecord[] }) {
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'warehouseName', direction: 'asc' });
-  const columns: Column<ProductTableRow>[] = [
-    { key: 'warehouseId', sortable: true, title: '仓库 ID', width: 100 },
+  const showValueColumns = rows.some((row) => 'currentCost' in row || 'remainingValue' in row);
+  const columns: Column<ProductInventoryByWarehouseRecord>[] = [
     { key: 'warehouseName', sortable: true, title: '仓库', width: 160 },
-    { key: 'onHand', sortable: true, title: '在库', type: 'quantity', width: 120 },
-    { key: 'available', sortable: true, title: '可用', type: 'quantity', width: 120 },
-    { key: 'safetyStock', sortable: true, title: '安全库存', type: 'quantity', width: 120 },
-    { key: 'sellableDays', sortable: true, title: '可售天数', type: 'quantity', width: 120 },
-    { key: 'status', sortable: true, title: '预警状态', type: 'status', width: 120 }
+    { key: 'cutoffDate', sortable: true, title: '快照日期', type: 'date', width: 120 },
+    { key: 'productCode', sortable: true, title: '产品编码', width: 140 },
+    { key: 'productName', sortable: true, title: '产品', width: 180 },
+    { key: 'pieceQuantity', sortable: true, title: '散件数', type: 'quantity', width: 120 },
+    { key: 'boxQuantity', sortable: true, title: '箱数', type: 'quantity', width: 120 },
+    { key: 'expiryDate', sortable: true, title: '有效期', type: 'date', width: 120 },
+    ...(showValueColumns
+      ? ([
+          { key: 'currentCost', sortable: true, title: '当前成本', type: 'money', width: 120 },
+          { key: 'remainingValue', sortable: true, title: '剩余货值', type: 'money', width: 120 }
+        ] as Column<ProductInventoryByWarehouseRecord>[])
+      : []),
+    { key: 'status', sortable: true, title: '状态', type: 'status', width: 120 }
   ];
 
   const filteredRows = rows.filter((row) => {
@@ -6039,7 +6048,7 @@ function InventoryTab({ rows }: { rows: ProductTableRow[] }) {
 
   return (
     <div className="product-detail__panel">
-      <PanelHeader description="库存以产品为基础单位；出库经 SKU 拆解。" title="分仓库存" />
+      <PanelHeader description="按后端最新仓库快照展示；成本和货值字段无权限时不会显示。" title="分仓库存" />
       <DataTable
         columns={columns}
         density="compact"

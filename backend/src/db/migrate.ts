@@ -489,6 +489,16 @@ function applyIntegrityConstraints(db: StagingDatabase) {
   }
   db.database.exec('CREATE INDEX IF NOT EXISTS idx_product_catalog_options_name ON product_catalog_options(kind, name)');
 
+  const duplicateWarehouseName = db.database
+    .prepare('SELECT name FROM warehouses GROUP BY name HAVING COUNT(*) > 1 LIMIT 1')
+    .get() as { name: string } | undefined;
+  if (duplicateWarehouseName) {
+    warn(`[migrate] 检测到重复仓库名称（如 ${duplicateWarehouseName.name}），暂不建立唯一索引；请先去重。`);
+    db.database.exec('CREATE INDEX IF NOT EXISTS idx_warehouses_name ON warehouses(name)');
+  } else {
+    db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_warehouses_name_unique ON warehouses(name)');
+  }
+
   const duplicateSalesOrder = db.database
     .prepare(
       `SELECT order_no, platform, shop

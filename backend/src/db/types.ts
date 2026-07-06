@@ -118,7 +118,11 @@ export interface AuditRepository {
 }
 
 export interface InventoryRepository {
-  listWarehouses: () => Array<Record<string, unknown>>;
+  listWarehouses: (filters?: { includeArchived?: boolean }) => Array<Record<string, unknown>>;
+  createWarehouse: (input: Record<string, unknown>, operator: string) => Record<string, unknown>;
+  updateWarehouse: (warehouseId: string, input: Record<string, unknown>, operator: string) => Record<string, unknown> | undefined;
+  archiveWarehouse: (warehouseId: string, operator: string) => Record<string, unknown> | undefined;
+  listWarehouseProducts: (warehouseId: string) => Array<Record<string, unknown>> | undefined;
   listSnapshots: (filters?: { cutoffDate?: string; warehouseId?: string }) => Array<Record<string, unknown>>;
   previewSnapshots: (input: Record<string, unknown>) => Record<string, unknown>;
   confirmSnapshots: (input: Record<string, unknown>, operator: string) => Array<Record<string, unknown>>;
@@ -148,6 +152,7 @@ export interface SalesUnitWarehouseCodePreviewRow {
   unmatchedSalesUnit?: boolean;
   existing?: SalesUnitWarehouseCodeMapping;
   next?: SalesUnitWarehouseCodeMapping;
+  previewSignature?: string;
 }
 
 export interface SalesUnitWarehouseCodePreview {

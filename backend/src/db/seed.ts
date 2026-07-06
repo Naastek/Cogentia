@@ -34,8 +34,8 @@ function seedRolesAndPermissions(db: StagingDatabase, seedRoles: RoleRecord[]) {
 }
 
 const seedWarehouses = [
-  { id: 'WH-AH-CZ', name: '滁州润佳', status: '启用', region: '安徽滁州', type: '履约仓' },
-  { id: 'WH-HN-CZ', name: '湖南郴州', status: '启用', region: '湖南郴州', type: '履约仓' }
+  { id: 'WH-AH-CZ', name: '安徽滁州润佳', status: '启用', region: '安徽滁州', type: '履约仓' },
+  { id: 'WH-HN-CZ', name: '湖南郴州景发', status: '启用', region: '湖南郴州', type: '履约仓' }
 ] as const;
 
 function seedWarehouseMasterData(db: StagingDatabase) {

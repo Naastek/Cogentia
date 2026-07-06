@@ -251,6 +251,7 @@ describe('SQLite staging persistence', () => {
       db.database.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?").get(name) as { name: string } | undefined;
     expect(index('idx_products_product_code_unique')).toBeTruthy();
     expect(index('idx_product_catalog_options_code_unique')).toBeTruthy();
+    expect(index('idx_warehouses_name_unique')).toBeTruthy();
     db.close();
   });
 

@@ -27,10 +27,18 @@ const domainValidationErrors: Record<string, { status: number; message: string }
   INVALID_SALES_UNIT_COMPONENT_QUANTITY: { status: 400, message: '组合产品件数必须是正整数。' },
   INVALID_INVENTORY_DATE: { status: 400, message: '库存截止日期必须是有效日期。' },
   INVALID_INVENTORY_WAREHOUSE: { status: 400, message: '库存仓库不存在。' },
+  INVENTORY_ARCHIVED_WAREHOUSE: { status: 400, message: '仓库已归档，无法导入。' },
   INVALID_INVENTORY_PRODUCT: { status: 400, message: '库存产品不存在。' },
   INVALID_INVENTORY_QUANTITY: { status: 400, message: '库存数量和箱规必须是有效的非负数字。' },
   DUPLICATE_INVENTORY_SNAPSHOT: { status: 400, message: '同一截止日期、仓库和产品只能保留一行库存。' },
   INVENTORY_UNMATCHED_PRODUCT: { status: 400, message: '存在未匹配产品的库存行，请手工指定产品或跳过后再确认。' },
+  WAREHOUSE_NAME_REQUIRED: { status: 400, message: '仓库名称为必填项。' },
+  WAREHOUSE_NAME_TOO_LONG: { status: 400, message: '仓库名称不能超过 80 个字符。' },
+  WAREHOUSE_STATUS_INVALID: { status: 400, message: '仓库状态只能是启用或停用，归档只能通过删除归档接口产生。' },
+  WAREHOUSE_ARCHIVED: { status: 409, message: '仓库已归档，不能编辑。' },
+  WAREHOUSE_CODE_INVALID: { status: 400, message: '仓库编码只能包含大写字母、数字和连字符。' },
+  WAREHOUSE_CODE_DUPLICATE: { status: 409, message: '仓库编码已存在，请更换后再保存。' },
+  WAREHOUSE_NAME_DUPLICATE: { status: 409, message: '仓库名称已存在，请更换后再保存。' },
   DUPLICATE_SALES_UNIT_CODE: { status: 409, message: 'SKU 编码已存在，请更换后再保存。' },
   SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID: { status: 400, message: '仓库编码导入存在错误，请修正后再确认。' }
 };

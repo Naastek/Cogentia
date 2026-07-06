@@ -13,7 +13,16 @@ import {
 } from '../services/products';
 import { listPlatformShops, updatePlatformShop } from '../services/platformShops';
 import { createAccountUser, deleteAccountUser, filterOwnerOptionsByRole, listAccountUsers } from '../services/users';
-import { confirmInventorySnapshot, listInventorySnapshots, listWarehouses, previewInventorySnapshot } from '../services/inventory';
+import {
+  archiveWarehouse,
+  confirmInventorySnapshot,
+  createWarehouse,
+  listInventorySnapshots,
+  listWarehouseProducts,
+  listWarehouses,
+  previewInventorySnapshot,
+  updateWarehouse
+} from '../services/inventory';
 
 type FetchCall = Parameters<typeof fetch>;
 type FetchHandler = (input: FetchCall[0], init?: FetchCall[1]) => Response | Promise<Response>;
@@ -270,11 +279,30 @@ describe('API services', () => {
     );
 
     await listWarehouses();
+    await listWarehouses({ includeArchived: true });
+    await createWarehouse({ name: '安徽滁州润佳', code: 'WH-AH-CZ', status: '启用', region: '华东', type: '三方仓' });
+    await updateWarehouse('WH-AH-CZ', { name: '安徽滁州润佳', status: '启用' });
+    await archiveWarehouse('WH-AH-CZ');
+    await listWarehouseProducts('WH-AH-CZ');
     await listInventorySnapshots({ cutoffDate: '2026-06-28', warehouseId: 'WH-AH-CZ' });
     await previewInventorySnapshot({ cutoffDate: '2026-06-28', rows: [{ warehouseName: '滁州润佳', productName: '鹰嘴豆奶箱装 (180g*10袋)' }] });
     await confirmInventorySnapshot({ cutoffDate: '2026-06-28', rows: [{ warehouseId: 'WH-AH-CZ', productId: 'P-MILK-001', unitsPerBox: 10, pieceQuantity: 80 }] });
 
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/warehouses', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/warehouses?includeArchived=true', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/inventory/warehouses',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ name: '安徽滁州润佳', code: 'WH-AH-CZ', status: '启用', region: '华东', type: '三方仓' })
+      })
+    ]);
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ name: '安徽滁州润佳', status: '启用' }) })
+    ]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ', expect.objectContaining({ method: 'DELETE' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/products', expect.objectContaining({ method: 'GET' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/snapshots?cutoffDate=2026-06-28&warehouseId=WH-AH-CZ', expect.objectContaining({ method: 'GET' })]);
     expect(calls).toContainEqual([
       'http://127.0.0.1:8787/api/inventory/snapshots/preview',

@@ -773,7 +773,7 @@ describe('backend API foundation', () => {
 
     await request(app).get('/api/inventory/warehouses').set('Authorization', `Bearer ${salesToken}`).expect(403);
     const warehouses = await request(app).get('/api/inventory/warehouses').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
-    expect(warehouses.body.data.map((row: { name: string }) => row.name)).toEqual(['滁州润佳', '湖南郴州']);
+    expect(warehouses.body.data.map((row: { name: string }) => row.name)).toEqual(['安徽滁州润佳', '湖南郴州景发']);
 
     const preview = await request(app)
       .post('/api/inventory/snapshots/preview')
@@ -782,7 +782,7 @@ describe('backend API foundation', () => {
         cutoffDate: '2026-06-28',
         rows: [
           {
-            warehouseName: '滁州润佳',
+            warehouseName: '安徽滁州润佳',
             productName: first.productName,
             unitsPerBox: 15,
             pieceQuantity: 155,
@@ -791,7 +791,7 @@ describe('backend API foundation', () => {
             remark: '155瓶无标签'
           },
           {
-            warehouseName: '滁州润佳',
+            warehouseName: '安徽滁州润佳',
             productName: '不存在库存报表品名',
             unitsPerBox: 10,
             pieceQuantity: 20,
@@ -824,7 +824,7 @@ describe('backend API foundation', () => {
         rows: [
           {
             warehouseId: 'WH-AH-CZ',
-            warehouseName: '滁州润佳',
+            warehouseName: '安徽滁州润佳',
             productId: first.productId,
             productName: first.productName,
             unitsPerBox: 15,
@@ -833,7 +833,7 @@ describe('backend API foundation', () => {
           },
           {
             warehouseId: 'WH-AH-CZ',
-            warehouseName: '滁州润佳',
+            warehouseName: '安徽滁州润佳',
             productName: '明确跳过的报表品名',
             pieceQuantity: 10,
             skip: true
@@ -852,7 +852,7 @@ describe('backend API foundation', () => {
         cutoffDate: '2026-06-28',
         rows: [
           { ...preview.body.data.rows[0], productId: first.productId },
-          { ...preview.body.data.rows[1], warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州', productId: second.productId, productCode: second.productCode, productName: second.productName }
+          { ...preview.body.data.rows[1], warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州景发', productId: second.productId, productCode: second.productCode, productName: second.productName }
         ]
       })
       .expect(201);
@@ -883,7 +883,7 @@ describe('backend API foundation', () => {
         rows: [
           {
             warehouseId: 'WH-AH-CZ',
-            warehouseName: '滁州润佳',
+            warehouseName: '安徽滁州润佳',
             productId: first.productId,
             productName: first.productName,
             unitsPerBox: 15,
@@ -914,7 +914,7 @@ describe('backend API foundation', () => {
 
     const previewPayload = {
       cutoffDate: '2026-07-03',
-      rows: [{ warehouseName: '滁州润佳', productName: product.productName, pieceQuantity: 8, boxQuantity: 1 }]
+      rows: [{ warehouseName: '安徽滁州润佳', productName: product.productName, pieceQuantity: 8, boxQuantity: 1 }]
     };
 
     const visible = await request(app)
@@ -945,7 +945,7 @@ describe('backend API foundation', () => {
       .set('Authorization', `Bearer ${supplyChainToken}`)
       .send({
         cutoffDate: '2026-07-03',
-        rows: [{ warehouseName: '滁州润佳', productName: '重复库存品名', unitsPerBox: 12, pieceQuantity: 12, boxQuantity: 1 }]
+        rows: [{ warehouseName: '安徽滁州润佳', productName: '重复库存品名', unitsPerBox: 12, pieceQuantity: 12, boxQuantity: 1 }]
       })
       .expect(200);
 
@@ -964,8 +964,8 @@ describe('backend API foundation', () => {
       .send({
         cutoffDate: '2026-07-03',
         rows: [
-          { warehouseId: 'WH-AH-CZ', warehouseName: '滁州润佳', productId: product.productId, productName: product.productName, pieceQuantity: 7 },
-          { warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州', productId: product.productId, productName: product.productName, pieceQuantity: 11 }
+          { warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳', productId: product.productId, productName: product.productName, pieceQuantity: 7 },
+          { warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州景发', productId: product.productId, productName: product.productName, pieceQuantity: 11 }
         ]
       })
       .expect(201);
@@ -984,7 +984,7 @@ describe('backend API foundation', () => {
       .set('Authorization', `Bearer ${supplyChainToken}`)
       .send({
         cutoffDate: '2026-07-03',
-        rows: [{ warehouseName: '滁州润佳', productName: '异常数量产品', unitsPerBox: 12, pieceQuantity: 'oops', boxQuantity: 'bad' }]
+        rows: [{ warehouseName: '安徽滁州润佳', productName: '异常数量产品', unitsPerBox: 12, pieceQuantity: 'oops', boxQuantity: 'bad' }]
       })
       .expect(400)
       .expect((response) => {
@@ -1006,7 +1006,7 @@ describe('backend API foundation', () => {
         rows: [
           {
             warehouseId: 'WH-AH-CZ',
-            warehouseName: '滁州润佳',
+            warehouseName: '安徽滁州润佳',
             productId: '',
             productName: product.productName,
             reportProductName: product.productName,
@@ -1040,7 +1040,7 @@ describe('backend API foundation', () => {
           {
             cutoffDate: '2026-06-30',
             warehouseId: 'WH-AH-CZ',
-            warehouseName: '滁州润佳',
+            warehouseName: '安徽滁州润佳',
             productId: product.productId,
             productName: product.productName,
             pieceQuantity: 18,
@@ -1073,7 +1073,7 @@ describe('backend API foundation', () => {
         rows: [
           {
             warehouseId: 'WH-AH-CZ',
-            warehouseName: '滁州润佳',
+            warehouseName: '安徽滁州润佳',
             productId: product.productId,
             productName: product.productName,
             pieceQuantity: 99,
@@ -1091,14 +1091,14 @@ describe('backend API foundation', () => {
         rows: [
           {
             warehouseId: 'WH-AH-CZ',
-            warehouseName: '滁州润佳',
+            warehouseName: '安徽滁州润佳',
             productName: '本次明确跳过的报表品名',
             pieceQuantity: 10,
             skip: true
           },
           {
             warehouseId: 'WH-HN-CZ',
-            warehouseName: '湖南郴州',
+            warehouseName: '湖南郴州景发',
             productId: product.productId,
             productName: product.productName,
             pieceQuantity: 7,
@@ -1129,7 +1129,7 @@ describe('backend API foundation', () => {
         rows: [
           {
             warehouseId: 'WH-AH-CZ',
-            warehouseName: '滁州润佳',
+            warehouseName: '安徽滁州润佳',
             productId: product.productId,
             productName: product.productName,
             pieceQuantity: 18,
@@ -1137,7 +1137,7 @@ describe('backend API foundation', () => {
           },
           {
             warehouseId: 'WH-AH-CZ',
-            warehouseName: '滁州润佳',
+            warehouseName: '安徽滁州润佳',
             productId: product.productId,
             productName: product.productName,
             pieceQuantity: 20,
@@ -1152,6 +1152,364 @@ describe('backend API foundation', () => {
 
     const snapshots = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-07-02').set('Authorization', `Bearer ${admin}`).expect(200);
     expect(snapshots.body.data).toEqual([]);
+  });
+
+  it('manages warehouse master data without physical deletes and redacts warehouse inventory values', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainWarehouseMaster123!');
+    const financeToken = await activatedTokenFor(app, 'tina', 'FinanceWarehouseView123!');
+    const product = await createSimpleProduct(app, admin, 'WH-MASTER', '仓库主数据库存产品');
+
+    await request(app)
+      .post(`/api/products/${product.productId}/cost-versions`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ effectiveFrom: '2026-07-01', factoryCost: 8.5, changeReason: '仓库主数据货值测试成本' })
+      .expect(201);
+
+    await request(app)
+      .post('/api/inventory/warehouses')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ name: '无权限新仓' })
+      .expect(403);
+
+    await request(app)
+      .post('/api/inventory/warehouses')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ name: '   ' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('WAREHOUSE_NAME_REQUIRED');
+      });
+
+    const created = await request(app)
+      .post('/api/inventory/warehouses')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ name: '华东前置仓', code: 'HD-FRONT', status: '启用' })
+      .expect(201);
+    expect(created.body.data).toMatchObject({ id: 'WH-HD-FRONT', name: '华东前置仓', status: '启用' });
+
+    await request(app)
+      .post('/api/inventory/warehouses')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ name: '华东前置仓' })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('WAREHOUSE_NAME_DUPLICATE');
+      });
+
+    await request(app)
+      .patch('/api/inventory/warehouses/WH-HN-CZ')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ name: '湖南郴州景发' })
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.data).toMatchObject({ id: 'WH-HN-CZ', name: '湖南郴州景发', status: '启用' });
+      });
+
+    await request(app)
+      .patch('/api/inventory/warehouses/WH-NOT-FOUND')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ name: '不存在仓库' })
+      .expect(404)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('WAREHOUSE_NOT_FOUND');
+      });
+
+    await request(app)
+      .patch('/api/inventory/warehouses/WH-HD-FRONT')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ name: '湖南郴州景发' })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('WAREHOUSE_NAME_DUPLICATE');
+      });
+
+    await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: [{ rowNo: 2, productName: product.productName, shippingCode: 'FULL-NAME-MATCH', warehouseName: '湖南郴州景发' }] })
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.data.rows[0]).toMatchObject({ rowNo: 2, action: 'create', warehouseId: 'WH-HN-CZ', errors: [] });
+      });
+
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-07-05',
+        rows: [
+          {
+            warehouseId: 'WH-HD-FRONT',
+            warehouseName: '华东前置仓',
+            productId: product.productId,
+            productName: product.productName,
+            productCode: product.productCode,
+            pieceQuantity: 20,
+            boxQuantity: 2,
+            expiryDate: '2027-07-05'
+          }
+        ]
+      })
+      .expect(201);
+
+    await request(app)
+      .patch('/api/inventory/warehouses/WH-HD-FRONT')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ name: '华东前置仓改名' })
+      .expect(200);
+    const renamedSnapshots = await request(app)
+      .get('/api/inventory/snapshots?cutoffDate=2026-07-05&warehouseId=WH-HD-FRONT')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .expect(200);
+    expect(renamedSnapshots.body.data[0]).toMatchObject({ warehouseId: 'WH-HD-FRONT', warehouseName: '华东前置仓改名' });
+
+    const visibleProducts = await request(app)
+      .get('/api/inventory/warehouses/WH-HD-FRONT/products')
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(200);
+    expect(visibleProducts.body.data).toHaveLength(1);
+    expect(visibleProducts.body.data[0]).toMatchObject({
+      warehouseId: 'WH-HD-FRONT',
+      warehouseName: '华东前置仓改名',
+      productId: product.productId,
+      productCode: product.productCode,
+      productName: product.productName,
+      pieceQuantity: 20,
+      boxQuantity: 2,
+      currentCost: 8.5,
+      remainingValue: 170
+    });
+
+    const redactedProducts = await request(app)
+      .get('/api/inventory/warehouses/WH-HD-FRONT/products')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .expect(200);
+    expect(redactedProducts.body.data[0]).not.toHaveProperty('currentCost');
+    expect(redactedProducts.body.data[0]).not.toHaveProperty('remainingValue');
+
+    const redactedDetail = await request(app).get(`/api/products/${product.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+    expect(redactedDetail.body.data.inventoryByWarehouse).toHaveLength(1);
+    expect(redactedDetail.body.data.inventoryByWarehouse[0]).toMatchObject({ warehouseId: 'WH-HD-FRONT', pieceQuantity: 20 });
+    expect(redactedDetail.body.data.inventoryByWarehouse[0]).not.toHaveProperty('currentCost');
+    expect(redactedDetail.body.data.inventoryByWarehouse[0]).not.toHaveProperty('remainingValue');
+
+    const productManagerToken = await activatedTokenFor(app, 'caiyan', 'ProductInventoryGate123!');
+    const productOnlyDetail = await request(app).get(`/api/products/${product.productId}`).set('Authorization', `Bearer ${productManagerToken}`).expect(200);
+    expect(productOnlyDetail.body.data.inventoryByWarehouse).toEqual([]);
+
+    const visibleDetail = await request(app).get(`/api/products/${product.productId}`).set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(visibleDetail.body.data.inventoryByWarehouse[0]).toMatchObject({ warehouseId: 'WH-HD-FRONT', currentCost: 8.5, remainingValue: 170 });
+
+    await request(app).delete('/api/inventory/warehouses/WH-HD-FRONT').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+    await request(app).delete('/api/inventory/warehouses/WH-HD-FRONT').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+    await request(app)
+      .patch('/api/inventory/warehouses/WH-HD-FRONT')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ name: '归档后重开仓', status: '启用' })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('WAREHOUSE_ARCHIVED');
+      });
+
+    const archivedRow = app.locals.stagingDatabase.database
+      .prepare('SELECT id, status FROM warehouses WHERE id = ?')
+      .get('WH-HD-FRONT') as { id: string; status: string } | undefined;
+    expect(archivedRow).toEqual({ id: 'WH-HD-FRONT', status: 'archived' });
+    const snapshotCount = app.locals.stagingDatabase.database
+      .prepare('SELECT COUNT(*) AS count FROM inventory_snapshots WHERE warehouse_id = ? AND product_id = ?')
+      .get('WH-HD-FRONT', product.productId) as { count: number };
+    expect(snapshotCount.count).toBe(1);
+
+    const activeWarehouses = await request(app).get('/api/inventory/warehouses').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+    expect(activeWarehouses.body.data.map((row: { id: string }) => row.id)).not.toContain('WH-HD-FRONT');
+    const allWarehouses = await request(app).get('/api/inventory/warehouses?includeArchived=true').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+    expect(allWarehouses.body.data.find((row: { id: string }) => row.id === 'WH-HD-FRONT')).toMatchObject({
+      status: 'archived',
+      productCount: 1
+    });
+  });
+
+  it('rejects forged warehouse statuses while accepting writable statuses', async () => {
+    const app = appForTest();
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainWarehouseStatus123!');
+
+    await request(app)
+      .post('/api/inventory/warehouses')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ name: '伪造状态仓库', code: 'FORGED-STATUS', status: '异常状态' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('WAREHOUSE_STATUS_INVALID');
+      });
+
+    await request(app)
+      .post('/api/inventory/warehouses')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ name: '伪造归档仓库', code: 'FORGED-ARCHIVED', status: 'archived' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('WAREHOUSE_STATUS_INVALID');
+      });
+
+    const created = await request(app)
+      .post('/api/inventory/warehouses')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ name: '合法停用仓库', code: 'VALID-DISABLED', status: '停用' })
+      .expect(201);
+    expect(created.body.data).toMatchObject({ id: 'WH-VALID-DISABLED', status: '停用' });
+
+    await request(app)
+      .patch('/api/inventory/warehouses/WH-VALID-DISABLED')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ status: '异常状态' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('WAREHOUSE_STATUS_INVALID');
+      });
+
+    await request(app)
+      .patch('/api/inventory/warehouses/WH-VALID-DISABLED')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ status: '启用' })
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.data).toMatchObject({ id: 'WH-VALID-DISABLED', status: '启用' });
+      });
+  });
+
+  it('rejects new imports into archived warehouses while preserving historical inventory reads', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainArchivedWarehouse123!');
+    const product = await createSimpleProduct(app, admin, 'ARCHIVED-WH', '归档仓库历史库存产品');
+
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-07-04',
+        rows: [{ warehouseName: '安徽滁州润佳', productId: product.productId, productName: product.productName, pieceQuantity: 6 }]
+      })
+      .expect(201);
+
+    await request(app).delete('/api/inventory/warehouses/WH-AH-CZ').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+
+    await request(app)
+      .post('/api/inventory/snapshots/preview')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-07-05',
+        rows: [{ warehouseName: '安徽滁州润佳', productName: product.productName, pieceQuantity: 1 }]
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVENTORY_ARCHIVED_WAREHOUSE');
+        expect(response.body.error.message).toContain('仓库已归档');
+      });
+
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-07-05',
+        rows: [{ warehouseName: '安徽滁州润佳', productId: product.productId, productName: product.productName, pieceQuantity: 1 }]
+      })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVENTORY_ARCHIVED_WAREHOUSE');
+      });
+
+    const historicalSnapshots = await request(app)
+      .get('/api/inventory/snapshots?cutoffDate=2026-07-04&warehouseId=WH-AH-CZ')
+      .set('Authorization', `Bearer ${admin}`)
+      .expect(200);
+    expect(historicalSnapshots.body.data).toHaveLength(1);
+    expect(historicalSnapshots.body.data[0]).toMatchObject({ warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳', productId: product.productId, pieceQuantity: 6 });
+
+    const warehouseProducts = await request(app).get('/api/inventory/warehouses/WH-AH-CZ/products').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(warehouseProducts.body.data).toHaveLength(1);
+    expect(warehouseProducts.body.data[0]).toMatchObject({ warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳', productId: product.productId });
+  });
+
+  it('rejects warehouse-code imports into archived warehouses', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const product = await createSimpleProduct(app, admin, 'ARCHIVED-WH-CODE', '归档仓编测试产品');
+    await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ productId: product.productId, salesUnitCode: 'SU-ARCHIVED-WH-CODE', name: '归档仓编测试 SKU' })
+      .expect(201);
+    await request(app).delete('/api/inventory/warehouses/WH-AH-CZ').set('Authorization', `Bearer ${admin}`).expect(200);
+
+    const preview = await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: [{ rowNo: 2, productName: '归档仓编测试 SKU', shippingCode: 'SHIP-ARCHIVED-WH', warehouseName: '安徽滁州润佳' }] })
+      .expect(200);
+
+    expect(preview.body.data.counts).toMatchObject({ total: 1, error: 1 });
+    expect(preview.body.data.rows[0]).toMatchObject({
+      rowNo: 2,
+      action: 'error',
+      errors: expect.arrayContaining(['仓库已归档，无法导入。'])
+    });
+
+    await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: [{ rowNo: 2, productName: '归档仓编测试 SKU', shippingCode: 'SHIP-ARCHIVED-WH', warehouseName: '安徽滁州润佳' }] })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
+      });
+
+    const exported = await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(exported.body.data).toEqual([]);
+  });
+
+  it('deduplicates warehouse product counts and rows by linked product identity', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainWarehouseDedup123!');
+    const product = await createSimpleProduct(app, admin, 'WH-DEDUP', '仓库去重测试产品');
+
+    await request(app)
+      .post('/api/inventory/snapshots/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({
+        cutoffDate: '2026-07-06',
+        rows: [{ warehouseName: '安徽滁州润佳', productId: product.productId, productName: product.productName, pieceQuantity: 9 }]
+      })
+      .expect(201);
+
+    await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ productId: product.productId, salesUnitCode: 'SU-WH-DEDUP', name: '仓库去重异名 SKU' })
+      .expect(201);
+
+    await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: [{ rowNo: 2, productName: '仓库去重异名 SKU', shippingCode: 'SHIP-WH-DEDUP', warehouseName: '安徽滁州润佳' }] })
+      .expect(200);
+
+    const warehouses = await request(app).get('/api/inventory/warehouses?includeArchived=true').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(warehouses.body.data.find((row: { id: string }) => row.id === 'WH-AH-CZ')).toMatchObject({ productCount: 1 });
+
+    const warehouseProducts = await request(app).get('/api/inventory/warehouses/WH-AH-CZ/products').set('Authorization', `Bearer ${admin}`).expect(200);
+    const productRows = warehouseProducts.body.data.filter((row: { productId: string }) => row.productId === product.productId);
+    expect(productRows).toHaveLength(1);
+    expect(productRows[0]).toMatchObject({
+      productId: product.productId,
+      productCode: product.productCode,
+      productName: product.productName,
+      pieceQuantity: 9,
+      shippingCodes: ['SHIP-WH-DEDUP']
+    });
   });
 
   it('persists team cost as a separate cost-version field for SKU and sales handoff', async () => {
@@ -2046,7 +2404,7 @@ describe('backend API foundation', () => {
         rows: [
           {
             warehouseId: 'WH-AH-CZ',
-            warehouseName: '滁州润佳',
+            warehouseName: '安徽滁州润佳',
             productId: fixture.productId,
             productName: '接口测试产品',
             pieceQuantity: 10,
@@ -2074,7 +2432,7 @@ describe('backend API foundation', () => {
         rows: [
           {
             warehouseId: 'WH-AH-CZ',
-            warehouseName: '滁州润佳',
+            warehouseName: '安徽滁州润佳',
             productId: fixture.productId,
             productName: '接口测试产品',
             pieceQuantity: 10,
@@ -2122,7 +2480,7 @@ describe('backend API foundation', () => {
         rows: [
           {
             warehouseId: 'WH-AH-CZ',
-            warehouseName: '滁州润佳',
+            warehouseName: '安徽滁州润佳',
             productId: fixture.productId,
             productName: '接口测试产品',
             pieceQuantity: 10,

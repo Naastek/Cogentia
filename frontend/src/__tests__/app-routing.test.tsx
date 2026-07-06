@@ -67,6 +67,22 @@ function setInventoryCutoffDate(value = '2026-06-28') {
   fireEvent.change(screen.getByLabelText('截止日期'), { target: { value } });
 }
 
+async function findTableRowByText(text: string) {
+  const row = (await screen.findAllByText(text)).map((element) => element.closest('tr')).find(Boolean);
+  if (!row) {
+    throw new Error(`No table row found for ${text}`);
+  }
+  return row as HTMLElement;
+}
+
+function getTableRowByText(text: string) {
+  const row = screen.getAllByText(text).map((element) => element.closest('tr')).find(Boolean);
+  if (!row) {
+    throw new Error(`No table row found for ${text}`);
+  }
+  return row as HTMLElement;
+}
+
 describe('app routing', () => {
   beforeEach(() => {
     clearApiAuthToken();
@@ -1563,7 +1579,7 @@ describe('app routing', () => {
 
     await screen.findByText('库存状态总览');
     setInventoryCutoffDate();
-    await screen.findByText('滁州润佳');
+    await screen.findAllByText('滁州润佳');
     fireEvent.change(screen.getAllByLabelText('仓库')[0], { target: { value: 'WH-AH-CZ' } });
     await screen.findByText('滁州库存产品');
 
@@ -1991,6 +2007,183 @@ describe('app routing', () => {
     await waitFor(() => expect(requests.some((request) => request.url.endsWith('/inventory/snapshots?cutoffDate=2026-06-28'))).toBe(true));
     expect(requests.some((request) => request.url.endsWith('/products'))).toBe(false);
     expect(screen.queryByText('产品主数据加载失败，未匹配库存行暂不能手工指定产品。')).not.toBeInTheDocument();
+  });
+
+  it('manages warehouses and loads warehouse product lists from inventory APIs', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'inventory');
+    if (!route) {
+      throw new Error('inventory route is missing');
+    }
+    setRuntimePermissions(['inventory.view', 'inventory.manage']);
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    let warehouses = [
+      { id: 'WH-AH-CZ', code: 'WH-AH-CZ', name: '滁州润佳', status: '启用', region: '华东', type: '三方仓', productCount: 2 },
+      { id: 'WH-HN-CZ', code: 'WH-HN-CZ', name: '湖南郴州', status: '停用', region: '华中', type: '自营仓', productCount: 0 },
+      { id: 'WH-UNKNOWN', code: 'WH-UNKNOWN', name: '未知状态仓', status: '异常状态', region: '华北', type: '三方仓', productCount: 0 }
+    ];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ method, url, body });
+      if (url.includes('/inventory/warehouses/WH-AH-CZ/products') && method === 'GET') {
+        return jsonResponse({
+          data: [
+            {
+              warehouseId: 'WH-AH-CZ',
+              warehouseName: '滁州润佳',
+              productId: 'P-AH-01',
+              productCode: 'P-AH-01',
+              productName: '滁州库存产品',
+              reportProductName: '滁州库存产品',
+              unitsPerBox: 12,
+              pieceQuantity: 24,
+              boxQuantity: 2,
+              expiryDate: '2027-11-28',
+              productionDate: '2026-06-01',
+              remark: '测试库存',
+              status: '启用',
+              shippingCodes: ['SHIP-AH-01'],
+              currentCost: 3.5,
+              remainingValue: 84
+            },
+            {
+              warehouseId: 'WH-AH-CZ',
+              warehouseName: '滁州润佳',
+              productId: '',
+              productCode: '',
+              productName: '',
+              reportProductName: '编码映射产品',
+              pieceQuantity: null,
+              boxQuantity: null,
+              status: '待确认',
+              source: 'warehouse_code',
+              shippingCodes: ['SHIP-CODE-ONLY']
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/inventory/warehouses') && method === 'GET') {
+        return jsonResponse({ data: warehouses.filter((warehouse) => warehouse.status !== 'archived') });
+      }
+      if (url.endsWith('/inventory/warehouses?includeArchived=true') && method === 'GET') {
+        return jsonResponse({ data: warehouses });
+      }
+      if (url.endsWith('/inventory/warehouses') && method === 'POST') {
+        const created = { id: 'WH-NEW', code: body.code, name: body.name, status: body.status, region: body.region, type: body.type, productCount: 0 };
+        warehouses = [...warehouses, created];
+        return jsonResponse({ data: created }, 201);
+      }
+      if (url.endsWith('/inventory/warehouses/WH-AH-CZ') && method === 'PATCH') {
+        warehouses = warehouses.map((warehouse) => (warehouse.id === 'WH-AH-CZ' ? { ...warehouse, name: body.name, status: body.status } : warehouse));
+        return jsonResponse({ data: warehouses[0] });
+      }
+      if (url.endsWith('/inventory/warehouses/WH-AH-CZ') && method === 'DELETE') {
+        warehouses = warehouses.map((warehouse) => (warehouse.id === 'WH-AH-CZ' ? { ...warehouse, status: 'archived' } : warehouse));
+        return jsonResponse({ data: warehouses[0] });
+      }
+      if (url.includes('/inventory/snapshots?') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<InventoryFulfillmentPage route={route} />);
+
+    await screen.findByText('仓库管理');
+    const unknownStatusRow = await findTableRowByText('未知状态仓');
+    expect(within(unknownStatusRow).getByText('未知')).toBeInTheDocument();
+    expect(within(unknownStatusRow).queryByText('启用')).not.toBeInTheDocument();
+    const warehouseRow = await findTableRowByText('滁州润佳');
+    fireEvent.click(within(warehouseRow).getByRole('button', { name: '查看产品' }));
+    expect((await screen.findAllByText('滁州库存产品')).length).toBeGreaterThan(0);
+    expect(screen.getByText('发货编码映射')).toBeInTheDocument();
+    expect(screen.getByText('SHIP-CODE-ONLY')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: '当前成本' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: '剩余货值' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增仓库' }));
+    const createDialog = await screen.findByRole('dialog', { name: '新增仓库' });
+    fireEvent.change(within(createDialog).getByLabelText('仓库名称'), { target: { value: '新增测试仓' } });
+    fireEvent.change(within(createDialog).getByLabelText('仓库编码'), { target: { value: 'WH-NEW' } });
+    fireEvent.change(within(createDialog).getByLabelText('区域'), { target: { value: '华南' } });
+    fireEvent.change(within(createDialog).getByLabelText('类型'), { target: { value: '前置仓' } });
+    fireEvent.click(within(createDialog).getByRole('button', { name: '保存仓库' }));
+    await findTableRowByText('新增测试仓');
+    expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/inventory/warehouses'))).toBe(true);
+
+    const updatedWarehouseRow = getTableRowByText('滁州润佳');
+    fireEvent.click(within(updatedWarehouseRow).getByRole('button', { name: '编辑' }));
+    const editDialog = await screen.findByRole('dialog', { name: '编辑仓库' });
+    fireEvent.change(within(editDialog).getByLabelText('仓库名称'), { target: { value: '安徽滁州润佳' } });
+    fireEvent.click(within(editDialog).getByRole('button', { name: '保存仓库' }));
+    await findTableRowByText('安徽滁州润佳');
+    expect(requests.find((request) => request.method === 'PATCH' && request.url.endsWith('/inventory/warehouses/WH-AH-CZ'))?.body).toMatchObject({
+      name: '安徽滁州润佳',
+      status: '启用'
+    });
+
+    const archiveRow = getTableRowByText('安徽滁州润佳');
+    fireEvent.click(within(archiveRow).getByRole('button', { name: '归档' }));
+    const archiveDialog = await screen.findByRole('dialog', { name: '归档仓库' });
+    expect(within(archiveDialog).getByText(/不会被彻底删除/)).toBeInTheDocument();
+    fireEvent.click(within(archiveDialog).getByRole('button', { name: '确认归档' }));
+    await waitFor(() => expect(screen.getByLabelText('显示已归档')).toBeChecked());
+    const archivedRow = getTableRowByText('安徽滁州润佳');
+    expect(within(archivedRow).getByText('已归档')).toBeInTheDocument();
+    expect(requests.some((request) => request.method === 'DELETE' && request.url.endsWith('/inventory/warehouses/WH-AH-CZ'))).toBe(true);
+  });
+
+  it('keeps warehouse management read-only without manage permission and hides masked value columns', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'inventory');
+    if (!route) {
+      throw new Error('inventory route is missing');
+    }
+    setRuntimePermissions(['inventory.view']);
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/inventory/warehouses') && method === 'GET') {
+        return jsonResponse({ data: [{ id: 'WH-AH-CZ', code: 'WH-AH-CZ', name: '滁州润佳', status: '启用', productCount: 1 }] });
+      }
+      if (url.includes('/inventory/warehouses/WH-AH-CZ/products') && method === 'GET') {
+        return jsonResponse({
+          data: [
+            {
+              warehouseId: 'WH-AH-CZ',
+              warehouseName: '滁州润佳',
+              productId: 'P-AH-01',
+              productCode: 'P-AH-01',
+              productName: '脱敏库存产品',
+              pieceQuantity: 12,
+              boxQuantity: 1,
+              status: '启用',
+              shippingCodes: ['SHIP-AH-01']
+            }
+          ]
+        });
+      }
+      if (url.includes('/inventory/snapshots?') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<InventoryFulfillmentPage route={route} />);
+
+    await screen.findByText('仓库管理');
+    expect(screen.queryByRole('button', { name: '新增仓库' })).not.toBeInTheDocument();
+    const warehouseRow = getTableRowByText('滁州润佳');
+    expect(within(warehouseRow).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument();
+    expect(within(warehouseRow).queryByRole('button', { name: '归档' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(warehouseRow).getByRole('button', { name: '查看产品' }));
+    expect(await screen.findByText('脱敏库存产品')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: '当前成本' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: '剩余货值' })).not.toBeInTheDocument();
   });
 
   it('routes protected pages through authentication', () => {

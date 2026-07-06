@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { hashPassword, verifyPassword } from '../../auth/password.js';
 import type { ProductRecord, RoleRecord, VersionRecord } from '../../data/seed.js';
 import type { StagingDatabase } from '../connection.js';
@@ -29,6 +29,8 @@ type UserAuthRow = {
   permissions_json: string;
   data_json: string;
 };
+
+const processLocalPreviewSignatureSecret = randomUUID();
 
 function parseJson<T>(row: JsonRow | undefined) {
   return row ? (JSON.parse(row.data_json) as T) : undefined;
@@ -1172,10 +1174,149 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return row;
   }
 
+  function warehouseByIdOrNameForImport(input: { warehouseId?: unknown; warehouseName?: unknown }) {
+    const warehouse = warehouseByIdOrName(input);
+    if (warehouse && text(warehouse.status) === 'archived') {
+      throw new Error('INVENTORY_ARCHIVED_WAREHOUSE');
+    }
+    return warehouse;
+  }
+
   function warehouseByExactName(warehouseName: string) {
     return parseJson<Record<string, unknown>>(
       db.database.prepare('SELECT data_json FROM warehouses WHERE name = ?').get(warehouseName) as JsonRow | undefined
     );
+  }
+
+  type StoredWarehouseRow = {
+    id: string;
+    name: string;
+    status: string;
+    data_json: string;
+  };
+
+  function storedWarehouseById(warehouseId: string) {
+    return db.database.prepare('SELECT id, name, status, data_json FROM warehouses WHERE id = ?').get(warehouseId) as StoredWarehouseRow | undefined;
+  }
+
+  function warehouseRecordFromStored(row: StoredWarehouseRow) {
+    const data = JSON.parse(row.data_json) as Record<string, unknown>;
+    return {
+      ...data,
+      id: row.id,
+      code: text(data.code, row.id),
+      name: row.name,
+      status: row.status
+    };
+  }
+
+  function normalizeWarehouseName(value: unknown) {
+    const name = text(value);
+    if (!name) {
+      throw new Error('WAREHOUSE_NAME_REQUIRED');
+    }
+    if (name.length > 80) {
+      throw new Error('WAREHOUSE_NAME_TOO_LONG');
+    }
+    return name;
+  }
+
+  function normalizeWarehouseStatus(value: unknown, fallback = '启用') {
+    const status = text(value, fallback);
+    if (!['启用', '停用'].includes(status)) {
+      throw new Error('WAREHOUSE_STATUS_INVALID');
+    }
+    return status;
+  }
+
+  function normalizeWarehouseCode(value: unknown) {
+    const raw = text(value);
+    if (!raw) {
+      return `WH-${randomUUID().slice(0, 8).toUpperCase()}`;
+    }
+    const code = raw.toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9-]{1,38}[A-Z0-9]$/.test(code)) {
+      throw new Error('WAREHOUSE_CODE_INVALID');
+    }
+    return code.startsWith('WH-') ? code : `WH-${code}`;
+  }
+
+  function warehouseNameExists(name: string, excludeWarehouseId = '') {
+    return Boolean(
+      db.database
+        .prepare('SELECT id FROM warehouses WHERE name = ? AND id <> ? LIMIT 1')
+        .get(name, excludeWarehouseId) as { id: string } | undefined
+    );
+  }
+
+  function warehouseProductCount(warehouseId: string) {
+    const productKeys = new Set<string>();
+    const latest = db.database
+      .prepare('SELECT MAX(cutoff_date) AS cutoff_date FROM inventory_snapshots WHERE warehouse_id = ?')
+      .get(warehouseId) as { cutoff_date: string | null } | undefined;
+    if (latest?.cutoff_date) {
+      const snapshotRows = db.database
+        .prepare('SELECT DISTINCT product_id, product_name FROM inventory_snapshots WHERE warehouse_id = ? AND cutoff_date = ?')
+        .all(warehouseId, latest.cutoff_date) as Array<{ product_id: string; product_name: string }>;
+      for (const row of snapshotRows) {
+        productKeys.add(warehouseProductIdentityFromSnapshot(row).key);
+      }
+    }
+    const codeRows = db.database
+      .prepare("SELECT DISTINCT sales_unit_id, product_name FROM sales_unit_warehouse_codes WHERE warehouse_id = ? AND status <> 'archived'")
+      .all(warehouseId) as Array<{ sales_unit_id: string | null; product_name: string }>;
+    for (const row of codeRows) {
+      productKeys.add(warehouseProductIdentityFromWarehouseCode(row).key);
+    }
+    return productKeys.size;
+  }
+
+  type WarehouseProductIdentity = {
+    key: string;
+    product?: Pick<ProductRecord, 'productId' | 'productCode' | 'productName'>;
+  };
+
+  function warehouseProductIdentityFromProduct(product: Pick<ProductRecord, 'productId' | 'productCode' | 'productName'>): WarehouseProductIdentity {
+    return {
+      key: `product:${product.productId}`,
+      product: {
+        productId: product.productId,
+        productCode: product.productCode,
+        productName: product.productName
+      }
+    };
+  }
+
+  function warehouseProductIdentityFromSnapshot(row: { product_id?: string | null; product_name?: string | null } | Record<string, unknown>): WarehouseProductIdentity {
+    const productId = text((row as Record<string, unknown>).productId ?? (row as { product_id?: string | null }).product_id);
+    if (productId) {
+      const product = productSummary(productId);
+      return product ? warehouseProductIdentityFromProduct(product) : { key: `product:${productId}` };
+    }
+    const productCode = text((row as Record<string, unknown>).productCode);
+    if (productCode) {
+      return { key: `code:${productCode.toUpperCase()}` };
+    }
+    return { key: `name:${text((row as Record<string, unknown>).productName ?? (row as { product_name?: string | null }).product_name)}` };
+  }
+
+  function warehouseProductIdentityFromWarehouseCode(row: { sales_unit_id?: string | null; product_name: string }): WarehouseProductIdentity {
+    const salesUnitId = text(row.sales_unit_id);
+    if (salesUnitId) {
+      const salesUnit = findSalesUnitStorage(salesUnitId);
+      if (salesUnit) {
+        const components = salesUnitComponentsForRecord(salesUnit.row);
+        if (components.length === 1) {
+          return warehouseProductIdentityFromProduct(components[0]);
+        }
+      }
+      return { key: `sales-unit:${salesUnitId}` };
+    }
+    const product = productByIdOrExactName({ productName: row.product_name });
+    if (product) {
+      return warehouseProductIdentityFromProduct(product);
+    }
+    return { key: `name:${text(row.product_name)}` };
   }
 
   function activeSalesUnitIdsByExactName(productName: string) {
@@ -1278,7 +1419,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return record?.selected !== false && record?.selected !== 'false';
   }
 
-  function previewSalesUnitWarehouseCodeImport(input: Record<string, unknown>, options: { selectedOnly?: boolean } = {}): SalesUnitWarehouseCodePreview {
+  function previewSalesUnitWarehouseCodeImport(input: Record<string, unknown>, options: { selectedOnly?: boolean; preferWarehouseId?: boolean } = {}): SalesUnitWarehouseCodePreview {
     const rawRows = Array.isArray(input.rows) ? input.rows : [];
     const sourceRows = options.selectedOnly ? rawRows.filter((row) => selectedImportRow(plainRecord(row))) : rawRows;
     const normalizedRecords = sourceRows.map((rawRow, index) => {
@@ -1308,23 +1449,44 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
 
       const productName = text(record?.productName);
       const warehouseName = text(record?.warehouseName);
+      const requestedWarehouseId = text(record?.warehouseId);
+      const submittedNext = plainRecord(record?.next);
+      const hasValidSubmittedPreviewSignature = verifyWarehouseCodePreviewSignature(record);
+      const requiresPreviewSignature =
+        options.preferWarehouseId && record
+          ? hasOwnField(record, 'existing') || hasOwnField(record, 'next') || hasOwnField(record, 'previewSignature')
+          : false;
+      const canUseStableWarehouseId =
+        Boolean(options.preferWarehouseId && requestedWarehouseId && hasValidSubmittedPreviewSignature && text(record?.action)) &&
+        text(submittedNext?.warehouseId) === requestedWarehouseId &&
+        text(submittedNext?.warehouseName) === warehouseName;
       const warnings: string[] = [];
+      if (requiresPreviewSignature && !hasValidSubmittedPreviewSignature) {
+        errors.push('预览签名已失效，请重新生成预览。');
+      }
       if (!productName) {
         errors.push('商品名称不能为空。');
       }
       if (!shippingCode) {
         errors.push('仓库编码不能为空。');
       }
-      if (!warehouseName) {
+      if (!warehouseName && !canUseStableWarehouseId) {
         errors.push('仓库名称不能为空。');
       }
       if (shippingCode && (codeCounts.get(shippingCode) ?? 0) > 1) {
         errors.push('仓库编码在导入文件中重复。');
       }
 
-      const warehouse = warehouseName ? warehouseByExactName(warehouseName) : undefined;
-      if (warehouseName && !warehouse) {
+      const warehouse =
+        canUseStableWarehouseId
+          ? warehouseByIdOrName({ warehouseId: requestedWarehouseId })
+          : warehouseName
+            ? warehouseByExactName(warehouseName)
+            : undefined;
+      if ((warehouseName || canUseStableWarehouseId) && !warehouse) {
         errors.push('仓库不存在。');
+      } else if (text(warehouse?.status) === 'archived') {
+        errors.push('仓库已归档，无法导入。');
       }
 
       const existingRows = shippingCode ? salesUnitWarehouseCodeRowsByShippingCode(shippingCode) : [];
@@ -1334,6 +1496,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       const existingRow = existingRows.length === 1 ? existingRows[0] : undefined;
       const existing = existingRow ? warehouseCodeMappingFromRow(existingRow) : undefined;
       const warehouseId = text(warehouse?.id);
+      const resolvedWarehouseName = text(warehouse?.name ?? warehouseName);
       const salesUnitId = productName ? activeSalesUnitIdByExactName(productName) : undefined;
       const unmatchedSalesUnit = Boolean(productName && !salesUnitId);
       if (unmatchedSalesUnit) {
@@ -1344,7 +1507,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           ? {
               productName,
               shippingCode,
-              warehouseName,
+              warehouseName: resolvedWarehouseName,
               warehouseId,
               ...(salesUnitId ? { salesUnitId } : {}),
               ...(unmatchedSalesUnit ? { unmatchedSalesUnit } : {})
@@ -1365,19 +1528,23 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         }
       }
 
-      return {
+      const previewRow: SalesUnitWarehouseCodePreviewRow = {
         rowId,
         rowNo,
         action,
         productName,
         shippingCode,
-        warehouseName,
+        warehouseName: resolvedWarehouseName || warehouseName,
         ...(warehouseId ? { warehouseId } : {}),
         errors,
         ...(warnings.length > 0 ? { warnings } : {}),
         ...(unmatchedSalesUnit ? { unmatchedSalesUnit } : {}),
         ...(existing ? { existing } : {}),
         ...(next ? { next } : {})
+      };
+      return {
+        ...previewRow,
+        previewSignature: signWarehouseCodePreviewRow(previewRow as unknown as Record<string, unknown>)
       };
     });
 
@@ -1404,15 +1571,70 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     });
   }
 
+  function previewSignatureSecret() {
+    return process.env.AUTH_SECRET || processLocalPreviewSignatureSecret;
+  }
+
+  function warehouseCodePreviewMappingSignaturePayload(input: Record<string, unknown> | SalesUnitWarehouseCodeMapping | undefined) {
+    const record = plainRecord(input);
+    if (!record) {
+      return null;
+    }
+    return {
+      productName: text(record.productName),
+      shippingCode: text(record.shippingCode),
+      warehouseName: text(record.warehouseName),
+      warehouseId: text(record.warehouseId),
+      salesUnitId: text(record.salesUnitId),
+      unmatchedSalesUnit: record.unmatchedSalesUnit === true
+    };
+  }
+
+  function warehouseCodePreviewSignaturePayload(input: Record<string, unknown>) {
+    const rowNo = optionalNumberValue(input.rowNo);
+    return JSON.stringify({
+      rowId: text(input.rowId),
+      rowNo: rowNo !== undefined && Number.isInteger(rowNo) ? rowNo : 0,
+      action: text(input.action),
+      productName: text(input.productName),
+      shippingCode: text(input.shippingCode),
+      warehouseName: text(input.warehouseName),
+      warehouseId: text(input.warehouseId),
+      existing: warehouseCodePreviewMappingSignaturePayload(input.existing as Record<string, unknown> | undefined),
+      next: warehouseCodePreviewMappingSignaturePayload(input.next as Record<string, unknown> | undefined)
+    });
+  }
+
+  function signWarehouseCodePreviewRow(input: Record<string, unknown>) {
+    return createHmac('sha256', previewSignatureSecret()).update(warehouseCodePreviewSignaturePayload(input)).digest('base64url');
+  }
+
+  function verifyWarehouseCodePreviewSignature(input: Record<string, unknown> | undefined) {
+    const signature = text(input?.previewSignature);
+    if (!input || !signature) {
+      return false;
+    }
+    try {
+      const expected = Buffer.from(signWarehouseCodePreviewRow(input), 'base64url');
+      const actual = Buffer.from(signature, 'base64url');
+      return expected.length === actual.length && timingSafeEqual(expected, actual);
+    } catch {
+      return false;
+    }
+  }
+
   function warehouseCodePreviewMappingMatches(left: Record<string, unknown> | undefined, right: SalesUnitWarehouseCodeMapping | undefined) {
     if (!left || !right) {
       return false;
     }
+    const leftWarehouseId = text(left.warehouseId);
+    const rightWarehouseId = text(right.warehouseId);
+    const warehouseMatches =
+      leftWarehouseId || rightWarehouseId ? leftWarehouseId === rightWarehouseId : text(left.warehouseName) === text(right.warehouseName);
     return (
       text(left.productName) === text(right.productName) &&
       text(left.shippingCode) === text(right.shippingCode) &&
-      text(left.warehouseName) === text(right.warehouseName) &&
-      text(left.warehouseId) === text(right.warehouseId) &&
+      warehouseMatches &&
       text(left.salesUnitId) === text(right.salesUnitId)
     );
   }
@@ -1449,7 +1671,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       throw new Error('INVALID_INVENTORY_QUANTITY');
     }
     const cutoffDate = normalizeDateInput(record.cutoffDate ?? fallbackCutoffDate);
-    const warehouse = warehouseByIdOrName(record);
+    const warehouse = warehouseByIdOrNameForImport(record);
     if (!warehouse) {
       throw new Error('INVALID_INVENTORY_WAREHOUSE');
     }
@@ -1492,7 +1714,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     };
   }
 
-  function enrichedInventorySnapshot(row: Record<string, unknown>) {
+  function enrichedInventorySnapshot<T extends Record<string, unknown>>(row: T): T & { currentCost: number | null; remainingValue: number | null } {
     const productId = text(row.productId);
     const pieceQuantity = optionalNumberValue(row.pieceQuantity) ?? 0;
     const currentCost = productId ? currentProductCost(productId) : undefined;
@@ -1501,6 +1723,101 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       currentCost: currentCost ?? null,
       remainingValue: currentCost === undefined ? null : round2(pieceQuantity * currentCost)
     };
+  }
+
+  function currentWarehouseName(warehouseId: string, fallback = '') {
+    const row = storedWarehouseById(warehouseId);
+    return row ? row.name : fallback;
+  }
+
+  function enrichedInventorySnapshotWithCurrentWarehouse(row: Record<string, unknown>): Record<string, unknown> {
+    const warehouseId = text(row.warehouseId);
+    return enrichedInventorySnapshot({
+      ...row,
+      warehouseName: warehouseId ? currentWarehouseName(warehouseId, text(row.warehouseName)) : text(row.warehouseName)
+    });
+  }
+
+  function listLatestWarehouseProductRows(warehouseId: string) {
+    const warehouse = storedWarehouseById(warehouseId);
+    if (!warehouse) {
+      return undefined;
+    }
+    const latest = db.database
+      .prepare('SELECT MAX(cutoff_date) AS cutoff_date FROM inventory_snapshots WHERE warehouse_id = ?')
+      .get(warehouseId) as { cutoff_date: string | null } | undefined;
+    const rowsByKey = new Map<string, Record<string, unknown>>();
+
+    if (latest?.cutoff_date) {
+      const snapshotRows = listJson<Record<string, unknown>>(
+        db.database
+          .prepare('SELECT data_json FROM inventory_snapshots WHERE warehouse_id = ? AND cutoff_date = ? ORDER BY product_code, product_name')
+          .all(warehouseId, latest.cutoff_date) as JsonRow[]
+      );
+      for (const row of snapshotRows) {
+        const enriched = enrichedInventorySnapshotWithCurrentWarehouse({ ...row, shippingCodes: [] });
+        rowsByKey.set(warehouseProductIdentityFromSnapshot(enriched).key, enriched);
+      }
+    }
+
+    const codeRows = db.database
+      .prepare(
+        `SELECT id, shipping_code, product_name, warehouse_id, sales_unit_id, status, data_json
+         FROM sales_unit_warehouse_codes
+         WHERE warehouse_id = ? AND status <> 'archived'
+         ORDER BY product_name, shipping_code`
+      )
+      .all(warehouseId) as StoredWarehouseCodeRow[];
+    for (const codeRow of codeRows) {
+      const mapping = warehouseCodeMappingFromRow(codeRow);
+      const identity = warehouseProductIdentityFromWarehouseCode({ sales_unit_id: mapping.salesUnitId ?? null, product_name: mapping.productName });
+      const existing = rowsByKey.get(identity.key);
+      if (existing) {
+        const shippingCodes = Array.isArray(existing.shippingCodes) ? existing.shippingCodes : [];
+        existing.shippingCodes = Array.from(new Set([...shippingCodes.map(String), mapping.shippingCode])).sort();
+        continue;
+      }
+      rowsByKey.set(identity.key, {
+        warehouseId,
+        warehouseName: warehouse.name,
+        productId: identity.product?.productId ?? '',
+        productCode: identity.product?.productCode ?? '',
+        productName: identity.product?.productName ?? mapping.productName,
+        pieceQuantity: null,
+        boxQuantity: null,
+        expiryDate: '',
+        productionDate: '',
+        status: codeRow.status,
+        shippingCodes: [mapping.shippingCode],
+        source: 'warehouse_code'
+      });
+    }
+
+    return Array.from(rowsByKey.values()).sort((left, right) =>
+      String(left.productCode || left.productName).localeCompare(String(right.productCode || right.productName), 'zh-CN')
+    );
+  }
+
+  function listProductInventoryByWarehouse(productId: string) {
+    const rows = listJson<Record<string, unknown>>(
+      db.database
+        .prepare(
+          `SELECT snapshots.data_json
+           FROM inventory_snapshots snapshots
+           JOIN (
+             SELECT warehouse_id, MAX(cutoff_date) AS cutoff_date
+             FROM inventory_snapshots
+             WHERE product_id = ?
+             GROUP BY warehouse_id
+           ) latest
+             ON latest.warehouse_id = snapshots.warehouse_id
+            AND latest.cutoff_date = snapshots.cutoff_date
+           WHERE snapshots.product_id = ?
+           ORDER BY snapshots.warehouse_id`
+        )
+        .all(productId, productId) as JsonRow[]
+    );
+    return rows.map(enrichedInventorySnapshotWithCurrentWarehouse);
   }
 
   function listInventorySnapshotRows(filters: { cutoffDate?: string; warehouseId?: string } = {}) {
@@ -1526,7 +1843,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           : listJson<Record<string, unknown>>(
               db.database.prepare('SELECT data_json FROM inventory_snapshots ORDER BY cutoff_date DESC, warehouse_id, product_code').all() as JsonRow[]
             );
-    return rows.map(enrichedInventorySnapshot);
+    return rows.map(enrichedInventorySnapshotWithCurrentWarehouse);
   }
 
   function listProductRelations(productId: string) {
@@ -1917,7 +2234,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           costVersions: this.listCostVersions(productId),
           priceVersions: this.listPriceVersions(productId),
           relatedSalesUnits: this.listSalesUnits(productId),
-          productRelations: this.listProductRelations(productId)
+          productRelations: this.listProductRelations(productId),
+          inventoryByWarehouse: listProductInventoryByWarehouse(productId)
         };
       },
       listSalesUnits(productId?: string): Array<Record<string, unknown>> {
@@ -2656,7 +2974,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         const selectedRecords = (Array.isArray(input.rows) ? input.rows : [])
           .map((row) => plainRecord(row))
           .filter((record) => selectedImportRow(record));
-        const preview = previewSalesUnitWarehouseCodeImport(input, { selectedOnly: true });
+        const preview = previewSalesUnitWarehouseCodeImport(input, { selectedOnly: true, preferWarehouseId: true });
         if (preview.counts.error > 0) {
           throw new Error('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
         }
@@ -2729,10 +3047,128 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       }
     },
     inventory: {
-      listWarehouses() {
-        return listJson<Record<string, unknown>>(
-          db.database.prepare('SELECT data_json FROM warehouses ORDER BY id').all() as JsonRow[]
-        );
+      listWarehouses(filters: { includeArchived?: boolean } = {}) {
+        const rows = db.database
+          .prepare(
+            filters.includeArchived
+              ? 'SELECT id, name, status, data_json FROM warehouses ORDER BY id'
+              : "SELECT id, name, status, data_json FROM warehouses WHERE status <> 'archived' ORDER BY id"
+          )
+          .all() as StoredWarehouseRow[];
+        return rows.map((row) => ({
+          ...warehouseRecordFromStored(row),
+          productCount: warehouseProductCount(row.id)
+        }));
+      },
+      createWarehouse(input: Record<string, unknown>, operator: string) {
+        const name = normalizeWarehouseName(input.name);
+        if (warehouseNameExists(name)) {
+          throw new Error('WAREHOUSE_NAME_DUPLICATE');
+        }
+        const id = normalizeWarehouseCode(input.code ?? input.id);
+        const status = normalizeWarehouseStatus(input.status);
+        const warehouse = {
+          id,
+          code: id,
+          name,
+          status,
+          region: text(input.region),
+          type: text(input.type, '履约仓')
+        };
+        db.database.exec('BEGIN');
+        try {
+          db.database
+            .prepare(
+              `INSERT INTO warehouses (id, name, status, data_json, updated_at)
+               VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)`
+            )
+            .run(id, name, status, json(warehouse));
+          audit(db, operator, '创建仓库', `仓库 ${id}`, { warehouseId: id, name, status });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          if (error instanceof Error && (error.message.includes('UNIQUE constraint failed: warehouses.name') || error.message.includes('idx_warehouses_name_unique'))) {
+            throw new Error('WAREHOUSE_NAME_DUPLICATE');
+          }
+          if (error instanceof Error && error.message.includes('UNIQUE constraint failed: warehouses.id')) {
+            throw new Error('WAREHOUSE_CODE_DUPLICATE');
+          }
+          throw error;
+        }
+        return warehouseRecordFromStored(storedWarehouseById(id) as StoredWarehouseRow);
+      },
+      updateWarehouse(warehouseId: string, input: Record<string, unknown>, operator: string) {
+        const existing = storedWarehouseById(warehouseId);
+        if (!existing) {
+          return undefined;
+        }
+        if (existing.status === 'archived') {
+          throw new Error('WAREHOUSE_ARCHIVED');
+        }
+        const current = warehouseRecordFromStored(existing);
+        const hasName = Object.prototype.hasOwnProperty.call(input, 'name');
+        const hasStatus = Object.prototype.hasOwnProperty.call(input, 'status');
+        const name = hasName ? normalizeWarehouseName(input.name) : existing.name;
+        const status = hasStatus ? normalizeWarehouseStatus(input.status, existing.status) : existing.status;
+        if (name !== existing.name && warehouseNameExists(name, warehouseId)) {
+          throw new Error('WAREHOUSE_NAME_DUPLICATE');
+        }
+        const nextWarehouse = {
+          ...current,
+          name,
+          status
+        };
+        db.database.exec('BEGIN');
+        try {
+          db.database
+            .prepare(
+              `UPDATE warehouses
+               SET name = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+               WHERE id = ?`
+            )
+            .run(name, status, json(nextWarehouse), warehouseId);
+          audit(db, operator, '更新仓库', `仓库 ${warehouseId}`, { warehouseId, name, status });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          if (error instanceof Error && (error.message.includes('UNIQUE constraint failed: warehouses.name') || error.message.includes('idx_warehouses_name_unique'))) {
+            throw new Error('WAREHOUSE_NAME_DUPLICATE');
+          }
+          throw error;
+        }
+        return warehouseRecordFromStored(storedWarehouseById(warehouseId) as StoredWarehouseRow);
+      },
+      archiveWarehouse(warehouseId: string, operator: string) {
+        const existing = storedWarehouseById(warehouseId);
+        if (!existing) {
+          return undefined;
+        }
+        const current = warehouseRecordFromStored(existing);
+        const archived = {
+          ...current,
+          status: 'archived',
+          archivedAt: new Date().toISOString(),
+          archivedBy: operator
+        };
+        db.database.exec('BEGIN');
+        try {
+          db.database
+            .prepare(
+              `UPDATE warehouses
+               SET status = 'archived', data_json = ?, updated_at = CURRENT_TIMESTAMP
+               WHERE id = ?`
+            )
+            .run(json(archived), warehouseId);
+          audit(db, operator, '归档仓库', `仓库 ${warehouseId}`, { warehouseId, status: 'archived' });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+        return warehouseRecordFromStored(storedWarehouseById(warehouseId) as StoredWarehouseRow);
+      },
+      listWarehouseProducts(warehouseId: string) {
+        return listLatestWarehouseProductRows(warehouseId);
       },
       listSnapshots(filters: { cutoffDate?: string; warehouseId?: string } = {}) {
         return listInventorySnapshotRows(filters);

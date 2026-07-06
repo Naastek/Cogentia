@@ -44,6 +44,7 @@ export interface ProductDetailRecord {
   priceVersions: VersionRecord[];
   relatedSalesUnits: Array<Record<string, unknown>>;
   productRelations: ProductRelationRecord[];
+  inventoryByWarehouse: Array<Record<string, unknown>>;
 }
 
 export interface RoleRecord {

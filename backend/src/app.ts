@@ -192,14 +192,16 @@ function sanitizeSnapshotVersions<T extends SnapshotVersion>(rows: T[], allowed:
   return rows.map((row) => ({ ...row, snapshot: {} }));
 }
 
-function sanitizeProductDetail<T extends { costVersions?: SnapshotVersion[]; priceVersions?: SnapshotVersion[] }>(product: T, allowed: boolean) {
-  if (allowed) {
-    return product;
-  }
+function sanitizeProductDetail<T extends { costVersions?: SnapshotVersion[]; priceVersions?: SnapshotVersion[]; inventoryByWarehouse?: Array<Record<string, unknown>> }>(
+  product: T,
+  canViewProductFields: boolean,
+  canViewInventory: boolean
+) {
   return {
     ...product,
-    costVersions: sanitizeSnapshotVersions(product.costVersions ?? [], false),
-    priceVersions: sanitizeSnapshotVersions(product.priceVersions ?? [], false)
+    costVersions: canViewProductFields ? (product.costVersions ?? []) : sanitizeSnapshotVersions(product.costVersions ?? [], false),
+    priceVersions: canViewProductFields ? (product.priceVersions ?? []) : sanitizeSnapshotVersions(product.priceVersions ?? [], false),
+    inventoryByWarehouse: canViewInventory ? sanitizeInventoryRows(product.inventoryByWarehouse ?? [], canViewProductFields) : []
   };
 }
 
@@ -1245,7 +1247,7 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 404, 'NOT_FOUND', 'Product not found');
       return;
     }
-    sendData(response, sanitizeProductDetail(product, hasApiPermission(response, 'product.field.view')));
+    sendData(response, sanitizeProductDetail(product, hasApiPermission(response, 'product.field.view'), hasApiPermission(response, 'inventory.view')));
   });
 
   app.patch('/api/products/:productId', requirePermission('product.edit'), (request, response) => {
@@ -1410,9 +1412,44 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, row);
   });
 
-  app.get('/api/inventory/warehouses', requirePermission('inventory.view'), (_request, response) => {
-    const rows = repositories.inventory.listWarehouses();
+  app.get('/api/inventory/warehouses', requirePermission('inventory.view'), (request, response) => {
+    const includeArchived = request.query.includeArchived === 'true';
+    const rows = repositories.inventory.listWarehouses({ includeArchived });
     sendData(response, rows, { total: rows.length });
+  });
+
+  app.post('/api/inventory/warehouses', requirePermission('inventory.manage'), (request, response) => {
+    const warehouse = repositories.inventory.createWarehouse(request.body as Record<string, unknown>, operatorName(response));
+    response.status(201);
+    sendData(response, warehouse);
+  });
+
+  app.patch('/api/inventory/warehouses/:warehouseId', requirePermission('inventory.manage'), (request, response) => {
+    const warehouse = repositories.inventory.updateWarehouse(request.params.warehouseId, request.body as Record<string, unknown>, operatorName(response));
+    if (!warehouse) {
+      sendError(response, 404, 'WAREHOUSE_NOT_FOUND', '仓库不存在。');
+      return;
+    }
+    sendData(response, warehouse);
+  });
+
+  app.delete('/api/inventory/warehouses/:warehouseId', requirePermission('inventory.manage'), (request, response) => {
+    const warehouse = repositories.inventory.archiveWarehouse(request.params.warehouseId, operatorName(response));
+    if (!warehouse) {
+      sendError(response, 404, 'WAREHOUSE_NOT_FOUND', '仓库不存在。');
+      return;
+    }
+    sendData(response, warehouse);
+  });
+
+  app.get('/api/inventory/warehouses/:warehouseId/products', requirePermission('inventory.view'), (request, response) => {
+    const rows = repositories.inventory.listWarehouseProducts(request.params.warehouseId);
+    if (!rows) {
+      sendError(response, 404, 'WAREHOUSE_NOT_FOUND', '仓库不存在。');
+      return;
+    }
+    const sanitizedRows = sanitizeInventoryRows(rows, hasApiPermission(response, 'product.field.view'));
+    sendData(response, sanitizedRows, { total: sanitizedRows.length });
   });
 
   app.get('/api/inventory/snapshots', requirePermission('inventory.view'), (request, response) => {

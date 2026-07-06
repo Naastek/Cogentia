@@ -73,6 +73,21 @@ export interface ProductKpi {
 
 export type ProductTableRow = Record<string, unknown>;
 
+export interface ProductInventoryByWarehouseRecord extends Record<string, unknown> {
+  warehouseId: string;
+  warehouseName: string;
+  cutoffDate?: string;
+  productId: string;
+  productCode: string;
+  productName: string;
+  pieceQuantity?: number | null;
+  boxQuantity?: number | null;
+  expiryDate?: string | null;
+  status?: string;
+  currentCost?: number;
+  remainingValue?: number;
+}
+
 export interface ProductSalesTrendPoint {
   month: string;
   quantity: number;
@@ -93,7 +108,7 @@ export interface ProductDetail {
   priceVersions: VersionNode[];
   relatedSalesUnits: ProductTableRow[];
   productRelations: ProductRelationRecord[];
-  inventoryByWarehouse: ProductTableRow[];
+  inventoryByWarehouse: ProductInventoryByWarehouseRecord[];
   salesTrend: ProductSalesTrendPoint[];
   profitSteps: WaterfallStep[];
   auditLog: AuditEntry[];
@@ -342,6 +357,7 @@ export interface SalesUnitWarehouseCodePreviewRow extends SalesUnitWarehouseCode
   unmatchedSalesUnit?: boolean;
   existing?: SalesUnitWarehouseCodeRecord;
   next?: SalesUnitWarehouseCodeRecord;
+  previewSignature?: string;
 }
 
 export interface SalesUnitWarehouseCodePreviewCounts {

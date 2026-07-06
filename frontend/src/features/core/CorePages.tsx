@@ -13,6 +13,7 @@ import {
   KpiCard,
   InfoTooltip,
   LoadingSkeleton,
+  Modal,
   NoPermissionState,
   OperationButton,
   PageHeader,
@@ -49,7 +50,19 @@ import {
   type AccountRoleDto
 } from '../../api/services/users';
 import { listPlatformShops, updatePlatformShop, type PlatformShopRecord } from '../../api/services/platformShops';
-import { confirmInventorySnapshot, listInventorySnapshots, listWarehouses, previewInventorySnapshot } from '../../api/services/inventory';
+import {
+  archiveWarehouse,
+  confirmInventorySnapshot,
+  createWarehouse,
+  listInventorySnapshots,
+  listWarehouseProducts,
+  listWarehouses,
+  previewInventorySnapshot,
+  updateWarehouse,
+  type WarehouseInput,
+  type WarehouseProductRecord,
+  type WarehouseRecord
+} from '../../api/services/inventory';
 import {
   createSalesUnit,
   confirmSalesUnitWarehouseCodes,
@@ -589,6 +602,107 @@ function sortedRows<T extends Record<string, unknown>>(rows: T[], sort: SortStat
     }
     return 0;
   });
+}
+
+type WarehouseFormMode = 'create' | 'edit';
+type WarehouseProductTableRow = WarehouseProductRecord & {
+  productRowKey: string;
+  productDisplayName: string;
+  sourceLabel: string;
+  shippingCodesText: string;
+};
+
+const emptyWarehouseForm: WarehouseInput = {
+  name: '',
+  code: '',
+  status: '启用',
+  region: '',
+  type: ''
+};
+
+function warehouseStatusLabel(status: unknown) {
+  const value = String(status ?? '').trim();
+  if (value === 'archived' || value === '已归档' || value === '归档') {
+    return '已归档';
+  }
+  if (value === '停用') {
+    return '停用';
+  }
+  if (value === '启用') {
+    return '启用';
+  }
+  return '未知';
+}
+
+function warehouseStatusSemantic(status: unknown) {
+  const label = warehouseStatusLabel(status);
+  if (label === '已归档') {
+    return '已归档';
+  }
+  if (label === '停用') {
+    return '停用';
+  }
+  if (label === '未知') {
+    return '停用';
+  }
+  return '启用';
+}
+
+function warehouseRowStatus(row: WarehouseRecord) {
+  const label = warehouseStatusLabel(row.status);
+  if (label === '已归档') {
+    return 'archived' as const;
+  }
+  if (label === '停用') {
+    return 'disabled' as const;
+  }
+  if (label === '未知') {
+    return 'disabled' as const;
+  }
+  return 'active' as const;
+}
+
+function isWarehouseWritableStatus(status: string): status is '启用' | '停用' {
+  return status === '启用' || status === '停用';
+}
+
+function warehouseErrorMessage(error: unknown) {
+  const code = typeof (error as { code?: unknown })?.code === 'string' ? String((error as { code: string }).code) : '';
+  const messages: Record<string, string> = {
+    WAREHOUSE_NAME_REQUIRED: '仓库名称必填。',
+    WAREHOUSE_NAME_TOO_LONG: '仓库名称过长，请控制在后端允许的长度内。',
+    WAREHOUSE_CODE_INVALID: '仓库编码格式不正确，请使用字母、数字或连接符。',
+    WAREHOUSE_CODE_DUPLICATE: '仓库编码已存在，请换一个编码。',
+    WAREHOUSE_NAME_DUPLICATE: '仓库名称已存在，请使用不同名称。',
+    WAREHOUSE_STATUS_INVALID: '仓库状态只能选择启用或停用。',
+    WAREHOUSE_NOT_FOUND: '仓库不存在或已被归档。',
+    FORBIDDEN: '当前账号没有仓库管理权限。'
+  };
+  if (code && messages[code]) {
+    return messages[code];
+  }
+  return error instanceof Error ? error.message : '仓库操作失败，请稍后重试。';
+}
+
+function normalizedWarehouseInput(input: WarehouseInput) {
+  const output: WarehouseInput = { name: input.name.trim() };
+  const code = input.code?.trim();
+  const status = input.status?.trim();
+  const region = input.region?.trim();
+  const type = input.type?.trim();
+  if (code) {
+    output.code = code;
+  }
+  if (status && isWarehouseWritableStatus(status)) {
+    output.status = status;
+  }
+  if (region) {
+    output.region = region;
+  }
+  if (type) {
+    output.type = type;
+  }
+  return output;
 }
 
 let goodsComponentIdSequence = 0;
@@ -2398,15 +2512,27 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'productCode', direction: 'asc' });
   const [previewSort, setPreviewSort] = useState<SortState>({ field: 'productName', direction: 'asc' });
-  const [warehouses, setWarehouses] = useState<ProductTableRow[]>([]);
+  const [warehouseSort, setWarehouseSort] = useState<SortState>({ field: 'name', direction: 'asc' });
+  const [warehouseProductSort, setWarehouseProductSort] = useState<SortState>({ field: 'productDisplayName', direction: 'asc' });
+  const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
   const [productRows, setProductRows] = useState<ProductListRecord[]>([]);
   const [warehouseId, setWarehouseId] = useState('all');
+  const [showArchivedWarehouses, setShowArchivedWarehouses] = useState(false);
+  const [selectedManagedWarehouseId, setSelectedManagedWarehouseId] = useState<string | null>(null);
+  const [warehouseProducts, setWarehouseProducts] = useState<WarehouseProductTableRow[]>([]);
+  const [warehouseProductsLoading, setWarehouseProductsLoading] = useState(false);
+  const [warehouseFormMode, setWarehouseFormMode] = useState<WarehouseFormMode | null>(null);
+  const [warehouseForm, setWarehouseForm] = useState<WarehouseInput>(emptyWarehouseForm);
+  const [warehouseSaving, setWarehouseSaving] = useState(false);
+  const [warehouseArchiveTarget, setWarehouseArchiveTarget] = useState<WarehouseRecord | null>(null);
   const [cutoffDate, setCutoffDate] = useState(() => todayDateInputValue());
   const [snapshotRows, setSnapshotRows] = useState<ProductTableRow[]>([]);
   const [previewRows, setPreviewRows] = useState<ProductTableRow[]>([]);
   const [pasteText, setPasteText] = useState('');
   const [inventoryMessage, setInventoryMessage] = useState<string | null>(null);
+  const [warehouseMessage, setWarehouseMessage] = useState<string | null>(null);
   const selectedWarehouseName = warehouseId === 'all' ? '全部仓库' : String(warehouses.find((warehouse) => warehouse.id === warehouseId)?.name ?? warehouseId);
+  const selectedManagedWarehouse = selectedManagedWarehouseId ? warehouses.find((warehouse) => warehouse.id === selectedManagedWarehouseId) : null;
   const inventoryRows = sortedRows(
     snapshotRows.filter((row) => {
       const keyword = String(filters.keyword ?? '').trim();
@@ -2421,6 +2547,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     sort
   );
   const visiblePreviewRows = sortedRows(previewRows, previewSort);
+  const visibleWarehouseRows = sortedRows(warehouses, warehouseSort);
+  const visibleWarehouseProducts = sortedRows(warehouseProducts, warehouseProductSort);
   const totalPieces = snapshotRows.reduce((sum, row) => sum + Number(row.pieceQuantity ?? 0), 0);
   const totalBoxes = snapshotRows.reduce((sum, row) => sum + Number(row.boxQuantity ?? 0), 0);
   const valueRows = snapshotRows.filter((row) => typeof row.remainingValue === 'number');
@@ -2437,6 +2565,12 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     label: `${product.productCode} ${product.productName}`,
     value: product.productCode
   }));
+  const showWarehouseProductValueColumns = warehouseProducts.some((row) => 'currentCost' in row || 'remainingValue' in row);
+
+  const reloadWarehouses = useCallback(async () => {
+    const response = await listWarehouses({ includeArchived: showArchivedWarehouses });
+    setWarehouses(response.data);
+  }, [showArchivedWarehouses]);
 
   const reloadInventory = useCallback(async () => {
     const response = await listInventorySnapshots({ cutoffDate, warehouseId: warehouseId === 'all' ? undefined : warehouseId });
@@ -2444,10 +2578,9 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   }, [cutoffDate, warehouseId]);
 
   useEffect(() => {
-    void listWarehouses()
-      .then((response) => setWarehouses(response.data))
+    void reloadWarehouses()
       .catch(() => setInventoryMessage('仓库主数据加载失败，请检查权限。'));
-  }, []);
+  }, [reloadWarehouses]);
 
   useEffect(() => {
     if (!canManageInventory) {
@@ -2462,6 +2595,188 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   useEffect(() => {
     void reloadInventory().catch(() => setInventoryMessage('库存快照加载失败，请检查权限或日期格式。'));
   }, [reloadInventory]);
+
+  async function openWarehouseProducts(warehouse: WarehouseRecord) {
+    const id = String(warehouse.id);
+    setSelectedManagedWarehouseId(id);
+    setWarehouseProductsLoading(true);
+    setWarehouseMessage(`正在加载 ${warehouse.name} 的产品清单...`);
+    try {
+      const response = await listWarehouseProducts(id);
+      setWarehouseProducts(
+        response.data.map((row, index) => ({
+          ...row,
+          productRowKey: [
+            row.warehouseId,
+            row.productId || row.productCode || row.reportProductName || 'warehouse-code',
+            Array.isArray(row.shippingCodes) ? row.shippingCodes.join('|') : '',
+            index
+          ].join('::'),
+          productDisplayName: String(row.productName || row.reportProductName || '未匹配产品'),
+          sourceLabel: row.source === 'warehouse_code' ? '发货编码映射' : '库存快照',
+          shippingCodesText: Array.isArray(row.shippingCodes) && row.shippingCodes.length > 0 ? row.shippingCodes.join('、') : ''
+        }))
+      );
+      setWarehouseMessage(`${warehouse.name} 产品清单已加载。`);
+    } catch (error) {
+      setWarehouseProducts([]);
+      setWarehouseMessage(error instanceof Error ? `仓库产品清单加载失败：${error.message}` : '仓库产品清单加载失败，请检查权限。');
+    } finally {
+      setWarehouseProductsLoading(false);
+    }
+  }
+
+  function openCreateWarehouse() {
+    setWarehouseForm(emptyWarehouseForm);
+    setWarehouseFormMode('create');
+    setWarehouseMessage(null);
+  }
+
+  function openEditWarehouse(warehouse: WarehouseRecord) {
+    const statusLabel = warehouseStatusLabel(warehouse.status);
+    setWarehouseForm({
+      name: warehouse.name,
+      code: warehouse.code ?? '',
+      status: statusLabel === '启用' ? '启用' : '停用',
+      region: warehouse.region ?? '',
+      type: warehouse.type ?? ''
+    });
+    setWarehouseFormMode('edit');
+    setSelectedManagedWarehouseId(String(warehouse.id));
+    setWarehouseMessage(null);
+  }
+
+  function updateWarehouseForm(field: keyof WarehouseInput, value: string) {
+    setWarehouseForm((current) => ({ ...current, [field]: value }));
+    setWarehouseMessage(null);
+  }
+
+  async function saveWarehouseForm() {
+    if (!canManageInventory) {
+      setWarehouseMessage('当前账号没有仓库管理权限。');
+      return;
+    }
+    const payload = normalizedWarehouseInput(warehouseForm);
+    if (!payload.name) {
+      setWarehouseMessage('仓库名称必填。');
+      return;
+    }
+    setWarehouseSaving(true);
+    try {
+      const response =
+        warehouseFormMode === 'edit' && selectedManagedWarehouseId
+          ? await updateWarehouse(selectedManagedWarehouseId, { name: payload.name, status: payload.status })
+          : await createWarehouse(payload);
+      await reloadWarehouses();
+      setWarehouseFormMode(null);
+      setWarehouseMessage(`${response.data.name} 已保存。`);
+    } catch (error) {
+      setWarehouseMessage(warehouseErrorMessage(error));
+    } finally {
+      setWarehouseSaving(false);
+    }
+  }
+
+  async function confirmArchiveWarehouse() {
+    if (!warehouseArchiveTarget) {
+      return;
+    }
+    setWarehouseSaving(true);
+    try {
+      const response = await archiveWarehouse(warehouseArchiveTarget.id);
+      const warehousesResponse = await listWarehouses({ includeArchived: true });
+      setShowArchivedWarehouses(true);
+      setWarehouses(warehousesResponse.data);
+      setWarehouseArchiveTarget(null);
+      setWarehouseMessage(`${response.data.name} 已归档，不会被物理删除。`);
+    } catch (error) {
+      setWarehouseMessage(warehouseErrorMessage(error));
+    } finally {
+      setWarehouseSaving(false);
+    }
+  }
+
+  const warehouseColumns: Column<WarehouseRecord>[] = [
+    { key: 'name', sortable: true, title: '仓库名称', width: 180 },
+    { key: 'code', sortable: true, title: '编码', width: 140 },
+    { key: 'region', sortable: true, title: '区域', width: 120 },
+    { key: 'type', sortable: true, title: '类型', width: 120 },
+    {
+      key: 'status',
+      sortable: true,
+      title: '状态',
+      width: 112,
+      render: (row) => <StatusBadge label={warehouseStatusLabel(row.status)} status={warehouseStatusSemantic(row.status)} size="sm" />
+    },
+    { key: 'productCount', sortable: true, title: '产品数', type: 'quantity', width: 112 },
+    {
+      key: 'actions',
+      title: '操作',
+      width: 220,
+      render: (row) => {
+        const archived = warehouseStatusLabel(row.status) === '已归档';
+        return (
+          <div className="core-page__row-actions">
+            <button
+              className="ds-button"
+              onClick={(event) => {
+                event.stopPropagation();
+                void openWarehouseProducts(row);
+              }}
+              type="button"
+            >
+              查看产品
+            </button>
+            {canManageInventory && !archived ? (
+              <>
+                <button
+                  className="ds-button ds-button--secondary"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openEditWarehouse(row);
+                  }}
+                  type="button"
+                >
+                  编辑
+                </button>
+                <button
+                  className="ds-button ds-button--danger"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setWarehouseArchiveTarget(row);
+                  }}
+                  type="button"
+                >
+                  归档
+                </button>
+              </>
+            ) : null}
+          </div>
+        );
+      }
+    }
+  ];
+
+  const warehouseProductColumns: Column<WarehouseProductTableRow>[] = [
+    { key: 'productCode', sortable: true, title: '产品编码', width: 140 },
+    { key: 'productDisplayName', sortable: true, title: '产品', width: 180 },
+    { key: 'reportProductName', sortable: true, title: '报表品名', width: 180 },
+    { key: 'sourceLabel', sortable: true, title: '来源', width: 128 },
+    { key: 'shippingCodesText', sortable: true, title: '发货编码', width: 180 },
+    { key: 'pieceQuantity', sortable: true, title: '散件数', type: 'quantity', width: 112 },
+    { key: 'boxQuantity', sortable: true, title: '箱数', type: 'quantity', width: 112 },
+    { key: 'unitsPerBox', sortable: true, title: '箱规', type: 'quantity', width: 112 },
+    { key: 'expiryDate', sortable: true, title: '有效期', width: 120 },
+    { key: 'productionDate', sortable: true, title: '生产日期', width: 120 },
+    ...(showWarehouseProductValueColumns
+      ? ([
+          { key: 'currentCost', sortable: true, title: '当前成本', type: 'money', width: 120 },
+          { key: 'remainingValue', sortable: true, title: '剩余货值', type: 'money', width: 120 }
+        ] as Column<WarehouseProductTableRow>[])
+      : []),
+    { key: 'remark', title: '备注', width: 180 },
+    { key: 'status', sortable: true, title: '状态', type: 'status', width: 112 }
+  ];
 
   function parsedPasteRows() {
     return pasteText
@@ -2629,6 +2944,88 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       <Section
         action={
           <div className="core-page__inline">
+            <label className="core-page__checkbox">
+              <input checked={showArchivedWarehouses} onChange={(event) => setShowArchivedWarehouses(event.target.checked)} type="checkbox" />
+              <span>显示已归档</span>
+            </label>
+            {canManageInventory ? (
+              <button className="ds-button ds-button--primary" onClick={openCreateWarehouse} type="button">
+                新增仓库
+              </button>
+            ) : null}
+            {warehouseMessage ? <span className="ds-value ds-value--muted">{warehouseMessage}</span> : null}
+          </div>
+        }
+        title="仓库管理"
+      >
+        <DataTable
+          columns={warehouseColumns}
+          density="compact"
+          emptyState={{ title: '暂无仓库', description: '当前权限或筛选下没有可查看的仓库主数据。' }}
+          filters={[
+            {
+              key: 'status',
+              label: '状态',
+              match: (row, value) => !value || warehouseStatusLabel(row.status) === String(value),
+              options: [
+                { label: '启用', value: '启用' },
+                { label: '停用', value: '停用' },
+                { label: '已归档', value: '已归档' }
+              ],
+              type: 'select'
+            }
+          ]}
+          onRowClick={openWarehouseProducts}
+          onSortChange={setWarehouseSort}
+          quickSearch
+          rowKey="id"
+          rowStatus={warehouseRowStatus}
+          rows={visibleWarehouseRows}
+          sort={warehouseSort}
+          toolbar={{ columnToggle: true, densityToggle: true }}
+        />
+      </Section>
+      <Section
+        action={selectedManagedWarehouse ? <StatusBadge label={warehouseStatusLabel(selectedManagedWarehouse.status)} status={warehouseStatusSemantic(selectedManagedWarehouse.status)} size="sm" /> : null}
+        title={selectedManagedWarehouse ? `${selectedManagedWarehouse.name} 产品清单` : '仓库产品清单'}
+      >
+        <DataTable
+          columns={warehouseProductColumns}
+          density="compact"
+          emptyState={{
+            title: selectedManagedWarehouse ? '该仓库暂无产品记录' : '请选择仓库',
+            description: selectedManagedWarehouse ? '该仓库当前没有库存快照或发货编码映射记录。' : '在仓库管理列表点击“查看产品”后展示该仓库产品。'
+          }}
+          filters={[
+            {
+              key: 'sourceLabel',
+              label: '来源',
+              options: [
+                { label: '库存快照', value: '库存快照' },
+                { label: '发货编码映射', value: '发货编码映射' }
+              ],
+              type: 'select'
+            },
+            {
+              key: 'status',
+              label: '状态',
+              options: Array.from(new Set(warehouseProducts.map((row) => String(row.status ?? '')).filter(Boolean))).map((value) => ({ label: value, value })),
+              type: 'select'
+            }
+          ]}
+          loading={warehouseProductsLoading}
+          onSortChange={setWarehouseProductSort}
+          quickSearch
+          rowKey="productRowKey"
+          rowStatus={(row) => (row.source === 'warehouse_code' ? 'pending' : String(row.status ?? '') === '库存预警' ? 'warning' : 'active')}
+          rows={visibleWarehouseProducts}
+          sort={warehouseProductSort}
+          toolbar={{ columnToggle: true, densityToggle: true }}
+        />
+      </Section>
+      <Section
+        action={
+          <div className="core-page__inline">
             <label className="core-page__inline-control">
               <span className="ds-value ds-value--muted">截止日期</span>
               <input className="ds-input" value={cutoffDate} onChange={(event) => updateCutoffDate(event.target.value)} />
@@ -2767,6 +3164,91 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           toolbar={{ densityToggle: true }}
         />
       </Section>
+      <Modal
+        closeOnBackdrop={!warehouseSaving}
+        closeOnEscape={!warehouseSaving}
+        description={warehouseFormMode === 'edit' ? '只调整仓库名称和启停状态。' : '创建仓库主数据后可在库存导入和清单中使用。'}
+        onOpenChange={(open) => {
+          if (!open && !warehouseSaving) {
+            setWarehouseFormMode(null);
+          }
+        }}
+        open={warehouseFormMode !== null}
+        title={warehouseFormMode === 'edit' ? '编辑仓库' : '新增仓库'}
+      >
+        <div className="core-page__modal-shell">
+          <div className="core-page__modal-header">
+            <h2>{warehouseFormMode === 'edit' ? '编辑仓库' : '新增仓库'}</h2>
+            <span className="ds-value ds-value--muted">
+              {warehouseFormMode === 'edit' ? '名称和状态会直接影响库存筛选与仓库清单展示。' : '编码可留空；保存后由后端做唯一性校验。'}
+            </span>
+          </div>
+          <div className="core-page__modal-body">
+            <div className="core-page__write-grid">
+              <label className="core-page__write-field">
+                <span>仓库名称</span>
+                <input className="ds-input" onChange={(event) => updateWarehouseForm('name', event.target.value)} value={warehouseForm.name ?? ''} />
+              </label>
+              <label className="core-page__write-field">
+                <span>仓库编码</span>
+                <input
+                  className="ds-input"
+                  disabled={warehouseFormMode === 'edit'}
+                  onChange={(event) => updateWarehouseForm('code', event.target.value)}
+                  placeholder="可选"
+                  value={warehouseForm.code ?? ''}
+                />
+              </label>
+              <label className="core-page__write-field">
+                <span>区域</span>
+                <input
+                  className="ds-input"
+                  disabled={warehouseFormMode === 'edit'}
+                  onChange={(event) => updateWarehouseForm('region', event.target.value)}
+                  placeholder="可选"
+                  value={warehouseForm.region ?? ''}
+                />
+              </label>
+              <label className="core-page__write-field">
+                <span>类型</span>
+                <input
+                  className="ds-input"
+                  disabled={warehouseFormMode === 'edit'}
+                  onChange={(event) => updateWarehouseForm('type', event.target.value)}
+                  placeholder="可选"
+                  value={warehouseForm.type ?? ''}
+                />
+              </label>
+              <label className="core-page__write-field">
+                <span>状态</span>
+                <select className="ds-select" onChange={(event) => updateWarehouseForm('status', event.target.value)} value={warehouseForm.status ?? '启用'}>
+                  <option value="启用">启用</option>
+                  <option value="停用">停用</option>
+                </select>
+              </label>
+            </div>
+            {warehouseMessage ? <span className="ds-value ds-value--muted">{warehouseMessage}</span> : null}
+          </div>
+          <div className="core-page__modal-footer">
+            <button className="ds-button" disabled={warehouseSaving} onClick={() => setWarehouseFormMode(null)} type="button">
+              取消
+            </button>
+            <button className="ds-button ds-button--primary" disabled={warehouseSaving} onClick={() => void saveWarehouseForm()} type="button">
+              {warehouseSaving ? '保存中' : '保存仓库'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+      <ConfirmDialog
+        confirmText="确认归档"
+        description={`归档后 ${String(warehouseArchiveTarget?.name ?? '')} 会保留历史库存与引用，不会被彻底删除；需要查看时可打开“显示已归档”。`}
+        loading={warehouseSaving}
+        onCancel={() => setWarehouseArchiveTarget(null)}
+        onConfirm={() => void confirmArchiveWarehouse()}
+        open={Boolean(warehouseArchiveTarget)}
+        risk="danger"
+        title="归档仓库"
+      />
     </PageFrame>
   );
 }

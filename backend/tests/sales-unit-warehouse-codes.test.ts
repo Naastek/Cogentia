@@ -98,7 +98,7 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '仓编商品 A',
       shippingCode: 'SHIP-UNCHANGED',
       warehouseId: 'WH-AH-CZ',
-      warehouseName: '滁州润佳',
+      warehouseName: '安徽滁州润佳',
       salesUnitId: salesUnit.salesUnitId
     });
     insertWarehouseCode(app, {
@@ -106,7 +106,7 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '旧商品名',
       shippingCode: 'SHIP-UPDATE',
       warehouseId: 'WH-AH-CZ',
-      warehouseName: '滁州润佳',
+      warehouseName: '安徽滁州润佳',
       salesUnitId: null
     });
 
@@ -115,15 +115,15 @@ describe('sales-unit warehouse code import/export API', () => {
       .set('Authorization', `Bearer ${admin}`)
       .send({
         rows: [
-          { rowNo: 2, productName: '仓编商品 A', shippingCode: 'SHIP-CREATE', warehouseName: '滁州润佳' },
-          { rowNo: 3, productName: '仓编商品 A', shippingCode: 'SHIP-UPDATE', warehouseName: '湖南郴州' },
-          { rowNo: 4, productName: '仓编商品 A', shippingCode: 'SHIP-UNCHANGED', warehouseName: '滁州润佳' },
+          { rowNo: 2, productName: '仓编商品 A', shippingCode: 'SHIP-CREATE', warehouseName: '安徽滁州润佳' },
+          { rowNo: 3, productName: '仓编商品 A', shippingCode: 'SHIP-UPDATE', warehouseName: '湖南郴州景发' },
+          { rowNo: 4, productName: '仓编商品 A', shippingCode: 'SHIP-UNCHANGED', warehouseName: '安徽滁州润佳' },
           { rowNo: 5, productName: '仓编商品 A', shippingCode: 'SHIP-MISSING-WH', warehouseName: '不存在仓库' },
-          { rowNo: 6, productName: '', shippingCode: 'SHIP-EMPTY-NAME', warehouseName: '滁州润佳' },
-          { rowNo: 7, productName: '仓编商品 A', shippingCode: '   ', warehouseName: '滁州润佳' },
-          { rowNo: 8, productName: '仓编商品 A', shippingCode: 'SHIP-DUP', warehouseName: '滁州润佳' },
-          { rowNo: 9, productName: '仓编商品 A', shippingCode: 'SHIP-DUP', warehouseName: '滁州润佳' },
-          { rowNo: 10, productName: '仓编商品 A', warehouseName: '滁州润佳' }
+          { rowNo: 6, productName: '', shippingCode: 'SHIP-EMPTY-NAME', warehouseName: '安徽滁州润佳' },
+          { rowNo: 7, productName: '仓编商品 A', shippingCode: '   ', warehouseName: '安徽滁州润佳' },
+          { rowNo: 8, productName: '仓编商品 A', shippingCode: 'SHIP-DUP', warehouseName: '安徽滁州润佳' },
+          { rowNo: 9, productName: '仓编商品 A', shippingCode: 'SHIP-DUP', warehouseName: '安徽滁州润佳' },
+          { rowNo: 10, productName: '仓编商品 A', warehouseName: '安徽滁州润佳' }
         ]
       })
       .expect(200);
@@ -152,7 +152,7 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '仓编商品 B',
       shippingCode: 'SHIP-SKIP',
       warehouseId: 'WH-AH-CZ',
-      warehouseName: '滁州润佳',
+      warehouseName: '安徽滁州润佳',
       salesUnitId: salesUnit.salesUnitId
     });
     insertWarehouseCode(app, {
@@ -160,7 +160,7 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '待覆盖商品',
       shippingCode: 'SHIP-OVERWRITE',
       warehouseId: 'WH-AH-CZ',
-      warehouseName: '滁州润佳',
+      warehouseName: '安徽滁州润佳',
       salesUnitId: null
     });
 
@@ -169,10 +169,10 @@ describe('sales-unit warehouse code import/export API', () => {
       .set('Authorization', `Bearer ${admin}`)
       .send({
         rows: [
-          { rowNo: 2, action: 'create', productName: '仓编商品 B', shippingCode: 'SHIP-NEW', warehouseName: '湖南郴州' },
-          { rowNo: 3, action: 'update', productName: '仓编商品 B', shippingCode: 'SHIP-OVERWRITE', warehouseName: '湖南郴州' },
-          { rowNo: 4, action: 'unchanged', productName: '仓编商品 B', shippingCode: 'SHIP-SKIP', warehouseName: '滁州润佳' },
-          { rowNo: 5, action: 'create', productName: '未选中行', shippingCode: 'SHIP-IGNORED', warehouseName: '滁州润佳', selected: false }
+          { rowNo: 2, action: 'create', productName: '仓编商品 B', shippingCode: 'SHIP-NEW', warehouseName: '湖南郴州景发' },
+          { rowNo: 3, action: 'update', productName: '仓编商品 B', shippingCode: 'SHIP-OVERWRITE', warehouseName: '湖南郴州景发' },
+          { rowNo: 4, action: 'unchanged', productName: '仓编商品 B', shippingCode: 'SHIP-SKIP', warehouseName: '安徽滁州润佳' },
+          { rowNo: 5, action: 'create', productName: '未选中行', shippingCode: 'SHIP-IGNORED', warehouseName: '安徽滁州润佳', selected: false }
         ]
       })
       .expect(200);
@@ -183,9 +183,9 @@ describe('sales-unit warehouse code import/export API', () => {
     expect(exported.body.meta.total).toBe(3);
     expect(exported.body.data).toEqual(
       expect.arrayContaining([
-        { productName: '仓编商品 B', shippingCode: 'SHIP-NEW', warehouseName: '湖南郴州' },
-        { productName: '仓编商品 B', shippingCode: 'SHIP-OVERWRITE', warehouseName: '湖南郴州' },
-        { productName: '仓编商品 B', shippingCode: 'SHIP-SKIP', warehouseName: '滁州润佳' }
+        { productName: '仓编商品 B', shippingCode: 'SHIP-NEW', warehouseName: '湖南郴州景发' },
+        { productName: '仓编商品 B', shippingCode: 'SHIP-OVERWRITE', warehouseName: '湖南郴州景发' },
+        { productName: '仓编商品 B', shippingCode: 'SHIP-SKIP', warehouseName: '安徽滁州润佳' }
       ])
     );
     expect(exported.body.data).not.toEqual(expect.arrayContaining([expect.objectContaining({ shippingCode: 'SHIP-IGNORED' })]));
@@ -195,9 +195,9 @@ describe('sales-unit warehouse code import/export API', () => {
       warehouseCodeCount: 3,
       warehouseCodeSummary: expect.stringContaining('SHIP-NEW'),
       warehouseCodes: expect.arrayContaining([
-        expect.objectContaining({ shippingCode: 'SHIP-NEW', warehouseName: '湖南郴州' }),
-        expect.objectContaining({ shippingCode: 'SHIP-OVERWRITE', warehouseName: '湖南郴州' }),
-        expect.objectContaining({ shippingCode: 'SHIP-SKIP', warehouseName: '滁州润佳' })
+        expect.objectContaining({ shippingCode: 'SHIP-NEW', warehouseName: '湖南郴州景发' }),
+        expect.objectContaining({ shippingCode: 'SHIP-OVERWRITE', warehouseName: '湖南郴州景发' }),
+        expect.objectContaining({ shippingCode: 'SHIP-SKIP', warehouseName: '安徽滁州润佳' })
       ])
     });
   });
@@ -214,9 +214,9 @@ describe('sales-unit warehouse code import/export API', () => {
       .set('Authorization', `Bearer ${admin}`)
       .send({
         rows: [
-          { rowNo: 2, productName: '仓编商品不存在', shippingCode: 'SHIP-NO-MATCH', warehouseName: '滁州润佳' },
-          { rowNo: 3, productName: '仓编商品同名', shippingCode: 'SHIP-DUP-NAME', warehouseName: '湖南郴州' },
-          { rowNo: 4, productName: '仓编商品暂停', shippingCode: 'SHIP-PAUSED', warehouseName: '滁州润佳' }
+          { rowNo: 2, productName: '仓编商品不存在', shippingCode: 'SHIP-NO-MATCH', warehouseName: '安徽滁州润佳' },
+          { rowNo: 3, productName: '仓编商品同名', shippingCode: 'SHIP-DUP-NAME', warehouseName: '湖南郴州景发' },
+          { rowNo: 4, productName: '仓编商品暂停', shippingCode: 'SHIP-PAUSED', warehouseName: '安徽滁州润佳' }
         ]
       })
       .expect(200);
@@ -294,8 +294,8 @@ describe('sales-unit warehouse code import/export API', () => {
     await createSalesUnit(app, admin, 'TEXT-CODES', '仓编商品文本编码');
 
     const rows = [
-      { rowNo: 2, productName: '仓编商品文本编码', shippingCode: '001234567890', warehouseName: '滁州润佳' },
-      { rowNo: 3, productName: '仓编商品文本编码', shippingCode: '123456789012345678', warehouseName: '湖南郴州' }
+      { rowNo: 2, productName: '仓编商品文本编码', shippingCode: '001234567890', warehouseName: '安徽滁州润佳' },
+      { rowNo: 3, productName: '仓编商品文本编码', shippingCode: '123456789012345678', warehouseName: '湖南郴州景发' }
     ];
 
     const preview = await request(app)
@@ -325,7 +325,7 @@ describe('sales-unit warehouse code import/export API', () => {
     const preview = await request(app)
       .post('/api/sales-units/warehouse-codes/preview')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ rows: [{ rowNo: 2, productName: '仓编商品并发 A', shippingCode: 'SHIP-RACE', warehouseName: '滁州润佳' }] })
+      .send({ rows: [{ rowNo: 2, productName: '仓编商品并发 A', shippingCode: 'SHIP-RACE', warehouseName: '安徽滁州润佳' }] })
       .expect(200);
     expect(preview.body.data.rows[0]).toMatchObject({ action: 'create', shippingCode: 'SHIP-RACE' });
 
@@ -334,7 +334,7 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '仓编商品并发 B',
       shippingCode: 'SHIP-RACE',
       warehouseId: 'WH-HN-CZ',
-      warehouseName: '湖南郴州',
+      warehouseName: '湖南郴州景发',
       salesUnitId: concurrentSalesUnit.salesUnitId
     });
 
@@ -366,14 +366,14 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '仓编商品旧映射',
       shippingCode: 'SHIP-STALE-UPDATE',
       warehouseId: 'WH-AH-CZ',
-      warehouseName: '滁州润佳',
+      warehouseName: '安徽滁州润佳',
       salesUnitId: firstSalesUnit.salesUnitId
     });
 
     const preview = await request(app)
       .post('/api/sales-units/warehouse-codes/preview')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ rows: [{ rowNo: 2, productName: '仓编商品旧映射', shippingCode: 'SHIP-STALE-UPDATE', warehouseName: '湖南郴州' }] })
+      .send({ rows: [{ rowNo: 2, productName: '仓编商品旧映射', shippingCode: 'SHIP-STALE-UPDATE', warehouseName: '湖南郴州景发' }] })
       .expect(200);
     expect(preview.body.data.rows[0]).toMatchObject({
       action: 'update',
@@ -385,7 +385,7 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '仓编商品并发改动',
       shippingCode: 'SHIP-STALE-UPDATE',
       warehouseId: 'WH-AH-CZ',
-      warehouseName: '滁州润佳',
+      warehouseName: '安徽滁州润佳',
       salesUnitId: secondSalesUnit.salesUnitId,
       status: '有效'
     };
@@ -411,6 +411,92 @@ describe('sales-unit warehouse code import/export API', () => {
     });
   });
 
+  it('confirms selected warehouse-code previews by stable warehouse id after warehouse rename', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const firstSalesUnit = await createSalesUnit(app, admin, 'WH-RENAME-A', '仓编商品仓库旧名');
+    const secondSalesUnit = await createSalesUnit(app, admin, 'WH-RENAME-B', '仓编商品仓库新名');
+    insertWarehouseCode(app, {
+      id: 'SUWC-WAREHOUSE-RENAME',
+      productName: '仓编商品仓库旧名',
+      shippingCode: 'SHIP-WAREHOUSE-RENAME',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '安徽滁州润佳',
+      salesUnitId: firstSalesUnit.salesUnitId
+    });
+
+    const preview = await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: [{ rowNo: 2, productName: '仓编商品仓库新名', shippingCode: 'SHIP-WAREHOUSE-RENAME', warehouseName: '安徽滁州润佳' }] })
+      .expect(200);
+    expect(preview.body.data.rows[0]).toMatchObject({
+      action: 'update',
+      existing: { warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳', salesUnitId: firstSalesUnit.salesUnitId },
+      next: { warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳', salesUnitId: secondSalesUnit.salesUnitId }
+    });
+    expect(preview.body.data.rows[0].previewSignature).toEqual(expect.any(String));
+
+    await request(app).patch('/api/inventory/warehouses/WH-AH-CZ').set('Authorization', `Bearer ${admin}`).send({ name: '安徽滁州润佳改名' }).expect(200);
+
+    await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: preview.body.data.rows })
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.data).toMatchObject({ created: 0, updated: 1, skipped: 0 });
+      });
+
+    const stored = app.locals.stagingDatabase.database
+      .prepare('SELECT product_name, warehouse_id, sales_unit_id, data_json FROM sales_unit_warehouse_codes WHERE shipping_code = ?')
+      .get('SHIP-WAREHOUSE-RENAME') as { product_name: string; warehouse_id: string; sales_unit_id: string; data_json: string };
+    expect(stored).toMatchObject({
+      product_name: '仓编商品仓库新名',
+      warehouse_id: 'WH-AH-CZ',
+      sales_unit_id: secondSalesUnit.salesUnitId
+    });
+    expect(JSON.parse(stored.data_json)).toMatchObject({
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '安徽滁州润佳改名'
+    });
+  });
+
+  it('rejects forged preview-shaped confirm rows without a valid preview signature', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    await createSalesUnit(app, admin, 'FORGED-PREVIEW', '仓编商品伪造预览');
+
+    const failed = await request(app)
+      .post('/api/sales-units/warehouse-codes/confirm')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        rows: [
+          {
+            rowId: '2',
+            rowNo: 2,
+            action: 'create',
+            productName: '仓编商品伪造预览',
+            shippingCode: 'SHIP-FORGED-PREVIEW',
+            warehouseName: '安徽滁州润佳',
+            warehouseId: 'WH-AH-CZ',
+            next: {
+              productName: '仓编商品伪造预览',
+              shippingCode: 'SHIP-FORGED-PREVIEW',
+              warehouseName: '安徽滁州润佳',
+              warehouseId: 'WH-AH-CZ'
+            },
+            previewSignature: 'forged'
+          }
+        ]
+      })
+      .expect(400);
+
+    expect(failed.body.error.code).toBe('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
+    const stored = app.locals.stagingDatabase.database.prepare('SELECT id FROM sales_unit_warehouse_codes WHERE shipping_code = ?').get('SHIP-FORGED-PREVIEW');
+    expect(stored).toBeUndefined();
+  });
+
   it('surfaces exact-name warehouse codes and exports linked rows with the current sales-unit name', async () => {
     const app = appForTest();
     const admin = await adminToken(app);
@@ -420,7 +506,7 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '仓编商品可见性',
       shippingCode: 'SHIP-NAME-FALLBACK',
       warehouseId: 'WH-AH-CZ',
-      warehouseName: '滁州润佳',
+      warehouseName: '安徽滁州润佳',
       salesUnitId: null
     });
     insertWarehouseCode(app, {
@@ -428,7 +514,7 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '导入时旧名称',
       shippingCode: 'SHIP-LINKED-OLD-NAME',
       warehouseId: 'WH-HN-CZ',
-      warehouseName: '湖南郴州',
+      warehouseName: '湖南郴州景发',
       salesUnitId: salesUnit.salesUnitId
     });
 
@@ -436,8 +522,8 @@ describe('sales-unit warehouse code import/export API', () => {
     expect(listed.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === salesUnit.salesUnitId)).toMatchObject({
       warehouseCodeCount: 2,
       warehouseCodes: expect.arrayContaining([
-        expect.objectContaining({ shippingCode: 'SHIP-NAME-FALLBACK', warehouseName: '滁州润佳' }),
-        expect.objectContaining({ shippingCode: 'SHIP-LINKED-OLD-NAME', warehouseName: '湖南郴州' })
+        expect.objectContaining({ shippingCode: 'SHIP-NAME-FALLBACK', warehouseName: '安徽滁州润佳' }),
+        expect.objectContaining({ shippingCode: 'SHIP-LINKED-OLD-NAME', warehouseName: '湖南郴州景发' })
       ])
     });
 
@@ -450,8 +536,8 @@ describe('sales-unit warehouse code import/export API', () => {
     const exported = await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
     expect(exported.body.data).toEqual(
       expect.arrayContaining([
-        { productName: '仓编商品可见性-改名', shippingCode: 'SHIP-LINKED-OLD-NAME', warehouseName: '湖南郴州' },
-        { productName: '仓编商品可见性', shippingCode: 'SHIP-NAME-FALLBACK', warehouseName: '滁州润佳' }
+        { productName: '仓编商品可见性-改名', shippingCode: 'SHIP-LINKED-OLD-NAME', warehouseName: '湖南郴州景发' },
+        { productName: '仓编商品可见性', shippingCode: 'SHIP-NAME-FALLBACK', warehouseName: '安徽滁州润佳' }
       ])
     );
   });
@@ -465,7 +551,7 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '仓编商品删除保护',
       shippingCode: 'SHIP-DELETE-PROTECT',
       warehouseId: 'WH-AH-CZ',
-      warehouseName: '滁州润佳',
+      warehouseName: '安徽滁州润佳',
       salesUnitId: salesUnit.salesUnitId
     });
 
@@ -492,7 +578,7 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '历史重复 A',
       shippingCode: 'SHIP-LEGACY-DUP',
       warehouseId: 'WH-AH-CZ',
-      warehouseName: '滁州润佳',
+      warehouseName: '安徽滁州润佳',
       salesUnitId: null
     });
     insertWarehouseCode(app, {
@@ -500,14 +586,14 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '历史重复 B',
       shippingCode: 'SHIP-LEGACY-DUP',
       warehouseId: 'WH-HN-CZ',
-      warehouseName: '湖南郴州',
+      warehouseName: '湖南郴州景发',
       salesUnitId: null
     });
 
     const preview = await request(app)
       .post('/api/sales-units/warehouse-codes/preview')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ rows: [{ rowNo: 2, productName: '仓编商品重复保护', shippingCode: 'SHIP-LEGACY-DUP', warehouseName: '湖南郴州' }] })
+      .send({ rows: [{ rowNo: 2, productName: '仓编商品重复保护', shippingCode: 'SHIP-LEGACY-DUP', warehouseName: '湖南郴州景发' }] })
       .expect(200);
     expect(preview.body.data.counts).toEqual({ total: 1, create: 0, update: 0, unchanged: 0, error: 1 });
     expect(preview.body.data.rows[0]).toMatchObject({ action: 'error' });
@@ -516,7 +602,7 @@ describe('sales-unit warehouse code import/export API', () => {
     const failed = await request(app)
       .post('/api/sales-units/warehouse-codes/confirm')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ rows: [{ rowNo: 2, productName: '仓编商品重复保护', shippingCode: 'SHIP-LEGACY-DUP', warehouseName: '湖南郴州' }] })
+      .send({ rows: [{ rowNo: 2, productName: '仓编商品重复保护', shippingCode: 'SHIP-LEGACY-DUP', warehouseName: '湖南郴州景发' }] })
       .expect(400);
     expect(failed.body.error.code).toBe('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
     const stored = app.locals.stagingDatabase.database
@@ -537,7 +623,7 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '历史重复 A',
       shippingCode: 'SHIP-LEGACY-GUARD',
       warehouseId: 'WH-AH-CZ',
-      warehouseName: '滁州润佳',
+      warehouseName: '安徽滁州润佳',
       salesUnitId: null
     });
     insertWarehouseCode(app, {
@@ -545,7 +631,7 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '历史重复 B',
       shippingCode: 'SHIP-LEGACY-GUARD',
       warehouseId: 'WH-HN-CZ',
-      warehouseName: '湖南郴州',
+      warehouseName: '湖南郴州景发',
       salesUnitId: null
     });
 
@@ -561,7 +647,7 @@ describe('sales-unit warehouse code import/export API', () => {
         productName: '新增重复',
         shippingCode: 'SHIP-LEGACY-GUARD',
         warehouseId: 'WH-AH-CZ',
-        warehouseName: '滁州润佳',
+        warehouseName: '安徽滁州润佳',
         salesUnitId: null
       })
     ).toThrow();
@@ -573,7 +659,7 @@ describe('sales-unit warehouse code import/export API', () => {
         productName: '删除一条历史重复后新增重复',
         shippingCode: 'SHIP-LEGACY-GUARD',
         warehouseId: 'WH-HN-CZ',
-        warehouseName: '湖南郴州',
+        warehouseName: '湖南郴州景发',
         salesUnitId: null
       })
     ).toThrow();
@@ -583,7 +669,7 @@ describe('sales-unit warehouse code import/export API', () => {
       productName: '准备更新为重复编码',
       shippingCode: 'SHIP-LEGACY-GUARD-UNIQUE',
       warehouseId: 'WH-AH-CZ',
-      warehouseName: '滁州润佳',
+      warehouseName: '安徽滁州润佳',
       salesUnitId: null
     });
     expect(() =>
@@ -603,7 +689,7 @@ describe('sales-unit warehouse code import/export API', () => {
       .set('Authorization', `Bearer ${admin}`)
       .send({
         rows: [
-          { rowNo: 2, productName: '仓编商品 C', shippingCode: 'SHIP-ROLLBACK', warehouseName: '滁州润佳' },
+          { rowNo: 2, productName: '仓编商品 C', shippingCode: 'SHIP-ROLLBACK', warehouseName: '安徽滁州润佳' },
           { rowNo: 3, productName: '仓编商品 C', shippingCode: 'SHIP-BAD-WH', warehouseName: '客户端伪造仓库', warehouseId: 'WH-AH-CZ' }
         ]
       })

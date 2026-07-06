@@ -176,6 +176,46 @@
   gap: var(--space-4);
 }
 
+.core-page__modal-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  min-width: 0;
+  max-height: min(72vh, 640px);
+  background: var(--color-surface-overlay);
+}
+
+.core-page__modal-header,
+.core-page__modal-body {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.core-page__modal-header h2 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-xl);
+  line-height: var(--line-height-tight);
+}
+
+.core-page__modal-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-block: var(--space-1);
+}
+
+.core-page__modal-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  min-width: 0;
+  border-top: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-overlay);
+  padding-top: var(--space-4);
+}
+
 .core-page__template-card {
   display: grid;
   gap: var(--space-2);
