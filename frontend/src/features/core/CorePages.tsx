@@ -44,6 +44,7 @@ import {
   normalizeRoleCode,
   listAccountRoles,
   listAccountUsers,
+  listPermissions,
   updateAccountRole,
   updateAccountUser,
   type AccountUserDto,
@@ -535,9 +536,11 @@ function serializePermissions(permissions: string[]) {
   return Array.from(new Set(permissions)).sort().join(',');
 }
 
-function permissionRowsForRole(row?: CoreRow) {
+function permissionRowsForRole(row?: CoreRow, availablePermissions: string[] = []) {
   const rolePermissions = new Set(permissionsForRole(row));
-  const allPermissions = Array.from(new Set([...permissionMatrixRows.map((permissionRow) => String(permissionRow.permission)), ...rolePermissions])).sort();
+  const allPermissions = Array.from(
+    new Set([...availablePermissions, ...permissionMatrixRows.map((permissionRow) => String(permissionRow.permission)), ...rolePermissions])
+  ).sort();
   return allPermissions.map((permission) => ({
     id: `ROLE-PERM-${permission}`,
     permission,
@@ -547,15 +550,17 @@ function permissionRowsForRole(row?: CoreRow) {
 }
 
 function RolePermissionMatrixTable({
+  availablePermissions,
   roleName,
   role,
   onToggle
 }: {
+  availablePermissions?: string[];
   roleName: string;
   role?: CoreRow;
   onToggle: (permission: string, checked: boolean) => void;
 }) {
-  const rows = permissionRowsForRole(role);
+  const rows = permissionRowsForRole(role, availablePermissions);
   return (
     <DataTable<CoreRow>
       columns={[
@@ -3580,41 +3585,21 @@ export function MyAccountPage({
   );
 }
 
-export function UsersRolesPermissionsPage({ route }: { route: RouteDefinition }) {
-  const [matrixRows, setMatrixRows] = useState<CoreRow[]>(permissionMatrixRows);
-  const [matrixFilters, setMatrixFilters] = useState<Record<string, unknown>>({});
-  const [matrixSort, setMatrixSort] = useState<SortState>({ field: 'permission', direction: 'asc' });
-  return (
-    <PageFrame description="查看用户列表、角色列表和权限矩阵。" route={route}>
-      <Section title="用户列表">{table(userRows, [{ key: 'name', title: '姓名' }, { key: 'role', title: '角色' }, statusColumn])}</Section>
-      <Section title="角色列表">{table(roleRows, [{ key: 'role', title: '角色' }, { key: 'users', title: '用户数', type: 'quantity' }, { key: 'sensitiveProfit', title: '利润敏感字段', render: (row) => boolBadge(row.sensitiveProfit) }, statusColumn])}</Section>
-      <Section title="权限矩阵"><PermissionMatrixTable filters={matrixFilters} rows={matrixRows} sort={matrixSort} onFilterChange={setMatrixFilters} onRowsChange={setMatrixRows} onSortChange={setMatrixSort} /></Section>
-    </PageFrame>
-  );
-}
-
 export function UserListPage({ route }: { route: RouteDefinition }) {
   const [message, setMessage] = useState<string | null>(null);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [userSort, setUserSort] = useState<SortState>({ field: 'name', direction: 'asc' });
-  const [roleSort, setRoleSort] = useState<SortState>({ field: 'role', direction: 'asc' });
   const [usersState, setUsersState] = useState<CoreRow[]>([]);
   const [rolesState, setRolesState] = useState<CoreRow[]>([]);
-  const [selectedRoleId, setSelectedRoleId] = useState(String(roleRows[0]?.id ?? ''));
   const [createUserDrawerOpen, setCreateUserDrawerOpen] = useState(false);
-  const [createRoleDrawerOpen, setCreateRoleDrawerOpen] = useState(false);
   const [userDrawerMode, setUserDrawerMode] = useState<'view' | 'edit' | null>(null);
-  const [roleDrawerMode, setRoleDrawerMode] = useState<'view' | 'edit' | 'permissions' | null>(null);
   const [selectedUserId, setSelectedUserId] = useState(String(userRows[0]?.id ?? ''));
   const [initialPasswords, setInitialPasswords] = useState<Record<string, InitialPasswordCopyState>>({});
   const [userDeleteTarget, setUserDeleteTarget] = useState<CoreRow | null>(null);
-  const [roleDeleteTarget, setRoleDeleteTarget] = useState<CoreRow | null>(null);
   const [initialPasswordTarget, setInitialPasswordTarget] = useState<CoreRow | null>(null);
   const [initialPasswordDraft, setInitialPasswordDraft] = useState('');
   const [newUserForm, setNewUserForm] = useState({ name: '新成员', loginAccount: '', initialPassword: '', role: String(roleRows[0]?.role ?? '财务') });
   const [userForm, setUserForm] = useState({ name: '', loginAccount: '', role: String(roleRows[0]?.role ?? '财务'), status: '启用' });
-  const [newRoleForm, setNewRoleForm] = useState({ role: '运营主管', code: 'OPS', sensitiveProfit: 'false' });
-  const [roleForm, setRoleForm] = useState({ role: '', code: '', sensitiveProfit: 'false', status: '启用' });
   const filteredUsers = sortedRows(
     usersState.filter((row) => {
       const keyword = String(filters.keyword ?? '').trim();
@@ -3628,19 +3613,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
     }),
     userSort
   );
-  const selectedRole = rolesState.find((row) => String(row.id) === selectedRoleId) ?? rolesState[0];
   const selectedUser = usersState.find((row) => String(row.id) === selectedUserId) ?? usersState[0];
-  const selectedRoleName = String(selectedRole?.role ?? '');
-  const selectedRoleUsers = usersState.filter((row) => row.role === selectedRoleName && row.status === '启用');
-  const selectedRolePermissions = permissionsForRole(selectedRole);
-  const roleRowsWithUserCount: CoreRow[] = rolesState.map((row) => ({
-    ...row,
-    users: usersState.filter((user) => user.role === row.role && user.status === '启用').length
-  }));
-  const selectableRoleRows: CoreRow[] = sortedRows(
-    roleRowsWithUserCount.map((row) => ({ ...row, __selected: String(row.id) === selectedRoleId })),
-    roleSort
-  );
 
   function rememberInitialPassword(user: CoreRow, initialPassword: string) {
     const trimmedPassword = initialPassword.trim();
@@ -3709,7 +3682,6 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       });
       setRolesState(accountRolesToRows(rolesResponse.data));
       setSelectedUserId((current) => current || (usersResponse.data[0]?.id ?? ''));
-      setSelectedRoleId((current) => current || (rolesResponse.data[0]?.id ?? ''));
     });
   }, []);
 
@@ -3875,155 +3847,6 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         {credential.copied ? <span className="ds-value ds-value--muted">已复制</span> : null}
       </div>
     );
-  }
-
-  async function addRole() {
-    const roleId = `role_${normalizeRoleCode(newRoleForm.code, defaultRoleCode(newRoleForm.role)).toLowerCase()}`;
-    const roleCode = normalizeRoleCode(newRoleForm.code, defaultRoleCode(newRoleForm.role, roleId));
-    const permissions = newRoleForm.sensitiveProfit === 'true' ? ['dashboard.view', 'profit.field.view'] : ['dashboard.view'];
-    const nextRole = {
-      id: roleId,
-      role: newRoleForm.role,
-      label: newRoleForm.role,
-      code: roleCode,
-      name: newRoleForm.role,
-      permissions: serializePermissions(permissions),
-      users: 0,
-      sensitiveProfit: newRoleForm.sensitiveProfit === 'true',
-      status: '启用'
-    };
-    try {
-      const response = await createAccountRole({ ...nextRole, permissions });
-      const createdRole = accountRolesToRows([response.data])[0] ?? nextRole;
-      setRolesState((rows) => [createdRole, ...rows]);
-      setSelectedRoleId(String(createdRole.id ?? roleId));
-      setNewUserForm((form) => ({ ...form, role: String(createdRole.role ?? newRoleForm.role) }));
-      setCreateRoleDrawerOpen(false);
-      setMessage(`${String(createdRole.role ?? newRoleForm.role)} 角色已新增，可继续在权限矩阵开放权限`);
-    } catch {
-      setMessage(`${newRoleForm.role} 角色新增失败，请检查登录状态和权限。`);
-    }
-  }
-
-  function openEditRole(row: CoreRow) {
-    setSelectedRoleId(String(row.id));
-    setRoleForm({
-      role: String(row.role ?? ''),
-      code: normalizeRoleCode(row.code, defaultRoleCode(String(row.role ?? ''), String(row.id ?? ''))),
-      sensitiveProfit: row.sensitiveProfit ? 'true' : 'false',
-      status: String(row.status ?? '启用')
-    });
-    setRoleDrawerMode('edit');
-  }
-
-  function openViewRole(row: CoreRow) {
-    setSelectedRoleId(String(row.id));
-    setRoleDrawerMode('view');
-  }
-
-  function openRolePermissions(row: CoreRow) {
-    setSelectedRoleId(String(row.id));
-    setRoleDrawerMode('permissions');
-  }
-
-  async function saveRole() {
-    const oldRole = String(selectedRole?.role ?? '');
-    const previousPermissions = permissionsForRole(selectedRole);
-    const nextPermissions =
-      roleForm.sensitiveProfit === 'true'
-        ? Array.from(new Set([...previousPermissions, 'profit.field.view']))
-        : previousPermissions.filter((permission) => permission !== 'profit.field.view');
-    const nextRole = {
-      role: roleForm.role,
-      label: roleForm.role,
-      code: normalizeRoleCode(roleForm.code, defaultRoleCode(roleForm.role, selectedRoleId)),
-      name: roleForm.role,
-      permissions: serializePermissions(nextPermissions),
-      sensitiveProfit: roleForm.sensitiveProfit === 'true',
-      status: roleForm.status
-    };
-    try {
-      const response = await updateAccountRole(selectedRoleId, { ...nextRole, permissions: nextPermissions });
-      const updatedRole = accountRolesToRows([response.data])[0] ?? nextRole;
-      setRolesState((rows) => rows.map((row) => (String(row.id) === selectedRoleId ? { ...row, ...updatedRole } : row)));
-      if (oldRole && oldRole !== roleForm.role) {
-        setUsersState((rows) => rows.map((row) => (row.role === oldRole ? { ...row, role: roleForm.role } : row)));
-      }
-      setRoleDrawerMode(null);
-      setMessage(`${roleForm.role} 的角色资料已保存`);
-    } catch {
-      setMessage(`${roleForm.role} 的角色资料保存失败，请检查登录状态和权限。`);
-    }
-  }
-
-  function toggleRolePermission(permission: string, checked: boolean) {
-    setRolesState((rows) =>
-      rows.map((row) => {
-        if (String(row.id) !== selectedRoleId) {
-          return row;
-        }
-        const permissions = new Set(permissionsForRole(row));
-        if (checked) {
-          permissions.add(permission);
-        } else {
-          permissions.delete(permission);
-        }
-        const nextPermissions = Array.from(permissions);
-        return {
-          ...row,
-          permissions: serializePermissions(nextPermissions),
-          sensitiveProfit: nextPermissions.includes('profit.field.view')
-        };
-      })
-    );
-  }
-
-  async function saveRolePermissions() {
-    if (!selectedRole) {
-      return;
-    }
-    const permissions = permissionsForRole(selectedRole);
-    const payload = {
-      role: selectedRoleName,
-      label: selectedRoleName,
-      code: normalizeRoleCode(selectedRole.code, defaultRoleCode(selectedRoleName, selectedRoleId)),
-      name: String(selectedRole.name ?? selectedRoleName),
-      permissions,
-      sensitiveProfit: permissions.includes('profit.field.view'),
-      status: String(selectedRole.status ?? '启用')
-    };
-    try {
-      const response = await updateAccountRole(selectedRoleId, payload);
-      const updatedRole = accountRolesToRows([response.data])[0];
-      if (updatedRole) {
-        setRolesState((rows) => rows.map((row) => (String(row.id) === selectedRoleId ? { ...row, ...updatedRole } : row)));
-      }
-      setRoleDrawerMode(null);
-      setMessage(`${selectedRoleName} 的权限已保存`);
-    } catch {
-      setMessage(`${selectedRoleName} 的权限保存失败，请检查登录状态和权限。`);
-    }
-  }
-
-  async function deleteRole(row: CoreRow) {
-    const roleId = String(row.id);
-    const roleName = String(row.role ?? '');
-    try {
-      await deleteAccountRole(roleId);
-      setRolesState((rows) => rows.filter((role) => String(role.id) !== roleId));
-      setUsersState((rows) => rows.map((user) => (user.role === roleName ? { ...user, role: '未分配' } : user)));
-      setSelectedRoleId((currentId) => {
-        if (currentId !== roleId) {
-          return currentId;
-        }
-        return String(rolesState.find((role) => String(role.id) !== roleId)?.id ?? '');
-      });
-      setRoleDeleteTarget(null);
-      setRoleDrawerMode(null);
-      setMessage(`${roleName} 已删除`);
-    } catch {
-      setMessage(`${roleName} 删除失败，请检查登录状态和权限。`);
-    }
   }
 
   return (
@@ -4300,11 +4123,273 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           </div>
         </div>
       </DetailDrawer>
+      <ConfirmDialog
+        confirmText="删除用户"
+        description={`删除后 ${String(userDeleteTarget?.name ?? '')} 将从账户目录移除，并不再出现在业务负责人下拉选项中。`}
+        onCancel={() => setUserDeleteTarget(null)}
+        onConfirm={() => {
+          if (userDeleteTarget) {
+            void deleteUser(userDeleteTarget);
+          }
+        }}
+        open={Boolean(userDeleteTarget)}
+        risk="danger"
+        title="删除用户"
+      />
+    </PageFrame>
+  );
+}
+
+export function RoleManagementPage({ route }: { route: RouteDefinition }) {
+  const canManageRoles = usePermission('role.manage');
+  const [message, setMessage] = useState<string | null>(null);
+  const [roleSort, setRoleSort] = useState<SortState>({ field: 'role', direction: 'asc' });
+  const [usersState, setUsersState] = useState<CoreRow[]>([]);
+  const [rolesState, setRolesState] = useState<CoreRow[]>([]);
+  const [availablePermissions, setAvailablePermissions] = useState<string[]>([]);
+  const [selectedRoleId, setSelectedRoleId] = useState(String(roleRows[0]?.id ?? ''));
+  const [createRoleDrawerOpen, setCreateRoleDrawerOpen] = useState(false);
+  const [roleDrawerMode, setRoleDrawerMode] = useState<'view' | 'edit' | 'permissions' | null>(null);
+  const [roleDeleteTarget, setRoleDeleteTarget] = useState<CoreRow | null>(null);
+  const [newRoleForm, setNewRoleForm] = useState({ role: '运营主管', code: 'OPS', sensitiveProfit: 'false' });
+  const [roleForm, setRoleForm] = useState({ role: '', code: '', sensitiveProfit: 'false', status: '启用' });
+  const selectedRole = rolesState.find((row) => String(row.id) === selectedRoleId) ?? rolesState[0];
+  const selectedRoleName = String(selectedRole?.role ?? '');
+  const selectedRoleUsers = usersState.filter((row) => row.role === selectedRoleName && row.status === '启用');
+  const selectedRolePermissions = permissionsForRole(selectedRole);
+  const roleRowsWithUserCount: CoreRow[] = rolesState.map((row) => ({
+    ...row,
+    users: usersState.filter((user) => user.role === row.role && user.status === '启用').length
+  }));
+  const selectableRoleRows: CoreRow[] = sortedRows(
+    roleRowsWithUserCount.map((row) => ({ ...row, __selected: String(row.id) === selectedRoleId })),
+    roleSort
+  );
+  const enabledRoleCount = rolesState.filter((row) => row.status === '启用').length;
+  const assignedUserCount = roleRowsWithUserCount.reduce((sum, row) => sum + Number(row.users ?? 0), 0);
+  const allRolePermissions = new Set([...availablePermissions, ...rolesState.flatMap((row) => permissionsForRole(row))]);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([listAccountUsers(), listAccountRoles(), listPermissions()])
+      .then(([usersResponse, rolesResponse, permissionsResponse]) => {
+        if (!active) {
+          return;
+        }
+        setUsersState(accountUsersToRows(usersResponse.data));
+        setRolesState(accountRolesToRows(rolesResponse.data));
+        setAvailablePermissions(permissionsResponse.data);
+        setSelectedRoleId((current) => current || (rolesResponse.data[0]?.id ?? ''));
+      })
+      .catch(() => {
+        if (active) {
+          setMessage('角色列表加载失败，请检查登录状态和权限。');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function addRole() {
+    if (!canManageRoles) {
+      setMessage('当前账号没有角色维护权限。');
+      return;
+    }
+    const roleId = `role_${normalizeRoleCode(newRoleForm.code, defaultRoleCode(newRoleForm.role)).toLowerCase()}`;
+    const roleCode = normalizeRoleCode(newRoleForm.code, defaultRoleCode(newRoleForm.role, roleId));
+    const permissions = newRoleForm.sensitiveProfit === 'true' ? ['dashboard.view', 'profit.field.view'] : ['dashboard.view'];
+    const nextRole = {
+      id: roleId,
+      role: newRoleForm.role,
+      label: newRoleForm.role,
+      code: roleCode,
+      name: newRoleForm.role,
+      permissions: serializePermissions(permissions),
+      users: 0,
+      sensitiveProfit: newRoleForm.sensitiveProfit === 'true',
+      status: '启用'
+    };
+    try {
+      const response = await createAccountRole({ ...nextRole, permissions });
+      const createdRole = accountRolesToRows([response.data])[0] ?? nextRole;
+      setRolesState((rows) => [createdRole, ...rows]);
+      setSelectedRoleId(String(createdRole.id ?? roleId));
+      setCreateRoleDrawerOpen(false);
+      setMessage(`${String(createdRole.role ?? newRoleForm.role)} 角色已新增，可继续在权限配置开放权限`);
+    } catch {
+      setMessage(`${newRoleForm.role} 角色新增失败，请检查登录状态和权限。`);
+    }
+  }
+
+  function openEditRole(row: CoreRow) {
+    setSelectedRoleId(String(row.id));
+    setRoleForm({
+      role: String(row.role ?? ''),
+      code: normalizeRoleCode(row.code, defaultRoleCode(String(row.role ?? ''), String(row.id ?? ''))),
+      sensitiveProfit: row.sensitiveProfit ? 'true' : 'false',
+      status: String(row.status ?? '启用')
+    });
+    setRoleDrawerMode('edit');
+  }
+
+  function openViewRole(row: CoreRow) {
+    setSelectedRoleId(String(row.id));
+    setRoleDrawerMode('view');
+  }
+
+  function openRolePermissions(row: CoreRow) {
+    setSelectedRoleId(String(row.id));
+    setRoleDrawerMode('permissions');
+  }
+
+  async function saveRole() {
+    if (!canManageRoles) {
+      setMessage('当前账号没有角色维护权限。');
+      return;
+    }
+    const oldRole = String(selectedRole?.role ?? '');
+    const previousPermissions = permissionsForRole(selectedRole);
+    const nextPermissions =
+      roleForm.sensitiveProfit === 'true'
+        ? Array.from(new Set([...previousPermissions, 'profit.field.view']))
+        : previousPermissions.filter((permission) => permission !== 'profit.field.view');
+    const nextRole = {
+      role: roleForm.role,
+      label: roleForm.role,
+      code: normalizeRoleCode(roleForm.code, defaultRoleCode(roleForm.role, selectedRoleId)),
+      name: roleForm.role,
+      permissions: serializePermissions(nextPermissions),
+      sensitiveProfit: roleForm.sensitiveProfit === 'true',
+      status: roleForm.status
+    };
+    try {
+      const response = await updateAccountRole(selectedRoleId, { ...nextRole, permissions: nextPermissions });
+      const updatedRole = accountRolesToRows([response.data])[0] ?? nextRole;
+      setRolesState((rows) => rows.map((row) => (String(row.id) === selectedRoleId ? { ...row, ...updatedRole } : row)));
+      if (oldRole && oldRole !== roleForm.role) {
+        setUsersState((rows) => rows.map((row) => (row.role === oldRole ? { ...row, role: roleForm.role } : row)));
+      }
+      setRoleDrawerMode(null);
+      setMessage(`${roleForm.role} 的角色资料已保存`);
+    } catch {
+      setMessage(`${roleForm.role} 的角色资料保存失败，请检查登录状态和权限。`);
+    }
+  }
+
+  function toggleRolePermission(permission: string, checked: boolean) {
+    if (!canManageRoles) {
+      return;
+    }
+    setRolesState((rows) =>
+      rows.map((row) => {
+        if (String(row.id) !== selectedRoleId) {
+          return row;
+        }
+        const permissions = new Set(permissionsForRole(row));
+        if (checked) {
+          permissions.add(permission);
+        } else {
+          permissions.delete(permission);
+        }
+        const nextPermissions = Array.from(permissions);
+        return {
+          ...row,
+          permissions: serializePermissions(nextPermissions),
+          sensitiveProfit: nextPermissions.includes('profit.field.view')
+        };
+      })
+    );
+  }
+
+  async function saveRolePermissions() {
+    if (!canManageRoles) {
+      setMessage('当前账号没有角色维护权限。');
+      return;
+    }
+    if (!selectedRole) {
+      return;
+    }
+    const permissions = permissionsForRole(selectedRole);
+    const payload = {
+      role: selectedRoleName,
+      label: selectedRoleName,
+      code: normalizeRoleCode(selectedRole.code, defaultRoleCode(selectedRoleName, selectedRoleId)),
+      name: String(selectedRole.name ?? selectedRoleName),
+      permissions,
+      sensitiveProfit: permissions.includes('profit.field.view'),
+      status: String(selectedRole.status ?? '启用')
+    };
+    try {
+      const response = await updateAccountRole(selectedRoleId, payload);
+      const updatedRole = accountRolesToRows([response.data])[0];
+      if (updatedRole) {
+        setRolesState((rows) => rows.map((row) => (String(row.id) === selectedRoleId ? { ...row, ...updatedRole } : row)));
+      }
+      setRoleDrawerMode(null);
+      setMessage(`${selectedRoleName} 的权限已保存`);
+    } catch {
+      setMessage(`${selectedRoleName} 的权限保存失败，请检查登录状态和权限。`);
+    }
+  }
+
+  async function deleteRole(row: CoreRow) {
+    if (!canManageRoles) {
+      setMessage('当前账号没有角色维护权限。');
+      return;
+    }
+    const roleId = String(row.id);
+    const roleName = String(row.role ?? '');
+    try {
+      await deleteAccountRole(roleId);
+      setRolesState((rows) => rows.filter((role) => String(role.id) !== roleId));
+      setUsersState((rows) => rows.map((user) => (user.role === roleName ? { ...user, role: '未分配' } : user)));
+      setSelectedRoleId((currentId) => {
+        if (currentId !== roleId) {
+          return currentId;
+        }
+        return String(rolesState.find((role) => String(role.id) !== roleId)?.id ?? '');
+      });
+      setRoleDeleteTarget(null);
+      setRoleDrawerMode(null);
+      setMessage(`${roleName} 已删除`);
+    } catch {
+      setMessage(`${roleName} 删除失败，请检查登录状态和权限。`);
+    }
+  }
+
+  return (
+    <PageFrame description="账户管理区的角色入口，用于维护角色、用户数和角色权限配置。" route={route}>
+      {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
+      <Section title="角色管理总览">
+        <div className="core-page__import-summary">
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">角色数</span>
+            <strong>{rolesState.length}</strong>
+            <span className="ds-value ds-value--muted">{enabledRoleCount} 个启用角色。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">已分配用户</span>
+            <strong>{assignedUserCount}</strong>
+            <span className="ds-value ds-value--muted">只统计启用账户。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">权限项</span>
+            <strong>{allRolePermissions.size}</strong>
+            <span className="ds-value ds-value--muted">按角色独立维护。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">敏感字段角色</span>
+            <strong>{rolesState.filter((row) => row.sensitiveProfit).length}</strong>
+            <span className="ds-value ds-value--muted">利润、成本字段需显式开放。</span>
+          </div>
+        </div>
+      </Section>
       <Section
         action={
-          <button className="ds-button" onClick={() => setCreateRoleDrawerOpen(true)} type="button">
+          canManageRoles ? <button className="ds-button ds-button--primary" onClick={() => setCreateRoleDrawerOpen(true)} type="button">
             新增角色
-          </button>
+          </button> : undefined
         }
         title="角色列表"
       >
@@ -4328,32 +4413,36 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
                       openViewRole(row);
                     }}
                   />
-                  <button
-                    className="ds-button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      openRolePermissions(row);
-                    }}
-                    type="button"
-                  >
-                    权限配置
-                  </button>
-                  <OperationButton
-                    ariaLabel="编辑角色"
-                    kind="edit"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      openEditRole(row);
-                    }}
-                  />
-                  <OperationButton
-                    ariaLabel="删除角色"
-                    kind="delete"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setRoleDeleteTarget(row);
-                    }}
-                  />
+                  {canManageRoles ? (
+                    <>
+                      <button
+                        className="ds-button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openRolePermissions(row);
+                        }}
+                        type="button"
+                      >
+                        权限配置
+                      </button>
+                      <OperationButton
+                        ariaLabel="编辑角色"
+                        kind="edit"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openEditRole(row);
+                        }}
+                      />
+                      <OperationButton
+                        ariaLabel="删除角色"
+                        kind="delete"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setRoleDeleteTarget(row);
+                        }}
+                      />
+                    </>
+                  ) : null}
                 </div>
               )
             }
@@ -4375,8 +4464,8 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           { key: 'create', label: '新增角色', onClick: () => void addRole(), variant: 'primary' }
         ]}
         onClose={() => setCreateRoleDrawerOpen(false)}
-        open={createRoleDrawerOpen}
-        subtitle="角色创建后，再到权限矩阵开放具体功能"
+        open={canManageRoles && createRoleDrawerOpen}
+        subtitle="角色创建后，可继续在本页开放具体权限"
         title="新增角色"
         width="md"
       >
@@ -4418,7 +4507,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           { key: 'save', label: '保存角色', onClick: () => void saveRole(), variant: 'primary' }
         ]}
         onClose={() => setRoleDrawerMode(null)}
-        open={roleDrawerMode === 'edit'}
+        open={canManageRoles && roleDrawerMode === 'edit'}
         subtitle={String(selectedRole?.id ?? '')}
         title="编辑角色"
         width="md"
@@ -4451,8 +4540,12 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       <DetailDrawer
         footerActions={[
           { key: 'close', label: '关闭', onClick: () => setRoleDrawerMode(null) },
-          { key: 'permissions', label: '权限配置', onClick: () => setRoleDrawerMode('permissions') },
-          { key: 'edit', label: '编辑角色', onClick: () => selectedRole && openEditRole(selectedRole), variant: 'primary' }
+          ...(canManageRoles
+            ? [
+                { key: 'permissions', label: '权限配置', onClick: () => setRoleDrawerMode('permissions') },
+                { key: 'edit', label: '编辑角色', onClick: () => selectedRole && openEditRole(selectedRole), variant: 'primary' as const }
+              ]
+            : [])
         ]}
         onClose={() => setRoleDrawerMode(null)}
         open={roleDrawerMode === 'view' && Boolean(selectedRole)}
@@ -4495,26 +4588,13 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           { key: 'save', label: '保存权限', onClick: () => void saveRolePermissions(), variant: 'primary' }
         ]}
         onClose={() => setRoleDrawerMode(null)}
-        open={roleDrawerMode === 'permissions' && Boolean(selectedRole)}
+        open={canManageRoles && roleDrawerMode === 'permissions' && Boolean(selectedRole)}
         subtitle={selectedRoleName}
         title="权限配置"
         width="lg"
       >
-        <RolePermissionMatrixTable role={selectedRole} roleName={selectedRoleName} onToggle={toggleRolePermission} />
+        <RolePermissionMatrixTable availablePermissions={availablePermissions} role={selectedRole} roleName={selectedRoleName} onToggle={toggleRolePermission} />
       </DetailDrawer>
-      <ConfirmDialog
-        confirmText="删除用户"
-        description={`删除后 ${String(userDeleteTarget?.name ?? '')} 将从账户目录移除，并不再出现在业务负责人下拉选项中。`}
-        onCancel={() => setUserDeleteTarget(null)}
-        onConfirm={() => {
-          if (userDeleteTarget) {
-            void deleteUser(userDeleteTarget);
-          }
-        }}
-        open={Boolean(userDeleteTarget)}
-        risk="danger"
-        title="删除用户"
-      />
       <ConfirmDialog
         confirmText="删除角色"
         description={`删除后 ${String(roleDeleteTarget?.role ?? '')} 将从角色列表移除，已关联用户会标记为未分配。`}
@@ -4524,7 +4604,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
             void deleteRole(roleDeleteTarget);
           }
         }}
-        open={Boolean(roleDeleteTarget)}
+        open={canManageRoles && Boolean(roleDeleteTarget)}
         risk="danger"
         title="删除角色"
       />

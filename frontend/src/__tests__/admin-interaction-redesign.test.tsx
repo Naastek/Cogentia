@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../App';
-import { clearApiAuthToken } from '../api/services/auth';
+import { clearApiAuthToken, setApiAuthToken } from '../api/services/auth';
 import { configureApiClient } from '../api/client';
 import { routeDefinitions } from '../app/routes';
 import { PlatformBrandPage, UserListPage } from '../features/core/CorePages';
@@ -358,6 +358,147 @@ describe('admin interaction shell', () => {
 
     await waitFor(() => expect(requests.some((request) => request.body?.initialPassword === 'SeparateInitial123!')).toBe(true));
     expect(await screen.findByText('SeparateInitial123!')).toBeInTheDocument();
+  });
+
+  it('keeps role tables on the role management page instead of the user list', async () => {
+    const usersRoute = routeDefinitions.find((item) => item.id === 'system-users');
+    if (!usersRoute) {
+      throw new Error('system-users route is missing');
+    }
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/users')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'U-FIN-01',
+              name: '田娜',
+              loginAccount: 'tina',
+              role: '财务',
+              roleId: 'finance',
+              passwordSet: true,
+              passwordResetRequired: false,
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [
+            { id: 'finance', role: '财务', label: '财务', code: 'FIN', permissions: ['system.view'], sensitiveProfit: false, status: '启用' },
+            { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view'], sensitiveProfit: true, status: '启用' }
+          ]
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<UserListPage route={usersRoute} />);
+
+    expect(await screen.findByRole('heading', { level: 2, name: '用户列表' })).toBeInTheDocument();
+    expect(await screen.findByRole('row', { name: /田娜.*tina.*财务/ })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: '角色列表' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '新增角色' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /运营主管.*OPS/ })).not.toBeInTheDocument();
+  });
+
+  it('renders backend role data on the role management route', async () => {
+    window.history.pushState({}, '', '/system/roles');
+    setApiAuthToken('system-token');
+    const requests: string[] = [];
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      requests.push(url);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'admin',
+            name: '系统管理员',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['system.view'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({
+          data: [
+            { id: 'U-OPS-01', name: '运营同事', loginAccount: 'ops01', role: '运营主管', roleId: 'ops_manager', passwordSet: true, passwordResetRequired: false, status: '启用' }
+          ]
+        });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [
+            { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view', 'profit.field.view'], sensitiveProfit: true, status: '启用' }
+          ]
+        });
+      }
+      if (url.endsWith('/permissions')) {
+        return jsonResponse({ data: ['system.view', 'role.manage', 'profit.field.view'] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { level: 2, name: '角色列表' })).toBeInTheDocument();
+    expect(await screen.findByRole('row', { name: /运营主管.*OPS.*1/ })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: '用户列表' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '新增角色' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '权限配置' })).not.toBeInTheDocument();
+    await waitFor(() => expect(requests.some((url) => url.endsWith('/roles'))).toBe(true));
+    await waitFor(() => expect(requests.some((url) => url.endsWith('/permissions'))).toBe(true));
+  });
+
+  it('shows full permission options on the role management page for role managers', async () => {
+    window.history.pushState({}, '', '/system/roles');
+    setApiAuthToken('role-manager-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'admin',
+            name: '系统管理员',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['system.view', 'role.manage'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [
+            { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view'], sensitiveProfit: false, status: '启用' }
+          ]
+        });
+      }
+      if (url.endsWith('/permissions')) {
+        return jsonResponse({ data: ['system.view', 'role.manage', 'profit.field.view'] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<App />);
+
+    const roleRow = await screen.findByRole('row', { name: /运营主管.*OPS/ });
+    expect(screen.getByRole('button', { name: '新增角色' })).toBeInTheDocument();
+    fireEvent.click(within(roleRow).getByRole('button', { name: '权限配置' }));
+    const permissionsDialog = await screen.findByRole('dialog', { name: '权限配置' });
+    expect(within(permissionsDialog).getByLabelText('system.view · 运营主管')).toBeChecked();
+    expect(within(permissionsDialog).getByLabelText('role.manage · 运营主管')).not.toBeChecked();
+    expect(within(permissionsDialog).getByLabelText('profit.field.view · 运营主管')).not.toBeChecked();
   });
 
   it('edits a platform shop code from a parameter-style drawer and refreshes the shared shop source', async () => {

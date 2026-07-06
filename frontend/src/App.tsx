@@ -28,7 +28,7 @@ import {
   SkuChannelPage,
   type CoreRow,
   UserListPage,
-  UsersRolesPermissionsPage
+  RoleManagementPage
 } from './features/core/CorePages';
 import { ProductDetailPage, ProductListPage } from './features/product/ProductDetailPage';
 import { ProfitDashboardPage } from './features/profit/ProfitDashboardPage';
@@ -599,7 +599,7 @@ export function App() {
   }
 
   if (route?.id === 'system-roles') {
-    return renderAuthenticatedPage(<UsersRolesPermissionsPage route={route} />);
+    return renderAuthenticatedPage(<RoleManagementPage route={route} />);
   }
 
   if (route?.id === 'my-account') {
