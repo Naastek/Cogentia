@@ -77,7 +77,10 @@ describe('admin interaction shell', () => {
     expect(shopList.getByText('SHOP-JD')).toBeInTheDocument();
     expect(shopList.getByText('SHOP-XIAOHONGSHU')).toBeInTheDocument();
 
-    fireEvent.click(shopList.getAllByLabelText('查看店铺')[0]);
+    const weixinRow = shopList.getByRole('row', { name: /馥植 Fiteaze.*微信视频号.*SHOP-WEIXIN-VIDEO/ });
+    expect(within(weixinRow).getByRole('button', { name: '打开 馥植 Fiteaze 操作选单' })).toBeInTheDocument();
+    fireEvent.click(weixinRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '查看店铺' }));
     expect(screen.getAllByText(/SHOP-/).length).toBeGreaterThan(0);
   });
 
@@ -108,7 +111,13 @@ describe('admin interaction shell', () => {
     expect(shopList.queryByLabelText('停用店铺')).not.toBeInTheDocument();
     expect(shopList.queryByLabelText('删除店铺')).not.toBeInTheDocument();
 
-    fireEvent.click(shopList.getAllByLabelText('查看店铺')[0]);
+    const douyinRow = shopList.getByRole('row', { name: /馥植广荟食品专卖店.*抖音店铺.*SHOP-DOUYIN/ });
+    fireEvent.click(douyinRow);
+    const actionMenu = screen.getByRole('menu', { name: '馥植广荟食品专卖店 操作选单' });
+    expect(within(actionMenu).queryByRole('menuitem', { name: '编辑店铺' })).not.toBeInTheDocument();
+    expect(within(actionMenu).queryByRole('menuitem', { name: '停用店铺' })).not.toBeInTheDocument();
+    expect(within(actionMenu).queryByRole('menuitem', { name: '删除店铺' })).not.toBeInTheDocument();
+    fireEvent.click(within(actionMenu).getByRole('menuitem', { name: '查看店铺' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).queryByRole('button', { name: '编辑档案' })).not.toBeInTheDocument();
   });
@@ -544,7 +553,8 @@ describe('admin interaction shell', () => {
 
     expect(await screen.findByText('SHOP-DOUYIN')).toBeInTheDocument();
     const douyinRow = screen.getByRole('row', { name: /馥植广荟食品专卖店.*抖音店铺.*SHOP-DOUYIN/ });
-    fireEvent.click(within(douyinRow).getByLabelText('编辑店铺'));
+    fireEvent.click(douyinRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑店铺' }));
 
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByRole('button', { name: '基础资料' })).toBeInTheDocument();
@@ -575,7 +585,8 @@ describe('admin interaction shell', () => {
     render(<PlatformBrandPage route={route} />);
 
     const douyinRow = screen.getByRole('row', { name: /馥植广荟食品专卖店.*抖音店铺.*SHOP-DOUYIN/ });
-    fireEvent.click(within(douyinRow).getByLabelText('编辑店铺'));
+    fireEvent.click(douyinRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑店铺' }));
 
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByLabelText('店铺编码')).toHaveValue('SHOP-DOUYIN');

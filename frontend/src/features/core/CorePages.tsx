@@ -109,6 +109,11 @@ type UserActionMenuState = {
   left: number;
   top: number;
 };
+type ShopActionMenuState = {
+  shopId: string;
+  left: number;
+  top: number;
+};
 type AccountThemePreference = 'light' | 'dark' | 'system';
 type AccountDensityPreference = 'compact' | 'standard' | 'comfortable';
 type AccountPreferences = {
@@ -5100,6 +5105,9 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
   const [shopDrawerMode, setShopDrawerMode] = useState<'create' | 'view' | 'edit' | null>(null);
   const [shopEditSection, setShopEditSection] = useState<ShopEditSection>('profile');
   const [shopDeleteTarget, setShopDeleteTarget] = useState<CoreRow | null>(null);
+  const [shopActionMenu, setShopActionMenu] = useState<ShopActionMenuState | null>(null);
+  const shopActionMenuRef = useRef<HTMLDivElement | null>(null);
+  const shopActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [newShopForm, setNewShopForm] = useState<ShopFormState>(emptyShopForm);
   const [shopOwnerOptions, setShopOwnerOptions] = useState<ReturnType<typeof filterOwnerOptionsByRole>>([]);
   const [trafficRows, setTrafficRows] = useState<CoreRow[]>([]);
@@ -5115,11 +5123,70 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     );
   });
   const selectedShop = shopsState.find((row) => String(row.id) === selectedShopId) ?? shopsState[0];
+  const shopActionMenuRow = shopActionMenu ? shopsState.find((row) => String(row.id) === shopActionMenu.shopId) : undefined;
   const canManageShops = usePermission('platformShop.manage');
   const selectableShops: CoreRow[] = sortedRows(
     filteredShops.map((row) => ({ ...row, __selected: String(row.id) === selectedShopId })),
     shopSort
   );
+
+  function shopMenuPositionFromEvent(event: ReactMouseEvent<HTMLElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 200;
+    const menuHeight = 220;
+    const viewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth;
+    const viewportHeight = typeof window === 'undefined' ? 768 : window.innerHeight;
+    const pointerX = event.clientX > 0 ? event.clientX : rect.right - 16;
+    const pointerY = event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
+
+    return {
+      left: Math.min(Math.max(pointerX, 12), Math.max(12, viewportWidth - menuWidth - 12)),
+      top: Math.min(Math.max(pointerY + 8, 12), Math.max(12, viewportHeight - menuHeight - 12))
+    };
+  }
+
+  function openShopActionMenu(row: CoreRow, event: ReactMouseEvent<HTMLElement>) {
+    setSelectedShopId(String(row.id));
+    shopActionMenuTriggerRef.current = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
+    setShopActionMenu({ shopId: String(row.id), ...shopMenuPositionFromEvent(event) });
+  }
+
+  const closeShopActionMenu = useCallback((options?: { restoreFocus?: boolean }) => {
+    setShopActionMenu(null);
+    if (options?.restoreFocus) {
+      shopActionMenuTriggerRef.current?.focus();
+    }
+  }, []);
+
+  function runShopMenuAction(action: () => void | Promise<void>) {
+    closeShopActionMenu();
+    void action();
+  }
+
+  function handleShopActionMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const menuItems = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+    const currentIndex = menuItems.indexOf(document.activeElement as HTMLButtonElement);
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeShopActionMenu({ restoreFocus: true });
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      const fallbackIndex = event.key === 'ArrowUp' || event.key === 'End' ? menuItems.length - 1 : 0;
+      const nextIndex =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? menuItems.length - 1
+            : currentIndex >= 0
+              ? (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + menuItems.length) % menuItems.length
+              : fallbackIndex;
+      menuItems[nextIndex]?.focus();
+    }
+  }
 
   const applyPlatformShopRows = useCallback((rows: Array<CoreRow | PlatformShopRecord>, preferredShopId?: string) => {
     const normalizedRows = rows.map(normalizePlatformShopRow);
@@ -5172,6 +5239,44 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
       isMounted = false;
     };
   }, [canManageShops]);
+
+  useEffect(() => {
+    if (!shopActionMenu) {
+      return undefined;
+    }
+    const focusFrame = window.requestAnimationFrame(() => {
+      shopActionMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    });
+
+    function handlePointerDown(event: PointerEvent) {
+      if (event.target instanceof Node && shopActionMenuRef.current?.contains(event.target)) {
+        return;
+      }
+      closeShopActionMenu();
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        closeShopActionMenu();
+      }
+    }
+
+    function handleWindowMenuClose() {
+      closeShopActionMenu();
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleWindowMenuClose);
+    window.addEventListener('scroll', handleWindowMenuClose, true);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleWindowMenuClose);
+      window.removeEventListener('scroll', handleWindowMenuClose, true);
+    };
+  }, [closeShopActionMenu, shopActionMenu]);
 
   function addShop() {
     const input = shopFormInput(newShopForm);
@@ -5290,23 +5395,23 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
             {
               key: 'action',
               title: '操作',
+              width: 72,
               render: (row) => (
-                <div className="core-page__row-actions">
-                  <OperationButton
-                    ariaLabel="查看店铺"
-                    kind="view"
+                <div className="core-page__row-actions core-page__row-actions--menu">
+                  <button
+                    aria-expanded={shopActionMenu?.shopId === String(row.id)}
+                    aria-haspopup="menu"
+                    aria-label={`打开 ${String(row.shop)} 操作选单`}
+                    className="core-page__row-action-trigger"
                     onClick={(event) => {
                       event.stopPropagation();
-                      openViewShopDrawer(row);
+                      openShopActionMenu(row, event);
                     }}
-                  />
-                  {canManageShops ? (
-                    <>
-                      <OperationButton ariaLabel="编辑店铺" kind="edit" onClick={(event) => { event.stopPropagation(); openEditShopDrawer(row); }} />
-                      <OperationButton kind={row.status === '启用' ? 'disable' : 'enable'} onClick={(event) => { event.stopPropagation(); toggleShopStatus(row); }} />
-                      <OperationButton ariaLabel="删除店铺" kind="delete" onClick={(event) => { event.stopPropagation(); setShopDeleteTarget(row); }} />
-                    </>
-                  ) : null}
+                    title="操作"
+                    type="button"
+                  >
+                    <MoreHorizontal aria-hidden="true" size={16} />
+                  </button>
                 </div>
               )
             }
@@ -5333,7 +5438,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
           filterValue={filters}
           manualFiltering
           onFilterChange={setFilters}
-          onRowClick={(row) => setSelectedShopId(String(row.id))}
+          onRowClick={openShopActionMenu}
           onSortChange={setShopSort}
           quickSearch
           rowKey="id"
@@ -5343,6 +5448,40 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
           toolbar={{ densityToggle: true }}
         />
       </Section>
+      {shopActionMenu && shopActionMenuRow && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              aria-label={`${String(shopActionMenuRow.shop)} 操作选单`}
+              className="core-page__row-action-menu"
+              onKeyDown={handleShopActionMenuKeyDown}
+              ref={shopActionMenuRef}
+              role="menu"
+              style={{ left: shopActionMenu.left, top: shopActionMenu.top } as CSSProperties}
+            >
+              <button role="menuitem" type="button" onClick={() => runShopMenuAction(() => openViewShopDrawer(shopActionMenuRow))}>
+                <Eye aria-hidden="true" size={15} />
+                查看店铺
+              </button>
+              {canManageShops ? (
+                <>
+                  <button role="menuitem" type="button" onClick={() => runShopMenuAction(() => openEditShopDrawer(shopActionMenuRow))}>
+                    <PencilLine aria-hidden="true" size={15} />
+                    编辑店铺
+                  </button>
+                  <button role="menuitem" type="button" onClick={() => runShopMenuAction(() => toggleShopStatus(shopActionMenuRow))}>
+                    {shopActionMenuRow.status === '启用' ? <Ban aria-hidden="true" size={15} /> : <CheckCircle2 aria-hidden="true" size={15} />}
+                    {shopActionMenuRow.status === '启用' ? '停用店铺' : '启用店铺'}
+                  </button>
+                  <button className="core-page__row-action-menu-danger" role="menuitem" type="button" onClick={() => runShopMenuAction(() => setShopDeleteTarget(shopActionMenuRow))}>
+                    <Trash2 aria-hidden="true" size={15} />
+                    删除店铺
+                  </button>
+                </>
+              ) : null}
+            </div>,
+            document.body
+          )
+        : null}
       <Section
         action={<button className="ds-button ds-button--primary" onClick={importTrafficData} type="button">导入投流数据</button>}
         title="投流数据导入"
