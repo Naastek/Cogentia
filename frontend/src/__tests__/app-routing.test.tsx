@@ -875,6 +875,96 @@ describe('app routing', () => {
     });
   });
 
+  it('skips blank parsed rows when previewing warehouse-code imports', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    if (!route) {
+      throw new Error('sales-units route is missing');
+    }
+    setRuntimePermissions(['salesUnit.view', 'salesUnit.edit']);
+    readSheetMock.mockResolvedValueOnce({
+      objects: [
+        { productName: '鹰嘴豆奶', shippingCode: '001234567890', warehouseName: '上海仓' },
+        null,
+        { productName: '杏仁奶', shippingCode: 'WH-ALMOND', warehouseName: '北京仓' }
+      ],
+      errors: []
+    });
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ method, url, body });
+      if (url.endsWith('/sales-units') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/products') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          data: {
+            brands: [],
+            categories: [],
+            productCodeSegments: [],
+            specifications: [],
+            lifecycleStages: [],
+            owners: [],
+            salesUnitOwners: []
+          }
+        });
+      }
+      if (url.endsWith('/sales-units/warehouse-codes/preview') && method === 'POST') {
+        return jsonResponse({
+          data: {
+            counts: { total: 2, create: 2, update: 0, unchanged: 0, error: 0 },
+            rows: [
+              {
+                rowId: 'row-create',
+                rowNo: 2,
+                action: 'create',
+                productName: '鹰嘴豆奶',
+                shippingCode: '001234567890',
+                warehouseName: '上海仓',
+                errors: [],
+                next: { productName: '鹰嘴豆奶', shippingCode: '001234567890', warehouseName: '上海仓' }
+              },
+              {
+                rowId: 'row-create-after-blank',
+                rowNo: 4,
+                action: 'create',
+                productName: '杏仁奶',
+                shippingCode: 'WH-ALMOND',
+                warehouseName: '北京仓',
+                errors: [],
+                next: { productName: '杏仁奶', shippingCode: 'WH-ALMOND', warehouseName: '北京仓' }
+              }
+            ]
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage route={route} />);
+
+    await screen.findByRole('heading', { level: 1, name: '商品列表' });
+    const input = screen.getByLabelText('导入仓库编码');
+    const workbookFile = new File(['xlsx'], 'warehouse-codes.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    });
+    fireEvent.change(input, { target: { files: [workbookFile] } });
+
+    await screen.findByRole('dialog', { name: '导入仓库编码确认' });
+    expect(requests.find((request) => request.url.endsWith('/sales-units/warehouse-codes/preview'))?.body).toEqual({
+      rows: [
+        { rowNo: 2, productName: '鹰嘴豆奶', shippingCode: '001234567890', warehouseName: '上海仓' },
+        { rowNo: 4, productName: '杏仁奶', shippingCode: 'WH-ALMOND', warehouseName: '北京仓' }
+      ]
+    });
+    expect(screen.queryByText('仓库编码导入预览失败，请确认文件格式和权限。')).not.toBeInTheDocument();
+  });
+
   it('previews warehouse-code imports and confirms only selected editable rows', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-units');
     if (!route) {

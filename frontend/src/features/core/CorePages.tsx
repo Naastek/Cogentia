@@ -859,10 +859,16 @@ function warehouseCodeShippingCodeCell(value: unknown) {
   return { value: warehouseCodeCellValue(value), type: String, format: '@' };
 }
 
-function warehouseCodeInputRowsFromSheetObjects(objects: WarehouseCodeSheetRow[]): SalesUnitWarehouseCodeInputRow[] {
+function warehouseCodeInputRowsFromSheetObjects(
+  objects: Array<WarehouseCodeSheetRow | null | undefined>
+): SalesUnitWarehouseCodeInputRow[] {
   return objects
-    .map((row, index) => {
+    .map((rawRow, index) => {
       const inputRow: SalesUnitWarehouseCodeInputRow = { rowNo: index + 2 };
+      if (!rawRow || typeof rawRow !== 'object') {
+        return inputRow;
+      }
+      const row = rawRow;
       if (Object.prototype.hasOwnProperty.call(row, 'productName')) {
         inputRow.productName = warehouseCodeCellValue(row.productName);
       }
