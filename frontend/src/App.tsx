@@ -31,6 +31,8 @@ import {
 } from './features/core/CorePages';
 import { ProductDetailPage, ProductListPage } from './features/product/ProductDetailPage';
 import { ProfitDashboardPage } from './features/profit/ProfitDashboardPage';
+import { OutboundDashboardPage } from './features/inventory/OutboundDashboardPage';
+import { OutboundImportPage } from './features/inventory/OutboundImportPage';
 import { ChannelQuotePage } from './features/sales-ops/ChannelQuotePage';
 import { DataImportSettingsPage } from './features/sales-ops/DataImportSettingsPage';
 import { SalesDashboardPage } from './features/sales-ops/SalesDashboardPage';
@@ -584,6 +586,22 @@ export function App() {
 
   if (route?.id === 'inventory') {
     return renderAuthenticatedPage(<InventoryFulfillmentPage route={route} />);
+  }
+
+  if (route?.id === 'outbound-import') {
+    return renderAuthenticatedPage(<OutboundImportPage route={route} />);
+  }
+
+  if (route?.id === 'outbound-dashboard-shop-sku') {
+    return renderAuthenticatedPage(<OutboundDashboardPage kind="shop-sku" route={route} />);
+  }
+
+  if (route?.id === 'outbound-dashboard-sku') {
+    return renderAuthenticatedPage(<OutboundDashboardPage kind="sku" route={route} />);
+  }
+
+  if (route?.id === 'outbound-dashboard-product') {
+    return renderAuthenticatedPage(<OutboundDashboardPage kind="product" route={route} />);
   }
 
   if (route?.id === 'month-close' || route?.id === 'month-close-workspace') {

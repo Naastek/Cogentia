@@ -38,6 +38,7 @@ import {
 } from './workflows/salesOperations.js';
 import {
   confirmOutboundImport,
+  listOutboundDashboardFilters,
   listOutboundDashboardProduct,
   listOutboundDashboardShopSku,
   listOutboundDashboardSku,
@@ -1224,6 +1225,52 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, rows, { total: rows.length });
   });
 
+  app.get('/api/platform-shop-aliases', requireAnyPermission(['sales.view', 'system.view']), (_request, response) => {
+    const rows = repositories.platformShops.listShopAliases();
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.post('/api/platform-shop-aliases', requirePermission('platformShop.manage'), (request, response) => {
+    const result = repositories.platformShops.createShopAlias(request.body as { shopId?: unknown; rawShopName?: unknown }, operatorName(response));
+    if (result.status === 'raw_shop_name_required') {
+      sendError(response, 400, 'INVALID_SHOP_ALIAS_PAYLOAD', '原始店铺名不能为空。');
+      return;
+    }
+    if (result.status === 'shop_not_found') {
+      sendError(response, 404, 'SHOP_ALIAS_TARGET_NOT_FOUND', '规范店铺不存在。');
+      return;
+    }
+    if (result.status === 'shop_archived') {
+      sendError(response, 409, 'SHOP_ALIAS_TARGET_ARCHIVED', '规范店铺已归档，不能新增别名。');
+      return;
+    }
+    if (result.status === 'duplicate') {
+      sendError(response, 409, 'SHOP_ALIAS_DUPLICATE', '原始店铺名已存在别名映射。', {
+        id: result.conflict.id,
+        shopId: result.conflict.shopId,
+        shopCode: result.conflict.shopCode,
+        shop: result.conflict.shop,
+        rawShopName: result.conflict.rawShopName,
+        normalizedRawShopName: result.conflict.normalizedRawShopName,
+        status: result.conflict.status
+      });
+      return;
+    }
+    if (result.status === 'created') {
+      response.status(201);
+      sendData(response, result.alias);
+    }
+  });
+
+  app.delete('/api/platform-shop-aliases/:id', requirePermission('platformShop.manage'), (request, response) => {
+    const alias = repositories.platformShops.deleteShopAlias(request.params.id, operatorName(response));
+    if (!alias) {
+      sendError(response, 404, 'NOT_FOUND', '店铺别名不存在。');
+      return;
+    }
+    sendData(response, alias);
+  });
+
   app.patch('/api/platform-shops/:shopId', requirePermission('platformShop.manage'), (request, response) => {
     if (request.body && typeof request.body === 'object' && 'skuMappings' in request.body && !hasAllFiniteBodyNumbers(request.body, ['skuMappings'])) {
       sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', 'SKU 映射数必须是有效数字；空字段不会按 0 保存。');
@@ -1678,6 +1725,14 @@ export function createApp(options: CreateAppOptions = {}) {
     }
     const rows = listOutboundDashboardProduct(database, request.query as Record<string, unknown>);
     sendData(response, rows, { total: rows.length });
+  });
+
+  app.get('/api/outbound-dashboard/filters', requirePermission('inventory.view'), (_request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    sendData(response, listOutboundDashboardFilters(database));
   });
 
   app.get('/api/sales-dashboard/summary', requirePermission('sales.view'), (request, response) => {

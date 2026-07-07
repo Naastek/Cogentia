@@ -52,7 +52,15 @@ import {
   type AccountUserDto,
   type AccountRoleDto
 } from '../../api/services/users';
-import { listPlatformShops, updatePlatformShop, type PlatformShopRecord } from '../../api/services/platformShops';
+import {
+  createPlatformShopAlias,
+  deletePlatformShopAlias,
+  listPlatformShopAliases,
+  listPlatformShops,
+  updatePlatformShop,
+  type PlatformShopAliasRecord,
+  type PlatformShopRecord
+} from '../../api/services/platformShops';
 import {
   archiveWarehouse,
   confirmInventorySnapshot,
@@ -5218,6 +5226,11 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
   const [shopSort, setShopSort] = useState<SortState>({ field: 'platform', direction: 'asc' });
   const [shopsState, setShopsState] = useState<CoreRow[]>(() => platformShopRows.map(normalizePlatformShopRow));
   const [selectedShopId, setSelectedShopId] = useState(String(platformShopRows[0]?.id ?? ''));
+  const [shopAliases, setShopAliases] = useState<PlatformShopAliasRecord[]>([]);
+  const [aliasShopId, setAliasShopId] = useState('');
+  const [aliasRawShopName, setAliasRawShopName] = useState('');
+  const [aliasSaving, setAliasSaving] = useState(false);
+  const [aliasDeletingId, setAliasDeletingId] = useState<string | null>(null);
   const [shopDrawerMode, setShopDrawerMode] = useState<'create' | 'view' | 'edit' | null>(null);
   const [shopEditSection, setShopEditSection] = useState<ShopEditSection>('profile');
   const [shopDeleteTarget, setShopDeleteTarget] = useState<CoreRow | null>(null);
@@ -5245,6 +5258,9 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     filteredShops.map((row) => ({ ...row, __selected: String(row.id) === selectedShopId })),
     shopSort
   );
+  const activeShopOptions = shopsState
+    .filter((shop) => String(shop.status) !== '已归档' && String(shop.status) !== 'archived')
+    .map((shop) => ({ label: `${String(shop.shop)} / ${String(shop.shopCode)}`, value: String(shop.id) }));
 
   function shopMenuPositionFromEvent(event: ReactMouseEvent<HTMLElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -5319,6 +5335,12 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     return applyPlatformShopRows(response.data, preferredShopId);
   }, [applyPlatformShopRows]);
 
+  const refreshPlatformShopAliases = useCallback(async () => {
+    const response = await listPlatformShopAliases();
+    setShopAliases(response.data);
+    return response.data;
+  }, []);
+
   useEffect(() => {
     let isMounted = true;
     void listPlatformShops()
@@ -5333,6 +5355,31 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
       isMounted = false;
     };
   }, [applyPlatformShopRows]);
+
+  useEffect(() => {
+    let isMounted = true;
+    void listPlatformShopAliases()
+      .then((response) => {
+        if (!isMounted) {
+          return;
+        }
+        setShopAliases(response.data);
+      })
+      .catch(() => undefined);
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!aliasShopId && activeShopOptions[0]?.value) {
+      setAliasShopId(activeShopOptions[0].value);
+      return;
+    }
+    if (aliasShopId && activeShopOptions.length > 0 && !activeShopOptions.some((option) => option.value === aliasShopId)) {
+      setAliasShopId(activeShopOptions[0]?.value ?? '');
+    }
+  }, [activeShopOptions, aliasShopId]);
 
   useEffect(() => {
     if (!canManageShops) {
@@ -5458,6 +5505,38 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     setMessage(`启停店铺 ${String(row.shop)} 暂未接入后端，未保存任何变更。`);
   }
 
+  async function createAliasMapping() {
+    const rawShopName = aliasRawShopName.trim();
+    if (!aliasShopId || !rawShopName) {
+      setMessage('请选择规范店铺并填写原始店铺名。');
+      return;
+    }
+    setAliasSaving(true);
+    try {
+      const response = await createPlatformShopAlias({ shopId: aliasShopId, rawShopName });
+      await refreshPlatformShopAliases();
+      setAliasRawShopName('');
+      setMessage(`已新增店铺别名 ${response.data.rawShopName} -> ${response.data.shop}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '店铺别名新增失败，请检查是否重复或权限不足。');
+    } finally {
+      setAliasSaving(false);
+    }
+  }
+
+  async function deleteAliasMapping(alias: PlatformShopAliasRecord) {
+    setAliasDeletingId(alias.id);
+    try {
+      await deletePlatformShopAlias(alias.id);
+      setShopAliases((rows) => rows.filter((row) => row.id !== alias.id));
+      setMessage(`已删除店铺别名 ${alias.rawShopName}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '店铺别名删除失败，请检查登录状态和权限。');
+    } finally {
+      setAliasDeletingId(null);
+    }
+  }
+
   function importTrafficData() {
     const nextTraffic = {
       id: 'TRAFFIC-DY-2026-06',
@@ -5561,6 +5640,75 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
           rowStatus={statusFor}
           rows={selectableShops}
           sort={shopSort}
+          toolbar={{ densityToggle: true }}
+        />
+      </Section>
+      <Section
+        description="出库导入会读取这些映射，把仓库原档中的原始店铺名解析为系统中已维护的规范店铺。"
+        title="店铺别名 / 原始名映射"
+      >
+        {canManageShops ? (
+          <div className="core-page__component-row">
+            <Select
+              ariaLabel="选择规范店铺"
+              disabled={activeShopOptions.length === 0 || aliasSaving}
+              onValueChange={setAliasShopId}
+              options={activeShopOptions}
+              placeholder="选择规范店铺"
+              value={aliasShopId}
+            />
+            <label className="core-page__form-field">
+              <span>原始店铺名</span>
+              <input
+                aria-label="原始店铺名"
+                className="ds-input"
+                onChange={(event) => setAliasRawShopName(event.target.value)}
+                placeholder="仓库原档中的店铺名"
+                type="text"
+                value={aliasRawShopName}
+              />
+            </label>
+            <button className="ds-button ds-button--primary" disabled={aliasSaving || !aliasShopId || !aliasRawShopName.trim()} onClick={() => void createAliasMapping()} type="button">
+              {aliasSaving ? '新增中' : '新增别名'}
+            </button>
+          </div>
+        ) : null}
+        <DataTable<PlatformShopAliasRecord>
+          columns={[
+            { key: 'rawShopName', title: '原始店铺名', sortable: true },
+            { key: 'shop', title: '规范店铺', sortable: true },
+            { key: 'shopCode', title: '规范编码', sortable: true, width: 168 },
+            { key: 'platform', title: '平台', sortable: true, width: 132 },
+            { key: 'normalizedRawShopName', title: '归一化键', sortable: true },
+            ...(canManageShops
+              ? [
+                  {
+                    key: 'action',
+                    title: '操作',
+                    width: 96,
+                    render: (alias: PlatformShopAliasRecord) => (
+                      <button
+                        aria-label={`删除别名 ${alias.rawShopName}`}
+                        className="core-page__row-action-trigger"
+                        disabled={aliasDeletingId === alias.id}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void deleteAliasMapping(alias);
+                        }}
+                        title="删除别名"
+                        type="button"
+                      >
+                        <Trash2 aria-hidden="true" size={16} />
+                      </button>
+                    )
+                  } satisfies Column<PlatformShopAliasRecord>
+                ]
+              : [])
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无店铺别名', description: canManageShops ? '新增原始店铺名后，出库导入预览会用同一归一化规则匹配。' : '当前没有店铺别名映射。' }}
+          rowKey="id"
+          rows={shopAliases}
           toolbar={{ densityToggle: true }}
         />
       </Section>

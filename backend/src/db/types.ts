@@ -99,8 +99,27 @@ export interface PlatformShopRecord extends Record<string, unknown> {
   status: string;
 }
 
+export interface PlatformShopAliasRecord extends Record<string, unknown> {
+  id: string;
+  shopId: string;
+  shopCode: string;
+  platform: string;
+  shop: string;
+  rawShopName: string;
+  normalizedRawShopName: string;
+  status: string;
+}
+
+export type CreatePlatformShopAliasResult =
+  | { status: 'created'; alias: PlatformShopAliasRecord }
+  | { status: 'raw_shop_name_required' | 'shop_not_found' | 'shop_archived' }
+  | { status: 'duplicate'; conflict: PlatformShopAliasRecord };
+
 export interface PlatformShopRepository {
   listShops: () => PlatformShopRecord[];
+  listShopAliases: () => PlatformShopAliasRecord[];
+  createShopAlias: (input: { shopId?: unknown; rawShopName?: unknown }, operator: string) => CreatePlatformShopAliasResult;
+  deleteShopAlias: (id: string, operator: string) => PlatformShopAliasRecord | undefined;
   updateShop: (shopId: string, input: Record<string, unknown>, operator: string) => PlatformShopRecord | undefined;
 }
 

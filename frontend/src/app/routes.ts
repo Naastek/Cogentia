@@ -87,9 +87,13 @@ export const cogentiaModules: CogentiaModule[] = [
   },
   {
     center: center('inventory'),
-    permissions: ['inventory.view'],
+    permissions: ['inventory.view', 'inventory.manage'],
     pages: [
       { id: 'inventory', path: '/inventory', title: zhCN.nav.inventory, centerId: 'inventory', pageId: 'inventory', type: 'list', permission: 'inventory.view' },
+      { id: 'outbound-import', path: '/inventory/outbound/import', title: zhCN.nav.outboundImport, centerId: 'inventory', pageId: 'outbound-import', type: 'workflow', permission: 'inventory.manage' },
+      { id: 'outbound-dashboard-shop-sku', path: '/inventory/outbound/shop-sku', title: zhCN.nav.outboundShopSkuDashboard, centerId: 'inventory', pageId: 'outbound-dashboard-shop-sku', type: 'analytics', permission: 'inventory.view' },
+      { id: 'outbound-dashboard-sku', path: '/inventory/outbound/sku', title: zhCN.nav.outboundSkuDashboard, centerId: 'inventory', pageId: 'outbound-dashboard-sku', type: 'analytics', permission: 'inventory.view' },
+      { id: 'outbound-dashboard-product', path: '/inventory/outbound/product', title: zhCN.nav.outboundProductDashboard, centerId: 'inventory', pageId: 'outbound-dashboard-product', type: 'analytics', permission: 'inventory.view' },
       { id: 'inventory-production-batches', path: '/inventory/production-batches', title: zhCN.nav.productionBatches, centerId: 'inventory', pageId: 'inventory-production-batches', type: 'list', permission: 'inventory.view' }
     ]
   },

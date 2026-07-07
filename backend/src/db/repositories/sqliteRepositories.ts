@@ -1,9 +1,12 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { hashPassword, verifyPassword } from '../../auth/password.js';
 import type { ProductRecord, RoleRecord, VersionRecord } from '../../data/seed.js';
+import { normalizeLookupValue } from '../../workflows/outboundImport.js';
 import type { StagingDatabase } from '../connection.js';
 import type {
   AuthenticatedUser,
+  CreatePlatformShopAliasResult,
+  PlatformShopAliasRecord,
   PlatformShopRecord,
   ProductCatalogKind,
   ProductCatalogOption,
@@ -545,6 +548,67 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       settlementEntity: text(input.settlementEntity, previous?.settlementEntity ?? platform),
       status: text(input.status, previous?.status ?? '启用')
     };
+  }
+
+  function isArchivedStatus(value: unknown) {
+    const status = text(value);
+    return status === 'archived' || status === '已归档';
+  }
+
+  type PlatformShopAliasRow = {
+    id: string;
+    shop_id: string;
+    raw_shop_name: string;
+    normalized_raw_shop_name: string;
+    status: string;
+    shop_data_json?: string | null;
+  };
+
+  function platformShopAliasRecord(row: PlatformShopAliasRow): PlatformShopAliasRecord {
+    const shop = row.shop_data_json ? (JSON.parse(row.shop_data_json) as Partial<PlatformShopRecord>) : {};
+    return {
+      id: row.id,
+      shopId: row.shop_id,
+      shopCode: text(shop.shopCode, row.shop_id),
+      platform: text(shop.platform),
+      shop: text(shop.shop),
+      rawShopName: row.raw_shop_name,
+      normalizedRawShopName: row.normalized_raw_shop_name,
+      status: row.status
+    };
+  }
+
+  function findPlatformShopAliasRowByNormalized(normalizedRawShopName: string) {
+    return db.database
+      .prepare(
+        `SELECT alias.id, alias.shop_id, alias.raw_shop_name, alias.normalized_raw_shop_name, alias.status, shop.data_json AS shop_data_json
+         FROM platform_shop_aliases alias
+         LEFT JOIN platform_shops shop ON shop.id = alias.shop_id
+         WHERE alias.normalized_raw_shop_name = ?
+         LIMIT 1`
+      )
+      .get(normalizedRawShopName) as PlatformShopAliasRow | undefined;
+  }
+
+  function findPlatformShopForAlias(shopId: string) {
+    const row = db.database.prepare('SELECT id, status, data_json FROM platform_shops WHERE id = ?').get(shopId) as
+      | { id: string; status: string; data_json: string }
+      | undefined;
+    return row ? { id: row.id, status: row.status, shop: JSON.parse(row.data_json) as PlatformShopRecord } : undefined;
+  }
+
+  function listPlatformShopAliasRows() {
+    const rows = db.database
+      .prepare(
+        `SELECT alias.id, alias.shop_id, alias.raw_shop_name, alias.normalized_raw_shop_name, alias.status, shop.data_json AS shop_data_json
+         FROM platform_shop_aliases alias
+         LEFT JOIN platform_shops shop ON shop.id = alias.shop_id
+         WHERE alias.status <> 'archived'
+           AND alias.status <> '已归档'
+         ORDER BY alias.raw_shop_name, alias.id`
+      )
+      .all() as PlatformShopAliasRow[];
+    return rows.map(platformShopAliasRecord);
   }
 
   function findPlatformShop(input: { shopCode?: unknown; shop?: unknown; channel?: unknown }) {
@@ -3441,6 +3505,109 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     platformShops: {
       listShops() {
         return listPlatformShopRows();
+      },
+      listShopAliases() {
+        return listPlatformShopAliasRows();
+      },
+      createShopAlias(input: { shopId?: unknown; rawShopName?: unknown }, operator: string): CreatePlatformShopAliasResult {
+        const shopId = text(input.shopId);
+        const rawShopName = text(input.rawShopName);
+        const normalizedRawShopName = normalizeLookupValue(rawShopName);
+        db.database.exec('BEGIN');
+        try {
+          if (!rawShopName || !normalizedRawShopName) {
+            db.database.exec('ROLLBACK');
+            return { status: 'raw_shop_name_required' };
+          }
+          const shop = findPlatformShopForAlias(shopId);
+          if (!shop) {
+            db.database.exec('ROLLBACK');
+            return { status: 'shop_not_found' };
+          }
+          if (isArchivedStatus(shop.status)) {
+            db.database.exec('ROLLBACK');
+            return { status: 'shop_archived' };
+          }
+          const existing = findPlatformShopAliasRowByNormalized(normalizedRawShopName);
+          if (existing && !isArchivedStatus(existing.status)) {
+            db.database.exec('ROLLBACK');
+            return { status: 'duplicate', conflict: platformShopAliasRecord(existing) };
+          }
+          if (existing) {
+            const alias: PlatformShopAliasRecord = {
+              id: existing.id,
+              shopId: shop.id,
+              shopCode: shop.shop.shopCode,
+              platform: shop.shop.platform,
+              shop: shop.shop.shop,
+              rawShopName,
+              normalizedRawShopName,
+              status: '启用'
+            };
+            db.database
+              .prepare(
+                `UPDATE platform_shop_aliases
+                 SET shop_id = ?, raw_shop_name = ?, normalized_raw_shop_name = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ?`
+              )
+              .run(shop.id, rawShopName, normalizedRawShopName, alias.status, json(alias), existing.id);
+            audit(db, operator, '恢复店铺别名', rawShopName, { id: existing.id, shopId: shop.id, rawShopName, normalizedRawShopName });
+            db.database.exec('COMMIT');
+            return { status: 'created', alias };
+          }
+          const id = `SHOP-ALIAS-${randomUUID().slice(0, 10).toUpperCase()}`;
+          const alias: PlatformShopAliasRecord = {
+            id,
+            shopId: shop.id,
+            shopCode: shop.shop.shopCode,
+            platform: shop.shop.platform,
+            shop: shop.shop.shop,
+            rawShopName,
+            normalizedRawShopName,
+            status: '启用'
+          };
+          db.database
+            .prepare(
+              `INSERT INTO platform_shop_aliases (id, shop_id, raw_shop_name, normalized_raw_shop_name, status, data_json)
+               VALUES (?, ?, ?, ?, ?, ?)`
+            )
+            .run(id, shop.id, rawShopName, normalizedRawShopName, alias.status, json(alias));
+          audit(db, operator, '新增店铺别名', rawShopName, { id, shopId: shop.id, rawShopName, normalizedRawShopName });
+          db.database.exec('COMMIT');
+          return { status: 'created', alias };
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+      },
+      deleteShopAlias(id: string, operator: string) {
+        const previous = db.database
+          .prepare(
+            `SELECT alias.id, alias.shop_id, alias.raw_shop_name, alias.normalized_raw_shop_name, alias.status, shop.data_json AS shop_data_json
+             FROM platform_shop_aliases alias
+             LEFT JOIN platform_shops shop ON shop.id = alias.shop_id
+             WHERE alias.id = ?
+               AND alias.status <> 'archived'
+               AND alias.status <> '已归档'
+             LIMIT 1`
+          )
+          .get(id) as PlatformShopAliasRow | undefined;
+        if (!previous) {
+          return undefined;
+        }
+        db.database.exec('BEGIN');
+        try {
+          const archived = platformShopAliasRecord({ ...previous, status: '已归档' });
+          db.database
+            .prepare('UPDATE platform_shop_aliases SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+            .run('已归档', json(archived), id);
+          audit(db, operator, '删除店铺别名', previous.raw_shop_name, { id, shopId: previous.shop_id, rawShopName: previous.raw_shop_name });
+          db.database.exec('COMMIT');
+          return archived;
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
       },
       updateShop(shopId: string, input: Record<string, unknown>, operator: string) {
         const previous = parseJson<PlatformShopRecord>(

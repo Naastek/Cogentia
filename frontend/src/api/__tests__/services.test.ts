@@ -11,7 +11,7 @@ import {
   importProductWorkbookPlan,
   updateSalesUnit
 } from '../services/products';
-import { listPlatformShops, updatePlatformShop } from '../services/platformShops';
+import { createPlatformShopAlias, deletePlatformShopAlias, listPlatformShopAliases, listPlatformShops, updatePlatformShop } from '../services/platformShops';
 import { createAccountUser, deleteAccountUser, filterOwnerOptionsByRole, listAccountUsers } from '../services/users';
 import {
   archiveWarehouse,
@@ -23,6 +23,14 @@ import {
   previewInventorySnapshot,
   updateWarehouse
 } from '../services/inventory';
+import {
+  confirmOutboundImport,
+  listOutboundDashboardFilters,
+  listOutboundDashboardProduct,
+  listOutboundDashboardShopSku,
+  listOutboundDashboardSku,
+  previewOutboundImport
+} from '../services/outbound';
 
 type FetchCall = Parameters<typeof fetch>;
 type FetchHandler = (input: FetchCall[0], init?: FetchCall[1]) => Response | Promise<Response>;
@@ -254,12 +262,21 @@ describe('API services', () => {
 
     await listPlatformShops();
     await updatePlatformShop('SHOP-DOUYIN', { shopCode: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店' });
+    await listPlatformShopAliases();
+    await createPlatformShopAlias({ shopId: 'SHOP-DY-FZGH', rawShopName: '原始店铺名' });
+    await deletePlatformShopAlias('ALIAS-001');
 
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/platform-shops', expect.objectContaining({ method: 'GET' })]);
     expect(calls).toContainEqual([
       'http://127.0.0.1:8787/api/platform-shops/SHOP-DOUYIN',
       expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ shopCode: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店' }) })
     ]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/platform-shop-aliases', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/platform-shop-aliases',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ shopId: 'SHOP-DY-FZGH', rawShopName: '原始店铺名' }) })
+    ]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/platform-shop-aliases/ALIAS-001', expect.objectContaining({ method: 'DELETE' })]);
   });
 
   it('calls inventory warehouse and snapshot endpoints through normalized envelopes', async () => {
@@ -312,5 +329,32 @@ describe('API services', () => {
       'http://127.0.0.1:8787/api/inventory/snapshots/confirm',
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ cutoffDate: '2026-06-28', rows: [{ warehouseId: 'WH-AH-CZ', productId: 'P-MILK-001', unitsPerBox: 10, pieceQuantity: 80 }] }) })
     ]);
+  });
+
+  it('calls outbound import and dashboard endpoints through normalized envelopes', async () => {
+    const calls = installFetch(() => jsonResponse({ data: [] }));
+
+    await previewOutboundImport({ sourceFilename: '润佳出库.xlsx', rows: [{ rowNo: 2, shopName: '原始店铺', skuCode: 'SKU-1', quantity: 1, orderNo: 'SO-1' }] });
+    await confirmOutboundImport('OBI-001');
+    await listOutboundDashboardShopSku({ dateFrom: '2026-06-01', dateTo: '2026-06-30', warehouseId: 'WH-1', shopId: 'SHOP-1', productId: 'P-1' });
+    await listOutboundDashboardSku({});
+    await listOutboundDashboardProduct({ productId: 'P-1' });
+    await listOutboundDashboardFilters();
+
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/outbound-import/preview',
+      expect.objectContaining({ method: 'POST', body: expect.stringContaining('润佳出库.xlsx') })
+    ]);
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/outbound-import/confirm',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ batchId: 'OBI-001' }) })
+    ]);
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/outbound-dashboard/shop-sku?dateFrom=2026-06-01&dateTo=2026-06-30&warehouseId=WH-1&shopId=SHOP-1&productId=P-1',
+      expect.objectContaining({ method: 'GET' })
+    ]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/outbound-dashboard/sku', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/outbound-dashboard/product?productId=P-1', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/outbound-dashboard/filters', expect.objectContaining({ method: 'GET' })]);
   });
 });

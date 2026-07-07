@@ -1,0 +1,168 @@
+import { apiGet, apiPost } from '../client';
+import type { ApiResponse } from '../types';
+
+export interface StandardOutboundImportRow extends Record<string, unknown> {
+  rowNo: number;
+  shopName: string;
+  skuCode: string;
+  productName?: string;
+  quantity: unknown;
+  orderNo: string;
+  expressNo?: string;
+  paidAt?: unknown;
+  shippedAt?: unknown;
+}
+
+export interface OutboundSkippedRows {
+  total: number;
+  byReason: {
+    empty: number;
+    na: number;
+  };
+}
+
+export interface OutboundValidationError {
+  rowNo: number;
+  field: string;
+  code: string;
+  message: string;
+  value?: unknown;
+}
+
+export interface OutboundOverwriteImpact {
+  totalRows: number;
+  totalQuantity: number;
+  scopes: Array<{
+    warehouseId: string;
+    outboundDate: string;
+    rowCount: number;
+    quantity: number;
+  }>;
+}
+
+export interface OutboundImportPreview extends Record<string, unknown> {
+  batchId: string;
+  status: string;
+  sourceFilename: string;
+  templateType: string;
+  warehouse: {
+    id: string;
+    name: string;
+    matchedBy: string;
+  };
+  period: {
+    start: string | null;
+    end: string | null;
+  };
+  rowCount: number;
+  skippedRows: OutboundSkippedRows;
+  unmatchedSkuCodes: string[];
+  unmatchedShops: string[];
+  validationErrors: OutboundValidationError[];
+  matched: {
+    rows: number;
+    skuCodes: number;
+    shops: number;
+  };
+  overwriteImpact: OutboundOverwriteImpact;
+  confirmable: boolean;
+  insertedRows?: number;
+  supersededRows?: number;
+  outboundDates?: string[];
+}
+
+export interface OutboundDashboardFilters {
+  dateFrom?: string;
+  dateTo?: string;
+  warehouseId?: string;
+  shopId?: string;
+  productId?: string;
+}
+
+export interface OutboundDashboardFilterOption extends Record<string, unknown> {
+  id: string;
+  name: string;
+}
+
+export interface OutboundDashboardFilterOptions extends Record<string, unknown> {
+  warehouses: OutboundDashboardFilterOption[];
+  shops: OutboundDashboardFilterOption[];
+  products: OutboundDashboardFilterOption[];
+}
+
+export interface OutboundShopSkuRow extends Record<string, unknown> {
+  id?: string;
+  shopId: string | null;
+  shop: string;
+  salesUnitId: string | null;
+  salesUnitCode: string;
+  salesUnitName?: string;
+  warehouses?: OutboundDashboardFilterOption[];
+  quantity: number;
+}
+
+export interface OutboundSkuRow extends Record<string, unknown> {
+  id?: string;
+  salesUnitId: string | null;
+  salesUnitCode: string;
+  salesUnitName?: string;
+  warehouses?: OutboundDashboardFilterOption[];
+  quantity: number;
+}
+
+export interface OutboundProductRow extends Record<string, unknown> {
+  id?: string;
+  productId: string;
+  productCode: string;
+  productName: string;
+  warehouses?: OutboundDashboardFilterOption[];
+  quantity: number;
+}
+
+function queryString(filters: OutboundDashboardFilters) {
+  const params = new URLSearchParams();
+  if (filters.dateFrom) {
+    params.set('dateFrom', filters.dateFrom);
+  }
+  if (filters.dateTo) {
+    params.set('dateTo', filters.dateTo);
+  }
+  if (filters.warehouseId) {
+    params.set('warehouseId', filters.warehouseId);
+  }
+  if (filters.shopId) {
+    params.set('shopId', filters.shopId);
+  }
+  if (filters.productId) {
+    params.set('productId', filters.productId);
+  }
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
+
+export function previewOutboundImport(input: {
+  sourceFilename: string;
+  rows: StandardOutboundImportRow[];
+}): Promise<ApiResponse<OutboundImportPreview>> {
+  return apiPost('/outbound-import/preview', input);
+}
+
+export function confirmOutboundImport(batchId: string): Promise<ApiResponse<OutboundImportPreview>> {
+  return apiPost('/outbound-import/confirm', { batchId });
+}
+
+export function listOutboundDashboardShopSku(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundShopSkuRow[]>> {
+  return apiGet(`/outbound-dashboard/shop-sku${queryString(filters)}`);
+}
+
+export function listOutboundDashboardSku(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundSkuRow[]>> {
+  return apiGet(`/outbound-dashboard/sku${queryString(filters)}`);
+}
+
+export function listOutboundDashboardProduct(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundProductRow[]>> {
+  return apiGet(`/outbound-dashboard/product${queryString(filters)}`);
+}
+
+export function listOutboundDashboardFilters(): Promise<ApiResponse<OutboundDashboardFilterOptions>> {
+  return apiGet('/outbound-dashboard/filters');
+}

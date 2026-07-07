@@ -79,6 +79,7 @@ type SqlFilter = {
 };
 
 type JsonRow = { data_json: string };
+type NamedOption = { id: string; name: string };
 
 function json(value: unknown) {
   return JSON.stringify(value);
@@ -129,6 +130,19 @@ function normalizeLookupValue(value: unknown) {
 
 function uniqueSorted(values: string[]) {
   return Array.from(new Set(values.filter(Boolean))).sort((left, right) => left.localeCompare(right, 'zh-Hans-CN'));
+}
+
+function sortedOptions(options: NamedOption[]) {
+  const seen = new Set<string>();
+  return options
+    .filter((option) => {
+      if (!option.id || seen.has(option.id)) {
+        return false;
+      }
+      seen.add(option.id);
+      return true;
+    })
+    .sort((left, right) => left.name.localeCompare(right.name, 'zh-Hans-CN') || left.id.localeCompare(right.id));
 }
 
 function batchId() {
@@ -814,22 +828,57 @@ function productRecord(db: StagingDatabase, productId: string | null) {
   );
 }
 
+function groupedOptions(value: string | null | undefined) {
+  if (!value) {
+    return [];
+  }
+  return sortedOptions(
+    value
+      .split(',')
+      .map((entry) => {
+        const [id, name] = entry.split('\u001F');
+        return { id: text(id), name: text(name, text(id)) };
+      })
+      .filter((option) => option.id)
+  );
+}
+
 export function listOutboundDashboardShopSku(db: StagingDatabase, query: Record<string, unknown>) {
   const sqlFilter = lineFilters(filtersFromQuery(query));
   const rows = db.database
     .prepare(
-      `SELECT line.shop_id, line.sales_unit_id, SUM(line.quantity) AS quantity
+      `SELECT
+         line.shop_id,
+         shop.shop AS shop_name,
+         line.sales_unit_id,
+         unit.sales_unit_code,
+         unit.data_json AS unit_data_json,
+         GROUP_CONCAT(DISTINCT line.warehouse_id || char(31) || COALESCE(warehouse.name, line.warehouse_id)) AS warehouses,
+         SUM(line.quantity) AS quantity
        FROM warehouse_outbound_lines line
+       LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
+       LEFT JOIN platform_shops shop ON shop.id = line.shop_id
+       LEFT JOIN sales_units unit ON unit.id = line.sales_unit_id
        ${sqlFilter.whereSql}
        GROUP BY line.shop_id, line.sales_unit_id
        ORDER BY line.shop_id, line.sales_unit_id`
     )
-    .all(...sqlFilter.params) as Array<{ shop_id: string | null; sales_unit_id: string | null; quantity: number }>;
+    .all(...sqlFilter.params) as Array<{
+    shop_id: string | null;
+    shop_name: string | null;
+    sales_unit_id: string | null;
+    sales_unit_code: string | null;
+    unit_data_json: string | null;
+    warehouses: string | null;
+    quantity: number;
+  }>;
   return rows.map((row) => ({
     shopId: row.shop_id,
-    shop: text(shopRecord(db, row.shop_id)?.shop),
+    shop: text(row.shop_name, text(shopRecord(db, row.shop_id)?.shop)),
     salesUnitId: row.sales_unit_id,
-    salesUnitCode: text(salesUnitRecord(db, row.sales_unit_id)?.salesUnitCode),
+    salesUnitCode: text(row.sales_unit_code, text(salesUnitRecord(db, row.sales_unit_id)?.salesUnitCode)),
+    salesUnitName: text(parseJson<Record<string, unknown>>(row.unit_data_json ? { data_json: row.unit_data_json } : undefined)?.name, text(row.sales_unit_code)),
+    warehouses: groupedOptions(row.warehouses),
     quantity: row.quantity
   }));
 }
@@ -838,16 +887,31 @@ export function listOutboundDashboardSku(db: StagingDatabase, query: Record<stri
   const sqlFilter = lineFilters(filtersFromQuery(query));
   const rows = db.database
     .prepare(
-      `SELECT line.sales_unit_id, SUM(line.quantity) AS quantity
+      `SELECT
+         line.sales_unit_id,
+         unit.sales_unit_code,
+         unit.data_json AS unit_data_json,
+         GROUP_CONCAT(DISTINCT line.warehouse_id || char(31) || COALESCE(warehouse.name, line.warehouse_id)) AS warehouses,
+         SUM(line.quantity) AS quantity
        FROM warehouse_outbound_lines line
+       LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
+       LEFT JOIN sales_units unit ON unit.id = line.sales_unit_id
        ${sqlFilter.whereSql}
        GROUP BY line.sales_unit_id
        ORDER BY line.sales_unit_id`
     )
-    .all(...sqlFilter.params) as Array<{ sales_unit_id: string | null; quantity: number }>;
+    .all(...sqlFilter.params) as Array<{
+    sales_unit_id: string | null;
+    sales_unit_code: string | null;
+    unit_data_json: string | null;
+    warehouses: string | null;
+    quantity: number;
+  }>;
   return rows.map((row) => ({
     salesUnitId: row.sales_unit_id,
-    salesUnitCode: text(salesUnitRecord(db, row.sales_unit_id)?.salesUnitCode),
+    salesUnitCode: text(row.sales_unit_code, text(salesUnitRecord(db, row.sales_unit_id)?.salesUnitCode)),
+    salesUnitName: text(parseJson<Record<string, unknown>>(row.unit_data_json ? { data_json: row.unit_data_json } : undefined)?.name, text(row.sales_unit_code)),
+    warehouses: groupedOptions(row.warehouses),
     quantity: row.quantity
   }));
 }
@@ -855,12 +919,13 @@ export function listOutboundDashboardSku(db: StagingDatabase, query: Record<stri
 export function listOutboundDashboardProduct(db: StagingDatabase, query: Record<string, unknown>) {
   const filters = filtersFromQuery(query);
   const sqlFilter = lineFiltersWithoutProduct(filters);
-  const productWhere = filters.productId ? 'AND product_id = ?' : '';
+  const productWhere = filters.productId ? 'AND expanded.product_id = ?' : '';
   const params = filters.productId ? [...sqlFilter.params, filters.productId] : sqlFilter.params;
   const rows = db.database
     .prepare(
       `WITH expanded AS (
          SELECT
+           line.warehouse_id,
            line.quantity,
            COALESCE(component.product_id, unit.product_id) AS product_id,
            COALESCE(component.quantity, 1) AS component_quantity
@@ -869,20 +934,72 @@ export function listOutboundDashboardProduct(db: StagingDatabase, query: Record<
          LEFT JOIN sales_unit_components component ON component.sales_unit_id = line.sales_unit_id
          ${sqlFilter.whereSql}
        )
-       SELECT product_id, SUM(quantity * component_quantity) AS quantity
+       SELECT
+         expanded.product_id,
+         product.product_code,
+         product.product_name,
+         GROUP_CONCAT(DISTINCT expanded.warehouse_id || char(31) || COALESCE(warehouse.name, expanded.warehouse_id)) AS warehouses,
+         SUM(quantity * component_quantity) AS quantity
        FROM expanded
-       WHERE product_id IS NOT NULL AND product_id <> ''
+       LEFT JOIN products product ON product.product_id = expanded.product_id
+       LEFT JOIN warehouses warehouse ON warehouse.id = expanded.warehouse_id
+       WHERE expanded.product_id IS NOT NULL AND expanded.product_id <> ''
          ${productWhere}
-       GROUP BY product_id
-       ORDER BY product_id`
+       GROUP BY expanded.product_id
+       ORDER BY expanded.product_id`
     )
-    .all(...params) as Array<{ product_id: string; quantity: number }>;
+    .all(...params) as Array<{ product_id: string; product_code: string | null; product_name: string | null; warehouses: string | null; quantity: number }>;
   return rows.map((row) => ({
     productId: row.product_id,
-    productCode: text(productRecord(db, row.product_id)?.productCode),
-    productName: text(productRecord(db, row.product_id)?.productName),
+    productCode: text(row.product_code, text(productRecord(db, row.product_id)?.productCode)),
+    productName: text(row.product_name, text(productRecord(db, row.product_id)?.productName)),
+    warehouses: groupedOptions(row.warehouses),
     quantity: row.quantity
   }));
+}
+
+export function listOutboundDashboardFilters(db: StagingDatabase) {
+  const warehouses = sortedOptions(
+    db.database
+      .prepare(
+        `SELECT DISTINCT line.warehouse_id AS id, COALESCE(warehouse.name, line.warehouse_id) AS name
+         FROM warehouse_outbound_lines line
+         LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
+         WHERE line.status = 'active'
+         ORDER BY name, id`
+      )
+      .all() as NamedOption[]
+  );
+  const shops = sortedOptions(
+    db.database
+      .prepare(
+        `SELECT DISTINCT line.shop_id AS id, COALESCE(shop.shop, line.shop_id) AS name
+         FROM warehouse_outbound_lines line
+         LEFT JOIN platform_shops shop ON shop.id = line.shop_id
+         WHERE line.status = 'active' AND line.shop_id IS NOT NULL AND line.shop_id <> ''
+         ORDER BY name, id`
+      )
+      .all() as NamedOption[]
+  );
+  const products = sortedOptions(
+    db.database
+      .prepare(
+        `WITH outbound_products AS (
+           SELECT DISTINCT COALESCE(component.product_id, unit.product_id) AS product_id
+           FROM warehouse_outbound_lines line
+           JOIN sales_units unit ON unit.id = line.sales_unit_id
+           LEFT JOIN sales_unit_components component ON component.sales_unit_id = line.sales_unit_id
+           WHERE line.status = 'active'
+         )
+         SELECT outbound_products.product_id AS id, COALESCE(product.product_name, outbound_products.product_id) AS name
+         FROM outbound_products
+         LEFT JOIN products product ON product.product_id = outbound_products.product_id
+         WHERE outbound_products.product_id IS NOT NULL AND outbound_products.product_id <> ''
+         ORDER BY name, id`
+      )
+      .all() as NamedOption[]
+  );
+  return { warehouses, shops, products };
 }
 
 export { identifyWarehouseFromFilename, normalizeLookupValue };

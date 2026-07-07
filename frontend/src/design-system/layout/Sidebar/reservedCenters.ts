@@ -73,9 +73,12 @@ export const reservedCenters: NavCenter[] = [
     description: '查看库存、履约、发货、快递成本和生产批次实际成本',
     developmentStage: '1.0',
     developmentOrder: 6,
-    permission: 'inventory.view',
     pages: [
       { id: 'inventory', label: zhCN.nav.inventory, href: '/inventory', permission: 'inventory.view' },
+      { id: 'outbound-import', label: zhCN.nav.outboundImport, href: '/inventory/outbound/import', permission: 'inventory.manage' },
+      { id: 'outbound-dashboard-shop-sku', label: zhCN.nav.outboundShopSkuDashboard, href: '/inventory/outbound/shop-sku', permission: 'inventory.view' },
+      { id: 'outbound-dashboard-sku', label: zhCN.nav.outboundSkuDashboard, href: '/inventory/outbound/sku', permission: 'inventory.view' },
+      { id: 'outbound-dashboard-product', label: zhCN.nav.outboundProductDashboard, href: '/inventory/outbound/product', permission: 'inventory.view' },
       { id: 'inventory-production-batches', label: zhCN.nav.productionBatches, href: '/inventory/production-batches', permission: 'inventory.view' }
     ]
   },

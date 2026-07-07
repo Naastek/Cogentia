@@ -81,4 +81,78 @@ describe('platform shop row action menu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '查看店铺' }));
     expect(screen.getByRole('dialog', { name: '店铺详情' })).toBeInTheDocument();
   });
+
+  it('creates and deletes platform shop aliases from the shop management page', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
+    if (!route) {
+      throw new Error('sales-shops route is missing');
+    }
+    const calls: Array<{ method: string; url: string; body?: unknown }> = [];
+    let aliases = [{ id: 'ALIAS-001', shopId: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店', rawShopName: '旧原始店', normalizedRawShopName: '旧原始店', status: '启用' }];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = (init?.body ? JSON.parse(String(init.body)) : undefined) as Record<string, unknown> | undefined;
+      calls.push({ method, url, body });
+      if (url.endsWith('/platform-shops')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SHOP-DY-FZGH',
+              shopCode: 'SHOP-DY-FZGH',
+              channel: 'douyin_shop',
+              platform: '抖音店铺',
+              shop: '馥植广荟官方旗舰店',
+              owner: 'U-ECM-01 / 陈君权',
+              skuMappings: 0,
+              frontStoreUrl: '',
+              importTemplate: '抖音店铺订单模板',
+              salesReportScope: '抖音店铺销售报表',
+              settlementEntity: '抖音',
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/platform-shop-aliases') && method === 'GET') {
+        return jsonResponse({ data: aliases });
+      }
+      if (url.endsWith('/platform-shop-aliases') && method === 'POST') {
+        const created = { id: 'ALIAS-002', shopId: String(body?.shopId ?? ''), shop: '馥植广荟官方旗舰店', rawShopName: String(body?.rawShopName ?? ''), normalizedRawShopName: '新原始店', status: '启用' };
+        aliases = [created, ...aliases];
+        return jsonResponse({ data: created }, 201);
+      }
+      if (url.endsWith('/platform-shop-aliases/ALIAS-001') && method === 'DELETE') {
+        aliases = aliases.filter((alias) => alias.id !== 'ALIAS-001');
+        return jsonResponse({ data: { id: 'ALIAS-001', shopId: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店', rawShopName: '旧原始店', normalizedRawShopName: '旧原始店', status: '已归档' } });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<PlatformBrandPage route={route} />);
+
+    expect(await screen.findAllByText('旧原始店')).not.toHaveLength(0);
+    fireEvent.click(screen.getByRole('combobox', { name: '选择规范店铺' }));
+    fireEvent.click(await screen.findByRole('option', { name: /馥植广荟官方旗舰店/ }));
+    fireEvent.change(screen.getByLabelText('原始店铺名'), { target: { value: '新原始店' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增别名' }));
+
+    expect(await screen.findAllByText('新原始店')).not.toHaveLength(0);
+    expect(calls).toContainEqual({
+      method: 'POST',
+      url: 'http://127.0.0.1:8787/api/platform-shop-aliases',
+      body: { shopId: 'SHOP-DY-FZGH', rawShopName: '新原始店' }
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '删除别名 旧原始店' }));
+    await waitFor(() => expect(screen.queryByText('旧原始店')).not.toBeInTheDocument());
+    expect(calls).toContainEqual({
+      method: 'DELETE',
+      url: 'http://127.0.0.1:8787/api/platform-shop-aliases/ALIAS-001',
+      body: undefined
+    });
+  });
 });

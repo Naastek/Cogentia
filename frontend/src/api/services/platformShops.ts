@@ -1,4 +1,4 @@
-import { apiGet, apiPatch } from '../client';
+import { apiDelete, apiGet, apiPatch, apiPost } from '../client';
 import type { ApiResponse } from '../types';
 
 export interface PlatformShopRecord extends Record<string, unknown> {
@@ -16,8 +16,31 @@ export interface PlatformShopRecord extends Record<string, unknown> {
   status: string;
 }
 
+export interface PlatformShopAliasRecord extends Record<string, unknown> {
+  id: string;
+  shopId: string;
+  shopCode: string;
+  platform: string;
+  shop: string;
+  rawShopName: string;
+  normalizedRawShopName: string;
+  status: string;
+}
+
 export function listPlatformShops(): Promise<ApiResponse<PlatformShopRecord[]>> {
   return apiGet('/platform-shops');
+}
+
+export function listPlatformShopAliases(): Promise<ApiResponse<PlatformShopAliasRecord[]>> {
+  return apiGet('/platform-shop-aliases');
+}
+
+export function createPlatformShopAlias(input: { shopId: string; rawShopName: string }): Promise<ApiResponse<PlatformShopAliasRecord>> {
+  return apiPost('/platform-shop-aliases', input);
+}
+
+export function deletePlatformShopAlias(id: string): Promise<ApiResponse<PlatformShopAliasRecord>> {
+  return apiDelete(`/platform-shop-aliases/${encodeURIComponent(id)}`);
 }
 
 export function updatePlatformShop(shopId: string, input: Record<string, unknown>): Promise<ApiResponse<PlatformShopRecord>> {

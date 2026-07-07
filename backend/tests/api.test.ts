@@ -1976,6 +1976,109 @@ describe('backend API foundation', () => {
       });
   });
 
+  it('creates, lists, and deletes platform shop aliases with write permission', async () => {
+    const app = appForTest('rbos-api-platform-shop-alias-');
+    const token = await adminToken(app);
+    const shopFixture = {
+      id: 'SHOP-ALIAS-A',
+      shopCode: 'SHOP-ALIAS-A',
+      channel: 'douyin_shop',
+      platform: '抖音店铺',
+      shop: '规范店铺 A',
+      owner: 'U-ECM-01 / 陈君权',
+      skuMappings: 0,
+      frontStoreUrl: '',
+      importTemplate: '抖音订单模板',
+      salesReportScope: '抖音销售报表',
+      settlementEntity: '抖音',
+      status: '启用'
+    };
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(shopFixture.id, shopFixture.channel, shopFixture.platform, shopFixture.shop, shopFixture.status, JSON.stringify(shopFixture));
+
+    const created = await request(app)
+      .post('/api/platform-shop-aliases')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: 'SHOP-ALIAS-A', rawShopName: '  原始 店铺Ａ  ' })
+      .expect(201);
+
+    expect(created.body.data).toEqual(
+      expect.objectContaining({
+        shopId: 'SHOP-ALIAS-A',
+        shop: '规范店铺 A',
+        rawShopName: '原始 店铺Ａ',
+        normalizedRawShopName: '原始店铺a',
+        status: '启用'
+      })
+    );
+    expect(created.body.data.data_json).toBeUndefined();
+
+    const listed = await request(app).get('/api/platform-shop-aliases').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(listed.body.data).toContainEqual(expect.objectContaining({ id: created.body.data.id, rawShopName: '原始 店铺Ａ', shopId: 'SHOP-ALIAS-A' }));
+
+    await request(app).delete(`/api/platform-shop-aliases/${created.body.data.id}`).set('Authorization', `Bearer ${token}`).expect(200);
+    const afterDelete = await request(app).get('/api/platform-shop-aliases').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(afterDelete.body.data).not.toContainEqual(expect.objectContaining({ id: created.body.data.id }));
+  });
+
+  it('rejects duplicate aliases, archived target shops, and missing manage permission', async () => {
+    const app = appForTest('rbos-api-platform-shop-alias-guard-');
+    const token = await adminToken(app);
+    const activeShop = {
+      id: 'SHOP-ALIAS-ACTIVE',
+      shopCode: 'SHOP-ALIAS-ACTIVE',
+      channel: 'douyin_shop',
+      platform: '抖音店铺',
+      shop: '规范店铺 Active',
+      status: '启用'
+    };
+    const archivedShop = {
+      id: 'SHOP-ALIAS-ARCHIVED',
+      shopCode: 'SHOP-ALIAS-ARCHIVED',
+      channel: 'douyin_shop',
+      platform: '抖音店铺',
+      shop: '规范店铺 Archived',
+      status: '已归档'
+    };
+    const insertShop = app.locals.stagingDatabase.database.prepare(
+      `INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    );
+    insertShop.run(activeShop.id, activeShop.channel, activeShop.platform, activeShop.shop, activeShop.status, JSON.stringify(activeShop));
+    insertShop.run(archivedShop.id, archivedShop.channel, archivedShop.platform, archivedShop.shop, archivedShop.status, JSON.stringify(archivedShop));
+
+    await request(app).post('/api/platform-shop-aliases').set('Authorization', `Bearer ${token}`).send({ shopId: activeShop.id, rawShopName: '重复 店铺' }).expect(201);
+    await request(app)
+      .post('/api/platform-shop-aliases')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: activeShop.id, rawShopName: '重复店铺' })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SHOP_ALIAS_DUPLICATE');
+        expect(response.body.error.details).toEqual(expect.objectContaining({ shopId: activeShop.id, shop: activeShop.shop }));
+      });
+
+    await request(app)
+      .post('/api/platform-shop-aliases')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: archivedShop.id, rawShopName: '归档店铺原始名' })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SHOP_ALIAS_TARGET_ARCHIVED');
+      });
+
+    const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesAlias123!');
+    await request(app)
+      .post('/api/platform-shop-aliases')
+      .set('Authorization', `Bearer ${salesToken}`)
+      .send({ shopId: activeShop.id, rawShopName: '普通销售不可写' })
+      .expect(403);
+  });
+
   it('blocks platform shop cascades when affected quote settlement months are locked', async () => {
     const app = appForTest('rbos-api-', { futureWriteApisEnabled: true });
     const token = await adminToken(app);
