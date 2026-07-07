@@ -1,0 +1,904 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { zipSync, strToU8 } from 'fflate';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import type { StagingDatabase } from '../src/db/connection.js';
+import { identifyWarehouseFromFilename, normalizeLookupValue } from '../src/workflows/outboundImport.js';
+import { parseOutboundWorkbookFile, type StandardOutboundImportRow } from '../src/workflows/outboundXlsx.js';
+import request from './helpers/request.js';
+import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
+
+type TestApp = ReturnType<typeof createApp>;
+
+let fixtureDir = '';
+let runjiaFixture = '';
+let jingfaFixture = '';
+
+type WorksheetFixtureCell = string | number | null | undefined | { numericText: string };
+
+function numericTextCell(value: string) {
+  return { numericText: value };
+}
+
+function isNumericTextCell(value: unknown): value is { numericText: string } {
+  return Boolean(value && typeof value === 'object' && 'numericText' in value);
+}
+
+function xmlEscape(value: unknown) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function columnName(index: number) {
+  let value = index + 1;
+  let name = '';
+  while (value > 0) {
+    const modulo = (value - 1) % 26;
+    name = String.fromCharCode(65 + modulo) + name;
+    value = Math.floor((value - modulo) / 26);
+  }
+  return name;
+}
+
+function worksheetXml(rows: WorksheetFixtureCell[][]) {
+  const rowXml = rows
+    .map((row, rowIndex) => {
+      const rowNumber = rowIndex + 1;
+      const cells = row
+        .map((cell, cellIndex) => {
+          const ref = `${columnName(cellIndex)}${rowNumber}`;
+          if (isNumericTextCell(cell)) {
+            return `<c r="${ref}"><v>${xmlEscape(cell.numericText)}</v></c>`;
+          }
+          if (typeof cell === 'number') {
+            return `<c r="${ref}"><v>${cell}</v></c>`;
+          }
+          return `<c r="${ref}" t="inlineStr"><is><t>${xmlEscape(cell)}</t></is></c>`;
+        })
+        .join('');
+      return `<row r="${rowNumber}">${cells}</row>`;
+    })
+    .join('');
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>${rowXml}</sheetData>
+</worksheet>`;
+}
+
+function writeWorkbook(path: string, rows: WorksheetFixtureCell[][]) {
+  mkdirSync(dirname(path), { recursive: true });
+  const files: Record<string, Uint8Array> = {
+    '[Content_Types].xml': strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+</Types>`),
+    '_rels/.rels': strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`),
+    'xl/workbook.xml': strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="原档" sheetId="1" r:id="rId1"/></sheets>
+</workbook>`),
+    'xl/_rels/workbook.xml.rels': strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+</Relationships>`),
+    'xl/worksheets/sheet1.xml': strToU8(worksheetXml(rows))
+  };
+  writeFileSync(path, zipSync(files));
+}
+
+function ensureFixtures() {
+  writeWorkbook(runjiaFixture, [
+    ['原始单号', '仓库', '店铺', '商家编码', '货品编号', '货品名称', '规格名称', '货品数量', '货品成交总价', '收件人', '收货地区', '收货地址', '物流单号', '付款时间', '发货时间'],
+    ['A-ORDER-1', '安徽滁州润佳仓', '测试旗舰店', 'MERCHANT-1', 'SKU-COMBO', '组合装测试品', '组合规格', 3, 99, '合成收件人', '合成地区', '合成地址', 'EXP-A-1', '2026-06-01 10:00:00', '2026-06-02 09:00:00'],
+    ['A-ORDER-2', '安徽滁州润佳仓', '测试旗舰店', 'MERCHANT-2', 'SKU-MISSING', '未匹配编码测试品', '单品规格', 1, 10, '合成收件人', '合成地区', '合成地址', 'EXP-A-2', '2026-06-01 11:00:00', '2026-06-02 10:00:00'],
+    ['A-ORDER-3', '安徽滁州润佳仓', '未建档店铺', 'MERCHANT-3', 'SKU-COMBO', '组合装测试品', '组合规格', 1, 10, '合成收件人', '合成地区', '合成地址', 'EXP-A-3', '2026-06-01 12:00:00', '2026-06-02 11:00:00']
+  ]);
+  writeWorkbook(jingfaFixture, [
+    ['序号', '店铺', '平台订单号', '客服备注', '付款时间', '发货时间', '买家实付', '快递单号', '收件人姓名', '收件人电话', '收件人省份', '收件人城市', '收件人区县', '收件人详细地址', '货品编号', '规格名称', '货品数量'],
+    [1, '测试旗舰店', 'B-ORDER-1', '合成备注', '2026-06-03 10:00:00', '2026-06-04 09:00:00', 199, 'EXP-B-1', '合成姓名', '00000000000', '合成省', '合成市', '合成区', '合成地址', 'SKU-COMBO', '组合装测试规格', 2],
+    [2, '测试旗舰店', 'B-ORDER-2', '合成备注', '2026-06-03 11:00:00', '2026-06-04 10:00:00', 19, 'EXP-B-2', '合成姓名', '00000000000', '合成省', '合成市', '合成区', '合成地址', 'SKU-MISSING', '未匹配规格', 1],
+    [3, '未建档店铺', 'B-ORDER-3', '合成备注', '2026-06-03 12:00:00', '2026-06-04 11:00:00', 19, 'EXP-B-3', '合成姓名', '00000000000', '合成省', '合成市', '合成区', '合成地址', 'SKU-COMBO', '组合装测试规格', 1]
+  ]);
+}
+
+function json(value: unknown) {
+  return JSON.stringify(value);
+}
+
+function expectNoSensitiveOutboundData(value: unknown) {
+  const serialized = JSON.stringify(value);
+  for (const needle of [
+    '货品成交总价',
+    '买家实付',
+    '收件人',
+    '收货地址',
+    '收件人姓名',
+    '收件人电话',
+    '收件人详细地址',
+    '合成收件人',
+    '合成姓名',
+    '00000000000',
+    '合成地址',
+    'SENSITIVE_PRICE_SHOULD_NOT_LEAK',
+    'SENSITIVE_NAME_SHOULD_NOT_LEAK',
+    'SENSITIVE_PHONE_SHOULD_NOT_LEAK',
+    'SENSITIVE_ADDRESS_SHOULD_NOT_LEAK'
+  ]) {
+    expect(serialized).not.toContain(needle);
+  }
+}
+
+function insertProduct(db: StagingDatabase, id: string, code: string, name: string) {
+  db.database
+    .prepare(
+      `INSERT INTO products (product_id, product_code, product_name, status, data_json)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .run(id, code, name, '启用', json({ productId: id, productCode: code, productName: name, status: '启用' }));
+}
+
+function seedOutboundMasterData(app: TestApp) {
+  const db = app.locals.stagingDatabase as StagingDatabase;
+  const insertWarehouse = db.database.prepare(
+    `INSERT INTO warehouses (id, name, status, data_json)
+     VALUES (?, ?, ?, ?)`
+  );
+  insertWarehouse.run('WH-RUNJIA', '安徽滁州润佳仓', '启用', json({ id: 'WH-RUNJIA', name: '安徽滁州润佳仓', status: '启用' }));
+  insertWarehouse.run('WH-JINGFA', '湖南郴州景发仓', '启用', json({ id: 'WH-JINGFA', name: '湖南郴州景发仓', status: '启用' }));
+
+  db.database
+    .prepare(
+      `INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      'SHOP-TEST',
+      'douyin_shop',
+      '抖音',
+      '测试旗舰店',
+      '启用',
+      json({ id: 'SHOP-TEST', shopCode: 'SHOP-TEST', channel: 'douyin_shop', platform: '抖音', shop: '测试旗舰店', status: '启用' })
+    );
+  db.database
+    .prepare(
+      `INSERT INTO platform_shop_aliases (id, shop_id, raw_shop_name, normalized_raw_shop_name, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .run('ALIAS-TEST', 'SHOP-TEST', '测试旗舰店 ', normalizeLookupValue('测试旗舰店 '), '启用', json({ id: 'ALIAS-TEST' }));
+
+  insertProduct(db, 'PROD-A', 'PROD-A', '组合成分A');
+  insertProduct(db, 'PROD-B', 'PROD-B', '组合成分B');
+  db.database
+    .prepare(
+      `INSERT INTO sales_units (id, product_id, sales_unit_code, status, data_json)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .run('SU-COMBO', 'PROD-A', 'SU-COMBO', '启用', json({ id: 'SU-COMBO', salesUnitId: 'SU-COMBO', salesUnitCode: 'SU-COMBO', name: '组合装测试品', productId: 'PROD-A', status: '启用' }));
+  db.database
+    .prepare(
+      `INSERT INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .run('COMP-A', 'SU-COMBO', 'PROD-A', 2, json({ productId: 'PROD-A', quantity: 2 }));
+  db.database
+    .prepare(
+      `INSERT INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .run('COMP-B', 'SU-COMBO', 'PROD-B', 1, json({ productId: 'PROD-B', quantity: 1 }));
+  const insertCode = db.database.prepare(
+    `INSERT INTO sales_unit_warehouse_codes (id, shipping_code, product_name, warehouse_id, sales_unit_id, status, data_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  );
+  insertCode.run('CODE-A-COMBO', 'SKU-COMBO', '组合装测试品', 'WH-RUNJIA', 'SU-COMBO', '启用', json({ shippingCode: 'SKU-COMBO' }));
+  insertCode.run('CODE-B-COMBO', 'SKU-COMBO-B', '组合装测试品', 'WH-JINGFA', 'SU-COMBO', '启用', json({ shippingCode: 'SKU-COMBO-B' }));
+}
+
+describe('warehouse outbound import stage 1 backend', () => {
+  const apps: TestApp[] = [];
+  const dirs: string[] = [];
+
+  beforeAll(() => {
+    fixtureDir = mkdtempSync(join(tmpdir(), 'rbos-outbound-fixtures-'));
+    runjiaFixture = join(fixtureDir, '6.01-30润佳山药米饮.synthetic.xlsx');
+    jingfaFixture = join(fixtureDir, '6.01-6.30郴州豆奶.synthetic.xlsx');
+    ensureFixtures();
+  });
+
+  afterAll(() => {
+    if (fixtureDir) {
+      rmSync(fixtureDir, { recursive: true, force: true });
+    }
+  });
+
+  afterEach(() => {
+    for (const app of apps.splice(0)) {
+      app.locals.stagingDatabase?.close();
+    }
+    for (const dir of dirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function appForTest(prefix = 'rbos-outbound-') {
+    const dir = join(tmpdir(), `${prefix}${randomUUID()}`);
+    dirs.push(dir);
+    const app = createApp({ dbPath: join(dir, 'staging.sqlite') });
+    seedDefaultTestUsers(app.locals.stagingDatabase);
+    seedOutboundMasterData(app);
+    apps.push(app);
+    return app;
+  }
+
+  async function adminToken(app: TestApp) {
+    const response = await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200);
+    return response.body.data.token as string;
+  }
+
+  async function activatedTokenFor(app: TestApp, loginAccount: string, nextPassword: string) {
+    const initial = await request(app).post('/api/auth/login').send({ loginAccount, password: 'Demo123!' }).expect(200);
+    await request(app)
+      .post('/api/auth/password')
+      .set('Authorization', `Bearer ${initial.body.data.token}`)
+      .send({ currentPassword: 'Demo123!', newPassword: nextPassword })
+      .expect(200);
+    const response = await request(app).post('/api/auth/login').send({ loginAccount, password: nextPassword }).expect(200);
+    return response.body.data.token as string;
+  }
+
+  function matchedRows(rows: StandardOutboundImportRow[]) {
+    return rows.filter((row) => row.skuCode === 'SKU-COMBO' && row.shopName === '测试旗舰店');
+  }
+
+  async function confirmMatchedOutbound(app: TestApp, token: string) {
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows) })
+      .expect(201);
+
+    const confirmed = await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(200);
+
+    return { preview, confirmed };
+  }
+
+  it('parses both outbound templates from 原档 into standard rows', () => {
+    const runjia = parseOutboundWorkbookFile(runjiaFixture, '6.01-30润佳山药米饮.xlsx');
+    const jingfa = parseOutboundWorkbookFile(jingfaFixture, '6.01-6.30郴州豆奶.xlsx');
+
+    expect(runjia.templateType).toBe('runjia_chuzhou');
+    expect(runjia.rows).toHaveLength(3);
+    expect(runjia.rows[0]).toMatchObject({ shopName: '测试旗舰店', skuCode: 'SKU-COMBO', productName: '组合装测试品', quantity: 3, orderNo: 'A-ORDER-1' });
+    expect('raw' in runjia.rows[0]).toBe(false);
+    expectNoSensitiveOutboundData(runjia.rows);
+    expect(jingfa.templateType).toBe('jingfa_chenzhou');
+    expect(jingfa.rows[0]).toMatchObject({ shopName: '测试旗舰店', skuCode: 'SKU-COMBO', productName: '组合装测试规格', quantity: 2, orderNo: 'B-ORDER-1' });
+    expect('raw' in jingfa.rows[0]).toBe(false);
+    expectNoSensitiveOutboundData(jingfa.rows);
+  });
+
+  it('preserves identifier cells as exact strings when xlsx stores them as numeric values', () => {
+    const dir = join(tmpdir(), `rbos-outbound-identifiers-${randomUUID()}`);
+    const file = join(dir, 'identifiers.xlsx');
+    dirs.push(dir);
+    writeWorkbook(file, [
+      ['原始单号', '仓库', '店铺', '商家编码', '货品编号', '货品名称', '规格名称', '货品数量', '货品成交总价', '收件人', '收货地区', '收货地址', '物流单号', '付款时间', '发货时间'],
+      [
+        numericTextCell('5122052498405001014'),
+        '安徽滁州润佳仓',
+        '测试旗舰店',
+        'MERCHANT-1',
+        numericTextCell('00123'),
+        '长数字标识测试品',
+        '组合规格',
+        numericTextCell('7'),
+        99,
+        '合成收件人',
+        '合成地区',
+        '合成地址',
+        numericTextCell('0001234567890123456'),
+        '2026-06-30 17:16:35',
+        numericTextCell('46203')
+      ]
+    ]);
+
+    const parsed = parseOutboundWorkbookFile(file, '6.01-30润佳山药米饮.xlsx');
+    expect(parsed.rows[0]).toMatchObject({
+      skuCode: '00123',
+      orderNo: '5122052498405001014',
+      expressNo: '0001234567890123456',
+      quantity: 7,
+      paidAt: '2026-06-30 17:16:35',
+      shippedAt: '2026-06-30'
+    });
+  });
+
+  it('identifies warehouses from filenames and fails closed when unknown', async () => {
+    const app = appForTest();
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    expect(identifyWarehouseFromFilename(db, '6.01-30润佳山药米饮.xlsx').warehouseId).toBe('WH-RUNJIA');
+    expect(identifyWarehouseFromFilename(db, '6.01-6.30郴州豆奶.xlsx').warehouseId).toBe('WH-JINGFA');
+
+    const token = await adminToken(app);
+    await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: 'unknown.xlsx', rows: matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows) })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('OUTBOUND_IMPORT_WAREHOUSE_UNRECOGNIZED');
+      });
+  });
+
+  it('confirms fully matched rows and writes outbound lines with confirmed batch status', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows);
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+
+    expect(preview.body.data.confirmable).toBe(true);
+    expect(preview.body.data.rows).toBeUndefined();
+    const confirmed = await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(200);
+    expect(confirmed.body.data.status).toBe('confirmed');
+    expect(confirmed.body.data.rows).toBeUndefined();
+    expect(confirmed.body.data.insertedRows).toBe(1);
+    expect(confirmed.body.data.supersededRows).toBe(0);
+
+    const db = app.locals.stagingDatabase.database;
+    expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(1);
+    expect((db.prepare('SELECT status FROM warehouse_outbound_lines').get() as { status: string }).status).toBe('active');
+    expect((db.prepare('SELECT status FROM warehouse_outbound_import_batches WHERE id = ?').get(preview.body.data.batchId) as { status: string }).status).toBe('confirmed');
+  });
+
+  it('does not block existing platform shop code updates when outbound lines and aliases reference the shop', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    await confirmMatchedOutbound(app, token);
+
+    const db = app.locals.stagingDatabase.database;
+    expect((db.prepare('SELECT COUNT(*) AS count FROM platform_shop_aliases WHERE shop_id = ?').get('SHOP-TEST') as { count: number }).count).toBe(1);
+    expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE shop_id = ?').get('SHOP-TEST') as { count: number }).count).toBe(1);
+
+    const updated = await request(app)
+      .patch('/api/platform-shops/SHOP-TEST')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopCode: 'SHOP-RENAMED' })
+      .expect(200);
+
+    expect(updated.body.data).toMatchObject({ id: 'SHOP-RENAMED', shopCode: 'SHOP-RENAMED' });
+    expect(db.prepare('SELECT id FROM platform_shops WHERE id = ?').get('SHOP-RENAMED')).toEqual({ id: 'SHOP-RENAMED' });
+    expect(db.prepare('SELECT shop_id FROM platform_shop_aliases WHERE id = ?').get('ALIAS-TEST')).toEqual({ shop_id: 'SHOP-RENAMED' });
+
+    const aliasPreviewRows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({ ...row, shopName: '测试旗舰店 ' }));
+    const aliasPreview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮-renamed.xlsx', rows: aliasPreviewRows })
+      .expect(201);
+    expect(aliasPreview.body.data.confirmable).toBe(true);
+    expect(aliasPreview.body.data.unmatchedShops).toEqual([]);
+  });
+
+  it('revalidates current shop master data on confirm and rejects stale archived aliases without writing lines', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows);
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+    expect(preview.body.data.confirmable).toBe(true);
+
+    const db = app.locals.stagingDatabase.database;
+    db.prepare("UPDATE platform_shops SET status = '已归档' WHERE id = ?").run('SHOP-TEST');
+
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('OUTBOUND_IMPORT_STALE');
+        expect(response.body.error.message).toContain('测试旗舰店');
+      });
+    expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
+    expect(db.prepare('SELECT status FROM warehouse_outbound_import_batches WHERE id = ?').get(preview.body.data.batchId)).toEqual({ status: 'previewed' });
+  });
+
+  it('revalidates current warehouse SKU mappings on confirm and rejects stale deleted mappings without writing lines', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows);
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+    expect(preview.body.data.confirmable).toBe(true);
+
+    const db = app.locals.stagingDatabase.database;
+    db.prepare('DELETE FROM sales_unit_warehouse_codes WHERE id = ?').run('CODE-A-COMBO');
+
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('OUTBOUND_IMPORT_STALE');
+        expect(response.body.error.message).toContain('SKU-COMBO');
+      });
+    expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
+    expect(db.prepare('SELECT status FROM warehouse_outbound_import_batches WHERE id = ?').get(preview.body.data.batchId)).toEqual({ status: 'previewed' });
+  });
+
+  it('does not make outbound history count as sales unit delete references or block hard delete', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    await confirmMatchedOutbound(app, token);
+
+    const db = app.locals.stagingDatabase.database;
+    expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE sales_unit_id = ?').get('SU-COMBO') as { count: number }).count).toBe(1);
+    db.prepare('DELETE FROM sales_unit_warehouse_codes WHERE sales_unit_id = ?').run('SU-COMBO');
+    expect((db.prepare('SELECT COUNT(*) AS count FROM sales_unit_warehouse_codes WHERE sales_unit_id = ?').get('SU-COMBO') as { count: number }).count).toBe(0);
+
+    const archived = await request(app).delete('/api/sales-units/SU-COMBO').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(archived.body.data).toMatchObject({
+      salesUnitId: 'SU-COMBO',
+      deleteMode: 'archived',
+      canHardDelete: true,
+      hasReferences: false
+    });
+
+    const hardDeleted = await request(app).delete('/api/sales-units/SU-COMBO').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(hardDeleted.body.data).toMatchObject({ salesUnitId: 'SU-COMBO', deleteMode: 'hard_deleted', canHardDelete: true });
+    expect((db.prepare('SELECT COUNT(*) AS count FROM sales_units WHERE id = ?').get('SU-COMBO') as { count: number }).count).toBe(0);
+    expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE sales_unit_id = ?').get('SU-COMBO') as { count: number }).count).toBe(1);
+  });
+
+  it('uses inventory permissions for outbound import writes and dashboard reads', async () => {
+    const app = appForTest();
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'OutboundSupplyChain123!');
+    const financeToken = await activatedTokenFor(app, 'tina', 'OutboundFinance123!');
+    const salesToken = await activatedTokenFor(app, 'chenbinghong', 'OutboundSales123!');
+    const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows);
+
+    await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(403);
+
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(403);
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(200);
+
+    for (const path of ['/api/outbound-dashboard/product', '/api/outbound-dashboard/sku', '/api/outbound-dashboard/shop-sku']) {
+      await request(app).get(path).set('Authorization', `Bearer ${salesToken}`).expect(403);
+      await request(app).get(path).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+    }
+  });
+
+  it('does not return or store price fields, raw recipient PII, or raw row payloads', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({
+      ...row,
+      raw: {
+        货品成交总价: 'SENSITIVE_PRICE_SHOULD_NOT_LEAK',
+        收件人: 'SENSITIVE_NAME_SHOULD_NOT_LEAK',
+        收件人电话: 'SENSITIVE_PHONE_SHOULD_NOT_LEAK',
+        收货地址: 'SENSITIVE_ADDRESS_SHOULD_NOT_LEAK'
+      },
+      货品成交总价: 'SENSITIVE_PRICE_SHOULD_NOT_LEAK',
+      收件人: 'SENSITIVE_NAME_SHOULD_NOT_LEAK',
+      收件人电话: 'SENSITIVE_PHONE_SHOULD_NOT_LEAK',
+      收货地址: 'SENSITIVE_ADDRESS_SHOULD_NOT_LEAK'
+    }));
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+    expect(preview.body.data.rows).toBeUndefined();
+    expectNoSensitiveOutboundData(preview.body);
+
+    const confirmed = await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(200);
+    expect(confirmed.body.data.rows).toBeUndefined();
+    expectNoSensitiveOutboundData(confirmed.body);
+
+    const db = app.locals.stagingDatabase.database;
+    const storedBatch = db
+      .prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?')
+      .get(preview.body.data.batchId) as { data_json: string };
+    const lineRows = db.prepare('SELECT raw_shop_name, source_sku_code, source_product_name, data_json FROM warehouse_outbound_lines').all();
+    expectNoSensitiveOutboundData(JSON.parse(storedBatch.data_json));
+    expectNoSensitiveOutboundData(lineRows);
+  });
+
+  it('rejects confirmation when sku or shop is unmatched and leaves zero outbound lines', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const parsed = parseOutboundWorkbookFile(runjiaFixture);
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: parsed.rows })
+      .expect(201);
+
+    expect(preview.body.data.unmatchedSkuCodes).toEqual(['SKU-MISSING']);
+    expect(preview.body.data.unmatchedShops).toEqual(['未建档店铺']);
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('OUTBOUND_IMPORT_UNMATCHED');
+      });
+    expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
+  });
+
+  it('rejects invalid calendar dates from Chinese and numeric date formats before writing lines', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
+    const rows = [
+      { ...baseRow, rowNo: 1, shippedAt: '2026年13月40日' },
+      { ...baseRow, rowNo: 2, orderNo: 'A-ORDER-INVALID-DATE-2', shippedAt: '2026-02-30' }
+    ];
+
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+
+    expect(preview.body.data.confirmable).toBe(false);
+    expect(preview.body.data.period).toEqual({ start: null, end: null });
+    expect(preview.body.data.validationErrors).toEqual([
+      expect.objectContaining({ rowNo: 1, field: 'shippedAt', code: 'SHIPPED_AT_INVALID' }),
+      expect.objectContaining({ rowNo: 2, field: 'shippedAt', code: 'SHIPPED_AT_INVALID' })
+    ]);
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('OUTBOUND_IMPORT_UNMATCHED');
+      });
+    expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
+  });
+
+  it('does not resolve active shop aliases when the target shop is archived', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const db = app.locals.stagingDatabase.database;
+    db.prepare(
+      `INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).run(
+      'SHOP-ARCHIVED-ALIAS',
+      'douyin_shop',
+      '抖音',
+      '归档目标店铺',
+      '已归档',
+      json({ id: 'SHOP-ARCHIVED-ALIAS', channel: 'douyin_shop', platform: '抖音', shop: '归档目标店铺', status: '已归档' })
+    );
+    db.prepare(
+      `INSERT INTO platform_shop_aliases (id, shop_id, raw_shop_name, normalized_raw_shop_name, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).run('ALIAS-ARCHIVED-TARGET', 'SHOP-ARCHIVED-ALIAS', '归档别名店铺', normalizeLookupValue('归档别名店铺'), '启用', json({ id: 'ALIAS-ARCHIVED-TARGET' }));
+
+    const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({ ...row, shopName: '归档别名店铺' }));
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+
+    expect(preview.body.data.confirmable).toBe(false);
+    expect(preview.body.data.unmatchedShops).toEqual(['归档别名店铺']);
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('OUTBOUND_IMPORT_UNMATCHED');
+      });
+    expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
+  });
+
+  it('fails closed on duplicate active exact shop names until an alias disambiguates the shop', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const db = app.locals.stagingDatabase.database;
+    const insertShop = db.prepare(
+      `INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    );
+    insertShop.run(
+      'SHOP-DUP-A',
+      'douyin_shop',
+      '抖音',
+      '重复店铺',
+      '启用',
+      json({ id: 'SHOP-DUP-A', channel: 'douyin_shop', platform: '抖音', shop: '重复店铺', status: '启用' })
+    );
+    insertShop.run(
+      'SHOP-DUP-B',
+      'kuaishou_shop',
+      '快手',
+      '重复店铺',
+      '启用',
+      json({ id: 'SHOP-DUP-B', channel: 'kuaishou_shop', platform: '快手', shop: '重复店铺', status: '启用' })
+    );
+    const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({ ...row, shopName: '重复店铺' }));
+
+    const ambiguousPreview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+
+    expect(ambiguousPreview.body.data.confirmable).toBe(false);
+    expect(ambiguousPreview.body.data.unmatchedShops).toEqual(['重复店铺']);
+
+    db.prepare(
+      `INSERT INTO platform_shop_aliases (id, shop_id, raw_shop_name, normalized_raw_shop_name, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).run('ALIAS-DUP-A', 'SHOP-DUP-A', '重复店铺', normalizeLookupValue('重复店铺'), '启用', json({ id: 'ALIAS-DUP-A' }));
+
+    const resolvedPreview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+    expect(resolvedPreview.body.data.confirmable).toBe(true);
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: resolvedPreview.body.data.batchId })
+      .expect(200);
+    expect(db.prepare('SELECT DISTINCT shop_id FROM warehouse_outbound_lines').all()).toEqual([{ shop_id: 'SHOP-DUP-A' }]);
+  });
+
+  it('does not match a SKU mapped only to another warehouse', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({ ...row, skuCode: 'SKU-COMBO-B' }));
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+
+    expect(preview.body.data.confirmable).toBe(false);
+    expect(preview.body.data.unmatchedSkuCodes).toEqual(['SKU-COMBO-B']);
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('OUTBOUND_IMPORT_UNMATCHED');
+      });
+  });
+
+  it('fails closed when a shipping code maps only to an optional sales unit', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const db = app.locals.stagingDatabase.database;
+    db.prepare(
+      `INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json)
+       VALUES (?, ?, ?, ?, ?)`
+    ).run(
+      'SU-OPTIONAL-ONLY',
+      null,
+      'SU-OPTIONAL-ONLY',
+      '启用',
+      json({ id: 'SU-OPTIONAL-ONLY', salesUnitCode: 'SU-OPTIONAL-ONLY', status: '启用' })
+    );
+    db.prepare(
+      `INSERT INTO sales_unit_warehouse_codes (id, shipping_code, product_name, warehouse_id, sales_unit_id, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      'CODE-OPTIONAL-ONLY',
+      'SKU-OPTIONAL-ONLY',
+      '未转正式销售单元',
+      'WH-RUNJIA',
+      'SU-OPTIONAL-ONLY',
+      '启用',
+      json({ shippingCode: 'SKU-OPTIONAL-ONLY' })
+    );
+
+    const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({ ...row, skuCode: 'SKU-OPTIONAL-ONLY' }));
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+
+    expect(preview.body.data.confirmable).toBe(false);
+    expect(preview.body.data.unmatchedSkuCodes).toEqual(['SKU-OPTIONAL-ONLY']);
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('OUTBOUND_IMPORT_UNMATCHED');
+      });
+    expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
+  });
+
+  it('rolls up combo sales units into product quantities', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows);
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+    await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`).send({ batchId: preview.body.data.batchId }).expect(200);
+
+    const productRows = await request(app).get('/api/outbound-dashboard/product').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(productRows.body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ productId: 'PROD-A', quantity: 6 }),
+        expect.objectContaining({ productId: 'PROD-B', quantity: 3 })
+      ])
+    );
+    const skuRows = await request(app).get('/api/outbound-dashboard/sku').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(skuRows.body.data).toEqual([expect.objectContaining({ salesUnitId: 'SU-COMBO', quantity: 3 })]);
+    const shopSkuRows = await request(app).get('/api/outbound-dashboard/shop-sku').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(shopSkuRows.body.data).toEqual([expect.objectContaining({ shopId: 'SHOP-TEST', salesUnitId: 'SU-COMBO', quantity: 3 })]);
+
+    const filteredProductRows = await request(app).get('/api/outbound-dashboard/product?productId=PROD-A').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(filteredProductRows.body.data).toEqual([expect.objectContaining({ productId: 'PROD-A', quantity: 6 })]);
+    expect(filteredProductRows.body.data).not.toEqual(expect.arrayContaining([expect.objectContaining({ productId: 'PROD-B' })]));
+  });
+
+  it('is idempotent for repeated same-warehouse same-day confirmations and audits overwritten lines', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows);
+    const previews: Array<Record<string, unknown>> = [];
+    const confirmations: Array<Record<string, unknown>> = [];
+    for (const suffix of ['first', 'second']) {
+      const preview = await request(app)
+        .post('/api/outbound-import/preview')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ source_filename: `6.01-30润佳山药米饮-${suffix}.xlsx`, rows })
+        .expect(201);
+      previews.push(preview.body.data);
+      const confirmed = await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`).send({ batchId: preview.body.data.batchId }).expect(200);
+      confirmations.push(confirmed.body.data);
+    }
+    const db = app.locals.stagingDatabase.database;
+    expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(2);
+    expect(
+      db.prepare('SELECT status, COUNT(*) AS count, SUM(quantity) AS quantity FROM warehouse_outbound_lines GROUP BY status ORDER BY status').all()
+    ).toEqual([
+      { status: 'active', count: 1, quantity: 3 },
+      { status: 'superseded', count: 1, quantity: 3 }
+    ]);
+    expect((db.prepare("SELECT SUM(quantity) AS quantity FROM warehouse_outbound_lines WHERE status = 'active'").get() as { quantity: number }).quantity).toBe(3);
+    expect(confirmations[0]).toMatchObject({ insertedRows: 1, supersededRows: 0 });
+    expect(confirmations[1]).toMatchObject({ insertedRows: 1, supersededRows: 1 });
+    expect(previews[0].overwriteImpact).toMatchObject({ totalRows: 0, totalQuantity: 0, scopes: [] });
+    expect(previews[1].overwriteImpact).toMatchObject({
+      totalRows: 1,
+      totalQuantity: 3,
+      scopes: [expect.objectContaining({ warehouseId: 'WH-RUNJIA', outboundDate: '2026-06-02', rowCount: 1, quantity: 3 })]
+    });
+    const firstBatchId = previews[0].batchId;
+    const secondBatchId = previews[1].batchId;
+    expect(
+      db.prepare('SELECT status, superseded_by_batch_id, superseded_at FROM warehouse_outbound_lines WHERE batch_id = ?').get(firstBatchId as string)
+    ).toMatchObject({ status: 'superseded', superseded_by_batch_id: secondBatchId });
+    expect(
+      (db.prepare('SELECT superseded_at FROM warehouse_outbound_lines WHERE batch_id = ?').get(firstBatchId as string) as { superseded_at: string | null })
+        .superseded_at
+    ).toBeTruthy();
+    expect(db.prepare('SELECT status FROM warehouse_outbound_lines WHERE batch_id = ?').get(secondBatchId as string)).toMatchObject({ status: 'active' });
+    const skuRows = await request(app).get('/api/outbound-dashboard/sku').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(skuRows.body.data).toEqual([expect.objectContaining({ salesUnitId: 'SU-COMBO', quantity: 3 })]);
+    const thirdPreview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮-third.xlsx', rows })
+      .expect(201);
+    expect(thirdPreview.body.data.overwriteImpact).toMatchObject({
+      totalRows: 1,
+      totalQuantity: 3,
+      scopes: [expect.objectContaining({ warehouseId: 'WH-RUNJIA', outboundDate: '2026-06-02', rowCount: 1, quantity: 3 })]
+    });
+    const auditRow = db
+      .prepare("SELECT operator, data_json FROM audit_logs WHERE action = '确认仓库出库导入' AND target = ?")
+      .get(`出库导入批次 ${secondBatchId}`) as { operator: string; data_json: string };
+    expect(auditRow.operator).toBeTruthy();
+    expect(JSON.parse(auditRow.data_json)).toMatchObject({
+      batchId: secondBatchId,
+      warehouseId: 'WH-RUNJIA',
+      overwrittenRows: 1,
+      supersededRows: 1,
+      overwrittenQuantity: 3,
+      insertedRows: 1,
+      dateRange: { start: '2026-06-02', end: '2026-06-02' },
+      operator: auditRow.operator,
+      overwriteScopes: [expect.objectContaining({ warehouseId: 'WH-RUNJIA', outboundDate: '2026-06-02', rowCount: 1, quantity: 3 })]
+    });
+  });
+
+  it('rejects locked outbound months and leaves zero outbound lines', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run('MC-LOCK-2026-06', '2026-06', 1, '已锁定', json({}), json({ settlementMonth: '2026-06', locked: true }));
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows) })
+      .expect(201);
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+      });
+    expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
+  });
+});

@@ -1,0 +1,846 @@
+import { randomUUID } from 'node:crypto';
+import type { StagingDatabase } from '../db/connection.js';
+import { isSettlementMonthLocked, WorkflowError } from './trialWorkflows.js';
+import type { OutboundTemplateType, StandardOutboundImportRow } from './outboundXlsx.js';
+
+type WarehouseResolution = {
+  warehouseId: string;
+  warehouseName: string;
+  templateType: OutboundTemplateType;
+  matchedBy: string;
+};
+
+type MatchedOutboundRow = {
+  rowNo: number;
+  shopName: string;
+  skuCode: string;
+  productName: string;
+  quantity: number;
+  orderNo: string;
+  expressNo: string;
+  paidDate: string | null;
+  outboundDate: string;
+  shopId: string | null;
+  salesUnitId: string | null;
+};
+
+type ValidationError = {
+  rowNo: number;
+  field: string;
+  code: string;
+  message: string;
+  value?: unknown;
+};
+
+type PreviewValidation = {
+  unmatchedSkuCodes: string[];
+  unmatchedShops: string[];
+  validationErrors: ValidationError[];
+  matched: {
+    rows: number;
+    skuCodes: number;
+    shops: number;
+  };
+};
+
+type OverwriteImpactScope = {
+  warehouseId: string;
+  outboundDate: string;
+  rowCount: number;
+  quantity: number;
+};
+
+type OverwriteImpact = {
+  totalRows: number;
+  totalQuantity: number;
+  scopes: OverwriteImpactScope[];
+};
+
+type OutboundDashboardFilters = {
+  dateFrom?: string;
+  dateTo?: string;
+  warehouseId?: string;
+  shopId?: string;
+  productId?: string;
+  includeGifts?: boolean;
+};
+
+type SqlFilter = {
+  whereSql: string;
+  params: Array<string | number>;
+};
+
+type JsonRow = { data_json: string };
+
+function json(value: unknown) {
+  return JSON.stringify(value);
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function text(value: unknown, fallback = '') {
+  if (value === undefined || value === null) {
+    return fallback;
+  }
+  const normalized = String(value).trim();
+  return normalized || fallback;
+}
+
+function plainRecord(value: unknown) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+function fail(statusCode: number, code: string, publicMessage: string): never {
+  throw new WorkflowError(statusCode, code, publicMessage);
+}
+
+function normalizeLookupValue(value: unknown) {
+  return text(value)
+    .normalize('NFKC')
+    .replace(/\s+/g, '')
+    .toLocaleLowerCase();
+}
+
+function uniqueSorted(values: string[]) {
+  return Array.from(new Set(values.filter(Boolean))).sort((left, right) => left.localeCompare(right, 'zh-Hans-CN'));
+}
+
+function batchId() {
+  return `OBI-${randomUUID().slice(0, 8).toUpperCase()}`;
+}
+
+function lineId() {
+  return `OBL-${randomUUID().slice(0, 10).toUpperCase()}`;
+}
+
+function audit(db: StagingDatabase, operator: string, action: string, target: string, payload: Record<string, unknown>) {
+  db.database
+    .prepare(
+      `INSERT INTO audit_logs (id, at, operator, action, target, data_json)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .run(`AUDIT-${randomUUID()}`, nowIso(), operator, action, target, json(payload));
+}
+
+function withTransaction<T>(db: StagingDatabase, work: () => T): T {
+  db.database.exec('BEGIN');
+  try {
+    const result = work();
+    db.database.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.database.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+function parseJson<T>(row: JsonRow | undefined) {
+  return row ? (JSON.parse(row.data_json) as T) : undefined;
+}
+
+function allWarehouses(db: StagingDatabase) {
+  return db.database
+    .prepare("SELECT id, name, status, data_json FROM warehouses WHERE status <> 'archived' AND status <> '已归档' ORDER BY id")
+    .all() as Array<{ id: string; name: string; status: string; data_json: string }>;
+}
+
+function findWarehouseByImportName(db: StagingDatabase, importName: string) {
+  const normalizedImportName = normalizeLookupValue(importName);
+  const exact = allWarehouses(db).find((row) => normalizeLookupValue(row.name) === normalizedImportName);
+  if (exact) {
+    return exact;
+  }
+  if (normalizedImportName.length < 2) {
+    return undefined;
+  }
+  const matches = allWarehouses(db).filter((row) => {
+    const normalizedStoredName = normalizeLookupValue(row.name);
+    return normalizedStoredName && (normalizedImportName.includes(normalizedStoredName) || normalizedStoredName.includes(normalizedImportName));
+  });
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function identifyWarehouseFromFilename(db: StagingDatabase, sourceFilename: string): WarehouseResolution {
+  const filename = text(sourceFilename);
+  const normalized = normalizeLookupValue(filename);
+  const candidates: Array<{ keywords: string[]; templateType: OutboundTemplateType; warehouseNames: string[]; matchedBy: string }> = [
+    {
+      keywords: ['润佳', '山药米饮'],
+      templateType: 'runjia_chuzhou',
+      warehouseNames: ['安徽滁州润佳仓', '滁州润佳仓', '润佳'],
+      matchedBy: '润佳/山药米饮'
+    },
+    {
+      keywords: ['郴州', '豆奶', '景发'],
+      templateType: 'jingfa_chenzhou',
+      warehouseNames: ['湖南郴州景发仓', '郴州景发仓', '景发'],
+      matchedBy: '郴州/豆奶/景发'
+    }
+  ];
+  const candidate = candidates.find((item) => item.keywords.some((keyword) => normalized.includes(normalizeLookupValue(keyword))));
+  if (!candidate) {
+    fail(422, 'OUTBOUND_IMPORT_WAREHOUSE_UNRECOGNIZED', '无法从文件名识别仓库，请确认文件名包含润佳、山药米饮、郴州、豆奶或景发。');
+  }
+  const warehouse = candidate.warehouseNames.map((name) => findWarehouseByImportName(db, name)).find(Boolean);
+  if (!warehouse) {
+    fail(422, 'OUTBOUND_IMPORT_WAREHOUSE_NOT_FOUND', `已识别模板 ${candidate.matchedBy}，但系统中没有对应仓库主数据。`);
+  }
+  return {
+    warehouseId: warehouse.id,
+    warehouseName: warehouse.name,
+    templateType: candidate.templateType,
+    matchedBy: candidate.matchedBy
+  };
+}
+
+function numberValue(value: unknown) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+function excelSerialDate(serial: number) {
+  const utc = Math.round((serial - 25569) * 86400 * 1000);
+  const date = new Date(utc);
+  if (!Number.isFinite(date.getTime())) {
+    return '';
+  }
+  return date.toISOString().slice(0, 10);
+}
+
+function formatCalendarDate(year: number, month: number, day: number) {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    return '';
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function dateValue(value: unknown) {
+  if (value instanceof Date && Number.isFinite(value.getTime())) {
+    return value.toISOString().slice(0, 10);
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return excelSerialDate(value);
+  }
+  const valueText = text(value);
+  if (!valueText) {
+    return '';
+  }
+  const normalized = valueText.replace(/\//g, '-');
+  const direct = normalized.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (direct) {
+    return formatCalendarDate(Number(direct[1]), Number(direct[2]), Number(direct[3]));
+  }
+  const chinese = normalized.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日/);
+  if (chinese) {
+    return formatCalendarDate(Number(chinese[1]), Number(chinese[2]), Number(chinese[3]));
+  }
+  return '';
+}
+
+function resolveShopId(db: StagingDatabase, rawShopName: string) {
+  const normalized = normalizeLookupValue(rawShopName);
+  if (!normalized) {
+    return undefined;
+  }
+  const alias = db.database
+    .prepare(
+      `SELECT alias.shop_id
+       FROM platform_shop_aliases alias
+       JOIN platform_shops shop ON shop.id = alias.shop_id
+       WHERE alias.normalized_raw_shop_name = ?
+         AND alias.status <> 'archived'
+         AND alias.status <> '已归档'
+         AND shop.status <> 'archived'
+         AND shop.status <> '已归档'
+       LIMIT 1`
+    )
+    .get(normalized) as { shop_id: string } | undefined;
+  if (alias) {
+    return alias.shop_id;
+  }
+  const exactMatches = db.database
+    .prepare("SELECT id FROM platform_shops WHERE shop = ? AND status <> 'archived' AND status <> '已归档' ORDER BY id")
+    .all(rawShopName) as Array<{ id: string }>;
+  return exactMatches.length === 1 ? exactMatches[0]?.id : undefined;
+}
+
+function resolveSalesUnitId(db: StagingDatabase, skuCode: string, warehouseId: string) {
+  const rows = db.database
+    .prepare(
+      `SELECT codes.sales_unit_id
+       FROM sales_unit_warehouse_codes codes
+       JOIN sales_units unit ON unit.id = codes.sales_unit_id
+       WHERE codes.shipping_code = ?
+         AND (codes.warehouse_id = ? OR codes.warehouse_id IS NULL OR codes.warehouse_id = '')
+         AND codes.status <> 'archived'
+         AND codes.status <> '已归档'
+         AND unit.status <> 'archived'
+         AND unit.status <> '已归档'
+       ORDER BY codes.id`
+    )
+    .all(skuCode, warehouseId) as Array<{ sales_unit_id: string | null }>;
+  const matches = uniqueSorted(rows.map((row) => text(row.sales_unit_id)));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function sourceRowsFromInput(input: Record<string, unknown>): StandardOutboundImportRow[] {
+  const rawRows = Array.isArray(input.rows) ? input.rows : [];
+  return rawRows.map((rawRow, index) => {
+    const row = plainRecord(rawRow) ?? {};
+    return {
+      rowNo: Math.max(Math.trunc(numberValue(row.rowNo) ?? index + 1), 1),
+      shopName: text(row.shopName),
+      skuCode: text(row.skuCode),
+      productName: text(row.productName),
+      quantity: row.quantity,
+      orderNo: text(row.orderNo),
+      expressNo: text(row.expressNo),
+      paidAt: row.paidAt,
+      shippedAt: row.shippedAt
+    };
+  });
+}
+
+function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundImportRow[], warehouseId: string) {
+  const validationErrors: ValidationError[] = [];
+  const matchedRows: MatchedOutboundRow[] = [];
+  const unmatchedSkuCodes: string[] = [];
+  const unmatchedShops: string[] = [];
+  let matchedSkuCodes = 0;
+  let matchedShops = 0;
+
+  for (const row of sourceRows) {
+    const rowNo = row.rowNo;
+    const shopName = text(row.shopName);
+    const skuCode = text(row.skuCode);
+    const quantity = numberValue(row.quantity);
+    const outboundDate = dateValue(row.shippedAt);
+    const paidDate = dateValue(row.paidAt);
+    const salesUnitId = skuCode ? resolveSalesUnitId(db, skuCode, warehouseId) : undefined;
+    const shopId = shopName ? resolveShopId(db, shopName) : undefined;
+
+    if (!shopName) {
+      validationErrors.push({ rowNo, field: 'shopName', code: 'SHOP_REQUIRED', message: '店铺不能为空。' });
+    } else if (!shopId) {
+      unmatchedShops.push(shopName);
+    } else {
+      matchedShops += 1;
+    }
+
+    if (!skuCode) {
+      validationErrors.push({ rowNo, field: 'skuCode', code: 'SKU_REQUIRED', message: '货品编号不能为空。' });
+    } else if (!salesUnitId) {
+      unmatchedSkuCodes.push(skuCode);
+    } else {
+      matchedSkuCodes += 1;
+    }
+
+    if (quantity === undefined) {
+      validationErrors.push({ rowNo, field: 'quantity', code: 'QUANTITY_INVALID', message: '货品数量必须是有效数字。', value: row.quantity });
+    } else if (quantity < 0) {
+      validationErrors.push({ rowNo, field: 'quantity', code: 'QUANTITY_NEGATIVE', message: '货品数量不能小于 0。', value: row.quantity });
+    }
+
+    if (!outboundDate) {
+      validationErrors.push({ rowNo, field: 'shippedAt', code: 'SHIPPED_AT_INVALID', message: '发货时间必须是可解析日期。', value: row.shippedAt });
+    }
+
+    if (row.paidAt !== undefined && text(row.paidAt) && !paidDate) {
+      validationErrors.push({ rowNo, field: 'paidAt', code: 'PAID_AT_INVALID', message: '付款时间必须是可解析日期。', value: row.paidAt });
+    }
+
+    matchedRows.push({
+      rowNo,
+      shopName,
+      skuCode,
+      productName: text(row.productName),
+      quantity: quantity ?? 0,
+      orderNo: text(row.orderNo),
+      expressNo: text(row.expressNo),
+      paidDate: paidDate || null,
+      outboundDate,
+      shopId: shopId ?? null,
+      salesUnitId: salesUnitId ?? null
+    });
+  }
+
+  return {
+    matchedRows,
+    validation: {
+      unmatchedSkuCodes: uniqueSorted(unmatchedSkuCodes),
+      unmatchedShops: uniqueSorted(unmatchedShops),
+      validationErrors,
+      matched: {
+        rows: sourceRows.length,
+        skuCodes: matchedSkuCodes,
+        shops: matchedShops
+      }
+    } satisfies PreviewValidation
+  };
+}
+
+function confirmable(validation: PreviewValidation) {
+  return validation.unmatchedSkuCodes.length === 0 && validation.unmatchedShops.length === 0 && validation.validationErrors.length === 0;
+}
+
+function periodFromRows(rows: MatchedOutboundRow[]) {
+  const dates = uniqueSorted(rows.map((row) => row.outboundDate));
+  return {
+    periodStart: dates[0] ?? null,
+    periodEnd: dates[dates.length - 1] ?? null
+  };
+}
+
+function overwriteImpactForRows(db: StagingDatabase, warehouseId: string, rows: MatchedOutboundRow[]): OverwriteImpact {
+  const outboundDates = uniqueSorted(rows.map((row) => text(row.outboundDate)).filter(Boolean));
+  const selectStatement = db.database.prepare(
+    `SELECT COUNT(*) AS rowCount, COALESCE(SUM(quantity), 0) AS quantity
+     FROM warehouse_outbound_lines
+     WHERE warehouse_id = ? AND outbound_date = ? AND status = 'active'`
+  );
+  const scopes = outboundDates
+    .map((outboundDate) => {
+      const existing = selectStatement.get(warehouseId, outboundDate) as { rowCount: number; quantity: number | null };
+      return {
+        warehouseId,
+        outboundDate,
+        rowCount: existing.rowCount,
+        quantity: existing.quantity ?? 0
+      };
+    })
+    .filter((scope) => scope.rowCount > 0);
+  return {
+    totalRows: scopes.reduce((sum, scope) => sum + scope.rowCount, 0),
+    totalQuantity: scopes.reduce((sum, scope) => sum + scope.quantity, 0),
+    scopes
+  };
+}
+
+function publicBatchSummary(storedData: Record<string, unknown>) {
+  const summary = plainRecord(storedData.summary);
+  if (summary) {
+    const publicSummary = { ...summary };
+    delete publicSummary.rows;
+    delete publicSummary.raw;
+    return publicSummary;
+  }
+  const fallback = { ...storedData };
+  delete fallback.rows;
+  delete fallback.raw;
+  return fallback;
+}
+
+function storedRowsFromData(storedData: Record<string, unknown>): MatchedOutboundRow[] {
+  const rows = Array.isArray(storedData.rows) ? storedData.rows : [];
+  return rows.map((rawRow, index) => {
+    const row = plainRecord(rawRow) ?? {};
+    return {
+      rowNo: Math.max(Math.trunc(numberValue(row.rowNo) ?? index + 1), 1),
+      shopName: text(row.shopName),
+      skuCode: text(row.skuCode),
+      productName: text(row.productName),
+      quantity: numberValue(row.quantity) ?? 0,
+      orderNo: text(row.orderNo),
+      expressNo: text(row.expressNo),
+      paidDate: text(row.paidDate) || null,
+      outboundDate: text(row.outboundDate),
+      shopId: text(row.shopId) || null,
+      salesUnitId: text(row.salesUnitId) || null
+    };
+  });
+}
+
+function sourceRowsFromMatchedRows(rows: MatchedOutboundRow[]): StandardOutboundImportRow[] {
+  return rows.map((row) => ({
+    rowNo: row.rowNo,
+    shopName: row.shopName,
+    skuCode: row.skuCode,
+    productName: row.productName,
+    quantity: row.quantity,
+    orderNo: row.orderNo,
+    expressNo: row.expressNo,
+    paidAt: row.paidDate ?? undefined,
+    shippedAt: row.outboundDate
+  }));
+}
+
+function staleImportMessage(validation: PreviewValidation) {
+  const details = [
+    validation.unmatchedShops.length > 0 ? `未匹配店铺：${validation.unmatchedShops.join('、')}` : '',
+    validation.unmatchedSkuCodes.length > 0 ? `未匹配 SKU：${validation.unmatchedSkuCodes.join('、')}` : '',
+    validation.validationErrors.length > 0
+      ? `校验错误：${validation.validationErrors.map((error) => `第 ${error.rowNo} 行 ${error.field}`).join('、')}`
+      : ''
+  ].filter(Boolean);
+  return `当前主数据已变化，导入批次不能确认。${details.join('；')}`;
+}
+
+export function previewOutboundImport(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
+  const sourceFilename = text(input.sourceFilename ?? input.source_filename);
+  if (!sourceFilename) {
+    fail(400, 'OUTBOUND_IMPORT_FILENAME_REQUIRED', 'source_filename 不能为空。');
+  }
+  const warehouse = identifyWarehouseFromFilename(db, sourceFilename);
+  const rows = sourceRowsFromInput(input);
+  if (rows.length === 0) {
+    fail(400, 'OUTBOUND_IMPORT_ROWS_REQUIRED', '导入行不能为空。');
+  }
+  const { matchedRows, validation } = validateAndMatchRows(db, rows, warehouse.warehouseId);
+  const { periodStart, periodEnd } = periodFromRows(matchedRows);
+  const overwriteImpact = overwriteImpactForRows(db, warehouse.warehouseId, matchedRows);
+  const id = batchId();
+  const preview = {
+    batchId: id,
+    status: 'previewed',
+    sourceFilename,
+    templateType: warehouse.templateType,
+    warehouse: {
+      id: warehouse.warehouseId,
+      name: warehouse.warehouseName,
+      matchedBy: warehouse.matchedBy
+    },
+    period: {
+      start: periodStart,
+      end: periodEnd
+    },
+    rowCount: rows.length,
+    unmatchedSkuCodes: validation.unmatchedSkuCodes,
+    unmatchedShops: validation.unmatchedShops,
+    validationErrors: validation.validationErrors,
+    matched: validation.matched,
+    overwriteImpact,
+    confirmable: confirmable(validation)
+  };
+  const data = { summary: preview, rows: matchedRows };
+
+  withTransaction(db, () => {
+    db.database
+      .prepare(
+        `INSERT INTO warehouse_outbound_import_batches
+           (id, warehouse_id, source_filename, template_type, status, period_start, period_end, row_count, validation_json, operator, data_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        warehouse.warehouseId,
+        sourceFilename,
+        warehouse.templateType,
+        'previewed',
+        periodStart,
+        periodEnd,
+        rows.length,
+        json(validation),
+        operator,
+        json(data)
+      );
+    audit(db, operator, '预览仓库出库导入', `出库导入批次 ${id}`, {
+      batchId: id,
+      warehouseId: warehouse.warehouseId,
+      rowCount: rows.length,
+      unmatchedSkuCodes: validation.unmatchedSkuCodes.length,
+      unmatchedShops: validation.unmatchedShops.length,
+      validationErrors: validation.validationErrors.length,
+      overwriteRows: overwriteImpact.totalRows,
+      overwriteQuantity: overwriteImpact.totalQuantity
+    });
+  });
+
+  return preview;
+}
+
+export function confirmOutboundImport(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
+  const id = text(input.batchId ?? input.batch_id);
+  if (!id) {
+    fail(400, 'OUTBOUND_IMPORT_BATCH_REQUIRED', 'batchId 不能为空。');
+  }
+  const stored = db.database
+    .prepare(
+      `SELECT id, warehouse_id, source_filename, template_type, status, validation_json, data_json
+       FROM warehouse_outbound_import_batches
+       WHERE id = ?`
+    )
+    .get(id) as
+    | {
+        id: string;
+        warehouse_id: string;
+        source_filename: string;
+        template_type: string;
+        status: string;
+        validation_json: string;
+        data_json: string;
+      }
+    | undefined;
+  if (!stored) {
+    return undefined;
+  }
+  const storedData = JSON.parse(stored.data_json) as Record<string, unknown>;
+  if (stored.status === 'confirmed') {
+    return publicBatchSummary(storedData);
+  }
+  const validation = JSON.parse(stored.validation_json) as PreviewValidation;
+  if (stored.status !== 'previewed') {
+    fail(409, 'OUTBOUND_IMPORT_BATCH_NOT_CONFIRMABLE', '导入批次不是可确认状态。');
+  }
+  if (!confirmable(validation)) {
+    fail(422, 'OUTBOUND_IMPORT_UNMATCHED', '导入批次存在未匹配或校验错误，不能确认。');
+  }
+  const storedRows = storedRowsFromData(storedData);
+  const confirmedAt = nowIso();
+  let supersededRows = 0;
+  let insertedRows = 0;
+  let rows: MatchedOutboundRow[] = [];
+  let outboundDates: string[] = [];
+  let overwriteImpact: OverwriteImpact = { totalRows: 0, totalQuantity: 0, scopes: [] };
+  const previewSummary = publicBatchSummary(storedData);
+  withTransaction(db, () => {
+    const current = validateAndMatchRows(db, sourceRowsFromMatchedRows(storedRows), stored.warehouse_id);
+    if (!confirmable(current.validation)) {
+      fail(422, 'OUTBOUND_IMPORT_STALE', staleImportMessage(current.validation));
+    }
+    rows = current.matchedRows;
+    insertedRows = rows.length;
+    outboundDates = uniqueSorted(rows.map((row) => text(row.outboundDate)));
+    const lockedMonth = uniqueSorted(outboundDates.map((date) => date.slice(0, 7))).find((month) => isSettlementMonthLocked(db, month));
+    if (lockedMonth) {
+      fail(409, 'SETTLEMENT_MONTH_LOCKED', `结算月份 ${lockedMonth} 已锁账，不能继续写入。`);
+    }
+    overwriteImpact = overwriteImpactForRows(db, stored.warehouse_id, rows);
+    const dateRange = {
+      start: outboundDates[0] ?? null,
+      end: outboundDates[outboundDates.length - 1] ?? null
+    };
+    const supersedeStatement = db.database.prepare(
+      `UPDATE warehouse_outbound_lines
+       SET status = 'superseded',
+           superseded_by_batch_id = ?,
+           superseded_at = ?
+       WHERE warehouse_id = ? AND outbound_date = ? AND status = 'active'`
+    );
+    for (const outboundDate of outboundDates) {
+      const result = supersedeStatement.run(id, confirmedAt, stored.warehouse_id, outboundDate) as { changes?: number };
+      supersededRows += result.changes ?? 0;
+    }
+
+    const insertStatement = db.database.prepare(
+      `INSERT INTO warehouse_outbound_lines
+         (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, source_product_name,
+          quantity, outbound_date, paid_date, order_no, express_no, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`
+    );
+    for (const row of rows) {
+      insertStatement.run(
+        lineId(),
+        id,
+        stored.warehouse_id,
+        row.shopId,
+        row.salesUnitId,
+        row.shopName,
+        row.skuCode,
+        row.productName,
+        row.quantity,
+        row.outboundDate,
+        row.paidDate,
+        row.orderNo,
+        row.expressNo,
+        json({})
+      );
+    }
+    const confirmedSummary = {
+      ...previewSummary,
+      status: 'confirmed',
+      confirmable: false,
+      postedAt: confirmedAt,
+      postedBy: operator,
+      overwriteImpact,
+      insertedRows,
+      supersededRows,
+      outboundDates
+    };
+    const confirmedData = { summary: confirmedSummary, rows };
+    db.database
+      .prepare('UPDATE warehouse_outbound_import_batches SET status = ?, data_json = ?, posted_at = CURRENT_TIMESTAMP WHERE id = ?')
+      .run('confirmed', json(confirmedData), id);
+    audit(db, operator, '确认仓库出库导入', `出库导入批次 ${id}`, {
+      batchId: id,
+      warehouseId: stored.warehouse_id,
+      rowCount: rows.length,
+      dateRange,
+      outboundDates,
+      supersededRows,
+      overwrittenRows: supersededRows,
+      overwrittenQuantity: overwriteImpact.totalQuantity,
+      insertedRows,
+      overwriteScopes: overwriteImpact.scopes,
+      operator
+    });
+  });
+
+  return {
+    ...previewSummary,
+    status: 'confirmed',
+    confirmable: false,
+    postedAt: confirmedAt,
+    postedBy: operator,
+    overwriteImpact,
+    insertedRows,
+    supersededRows,
+    outboundDates
+  };
+}
+
+function dateFilterValue(query: Record<string, unknown>, camel: string, snake: string) {
+  const value = text(query[camel] ?? query[snake]);
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
+}
+
+function filtersFromQuery(query: Record<string, unknown>): OutboundDashboardFilters {
+  return {
+    dateFrom: dateFilterValue(query, 'dateFrom', 'date_from') || dateFilterValue(query, 'startDate', 'start_date'),
+    dateTo: dateFilterValue(query, 'dateTo', 'date_to') || dateFilterValue(query, 'endDate', 'end_date'),
+    warehouseId: text(query.warehouseId ?? query.warehouse_id),
+    shopId: text(query.shopId ?? query.shop_id),
+    productId: text(query.productId ?? query.product_id ?? query.product),
+    includeGifts: query.includeGifts !== false && query.includeGifts !== 'false'
+  };
+}
+
+function lineFilters(filters: OutboundDashboardFilters): SqlFilter {
+  const where = ["line.status = 'active'"];
+  const params: Array<string | number> = [];
+  if (filters.dateFrom) {
+    where.push('line.outbound_date >= ?');
+    params.push(filters.dateFrom);
+  }
+  if (filters.dateTo) {
+    where.push('line.outbound_date <= ?');
+    params.push(filters.dateTo);
+  }
+  if (filters.warehouseId) {
+    where.push('line.warehouse_id = ?');
+    params.push(filters.warehouseId);
+  }
+  if (filters.shopId) {
+    where.push('line.shop_id = ?');
+    params.push(filters.shopId);
+  }
+  if (filters.productId) {
+    where.push(
+      `EXISTS (
+         SELECT 1
+         FROM sales_units filter_unit
+         LEFT JOIN sales_unit_components filter_component ON filter_component.sales_unit_id = filter_unit.id
+         WHERE filter_unit.id = line.sales_unit_id
+           AND (filter_unit.product_id = ? OR filter_component.product_id = ?)
+       )`
+    );
+    params.push(filters.productId, filters.productId);
+  }
+  return {
+    whereSql: where.length > 0 ? `WHERE ${where.join(' AND ')}` : '',
+    params
+  };
+}
+
+function lineFiltersWithoutProduct(filters: OutboundDashboardFilters): SqlFilter {
+  return lineFilters({ ...filters, productId: '' });
+}
+
+function shopRecord(db: StagingDatabase, shopId: string | null) {
+  return parseJson<Record<string, unknown>>(
+    shopId ? (db.database.prepare('SELECT data_json FROM platform_shops WHERE id = ?').get(shopId) as JsonRow | undefined) : undefined
+  );
+}
+
+function salesUnitRecord(db: StagingDatabase, salesUnitId: string | null) {
+  return parseJson<Record<string, unknown>>(
+    salesUnitId ? (db.database.prepare('SELECT data_json FROM sales_units WHERE id = ?').get(salesUnitId) as JsonRow | undefined) : undefined
+  );
+}
+
+function productRecord(db: StagingDatabase, productId: string | null) {
+  return parseJson<Record<string, unknown>>(
+    productId ? (db.database.prepare('SELECT data_json FROM products WHERE product_id = ?').get(productId) as JsonRow | undefined) : undefined
+  );
+}
+
+export function listOutboundDashboardShopSku(db: StagingDatabase, query: Record<string, unknown>) {
+  const sqlFilter = lineFilters(filtersFromQuery(query));
+  const rows = db.database
+    .prepare(
+      `SELECT line.shop_id, line.sales_unit_id, SUM(line.quantity) AS quantity
+       FROM warehouse_outbound_lines line
+       ${sqlFilter.whereSql}
+       GROUP BY line.shop_id, line.sales_unit_id
+       ORDER BY line.shop_id, line.sales_unit_id`
+    )
+    .all(...sqlFilter.params) as Array<{ shop_id: string | null; sales_unit_id: string | null; quantity: number }>;
+  return rows.map((row) => ({
+    shopId: row.shop_id,
+    shop: text(shopRecord(db, row.shop_id)?.shop),
+    salesUnitId: row.sales_unit_id,
+    salesUnitCode: text(salesUnitRecord(db, row.sales_unit_id)?.salesUnitCode),
+    quantity: row.quantity
+  }));
+}
+
+export function listOutboundDashboardSku(db: StagingDatabase, query: Record<string, unknown>) {
+  const sqlFilter = lineFilters(filtersFromQuery(query));
+  const rows = db.database
+    .prepare(
+      `SELECT line.sales_unit_id, SUM(line.quantity) AS quantity
+       FROM warehouse_outbound_lines line
+       ${sqlFilter.whereSql}
+       GROUP BY line.sales_unit_id
+       ORDER BY line.sales_unit_id`
+    )
+    .all(...sqlFilter.params) as Array<{ sales_unit_id: string | null; quantity: number }>;
+  return rows.map((row) => ({
+    salesUnitId: row.sales_unit_id,
+    salesUnitCode: text(salesUnitRecord(db, row.sales_unit_id)?.salesUnitCode),
+    quantity: row.quantity
+  }));
+}
+
+export function listOutboundDashboardProduct(db: StagingDatabase, query: Record<string, unknown>) {
+  const filters = filtersFromQuery(query);
+  const sqlFilter = lineFiltersWithoutProduct(filters);
+  const productWhere = filters.productId ? 'AND product_id = ?' : '';
+  const params = filters.productId ? [...sqlFilter.params, filters.productId] : sqlFilter.params;
+  const rows = db.database
+    .prepare(
+      `WITH expanded AS (
+         SELECT
+           line.quantity,
+           COALESCE(component.product_id, unit.product_id) AS product_id,
+           COALESCE(component.quantity, 1) AS component_quantity
+         FROM warehouse_outbound_lines line
+         JOIN sales_units unit ON unit.id = line.sales_unit_id
+         LEFT JOIN sales_unit_components component ON component.sales_unit_id = line.sales_unit_id
+         ${sqlFilter.whereSql}
+       )
+       SELECT product_id, SUM(quantity * component_quantity) AS quantity
+       FROM expanded
+       WHERE product_id IS NOT NULL AND product_id <> ''
+         ${productWhere}
+       GROUP BY product_id
+       ORDER BY product_id`
+    )
+    .all(...params) as Array<{ product_id: string; quantity: number }>;
+  return rows.map((row) => ({
+    productId: row.product_id,
+    productCode: text(productRecord(db, row.product_id)?.productCode),
+    productName: text(productRecord(db, row.product_id)?.productName),
+    quantity: row.quantity
+  }));
+}
+
+export { identifyWarehouseFromFilename, normalizeLookupValue };

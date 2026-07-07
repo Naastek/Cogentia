@@ -598,9 +598,16 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       return changed;
     };
 
+    const aliasResult =
+      previous.id === next.id
+        ? { changes: 0 }
+        : (db.database
+            .prepare('UPDATE platform_shop_aliases SET shop_id = ?, updated_at = CURRENT_TIMESTAMP WHERE shop_id = ?')
+            .run(next.id, previous.id) as { changes?: number });
     return {
       channelQuotes: updateJsonTable('channel_quotes'),
-      quoteHistory: updateJsonTable('quote_history')
+      quoteHistory: updateJsonTable('quote_history'),
+      platformShopAliases: aliasResult.changes ?? 0
     };
   }
 

@@ -36,6 +36,13 @@ import {
   SalesOperationError,
   updateOwnerAssignmentRule
 } from './workflows/salesOperations.js';
+import {
+  confirmOutboundImport,
+  listOutboundDashboardProduct,
+  listOutboundDashboardShopSku,
+  listOutboundDashboardSku,
+  previewOutboundImport
+} from './workflows/outboundImport.js';
 
 interface CreateAppOptions {
   repositories?: RepositoryBundle;
@@ -1607,6 +1614,70 @@ export function createApp(options: CreateAppOptions = {}) {
       return;
     }
     sendData(response, batch);
+  });
+
+  app.post('/api/outbound-import/preview', requirePermission('inventory.manage'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    try {
+      const batch = previewOutboundImport(database, request.body as Record<string, unknown>, operatorName(response));
+      response.status(201);
+      sendData(response, batch);
+    } catch (error) {
+      if (sendWorkflowError(response, error)) {
+        return;
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/outbound-import/confirm', requirePermission('inventory.manage'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    try {
+      const batch = confirmOutboundImport(database, request.body as Record<string, unknown>, operatorName(response));
+      if (!batch) {
+        sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
+        return;
+      }
+      sendData(response, batch);
+    } catch (error) {
+      if (sendWorkflowError(response, error)) {
+        return;
+      }
+      throw error;
+    }
+  });
+
+  app.get('/api/outbound-dashboard/shop-sku', requirePermission('inventory.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    const rows = listOutboundDashboardShopSku(database, request.query as Record<string, unknown>);
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.get('/api/outbound-dashboard/sku', requirePermission('inventory.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    const rows = listOutboundDashboardSku(database, request.query as Record<string, unknown>);
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.get('/api/outbound-dashboard/product', requirePermission('inventory.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    const rows = listOutboundDashboardProduct(database, request.query as Record<string, unknown>);
+    sendData(response, rows, { total: rows.length });
   });
 
   app.get('/api/sales-dashboard/summary', requirePermission('sales.view'), (request, response) => {
