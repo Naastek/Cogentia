@@ -259,11 +259,12 @@ function cellByHeader(row: WorksheetCell[], headerIndexes: Map<string, number>, 
 
 export function parseOutboundWorkbookBuffer(buffer: Buffer | Uint8Array, sourceFilename: string): ParsedOutboundWorkbook {
   const files = unzipSync(buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer));
-  const rows = worksheetRows(files, '原档').filter((row) => row.cells.some((cell) => text(cell)));
-  const headerRow = rows[0];
-  if (!headerRow) {
+  const rows = worksheetRows(files, '原档');
+  const headerRowIndex = rows.findIndex((row) => row.cells.some((cell) => text(cell)));
+  if (headerRowIndex < 0) {
     throw new Error('XLSX sheet 原档 is empty');
   }
+  const headerRow = rows[headerRowIndex];
   const headers = headerRow.cells.map((cell) => text(cell));
   const template = templateForHeaders(headers);
   if (!template) {
@@ -276,7 +277,7 @@ export function parseOutboundWorkbookBuffer(buffer: Buffer | Uint8Array, sourceF
     }
   });
 
-  const dataRows = rows.slice(1).map((row) => {
+  const dataRows = rows.slice(headerRowIndex + 1).map((row) => {
     return {
       rowNo: row.rowNo,
       shopName: text(cellByHeader(row.cells, headerIndexes, template.mapping.shopName)),

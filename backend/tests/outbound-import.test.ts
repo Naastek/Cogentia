@@ -614,6 +614,92 @@ describe('warehouse outbound import stage 1 backend', () => {
     expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
   });
 
+  it('skips outbound total, empty, and all-NA non-data rows without matching or writing them', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const dir = join(tmpdir(), `rbos-outbound-skip-${randomUUID()}`);
+    const file = join(dir, 'skipped-rows.xlsx');
+    dirs.push(dir);
+    writeWorkbook(file, [
+      ['原始单号', '仓库', '店铺', '商家编码', '货品编号', '货品名称', '规格名称', '货品数量', '货品成交总价', '收件人', '收货地区', '收货地址', '物流单号', '付款时间', '发货时间'],
+      ['A-ORDER-1', '安徽滁州润佳仓', '测试旗舰店', 'MERCHANT-1', 'SKU-COMBO', '组合装测试品', '组合规格', 3, 99, '合成收件人', '合成地区', '合成地址', 'EXP-A-1', '2026-06-01 10:00:00', '2026-06-02 09:00:00'],
+      ['', '', '', '', '', '', '', 3, '', '', '', '', '', '', ''],
+      ['', '', '', '', '', '', '', '', '', '', '', '', '', '', ''],
+      [' Na ', '', 'NA', '', 'na', '', '', 'NA', '', '', '', '', '', 'NA', 'NA']
+    ]);
+    const rows = parseOutboundWorkbookFile(file, '6.01-30润佳山药米饮.xlsx').rows;
+
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+
+    expect(preview.body.data).toMatchObject({
+      confirmable: true,
+      rowCount: 1,
+      skippedRows: {
+        total: 3,
+        byReason: { empty: 2, na: 1 }
+      },
+      unmatchedSkuCodes: [],
+      unmatchedShops: [],
+      validationErrors: [],
+      matched: { rows: 1, skuCodes: 1, shops: 1 },
+      period: { start: '2026-06-02', end: '2026-06-02' },
+      overwriteImpact: { totalRows: 0, totalQuantity: 0, scopes: [] }
+    });
+
+    const confirmed = await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(200);
+
+    expect(confirmed.body.data).toMatchObject({
+      status: 'confirmed',
+      insertedRows: 1,
+      skippedRows: {
+        total: 3,
+        byReason: { empty: 2, na: 1 }
+      }
+    });
+    const lineRows = app.locals.stagingDatabase.database
+      .prepare('SELECT order_no, raw_shop_name, source_sku_code, quantity FROM warehouse_outbound_lines ORDER BY order_no')
+      .all();
+    expect(lineRows).toEqual([{ order_no: 'A-ORDER-1', raw_shop_name: '测试旗舰店', source_sku_code: 'SKU-COMBO', quantity: 3 }]);
+  });
+
+  it('does not skip real outbound rows with identifiers when their shipped date is invalid', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
+    const rows = [{ ...baseRow, rowNo: 12, shippedAt: 'not-a-date' }];
+
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+
+    expect(preview.body.data.confirmable).toBe(false);
+    expect(preview.body.data.rowCount).toBe(1);
+    expect(preview.body.data.skippedRows).toEqual({ total: 0, byReason: { empty: 0, na: 0 } });
+    expect(preview.body.data.validationErrors).toEqual([
+      expect.objectContaining({ rowNo: 12, field: 'shippedAt', code: 'SHIPPED_AT_INVALID' })
+    ]);
+
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('OUTBOUND_IMPORT_UNMATCHED');
+      });
+    expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
+  });
+
   it('does not resolve active shop aliases when the target shop is archived', async () => {
     const app = appForTest();
     const token = await adminToken(app);

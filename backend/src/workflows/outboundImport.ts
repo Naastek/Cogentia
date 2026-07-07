@@ -32,6 +32,14 @@ type ValidationError = {
   value?: unknown;
 };
 
+type SkippedRows = {
+  total: number;
+  byReason: {
+    empty: number;
+    na: number;
+  };
+};
+
 type PreviewValidation = {
   unmatchedSkuCodes: string[];
   unmatchedShops: string[];
@@ -86,6 +94,22 @@ function text(value: unknown, fallback = '') {
   }
   const normalized = String(value).trim();
   return normalized || fallback;
+}
+
+function skippedRows(): SkippedRows {
+  return { total: 0, byReason: { empty: 0, na: 0 } };
+}
+
+function isNaText(value: string) {
+  return value.toLocaleLowerCase() === 'na';
+}
+
+function nonDataRowReason(row: StandardOutboundImportRow): keyof SkippedRows['byReason'] | undefined {
+  const identityValues = [text(row.orderNo), text(row.skuCode), text(row.shopName)];
+  if (!identityValues.every((value) => !value || isNaText(value))) {
+    return undefined;
+  }
+  return identityValues.some(isNaText) ? 'na' : 'empty';
 }
 
 function plainRecord(value: unknown) {
@@ -310,6 +334,21 @@ function sourceRowsFromInput(input: Record<string, unknown>): StandardOutboundIm
   });
 }
 
+function dataRowsFromSourceRows(sourceRows: StandardOutboundImportRow[]) {
+  const skipped = skippedRows();
+  const rows: StandardOutboundImportRow[] = [];
+  for (const row of sourceRows) {
+    const reason = nonDataRowReason(row);
+    if (reason) {
+      skipped.total += 1;
+      skipped.byReason[reason] += 1;
+      continue;
+    }
+    rows.push(row);
+  }
+  return { rows, skipped };
+}
+
 function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundImportRow[], warehouseId: string) {
   const validationErrors: ValidationError[] = [];
   const matchedRows: MatchedOutboundRow[] = [];
@@ -490,10 +529,11 @@ export function previewOutboundImport(db: StagingDatabase, input: Record<string,
     fail(400, 'OUTBOUND_IMPORT_FILENAME_REQUIRED', 'source_filename 不能为空。');
   }
   const warehouse = identifyWarehouseFromFilename(db, sourceFilename);
-  const rows = sourceRowsFromInput(input);
-  if (rows.length === 0) {
+  const sourceRows = sourceRowsFromInput(input);
+  if (sourceRows.length === 0) {
     fail(400, 'OUTBOUND_IMPORT_ROWS_REQUIRED', '导入行不能为空。');
   }
+  const { rows, skipped } = dataRowsFromSourceRows(sourceRows);
   const { matchedRows, validation } = validateAndMatchRows(db, rows, warehouse.warehouseId);
   const { periodStart, periodEnd } = periodFromRows(matchedRows);
   const overwriteImpact = overwriteImpactForRows(db, warehouse.warehouseId, matchedRows);
@@ -513,6 +553,7 @@ export function previewOutboundImport(db: StagingDatabase, input: Record<string,
       end: periodEnd
     },
     rowCount: rows.length,
+    skippedRows: skipped,
     unmatchedSkuCodes: validation.unmatchedSkuCodes,
     unmatchedShops: validation.unmatchedShops,
     validationErrors: validation.validationErrors,
@@ -546,6 +587,7 @@ export function previewOutboundImport(db: StagingDatabase, input: Record<string,
       batchId: id,
       warehouseId: warehouse.warehouseId,
       rowCount: rows.length,
+      skippedRows: skipped.total,
       unmatchedSkuCodes: validation.unmatchedSkuCodes.length,
       unmatchedShops: validation.unmatchedShops.length,
       validationErrors: validation.validationErrors.length,
