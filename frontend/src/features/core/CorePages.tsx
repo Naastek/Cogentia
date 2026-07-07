@@ -1268,9 +1268,9 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   const skuColumns: Column<CoreRow>[] = [
     { key: 'salesUnitId', sortable: true, title: '商品编码', width: 132 },
     { key: 'name', sortable: true, title: '商品名称', width: 220 },
-    { key: 'owner', sortable: true, title: '负责人', width: 180 },
     { key: 'componentsSummary', title: '组成产品', width: 260 },
     { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
+    { key: 'owner', sortable: true, title: '负责人', width: 180 },
     {
       key: 'action',
       title: '操作',

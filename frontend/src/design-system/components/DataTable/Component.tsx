@@ -39,6 +39,7 @@ type FrozenColumnSelection = {
 const tableHeaderActionSize = 24;
 const tableHeaderActionGap = 4;
 const tableHeaderTitleActionGap = 8;
+const tableHeaderSortIndicatorWidth = 22;
 
 function rowKeyValue<T>(row: T, key: keyof T & string) {
   return row[key] as string | number;
@@ -415,18 +416,29 @@ function headerActionsWidth(actionCount: number) {
   return tableHeaderTitleActionGap + actionCount * tableHeaderActionSize + Math.max(0, actionCount - 1) * tableHeaderActionGap;
 }
 
-function columnSizing<T extends Record<string, unknown>>(column: Column<T>, rows: T[], headerActionCount = 0): ColumnSizing {
-  const align = columnAlignment(column, rows);
-  if (typeof column.width === 'number') {
-    return { align, minWidth: column.width, preferredWidth: column.width };
-  }
+function headerControlWidth<T extends Record<string, unknown>>(column: Column<T>, actionCount: number) {
+  return headerActionsWidth(actionCount) + (column.sortable ? tableHeaderSortIndicatorWidth : 0);
+}
 
+function estimatedColumnMinWidth<T extends Record<string, unknown>>(column: Column<T>, rows: T[], headerActionCount = 0, explicitAuto = false) {
   const sampleRows = rows.slice(0, 50);
   const maxUnits = Math.max(displayUnits(column.title), ...sampleRows.map((row) => displayUnits(widthSampleValue(column, row))));
-  const explicitAuto = column.width === 'auto';
   const profile = widthProfile(column, explicitAuto);
-  const estimatedWidth = Math.ceil(maxUnits * 7 + 32 + headerActionsWidth(headerActionCount));
-  return { align, minWidth: clampWidth(estimatedWidth, profile.min, profile.max) };
+  const estimatedWidth = Math.ceil(maxUnits * 7 + 32 + headerControlWidth(column, headerActionCount));
+  return clampWidth(estimatedWidth, profile.min, profile.max);
+}
+
+function columnSizing<T extends Record<string, unknown>>(column: Column<T>, rows: T[], headerActionCount = 0): ColumnSizing {
+  const align = columnAlignment(column, rows);
+  const explicitAuto = column.width === 'auto';
+  const minContentWidth = estimatedColumnMinWidth(column, rows, headerActionCount, explicitAuto);
+
+  if (typeof column.width === 'number') {
+    const safeWidth = Math.max(column.width, minContentWidth);
+    return { align, minWidth: safeWidth, preferredWidth: safeWidth };
+  }
+
+  return { align, minWidth: minContentWidth };
 }
 
 function cellSizingStyle(sizing: ColumnSizing) {

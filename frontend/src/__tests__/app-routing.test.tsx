@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { App } from '../App';
@@ -83,6 +84,16 @@ function getTableRowByText(text: string) {
     throw new Error(`No table row found for ${text}`);
   }
   return row as HTMLElement;
+}
+
+function visibleColumnHeaderLabels(container: ParentNode = document) {
+  return Array.from(container.querySelectorAll('.ds-table thead th')).map((header) => header.textContent?.replace(/[↑↓0-9]/g, '').replace(/\s+/g, '').trim() ?? '');
+}
+
+function cssRule(selector: string, filePath = 'src/features/core/CorePages.css') {
+  const css = readFileSync(filePath, 'utf8');
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return css.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[^}]+)\\}`))?.groups?.body ?? '';
 }
 
 function chooseSelectOption(select: HTMLElement, optionName: string) {
@@ -733,6 +744,7 @@ describe('app routing', () => {
     expect(screen.queryByText('报价状态')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /清单/ })).not.toBeInTheDocument();
     expect(await screen.findByText('SU-API-01')).toBeInTheDocument();
+    expect(visibleColumnHeaderLabels().slice(0, 5)).toEqual(['商品编码', '商品名称', '组成产品', '销售状态', '负责人']);
 
     fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
     const createDialog = screen.getByRole('dialog');
@@ -759,6 +771,10 @@ describe('app routing', () => {
     expect(within(createDialog).getByRole('checkbox', { name: /组合产品.*P-COMBO-01/i })).toBeChecked();
     expect(within(createDialog).getByRole('checkbox', { name: /加赠产品.*P-COMBO-02/i })).toBeChecked();
     const componentRow = within(createDialog).getByRole('checkbox', { name: /组合产品.*P-COMBO-01/i }).closest('.core-page__component-row');
+    expect(componentRow).toHaveClass('core-page__component-row');
+    expect(cssRule('.core-page__component-row')).toContain('grid-template-columns: minmax(220px, 360px) max-content');
+    expect(cssRule('.core-page__component-row')).toContain('justify-content: start');
+    expect(cssRule('.core-page__component-row')).toContain('gap: var(--space-2)');
     expect(componentRow?.querySelector('.ds-quantity-stepper')).toBeInTheDocument();
     expect(within(componentRow as HTMLElement).getByRole('spinbutton', { name: '件数' })).toHaveValue(2);
     expect(within(componentRow as HTMLElement).getByRole('spinbutton', { name: '件数' })).toHaveAttribute('step', '1');

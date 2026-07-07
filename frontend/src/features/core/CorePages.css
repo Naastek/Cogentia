@@ -655,9 +655,11 @@
 
 .core-page__component-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(120px, max-content);
-  gap: var(--space-3);
+  grid-template-columns: minmax(220px, 360px) max-content;
+  justify-content: start;
+  gap: var(--space-2);
   align-items: center;
+  max-width: 100%;
 }
 
 .core-page__component-choice {

@@ -765,6 +765,32 @@ describe('design-system foundation', () => {
     expect(screen.getByText('¥69.00').closest('td')).toHaveAttribute('data-align', 'right');
   });
 
+  it('keeps explicit DataTable text columns from shrinking below header tools and readable content', () => {
+    const columns = [
+      { key: 'salesUnitId' as const, sortable: true, title: '商品编码', width: 120 },
+      { key: 'name' as const, sortable: true, title: '商品名称', width: 120 }
+    ];
+
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        rowKey="id"
+        rows={[{ id: '1', salesUnitId: '697499432157878MD', name: '黑米奶*2箱+花生酱*1瓶' }]}
+        sort={{ field: 'name', direction: 'asc' }}
+        toolbar={{ columnToggle: true }}
+      />
+    );
+
+    const productNameHeader = Array.from(container.querySelectorAll('thead th')).find((header) => header.textContent?.includes('商品名称')) as HTMLElement;
+    const tableMinWidth = Number.parseInt(
+      (container.querySelector('.ds-table') as HTMLElement).style.getPropertyValue('--ds-table-min-width'),
+      10
+    );
+
+    expect(Number.parseInt(productNameHeader.style.minWidth, 10)).toBeGreaterThan(120);
+    expect(tableMinWidth).toBeGreaterThan(240);
+  });
+
   it('sorts DataTable rows from sortable headers without page-level wiring', () => {
     const columns = [
       { key: 'name' as const, sortable: true, title: '名称' },
@@ -1046,7 +1072,7 @@ describe('design-system foundation', () => {
     );
 
     const noteHeader = container.querySelector('th[data-align="center"]');
-    expect(noteHeader).toHaveAttribute('style', expect.stringContaining('min-width: 120px'));
+    expect(Number.parseInt((noteHeader as HTMLElement).style.minWidth, 10)).toBeGreaterThan(120);
     expect(noteHeader?.querySelector('.ds-table-header-actions')).toBeInTheDocument();
     expect(noteHeader?.querySelector('.ds-table-header-actions')).not.toHaveAttribute('data-has-active-tools');
     expect(cssRule('.ds-table-header-title-row')).toContain('position: relative');
@@ -1394,7 +1420,9 @@ describe('design-system foundation', () => {
     const coreComponentRowRule = cssRule('.core-page__component-row', 'src/features/core/CorePages.css');
     const coreComponentChoiceRule = cssRule('.core-page__component-choice', 'src/features/core/CorePages.css');
     const quantityStepperRule = cssRule('.ds-quantity-stepper', 'src/features/product/SalesUnitFormControls.css');
-    expect(coreComponentRowRule).toContain('grid-template-columns: minmax(0, 1fr) minmax(120px, max-content)');
+    expect(coreComponentRowRule).toContain('grid-template-columns: minmax(220px, 360px) max-content');
+    expect(coreComponentRowRule).toContain('justify-content: start');
+    expect(coreComponentRowRule).toContain('gap: var(--space-2)');
     expect(coreComponentChoiceRule).toContain('display: inline-flex');
     expect(coreComponentChoiceRule).toContain('gap: var(--space-3)');
     expect(quantityStepperRule).toContain('width: 72px');
