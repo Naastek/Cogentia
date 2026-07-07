@@ -469,4 +469,132 @@ describe('staging auth and RBAC', () => {
       cleanup();
     }
   });
+
+  it('rejects invalid user role assignments without changing stored users', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+
+      const createResponse = await request(caseApp)
+        .post('/api/users')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'U-BAD-ROLE', loginAccount: 'bad-role', name: '错误角色', roleId: 'missing_role' })
+        .expect(400);
+      expect(createResponse.body.error.code).toBe('INVALID_USER_ROLE');
+      const missing = caseApp.locals.stagingDatabase.database.prepare('SELECT id FROM users WHERE id = ?').get('U-BAD-ROLE');
+      expect(missing).toBeUndefined();
+
+      const before = caseApp.locals.stagingDatabase.database.prepare('SELECT role_id, data_json FROM users WHERE id = ?').get('U-PM-01') as {
+        role_id: string;
+        data_json: string;
+      };
+      const updateResponse = await request(caseApp)
+        .patch('/api/users/U-PM-01')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ roleId: 'missing_role' })
+        .expect(400);
+      expect(updateResponse.body.error.code).toBe('INVALID_USER_ROLE');
+      const after = caseApp.locals.stagingDatabase.database.prepare('SELECT role_id, data_json FROM users WHERE id = ?').get('U-PM-01');
+      expect(after).toEqual(before);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('returns stable conflicts for duplicate login accounts and role ids', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+
+      const duplicateCreate = await request(caseApp)
+        .post('/api/users')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'U-DUP-LOGIN', loginAccount: 'junyu', name: '重复账号', roleId: 'sales_assistant' })
+        .expect(409);
+      expect(duplicateCreate.body.error.code).toBe('DUPLICATE_LOGIN_ACCOUNT');
+
+      const duplicateUpdate = await request(caseApp)
+        .patch('/api/users/U-PM-01')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ loginAccount: 'junyu' })
+        .expect(409);
+      expect(duplicateUpdate.body.error.code).toBe('DUPLICATE_LOGIN_ACCOUNT');
+
+      const duplicateRole = await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'finance', label: '重复财务', code: 'FIN2', permissions: ['dashboard.view'] })
+        .expect(409);
+      expect(duplicateRole.body.error.code).toBe('DUPLICATE_ROLE_ID');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('rolls back user and role admin writes when audit logging fails', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+      const db = caseApp.locals.stagingDatabase.database;
+      const failAuditFor = (action: string) => {
+        db.exec('DROP TRIGGER IF EXISTS fail_admin_audit');
+        db.exec(`
+          CREATE TRIGGER fail_admin_audit
+          BEFORE INSERT ON audit_logs
+          WHEN NEW.action = '${action}'
+          BEGIN
+            SELECT RAISE(FAIL, 'forced admin audit failure');
+          END;
+        `);
+      };
+      const clearAuditFailure = () => db.exec('DROP TRIGGER IF EXISTS fail_admin_audit');
+
+      failAuditFor('创建用户');
+      await request(caseApp)
+        .post('/api/users')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'U-AUDIT-FAIL-CREATE', loginAccount: 'audit-fail-create', name: '审计失败创建', roleId: 'sales_assistant' })
+        .expect(500);
+      expect(db.prepare('SELECT id FROM users WHERE id = ?').get('U-AUDIT-FAIL-CREATE')).toBeUndefined();
+
+      failAuditFor('编辑用户');
+      const beforeUser = db.prepare('SELECT name, data_json FROM users WHERE id = ?').get('U-PM-01');
+      await request(caseApp).patch('/api/users/U-PM-01').set('Authorization', `Bearer ${admin.token}`).send({ name: '审计失败编辑' }).expect(500);
+      expect(db.prepare('SELECT name, data_json FROM users WHERE id = ?').get('U-PM-01')).toEqual(beforeUser);
+
+      failAuditFor('删除用户');
+      await request(caseApp).delete('/api/users/U-SA-01').set('Authorization', `Bearer ${admin.token}`).expect(500);
+      expect(db.prepare('SELECT id FROM users WHERE id = ?').get('U-SA-01')).toEqual({ id: 'U-SA-01' });
+
+      failAuditFor('创建角色');
+      await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'audit_fail_role_create', label: '审计失败角色创建', code: 'AFRC', permissions: ['dashboard.view'] })
+        .expect(500);
+      expect(db.prepare('SELECT id FROM roles WHERE id = ?').get('audit_fail_role_create')).toBeUndefined();
+
+      clearAuditFailure();
+      await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'audit_fail_role_edit', label: '审计失败角色编辑', code: 'AFRE', permissions: ['dashboard.view'] })
+        .expect(201);
+
+      failAuditFor('编辑角色');
+      const beforeRole = db.prepare('SELECT label, permissions_json, data_json FROM roles WHERE id = ?').get('audit_fail_role_edit');
+      await request(caseApp)
+        .patch('/api/roles/audit_fail_role_edit')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ label: '审计失败角色已编辑', permissions: ['dashboard.view', 'product.view'] })
+        .expect(500);
+      expect(db.prepare('SELECT label, permissions_json, data_json FROM roles WHERE id = ?').get('audit_fail_role_edit')).toEqual(beforeRole);
+
+      failAuditFor('删除角色');
+      await request(caseApp).delete('/api/roles/audit_fail_role_edit').set('Authorization', `Bearer ${admin.token}`).expect(500);
+      expect(db.prepare('SELECT id FROM roles WHERE id = ?').get('audit_fail_role_edit')).toEqual({ id: 'audit_fail_role_edit' });
+    } finally {
+      cleanup();
+    }
+  });
 });

@@ -796,6 +796,108 @@ describe('core write workflows', () => {
     app.locals.stagingDatabase.close();
   });
 
+  it('keeps product-scoped sales-unit reads consistent for legacy optional rows with productId only in data_json', async () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-legacy-json-product-')), 'staging.sqlite');
+    const app = createTestApp(dbPath);
+    const token = (
+      await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
+    ).body.data.token as string;
+
+    const product = await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productCode: 'SKU-LEGACY-JSON-PRODUCT',
+        productName: 'SKU 旧字段产品',
+        brandName: '测试品牌',
+        category: '测试品类',
+        productCodeSegment: '测试片段',
+        specification: '测试规格',
+        status: '启用'
+      })
+      .expect(201);
+    const productId = product.body.data.productId as string;
+    const otherProduct = await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        productCode: 'SKU-LEGACY-JSON-OTHER',
+        productName: 'SKU 旧字段另一产品',
+        brandName: '测试品牌',
+        category: '测试品类',
+        productCodeSegment: '测试片段',
+        specification: '测试规格',
+        status: '启用'
+      })
+      .expect(201);
+    const otherProductId = otherProduct.body.data.productId as string;
+    const legacyRow = {
+      salesUnitId: 'SU-LEGACY-JSON-PRODUCT',
+      salesUnitCode: 'SU-LEGACY-JSON-PRODUCT',
+      name: '旧字段商品',
+      productId,
+      productCode: '',
+      productName: '',
+      components: [],
+      componentsSummary: '',
+      owner: 'U-ECM-01 / 陈君权',
+      listingStatus: '启用',
+      status: '启用'
+    };
+    const driftedRow = {
+      salesUnitId: 'SU-LEGACY-JSON-DRIFTED',
+      salesUnitCode: 'SU-LEGACY-JSON-DRIFTED',
+      name: '旧字段冲突商品',
+      productId,
+      productCode: '',
+      productName: '',
+      components: [],
+      componentsSummary: '',
+      owner: 'U-ECM-01 / 陈君权',
+      listingStatus: '启用',
+      status: '启用'
+    };
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json)
+         VALUES (?, '', ?, ?, ?)`
+      )
+      .run(legacyRow.salesUnitId, legacyRow.salesUnitCode, legacyRow.status, JSON.stringify(legacyRow));
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(driftedRow.salesUnitId, otherProductId, driftedRow.salesUnitCode, driftedRow.status, JSON.stringify(driftedRow));
+
+    const unfiltered = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
+    const scoped = await request(app).get(`/api/sales-units?productId=${encodeURIComponent(productId)}`).set('Authorization', `Bearer ${token}`).expect(200);
+    const otherScoped = await request(app)
+      .get(`/api/sales-units?productId=${encodeURIComponent(otherProductId)}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    expect(unfiltered.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === legacyRow.salesUnitId)).toMatchObject({
+      salesUnitId: legacyRow.salesUnitId,
+      productId
+    });
+    expect(unfiltered.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === driftedRow.salesUnitId)).toMatchObject({
+      salesUnitId: driftedRow.salesUnitId,
+      productId: otherProductId
+    });
+    expect(scoped.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === legacyRow.salesUnitId)).toMatchObject({
+      salesUnitId: legacyRow.salesUnitId,
+      productId
+    });
+    expect(scoped.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === driftedRow.salesUnitId)).toBeUndefined();
+    expect(otherScoped.body.data.find((row: { salesUnitId: string }) => row.salesUnitId === driftedRow.salesUnitId)).toMatchObject({
+      salesUnitId: driftedRow.salesUnitId,
+      productId: otherProductId
+    });
+
+    app.locals.stagingDatabase.close();
+  });
+
   it('moves sales units between optional and product-linked storage when product association changes', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-association-')), 'staging.sqlite');
     const app = createTestApp(dbPath);

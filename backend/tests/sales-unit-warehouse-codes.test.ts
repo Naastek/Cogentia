@@ -63,7 +63,7 @@ describe('sales-unit warehouse code import/export API', () => {
 
   function insertWarehouseCode(
     app: TestApp,
-    input: { id: string; productName: string; shippingCode: string; warehouseId: string; warehouseName: string; salesUnitId?: string | null }
+    input: { id: string; productName: string; shippingCode: string; warehouseId: string; warehouseName: string; salesUnitId?: string | null; unmatchedSalesUnit?: boolean }
   ) {
     app.locals.stagingDatabase.database
       .prepare(
@@ -84,6 +84,7 @@ describe('sales-unit warehouse code import/export API', () => {
           warehouseId: input.warehouseId,
           warehouseName: input.warehouseName,
           salesUnitId: input.salesUnitId ?? null,
+          unmatchedSalesUnit: input.unmatchedSalesUnit === true,
           status: '有效'
         })
       );
@@ -581,6 +582,35 @@ describe('sales-unit warehouse code import/export API', () => {
       product_name: '仓编商品并发改动',
       warehouse_id: 'WH-AH-CZ',
       sales_unit_id: secondSalesUnit.salesUnitId
+    });
+  });
+
+  it('keeps confirmed unmatched warehouse-code mappings unchanged on re-preview', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    await createSalesUnit(app, admin, 'UNMATCHED-A', '仓编商品歧义');
+    await createSalesUnit(app, admin, 'UNMATCHED-B', '仓编商品歧义');
+    insertWarehouseCode(app, {
+      id: 'SUWC-UNMATCHED-STABLE',
+      productName: '仓编商品歧义',
+      shippingCode: 'SHIP-UNMATCHED-STABLE',
+      warehouseId: 'WH-AH-CZ',
+      warehouseName: '安徽滁州润佳',
+      salesUnitId: null,
+      unmatchedSalesUnit: true
+    });
+
+    const preview = await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ rows: [{ rowNo: 2, productName: '仓编商品歧义', shippingCode: 'SHIP-UNMATCHED-STABLE', warehouseName: '安徽滁州润佳' }] })
+      .expect(200);
+
+    expect(preview.body.data.counts).toEqual({ total: 1, create: 0, update: 0, unchanged: 1, error: 0 });
+    expect(preview.body.data.rows[0]).toMatchObject({
+      action: 'unchanged',
+      existing: { productName: '仓编商品歧义', warehouseId: 'WH-AH-CZ', unmatchedSalesUnit: true },
+      next: { productName: '仓编商品歧义', warehouseId: 'WH-AH-CZ', unmatchedSalesUnit: true }
     });
   });
 

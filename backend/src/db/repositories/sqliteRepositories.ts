@@ -608,6 +608,38 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return listRoleRows().find((role) => role.id === value || role.label === value || role.role === value);
   }
 
+  function roleForUserInput(input: Record<string, unknown>, previous?: Record<string, unknown>) {
+    const requestedRole = text(input.role ?? input.roleId, String(previous?.roleId ?? 'system_admin'));
+    const role = findRoleByIdOrLabel(requestedRole);
+    if (!role) {
+      throw new Error('INVALID_USER_ROLE');
+    }
+    return role;
+  }
+
+  function loginAccountExists(loginAccount: string, excludeUserId = '') {
+    return Boolean(
+      db.database
+        .prepare(
+          `SELECT id
+           FROM users
+           WHERE id <> ?
+             AND (
+               lower(email) = lower(?)
+               OR lower(json_extract(data_json, '$.loginAccount')) = lower(?)
+               OR lower(json_extract(data_json, '$.legacyEmail')) = lower(?)
+               OR lower(json_extract(data_json, '$.email')) = lower(?)
+             )
+           LIMIT 1`
+        )
+        .get(excludeUserId, loginAccount, loginAccount, loginAccount, loginAccount) as { id: string } | undefined
+    );
+  }
+
+  function roleIdExists(roleId: string) {
+    return Boolean(db.database.prepare('SELECT id FROM roles WHERE id = ? LIMIT 1').get(roleId) as { id: string } | undefined);
+  }
+
   function rolePayload(input: Record<string, unknown>, previous?: RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string }) {
     const label = text(input.role ?? input.label, previous?.label ?? '新角色');
     const id = text(input.id, previous?.id ?? `role_${slug(label) || randomUUID().slice(0, 8)}`);
@@ -651,7 +683,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
   }
 
   function userPayload(input: Record<string, unknown>, previous?: Record<string, unknown>) {
-    const role = findRoleByIdOrLabel(text(input.role ?? input.roleId, String(previous?.roleId ?? 'system_admin'))) ?? listRoleRows()[0];
+    const role = roleForUserInput(input, previous);
     const id = text(input.id, String(previous?.id ?? nextUserIdForRole(role)));
     const name = text(input.name, String(previous?.name ?? role?.name ?? '新成员'));
     const previousLoginAccount =
@@ -670,10 +702,10 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       email: loginAccount,
       legacyEmail: typeof previous?.legacyEmail === 'string' ? previous.legacyEmail : undefined,
       name,
-      roleId: role?.id ?? 'system_admin',
-      role: role?.label ?? role?.role ?? '系统管理员',
-      roleLabel: role?.label ?? role?.role ?? '系统管理员',
-      roleCode: normalizeRoleCode(role?.code, defaultRoleCode(role?.label ?? '', role?.id ?? '')),
+      roleId: role.id,
+      role: role.label,
+      roleLabel: role.label,
+      roleCode: normalizeRoleCode(role.code, defaultRoleCode(role.label, role.id)),
       status: text(input.status, String(previous?.status ?? '启用')),
       tokenVersion: previous ? previousTokenVersion + (hasInitialPassword ? 1 : 0) : 0,
       passwordResetRequired
@@ -1108,6 +1140,11 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
 
   type SalesUnitTable = 'sales_units' | 'sales_units_optional';
 
+  const optionalSalesUnitJson = `CASE
+    WHEN product_id IS NOT NULL AND product_id <> '' THEN json_set(data_json, '$.productId', product_id)
+    ELSE data_json
+  END AS data_json`;
+
   function salesUnitRowsFromTable(table: SalesUnitTable, productId?: string) {
     if (productId && table === 'sales_units') {
       return listJson<Record<string, unknown>>(
@@ -1121,6 +1158,25 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           )
           .all(productId, productId) as JsonRow[]
       );
+    }
+    if (productId && table === 'sales_units_optional') {
+      return listJson<Record<string, unknown>>(
+        db.database
+          .prepare(
+            `SELECT ${optionalSalesUnitJson}
+             FROM sales_units_optional
+             WHERE product_id = ?
+                OR ((product_id IS NULL OR product_id = '') AND json_extract(data_json, '$.productId') = ?)
+             ORDER BY sales_unit_code`
+          )
+          .all(productId, productId) as JsonRow[]
+      );
+    }
+    if (table === 'sales_units_optional') {
+      const statement = productId
+        ? db.database.prepare(`SELECT ${optionalSalesUnitJson} FROM sales_units_optional WHERE product_id = ? ORDER BY sales_unit_code`)
+        : db.database.prepare(`SELECT ${optionalSalesUnitJson} FROM sales_units_optional ORDER BY sales_unit_code`);
+      return listJson<Record<string, unknown>>((productId ? statement.all(productId) : statement.all()) as JsonRow[]);
     }
     const statement = productId
       ? db.database.prepare(`SELECT data_json FROM ${table} WHERE product_id = ? ORDER BY sales_unit_code`)
@@ -1486,7 +1542,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       shippingCode: row.shipping_code,
       warehouseName: text(warehouse?.name ?? data.warehouseName),
       warehouseId: row.warehouse_id,
-      ...(salesUnitId ? { salesUnitId } : {})
+      ...(salesUnitId ? { salesUnitId } : {}),
+      ...(data.unmatchedSalesUnit === true ? { unmatchedSalesUnit: true } : {})
     };
   }
 
@@ -3600,15 +3657,20 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       },
       createUser(input: Record<string, unknown>, operator: string) {
         const user = userPayload(input);
+        if (loginAccountExists(user.loginAccount)) {
+          throw new Error('DUPLICATE_LOGIN_ACCOUNT');
+        }
         const password = text(input.initialPassword);
         const passwordHash = password ? hashPassword(password) : null;
-        db.database
-          .prepare(
-            `INSERT INTO users (id, email, name, role_id, password_hash, status, data_json, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
-          )
-          .run(user.id, user.email, user.name, user.roleId, passwordHash, user.status, json(user));
-        audit(db, operator, '创建用户', `用户 ${user.name}`, { user });
+        withTransaction(() => {
+          db.database
+            .prepare(
+              `INSERT INTO users (id, email, name, role_id, password_hash, status, data_json, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+            )
+            .run(user.id, user.email, user.name, user.roleId, passwordHash, user.status, json(user));
+          audit(db, operator, '创建用户', `用户 ${user.name}`, { user });
+        });
         return { ...user, passwordSet: Boolean(passwordHash) };
       },
       updateUser(userId: string, input: Record<string, unknown>, operator: string) {
@@ -3620,16 +3682,21 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           return undefined;
         }
         const user = userPayload(input, existing);
+        if (loginAccountExists(user.loginAccount, userId)) {
+          throw new Error('DUPLICATE_LOGIN_ACCOUNT');
+        }
         const password = text(input.initialPassword);
         const passwordHash = password ? hashPassword(password) : existingRow?.password_hash ?? null;
-        db.database
-          .prepare(
-            `UPDATE users
-             SET email = ?, name = ?, role_id = ?, password_hash = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?`
-          )
-          .run(user.email, user.name, user.roleId, passwordHash, user.status, json(user), userId);
-        audit(db, operator, '编辑用户', `用户 ${user.name}`, { before: existing, after: user });
+        withTransaction(() => {
+          db.database
+            .prepare(
+              `UPDATE users
+               SET email = ?, name = ?, role_id = ?, password_hash = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+               WHERE id = ?`
+            )
+            .run(user.email, user.name, user.roleId, passwordHash, user.status, json(user), userId);
+          audit(db, operator, '编辑用户', `用户 ${user.name}`, { before: existing, after: user });
+        });
         return { ...user, passwordSet: Boolean(passwordHash) };
       },
       changePassword(userId: string, currentPassword: string, newPassword: string, operator: string) {
@@ -3674,8 +3741,10 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         if (!existing) {
           return undefined;
         }
-        db.database.prepare('DELETE FROM users WHERE id = ?').run(userId);
-        audit(db, operator, '删除用户', `用户 ${String(existing.name ?? userId)}`, { user: existing });
+        withTransaction(() => {
+          db.database.prepare('DELETE FROM users WHERE id = ?').run(userId);
+          audit(db, operator, '删除用户', `用户 ${String(existing.name ?? userId)}`, { user: existing });
+        });
         return existing;
       },
       listRoles() {
@@ -3683,16 +3752,21 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       },
       createRole(input: Record<string, unknown>, operator: string) {
         const role = rolePayload(input);
-        db.database
-          .prepare(
-            `INSERT INTO roles (id, label, name, permissions_json, data_json, updated_at)
-             VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
-          )
-          .run(role.id, role.label, role.name, json(role.permissions), json(role));
-        for (const permission of role.permissions) {
-          db.database.prepare('INSERT OR IGNORE INTO permissions (id, description) VALUES (?, ?)').run(permission, null);
+        if (roleIdExists(role.id)) {
+          throw new Error('DUPLICATE_ROLE_ID');
         }
-        audit(db, operator, '创建角色', `角色 ${role.label}`, { role });
+        withTransaction(() => {
+          db.database
+            .prepare(
+              `INSERT INTO roles (id, label, name, permissions_json, data_json, updated_at)
+               VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+            )
+            .run(role.id, role.label, role.name, json(role.permissions), json(role));
+          for (const permission of role.permissions) {
+            db.database.prepare('INSERT OR IGNORE INTO permissions (id, description) VALUES (?, ?)').run(permission, null);
+          }
+          audit(db, operator, '创建角色', `角色 ${role.label}`, { role });
+        });
         return role;
       },
       updateRole(roleId: string, input: Record<string, unknown>, operator: string) {
@@ -3703,24 +3777,26 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           return undefined;
         }
         const role = rolePayload(input, existing);
-        db.database
-          .prepare(
-            `UPDATE roles
-             SET label = ?, name = ?, permissions_json = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?`
-          )
-          .run(role.label, role.name, json(role.permissions), json(role), roleId);
-        for (const permission of role.permissions) {
-          db.database.prepare('INSERT OR IGNORE INTO permissions (id, description) VALUES (?, ?)').run(permission, null);
-        }
-        db.database
-          .prepare(
-            `UPDATE users
-             SET data_json = json_set(data_json, '$.role', ?, '$.roleLabel', ?, '$.roleCode', ?), updated_at = CURRENT_TIMESTAMP
-             WHERE role_id = ?`
-          )
-          .run(role.label, role.label, role.code, roleId);
-        audit(db, operator, '编辑角色', `角色 ${role.label}`, { before: existing, after: role });
+        withTransaction(() => {
+          db.database
+            .prepare(
+              `UPDATE roles
+               SET label = ?, name = ?, permissions_json = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+               WHERE id = ?`
+            )
+            .run(role.label, role.name, json(role.permissions), json(role), roleId);
+          for (const permission of role.permissions) {
+            db.database.prepare('INSERT OR IGNORE INTO permissions (id, description) VALUES (?, ?)').run(permission, null);
+          }
+          db.database
+            .prepare(
+              `UPDATE users
+               SET data_json = json_set(data_json, '$.role', ?, '$.roleLabel', ?, '$.roleCode', ?), updated_at = CURRENT_TIMESTAMP
+               WHERE role_id = ?`
+            )
+            .run(role.label, role.label, role.code, roleId);
+          audit(db, operator, '编辑角色', `角色 ${role.label}`, { before: existing, after: role });
+        });
         return role;
       },
       deleteRole(roleId: string, operator: string) {
@@ -3735,8 +3811,10 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           audit(db, operator, '拒绝删除角色', `角色 ${existing.label}`, { roleId, assignedUsers });
           return { deleteBlocked: 'assigned_users', assignedUsers, roleId, role: existing.label };
         }
-        db.database.prepare('DELETE FROM roles WHERE id = ?').run(roleId);
-        audit(db, operator, '删除角色', `角色 ${existing.label}`, { roleId, role: existing.label });
+        withTransaction(() => {
+          db.database.prepare('DELETE FROM roles WHERE id = ?').run(roleId);
+          audit(db, operator, '删除角色', `角色 ${existing.label}`, { roleId, role: existing.label });
+        });
         return { ...existing, role: existing.role ?? existing.label, status: existing.status ?? '启用' };
       },
       listPermissions() {
