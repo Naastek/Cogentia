@@ -96,6 +96,6 @@ describe('runtime data source policy', () => {
     const maxBodySize = nginxConfig.match(/\bclient_max_body_size\s+([^;]+);/)?.[1];
 
     expect(maxBodySize).toBeDefined();
-    expect(parseNginxSizeToBytes(maxBodySize ?? '')).toBeGreaterThan(8 * 1024 * 1024);
+    expect(parseNginxSizeToBytes(maxBodySize ?? '')).toBeGreaterThan(20 * 1024 * 1024);
   });
 });

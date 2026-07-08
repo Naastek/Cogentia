@@ -559,12 +559,12 @@ describe('warehouse outbound import stage 1 backend', () => {
       .post('/api/outbound-import/preview-file?sourceFilename=6.01-6.30%E9%83%B4%E5%B7%9E%E8%B1%86%E5%A5%B6.xlsx')
       .set('Authorization', `Bearer ${token}`)
       .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-      .send(Buffer.alloc(8 * 1024 * 1024 + 1))
+      .send(Buffer.alloc(20 * 1024 * 1024 + 1))
       .expect(413)
       .expect((response) => {
         expect(response.body.error).toMatchObject({
           code: 'PAYLOAD_TOO_LARGE',
-          message: '上传内容超过 8 MB，请拆分或精简后再上传。'
+          message: '上传内容超过 20 MB，请拆分或精简后再上传。'
         });
       });
   });

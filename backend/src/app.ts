@@ -1712,7 +1712,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.post(
     '/api/outbound-import/preview-file',
     requirePermission('inventory.manage'),
-    express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '8mb' }),
+    express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }),
     (request, response) => {
       const database = requireDatabase(initialized.database, response);
       if (!database) {
