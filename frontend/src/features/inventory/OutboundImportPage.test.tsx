@@ -227,11 +227,13 @@ describe('OutboundImportPage', () => {
     expect(screen.getByRole('button', { name: '导入手工订单' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '线下店铺' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByLabelText('数据月份')).toBeInTheDocument();
+    expect(screen.getByLabelText('月份起止时间')).toHaveTextContent('选择月份后自动显示');
     expect(screen.getByRole('combobox', { name: '导入仓库' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '生成预览' })).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: '线下店铺' }));
     await fillBatchContext({ warehouseName: '湖南郴州景发仓' });
+    expect(screen.getByLabelText('月份起止时间')).toHaveTextContent('2026-06-01 至 2026-06-30');
 
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '郴州豆奶.xlsx', { type: 'application/zip' })] }

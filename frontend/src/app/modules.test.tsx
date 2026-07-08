@@ -42,7 +42,7 @@ describe('Cogentia module registry', () => {
       expect.objectContaining({ path: '/sales/quotes', centerId: 'sales', permission: 'quote.view', type: 'list' })
     );
     expect(routeDefinitions.find((route) => route.id === 'sources-attribution')).toEqual(
-      expect.objectContaining({ path: '/sources/attribution', centerId: 'sales', permission: 'performance.view', type: 'settings' })
+      expect.objectContaining({ path: '/sources/attribution', centerId: 'sales', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], type: 'settings' })
     );
     expect(routeDefinitions.find((route) => route.id === 'profit-dashboard')).toEqual(
       expect.objectContaining({ path: '/profit', centerId: 'workbench', pageId: 'profit-dashboard', title: '成本与利润', permission: 'profit.view', type: 'analytics' })

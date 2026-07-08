@@ -74,8 +74,8 @@ export const cogentiaModules: CogentiaModule[] = [
       { id: 'sales-dashboard', path: '/sales/dashboard', title: zhCN.nav.salesDashboard, centerId: 'sales', pageId: 'sales-dashboard', type: 'analytics', permission: 'sales.view' },
       { id: 'sales-owner-rules', path: '/sales/owner-rules', title: zhCN.nav.salesOwnerRules, centerId: 'sales', pageId: 'sales-owner-rules', type: 'settings', permission: 'sales.rule.manage' },
       { id: 'sales-quotes', path: '/sales/quotes', title: zhCN.nav.channelQuotes, centerId: 'sales', pageId: 'sales-quotes', type: 'list', permission: 'quote.view' },
-      { id: 'sources-attribution', path: '/sources/attribution', title: zhCN.nav.sourceAttribution, centerId: 'sales', pageId: 'sources-attribution', type: 'settings', permission: 'performance.view', allowedRoleLabels: center('sales').pages?.find((page) => page.id === 'sources-attribution')?.allowedRoleLabels },
-      { id: 'sources-business-source', path: '/sources/business-source', title: zhCN.nav.businessSource, centerId: 'sales', pageId: 'sources-business-source', type: 'settings', permission: 'performance.view', allowedRoleLabels: center('sales').pages?.find((page) => page.id === 'sources-business-source')?.allowedRoleLabels }
+      { id: 'sources-attribution', path: '/sources/attribution', title: zhCN.nav.sourceAttribution, centerId: 'sales', pageId: 'sources-attribution', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleLabels: center('sales').pages?.find((page) => page.id === 'sources-attribution')?.allowedRoleLabels },
+      { id: 'sources-business-source', path: '/sources/business-source', title: zhCN.nav.businessSource, centerId: 'sales', pageId: 'sources-business-source', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleLabels: center('sales').pages?.find((page) => page.id === 'sources-business-source')?.allowedRoleLabels }
     ],
     legacyRedirects: [
       { from: '/sales-dashboard', to: '/sales/dashboard', replace: true },

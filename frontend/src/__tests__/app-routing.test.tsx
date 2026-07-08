@@ -587,6 +587,35 @@ describe('app routing', () => {
     expect(screen.getByText('当前角色不能进入该路由')).toBeInTheDocument();
   });
 
+  it('allows seeded sales assistant permissions to open source routes under sales operations', async () => {
+    window.history.pushState({}, '', '/sources/attribution');
+    setApiAuthToken('sales-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-SA-01',
+            loginAccount: 'sales-assistant',
+            name: '王娇娇',
+            roleId: 'sales_assistant',
+            roleLabel: '销售助理',
+            permissions: ['dashboard.view', 'sales.view', 'quote.view'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '业绩归属配置' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/dashboard');
+    expect(screen.queryByText('无权限查看')).not.toBeInTheDocument();
+  });
+
   it('gates the data import settings route on api.view', async () => {
     window.history.pushState({}, '', '/integration/import-templates');
     setApiAuthToken('sales-token');

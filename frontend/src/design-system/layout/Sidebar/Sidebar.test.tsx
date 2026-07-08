@@ -186,7 +186,7 @@ describe('Sidebar', () => {
     rerender(
       <Sidebar
         centers={reservedCenters}
-        permissions={['sales.view', 'sales.rule.manage', 'quote.view', 'performance.view']}
+        permissions={['dashboard.view', 'sales.view', 'quote.view']}
         user={{ name: '销售助理', role: '销售助理' }}
       />
     );
