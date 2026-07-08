@@ -19,6 +19,7 @@ export interface RouteDefinition {
   type: PagePatternType;
   permission?: string;
   anyPermissions?: string[];
+  allowedRoleLabels?: string[];
 }
 
 export interface CogentiaModule {
@@ -39,14 +40,21 @@ function center(id: string) {
 export const cogentiaModules: CogentiaModule[] = [
   {
     center: center('workbench'),
-    permissions: ['dashboard.view'],
+    permissions: ['dashboard.view', 'profit.view', 'performance.view'],
     pages: [
       { id: 'workbench', path: '/workbench', title: zhCN.nav.workbench, centerId: 'workbench', pageId: 'workbench', type: 'analytics', permission: 'dashboard.view' },
-      { id: 'workbench-alerts', path: '/workbench/alerts', title: zhCN.nav.alertCenter, centerId: 'workbench', pageId: 'workbench-alerts', type: 'list', permission: 'dashboard.view' }
+      { id: 'workbench-alerts', path: '/workbench/alerts', title: zhCN.nav.alertCenter, centerId: 'workbench', pageId: 'workbench-alerts', type: 'list', permission: 'dashboard.view' },
+      { id: 'profit-dashboard', path: '/profit', title: zhCN.nav.profit, centerId: 'workbench', pageId: 'profit-dashboard', type: 'analytics', permission: 'profit.view' },
+      { id: 'profit-expenses', path: '/profit/expenses', title: zhCN.nav.expenses, centerId: 'workbench', pageId: 'profit-expenses', type: 'list', permission: 'profit.view' },
+      { id: 'performance', path: '/performance', title: zhCN.nav.performance, centerId: 'workbench', pageId: 'performance', type: 'analytics', permission: 'performance.view' },
+      { id: 'performance-attribution', path: '/performance/attribution', title: zhCN.nav.performanceAttribution, centerId: 'workbench', pageId: 'performance-attribution', type: 'workflow', permission: 'performance.view' },
+      { id: 'performance-commission-plans', path: '/performance/commission-plans', title: zhCN.nav.commissionPlans, centerId: 'workbench', pageId: 'performance-commission-plans', type: 'settings', permission: 'performance.view' },
+      { id: 'performance-settlements', path: '/performance/settlements', title: zhCN.nav.commissionSettlements, centerId: 'workbench', pageId: 'performance-settlements', type: 'workflow', permission: 'performance.view' }
     ],
     legacyRedirects: [
       { from: '/', to: '/workbench', replace: true },
-      { from: '/dashboard', to: '/workbench', replace: true }
+      { from: '/dashboard', to: '/workbench', replace: true },
+      { from: '/profit-dashboard', to: '/profit', replace: true }
     ]
   },
   {
@@ -61,11 +69,13 @@ export const cogentiaModules: CogentiaModule[] = [
   },
   {
     center: center('sales'),
-    permissions: ['sales.view', 'sales.rule.manage', 'quote.view'],
+    permissions: ['sales.view', 'sales.rule.manage', 'quote.view', 'performance.view'],
     pages: [
       { id: 'sales-dashboard', path: '/sales/dashboard', title: zhCN.nav.salesDashboard, centerId: 'sales', pageId: 'sales-dashboard', type: 'analytics', permission: 'sales.view' },
       { id: 'sales-owner-rules', path: '/sales/owner-rules', title: zhCN.nav.salesOwnerRules, centerId: 'sales', pageId: 'sales-owner-rules', type: 'settings', permission: 'sales.rule.manage' },
-      { id: 'sales-quotes', path: '/sales/quotes', title: zhCN.nav.channelQuotes, centerId: 'sales', pageId: 'sales-quotes', type: 'list', permission: 'quote.view' }
+      { id: 'sales-quotes', path: '/sales/quotes', title: zhCN.nav.channelQuotes, centerId: 'sales', pageId: 'sales-quotes', type: 'list', permission: 'quote.view' },
+      { id: 'sources-attribution', path: '/sources/attribution', title: zhCN.nav.sourceAttribution, centerId: 'sales', pageId: 'sources-attribution', type: 'settings', permission: 'performance.view', allowedRoleLabels: center('sales').pages?.find((page) => page.id === 'sources-attribution')?.allowedRoleLabels },
+      { id: 'sources-business-source', path: '/sources/business-source', title: zhCN.nav.businessSource, centerId: 'sales', pageId: 'sources-business-source', type: 'settings', permission: 'performance.view', allowedRoleLabels: center('sales').pages?.find((page) => page.id === 'sources-business-source')?.allowedRoleLabels }
     ],
     legacyRedirects: [
       { from: '/sales-dashboard', to: '/sales/dashboard', replace: true },
@@ -73,14 +83,6 @@ export const cogentiaModules: CogentiaModule[] = [
       { from: '/channel-quotes', to: '/sales/quotes', replace: true },
       { from: '/integration/connectors', to: '/sales/shops', replace: true },
       { from: '/settings/platform-brands', to: '/sales/shops', replace: true }
-    ]
-  },
-  {
-    center: center('sources'),
-    permissions: ['performance.view'],
-    pages: [
-      { id: 'sources-attribution', path: '/sources/attribution', title: zhCN.nav.sourceAttribution, centerId: 'sources', pageId: 'sources-attribution', type: 'settings', permission: 'performance.view' },
-      { id: 'sources-business-source', path: '/sources/business-source', title: zhCN.nav.businessSource, centerId: 'sources', pageId: 'sources-business-source', type: 'settings', permission: 'performance.view' }
     ]
   },
   {
@@ -97,25 +99,6 @@ export const cogentiaModules: CogentiaModule[] = [
       { from: '/inventory/outbound/shop-sku', to: '/inventory/outbound/dashboard?tab=shop-sku', replace: true },
       { from: '/inventory/outbound/sku', to: '/inventory/outbound/dashboard?tab=sku', replace: true },
       { from: '/inventory/outbound/product', to: '/inventory/outbound/dashboard?tab=product', replace: true }
-    ]
-  },
-  {
-    center: center('profit'),
-    permissions: ['profit.view'],
-    pages: [
-      { id: 'profit-dashboard', path: '/profit', title: zhCN.nav.profitDashboard, centerId: 'profit', pageId: 'profit-dashboard', type: 'analytics', permission: 'profit.view' },
-      { id: 'profit-expenses', path: '/profit/expenses', title: zhCN.nav.expenses, centerId: 'profit', pageId: 'profit-expenses', type: 'list', permission: 'profit.view' }
-    ],
-    legacyRedirects: [{ from: '/profit-dashboard', to: '/profit', replace: true }]
-  },
-  {
-    center: center('performance'),
-    permissions: ['performance.view'],
-    pages: [
-      { id: 'performance', path: '/performance', title: zhCN.nav.performanceDashboard, centerId: 'performance', pageId: 'performance', type: 'analytics', permission: 'performance.view' },
-      { id: 'performance-attribution', path: '/performance/attribution', title: zhCN.nav.performanceAttribution, centerId: 'performance', pageId: 'performance-attribution', type: 'workflow', permission: 'performance.view' },
-      { id: 'performance-commission-plans', path: '/performance/commission-plans', title: zhCN.nav.commissionPlans, centerId: 'performance', pageId: 'performance-commission-plans', type: 'settings', permission: 'performance.view' },
-      { id: 'performance-settlements', path: '/performance/settlements', title: zhCN.nav.commissionSettlements, centerId: 'performance', pageId: 'performance-settlements', type: 'workflow', permission: 'performance.view' }
     ]
   },
   {

@@ -320,9 +320,10 @@ export function App() {
   const currentUser = session.status === 'authenticated' ? session.user : undefined;
   const currentUserPermissions = resolveRuntimePermissions(currentUser);
   const routeCenter = route ? appNavCenters.find((center) => center.id === route.centerId) : undefined;
+  const routeAllowedRoleLabels = route?.allowedRoleLabels ?? routeCenter?.allowedRoleLabels;
   const canAccessRoute =
     canUseRoute(route, currentUserPermissions) &&
-    (!routeCenter?.allowedRoleLabels || Boolean(currentUser?.roleLabel && routeCenter.allowedRoleLabels.includes(currentUser.roleLabel)));
+    (!routeAllowedRoleLabels || Boolean(currentUser?.roleLabel && routeAllowedRoleLabels.includes(currentUser.roleLabel)));
   const productMatch = path.match(/^\/products\/([^/]+)$/);
   const salesUnitMatch = path.match(/^\/sales-units\/([^/]+)$/);
   const monthCloseMatch = path.match(/^\/month-close\/([^/]+)$/);

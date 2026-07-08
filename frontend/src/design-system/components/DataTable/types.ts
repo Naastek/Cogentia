@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from 'react';
+import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import type { StatusSemantic, TableDensity } from '../../tokens';
 
 export interface Column<T = Record<string, unknown>> {
@@ -41,6 +41,8 @@ export interface DataTableExportPayload<T = Record<string, unknown>> {
   rows: T[];
 }
 
+export type DataTableRowActivationEvent = MouseEvent<HTMLTableRowElement> | KeyboardEvent<HTMLTableRowElement>;
+
 export interface DataTableProps<T = Record<string, unknown>> {
   columns: Column<T>[];
   rows: T[];
@@ -81,5 +83,5 @@ export interface DataTableProps<T = Record<string, unknown>> {
   };
   frozenLeft?: number;
   frozenRight?: number;
-  onRowClick?: (row: T, event: MouseEvent<HTMLTableRowElement>) => void;
+  onRowClick?: (row: T, event: DataTableRowActivationEvent) => void;
 }

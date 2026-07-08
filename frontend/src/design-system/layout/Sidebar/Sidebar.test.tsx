@@ -39,18 +39,12 @@ describe('Sidebar', () => {
       '工作台',
       '产品中心',
       '商品中心',
-      '运营与库存中心',
-      '系统管理',
-      '开发中',
       '销售运营中心',
-      '2.0 版本',
-      '客户与业务来源',
-      '成本与利润中心',
-      '业绩与提成中心',
+      '运营与库存中心',
+      '月结与校正',
+      '系统管理',
       '3.0 版本',
-      '数据开放与集成',
-      '4.0 版本',
-      '月结与校正'
+      '数据开放与集成'
     ]);
   });
 
@@ -106,10 +100,14 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: '折叠工作台页面' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('link', { name: '公司总览' })).toHaveAttribute('href', '/workbench');
     expect(screen.getByRole('link', { name: '预警中心' })).toHaveAttribute('href', '/workbench/alerts');
+    expect(screen.getByRole('link', { name: '成本与利润' })).toHaveAttribute('href', '/profit');
+    expect(screen.getByRole('link', { name: '业绩与提成' })).toHaveAttribute('href', '/performance');
 
     fireEvent.click(screen.getByRole('button', { name: '折叠工作台页面' }));
     expect(screen.queryByRole('link', { name: '公司总览' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '预警中心' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '成本与利润' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '业绩与提成' })).not.toBeInTheDocument();
   });
 
   it('lets users manually collapse the active nested page group', () => {
@@ -188,7 +186,7 @@ describe('Sidebar', () => {
     rerender(
       <Sidebar
         centers={reservedCenters}
-        permissions={['sales.view', 'sales.rule.manage', 'quote.view']}
+        permissions={['sales.view', 'sales.rule.manage', 'quote.view', 'performance.view']}
         user={{ name: '销售助理', role: '销售助理' }}
       />
     );
@@ -197,6 +195,9 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: '销售看板' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '店铺管理' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '展开销售运营中心页面' }));
+    expect(screen.getByRole('link', { name: '业绩归属配置' })).toHaveAttribute('href', '/sources/attribution');
+    expect(screen.getByRole('link', { name: '业务来源配置' })).toHaveAttribute('href', '/sources/business-source');
   });
 
   it('portals nav tooltips outside the scroll container', () => {

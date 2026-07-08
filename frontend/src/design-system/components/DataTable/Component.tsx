@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { GripVertical, ListFilter, Pin, PinOff, Search, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import writeExcelFile from 'write-excel-file/browser';
@@ -929,6 +929,14 @@ export function DataTable<T extends Record<string, unknown>>({
     onRowClick(row, event);
   }
 
+  function handleRowKeyDown(row: T, event: KeyboardEvent<HTMLTableRowElement>) {
+    if (!onRowClick || (event.key !== 'Enter' && event.key !== ' ') || isInteractiveRowClickTarget(event.target)) {
+      return;
+    }
+    event.preventDefault();
+    onRowClick(row, event);
+  }
+
   useEffect(() => {
     if (sorts) {
       setInternalSorts((current) => (sameSorts(current, sorts) ? current : sorts));
@@ -1523,7 +1531,9 @@ export function DataTable<T extends Record<string, unknown>>({
                       data-selected={selected || undefined}
                       key={String(key)}
                       onClick={onRowClick ? (event) => handleRowClick(row, event) : undefined}
+                      onKeyDown={onRowClick ? (event) => handleRowKeyDown(row, event) : undefined}
                       style={{ '--row-enter-delay': `calc(var(--motion-stagger-step) * ${Math.min(rowIndex, 6)})` } as CSSProperties}
+                      tabIndex={onRowClick ? 0 : undefined}
                     >
                       {selection ? (
                         <td>

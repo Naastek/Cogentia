@@ -52,7 +52,7 @@ function queryState() {
 function ProfitDashboardShell({ children }: { children: React.ReactNode }) {
   return (
     <AppShell
-      activeCenter="profit"
+      activeCenter="workbench"
       activePage="profit-dashboard"
       navModel={appNavCenters}
     >
@@ -635,7 +635,7 @@ export function ProfitDashboardPage() {
           locked={profitData.monthClose.locked}
           primaryAction={canExport ? { key: 'export', label: '导出数据', onClick: () => void exportProfitDashboardWorkbook(profitData) } : undefined}
           secondaryActions={[{ key: 'refresh', label: '刷新数据', onClick: () => setReloadToken((value) => value + 1) }]}
-          title="利润看板"
+          title="成本与利润"
         />
 
         {profitData.monthClose.locked ? (

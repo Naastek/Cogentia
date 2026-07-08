@@ -228,7 +228,7 @@ describe('admin interaction shell', () => {
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('登录账号'), { target: { value: 'copy-user' } });
     expect(within(dialog).queryByLabelText('初始密码')).not.toBeInTheDocument();
-    const generatedPassword = within(dialog).getByText(/^\d{8}$/).textContent ?? '';
+    const generatedPassword = within(dialog).getByText(/^\d{16}$/).textContent ?? '';
     fireEvent.click(within(dialog).getByRole('button', { name: '新增用户' }));
 
     expect(await screen.findByText(generatedPassword)).toBeInTheDocument();
@@ -305,7 +305,8 @@ describe('admin interaction shell', () => {
     expect(within(tinaRow).queryByRole('button', { name: '打开 田娜 操作选单' })).not.toBeInTheDocument();
     expect(within(tinaRow).queryByLabelText('编辑用户')).not.toBeInTheDocument();
     expect(within(tinaRow).queryByRole('button', { name: '停用' })).not.toBeInTheDocument();
-    fireEvent.click(tinaRow);
+    expect(tinaRow).toHaveAttribute('tabindex', '0');
+    fireEvent.keyDown(tinaRow, { key: 'Enter' });
     const userMenu = screen.getByRole('menu', { name: '田娜 操作选单' });
     await waitFor(() => expect(screen.getByRole('menuitem', { name: '查看用户' })).toHaveFocus());
     fireEvent.keyDown(userMenu, { key: 'ArrowDown' });
@@ -387,7 +388,7 @@ describe('admin interaction shell', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '设置初始密码' }));
     const passwordDialog = screen.getByRole('dialog', { name: '设置初始密码' });
     expect(within(passwordDialog).queryByLabelText('新的初始密码')).not.toBeInTheDocument();
-    const generatedPassword = within(passwordDialog).getByText(/^\d{8}$/).textContent ?? '';
+    const generatedPassword = within(passwordDialog).getByText(/^\d{16}$/).textContent ?? '';
     fireEvent.click(within(passwordDialog).getByRole('button', { name: '保存初始密码' }));
 
     await waitFor(() => expect(requests.some((request) => request.body?.initialPassword === generatedPassword)).toBe(true));

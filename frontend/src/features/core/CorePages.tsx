@@ -373,7 +373,7 @@ function formatInitialPasswordCredential(credential: InitialPasswordCopyState) {
 }
 
 function generateNumericInitialPassword() {
-  const passwordLength = 8;
+  const passwordLength = 16;
   const cryptoApi = globalThis.crypto;
   if (cryptoApi?.getRandomValues) {
     const values = new Uint32Array(passwordLength);
@@ -3025,14 +3025,14 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   const selectedUser = usersState.find((row) => String(row.id) === selectedUserId) ?? usersState[0];
   const userActionMenuRow = userActionMenu ? usersState.find((row) => String(row.id) === userActionMenu.userId) : undefined;
 
-  function userMenuPositionFromEvent(event: ReactMouseEvent<HTMLElement>) {
+  function userMenuPositionFromEvent(event: ReactKeyboardEvent<HTMLElement> | ReactMouseEvent<HTMLElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     const menuWidth = 200;
     const menuHeight = 240;
     const viewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth;
     const viewportHeight = typeof window === 'undefined' ? 768 : window.innerHeight;
-    const pointerX = event.clientX > 0 ? event.clientX : rect.right - 16;
-    const pointerY = event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
+    const pointerX = 'clientX' in event && event.clientX > 0 ? event.clientX : rect.right - 16;
+    const pointerY = 'clientY' in event && event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
 
     return {
       left: Math.min(Math.max(pointerX, 12), Math.max(12, viewportWidth - menuWidth - 12)),
@@ -3040,7 +3040,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
     };
   }
 
-  function openUserActionMenu(row: CoreRow, event: ReactMouseEvent<HTMLElement>) {
+  function openUserActionMenu(row: CoreRow, event: ReactKeyboardEvent<HTMLElement> | ReactMouseEvent<HTMLElement>) {
     setSelectedUserId(String(row.id));
     userActionMenuTriggerRef.current = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
     setUserActionMenu({ userId: String(row.id), ...userMenuPositionFromEvent(event) });
@@ -3717,14 +3717,14 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     };
   }, []);
 
-  function roleMenuPositionFromEvent(event: ReactMouseEvent<HTMLElement>) {
+  function roleMenuPositionFromEvent(event: ReactKeyboardEvent<HTMLElement> | ReactMouseEvent<HTMLElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     const menuWidth = 200;
     const menuHeight = 240;
     const viewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth;
     const viewportHeight = typeof window === 'undefined' ? 768 : window.innerHeight;
-    const pointerX = event.clientX > 0 ? event.clientX : rect.right - 16;
-    const pointerY = event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
+    const pointerX = 'clientX' in event && event.clientX > 0 ? event.clientX : rect.right - 16;
+    const pointerY = 'clientY' in event && event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
 
     return {
       left: Math.min(Math.max(pointerX, 12), Math.max(12, viewportWidth - menuWidth - 12)),
@@ -3732,7 +3732,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     };
   }
 
-  function openRoleActionMenu(row: CoreRow, event: ReactMouseEvent<HTMLElement>) {
+  function openRoleActionMenu(row: CoreRow, event: ReactKeyboardEvent<HTMLElement> | ReactMouseEvent<HTMLElement>) {
     setSelectedRoleId(String(row.id));
     roleActionMenuTriggerRef.current = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
     setRoleActionMenu({ roleId: String(row.id), ...roleMenuPositionFromEvent(event) });
@@ -4622,14 +4622,14 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     .filter((shop) => String(shop.status) !== '已归档' && String(shop.status) !== 'archived')
     .map((shop) => ({ label: `${String(shop.shop)} / ${String(shop.shopCode)}`, value: String(shop.id) }));
 
-  function shopMenuPositionFromEvent(event: ReactMouseEvent<HTMLElement>) {
+  function shopMenuPositionFromEvent(event: ReactKeyboardEvent<HTMLElement> | ReactMouseEvent<HTMLElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     const menuWidth = 200;
     const menuHeight = 220;
     const viewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth;
     const viewportHeight = typeof window === 'undefined' ? 768 : window.innerHeight;
-    const pointerX = event.clientX > 0 ? event.clientX : rect.right - 16;
-    const pointerY = event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
+    const pointerX = 'clientX' in event && event.clientX > 0 ? event.clientX : rect.right - 16;
+    const pointerY = 'clientY' in event && event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
 
     return {
       left: Math.min(Math.max(pointerX, 12), Math.max(12, viewportWidth - menuWidth - 12)),
@@ -4637,7 +4637,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     };
   }
 
-  function openShopActionMenu(row: CoreRow, event: ReactMouseEvent<HTMLElement>) {
+  function openShopActionMenu(row: CoreRow, event: ReactKeyboardEvent<HTMLElement> | ReactMouseEvent<HTMLElement>) {
     setSelectedShopId(String(row.id));
     shopActionMenuTriggerRef.current = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
     setShopActionMenu({ shopId: String(row.id), ...shopMenuPositionFromEvent(event) });

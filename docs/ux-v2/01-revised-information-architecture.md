@@ -1,39 +1,34 @@
 ---
 title: "01｜Revised Information Architecture v2"
-version: "v2-draft"
-date: "2026-06-19"
 source_of_truth: "retail_ops_prd_v1.0_for_design.md §4 · docs/design/01-design-contract.md §2 · 09-decision-log.md"
-version: "v2.1"
-date: "2026-06-19"
-status: "已确认 / Frozen"
+version: "v2.2"
+date: "2026-07-08"
+status: "已确认 / Updated"
 ---
 
 # 01｜Revised Information Architecture v2
 
-> 目标：把现状 **8 中心 + `经营管理(operations)`** 修正为 PRD §4.1 的 **11 个固定业务中心**，让 11 个业务对象的稳定骨架正确落地，并给出**当前路由 → 目标路由**的完整映射。
-> 约束：顶级中心严格 = 11，不得新增；导航深度 ≤ 3（`中心 → 页面 → 详情`）；预埋对象不显形。
+> 目标：把现状 **8 中心 + `经营管理(operations)`** 修正为当前 1.0 IA 的 **8 个顶级业务中心**，让业务对象的稳定骨架正确落地，并给出**当前路由 → 目标路由**的完整映射。
+> 约束：顶级中心严格 = 8，不得新增；客户与业务来源归入销售运营中心；成本与利润、业绩与提成归入工作台；导航深度 ≤ 3（`中心 → 页面 → 详情`）；预埋对象不显形。
 
 ---
 
-## 1. 顶级导航：11 中心（最终）
+## 1. 顶级导航：8 中心（最终）
 
 | # | 中心 | 中心路由前缀 | 核心对象 | 主要角色 | P0 显形 |
 |---|---|---|---|---|---|
 | 1 | 工作台 | `/workbench` | 聚合（无独立对象） | 全角色 | ✅ |
 | 2 | 产品中心 | `/products` | products / cost_versions / price_versions / production_batches | 产品经理、零售总监 | ✅ |
 | 3 | 商品中心 | `/sales-units` | sales_units / components / external_code_mappings / channel_listings | 电商经理、供应链、销售助理 | ✅ |
-| 4 | 销售运营中心 | `/sales` | import_batches / sales_orders / order_items / refunds / channel_quotes / influencer_commission_rules | 销售助理、电商经理、销售 | ✅ |
-| 5 | 客户与业务来源中心 | `/sources` | performance_attributions(配置) / business_source / accounts / contacts | 销售助理、市场经理、总监 | ✅（仅 2 页） |
-| 6 | 库存与履约中心 | `/inventory` | warehouse_inventory / inventory_transactions / shipments / packages / express_costs | 供应链 | ✅ |
-| 7 | 成本与利润中心 | `/profit` | profit_snapshots / cost_snapshots / expense_ledger | 零售总监、财务、销售助理 | ✅ |
-| 8 | 业绩与提成中心 | `/performance` | performance_attributions / commission_plans / settlements / adjustments | 总监、销售助理、各业绩归属人 | ✅ |
-| 9 | 月结与校正中心 | `/month-close` | month_close_snapshots / 各业务快照 / diff | 销售助理、零售总监 | ✅ |
-| 10 | 数据开放与集成中心 | `/integration` | api_keys / api_access_logs / import_templates / export_logs / connectors | 系统管理员、总监 | ✅ |
-| 11 | 系统管理中心 | `/system` | users / roles / permissions / operation_logs / business_rules / backups | 系统管理员、总监 | ✅ |
+| 4 | 销售运营中心 | `/sales` | import_batches / sales_orders / order_items / refunds / channel_quotes / influencer_commission_rules / business_source / accounts / contacts | 销售助理、电商经理、销售、市场经理 | ✅ |
+| 5 | 库存与履约中心 | `/inventory` | warehouse_inventory / inventory_transactions / shipments / packages / express_costs | 供应链 | ✅ |
+| 6 | 月结与校正中心 | `/month-close` | month_close_snapshots / 各业务快照 / diff | 销售助理、零售总监 | ✅ |
+| 7 | 数据开放与集成中心 | `/integration` | api_keys / api_access_logs / import_templates / export_logs / connectors | 系统管理员、总监 | ✅ |
+| 8 | 系统管理中心 | `/system` | users / roles / permissions / operation_logs / business_rules / backups | 系统管理员、总监 | ✅ |
 
 **导航全局元素（非中心）**
 - Topbar 常驻：系统名 / 中心面包屑 · **月结状态卡片（MUST 常驻）** · 全局预警入口（计数 Badge）· 角色标识 · 用户菜单。
-- Sidebar：11 中心（图标 + 名 + 异常计数 Badge）→ 展开二级页；折叠态 hover 浮层。
+- Sidebar：8 个顶级中心（图标 + 名 + 异常计数 Badge）→ 展开二级页；折叠态 hover 浮层。
 - `/dev/design-system`：设计系统预览，**保留在业务导航之外**（仅开发可达）。
 
 ---
@@ -47,6 +42,8 @@ status: "已确认 / Frozen"
 |---|---|---|
 | 首页总览 | `/workbench` | KPI + 月结状态卡 + 预警摘要 + 我的待办 + 趋势图（结论先行聚合页） |
 | 预警中心 | `/workbench/alerts` | 库存预警 / 成本缺失 / 低于底价 / 数据异常 分类聚合，钻取至各中心异常池 |
+| 成本与利润 | `/profit` | 利润看板、费用账本、成本快照和经营利润追溯 |
+| 业绩与提成 | `/performance` | 业绩看板、归属执行、提成规则、试算与结算 |
 
 ### 2. 产品中心 `/products`
 | 二级页 | 路由 | 说明 |
@@ -72,14 +69,13 @@ status: "已确认 / Frozen"
 | 退款 / 退货管理 | `/sales/refunds` | 部分退款 / 仅退款 / 退货退款 |
 | 渠道报价管理 | `/sales/quotes`（+ `?quote=ID` 抽屉） | 当前生效/历史报价、低于底价风险、VersionTimeline（C2 归属此处） |
 | 达人合作规则 | `/sales/commission-rules` | 达人佣金模式/费率/阶梯（C4，复用 CommissionRuleEditor） |
+| 业绩归属配置 | `/sources/attribution` | 业绩归属规则（人/比例/来源），执行/校正在业绩与提成（C3） |
+| 业务来源配置 | `/sources/business-source` | 电商/销售/市场 PR/线下来源字典 |
+| 客户列表 | `/sources/customers` | 企业客户/渠道/机构/达人/PR（P1 预埋不显形） |
+| 联系人列表 | `/sources/contacts` | 联系人资料与归属人（P1 预埋不显形） |
 
-### 5. 客户与业务来源中心 `/sources`（P0 仅 2 页；D1：按角色显形 — 销售/市场经理/销售助理/零售总监可见，无关角色隐藏）
-| 二级页 | 路由 | 说明 | 阶段 |
-|---|---|---|---|
-| 业绩归属配置 | `/sources/attribution` | 业绩归属规则（人/比例/来源），执行/校正在业绩中心（C3） | P0 |
-| 业务来源配置 | `/sources/business-source` | 电商/销售/市场 PR/线下来源字典 | P0 |
-| 客户列表 | `/sources/customers` | 企业客户/渠道/机构/达人/PR | P1（预埋不显形） |
-| 联系人列表 | `/sources/contacts` | 联系人资料与归属人 | P1（预埋不显形） |
+### 5. 客户与业务来源（归入销售运营中心）
+`/sources/*` 作为兼容 URL 保留，但不再形成独立顶级中心。P0 只显形「业绩归属配置」「业务来源配置」两页；客户/联系人列表继续 P1 预埋不显形。来源页保留按角色显形：销售、市场经理、销售助理、零售总监可见，无关角色隐藏。
 
 ### 6. 库存与履约中心 `/inventory`
 | 二级页 | 路由 | 说明 |
@@ -92,7 +88,7 @@ status: "已确认 / Frozen"
 | 仓库管理 | `/inventory/warehouses` | 仓库档案、状态、地区 |
 | 生产批次实际成本 | `/inventory/production-batches` | 供应链录入的生产批次实际成本（C1 修改：主入口归此处；产品经理维护 BOM 测算成本，供应链维护批次实际成本） |
 
-### 7. 成本与利润中心 `/profit`
+### 7. 成本与利润（工作台内 `/profit`）
 | 二级页 | 路由 | 说明 |
 |---|---|---|
 | 利润与费用看板 | `/profit` | KPI + ProfitWaterfall + 多维明细（样板页三） |
@@ -102,7 +98,7 @@ status: "已确认 / Frozen"
 
 > 商品毛利 / 履约后利润 / 渠道贡献利润 = 看板内维度切换，不另设页。BOM 测算成本只读引用产品中心；批次实际成本只读引用库存与履约中心，并提供「测算成本 vs 实际批次成本」差异（C1）。
 
-### 8. 业绩与提成中心 `/performance`
+### 8. 业绩与提成（工作台内 `/performance`）
 | 二级页 | 路由 | 说明 |
 |---|---|---|
 | 业绩看板 | `/performance` | Tab：个人业绩 / 团队业绩 |
@@ -153,8 +149,8 @@ status: "已确认 / Frozen"
 | `/sales-import` | sales（标题"销售报表"） | `/sales/import` + `/sales/import-batches` | 销售运营中心 | 改造+拆分 | 单页 → 5 步向导 + 批次列表；销售状态看板拆到销售明细 |
 | `/inventory` | inventory | `/inventory`(+ inbound/outbound/shipments/express-costs/warehouses) | 库存与履约中心 | 拆分 | 单页 → 总览 Tab + 5 个履约子页 |
 | `/month-close` | **operations** | `/month-close` + `/month-close/:batchId` | 月结与校正中心 | 移动+改造 | 出经营管理中心；内联面板 → 全屏校正工作台 + 锁账强确认 |
-| `/performance` | **operations** | `/performance`(+ attribution/commission-plans/settlements) | 业绩与提成中心 | 移动+拆分 | 出经营管理中心；接 AttributionEditor / CommissionRuleEditor |
-| `/profit-dashboard` | **operations** | `/profit` | 成本与利润中心 | 移动+改造 | 出经营管理中心；去"测试"标签；详情抽屉补 mini 瀑布/费用账本 |
+| `/performance` | **operations** | `/performance`(+ attribution/commission-plans/settlements) | 工作台 / 业绩与提成 | 移动+拆分 | 出经营管理中心并归入工作台；接 AttributionEditor / CommissionRuleEditor |
+| `/profit-dashboard` | **operations** | `/profit` | 工作台 / 成本与利润 | 移动+改造 | 出经营管理中心并归入工作台；去"测试"标签；详情抽屉补 mini 瀑布/费用账本 |
 | `/data-integration/api-keys` | **operations** | `/integration/api-keys` | 数据开放与集成中心 | 移动+改造 | 出经营管理中心；补 create/disable/一次性密钥/导出日志 |
 | `/account/users` | account-admin | `/system/users` | 系统管理中心 | 移动 | 用户删除 → 停用/归档；权限保存加确认/日志 |
 | `/account/permissions` | account-admin（侧栏无） | `/system/permissions` | 系统管理中心 | 移动 | 纳入侧边栏；保存加 diff/确认/日志 |
@@ -170,10 +166,10 @@ status: "已确认 / Frozen"
 | `/sales-units/:id` | SKU 中心 | Sales Unit 对象详情（现状只有抽屉） |
 | `/sales-units/external-codes`·`/listings`·`/code-anomalies` | SKU 中心 | 编码/发布/异常池 |
 | `/sales/orders`·`/order-items`·`/refunds`·`/commission-rules` | 销售运营中心 | 订单/明细/退款/达人规则 |
-| `/sources/attribution`·`/business-source` | 客户来源中心 | 业绩归属与来源配置 |
+| `/sources/attribution`·`/business-source` | 销售运营中心 | 业绩归属与来源配置（兼容 `/sources/*` URL） |
 | `/inventory/inbound`·`/outbound`·`/shipments`·`/express-costs`·`/warehouses` | 库存履约中心 | 履约子页 |
-| `/profit/influencers`·`/expenses`·`/cost-snapshots` | 成本利润中心 | 达人利润/费用账本/成本快照 |
-| `/performance/attribution`·`/commission-plans`·`/settlements` | 业绩提成中心 | 归属/规则/结算 |
+| `/profit/influencers`·`/expenses`·`/cost-snapshots` | 工作台 / 成本与利润 | 达人利润/费用账本/成本快照 |
+| `/performance/attribution`·`/commission-plans`·`/settlements` | 工作台 / 业绩与提成 | 归属/规则/结算 |
 | `/integration/import-templates`·`/connectors`·`/export-logs` | 集成中心 | 模板/连接器/导出日志 |
 | `/system/roles`·`/audit-logs`·`/metrics-dictionary`·`/business-rules`·`/backups` | 系统管理中心 | 角色/日志/字典/规则/备份 |
 
@@ -189,21 +185,21 @@ status: "已确认 / Frozen"
 6. **旧路由重定向**：`/` → `/workbench` 等用**客户端 replace redirect**，不写 HTTP 301（除非服务器层另配）。
 7. **筛选/分页入 URL**：列表筛选、排序、页码序列化到 query，返回列表时还原（详见 `04/05`）。
 8. **预埋不显形**：报价单（独立对象）、OA、Webhook、客户/联系人(P1) 数据与权限码存在，但 P0 侧边栏无入口、页面无可见动作。
-9. **中心级角色门禁（D1）**：客户与业务来源中心仅对销售、市场经理、销售助理、零售总监显形，无关角色不显示该中心。
+9. **来源页角色门禁（D1）**：客户与业务来源页归入销售运营中心后，仍仅对销售、市场经理、销售助理、零售总监显形；无关角色不显示入口，直接访问返回无权限。
 
 ---
 
 ## 5. 关键冲突解析
 
-**C1 批次实际成本（修改）**：录入主页放「库存与履约中心 `/inventory/production-batches`」（供应链负责录入）；产品中心 Product 详情**只读**展示关联批次成本；成本与利润中心**只读**展示「测算成本 vs 实际批次成本」差异。产品经理维护 BOM 测算成本（销售毛利口径），供应链维护批次实际成本（记录/差异分析），两者不互覆盖。
+**C1 批次实际成本（修改）**：录入主页放「库存与履约中心 `/inventory/production-batches`」（供应链负责录入）；产品中心 Product 详情**只读**展示关联批次成本；工作台「成本与利润」**只读**展示「测算成本 vs 实际批次成本」差异。产品经理维护 BOM 测算成本（销售毛利口径），供应链维护批次实际成本（记录/差异分析），两者不互覆盖。
 
 **C2 渠道报价**：归「销售运营中心 `/sales/quotes`」。删除现状独立 `channel` 顶级中心——它只承载报价一页，不构成 PRD 中心。
 
 **C3 业绩归属（配置 vs 执行）**：
-- **配置**（谁可被归属、默认来源、比例模板）→ 客户与业务来源中心 `/sources/attribution`。
-- **执行/校正**（某月某笔销售归给谁、AttributionEditor、合计 100% 校验、锁后走调整）→ 业绩与提成中心 `/performance/attribution`，月结校正中再次校验。
+- **配置**（谁可被归属、默认来源、比例模板）→ 销售运营中心下的客户与业务来源页 `/sources/attribution`。
+- **执行/校正**（某月某笔销售归给谁、AttributionEditor、合计 100% 校验、锁后走调整）→ 工作台「业绩与提成」`/performance/attribution`，月结校正中再次校验。
 - 两处共用 `performance_attributions` 对象，互相跳转；不重复造数据。
 
-**C4 达人佣金规则 vs 提成规则**：同一 `CommissionRuleEditor` 组件，两个入口、两类对象——达人佣金（`influencer_commission_rules`，销售运营中心）与员工提成（`commission_plans`，业绩与提成中心）口径不同，不合并入口。
+**C4 达人佣金规则 vs 提成规则**：同一 `CommissionRuleEditor` 组件，两个入口、两类对象——达人佣金（`influencer_commission_rules`，销售运营中心）与员工提成（`commission_plans`，工作台「业绩与提成」）口径不同，不合并入口。
 
-**C5 platform-admin 解散**：店铺=外部编码映射的 `shop_name` 维度 → SKU 中心；平台连接配置 → 集成中心；品牌 → Product 属性字段。投流数据 → 费用账本（成本利润中心）。该中心不再作为顶级。
+**C5 platform-admin 解散**：店铺=外部编码映射的 `shop_name` 维度 → SKU 中心；平台连接配置 → 集成中心；品牌 → Product 属性字段。投流数据 → 费用账本（工作台「成本与利润」）。该中心不再作为顶级。

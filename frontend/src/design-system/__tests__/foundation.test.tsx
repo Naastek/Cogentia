@@ -298,6 +298,43 @@ describe('design-system foundation', () => {
     expect(screen.getByText('暂无数据')).toBeInTheDocument();
   });
 
+  it('makes clickable DataTable rows keyboard activatable without hijacking interactive cells', () => {
+    const onRowClick = vi.fn();
+    const onSelect = vi.fn();
+    const columns = [
+      { key: 'name' as const, title: '名称' },
+      {
+        key: 'action' as const,
+        title: '操作',
+        render: () => (
+          <button className="ds-button" type="button">
+            查看
+          </button>
+        )
+      }
+    ];
+
+    render(
+      <DataTable
+        columns={columns}
+        onRowClick={onRowClick}
+        rowKey="id"
+        rows={[{ id: '1', name: '报价 A', action: '查看' }]}
+        selection={{ selectedKeys: [], onChange: onSelect }}
+      />
+    );
+
+    const row = screen.getByRole('row', { name: /报价 A/ });
+    expect(row).toHaveAttribute('tabindex', '0');
+    fireEvent.keyDown(row, { key: 'Enter' });
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(onRowClick.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ id: '1' }));
+
+    fireEvent.keyDown(screen.getByRole('button', { name: '查看' }), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByRole('checkbox', { name: '选择 1' }), { key: ' ' });
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+  });
+
   it('dedupes combobox options by trimmed name and lets typed users browse the full list', () => {
     render(
       <Combobox

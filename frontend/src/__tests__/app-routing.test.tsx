@@ -561,7 +561,7 @@ describe('app routing', () => {
     expect(window.location.pathname).toBe('/month-close');
   });
 
-  it('applies source center role gating to direct source routes', async () => {
+  it('applies source route role gating after source pages move under sales operations', async () => {
     window.history.pushState({}, '', '/sources/attribution');
     setApiAuthToken('finance-token');
     globalThis.fetch = (async (input) => {
@@ -4623,7 +4623,7 @@ describe('app routing', () => {
 
     render(<App />);
 
-    await waitFor(() => expect(screen.getByRole('heading', { name: '利润看板' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: '成本与利润' })).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: '刷新数据' }));
 
     await waitFor(() => expect(summaryCalls).toBeGreaterThanOrEqual(2));

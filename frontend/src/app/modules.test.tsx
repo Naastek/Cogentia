@@ -12,24 +12,24 @@ import {
 } from './routes';
 
 describe('Cogentia module registry', () => {
-  it('defines the frozen eleven centers from UX v2 without legacy platform centers', () => {
+  it('defines the current top-level centers without legacy or nested centers', () => {
     expect(cogentiaModules.map((module) => module.center.id)).toEqual([
       'workbench',
       'product',
       'goods',
       'sales',
-      'sources',
       'inventory',
-      'profit',
-      'performance',
       'month-close',
       'integration',
       'system'
     ]);
 
-    expect(appNavCenters).toHaveLength(11);
+    expect(appNavCenters).toHaveLength(8);
     expect(appNavCenters.map((center) => center.id)).not.toContain('dashboard');
     expect(appNavCenters.map((center) => center.id)).not.toContain('channel');
+    expect(appNavCenters.map((center) => center.id)).not.toContain('sources');
+    expect(appNavCenters.map((center) => center.id)).not.toContain('profit');
+    expect(appNavCenters.map((center) => center.id)).not.toContain('performance');
     expect(appNavCenters.map((center) => center.id)).not.toContain('platform-admin');
     expect(appNavCenters.map((center) => center.id)).not.toContain('account-admin');
   });
@@ -41,6 +41,15 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'sales-quotes')).toEqual(
       expect.objectContaining({ path: '/sales/quotes', centerId: 'sales', permission: 'quote.view', type: 'list' })
     );
+    expect(routeDefinitions.find((route) => route.id === 'sources-attribution')).toEqual(
+      expect.objectContaining({ path: '/sources/attribution', centerId: 'sales', permission: 'performance.view', type: 'settings' })
+    );
+    expect(routeDefinitions.find((route) => route.id === 'profit-dashboard')).toEqual(
+      expect.objectContaining({ path: '/profit', centerId: 'workbench', pageId: 'profit-dashboard', title: '成本与利润', permission: 'profit.view', type: 'analytics' })
+    );
+    expect(routeDefinitions.find((route) => route.id === 'performance')).toEqual(
+      expect.objectContaining({ path: '/performance', centerId: 'workbench', pageId: 'performance', title: '业绩与提成', permission: 'performance.view', type: 'analytics' })
+    );
     expect(routeDefinitions.find((route) => route.id === 'sales-shops')).toEqual(
       expect.objectContaining({ path: '/sales/shops', centerId: 'inventory', pageId: 'sales-shops', permission: 'sales.view', anyPermissions: ['system.view', 'inventory.view'], type: 'settings' })
     );
@@ -51,7 +60,8 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-shop-sku')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-sku')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-product')).toBeUndefined();
-    expect(cogentiaModules.find((module) => module.center.id === 'sales')?.center.developmentStage).toBe('development');
+    expect(cogentiaModules.find((module) => module.center.id === 'sales')?.center.developmentStage).toBe('1.0');
+    expect(cogentiaModules.find((module) => module.center.id === 'month-close')?.center.developmentStage).toBe('1.0');
     expect(cogentiaModules.find((module) => module.center.id === 'goods')?.pages).toHaveLength(1);
     expect(routeDefinitions.find((route) => route.id === 'sales-unit-external-codes')).toBeUndefined();
     expect(matchRoute('/sales-units/external-codes')).toBeNull();
