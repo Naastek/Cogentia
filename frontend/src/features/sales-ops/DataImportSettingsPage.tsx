@@ -3,7 +3,7 @@ import { AppShell, DataTable, PageHeader, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
 import { getRuntimePermissions } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
-import './SalesImportPage.css';
+import './DataImportSettingsPage.css';
 
 type SettingRow = Record<string, string>;
 
@@ -38,8 +38,8 @@ const sourceColumns: Array<Column<SettingRow>> = [
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="sales-import-page__panel">
-      <div className="sales-import-page__section-header">
+    <section className="data-import-settings-page__panel">
+      <div className="data-import-settings-page__section-header">
         <div>
           <h2>{title}</h2>
         </div>
@@ -56,7 +56,7 @@ function rowStatus(row: SettingRow) {
 export function DataImportSettingsPage({ route }: { route: RouteDefinition }) {
   return (
     <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters} permissions={getRuntimePermissions()}>
-      <div className="sales-import-page">
+      <div className="data-import-settings-page">
         <PageHeader
           description="查看销售数据导入使用的数据来源和字段规范；具体店铺与账期在上传页按批次填写。"
           meta={<StatusBadge label="设置" status="启用" size="sm" />}

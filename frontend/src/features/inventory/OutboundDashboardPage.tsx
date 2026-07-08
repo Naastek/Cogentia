@@ -129,28 +129,27 @@ function columnsForKind(kind: OutboundDashboardKind): Array<Column<DashboardRow 
   ];
 }
 
-function pathForKind(kind: OutboundDashboardKind) {
-  if (kind === 'sku') {
-    return '/inventory/outbound/sku';
-  }
-  if (kind === 'product') {
-    return '/inventory/outbound/product';
-  }
-  return '/inventory/outbound/shop-sku';
+function isDashboardKind(value: string | null): value is OutboundDashboardKind {
+  return value === 'shop-sku' || value === 'sku' || value === 'product';
 }
 
-function DashboardShell({ activeKind, children }: { activeKind: OutboundDashboardKind; children: React.ReactNode }) {
+function initialKind(): OutboundDashboardKind {
+  const tab = new URLSearchParams(window.location.search).get('tab');
+  return isDashboardKind(tab) ? tab : 'shop-sku';
+}
+
+function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
-    <AppShell activeCenter="inventory" activePage={`outbound-dashboard-${activeKind}`} navModel={appNavCenters} permissions={getRuntimePermissions()}>
+    <AppShell activeCenter="inventory" activePage="outbound-dashboard" navModel={appNavCenters} permissions={getRuntimePermissions()}>
       {children}
     </AppShell>
   );
 }
 
-function StatePage({ kind, state }: { kind: OutboundDashboardKind; state: string | null }) {
+function StatePage({ state }: { state: string | null }) {
   if (state === 'loading') {
     return (
-      <DashboardShell activeKind={kind}>
+      <DashboardShell>
         <div className="outbound-page">
           <span className="ds-chip">出库看板加载中</span>
           <LoadingSkeleton rows={2} variant="detail" />
@@ -161,14 +160,14 @@ function StatePage({ kind, state }: { kind: OutboundDashboardKind; state: string
   }
   if (state === 'error') {
     return (
-      <DashboardShell activeKind={kind}>
+      <DashboardShell>
         <ErrorState description="出库看板数据加载失败" errorCode="OUTBOUND_DASHBOARD_ERROR" />
       </DashboardShell>
     );
   }
   if (state === 'empty') {
     return (
-      <DashboardShell activeKind={kind}>
+      <DashboardShell>
         <EmptyState description="当前筛选条件下没有出库销量记录。" title="暂无出库看板数据" />
       </DashboardShell>
     );
@@ -235,8 +234,9 @@ function FilterPanel({
   );
 }
 
-export function OutboundDashboardPage({ kind, route }: { kind: OutboundDashboardKind; route?: RouteDefinition }) {
-  const statePage = StatePage({ kind, state: queryState() });
+export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
+  const [activeKind, setActiveKind] = useState<OutboundDashboardKind>(() => initialKind());
+  const statePage = StatePage({ state: queryState() });
   const canView = usePermission('inventory.view');
   const [filters, setFilters] = useState<OutboundDashboardFilters>(() => initialFilters());
   const [resource, setResource] = useState<ResourceState>(defaultResource);
@@ -270,7 +270,7 @@ export function OutboundDashboardPage({ kind, route }: { kind: OutboundDashboard
     }
     let active = true;
     setResource((current) => ({ ...current, loading: true, error: null }));
-    endpointForKind(kind, filters)
+    endpointForKind(activeKind, filters)
       .then((response) => {
         if (active) {
           setResource({ loading: false, loaded: true, error: null, rows: response.data });
@@ -284,17 +284,17 @@ export function OutboundDashboardPage({ kind, route }: { kind: OutboundDashboard
     return () => {
       active = false;
     };
-  }, [canView, filters, kind, reloadToken, statePage]);
+  }, [activeKind, canView, filters, reloadToken, statePage]);
 
   function updateFilter(key: keyof OutboundDashboardFilters, value: string) {
     setFilters((current) => ({ ...current, [key]: value }));
   }
 
   function changeKind(nextKind: string) {
-    if (nextKind === kind) {
+    if (!isDashboardKind(nextKind) || nextKind === activeKind) {
       return;
     }
-    window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: pathForKind(nextKind as OutboundDashboardKind) } }));
+    setActiveKind(nextKind);
   }
 
   const rows = useMemo(() => resource.rows.map((row, index) => ({ ...row, id: rowId(row, index) })), [resource.rows]);
@@ -304,7 +304,7 @@ export function OutboundDashboardPage({ kind, route }: { kind: OutboundDashboard
 
   if (!canView) {
     return (
-      <DashboardShell activeKind={kind}>
+      <DashboardShell>
         <NoPermissionState description="当前角色不能进入出库看板" requiredPermission="inventory.view" />
       </DashboardShell>
     );
@@ -316,9 +316,9 @@ export function OutboundDashboardPage({ kind, route }: { kind: OutboundDashboard
 
   if (!resource.loaded && resource.loading) {
     return (
-      <DashboardShell activeKind={kind}>
+      <DashboardShell>
         <div className="outbound-page">
-          <PageHeader description="按发货日期、仓库、店铺和产品查看出库销量。" title={route?.title ?? titleForKind(kind)} />
+          <PageHeader description="按发货日期、仓库、店铺和产品查看出库销量。" title={route?.title ?? titleForKind(activeKind)} />
           <LoadingSkeleton rows={2} variant="detail" />
           <LoadingSkeleton rows={8} variant="table" />
         </div>
@@ -328,27 +328,27 @@ export function OutboundDashboardPage({ kind, route }: { kind: OutboundDashboard
 
   if (resource.error && rows.length === 0) {
     return (
-      <DashboardShell activeKind={kind}>
+      <DashboardShell>
         <ErrorState description={resource.error} errorCode="OUTBOUND_DASHBOARD_API_ERROR" onRetry={() => setReloadToken((value) => value + 1)} />
       </DashboardShell>
     );
   }
 
   return (
-    <DashboardShell activeKind={kind}>
+    <DashboardShell>
       <div className="outbound-page">
-        <PageHeader description="所有数据来自后端出库看板接口，筛选变更会重新请求接口。" title={route?.title ?? titleForKind(kind)} />
-        <Tabs active={kind} items={dashboardTabs} onChange={changeKind} />
+        <PageHeader description="所有数据来自后端出库看板接口，筛选变更会重新请求接口。" title={route?.title ?? titleForKind(activeKind)} />
+        <Tabs active={activeKind} items={dashboardTabs} onChange={changeKind} />
         <FilterPanel filters={filters} onChange={updateFilter} onRefresh={() => setReloadToken((value) => value + 1)} options={options} />
         <div className="outbound-page__kpis">
           <KpiCard title="出库数量" value={totalQuantity} format="quantity" unit="件" />
-          <KpiCard title={kind === 'product' ? '产品数' : 'SKU 数'} value={distinctPrimary} format="quantity" />
+          <KpiCard title={activeKind === 'product' ? '产品数' : 'SKU 数'} value={distinctPrimary} format="quantity" />
           <KpiCard title="店铺数" value={distinctShops} format="quantity" />
           <KpiCard title="记录行" value={rows.length} format="quantity" />
         </div>
         <section className="outbound-page__panel">
           <DataTable
-            columns={columnsForKind(kind)}
+            columns={columnsForKind(activeKind)}
             density="compact"
             emptyState={{ title: '暂无出库销量', description: '当前筛选条件下后端没有返回记录。' }}
             loading={resource.loading}

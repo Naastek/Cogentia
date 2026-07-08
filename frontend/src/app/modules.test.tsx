@@ -42,8 +42,16 @@ describe('Cogentia module registry', () => {
       expect.objectContaining({ path: '/sales/quotes', centerId: 'sales', permission: 'quote.view', type: 'list' })
     );
     expect(routeDefinitions.find((route) => route.id === 'sales-shops')).toEqual(
-      expect.objectContaining({ path: '/sales/shops', centerId: 'sales', pageId: 'sales-shops', permission: 'sales.view', type: 'settings' })
+      expect.objectContaining({ path: '/sales/shops', centerId: 'inventory', pageId: 'sales-shops', permission: 'sales.view', anyPermissions: ['system.view', 'inventory.view'], type: 'settings' })
     );
+    expect(routeDefinitions.find((route) => route.id === 'sales-import')).toBeUndefined();
+    expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard')).toEqual(
+      expect.objectContaining({ path: '/inventory/outbound/dashboard', centerId: 'inventory', pageId: 'outbound-dashboard', permission: 'inventory.view', type: 'analytics' })
+    );
+    expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-shop-sku')).toBeUndefined();
+    expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-sku')).toBeUndefined();
+    expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-product')).toBeUndefined();
+    expect(cogentiaModules.find((module) => module.center.id === 'sales')?.center.developmentStage).toBe('development');
     expect(cogentiaModules.find((module) => module.center.id === 'goods')?.pages).toHaveLength(1);
     expect(routeDefinitions.find((route) => route.id === 'sales-unit-external-codes')).toBeUndefined();
     expect(matchRoute('/sales-units/external-codes')).toBeNull();
@@ -81,6 +89,11 @@ describe('Cogentia module registry', () => {
     expect(matchRoute('/channel-quotes')).toEqual({ from: '/channel-quotes', to: '/sales/quotes', replace: true });
     expect(matchRoute('/integration/connectors')).toEqual({ from: '/integration/connectors', to: '/sales/shops', replace: true });
     expect(matchRoute('/settings/platform-brands')).toEqual({ from: '/settings/platform-brands', to: '/sales/shops', replace: true });
+    expect(matchRoute('/sales-import')).toBeNull();
+    expect(matchRoute('/sales/import')).toBeNull();
+    expect(matchRoute('/inventory/outbound/shop-sku')).toEqual({ from: '/inventory/outbound/shop-sku', to: '/inventory/outbound/dashboard?tab=shop-sku', replace: true });
+    expect(matchRoute('/inventory/outbound/sku')).toEqual({ from: '/inventory/outbound/sku', to: '/inventory/outbound/dashboard?tab=sku', replace: true });
+    expect(matchRoute('/inventory/outbound/product')).toEqual({ from: '/inventory/outbound/product', to: '/inventory/outbound/dashboard?tab=product', replace: true });
     expect(matchRoute('/system/users-roles')).toEqual({ from: '/system/users-roles', to: '/system/roles', replace: true });
     expect(isLegacyRedirect(matchRoute('/profit-dashboard'))).toBe(true);
   });

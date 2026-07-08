@@ -1976,6 +1976,44 @@ describe('backend API foundation', () => {
       });
   });
 
+  it('lets inventory operators read store management data and create shop aliases for outbound imports', async () => {
+    const app = appForTest('rbos-api-platform-shop-inventory-');
+    const shopFixture = {
+      id: 'SHOP-SCM-ALIAS',
+      shopCode: 'SHOP-SCM-ALIAS',
+      channel: 'douyin_shop',
+      platform: '抖音店铺',
+      shop: '供应链别名规范店铺',
+      owner: 'U-ECM-01 / 陈君权',
+      skuMappings: 2,
+      frontStoreUrl: 'https://store.example.test/douyin/scm',
+      importTemplate: '抖音店铺订单模板',
+      salesReportScope: '抖音店铺销售报表',
+      settlementEntity: '抖音',
+      status: '启用'
+    };
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(shopFixture.id, shopFixture.channel, shopFixture.platform, shopFixture.shop, shopFixture.status, JSON.stringify(shopFixture));
+    const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainShopAlias123!');
+
+    const shops = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+    expect(shops.body.data).toContainEqual(expect.objectContaining({ id: 'SHOP-SCM-ALIAS', shop: '供应链别名规范店铺' }));
+
+    const created = await request(app)
+      .post('/api/platform-shop-aliases')
+      .set('Authorization', `Bearer ${supplyChainToken}`)
+      .send({ shopId: 'SHOP-SCM-ALIAS', rawShopName: '供应链 原始 店铺' })
+      .expect(201);
+    expect(created.body.data).toEqual(expect.objectContaining({ shopId: 'SHOP-SCM-ALIAS', rawShopName: '供应链 原始 店铺', status: '启用' }));
+
+    const aliases = await request(app).get('/api/platform-shop-aliases').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+    expect(aliases.body.data).toContainEqual(expect.objectContaining({ id: created.body.data.id, shopId: 'SHOP-SCM-ALIAS' }));
+  });
+
   it('creates, lists, and deletes platform shop aliases with write permission', async () => {
     const app = appForTest('rbos-api-platform-shop-alias-');
     const token = await adminToken(app);

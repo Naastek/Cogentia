@@ -26,7 +26,6 @@ import {
   PerformanceCommissionPage,
   RoleManagementPage,
   SkuChannelPage,
-  type CoreRow,
   UserListPage
 } from './features/core/CorePages';
 import { ProductDetailPage, ProductListPage } from './features/product/ProductDetailPage';
@@ -36,7 +35,6 @@ import { OutboundImportPage } from './features/inventory/OutboundImportPage';
 import { ChannelQuotePage } from './features/sales-ops/ChannelQuotePage';
 import { DataImportSettingsPage } from './features/sales-ops/DataImportSettingsPage';
 import { SalesDashboardPage } from './features/sales-ops/SalesDashboardPage';
-import { SalesImportPage } from './features/sales-ops/SalesImportPage';
 import { SalesOwnerRulesPage } from './features/sales-ops/SalesOwnerRulesPage';
 import { zhCN } from './i18n/zhCN';
 import { resolveRuntimePermissions, setRuntimeUser } from './lib/permission';
@@ -68,10 +66,6 @@ function syncRuntimeUser(session: SessionState) {
   });
 }
 
-function clearImportedSalesRuntimeCache() {
-  delete (window as Window & { __cogentiaImportedSalesRows?: unknown }).__cogentiaImportedSalesRows;
-}
-
 function isAuthRejectedError(error: unknown) {
   return (
     typeof error === 'object' &&
@@ -79,6 +73,14 @@ function isAuthRejectedError(error: unknown) {
     'status' in error &&
     ((error as { status?: unknown }).status === 401 || (error as { status?: unknown }).status === 403)
   );
+}
+
+function canUseRoute(route: RouteDefinition | null, permissions: string[]) {
+  if (!route) {
+    return true;
+  }
+  const acceptedPermissions = [route.permission, ...(route.anyPermissions ?? [])].filter((permission): permission is string => Boolean(permission));
+  return acceptedPermissions.length === 0 || acceptedPermissions.some((permission) => permissions.includes(permission));
 }
 
 function LoginPage({
@@ -305,7 +307,6 @@ export function App() {
   );
   const [loginError, setLoginError] = useState<string | undefined>();
   const [loginLoading, setLoginLoading] = useState(false);
-  const [importedSalesRows, setImportedSalesRows] = useState<CoreRow[]>([]);
   const [switchDialogOpen, setSwitchDialogOpen] = useState(false);
   const [switchUsers, setSwitchUsers] = useState<AccountUserDto[]>([]);
   const [switchLoading, setSwitchLoading] = useState(false);
@@ -317,11 +318,10 @@ export function App() {
   const legacyRedirect = isLegacyRedirect(routeMatch) ? routeMatch : null;
   const route: RouteDefinition | null = routeMatch && !isLegacyRedirect(routeMatch) ? routeMatch : null;
   const currentUser = session.status === 'authenticated' ? session.user : undefined;
-  const currentUserId = currentUser?.id;
   const currentUserPermissions = resolveRuntimePermissions(currentUser);
   const routeCenter = route ? appNavCenters.find((center) => center.id === route.centerId) : undefined;
   const canAccessRoute =
-    (!route?.permission || currentUserPermissions.includes(route.permission)) &&
+    canUseRoute(route, currentUserPermissions) &&
     (!routeCenter?.allowedRoleLabels || Boolean(currentUser?.roleLabel && routeCenter.allowedRoleLabels.includes(currentUser.roleLabel)));
   const productMatch = path.match(/^\/products\/([^/]+)$/);
   const salesUnitMatch = path.match(/^\/sales-units\/([^/]+)$/);
@@ -333,8 +333,8 @@ export function App() {
     if (!legacyRedirect) {
       return;
     }
-    const preservedLocationState = `${window.location.search}${window.location.hash}`;
-    window.history.replaceState({}, '', toAppHistoryPath(`${legacyRedirect.to}${preservedLocationState}`));
+    const preservedSearch = window.location.search ? (legacyRedirect.to.includes('?') ? `&${window.location.search.slice(1)}` : window.location.search) : '';
+    window.history.replaceState({}, '', toAppHistoryPath(`${legacyRedirect.to}${preservedSearch}${window.location.hash}`));
     setRouteVersion((version) => version + 1);
   }, [legacyRedirect]);
 
@@ -413,8 +413,6 @@ export function App() {
     setSwitchError(undefined);
     try {
       const response = await switchAuthenticatedUser(userId);
-      setImportedSalesRows([]);
-      clearImportedSalesRuntimeCache();
       setSession({ status: 'authenticated', user: response.data.user });
       setSwitchDialogOpen(false);
     } catch {
@@ -426,8 +424,6 @@ export function App() {
 
   async function handleExitAccountSwitch() {
     const response = await exitAuthenticatedUserSwitch();
-    setImportedSalesRows([]);
-    clearImportedSalesRuntimeCache();
     setSwitchDialogOpen(false);
     setSession({ status: 'authenticated', user: response.data.user });
   }
@@ -435,17 +431,11 @@ export function App() {
   async function handleLogout() {
     try {
       await logoutRequest();
-    } finally {
-      setImportedSalesRows([]);
-      clearImportedSalesRuntimeCache();
+    } catch {
+      // Local session still clears if the logout request is already rejected.
     }
     setSession({ status: 'unauthenticated' });
   }
-
-  useEffect(() => {
-    setImportedSalesRows([]);
-    clearImportedSalesRuntimeCache();
-  }, [currentUserId]);
 
   useEffect(() => {
     function logoutFromShell() {
@@ -545,7 +535,7 @@ export function App() {
   }
 
   if (route?.id === 'workbench') {
-    return renderAuthenticatedPage(<CoreDashboardPage importedRows={importedSalesRows} route={route} />);
+    return renderAuthenticatedPage(<CoreDashboardPage route={route} />);
   }
 
   if (route?.id === 'products') {
@@ -558,10 +548,6 @@ export function App() {
 
   if (route?.id === 'sales-dashboard') {
     return renderAuthenticatedPage(<SalesDashboardPage />);
-  }
-
-  if (route?.id === 'sales-import') {
-    return renderAuthenticatedPage(<SalesImportPage importedRows={importedSalesRows} onImportedRowsChange={setImportedSalesRows} route={route} />);
   }
 
   if (route?.id === 'sales-owner-rules') {
@@ -592,16 +578,8 @@ export function App() {
     return renderAuthenticatedPage(<OutboundImportPage route={route} />);
   }
 
-  if (route?.id === 'outbound-dashboard-shop-sku') {
-    return renderAuthenticatedPage(<OutboundDashboardPage kind="shop-sku" route={route} />);
-  }
-
-  if (route?.id === 'outbound-dashboard-sku') {
-    return renderAuthenticatedPage(<OutboundDashboardPage kind="sku" route={route} />);
-  }
-
-  if (route?.id === 'outbound-dashboard-product') {
-    return renderAuthenticatedPage(<OutboundDashboardPage kind="product" route={route} />);
+  if (route?.id === 'outbound-dashboard') {
+    return renderAuthenticatedPage(<OutboundDashboardPage route={route} />);
   }
 
   if (route?.id === 'month-close' || route?.id === 'month-close-workspace') {

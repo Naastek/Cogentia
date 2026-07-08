@@ -32,16 +32,17 @@ import { createPortal } from 'react-dom';
 import { hasPermission } from '@lib/permission';
 import { zhCN } from '../../../i18n/zhCN';
 import { reservedCenters } from './reservedCenters';
-import type { NavCenter, SidebarProps } from './types';
+import type { NavCenter, NavPermissionGate, SidebarProps } from './types';
 
-function canSee(center: NavCenter, explicitPermissions?: string[]) {
-  if (!center.permission) {
+function canSee(item: NavPermissionGate, explicitPermissions?: string[]) {
+  const acceptedPermissions = [item.permission, ...(item.anyPermissions ?? [])].filter((permission): permission is string => Boolean(permission));
+  if (acceptedPermissions.length === 0) {
     return true;
   }
   if (explicitPermissions) {
-    return explicitPermissions.includes(center.permission);
+    return acceptedPermissions.some((permission) => explicitPermissions.includes(permission));
   }
-  return hasPermission(center.permission);
+  return acceptedPermissions.some((permission) => hasPermission(permission));
 }
 
 function canSeeCenterForRole(center: NavCenter, user?: { role: string }) {
@@ -65,9 +66,10 @@ const centerIcons = {
 
 const deferredCenterIds = new Set<string>();
 const lightIconProps = { size: 18, strokeWidth: 1.55 } as const;
-const developmentStages = ['1.0', '2.0', '3.0', '4.0'] as const;
+const developmentStages = ['1.0', 'development', '2.0', '3.0', '4.0'] as const;
 const developmentStageLabels: Record<(typeof developmentStages)[number], string> = {
   '1.0': '1.0 版本',
+  development: '开发中',
   '2.0': '2.0 版本',
   '3.0': '3.0 版本',
   '4.0': '4.0 版本'

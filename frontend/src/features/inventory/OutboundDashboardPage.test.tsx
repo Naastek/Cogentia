@@ -100,7 +100,7 @@ describe('OutboundDashboardPage', () => {
     const calls = installOutboundDashboardFetch();
     setRuntimePermissions([]);
 
-    render(<OutboundDashboardPage kind="shop-sku" />);
+    render(<OutboundDashboardPage />);
 
     expect(screen.getByText('当前角色不能进入出库看板')).toBeInTheDocument();
     expect(calls).toHaveLength(0);
@@ -109,7 +109,7 @@ describe('OutboundDashboardPage', () => {
   it('renders shop SKU dashboard from backend data and reloads when filters change', async () => {
     const calls = installOutboundDashboardFetch();
 
-    render(<OutboundDashboardPage kind="shop-sku" />);
+    render(<OutboundDashboardPage />);
 
     expect(await screen.findByRole('heading', { name: '店铺 x SKU 销量' })).toBeInTheDocument();
     expect(await screen.findByText('馥植抖音店')).toBeInTheDocument();
@@ -139,24 +139,27 @@ describe('OutboundDashboardPage', () => {
   it('renders SKU and product dashboard variants against their own endpoints', async () => {
     const calls = installOutboundDashboardFetch();
 
-    const { rerender } = render(<OutboundDashboardPage kind="sku" />);
+    window.history.pushState({}, '', '/inventory/outbound/dashboard?tab=sku');
+
+    render(<OutboundDashboardPage />);
 
     expect(await screen.findByRole('heading', { name: 'SKU 销量' })).toBeInTheDocument();
     expect(await screen.findByText('SKU-YM-BOX')).toBeInTheDocument();
     expect(screen.getByText('山药米饮箱装')).toBeInTheDocument();
     expect(hasRequest(calls, '/outbound-dashboard/sku', {})).toBe(true);
 
-    rerender(<OutboundDashboardPage kind="product" />);
+    fireEvent.click(screen.getByRole('tab', { name: '产品出库' }));
 
     expect(await screen.findByRole('heading', { name: '产品出库数量' })).toBeInTheDocument();
     expect(await screen.findByText('山药米饮')).toBeInTheDocument();
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/product', {})).toBe(true));
+    expect(window.location.pathname).toBe('/inventory/outbound/dashboard');
   });
 
   it('does not call sales or product endpoints when loading filter options', async () => {
     const calls = installOutboundDashboardFetch();
 
-    render(<OutboundDashboardPage kind="shop-sku" />);
+    render(<OutboundDashboardPage />);
 
     expect(await screen.findByText('馥植抖音店')).toBeInTheDocument();
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/filters', {})).toBe(true));

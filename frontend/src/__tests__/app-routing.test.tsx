@@ -122,7 +122,6 @@ describe('app routing', () => {
     document.documentElement.removeAttribute('data-theme');
     document.documentElement.removeAttribute('data-density');
     document.documentElement.removeAttribute('data-reduce-motion');
-    delete (window as Window & { __cogentiaImportedSalesRows?: Array<Record<string, unknown>> }).__cogentiaImportedSalesRows;
   });
 
   afterEach(() => {
@@ -133,7 +132,6 @@ describe('app routing', () => {
     document.documentElement.removeAttribute('data-theme');
     document.documentElement.removeAttribute('data-density');
     document.documentElement.removeAttribute('data-reduce-motion');
-    delete (window as Window & { __cogentiaImportedSalesRows?: Array<Record<string, unknown>> }).__cogentiaImportedSalesRows;
   });
 
   it('keeps product and goods routes in separate centers', () => {
@@ -146,7 +144,7 @@ describe('app routing', () => {
     expect(matchRoute('/sales-units')).toEqual(expect.objectContaining({ centerId: 'goods', pageId: 'sales-units' }));
   });
 
-  it('routes sales operations pages with their own permissions under the sales center', () => {
+  it('routes sales operations pages and moved store management with their own permissions', () => {
     expect(routeDefinitions.find((route) => route.id === 'sales-dashboard')).toEqual(
       expect.objectContaining({
         path: '/sales/dashboard',
@@ -156,22 +154,24 @@ describe('app routing', () => {
         title: '销售看板'
       })
     );
-    expect(routeDefinitions.find((route) => route.id === 'sales-import')).toEqual(
-      expect.objectContaining({
-        path: '/sales/import',
-        centerId: 'sales',
-        pageId: 'sales-import',
-        permission: 'sales.import',
-        title: '数据导入'
-      })
-    );
+    expect(routeDefinitions.find((route) => route.id === 'sales-import')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'sales-shops')).toEqual(
       expect.objectContaining({
         path: '/sales/shops',
-        centerId: 'sales',
+        centerId: 'inventory',
         pageId: 'sales-shops',
         permission: 'sales.view',
+        anyPermissions: ['system.view', 'inventory.view'],
         title: '店铺管理'
+      })
+    );
+    expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard')).toEqual(
+      expect.objectContaining({
+        path: '/inventory/outbound/dashboard',
+        centerId: 'inventory',
+        pageId: 'outbound-dashboard',
+        permission: 'inventory.view',
+        title: '出库销量看板'
       })
     );
     expect(routeDefinitions.find((route) => route.id === 'sales-owner-rules')).toEqual(
@@ -189,6 +189,11 @@ describe('app routing', () => {
     expect(routeDefinitions.some((route) => route.centerId === 'channel')).toBe(false);
     expect(routeDefinitions.find((route) => route.id === 'sales-commission-rules')).toBeUndefined();
     expect(matchRoute('/sales-dashboard')).toEqual({ from: '/sales-dashboard', to: '/sales/dashboard', replace: true });
+    expect(matchRoute('/sales-import')).toBeNull();
+    expect(matchRoute('/sales/import')).toBeNull();
+    expect(matchRoute('/inventory/outbound/shop-sku')).toEqual({ from: '/inventory/outbound/shop-sku', to: '/inventory/outbound/dashboard?tab=shop-sku', replace: true });
+    expect(matchRoute('/inventory/outbound/sku')).toEqual({ from: '/inventory/outbound/sku', to: '/inventory/outbound/dashboard?tab=sku', replace: true });
+    expect(matchRoute('/inventory/outbound/product')).toEqual({ from: '/inventory/outbound/product', to: '/inventory/outbound/dashboard?tab=product', replace: true });
     expect(matchRoute('/sales-owner-rules')).toEqual({ from: '/sales-owner-rules', to: '/sales/owner-rules', replace: true });
     expect(matchRoute('/sales/dashboard')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-dashboard' }));
     expect(matchRoute('/settings/platform-brands')).toEqual({ from: '/settings/platform-brands', to: '/sales/shops', replace: true });
@@ -244,9 +249,9 @@ describe('app routing', () => {
     });
   });
 
-  it('renders store management inside sales operations and loads platform shops', async () => {
+  it('renders store management for inventory operators and loads platform shops', async () => {
     window.history.pushState({}, '', '/sales/shops');
-    setApiAuthToken('sales-token');
+    setApiAuthToken('inventory-token');
     const requests: Array<{ method: string; url: string }> = [];
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
@@ -255,12 +260,12 @@ describe('app routing', () => {
       if (url.endsWith('/auth/me')) {
         return jsonResponse({
           data: {
-            id: 'U-SALES-01',
-            loginAccount: 'sales01',
-            name: '销售同事',
-            roleId: 'sales',
-            roleLabel: '销售',
-            permissions: ['sales.view'],
+            id: 'U-SCM-01',
+            loginAccount: 'liuxiaoyang',
+            name: '刘晓阳',
+            roleId: 'supply_chain',
+            roleLabel: '供应链经理',
+            permissions: ['inventory.view', 'inventory.manage'],
             passwordSet: true,
             passwordResetRequired: false
           }
@@ -298,7 +303,6 @@ describe('app routing', () => {
     expect(await screen.findByRole('heading', { name: '店铺管理' })).toBeInTheDocument();
     expect((await screen.findAllByText('SHOP-DY-FZGH')).length).toBeGreaterThan(0);
     expect(requests.some((request) => request.url.endsWith('/platform-shops'))).toBe(true);
-    expect(requests.some((request) => request.url.endsWith('/users'))).toBe(false);
   });
 
   it('guards the owner rules route with sales.rule.manage before page fetches', async () => {
@@ -3103,196 +3107,6 @@ describe('app routing', () => {
     );
   });
 
-  it('uses read-only simulation permissions for direct write-route access', async () => {
-    window.history.pushState({}, '', '/sales/import');
-    setApiAuthToken('simulation-token');
-    globalThis.fetch = (async (input) => {
-      const url = String(input);
-      if (url.endsWith('/auth/me')) {
-        return jsonResponse({
-          data: {
-            id: 'U-SALES-01',
-            loginAccount: 'sales01',
-            name: '销售同事',
-            roleId: 'sales_operator',
-            roleLabel: '销售运营',
-            permissions: ['dashboard.view', 'sales.view', 'sales.import'],
-            passwordSet: true,
-            passwordResetRequired: false,
-            canSwitchAccount: true,
-            impersonation: { active: true, readOnly: true, actorId: 'U-ADMIN-01', actorName: '王钧宇' }
-          }
-        });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<App />);
-
-    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
-    expect(screen.getByText('sales.import')).toBeInTheDocument();
-    expect(screen.queryByText('当前角色不能上传或确认销售导入')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
-  });
-
-  it('allows a normal user with sales import permission to open the direct write route', async () => {
-    window.history.pushState({}, '', '/sales/import');
-    setApiAuthToken('sales-token');
-    globalThis.fetch = (async (input) => {
-      const url = String(input);
-      if (url.endsWith('/auth/me')) {
-        return jsonResponse({
-          data: {
-            id: 'U-SALES-01',
-            loginAccount: 'sales01',
-            name: '销售同事',
-            roleId: 'sales_operator',
-            roleLabel: '销售运营',
-            permissions: ['dashboard.view', 'sales.view', 'sales.import'],
-            passwordSet: true,
-            passwordResetRequired: false
-          }
-        });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<App />);
-
-    expect(await screen.findByRole('heading', { name: '数据导入' })).toBeInTheDocument();
-    expect(screen.queryByText('当前角色不能进入该路由')).not.toBeInTheDocument();
-  });
-
-  it('restores direct write-route access after exiting read-only simulation', async () => {
-    window.history.pushState({}, '', '/sales/import');
-    setApiAuthToken('simulation-token');
-    globalThis.fetch = (async (input) => {
-      const url = String(input);
-      if (url.endsWith('/auth/me')) {
-        return jsonResponse({
-          data: {
-            id: 'U-SALES-01',
-            loginAccount: 'sales01',
-            name: '销售同事',
-            roleId: 'sales_operator',
-            roleLabel: '销售运营',
-            permissions: ['dashboard.view', 'sales.view', 'sales.import'],
-            passwordSet: true,
-            passwordResetRequired: false,
-            canSwitchAccount: true,
-            impersonation: { active: true, readOnly: true, actorId: 'U-ADMIN-01', actorName: '王钧宇' }
-          }
-        });
-      }
-      if (url.endsWith('/auth/exit-switch')) {
-        return jsonResponse({
-          data: {
-            token: 'actor-token',
-            user: {
-              id: 'U-ADMIN-01',
-              loginAccount: 'junyu',
-              name: '王钧宇',
-              roleId: 'system_admin',
-              roleLabel: '系统管理员',
-              permissions: ['dashboard.view', 'sales.view', 'sales.import'],
-              passwordSet: true,
-              passwordResetRequired: false,
-              canSwitchAccount: true
-            }
-          }
-        });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<App />);
-
-    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '退出模拟' }));
-
-    await waitFor(() => expect(getStoredAuthToken()).toBe('actor-token'));
-    expect(await screen.findByRole('heading', { name: '数据导入' })).toBeInTheDocument();
-    expect(screen.queryByText('当前角色不能进入该路由')).not.toBeInTheDocument();
-  });
-
-  it('clears imported sales rows from browser globals when the authenticated user logs out', async () => {
-    window.history.pushState({}, '', '/unknown-admin-path');
-    setApiAuthToken('admin-token');
-    (window as Window & { __cogentiaImportedSalesRows?: Array<Record<string, unknown>> }).__cogentiaImportedSalesRows = [
-      { id: 'SR-PRIVATE-1', orderNo: 'SO-PRIVATE', paidAmount: 199 }
-    ];
-    globalThis.fetch = (async (input) => {
-      const url = String(input);
-      if (url.endsWith('/auth/me')) {
-        return jsonResponse({
-          data: {
-            id: 'U-ADMIN-01',
-            loginAccount: 'junyu',
-            name: '王钧宇',
-            roleId: 'system_admin',
-            roleLabel: '系统管理员',
-            permissions: ['dashboard.view']
-          }
-        });
-      }
-      if (url.endsWith('/auth/logout')) {
-        return jsonResponse({ data: { message: '已退出登录，前端已清除本地登录凭证。' } });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<App />);
-    expect(await screen.findByRole('heading', { name: '页面不存在' })).toBeInTheDocument();
-
-    window.dispatchEvent(new Event('rbos:logout'));
-
-    await screen.findByRole('heading', { name: '登录Cogentia' });
-    expect((window as Window & { __cogentiaImportedSalesRows?: Array<Record<string, unknown>> }).__cogentiaImportedSalesRows).toBeUndefined();
-  });
-
-  it('renders sales imports without Node web storage warnings', async () => {
-    window.history.pushState({}, '', '/sales-import');
-    setApiAuthToken('admin-token');
-    const warnings: Error[] = [];
-    const onWarning = (warning: Error) => warnings.push(warning);
-    let productRequests = 0;
-    process.on('warning', onWarning);
-    globalThis.fetch = (async (input) => {
-      const url = String(input);
-      if (url.endsWith('/auth/me')) {
-        return jsonResponse({
-          data: {
-            id: 'U-ADMIN-01',
-            loginAccount: 'junyu',
-            name: '王钧宇',
-            roleId: 'system_admin',
-            roleLabel: '系统管理员',
-            permissions: ['dashboard.view', 'sales.view', 'sales.import']
-          }
-        });
-      }
-      if (url.endsWith('/products')) {
-        productRequests += 1;
-        return jsonResponse({ data: [], meta: { total: 0 } });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    try {
-      await act(async () => {
-        render(<App />);
-        await Promise.resolve();
-      });
-
-      await screen.findByRole('heading', { name: '数据导入' });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(productRequests).toBe(0);
-      expect(warnings.map((warning) => warning.message)).not.toContain('`--localstorage-file` was provided without a valid path');
-    } finally {
-      process.off('warning', onWarning);
-    }
-  });
-
   it('preserves search and hash state when replacing legacy routes', async () => {
     window.history.pushState({}, '', '/channel-quotes?state=edit#draft');
 
@@ -4756,60 +4570,6 @@ describe('app routing', () => {
     fireEvent.click(within(priceDialog).getByRole('button', { name: '编辑价格体系' }));
     fireEvent.change(within(priceDialog).getByDisplayValue('199'), { target: { value: '188' } });
     expect(dispatchBeforeUnload().defaultPrevented).toBe(true);
-  });
-
-  it('confirms sales import preview rows into the authenticated App runtime cache', async () => {
-    window.history.pushState({}, '', '/sales-import');
-    setApiAuthToken('admin-token');
-    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
-    globalThis.fetch = (async (input) => {
-      const url = String(input);
-      const method = 'GET';
-      requests.push({ method, url });
-      if (url.endsWith('/auth/me')) {
-        return jsonResponse({
-          data: {
-            id: 'U-ADMIN-01',
-            loginAccount: 'junyu',
-            name: '王钧宇',
-            roleId: 'system_admin',
-            roleLabel: '系统管理员',
-            permissions: ['dashboard.view', 'sales.view', 'sales.import']
-          }
-        });
-      }
-      if (url.endsWith('/sales-import/preview')) {
-        return jsonResponse({
-          data: {
-            batchId: 'BATCH-RELATED-PRODUCTS',
-            status: '待确认',
-            rows: [
-              { rowNo: 1, order_no: 'DY-STD', platform_sku: 'SKU-CP-BOX', amount: 100, quantity: 1 },
-              { rowNo: 2, order_no: 'DY-TRIAL', platform_sku: 'SKU-GRAIN-2BOX', amount: 20, quantity: 1 }
-            ],
-            fieldMapping: [],
-            validationErrors: []
-          }
-        });
-      }
-      if (url.endsWith('/sales-import/confirm')) {
-        return jsonResponse({ data: { batchId: 'BATCH-RELATED-PRODUCTS', status: '已保存' } });
-      }
-      return jsonResponse({ data: [] });
-    }) as typeof fetch;
-
-    render(<App />);
-
-    fireEvent.change(await screen.findByLabelText('店铺名称'), { target: { value: '馥植旗舰店' } });
-    fireEvent.click(await screen.findByRole('button', { name: '生成预览' }));
-    fireEvent.click(await screen.findByRole('button', { name: '确认入账' }));
-
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('导入批次已确认入账：2 行进入销售订单。'));
-    fireEvent.click(screen.getByRole('link', { name: '工作台' }));
-    await waitFor(() => expect(screen.getByText('DY-STD')).toBeInTheDocument());
-    expect(screen.getByText('DY-TRIAL')).toBeInTheDocument();
-    expect(requests.some((request) => request.url.endsWith('/sales-import/confirm'))).toBe(true);
-    expect(requests.some((request) => request.url.endsWith('/products'))).toBe(false);
   });
 
   it('refreshes the profit dashboard from backend data instead of using a placeholder action', async () => {

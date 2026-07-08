@@ -1,22 +1,6 @@
 import { apiGet, apiPost } from '../client';
 import type { ApiResponse } from '../types';
 
-export interface SalesImportPreview {
-  batchId: string;
-  status: string;
-  rows: Array<Record<string, string | number>>;
-  fieldMapping: Array<Record<string, string | boolean>>;
-  validationErrors: Array<{ rowNo: number; field: string; message: string }>;
-}
-
-export function previewSalesImport(csv: string): Promise<ApiResponse<SalesImportPreview>> {
-  return apiPost('/sales-import/preview', { csv });
-}
-
-export function confirmSalesImport(batchId: string): Promise<ApiResponse<Record<string, unknown>>> {
-  return apiPost('/sales-import/confirm', { batchId });
-}
-
 export function createCorrection(input: Record<string, unknown>): Promise<ApiResponse<Record<string, unknown>>> {
   return apiPost('/corrections', input);
 }

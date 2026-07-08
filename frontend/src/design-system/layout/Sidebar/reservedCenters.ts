@@ -43,13 +43,11 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'sales',
     label: zhCN.nav.sales,
-    description: '查看销售看板、管理店铺档案、导入销售数据、维护负责人规则和渠道报价',
-    developmentStage: '1.0',
+    description: '查看销售看板、维护负责人规则和渠道报价',
+    developmentStage: 'development',
     developmentOrder: 4,
     pages: [
       { id: 'sales-dashboard', label: zhCN.nav.salesDashboard, href: '/sales/dashboard', permission: 'sales.view' },
-      { id: 'sales-shops', label: zhCN.nav.storeManagement, href: '/sales/shops', permission: 'sales.view' },
-      { id: 'sales-import', label: zhCN.nav.salesImport, href: '/sales/import', permission: 'sales.import' },
       { id: 'sales-owner-rules', label: zhCN.nav.salesOwnerRules, href: '/sales/owner-rules', permission: 'sales.rule.manage' },
       { id: 'sales-quotes', label: zhCN.nav.channelQuotes, href: '/sales/quotes', permission: 'quote.view' }
     ]
@@ -70,15 +68,14 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'inventory',
     label: zhCN.nav.inventory,
-    description: '查看库存、履约、发货、快递成本和生产批次实际成本',
+    description: '管理出库导入、出库销量、店铺别名、履约库存和生产批次实际成本',
     developmentStage: '1.0',
     developmentOrder: 6,
     pages: [
       { id: 'inventory', label: zhCN.nav.inventory, href: '/inventory', permission: 'inventory.view' },
       { id: 'outbound-import', label: zhCN.nav.outboundImport, href: '/inventory/outbound/import', permission: 'inventory.manage' },
-      { id: 'outbound-dashboard-shop-sku', label: zhCN.nav.outboundShopSkuDashboard, href: '/inventory/outbound/shop-sku', permission: 'inventory.view' },
-      { id: 'outbound-dashboard-sku', label: zhCN.nav.outboundSkuDashboard, href: '/inventory/outbound/sku', permission: 'inventory.view' },
-      { id: 'outbound-dashboard-product', label: zhCN.nav.outboundProductDashboard, href: '/inventory/outbound/product', permission: 'inventory.view' },
+      { id: 'outbound-dashboard', label: zhCN.nav.outboundDashboard, href: '/inventory/outbound/dashboard', permission: 'inventory.view' },
+      { id: 'sales-shops', label: zhCN.nav.storeManagement, href: '/sales/shops', permission: 'sales.view', anyPermissions: ['inventory.view'] },
       { id: 'inventory-production-batches', label: zhCN.nav.productionBatches, href: '/inventory/production-batches', permission: 'inventory.view' }
     ]
   },

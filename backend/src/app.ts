@@ -1220,17 +1220,17 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, option);
   });
 
-  app.get('/api/platform-shops', requireAnyPermission(['sales.view', 'system.view']), (_request, response) => {
+  app.get('/api/platform-shops', requireAnyPermission(['sales.view', 'system.view', 'inventory.view']), (_request, response) => {
     const rows = repositories.platformShops.listShops();
     sendData(response, rows, { total: rows.length });
   });
 
-  app.get('/api/platform-shop-aliases', requireAnyPermission(['sales.view', 'system.view']), (_request, response) => {
+  app.get('/api/platform-shop-aliases', requireAnyPermission(['sales.view', 'system.view', 'inventory.view']), (_request, response) => {
     const rows = repositories.platformShops.listShopAliases();
     sendData(response, rows, { total: rows.length });
   });
 
-  app.post('/api/platform-shop-aliases', requirePermission('platformShop.manage'), (request, response) => {
+  app.post('/api/platform-shop-aliases', requireAnyPermission(['platformShop.manage', 'inventory.manage']), (request, response) => {
     const result = repositories.platformShops.createShopAlias(request.body as { shopId?: unknown; rawShopName?: unknown }, operatorName(response));
     if (result.status === 'raw_shop_name_required') {
       sendError(response, 400, 'INVALID_SHOP_ALIAS_PAYLOAD', '原始店铺名不能为空。');
@@ -1262,7 +1262,7 @@ export function createApp(options: CreateAppOptions = {}) {
     }
   });
 
-  app.delete('/api/platform-shop-aliases/:id', requirePermission('platformShop.manage'), (request, response) => {
+  app.delete('/api/platform-shop-aliases/:id', requireAnyPermission(['platformShop.manage', 'inventory.manage']), (request, response) => {
     const alias = repositories.platformShops.deleteShopAlias(request.params.id, operatorName(response));
     if (!alias) {
       sendError(response, 404, 'NOT_FOUND', '店铺别名不存在。');

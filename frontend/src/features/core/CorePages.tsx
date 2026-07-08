@@ -23,18 +23,15 @@ import {
   Tabs
 } from '@ds';
 import type { Column, SortState } from '@ds/components';
-import { usePermission } from '@lib/permission';
+import { hasAnyPermission, usePermission } from '@lib/permission';
 import { useMonthCloseLock } from '@lib/month-close';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import {
-  confirmSalesImport,
   createMonthCloseBatch,
   createPerformanceAttribution,
   lockMonthClose,
   previewCommission,
-  previewSalesImport,
-  snapshotCommission,
-  type SalesImportPreview
+  snapshotCommission
 } from '../../api/services/trialWorkflows';
 import {
   createAccountRole,
@@ -80,7 +77,6 @@ import {
   deleteSalesUnit,
   emptyProductCatalog,
   exportSalesUnitWarehouseCodes,
-  getProduct,
   listProductCatalogOptions,
   listProducts,
   listSalesUnits,
@@ -169,7 +165,6 @@ const attributionRows: CoreRow[] = [];
 const commissionRuleRows: CoreRow[] = [];
 const correctionBatchRows: CoreRow[] = [];
 const expressCorrectionRows: CoreRow[] = [];
-const fieldMappingRows: CoreRow[] = [];
 const permissionMatrixRows: CoreRow[] = [];
 const personalPerformanceRows: CoreRow[] = [];
 const platformShopRows: CoreRow[] = [
@@ -185,8 +180,6 @@ const productSalesRows: CoreRow[] = [];
 const refundCorrectionRows: CoreRow[] = [];
 const roleRows: CoreRow[] = [];
 const salesCorrectionRows: CoreRow[] = [];
-const salesImportExceptionRows: CoreRow[] = [];
-const salesImportRows: CoreRow[] = [];
 const salesRecordRows: CoreRow[] = [];
 const settlementRows: CoreRow[] = [];
 const userRows: CoreRow[] = [];
@@ -314,14 +307,6 @@ const permissionRoleColumns = [
 ] as const;
 
 type PermissionRoleKey = (typeof permissionRoleColumns)[number]['key'];
-function mergeImportedSalesRows(rows: CoreRow[], previousRows: CoreRow[]) {
-  const mergedRows = new Map<string, CoreRow>();
-  [...rows, ...previousRows].forEach((row) => {
-    mergedRows.set(String(row.id), row);
-  });
-  return Array.from(mergedRows.values());
-}
-
 function salesRecordsWithImports(importedRows: CoreRow[]) {
   return [...importedRows, ...salesRecordRows];
 }
@@ -1889,621 +1874,6 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     </PageFrame>
   );
 }
-
-export function SalesImportPage({
-  route,
-  importedRows: controlledImportedRows,
-  onImportedRowsChange
-}: {
-  route: RouteDefinition;
-  importedRows?: CoreRow[];
-  onImportedRowsChange?: Dispatch<SetStateAction<CoreRow[]>>;
-}) {
-  const canImport = usePermission('sales.import');
-  const [platform, setPlatform] = useState('douyin_shop');
-  const [mappingFilters, setMappingFilters] = useState<Record<string, unknown>>({});
-  const [mappingSort, setMappingSort] = useState<SortState>({ field: 'externalCode', direction: 'asc' });
-  const [batchFilters, setBatchFilters] = useState<Record<string, unknown>>({});
-  const [batchSort, setBatchSort] = useState<SortState>({ field: 'fileName', direction: 'desc' });
-  const [previewFilters, setPreviewFilters] = useState<Record<string, unknown>>({});
-  const [previewSort, setPreviewSort] = useState<SortState>({ field: 'rowNo', direction: 'asc' });
-  const [validationFilters, setValidationFilters] = useState<Record<string, unknown>>({});
-  const [validationSort, setValidationSort] = useState<SortState>({ field: 'rowNo', direction: 'asc' });
-  const [fieldMappingFilters, setFieldMappingFilters] = useState<Record<string, unknown>>({});
-  const [fieldMappingSort, setFieldMappingSort] = useState<SortState>({ field: 'sourceField', direction: 'asc' });
-  const [exceptionFilters, setExceptionFilters] = useState<Record<string, unknown>>({});
-  const [exceptionSort, setExceptionSort] = useState<SortState>({ field: 'rowNo', direction: 'asc' });
-  const [reportFilters, setReportFilters] = useState<Record<string, unknown>>({});
-  const [reportSort, setReportSort] = useState<SortState>({ field: 'paidAmount', direction: 'desc' });
-  const [salesProducts, setSalesProducts] = useState<ProductListRecord[]>([]);
-  const [includeRelatedProducts, setIncludeRelatedProducts] = useState(false);
-  const [relatedSalesProductNames, setRelatedSalesProductNames] = useState<string[]>([]);
-  const platformOptions: Array<{
-    label: string;
-    value: string;
-    template: string;
-    codeField: string;
-    sampleCsv: string;
-    mappingRows: CoreRow[];
-  }> = [
-    {
-      label: '抖音店铺',
-      value: 'douyin_shop',
-      template: '抖音店铺订单模板',
-      codeField: 'platform_sku',
-      sampleCsv: 'order_no,platform_sku,amount,quantity\nDY-001,SKU-CP-BOX,58,1\nDY-002,SKU-GRAIN-2BOX,129.8,1\nDY-003,SKU-UNKNOWN,99,1',
-      mappingRows: [
-        { id: 'MAP-DY-CP', externalCode: 'SKU-CP-BOX', salesUnit: 'SKU-CP-BOX', product: '鹰嘴豆奶', status: '校验通过' },
-        { id: 'MAP-DY-HMR', externalCode: 'SKU-GRAIN-2BOX', salesUnit: 'SKU-GRAIN-2BOX', product: '鹰嘴豆黑米奶', status: '校验通过' },
-        { id: 'MAP-DY-UNKNOWN', externalCode: 'SKU-UNKNOWN', salesUnit: '—', product: '—', status: '数据冲突' }
-      ]
-    },
-    {
-      label: '小红书',
-      value: 'redbook',
-      template: '小红书订单模板',
-      codeField: 'item_code',
-      sampleCsv: 'order_no,item_code,amount,quantity\nXHS-018,2HMR-1HSJ,129,1\nXHS-019,6974994321578,29.9,1\nXHS-020,SKU-UNKNOWN,89,1',
-      mappingRows: [
-        { id: 'MAP-XHS-HMR-HSJ', externalCode: '2HMR-1HSJ', salesUnit: '2HMR-1HSJ', product: '鹰嘴豆黑米奶 + 100% 花生酱', status: '校验通过' },
-        { id: 'MAP-XHS-HSJ', externalCode: '6974994321578', salesUnit: '6974994321578', product: '100% 花生酱', status: '校验通过' },
-        { id: 'MAP-XHS-UNKNOWN', externalCode: 'SKU-UNKNOWN', salesUnit: '—', product: '—', status: '数据冲突' }
-      ]
-    },
-    {
-      label: '天猫',
-      value: 'tmall',
-      template: '天猫订单模板',
-      codeField: 'outer_id',
-      sampleCsv: 'order_no,outer_id,amount,quantity\nTM-6101,SKU-CP-BOX,58,1\nTM-6102,SKU-GRAIN-BOX,64.9,1\nTM-6103,SKU-UNKNOWN,109,1',
-      mappingRows: [
-        { id: 'MAP-TM-CP', externalCode: 'SKU-CP-BOX', salesUnit: 'SKU-CP-BOX', product: '鹰嘴豆奶', status: '校验通过' },
-        { id: 'MAP-TM-HMR', externalCode: 'SKU-GRAIN-BOX', salesUnit: 'SKU-GRAIN-BOX', product: '鹰嘴豆黑米奶', status: '校验通过' },
-        { id: 'MAP-TM-UNKNOWN', externalCode: 'SKU-UNKNOWN', salesUnit: '—', product: '—', status: '数据冲突' }
-      ]
-    }
-  ];
-  const selectedPlatform = platformOptions.find((option) => option.value === platform) ?? platformOptions[0];
-  const [csv, setCsv] = useState(selectedPlatform.sampleCsv);
-  const [preview, setPreview] = useState<SalesImportPreview | null>(null);
-  const [localImportedRows, setLocalImportedRows] = useState<CoreRow[]>([]);
-  const importedRows = controlledImportedRows ?? localImportedRows;
-  const setImportedRows = onImportedRowsChange ?? setLocalImportedRows;
-  const [message, setMessage] = useState<string | null>(null);
-  const matchedRows = selectedPlatform.mappingRows.filter((row) => row.status === '校验通过');
-  const exceptionRows = selectedPlatform.mappingRows.filter((row) => row.status !== '校验通过');
-  const displayedRecordedRows = salesRecordsWithImports(importedRows).filter((row) => row.platform === selectedPlatform.label);
-  const salesReportRows: CoreRow[] = salesRecordsWithImports(importedRows).map((row) => ({
-    ...row,
-    month: String(row.importedAt ?? '').startsWith('本次') ? '2026-06' : String(row.importedAt ?? '').slice(0, 7),
-    influencer: String(row.influencer ?? '')
-  }));
-  const selectedReportProductName = String(reportFilters.product ?? '');
-  const selectedReportProductScope = selectedReportProductName
-    ? Array.from(new Set([selectedReportProductName, ...(includeRelatedProducts ? relatedSalesProductNames : [])]))
-    : [];
-  const visibleSalesReportRows = sortedRows(
-    salesReportRows.filter((row) => {
-      const keyword = String(reportFilters.keyword ?? '').trim();
-      const product = String(reportFilters.product ?? '');
-      const sku = String(reportFilters.sku ?? '');
-      const month = String(reportFilters.month ?? '');
-      const platform = String(reportFilters.platform ?? '');
-      const influencer = String(reportFilters.influencer ?? '');
-      const haystack = [row.product, row.salesUnit, row.platform, row.orderNo, row.influencer].join(' ');
-      return (
-        (!keyword || haystack.includes(keyword)) &&
-        (!product || selectedReportProductScope.includes(String(row.product ?? ''))) &&
-        (!sku || row.salesUnit === sku) &&
-        (!month || row.month === month) &&
-        (!platform || row.platform === platform) &&
-        (!influencer || row.influencer === influencer)
-      );
-    }),
-    reportSort
-  );
-  const salesReportFilterOptions = {
-    products: Array.from(new Set(salesReportRows.map((row) => String(row.product ?? '')).filter(Boolean))).map((value) => ({ label: value, value })),
-    skus: Array.from(new Set(salesReportRows.map((row) => String(row.salesUnit ?? '')).filter(Boolean))).map((value) => ({ label: value, value })),
-    months: Array.from(new Set(salesReportRows.map((row) => String(row.month ?? '')).filter(Boolean))).map((value) => ({ label: value, value })),
-    platforms: Array.from(new Set(salesReportRows.map((row) => String(row.platform ?? '')).filter(Boolean))).map((value) => ({ label: value, value })),
-    influencers: Array.from(new Set(salesReportRows.map((row) => String(row.influencer ?? '')).filter(Boolean))).map((value) => ({ label: value, value }))
-  };
-  const visibleSalesReportAmount = visibleSalesReportRows.reduce((sum, row) => sum + Number(row.paidAmount ?? 0), 0);
-  const recordedAmount = displayedRecordedRows.reduce((sum, row) => sum + Number(row.paidAmount ?? 0), 0);
-  const visibleMappingRows = sortedRows(
-    selectedPlatform.mappingRows.filter((row) => {
-      const keyword = String(mappingFilters.keyword ?? '').trim();
-      const status = String(mappingFilters.status ?? '');
-      return (
-        (!keyword ||
-          String(row.externalCode).includes(keyword) ||
-          String(row.salesUnit).includes(keyword) ||
-          String(row.product).includes(keyword)) &&
-        (!status || row.status === status)
-      );
-    }),
-    mappingSort
-  );
-  const visibleBatchRows = sortedRows(
-    salesImportRows.filter((row) => {
-      const keyword = String(batchFilters.keyword ?? '').trim();
-      const channel = String(batchFilters.channel ?? '');
-      const status = String(batchFilters.status ?? '');
-      return (
-        (!keyword || String(row.fileName).includes(keyword) || String(row.channel).includes(keyword)) &&
-        (!channel || row.channel === channel) &&
-        (!status || row.status === status)
-      );
-    }),
-    batchSort
-  );
-  const visiblePreviewRows = sortedRows(
-    (preview?.rows ?? []).filter((row) => {
-      const keyword = String(previewFilters.keyword ?? '').trim();
-      const haystack = [row.rowNo, row.order_no, row[selectedPlatform.codeField], row.amount, row.quantity].join(' ');
-      return !keyword || haystack.includes(keyword);
-    }) as CoreRow[],
-    previewSort
-  );
-  const visibleValidationRows = sortedRows(
-    (preview?.validationErrors ?? []).filter((row) => {
-      const keyword = String(validationFilters.keyword ?? '').trim();
-      const field = String(validationFilters.field ?? '');
-      const haystack = [row.rowNo, row.field, row.message].join(' ');
-      return (!keyword || haystack.includes(keyword)) && (!field || row.field === field);
-    }) as CoreRow[],
-    validationSort
-  );
-  const visibleFieldMappingRows = sortedRows(
-    fieldMappingRows.filter((row) => {
-      const keyword = String(fieldMappingFilters.keyword ?? '').trim();
-      const targetField = String(fieldMappingFilters.targetField ?? '');
-      const required = fieldMappingFilters.required;
-      const status = String(fieldMappingFilters.status ?? '');
-      const haystack = [row.sourceField, row.targetField, row.status].join(' ');
-      return (
-        (!keyword || haystack.includes(keyword)) &&
-        (!targetField || row.targetField === targetField) &&
-        (required === undefined || required === '' || row.required === required) &&
-        (!status || row.status === status)
-      );
-    }),
-    fieldMappingSort
-  );
-  const visibleExceptionRows = sortedRows(
-    salesImportExceptionRows.filter((row) => {
-      const keyword = String(exceptionFilters.keyword ?? '').trim();
-      const fieldName = String(exceptionFilters.fieldName ?? '');
-      const status = String(exceptionFilters.status ?? '');
-      const haystack = [row.rowNo, row.fieldName, row.rawValue, row.issue, row.status].join(' ');
-      return (!keyword || haystack.includes(keyword)) && (!fieldName || row.fieldName === fieldName) && (!status || row.status === status);
-    }),
-    exceptionSort
-  );
-
-  useEffect(() => {
-    let active = true;
-    listProducts()
-      .then((response) => {
-        if (active) {
-          setSalesProducts(response.data);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setSalesProducts([]);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    if (!includeRelatedProducts || !selectedReportProductName) {
-      setRelatedSalesProductNames([]);
-      return () => {
-        active = false;
-      };
-    }
-    const selectedProduct = salesProducts.find((product) => product.productName === selectedReportProductName);
-    if (!selectedProduct) {
-      setRelatedSalesProductNames([]);
-      return () => {
-        active = false;
-      };
-    }
-    getProduct(selectedProduct.productId)
-      .then((response) => {
-        if (!active) {
-          return;
-        }
-        const relationNames = (response.data?.productRelations ?? [])
-          .map((relation) => relation.relatedProductName)
-          .filter((name): name is string => Boolean(name));
-        setRelatedSalesProductNames(Array.from(new Set(relationNames)));
-      })
-      .catch(() => {
-        if (active) {
-          setRelatedSalesProductNames([]);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [includeRelatedProducts, salesProducts, selectedReportProductName]);
-
-  function changePlatform(nextPlatform: string) {
-    const next = platformOptions.find((option) => option.value === nextPlatform) ?? platformOptions[0];
-    setPlatform(next.value);
-    setCsv(next.sampleCsv);
-    setPreview(null);
-    setMessage(null);
-    setMappingFilters({});
-    setPreviewFilters({});
-    setValidationFilters({});
-  }
-
-  async function runPreview() {
-    setMessage(`正在解析${selectedPlatform.label}销售文件...`);
-    try {
-      const response = await previewSalesImport(csv);
-      setPreview(response.data);
-      setMessage(`已生成导入预览：${response.data.rows.length} 行，按平台编码匹配 SKU。`);
-    } catch {
-      setMessage('导入预览失败，请检查登录状态和权限。');
-    }
-  }
-
-  async function runConfirm() {
-    if (!preview) {
-      return;
-    }
-    setMessage('正在保存导入记录...');
-    try {
-      await confirmSalesImport(preview.batchId);
-      const nextImportedRows = preview.rows.flatMap((row) => {
-        const externalCode = String(row[selectedPlatform.codeField] ?? '');
-        const matched = selectedPlatform.mappingRows.find((mappingRow) => mappingRow.externalCode === externalCode && mappingRow.status === '校验通过');
-        if (!matched) {
-          return [];
-        }
-        return [{
-          id: `SR-${selectedPlatform.value}-${String(row.rowNo)}`,
-          importedAt: '本次导入',
-          platform: selectedPlatform.label,
-          orderNo: String(row.order_no ?? ''),
-          externalCode,
-          salesUnit: matched.salesUnit,
-          product: matched.product,
-          quantity: Number(row.quantity ?? 0),
-          paidAmount: Number(row.amount ?? 0),
-          status: '校验通过'
-        }];
-      });
-      setImportedRows((previousRows) => mergeImportedSalesRows(nextImportedRows, previousRows));
-      setMessage(`导入记录已保存：${nextImportedRows.length} 条有效销售记录进入工作台，未匹配编码进入异常池。`);
-    } catch {
-      setMessage('导入记录保存失败，请先处理校验问题或检查权限。');
-    }
-  }
-
-  return (
-    <PageFrame description="上传各平台销售原始数据，并按产品、SKU、月份、平台和达人查看销售状态。" route={route}>
-      <Section
-        action={
-          <button className="ds-button ds-button--primary" disabled={!canImport} onClick={runPreview} type="button">
-            上传销售原始数据
-          </button>
-        }
-        title="上传模块"
-      >
-        <div className="core-page__write">
-          <div className="core-page__write-grid">
-            <label className="core-page__write-field">
-              <span>平台</span>
-              <Select ariaLabel="平台" onValueChange={changePlatform} options={platformOptions} value={platform} />
-            </label>
-            <div className="core-page__template-card">
-              <span className="ds-value">{selectedPlatform.template}</span>
-              <span className="ds-value ds-value--muted">SKU 编码字段：{selectedPlatform.codeField}</span>
-              <span className="ds-value ds-value--muted">匹配逻辑：平台编码 → SKU → 产品销售统计</span>
-            </div>
-            <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">匹配 SKU</span>
-              <strong>{matchedRows.length} / {selectedPlatform.mappingRows.length}</strong>
-              <span className="ds-value ds-value--muted">异常：{exceptionRows.length} 条</span>
-            </div>
-            <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">已记录销售</span>
-              <strong>¥{recordedAmount.toLocaleString('zh-CN')}</strong>
-              <span className="ds-value ds-value--muted">{displayedRecordedRows.length} 条有效销售记录。</span>
-            </div>
-          </div>
-          <label className="core-page__write-field">
-            <span>销售 CSV / 模板预览</span>
-            <textarea className="ds-input core-page__textarea" value={csv} onChange={(event) => setCsv(event.target.value)} />
-          </label>
-          <div className="core-page__inline">
-            <button className="ds-button ds-button--primary" disabled={!canImport} onClick={runPreview} type="button">
-              生成预览
-            </button>
-            <button className="ds-button" disabled={!canImport || !preview} onClick={runConfirm} type="button">
-              保存导入记录
-            </button>
-            {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
-          </div>
-        </div>
-      </Section>
-      <Section title="销售状态看板">
-        <div className="core-page__inline">
-          <strong className="ds-value">当前筛选销售额：¥{visibleSalesReportAmount.toLocaleString('zh-CN')}</strong>
-          <label className="core-page__checkbox">
-            <input
-              checked={includeRelatedProducts}
-              disabled={!selectedReportProductName}
-              onChange={(event) => setIncludeRelatedProducts(event.target.checked)}
-              type="checkbox"
-            />
-            <span>包含关联产品</span>
-          </label>
-          {selectedReportProductScope.length > 0 ? (
-            <span className="ds-value ds-value--muted">包含：{selectedReportProductScope.join('、')}</span>
-          ) : null}
-        </div>
-        <DataTable
-          columns={[
-            { key: 'month', sortable: true, title: '月份' },
-            { key: 'platform', sortable: true, title: '平台' },
-            { key: 'influencer', sortable: true, title: '达人' },
-            { key: 'product', sortable: true, title: '产品' },
-            { key: 'salesUnit', sortable: true, title: 'SKU' },
-            { key: 'quantity', sortable: true, title: '销量', type: 'quantity' },
-            { key: 'paidAmount', sortable: true, title: '销售金额', type: 'money' },
-            statusColumn
-          ]}
-          density="compact"
-          emptyState={{ title: '暂无销售状态', description: '当前筛选没有命中销售记录。' }}
-          filters={[
-            { key: 'product', label: '产品', options: salesReportFilterOptions.products, type: 'select' },
-            { key: 'sku', field: 'salesUnit', label: 'SKU', options: salesReportFilterOptions.skus, type: 'select' },
-            { key: 'month', label: '月份', options: salesReportFilterOptions.months, type: 'select' },
-            { key: 'platform', label: '平台', options: salesReportFilterOptions.platforms, type: 'select' },
-            { key: 'influencer', label: '达人', options: salesReportFilterOptions.influencers, type: 'select' }
-          ]}
-          filterValue={reportFilters}
-          manualFiltering
-          onFilterChange={setReportFilters}
-          onSortChange={setReportSort}
-          quickSearch
-          rowKey="id"
-          rowStatus={statusFor}
-          rows={visibleSalesReportRows}
-          sort={reportSort}
-          toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'sales_report', permission: 'export.excel' } }}
-        />
-      </Section>
-      {preview ? (
-        <Section title="预览行">
-          <DataTable
-            columns={[
-              { key: 'rowNo', sortable: true, title: '行号', type: 'quantity' },
-              { key: 'order_no', sortable: true, title: '订单号' },
-              { key: selectedPlatform.codeField, sortable: true, title: '平台 SKU 编码' },
-              { key: 'amount', sortable: true, title: '销售金额', type: 'money' },
-              { key: 'quantity', sortable: true, title: '数量', type: 'quantity' }
-            ]}
-            density="compact"
-            emptyState={{ title: '暂无预览行', description: '当前筛选没有命中导入预览行。' }}
-            filterValue={previewFilters}
-            manualFiltering
-            onFilterChange={setPreviewFilters}
-            onSortChange={setPreviewSort}
-            quickSearch
-            rowKey="rowNo"
-            rows={visiblePreviewRows}
-            sort={previewSort}
-          />
-        </Section>
-      ) : null}
-      <Section title="SKU 匹配结果">
-        <DataTable
-          columns={[
-            { key: 'externalCode', sortable: true, title: '平台编码' },
-            { key: 'salesUnit', sortable: true, title: '匹配 SKU' },
-            { key: 'product', sortable: true, title: '拆解到产品' },
-            statusColumn
-          ]}
-          density="compact"
-          emptyState={{ title: '暂无匹配结果', description: '当前筛选没有命中平台编码或 SKU。' }}
-          filters={[
-            {
-              key: 'status',
-              label: '匹配状态',
-              options: [
-                { label: '校验通过', value: '校验通过' },
-                { label: '数据冲突', value: '数据冲突' }
-              ],
-              type: 'select'
-            }
-          ]}
-          filterValue={mappingFilters}
-          manualFiltering
-          onFilterChange={setMappingFilters}
-          onSortChange={setMappingSort}
-          quickSearch
-          rowKey="id"
-          rowStatus={statusFor}
-          rows={visibleMappingRows}
-          sort={mappingSort}
-          toolbar={{ densityToggle: true }}
-        />
-      </Section>
-      {preview?.validationErrors.length ? (
-        <Section title="校验异常">
-          <DataTable
-            columns={[
-              { key: 'rowNo', sortable: true, title: '行号', type: 'quantity' },
-              { key: 'field', sortable: true, title: '字段' },
-              { key: 'message', sortable: true, title: '异常' }
-            ]}
-            density="compact"
-            emptyState={{ title: '暂无校验异常', description: '当前筛选没有命中校验异常。' }}
-            filters={[
-              {
-                key: 'field',
-                label: '字段',
-                options: Array.from(new Set(preview.validationErrors.map((row) => String(row.field)))).map((value) => ({ label: value, value })),
-                type: 'select'
-              }
-            ]}
-            filterValue={validationFilters}
-            manualFiltering
-            onFilterChange={setValidationFilters}
-            onSortChange={setValidationSort}
-            quickSearch
-            rowKey="rowNo"
-            rows={visibleValidationRows}
-            sort={validationSort}
-          />
-        </Section>
-      ) : null}
-      <Section title="导入批次">
-        <DataTable
-          columns={[
-            { key: 'fileName', sortable: true, title: '文件' },
-            { key: 'channel', sortable: true, title: '平台' },
-            { key: 'rows', sortable: true, title: '行数', type: 'quantity' },
-            { key: 'exceptions', sortable: true, title: '异常', type: 'quantity' },
-            statusColumn
-          ]}
-          density="compact"
-          emptyState={{ title: '暂无导入批次', description: '当前筛选没有命中平台导入批次。' }}
-          filters={[
-            {
-              key: 'channel',
-              label: '平台',
-              options: [
-                { label: '抖音', value: '抖音' },
-                { label: '小红书', value: '小红书' },
-                { label: '天猫', value: '天猫' }
-              ],
-              type: 'select'
-            },
-            {
-              key: 'status',
-              label: '状态',
-              options: [
-                { label: '校验通过', value: '校验通过' },
-                { label: '数据冲突', value: '数据冲突' },
-                { label: '待确认', value: '待确认' }
-              ],
-              type: 'select'
-            }
-          ]}
-          filterValue={batchFilters}
-          manualFiltering
-          onFilterChange={setBatchFilters}
-          onSortChange={setBatchSort}
-          quickSearch
-          rowKey="id"
-          rowStatus={statusFor}
-          rows={visibleBatchRows}
-          sort={batchSort}
-          toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'sales_import_batches', permission: 'export.excel' } }}
-        />
-      </Section>
-      <Section
-        action={<StatusBadge status="已生效" />}
-        description="保存后的有效行会生成销售记录，并进入工作台的产品销量、销售额和趋势统计。"
-        title="已记录销售"
-      >
-        {displayedRecordedRows.length > 0 ? (
-          <DashboardSalesRecordTable rows={displayedRecordedRows} />
-        ) : (
-          <EmptyState title="暂无已记录销售" description="当前平台还没有可进入工作台的有效销售记录。" />
-        )}
-      </Section>
-      <Section title="模板字段映射">
-        <DataTable
-          columns={[
-            { key: 'sourceField', sortable: true, title: '来源字段' },
-            { key: 'targetField', sortable: true, title: '系统字段' },
-            { key: 'required', title: '必填', render: (row) => boolBadge(row.required) },
-            statusColumn
-          ]}
-          density="compact"
-          emptyState={{ title: '暂无模板字段映射', description: '当前筛选没有命中字段映射。' }}
-          filters={[
-            {
-              key: 'targetField',
-              label: '系统字段',
-              options: Array.from(new Set(fieldMappingRows.map((row) => String(row.targetField)))).map((value) => ({ label: value, value })),
-              type: 'select'
-            },
-            { key: 'required', label: '必填', type: 'boolean' },
-            {
-              key: 'status',
-              label: '状态',
-              options: Array.from(new Set(fieldMappingRows.map((row) => String(row.status)))).map((value) => ({ label: value, value })),
-              type: 'select'
-            }
-          ]}
-          filterValue={fieldMappingFilters}
-          manualFiltering
-          onFilterChange={setFieldMappingFilters}
-          onSortChange={setFieldMappingSort}
-          quickSearch
-          rowKey="id"
-          rowStatus={statusFor}
-          rows={visibleFieldMappingRows}
-          sort={fieldMappingSort}
-          toolbar={{ densityToggle: true }}
-        />
-      </Section>
-      <Section title="异常池">
-        <DataTable
-          columns={[
-            { key: 'rowNo', sortable: true, title: '行号', type: 'quantity' },
-            { key: 'fieldName', sortable: true, title: '字段' },
-            { key: 'rawValue', sortable: true, title: '原值' },
-            { key: 'issue', sortable: true, title: '异常' },
-            statusColumn
-          ]}
-          density="compact"
-          emptyState={{ title: '暂无异常', description: '当前筛选没有命中异常池记录。' }}
-          filters={[
-            {
-              key: 'fieldName',
-              label: '字段',
-              options: Array.from(new Set(salesImportExceptionRows.map((row) => String(row.fieldName)))).map((value) => ({ label: value, value })),
-              type: 'select'
-            },
-            {
-              key: 'status',
-              label: '状态',
-              options: Array.from(new Set(salesImportExceptionRows.map((row) => String(row.status)))).map((value) => ({ label: value, value })),
-              type: 'select'
-            }
-          ]}
-          filterValue={exceptionFilters}
-          manualFiltering
-          onFilterChange={setExceptionFilters}
-          onSortChange={setExceptionSort}
-          quickSearch
-          rowKey="id"
-          rowStatus={statusFor}
-          rows={visibleExceptionRows}
-          sort={exceptionSort}
-          toolbar={{ densityToggle: true }}
-        />
-      </Section>
-    </PageFrame>
-  );
-}
-
 export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) {
   const canManageInventory = usePermission('inventory.manage');
   const [filters, setFilters] = useState<Record<string, unknown>>({});
@@ -5253,7 +4623,10 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
   });
   const selectedShop = shopsState.find((row) => String(row.id) === selectedShopId) ?? shopsState[0];
   const shopActionMenuRow = shopActionMenu ? shopsState.find((row) => String(row.id) === shopActionMenu.shopId) : undefined;
-  const canManageShops = usePermission('platformShop.manage');
+  const canViewShopList = hasAnyPermission(['sales.view', 'system.view', 'inventory.view']);
+  const canManageShopProfiles = usePermission('platformShop.manage');
+  const canManageInventory = usePermission('inventory.manage');
+  const canManageAliases = canManageShopProfiles || canManageInventory;
   const selectableShops: CoreRow[] = sortedRows(
     filteredShops.map((row) => ({ ...row, __selected: String(row.id) === selectedShopId })),
     shopSort
@@ -5342,6 +4715,9 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
   }, []);
 
   useEffect(() => {
+    if (!canViewShopList) {
+      return undefined;
+    }
     let isMounted = true;
     void listPlatformShops()
       .then((response) => {
@@ -5354,9 +4730,12 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     return () => {
       isMounted = false;
     };
-  }, [applyPlatformShopRows]);
+  }, [applyPlatformShopRows, canViewShopList]);
 
   useEffect(() => {
+    if (!canViewShopList) {
+      return undefined;
+    }
     let isMounted = true;
     void listPlatformShopAliases()
       .then((response) => {
@@ -5369,7 +4748,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [canViewShopList]);
 
   useEffect(() => {
     if (!aliasShopId && activeShopOptions[0]?.value) {
@@ -5382,7 +4761,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
   }, [activeShopOptions, aliasShopId]);
 
   useEffect(() => {
-    if (!canManageShops) {
+    if (!canManageShopProfiles) {
       return undefined;
     }
     let isMounted = true;
@@ -5401,7 +4780,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     return () => {
       isMounted = false;
     };
-  }, [canManageShops]);
+  }, [canManageShopProfiles]);
 
   useEffect(() => {
     if (!shopActionMenu) {
@@ -5576,7 +4955,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
         </div>
       </Section>
       <Section
-        action={canManageShops ? <button className="ds-button ds-button--primary" onClick={openCreateShopDrawer} type="button">新增店铺</button> : undefined}
+        action={canManageShopProfiles ? <button className="ds-button ds-button--primary" onClick={openCreateShopDrawer} type="button">新增店铺</button> : undefined}
         title="店铺列表"
       >
         <DataTable<CoreRow>
@@ -5647,7 +5026,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
         description="出库导入会读取这些映射，把仓库原档中的原始店铺名解析为系统中已维护的规范店铺。"
         title="店铺别名 / 原始名映射"
       >
-        {canManageShops ? (
+        {canManageAliases ? (
           <div className="core-page__component-row">
             <Select
               ariaLabel="选择规范店铺"
@@ -5680,7 +5059,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
             { key: 'shopCode', title: '规范编码', sortable: true, width: 168 },
             { key: 'platform', title: '平台', sortable: true, width: 132 },
             { key: 'normalizedRawShopName', title: '归一化键', sortable: true },
-            ...(canManageShops
+            ...(canManageAliases
               ? [
                   {
                     key: 'action',
@@ -5706,7 +5085,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
               : [])
           ]}
           density="compact"
-          emptyState={{ title: '暂无店铺别名', description: canManageShops ? '新增原始店铺名后，出库导入预览会用同一归一化规则匹配。' : '当前没有店铺别名映射。' }}
+          emptyState={{ title: '暂无店铺别名', description: canManageAliases ? '新增原始店铺名后，出库导入预览会用同一归一化规则匹配。' : '当前没有店铺别名映射。' }}
           rowKey="id"
           rows={shopAliases}
           toolbar={{ densityToggle: true }}
@@ -5726,7 +5105,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
                 <Eye aria-hidden="true" size={15} />
                 查看店铺
               </button>
-              {canManageShops ? (
+              {canManageShopProfiles ? (
                 <>
                   <button role="menuitem" type="button" onClick={() => runShopMenuAction(() => openEditShopDrawer(shopActionMenuRow))}>
                     <PencilLine aria-hidden="true" size={15} />
@@ -5804,7 +5183,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
       <DetailDrawer
         footerActions={[
           { key: 'close', label: '关闭', onClick: () => setShopDrawerMode(null) },
-          ...(canManageShops ? [{ key: 'edit', label: '编辑店铺', onClick: () => selectedShop && openEditShopDrawer(selectedShop), variant: 'primary' as const }] : [])
+          ...(canManageShopProfiles ? [{ key: 'edit', label: '编辑店铺', onClick: () => selectedShop && openEditShopDrawer(selectedShop), variant: 'primary' as const }] : [])
         ]}
         onClose={() => setShopDrawerMode(null)}
         open={shopDrawerMode === 'view' && Boolean(selectedShop)}

@@ -18,6 +18,7 @@ export interface RouteDefinition {
   pageId: string;
   type: PagePatternType;
   permission?: string;
+  anyPermissions?: string[];
 }
 
 export interface CogentiaModule {
@@ -60,17 +61,14 @@ export const cogentiaModules: CogentiaModule[] = [
   },
   {
     center: center('sales'),
-    permissions: ['sales.view', 'sales.import', 'sales.rule.manage', 'quote.view'],
+    permissions: ['sales.view', 'sales.rule.manage', 'quote.view'],
     pages: [
       { id: 'sales-dashboard', path: '/sales/dashboard', title: zhCN.nav.salesDashboard, centerId: 'sales', pageId: 'sales-dashboard', type: 'analytics', permission: 'sales.view' },
-      { id: 'sales-shops', path: '/sales/shops', title: zhCN.nav.storeManagement, centerId: 'sales', pageId: 'sales-shops', type: 'settings', permission: 'sales.view' },
-      { id: 'sales-import', path: '/sales/import', title: zhCN.nav.salesImport, centerId: 'sales', pageId: 'sales-import', type: 'workflow', permission: 'sales.import' },
       { id: 'sales-owner-rules', path: '/sales/owner-rules', title: zhCN.nav.salesOwnerRules, centerId: 'sales', pageId: 'sales-owner-rules', type: 'settings', permission: 'sales.rule.manage' },
       { id: 'sales-quotes', path: '/sales/quotes', title: zhCN.nav.channelQuotes, centerId: 'sales', pageId: 'sales-quotes', type: 'list', permission: 'quote.view' }
     ],
     legacyRedirects: [
       { from: '/sales-dashboard', to: '/sales/dashboard', replace: true },
-      { from: '/sales-import', to: '/sales/import', replace: true },
       { from: '/sales-owner-rules', to: '/sales/owner-rules', replace: true },
       { from: '/channel-quotes', to: '/sales/quotes', replace: true },
       { from: '/integration/connectors', to: '/sales/shops', replace: true },
@@ -91,10 +89,14 @@ export const cogentiaModules: CogentiaModule[] = [
     pages: [
       { id: 'inventory', path: '/inventory', title: zhCN.nav.inventory, centerId: 'inventory', pageId: 'inventory', type: 'list', permission: 'inventory.view' },
       { id: 'outbound-import', path: '/inventory/outbound/import', title: zhCN.nav.outboundImport, centerId: 'inventory', pageId: 'outbound-import', type: 'workflow', permission: 'inventory.manage' },
-      { id: 'outbound-dashboard-shop-sku', path: '/inventory/outbound/shop-sku', title: zhCN.nav.outboundShopSkuDashboard, centerId: 'inventory', pageId: 'outbound-dashboard-shop-sku', type: 'analytics', permission: 'inventory.view' },
-      { id: 'outbound-dashboard-sku', path: '/inventory/outbound/sku', title: zhCN.nav.outboundSkuDashboard, centerId: 'inventory', pageId: 'outbound-dashboard-sku', type: 'analytics', permission: 'inventory.view' },
-      { id: 'outbound-dashboard-product', path: '/inventory/outbound/product', title: zhCN.nav.outboundProductDashboard, centerId: 'inventory', pageId: 'outbound-dashboard-product', type: 'analytics', permission: 'inventory.view' },
+      { id: 'outbound-dashboard', path: '/inventory/outbound/dashboard', title: zhCN.nav.outboundDashboard, centerId: 'inventory', pageId: 'outbound-dashboard', type: 'analytics', permission: 'inventory.view' },
+      { id: 'sales-shops', path: '/sales/shops', title: zhCN.nav.storeManagement, centerId: 'inventory', pageId: 'sales-shops', type: 'settings', permission: 'sales.view', anyPermissions: ['system.view', 'inventory.view'] },
       { id: 'inventory-production-batches', path: '/inventory/production-batches', title: zhCN.nav.productionBatches, centerId: 'inventory', pageId: 'inventory-production-batches', type: 'list', permission: 'inventory.view' }
+    ],
+    legacyRedirects: [
+      { from: '/inventory/outbound/shop-sku', to: '/inventory/outbound/dashboard?tab=shop-sku', replace: true },
+      { from: '/inventory/outbound/sku', to: '/inventory/outbound/dashboard?tab=sku', replace: true },
+      { from: '/inventory/outbound/product', to: '/inventory/outbound/dashboard?tab=product', replace: true }
     ]
   },
   {

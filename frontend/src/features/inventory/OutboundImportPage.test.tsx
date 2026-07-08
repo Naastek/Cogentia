@@ -140,7 +140,7 @@ describe('OutboundImportPage', () => {
     expect(screen.getByLabelText('出库导入预览摘要')).toHaveTextContent('安徽滁州润佳仓');
     expect(screen.getByLabelText('出库导入预览摘要')).toHaveTextContent('空行 2 / NA 1');
     expect(screen.getByText('覆盖已有记录')).toBeInTheDocument();
-    expect(screen.getByText('原始抖音店')).toBeInTheDocument();
+    expect(screen.getAllByText('原始抖音店').length).toBeGreaterThan(0);
     expect(screen.getByText('SKU-UNKNOWN')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
     expect(screen.getByText(/未匹配或校验异常未解决前不可导入/)).toBeInTheDocument();

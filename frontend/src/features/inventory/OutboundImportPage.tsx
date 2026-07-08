@@ -3,7 +3,7 @@ import { readSheet } from 'read-excel-file/browser';
 import { CheckCircle2, FileUp, RefreshCw, Settings2 } from 'lucide-react';
 import { AppShell, DataTable, DetailDrawer, EmptyState, KpiCard, NoPermissionState, PageHeader, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
-import { getRuntimePermissions, usePermission } from '@lib/permission';
+import { getRuntimePermissions, hasAnyPermission, usePermission } from '@lib/permission';
 import { withAppBasePath } from '../../app/basePath';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import {
@@ -138,7 +138,7 @@ function ImportPreviewWindow({
   onRepreview: () => void;
   preview: OutboundImportPreview | null;
 }) {
-  const canManageShopAliases = usePermission('platformShop.manage');
+  const canManageShopAliases = hasAnyPermission(['platformShop.manage', 'inventory.manage']);
   const [shops, setShops] = useState<PlatformShopRecord[]>([]);
   const [aliasShopIds, setAliasShopIds] = useState<Record<string, string>>({});
   const [aliasSavingShop, setAliasSavingShop] = useState<string | null>(null);
