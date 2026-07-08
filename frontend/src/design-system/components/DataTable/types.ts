@@ -85,6 +85,6 @@ export interface DataTableProps<T = Record<string, unknown>> {
   frozenLeft?: number;
   frozenRight?: number;
   onRowClick?: (row: T, event: DataTableRowActivationEvent) => void;
+  rowActivationDescription?: (row: T) => string;
   rowActivationHasPopup?: DataTableRowPopup;
-  rowActivationLabel?: (row: T) => string;
 }

@@ -3439,8 +3439,8 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           onRowClick={openUserActionMenu}
           onSortChange={setUserSort}
           quickSearch
+          rowActivationDescription={(row) => `按 Enter 或空格打开 ${String(row.name)} 操作选单`}
           rowActivationHasPopup="menu"
-          rowActivationLabel={(row) => `打开 ${String(row.name)} ${String(row.loginAccount ?? '')} ${String(row.role ?? '')} 操作选单`}
           rowKey="id"
           rowStatus={statusFor}
           rows={filteredUsers}
@@ -4052,6 +4052,8 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
           emptyState={{ title: '暂无角色', description: '当前没有可管理的角色。' }}
           onRowClick={openRoleActionMenu}
           onSortChange={setRoleSort}
+          rowActivationDescription={(row) => `按 Enter 或空格打开 ${String(row.role)} 操作选单`}
+          rowActivationHasPopup="menu"
           rowKey="id"
           rowStatus={statusFor}
           rows={selectableRoleRows}
@@ -5004,6 +5006,8 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
           onRowClick={openShopActionMenu}
           onSortChange={setShopSort}
           quickSearch
+          rowActivationDescription={(row) => `按 Enter 或空格打开 ${String(row.shop)} 操作选单`}
+          rowActivationHasPopup="menu"
           rowKey="id"
           rowStatus={statusFor}
           rows={selectableShops}

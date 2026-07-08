@@ -319,14 +319,15 @@ describe('design-system foundation', () => {
         columns={columns}
         onRowClick={onRowClick}
         rowKey="id"
+        rowActivationDescription={(row) => `按 Enter 或空格打开 ${row.name} 操作选单`}
         rowActivationHasPopup="menu"
-        rowActivationLabel={(row) => `打开 ${row.name} 操作选单`}
         rows={[{ id: '1', name: '报价 A', action: '查看' }]}
         selection={{ selectedKeys: [], onChange: onSelect }}
       />
     );
 
-    const row = screen.getByRole('row', { name: '打开 报价 A 操作选单' });
+    const row = screen.getByRole('row', { name: /报价 A.*查看/ });
+    expect(row).toHaveAttribute('aria-description', '按 Enter 或空格打开 报价 A 操作选单');
     expect(row).toHaveAttribute('aria-haspopup', 'menu');
     expect(row).toHaveAttribute('tabindex', '0');
     fireEvent.keyDown(row, { key: 'Enter' });

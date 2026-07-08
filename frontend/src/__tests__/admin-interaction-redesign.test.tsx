@@ -307,7 +307,8 @@ describe('admin interaction shell', () => {
     expect(within(tinaRow).queryByRole('button', { name: '停用' })).not.toBeInTheDocument();
     expect(tinaRow).toHaveAttribute('tabindex', '0');
     expect(tinaRow).toHaveAttribute('aria-haspopup', 'menu');
-    expect(tinaRow).toHaveAccessibleName(/打开 田娜.*tina.*财务.*操作选单/);
+    expect(tinaRow).toHaveAccessibleName(/田娜.*tina.*财务.*已设置.*待用户修改.*启用/);
+    expect(tinaRow).toHaveAttribute('aria-description', '按 Enter 或空格打开 田娜 操作选单');
     fireEvent.keyDown(tinaRow, { key: 'Enter' });
     const userMenu = screen.getByRole('menu', { name: '田娜 操作选单' });
     await waitFor(() => expect(screen.getByRole('menuitem', { name: '查看用户' })).toHaveFocus());
@@ -547,6 +548,7 @@ describe('admin interaction shell', () => {
     expect(within(actionMenu).getByRole('menuitem', { name: '查看角色' })).toBeInTheDocument();
     fireEvent.keyDown(actionMenu, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('menu', { name: '运营主管 操作选单' })).not.toBeInTheDocument());
+    expect(roleRow).toHaveFocus();
 
     fireEvent.click(actionTrigger);
     actionMenu = await screen.findByRole('menu', { name: '运营主管 操作选单' });
@@ -605,6 +607,13 @@ describe('admin interaction shell', () => {
     expect(await screen.findByText('SHOP-DOUYIN')).toBeInTheDocument();
     const douyinRow = screen.getByRole('row', { name: /馥植广荟食品专卖店.*抖音店铺.*SHOP-DOUYIN/ });
     fireEvent.click(douyinRow);
+    let shopMenu = screen.getByRole('menu', { name: '馥植广荟食品专卖店 操作选单' });
+    fireEvent.keyDown(shopMenu, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu', { name: '馥植广荟食品专卖店 操作选单' })).not.toBeInTheDocument());
+    expect(douyinRow).toHaveFocus();
+
+    fireEvent.click(douyinRow);
+    shopMenu = screen.getByRole('menu', { name: '馥植广荟食品专卖店 操作选单' });
     fireEvent.click(screen.getByRole('menuitem', { name: '编辑店铺' }));
 
     const dialog = screen.getByRole('dialog');

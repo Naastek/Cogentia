@@ -864,8 +864,8 @@ export function DataTable<T extends Record<string, unknown>>({
   frozenLeft = 0,
   frozenRight = 0,
   onRowClick,
+  rowActivationDescription,
   rowActivationHasPopup,
-  rowActivationLabel
 }: DataTableProps<T>) {
   const [internalSorts, setInternalSorts] = useState<SortState[]>(sorts ?? (sort ? [sort] : []));
   const [internalFilterValue, setInternalFilterValue] = useState<DataTableFilterValue>(defaultFilterValue);
@@ -1525,11 +1525,11 @@ export function DataTable<T extends Record<string, unknown>>({
                   const key = rowKeyValue(row, rowKey);
                   const selected = selectedKeys.includes(key) || Boolean(row.__selected);
                   const status = rowStatus?.(row);
-                  const activationLabel = onRowClick ? rowActivationLabel?.(row) : undefined;
+                  const activationDescription = onRowClick ? rowActivationDescription?.(row) : undefined;
                   return (
                     <tr
+                      aria-description={activationDescription}
                       aria-haspopup={onRowClick && rowActivationHasPopup ? rowActivationHasPopup : undefined}
-                      aria-label={activationLabel}
                       className={status ? 'ds-table__row-status' : undefined}
                       data-clickable={onRowClick ? true : undefined}
                       data-status={status}
