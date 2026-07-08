@@ -6,6 +6,19 @@ const projectRoot = join(__dirname, '..', '..');
 const repositoryRoot = join(projectRoot, '..');
 const forbiddenSourceKind = ['mo', 'ck'].join('');
 
+function parseNginxSizeToBytes(value: string): number {
+  const match = value.trim().match(/^(\d+)([kKmMgG])?$/);
+  if (!match) {
+    return Number.NaN;
+  }
+
+  const amount = Number(match[1]);
+  const unit = match[2]?.toLowerCase() ?? '';
+  const multiplier = unit === 'g' ? 1024 * 1024 * 1024 : unit === 'm' ? 1024 * 1024 : unit === 'k' ? 1024 : 1;
+
+  return amount * multiplier;
+}
+
 function walkFiles(root: string): string[] {
   if (!existsSync(root)) {
     return [];
@@ -76,5 +89,13 @@ describe('runtime data source policy', () => {
     }
     expect(dockerfile).toContain('FROM node:24-slim AS build');
     expect(dockerfile).not.toContain('node:25');
+  });
+
+  it('allows outbound workbook uploads to reach backend payload validation', () => {
+    const nginxConfig = readFileSync(join(projectRoot, 'nginx.conf'), 'utf8');
+    const maxBodySize = nginxConfig.match(/\bclient_max_body_size\s+([^;]+);/)?.[1];
+
+    expect(maxBodySize).toBeDefined();
+    expect(parseNginxSizeToBytes(maxBodySize ?? '')).toBeGreaterThan(8 * 1024 * 1024);
   });
 });
