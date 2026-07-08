@@ -372,6 +372,17 @@ function formatInitialPasswordCredential(credential: InitialPasswordCopyState) {
   return `登录账号: ${credential.loginAccount}\n初始密码: ${credential.initialPassword}`;
 }
 
+function generateNumericInitialPassword() {
+  const passwordLength = 8;
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi?.getRandomValues) {
+    const values = new Uint32Array(passwordLength);
+    cryptoApi.getRandomValues(values);
+    return Array.from(values, (value) => String(value % 10)).join('');
+  }
+  return Array.from({ length: passwordLength }, () => String(Math.floor(Math.random() * 10))).join('');
+}
+
 function accountPreferencesStorageKey(userId: string) {
   return `cogentia:user-preferences:${userId}`;
 }
@@ -2996,7 +3007,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   const [userActionMenu, setUserActionMenu] = useState<UserActionMenuState | null>(null);
   const userActionMenuRef = useRef<HTMLDivElement | null>(null);
   const userActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const [newUserForm, setNewUserForm] = useState({ name: '新成员', loginAccount: '', initialPassword: '', role: String(roleRows[0]?.role ?? '财务') });
+  const [newUserForm, setNewUserForm] = useState({ name: '新成员', loginAccount: '', initialPassword: generateNumericInitialPassword(), role: String(roleRows[0]?.role ?? '财务') });
   const [userForm, setUserForm] = useState({ name: '', loginAccount: '', role: String(roleRows[0]?.role ?? '财务'), status: '启用' });
   const filteredUsers = sortedRows(
     usersState.filter((row) => {
@@ -3045,6 +3056,11 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   function runUserMenuAction(action: () => void | Promise<void>) {
     closeUserActionMenu();
     void action();
+  }
+
+  function openCreateUserDrawer() {
+    setNewUserForm((form) => ({ ...form, initialPassword: generateNumericInitialPassword() }));
+    setCreateUserDrawerOpen(true);
   }
 
   function handleUserActionMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
@@ -3200,7 +3216,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
     setUsersState((rows) => [nextUser, ...rows]);
     setSelectedUserId(String(nextUser.id));
     rememberInitialPassword(nextUser, initialPassword);
-    setNewUserForm((form) => ({ ...form, name: '新成员', loginAccount: '', initialPassword: '' }));
+    setNewUserForm((form) => ({ ...form, name: '新成员', loginAccount: '', initialPassword: generateNumericInitialPassword() }));
     setCreateUserDrawerOpen(false);
     setMessage(`${newUserForm.name} 已新增，并分配到 ${newUserForm.role}${initialPassword ? '，初始密码可复制' : ''}`);
   }
@@ -3250,7 +3266,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
 
   function openInitialPasswordReset(row: CoreRow) {
     setInitialPasswordTarget(row);
-    setInitialPasswordDraft('');
+    setInitialPasswordDraft(generateNumericInitialPassword());
   }
 
   function closeInitialPasswordReset() {
@@ -3373,7 +3389,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       </Section>
       <Section
         action={
-          <button className="ds-button ds-button--primary" onClick={() => setCreateUserDrawerOpen(true)} type="button">
+          <button className="ds-button ds-button--primary" onClick={openCreateUserDrawer} type="button">
             新增用户
           </button>
         }
@@ -3396,30 +3412,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
               render: initialPasswordCell,
               width: 240
             },
-            statusColumn,
-            {
-              key: 'action',
-              title: '操作',
-              width: 72,
-              render: (row) => (
-                <div className="core-page__row-actions core-page__row-actions--menu">
-                  <button
-                    aria-expanded={userActionMenu?.userId === String(row.id)}
-                    aria-haspopup="menu"
-                    aria-label={`打开 ${String(row.name)} 操作选单`}
-                    className="core-page__row-action-trigger"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      openUserActionMenu(row, event);
-                    }}
-                    title="操作"
-                    type="button"
-                  >
-                    <MoreHorizontal aria-hidden="true" size={16} />
-                  </button>
-                </div>
-              )
-            }
+            statusColumn
           ]}
           density="compact"
           emptyState={{ title: '暂无用户', description: '当前筛选条件下没有匹配的账户。' }}
@@ -3512,15 +3505,12 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
               onChange={(event) => setNewUserForm((form) => ({ ...form, loginAccount: event.target.value }))}
             />
           </label>
-          <label className="core-page__write-field">
+          <div className="core-page__write-field">
             <span>初始密码</span>
-            <input
-              className="ds-input"
-              type="password"
-              value={newUserForm.initialPassword}
-              onChange={(event) => setNewUserForm((form) => ({ ...form, initialPassword: event.target.value }))}
-            />
-          </label>
+            <div className="core-page__initial-password">
+              <code>{newUserForm.initialPassword}</code>
+            </div>
+          </div>
           <label className="core-page__write-field">
             <span>角色</span>
             <Select
@@ -3642,15 +3632,12 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         width="md"
       >
         <div className="core-page__write-grid">
-          <label className="core-page__write-field core-page__write-field--wide">
+          <div className="core-page__write-field core-page__write-field--wide">
             <span>新的初始密码</span>
-            <input
-              className="ds-input"
-              onChange={(event) => setInitialPasswordDraft(event.target.value)}
-              type="password"
-              value={initialPasswordDraft}
-            />
-          </label>
+            <div className="core-page__initial-password">
+              <code>{initialPasswordDraft}</code>
+            </div>
+          </div>
           <div className="core-page__template-card core-page__write-field--wide">
             <span className="ds-value ds-value--muted">使用规则</span>
             <strong>仅用于用户下一次登录</strong>

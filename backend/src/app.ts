@@ -1739,7 +1739,18 @@ export function createApp(options: CreateAppOptions = {}) {
         return;
       }
       try {
-        const batch = previewOutboundImport(database, { sourceFilename, rows: parsed.rows }, operatorName(response));
+        const batch = previewOutboundImport(
+          database,
+          {
+            sourceFilename,
+            templateType: parsed.templateType,
+            warehouseId: text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id')),
+            settlementMonth: text(request.query.settlementMonth ?? request.query.settlement_month ?? request.header('x-settlement-month')),
+            sourceType: text(request.query.sourceType ?? request.query.source_type ?? request.header('x-source-type')),
+            rows: parsed.rows
+          },
+          operatorName(response)
+        );
         response.status(201);
         sendData(response, batch);
       } catch (error) {

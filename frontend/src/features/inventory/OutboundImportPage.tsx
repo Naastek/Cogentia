@@ -1,6 +1,6 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, FileUp, Link2, Plus, RefreshCw, Settings2 } from 'lucide-react';
-import { AppShell, DataTable, DetailDrawer, EmptyState, KpiCard, NoPermissionState, PageHeader, Select, StatusBadge } from '@ds';
+import { AppShell, DataTable, DetailDrawer, EmptyState, KpiCard, NoPermissionState, PageHeader, Select, SegmentedControl, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
 import { getRuntimePermissions, hasAnyPermission, usePermission } from '@lib/permission';
 import { withAppBasePath } from '../../app/basePath';
@@ -11,9 +11,15 @@ import {
   type OutboundImportPreview,
   type OutboundValidationError
 } from '../../api/services/outbound';
+import { listWarehouses, type WarehouseRecord } from '../../api/services/inventory';
 import { confirmSalesUnitWarehouseCodes, previewSalesUnitWarehouseCodes } from '../../api/services/products';
 import { createPlatformShop, createPlatformShopAlias, listPlatformShops, type PlatformShopRecord } from '../../api/services/platformShops';
 import './OutboundPages.css';
+
+const sourceTypeOptions = [
+  { label: '导入手工订单', value: 'manual_order' },
+  { label: '线下店铺', value: 'offline_shop' }
+];
 
 const validationColumns: Array<Column<OutboundValidationError & { id: string }>> = [
   { key: 'rowNo', title: '行号', type: 'quantity', width: 84 },
@@ -30,6 +36,10 @@ function periodText(preview: OutboundImportPreview) {
 
 function unresolvedCount(preview: OutboundImportPreview) {
   return preview.unmatchedShops.length + preview.unmatchedSkuCodes.length + preview.validationErrors.length;
+}
+
+function sourceTypeLabel(value: string) {
+  return sourceTypeOptions.find((option) => option.value === value)?.label ?? '导入手工订单';
 }
 
 function nonEmptyText(value: string | undefined, fallback: string) {
@@ -206,6 +216,8 @@ function ImportPreviewWindow({
           </div>
 
           <div className="outbound-page__summary-strip" aria-label="出库导入预览摘要">
+            <span>导入设定：{preview.sourceLabel ?? sourceTypeLabel(String(preview.sourceType ?? 'manual_order'))}</span>
+            <span>数据月份：{preview.settlementMonth ?? '未选择'}</span>
             <span>仓库：{preview.warehouse.name}</span>
             <span>识别依据：{preview.warehouse.matchedBy}</span>
             <span>发货日期：{periodText(preview)}</span>
@@ -361,6 +373,12 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
   const canImport = usePermission('inventory.manage');
   const permissions = getRuntimePermissions();
   const inputRef = useRef<HTMLInputElement>(null);
+  const [sourceType, setSourceType] = useState('manual_order');
+  const [settlementMonth, setSettlementMonth] = useState('');
+  const [warehouseId, setWarehouseId] = useState('');
+  const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
+  const [warehouseLoading, setWarehouseLoading] = useState(false);
+  const [warehouseError, setWarehouseError] = useState<string | null>(null);
   const [sourceFilename, setSourceFilename] = useState('');
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<OutboundImportPreview | null>(null);
@@ -368,6 +386,44 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const warehouseOptions = useMemo(
+    () =>
+      warehouses
+        .filter((warehouse) => warehouse.status !== '已归档' && warehouse.status !== 'archived')
+        .map((warehouse) => ({ label: warehouse.name, value: warehouse.id })),
+    [warehouses]
+  );
+  const canGeneratePreview = Boolean(sourceFile && settlementMonth && warehouseId) && !loading;
+
+  useEffect(() => {
+    if (!canImport) {
+      return undefined;
+    }
+    let isMounted = true;
+    setWarehouseLoading(true);
+    setWarehouseError(null);
+    void listWarehouses()
+      .then((response) => {
+        if (!isMounted) {
+          return;
+        }
+        setWarehouses(response.data);
+      })
+      .catch(() => {
+        if (!isMounted) {
+          return;
+        }
+        setWarehouseError('仓库列表加载失败，请检查库存查看权限或稍后重试。');
+      })
+      .finally(() => {
+        if (isMounted) {
+          setWarehouseLoading(false);
+        }
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [canImport]);
 
   async function readWorkbook(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -384,6 +440,14 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
   }
 
   async function runPreview() {
+    if (!settlementMonth) {
+      setMessage('请先选择数据月份。');
+      return;
+    }
+    if (!warehouseId) {
+      setMessage('请先选择导入仓库。');
+      return;
+    }
     if (!sourceFilename || !sourceFile) {
       setMessage('请先选择仓库出库 xlsx 文件。');
       return;
@@ -391,7 +455,7 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
     setLoading(true);
     setMessage('正在上传并读取原档 sheet，确认前不会写入出库记录。');
     try {
-      const response = await previewOutboundImportFile({ sourceFilename, file: sourceFile });
+      const response = await previewOutboundImportFile({ sourceFilename, file: sourceFile, warehouseId, settlementMonth, sourceType });
       setPreview(response.data);
       setPreviewOpen(true);
       setMessage(response.data.confirmable ? '预览通过，可打开确认窗口确认导入。' : `预览存在未匹配，先解决 ${unresolvedCount(response.data)} 个问题。`);
@@ -423,15 +487,38 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
 
   const content = canImport ? (
     <div className="outbound-page">
-      <PageHeader description="上传仓库导出的 xlsx 原档，后端预览全部匹配后才允许确认写入。" title={route?.title ?? '仓库出库导入'} />
+      <PageHeader description="先选择导入设定、数据月份和仓库，再上传仓库导出的 xlsx 原档生成预览。" title={route?.title ?? '仓库出库导入'} />
       {message ? <span className="ds-value ds-value--muted" role="status">{message}</span> : null}
+      {warehouseError ? <span className="ds-value ds-value--danger" role="status">{warehouseError}</span> : null}
       <section className="outbound-page__panel">
         <div className="outbound-page__section-header">
           <div>
-            <h2>上传出库文件</h2>
-            <p>文件名用于识别仓库，读取 xlsx 的“原档”sheet 后提交标准行给后端预览。</p>
+            <h2>导入批次设定</h2>
+            <p>这些设定随本次文件一起进入后端预览；仓库以页面选择为准，文件模板由 xlsx 原档识别。</p>
           </div>
           <StatusBadge label="未匹配不可导入" status="locked" size="sm" />
+        </div>
+        <div className="outbound-page__batch-grid">
+          <div className="outbound-page__field">
+            <span>导入设定</span>
+            <SegmentedControl ariaLabel="导入设定" onValueChange={setSourceType} options={sourceTypeOptions} value={sourceType} />
+          </div>
+          <label className="outbound-page__field">
+            <span>数据月份</span>
+            <input aria-label="数据月份" className="ds-input" onChange={(event) => setSettlementMonth(event.target.value)} type="month" value={settlementMonth} />
+          </label>
+          <label className="outbound-page__field">
+            <span>导入仓库</span>
+            <Select
+              ariaLabel="导入仓库"
+              loading={warehouseLoading}
+              loadingLabel="加载仓库中"
+              onValueChange={setWarehouseId}
+              options={warehouseOptions}
+              placeholder={warehouseError ? '仓库加载失败' : '选择导入仓库'}
+              value={warehouseId}
+            />
+          </label>
         </div>
         <div className="outbound-page__upload-row">
           <button className="ds-button" onClick={() => inputRef.current?.click()} type="button">
@@ -446,7 +533,7 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
             ref={inputRef}
             type="file"
           />
-          <button className="ds-button ds-button--primary" disabled={loading || !sourceFile} onClick={() => void runPreview()} type="button">
+          <button className="ds-button ds-button--primary" disabled={!canGeneratePreview} onClick={() => void runPreview()} type="button">
             <FileUp aria-hidden size={16} />
             {loading ? '预览中' : '生成预览'}
           </button>
@@ -459,7 +546,7 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
           <div className="outbound-page__section-header">
             <div>
               <h2>最近预览</h2>
-              <p>{preview.warehouse.name} / {periodText(preview)} / 有效 {preview.rowCount} 行。</p>
+              <p>{preview.sourceLabel ?? sourceTypeLabel(String(preview.sourceType ?? 'manual_order'))} / {preview.settlementMonth ?? '未选择月份'} / {preview.warehouse.name} / {periodText(preview)} / 有效 {preview.rowCount} 行。</p>
             </div>
             <button className="ds-button ds-button--primary" onClick={() => setPreviewOpen(true)} type="button">
               打开确认窗口
@@ -467,7 +554,7 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
           </div>
         </section>
       ) : (
-        <EmptyState description="选择 xlsx 并生成预览后，会展示仓库、发货日期、跳过行、覆盖影响和未匹配清单。" title="等待出库预览" />
+        <EmptyState description="完成导入设定、数据月份、仓库和 xlsx 文件选择后，会展示仓库、发货日期、跳过行、覆盖影响和未匹配清单。" title="等待出库预览" />
       )}
 
       <ImportPreviewWindow

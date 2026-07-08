@@ -3,6 +3,7 @@ export type DevelopmentStage = '1.0' | 'development' | '2.0' | '3.0' | '4.0';
 export interface NavPermissionGate {
   permission?: string;
   anyPermissions?: string[];
+  allowedRoleLabels?: string[];
 }
 
 export interface NavCenter extends NavPermissionGate {
@@ -11,7 +12,6 @@ export interface NavCenter extends NavPermissionGate {
   description?: string;
   developmentStage?: DevelopmentStage;
   developmentOrder?: number;
-  allowedRoleLabels?: string[];
   alerts?: { warning?: number; danger?: number };
   pages?: Array<NavPermissionGate & { id: string; label: string; href?: string }>;
 }

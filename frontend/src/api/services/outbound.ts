@@ -47,6 +47,9 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   batchId: string;
   status: string;
   sourceFilename: string;
+  sourceType?: 'manual_order' | 'offline_shop' | string;
+  sourceLabel?: string;
+  settlementMonth?: string;
   templateType: string;
   warehouse: {
     id: string;
@@ -146,6 +149,10 @@ function queryString(filters: OutboundDashboardFilters) {
 
 export function previewOutboundImport(input: {
   sourceFilename: string;
+  sourceType?: string;
+  settlementMonth?: string;
+  warehouseId?: string;
+  templateType?: string;
   rows: StandardOutboundImportRow[];
 }): Promise<ApiResponse<OutboundImportPreview>> {
   return apiPost('/outbound-import/preview', input);
@@ -171,11 +178,24 @@ function fileArrayBuffer(file: File): Promise<ArrayBuffer> {
 
 export async function previewOutboundImportFile(input: {
   sourceFilename: string;
+  sourceType?: string;
+  settlementMonth?: string;
+  warehouseId?: string;
   file: File;
 }): Promise<ApiResponse<OutboundImportPreview>> {
   const body = await fileArrayBuffer(input.file);
+  const params = new URLSearchParams({ sourceFilename: input.sourceFilename });
+  if (input.warehouseId) {
+    params.set('warehouseId', input.warehouseId);
+  }
+  if (input.settlementMonth) {
+    params.set('settlementMonth', input.settlementMonth);
+  }
+  if (input.sourceType) {
+    params.set('sourceType', input.sourceType);
+  }
   return apiPostBinary(
-    `/outbound-import/preview-file?sourceFilename=${encodeURIComponent(input.sourceFilename)}`,
+    `/outbound-import/preview-file?${params.toString()}`,
     body,
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   );

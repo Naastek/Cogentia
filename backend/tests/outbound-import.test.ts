@@ -476,6 +476,63 @@ describe('warehouse outbound import stage 1 backend', () => {
       });
   });
 
+  it('uses explicit import context for source type, month, and warehouse selection', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        source_filename: 'manual-upload.xlsx',
+        warehouseId: 'WH-RUNJIA',
+        templateType: 'runjia_chuzhou',
+        settlementMonth: '2026-06',
+        sourceType: 'offline_shop',
+        rows: matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)
+      })
+      .expect(201);
+
+    expect(preview.body.data).toMatchObject({
+      sourceFilename: 'manual-upload.xlsx',
+      sourceType: 'offline_shop',
+      sourceLabel: '线下店铺',
+      settlementMonth: '2026-06',
+      templateType: 'runjia_chuzhou',
+      warehouse: { id: 'WH-RUNJIA', name: '安徽滁州润佳仓', matchedBy: '页面选择' }
+    });
+  });
+
+  it('keeps a selected month mismatch in preview instead of confirming the batch', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({ ...row, shippedAt: '2026-07-01' }));
+
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        source_filename: 'manual-upload.xlsx',
+        warehouseId: 'WH-RUNJIA',
+        templateType: 'runjia_chuzhou',
+        settlementMonth: '2026-06',
+        sourceType: 'manual_order',
+        rows
+      })
+      .expect(201);
+
+    expect(preview.body.data.confirmable).toBe(false);
+    expect(preview.body.data.validationErrors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: 'OUTBOUND_MONTH_MISMATCH',
+          field: 'settlementMonth',
+          message: '发货日期不属于所选数据月份 2026-06。'
+        })
+      ])
+    );
+  });
+
   it('previews uploaded xlsx workbooks without requiring frontend sheet parsing', async () => {
     const app = appForTest();
     const token = await adminToken(app);
@@ -494,6 +551,28 @@ describe('warehouse outbound import stage 1 backend', () => {
       rowCount: 3
     });
     expect(preview.body.data.rows).toBeUndefined();
+    expectNoSensitiveOutboundData(preview.body);
+  });
+
+  it('previews uploaded xlsx workbooks with explicit page-selected import context', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+
+    const preview = await request(app)
+      .post('/api/outbound-import/preview-file?sourceFilename=manual-upload.xlsx&warehouseId=WH-JINGFA&settlementMonth=2026-06&sourceType=offline_shop')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .send(readFileSync(jingfaFixture))
+      .expect(201);
+
+    expect(preview.body.data).toMatchObject({
+      sourceFilename: 'manual-upload.xlsx',
+      sourceType: 'offline_shop',
+      sourceLabel: '线下店铺',
+      settlementMonth: '2026-06',
+      templateType: 'jingfa_chenzhou',
+      warehouse: { id: 'WH-JINGFA', name: '湖南郴州景发仓', matchedBy: '页面选择' }
+    });
     expectNoSensitiveOutboundData(preview.body);
   });
 

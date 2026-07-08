@@ -10,6 +10,8 @@ type WarehouseResolution = {
   matchedBy: string;
 };
 
+type OutboundSourceType = 'manual_order' | 'offline_shop';
+
 type MatchedOutboundRow = {
   rowNo: number;
   shopName: string;
@@ -85,6 +87,13 @@ type SqlFilter = {
 type JsonRow = { data_json: string };
 type NamedOption = { id: string; name: string };
 
+const sourceTypeLabels: Record<OutboundSourceType, string> = {
+  manual_order: '导入手工订单',
+  offline_shop: '线下店铺'
+};
+
+const templateTypes: OutboundTemplateType[] = ['runjia_chuzhou', 'jingfa_chenzhou'];
+
 function json(value: unknown) {
   return JSON.stringify(value);
 }
@@ -130,6 +139,34 @@ function normalizeLookupValue(value: unknown) {
     .normalize('NFKC')
     .replace(/\s+/g, '')
     .toLocaleLowerCase();
+}
+
+function isOutboundSourceType(value: string): value is OutboundSourceType {
+  return value === 'manual_order' || value === 'offline_shop';
+}
+
+function sourceTypeFromInput(input: Record<string, unknown>) {
+  const value = text(input.sourceType ?? input.source_type, 'manual_order');
+  if (isOutboundSourceType(value)) {
+    return value;
+  }
+  fail(400, 'OUTBOUND_IMPORT_SOURCE_TYPE_INVALID', '导入设定只能是导入手工订单或线下店铺。');
+}
+
+function templateTypeFromInput(input: Record<string, unknown>) {
+  const value = text(input.templateType ?? input.template_type);
+  return templateTypes.includes(value as OutboundTemplateType) ? (value as OutboundTemplateType) : undefined;
+}
+
+function settlementMonthFromInput(input: Record<string, unknown>) {
+  const value = text(input.settlementMonth ?? input.settlement_month);
+  if (!value) {
+    return '';
+  }
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) {
+    return value;
+  }
+  fail(400, 'OUTBOUND_IMPORT_SETTLEMENT_MONTH_INVALID', '数据月份格式必须是 YYYY-MM。');
 }
 
 function uniqueSorted(values: string[]) {
@@ -215,6 +252,13 @@ function findWarehouseByImportName(db: StagingDatabase, importName: string) {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+function findWarehouseById(db: StagingDatabase, warehouseId: string) {
+  if (!warehouseId) {
+    return undefined;
+  }
+  return allWarehouses(db).find((warehouse) => warehouse.id === warehouseId);
+}
+
 function identifyWarehouseFromFilename(db: StagingDatabase, sourceFilename: string): WarehouseResolution {
   const filename = text(sourceFilename);
   const normalized = normalizeLookupValue(filename);
@@ -245,6 +289,24 @@ function identifyWarehouseFromFilename(db: StagingDatabase, sourceFilename: stri
     warehouseName: warehouse.name,
     templateType: candidate.templateType,
     matchedBy: candidate.matchedBy
+  };
+}
+
+function resolveWarehouse(db: StagingDatabase, input: Record<string, unknown>, sourceFilename: string): WarehouseResolution {
+  const explicitWarehouseId = text(input.warehouseId ?? input.warehouse_id);
+  if (!explicitWarehouseId) {
+    return identifyWarehouseFromFilename(db, sourceFilename);
+  }
+  const warehouse = findWarehouseById(db, explicitWarehouseId);
+  if (!warehouse) {
+    fail(422, 'OUTBOUND_IMPORT_WAREHOUSE_NOT_FOUND', '所选导入仓库不存在或已归档。');
+  }
+  const templateType = templateTypeFromInput(input) ?? identifyWarehouseFromFilename(db, sourceFilename).templateType;
+  return {
+    warehouseId: warehouse.id,
+    warehouseName: warehouse.name,
+    templateType,
+    matchedBy: '页面选择'
   };
 }
 
@@ -378,7 +440,7 @@ function dataRowsFromSourceRows(sourceRows: StandardOutboundImportRow[]) {
   return { rows, skipped };
 }
 
-function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundImportRow[], warehouseId: string) {
+function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundImportRow[], warehouseId: string, settlementMonth = '') {
   const validationErrors: ValidationError[] = [];
   const matchedRows: MatchedOutboundRow[] = [];
   const unmatchedSkuCodes: string[] = [];
@@ -424,6 +486,14 @@ function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundI
 
     if (!outboundDate) {
       validationErrors.push({ rowNo, field: 'shippedAt', code: 'SHIPPED_AT_INVALID', message: '发货时间必须是可解析日期。', value: row.shippedAt });
+    } else if (settlementMonth && !outboundDate.startsWith(`${settlementMonth}-`)) {
+      validationErrors.push({
+        rowNo,
+        field: 'settlementMonth',
+        code: 'OUTBOUND_MONTH_MISMATCH',
+        message: `发货日期不属于所选数据月份 ${settlementMonth}。`,
+        value: outboundDate
+      });
     }
 
     if (row.paidAt !== undefined && text(row.paidAt) && !paidDate) {
@@ -628,13 +698,15 @@ export function previewOutboundImport(db: StagingDatabase, input: Record<string,
   if (!sourceFilename) {
     fail(400, 'OUTBOUND_IMPORT_FILENAME_REQUIRED', 'source_filename 不能为空。');
   }
-  const warehouse = identifyWarehouseFromFilename(db, sourceFilename);
+  const sourceType = sourceTypeFromInput(input);
+  const settlementMonth = settlementMonthFromInput(input);
+  const warehouse = resolveWarehouse(db, input, sourceFilename);
   const sourceRows = sourceRowsFromInput(input);
   if (sourceRows.length === 0) {
     fail(400, 'OUTBOUND_IMPORT_ROWS_REQUIRED', '导入行不能为空。');
   }
   const { rows, skipped } = dataRowsFromSourceRows(sourceRows);
-  const { matchedRows, validation } = validateAndMatchRows(db, rows, warehouse.warehouseId);
+  const { matchedRows, validation } = validateAndMatchRows(db, rows, warehouse.warehouseId, settlementMonth);
   const { periodStart, periodEnd } = periodFromRows(matchedRows);
   const overwriteImpact = overwriteImpactForRows(db, warehouse.warehouseId, matchedRows);
   const id = batchId();
@@ -642,6 +714,9 @@ export function previewOutboundImport(db: StagingDatabase, input: Record<string,
     batchId: id,
     status: 'previewed',
     sourceFilename,
+    sourceType,
+    sourceLabel: sourceTypeLabels[sourceType],
+    settlementMonth: settlementMonth || undefined,
     templateType: warehouse.templateType,
     warehouse: {
       id: warehouse.warehouseId,
@@ -693,7 +768,9 @@ export function previewOutboundImport(db: StagingDatabase, input: Record<string,
       unmatchedShops: validation.unmatchedShops.length,
       validationErrors: validation.validationErrors.length,
       overwriteRows: overwriteImpact.totalRows,
-      overwriteQuantity: overwriteImpact.totalQuantity
+      overwriteQuantity: overwriteImpact.totalQuantity,
+      sourceType,
+      settlementMonth: settlementMonth || undefined
     });
   });
 
@@ -745,7 +822,7 @@ export function confirmOutboundImport(db: StagingDatabase, input: Record<string,
   let overwriteImpact: OverwriteImpact = { totalRows: 0, totalQuantity: 0, scopes: [] };
   const previewSummary = publicBatchSummary(storedData);
   withTransaction(db, () => {
-    const current = validateAndMatchRows(db, sourceRowsFromMatchedRows(storedRows), stored.warehouse_id);
+    const current = validateAndMatchRows(db, sourceRowsFromMatchedRows(storedRows), stored.warehouse_id, text(previewSummary.settlementMonth));
     if (!confirmable(current.validation)) {
       fail(422, 'OUTBOUND_IMPORT_STALE', staleImportMessage(current.validation));
     }

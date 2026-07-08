@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
@@ -98,6 +99,15 @@ function installOutboundImportFetch(
           : undefined;
     calls.push({ method, url, contentType, body });
 
+    if (url.endsWith('/inventory/warehouses') && method === 'GET') {
+      return jsonResponse({
+        data: [
+          { id: 'WH-RJ', name: '安徽滁州润佳仓', status: '启用' },
+          { id: 'WH-JF', name: '湖南郴州景发仓', status: '启用' }
+        ]
+      });
+    }
+
     if (url.endsWith('/outbound-import/preview')) {
       return jsonResponse({ data: previews.shift() ?? previewPayload() }, 201);
     }
@@ -170,6 +180,16 @@ function installOutboundImportFetch(
   return calls;
 }
 
+async function fillBatchContext(input: { month?: string; warehouseName?: string } = {}) {
+  fireEvent.change(screen.getByLabelText('数据月份'), { target: { value: input.month ?? '2026-06' } });
+  fireEvent.click(await screen.findByRole('combobox', { name: '导入仓库' }));
+  fireEvent.click(await screen.findByRole('option', { name: input.warehouseName ?? '安徽滁州润佳仓' }));
+}
+
+function outboundPreviewFileCall(calls: FetchCall[]) {
+  return calls.find((call) => call.url.includes('/outbound-import/preview-file'));
+}
+
 function outboundSheetRows() {
   return [
     ['原始单号', '仓库', '店铺', '货品编号', '货品名称', '货品数量', '物流单号', '付款时间', '发货时间'],
@@ -199,10 +219,37 @@ describe('OutboundImportPage', () => {
     expect(screen.queryByRole('button', { name: '生成预览' })).not.toBeInTheDocument();
   });
 
+  it('shows source, data month, and warehouse settings before file selection and sends them to preview', async () => {
+    const calls = installOutboundImportFetch([previewPayload()]);
+
+    render(<OutboundImportPage />);
+
+    expect(screen.getByRole('button', { name: '导入手工订单' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '线下店铺' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByLabelText('数据月份')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '导入仓库' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '生成预览' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: '线下店铺' }));
+    await fillBatchContext({ warehouseName: '湖南郴州景发仓' });
+
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '郴州豆奶.xlsx', { type: 'application/zip' })] }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+
+    await screen.findByRole('dialog', { name: '出库导入确认' });
+    const previewCall = outboundPreviewFileCall(calls);
+    expect(previewCall?.url).toBe(
+      'http://127.0.0.1:8787/api/outbound-import/preview-file?sourceFilename=%E9%83%B4%E5%B7%9E%E8%B1%86%E5%A5%B6.xlsx&warehouseId=WH-JF&settlementMonth=2026-06&sourceType=offline_shop'
+    );
+  });
+
   it('renders preview details and blocks confirm when shops or SKU codes are unmatched', async () => {
     const calls = installOutboundImportFetch([previewPayload()]);
 
     render(<OutboundImportPage />);
+    await fillBatchContext();
 
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/zip' })] }
@@ -220,11 +267,20 @@ describe('OutboundImportPage', () => {
     expect(screen.getByText('SKU-UNKNOWN')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
     expect(screen.getByText(/未匹配或校验异常未解决前不可导入/)).toBeInTheDocument();
-    expect(calls[0]?.body).toEqual({
+    const previewCall = outboundPreviewFileCall(calls);
+    expect(previewCall?.body).toEqual({
       byteLength: 4
     });
-    expect(calls[0]?.contentType).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    expect(calls[0]?.url).toBe('http://127.0.0.1:8787/api/outbound-import/preview-file?sourceFilename=%E6%B6%A6%E4%BD%B3%E4%BB%93%E5%87%BA%E5%BA%93.xlsx');
+    expect(previewCall?.contentType).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    expect(previewCall?.url).toBe('http://127.0.0.1:8787/api/outbound-import/preview-file?sourceFilename=%E6%B6%A6%E4%BD%B3%E4%BB%93%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ&settlementMonth=2026-06&sourceType=manual_order');
+  });
+
+  it('stacks shop and SKU matching panels in the confirmation drawer', () => {
+    const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
+    const matchGridRule = css.match(/\.outbound-page__match-grid\s*{[^}]+}/)?.[0] ?? '';
+
+    expect(matchGridRule).toContain('grid-template-columns: minmax(0, 1fr);');
+    expect(matchGridRule).not.toContain('repeat(2');
   });
 
   it('allows confirm after master data is resolved and preview is refreshed', async () => {
@@ -239,6 +295,7 @@ describe('OutboundImportPage', () => {
     ]);
 
     render(<OutboundImportPage />);
+    await fillBatchContext();
 
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
@@ -278,6 +335,7 @@ describe('OutboundImportPage', () => {
     ]);
 
     render(<OutboundImportPage />);
+    await fillBatchContext();
 
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
@@ -320,6 +378,7 @@ describe('OutboundImportPage', () => {
     ]);
 
     render(<OutboundImportPage />);
+    await fillBatchContext();
 
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
@@ -357,6 +416,7 @@ describe('OutboundImportPage', () => {
     ]);
 
     render(<OutboundImportPage />);
+    await fillBatchContext();
 
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
@@ -410,6 +470,7 @@ describe('OutboundImportPage', () => {
     );
 
     render(<OutboundImportPage />);
+    await fillBatchContext();
 
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
@@ -454,6 +515,7 @@ describe('OutboundImportPage', () => {
     );
 
     render(<OutboundImportPage />);
+    await fillBatchContext();
 
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }

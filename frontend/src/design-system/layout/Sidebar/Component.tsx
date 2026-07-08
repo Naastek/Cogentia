@@ -45,8 +45,8 @@ function canSee(item: NavPermissionGate, explicitPermissions?: string[]) {
   return acceptedPermissions.some((permission) => hasPermission(permission));
 }
 
-function canSeeCenterForRole(center: NavCenter, user?: { role: string }) {
-  return !center.allowedRoleLabels || center.allowedRoleLabels.includes(user?.role ?? '');
+function canSeeForRole(item: NavPermissionGate, user?: { role: string }) {
+  return !item.allowedRoleLabels || item.allowedRoleLabels.includes(user?.role ?? '');
 }
 
 const centerIcons = {
@@ -103,13 +103,13 @@ export function Sidebar({
   onSwitchAccount
 }: SidebarProps) {
   const visible = centers.filter((center) => {
-    if (!canSeeCenterForRole(center, user)) {
+    if (!canSeeForRole(center, user)) {
       return false;
     }
     if (!canSee(center, permissions)) {
       return false;
     }
-    const pages = center.pages?.filter((page) => canSee(page, permissions)) ?? [];
+    const pages = center.pages?.filter((page) => canSeeForRole(page, user) && canSee(page, permissions)) ?? [];
     return pages.length > 0 || !center.pages || center.pages.length === 0;
   });
   const usesDevelopmentStages = isSystemAdminRole(user);
@@ -123,10 +123,10 @@ export function Sidebar({
   const [activeTooltip, setActiveTooltip] = useState<{ id: string; style: CSSProperties; text: string } | null>(null);
   const shouldExpandForActivePage = useCallback(
     (center: NavCenter) => {
-      const pages = center.pages?.filter((page) => canSee(page, permissions)) ?? [];
+      const pages = center.pages?.filter((page) => canSeeForRole(page, user) && canSee(page, permissions)) ?? [];
       return center.id === activeCenter && Boolean(activePage) && pages.length > 1 && pages.some((page) => page.id === activePage);
     },
-    [activeCenter, activePage, permissions]
+    [activeCenter, activePage, permissions, user]
   );
   const [expandedCenterIds, setExpandedCenterIds] = useState<Set<string>>(
     () => new Set(orderedVisible.filter(shouldExpandForActivePage).map((center) => center.id))
@@ -302,7 +302,7 @@ export function Sidebar({
   }
 
   function renderCenter(center: NavCenter) {
-    const pages = center.pages?.filter((page) => canSee(page, permissions)) ?? [];
+    const pages = center.pages?.filter((page) => canSeeForRole(page, user) && canSee(page, permissions)) ?? [];
     const firstHref = pages[0]?.href;
     const canTogglePages = !collapsed && pages.length > 1;
     const pagesExpanded = canTogglePages && expandedCenterIds.has(center.id);

@@ -185,7 +185,7 @@ describe('admin interaction shell', () => {
     expect(screen.queryByText('SHOP-NEW-REAL')).not.toBeInTheDocument();
   });
 
-  it('keeps a newly set initial password in memory so the admin can copy it', async () => {
+  it('keeps a generated numeric initial password in memory so the admin can copy it', async () => {
     const route = routeDefinitions.find((item) => item.id === 'system-users');
     if (!route) {
       throw new Error('system-users route is missing');
@@ -227,15 +227,16 @@ describe('admin interaction shell', () => {
     fireEvent.click(await screen.findByRole('button', { name: '新增用户' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('登录账号'), { target: { value: 'copy-user' } });
-    fireEvent.change(within(dialog).getByLabelText('初始密码'), { target: { value: 'InitialCopy123!' } });
+    expect(within(dialog).queryByLabelText('初始密码')).not.toBeInTheDocument();
+    const generatedPassword = within(dialog).getByText(/^\d{8}$/).textContent ?? '';
     fireEvent.click(within(dialog).getByRole('button', { name: '新增用户' }));
 
-    expect(await screen.findByText('InitialCopy123!')).toBeInTheDocument();
+    expect(await screen.findByText(generatedPassword)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '复制 新成员 初始密码' }));
 
-    await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith('登录账号: copy-user\n初始密码: InitialCopy123!'));
+    await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith(`登录账号: copy-user\n初始密码: ${generatedPassword}`));
     const createRequest = requests.find((request) => request.method === 'POST' && request.url.endsWith('/users'));
-    expect(createRequest?.body).toEqual(expect.objectContaining({ initialPassword: 'InitialCopy123!' }));
+    expect(createRequest?.body).toEqual(expect.objectContaining({ initialPassword: generatedPassword }));
   });
 
   it('does not send read-only password status fields when toggling a user status', async () => {
@@ -290,7 +291,18 @@ describe('admin interaction shell', () => {
     render(<UserListPage route={route} />);
 
     const tinaRow = await screen.findByRole('row', { name: /田娜.*tina.*财务/ });
-    expect(within(tinaRow).getByRole('button', { name: '打开 田娜 操作选单' })).toBeInTheDocument();
+    const userListSection = screen
+      .getAllByRole('heading', { name: '用户列表' })
+      .find((heading) => heading.tagName === 'H2')
+      ?.closest('section');
+    if (!userListSection) {
+      throw new Error('user list section is missing');
+    }
+    const userHeaders = within(userListSection)
+      .getAllByRole('columnheader')
+      .map((header) => (header.textContent?.replace(/\s+/g, '') ?? '').replace(/[↑↓]\d*$/, ''));
+    expect(userHeaders).not.toContain('操作');
+    expect(within(tinaRow).queryByRole('button', { name: '打开 田娜 操作选单' })).not.toBeInTheDocument();
     expect(within(tinaRow).queryByLabelText('编辑用户')).not.toBeInTheDocument();
     expect(within(tinaRow).queryByRole('button', { name: '停用' })).not.toBeInTheDocument();
     fireEvent.click(tinaRow);
@@ -374,11 +386,12 @@ describe('admin interaction shell', () => {
     fireEvent.click(tinaRow);
     fireEvent.click(screen.getByRole('menuitem', { name: '设置初始密码' }));
     const passwordDialog = screen.getByRole('dialog', { name: '设置初始密码' });
-    fireEvent.change(within(passwordDialog).getByLabelText('新的初始密码'), { target: { value: 'SeparateInitial123!' } });
+    expect(within(passwordDialog).queryByLabelText('新的初始密码')).not.toBeInTheDocument();
+    const generatedPassword = within(passwordDialog).getByText(/^\d{8}$/).textContent ?? '';
     fireEvent.click(within(passwordDialog).getByRole('button', { name: '保存初始密码' }));
 
-    await waitFor(() => expect(requests.some((request) => request.body?.initialPassword === 'SeparateInitial123!')).toBe(true));
-    expect(await screen.findByText('SeparateInitial123!')).toBeInTheDocument();
+    await waitFor(() => expect(requests.some((request) => request.body?.initialPassword === generatedPassword)).toBe(true));
+    expect(await screen.findByText(generatedPassword)).toBeInTheDocument();
   });
 
   it('keeps role tables on the role management page instead of the user list', async () => {
