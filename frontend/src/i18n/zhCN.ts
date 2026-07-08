@@ -32,7 +32,6 @@ export const zhCN = {
     outboundShopSkuDashboard: '店铺 x SKU 销量',
     outboundSkuDashboard: 'SKU 销量',
     outboundProductDashboard: '产品出库数量',
-    productionBatches: '生产批次实际成本',
     profit: '成本与利润',
     profitDashboard: '利润与费用看板',
     expenses: '费用账本',

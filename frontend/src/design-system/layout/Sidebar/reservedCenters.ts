@@ -64,15 +64,14 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'inventory',
     label: zhCN.nav.inventory,
-    description: '管理出库导入、出库销量、店铺别名、履约库存和生产批次实际成本',
+    description: '管理出库导入、出库销量、店铺别名和履约库存',
     developmentStage: '1.0',
     developmentOrder: 5,
     pages: [
       { id: 'inventory', label: zhCN.nav.inventory, href: '/inventory', permission: 'inventory.view' },
       { id: 'outbound-import', label: zhCN.nav.outboundImport, href: '/inventory/outbound/import', permission: 'inventory.manage' },
       { id: 'outbound-dashboard', label: zhCN.nav.outboundDashboard, href: '/inventory/outbound/dashboard', permission: 'inventory.view' },
-      { id: 'sales-shops', label: zhCN.nav.storeManagement, href: '/sales/shops', permission: 'sales.view', anyPermissions: ['inventory.view'] },
-      { id: 'inventory-production-batches', label: zhCN.nav.productionBatches, href: '/inventory/production-batches', permission: 'inventory.view' }
+      { id: 'sales-shops', label: zhCN.nav.storeManagement, href: '/sales/shops', permission: 'sales.view', anyPermissions: ['inventory.view'] }
     ]
   },
   {

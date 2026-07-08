@@ -1,5 +1,5 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, FileUp, Link2, Plus, RefreshCw, Settings2 } from 'lucide-react';
+import { CheckCircle2, Eye, FileUp, Link2, Plus, RefreshCw, Settings2 } from 'lucide-react';
 import { AppShell, DataTable, DetailDrawer, EmptyState, KpiCard, NoPermissionState, PageHeader, Select, SegmentedControl, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
 import { getRuntimePermissions, hasAnyPermission, usePermission } from '@lib/permission';
@@ -12,21 +12,70 @@ import {
   type OutboundValidationError
 } from '../../api/services/outbound';
 import { listWarehouses, type WarehouseRecord } from '../../api/services/inventory';
-import { confirmSalesUnitWarehouseCodes, previewSalesUnitWarehouseCodes } from '../../api/services/products';
-import { createPlatformShop, createPlatformShopAlias, listPlatformShops, type PlatformShopRecord } from '../../api/services/platformShops';
+import {
+  confirmSalesUnitWarehouseCodes,
+  listSalesUnitWarehouseCodeMappings,
+  previewSalesUnitWarehouseCodes,
+  type SalesUnitWarehouseCodeMappingRecord
+} from '../../api/services/products';
+import {
+  createPlatformShop,
+  createPlatformShopAlias,
+  listPlatformShopAliases,
+  listPlatformShops,
+  type PlatformShopAliasRecord,
+  type PlatformShopRecord
+} from '../../api/services/platformShops';
 import './OutboundPages.css';
 
 type OutboundSourceType = 'manual_order' | 'offline_shop';
+type MappingTabKey = 'sku' | 'shop' | 'warehouse';
+
+interface ShopMappingRow extends Record<string, unknown> {
+  id: string;
+  rawShopName: string;
+  platformShop: string;
+  platform: string;
+  matchBasis: string;
+  status: string;
+}
 
 const sourceTypeOptions = [
   { label: '导入手工订单', value: 'manual_order' },
   { label: '线下店铺', value: 'offline_shop' }
 ];
 
+const mappingTabOptions = [
+  { label: '货品编号匹配', value: 'sku' },
+  { label: '店铺匹配', value: 'shop' },
+  { label: '仓库匹配', value: 'warehouse' }
+];
+
 const validationColumns: Array<Column<OutboundValidationError & { id: string }>> = [
   { key: 'rowNo', title: '行号', type: 'quantity', width: 84 },
   { key: 'field', title: '字段', width: 132 },
   { key: 'message', title: '异常' }
+];
+
+const skuMappingColumns: Array<Column<SalesUnitWarehouseCodeMappingRecord>> = [
+  { key: 'shippingCode', title: '发货编码', width: 180 },
+  { key: 'warehouseName', title: '所属仓库', width: 180 },
+  { key: 'salesUnitName', title: '匹配到的销售单元/产品名' }
+];
+
+const shopMappingColumns: Array<Column<ShopMappingRow>> = [
+  { key: 'rawShopName', title: '原始店铺名/依据', width: 220 },
+  { key: 'platformShop', title: '匹配到的规范店铺', width: 220 },
+  { key: 'platform', title: '平台', width: 140 },
+  { key: 'matchBasis', title: '匹配依据', width: 140 }
+];
+
+const warehouseMappingColumns: Array<Column<WarehouseRecord>> = [
+  { key: 'name', title: '仓库名称', width: 220 },
+  { key: 'code', title: '仓库编码', width: 160 },
+  { key: 'region', title: '区域', width: 140 },
+  { key: 'type', title: '仓库类型', width: 140 },
+  { key: 'status', title: '状态', width: 100 }
 ];
 
 function periodText(preview: OutboundImportPreview) {
@@ -58,6 +107,14 @@ function monthRangeText(month: string) {
 function nonEmptyText(value: string | undefined, fallback: string) {
   const next = (value ?? '').trim();
   return next || fallback;
+}
+
+function keywordIncludes(values: unknown[], keyword: string) {
+  const normalized = keyword.trim().toLowerCase();
+  if (!normalized) {
+    return true;
+  }
+  return values.some((value) => String(value ?? '').toLowerCase().includes(normalized));
 }
 
 function ImportPreviewWindow({
@@ -403,6 +460,144 @@ function ImportPreviewWindow({
   );
 }
 
+function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [activeTab, setActiveTab] = useState<MappingTabKey>('sku');
+  const [keyword, setKeyword] = useState('');
+  const [skuMappings, setSkuMappings] = useState<SalesUnitWarehouseCodeMappingRecord[]>([]);
+  const [shopAliases, setShopAliases] = useState<PlatformShopAliasRecord[]>([]);
+  const [shops, setShops] = useState<PlatformShopRecord[]>([]);
+  const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    let isMounted = true;
+    setLoading(true);
+    setError(null);
+    void Promise.all([listSalesUnitWarehouseCodeMappings(), listPlatformShopAliases(), listPlatformShops(), listWarehouses({ includeArchived: true })])
+      .then(([mappingResponse, aliasResponse, shopResponse, warehouseResponse]) => {
+        if (!isMounted) {
+          return;
+        }
+        setSkuMappings(mappingResponse.data);
+        setShopAliases(aliasResponse.data);
+        setShops(shopResponse.data);
+        setWarehouses(warehouseResponse.data);
+      })
+      .catch((loadError) => {
+        if (!isMounted) {
+          return;
+        }
+        setError(loadError instanceof Error ? loadError.message : '已匹配映射加载失败，请检查权限或稍后重试。');
+      })
+      .finally(() => {
+        if (isMounted) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [open]);
+
+  const shopRows = useMemo<ShopMappingRow[]>(() => {
+    const aliasRows = shopAliases.map((alias) => ({
+      id: `alias:${alias.id}`,
+      rawShopName: alias.rawShopName,
+      platformShop: alias.shop,
+      platform: alias.platform,
+      matchBasis: '别名匹配',
+      status: alias.status
+    }));
+    const directRows = shops.map((shop) => ({
+      id: `shop:${shop.id}`,
+      rawShopName: shop.shop,
+      platformShop: shop.shop,
+      platform: shop.platform,
+      matchBasis: '规范店铺名',
+      status: shop.status
+    }));
+    return [...aliasRows, ...directRows];
+  }, [shopAliases, shops]);
+
+  const filteredSkuMappings = useMemo(
+    () => skuMappings.filter((row) => keywordIncludes([row.shippingCode, row.warehouseName, row.salesUnitName, row.salesUnitId], keyword)),
+    [keyword, skuMappings]
+  );
+  const filteredShopRows = useMemo(
+    () => shopRows.filter((row) => keywordIncludes([row.rawShopName, row.platformShop, row.platform, row.matchBasis, row.status], keyword)),
+    [keyword, shopRows]
+  );
+  const filteredWarehouses = useMemo(
+    () => warehouses.filter((row) => keywordIncludes([row.name, row.code, row.region, row.type, row.status], keyword)),
+    [keyword, warehouses]
+  );
+
+  return (
+    <DetailDrawer
+      error={error ? { message: error } : undefined}
+      loading={loading}
+      onClose={onClose}
+      open={open}
+      subtitle="出库导入识别依据"
+      title="已匹配映射"
+      width="xl"
+    >
+      <div className="outbound-page__mapping-drawer">
+        <div className="outbound-page__mapping-toolbar">
+          <SegmentedControl ariaLabel="映射分区" onValueChange={(value) => setActiveTab(value as MappingTabKey)} options={mappingTabOptions} value={activeTab} />
+          <label className="outbound-page__mapping-search">
+            <span>关键字过滤</span>
+            <input aria-label="关键字过滤" className="ds-input" onChange={(event) => setKeyword(event.target.value)} placeholder="输入编码、店铺、仓库或平台" value={keyword} />
+          </label>
+        </div>
+
+        {activeTab === 'sku' ? (
+          <section className="outbound-page__mapping-section" aria-label="货品编号匹配">
+            <DataTable
+              columns={skuMappingColumns}
+              density="compact"
+              emptyState={{ title: '暂无货品编号映射', description: keyword ? '没有符合当前关键字的映射。' : '系统还没有已确认的发货编码映射。' }}
+              rowKey="shippingCode"
+              rows={filteredSkuMappings}
+            />
+          </section>
+        ) : null}
+
+        {activeTab === 'shop' ? (
+          <section className="outbound-page__mapping-section" aria-label="店铺匹配">
+            <DataTable
+              columns={shopMappingColumns}
+              density="compact"
+              emptyState={{ title: '暂无店铺匹配', description: keyword ? '没有符合当前关键字的店铺匹配。' : '系统还没有店铺别名或规范店铺。' }}
+              rowKey="id"
+              rows={filteredShopRows}
+            />
+          </section>
+        ) : null}
+
+        {activeTab === 'warehouse' ? (
+          <section className="outbound-page__mapping-section" aria-label="仓库匹配">
+            <div className="outbound-page__mapping-note">
+              导入时以页面选择的仓库优先；未选择仓库时，后端会按文件名识别模板和仓库。当前文件名识别关键字包括“润佳/山药米饮”和“郴州/豆奶/景发”，仓库主数据用于确认最终仓库名称。
+            </div>
+            <DataTable
+              columns={warehouseMappingColumns}
+              density="compact"
+              emptyState={{ title: '暂无仓库字典', description: keyword ? '没有符合当前关键字的仓库。' : '系统还没有可用于识别的仓库主数据。' }}
+              rowKey="id"
+              rows={filteredWarehouses}
+            />
+          </section>
+        ) : null}
+      </div>
+    </DetailDrawer>
+  );
+}
+
 export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
   const canImport = usePermission('inventory.manage');
   const permissions = getRuntimePermissions();
@@ -417,6 +612,7 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<OutboundImportPreview | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [mappingDrawerOpen, setMappingDrawerOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -562,6 +758,10 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
           </label>
         </div>
         <div className="outbound-page__upload-row">
+          <button className="ds-button" onClick={() => setMappingDrawerOpen(true)} type="button">
+            <Eye aria-hidden size={16} />
+            查看已匹配映射
+          </button>
           <button className="ds-button" onClick={() => inputRef.current?.click()} type="button">
             <FileUp aria-hidden size={16} />
             选择 xlsx 文件
@@ -608,6 +808,7 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
         preview={preview}
         sourceType={sourceType}
       />
+      <MatchedMappingsDrawer onClose={() => setMappingDrawerOpen(false)} open={mappingDrawerOpen} />
     </div>
   ) : (
     <div className="outbound-page">

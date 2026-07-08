@@ -571,6 +571,17 @@ function permissionRowsForRole(row?: CoreRow, availablePermissions: string[] = [
   }));
 }
 
+function revokedPermissionsForVisiblePages(permissions: string[], selectedPageKeys: string[], permissionPageMap: Record<string, string[]>) {
+  const selectedPages = new Set(selectedPageKeys);
+  return permissions.filter((permission) => {
+    if (permission === 'role.manage') {
+      return false;
+    }
+    const mappedPages = permissionPageMap[permission] ?? [];
+    return mappedPages.length > 0 && !mappedPages.some((pageKey) => selectedPages.has(pageKey));
+  });
+}
+
 function RolePermissionMatrixTable({
   availablePermissions,
   roleName,
@@ -3742,6 +3753,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   const [usersState, setUsersState] = useState<CoreRow[]>([]);
   const [rolesState, setRolesState] = useState<CoreRow[]>([]);
   const [availablePermissions, setAvailablePermissions] = useState<string[]>([]);
+  const [permissionPageMap, setPermissionPageMap] = useState<Record<string, string[]>>({});
   const [selectedRoleId, setSelectedRoleId] = useState(String(roleRows[0]?.id ?? ''));
   const [createRoleDrawerOpen, setCreateRoleDrawerOpen] = useState(false);
   const [roleDrawerMode, setRoleDrawerMode] = useState<'view' | 'edit' | 'permissions' | null>(null);
@@ -3758,6 +3770,11 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   const selectedRoleName = String(selectedRole?.role ?? '');
   const selectedRoleUsers = usersState.filter((row) => row.role === selectedRoleName && row.status === '启用');
   const selectedRolePermissions = permissionsForRole(selectedRole);
+  const roleVisibilityRevokedPermissions = revokedPermissionsForVisiblePages(
+    roleVisibilityTarget ? permissionsForRole(roleVisibilityTarget) : [],
+    roleVisibilityDraft,
+    permissionPageMap
+  );
   const visibilityForcedKeys = new Set(
     roleHasRoleManage(roleVisibilityTarget) ? [navPageKey(roleManagementPageKey.centerId, roleManagementPageKey.pageId)] : []
   );
@@ -3791,6 +3808,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         setUsersState(accountUsersToRows(usersResponse.data));
         setRolesState(accountRolesToRows(rolesResponse.data));
         setAvailablePermissions(permissionsResponse.data);
+        setPermissionPageMap(permissionsResponse.meta?.permissionPageMap ?? {});
         setSelectedRoleId((current) => current || (rolesResponse.data[0]?.id ?? ''));
       })
       .catch(() => {
@@ -4442,7 +4460,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         <RolePermissionMatrixTable availablePermissions={availablePermissions} role={selectedRole} roleName={selectedRoleName} onToggle={toggleRolePermission} />
       </DetailDrawer>
       <Modal
-        description="此设置仅控制左侧导航与页面入口的显示,不改变数据权限。"
+        description="隐藏页面将同时收回该页面对应的数据权限,相关接口调用将被拒绝;被多个可见页面共享的权限仍会保留。"
         onOpenChange={(open) => {
           if (!open) {
             closeRoleVisibility();
@@ -4465,6 +4483,14 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
                 清空
               </button>
             </div>
+          </div>
+          <div className="core-page__visibility-impact" role="status">
+            <strong>将收回权限</strong>
+            <span>
+              {roleVisibilityRevokedPermissions.length > 0
+                ? roleVisibilityRevokedPermissions.join('、')
+                : '当前勾选不会收回此角色已分配权限。'}
+            </span>
           </div>
           <div className="core-page__visibility-tree">
             {visiblePageGroups.map((center) => (

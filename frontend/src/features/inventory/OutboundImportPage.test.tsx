@@ -99,11 +99,11 @@ function installOutboundImportFetch(
           : undefined;
     calls.push({ method, url, contentType, body });
 
-    if (url.endsWith('/inventory/warehouses') && method === 'GET') {
+    if (new URL(url).pathname.endsWith('/inventory/warehouses') && method === 'GET') {
       return jsonResponse({
         data: [
-          { id: 'WH-RJ', name: '安徽滁州润佳仓', status: '启用' },
-          { id: 'WH-JF', name: '湖南郴州景发仓', status: '启用' }
+          { id: 'WH-RJ', code: 'WH-RJ', name: '安徽滁州润佳仓', status: '启用', region: '安徽滁州', type: '履约仓' },
+          { id: 'WH-JF', code: 'WH-JF', name: '湖南郴州景发仓', status: '启用', region: '湖南郴州', type: '履约仓' }
         ]
       });
     }
@@ -161,8 +161,39 @@ function installOutboundImportFetch(
       );
     }
 
-    if (url.endsWith('/platform-shop-aliases')) {
+    if (url.endsWith('/platform-shop-aliases') && method === 'GET') {
+      return jsonResponse({
+        data: [
+          {
+            id: 'ALIAS-001',
+            shopId: 'SHOP-DY-FZGH',
+            shopCode: 'SHOP-DY-FZGH',
+            platform: '抖音店铺',
+            shop: '馥植广荟官方旗舰店',
+            rawShopName: '别名原始店',
+            normalizedRawShopName: '别名原始店',
+            status: '启用'
+          }
+        ]
+      });
+    }
+
+    if (url.endsWith('/platform-shop-aliases') && method === 'POST') {
       return jsonResponse({ data: { id: 'ALIAS-001', shopId: body.shopId, rawShopName: body.rawShopName, normalizedRawShopName: String(body.rawShopName ?? ''), status: '启用' } }, 201);
+    }
+
+    if (url.endsWith('/sales-units/warehouse-codes') && method === 'GET') {
+      return jsonResponse({
+        data: [
+          {
+            shippingCode: 'SHIP-MAP-01',
+            warehouseId: 'WH-RJ',
+            warehouseName: '安徽滁州润佳仓',
+            salesUnitId: 'SU-HMR',
+            salesUnitName: '山药米饮组合装'
+          }
+        ]
+      });
     }
 
     if (url.endsWith('/sales-units/warehouse-codes/preview')) {
@@ -250,6 +281,33 @@ describe('OutboundImportPage', () => {
     expect(previewCall?.url).toBe(
       'http://127.0.0.1:8787/api/outbound-import/preview-file?sourceFilename=%E9%83%B4%E5%B7%9E%E8%B1%86%E5%A5%B6.xlsx&warehouseId=WH-JF&settlementMonth=2026-06&sourceType=manual_order'
     );
+  });
+
+  it('opens matched mapping drawer without selecting an import file', async () => {
+    const calls = installOutboundImportFetch([]);
+
+    render(<OutboundImportPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: '查看已匹配映射' }));
+
+    expect(await screen.findByRole('dialog', { name: '已匹配映射' })).toBeInTheDocument();
+    expect(await screen.findByText('SHIP-MAP-01')).toBeInTheDocument();
+    expect(screen.getByText('山药米饮组合装')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '店铺匹配' }));
+    expect(await screen.findByText('别名原始店')).toBeInTheDocument();
+    expect(screen.getAllByText('馥植广荟官方旗舰店').length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: '仓库匹配' }));
+    expect(await screen.findByText(/导入时以页面选择的仓库优先/)).toBeInTheDocument();
+    expect(screen.getByText('WH-RJ')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('关键字过滤'), { target: { value: '景发' } });
+    expect(screen.queryByText('安徽滁州润佳仓')).not.toBeInTheDocument();
+    expect(screen.getByText('湖南郴州景发仓')).toBeInTheDocument();
+
+    expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/sales-units/warehouse-codes' && call.method === 'GET')).toBe(true);
+    expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/platform-shop-aliases' && call.method === 'GET')).toBe(true);
+    expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/inventory/warehouses?includeArchived=true' && call.method === 'GET')).toBe(true);
   });
 
   it('moves source type selection into the confirmation drawer and sends it on re-preview', async () => {

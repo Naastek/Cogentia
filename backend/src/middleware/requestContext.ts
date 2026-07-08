@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { UserRepository } from '../db/types.js';
 import { readBearerToken, verifyAuthToken } from '../auth/token.js';
+import { withEffectivePermissions } from '../auth/pagePermissionMap.js';
 
 export function requestContext(users: UserRepository, authSecret: string, revokedTokenIds = new Set<string>()) {
   return (request: Request, response: Response, next: NextFunction) => {
@@ -13,8 +14,8 @@ export function requestContext(users: UserRepository, authSecret: string, revoke
     const authenticatedUser = actorValid && user && user.status === '启用' && user.tokenVersion === claims?.tokenVersion ? user : undefined;
     response.locals.requestId = request.header('x-request-id') ?? `req-${Date.now()}`;
     response.locals.authClaims = authenticatedUser ? claims : undefined;
-    response.locals.actorUser = authenticatedUser ? authenticatedActor : undefined;
-    response.locals.user = authenticatedUser;
+    response.locals.actorUser = authenticatedUser && authenticatedActor ? withEffectivePermissions(authenticatedActor) : undefined;
+    response.locals.user = authenticatedUser ? withEffectivePermissions(authenticatedUser) : undefined;
     next();
   };
 }

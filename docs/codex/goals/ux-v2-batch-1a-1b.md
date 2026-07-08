@@ -114,7 +114,7 @@ Implement at least these active targets and redirects:
 /inventory/shipments
 /inventory/express-costs
 /inventory/warehouses
-/inventory/production-batches
+TBD batch cost route
 
 /profit
 /profit/influencers

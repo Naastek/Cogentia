@@ -2,6 +2,7 @@ import cors, { type CorsOptions } from 'cors';
 import type { Request, Response } from 'express';
 import express from 'express';
 import { verifyPassword } from './auth/password.js';
+import { effectivePermissionsForPages, mappedPagesForPermission, withEffectivePermissions } from './auth/pagePermissionMap.js';
 import { signAuthToken } from './auth/token.js';
 import { loadConfig, type BackendConfig } from './config.js';
 import { openStagingDatabase, type StagingDatabase } from './db/connection.js';
@@ -89,7 +90,12 @@ function switchOperator(response: Response): AuthenticatedUser | undefined {
 
 function canSwitchAccount(response: Response, user: AuthenticatedUser | undefined = response.locals.user) {
   const operator = switchOperator(response) ?? user;
-  return Boolean(operator && operator.status === '启用' && !operator.passwordResetRequired && operator.permissions.includes('user.manage'));
+  return Boolean(
+    operator &&
+      operator.status === '启用' &&
+      !operator.passwordResetRequired &&
+      effectivePermissionsForPages(operator.permissions, operator.visiblePages).includes('user.manage')
+  );
 }
 
 type ImpersonationSummary = {
@@ -117,18 +123,19 @@ function currentImpersonationSummary(response: Response, user: AuthenticatedUser
 }
 
 function sanitizeUser(user: AuthenticatedUser, options: { canSwitchAccount?: boolean; impersonation?: ImpersonationSummary } = {}) {
+  const effectiveUser = withEffectivePermissions(user);
   return {
-    id: user.id,
-    loginAccount: user.loginAccount,
-    email: user.email,
-    name: user.name,
-    roleId: user.roleId,
-    roleLabel: user.roleLabel,
-    status: user.status,
-    permissions: user.permissions,
-    visiblePages: user.visiblePages ?? null,
-    passwordSet: user.passwordSet,
-    passwordResetRequired: user.passwordResetRequired,
+    id: effectiveUser.id,
+    loginAccount: effectiveUser.loginAccount,
+    email: effectiveUser.email,
+    name: effectiveUser.name,
+    roleId: effectiveUser.roleId,
+    roleLabel: effectiveUser.roleLabel,
+    status: effectiveUser.status,
+    permissions: effectiveUser.permissions,
+    visiblePages: effectiveUser.visiblePages ?? null,
+    passwordSet: effectiveUser.passwordSet,
+    passwordResetRequired: effectiveUser.passwordResetRequired,
     canSwitchAccount: Boolean(options.canSwitchAccount),
     ...(options.impersonation ? { impersonation: options.impersonation } : {})
   };
@@ -1454,6 +1461,15 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.get(
+    '/api/sales-units/warehouse-codes',
+    requireAnyPermission(['salesUnit.view', 'inventory.view']),
+    (_request, response) => {
+      const rows = repositories.salesUnitWarehouseCodes.listMappings();
+      sendData(response, rows, { total: rows.length });
+    }
+  );
+
+  app.get(
     '/api/sales-units/warehouse-codes/export',
     requirePermission('salesUnit.view'),
     (_request, response) => {
@@ -2089,7 +2105,8 @@ export function createApp(options: CreateAppOptions = {}) {
 
   app.get('/api/permissions', requirePermission('system.view'), (_request, response) => {
     const permissions = repositories.users.listPermissions();
-    sendData(response, permissions, { total: permissions.length });
+    const permissionPageMap = Object.fromEntries(permissions.map((permission) => [permission, [...mappedPagesForPermission(permission)]]));
+    sendData(response, permissions, { total: permissions.length, permissionPageMap });
   });
 
   app.get('/api/audit-logs', requirePermission('audit.view'), (_request, response) => {

@@ -3256,6 +3256,32 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           };
         });
       },
+      listMappings() {
+        const rows = db.database
+          .prepare(
+	            `SELECT codes.shipping_code AS shippingCode,
+	                    codes.warehouse_id AS warehouseId,
+	                    warehouses.name AS warehouseName,
+	                    COALESCE(codes.sales_unit_id, '') AS salesUnitId,
+	                    COALESCE(json_extract(unit.data_json, '$.name'), codes.product_name, '') AS salesUnitName
+	             FROM sales_unit_warehouse_codes codes
+	             LEFT JOIN warehouses ON warehouses.id = codes.warehouse_id
+	             JOIN sales_units unit ON unit.id = codes.sales_unit_id
+	             WHERE codes.status <> 'archived'
+	               AND codes.status <> '已归档'
+	               AND unit.status <> 'archived'
+	               AND unit.status <> '已归档'
+	             ORDER BY codes.shipping_code`
+	          )
+          .all() as Array<{ shippingCode: string; warehouseId: string; warehouseName: string | null; salesUnitId: string; salesUnitName: string | null }>;
+        return rows.map((row) => ({
+          shippingCode: row.shippingCode,
+          warehouseId: row.warehouseId,
+          warehouseName: text(row.warehouseName),
+          salesUnitId: row.salesUnitId,
+          salesUnitName: text(row.salesUnitName)
+        }));
+      },
       previewImport(input: Record<string, unknown>) {
         return previewSalesUnitWarehouseCodeImport(input);
       },

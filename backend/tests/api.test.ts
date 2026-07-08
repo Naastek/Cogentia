@@ -106,6 +106,46 @@ describe('backend API foundation', () => {
     return tokenFor(app, loginAccount, nextPassword);
   }
 
+  async function createSettledUserWithRole(
+    app: TestApp,
+    admin: string,
+    input: {
+      role: string;
+      code: string;
+      loginAccount: string;
+      permissions: string[];
+      visiblePages?: string[] | null;
+      initialPassword?: string;
+      password?: string;
+    }
+  ) {
+    const rolePayload = {
+      role: input.role,
+      code: input.code,
+      permissions: input.permissions,
+      status: '启用',
+      ...(Object.prototype.hasOwnProperty.call(input, 'visiblePages') ? { visiblePages: input.visiblePages } : {})
+    };
+    const role = await request(app).post('/api/roles').set('Authorization', `Bearer ${admin}`).send(rolePayload).expect(201);
+    const initialPassword = input.initialPassword ?? `${input.code}Initial123!`;
+    const password = input.password ?? `${input.code}Settled123!`;
+    await request(app)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: input.role, loginAccount: input.loginAccount, initialPassword, role: input.role, status: '启用' })
+      .expect(201);
+    const initial = await tokenFor(app, input.loginAccount, initialPassword);
+    await request(app)
+      .post('/api/auth/password')
+      .set('Authorization', `Bearer ${initial}`)
+      .send({ currentPassword: initialPassword, newPassword: password })
+      .expect(200);
+    return {
+      roleId: role.body.data.id as string,
+      token: await tokenFor(app, input.loginAccount, password)
+    };
+  }
+
   it('snapshots the future write API gate when the app starts', async () => {
     enableFutureWritesForTest();
     const app = appForTest('rbos-api-future-gate-snapshot-');
@@ -2933,6 +2973,195 @@ describe('backend API foundation', () => {
     expect(me.body.data.visiblePages).toEqual(['workbench.workbench', 'system.system-roles']);
   });
 
+  it('suppresses page-mapped product permissions and keeps shared permissions when any mapped page is visible', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const user = await createSettledUserWithRole(app, admin, {
+      role: '产品页面抑制员',
+      code: 'VPPROD',
+      loginAccount: 'visible-product-denied',
+      permissions: ['product.view', 'product.field.view', 'salesUnit.view'],
+      visiblePages: ['workbench.workbench']
+    });
+
+    const denied = await request(app).get('/api/products').set('Authorization', `Bearer ${user.token}`).expect(403);
+    expect(denied.body.error.code).toBe('FORBIDDEN');
+    const suppressedMe = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${user.token}`).expect(200);
+    expect(suppressedMe.body.data.permissions).not.toContain('product.view');
+    expect(suppressedMe.body.data.permissions).not.toContain('product.field.view');
+    expect(suppressedMe.body.data.permissions.every((permission: string) => ['product.view', 'product.field.view', 'salesUnit.view'].includes(permission))).toBe(true);
+
+    await request(app)
+      .patch(`/api/roles/${user.roleId}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ visiblePages: ['goods.sales-units'] })
+      .expect(200);
+
+    const allowed = await request(app).get('/api/products').set('Authorization', `Bearer ${user.token}`).expect(200);
+    expect(Array.isArray(allowed.body.data)).toBe(true);
+    const sharedMe = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${user.token}`).expect(200);
+    expect(sharedMe.body.data.permissions).toContain('product.view');
+    expect(sharedMe.body.data.permissions).toContain('salesUnit.view');
+    expect(sharedMe.body.data.permissions).not.toContain('product.field.view');
+  });
+
+  it('does not suppress assigned permissions when visiblePages is null', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const user = await createSettledUserWithRole(app, admin, {
+      role: '页面兼容产品员',
+      code: 'VPNUL',
+      loginAccount: 'visible-null-product',
+      permissions: ['product.view', 'product.field.view'],
+      visiblePages: null
+    });
+
+    await request(app).get('/api/products').set('Authorization', `Bearer ${user.token}`).expect(200);
+    const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${user.token}`).expect(200);
+    expect(me.body.data.permissions).toEqual(['product.view', 'product.field.view']);
+  });
+
+  it('never suppresses role.manage even when visiblePages is empty', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const targetRole = await request(app)
+      .post('/api/roles')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ role: '被编辑角色', code: 'VPTGT', permissions: ['dashboard.view'], status: '启用' })
+      .expect(201);
+    const manager = await createSettledUserWithRole(app, admin, {
+      role: '页面清空角色管理员',
+      code: 'VPRM',
+      loginAccount: 'visible-role-manager',
+      permissions: ['role.manage'],
+      visiblePages: []
+    });
+
+    const updated = await request(app)
+      .patch(`/api/roles/${targetRole.body.data.id}`)
+      .set('Authorization', `Bearer ${manager.token}`)
+      .send({ role: '被编辑角色已更新', code: 'VPTGT', permissions: ['dashboard.view'], status: '启用' })
+      .expect(200);
+    expect(updated.body.data.role).toBe('被编辑角色已更新');
+  });
+
+  it('uses suppressed field permissions in audit payload redaction', async () => {
+    const app = appForTest('rbos-api-');
+    const admin = await adminToken(app);
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO audit_logs (id, at, operator, action, target, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        'AUDIT-VISIBLE-QUOTE',
+        '2026-07-08T00:00:00.000Z',
+        '系统管理员',
+        '测试报价脱敏',
+        '报价 Q-VISIBLE',
+        JSON.stringify({ quoteId: 'Q-VISIBLE', quotePrice: 120, floorPrice: 99 })
+      );
+    const auditViewer = await createSettledUserWithRole(app, admin, {
+      role: '页面抑制审计员',
+      code: 'VPAUD',
+      loginAccount: 'visible-audit-viewer',
+      permissions: ['audit.view', 'quote.field.view'],
+      visiblePages: ['system.system-audit-logs']
+    });
+
+    const auditLogs = await request(app).get('/api/audit-logs').set('Authorization', `Bearer ${auditViewer.token}`).expect(200);
+    const quoteAudit = auditLogs.body.data.find((row: { id: string }) => row.id === 'AUDIT-VISIBLE-QUOTE');
+    expect(quoteAudit.payload.quotePrice).toBeNull();
+    expect(quoteAudit.payload.floorPrice).toBeNull();
+  });
+
+  it('does not retain system.view through the outbound import page', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const user = await createSettledUserWithRole(app, admin, {
+      role: '出库导入系统查看员',
+      code: 'VPOISYS',
+      loginAccount: 'visible-outbound-system',
+      permissions: ['system.view'],
+      visiblePages: ['inventory.outbound-import']
+    });
+
+    const blocked = await request(app).get('/api/users').set('Authorization', `Bearer ${user.token}`).expect(403);
+    expect(blocked.body.error.code).toBe('FORBIDDEN');
+  });
+
+  it('does not retain sales.view through the outbound import page', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const user = await createSettledUserWithRole(app, admin, {
+      role: '出库导入销售查看员',
+      code: 'VPOISA',
+      loginAccount: 'visible-outbound-sales',
+      permissions: ['sales.view'],
+      visiblePages: ['inventory.outbound-import']
+    });
+
+    const blocked = await request(app).get('/api/sales-orders').set('Authorization', `Bearer ${user.token}`).expect(403);
+    expect(blocked.body.error.code).toBe('FORBIDDEN');
+  });
+
+  it('keeps inventory.view shop reads for the outbound import page any-of endpoint', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const user = await createSettledUserWithRole(app, admin, {
+      role: '出库导入库存查看员',
+      code: 'VPOIINV',
+      loginAccount: 'visible-outbound-inventory',
+      permissions: ['inventory.view'],
+      visiblePages: ['inventory.outbound-import']
+    });
+
+    const shops = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${user.token}`).expect(200);
+    expect(Array.isArray(shops.body.data)).toBe(true);
+  });
+
+  it('rejects switch-user when user.manage is hidden by page visibility', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const operator = await createSettledUserWithRole(app, admin, {
+      role: '页面抑制用户管理员',
+      code: 'VPUSER',
+      loginAccount: 'visible-user-manager',
+      permissions: ['user.manage'],
+      visiblePages: []
+    });
+
+    const blocked = await request(app)
+      .post('/api/auth/switch-user')
+      .set('Authorization', `Bearer ${operator.token}`)
+      .send({ userId: 'U-ADMIN-01' })
+      .expect(403);
+    expect(blocked.body.error.code).toBe('FORBIDDEN');
+  });
+
+  it('uses the target role visiblePages when returning a switched-user session', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    await createSettledUserWithRole(app, admin, {
+      role: '页面抑制模拟目标',
+      code: 'VPSIM',
+      loginAccount: 'visible-switch-target',
+      permissions: ['product.view'],
+      visiblePages: []
+    });
+    const users = await request(app).get('/api/users').set('Authorization', `Bearer ${admin}`).expect(200);
+    const target = users.body.data.find((user: { loginAccount?: string }) => user.loginAccount === 'visible-switch-target');
+    expect(target).toBeTruthy();
+
+    const switched = await request(app)
+      .post('/api/auth/switch-user')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ userId: target.id })
+      .expect(200);
+    expect(switched.body.data.user.permissions).not.toContain('product.view');
+    await request(app).get('/api/products').set('Authorization', `Bearer ${switched.body.data.token}`).expect(403);
+  });
+
   it('rejects invalid role visible page payloads', async () => {
     const app = appForTest();
     const token = await adminToken(app);
@@ -3181,6 +3410,8 @@ describe('backend API foundation', () => {
     expect(user.body.data.roleId).toBe('system_admin');
     expect(roles.body.data.some((role: { id: string }) => role.id === 'finance')).toBe(true);
     expect(permissions.body.data).toContain('profit.field.view');
+    expect(permissions.body.meta.permissionPageMap['profit.field.view']).toEqual(['workbench.profit-dashboard', 'workbench.performance']);
+    expect(permissions.body.meta.permissionPageMap['sales.import']).toEqual([]);
   });
 
   it('returns an error envelope for missing resources', async () => {

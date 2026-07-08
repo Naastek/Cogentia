@@ -71,12 +71,12 @@ Use the three-level rule from `09-decision-log.md`:
 
 Any statement saying all tabs must always remain visible is obsolete.
 
-### 2.5 Production batch actual cost
+### 2.5 Batch cost records
 
-The only write entry is:
+Write entry is deferred to the next version.
 
 ```text
-/inventory/production-batches
+TBD
 ```
 
 Owner: supply chain.

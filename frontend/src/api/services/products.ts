@@ -381,12 +381,24 @@ export interface SalesUnitWarehouseCodeConfirmResult {
   skipped: number;
 }
 
+export interface SalesUnitWarehouseCodeMappingRecord extends Record<string, unknown> {
+  shippingCode: string;
+  warehouseId: string;
+  warehouseName: string;
+  salesUnitId: string;
+  salesUnitName: string;
+}
+
 export function importProductWorkbookPlan(input: Record<string, unknown>): Promise<ApiResponse<ProductWorkbookImportResult>> {
   return apiPost('/products/import-workbook', input);
 }
 
 export function exportSalesUnitWarehouseCodes(): Promise<ApiResponse<SalesUnitWarehouseCodeInputRow[]>> {
   return apiGet('/sales-units/warehouse-codes/export');
+}
+
+export function listSalesUnitWarehouseCodeMappings(): Promise<ApiResponse<SalesUnitWarehouseCodeMappingRecord[]>> {
+  return apiGet('/sales-units/warehouse-codes');
 }
 
 export function previewSalesUnitWarehouseCodes(rows: SalesUnitWarehouseCodeInputRow[]): Promise<ApiResponse<SalesUnitWarehouseCodePreview>> {

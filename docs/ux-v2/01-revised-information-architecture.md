@@ -51,7 +51,7 @@ status: "已确认 / Updated"
 | 产品列表 | `/products` | 产品主数据、生命周期、状态 |
 | Product 详情 | `/products/:id` | Tab（`?tab=`）：概览 / BOM 成本 / 价格体系 / 关联商品 / 库存 / 销售与利润 / 操作日志 |
 
-> 产品中心由产品经理维护产品资料、BOM 测算、价格体系和生命周期。BOM 成本历史、价格体系 = Product 详情 Tab，**唯一编辑入口**；统一 `?tab=cost` / `?tab=price`（D2）。**禁用** `/products/:id/cost` 子路径。生产批次实际成本不再归产品中心（C1 修改：主入口归库存与履约中心 `/inventory/production-batches`）。术语：用户可见文案 Product→“产品”。
+> 产品中心由产品经理维护产品资料、BOM 测算、价格体系和生命周期。BOM 成本历史、价格体系 = Product 详情 Tab，**唯一编辑入口**；统一 `?tab=cost` / `?tab=price`（D2）。**禁用** `/products/:id/cost` 子路径。批次成本记录不归产品中心；具体入口下个版本再定。术语：用户可见文案 Product→“产品”。
 
 ### 3. 商品中心 `/sales-units`
 | 二级页 | 路由 | 说明 |
@@ -86,7 +86,7 @@ status: "已确认 / Updated"
 | 发货包裹 | `/inventory/shipments` | 一单多仓、多包裹、快递单号 |
 | 快递成本 | `/inventory/express-costs` | 包裹级快递费、快递账单导入 |
 | 仓库管理 | `/inventory/warehouses` | 仓库档案、状态、地区 |
-| 生产批次实际成本 | `/inventory/production-batches` | 供应链录入的生产批次实际成本（C1 修改：主入口归此处；产品经理维护 BOM 测算成本，供应链维护批次实际成本） |
+| 批次成本记录 | 下个版本入口待定 | 供应链录入批次成本；产品经理维护 BOM 测算成本 |
 
 ### 7. 成本与利润（工作台内 `/profit`）
 | 二级页 | 路由 | 说明 |
@@ -162,7 +162,7 @@ status: "已确认 / Updated"
 | 目标路由 | 中心 | 说明 |
 |---|---|---|
 | `/workbench/alerts` | 工作台 | 预警聚合页 |
-| `/inventory/production-batches` | 库存与履约中心 | 批次实际成本（C1 修改，供应链录入；商品中心/成本中心只读引用） |
+| 下个版本入口待定 | 库存与履约中心 | 批次成本记录（供应链录入；商品中心/成本中心只读引用） |
 | `/sales-units/:id` | SKU 中心 | Sales Unit 对象详情（现状只有抽屉） |
 | `/sales-units/external-codes`·`/listings`·`/code-anomalies` | SKU 中心 | 编码/发布/异常池 |
 | `/sales/orders`·`/order-items`·`/refunds`·`/commission-rules` | 销售运营中心 | 订单/明细/退款/达人规则 |
@@ -191,7 +191,7 @@ status: "已确认 / Updated"
 
 ## 5. 关键冲突解析
 
-**C1 批次实际成本（修改）**：录入主页放「库存与履约中心 `/inventory/production-batches`」（供应链负责录入）；产品中心 Product 详情**只读**展示关联批次成本；工作台「成本与利润」**只读**展示「测算成本 vs 实际批次成本」差异。产品经理维护 BOM 测算成本（销售毛利口径），供应链维护批次实际成本（记录/差异分析），两者不互覆盖。
+**C1 批次成本记录（修改）**：录入入口下个版本再定；产品中心 Product 详情**只读**展示关联批次成本；工作台「成本与利润」**只读**展示「测算成本 vs 批次成本」差异。产品经理维护 BOM 测算成本（销售毛利口径），供应链维护批次成本记录（记录/差异分析），两者不互覆盖。
 
 **C2 渠道报价**：归「销售运营中心 `/sales/quotes`」。删除现状独立 `channel` 顶级中心——它只承载报价一页，不构成 PRD 中心。
 

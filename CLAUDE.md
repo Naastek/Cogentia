@@ -44,6 +44,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 - 事务：`node:sqlite` 是同步的，单请求处理期间不会与其它请求交错；多语句写操作用 `BEGIN/COMMIT/ROLLBACK` 包裹。
 - 月结锁：`backend/src/workflows/trialWorkflows.ts` 的 `isSettlementMonthLocked` / `assertSettlementMonthOpen`，以及 `app.ts` 的 `rejectLockedSettlementMonth`。
 - 敏感字段脱敏：`app.ts` 中 `sanitizeQuoteRows` / `sanitizeProfitRecord` / `sanitizeProductDetail` / `sanitizeAuditPayload`，按查看者权限在响应（含写入响应、审计日志读取）层做。
+- 页面-权限抑制：`backend/src/auth/pagePermissionMap.ts` 是权威映射；每请求按角色 `visiblePages` 计算生效权限，`role.manage` 永不抑制，未映射权限不会被页面可见性收回。新增页面或权限时必须同步更新该映射。
 - 迁移与种子：`backend/src/db/migrate.ts`（仅 `CREATE TABLE IF NOT EXISTS` + 索引），`backend/src/db/seed.ts`（按 `app_metadata` 标志与空表判断，幂等、不覆盖已有数据）。
 
 ## 4. 硬约束（不可违反）

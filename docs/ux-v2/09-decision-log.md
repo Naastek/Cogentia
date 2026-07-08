@@ -31,7 +31,7 @@ note: "Round 1 评审最终裁决。本文件为 docs/ux-v2/00–08 的权威决
 
 | 编号 | 裁决 | 说明 |
 |---|---|---|
-| **C1（修改）** | **生产批次实际成本主入口归「库存与履约中心」`/inventory/production-batches`，由供应链负责。** Product 详情**只读**展示关联批次成本；成本与利润中心**只读**展示「测算成本 vs 实际批次成本」差异。产品经理维护 BOM 测算成本，供应链维护批次实际成本。 | 取消 Round 1 的 `/products/batches`；商品中心不再设批次成本录入页 |
+| **C1（修改）** | **批次成本记录入口下个版本再定，由供应链负责。** Product 详情**只读**展示关联批次成本；成本与利润中心**只读**展示「测算成本 vs 批次成本」差异。产品经理维护 BOM 测算成本，供应链维护批次成本记录。 | 取消 Round 1 的 `/products/batches`；商品中心不再设批次成本录入页 |
 | **C2** | 接受默认。渠道报价归销售运营中心 `/sales/quotes`，解散 `channel` 顶级中心。 | — |
 | **C3** | 接受默认。归属配置 → `/sources/attribution`；按月归属执行/校正 → `/performance/attribution`；共用对象。 | — |
 | **C4** | 接受默认。达人佣金规则 `/sales/commission-rules` 与员工提成规则 `/performance/commission-plans` 共用 CommissionRuleEditor、不共用入口。 | — |

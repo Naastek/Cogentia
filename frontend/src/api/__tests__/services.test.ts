@@ -5,6 +5,7 @@ import {
   createProductCatalogOption,
   deleteProduct,
   deleteProductCatalogOption,
+  listSalesUnitWarehouseCodeMappings,
   deleteSalesUnit,
   listProductCatalogOptions,
   listProducts,
@@ -90,6 +91,7 @@ describe('API services', () => {
     await createProductCatalogOption('categories', { name: '测试品类', code: 'TEST' });
     await deleteProductCatalogOption('categories', 'CAT-QA-01');
     await deleteProduct('P-QA-01');
+    await listSalesUnitWarehouseCodeMappings();
     await updateSalesUnit('SU-QA-01', { name: '更新 SKU', status: '启用' });
     await deleteSalesUnit('SU-QA-01');
 
@@ -98,6 +100,7 @@ describe('API services', () => {
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/product-catalog/categories', expect.objectContaining({ method: 'POST' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/product-catalog/categories/CAT-QA-01', expect.objectContaining({ method: 'DELETE' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/products/P-QA-01', expect.objectContaining({ method: 'DELETE' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/sales-units/warehouse-codes', expect.objectContaining({ method: 'GET' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/sales-units/SU-QA-01', expect.objectContaining({ method: 'PATCH' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/sales-units/SU-QA-01', expect.objectContaining({ method: 'DELETE' })]);
   });

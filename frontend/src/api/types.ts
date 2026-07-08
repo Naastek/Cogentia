@@ -3,6 +3,7 @@ export interface ApiMeta {
   pageSize?: number;
   total?: number;
   requestId?: string;
+  permissionPageMap?: Record<string, string[]>;
 }
 
 export interface ApiResponse<T> {

@@ -93,8 +93,7 @@ export const cogentiaModules: CogentiaModule[] = [
       { id: 'inventory', path: '/inventory', title: zhCN.nav.inventory, centerId: 'inventory', pageId: 'inventory', type: 'list', permission: 'inventory.view' },
       { id: 'outbound-import', path: '/inventory/outbound/import', title: zhCN.nav.outboundImport, centerId: 'inventory', pageId: 'outbound-import', type: 'workflow', permission: 'inventory.manage' },
       { id: 'outbound-dashboard', path: '/inventory/outbound/dashboard', title: zhCN.nav.outboundDashboard, centerId: 'inventory', pageId: 'outbound-dashboard', type: 'analytics', permission: 'inventory.view' },
-      { id: 'sales-shops', path: '/sales/shops', title: zhCN.nav.storeManagement, centerId: 'inventory', pageId: 'sales-shops', type: 'settings', permission: 'sales.view', anyPermissions: ['system.view', 'inventory.view'] },
-      { id: 'inventory-production-batches', path: '/inventory/production-batches', title: zhCN.nav.productionBatches, centerId: 'inventory', pageId: 'inventory-production-batches', type: 'list', permission: 'inventory.view' }
+      { id: 'sales-shops', path: '/sales/shops', title: zhCN.nav.storeManagement, centerId: 'inventory', pageId: 'sales-shops', type: 'settings', permission: 'sales.view', anyPermissions: ['system.view', 'inventory.view'] }
     ],
     legacyRedirects: [
       { from: '/inventory/outbound/shop-sku', to: '/inventory/outbound/dashboard?tab=shop-sku', replace: true },

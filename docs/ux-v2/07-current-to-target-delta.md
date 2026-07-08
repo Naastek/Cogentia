@@ -103,7 +103,7 @@ status: "已确认 / Frozen"
 | P1-3 | Add | 全局月结状态条 | 仅传 monthClose 才渲染（`AppShell:27-31`）`04` P1 | Topbar 常驻 |
 | P1-4 | Add | 统一对象详情路由 | 仅 Product 有（`routes.ts:40-48`）`03` 钻取 | SU/月结批次等补详情或规范抽屉深链 |
 | P1-5 | Split | 超大文件域耦合 | CorePages 2871 行、ProductDetailPage 2392 行 `00` | 按中心/页拆分（落地批次相关，见 `08`） |
-| P1-6 | Move | 库存履约子页缺失 | 仅状态/上传/预警（`CorePages.tsx:1395-1657`）`04` Inventory | 补入库/出库/发货包裹/快递成本/仓库/**生产批次实际成本（C1：主入口 `/inventory/production-batches`）** |
+| P1-6 | Move | 库存履约子页缺失 | 仅状态/上传/预警（`CorePages.tsx:1395-1657`）`04` Inventory | 补入库/出库/发货包裹/快递成本/仓库；批次成本记录入口下个版本再定 |
 | P1-7 | Add | 路由守卫 | 未知路由回退 Dashboard（`App.tsx:316`）`04` P1 | NotFound/NoPermission 整页 |
 | P1-8 | Move | BOM/价格审批语义偏轻 | `04` BOM/Price P1 | 确认生效 ConfirmDialog+审批权限+日志 |
 

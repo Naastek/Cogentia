@@ -44,6 +44,35 @@ describe('admin interaction shell', () => {
     expect(screen.getByRole('heading', { name: '登录Cogentia' })).toBeInTheDocument();
   });
 
+  it('uses effective permissions from auth/me for route access', async () => {
+    window.history.pushState({}, '', '/products');
+    setApiAuthToken('effective-permission-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-LIMITED-01',
+            loginAccount: 'limited',
+            name: '页面受限用户',
+            roleId: 'limited_role',
+            roleLabel: '页面受限角色',
+            permissions: ['dashboard.view'],
+            visiblePages: ['product.products'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '产品资料' })).not.toBeInTheDocument();
+  });
+
   it('renders the owned platform shop list with explicit shop codes', () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-shops');
     if (!route) {
@@ -606,18 +635,27 @@ describe('admin interaction shell', () => {
         patches.push(payload);
         visiblePages = payload.visiblePages ?? null;
         return jsonResponse({
-          data: { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view', 'role.manage'], visiblePages, sensitiveProfit: false, status: '启用' }
+          data: { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view', 'role.manage', 'cost.edit'], visiblePages, sensitiveProfit: false, status: '启用' }
         });
       }
       if (url.endsWith('/roles')) {
         return jsonResponse({
           data: [
-            { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view', 'role.manage'], visiblePages, sensitiveProfit: false, status: '启用' }
+            { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view', 'role.manage', 'cost.edit'], visiblePages, sensitiveProfit: false, status: '启用' }
           ]
         });
       }
       if (url.endsWith('/permissions')) {
-        return jsonResponse({ data: ['system.view', 'role.manage'] });
+        return jsonResponse({
+          data: ['system.view', 'role.manage', 'cost.edit'],
+          meta: {
+            permissionPageMap: {
+              'system.view': ['system.users', 'system.system-roles'],
+              'role.manage': ['system.system-roles'],
+              'cost.edit': ['product.products']
+            }
+          }
+        });
       }
       return jsonResponse({ data: [] });
     }) as typeof fetch;
@@ -628,10 +666,14 @@ describe('admin interaction shell', () => {
     fireEvent.click(within(roleRow).getByRole('button', { name: '打开 运营主管 操作选单' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '页面可见性' }));
     let dialog = await screen.findByRole('dialog', { name: '页面可见性' });
+    expect(within(dialog).getByText(/隐藏页面将同时收回该页面对应的数据权限/)).toBeInTheDocument();
     const roleManagementCheckbox = within(dialog).getByLabelText(/角色管理/) as HTMLInputElement;
     expect(roleManagementCheckbox).toBeChecked();
     expect(roleManagementCheckbox).toBeDisabled();
+    expect(within(dialog).getByText('当前勾选不会收回此角色已分配权限。')).toBeInTheDocument();
 
+    fireEvent.click(within(dialog).getByLabelText('产品中心'));
+    expect(within(dialog).getByText('cost.edit')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByLabelText('工作台'));
     expect(within(dialog).getByLabelText('公司总览')).not.toBeChecked();
     expect(within(dialog).getByLabelText('预警中心')).not.toBeChecked();

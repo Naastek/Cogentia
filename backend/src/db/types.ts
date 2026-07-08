@@ -196,6 +196,7 @@ export interface SalesUnitWarehouseCodePreview {
 
 export interface SalesUnitWarehouseCodeRepository {
   listExportRows: () => Array<{ productName: string; shippingCode: string; warehouseName: string }>;
+  listMappings: () => Array<{ shippingCode: string; warehouseId: string; warehouseName: string; salesUnitId: string; salesUnitName: string }>;
   previewImport: (input: Record<string, unknown>) => SalesUnitWarehouseCodePreview;
   confirmImport: (input: Record<string, unknown>, operator: string) => { created: number; updated: number; skipped: number };
 }
