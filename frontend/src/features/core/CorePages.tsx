@@ -3006,7 +3006,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
   const [initialPasswordDraft, setInitialPasswordDraft] = useState('');
   const [userActionMenu, setUserActionMenu] = useState<UserActionMenuState | null>(null);
   const userActionMenuRef = useRef<HTMLDivElement | null>(null);
-  const userActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const userActionMenuTriggerRef = useRef<HTMLElement | null>(null);
   const [newUserForm, setNewUserForm] = useState({ name: '新成员', loginAccount: '', initialPassword: generateNumericInitialPassword(), role: String(roleRows[0]?.role ?? '财务') });
   const [userForm, setUserForm] = useState({ name: '', loginAccount: '', role: String(roleRows[0]?.role ?? '财务'), status: '启用' });
   const filteredUsers = sortedRows(
@@ -3042,7 +3042,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
 
   function openUserActionMenu(row: CoreRow, event: ReactKeyboardEvent<HTMLElement> | ReactMouseEvent<HTMLElement>) {
     setSelectedUserId(String(row.id));
-    userActionMenuTriggerRef.current = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
+    userActionMenuTriggerRef.current = event.currentTarget;
     setUserActionMenu({ userId: String(row.id), ...userMenuPositionFromEvent(event) });
   }
 
@@ -3439,6 +3439,8 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           onRowClick={openUserActionMenu}
           onSortChange={setUserSort}
           quickSearch
+          rowActivationHasPopup="menu"
+          rowActivationLabel={(row) => `打开 ${String(row.name)} ${String(row.loginAccount ?? '')} ${String(row.role ?? '')} 操作选单`}
           rowKey="id"
           rowStatus={statusFor}
           rows={filteredUsers}
@@ -3675,7 +3677,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   const [roleDeleteTarget, setRoleDeleteTarget] = useState<CoreRow | null>(null);
   const [roleActionMenu, setRoleActionMenu] = useState<RoleActionMenuState | null>(null);
   const roleActionMenuRef = useRef<HTMLDivElement | null>(null);
-  const roleActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const roleActionMenuTriggerRef = useRef<HTMLElement | null>(null);
   const [newRoleForm, setNewRoleForm] = useState({ role: '运营主管', code: 'OPS', sensitiveProfit: 'false' });
   const [roleForm, setRoleForm] = useState({ role: '', code: '', sensitiveProfit: 'false', status: '启用' });
   const selectedRole = rolesState.find((row) => String(row.id) === selectedRoleId) ?? rolesState[0];
@@ -3734,7 +3736,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
 
   function openRoleActionMenu(row: CoreRow, event: ReactKeyboardEvent<HTMLElement> | ReactMouseEvent<HTMLElement>) {
     setSelectedRoleId(String(row.id));
-    roleActionMenuTriggerRef.current = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
+    roleActionMenuTriggerRef.current = event.currentTarget;
     setRoleActionMenu({ roleId: String(row.id), ...roleMenuPositionFromEvent(event) });
   }
 
@@ -4593,7 +4595,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
   const [shopDeleteTarget, setShopDeleteTarget] = useState<CoreRow | null>(null);
   const [shopActionMenu, setShopActionMenu] = useState<ShopActionMenuState | null>(null);
   const shopActionMenuRef = useRef<HTMLDivElement | null>(null);
-  const shopActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const shopActionMenuTriggerRef = useRef<HTMLElement | null>(null);
   const [newShopForm, setNewShopForm] = useState<ShopFormState>(emptyShopForm);
   const [shopOwnerOptions, setShopOwnerOptions] = useState<ReturnType<typeof filterOwnerOptionsByRole>>([]);
   const [trafficRows, setTrafficRows] = useState<CoreRow[]>([]);
@@ -4639,7 +4641,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
 
   function openShopActionMenu(row: CoreRow, event: ReactKeyboardEvent<HTMLElement> | ReactMouseEvent<HTMLElement>) {
     setSelectedShopId(String(row.id));
-    shopActionMenuTriggerRef.current = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null;
+    shopActionMenuTriggerRef.current = event.currentTarget;
     setShopActionMenu({ shopId: String(row.id), ...shopMenuPositionFromEvent(event) });
   }
 

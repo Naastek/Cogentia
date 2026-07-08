@@ -231,6 +231,9 @@ describe('OutboundImportPage', () => {
     expect(screen.getByRole('combobox', { name: '导入仓库' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '生成预览' })).toBeDisabled();
 
+    fireEvent.input(screen.getByLabelText('数据月份'), { target: { value: '2026-05' } });
+    expect(screen.getByLabelText('月份起止时间')).toHaveTextContent('2026-05-01 至 2026-05-31');
+
     fireEvent.click(screen.getByRole('button', { name: '线下店铺' }));
     await fillBatchContext({ warehouseName: '湖南郴州景发仓' });
     expect(screen.getByLabelText('月份起止时间')).toHaveTextContent('2026-06-01 至 2026-06-30');
@@ -283,6 +286,13 @@ describe('OutboundImportPage', () => {
 
     expect(matchGridRule).toContain('grid-template-columns: minmax(0, 1fr);');
     expect(matchGridRule).not.toContain('repeat(2');
+  });
+
+  it('wraps batch settings before the sidebar can clip the import form', () => {
+    const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
+    const batchBreakpoint = css.match(/@media \(max-width: 1120px\)\s*{[\s\S]*?\.outbound-page__batch-grid\s*{[^}]+}/)?.[0] ?? '';
+
+    expect(batchBreakpoint).toContain('grid-template-columns: minmax(220px, 1fr) minmax(150px, 0.8fr);');
   });
 
   it('allows confirm after master data is resolved and preview is refreshed', async () => {

@@ -42,6 +42,7 @@ export interface DataTableExportPayload<T = Record<string, unknown>> {
 }
 
 export type DataTableRowActivationEvent = MouseEvent<HTMLTableRowElement> | KeyboardEvent<HTMLTableRowElement>;
+export type DataTableRowPopup = boolean | 'menu' | 'listbox' | 'tree' | 'grid' | 'dialog';
 
 export interface DataTableProps<T = Record<string, unknown>> {
   columns: Column<T>[];
@@ -84,4 +85,6 @@ export interface DataTableProps<T = Record<string, unknown>> {
   frozenLeft?: number;
   frozenRight?: number;
   onRowClick?: (row: T, event: DataTableRowActivationEvent) => void;
+  rowActivationHasPopup?: DataTableRowPopup;
+  rowActivationLabel?: (row: T) => string;
 }

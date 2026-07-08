@@ -306,10 +306,19 @@ describe('admin interaction shell', () => {
     expect(within(tinaRow).queryByLabelText('编辑用户')).not.toBeInTheDocument();
     expect(within(tinaRow).queryByRole('button', { name: '停用' })).not.toBeInTheDocument();
     expect(tinaRow).toHaveAttribute('tabindex', '0');
+    expect(tinaRow).toHaveAttribute('aria-haspopup', 'menu');
+    expect(tinaRow).toHaveAccessibleName(/打开 田娜.*tina.*财务.*操作选单/);
     fireEvent.keyDown(tinaRow, { key: 'Enter' });
     const userMenu = screen.getByRole('menu', { name: '田娜 操作选单' });
     await waitFor(() => expect(screen.getByRole('menuitem', { name: '查看用户' })).toHaveFocus());
-    fireEvent.keyDown(userMenu, { key: 'ArrowDown' });
+    fireEvent.keyDown(userMenu, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu', { name: '田娜 操作选单' })).not.toBeInTheDocument());
+    expect(tinaRow).toHaveFocus();
+
+    fireEvent.keyDown(tinaRow, { key: 'Enter' });
+    const reopenedUserMenu = screen.getByRole('menu', { name: '田娜 操作选单' });
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: '查看用户' })).toHaveFocus());
+    fireEvent.keyDown(reopenedUserMenu, { key: 'ArrowDown' });
     expect(screen.getByRole('menuitem', { name: '编辑用户' })).toHaveFocus();
     fireEvent.click(screen.getByRole('menuitem', { name: '停用用户' }));
 

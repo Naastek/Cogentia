@@ -42,6 +42,17 @@ function sourceTypeLabel(value: string) {
   return sourceTypeOptions.find((option) => option.value === value)?.label ?? '导入手工订单';
 }
 
+function monthRangeText(month: string) {
+  if (!/^\d{4}-\d{2}$/.test(month)) {
+    return '选择月份后自动显示';
+  }
+  const [yearText, monthText] = month.split('-');
+  const year = Number(yearText);
+  const monthNumber = Number(monthText);
+  const lastDay = new Date(year, monthNumber, 0).getDate();
+  return `${month}-01 至 ${month}-${String(lastDay).padStart(2, '0')}`;
+}
+
 function nonEmptyText(value: string | undefined, fallback: string) {
   const next = (value ?? '').trim();
   return next || fallback;
@@ -487,7 +498,7 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
 
   const content = canImport ? (
     <div className="outbound-page">
-      <PageHeader description="先选择导入设定、数据月份和仓库，再上传仓库导出的 xlsx 原档生成预览。" title={route?.title ?? '仓库出库导入'} />
+      <PageHeader description="先选择导入设定、数据月份和仓库，确认月份起止时间后再上传仓库导出的 xlsx 原档生成预览。" title={route?.title ?? '仓库出库导入'} />
       {message ? <span className="ds-value ds-value--muted" role="status">{message}</span> : null}
       {warehouseError ? <span className="ds-value ds-value--danger" role="status">{warehouseError}</span> : null}
       <section className="outbound-page__panel">
@@ -506,6 +517,10 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
           <label className="outbound-page__field">
             <span>数据月份</span>
             <input aria-label="数据月份" className="ds-input" onChange={(event) => setSettlementMonth(event.target.value)} type="month" value={settlementMonth} />
+          </label>
+          <label className="outbound-page__field">
+            <span>月份起止时间</span>
+            <output aria-label="月份起止时间" className="ds-input outbound-page__period-output">{monthRangeText(settlementMonth)}</output>
           </label>
           <label className="outbound-page__field">
             <span>导入仓库</span>
@@ -554,7 +569,7 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
           </div>
         </section>
       ) : (
-        <EmptyState description="完成导入设定、数据月份、仓库和 xlsx 文件选择后，会展示仓库、发货日期、跳过行、覆盖影响和未匹配清单。" title="等待出库预览" />
+        <EmptyState description="完成导入设定、数据月份、月份起止时间、仓库和 xlsx 文件选择后，会展示仓库、发货日期、跳过行、覆盖影响和未匹配清单。" title="等待出库预览" />
       )}
 
       <ImportPreviewWindow
