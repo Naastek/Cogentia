@@ -23,6 +23,16 @@ export interface ParsedOutboundWorkbook {
   rows: StandardOutboundImportRow[];
 }
 
+export type OutboundWorkbookParseOptions = {
+  maxInflatedBytes?: number;
+  maxEntries?: number;
+};
+
+export const OUTBOUND_WORKBOOK_UPLOAD_LIMITS = {
+  maxInflatedBytes: 64 * 1024 * 1024,
+  maxEntries: 128
+} satisfies Required<OutboundWorkbookParseOptions>;
+
 type WorksheetCell = string | number | boolean | undefined;
 
 type TemplateConfig = {
@@ -79,11 +89,108 @@ const templateConfigs: TemplateConfig[] = [
   }
 ];
 
+const zipEndOfCentralDirectorySignature = 0x06054b50;
+const zipCentralDirectorySignature = 0x02014b50;
+const zip64Uint16 = 0xffff;
+const zip64Uint32 = 0xffffffff;
+
 function asArray<T>(value: T | T[] | undefined): T[] {
   if (value === undefined) {
     return [];
   }
   return Array.isArray(value) ? value : [value];
+}
+
+function invalidZip(): never {
+  throw new Error('INVALID_XLSX_ZIP');
+}
+
+function assertRange(bytes: Uint8Array, offset: number, length: number) {
+  if (!Number.isInteger(offset) || !Number.isInteger(length) || offset < 0 || length < 0 || offset + length > bytes.length) {
+    invalidZip();
+  }
+}
+
+function uint16(bytes: Uint8Array, offset: number) {
+  assertRange(bytes, offset, 2);
+  return (bytes[offset] ?? 0) | ((bytes[offset + 1] ?? 0) << 8);
+}
+
+function uint32(bytes: Uint8Array, offset: number) {
+  assertRange(bytes, offset, 4);
+  return (((bytes[offset] ?? 0) | ((bytes[offset + 1] ?? 0) << 8) | ((bytes[offset + 2] ?? 0) << 16) | ((bytes[offset + 3] ?? 0) << 24)) >>> 0);
+}
+
+function endOfCentralDirectoryOffset(bytes: Uint8Array) {
+  if (bytes.length < 22) {
+    invalidZip();
+  }
+  const firstCandidate = bytes.length - 22;
+  const lastCandidate = Math.max(0, firstCandidate - 0xffff);
+  for (let offset = firstCandidate; offset >= lastCandidate; offset -= 1) {
+    if (uint32(bytes, offset) === zipEndOfCentralDirectorySignature) {
+      return offset;
+    }
+  }
+  invalidZip();
+}
+
+function assertZipInflatedSize(bytes: Uint8Array, options: OutboundWorkbookParseOptions) {
+  if (!options.maxInflatedBytes && !options.maxEntries) {
+    return;
+  }
+  const eocdOffset = endOfCentralDirectoryOffset(bytes);
+  const diskNumber = uint16(bytes, eocdOffset + 4);
+  const centralDirectoryDisk = uint16(bytes, eocdOffset + 6);
+  const diskEntryCount = uint16(bytes, eocdOffset + 8);
+  const entryCount = uint16(bytes, eocdOffset + 10);
+  const centralDirectorySize = uint32(bytes, eocdOffset + 12);
+  const centralDirectoryOffset = uint32(bytes, eocdOffset + 16);
+  if (
+    diskNumber !== 0 ||
+    centralDirectoryDisk !== 0 ||
+    diskEntryCount === zip64Uint16 ||
+    entryCount === zip64Uint16 ||
+    centralDirectorySize === zip64Uint32 ||
+    centralDirectoryOffset === zip64Uint32
+  ) {
+    throw new Error('XLSX ZIP64 或多分卷文件暂不支持上传。');
+  }
+  if (diskEntryCount !== entryCount) {
+    throw new Error('XLSX ZIP 条目计数异常，请重新导出后上传。');
+  }
+  if (options.maxEntries && entryCount > options.maxEntries) {
+    throw new Error(`XLSX 文件条目超过 ${options.maxEntries} 个，请精简后再上传。`);
+  }
+  assertRange(bytes, centralDirectoryOffset, centralDirectorySize);
+  const centralDirectoryEnd = centralDirectoryOffset + centralDirectorySize;
+  let offset = centralDirectoryOffset;
+  let inflatedBytes = 0;
+  for (let index = 0; index < entryCount; index += 1) {
+    assertRange(bytes, offset, 46);
+    if (uint32(bytes, offset) !== zipCentralDirectorySignature) {
+      invalidZip();
+    }
+    const uncompressedSize = uint32(bytes, offset + 24);
+    if (uncompressedSize === zip64Uint32) {
+      throw new Error('XLSX ZIP64 或多分卷文件暂不支持上传。');
+    }
+    inflatedBytes += uncompressedSize;
+    if (options.maxInflatedBytes && inflatedBytes > options.maxInflatedBytes) {
+      const limitMb = Math.floor(options.maxInflatedBytes / 1024 / 1024);
+      throw new Error(`XLSX 解压后体积超过 ${limitMb} MB，请拆分或精简后再上传。`);
+    }
+    const fileNameLength = uint16(bytes, offset + 28);
+    const extraLength = uint16(bytes, offset + 30);
+    const commentLength = uint16(bytes, offset + 32);
+    offset += 46 + fileNameLength + extraLength + commentLength;
+    if (offset > centralDirectoryEnd) {
+      invalidZip();
+    }
+  }
+  if (offset !== centralDirectoryEnd) {
+    invalidZip();
+  }
 }
 
 function text(value: unknown, fallback = '') {
@@ -257,8 +364,10 @@ function cellByHeader(row: WorksheetCell[], headerIndexes: Map<string, number>, 
   return index === undefined ? undefined : row[index];
 }
 
-export function parseOutboundWorkbookBuffer(buffer: Buffer | Uint8Array, sourceFilename: string): ParsedOutboundWorkbook {
-  const files = unzipSync(buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer));
+export function parseOutboundWorkbookBuffer(buffer: Buffer | Uint8Array, sourceFilename: string, options: OutboundWorkbookParseOptions = {}): ParsedOutboundWorkbook {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  assertZipInflatedSize(bytes, options);
+  const files = unzipSync(bytes);
   const rows = worksheetRows(files, '原档');
   const headerRowIndex = rows.findIndex((row) => row.cells.some((cell) => text(cell)));
   if (headerRowIndex < 0) {

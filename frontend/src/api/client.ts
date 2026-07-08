@@ -107,6 +107,20 @@ export async function apiPost<TResponse, TBody extends Record<string, unknown> =
   return (await response.json()) as ApiResponse<TResponse>;
 }
 
+export async function apiPostBinary<TResponse>(path: string, body: BodyInit, contentType: string): Promise<ApiResponse<TResponse>> {
+  const response = await fetch(joinUrl(apiClientConfig.baseUrl, path), {
+    method: 'POST',
+    headers: requestHeaders({ 'Content-Type': contentType }),
+    body
+  });
+
+  if (!response.ok) {
+    await throwApiError(response);
+  }
+
+  return (await response.json()) as ApiResponse<TResponse>;
+}
+
 export async function apiPatch<TResponse, TBody extends Record<string, unknown> = Record<string, unknown>>(
   path: string,
   body: TBody

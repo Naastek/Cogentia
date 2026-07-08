@@ -1,4 +1,4 @@
-import { apiGet, apiPost } from '../client';
+import { apiGet, apiPost, apiPostBinary } from '../client';
 import type { ApiResponse } from '../types';
 
 export interface StandardOutboundImportRow extends Record<string, unknown> {
@@ -145,6 +145,36 @@ export function previewOutboundImport(input: {
   rows: StandardOutboundImportRow[];
 }): Promise<ApiResponse<OutboundImportPreview>> {
   return apiPost('/outbound-import/preview', input);
+}
+
+function fileArrayBuffer(file: File): Promise<ArrayBuffer> {
+  if (typeof file.arrayBuffer === 'function') {
+    return file.arrayBuffer();
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () => {
+      if (reader.result instanceof ArrayBuffer) {
+        resolve(reader.result);
+        return;
+      }
+      reject(new Error('XLSX 文件读取失败。'));
+    });
+    reader.addEventListener('error', () => reject(reader.error ?? new Error('XLSX 文件读取失败。')));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+export async function previewOutboundImportFile(input: {
+  sourceFilename: string;
+  file: File;
+}): Promise<ApiResponse<OutboundImportPreview>> {
+  const body = await fileArrayBuffer(input.file);
+  return apiPostBinary(
+    `/outbound-import/preview-file?sourceFilename=${encodeURIComponent(input.sourceFilename)}`,
+    body,
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
 }
 
 export function confirmOutboundImport(batchId: string): Promise<ApiResponse<OutboundImportPreview>> {

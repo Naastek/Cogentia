@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { identifyWarehouseFromFilename, normalizeLookupValue } from '../src/workflows/outboundImport.js';
-import { parseOutboundWorkbookFile, type StandardOutboundImportRow } from '../src/workflows/outboundXlsx.js';
+import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookFile, type StandardOutboundImportRow } from '../src/workflows/outboundXlsx.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
@@ -97,6 +97,84 @@ function writeWorkbook(path: string, rows: WorksheetFixtureCell[][]) {
     'xl/worksheets/sheet1.xml': strToU8(worksheetXml(rows))
   };
   writeFileSync(path, zipSync(files));
+}
+
+function zipWithDeclaredInflatedSize(uncompressedSize: number) {
+  const filename = Buffer.from('xl/worksheets/sheet1.xml');
+  const localHeader = Buffer.alloc(30 + filename.length);
+  localHeader.writeUInt32LE(0x04034b50, 0);
+  localHeader.writeUInt16LE(20, 4);
+  localHeader.writeUInt16LE(0, 6);
+  localHeader.writeUInt16LE(0, 8);
+  localHeader.writeUInt32LE(0, 14);
+  localHeader.writeUInt32LE(0, 18);
+  localHeader.writeUInt32LE(uncompressedSize, 22);
+  localHeader.writeUInt16LE(filename.length, 26);
+  localHeader.writeUInt16LE(0, 28);
+  filename.copy(localHeader, 30);
+
+  const centralDirectory = Buffer.alloc(46 + filename.length);
+  centralDirectory.writeUInt32LE(0x02014b50, 0);
+  centralDirectory.writeUInt16LE(20, 4);
+  centralDirectory.writeUInt16LE(20, 6);
+  centralDirectory.writeUInt16LE(0, 8);
+  centralDirectory.writeUInt16LE(0, 10);
+  centralDirectory.writeUInt32LE(0, 16);
+  centralDirectory.writeUInt32LE(0, 20);
+  centralDirectory.writeUInt32LE(uncompressedSize, 24);
+  centralDirectory.writeUInt16LE(filename.length, 28);
+  centralDirectory.writeUInt16LE(0, 30);
+  centralDirectory.writeUInt16LE(0, 32);
+  centralDirectory.writeUInt32LE(0, 42);
+  filename.copy(centralDirectory, 46);
+
+  const endOfCentralDirectory = Buffer.alloc(22);
+  endOfCentralDirectory.writeUInt32LE(0x06054b50, 0);
+  endOfCentralDirectory.writeUInt16LE(1, 8);
+  endOfCentralDirectory.writeUInt16LE(1, 10);
+  endOfCentralDirectory.writeUInt32LE(centralDirectory.length, 12);
+  endOfCentralDirectory.writeUInt32LE(localHeader.length, 16);
+
+  return Buffer.concat([localHeader, centralDirectory, endOfCentralDirectory]);
+}
+
+function zipWithMismatchedEntryCounts() {
+  const filename = Buffer.from('xl/workbook.xml');
+  const localHeader = Buffer.alloc(30 + filename.length);
+  localHeader.writeUInt32LE(0x04034b50, 0);
+  localHeader.writeUInt16LE(20, 4);
+  localHeader.writeUInt16LE(0, 6);
+  localHeader.writeUInt16LE(0, 8);
+  localHeader.writeUInt32LE(0, 14);
+  localHeader.writeUInt32LE(0, 18);
+  localHeader.writeUInt32LE(0, 22);
+  localHeader.writeUInt16LE(filename.length, 26);
+  localHeader.writeUInt16LE(0, 28);
+  filename.copy(localHeader, 30);
+
+  const centralDirectory = Buffer.alloc(46 + filename.length);
+  centralDirectory.writeUInt32LE(0x02014b50, 0);
+  centralDirectory.writeUInt16LE(20, 4);
+  centralDirectory.writeUInt16LE(20, 6);
+  centralDirectory.writeUInt16LE(0, 8);
+  centralDirectory.writeUInt16LE(0, 10);
+  centralDirectory.writeUInt32LE(0, 16);
+  centralDirectory.writeUInt32LE(0, 20);
+  centralDirectory.writeUInt32LE(0, 24);
+  centralDirectory.writeUInt16LE(filename.length, 28);
+  centralDirectory.writeUInt16LE(0, 30);
+  centralDirectory.writeUInt16LE(0, 32);
+  centralDirectory.writeUInt32LE(0, 42);
+  filename.copy(centralDirectory, 46);
+
+  const endOfCentralDirectory = Buffer.alloc(22);
+  endOfCentralDirectory.writeUInt32LE(0x06054b50, 0);
+  endOfCentralDirectory.writeUInt16LE(2, 8);
+  endOfCentralDirectory.writeUInt16LE(1, 10);
+  endOfCentralDirectory.writeUInt32LE(centralDirectory.length, 12);
+  endOfCentralDirectory.writeUInt32LE(localHeader.length, 16);
+
+  return Buffer.concat([localHeader, centralDirectory, endOfCentralDirectory]);
 }
 
 function ensureFixtures() {
@@ -357,6 +435,99 @@ describe('warehouse outbound import stage 1 backend', () => {
       .expect(422)
       .expect((response) => {
         expect(response.body.error.code).toBe('OUTBOUND_IMPORT_WAREHOUSE_UNRECOGNIZED');
+      });
+  });
+
+  it('previews uploaded xlsx workbooks without requiring frontend sheet parsing', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+
+    const preview = await request(app)
+      .post('/api/outbound-import/preview-file?sourceFilename=6.01-6.30%E9%83%B4%E5%B7%9E%E8%B1%86%E5%A5%B6.xlsx')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .send(readFileSync(jingfaFixture))
+      .expect(201);
+
+    expect(preview.body.data).toMatchObject({
+      sourceFilename: '6.01-6.30郴州豆奶.xlsx',
+      templateType: 'jingfa_chenzhou',
+      warehouse: { id: 'WH-JINGFA', name: '湖南郴州景发仓' },
+      rowCount: 3
+    });
+    expect(preview.body.data.rows).toBeUndefined();
+    expectNoSensitiveOutboundData(preview.body);
+  });
+
+  it('returns a client error for corrupt uploaded xlsx workbooks', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+
+    await request(app)
+      .post('/api/outbound-import/preview-file?sourceFilename=6.01-6.30%E9%83%B4%E5%B7%9E%E8%B1%86%E5%A5%B6.xlsx')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .send(Buffer.from('not a workbook'))
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.error).toMatchObject({
+          code: 'OUTBOUND_IMPORT_XLSX_INVALID',
+          message: 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。'
+        });
+      });
+  });
+
+  it('rejects uploaded xlsx archives before unzip when inflated size is too large', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+
+    await request(app)
+      .post('/api/outbound-import/preview-file?sourceFilename=6.01-6.30%E9%83%B4%E5%B7%9E%E8%B1%86%E5%A5%B6.xlsx')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .send(zipWithDeclaredInflatedSize(OUTBOUND_WORKBOOK_UPLOAD_LIMITS.maxInflatedBytes + 1))
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.error).toMatchObject({
+          code: 'OUTBOUND_IMPORT_XLSX_INVALID',
+          message: 'XLSX 解压后体积超过 64 MB，请拆分或精简后再上传。'
+        });
+      });
+  });
+
+  it('rejects uploaded xlsx archives before unzip when central directory counts disagree', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+
+    await request(app)
+      .post('/api/outbound-import/preview-file?sourceFilename=6.01-6.30%E9%83%B4%E5%B7%9E%E8%B1%86%E5%A5%B6.xlsx')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .send(zipWithMismatchedEntryCounts())
+      .expect(422)
+      .expect((response) => {
+        expect(response.body.error).toMatchObject({
+          code: 'OUTBOUND_IMPORT_XLSX_INVALID',
+          message: 'XLSX ZIP 条目计数异常，请重新导出后上传。'
+        });
+      });
+  });
+
+  it('returns a client error when uploaded xlsx body exceeds the request limit', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+
+    await request(app)
+      .post('/api/outbound-import/preview-file?sourceFilename=6.01-6.30%E9%83%B4%E5%B7%9E%E8%B1%86%E5%A5%B6.xlsx')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .send(Buffer.alloc(8 * 1024 * 1024 + 1))
+      .expect(413)
+      .expect((response) => {
+        expect(response.body.error).toMatchObject({
+          code: 'PAYLOAD_TOO_LARGE',
+          message: '上传内容超过 8 MB，请拆分或精简后再上传。'
+        });
       });
   });
 

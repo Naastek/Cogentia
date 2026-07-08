@@ -46,8 +46,27 @@ const domainValidationErrors: Record<string, { status: number; message: string }
   DUPLICATE_ROLE_ID: { status: 409, message: '角色 ID 已存在，请更换后再保存。' }
 };
 
+function payloadLimitMessage(error: unknown) {
+  const limit = typeof (error as { limit?: unknown }).limit === 'number' ? (error as { limit: number }).limit : undefined;
+  if (!limit) {
+    return '上传内容超过接口限制，请拆分或精简后再上传。';
+  }
+  const limitMb = limit >= 1024 * 1024 ? `${Math.floor(limit / 1024 / 1024)} MB` : `${Math.floor(limit / 1024)} KB`;
+  return `上传内容超过 ${limitMb}，请拆分或精简后再上传。`;
+}
+
+function isPayloadTooLarge(error: unknown) {
+  const payload = error as { status?: unknown; type?: unknown };
+  return payload.status === 413 || payload.type === 'entity.too.large';
+}
+
 export function errorHandler(error: unknown, _request: Request, response: Response, _next: NextFunction) {
   void _next;
+
+  if (isPayloadTooLarge(error)) {
+    sendError(response, 413, 'PAYLOAD_TOO_LARGE', payloadLimitMessage(error));
+    return;
+  }
 
   const code = error instanceof Error ? error.message : '';
   const known = domainValidationErrors[code];

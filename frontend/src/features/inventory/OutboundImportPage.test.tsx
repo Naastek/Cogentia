@@ -13,6 +13,7 @@ vi.mock('read-excel-file/browser', () => ({
 type FetchCall = {
   method: string;
   url: string;
+  contentType: string;
   body?: unknown;
 };
 
@@ -50,10 +51,21 @@ function installOutboundImportFetch(previews: Array<Record<string, unknown>>) {
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-    calls.push({ method, url, body });
+    const headers = new Headers(init?.headers);
+    const contentType = headers.get('Content-Type') ?? '';
+    const body =
+      init?.body && contentType.includes('application/json')
+        ? JSON.parse(String(init.body))
+        : init?.body instanceof ArrayBuffer
+          ? { byteLength: init.body.byteLength }
+          : undefined;
+    calls.push({ method, url, contentType, body });
 
     if (url.endsWith('/outbound-import/preview')) {
+      return jsonResponse({ data: previews.shift() ?? previewPayload() }, 201);
+    }
+
+    if (url.includes('/outbound-import/preview-file')) {
       return jsonResponse({ data: previews.shift() ?? previewPayload() }, 201);
     }
 
@@ -130,9 +142,10 @@ describe('OutboundImportPage', () => {
     render(<OutboundImportPage />);
 
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/zip' })] }
     });
-    expect(await screen.findByText('已读取 润佳仓出库.xlsx，共 1 行待预览。')).toBeInTheDocument();
+    expect(await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。')).toBeInTheDocument();
+    expect(readSheetMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
 
@@ -145,21 +158,10 @@ describe('OutboundImportPage', () => {
     expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
     expect(screen.getByText(/未匹配或校验异常未解决前不可导入/)).toBeInTheDocument();
     expect(calls[0]?.body).toEqual({
-      sourceFilename: '润佳仓出库.xlsx',
-      rows: [
-        {
-          rowNo: 2,
-          shopName: '原始抖音店',
-          skuCode: 'SKU-UNKNOWN',
-          productName: '山药米饮',
-          quantity: 1,
-          orderNo: 'SO-1',
-          expressNo: 'EXP-1',
-          paidAt: '2026-06-01',
-          shippedAt: '2026-06-03'
-        }
-      ]
+      byteLength: 4
     });
+    expect(calls[0]?.contentType).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    expect(calls[0]?.url).toBe('http://127.0.0.1:8787/api/outbound-import/preview-file?sourceFilename=%E6%B6%A6%E4%BD%B3%E4%BB%93%E5%87%BA%E5%BA%93.xlsx');
   });
 
   it('allows confirm after master data is resolved and preview is refreshed', async () => {
@@ -178,7 +180,7 @@ describe('OutboundImportPage', () => {
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
-    await screen.findByText('已读取 润佳仓出库.xlsx，共 1 行待预览。');
+    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
     fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
     expect(await screen.findByRole('button', { name: '确认导入' })).toBeDisabled();
 
@@ -193,6 +195,7 @@ describe('OutboundImportPage', () => {
       expect(calls).toContainEqual({
         method: 'POST',
         url: 'http://127.0.0.1:8787/api/outbound-import/confirm',
+        contentType: 'application/json',
         body: { batchId: 'OBI-PREVIEW-01' }
       })
     );
@@ -216,7 +219,7 @@ describe('OutboundImportPage', () => {
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
-    await screen.findByText('已读取 润佳仓出库.xlsx，共 1 行待预览。');
+    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
     fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
     expect(await screen.findAllByText('原始抖音店')).not.toHaveLength(0);
     expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
@@ -228,6 +231,7 @@ describe('OutboundImportPage', () => {
       expect(calls).toContainEqual({
         method: 'POST',
         url: 'http://127.0.0.1:8787/api/platform-shop-aliases',
+        contentType: 'application/json',
         body: { shopId: 'SHOP-DY-FZGH', rawShopName: '原始抖音店' }
       })
     );

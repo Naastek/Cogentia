@@ -44,6 +44,7 @@ import {
   listOutboundDashboardSku,
   previewOutboundImport
 } from './workflows/outboundImport.js';
+import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer } from './workflows/outboundXlsx.js';
 
 interface CreateAppOptions {
   repositories?: RepositoryBundle;
@@ -1679,6 +1680,48 @@ export function createApp(options: CreateAppOptions = {}) {
       throw error;
     }
   });
+
+  app.post(
+    '/api/outbound-import/preview-file',
+    requirePermission('inventory.manage'),
+    express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '8mb' }),
+    (request, response) => {
+      const database = requireDatabase(initialized.database, response);
+      if (!database) {
+        return;
+      }
+      const sourceFilename = text(request.query.sourceFilename ?? request.header('x-source-filename'));
+      if (!sourceFilename) {
+        sendError(response, 400, 'OUTBOUND_IMPORT_FILENAME_REQUIRED', 'source_filename 不能为空。');
+        return;
+      }
+      if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
+        sendError(response, 400, 'OUTBOUND_IMPORT_FILE_REQUIRED', '请上传 xlsx 文件。');
+        return;
+      }
+      let parsed: ReturnType<typeof parseOutboundWorkbookBuffer>;
+      try {
+        parsed = parseOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS);
+      } catch (error) {
+        const message =
+          error instanceof Error && error.message.startsWith('XLSX ')
+            ? error.message
+            : 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。';
+        sendError(response, 422, 'OUTBOUND_IMPORT_XLSX_INVALID', message);
+        return;
+      }
+      try {
+        const batch = previewOutboundImport(database, { sourceFilename, rows: parsed.rows }, operatorName(response));
+        response.status(201);
+        sendData(response, batch);
+      } catch (error) {
+        if (sendWorkflowError(response, error)) {
+          return;
+        }
+        throw error;
+      }
+    }
+  );
 
   app.post('/api/outbound-import/confirm', requirePermission('inventory.manage'), (request, response) => {
     const database = requireDatabase(initialized.database, response);

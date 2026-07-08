@@ -1,5 +1,4 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { readSheet } from 'read-excel-file/browser';
 import { CheckCircle2, FileUp, RefreshCw, Settings2 } from 'lucide-react';
 import { AppShell, DataTable, DetailDrawer, EmptyState, KpiCard, NoPermissionState, PageHeader, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
@@ -8,52 +7,17 @@ import { withAppBasePath } from '../../app/basePath';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import {
   confirmOutboundImport,
-  previewOutboundImport,
+  previewOutboundImportFile,
   type OutboundImportPreview,
-  type OutboundValidationError,
-  type StandardOutboundImportRow
+  type OutboundValidationError
 } from '../../api/services/outbound';
 import { createPlatformShopAlias, listPlatformShops, type PlatformShopRecord } from '../../api/services/platformShops';
 import './OutboundPages.css';
-
-type TemplateConfig = {
-  requiredHeaders: string[];
-  mapping: Record<keyof Omit<StandardOutboundImportRow, 'rowNo'>, string>;
-};
 
 type UnmatchedRow = {
   id: string;
   value: string;
 };
-
-const templateConfigs: TemplateConfig[] = [
-  {
-    requiredHeaders: ['原始单号', '仓库', '店铺', '货品编号', '货品名称', '货品数量', '物流单号', '付款时间', '发货时间'],
-    mapping: {
-      shopName: '店铺',
-      skuCode: '货品编号',
-      productName: '货品名称',
-      quantity: '货品数量',
-      orderNo: '原始单号',
-      expressNo: '物流单号',
-      paidAt: '付款时间',
-      shippedAt: '发货时间'
-    }
-  },
-  {
-    requiredHeaders: ['序号', '店铺', '平台订单号', '付款时间', '发货时间', '快递单号', '货品编号', '规格名称', '货品数量'],
-    mapping: {
-      shopName: '店铺',
-      skuCode: '货品编号',
-      productName: '规格名称',
-      quantity: '货品数量',
-      orderNo: '平台订单号',
-      expressNo: '快递单号',
-      paidAt: '付款时间',
-      shippedAt: '发货时间'
-    }
-  }
-];
 
 const unmatchedColumns: Array<Column<UnmatchedRow>> = [
   { key: 'value', title: '原始值', sortable: true }
@@ -64,49 +28,6 @@ const validationColumns: Array<Column<OutboundValidationError & { id: string }>>
   { key: 'field', title: '字段', width: 132 },
   { key: 'message', title: '异常' }
 ];
-
-function text(value: unknown) {
-  return value === undefined || value === null ? '' : String(value).trim();
-}
-
-function templateForHeaders(headers: string[]) {
-  const headerSet = new Set(headers);
-  return templateConfigs.find((template) => template.requiredHeaders.every((header) => headerSet.has(header)));
-}
-
-function cellByHeader(row: unknown[], headerIndexes: Map<string, number>, header: string) {
-  const index = headerIndexes.get(header);
-  return index === undefined ? undefined : row[index];
-}
-
-function parseOutboundRows(sheetRows: unknown[][]): StandardOutboundImportRow[] {
-  const headerRowIndex = sheetRows.findIndex((row) => row.some((cell) => text(cell)));
-  if (headerRowIndex < 0) {
-    throw new Error('XLSX sheet 原档 is empty');
-  }
-  const headers = (sheetRows[headerRowIndex] ?? []).map(text);
-  const template = templateForHeaders(headers);
-  if (!template) {
-    throw new Error('XLSX sheet 原档 does not match a supported outbound template');
-  }
-  const headerIndexes = new Map<string, number>();
-  headers.forEach((header, index) => {
-    if (header) {
-      headerIndexes.set(header, index);
-    }
-  });
-  return sheetRows.slice(headerRowIndex + 1).map((row, index) => ({
-    rowNo: headerRowIndex + index + 2,
-    shopName: text(cellByHeader(row, headerIndexes, template.mapping.shopName)),
-    skuCode: text(cellByHeader(row, headerIndexes, template.mapping.skuCode)),
-    productName: text(cellByHeader(row, headerIndexes, template.mapping.productName)),
-    quantity: cellByHeader(row, headerIndexes, template.mapping.quantity),
-    orderNo: text(cellByHeader(row, headerIndexes, template.mapping.orderNo)),
-    expressNo: text(cellByHeader(row, headerIndexes, template.mapping.expressNo)),
-    paidAt: cellByHeader(row, headerIndexes, template.mapping.paidAt),
-    shippedAt: cellByHeader(row, headerIndexes, template.mapping.shippedAt)
-  }));
-}
 
 function unmatchedRows(values: string[], prefix: string): UnmatchedRow[] {
   return values.map((value) => ({ id: `${prefix}-${value}`, value }));
@@ -328,7 +249,7 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
   const permissions = getRuntimePermissions();
   const inputRef = useRef<HTMLInputElement>(null);
   const [sourceFilename, setSourceFilename] = useState('');
-  const [sourceRows, setSourceRows] = useState<StandardOutboundImportRow[]>([]);
+  const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<OutboundImportPreview | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -341,32 +262,23 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
       return;
     }
     setPreview(null);
-    setMessage('正在读取原档 sheet...');
-    try {
-      const rows = parseOutboundRows((await readSheet(file, '原档', { parseNumber: (value) => value })) as unknown[][]);
-      setSourceFilename(file.name);
-      setSourceRows(rows);
-      setMessage(`已读取 ${file.name}，共 ${rows.length} 行待预览。`);
-    } catch (error) {
-      setSourceFilename('');
-      setSourceRows([]);
-      setMessage(error instanceof Error ? error.message : '读取失败，请确认文件包含原档 sheet 和支持的出库模板。');
-    } finally {
-      if (inputRef.current) {
-        inputRef.current.value = '';
-      }
+    setSourceFilename(file.name);
+    setSourceFile(file);
+    setMessage(`已选择 ${file.name}，点击生成预览后由后端读取原档 sheet。`);
+    if (inputRef.current) {
+      inputRef.current.value = '';
     }
   }
 
   async function runPreview() {
-    if (!sourceFilename || sourceRows.length === 0) {
+    if (!sourceFilename || !sourceFile) {
       setMessage('请先选择仓库出库 xlsx 文件。');
       return;
     }
     setLoading(true);
-    setMessage('正在请求后端预览，确认前不会写入出库记录。');
+    setMessage('正在上传并读取原档 sheet，确认前不会写入出库记录。');
     try {
-      const response = await previewOutboundImport({ sourceFilename, rows: sourceRows });
+      const response = await previewOutboundImportFile({ sourceFilename, file: sourceFile });
       setPreview(response.data);
       setPreviewOpen(true);
       setMessage(response.data.confirmable ? '预览通过，可打开确认窗口确认导入。' : `预览存在未匹配，先解决 ${unresolvedCount(response.data)} 个问题。`);
@@ -421,7 +333,7 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
             ref={inputRef}
             type="file"
           />
-          <button className="ds-button ds-button--primary" disabled={loading || sourceRows.length === 0} onClick={() => void runPreview()} type="button">
+          <button className="ds-button ds-button--primary" disabled={loading || !sourceFile} onClick={() => void runPreview()} type="button">
             <FileUp aria-hidden size={16} />
             {loading ? '预览中' : '生成预览'}
           </button>
