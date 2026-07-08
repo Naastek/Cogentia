@@ -93,7 +93,7 @@ export function Sidebar({
   permissions,
   user = { name: '未登录用户', role: '未认证' },
   width,
-  minWidth = 184,
+  minWidth = 248,
   maxWidth = 304,
   onLogout,
   onResize,
@@ -176,8 +176,21 @@ export function Sidebar({
     }, scrollIndicatorDuration);
   }, []);
 
-  function resizeTo(nextWidth: number) {
+  function resizeTo(nextWidth: number, collapseBelowMin = false) {
+    if (nextWidth < minWidth) {
+      if (!collapseBelowMin) {
+        onResize?.(minWidth);
+        return true;
+      }
+      if (onToggleCollapsed) {
+        onToggleCollapsed();
+        return false;
+      }
+      onResize?.(minWidth);
+      return true;
+    }
     onResize?.(clampWidth(nextWidth, minWidth, maxWidth));
+    return true;
   }
 
   function handleResizeKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -223,7 +236,9 @@ export function Sidebar({
     document.body.style.userSelect = 'none';
 
     function handlePointerMove(moveEvent: PointerEvent) {
-      resizeTo(startWidth + moveEvent.clientX - startX);
+      if (!resizeTo(startWidth + moveEvent.clientX - startX, true)) {
+        stopResize();
+      }
     }
 
     function stopResize() {
@@ -389,7 +404,7 @@ export function Sidebar({
             {collapsed ? <ChevronsRight aria-hidden /> : <ChevronsLeft aria-hidden />}
           </button>
         </div>
-        <nav aria-label="主导航" className={navScrolling ? 'ds-nav ds-nav--scrolling' : 'ds-nav'} onScroll={handleNavScroll}>
+        <nav aria-label="主导航" className={navScrolling ? 'ds-nav ds-scrollarea ds-nav--scrolling' : 'ds-nav ds-scrollarea'} onScroll={handleNavScroll}>
           <div className="ds-nav__primary">{renderPrimaryNavigation()}</div>
           {deferredCenters.length > 0 ? <div className="ds-nav__deferred">{deferredCenters.map(renderCenter)}</div> : null}
         </nav>

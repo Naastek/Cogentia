@@ -54,7 +54,7 @@ export function Drawer({
       <FocusTrap
         aria-label={title}
         aria-modal="true"
-        className="ds-overlay-surface ds-overlay-surface--drawer"
+        className="ds-overlay-surface ds-overlay-surface--drawer ds-scrollarea"
         data-overlay-surface="drawer"
         data-side="right"
         data-state={state}

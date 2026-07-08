@@ -28,6 +28,33 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.ds-scrollarea {
+  scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) transparent;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.ds-scrollarea::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.ds-scrollarea::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ds-scrollarea::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-text-tertiary) 34%, transparent);
+  background-clip: padding-box;
+}
+
+.ds-scrollarea::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--color-text-secondary) 48%, transparent);
+  background-clip: padding-box;
+}
+
 @keyframes ds-route-enter {
   from {
     opacity: 0;
@@ -778,44 +805,6 @@ button:disabled {
   overflow-x: auto;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-color: transparent transparent;
-  scrollbar-width: none;
-}
-
-.ds-table-wrap:hover,
-.ds-table-wrap:focus-within {
-  scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) transparent;
-  scrollbar-width: thin;
-}
-
-.ds-table-wrap::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-}
-
-.ds-table-wrap:hover::-webkit-scrollbar,
-.ds-table-wrap:focus-within::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.ds-table-wrap::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.ds-table-wrap::-webkit-scrollbar-thumb {
-  border-radius: var(--radius-pill);
-  background: transparent;
-}
-
-.ds-table-wrap:hover::-webkit-scrollbar-thumb,
-.ds-table-wrap:focus-within::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent);
-}
-
-.ds-table-wrap:hover::-webkit-scrollbar-thumb:hover,
-.ds-table-wrap:focus-within::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--color-text-secondary) 48%, transparent);
 }
 
 .ds-table {
@@ -1475,44 +1464,6 @@ button:disabled {
   min-width: 0;
   overflow: auto;
   padding: var(--space-5);
-  scrollbar-color: transparent transparent;
-  scrollbar-width: none;
-}
-
-.ds-modal__content:hover,
-.ds-modal__content:focus-within {
-  scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) transparent;
-  scrollbar-width: thin;
-}
-
-.ds-modal__content::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-}
-
-.ds-modal__content:hover::-webkit-scrollbar,
-.ds-modal__content:focus-within::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.ds-modal__content::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.ds-modal__content::-webkit-scrollbar-thumb {
-  border-radius: var(--radius-pill);
-  background: transparent;
-}
-
-.ds-modal__content:hover::-webkit-scrollbar-thumb,
-.ds-modal__content:focus-within::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent);
-}
-
-.ds-modal__content:hover::-webkit-scrollbar-thumb:hover,
-.ds-modal__content:focus-within::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--color-text-secondary) 48%, transparent);
 }
 
 .ds-modal__content--workspace {
@@ -1595,8 +1546,6 @@ button:disabled {
   background-repeat: no-repeat;
   background-size: 100% 16px, 100% 16px;
   list-style: none;
-  scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) var(--color-surface-overlay);
-  scrollbar-width: thin;
 }
 
 .ds-combobox__scroll::-webkit-scrollbar-track {
@@ -1810,7 +1759,7 @@ button:disabled {
 }
 
 .ds-app-shell {
-  --sidebar-width: 220px;
+  --sidebar-width: 248px;
   display: grid;
   grid-template-columns: var(--sidebar-width) 1fr;
   grid-template-rows: 1fr;
@@ -1918,48 +1867,8 @@ button:disabled {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-right: 2px;
-  scrollbar-color: transparent transparent;
-  scrollbar-width: none;
-}
-
-.ds-nav:hover,
-.ds-nav:focus-within,
-.ds-nav.ds-nav--scrolling {
-  scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) transparent;
-  scrollbar-width: thin;
-}
-
-.ds-nav::-webkit-scrollbar {
-  width: 0;
-}
-
-.ds-nav:hover::-webkit-scrollbar,
-.ds-nav:focus-within::-webkit-scrollbar,
-.ds-nav.ds-nav--scrolling::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.ds-nav::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.ds-nav::-webkit-scrollbar-thumb {
-  border-radius: var(--radius-pill);
-  background: transparent;
-}
-
-.ds-nav:hover::-webkit-scrollbar-thumb,
-.ds-nav:focus-within::-webkit-scrollbar-thumb,
-.ds-nav.ds-nav--scrolling::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent);
-}
-
-.ds-nav:hover::-webkit-scrollbar-thumb:hover,
-.ds-nav:focus-within::-webkit-scrollbar-thumb:hover,
-.ds-nav.ds-nav--scrolling::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--color-text-secondary) 48%, transparent);
+  padding-right: var(--space-3);
+  scrollbar-gutter: stable;
 }
 
 .ds-nav__primary,
@@ -2140,6 +2049,7 @@ button:disabled {
   color: var(--color-text-primary);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-tight);
+  white-space: nowrap;
 }
 
 .ds-nav__description {
@@ -2340,6 +2250,11 @@ button:disabled {
   padding-inline: var(--space-3);
 }
 
+.ds-sidebar[data-collapsed='true'] .ds-nav {
+  padding-right: 0;
+  scrollbar-gutter: auto;
+}
+
 .ds-sidebar[data-collapsed='true'] .ds-nav__primary,
 .ds-sidebar[data-collapsed='true'] .ds-nav__deferred,
 .ds-sidebar[data-collapsed='true'] .ds-nav__stage {
@@ -2389,8 +2304,6 @@ button:disabled {
   overflow-x: hidden;
   overflow-y: auto;
   padding: var(--space-6);
-  scrollbar-color: transparent transparent;
-  scrollbar-width: none;
 }
 
 .ds-app-content > * {
@@ -2401,42 +2314,6 @@ button:disabled {
 .auth-page {
   animation: ds-route-enter var(--motion-duration-route) var(--motion-easing-entrance);
   animation-fill-mode: backwards;
-}
-
-.ds-app-content:hover,
-.ds-app-content:focus-within {
-  scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) transparent;
-  scrollbar-width: thin;
-}
-
-.ds-app-content::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-}
-
-.ds-app-content:hover::-webkit-scrollbar,
-.ds-app-content:focus-within::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.ds-app-content::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.ds-app-content::-webkit-scrollbar-thumb {
-  border-radius: var(--radius-pill);
-  background: transparent;
-}
-
-.ds-app-content:hover::-webkit-scrollbar-thumb,
-.ds-app-content:focus-within::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent);
-}
-
-.ds-app-content:hover::-webkit-scrollbar-thumb:hover,
-.ds-app-content:focus-within::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--color-text-secondary) 48%, transparent);
 }
 
 @media (max-width: 720px) {

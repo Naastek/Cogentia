@@ -369,6 +369,7 @@ describe('design-system foundation', () => {
     const darkTokenRule = cssRule(":root[data-theme='dark']", 'src/design-system/tokens/tokens.css');
     const listRule = cssRule('.ds-combobox__list');
     const scrollRule = cssRule('.ds-combobox__scroll');
+    const sharedScrollRule = cssRule('.ds-scrollarea');
     const optionRule = cssRule('.ds-combobox__option');
     const optionStateRule = cssRule(".ds-combobox__option:hover,\n.ds-combobox__option[aria-selected='true']");
     const scrollbarTrackRule = cssRule('.ds-combobox__scroll::-webkit-scrollbar-track');
@@ -390,7 +391,8 @@ describe('design-system foundation', () => {
     expect(scrollRule).toContain('background-repeat: no-repeat');
     expect(scrollRule).toContain('background-size: 100% 16px, 100% 16px');
     expect(scrollRule).toContain('background-attachment: local, local');
-    expect(scrollRule).toContain('scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) var(--color-surface-overlay)');
+    expect(readFileSync('src/design-system/components/Combobox/Component.tsx', 'utf8')).toContain('className="ds-combobox__scroll ds-scrollarea"');
+    expect(sharedScrollRule).toContain('scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) transparent');
     expect(optionRule).toContain('background-color: transparent');
     expect(optionStateRule).toContain('background-color: var(--color-surface-hover)');
     expect(scrollbarTrackRule).toContain('background-color: var(--color-surface-overlay)');
@@ -1354,8 +1356,8 @@ describe('design-system foundation', () => {
     expect(cssRule('.ds-table-wrap')).toContain('overflow-x: auto');
     expect(cssRule('.ds-table-wrap')).toContain('overflow-y: auto');
     expect(cssRule('.ds-table-wrap')).toContain('max-height: var(--ds-table-max-height, min(62vh, 640px))');
-    expect(cssRule('.ds-table-wrap')).toContain('scrollbar-color: transparent transparent');
-    expect(cssRule('.ds-table-wrap')).toContain('scrollbar-width: none');
+    expect(cssRule('.ds-scrollarea')).toContain('scrollbar-gutter: stable');
+    expect(readFileSync('src/design-system/components/DataTable/Component.tsx', 'utf8')).toContain('className="ds-table-wrap ds-scrollarea"');
     expect(cssRule('.ds-table')).toContain('width: max(100%, var(--ds-table-min-width, 100%))');
     expect(cssRule('.ds-table')).toContain('table-layout: auto');
     expect(cssRule('.ds-table--fit-content')).toContain('width: max-content');
@@ -1376,16 +1378,11 @@ describe('design-system foundation', () => {
     expect(productSheetRule).toContain('max-height: var(--ds-table-max-height, min(62vh, 640px))');
     expect(productSheetRule).toContain('overflow: auto');
     expect(productSheetRule).toContain('overscroll-behavior: contain');
-    expect(productSheetRule).toContain('scrollbar-color: transparent transparent');
-    expect(productSheetRule).toContain('scrollbar-gutter: stable');
-    expect(productSheetRule).toContain('scrollbar-width: thin');
-
-    const productSheetScrollbarRule = cssRule('.product-detail__sheet-shell::-webkit-scrollbar', 'src/features/product/ProductDetailPage.css');
-    expect(productSheetScrollbarRule).toContain('width: 6px');
-    expect(productSheetScrollbarRule).toContain('height: 6px');
+    expect(readFileSync('src/features/product/ProductDetailPage.tsx', 'utf8')).toContain('className="product-detail__sheet-shell ds-scrollarea"');
 
     const productCss = readFileSync('src/features/product/ProductDetailPage.css', 'utf8');
     expect(productSheetRule).not.toContain('scrollbar-width: none');
+    expect(productSheetRule).not.toContain('scrollbar-color: transparent transparent');
     expect(productCss).not.toContain(
       '.product-detail__sheet-shell:hover::-webkit-scrollbar,\n.product-detail__sheet-shell:focus-within::-webkit-scrollbar'
     );
@@ -1396,6 +1393,50 @@ describe('design-system foundation', () => {
     expect(cssRule('.product-detail__sheet-table tbody tr:nth-child(even)', 'src/features/product/ProductDetailPage.css')).toContain(
       '--product-detail-sheet-row-bg: var(--table-part-row-stripe-bg)'
     );
+  });
+
+  it('uses stable design-system scrollbars without sidebar hover reflow', () => {
+    const appShellSource = readFileSync('src/design-system/layout/AppShell/Component.tsx', 'utf8');
+    const sidebarSource = readFileSync('src/design-system/layout/Sidebar/Component.tsx', 'utf8');
+    const confirmDialogSource = readFileSync('src/design-system/components/ConfirmDialog/Component.tsx', 'utf8');
+    const detailDrawerSource = readFileSync('src/design-system/components/DetailDrawer/Component.tsx', 'utf8');
+    const selectSource = readFileSync('src/design-system/primitives/Select/Component.tsx', 'utf8');
+    const modalSource = readFileSync('src/design-system/overlays/Modal.tsx', 'utf8');
+    const drawerSource = readFileSync('src/design-system/overlays/Drawer.tsx', 'utf8');
+    const tabsSource = readFileSync('src/design-system/components/Tabs/Component.tsx', 'utf8');
+    const waterfallSource = readFileSync('src/business-components/ProfitWaterfall/Component.tsx', 'utf8');
+    const corePagesSource = readFileSync('src/features/core/CorePages.tsx', 'utf8');
+    const styles = readFileSync('src/design-system/styles.css', 'utf8');
+    const scrollAreaRule = cssRule('.ds-scrollarea');
+    const scrollAreaScrollbarRule = cssRule('.ds-scrollarea::-webkit-scrollbar');
+    const navRule = cssRule('.ds-nav');
+    const navHoverRule = cssRule('.ds-nav:hover,\n.ds-nav:focus-within,\n.ds-nav.ds-nav--scrolling');
+
+    expect(appShellSource).toContain('const sidebarMinWidth = 248;');
+    expect(appShellSource).toContain('const sidebarDefaultWidth = 248;');
+    expect(sidebarSource).toContain('if (nextWidth < minWidth)');
+    expect(styles).toContain('--sidebar-width: 248px');
+    expect(scrollAreaRule).toContain('scrollbar-gutter: stable');
+    expect(scrollAreaRule).toContain('scrollbar-width: thin');
+    expect(scrollAreaScrollbarRule).toContain('width: 8px');
+    expect(scrollAreaScrollbarRule).toContain('height: 8px');
+    expect(navRule).toContain('padding-right: var(--space-3)');
+    expect(navRule).toContain('scrollbar-gutter: stable');
+    expect(cssRule(".ds-sidebar[data-collapsed='true'] .ds-nav")).toContain('scrollbar-gutter: auto');
+    expect(cssRule(".ds-sidebar[data-collapsed='true'] .ds-nav")).toContain('padding-right: 0');
+    expect(navRule).not.toContain('scrollbar-width: none');
+    expect(navHoverRule).not.toContain('scrollbar-width: thin');
+    expect(cssRule('.ds-nav__label')).toContain('white-space: nowrap');
+    expect(styles).not.toContain('.ds-nav:hover::-webkit-scrollbar');
+    expect(selectSource.match(/ds-select__scroll ds-scrollarea/g) ?? []).toHaveLength(2);
+    expect(modalSource).toContain('ds-overlay-surface ds-overlay-surface--modal ds-scrollarea');
+    expect(drawerSource).toContain('ds-overlay-surface ds-overlay-surface--drawer ds-scrollarea');
+    expect(confirmDialogSource).toContain('className="ds-dialog-backdrop ds-scrollarea"');
+    expect(detailDrawerSource).toContain('className={`ds-modal__content ds-scrollarea');
+    expect(detailDrawerSource).toContain('className="ds-modal-backdrop ds-scrollarea"');
+    expect(tabsSource).toContain('className="ds-tabs ds-scrollarea"');
+    expect(waterfallSource).toContain('className="bc-waterfall__chart ds-scrollarea"');
+    expect(corePagesSource).toContain('className="core-page__modal-body ds-scrollarea"');
   });
 
   it('keeps DataTable chrome compact around the table body', () => {

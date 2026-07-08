@@ -2,7 +2,7 @@ import type { TabsProps } from './types';
 
 export function Tabs({ items, active, onChange }: TabsProps) {
   return (
-    <div className="ds-tabs" role="tablist">
+    <div className="ds-tabs ds-scrollarea" role="tablist">
       {items.map((item) => (
         <button
           aria-selected={item.key === active}

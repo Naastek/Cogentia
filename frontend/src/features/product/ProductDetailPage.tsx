@@ -605,7 +605,7 @@ function CatalogManagerContent({
 
   return (
     <div className="product-detail__catalog-manager">
-      <nav aria-label="目录类型" className="product-detail__catalog-nav">
+      <nav aria-label="目录类型" className="product-detail__catalog-nav ds-scrollarea">
         {catalogKinds.map((kind) => {
           const selected = catalogKind === kind;
           return (
@@ -4773,7 +4773,7 @@ function formulaCellId(productId: string, key: string) {
       >
         <div className="product-detail__drawer-body">
           {inlineMessage ? <span className="product-detail__subtle">{inlineMessage}</span> : null}
-          <div className="product-detail__sheet-shell" role="region" aria-label="测算成本模型可编辑表格">
+          <div className="product-detail__sheet-shell ds-scrollarea" role="region" aria-label="测算成本模型可编辑表格">
             <table className="product-detail__sheet-table" style={{ width: costSheetTableWidth }}>
               <colgroup>
                 {costSheetColumnWidths.map((width, index) => (
@@ -4855,7 +4855,7 @@ function formulaCellId(productId: string, key: string) {
           <div className="product-detail__sheet-toolbar">
             <PriceDisplayModeSwitch label="价格体系价格口径" value={priceDisplayMode} onChange={setPriceDisplayMode} />
           </div>
-          <div className="product-detail__sheet-shell" role="region" aria-label="价格体系可编辑表格">
+          <div className="product-detail__sheet-shell ds-scrollarea" role="region" aria-label="价格体系可编辑表格">
             <table className="product-detail__sheet-table" style={{ width: priceSheetTableWidth }}>
               <colgroup>
                 {priceSheetColumnWidths.map((width, index) => (
@@ -4998,7 +4998,7 @@ function formulaCellId(productId: string, key: string) {
         width="xl"
       >
         <div className="product-detail__maintenance-editor">
-          <nav aria-label="产品维护类型" className="product-detail__catalog-nav">
+          <nav aria-label="产品维护类型" className="product-detail__catalog-nav ds-scrollarea">
             {productEditSections.map((section) => {
               const selected = productEditSection === section.key;
               return (
@@ -5130,7 +5130,7 @@ function formulaCellId(productId: string, key: string) {
         width="xl"
       >
         <div className="product-detail__maintenance-editor product-detail__maintenance-editor--readonly">
-          <nav aria-label="产品维护类型" className="product-detail__catalog-nav">
+          <nav aria-label="产品维护类型" className="product-detail__catalog-nav ds-scrollarea">
             {productViewSections.map((section) => {
               const selected = productEditSection === section.key;
               return (
@@ -5290,7 +5290,7 @@ function formulaCellId(productId: string, key: string) {
         width="xl"
       >
         <div className="product-detail__maintenance-editor">
-          <nav aria-label="产品维护类型" className="product-detail__catalog-nav">
+          <nav aria-label="产品维护类型" className="product-detail__catalog-nav ds-scrollarea">
             {productEditSections.map((section) => {
               const selected = productEditSection === section.key;
               return (

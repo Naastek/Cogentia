@@ -53,7 +53,7 @@ export function DetailDrawer({
   }
 
   return (
-    <div className="ds-modal-backdrop" data-state={motionState} role="presentation">
+    <div className="ds-modal-backdrop ds-scrollarea" data-state={motionState} role="presentation">
       <section
         aria-hidden={motionState === 'closing' ? true : undefined}
         aria-label={title}
@@ -75,7 +75,7 @@ export function DetailDrawer({
             </button>
           </div>
         </header>
-        <main className={`ds-modal__content${layout === 'workspace' ? ' ds-modal__content--workspace' : ''}`}>
+        <main className={`ds-modal__content ds-scrollarea${layout === 'workspace' ? ' ds-modal__content--workspace' : ''}`}>
           {loading ? <LoadingSkeleton rows={6} variant="detail" /> : error ? <ErrorState description={error.message} /> : noPermission ? <NoPermissionState /> : children}
         </main>
         {footerActions.length > 0 ? (

@@ -270,7 +270,7 @@ export function Select({
   const listbox =
     expanded && !loading ? (
       <div ref={listRef} className="ds-select__list" data-ds-select-listbox="true" style={listStyle}>
-        <div aria-label={ariaLabel} className="ds-select__scroll" id={listId} role="listbox">
+        <div aria-label={ariaLabel} className="ds-select__scroll ds-scrollarea" id={listId} role="listbox">
           {placeholder ? (
             <button
               aria-selected={!hasValue}
@@ -461,7 +461,7 @@ export function MultiSelect({
 
   const listbox = expanded ? (
     <div ref={listRef} className="ds-select__list" data-ds-select-listbox="true" style={listStyle}>
-      <div aria-label={ariaLabel} aria-multiselectable="true" className="ds-select__scroll" id={listId} role="listbox">
+      <div aria-label={ariaLabel} aria-multiselectable="true" className="ds-select__scroll ds-scrollarea" id={listId} role="listbox">
         {options.map((option, index) => {
           const selected = selectedValues.has(option.value);
           return (

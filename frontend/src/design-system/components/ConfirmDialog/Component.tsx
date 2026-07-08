@@ -44,7 +44,7 @@ export function ConfirmDialog({
   const disabled = loading || (requireTyping ? typed !== requireTyping : false);
 
   return (
-    <div className="ds-dialog-backdrop" data-state={motionState} role="presentation">
+    <div className="ds-dialog-backdrop ds-scrollarea" data-state={motionState} role="presentation">
       <section
         aria-describedby={description ? descriptionId : undefined}
         aria-hidden={motionState === 'closing' ? true : undefined}

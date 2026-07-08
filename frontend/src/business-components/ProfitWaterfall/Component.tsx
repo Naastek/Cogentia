@@ -34,7 +34,7 @@ export function ProfitWaterfall({
   return (
     <section className="bc-waterfall">
       <span className="ds-chip bc-waterfall__note">{caliperNote}</span>
-      <div className="bc-waterfall__chart">
+      <div className="bc-waterfall__chart ds-scrollarea">
         {steps.map((step) => {
           const height = `${Math.max(8, (Math.abs(step.value) / max) * 100)}%`;
           return (

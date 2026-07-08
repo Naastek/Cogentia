@@ -169,7 +169,7 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
   const optionList =
     open && visibleOptions.length > 0 ? (
       <div ref={listRef} className="ds-combobox__list" style={listStyle}>
-        <ul className="ds-combobox__scroll" id={listId} role="listbox">
+        <ul className="ds-combobox__scroll ds-scrollarea" id={listId} role="listbox">
           {visibleOptions.map((option, index) => (
             <li
               aria-selected={index === activeIndex || option.value === value}

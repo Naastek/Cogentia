@@ -1407,159 +1407,159 @@ export function DataTable<T extends Record<string, unknown>>({
         </div>
       ) : null}
       <div className={`ds-table-shell ds-table-density-${density}`} ref={tableShellRef}>
-      {toolbar ? (
-        <div className="ds-table-toolbar">
-          <span className="ds-value ds-value--muted">{visibleRows.length} 条记录</span>
-          <div className="ds-table-toolbar__actions">
-            {toolbar.accessory}
-            {canExport ? (
-              <button className="ds-button" onClick={exportVisibleRows} type="button">
-                导出
-              </button>
-            ) : null}
+        {toolbar ? (
+          <div className="ds-table-toolbar">
+            <span className="ds-value ds-value--muted">{visibleRows.length} 条记录</span>
+            <div className="ds-table-toolbar__actions">
+              {toolbar.accessory}
+              {canExport ? (
+                <button className="ds-button" onClick={exportVisibleRows} type="button">
+                  导出
+                </button>
+              ) : null}
+            </div>
           </div>
-        </div>
-      ) : null}
-      {visibleRows.length === 0 ? (
-        <div className="ds-table-empty">
-          <EmptyState title="无匹配数据" description="调整筛选条件后可查看其他记录。" />
-        </div>
-      ) : (
-      <div className="ds-table-wrap">
-        <table className={fit === 'content' ? 'ds-table ds-table--fit-content' : 'ds-table'} style={tableStyle}>
-          <colgroup>
-            {selection ? <col style={{ width: 48 }} /> : null}
-            {columns.map((column, index) => (
-              <col key={column.key} style={{ width: columnSizings[index].preferredWidth }} />
-            ))}
-          </colgroup>
-          <thead>
-            <tr>
-              {selection ? <th aria-label="选择" data-align="center" /> : null}
-              {columns.map((column, index) => {
-                const sizing = columnSizings[index];
-                const frozenPlacement = frozenPlacements[index];
-                const sortIndex = activeSorts.findIndex((item) => item.field === column.key);
-                const activeColumnSort = sortIndex >= 0 ? activeSorts[sortIndex] : undefined;
-                const columnFilter = filterForColumn(resolvedFilters, column);
-                const isFilterOpen = columnFilter ? openFilterKey === columnFilter.key : false;
-                const filterActive = columnFilter ? !isEmptyFilterValue(activeFilterValue[columnFilter.key]) : false;
-                const frozen = Boolean(frozenPlacement);
-                return (
-                  <th
-                    className={frozenCellClassName(frozenPlacement)}
-                    data-align={sizing.align}
-                    data-frozen={frozenPlacement?.side}
-                    key={column.key}
-                    style={frozenCellStyle(sizing, frozenPlacement)}
-                  >
-                    {hasTableHeaderControls ? (
-                      <div className="ds-table-header-control">
-                        <div className="ds-table-header-title-row">
-                          {column.sortable ? (
-                            <button className="ds-table__sort" data-active={Boolean(activeColumnSort) || undefined} onClick={() => updateSort(column)} type="button">
-                              <span>{column.title}</span>
-                              {activeColumnSort ? <span>{`${activeColumnSort.direction === 'asc' ? '↑' : '↓'}${sortMode === 'multiple' ? sortIndex + 1 : ''}`}</span> : null}
-                            </button>
-                          ) : (
-                            <span className="ds-table-header-title">{column.title}</span>
-                          )}
-                          {columnFilter || freezePinsEnabled ? (
-                            <span className="ds-table-header-actions" data-has-active-tools={filterActive || isFilterOpen || frozen || undefined}>
-                              {columnFilter ? (
-                                <button
-                                  aria-expanded={isFilterOpen}
-                                  aria-label={filterActive ? `${columnFilter.label}筛选，已筛选` : `${columnFilter.label}筛选`}
-                                  className={[
-                                    'ds-table-filter-button',
-                                    filterActive ? 'ds-table-filter-button--active' : undefined,
-                                    isFilterOpen ? 'ds-table-filter-button--open' : undefined
-                                  ].filter(Boolean).join(' ')}
-                                  onClick={(event) => toggleFilter(columnFilter.key, event.currentTarget)}
-                                  ref={(node) => {
-                                    filterButtonRefs.current[columnFilter.key] = node;
-                                  }}
-                                  title={filterActive ? `${columnFilter.label}已筛选` : `${columnFilter.label}筛选`}
-                                  type="button"
-                                >
-                                  <ListFilter aria-hidden size={13} strokeWidth={2} />
-                                </button>
-                              ) : null}
-                              {freezePinsEnabled ? (
-                                <button
-                                  aria-label={`${frozen ? '取消冻结' : '冻结'}${column.title}列`}
-                                  aria-pressed={frozen}
-                                  className="ds-table-freeze-button"
-                                  data-active={frozen || undefined}
-                                  onClick={() => toggleFrozenColumn(column.key, frozenPlacement?.side)}
-                                  title={`${frozen ? '取消冻结' : '冻结'}${column.title}列`}
-                                  type="button"
-                                >
-                                  {frozen ? <Pin aria-hidden size={13} strokeWidth={2} /> : <PinOff aria-hidden size={13} strokeWidth={2} />}
-                                </button>
-                              ) : null}
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-                    ) : (
-                      column.title
-                    )}
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {visibleRows.map((row, rowIndex) => {
-              const key = rowKeyValue(row, rowKey);
-              const selected = selectedKeys.includes(key) || Boolean(row.__selected);
-              const status = rowStatus?.(row);
-              return (
-                <tr
-                  className={status ? 'ds-table__row-status' : undefined}
-                  data-clickable={onRowClick ? true : undefined}
-                  data-status={status}
-                  data-selected={selected || undefined}
-                  key={String(key)}
-                  onClick={onRowClick ? (event) => handleRowClick(row, event) : undefined}
-                  style={{ '--row-enter-delay': `calc(var(--motion-stagger-step) * ${Math.min(rowIndex, 6)})` } as CSSProperties}
-                >
-                  {selection ? (
-                    <td>
-                      <input
-                        aria-label={`选择 ${key}`}
-                        checked={selected}
-                        onChange={(event) => {
-                          const keys = event.target.checked ? [...selectedKeys, key] : selectedKeys.filter((item) => item !== key);
-                          selection.onChange(keys, rows.filter((item) => keys.includes(rowKeyValue(item, rowKey))));
-                        }}
-                        type="checkbox"
-                      />
-                    </td>
-                  ) : null}
+        ) : null}
+        {visibleRows.length === 0 ? (
+          <div className="ds-table-empty">
+            <EmptyState title="无匹配数据" description="调整筛选条件后可查看其他记录。" />
+          </div>
+        ) : (
+          <div className="ds-table-wrap ds-scrollarea">
+            <table className={fit === 'content' ? 'ds-table ds-table--fit-content' : 'ds-table'} style={tableStyle}>
+              <colgroup>
+                {selection ? <col style={{ width: 48 }} /> : null}
+                {columns.map((column, index) => (
+                  <col key={column.key} style={{ width: columnSizings[index].preferredWidth }} />
+                ))}
+              </colgroup>
+              <thead>
+                <tr>
+                  {selection ? <th aria-label="选择" data-align="center" /> : null}
                   {columns.map((column, index) => {
                     const sizing = columnSizings[index];
                     const frozenPlacement = frozenPlacements[index];
+                    const sortIndex = activeSorts.findIndex((item) => item.field === column.key);
+                    const activeColumnSort = sortIndex >= 0 ? activeSorts[sortIndex] : undefined;
+                    const columnFilter = filterForColumn(resolvedFilters, column);
+                    const isFilterOpen = columnFilter ? openFilterKey === columnFilter.key : false;
+                    const filterActive = columnFilter ? !isEmptyFilterValue(activeFilterValue[columnFilter.key]) : false;
+                    const frozen = Boolean(frozenPlacement);
                     return (
-                      <td
-                        className={frozenCellClassName(frozenPlacement, sizing.align === 'right' ? 'ds-table__number' : undefined)}
+                      <th
+                        className={frozenCellClassName(frozenPlacement)}
                         data-align={sizing.align}
                         data-frozen={frozenPlacement?.side}
                         key={column.key}
                         style={frozenCellStyle(sizing, frozenPlacement)}
                       >
-                        {renderCell(column, row)}
-                      </td>
+                        {hasTableHeaderControls ? (
+                          <div className="ds-table-header-control">
+                            <div className="ds-table-header-title-row">
+                              {column.sortable ? (
+                                <button className="ds-table__sort" data-active={Boolean(activeColumnSort) || undefined} onClick={() => updateSort(column)} type="button">
+                                  <span>{column.title}</span>
+                                  {activeColumnSort ? <span>{`${activeColumnSort.direction === 'asc' ? '↑' : '↓'}${sortMode === 'multiple' ? sortIndex + 1 : ''}`}</span> : null}
+                                </button>
+                              ) : (
+                                <span className="ds-table-header-title">{column.title}</span>
+                              )}
+                              {columnFilter || freezePinsEnabled ? (
+                                <span className="ds-table-header-actions" data-has-active-tools={filterActive || isFilterOpen || frozen || undefined}>
+                                  {columnFilter ? (
+                                    <button
+                                      aria-expanded={isFilterOpen}
+                                      aria-label={filterActive ? `${columnFilter.label}筛选，已筛选` : `${columnFilter.label}筛选`}
+                                      className={[
+                                        'ds-table-filter-button',
+                                        filterActive ? 'ds-table-filter-button--active' : undefined,
+                                        isFilterOpen ? 'ds-table-filter-button--open' : undefined
+                                      ].filter(Boolean).join(' ')}
+                                      onClick={(event) => toggleFilter(columnFilter.key, event.currentTarget)}
+                                      ref={(node) => {
+                                        filterButtonRefs.current[columnFilter.key] = node;
+                                      }}
+                                      title={filterActive ? `${columnFilter.label}已筛选` : `${columnFilter.label}筛选`}
+                                      type="button"
+                                    >
+                                      <ListFilter aria-hidden size={13} strokeWidth={2} />
+                                    </button>
+                                  ) : null}
+                                  {freezePinsEnabled ? (
+                                    <button
+                                      aria-label={`${frozen ? '取消冻结' : '冻结'}${column.title}列`}
+                                      aria-pressed={frozen}
+                                      className="ds-table-freeze-button"
+                                      data-active={frozen || undefined}
+                                      onClick={() => toggleFrozenColumn(column.key, frozenPlacement?.side)}
+                                      title={`${frozen ? '取消冻结' : '冻结'}${column.title}列`}
+                                      type="button"
+                                    >
+                                      {frozen ? <Pin aria-hidden size={13} strokeWidth={2} /> : <PinOff aria-hidden size={13} strokeWidth={2} />}
+                                    </button>
+                                  ) : null}
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                        ) : (
+                          column.title
+                        )}
+                      </th>
                     );
                   })}
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      )}
+              </thead>
+              <tbody>
+                {visibleRows.map((row, rowIndex) => {
+                  const key = rowKeyValue(row, rowKey);
+                  const selected = selectedKeys.includes(key) || Boolean(row.__selected);
+                  const status = rowStatus?.(row);
+                  return (
+                    <tr
+                      className={status ? 'ds-table__row-status' : undefined}
+                      data-clickable={onRowClick ? true : undefined}
+                      data-status={status}
+                      data-selected={selected || undefined}
+                      key={String(key)}
+                      onClick={onRowClick ? (event) => handleRowClick(row, event) : undefined}
+                      style={{ '--row-enter-delay': `calc(var(--motion-stagger-step) * ${Math.min(rowIndex, 6)})` } as CSSProperties}
+                    >
+                      {selection ? (
+                        <td>
+                          <input
+                            aria-label={`选择 ${key}`}
+                            checked={selected}
+                            onChange={(event) => {
+                              const keys = event.target.checked ? [...selectedKeys, key] : selectedKeys.filter((item) => item !== key);
+                              selection.onChange(keys, rows.filter((item) => keys.includes(rowKeyValue(item, rowKey))));
+                            }}
+                            type="checkbox"
+                          />
+                        </td>
+                      ) : null}
+                      {columns.map((column, index) => {
+                        const sizing = columnSizings[index];
+                        const frozenPlacement = frozenPlacements[index];
+                        return (
+                          <td
+                            className={frozenCellClassName(frozenPlacement, sizing.align === 'right' ? 'ds-table__number' : undefined)}
+                            data-align={sizing.align}
+                            data-frozen={frozenPlacement?.side}
+                            key={column.key}
+                            style={frozenCellStyle(sizing, frozenPlacement)}
+                          >
+                            {renderCell(column, row)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
       {openFilter && filterLayerPosition && typeof document !== 'undefined'
         ? createPortal(

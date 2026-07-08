@@ -58,7 +58,7 @@ export function Modal({
         aria-describedby={description ? descriptionId : undefined}
         aria-label={title}
         aria-modal="true"
-        className="ds-overlay-surface ds-overlay-surface--modal"
+        className="ds-overlay-surface ds-overlay-surface--modal ds-scrollarea"
         data-overlay-surface="modal"
         data-state={state}
         onEscapeKeyDown={() => closeOnEscape && onOpenChange(false)}

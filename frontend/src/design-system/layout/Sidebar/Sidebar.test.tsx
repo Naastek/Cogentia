@@ -301,6 +301,65 @@ describe('Sidebar', () => {
     expect(onResize).toHaveBeenLastCalledWith(184);
   });
 
+  it('keeps keyboard resizing clamped at the minimum instead of collapsing', () => {
+    const onResize = vi.fn();
+    const onToggleCollapsed = vi.fn();
+
+    render(
+      <Sidebar
+        centers={reservedCenters}
+        maxWidth={304}
+        minWidth={248}
+        onResize={onResize}
+        onToggleCollapsed={onToggleCollapsed}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员' }}
+        width={248}
+      />
+    );
+
+    fireEvent.keyDown(screen.getByRole('separator', { name: '调整侧边栏宽度' }), { key: 'ArrowLeft' });
+
+    expect(onResize).toHaveBeenCalledWith(248);
+    expect(onToggleCollapsed).not.toHaveBeenCalled();
+  });
+
+  it('collapses once and stops resizing when a drag crosses below the minimum width', () => {
+    const onResize = vi.fn();
+    const onToggleCollapsed = vi.fn();
+    const props = {
+      centers: reservedCenters,
+      permissions: adminPermissions,
+      user: { name: '王钧宇', role: '系统管理员' },
+      width: 248,
+      minWidth: 248,
+      maxWidth: 304,
+      onResize,
+      onToggleCollapsed
+    } satisfies SidebarProps & {
+      width: number;
+      minWidth: number;
+      maxWidth: number;
+      onResize: (width: number) => void;
+      onToggleCollapsed: () => void;
+    };
+
+    render(<Sidebar {...props} />);
+
+    function dispatchPointer(target: EventTarget, type: string, clientX: number) {
+      const event = new Event(type, { bubbles: true, cancelable: true }) as PointerEvent;
+      Object.defineProperty(event, 'clientX', { value: clientX });
+      target.dispatchEvent(event);
+    }
+
+    dispatchPointer(screen.getByRole('separator', { name: '调整侧边栏宽度' }), 'pointerdown', 320);
+    dispatchPointer(window, 'pointermove', 260);
+    dispatchPointer(window, 'pointermove', 240);
+
+    expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
+    expect(onResize).not.toHaveBeenCalled();
+  });
+
   it('keeps the brand fixed while the navigation owns transient scrollbar state', () => {
     vi.useFakeTimers();
 

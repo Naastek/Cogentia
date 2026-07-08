@@ -3,8 +3,8 @@ import { getRuntimeUser, resolveRuntimePermissions } from '@lib/permission';
 import { Sidebar } from '../Sidebar';
 import type { AppShellProps } from './types';
 
-const sidebarMinWidth = 184;
-const sidebarDefaultWidth = 220;
+const sidebarMinWidth = 248;
+const sidebarDefaultWidth = 248;
 const sidebarMaxWidth = 304;
 const sidebarCollapsedWidth = 64;
 
@@ -44,7 +44,7 @@ export function AppShell({ children, activeCenter, activePage, navModel, user, p
         user={effectiveUser}
         width={effectiveSidebarWidth}
       />
-      <main className="ds-app-content">{children}</main>
+      <main className="ds-app-content ds-scrollarea">{children}</main>
     </div>
   );
 }

@@ -2545,7 +2545,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               {warehouseFormMode === 'edit' ? '仓库资料会直接影响库存筛选与仓库清单展示。' : '编码可留空；保存后由后端做唯一性校验。'}
             </span>
           </div>
-          <div className="core-page__modal-body">
+          <div className="core-page__modal-body ds-scrollarea">
             <div className="core-page__write-grid">
               <label className="core-page__write-field">
                 <span>仓库名称</span>

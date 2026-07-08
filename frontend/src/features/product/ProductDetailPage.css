@@ -165,38 +165,6 @@
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-md);
   background: var(--color-surface-card);
-  scrollbar-color: transparent transparent;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-}
-
-.product-detail__sheet-shell:hover,
-.product-detail__sheet-shell:focus-within {
-  scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) transparent;
-}
-
-.product-detail__sheet-shell::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.product-detail__sheet-shell::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.product-detail__sheet-shell::-webkit-scrollbar-thumb {
-  border-radius: var(--radius-pill);
-  background: transparent;
-}
-
-.product-detail__sheet-shell:hover::-webkit-scrollbar-thumb,
-.product-detail__sheet-shell:focus-within::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent);
-}
-
-.product-detail__sheet-shell:hover::-webkit-scrollbar-thumb:hover,
-.product-detail__sheet-shell:focus-within::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--color-text-secondary) 48%, transparent);
 }
 
 .product-detail__sheet-table {
@@ -1339,8 +1307,6 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding-right: var(--space-1);
-  scrollbar-color: transparent transparent;
-  scrollbar-width: none;
 }
 
 .product-detail__maintenance-editor > .product-detail__catalog-nav {
@@ -1349,55 +1315,6 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding-right: var(--space-1);
-  scrollbar-color: transparent transparent;
-  scrollbar-width: none;
-}
-
-.product-detail__catalog-manager > .product-detail__catalog-nav:hover,
-.product-detail__catalog-manager > .product-detail__catalog-nav:focus-within,
-.product-detail__maintenance-editor > .product-detail__catalog-nav:hover,
-.product-detail__maintenance-editor > .product-detail__catalog-nav:focus-within {
-  scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) transparent;
-  scrollbar-width: thin;
-}
-
-.product-detail__catalog-manager > .product-detail__catalog-nav::-webkit-scrollbar,
-.product-detail__maintenance-editor > .product-detail__catalog-nav::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-}
-
-.product-detail__catalog-manager > .product-detail__catalog-nav:hover::-webkit-scrollbar,
-.product-detail__catalog-manager > .product-detail__catalog-nav:focus-within::-webkit-scrollbar,
-.product-detail__maintenance-editor > .product-detail__catalog-nav:hover::-webkit-scrollbar,
-.product-detail__maintenance-editor > .product-detail__catalog-nav:focus-within::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.product-detail__catalog-manager > .product-detail__catalog-nav::-webkit-scrollbar-track,
-.product-detail__maintenance-editor > .product-detail__catalog-nav::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.product-detail__catalog-manager > .product-detail__catalog-nav::-webkit-scrollbar-thumb,
-.product-detail__maintenance-editor > .product-detail__catalog-nav::-webkit-scrollbar-thumb {
-  border-radius: var(--radius-pill);
-  background: transparent;
-}
-
-.product-detail__catalog-manager > .product-detail__catalog-nav:hover::-webkit-scrollbar-thumb,
-.product-detail__catalog-manager > .product-detail__catalog-nav:focus-within::-webkit-scrollbar-thumb,
-.product-detail__maintenance-editor > .product-detail__catalog-nav:hover::-webkit-scrollbar-thumb,
-.product-detail__maintenance-editor > .product-detail__catalog-nav:focus-within::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent);
-}
-
-.product-detail__catalog-manager > .product-detail__catalog-nav:hover::-webkit-scrollbar-thumb:hover,
-.product-detail__catalog-manager > .product-detail__catalog-nav:focus-within::-webkit-scrollbar-thumb:hover,
-.product-detail__maintenance-editor > .product-detail__catalog-nav:hover::-webkit-scrollbar-thumb:hover,
-.product-detail__maintenance-editor > .product-detail__catalog-nav:focus-within::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--color-text-secondary) 48%, transparent);
 }
 
 .product-detail__catalog-nav-item {
