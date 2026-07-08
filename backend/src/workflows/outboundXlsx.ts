@@ -212,18 +212,19 @@ function numberValue(value: unknown) {
   return undefined;
 }
 
-function excelSerialDate(serial: number) {
-  const utc = Math.round((serial - 25569) * 86400 * 1000);
+function excelSerialDate(serial: number, date1904: boolean) {
+  const daysBetweenUnixEpochAndExcelEpoch = date1904 ? 24107 : 25569;
+  const utc = Math.round((serial - daysBetweenUnixEpochAndExcelEpoch) * 86400 * 1000);
   return new Date(utc).toISOString().slice(0, 10);
 }
 
-function dateCellValue(value: WorksheetCell) {
+function dateCellValue(value: WorksheetCell, date1904: boolean) {
   const valueText = text(value);
   if (!valueText) {
     return value;
   }
   const numeric = numberValue(valueText);
-  return numeric === undefined ? value : excelSerialDate(numeric);
+  return numeric === undefined ? value : excelSerialDate(numeric, date1904);
 }
 
 function quantityCellValue(value: WorksheetCell) {
@@ -309,6 +310,14 @@ function worksheetPathForSheet(files: Record<string, Uint8Array>, sheetName: str
   return targetPath('xl/workbook.xml', target);
 }
 
+function workbookUsesDate1904(files: Record<string, Uint8Array>) {
+  const workbook = readXml(files, 'xl/workbook.xml');
+  const workbookNode = workbook.workbook as Record<string, unknown>;
+  const workbookProperties = asArray(workbookNode.workbookPr as unknown[] | unknown)[0] as Record<string, unknown> | undefined;
+  const date1904 = text(workbookProperties?.['@_date1904']).toLowerCase();
+  return date1904 === '1' || date1904 === 'true';
+}
+
 function cellValue(cell: Record<string, unknown>, shared: string[]): WorksheetCell {
   const type = text(cell['@_t']);
   if (type === 'inlineStr') {
@@ -368,6 +377,7 @@ export function parseOutboundWorkbookBuffer(buffer: Buffer | Uint8Array, sourceF
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   assertZipInflatedSize(bytes, options);
   const files = unzipSync(bytes);
+  const date1904 = workbookUsesDate1904(files);
   const rows = worksheetRows(files, '原档');
   const headerRowIndex = rows.findIndex((row) => row.cells.some((cell) => text(cell)));
   if (headerRowIndex < 0) {
@@ -395,8 +405,8 @@ export function parseOutboundWorkbookBuffer(buffer: Buffer | Uint8Array, sourceF
       quantity: quantityCellValue(cellByHeader(row.cells, headerIndexes, template.mapping.quantity)),
       orderNo: text(cellByHeader(row.cells, headerIndexes, template.mapping.orderNo)),
       expressNo: text(cellByHeader(row.cells, headerIndexes, template.mapping.expressNo)),
-      paidAt: dateCellValue(cellByHeader(row.cells, headerIndexes, template.mapping.paidAt)),
-      shippedAt: dateCellValue(cellByHeader(row.cells, headerIndexes, template.mapping.shippedAt))
+      paidAt: dateCellValue(cellByHeader(row.cells, headerIndexes, template.mapping.paidAt), date1904),
+      shippedAt: dateCellValue(cellByHeader(row.cells, headerIndexes, template.mapping.shippedAt), date1904)
     } satisfies StandardOutboundImportRow;
   });
 

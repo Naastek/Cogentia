@@ -72,8 +72,9 @@ function worksheetXml(rows: WorksheetFixtureCell[][]) {
 </worksheet>`;
 }
 
-function writeWorkbook(path: string, rows: WorksheetFixtureCell[][]) {
+function writeWorkbook(path: string, rows: WorksheetFixtureCell[][], options: { date1904?: boolean } = {}) {
   mkdirSync(dirname(path), { recursive: true });
+  const workbookProperties = options.date1904 ? '<workbookPr date1904="1"/>' : '';
   const files: Record<string, Uint8Array> = {
     '[Content_Types].xml': strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -88,6 +89,7 @@ function writeWorkbook(path: string, rows: WorksheetFixtureCell[][]) {
 </Relationships>`),
     'xl/workbook.xml': strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  ${workbookProperties}
   <sheets><sheet name="原档" sheetId="1" r:id="rId1"/></sheets>
 </workbook>`),
     'xl/_rels/workbook.xml.rels': strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -418,6 +420,42 @@ describe('warehouse outbound import stage 1 backend', () => {
       quantity: 7,
       paidAt: '2026-06-30 17:16:35',
       shippedAt: '2026-06-30'
+    });
+  });
+
+  it('converts outbound xlsx numeric dates using the workbook date system', () => {
+    const dir = join(tmpdir(), `rbos-outbound-date-system-${randomUUID()}`);
+    const file = join(dir, 'date-system.xlsx');
+    dirs.push(dir);
+    writeWorkbook(
+      file,
+      [
+        ['原始单号', '仓库', '店铺', '商家编码', '货品编号', '货品名称', '规格名称', '货品数量', '货品成交总价', '收件人', '收货地区', '收货地址', '物流单号', '付款时间', '发货时间'],
+        [
+          'ORDER-1904',
+          '安徽滁州润佳仓',
+          '测试旗舰店',
+          'MERCHANT-1',
+          'SKU-COMBO',
+          '日期系统测试品',
+          '组合规格',
+          1,
+          99,
+          '合成收件人',
+          '合成地区',
+          '合成地址',
+          'EXP-1904',
+          44714,
+          44714
+        ]
+      ],
+      { date1904: true }
+    );
+
+    const parsed = parseOutboundWorkbookFile(file, '6.01-30润佳山药米饮.xlsx');
+    expect(parsed.rows[0]).toMatchObject({
+      paidAt: '2026-06-03',
+      shippedAt: '2026-06-03'
     });
   });
 
