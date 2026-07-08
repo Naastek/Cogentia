@@ -16,6 +16,8 @@ import { confirmSalesUnitWarehouseCodes, previewSalesUnitWarehouseCodes } from '
 import { createPlatformShop, createPlatformShopAlias, listPlatformShops, type PlatformShopRecord } from '../../api/services/platformShops';
 import './OutboundPages.css';
 
+type OutboundSourceType = 'manual_order' | 'offline_shop';
+
 const sourceTypeOptions = [
   { label: '导入手工订单', value: 'manual_order' },
   { label: '线下店铺', value: 'offline_shop' }
@@ -38,8 +40,8 @@ function unresolvedCount(preview: OutboundImportPreview) {
   return preview.unmatchedShops.length + preview.unmatchedSkuCodes.length + preview.validationErrors.length;
 }
 
-function sourceTypeLabel(value: string) {
-  return sourceTypeOptions.find((option) => option.value === value)?.label ?? '导入手工订单';
+function previewSourceType(preview: OutboundImportPreview) {
+  return preview.sourceType === 'offline_shop' ? 'offline_shop' : 'manual_order';
 }
 
 function monthRangeText(month: string) {
@@ -60,18 +62,22 @@ function nonEmptyText(value: string | undefined, fallback: string) {
 
 function ImportPreviewWindow({
   confirming,
+  onSourceTypeChange,
   open,
   onClose,
   onConfirm,
   onRepreview,
-  preview
+  preview,
+  sourceType
 }: {
   confirming: boolean;
+  onSourceTypeChange: (value: OutboundSourceType) => void;
   open: boolean;
   onClose: () => void;
   onConfirm: () => void;
   onRepreview: () => void;
   preview: OutboundImportPreview | null;
+  sourceType: OutboundSourceType;
 }) {
   const canMatchExistingShop = hasAnyPermission(['platformShop.manage', 'inventory.manage']);
   const canCreateShop = usePermission('platformShop.manage');
@@ -96,6 +102,7 @@ function ImportPreviewWindow({
     }));
   }, [preview]);
   const blockedCount = preview ? unresolvedCount(preview) : 0;
+  const sourceTypeChanged = preview ? previewSourceType(preview) !== sourceType : false;
   const activeShopOptions = useMemo(
     () =>
       shops
@@ -212,7 +219,7 @@ function ImportPreviewWindow({
     <DetailDrawer
       onClose={onClose}
       open={open && Boolean(preview)}
-      status={preview?.confirmable ? '待确认' : '数据冲突'}
+      status={preview?.confirmable && !sourceTypeChanged ? '待确认' : '数据冲突'}
       subtitle={preview ? `${preview.sourceFilename} / ${preview.batchId}` : undefined}
       title="出库导入确认"
       width="xl"
@@ -227,13 +234,25 @@ function ImportPreviewWindow({
           </div>
 
           <div className="outbound-page__summary-strip" aria-label="出库导入预览摘要">
-            <span>导入设定：{preview.sourceLabel ?? sourceTypeLabel(String(preview.sourceType ?? 'manual_order'))}</span>
+            <div className="outbound-page__summary-setting">
+              <span>导入设定</span>
+              <SegmentedControl
+                ariaLabel="导入设定"
+                onValueChange={(value) => onSourceTypeChange(value as OutboundSourceType)}
+                options={sourceTypeOptions}
+                value={sourceType}
+              />
+            </div>
             <span>数据月份：{preview.settlementMonth ?? '未选择'}</span>
             <span>仓库：{preview.warehouse.name}</span>
             <span>识别依据：{preview.warehouse.matchedBy}</span>
             <span>发货日期：{periodText(preview)}</span>
             <span>空行 {preview.skippedRows.byReason.empty} / NA {preview.skippedRows.byReason.na}</span>
-            <StatusBadge label={preview.confirmable ? '全部匹配，可导入' : `先解决 ${blockedCount} 个未匹配`} status={preview.confirmable ? 'success' : 'danger'} size="sm" />
+            <StatusBadge
+              label={sourceTypeChanged ? '导入设定已变更，需重新预览' : preview.confirmable ? '全部匹配，可导入' : `先解决 ${blockedCount} 个未匹配`}
+              status={preview.confirmable && !sourceTypeChanged ? 'success' : 'danger'}
+              size="sm"
+            />
           </div>
 
           <div className="outbound-page__match-grid">
@@ -362,14 +381,18 @@ function ImportPreviewWindow({
           ) : null}
 
           <div className="outbound-page__fail-closed">
-            {preview.confirmable ? '当前批次已全部匹配。确认后后端会按仓库、订单编号和出库单号/快递单号覆盖相同 active 出库记录，再写入本批次最新数据。' : `未匹配或校验异常未解决前不可导入；本批次不会部分导入。先解决 ${blockedCount} 个未匹配后重新预览。`}
+            {sourceTypeChanged
+              ? '导入设定变更后必须重新预览；确认前不会使用旧批次写入。'
+              : preview.confirmable
+                ? '当前批次已全部匹配。确认后后端会按仓库、订单编号和出库单号/快递单号覆盖相同 active 出库记录，再写入本批次最新数据。'
+                : `未匹配或校验异常未解决前不可导入；本批次不会部分导入。先解决 ${blockedCount} 个未匹配后重新预览。`}
           </div>
           <div className="outbound-page__actions">
             <button className="ds-button" onClick={onRepreview} type="button">
               <RefreshCw aria-hidden size={16} />
               重新预览
             </button>
-            <button className="ds-button ds-button--primary" disabled={!preview.confirmable || confirming} onClick={onConfirm} type="button">
+            <button className="ds-button ds-button--primary" disabled={!preview.confirmable || sourceTypeChanged || confirming} onClick={onConfirm} type="button">
               <CheckCircle2 aria-hidden size={16} />
               {confirming ? '确认中' : '确认导入'}
             </button>
@@ -384,7 +407,7 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
   const canImport = usePermission('inventory.manage');
   const permissions = getRuntimePermissions();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [sourceType, setSourceType] = useState('manual_order');
+  const [sourceType, setSourceType] = useState<OutboundSourceType>('manual_order');
   const [settlementMonth, setSettlementMonth] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
@@ -442,6 +465,8 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
       return;
     }
     setPreview(null);
+    setPreviewOpen(false);
+    setSourceType('manual_order');
     setSourceFilename(file.name);
     setSourceFile(file);
     setMessage(`已选择 ${file.name}，点击生成预览后由后端读取原档 sheet。`);
@@ -496,9 +521,14 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
     }
   }
 
+  function closePreviewWindow() {
+    setPreviewOpen(false);
+    setSourceType(preview ? previewSourceType(preview) : 'manual_order');
+  }
+
   const content = canImport ? (
     <div className="outbound-page">
-      <PageHeader description="先选择导入设定、数据月份和仓库，确认月份起止时间后再上传仓库导出的 xlsx 原档生成预览。" title={route?.title ?? '仓库出库导入'} />
+      <PageHeader description="先选择数据月份和仓库，确认月份起止时间后再上传仓库导出的 xlsx 原档生成预览。" title={route?.title ?? '仓库出库导入'} />
       {message ? <span className="ds-value ds-value--muted" role="status">{message}</span> : null}
       {warehouseError ? <span className="ds-value ds-value--danger" role="status">{warehouseError}</span> : null}
       <section className="outbound-page__panel">
@@ -510,10 +540,6 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
           <StatusBadge label="未匹配不可导入" status="locked" size="sm" />
         </div>
         <div className="outbound-page__batch-grid">
-          <div className="outbound-page__field">
-            <span>导入设定</span>
-            <SegmentedControl ariaLabel="导入设定" onValueChange={setSourceType} options={sourceTypeOptions} value={sourceType} />
-          </div>
           <label className="outbound-page__field">
             <span>数据月份</span>
             <input aria-label="数据月份" className="ds-input" onChange={(event) => setSettlementMonth(event.target.value)} type="month" value={settlementMonth} />
@@ -561,7 +587,7 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
           <div className="outbound-page__section-header">
             <div>
               <h2>最近预览</h2>
-              <p>{preview.sourceLabel ?? sourceTypeLabel(String(preview.sourceType ?? 'manual_order'))} / {preview.settlementMonth ?? '未选择月份'} / {preview.warehouse.name} / {periodText(preview)} / 有效 {preview.rowCount} 行。</p>
+              <p>{preview.settlementMonth ?? '未选择月份'} / {preview.warehouse.name} / {periodText(preview)} / 有效 {preview.rowCount} 行。</p>
             </div>
             <button className="ds-button ds-button--primary" onClick={() => setPreviewOpen(true)} type="button">
               打开确认窗口
@@ -569,16 +595,18 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
           </div>
         </section>
       ) : (
-        <EmptyState description="完成导入设定、数据月份、月份起止时间、仓库和 xlsx 文件选择后，会展示仓库、发货日期、跳过行、覆盖影响和未匹配清单。" title="等待出库预览" />
+        <EmptyState description="完成数据月份、月份起止时间、仓库和 xlsx 文件选择后，会展示仓库、发货日期、跳过行、覆盖影响和未匹配清单。" title="等待出库预览" />
       )}
 
       <ImportPreviewWindow
         confirming={confirming}
-        onClose={() => setPreviewOpen(false)}
+        onClose={closePreviewWindow}
         onConfirm={() => void runConfirm()}
         onRepreview={() => void runPreview()}
+        onSourceTypeChange={setSourceType}
         open={previewOpen}
         preview={preview}
+        sourceType={sourceType}
       />
     </div>
   ) : (
