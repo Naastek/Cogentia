@@ -131,6 +131,27 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: '展开运营与库存中心页面' })).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('keeps active multi-page centers expanded when their first page is active', () => {
+    for (const center of reservedCenters.filter((item) => (item.pages?.length ?? 0) > 1)) {
+      const { container, unmount } = render(
+        <Sidebar
+          activeCenter={center.id}
+          activePage={center.pages?.[0]?.id}
+          centers={reservedCenters}
+          permissions={adminPermissions}
+          user={{ name: '王钧宇', role: '系统管理员' }}
+        />
+      );
+      const group = container.querySelector(`[data-center="${center.id}"]`);
+
+      expect(screen.getByRole('button', { name: `折叠${center.label}页面` })).toHaveAttribute('aria-expanded', 'true');
+      expect(group?.querySelector('.ds-nav__pages')).toBeInTheDocument();
+      expect(group?.querySelector('.ds-nav__pages')).toHaveTextContent(center.pages?.[0]?.label ?? '');
+
+      unmount();
+    }
+  });
+
   it('does not show retired connector navigation to system viewers without api.view', () => {
     render(
       <Sidebar

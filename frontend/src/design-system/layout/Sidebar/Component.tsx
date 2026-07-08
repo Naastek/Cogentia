@@ -124,7 +124,7 @@ export function Sidebar({
   const shouldExpandForActivePage = useCallback(
     (center: NavCenter) => {
       const pages = center.pages?.filter((page) => canSee(page, permissions)) ?? [];
-      return center.id === activeCenter && Boolean(activePage) && pages.length > 1 && pages[0]?.id !== activePage && pages.some((page) => page.id === activePage);
+      return center.id === activeCenter && Boolean(activePage) && pages.length > 1 && pages.some((page) => page.id === activePage);
     },
     [activeCenter, activePage, permissions]
   );
