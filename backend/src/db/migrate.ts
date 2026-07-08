@@ -380,6 +380,7 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_batches_status ON warehouse_outbound_import_batches(status)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_warehouse_date ON warehouse_outbound_lines(warehouse_id, outbound_date)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_warehouse_date_status ON warehouse_outbound_lines(warehouse_id, outbound_date, status)',
+  'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_warehouse_order_express_status ON warehouse_outbound_lines(warehouse_id, order_no, express_no, status)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_shop ON warehouse_outbound_lines(shop_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_sales_unit ON warehouse_outbound_lines(sales_unit_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_batch ON warehouse_outbound_lines(batch_id)',

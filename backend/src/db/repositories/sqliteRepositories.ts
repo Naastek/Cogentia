@@ -550,6 +550,25 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     };
   }
 
+  function generatedPlatformShopCode() {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const shopCode = `SHOP-${randomUUID().slice(0, 8).toUpperCase()}`;
+      const existing = db.database.prepare('SELECT id FROM platform_shops WHERE id = ?').get(shopCode);
+      if (!existing) {
+        return shopCode;
+      }
+    }
+    return `SHOP-${randomUUID().replace(/-/g, '').toUpperCase()}`;
+  }
+
+  function activePlatformShopsByExactName(shopName: string) {
+    return listJson<PlatformShopRecord>(
+      db.database
+        .prepare("SELECT data_json FROM platform_shops WHERE shop = ? AND status <> 'archived' AND status <> '已归档' ORDER BY id LIMIT 2")
+        .all(shopName) as JsonRow[]
+    );
+  }
+
   function isArchivedStatus(value: unknown) {
     const status = text(value);
     return status === 'archived' || status === '已归档';
@@ -1524,7 +1543,21 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return ids.length === 1 ? ids[0] : undefined;
   }
 
-  function warehouseCodeImportSalesUnitResolution(productName: string): Pick<SalesUnitWarehouseCodeMapping, 'salesUnitId' | 'unmatchedSalesUnit' | 'createSalesUnit'> {
+  function activeFormalSalesUnitIdsByExactName(productName: string) {
+    const rows = db.database
+      .prepare("SELECT id, data_json FROM sales_units WHERE status = '启用' AND json_extract(data_json, '$.name') = ? ORDER BY id")
+      .all(productName) as Array<{ id: string } & JsonRow>;
+    return rows.map((row) => {
+      const data = JSON.parse(row.data_json) as Record<string, unknown>;
+      return text(data.salesUnitId ?? data.id, row.id);
+    });
+  }
+
+  function warehouseCodeImportSalesUnitResolution(productName: string): Pick<SalesUnitWarehouseCodeMapping, 'salesUnitId' | 'formalSalesUnit' | 'unmatchedSalesUnit' | 'createSalesUnit'> {
+    const activeFormalIds = activeFormalSalesUnitIdsByExactName(productName);
+    if (activeFormalIds.length === 1) {
+      return { salesUnitId: activeFormalIds[0], formalSalesUnit: true };
+    }
     const activeIds = activeSalesUnitIdsByExactName(productName);
     if (activeIds.length === 1) {
       return { salesUnitId: activeIds[0] };
@@ -1718,6 +1751,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       const resolvedWarehouseName = text(warehouse?.name ?? warehouseName);
       const salesUnitResolution = productName ? warehouseCodeImportSalesUnitResolution(productName) : {};
       const salesUnitId = salesUnitResolution.salesUnitId;
+      const formalSalesUnit = salesUnitResolution.formalSalesUnit === true;
       const createSalesUnit = salesUnitResolution.createSalesUnit === true;
       const unmatchedSalesUnit = Boolean(productName && salesUnitResolution.unmatchedSalesUnit === true);
       if (createSalesUnit) {
@@ -1734,6 +1768,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
               warehouseName: resolvedWarehouseName,
               warehouseId,
               ...(salesUnitId ? { salesUnitId } : {}),
+              ...(formalSalesUnit ? { formalSalesUnit } : {}),
               ...(createSalesUnit ? { createSalesUnit } : {}),
               ...(unmatchedSalesUnit ? { unmatchedSalesUnit } : {})
             }
@@ -3508,6 +3543,36 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       },
       listShopAliases() {
         return listPlatformShopAliasRows();
+      },
+      createShop(input: Record<string, unknown>, operator: string) {
+        const inputWithShopCode = { ...input };
+        const requestedShop = text(inputWithShopCode.shop);
+        const existingShops = activePlatformShopsByExactName(requestedShop);
+        if (existingShops.length === 1) {
+          return { status: 'existing', shop: existingShops[0] };
+        }
+        if (existingShops.length > 1) {
+          return { status: 'duplicate', conflicts: existingShops };
+        }
+        if (!text(inputWithShopCode.shopCode) && !text(inputWithShopCode.id)) {
+          inputWithShopCode.shopCode = generatedPlatformShopCode();
+        }
+        const nextShop = platformShopPayload(inputWithShopCode);
+        db.database.exec('BEGIN');
+        try {
+          db.database
+            .prepare(
+              `INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+               VALUES (?, ?, ?, ?, ?, ?)`
+            )
+            .run(nextShop.id, nextShop.channel, nextShop.platform, nextShop.shop, nextShop.status, json(nextShop));
+          audit(db, operator, '新增店铺档案', nextShop.shop, { shopId: nextShop.id, shop: nextShop.shop, platform: nextShop.platform, channel: nextShop.channel });
+          db.database.exec('COMMIT');
+          return { status: 'created', shop: nextShop };
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
       },
       createShopAlias(input: { shopId?: unknown; rawShopName?: unknown }, operator: string): CreatePlatformShopAliasResult {
         const shopId = text(input.shopId);

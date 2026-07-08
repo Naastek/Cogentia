@@ -31,6 +31,10 @@ export function listPlatformShops(): Promise<ApiResponse<PlatformShopRecord[]>> 
   return apiGet('/platform-shops');
 }
 
+export function createPlatformShop(input: Record<string, unknown>): Promise<ApiResponse<PlatformShopRecord>> {
+  return apiPost('/platform-shops', input);
+}
+
 export function listPlatformShopAliases(): Promise<ApiResponse<PlatformShopAliasRecord[]>> {
   return apiGet('/platform-shop-aliases');
 }

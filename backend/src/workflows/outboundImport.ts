@@ -42,6 +42,7 @@ type SkippedRows = {
 
 type PreviewValidation = {
   unmatchedSkuCodes: string[];
+  unmatchedSkuMappings: Array<{ skuCode: string; productName: string }>;
   unmatchedShops: string[];
   validationErrors: ValidationError[];
   matched: {
@@ -54,6 +55,9 @@ type PreviewValidation = {
 type OverwriteImpactScope = {
   warehouseId: string;
   outboundDate: string;
+  orderNo?: string;
+  expressNo?: string;
+  legacyMissingKey?: boolean;
   rowCount: number;
   quantity: number;
 };
@@ -130,6 +134,17 @@ function normalizeLookupValue(value: unknown) {
 
 function uniqueSorted(values: string[]) {
   return Array.from(new Set(values.filter(Boolean))).sort((left, right) => left.localeCompare(right, 'zh-Hans-CN'));
+}
+
+function uniqueSkuMappings(values: Array<{ skuCode: string; productName: string }>) {
+  const bySkuCode = new Map<string, { skuCode: string; productName: string }>();
+  for (const value of values) {
+    if (!value.skuCode || bySkuCode.has(value.skuCode)) {
+      continue;
+    }
+    bySkuCode.set(value.skuCode, value);
+  }
+  return Array.from(bySkuCode.values()).sort((left, right) => left.skuCode.localeCompare(right.skuCode, 'zh-Hans-CN'));
 }
 
 function sortedOptions(options: NamedOption[]) {
@@ -367,6 +382,7 @@ function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundI
   const validationErrors: ValidationError[] = [];
   const matchedRows: MatchedOutboundRow[] = [];
   const unmatchedSkuCodes: string[] = [];
+  const unmatchedSkuMappings: Array<{ skuCode: string; productName: string }> = [];
   const unmatchedShops: string[] = [];
   let matchedSkuCodes = 0;
   let matchedShops = 0;
@@ -380,6 +396,8 @@ function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundI
     const paidDate = dateValue(row.paidAt);
     const salesUnitId = skuCode ? resolveSalesUnitId(db, skuCode, warehouseId) : undefined;
     const shopId = shopName ? resolveShopId(db, shopName) : undefined;
+    const orderNo = text(row.orderNo);
+    const expressNo = text(row.expressNo);
 
     if (!shopName) {
       validationErrors.push({ rowNo, field: 'shopName', code: 'SHOP_REQUIRED', message: '店铺不能为空。' });
@@ -393,6 +411,7 @@ function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundI
       validationErrors.push({ rowNo, field: 'skuCode', code: 'SKU_REQUIRED', message: '货品编号不能为空。' });
     } else if (!salesUnitId) {
       unmatchedSkuCodes.push(skuCode);
+      unmatchedSkuMappings.push({ skuCode, productName: text(row.productName, skuCode) });
     } else {
       matchedSkuCodes += 1;
     }
@@ -411,14 +430,22 @@ function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundI
       validationErrors.push({ rowNo, field: 'paidAt', code: 'PAID_AT_INVALID', message: '付款时间必须是可解析日期。', value: row.paidAt });
     }
 
+    if (!orderNo) {
+      validationErrors.push({ rowNo, field: 'orderNo', code: 'ORDER_NO_REQUIRED', message: '订单编号不能为空。' });
+    }
+
+    if (!expressNo) {
+      validationErrors.push({ rowNo, field: 'expressNo', code: 'EXPRESS_NO_REQUIRED', message: '出库单号/快递单号不能为空。' });
+    }
+
     matchedRows.push({
       rowNo,
       shopName,
       skuCode,
       productName: text(row.productName),
       quantity: quantity ?? 0,
-      orderNo: text(row.orderNo),
-      expressNo: text(row.expressNo),
+      orderNo,
+      expressNo,
       paidDate: paidDate || null,
       outboundDate,
       shopId: shopId ?? null,
@@ -430,6 +457,7 @@ function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundI
     matchedRows,
     validation: {
       unmatchedSkuCodes: uniqueSorted(unmatchedSkuCodes),
+      unmatchedSkuMappings: uniqueSkuMappings(unmatchedSkuMappings),
       unmatchedShops: uniqueSorted(unmatchedShops),
       validationErrors,
       matched: {
@@ -453,24 +481,82 @@ function periodFromRows(rows: MatchedOutboundRow[]) {
   };
 }
 
-function overwriteImpactForRows(db: StagingDatabase, warehouseId: string, rows: MatchedOutboundRow[]): OverwriteImpact {
-  const outboundDates = uniqueSorted(rows.map((row) => text(row.outboundDate)).filter(Boolean));
+function replacementKeysForRows(warehouseId: string, rows: MatchedOutboundRow[]) {
+  const seen = new Set<string>();
+  const keys: Array<{ warehouseId: string; outboundDate: string; orderNo: string; expressNo: string }> = [];
+  for (const row of rows) {
+    const orderNo = text(row.orderNo);
+    const expressNo = text(row.expressNo);
+    if (!orderNo || !expressNo) {
+      continue;
+    }
+    const key = `${warehouseId}\u001f${orderNo}\u001f${expressNo}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    keys.push({ warehouseId, outboundDate: row.outboundDate, orderNo, expressNo });
+  }
+  return keys;
+}
+
+function replacementDatesForRows(rows: MatchedOutboundRow[]) {
+  return uniqueSorted(rows.map((row) => text(row.outboundDate)).filter(Boolean));
+}
+
+function existingReplacementScopesForRows(db: StagingDatabase, warehouseId: string, rows: MatchedOutboundRow[]) {
+  const selectStatement = db.database.prepare(
+    `SELECT outbound_date AS outboundDate, COUNT(*) AS rowCount, COALESCE(SUM(quantity), 0) AS quantity
+     FROM warehouse_outbound_lines
+     WHERE warehouse_id = ? AND order_no = ? AND express_no = ? AND status = 'active'
+     GROUP BY outbound_date
+     ORDER BY outbound_date`
+  );
+  const scopes: OverwriteImpactScope[] = [];
+  for (const key of replacementKeysForRows(warehouseId, rows)) {
+    const existingRows = selectStatement.all(key.warehouseId, key.orderNo, key.expressNo) as Array<{ outboundDate: string; rowCount: number; quantity: number | null }>;
+    for (const existing of existingRows) {
+      scopes.push({
+        warehouseId: key.warehouseId,
+        outboundDate: text(existing.outboundDate, key.outboundDate),
+        orderNo: key.orderNo,
+        expressNo: key.expressNo,
+        rowCount: existing.rowCount,
+        quantity: existing.quantity ?? 0
+      });
+    }
+  }
+  return scopes.filter((scope) => scope.rowCount > 0);
+}
+
+function legacyMissingKeyReplacementScopesForRows(db: StagingDatabase, warehouseId: string, rows: MatchedOutboundRow[]) {
   const selectStatement = db.database.prepare(
     `SELECT COUNT(*) AS rowCount, COALESCE(SUM(quantity), 0) AS quantity
      FROM warehouse_outbound_lines
-     WHERE warehouse_id = ? AND outbound_date = ? AND status = 'active'`
+     WHERE warehouse_id = ?
+       AND outbound_date = ?
+       AND status = 'active'
+       AND (
+         order_no IS NULL OR TRIM(order_no) = ''
+         OR express_no IS NULL OR TRIM(express_no) = ''
+       )`
   );
-  const scopes = outboundDates
+  return replacementDatesForRows(rows)
     .map((outboundDate) => {
       const existing = selectStatement.get(warehouseId, outboundDate) as { rowCount: number; quantity: number | null };
       return {
         warehouseId,
         outboundDate,
+        legacyMissingKey: true,
         rowCount: existing.rowCount,
         quantity: existing.quantity ?? 0
       };
     })
     .filter((scope) => scope.rowCount > 0);
+}
+
+function overwriteImpactForRows(db: StagingDatabase, warehouseId: string, rows: MatchedOutboundRow[]): OverwriteImpact {
+  const scopes = [...existingReplacementScopesForRows(db, warehouseId, rows), ...legacyMissingKeyReplacementScopesForRows(db, warehouseId, rows)];
   return {
     totalRows: scopes.reduce((sum, scope) => sum + scope.rowCount, 0),
     totalQuantity: scopes.reduce((sum, scope) => sum + scope.quantity, 0),
@@ -569,6 +655,7 @@ export function previewOutboundImport(db: StagingDatabase, input: Record<string,
     rowCount: rows.length,
     skippedRows: skipped,
     unmatchedSkuCodes: validation.unmatchedSkuCodes,
+    unmatchedSkuMappings: validation.unmatchedSkuMappings,
     unmatchedShops: validation.unmatchedShops,
     validationErrors: validation.validationErrors,
     matched: validation.matched,
@@ -670,6 +757,12 @@ export function confirmOutboundImport(db: StagingDatabase, input: Record<string,
       fail(409, 'SETTLEMENT_MONTH_LOCKED', `结算月份 ${lockedMonth} 已锁账，不能继续写入。`);
     }
     overwriteImpact = overwriteImpactForRows(db, stored.warehouse_id, rows);
+    const lockedReplacementMonth = uniqueSorted(overwriteImpact.scopes.map((scope) => text(scope.outboundDate).slice(0, 7)).filter(Boolean)).find((month) =>
+      isSettlementMonthLocked(db, month)
+    );
+    if (lockedReplacementMonth) {
+      fail(409, 'SETTLEMENT_MONTH_LOCKED', `结算月份 ${lockedReplacementMonth} 已锁账，不能继续写入。`);
+    }
     const dateRange = {
       start: outboundDates[0] ?? null,
       end: outboundDates[outboundDates.length - 1] ?? null
@@ -679,10 +772,27 @@ export function confirmOutboundImport(db: StagingDatabase, input: Record<string,
        SET status = 'superseded',
            superseded_by_batch_id = ?,
            superseded_at = ?
-       WHERE warehouse_id = ? AND outbound_date = ? AND status = 'active'`
+       WHERE warehouse_id = ? AND order_no = ? AND express_no = ? AND status = 'active'`
     );
-    for (const outboundDate of outboundDates) {
-      const result = supersedeStatement.run(id, confirmedAt, stored.warehouse_id, outboundDate) as { changes?: number };
+    for (const replacementKey of replacementKeysForRows(stored.warehouse_id, rows)) {
+      const result = supersedeStatement.run(id, confirmedAt, replacementKey.warehouseId, replacementKey.orderNo, replacementKey.expressNo) as { changes?: number };
+      supersededRows += result.changes ?? 0;
+    }
+    const legacySupersedeStatement = db.database.prepare(
+      `UPDATE warehouse_outbound_lines
+       SET status = 'superseded',
+           superseded_by_batch_id = ?,
+           superseded_at = ?
+       WHERE warehouse_id = ?
+         AND outbound_date = ?
+         AND status = 'active'
+         AND (
+           order_no IS NULL OR TRIM(order_no) = ''
+           OR express_no IS NULL OR TRIM(express_no) = ''
+         )`
+    );
+    for (const outboundDate of replacementDatesForRows(rows)) {
+      const result = legacySupersedeStatement.run(id, confirmedAt, stored.warehouse_id, outboundDate) as { changes?: number };
       supersededRows += result.changes ?? 0;
     }
 

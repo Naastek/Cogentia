@@ -115,9 +115,15 @@ export type CreatePlatformShopAliasResult =
   | { status: 'raw_shop_name_required' | 'shop_not_found' | 'shop_archived' }
   | { status: 'duplicate'; conflict: PlatformShopAliasRecord };
 
+export type CreatePlatformShopResult =
+  | { status: 'created'; shop: PlatformShopRecord }
+  | { status: 'existing'; shop: PlatformShopRecord }
+  | { status: 'duplicate'; conflicts: PlatformShopRecord[] };
+
 export interface PlatformShopRepository {
   listShops: () => PlatformShopRecord[];
   listShopAliases: () => PlatformShopAliasRecord[];
+  createShop: (input: Record<string, unknown>, operator: string) => CreatePlatformShopResult;
   createShopAlias: (input: { shopId?: unknown; rawShopName?: unknown }, operator: string) => CreatePlatformShopAliasResult;
   deleteShopAlias: (id: string, operator: string) => PlatformShopAliasRecord | undefined;
   updateShop: (shopId: string, input: Record<string, unknown>, operator: string) => PlatformShopRecord | undefined;
@@ -155,6 +161,7 @@ export interface SalesUnitWarehouseCodeMapping {
   warehouseName: string;
   warehouseId: string;
   salesUnitId?: string;
+  formalSalesUnit?: boolean;
   unmatchedSalesUnit?: boolean;
   createSalesUnit?: boolean;
 }

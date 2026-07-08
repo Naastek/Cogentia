@@ -35,6 +35,9 @@ export interface OutboundOverwriteImpact {
   scopes: Array<{
     warehouseId: string;
     outboundDate: string;
+    orderNo?: string;
+    expressNo?: string;
+    legacyMissingKey?: boolean;
     rowCount: number;
     quantity: number;
   }>;
@@ -57,6 +60,7 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   rowCount: number;
   skippedRows: OutboundSkippedRows;
   unmatchedSkuCodes: string[];
+  unmatchedSkuMappings: Array<{ skuCode: string; productName: string }>;
   unmatchedShops: string[];
   validationErrors: OutboundValidationError[];
   matched: {

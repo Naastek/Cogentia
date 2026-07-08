@@ -339,6 +339,7 @@ export interface SalesUnitWarehouseCodeRecord {
   warehouseName: string;
   warehouseId?: string;
   salesUnitId?: string;
+  formalSalesUnit?: boolean;
   unmatchedSalesUnit?: boolean;
   createSalesUnit?: boolean;
 }

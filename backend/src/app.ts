@@ -1226,6 +1226,34 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, rows, { total: rows.length });
   });
 
+  app.post('/api/platform-shops', requirePermission('platformShop.manage'), (request, response) => {
+    if (request.body && typeof request.body === 'object' && 'skuMappings' in request.body && !hasAllFiniteBodyNumbers(request.body, ['skuMappings'])) {
+      sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', 'SKU 映射数必须是有效数字；空字段不会按 0 保存。');
+      return;
+    }
+    if (!text((request.body as Record<string, unknown> | undefined)?.shop)) {
+      sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '店铺名称不能为空。');
+      return;
+    }
+    try {
+      const result = repositories.platformShops.createShop(request.body as Record<string, unknown>, operatorName(response));
+      if (result.status === 'duplicate') {
+        sendError(response, 409, 'PLATFORM_SHOP_DUPLICATE_NAME', '已存在多个同名店铺，请先整理店铺档案后再匹配。', {
+          shops: result.conflicts.map((shop) => ({ id: shop.id, shopCode: shop.shopCode, shop: shop.shop, platform: shop.platform, channel: shop.channel }))
+        });
+        return;
+      }
+      response.status(result.status === 'created' ? 201 : 200);
+      sendData(response, result.shop);
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
+        sendError(response, 409, 'PLATFORM_SHOP_DUPLICATE', '店铺编码已存在，请更换后再保存。');
+        return;
+      }
+      throw error;
+    }
+  });
+
   app.get('/api/platform-shop-aliases', requireAnyPermission(['sales.view', 'system.view', 'inventory.view']), (_request, response) => {
     const rows = repositories.platformShops.listShopAliases();
     sendData(response, rows, { total: rows.length });

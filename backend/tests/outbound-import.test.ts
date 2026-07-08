@@ -628,6 +628,63 @@ describe('warehouse outbound import stage 1 backend', () => {
     expect(afterAlias.body.data.matched.shops).toBe(1);
   });
 
+  it('creates a platform shop from an unmatched outbound shop name and matches it on re-preview', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({ ...row, shopName: '馥植官方旗舰店（京东）' }));
+
+    const beforeCreate = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+
+    expect(beforeCreate.body.data.confirmable).toBe(false);
+    expect(beforeCreate.body.data.unmatchedShops).toEqual(['馥植官方旗舰店（京东）']);
+
+    const created = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shop: '馥植官方旗舰店（京东）', platform: '京东店铺', channel: 'jd' })
+      .expect(201);
+
+    expect(created.body.data).toMatchObject({
+      shop: '馥植官方旗舰店（京东）',
+      platform: '京东店铺',
+      channel: 'jd',
+      status: '启用'
+    });
+    expect(created.body.data.shopCode).toMatch(/^SHOP-[0-9A-F]{8}$/);
+
+    const reused = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shop: '馥植官方旗舰店（京东）', platform: '京东店铺', channel: 'jd' })
+      .expect(200);
+    expect(reused.body.data.id).toBe(created.body.data.id);
+    expect(
+      (app.locals.stagingDatabase.database.prepare("SELECT COUNT(*) AS count FROM platform_shops WHERE shop = '馥植官方旗舰店（京东）'").get() as { count: number }).count
+    ).toBe(1);
+
+    const secondCreated = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shop: '馥植旗舰店（天猫）', platform: '天猫店铺', channel: 'tmall' })
+      .expect(201);
+    expect(secondCreated.body.data.shopCode).toMatch(/^SHOP-[0-9A-F]{8}$/);
+    expect(secondCreated.body.data.shopCode).not.toBe(created.body.data.shopCode);
+
+    const afterCreate = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+
+    expect(afterCreate.body.data.confirmable).toBe(true);
+    expect(afterCreate.body.data.unmatchedShops).toEqual([]);
+    expect(afterCreate.body.data.matched.shops).toBe(1);
+  });
+
   it('revives archived shop aliases and lets outbound preview match them again', async () => {
     const app = appForTest();
     const token = await adminToken(app);
@@ -866,6 +923,193 @@ describe('warehouse outbound import stage 1 backend', () => {
     expectNoSensitiveOutboundData(lineRows);
   });
 
+  it('overwrites only active rows with the same warehouse, order number, and express number', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
+    const firstRows = [
+      { ...baseRow, rowNo: 1, orderNo: 'ORDER-KEEP', expressNo: 'EXP-KEEP', quantity: 2, shippedAt: '2026-06-03' },
+      { ...baseRow, rowNo: 2, orderNo: 'ORDER-UPDATE', expressNo: 'EXP-UPDATE', quantity: 3, shippedAt: '2026-06-03' }
+    ];
+
+    const firstPreview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: firstRows })
+      .expect(201);
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: firstPreview.body.data.batchId })
+      .expect(200);
+
+    const refreshRows = [{ ...baseRow, rowNo: 1, orderNo: 'ORDER-UPDATE', expressNo: 'EXP-UPDATE', quantity: 8, shippedAt: '2026-06-03' }];
+    const refreshPreview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: refreshRows })
+      .expect(201);
+
+    expect(refreshPreview.body.data.overwriteImpact).toMatchObject({ totalRows: 1, totalQuantity: 3 });
+
+    const refreshed = await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: refreshPreview.body.data.batchId })
+      .expect(200);
+
+    expect(refreshed.body.data.supersededRows).toBe(1);
+    expect(refreshed.body.data.insertedRows).toBe(1);
+
+    const activeRows = app.locals.stagingDatabase.database
+      .prepare(
+        `SELECT order_no, express_no, quantity, status
+         FROM warehouse_outbound_lines
+         WHERE status = 'active'
+         ORDER BY order_no`
+      )
+      .all();
+    expect(activeRows).toEqual([
+      { order_no: 'ORDER-KEEP', express_no: 'EXP-KEEP', quantity: 2, status: 'active' },
+      { order_no: 'ORDER-UPDATE', express_no: 'EXP-UPDATE', quantity: 8, status: 'active' }
+    ]);
+  });
+
+  it('supersedes legacy active rows missing order or express keys within the same warehouse date scope', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
+    const db = app.locals.stagingDatabase.database;
+    db.prepare(
+      `INSERT INTO warehouse_outbound_lines
+         (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, source_product_name,
+          quantity, outbound_date, paid_date, order_no, express_no, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      'OBL-LEGACY-MISSING-KEY',
+      'OBI-LEGACY',
+      'WH-RUNJIA',
+      'SHOP-TEST',
+      'SU-COMBO',
+      '测试旗舰店',
+      'SKU-COMBO',
+      '组合装测试品',
+      4,
+      '2026-06-03',
+      null,
+      '',
+      null,
+      'active',
+      json({})
+    );
+
+    const refreshRows = [{ ...baseRow, rowNo: 1, orderNo: 'ORDER-NEW-KEY', expressNo: 'EXP-NEW-KEY', quantity: 7, shippedAt: '2026-06-03' }];
+    const refreshPreview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: refreshRows })
+      .expect(201);
+
+    expect(refreshPreview.body.data.overwriteImpact).toMatchObject({
+      totalRows: 1,
+      totalQuantity: 4,
+      scopes: [expect.objectContaining({ warehouseId: 'WH-RUNJIA', outboundDate: '2026-06-03', legacyMissingKey: true, rowCount: 1, quantity: 4 })]
+    });
+
+    const refreshed = await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: refreshPreview.body.data.batchId })
+      .expect(200);
+
+    expect(refreshed.body.data.supersededRows).toBe(1);
+    expect(refreshed.body.data.insertedRows).toBe(1);
+    expect(
+      db.prepare('SELECT status, COUNT(*) AS count, SUM(quantity) AS quantity FROM warehouse_outbound_lines GROUP BY status ORDER BY status').all()
+    ).toEqual([
+      { status: 'active', count: 1, quantity: 7 },
+      { status: 'superseded', count: 1, quantity: 4 }
+    ]);
+  });
+
+  it('requires order number and express number before outbound rows can be confirmed', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
+    const rows = [
+      { ...baseRow, rowNo: 1, orderNo: '', expressNo: 'EXP-HAS-VALUE' },
+      { ...baseRow, rowNo: 2, orderNo: 'ORDER-HAS-VALUE', expressNo: '' }
+    ];
+
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+
+    expect(preview.body.data.confirmable).toBe(false);
+    expect(preview.body.data.validationErrors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ rowNo: 1, field: 'orderNo', code: 'ORDER_NO_REQUIRED' }),
+        expect.objectContaining({ rowNo: 2, field: 'expressNo', code: 'EXPRESS_NO_REQUIRED' })
+      ])
+    );
+    expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
+  });
+
+  it('rejects replacing existing outbound rows from a locked month even when the incoming row date is open', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
+    const firstRows = [{ ...baseRow, rowNo: 1, orderNo: 'ORDER-LOCKED-OLD', expressNo: 'EXP-LOCKED-OLD', quantity: 2, shippedAt: '2026-06-03' }];
+
+    const firstPreview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: firstRows })
+      .expect(201);
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: firstPreview.body.data.batchId })
+      .expect(200);
+
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run('MC-LOCK-REPLACE-2026-06', '2026-06', 1, '已锁定', json({}), json({ settlementMonth: '2026-06', locked: true }));
+
+    const refreshRows = [{ ...baseRow, rowNo: 1, orderNo: 'ORDER-LOCKED-OLD', expressNo: 'EXP-LOCKED-OLD', quantity: 9, shippedAt: '2026-07-03' }];
+    const refreshPreview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '7.01-31润佳山药米饮.xlsx', rows: refreshRows })
+      .expect(201);
+
+    expect(refreshPreview.body.data.overwriteImpact).toMatchObject({
+      totalRows: 1,
+      totalQuantity: 2,
+      scopes: [expect.objectContaining({ outboundDate: '2026-06-03', rowCount: 1, quantity: 2 })]
+    });
+
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: refreshPreview.body.data.batchId })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+      });
+
+    expect(
+      app.locals.stagingDatabase.database
+        .prepare("SELECT quantity, status FROM warehouse_outbound_lines WHERE order_no = 'ORDER-LOCKED-OLD' AND express_no = 'EXP-LOCKED-OLD'")
+        .all()
+    ).toEqual([{ quantity: 2, status: 'active' }]);
+  });
+
   it('rejects confirmation when sku or shop is unmatched and leaves zero outbound lines', async () => {
     const app = appForTest();
     const token = await adminToken(app);
@@ -887,6 +1131,23 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(response.body.error.code).toBe('OUTBOUND_IMPORT_UNMATCHED');
       });
     expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
+  });
+
+  it('returns unmatched sku mapping details for inline warehouse-code resolution', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
+    const rows = [{ ...baseRow, skuCode: 'SKU-NEW-INLINE', productName: '新增货品编码测试品' }];
+
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+
+    expect(preview.body.data.confirmable).toBe(false);
+    expect(preview.body.data.unmatchedSkuCodes).toEqual(['SKU-NEW-INLINE']);
+    expect(preview.body.data.unmatchedSkuMappings).toEqual([{ skuCode: 'SKU-NEW-INLINE', productName: '新增货品编码测试品' }]);
   });
 
   it('rejects invalid calendar dates from Chinese and numeric date formats before writing lines', async () => {

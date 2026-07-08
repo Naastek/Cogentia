@@ -17,6 +17,12 @@ type FetchCall = {
   body?: unknown;
 };
 
+type WarehouseCodePreviewRequestBody = {
+  rows?: Array<Record<string, unknown>>;
+};
+
+type WarehouseCodePreviewFactory = (body: WarehouseCodePreviewRequestBody) => Record<string, unknown>;
+
 const originalFetch = globalThis.fetch;
 
 function jsonResponse(payload: unknown, status = 200) {
@@ -37,6 +43,7 @@ function previewPayload(overrides: Record<string, unknown> = {}) {
     rowCount: 8,
     skippedRows: { total: 3, byReason: { empty: 2, na: 1 } },
     unmatchedSkuCodes: ['SKU-UNKNOWN'],
+    unmatchedSkuMappings: [{ skuCode: 'SKU-UNKNOWN', productName: '山药米饮' }],
     unmatchedShops: ['原始抖音店'],
     validationErrors: [],
     matched: { rows: 8, skuCodes: 7, shops: 7 },
@@ -46,8 +53,38 @@ function previewPayload(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function installOutboundImportFetch(previews: Array<Record<string, unknown>>) {
+function defaultWarehouseCodePreview(body: WarehouseCodePreviewRequestBody) {
+  return {
+    counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 },
+    rows: [
+      {
+        rowId: 'row-sku-unknown',
+        rowNo: 1,
+        action: 'create',
+        productName: body.rows?.[0]?.productName,
+        shippingCode: body.rows?.[0]?.shippingCode,
+        warehouseName: body.rows?.[0]?.warehouseName,
+        warehouseId: 'WH-RJ',
+        errors: [],
+        next: {
+          productName: body.rows?.[0]?.productName,
+          shippingCode: body.rows?.[0]?.shippingCode,
+          warehouseName: body.rows?.[0]?.warehouseName,
+          warehouseId: 'WH-RJ',
+          salesUnitId: 'SU-HMR',
+          formalSalesUnit: true
+        }
+      }
+    ]
+  };
+}
+
+function installOutboundImportFetch(
+  previews: Array<Record<string, unknown>>,
+  options: { warehouseCodePreview?: WarehouseCodePreviewFactory } = {}
+) {
   const calls: FetchCall[] = [];
+  const warehouseCodePreview = options.warehouseCodePreview ?? defaultWarehouseCodePreview;
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -83,7 +120,7 @@ function installOutboundImportFetch(previews: Array<Record<string, unknown>>) {
       });
     }
 
-    if (url.endsWith('/platform-shops')) {
+    if (url.endsWith('/platform-shops') && method === 'GET') {
       return jsonResponse({
         data: [
           {
@@ -98,8 +135,34 @@ function installOutboundImportFetch(previews: Array<Record<string, unknown>>) {
       });
     }
 
+    if (url.endsWith('/platform-shops') && method === 'POST') {
+      return jsonResponse(
+        {
+          data: {
+            id: 'SHOP-RAW-DY',
+            shopCode: 'SHOP-RAW-DY',
+            channel: body.channel,
+            platform: body.platform,
+            shop: body.shop,
+            status: '启用'
+          }
+        },
+        201
+      );
+    }
+
     if (url.endsWith('/platform-shop-aliases')) {
       return jsonResponse({ data: { id: 'ALIAS-001', shopId: body.shopId, rawShopName: body.rawShopName, normalizedRawShopName: String(body.rawShopName ?? ''), status: '启用' } }, 201);
+    }
+
+    if (url.endsWith('/sales-units/warehouse-codes/preview')) {
+      return jsonResponse({
+        data: warehouseCodePreview(body)
+      });
+    }
+
+    if (url.endsWith('/sales-units/warehouse-codes/confirm')) {
+      return jsonResponse({ data: { created: 1, updated: 0, skipped: 0 } });
     }
 
     return jsonResponse({ error: { code: 'NOT_FOUND', message: 'Not found' } }, 404);
@@ -202,7 +265,7 @@ describe('OutboundImportPage', () => {
     expect(await screen.findByText('出库导入完成：新增 8 行，覆盖 4 行。')).toBeInTheDocument();
   });
 
-  it('creates a shop alias for an unmatched shop and enables confirm after re-preview', async () => {
+  it('matches an unmatched shop to an existing shop without presenting alias creation language', async () => {
     setRuntimePermissions(['inventory.manage', 'platformShop.manage']);
     const calls = installOutboundImportFetch([
       previewPayload({ unmatchedSkuCodes: [], matched: { rows: 8, skuCodes: 8, shops: 7 } }),
@@ -226,7 +289,8 @@ describe('OutboundImportPage', () => {
 
     fireEvent.click(await screen.findByRole('combobox', { name: '选择 原始抖音店 的规范店铺' }));
     fireEvent.click(await screen.findByRole('option', { name: /馥植广荟官方旗舰店/ }));
-    fireEvent.click(screen.getByRole('button', { name: '创建店铺别名 原始抖音店' }));
+    expect(screen.queryByText(/创建店铺别名/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '匹配到此店铺 原始抖音店' }));
     await waitFor(() =>
       expect(calls).toContainEqual({
         method: 'POST',
@@ -240,5 +304,166 @@ describe('OutboundImportPage', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: '确认导入' })).not.toBeDisabled());
     expect(screen.getByText('全部匹配，可导入')).toBeInTheDocument();
+  });
+
+  it('creates a platform shop for an unmatched shop name and enables confirm after re-preview', async () => {
+    setRuntimePermissions(['inventory.manage', 'platformShop.manage']);
+    const calls = installOutboundImportFetch([
+      previewPayload({ unmatchedSkuCodes: [], unmatchedSkuMappings: [], matched: { rows: 8, skuCodes: 8, shops: 7 } }),
+      previewPayload({
+        confirmable: true,
+        unmatchedSkuCodes: [],
+        unmatchedSkuMappings: [],
+        unmatchedShops: [],
+        matched: { rows: 8, skuCodes: 8, shops: 8 }
+      })
+    ]);
+
+    render(<OutboundImportPage />);
+
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: '创建店铺 原始抖音店' }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'POST',
+        url: 'http://127.0.0.1:8787/api/platform-shops',
+        contentType: 'application/json',
+        body: { shop: '原始抖音店', platform: '手工渠道', channel: 'manual', status: '启用' }
+      })
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '重新预览' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '确认导入' })).not.toBeDisabled());
+    expect(screen.getByText('全部匹配，可导入')).toBeInTheDocument();
+  });
+
+  it('matches an unmatched SKU code through warehouse-code mapping and enables confirm after re-preview', async () => {
+    setRuntimePermissions(['inventory.manage', 'salesUnit.edit']);
+    const calls = installOutboundImportFetch([
+      previewPayload({ unmatchedShops: [], matched: { rows: 8, skuCodes: 7, shops: 8 } }),
+      previewPayload({
+        confirmable: true,
+        unmatchedSkuCodes: [],
+        unmatchedSkuMappings: [],
+        unmatchedShops: [],
+        matched: { rows: 8, skuCodes: 8, shops: 8 }
+      })
+    ]);
+
+    render(<OutboundImportPage />);
+
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: '匹配货品编号 SKU-UNKNOWN' }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'POST',
+        url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/preview',
+        contentType: 'application/json',
+        body: { rows: [{ rowNo: 1, productName: '山药米饮', shippingCode: 'SKU-UNKNOWN', warehouseName: '安徽滁州润佳仓' }] }
+      })
+    );
+    await waitFor(() =>
+      expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm' && call.method === 'POST')).toBe(true)
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '重新预览' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '确认导入' })).not.toBeDisabled());
+    expect(screen.getByText('全部匹配，可导入')).toBeInTheDocument();
+  });
+
+  it('does not auto-confirm SKU mapping when warehouse-code preview needs manual review', async () => {
+    setRuntimePermissions(['inventory.manage', 'salesUnit.edit']);
+    const calls = installOutboundImportFetch(
+      [previewPayload({ unmatchedShops: [], matched: { rows: 8, skuCodes: 7, shops: 8 } })],
+      {
+        warehouseCodePreview: (body) => ({
+          counts: { total: 1, create: 0, update: 1, unchanged: 0, error: 0 },
+          rows: [
+            {
+              rowId: 'row-sku-unknown',
+              rowNo: 1,
+              action: 'update',
+              productName: body.rows?.[0]?.productName,
+              shippingCode: body.rows?.[0]?.shippingCode,
+              warehouseName: body.rows?.[0]?.warehouseName,
+              warehouseId: 'WH-RJ',
+              warnings: ['将覆盖现有仓库编码'],
+              errors: [],
+              existing: { productName: '旧货品', shippingCode: body.rows?.[0]?.shippingCode, warehouseName: '其他仓' },
+              next: { productName: body.rows?.[0]?.productName, shippingCode: body.rows?.[0]?.shippingCode, warehouseName: body.rows?.[0]?.warehouseName, warehouseId: 'WH-RJ' }
+            }
+          ]
+        })
+      }
+    );
+
+    render(<OutboundImportPage />);
+
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: '匹配货品编号 SKU-UNKNOWN' }));
+
+    await screen.findByText('SKU-UNKNOWN 需要到仓库编码页确认新增或覆盖后，再重新预览出库导入。');
+    expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm' && call.method === 'POST')).toBe(false);
+  });
+
+  it('does not auto-confirm SKU mapping when it resolves only to an optional sales unit', async () => {
+    setRuntimePermissions(['inventory.manage', 'salesUnit.edit']);
+    const calls = installOutboundImportFetch(
+      [previewPayload({ unmatchedShops: [], matched: { rows: 8, skuCodes: 7, shops: 8 } })],
+      {
+        warehouseCodePreview: (body) => ({
+          counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 },
+          rows: [
+            {
+              rowId: 'row-sku-unknown',
+              rowNo: 1,
+              action: 'create',
+              productName: body.rows?.[0]?.productName,
+              shippingCode: body.rows?.[0]?.shippingCode,
+              warehouseName: body.rows?.[0]?.warehouseName,
+              warehouseId: 'WH-RJ',
+              errors: [],
+              next: {
+                productName: body.rows?.[0]?.productName,
+                shippingCode: body.rows?.[0]?.shippingCode,
+                warehouseName: body.rows?.[0]?.warehouseName,
+                warehouseId: 'WH-RJ',
+                salesUnitId: 'SU-OPTIONAL-ONLY'
+              }
+            }
+          ]
+        })
+      }
+    );
+
+    render(<OutboundImportPage />);
+
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: '匹配货品编号 SKU-UNKNOWN' }));
+
+    await screen.findByText('SKU-UNKNOWN 需要到仓库编码页确认新增或覆盖后，再重新预览出库导入。');
+    expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm' && call.method === 'POST')).toBe(false);
   });
 });

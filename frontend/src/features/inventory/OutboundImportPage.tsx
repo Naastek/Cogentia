@@ -1,5 +1,5 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, FileUp, RefreshCw, Settings2 } from 'lucide-react';
+import { CheckCircle2, FileUp, Link2, Plus, RefreshCw, Settings2 } from 'lucide-react';
 import { AppShell, DataTable, DetailDrawer, EmptyState, KpiCard, NoPermissionState, PageHeader, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
 import { getRuntimePermissions, hasAnyPermission, usePermission } from '@lib/permission';
@@ -11,27 +11,15 @@ import {
   type OutboundImportPreview,
   type OutboundValidationError
 } from '../../api/services/outbound';
-import { createPlatformShopAlias, listPlatformShops, type PlatformShopRecord } from '../../api/services/platformShops';
+import { confirmSalesUnitWarehouseCodes, previewSalesUnitWarehouseCodes } from '../../api/services/products';
+import { createPlatformShop, createPlatformShopAlias, listPlatformShops, type PlatformShopRecord } from '../../api/services/platformShops';
 import './OutboundPages.css';
-
-type UnmatchedRow = {
-  id: string;
-  value: string;
-};
-
-const unmatchedColumns: Array<Column<UnmatchedRow>> = [
-  { key: 'value', title: '原始值', sortable: true }
-];
 
 const validationColumns: Array<Column<OutboundValidationError & { id: string }>> = [
   { key: 'rowNo', title: '行号', type: 'quantity', width: 84 },
   { key: 'field', title: '字段', width: 132 },
   { key: 'message', title: '异常' }
 ];
-
-function unmatchedRows(values: string[], prefix: string): UnmatchedRow[] {
-  return values.map((value) => ({ id: `${prefix}-${value}`, value }));
-}
 
 function periodText(preview: OutboundImportPreview) {
   if (preview.period.start && preview.period.end) {
@@ -42,6 +30,11 @@ function periodText(preview: OutboundImportPreview) {
 
 function unresolvedCount(preview: OutboundImportPreview) {
   return preview.unmatchedShops.length + preview.unmatchedSkuCodes.length + preview.validationErrors.length;
+}
+
+function nonEmptyText(value: string | undefined, fallback: string) {
+  const next = (value ?? '').trim();
+  return next || fallback;
 }
 
 function ImportPreviewWindow({
@@ -59,22 +52,43 @@ function ImportPreviewWindow({
   onRepreview: () => void;
   preview: OutboundImportPreview | null;
 }) {
-  const canManageShopAliases = hasAnyPermission(['platformShop.manage', 'inventory.manage']);
+  const canMatchExistingShop = hasAnyPermission(['platformShop.manage', 'inventory.manage']);
+  const canCreateShop = usePermission('platformShop.manage');
+  const canResolveSku = usePermission('salesUnit.edit');
   const [shops, setShops] = useState<PlatformShopRecord[]>([]);
-  const [aliasShopIds, setAliasShopIds] = useState<Record<string, string>>({});
-  const [aliasSavingShop, setAliasSavingShop] = useState<string | null>(null);
-  const [aliasMessage, setAliasMessage] = useState<string | null>(null);
+  const [shopSelections, setShopSelections] = useState<Record<string, string>>({});
+  const [savingShopKey, setSavingShopKey] = useState<string | null>(null);
+  const [savingSkuCode, setSavingSkuCode] = useState<string | null>(null);
+  const [resolverMessage, setResolverMessage] = useState<string | null>(null);
   const validationRows = useMemo(
     () => (preview?.validationErrors ?? []).map((row, index) => ({ ...row, id: `${row.rowNo}-${row.field}-${index}` })),
     [preview]
   );
+  const skuMappingRows = useMemo(() => {
+    if (!preview) {
+      return [];
+    }
+    const bySkuCode = new Map((preview.unmatchedSkuMappings ?? []).map((row) => [row.skuCode, row.productName]));
+    return preview.unmatchedSkuCodes.map((skuCode) => ({
+      skuCode,
+      productName: nonEmptyText(bySkuCode.get(skuCode), skuCode)
+    }));
+  }, [preview]);
   const blockedCount = preview ? unresolvedCount(preview) : 0;
-  const activeShopOptions = shops
-    .filter((shop) => shop.status !== '已归档' && shop.status !== 'archived')
-    .map((shop) => ({ label: `${shop.shop} / ${shop.shopCode}`, value: shop.id }));
+  const activeShopOptions = useMemo(
+    () =>
+      shops
+        .filter((shop) => shop.status !== '已归档' && shop.status !== 'archived')
+        .map((shop) => ({ label: `${shop.shop} / ${shop.shopCode}`, value: shop.id })),
+    [shops]
+  );
 
   useEffect(() => {
-    if (!open || !preview?.unmatchedShops.length || !canManageShopAliases) {
+    setResolverMessage(null);
+  }, [preview?.batchId]);
+
+  useEffect(() => {
+    if (!open || !preview?.unmatchedShops.length || !canMatchExistingShop) {
       return undefined;
     }
     let isMounted = true;
@@ -85,7 +99,7 @@ function ImportPreviewWindow({
         }
         setShops(response.data);
         const firstShopId = response.data.find((shop) => shop.status !== '已归档' && shop.status !== 'archived')?.id ?? '';
-        setAliasShopIds((current) => {
+        setShopSelections((current) => {
           const next = { ...current };
           for (const rawShopName of preview.unmatchedShops) {
             if (!next[rawShopName]) {
@@ -95,27 +109,81 @@ function ImportPreviewWindow({
           return next;
         });
       })
-      .catch(() => setAliasMessage('规范店铺列表加载失败，暂不能就地新增别名。'));
+      .catch(() => setResolverMessage('店铺列表加载失败，暂不能选择现有店铺匹配。'));
     return () => {
       isMounted = false;
     };
-  }, [canManageShopAliases, open, preview?.unmatchedShops]);
+  }, [canMatchExistingShop, open, preview?.batchId, preview?.unmatchedShops]);
 
-  async function createAliasForUnmatchedShop(rawShopName: string) {
-    const shopId = aliasShopIds[rawShopName] ?? '';
+  async function matchExistingShop(rawShopName: string) {
+    const shopId = shopSelections[rawShopName] ?? '';
     if (!shopId) {
-      setAliasMessage('请选择规范店铺后再新增别名。');
+      setResolverMessage('请选择要匹配到的后台店铺。');
       return;
     }
-    setAliasSavingShop(rawShopName);
-    setAliasMessage(null);
+    setSavingShopKey(`match:${rawShopName}`);
+    setResolverMessage(null);
     try {
       await createPlatformShopAlias({ shopId, rawShopName });
-      setAliasMessage(`已新增 ${rawShopName} 的店铺别名，请重新预览刷新匹配结果。`);
+      setResolverMessage(`已匹配 ${rawShopName} 到后台店铺，请重新预览刷新结果。`);
     } catch (error) {
-      setAliasMessage(error instanceof Error ? error.message : '店铺别名新增失败，请检查是否重复或权限不足。');
+      setResolverMessage(error instanceof Error ? error.message : '店铺匹配失败，请检查是否重复或权限不足。');
     } finally {
-      setAliasSavingShop(null);
+      setSavingShopKey(null);
+    }
+  }
+
+  async function createShopForUnmatchedName(rawShopName: string) {
+    setSavingShopKey(`create:${rawShopName}`);
+    setResolverMessage(null);
+    try {
+      await createPlatformShop({ shop: rawShopName, platform: '手工渠道', channel: 'manual', status: '启用' });
+      setResolverMessage(`已创建店铺 ${rawShopName}，请重新预览刷新结果。`);
+    } catch (error) {
+      setResolverMessage(error instanceof Error ? error.message : '店铺创建失败，请检查是否重复或权限不足。');
+    } finally {
+      setSavingShopKey(null);
+    }
+  }
+
+  async function resolveSkuMapping(row: { skuCode: string; productName: string }) {
+    if (!preview) {
+      return;
+    }
+    setSavingSkuCode(row.skuCode);
+    setResolverMessage(null);
+    try {
+      const response = await previewSalesUnitWarehouseCodes([
+        {
+          rowNo: 1,
+          productName: row.productName,
+          shippingCode: row.skuCode,
+          warehouseName: preview.warehouse.name
+        }
+      ]);
+      const errorRow = response.data.rows.find((item) => item.action === 'error' || item.errors.length > 0);
+      if (errorRow) {
+        setResolverMessage(errorRow.errors[0] ?? `${row.skuCode} 暂不能自动匹配，请到仓库编码处理。`);
+        return;
+      }
+      const safeCreateRows = response.data.rows.filter(
+        (item) =>
+          item.action === 'create' &&
+          (item.warnings ?? []).length === 0 &&
+          item.next?.formalSalesUnit === true &&
+          item.next?.createSalesUnit !== true &&
+          item.next?.unmatchedSalesUnit !== true
+      );
+      if (safeCreateRows.length !== response.data.rows.length || safeCreateRows.length !== 1) {
+        setResolverMessage(`${row.skuCode} 需要到仓库编码页确认新增或覆盖后，再重新预览出库导入。`);
+        return;
+      }
+      await confirmSalesUnitWarehouseCodes(response.data.rows);
+      setResolverMessage(`已匹配货品编号 ${row.skuCode}，请重新预览刷新结果。`);
+    } catch (error) {
+      setResolverMessage(error instanceof Error ? error.message : '货品编号匹配失败，请检查货品名称、仓库或权限。');
+    } finally {
+      setSavingSkuCode(null);
     }
   }
 
@@ -154,42 +222,61 @@ function ImportPreviewWindow({
                 </div>
                 <a className="ds-button" href={withAppBasePath('/sales/shops')}>
                   <Settings2 aria-hidden size={16} />
-                  店铺别名
+                  店铺管理
                 </a>
               </div>
-              <DataTable
-                columns={unmatchedColumns}
-                density="compact"
-                emptyState={{ title: '店铺已全部匹配' }}
-                rowKey="id"
-                rows={unmatchedRows(preview.unmatchedShops, 'shop')}
-              />
-              {canManageShopAliases && preview.unmatchedShops.length > 0 ? (
-                <div className="outbound-page__alias-resolver">
+              {preview.unmatchedShops.length > 0 ? (
+                <div className="outbound-page__resolver-list" aria-label="未匹配店铺处理">
                   {preview.unmatchedShops.map((rawShopName) => (
-                    <div className="outbound-page__alias-row" key={rawShopName}>
-                      <span className="ds-value">{rawShopName}</span>
-                      <Select
-                        ariaLabel={`选择 ${rawShopName} 的规范店铺`}
-                        disabled={activeShopOptions.length === 0 || aliasSavingShop === rawShopName}
-                        onValueChange={(shopId) => setAliasShopIds((current) => ({ ...current, [rawShopName]: shopId }))}
-                        options={activeShopOptions}
-                        placeholder="选择规范店铺"
-                        value={aliasShopIds[rawShopName] ?? ''}
-                      />
-                      <button
-                        className="ds-button"
-                        disabled={!aliasShopIds[rawShopName] || aliasSavingShop === rawShopName}
-                        onClick={() => void createAliasForUnmatchedShop(rawShopName)}
-                        type="button"
-                      >
-                        {aliasSavingShop === rawShopName ? '创建中' : `创建店铺别名 ${rawShopName}`}
-                      </button>
+                    <div className="outbound-page__resolver-row" key={rawShopName}>
+                      <div className="outbound-page__resolver-copy">
+                        <span>原始店铺名称</span>
+                        <strong>{rawShopName}</strong>
+                      </div>
+                      {canMatchExistingShop ? (
+                        <Select
+                          ariaLabel={`选择 ${rawShopName} 的规范店铺`}
+                          disabled={activeShopOptions.length === 0 || savingShopKey === `match:${rawShopName}`}
+                          onValueChange={(shopId) => setShopSelections((current) => ({ ...current, [rawShopName]: shopId }))}
+                          options={activeShopOptions}
+                          placeholder="选择后台店铺"
+                          value={shopSelections[rawShopName] ?? ''}
+                        />
+                      ) : (
+                        <span className="ds-value ds-value--muted">无店铺匹配权限</span>
+                      )}
+                      <div className="outbound-page__resolver-actions">
+                        <button
+                          aria-label={`匹配到此店铺 ${rawShopName}`}
+                          className="ds-button"
+                          disabled={!shopSelections[rawShopName] || savingShopKey === `match:${rawShopName}`}
+                          onClick={() => void matchExistingShop(rawShopName)}
+                          title={`匹配到此店铺 ${rawShopName}`}
+                          type="button"
+                        >
+                          <Link2 aria-hidden size={16} />
+                          {savingShopKey === `match:${rawShopName}` ? '匹配中' : '匹配'}
+                        </button>
+                        {canCreateShop ? (
+                          <button
+                            aria-label={`创建店铺 ${rawShopName}`}
+                            className="ds-button"
+                            disabled={savingShopKey === `create:${rawShopName}`}
+                            onClick={() => void createShopForUnmatchedName(rawShopName)}
+                            title={`创建店铺 ${rawShopName}`}
+                            type="button"
+                          >
+                            <Plus aria-hidden size={16} />
+                            {savingShopKey === `create:${rawShopName}` ? '创建中' : '创建店铺'}
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
                   ))}
-                  {aliasMessage ? <span className="ds-value ds-value--muted" role="status">{aliasMessage}</span> : null}
                 </div>
-              ) : null}
+              ) : (
+                <EmptyState title="店铺已全部匹配" />
+              )}
             </section>
 
             <section className="outbound-page__panel">
@@ -203,15 +290,41 @@ function ImportPreviewWindow({
                   仓库编码
                 </a>
               </div>
-              <DataTable
-                columns={unmatchedColumns}
-                density="compact"
-                emptyState={{ title: '货品编号已全部匹配' }}
-                rowKey="id"
-                rows={unmatchedRows(preview.unmatchedSkuCodes, 'sku')}
-              />
+              {skuMappingRows.length > 0 ? (
+                <div className="outbound-page__resolver-list" aria-label="未匹配货品编号处理">
+                  {skuMappingRows.map((row) => (
+                    <div className="outbound-page__resolver-row outbound-page__resolver-row--sku" key={row.skuCode}>
+                      <div className="outbound-page__resolver-copy">
+                        <span>原始货品编号</span>
+                        <strong>{row.skuCode}</strong>
+                      </div>
+                      <div className="outbound-page__resolver-meta">
+                        <span>{row.productName}</span>
+                        <small>{preview.warehouse.name}</small>
+                      </div>
+                      <div className="outbound-page__resolver-actions">
+                        <button
+                          aria-label={`匹配货品编号 ${row.skuCode}`}
+                          className="ds-button"
+                          disabled={!canResolveSku || savingSkuCode === row.skuCode}
+                          onClick={() => void resolveSkuMapping(row)}
+                          title={`匹配货品编号 ${row.skuCode}`}
+                          type="button"
+                        >
+                          <Link2 aria-hidden size={16} />
+                          {savingSkuCode === row.skuCode ? '匹配中' : '匹配'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <EmptyState title="货品编号已全部匹配" />
+              )}
             </section>
           </div>
+
+          {resolverMessage ? <span className="ds-value ds-value--muted" role="status">{resolverMessage}</span> : null}
 
           {validationRows.length > 0 ? (
             <section className="outbound-page__panel">
@@ -226,7 +339,7 @@ function ImportPreviewWindow({
           ) : null}
 
           <div className="outbound-page__fail-closed">
-            {preview.confirmable ? '当前批次已全部匹配。确认后后端会按仓库和发货日期覆盖既有 active 出库记录，再写入本批次。' : `未匹配或校验异常未解决前不可导入；本批次不会部分导入。先解决 ${blockedCount} 个未匹配后重新预览。`}
+            {preview.confirmable ? '当前批次已全部匹配。确认后后端会按仓库、订单编号和出库单号/快递单号覆盖相同 active 出库记录，再写入本批次最新数据。' : `未匹配或校验异常未解决前不可导入；本批次不会部分导入。先解决 ${blockedCount} 个未匹配后重新预览。`}
           </div>
           <div className="outbound-page__actions">
             <button className="ds-button" onClick={onRepreview} type="button">
