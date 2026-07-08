@@ -249,6 +249,165 @@ describe('app routing', () => {
     });
   });
 
+  it('blocks direct access to a route hidden by role page visibility', async () => {
+    window.history.pushState({}, '', '/products');
+    setApiAuthToken('limited-page-token');
+    const requests: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-LIMITED-01',
+            loginAccount: 'limited',
+            name: '页面受限用户',
+            roleId: 'limited',
+            roleLabel: '页面受限角色',
+            permissions: ['product.view'],
+            visiblePages: ['workbench.workbench'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      if (url.includes('/products')) {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(requests.some((request) => request.url.includes('/products'))).toBe(false);
+  });
+
+  it('blocks direct access to product details hidden by role page visibility', async () => {
+    window.history.pushState({}, '', '/products/P-HIDDEN-01');
+    setApiAuthToken('limited-product-detail-token');
+    const requests: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-LIMITED-PRODUCT-01',
+            loginAccount: 'limited-product',
+            name: '产品受限用户',
+            roleId: 'limited_product',
+            roleLabel: '产品受限角色',
+            permissions: ['product.view'],
+            visiblePages: ['workbench.workbench'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      if (url.includes('/products')) {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(requests.some((request) => request.url.includes('/products/P-HIDDEN-01'))).toBe(false);
+  });
+
+  it('blocks direct access to goods details hidden by role page visibility', async () => {
+    window.history.pushState({}, '', '/sales-units/SU-HIDDEN-01');
+    setApiAuthToken('limited-goods-detail-token');
+    const requests: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-LIMITED-GOODS-01',
+            loginAccount: 'limited-goods',
+            name: '商品受限用户',
+            roleId: 'limited_goods',
+            roleLabel: '商品受限角色',
+            permissions: ['salesUnit.view'],
+            visiblePages: ['workbench.workbench'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      if (url.includes('/sales-units')) {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(requests.some((request) => request.url.endsWith('/sales-units'))).toBe(false);
+  });
+
+  it('does not filter goods detail routes when role page visibility is unrestricted', async () => {
+    window.history.pushState({}, '', '/sales-units/SU-VISIBLE-01');
+    setApiAuthToken('unrestricted-goods-detail-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-UNRESTRICTED-GOODS-01',
+            loginAccount: 'unrestricted-goods',
+            name: '商品可见用户',
+            roleId: 'unrestricted_goods',
+            roleLabel: '商品可见角色',
+            permissions: ['salesUnit.view'],
+            visiblePages: null,
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SU-VISIBLE-01',
+              salesUnitId: 'SU-VISIBLE-01',
+              salesUnitCode: 'SU-VISIBLE-01',
+              name: '可见商品',
+              productCode: 'P-VISIBLE-01',
+              productName: '可见产品',
+              componentsSummary: '可见组成',
+              externalCodes: 'DY-VISIBLE',
+              owner: 'U-GOODS-01 / 商品用户',
+              listingStatus: '已上架',
+              quoteStatus: '已生效',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    const detail = await screen.findByRole('dialog', { name: '商品详情' });
+    expect(within(detail).getByText('可见商品')).toBeInTheDocument();
+    expect(screen.queryByText('当前角色不能进入该路由')).not.toBeInTheDocument();
+  });
+
   it('renders store management for inventory operators and loads platform shops', async () => {
     window.history.pushState({}, '', '/sales/shops');
     setApiAuthToken('inventory-token');

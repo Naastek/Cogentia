@@ -7,6 +7,7 @@ export interface RuntimeUser {
   label: string;
   code?: string;
   permissions: PermissionKey[];
+  visiblePages?: string[] | null;
   canSwitchAccount?: boolean;
   impersonation?: {
     active: boolean;

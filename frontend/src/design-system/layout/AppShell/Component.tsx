@@ -16,7 +16,7 @@ export function AppShell({ children, activeCenter, activePage, navModel, user, p
   const [sidebarCollapsed, setSidebarCollapsed] = useState(collapsed);
   const [sidebarWidth, setSidebarWidth] = useState(sidebarDefaultWidth);
   const runtimeUser = getRuntimeUser();
-  const effectiveUser = user ?? { name: runtimeUser?.name ?? '', role: runtimeUser?.label ?? '' };
+  const effectiveUser = user ?? { name: runtimeUser?.name ?? '', role: runtimeUser?.label ?? '', visiblePages: runtimeUser?.visiblePages };
   const effectivePermissions = permissions ?? resolveRuntimePermissions(runtimeUser);
   const effectiveLogout = onLogout ?? (() => window.dispatchEvent(new Event('rbos:logout')));
   const effectiveNavigate =

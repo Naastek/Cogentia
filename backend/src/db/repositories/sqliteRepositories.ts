@@ -30,6 +30,7 @@ type UserAuthRow = {
   password_hash: string | null;
   role_label: string;
   permissions_json: string;
+  role_data_json?: string;
   data_json: string;
 };
 
@@ -186,8 +187,10 @@ function toUser(row: UserAuthRow | undefined): UserWithPassword | undefined {
   }
 
   const data = JSON.parse(row.data_json) as Record<string, unknown>;
+  const roleData = row.role_data_json ? (JSON.parse(row.role_data_json) as Record<string, unknown>) : {};
   const loginAccount = text(data.loginAccount ?? row.email, row.email);
   const email = typeof data.legacyEmail === 'string' ? data.legacyEmail : typeof data.email === 'string' && data.email.includes('@') ? data.email : undefined;
+  const visiblePages = Array.isArray(roleData.visiblePages) ? roleData.visiblePages.filter((page): page is string => typeof page === 'string') : null;
 
   return {
     id: row.id,
@@ -198,6 +201,7 @@ function toUser(row: UserAuthRow | undefined): UserWithPassword | undefined {
     roleLabel: row.role_label,
     status: row.status,
     permissions: JSON.parse(row.permissions_json) as string[],
+    visiblePages,
     tokenVersion: typeof data.tokenVersion === 'number' ? data.tokenVersion : 0,
     passwordSet: Boolean(row.password_hash),
     passwordResetRequired: data.passwordResetRequired === true,
@@ -219,6 +223,7 @@ function withoutPassword(user: UserWithPassword | undefined): AuthenticatedUser 
     roleLabel: user.roleLabel,
     status: user.status,
     permissions: user.permissions,
+    visiblePages: user.visiblePages ?? null,
     tokenVersion: user.tokenVersion,
     passwordSet: user.passwordSet,
     passwordResetRequired: user.passwordResetRequired
@@ -236,18 +241,20 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     users.password_hash,
     roles.label AS role_label,
     roles.permissions_json,
+    roles.data_json AS role_data_json,
     users.data_json
   FROM users
   JOIN roles ON roles.id = users.role_id`;
 
   function listRoleRows() {
-    return listJson<Array<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string }>[number]>(
+    return listJson<Array<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string; visiblePages?: string[] | null }>[number]>(
       db.database.prepare('SELECT data_json FROM roles ORDER BY label').all() as JsonRow[]
     ).map((role) => ({
       ...role,
       code: normalizeRoleCode(role.code, defaultRoleCode(role.label, role.id)),
       role: role.role ?? role.label,
       sensitiveProfit: role.sensitiveProfit ?? role.permissions.includes('profit.field.view'),
+      visiblePages: Array.isArray(role.visiblePages) ? role.visiblePages : null,
       status: role.status ?? '启用'
     }));
   }
@@ -730,7 +737,25 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return Boolean(db.database.prepare('SELECT id FROM roles WHERE id = ? LIMIT 1').get(roleId) as { id: string } | undefined);
   }
 
-  function rolePayload(input: Record<string, unknown>, previous?: RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string }) {
+  function normalizeVisiblePages(input: Record<string, unknown>, previous?: RoleRecord & { visiblePages?: string[] | null }) {
+    if (!Object.prototype.hasOwnProperty.call(input, 'visiblePages')) {
+      return previous?.visiblePages ?? null;
+    }
+    const value = input.visiblePages;
+    if (value === null) {
+      return null;
+    }
+    if (!Array.isArray(value)) {
+      throw new Error('INVALID_VISIBLE_PAGES');
+    }
+    const unique = Array.from(new Set(value));
+    if (unique.length > 200 || !unique.every((page) => typeof page === 'string' && /^[a-z0-9-]+\.[a-z0-9-]+$/.test(page))) {
+      throw new Error('INVALID_VISIBLE_PAGES');
+    }
+    return unique;
+  }
+
+  function rolePayload(input: Record<string, unknown>, previous?: RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string; visiblePages?: string[] | null }) {
     const label = text(input.role ?? input.label, previous?.label ?? '新角色');
     const id = text(input.id, previous?.id ?? `role_${slug(label) || randomUUID().slice(0, 8)}`);
     const code = normalizeRoleCode(input.code, previous?.code ?? defaultRoleCode(label, id));
@@ -755,6 +780,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       role: label,
       name: text(input.name, previous?.name ?? label),
       permissions,
+      visiblePages: normalizeVisiblePages(input, previous),
       sensitiveProfit,
       status: text(input.status, previous?.status ?? '启用')
     };
@@ -4009,7 +4035,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         return role;
       },
       updateRole(roleId: string, input: Record<string, unknown>, operator: string) {
-        const existing = parseJson<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string }>(
+        const existing = parseJson<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string; visiblePages?: string[] | null }>(
           db.database.prepare('SELECT data_json FROM roles WHERE id = ?').get(roleId) as JsonRow | undefined
         );
         if (!existing) {
@@ -4039,7 +4065,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         return role;
       },
       deleteRole(roleId: string, operator: string) {
-        const existing = parseJson<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string }>(
+        const existing = parseJson<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string; visiblePages?: string[] | null }>(
           db.database.prepare('SELECT data_json FROM roles WHERE id = ?').get(roleId) as JsonRow | undefined
         );
         if (!existing) {

@@ -23,7 +23,7 @@ import {
   Tabs
 } from '@ds';
 import type { Column, SortState } from '@ds/components';
-import { hasAnyPermission, usePermission } from '@lib/permission';
+import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission } from '@lib/permission';
 import { useMonthCloseLock } from '@lib/month-close';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import {
@@ -49,6 +49,7 @@ import {
   type AccountUserDto,
   type AccountRoleDto
 } from '../../api/services/users';
+import { getAuthenticatedUser } from '../../api/services/auth';
 import {
   createPlatformShopAlias,
   deletePlatformShopAlias,
@@ -90,12 +91,13 @@ import {
   type SalesUnitWarehouseCodePreviewRow
 } from '../../api/services/products';
 import type { CurrentUserDto } from '../../api/types';
+import { navPageKey, roleManagementPageKey } from '@ds/layout/Sidebar';
 import { normalizeProductCodeInput } from '@lib/productCodeValidation';
 import { normalizedQuantityValue, ownerSubmitValue, skuOwnerOptions } from '../product/SalesUnitFormControlHelpers';
 import { OwnerSelect, QuantityStepper } from '../product/SalesUnitFormControls';
 import './CorePages.css';
 
-export type CoreRow = Record<string, string | number | boolean | null>;
+export type CoreRow = Record<string, string | number | boolean | string[] | null>;
 type GoodsDetailTab = 'overview' | 'components' | 'packaging' | 'channel-listings' | 'audit-log';
 type GoodsComponentForm = {
   id: string;
@@ -340,7 +342,7 @@ function productSalesRowsWithImports(rows: CoreRow[], importedRows: CoreRow[]) {
   return Array.from(mergedRows.values());
 }
 
-function permissionRoleKeyForRole(row?: CoreRow): PermissionRoleKey {
+function permissionRoleKeyForRole(row?: CoreRow | null): PermissionRoleKey {
   const id = String(row?.id ?? '');
   if (id === 'sales_assistant') {
     return 'salesAssistant';
@@ -447,6 +449,7 @@ function accountRolesToRows(roles: AccountRoleDto[]): CoreRow[] {
     code: normalizeRoleCode(role.code, defaultRoleCode(role.role, role.id)),
     name: role.name ?? role.role,
     permissions: (role.permissions ?? []).join(','),
+    visiblePages: role.visiblePages ?? null,
     users: 0,
     sensitiveProfit: role.sensitiveProfit,
     status: role.status
@@ -539,7 +542,7 @@ function PermissionMatrixTable({
   );
 }
 
-function permissionsForRole(row?: CoreRow) {
+function permissionsForRole(row?: CoreRow | null) {
   const serializedPermissions = String(row?.permissions ?? '')
     .split(',')
     .map((permission) => permission.trim())
@@ -608,6 +611,74 @@ function RolePermissionMatrixTable({
       rows={rows}
       toolbar={{ densityToggle: true }}
     />
+  );
+}
+
+const visiblePageGroups = appNavCenters.map((center) => ({
+  id: center.id,
+  label: center.label,
+  pages: center.pages ?? []
+}));
+const visiblePageKeys = visiblePageGroups.flatMap((center) => center.pages.map((page) => navPageKey(center.id, page.id)));
+
+function roleVisiblePages(row?: CoreRow) {
+  return Array.isArray(row?.visiblePages) ? row.visiblePages.filter((page): page is string => typeof page === 'string') : null;
+}
+
+function roleHasRoleManage(row?: CoreRow | null) {
+  return permissionsForRole(row).includes('role.manage');
+}
+
+function PageVisibilityCenterGroup({
+  center,
+  selectedKeys,
+  forcedKeys,
+  onToggleCenter,
+  onTogglePage
+}: {
+  center: (typeof visiblePageGroups)[number];
+  selectedKeys: Set<string>;
+  forcedKeys: Set<string>;
+  onToggleCenter: (centerId: string, checked: boolean) => void;
+  onTogglePage: (key: string, checked: boolean) => void;
+}) {
+  const checkboxRef = useRef<HTMLInputElement | null>(null);
+  const pageKeys = center.pages.map((page) => navPageKey(center.id, page.id));
+  const selectedCount = pageKeys.filter((key) => selectedKeys.has(key)).length;
+  const checked = selectedCount === pageKeys.length;
+  const indeterminate = selectedCount > 0 && selectedCount < pageKeys.length;
+
+  useEffect(() => {
+    if (checkboxRef.current) {
+      checkboxRef.current.indeterminate = indeterminate;
+    }
+  }, [indeterminate]);
+
+  return (
+    <section className="core-page__visibility-group">
+      <label className="core-page__visibility-center">
+        <input
+          checked={checked}
+          onChange={(event) => onToggleCenter(center.id, event.target.checked)}
+          ref={checkboxRef}
+          type="checkbox"
+        />
+        <span>{center.label}</span>
+      </label>
+      <div className="core-page__visibility-pages">
+        {center.pages.map((page) => {
+          const key = navPageKey(center.id, page.id);
+          const forced = forcedKeys.has(key);
+          return (
+            <label className="core-page__visibility-page" key={key}>
+              <input checked={selectedKeys.has(key)} disabled={forced} onChange={(event) => onTogglePage(key, event.target.checked)} type="checkbox" />
+              <span>{page.label}</span>
+              {forced ? <small>具备角色维护权限时必须保留，避免锁死角色管理入口。</small> : null}
+            </label>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -3674,6 +3745,8 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   const [selectedRoleId, setSelectedRoleId] = useState(String(roleRows[0]?.id ?? ''));
   const [createRoleDrawerOpen, setCreateRoleDrawerOpen] = useState(false);
   const [roleDrawerMode, setRoleDrawerMode] = useState<'view' | 'edit' | 'permissions' | null>(null);
+  const [roleVisibilityTarget, setRoleVisibilityTarget] = useState<CoreRow | null>(null);
+  const [roleVisibilityDraft, setRoleVisibilityDraft] = useState<string[]>(visiblePageKeys);
   const [roleDeleteTarget, setRoleDeleteTarget] = useState<CoreRow | null>(null);
   const [roleActionMenu, setRoleActionMenu] = useState<RoleActionMenuState | null>(null);
   const roleActionMenuRef = useRef<HTMLDivElement | null>(null);
@@ -3685,6 +3758,9 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   const selectedRoleName = String(selectedRole?.role ?? '');
   const selectedRoleUsers = usersState.filter((row) => row.role === selectedRoleName && row.status === '启用');
   const selectedRolePermissions = permissionsForRole(selectedRole);
+  const visibilityForcedKeys = new Set(
+    roleHasRoleManage(roleVisibilityTarget) ? [navPageKey(roleManagementPageKey.centerId, roleManagementPageKey.pageId)] : []
+  );
   const roleRowsWithUserCount: CoreRow[] = rolesState.map((row) => ({
     ...row,
     users: usersState.filter((user) => user.role === row.role && user.status === '启用').length
@@ -3696,6 +3772,14 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   const enabledRoleCount = rolesState.filter((row) => row.status === '启用').length;
   const assignedUserCount = roleRowsWithUserCount.reduce((sum, row) => sum + Number(row.users ?? 0), 0);
   const allRolePermissions = new Set([...availablePermissions, ...rolesState.flatMap((row) => permissionsForRole(row))]);
+
+  function refreshRoles() {
+    return listAccountRoles().then((rolesResponse) => {
+      setRolesState(accountRolesToRows(rolesResponse.data));
+      setSelectedRoleId((current) => current || (rolesResponse.data[0]?.id ?? ''));
+      return rolesResponse;
+    });
+  }
 
   useEffect(() => {
     let active = true;
@@ -3865,6 +3949,112 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   function openRolePermissions(row: CoreRow) {
     setSelectedRoleId(String(row.id));
     setRoleDrawerMode('permissions');
+  }
+
+  function openRoleVisibility(row: CoreRow) {
+    setSelectedRoleId(String(row.id));
+    setRoleVisibilityTarget(row);
+    const visiblePages = roleVisiblePages(row);
+    const selected = new Set(visiblePages ?? visiblePageKeys);
+    if (roleHasRoleManage(row)) {
+      selected.add(navPageKey(roleManagementPageKey.centerId, roleManagementPageKey.pageId));
+    }
+    setRoleVisibilityDraft(visiblePageKeys.filter((key) => selected.has(key)));
+  }
+
+  function closeRoleVisibility() {
+    setRoleVisibilityTarget(null);
+    setRoleVisibilityDraft(visiblePageKeys);
+  }
+
+  function setRoleVisibilityKeys(updater: (current: Set<string>) => Set<string>) {
+    setRoleVisibilityDraft((current) => {
+      const next = updater(new Set(current));
+      for (const forcedKey of visibilityForcedKeys) {
+        next.add(forcedKey);
+      }
+      return visiblePageKeys.filter((key) => next.has(key));
+    });
+  }
+
+  function toggleVisiblePage(key: string, checked: boolean) {
+    if (visibilityForcedKeys.has(key)) {
+      return;
+    }
+    setRoleVisibilityKeys((current) => {
+      if (checked) {
+        current.add(key);
+      } else {
+        current.delete(key);
+      }
+      return current;
+    });
+  }
+
+  function toggleVisibleCenter(centerId: string, checked: boolean) {
+    const pageKeys = visiblePageGroups.find((center) => center.id === centerId)?.pages.map((page) => navPageKey(centerId, page.id)) ?? [];
+    setRoleVisibilityKeys((current) => {
+      for (const key of pageKeys) {
+        if (visibilityForcedKeys.has(key)) {
+          current.add(key);
+        } else if (checked) {
+          current.add(key);
+        } else {
+          current.delete(key);
+        }
+      }
+      return current;
+    });
+  }
+
+  function selectAllVisiblePages() {
+    setRoleVisibilityKeys(() => new Set(visiblePageKeys));
+  }
+
+  function clearVisiblePages() {
+    setRoleVisibilityKeys(() => new Set(visibilityForcedKeys));
+  }
+
+  async function refreshCurrentUserAfterRoleVisibilitySave(roleId: string) {
+    const runtimeUser = getRuntimeUser();
+    if (runtimeUser?.roleId !== roleId) {
+      return;
+    }
+    const response = await getAuthenticatedUser();
+    setRuntimeUser({
+      id: response.data.id,
+      roleId: response.data.roleId,
+      name: response.data.name,
+      label: response.data.roleLabel,
+      permissions: response.data.permissions,
+      visiblePages: response.data.visiblePages ?? null,
+      canSwitchAccount: response.data.canSwitchAccount,
+      impersonation: response.data.impersonation,
+      source: 'real'
+    });
+    window.dispatchEvent(new CustomEvent<CurrentUserDto>('rbos:auth-user-updated', { detail: response.data }));
+  }
+
+  async function saveRoleVisibility() {
+    if (!canManageRoles || !roleVisibilityTarget) {
+      setMessage('当前账号没有角色维护权限。');
+      return;
+    }
+    const roleId = String(roleVisibilityTarget.id);
+    const selected = new Set(roleVisibilityDraft);
+    for (const forcedKey of visibilityForcedKeys) {
+      selected.add(forcedKey);
+    }
+    const visiblePages = visiblePageKeys.every((key) => selected.has(key)) ? null : visiblePageKeys.filter((key) => selected.has(key));
+    try {
+      await updateAccountRole(roleId, { visiblePages });
+      await refreshRoles();
+      await refreshCurrentUserAfterRoleVisibilitySave(roleId);
+      closeRoleVisibility();
+      setMessage(`${String(roleVisibilityTarget.role ?? '')} 的页面可见性已保存`);
+    } catch {
+      setMessage(`${String(roleVisibilityTarget.role ?? '')} 的页面可见性保存失败，请检查登录状态和权限。`);
+    }
   }
 
   async function saveRole() {
@@ -4081,6 +4271,10 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
                     <ShieldCheck aria-hidden="true" size={15} />
                     权限配置
                   </button>
+                  <button role="menuitem" type="button" onClick={() => runRoleMenuAction(() => openRoleVisibility(roleActionMenuRow))}>
+                    <Eye aria-hidden="true" size={15} />
+                    页面可见性
+                  </button>
                   <button role="menuitem" type="button" onClick={() => runRoleMenuAction(() => openEditRole(roleActionMenuRow))}>
                     <PencilLine aria-hidden="true" size={15} />
                     编辑角色
@@ -4247,6 +4441,53 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       >
         <RolePermissionMatrixTable availablePermissions={availablePermissions} role={selectedRole} roleName={selectedRoleName} onToggle={toggleRolePermission} />
       </DetailDrawer>
+      <Modal
+        description="此设置仅控制左侧导航与页面入口的显示,不改变数据权限。"
+        onOpenChange={(open) => {
+          if (!open) {
+            closeRoleVisibility();
+          }
+        }}
+        open={canManageRoles && Boolean(roleVisibilityTarget)}
+        title="页面可见性"
+      >
+        <div className="core-page__visibility-modal">
+          <div className="core-page__visibility-header">
+            <div>
+              <h2>页面可见性</h2>
+              <span className="ds-value ds-value--muted">{String(roleVisibilityTarget?.role ?? '')}</span>
+            </div>
+            <div className="core-page__inline">
+              <button className="ds-button" onClick={selectAllVisiblePages} type="button">
+                全选
+              </button>
+              <button className="ds-button" onClick={clearVisiblePages} type="button">
+                清空
+              </button>
+            </div>
+          </div>
+          <div className="core-page__visibility-tree">
+            {visiblePageGroups.map((center) => (
+              <PageVisibilityCenterGroup
+                center={center}
+                forcedKeys={visibilityForcedKeys}
+                key={center.id}
+                onToggleCenter={toggleVisibleCenter}
+                onTogglePage={toggleVisiblePage}
+                selectedKeys={new Set(roleVisibilityDraft)}
+              />
+            ))}
+          </div>
+          <div className="core-page__visibility-footer">
+            <button className="ds-button" onClick={closeRoleVisibility} type="button">
+              取消
+            </button>
+            <button className="ds-button ds-button--primary" onClick={() => void saveRoleVisibility()} type="button">
+              保存页面可见性
+            </button>
+          </div>
+        </div>
+      </Modal>
       <ConfirmDialog
         confirmText="删除角色"
         description={`删除后 ${String(roleDeleteTarget?.role ?? '')} 将从角色列表移除，已关联用户会标记为未分配。`}

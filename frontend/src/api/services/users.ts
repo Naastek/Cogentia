@@ -20,6 +20,7 @@ export interface AccountRoleDto {
   code?: string;
   name?: string;
   permissions?: string[];
+  visiblePages?: string[] | null;
   sensitiveProfit: boolean;
   status: string;
 }

@@ -19,6 +19,7 @@ export interface CurrentUserDto {
   roleLabel: string;
   status?: string;
   permissions: string[];
+  visiblePages?: string[] | null;
   passwordSet?: boolean;
   passwordResetRequired?: boolean;
   canSwitchAccount?: boolean;
@@ -41,4 +42,5 @@ export interface RoleDto {
   code?: string;
   name: string;
   permissions: string[];
+  visiblePages?: string[] | null;
 }

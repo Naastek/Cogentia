@@ -3,6 +3,7 @@ import { AuthenticatedShell } from './app/AuthenticatedShell';
 import { stripAppBasePath, toAppHistoryPath } from './app/basePath';
 import { appNavCenters, isLegacyRedirect, matchRoute, type RouteDefinition } from './app/routes';
 import { AppShell, DetailDrawer, EmptyState, LoadingSkeleton, NoPermissionState, PageHeader } from './design-system';
+import { canUseVisiblePage } from './design-system/layout/Sidebar';
 import {
   changePassword as changePasswordRequest,
   exitAuthenticatedUserSwitch,
@@ -60,6 +61,7 @@ function syncRuntimeUser(session: SessionState) {
     name: session.user.name,
     label: session.user.roleLabel,
     permissions: session.user.permissions,
+    visiblePages: session.user.visiblePages ?? null,
     canSwitchAccount: session.user.canSwitchAccount,
     impersonation: session.user.impersonation,
     source: 'real'
@@ -279,7 +281,7 @@ function NotFoundPage({ user }: { user: CurrentUserDto }) {
       activePage="not-found"
       navModel={appNavCenters}
       permissions={resolveRuntimePermissions(user)}
-      user={{ name: user.name, role: user.roleLabel }}
+      user={{ name: user.name, role: user.roleLabel, visiblePages: user.visiblePages ?? null }}
     >
       <PageHeader description="请从左侧导航进入已开放的业务页面。" title="页面不存在" />
       <EmptyState description="当前地址没有匹配到 Cogentia 的业务路由。" title="无法打开该页面" />
@@ -294,7 +296,7 @@ function GuardedNoPermission({ route, user }: { route: RouteDefinition; user: Cu
       activePage={route.pageId}
       navModel={appNavCenters}
       permissions={resolveRuntimePermissions(user)}
-      user={{ name: user.name, role: user.roleLabel }}
+      user={{ name: user.name, role: user.roleLabel, visiblePages: user.visiblePages ?? null }}
     >
       <NoPermissionState description="当前角色不能进入该路由" requiredPermission={route.permission} />
     </AppShell>
@@ -323,6 +325,7 @@ export function App() {
   const routeAllowedRoleLabels = route?.allowedRoleLabels ?? routeCenter?.allowedRoleLabels;
   const canAccessRoute =
     canUseRoute(route, currentUserPermissions) &&
+    (!route || !currentUser || canUseVisiblePage(route, currentUser.visiblePages, currentUserPermissions)) &&
     (!routeAllowedRoleLabels || Boolean(currentUser?.roleLabel && routeAllowedRoleLabels.includes(currentUser.roleLabel)));
   const productMatch = path.match(/^\/products\/([^/]+)$/);
   const salesUnitMatch = path.match(/^\/sales-units\/([^/]+)$/);
@@ -457,6 +460,21 @@ export function App() {
     window.addEventListener('rbos:switch-account', openSwitchDialog);
     return () => {
       window.removeEventListener('rbos:switch-account', openSwitchDialog);
+    };
+  }, []);
+
+  useEffect(() => {
+    function updateAuthenticatedUser(event: Event) {
+      const user = (event as CustomEvent<CurrentUserDto>).detail;
+      if (!user) {
+        return;
+      }
+      setSession({ status: 'authenticated', user });
+    }
+
+    window.addEventListener('rbos:auth-user-updated', updateAuthenticatedUser);
+    return () => {
+      window.removeEventListener('rbos:auth-user-updated', updateAuthenticatedUser);
     };
   }, []);
 

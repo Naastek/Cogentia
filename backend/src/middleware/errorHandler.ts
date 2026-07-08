@@ -42,6 +42,7 @@ const domainValidationErrors: Record<string, { status: number; message: string }
   DUPLICATE_SALES_UNIT_CODE: { status: 409, message: 'SKU 编码已存在，请更换后再保存。' },
   SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID: { status: 400, message: '仓库编码导入存在错误，请修正后再确认。' },
   INVALID_USER_ROLE: { status: 400, message: '用户角色不存在，请选择有效角色。' },
+  INVALID_VISIBLE_PAGES: { status: 400, message: '页面可见性必须为 null 或页面 key 字符串数组，且最多 200 项。' },
   DUPLICATE_LOGIN_ACCOUNT: { status: 409, message: '登录账号已存在，请更换后再保存。' },
   DUPLICATE_ROLE_ID: { status: 409, message: '角色 ID 已存在，请更换后再保存。' }
 };

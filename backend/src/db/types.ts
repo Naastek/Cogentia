@@ -18,6 +18,7 @@ export interface AuthenticatedUser {
   roleLabel: string;
   status: string;
   permissions: string[];
+  visiblePages?: string[] | null;
   tokenVersion: number;
   passwordSet?: boolean;
   passwordResetRequired?: boolean;

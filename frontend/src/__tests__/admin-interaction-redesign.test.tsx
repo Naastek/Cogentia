@@ -575,6 +575,86 @@ describe('admin interaction shell', () => {
     expect(within(permissionsDialog).getByLabelText('profit.field.view · 运营主管')).not.toBeChecked();
   });
 
+  it('edits role page visibility from the role action modal', async () => {
+    window.history.pushState({}, '', '/system/roles');
+    setApiAuthToken('role-manager-token');
+    const patches: unknown[] = [];
+    let visiblePages: string[] | null = null;
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-OPS-01',
+            loginAccount: 'ops01',
+            name: '运营同事',
+            roleId: 'ops_manager',
+            roleLabel: '运营主管',
+            permissions: ['system.view', 'role.manage'],
+            visiblePages,
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/roles/ops_manager') && method === 'PATCH') {
+        const payload = JSON.parse(String(init?.body ?? '{}')) as { visiblePages?: string[] | null };
+        patches.push(payload);
+        visiblePages = payload.visiblePages ?? null;
+        return jsonResponse({
+          data: { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view', 'role.manage'], visiblePages, sensitiveProfit: false, status: '启用' }
+        });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [
+            { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view', 'role.manage'], visiblePages, sensitiveProfit: false, status: '启用' }
+          ]
+        });
+      }
+      if (url.endsWith('/permissions')) {
+        return jsonResponse({ data: ['system.view', 'role.manage'] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<App />);
+
+    const roleRow = await screen.findByRole('row', { name: /运营主管.*OPS/ });
+    fireEvent.click(within(roleRow).getByRole('button', { name: '打开 运营主管 操作选单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '页面可见性' }));
+    let dialog = await screen.findByRole('dialog', { name: '页面可见性' });
+    const roleManagementCheckbox = within(dialog).getByLabelText(/角色管理/) as HTMLInputElement;
+    expect(roleManagementCheckbox).toBeChecked();
+    expect(roleManagementCheckbox).toBeDisabled();
+
+    fireEvent.click(within(dialog).getByLabelText('工作台'));
+    expect(within(dialog).getByLabelText('公司总览')).not.toBeChecked();
+    expect(within(dialog).getByLabelText('预警中心')).not.toBeChecked();
+    fireEvent.click(within(dialog).getByRole('button', { name: '全选' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存页面可见性' }));
+
+    await waitFor(() => expect(patches).toContainEqual({ visiblePages: null }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '页面可见性' })).not.toBeInTheDocument());
+
+    fireEvent.click(await screen.findByRole('row', { name: /运营主管.*OPS/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '页面可见性' }));
+    dialog = await screen.findByRole('dialog', { name: '页面可见性' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '清空' }));
+    fireEvent.click(within(dialog).getByLabelText('产品中心'));
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存页面可见性' }));
+
+    await waitFor(() =>
+      expect(patches).toContainEqual({
+        visiblePages: ['product.products', 'system.system-roles']
+      })
+    );
+  });
+
   it('edits a platform shop code from a parameter-style drawer and refreshes the shared shop source', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-shops');
     if (!route) {

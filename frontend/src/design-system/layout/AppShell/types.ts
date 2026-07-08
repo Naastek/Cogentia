@@ -4,6 +4,7 @@ import type { NavCenter } from '../Sidebar';
 type ShellUser = {
   name: string;
   role: string;
+  visiblePages?: string[] | null;
 };
 
 export interface AppShellProps {

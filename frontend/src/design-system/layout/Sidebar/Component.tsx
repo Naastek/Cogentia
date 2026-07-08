@@ -31,6 +31,7 @@ import {
 import { createPortal } from 'react-dom';
 import { hasPermission } from '@lib/permission';
 import { zhCN } from '../../../i18n/zhCN';
+import { canUseVisiblePage } from './navVisibility';
 import { reservedCenters } from './reservedCenters';
 import type { NavCenter, NavPermissionGate, SidebarProps } from './types';
 
@@ -109,7 +110,7 @@ export function Sidebar({
     if (!canSee(center, permissions)) {
       return false;
     }
-    const pages = center.pages?.filter((page) => canSeeForRole(page, user) && canSee(page, permissions)) ?? [];
+    const pages = center.pages?.filter((page) => canSeeForRole(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
     return pages.length > 0 || !center.pages || center.pages.length === 0;
   });
   const usesDevelopmentStages = isSystemAdminRole(user);
@@ -123,7 +124,7 @@ export function Sidebar({
   const [activeTooltip, setActiveTooltip] = useState<{ id: string; style: CSSProperties; text: string } | null>(null);
   const shouldExpandForActivePage = useCallback(
     (center: NavCenter) => {
-      const pages = center.pages?.filter((page) => canSeeForRole(page, user) && canSee(page, permissions)) ?? [];
+      const pages = center.pages?.filter((page) => canSeeForRole(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
       return center.id === activeCenter && Boolean(activePage) && pages.length > 1 && pages.some((page) => page.id === activePage);
     },
     [activeCenter, activePage, permissions, user]
@@ -302,7 +303,7 @@ export function Sidebar({
   }
 
   function renderCenter(center: NavCenter) {
-    const pages = center.pages?.filter((page) => canSeeForRole(page, user) && canSee(page, permissions)) ?? [];
+    const pages = center.pages?.filter((page) => canSeeForRole(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
     const firstHref = pages[0]?.href;
     const canTogglePages = !collapsed && pages.length > 1;
     const pagesExpanded = canTogglePages && expandedCenterIds.has(center.id);

@@ -126,6 +126,7 @@ function sanitizeUser(user: AuthenticatedUser, options: { canSwitchAccount?: boo
     roleLabel: user.roleLabel,
     status: user.status,
     permissions: user.permissions,
+    visiblePages: user.visiblePages ?? null,
     passwordSet: user.passwordSet,
     passwordResetRequired: user.passwordResetRequired,
     canSwitchAccount: Boolean(options.canSwitchAccount),

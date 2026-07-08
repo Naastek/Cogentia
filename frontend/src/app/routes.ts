@@ -16,6 +16,7 @@ export interface RouteDefinition {
   title: string;
   centerId: string;
   pageId: string;
+  visibilityPageKey?: string;
   type: PagePatternType;
   permission?: string;
   anyPermissions?: string[];
@@ -170,6 +171,7 @@ export function matchRoute(pathname: string): RouteDefinition | LegacyRedirect |
       title: zhCN.nav.productDetail,
       centerId: 'product',
       pageId: 'product-detail',
+      visibilityPageKey: 'product.products',
       type: 'object-detail',
       permission: 'product.view'
     };
@@ -182,6 +184,7 @@ export function matchRoute(pathname: string): RouteDefinition | LegacyRedirect |
       title: zhCN.nav.salesUnitDetail,
       centerId: 'goods',
       pageId: 'sales-unit-detail',
+      visibilityPageKey: 'goods.sales-units',
       type: 'object-detail',
       permission: 'salesUnit.view'
     };
@@ -194,6 +197,7 @@ export function matchRoute(pathname: string): RouteDefinition | LegacyRedirect |
       title: zhCN.nav.monthCloseWorkspace,
       centerId: 'month-close',
       pageId: 'month-close-workspace',
+      visibilityPageKey: 'month-close.month-close',
       type: 'workflow',
       permission: 'monthClose.view'
     };

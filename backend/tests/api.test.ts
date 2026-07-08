@@ -2902,6 +2902,63 @@ describe('backend API foundation', () => {
     expect(rolesAfterDelete.body.data.some((role: { id: string }) => role.id === createdRole.body.data.id)).toBe(false);
   });
 
+  it('persists role visible pages and exposes them on roles and auth user payloads', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const createdRole = await request(app)
+      .post('/api/roles')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ role: '页面受限角色', code: 'VIS', permissions: ['dashboard.view', 'system.view'], status: '启用' })
+      .expect(201);
+
+    expect(createdRole.body.data.visiblePages).toBeNull();
+
+    await request(app)
+      .patch(`/api/roles/${createdRole.body.data.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ visiblePages: ['workbench.workbench', 'system.system-roles', 'workbench.workbench'] })
+      .expect(200);
+    await request(app)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: '页面受限用户', loginAccount: 'visiblepages', initialPassword: 'Visible123!', role: '页面受限角色', status: '启用' })
+      .expect(201);
+
+    const roles = await request(app).get('/api/roles').set('Authorization', `Bearer ${token}`).expect(200);
+    const role = roles.body.data.find((row: { id: string }) => row.id === createdRole.body.data.id);
+    const userToken = await tokenFor(app, 'visiblepages', 'Visible123!');
+    const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${userToken}`).expect(200);
+
+    expect(role.visiblePages).toEqual(['workbench.workbench', 'system.system-roles']);
+    expect(me.body.data.visiblePages).toEqual(['workbench.workbench', 'system.system-roles']);
+  });
+
+  it('rejects invalid role visible page payloads', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const createdRole = await request(app)
+      .post('/api/roles')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ role: '页面校验角色', code: 'VPV', permissions: ['dashboard.view'], status: '启用' })
+      .expect(201);
+
+    await request(app)
+      .patch(`/api/roles/${createdRole.body.data.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ visiblePages: ['workbench.workbench', 123] })
+      .expect(400);
+    await request(app)
+      .patch(`/api/roles/${createdRole.body.data.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ visiblePages: ['bad-key'] })
+      .expect(400);
+    await request(app)
+      .patch(`/api/roles/${createdRole.body.data.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ visiblePages: Array.from({ length: 201 }, (_, index) => `workbench.page-${index}`) })
+      .expect(400);
+  });
+
   it('serves channel quote and profit dashboard endpoints from real writes', async () => {
     const app = appForTest('rbos-api-', { futureWriteApisEnabled: true });
     const token = await adminToken(app);

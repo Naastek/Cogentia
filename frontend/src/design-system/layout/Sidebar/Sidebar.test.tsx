@@ -200,6 +200,51 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: '业务来源配置' })).toHaveAttribute('href', '/sources/business-source');
   });
 
+  it('does not apply page visibility filtering when visiblePages is null', () => {
+    render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员', visiblePages: null }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '展开工作台页面' }));
+
+    expect(screen.getByRole('link', { name: '公司总览' })).toHaveAttribute('href', '/workbench');
+    expect(screen.getByRole('link', { name: '预警中心' })).toHaveAttribute('href', '/workbench/alerts');
+    expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('href', '/products');
+  });
+
+  it('filters pages by visiblePages and hides centers with no visible pages', () => {
+    render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员', visiblePages: ['workbench.workbench'] }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: '工作台' })).toHaveAttribute('href', '/workbench');
+    expect(screen.queryByRole('button', { name: '展开工作台页面' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '预警中心' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '产品中心' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '系统管理' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the role management page visible for role managers', () => {
+    render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={['system.view', 'role.manage']}
+        user={{ name: '王钧宇', role: '系统管理员', visiblePages: [] }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: '系统管理' })).toHaveAttribute('href', '/system/roles');
+    expect(screen.queryByRole('link', { name: '用户列表' })).not.toBeInTheDocument();
+  });
+
   it('portals nav tooltips outside the scroll container', () => {
     const { container } = render(
       <Sidebar
