@@ -13,6 +13,7 @@ import type { Column, DataTableFilterDef, DataTableFilterValue, DataTableProps, 
 type ColumnSizing = {
   align: NonNullable<Column['align']>;
   minWidth: number;
+  maxWidth?: number;
   preferredWidth?: number;
 };
 
@@ -283,6 +284,17 @@ function clampWidth(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
 
+function constrainWidth(value: number, min: number, max: number) {
+  if (max < min) {
+    return max;
+  }
+  return clampWidth(value, min, max);
+}
+
+function positiveWidth(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
 function displayUnits(value: unknown) {
   const text = String(value ?? '').trim();
   if (!text) {
@@ -386,7 +398,7 @@ function widthProfile<T extends Record<string, unknown>>(column: Column<T>, expl
     if (column.type === 'status') {
       return { min: 88, max: 136 };
     }
-    return { min: 56, max: 360 };
+    return { min: 56, max: 280 };
   }
   if (column.key === 'action' || column.title === '操作') {
     return { min: 96, max: 220 };
@@ -406,7 +418,7 @@ function widthProfile<T extends Record<string, unknown>>(column: Column<T>, expl
   if (column.type === 'status') {
     return { min: 96, max: 136 };
   }
-  return { min: 96, max: 320 };
+  return { min: 96, max: 240 };
 }
 
 function headerActionsWidth(actionCount: number) {
@@ -425,24 +437,41 @@ function estimatedColumnMinWidth<T extends Record<string, unknown>>(column: Colu
   const maxUnits = Math.max(displayUnits(column.title), ...sampleRows.map((row) => displayUnits(widthSampleValue(column, row))));
   const profile = widthProfile(column, explicitAuto);
   const estimatedWidth = Math.ceil(maxUnits * 7 + 32 + headerControlWidth(column, headerActionCount));
-  return clampWidth(estimatedWidth, profile.min, profile.max);
+  const explicitMaxWidth = positiveWidth(column.maxWidth);
+  return constrainWidth(estimatedWidth, profile.min, explicitMaxWidth ?? profile.max);
+}
+
+function estimatedColumnHeaderWidth<T extends Record<string, unknown>>(column: Column<T>, headerActionCount = 0, explicitAuto = false) {
+  const profile = widthProfile(column, explicitAuto);
+  const estimatedWidth = Math.ceil(displayUnits(column.title) * 7 + 32 + headerControlWidth(column, headerActionCount));
+  const explicitMaxWidth = positiveWidth(column.maxWidth);
+  return constrainWidth(estimatedWidth, profile.min, explicitMaxWidth ?? profile.max);
 }
 
 function columnSizing<T extends Record<string, unknown>>(column: Column<T>, rows: T[], headerActionCount = 0): ColumnSizing {
   const align = columnAlignment(column, rows);
   const explicitAuto = column.width === 'auto';
   const minContentWidth = estimatedColumnMinWidth(column, rows, headerActionCount, explicitAuto);
+  const minHeaderWidth = estimatedColumnHeaderWidth(column, headerActionCount, explicitAuto);
+  const explicitMinWidth = positiveWidth(column.minWidth);
+  const explicitMaxWidth = positiveWidth(column.maxWidth);
+  const maxWidth = explicitMaxWidth ? Math.max(explicitMaxWidth, explicitMinWidth ?? 0) : undefined;
+  const baseMinWidth = maxWidth
+    ? Math.min(Math.max(explicitMinWidth ?? 0, minHeaderWidth), maxWidth)
+    : Math.max(explicitMinWidth ?? 0, minHeaderWidth);
 
   if (typeof column.width === 'number') {
-    const safeWidth = Math.max(column.width, minContentWidth);
-    return { align, minWidth: safeWidth, preferredWidth: safeWidth };
+    const preferredWidth = maxWidth ? clampWidth(column.width, baseMinWidth, maxWidth) : Math.max(column.width, baseMinWidth);
+    return { align, maxWidth, minWidth: baseMinWidth, preferredWidth };
   }
 
-  return { align, minWidth: minContentWidth };
+  const autoMinWidth = maxWidth ? Math.min(Math.max(baseMinWidth, minContentWidth), maxWidth) : Math.max(baseMinWidth, minContentWidth);
+  return { align, maxWidth, minWidth: autoMinWidth };
 }
 
 function cellSizingStyle(sizing: ColumnSizing) {
   return {
+    maxWidth: sizing.maxWidth,
     minWidth: sizing.minWidth,
     width: sizing.preferredWidth
   } as CSSProperties;

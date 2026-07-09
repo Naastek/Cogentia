@@ -808,7 +808,34 @@ describe('design-system foundation', () => {
     expect(screen.getByText('¥69.00').closest('td')).toHaveAttribute('data-align', 'right');
   });
 
-  it('keeps explicit DataTable text columns from shrinking below header tools and readable content', () => {
+  it('treats explicit DataTable numeric widths as preferred widths instead of content-driven minimums', () => {
+    const columns = [
+      { key: 'salesUnitId' as const, title: '商品编码', width: 120 },
+      { key: 'name' as const, title: '商品名称', width: 120 }
+    ];
+
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        rowKey="id"
+        rows={[{ id: '1', salesUnitId: '697499432157878MD-EXTRA-LONG-CONTENT', name: '黑米奶*2箱+花生酱*1瓶+长备注内容' }]}
+      />
+    );
+
+    const productNameHeader = Array.from(container.querySelectorAll('thead th')).find((header) => header.textContent?.includes('商品名称')) as HTMLElement;
+    const cols = container.querySelectorAll('col');
+    const tableMinWidth = Number.parseInt(
+      (container.querySelector('.ds-table') as HTMLElement).style.getPropertyValue('--ds-table-min-width'),
+      10
+    );
+
+    expect(cols[0]).toHaveAttribute('style', expect.stringContaining('width: 120px'));
+    expect(cols[1]).toHaveAttribute('style', expect.stringContaining('width: 120px'));
+    expect(Number.parseInt(productNameHeader.style.minWidth, 10)).toBeLessThanOrEqual(120);
+    expect(tableMinWidth).toBeLessThanOrEqual(240);
+  });
+
+  it('keeps explicit DataTable preferred widths from shrinking below header tools', () => {
     const columns = [
       { key: 'salesUnitId' as const, sortable: true, title: '商品编码', width: 120 },
       { key: 'name' as const, sortable: true, title: '商品名称', width: 120 }
@@ -818,7 +845,7 @@ describe('design-system foundation', () => {
       <DataTable
         columns={columns}
         rowKey="id"
-        rows={[{ id: '1', salesUnitId: '697499432157878MD', name: '黑米奶*2箱+花生酱*1瓶' }]}
+        rows={[{ id: '1', salesUnitId: '697499432157878MD', name: '黑米奶' }]}
         sort={{ field: 'name', direction: 'asc' }}
         toolbar={{ columnToggle: true }}
       />
@@ -832,6 +859,30 @@ describe('design-system foundation', () => {
 
     expect(Number.parseInt(productNameHeader.style.minWidth, 10)).toBeGreaterThan(120);
     expect(tableMinWidth).toBeGreaterThan(240);
+  });
+
+  it('allows DataTable maxWidth to cap explicit preferred widths and content estimates', () => {
+    const columns = [
+      { key: 'name' as const, maxWidth: 140, title: '商品名称', width: 220 },
+      { key: 'note' as const, maxWidth: 150, title: '备注', width: 'auto' as const }
+    ];
+
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        rowKey="id"
+        rows={[{ id: '1', name: '高蛋白海盐花生酱家庭分享装', note: '这是一段会明显超过普通文本列宽估算上限的长备注内容' }]}
+      />
+    );
+
+    const headers = container.querySelectorAll('thead th');
+    const cols = container.querySelectorAll('col');
+
+    expect(cols[0]).toHaveAttribute('style', expect.stringContaining('width: 140px'));
+    expect(cols[1]).not.toHaveAttribute('style', expect.stringContaining('width'));
+    expect(headers[0]).toHaveAttribute('style', expect.stringContaining('max-width: 140px'));
+    expect(headers[1]).toHaveAttribute('style', expect.stringContaining('max-width: 150px'));
+    expect(Number.parseInt((headers[1] as HTMLElement).style.minWidth, 10)).toBeLessThanOrEqual(150);
   });
 
   it('sorts DataTable rows from sortable headers without page-level wiring', () => {

@@ -846,6 +846,7 @@ button:disabled {
 
 .ds-table th,
 .ds-table td {
+  box-sizing: border-box;
   border-bottom: 1px solid var(--table-part-border-color);
   padding: var(--table-cell-padding-y) var(--table-cell-padding-x);
   height: var(--table-row-height);

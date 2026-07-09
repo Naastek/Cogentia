@@ -5,6 +5,8 @@ export interface Column<T = Record<string, unknown>> {
   key: keyof T & string;
   title: string;
   width?: number | 'auto';
+  minWidth?: number;
+  maxWidth?: number;
   align?: 'left' | 'right' | 'center';
   frozen?: 'left' | 'right' | boolean;
   sortable?: boolean;
