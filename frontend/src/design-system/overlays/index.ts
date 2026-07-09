@@ -7,6 +7,7 @@ export * from './Popover';
 export * from './Portal';
 export * from './Presence';
 export * from './Toast';
+export * from './ToastStore';
 export * from './Tooltip';
 export * from './usePresence';
 export * from './useReducedMotion';

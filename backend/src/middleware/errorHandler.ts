@@ -16,6 +16,7 @@ export function notFound(_request: Request, response: Response) {
 const domainValidationErrors: Record<string, { status: number; message: string }> = {
   INVALID_NUMERIC_VALUE: { status: 400, message: '数值字段必须是有效的非负数字；空字段不会按 0 保存。' },
   INVALID_QUOTE_PAYLOAD: { status: 400, message: '报价金额和底价必须是有效的正数。' },
+  QUOTE_PLATFORM_SHOP_ARCHIVED: { status: 409, message: '店铺已归档，不能创建新报价。' },
   INVALID_EXPENSE_PAYLOAD: { status: 400, message: '费用金额必须是有效的正数。' },
   PRODUCT_CODE_REQUIRED: { status: 400, message: '产品编码为必填项。' },
   PRODUCT_NAME_REQUIRED: { status: 400, message: '产品名称为必填项。' },

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { configureApiClient } from '../api/client';
 import { routeDefinitions } from '../app/routes';
+import { ToastProvider } from '../design-system';
 import { PlatformBrandPage } from '../features/core/CorePages';
 import { setRuntimeUser } from '../lib/permission';
 
@@ -249,5 +250,259 @@ describe('platform shop row action menu', () => {
       url: 'http://127.0.0.1:8787/api/platform-shop-aliases/ALIAS-001',
       body: undefined
     });
+  });
+
+  it('archives active platform shops through the backend and shows toast feedback', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
+    if (!route) {
+      throw new Error('sales-shops route is missing');
+    }
+    const calls: Array<{ method: string; url: string }> = [];
+    let shops: Array<Record<string, unknown>> = [
+      {
+        id: 'SHOP-DELETE-OK',
+        shopCode: 'SHOP-DELETE-OK',
+        channel: 'manual',
+        platform: '手工渠道',
+        shop: '可删除店铺',
+        owner: 'U-ECM-01 / 陈君权',
+        skuMappings: 0,
+        frontStoreUrl: '',
+        importTemplate: '手工渠道订单模板',
+        salesReportScope: '手工渠道销售报表',
+        settlementEntity: '手工渠道',
+        status: '启用'
+      }
+    ];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ method, url });
+      if (url.endsWith('/platform-shops') && method === 'GET') {
+        return jsonResponse({ data: shops });
+      }
+      if (url.endsWith('/platform-shops/SHOP-DELETE-OK') && method === 'DELETE') {
+        const [archived] = shops;
+        shops = [{ ...archived, status: '已归档', deleteMode: 'archived', canHardDelete: true }];
+        return jsonResponse({ data: shops[0], meta: { deletedAliases: 0, deleteMode: 'archived', canHardDelete: true, hasReferences: false } });
+      }
+      if (url.endsWith('/platform-shop-aliases')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(
+      <ToastProvider>
+        <PlatformBrandPage route={route} />
+      </ToastProvider>
+    );
+
+    const shopRow = await screen.findByRole('row', { name: /可删除店铺.*手工渠道.*SHOP-DELETE-OK/ });
+    fireEvent.click(shopRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '删除店铺' }));
+    const dialog = screen.getByRole('dialog', { name: '归档店铺' });
+    expect(within(dialog).getByText(/会保留历史资料和业务引用，不会物理删除/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: '归档店铺' }));
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'DELETE',
+        url: 'http://127.0.0.1:8787/api/platform-shops/SHOP-DELETE-OK'
+      })
+    );
+    expect(await screen.findAllByText('已归档店铺 可删除店铺，不会被物理删除。')).not.toHaveLength(0);
+    expect(await screen.findByText('已归档')).toBeInTheDocument();
+  });
+
+  it('permanently deletes archived platform shops only after archived confirmation', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
+    if (!route) {
+      throw new Error('sales-shops route is missing');
+    }
+    const calls: Array<{ method: string; url: string }> = [];
+    let shops: Array<Record<string, unknown>> = [
+      {
+        id: 'SHOP-DELETE-ARCHIVED',
+        shopCode: 'SHOP-DELETE-ARCHIVED',
+        channel: 'manual',
+        platform: '手工渠道',
+        shop: '已归档可删店铺',
+        owner: 'U-ECM-01 / 陈君权',
+        skuMappings: 0,
+        frontStoreUrl: '',
+        importTemplate: '手工渠道订单模板',
+        salesReportScope: '手工渠道销售报表',
+        settlementEntity: '手工渠道',
+        status: '已归档',
+        canHardDelete: true
+      }
+    ];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ method, url });
+      if (url.endsWith('/platform-shops') && method === 'GET') {
+        return jsonResponse({ data: shops });
+      }
+      if (url.endsWith('/platform-shops/SHOP-DELETE-ARCHIVED?hard=true') && method === 'DELETE') {
+        const [deleted] = shops;
+        shops = [];
+        return jsonResponse({ data: { ...deleted, deleteMode: 'hard_deleted', canHardDelete: true }, meta: { deletedAliases: 1, deleteMode: 'hard_deleted', canHardDelete: true, hasReferences: false } });
+      }
+      if (url.endsWith('/platform-shop-aliases')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(
+      <ToastProvider>
+        <PlatformBrandPage route={route} />
+      </ToastProvider>
+    );
+
+    const shopRow = await screen.findByRole('row', { name: /已归档可删店铺.*手工渠道.*SHOP-DELETE-ARCHIVED/ });
+    fireEvent.click(shopRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '删除店铺' }));
+    const dialog = screen.getByRole('dialog', { name: '永久删除店铺' });
+    expect(within(dialog).getByText(/将永久删除/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: '永久删除店铺' }));
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'DELETE',
+        url: 'http://127.0.0.1:8787/api/platform-shops/SHOP-DELETE-ARCHIVED?hard=true'
+      })
+    );
+    expect(await screen.findAllByText('已永久删除店铺 已归档可删店铺')).not.toHaveLength(0);
+    await waitFor(() => expect(screen.queryByText('SHOP-DELETE-ARCHIVED')).not.toBeInTheDocument());
+  });
+
+  it('disables hard deletion for archived platform shops that still have references', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
+    if (!route) {
+      throw new Error('sales-shops route is missing');
+    }
+    const calls: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ method, url });
+      if (url.endsWith('/platform-shops') && method === 'GET') {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SHOP-DELETE-ARCHIVED-BLOCKED',
+              shopCode: 'SHOP-DELETE-ARCHIVED-BLOCKED',
+              channel: 'manual',
+              platform: '手工渠道',
+              shop: '已归档有关联店铺',
+              owner: 'U-ECM-01 / 陈君权',
+              skuMappings: 0,
+              frontStoreUrl: '',
+              importTemplate: '手工渠道订单模板',
+              salesReportScope: '手工渠道销售报表',
+              settlementEntity: '手工渠道',
+              status: '已归档',
+              canHardDelete: false,
+              hasReferences: true
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/platform-shop-aliases')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(
+      <ToastProvider>
+        <PlatformBrandPage route={route} />
+      </ToastProvider>
+    );
+
+    const shopRow = await screen.findByRole('row', { name: /已归档有关联店铺.*手工渠道.*SHOP-DELETE-ARCHIVED-BLOCKED/ });
+    fireEvent.click(shopRow);
+    const blockedAction = screen.getByRole('menuitem', { name: '存在引用，仅可保持归档' });
+    expect(blockedAction).toBeDisabled();
+    fireEvent.click(blockedAction);
+
+    expect(screen.queryByRole('dialog', { name: '永久删除店铺' })).not.toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'DELETE' && call.url.endsWith('/platform-shops/SHOP-DELETE-ARCHIVED-BLOCKED'))).toBe(false);
+  });
+
+  it('surfaces backend 409 messages when platform shop deletion is blocked', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
+    if (!route) {
+      throw new Error('sales-shops route is missing');
+    }
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/platform-shops') && method === 'GET') {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SHOP-DELETE-BLOCKED',
+              shopCode: 'SHOP-DELETE-BLOCKED',
+              channel: 'manual',
+              platform: '手工渠道',
+              shop: '有关联店铺',
+              owner: 'U-ECM-01 / 陈君权',
+              skuMappings: 0,
+              frontStoreUrl: '',
+              importTemplate: '手工渠道订单模板',
+              salesReportScope: '手工渠道销售报表',
+              settlementEntity: '手工渠道',
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/platform-shops/SHOP-DELETE-BLOCKED') && method === 'DELETE') {
+        return jsonResponse(
+          {
+            error: {
+              code: 'PLATFORM_SHOP_HAS_REFERENCES',
+              message: '店铺 有关联店铺 已被业务数据引用 1 条：出库明细 1 条（active 1 条）。建议改为停用状态，而不是删除。'
+            }
+          },
+          409
+        );
+      }
+      if (url.endsWith('/platform-shop-aliases')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(
+      <ToastProvider>
+        <PlatformBrandPage route={route} />
+      </ToastProvider>
+    );
+
+    const shopRow = await screen.findByRole('row', { name: /有关联店铺.*手工渠道.*SHOP-DELETE-BLOCKED/ });
+    fireEvent.click(shopRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '删除店铺' }));
+    const dialog = screen.getByRole('dialog', { name: '归档店铺' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '归档店铺' }));
+
+    expect(await screen.findAllByText(/建议改为停用状态/)).not.toHaveLength(0);
+    expect(screen.getAllByText('SHOP-DELETE-BLOCKED')).not.toHaveLength(0);
   });
 });

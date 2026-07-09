@@ -19,6 +19,7 @@ import {
   OperationButton,
   PageHeader,
   Select,
+  showToast,
   StatusBadge,
   Tabs
 } from '@ds';
@@ -53,6 +54,7 @@ import { getAuthenticatedUser } from '../../api/services/auth';
 import {
   createPlatformShop,
   createPlatformShopAlias,
+  deletePlatformShop,
   deletePlatformShopAlias,
   listPlatformShopAliases,
   listPlatformShops,
@@ -1261,6 +1263,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   const canViewSku = usePermission('salesUnit.view');
   const canExportWarehouseCodes = canViewSku;
   const warehouseCodeImportInputRef = useRef<HTMLInputElement>(null);
+  const warehouseCodeImportButtonRef = useRef<HTMLButtonElement>(null);
   const [skuRows, setSkuRows] = useState<CoreRow[]>([]);
   const [skuRowsLoaded, setSkuRowsLoaded] = useState(false);
   const [selectedSkuId, setSelectedSkuId] = useState(initialSalesUnitId ?? '');
@@ -1379,6 +1382,18 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     setSkuMessage(null);
     setSkuViewDrawerOpen(true);
   }, [initialSalesUnitId, skuRows, skuRowsLoaded]);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('focus') !== 'warehouse-codes') {
+      return undefined;
+    }
+    setSkuMessage('仓库编码入口在商品中心 → 商品列表工具栏，可点击「导入」确认新增或覆盖。');
+    const frame = window.requestAnimationFrame(() => {
+      warehouseCodeImportButtonRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      warehouseCodeImportButtonRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
   const productOptions = productRows
     .filter((product) => normalizeProductCodeInput(product.productCode))
     .map((product) => ({ productId: product.productId, productCode: normalizeProductCodeInput(product.productCode), productName: product.productName }));
@@ -1763,7 +1778,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
               <Download aria-hidden size={16} />
               导出/下载模板
             </button>
-            <button className="ds-button" disabled={!canEditSku} onClick={() => warehouseCodeImportInputRef.current?.click()} type="button">
+            <button className="ds-button" disabled={!canEditSku} onClick={() => warehouseCodeImportInputRef.current?.click()} ref={warehouseCodeImportButtonRef} type="button">
               <Upload aria-hidden size={16} />
               导入
             </button>
@@ -4803,6 +4818,15 @@ function validPlatformShopCategory(value: string) {
   return platformShopCategoryOptions.some((option) => option.value === value);
 }
 
+function isArchivedPlatformShop(row: CoreRow | null | undefined) {
+  const status = String(row?.status ?? '');
+  return status === '已归档' || status === 'archived';
+}
+
+function canHardDeletePlatformShop(row: CoreRow | null | undefined) {
+  return isArchivedPlatformShop(row) && row?.canHardDelete === true;
+}
+
 function ShopEditorContent({
   mode,
   section,
@@ -5020,6 +5044,9 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
   });
   const selectedShop = shopsState.find((row) => String(row.id) === selectedShopId) ?? shopsState[0];
   const shopActionMenuRow = shopActionMenu ? shopsState.find((row) => String(row.id) === shopActionMenu.shopId) : undefined;
+  const shopActionMenuDeleteBlocked = isArchivedPlatformShop(shopActionMenuRow) && !canHardDeletePlatformShop(shopActionMenuRow);
+  const shopDeleteTargetIsArchived = isArchivedPlatformShop(shopDeleteTarget);
+  const shopDeleteTargetCanHardDelete = canHardDeletePlatformShop(shopDeleteTarget);
   const canViewShopList = hasAnyPermission(['sales.view', 'system.view', 'inventory.view']);
   const canManageShopProfiles = usePermission('platformShop.manage');
   const canManageInventory = usePermission('inventory.manage');
@@ -5244,14 +5271,17 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     const input = shopFormInput({ ...newShopForm, owner: newShopForm.owner || defaultShopOwner });
     if (input.skuMappings === null) {
       setMessage('SKU 映射数必须是有效数字，空字段不会按 0 保存');
+      showToast('error', 'SKU 映射数必须是有效数字，空字段不会按 0 保存');
       return;
     }
     if (!input.shop) {
       setMessage('店铺名称不能为空。');
+      showToast('error', '店铺名称不能为空。');
       return;
     }
     if (!validPlatformShopCategory(input.category)) {
       setMessage('店铺类别必须是自营或渠道。');
+      showToast('error', '店铺类别必须是自营或渠道。');
       return;
     }
     if (shopDrawerMode === 'edit') {
@@ -5260,8 +5290,11 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
         await refreshPlatformShops(response.data.id);
         setShopDrawerMode(null);
         setMessage(`${input.shop} 的店铺资料已保存，相关前台引用会同步更新`);
+        showToast('success', `${input.shop} 的店铺资料已保存`);
       } catch (error) {
-        setMessage(error instanceof Error ? error.message : `${input.shop} 的店铺资料保存失败，请检查登录状态和权限`);
+        const errorMessage = error instanceof Error ? error.message : `${input.shop} 的店铺资料保存失败，请检查登录状态和权限`;
+        setMessage(errorMessage);
+        showToast('error', errorMessage);
       }
       return;
     }
@@ -5270,15 +5303,35 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
       await refreshPlatformShops(response.data.id);
       setShopDrawerMode(null);
       setMessage(`已新增店铺 ${response.data.shop}`);
+      showToast('success', `已新增店铺 ${response.data.shop}`);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '新增店铺失败，请检查登录状态和权限');
+      const errorMessage = error instanceof Error ? error.message : '新增店铺失败，请检查登录状态和权限';
+      setMessage(errorMessage);
+      showToast('error', errorMessage);
     }
   }
 
-  function deleteShop(row: CoreRow) {
+  async function deleteShop(row: CoreRow, hard = false) {
+    const shopName = String(row.shop ?? '');
+    const shopId = String(row.id ?? row.shopCode ?? '');
     setShopDeleteTarget(null);
-    setShopDrawerMode(null);
-    setMessage(`删除店铺 ${String(row.shop)} 暂未接入后端，未保存任何变更。`);
+    try {
+      const response = await deletePlatformShop(shopId, { hard });
+      await Promise.all([refreshPlatformShops(response.data.deleteMode === 'hard_deleted' ? undefined : shopId), refreshPlatformShopAliases()]);
+      setShopDrawerMode(null);
+      if (response.data.deleteMode === 'hard_deleted') {
+        setSelectedShopId((currentId) => (currentId === shopId ? '' : currentId));
+        setMessage(`已永久删除店铺 ${shopName}`);
+        showToast('success', `已永久删除店铺 ${shopName}`);
+        return;
+      }
+      setMessage(`已归档店铺 ${shopName}，不会被物理删除。`);
+      showToast('success', `已归档店铺 ${shopName}`);
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : `删除店铺 ${shopName} 失败，请检查引用状态和权限。`;
+      setMessage(errorMessage);
+      showToast('error', errorMessage);
+    }
   }
 
   function toggleShopStatus(row: CoreRow) {
@@ -5289,6 +5342,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     const rawShopName = aliasRawShopName.trim();
     if (!aliasShopId || !rawShopName) {
       setMessage('请选择规范店铺并填写原始店铺名。');
+      showToast('error', '请选择规范店铺并填写原始店铺名。');
       return;
     }
     setAliasSaving(true);
@@ -5297,8 +5351,11 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
       await refreshPlatformShopAliases();
       setAliasRawShopName('');
       setMessage(`已新增店铺别名 ${response.data.rawShopName} -> ${response.data.shop}`);
+      showToast('success', `已新增店铺别名 ${response.data.rawShopName}`);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '店铺别名新增失败，请检查是否重复或权限不足。');
+      const errorMessage = error instanceof Error ? error.message : '店铺别名新增失败，请检查是否重复或权限不足。';
+      setMessage(errorMessage);
+      showToast('error', errorMessage);
     } finally {
       setAliasSaving(false);
     }
@@ -5310,8 +5367,11 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
       await deletePlatformShopAlias(alias.id);
       setShopAliases((rows) => rows.filter((row) => row.id !== alias.id));
       setMessage(`已删除店铺别名 ${alias.rawShopName}`);
+      showToast('success', `已删除店铺别名 ${alias.rawShopName}`);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '店铺别名删除失败，请检查登录状态和权限。');
+      const errorMessage = error instanceof Error ? error.message : '店铺别名删除失败，请检查登录状态和权限。';
+      setMessage(errorMessage);
+      showToast('error', errorMessage);
     } finally {
       setAliasDeletingId(null);
     }
@@ -5519,9 +5579,16 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
                     {shopActionMenuRow.status === '启用' ? <Ban aria-hidden="true" size={15} /> : <CheckCircle2 aria-hidden="true" size={15} />}
                     {shopActionMenuRow.status === '启用' ? '停用店铺' : '启用店铺'}
                   </button>
-                  <button className="core-page__row-action-menu-danger" role="menuitem" type="button" onClick={() => runShopMenuAction(() => setShopDeleteTarget(shopActionMenuRow))}>
+                  <button
+                    className="core-page__row-action-menu-danger"
+                    disabled={shopActionMenuDeleteBlocked}
+                    role="menuitem"
+                    title={shopActionMenuDeleteBlocked ? '存在业务引用，仅可保持归档。' : '删除店铺'}
+                    type="button"
+                    onClick={() => runShopMenuAction(() => setShopDeleteTarget(shopActionMenuRow))}
+                  >
                     <Trash2 aria-hidden="true" size={15} />
-                    删除店铺
+                    {shopActionMenuDeleteBlocked ? '存在引用，仅可保持归档' : '删除店铺'}
                   </button>
                 </>
               ) : null}
@@ -5640,17 +5707,21 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
         </div>
       </Section>
       <ConfirmDialog
-        confirmText="删除店铺"
-        description={`删除后 ${String(shopDeleteTarget?.shop ?? '')} 将不再参与销售导入和 SKU 映射。`}
+        confirmText={shopDeleteTargetIsArchived && shopDeleteTargetCanHardDelete ? '永久删除店铺' : '归档店铺'}
+        description={
+          shopDeleteTargetIsArchived && shopDeleteTargetCanHardDelete
+            ? `二次确认后将永久删除 ${String(shopDeleteTarget?.shop ?? '')} 及其店铺别名；仅已归档且无业务引用的店铺允许执行此操作。`
+            : `归档后 ${String(shopDeleteTarget?.shop ?? '')} 会保留历史资料和业务引用，不会物理删除，也不再参与新的销售导入和 SKU 映射。`
+        }
         onCancel={() => setShopDeleteTarget(null)}
         onConfirm={() => {
           if (shopDeleteTarget) {
-            deleteShop(shopDeleteTarget);
+            void deleteShop(shopDeleteTarget, shopDeleteTargetIsArchived && shopDeleteTargetCanHardDelete);
           }
         }}
-        open={Boolean(shopDeleteTarget)}
+        open={Boolean(shopDeleteTarget) && (!shopDeleteTargetIsArchived || shopDeleteTargetCanHardDelete)}
         risk="danger"
-        title="删除店铺"
+        title={shopDeleteTargetIsArchived && shopDeleteTargetCanHardDelete ? '永久删除店铺' : '归档店铺'}
       />
     </PageFrame>
   );

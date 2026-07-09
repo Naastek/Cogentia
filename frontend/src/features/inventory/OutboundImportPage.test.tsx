@@ -82,10 +82,16 @@ function defaultWarehouseCodePreview(body: WarehouseCodePreviewRequestBody) {
 
 function installOutboundImportFetch(
   previews: Array<Record<string, unknown>>,
-  options: { platformShopCreate?: { status: number; payload: unknown }; warehouseCodePreview?: WarehouseCodePreviewFactory } = {}
+  options: {
+    platformShopCreate?: { status: number; payload: unknown };
+    previewFileFailureAtCall?: number;
+    previewFileFailurePayload?: unknown;
+    warehouseCodePreview?: WarehouseCodePreviewFactory;
+  } = {}
 ) {
   const calls: FetchCall[] = [];
   const warehouseCodePreview = options.warehouseCodePreview ?? defaultWarehouseCodePreview;
+  let previewFileCallCount = 0;
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -113,6 +119,13 @@ function installOutboundImportFetch(
     }
 
     if (url.includes('/outbound-import/preview-file')) {
+      previewFileCallCount += 1;
+      if (options.previewFileFailureAtCall === previewFileCallCount) {
+        return jsonResponse(
+          options.previewFileFailurePayload ?? { error: { code: 'OUTBOUND_PREVIEW_FAILED', message: '出库导入预览失败。' } },
+          500
+        );
+      }
       return jsonResponse({ data: previews.shift() ?? previewPayload() }, 201);
     }
 
@@ -371,6 +384,40 @@ describe('OutboundImportPage', () => {
     expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
     expect(screen.getByText('导入设定已变更，需重新预览')).toBeInTheDocument();
     expect(screen.getByText('导入设定变更后必须重新预览；确认前不会使用旧批次写入。')).toBeInTheDocument();
+  });
+
+  it('invalidates an old confirmable preview when re-preview fails', async () => {
+    const calls = installOutboundImportFetch(
+      [
+        previewPayload({
+          confirmable: true,
+          unmatchedSkuCodes: [],
+          unmatchedSkuMappings: [],
+          unmatchedShops: [],
+          matched: { rows: 8, skuCodes: 8, shops: 8 }
+        })
+      ],
+      {
+        previewFileFailureAtCall: 2,
+        previewFileFailurePayload: { error: { code: 'OUTBOUND_PREVIEW_FAILED', message: '重新预览失败，旧预览已失效。' } }
+      }
+    );
+
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+
+    expect(await screen.findByRole('button', { name: '确认导入' })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '重新预览' }));
+
+    expect(await screen.findByText('重新预览失败，旧预览已失效。')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument());
+    expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(2);
+    expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/outbound-import/confirm')).toBe(false);
   });
 
   it('does not carry a drawer-only source type into the next file preview', async () => {

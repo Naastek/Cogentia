@@ -2046,6 +2046,334 @@ describe('backend API foundation', () => {
       });
   });
 
+  it('archives unreferenced active platform shops before hard deleting archived shops', async () => {
+    const app = appForTest('rbos-api-platform-shop-delete-');
+    const token = await adminToken(app);
+
+    const created = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopCode: 'SHOP-DELETE-OK', shop: '可删除店铺', category: '渠道', platform: '手工渠道', channel: 'manual', status: '启用' })
+      .expect(201);
+    const other = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopCode: 'SHOP-DELETE-OTHER', shop: '保留店铺', category: '渠道', platform: '手工渠道', channel: 'manual', status: '启用' })
+      .expect(201);
+    await request(app)
+      .post('/api/platform-shop-aliases')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: created.body.data.id, rawShopName: '可删除原始店铺' })
+      .expect(201);
+    await request(app)
+      .post('/api/platform-shop-aliases')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: created.body.data.id, rawShopName: '可删除备用原始店铺' })
+      .expect(201);
+    await request(app)
+      .post('/api/platform-shop-aliases')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: other.body.data.id, rawShopName: '其他原始店铺' })
+      .expect(201);
+
+    const archived = await request(app).delete(`/api/platform-shops/${created.body.data.id}`).set('Authorization', `Bearer ${token}`).expect(200);
+    expect(archived.body.data).toMatchObject({ id: 'SHOP-DELETE-OK', shop: '可删除店铺', status: '已归档', deleteMode: 'archived' });
+    expect(archived.body.meta).toMatchObject({ deletedAliases: 2 });
+    expect(app.locals.stagingDatabase.database.prepare('SELECT id, status FROM platform_shops WHERE id = ?').get('SHOP-DELETE-OK')).toEqual({
+      id: 'SHOP-DELETE-OK',
+      status: '已归档'
+    });
+    expect(
+      (
+        app.locals.stagingDatabase.database
+          .prepare("SELECT COUNT(*) AS count FROM platform_shop_aliases WHERE shop_id = ? AND status = '已归档'")
+          .get('SHOP-DELETE-OK') as { count: number }
+      ).count
+    ).toBe(2);
+    expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM platform_shop_aliases WHERE shop_id = ?').get('SHOP-DELETE-OTHER') as { count: number }).count).toBe(1);
+    expect(
+      app.locals.stagingDatabase.database.prepare("SELECT action, target FROM audit_logs WHERE action = '归档店铺档案' AND target = ?").get('可删除店铺')
+    ).toEqual({ action: '归档店铺档案', target: '可删除店铺' });
+    const listedAfterArchive = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(listedAfterArchive.body.data.find((row: { id: string }) => row.id === 'SHOP-DELETE-OK')).toMatchObject({
+      status: '已归档',
+      canHardDelete: true,
+      hasReferences: false
+    });
+    const repeatedArchive = await request(app).delete(`/api/platform-shops/${created.body.data.id}`).set('Authorization', `Bearer ${token}`).expect(200);
+    expect(repeatedArchive.body.data).toMatchObject({ id: 'SHOP-DELETE-OK', shop: '可删除店铺', status: '已归档', deleteMode: 'archived', canHardDelete: true });
+    expect(app.locals.stagingDatabase.database.prepare('SELECT id, status FROM platform_shops WHERE id = ?').get('SHOP-DELETE-OK')).toEqual({
+      id: 'SHOP-DELETE-OK',
+      status: '已归档'
+    });
+    await request(app)
+      .delete(`/api/platform-shops/${other.body.data.id}?hard=true`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('PLATFORM_SHOP_ARCHIVE_REQUIRED');
+        expect(response.body.error.message).toContain('请先归档');
+      });
+    expect(app.locals.stagingDatabase.database.prepare('SELECT id, status FROM platform_shops WHERE id = ?').get('SHOP-DELETE-OTHER')).toEqual({
+      id: 'SHOP-DELETE-OTHER',
+      status: '启用'
+    });
+    await request(app)
+      .post('/api/platform-shop-aliases')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: other.body.data.id, rawShopName: '可删除原始店铺' })
+      .expect(201)
+      .expect((response) => {
+        expect(response.body.data).toMatchObject({ shopId: other.body.data.id, rawShopName: '可删除原始店铺', status: '启用' });
+      });
+    expect(
+      app.locals.stagingDatabase.database.prepare('SELECT shop_id, status FROM platform_shop_aliases WHERE normalized_raw_shop_name = ?').get('可删除原始店铺')
+    ).toEqual({ shop_id: 'SHOP-DELETE-OTHER', status: '启用' });
+
+    const deleted = await request(app).delete(`/api/platform-shops/${created.body.data.id}?hard=true`).set('Authorization', `Bearer ${token}`).expect(200);
+    expect(deleted.body.data).toMatchObject({ id: 'SHOP-DELETE-OK', shop: '可删除店铺', deleteMode: 'hard_deleted' });
+    expect(deleted.body.meta).toMatchObject({ deletedAliases: 1 });
+    expect(app.locals.stagingDatabase.database.prepare('SELECT id FROM platform_shops WHERE id = ?').get('SHOP-DELETE-OK')).toBeUndefined();
+    expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM platform_shop_aliases WHERE shop_id = ?').get('SHOP-DELETE-OK') as { count: number }).count).toBe(0);
+    expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM platform_shop_aliases WHERE shop_id = ?').get('SHOP-DELETE-OTHER') as { count: number }).count).toBe(2);
+    expect(
+      app.locals.stagingDatabase.database.prepare("SELECT action, target FROM audit_logs WHERE action = '删除店铺档案' AND target = ?").get('可删除店铺')
+    ).toEqual({ action: '删除店铺档案', target: '可删除店铺' });
+    expect(
+      app.locals.stagingDatabase.database
+        .prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '归档店铺档案' AND target = ?")
+        .get('可删除店铺')
+    ).toEqual({ count: 1 });
+    expect(
+      app.locals.stagingDatabase.database
+        .prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '删除店铺档案' AND target = ?")
+        .get('可删除店铺')
+    ).toEqual({ count: 1 });
+  });
+
+  it('blocks platform shop deletion when business references exist', async () => {
+    const app = appForTest('rbos-api-platform-shop-delete-ref-');
+    const token = await adminToken(app);
+    const db = app.locals.stagingDatabase.database;
+    const shop = {
+      id: 'SHOP-DELETE-REF',
+      shopCode: 'SHOP-DELETE-REF',
+      channel: 'manual',
+      platform: '手工渠道',
+      shop: '有关联店铺',
+      owner: 'U-ECM-01 / 陈君权',
+      skuMappings: 0,
+      frontStoreUrl: '',
+      importTemplate: '手工渠道订单模板',
+      salesReportScope: '手工渠道销售报表',
+      settlementEntity: '手工渠道',
+      status: '启用'
+    };
+    db.prepare(`INSERT INTO platform_shops (id, channel, platform, shop, status, data_json) VALUES (?, ?, ?, ?, ?, ?)`).run(
+      shop.id,
+      shop.channel,
+      shop.platform,
+      shop.shop,
+      shop.status,
+      JSON.stringify(shop)
+    );
+    db.prepare(`INSERT INTO warehouses (id, name, status, data_json) VALUES (?, ?, ?, ?)`).run(
+      'WH-SHOP-REF',
+      '店铺删除引用仓',
+      '启用',
+      JSON.stringify({ id: 'WH-SHOP-REF', name: '店铺删除引用仓', status: '启用' })
+    );
+    db.prepare(
+      `INSERT INTO warehouse_outbound_lines
+       (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, source_product_name, quantity, outbound_date, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run('WOL-SHOP-REF', 'BATCH-SHOP-REF', 'WH-SHOP-REF', shop.id, null, shop.shop, 'SKU-1', '测试商品', 1, '2026-06-01', 'active', JSON.stringify({ shopId: shop.id }));
+    db.prepare(
+      `INSERT INTO sales_orders (id, order_no, platform, channel, shop, sales_unit_code, settlement_month, status, source, data_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run('SO-SHOP-REF', 'SO-SHOP-REF', shop.platform, shop.channel, shop.shop, 'SU-REF', '2026-06', '待结算', 'manual', JSON.stringify({ shop: shop.shop }));
+    db.prepare(`INSERT INTO channel_quotes (id, channel, channel_label, sales_unit_code, status, data_json) VALUES (?, ?, ?, ?, ?, ?)`).run(
+      'QUOTE-SHOP-REF',
+      shop.channel,
+      shop.platform,
+      'SU-REF',
+      '启用',
+      JSON.stringify({ id: 'QUOTE-SHOP-REF', shopCode: shop.shopCode, shop: shop.shop, channel: shop.channel })
+    );
+    db.prepare(`INSERT INTO quote_history (id, quote_id, quote_version, status, data_json) VALUES (?, ?, ?, ?, ?)`).run(
+      'QH-SHOP-REF',
+      'QUOTE-SHOP-REF',
+      '1',
+      '启用',
+      JSON.stringify({ id: 'QH-SHOP-REF', shopCode: shop.shopCode, shop: shop.shop, channel: shop.channel })
+    );
+
+    const archived = await request(app)
+      .delete('/api/platform-shops/SHOP-DELETE-REF')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.data).toMatchObject({ id: 'SHOP-DELETE-REF', status: '已归档', deleteMode: 'archived', canHardDelete: false, hasReferences: true });
+        expect(response.body.meta.referenceCounts).toMatchObject({
+          warehouseOutboundLines: 1,
+          activeWarehouseOutboundLines: 1,
+          salesOrders: 1,
+          channelQuotes: 1,
+          quoteHistory: 1
+        });
+      });
+    expect(archived.body.meta.deletedAliases).toBe(0);
+    expect(db.prepare('SELECT id, status FROM platform_shops WHERE id = ?').get('SHOP-DELETE-REF')).toEqual({ id: 'SHOP-DELETE-REF', status: '已归档' });
+    const listedAfterArchive = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(listedAfterArchive.body.data.find((row: { id: string }) => row.id === 'SHOP-DELETE-REF')).toMatchObject({
+      status: '已归档',
+      canHardDelete: false,
+      hasReferences: true
+    });
+
+    await request(app)
+      .delete('/api/platform-shops/SHOP-DELETE-REF')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.data).toMatchObject({ id: 'SHOP-DELETE-REF', status: '已归档', deleteMode: 'archived', canHardDelete: false, hasReferences: true });
+      });
+
+    await request(app)
+      .delete('/api/platform-shops/SHOP-DELETE-REF?hard=true')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('PLATFORM_SHOP_HAS_REFERENCES');
+        expect(response.body.error.message).toContain('建议保持归档状态');
+        expect(response.body.error.details).toMatchObject({
+          warehouseOutboundLines: 1,
+          activeWarehouseOutboundLines: 1,
+          salesOrders: 1,
+          channelQuotes: 1,
+          quoteHistory: 1
+        });
+      });
+    expect(db.prepare('SELECT id, status FROM platform_shops WHERE id = ?').get('SHOP-DELETE-REF')).toEqual({
+      id: 'SHOP-DELETE-REF',
+      status: '已归档'
+    });
+  });
+
+  it('blocks hard deletion when historical platform shop identities are referenced after renames', async () => {
+    const app = appForTest('rbos-api-platform-shop-delete-history-');
+    const token = await adminToken(app);
+    const db = app.locals.stagingDatabase.database;
+
+    await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopCode: 'SHOP-HISTORY-OLD', shop: '历史旧店铺', category: '渠道', platform: '抖音店铺', channel: 'douyin_shop', status: '启用' })
+      .expect(201);
+    db.prepare(`INSERT INTO warehouses (id, name, status, data_json) VALUES (?, ?, ?, ?)`).run(
+      'WH-SHOP-HISTORY',
+      '历史店铺引用仓',
+      '启用',
+      JSON.stringify({ id: 'WH-SHOP-HISTORY', name: '历史店铺引用仓', status: '启用' })
+    );
+    db.prepare(
+      `INSERT INTO warehouse_outbound_lines
+       (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, source_product_name, quantity, outbound_date, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run('WOL-SHOP-HISTORY', 'BATCH-SHOP-HISTORY', 'WH-SHOP-HISTORY', 'SHOP-HISTORY-OLD', null, '历史旧店铺', 'SKU-H', '历史商品', 1, '2026-06-02', 'active', JSON.stringify({ shopId: 'SHOP-HISTORY-OLD' }));
+    db.prepare(
+      `INSERT INTO sales_orders (id, order_no, platform, channel, shop, sales_unit_code, settlement_month, status, source, data_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run('SO-SHOP-HISTORY', 'SO-SHOP-HISTORY', '抖音店铺', 'douyin_shop', '历史旧店铺', 'SU-HISTORY', '2026-06', '已入账', 'manual', JSON.stringify({ shop: '历史旧店铺' }));
+
+    const updated = await request(app)
+      .patch('/api/platform-shops/SHOP-HISTORY-OLD')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopCode: 'SHOP-HISTORY-NEW', shop: '历史新店铺', platform: '抖音店铺', channel: 'douyin_shop', status: '启用' })
+      .expect(200);
+    expect(updated.body.data.previousIdentities).toContainEqual(expect.objectContaining({ id: 'SHOP-HISTORY-OLD', shopCode: 'SHOP-HISTORY-OLD', shop: '历史旧店铺' }));
+    expect(db.prepare('SELECT shop_id FROM warehouse_outbound_lines WHERE id = ?').get('WOL-SHOP-HISTORY')).toEqual({ shop_id: 'SHOP-HISTORY-NEW' });
+
+    db.prepare(`INSERT INTO channel_quotes (id, channel, channel_label, sales_unit_code, status, data_json) VALUES (?, ?, ?, ?, ?, ?)`).run(
+      'QUOTE-SHOP-HISTORY',
+      'douyin_shop',
+      '抖音店铺',
+      'SU-HISTORY',
+      '启用',
+      JSON.stringify({ id: 'QUOTE-SHOP-HISTORY', shopCode: 'SHOP-HISTORY-OLD', shop: '历史旧店铺', channel: 'douyin_shop' })
+    );
+    db.prepare(`INSERT INTO quote_history (id, quote_id, quote_version, status, data_json) VALUES (?, ?, ?, ?, ?)`).run(
+      'QH-SHOP-HISTORY',
+      'QUOTE-SHOP-HISTORY',
+      '1',
+      '启用',
+      JSON.stringify({ id: 'QH-SHOP-HISTORY', shopCode: 'SHOP-HISTORY-OLD', shop: '历史旧店铺', channel: 'douyin_shop' })
+    );
+
+    await request(app)
+      .delete('/api/platform-shops/SHOP-HISTORY-NEW')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.data).toMatchObject({ id: 'SHOP-HISTORY-NEW', status: '已归档', canHardDelete: false, hasReferences: true });
+        expect(response.body.meta.referenceCounts).toMatchObject({
+          warehouseOutboundLines: 1,
+          activeWarehouseOutboundLines: 1,
+          salesOrders: 1,
+          channelQuotes: 1,
+          quoteHistory: 1
+        });
+      });
+
+    await request(app)
+      .delete('/api/platform-shops/SHOP-HISTORY-NEW')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.data).toMatchObject({ id: 'SHOP-HISTORY-NEW', status: '已归档', deleteMode: 'archived', canHardDelete: false, hasReferences: true });
+      });
+
+    await request(app)
+      .delete('/api/platform-shops/SHOP-HISTORY-NEW?hard=true')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('PLATFORM_SHOP_HAS_REFERENCES');
+        expect(response.body.error.details).toMatchObject({
+          warehouseOutboundLines: 1,
+          activeWarehouseOutboundLines: 1,
+          salesOrders: 1,
+          channelQuotes: 1,
+          quoteHistory: 1
+        });
+      });
+    expect(db.prepare('SELECT id, status FROM platform_shops WHERE id = ?').get('SHOP-HISTORY-NEW')).toEqual({ id: 'SHOP-HISTORY-NEW', status: '已归档' });
+  });
+
+  it('requires platform shop management permission to delete shops', async () => {
+    const app = appForTest('rbos-api-platform-shop-delete-permission-');
+    const admin = await adminToken(app);
+    const user = await createSettledUserWithRole(app, admin, {
+      role: '无店铺删除权限',
+      code: 'shopDeleteDenied',
+      loginAccount: 'shop-delete-denied',
+      permissions: ['sales.view']
+    });
+    await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ shopCode: 'SHOP-DELETE-DENIED', shop: '权限测试店铺', category: '渠道', platform: '手工渠道', channel: 'manual', status: '启用' })
+      .expect(201);
+
+    await request(app)
+      .delete('/api/platform-shops/SHOP-DELETE-DENIED')
+      .set('Authorization', `Bearer ${user.token}`)
+      .expect(403)
+      .expect((response) => {
+        expect(response.body.error.message).toContain('platformShop.manage');
+      });
+  });
+
   it('lets sales operations users read store management data without shop edit permission', async () => {
     const app = appForTest('rbos-api-platform-shop-read-');
     const shopFixture = {
@@ -2293,6 +2621,76 @@ describe('backend API foundation', () => {
     expect(unchangedQuote).toEqual(expect.objectContaining({ shopCode: 'SHOP-LOCKED', shop: '锁账前店铺', settlementMonth: '2026-06' }));
   });
 
+  it('blocks platform shop code cascades when outbound rows belong to a locked month', async () => {
+    const app = appForTest('rbos-api-platform-shop-outbound-lock-');
+    const token = await adminToken(app);
+    const database = app.locals.stagingDatabase.database;
+    const shop = {
+      id: 'SHOP-OUTBOUND-LOCKED',
+      shopCode: 'SHOP-OUTBOUND-LOCKED',
+      channel: 'douyin_shop',
+      platform: '抖音店铺',
+      shop: '锁账出库店铺',
+      owner: 'U-ECM-01 / 陈君权',
+      skuMappings: 0,
+      frontStoreUrl: '',
+      importTemplate: '抖音店铺订单模板',
+      salesReportScope: '抖音店铺销售报表',
+      settlementEntity: '抖音',
+      status: '启用'
+    };
+    database
+      .prepare(
+        `INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(shop.id, shop.channel, shop.platform, shop.shop, shop.status, JSON.stringify(shop));
+    database
+      .prepare(`INSERT INTO warehouses (id, name, status, data_json) VALUES (?, ?, ?, ?)`)
+      .run('WH-OUTBOUND-LOCKED', '锁账出库仓', '启用', JSON.stringify({ id: 'WH-OUTBOUND-LOCKED', name: '锁账出库仓', status: '启用' }));
+    database
+      .prepare(
+        `INSERT INTO warehouse_outbound_lines
+         (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, source_product_name, quantity, outbound_date, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        'WOL-OUTBOUND-LOCKED',
+        'BATCH-OUTBOUND-LOCKED',
+        'WH-OUTBOUND-LOCKED',
+        shop.id,
+        null,
+        shop.shop,
+        'SKU-LOCKED',
+        '锁账出库商品',
+        1,
+        '2026-06-18',
+        'active',
+        JSON.stringify({ shopId: shop.id })
+      );
+    database
+      .prepare(
+        `INSERT INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json)
+         VALUES ('SNAP-OUTBOUND-LOCKED', '2026-06', 1, 'month_close', '{}')`
+      )
+      .run();
+
+    await request(app)
+      .patch('/api/platform-shops/SHOP-OUTBOUND-LOCKED')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopCode: 'SHOP-OUTBOUND-LOCKED-NEW', shop: '锁账出库店铺改名' })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+      });
+
+    expect(database.prepare('SELECT shop_id FROM warehouse_outbound_lines WHERE id = ?').get('WOL-OUTBOUND-LOCKED')).toEqual({
+      shop_id: 'SHOP-OUTBOUND-LOCKED'
+    });
+    expect(database.prepare('SELECT id FROM platform_shops WHERE id = ?').get('SHOP-OUTBOUND-LOCKED')).toEqual({ id: 'SHOP-OUTBOUND-LOCKED' });
+    expect(database.prepare('SELECT id FROM platform_shops WHERE id = ?').get('SHOP-OUTBOUND-LOCKED-NEW')).toBeUndefined();
+  });
+
   it('does not block legacy shop cascades for unrelated locked quotes without shop codes', async () => {
     const app = appForTest();
     const token = await adminToken(app);
@@ -2380,6 +2778,60 @@ describe('backend API foundation', () => {
     expect(quotes.body.data.find((row: { id: string }) => row.id === 'QUOTE-LEGACY-LOCKED-OTHER')).toEqual(
       expect.objectContaining({ shop: '其它店铺', settlementMonth: '2026-06' })
     );
+  });
+
+  it('rejects archived platform shops for new quotes while allowing active shops', async () => {
+    const app = appForTest('rbos-api-archived-shop-quote-', { futureWriteApisEnabled: true });
+    const token = await adminToken(app);
+    const database = app.locals.stagingDatabase.database;
+
+    const archivedShop = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopCode: 'SHOP-QUOTE-ARCHIVED', shop: '归档报价店铺', category: '渠道', platform: '手工渠道', channel: 'manual', status: '启用' })
+      .expect(201);
+    await request(app).delete(`/api/platform-shops/${archivedShop.body.data.id}`).set('Authorization', `Bearer ${token}`).expect(200);
+
+    await request(app)
+      .post('/api/channel-quotes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        channel: 'manual',
+        channelLabel: '手工渠道',
+        shopCode: 'SHOP-QUOTE-ARCHIVED',
+        shop: '归档报价店铺',
+        salesUnitCode: 'SU-QUOTE-ARCHIVED-SHOP',
+        quotePrice: 120,
+        floorPrice: 80,
+        effectiveFrom: '2026-06-02'
+      })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('QUOTE_PLATFORM_SHOP_ARCHIVED');
+        expect(response.body.error.message).toBe('店铺已归档，不能创建新报价。');
+      });
+    expect((database.prepare('SELECT COUNT(*) AS count FROM channel_quotes').get() as { count: number }).count).toBe(0);
+
+    await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopCode: 'SHOP-QUOTE-ACTIVE', shop: '正常报价店铺', category: '渠道', platform: '手工渠道', channel: 'manual', status: '启用' })
+      .expect(201);
+    const quote = await request(app)
+      .post('/api/channel-quotes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        channel: 'manual',
+        channelLabel: '手工渠道',
+        shopCode: 'SHOP-QUOTE-ACTIVE',
+        shop: '正常报价店铺',
+        salesUnitCode: 'SU-QUOTE-ACTIVE-SHOP',
+        quotePrice: 120,
+        floorPrice: 80,
+        effectiveFrom: '2026-06-02'
+      })
+      .expect(201);
+    expect(quote.body.data).toMatchObject({ shopCode: 'SHOP-QUOTE-ACTIVE', shop: '正常报价店铺', channel: 'manual', channelLabel: '手工渠道' });
   });
 
   it('expires prior active quotes using the resolved platform shop channel', async () => {

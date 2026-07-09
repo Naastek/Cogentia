@@ -194,8 +194,21 @@
   outline: none;
 }
 
+.core-page__row-action-menu button:disabled {
+  color: var(--color-text-tertiary);
+  cursor: not-allowed;
+}
+
+.core-page__row-action-menu button:disabled:hover {
+  background: transparent;
+}
+
 .core-page__row-action-menu-danger {
   color: var(--color-status-danger-fg) !important;
+}
+
+.core-page__row-action-menu-danger:disabled {
+  color: var(--color-text-tertiary) !important;
 }
 
 .core-page__initial-password {

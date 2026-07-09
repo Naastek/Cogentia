@@ -77,9 +77,26 @@
 }
 
 .outbound-page__preview {
+  position: relative;
   display: grid;
   gap: var(--space-4);
   min-width: 0;
+}
+
+.outbound-page__preview--loading {
+  min-height: 240px;
+}
+
+.outbound-page__preview-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-surface-overlay) 74%, transparent);
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-semibold);
 }
 
 .outbound-page__kpis {

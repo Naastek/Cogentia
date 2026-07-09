@@ -101,6 +101,8 @@ export interface PlatformShopRecord extends Record<string, unknown> {
   status: string;
 }
 
+export type PlatformShopListRecord = PlatformShopRecord & DeletionMetadata;
+
 export interface PlatformShopAliasRecord extends Record<string, unknown> {
   id: string;
   shopId: string;
@@ -122,12 +124,40 @@ export type CreatePlatformShopResult =
   | { status: 'existing'; shop: PlatformShopRecord }
   | { status: 'duplicate'; conflicts: PlatformShopRecord[] };
 
+export type PlatformShopReferenceCounts = {
+  warehouseOutboundLines: number;
+  activeWarehouseOutboundLines: number;
+  previewedWarehouseOutboundImportBatches: number;
+  salesOrders: number;
+  channelQuotes: number;
+  quoteHistory: number;
+  ownerAssignmentRules: number;
+};
+
+export type DeletePlatformShopResult =
+  | {
+      status: 'deleted';
+      shop: PlatformShopRecord & DeletionMetadata;
+      deletedAliases: number;
+      referenceCounts: PlatformShopReferenceCounts;
+    }
+  | {
+      status: 'archived';
+      shop: PlatformShopRecord & DeletionMetadata;
+      deletedAliases: number;
+      referenceCounts: PlatformShopReferenceCounts;
+    }
+  | { status: 'not_found' }
+  | { status: 'requires_archive'; shop: PlatformShopRecord; referenceCounts: PlatformShopReferenceCounts }
+  | { status: 'referenced'; shop: PlatformShopRecord; referenceCounts: PlatformShopReferenceCounts };
+
 export interface PlatformShopRepository {
-  listShops: () => PlatformShopRecord[];
+  listShops: () => PlatformShopListRecord[];
   listShopAliases: () => PlatformShopAliasRecord[];
   createShop: (input: Record<string, unknown>, operator: string) => CreatePlatformShopResult;
   createShopAlias: (input: { shopId?: unknown; rawShopName?: unknown }, operator: string) => CreatePlatformShopAliasResult;
   deleteShopAlias: (id: string, operator: string) => PlatformShopAliasRecord | undefined;
+  deleteShop: (shopId: string, operator: string, options?: { hard?: boolean }) => DeletePlatformShopResult;
   updateShop: (shopId: string, input: Record<string, unknown>, operator: string) => PlatformShopRecord | undefined;
 }
 

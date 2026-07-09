@@ -827,6 +827,7 @@ describe('warehouse outbound import stage 1 backend', () => {
     expect(updated.body.data).toMatchObject({ id: 'SHOP-RENAMED', shopCode: 'SHOP-RENAMED' });
     expect(db.prepare('SELECT id FROM platform_shops WHERE id = ?').get('SHOP-RENAMED')).toEqual({ id: 'SHOP-RENAMED' });
     expect(db.prepare('SELECT shop_id FROM platform_shop_aliases WHERE id = ?').get('ALIAS-TEST')).toEqual({ shop_id: 'SHOP-RENAMED' });
+    expect(db.prepare('SELECT DISTINCT shop_id FROM warehouse_outbound_lines').all()).toEqual([{ shop_id: 'SHOP-RENAMED' }]);
 
     const aliasPreviewRows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({ ...row, shopName: '测试旗舰店 ' }));
     const aliasPreview = await request(app)
@@ -890,6 +891,60 @@ describe('warehouse outbound import stage 1 backend', () => {
       });
     expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
     expect(db.prepare('SELECT status FROM warehouse_outbound_import_batches WHERE id = ?').get(preview.body.data.batchId)).toEqual({ status: 'previewed' });
+  });
+
+  it('blocks platform shop hard deletion while confirmable previewed outbound import batches still reference it', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows);
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+      .expect(201);
+    expect(preview.body.data).toMatchObject({ status: 'previewed', confirmable: true });
+
+    await request(app)
+      .delete('/api/platform-shops/SHOP-TEST')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body.data).toMatchObject({ id: 'SHOP-TEST', status: '已归档', deleteMode: 'archived', canHardDelete: false, hasReferences: true });
+        expect(response.body.meta.referenceCounts).toMatchObject({
+          warehouseOutboundLines: 0,
+          activeWarehouseOutboundLines: 0,
+          previewedWarehouseOutboundImportBatches: 1
+        });
+      });
+
+    const listed = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(listed.body.data.find((row: { id: string }) => row.id === 'SHOP-TEST')).toMatchObject({
+      status: '已归档',
+      canHardDelete: false,
+      hasReferences: true
+    });
+
+    await request(app)
+      .delete('/api/platform-shops/SHOP-TEST?hard=true')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('PLATFORM_SHOP_HAS_REFERENCES');
+        expect(response.body.error.message).toContain('未确认的出库导入批次 1 个');
+        expect(response.body.error.details).toMatchObject({
+          warehouseOutboundLines: 0,
+          activeWarehouseOutboundLines: 0,
+          previewedWarehouseOutboundImportBatches: 1
+        });
+      });
+
+    const db = app.locals.stagingDatabase.database;
+    db.prepare("UPDATE warehouse_outbound_import_batches SET status = 'voided' WHERE id = ?").run(preview.body.data.batchId);
+
+    const hardDeleted = await request(app).delete('/api/platform-shops/SHOP-TEST?hard=true').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(hardDeleted.body.data).toMatchObject({ id: 'SHOP-TEST', deleteMode: 'hard_deleted', canHardDelete: true, hasReferences: false });
+    expect(hardDeleted.body.meta.referenceCounts).toMatchObject({ previewedWarehouseOutboundImportBatches: 0 });
+    expect(db.prepare('SELECT id FROM platform_shops WHERE id = ?').get('SHOP-TEST')).toBeUndefined();
   });
 
   it('does not make outbound history count as sales unit delete references or block hard delete', async () => {
@@ -1385,6 +1440,31 @@ describe('warehouse outbound import stage 1 backend', () => {
       .expect((response) => {
         expect(response.body.error.code).toBe('OUTBOUND_IMPORT_UNMATCHED');
       });
+
+    const createdShop = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopCode: 'SHOP-ARCHIVE-ALIAS-LIFECYCLE', shop: '归档生命周期店铺', category: '渠道', platform: '抖音', channel: 'douyin_shop', status: '启用' })
+      .expect(201);
+    await request(app)
+      .post('/api/platform-shop-aliases')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: createdShop.body.data.id, rawShopName: '归档生命周期原始店铺' })
+      .expect(201);
+    await request(app).delete(`/api/platform-shops/${createdShop.body.data.id}`).set('Authorization', `Bearer ${token}`).expect(200);
+    expect(db.prepare('SELECT shop_id, status FROM platform_shop_aliases WHERE normalized_raw_shop_name = ?').get(normalizeLookupValue('归档生命周期原始店铺'))).toEqual({
+      shop_id: 'SHOP-ARCHIVE-ALIAS-LIFECYCLE',
+      status: '已归档'
+    });
+
+    const lifecycleRows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({ ...row, shopName: '归档生命周期原始店铺' }));
+    const lifecyclePreview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: lifecycleRows })
+      .expect(201);
+    expect(lifecyclePreview.body.data.confirmable).toBe(false);
+    expect(lifecyclePreview.body.data.unmatchedShops).toEqual(['归档生命周期原始店铺']);
     expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
   });
 

@@ -15,6 +15,9 @@ export interface PlatformShopRecord extends Record<string, unknown> {
   salesReportScope: string;
   settlementEntity: string;
   status: string;
+  canHardDelete?: boolean;
+  deleteMode?: 'archived' | 'hard_deleted';
+  hasReferences?: boolean;
 }
 
 export interface PlatformShopAliasRecord extends Record<string, unknown> {
@@ -46,6 +49,10 @@ export function createPlatformShopAlias(input: { shopId: string; rawShopName: st
 
 export function deletePlatformShopAlias(id: string): Promise<ApiResponse<PlatformShopAliasRecord>> {
   return apiDelete(`/platform-shop-aliases/${encodeURIComponent(id)}`);
+}
+
+export function deletePlatformShop(shopId: string, options: { hard?: boolean } = {}): Promise<ApiResponse<PlatformShopRecord>> {
+  return apiDelete(`/platform-shops/${encodeURIComponent(shopId)}${options.hard === true ? '?hard=true' : ''}`);
 }
 
 export function updatePlatformShop(shopId: string, input: Record<string, unknown>): Promise<ApiResponse<PlatformShopRecord>> {

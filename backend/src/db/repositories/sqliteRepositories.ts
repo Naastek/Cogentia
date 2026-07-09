@@ -13,6 +13,7 @@ import type {
   CreatePlatformShopAliasResult,
   LoginRecord,
   PlatformShopAliasRecord,
+  PlatformShopListRecord,
   PlatformShopRecord,
   ProductCatalogKind,
   ProductCatalogOption,
@@ -670,12 +671,169 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     const requestedCode = normalizeShopCode(input.shopCode);
     const requestedShop = text(input.shop);
     const requestedChannel = text(input.channel);
-    return listPlatformShopRows().find((shop) => {
-      if (requestedCode && shop.shopCode === requestedCode) {
-        return true;
+    const rows = listPlatformShopRows();
+    if (requestedCode) {
+      const byCode = rows.find((shop) => shop.shopCode === requestedCode);
+      if (byCode) {
+        return isArchivedStatus(byCode.status) ? undefined : byCode;
       }
-      return Boolean(requestedShop && requestedChannel && shop.shop === requestedShop && shop.channel === requestedChannel);
-    });
+    }
+    if (!requestedShop || !requestedChannel) {
+      return undefined;
+    }
+    return rows.find((shop) => !isArchivedStatus(shop.status) && shop.shop === requestedShop && shop.channel === requestedChannel);
+  }
+
+  function findArchivedPlatformShop(input: { shopCode?: unknown; shop?: unknown; channel?: unknown }) {
+    const requestedCode = normalizeShopCode(input.shopCode);
+    const requestedShop = text(input.shop);
+    const requestedChannel = text(input.channel);
+    const rows = listPlatformShopRows();
+    if (requestedCode) {
+      const byCode = rows.find((shop) => shop.shopCode === requestedCode);
+      if (byCode) {
+        return isArchivedStatus(byCode.status) ? byCode : undefined;
+      }
+    }
+    if (!requestedShop || !requestedChannel) {
+      return undefined;
+    }
+    return rows.find((shop) => isArchivedStatus(shop.status) && shop.shop === requestedShop && shop.channel === requestedChannel);
+  }
+
+  type PlatformShopIdentity = {
+    id: string;
+    shopCode: string;
+    channel: string;
+    platform: string;
+    shop: string;
+  };
+
+  function platformShopIdentity(value: Record<string, unknown> | undefined): PlatformShopIdentity | undefined {
+    if (!value) {
+      return undefined;
+    }
+    const id = text(value.id ?? value.shopId ?? value.shopCode);
+    const shopCode = text(value.shopCode ?? value.id ?? value.shopId);
+    const shop = text(value.shop);
+    const channel = text(value.channel);
+    const platform = text(value.platform ?? value.channelLabel);
+    if (!id && !shopCode && !shop) {
+      return undefined;
+    }
+    return { id, shopCode, channel, platform, shop };
+  }
+
+  function platformShopIdentityKey(identity: PlatformShopIdentity) {
+    return [identity.id, identity.shopCode, identity.channel, identity.platform, identity.shop].join('\u001f');
+  }
+
+  function mergePlatformShopIdentities(...groups: Array<Array<PlatformShopIdentity | undefined> | PlatformShopIdentity | undefined>) {
+    const identities: PlatformShopIdentity[] = [];
+    const seen = new Set<string>();
+    for (const group of groups) {
+      const values = Array.isArray(group) ? group : [group];
+      for (const identity of values) {
+        if (!identity) {
+          continue;
+        }
+        const key = platformShopIdentityKey(identity);
+        if (seen.has(key)) {
+          continue;
+        }
+        seen.add(key);
+        identities.push(identity);
+      }
+    }
+    return identities;
+  }
+
+  function storedPreviousShopIdentities(shop: PlatformShopRecord) {
+    const values = Array.isArray(shop.previousIdentities) ? shop.previousIdentities : [];
+    return values
+      .map((value) => platformShopIdentity(plainRecord(value)))
+      .filter((identity): identity is PlatformShopIdentity => Boolean(identity));
+  }
+
+  function identitiesIntersect(left: PlatformShopIdentity, right: PlatformShopIdentity) {
+    const leftIds = new Set([left.id, left.shopCode].filter(Boolean));
+    const rightIds = [right.id, right.shopCode].filter(Boolean);
+    if (rightIds.some((value) => leftIds.has(value))) {
+      return true;
+    }
+    return Boolean(left.shop && right.shop && left.shop === right.shop && left.channel === right.channel && left.platform === right.platform);
+  }
+
+  function auditPlatformShopIdentities(seed: PlatformShopIdentity[]) {
+    const rows = db.database
+      .prepare("SELECT data_json FROM audit_logs WHERE action = '编辑店铺档案' ORDER BY at, id")
+      .all() as JsonRow[];
+    const auditPairs = rows
+      .map((row) => {
+        try {
+          const payload = JSON.parse(row.data_json) as Record<string, unknown>;
+          return {
+            before: platformShopIdentity(plainRecord(payload.before)),
+            after: platformShopIdentity(plainRecord(payload.after))
+          };
+        } catch {
+          return { before: undefined, after: undefined };
+        }
+      })
+      .filter((pair) => pair.before || pair.after);
+    let identities = mergePlatformShopIdentities(seed);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const pair of auditPairs) {
+        const pairIdentities = [pair.before, pair.after].filter((identity): identity is PlatformShopIdentity => Boolean(identity));
+        if (!pairIdentities.some((identity) => identities.some((known) => identitiesIntersect(identity, known)))) {
+          continue;
+        }
+        const nextIdentities = mergePlatformShopIdentities(identities, pairIdentities);
+        if (nextIdentities.length !== identities.length) {
+          identities = nextIdentities;
+          changed = true;
+        }
+      }
+    }
+    return identities;
+  }
+
+  function platformShopIdentities(shop: PlatformShopRecord) {
+    const current = platformShopIdentity(shop);
+    const stored = storedPreviousShopIdentities(shop);
+    return auditPlatformShopIdentities(mergePlatformShopIdentities(current, stored));
+  }
+
+  function platformShopIdentityChanged(previous: PlatformShopRecord, next: PlatformShopRecord) {
+    const previousIdentity = platformShopIdentity(previous);
+    const nextIdentity = platformShopIdentity(next);
+    if (!previousIdentity || !nextIdentity) {
+      return false;
+    }
+    return platformShopIdentityKey(previousIdentity) !== platformShopIdentityKey(nextIdentity);
+  }
+
+  function platformShopWithPreviousIdentities(previous: PlatformShopRecord, next: PlatformShopRecord) {
+    const currentIdentity = platformShopIdentity(next);
+    const previousIdentity = platformShopIdentity(previous);
+    const previousIdentities = mergePlatformShopIdentities(
+      storedPreviousShopIdentities(previous),
+      platformShopIdentityChanged(previous, next) ? previousIdentity : undefined
+    ).filter((identity) => !currentIdentity || platformShopIdentityKey(identity) !== platformShopIdentityKey(currentIdentity));
+    return {
+      ...next,
+      ...(previousIdentities.length > 0 ? { previousIdentities } : {})
+    };
+  }
+
+  function uniqueText(values: Array<string | undefined>) {
+    return Array.from(new Set(values.map((value) => text(value)).filter(Boolean)));
+  }
+
+  function placeholders(values: unknown[]) {
+    return values.map(() => '?').join(', ');
   }
 
   function cascadePlatformShopUpdate(previous: PlatformShopRecord, next: PlatformShopRecord) {
@@ -723,11 +881,165 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         : (db.database
             .prepare('UPDATE platform_shop_aliases SET shop_id = ?, updated_at = CURRENT_TIMESTAMP WHERE shop_id = ?')
             .run(next.id, previous.id) as { changes?: number });
+    const outboundResult =
+      previous.id === next.id
+        ? { changes: 0 }
+        : (db.database
+            .prepare('UPDATE warehouse_outbound_lines SET shop_id = ? WHERE shop_id = ?')
+            .run(next.id, previous.id) as { changes?: number });
     return {
       channelQuotes: updateJsonTable('channel_quotes'),
       quoteHistory: updateJsonTable('quote_history'),
-      platformShopAliases: aliasResult.changes ?? 0
+      platformShopAliases: aliasResult.changes ?? 0,
+      warehouseOutboundLines: outboundResult.changes ?? 0
     };
+  }
+
+  function countPlatformShopReferences(shop: PlatformShopRecord) {
+    const identities = platformShopIdentities(shop);
+    const identityIds = uniqueText(identities.flatMap((identity) => [identity.id, identity.shopCode]));
+    const channels = uniqueText(identities.map((identity) => identity.channel));
+    const platforms = uniqueText(identities.flatMap((identity) => [identity.platform, identity.channel]));
+    const aliasNames = identityIds.length > 0
+      ? uniqueText(
+          (
+            db.database
+              .prepare(`SELECT raw_shop_name FROM platform_shop_aliases WHERE shop_id IN (${placeholders(identityIds)})`)
+              .all(...identityIds) as Array<{ raw_shop_name: string }>
+          ).map((row) => row.raw_shop_name)
+        )
+      : [];
+    const shopNames = uniqueText([...identities.map((identity) => identity.shop), ...aliasNames]);
+    const singleCount = (sql: string, ...params: Array<string | number | null>) =>
+      (db.database.prepare(sql).get(...params) as { count: number } | undefined)?.count ?? 0;
+    const idParams = identityIds.length > 0 ? identityIds : [''];
+    const shopNameParams = shopNames.length > 0 ? shopNames : [''];
+    const channelParams = channels.length > 0 ? channels : [''];
+    const platformParams = platforms.length > 0 ? platforms : [''];
+    const warehouseWhere = `
+      (
+        shop_id IN (${placeholders(idParams)})
+        OR (
+          (shop_id IS NULL OR TRIM(shop_id) = '')
+          AND raw_shop_name IN (${placeholders(shopNameParams)})
+        )
+      )
+    `;
+    const textShopWhere = `
+      shop IN (${placeholders(shopNameParams)})
+      AND (
+        channel IN (${placeholders(channelParams)})
+        OR platform IN (${placeholders(platformParams)})
+      )
+    `;
+    const quotedShopWhere = `
+      (
+        json_extract(data_json, '$.shopCode') IN (${placeholders(idParams)})
+        OR json_extract(data_json, '$.shopId') IN (${placeholders(idParams)})
+        OR (
+          COALESCE(json_extract(data_json, '$.shopCode'), '') = ''
+          AND json_extract(data_json, '$.shop') IN (${placeholders(shopNameParams)})
+          AND (
+            json_extract(data_json, '$.channel') IN (${placeholders(channelParams)})
+            OR json_extract(data_json, '$.channelLabel') IN (${placeholders(platformParams)})
+          )
+        )
+      )
+    `;
+    return {
+      warehouseOutboundLines: singleCount(
+        `SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE ${warehouseWhere}`,
+        ...idParams,
+        ...shopNameParams
+      ),
+      activeWarehouseOutboundLines: singleCount(
+        `SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE status = 'active' AND ${warehouseWhere}`,
+        ...idParams,
+        ...shopNameParams
+      ),
+      previewedWarehouseOutboundImportBatches: singleCount(
+        `SELECT COUNT(DISTINCT batch.id) AS count
+         FROM warehouse_outbound_import_batches batch
+         JOIN json_each(batch.data_json, '$.rows') AS row
+         WHERE batch.status = 'previewed'
+           AND COALESCE(json_array_length(batch.validation_json, '$.unmatchedSkuCodes'), 0) = 0
+           AND COALESCE(json_array_length(batch.validation_json, '$.unmatchedSkuMappings'), 0) = 0
+           AND COALESCE(json_array_length(batch.validation_json, '$.unmatchedShops'), 0) = 0
+           AND COALESCE(json_array_length(batch.validation_json, '$.validationErrors'), 0) = 0
+           AND (
+             json_extract(row.value, '$.shopId') IN (${placeholders(idParams)})
+             OR (
+               (json_extract(row.value, '$.shopId') IS NULL OR TRIM(json_extract(row.value, '$.shopId')) = '')
+               AND json_extract(row.value, '$.shopName') IN (${placeholders(shopNameParams)})
+             )
+           )`,
+        ...idParams,
+        ...shopNameParams
+      ),
+      salesOrders: singleCount(
+        `SELECT COUNT(*) AS count FROM sales_orders WHERE ${textShopWhere}`,
+        ...shopNameParams,
+        ...channelParams,
+        ...platformParams
+      ),
+      channelQuotes: singleCount(
+        `SELECT COUNT(*) AS count FROM channel_quotes WHERE ${quotedShopWhere}`,
+        ...idParams,
+        ...idParams,
+        ...shopNameParams,
+        ...channelParams,
+        ...platformParams
+      ),
+      quoteHistory: singleCount(
+        `SELECT COUNT(*) AS count FROM quote_history WHERE ${quotedShopWhere}`,
+        ...idParams,
+        ...idParams,
+        ...shopNameParams,
+        ...channelParams,
+        ...platformParams
+      ),
+      ownerAssignmentRules: singleCount(
+        `SELECT COUNT(*) AS count
+         FROM owner_assignment_rules
+         WHERE shop IN (${placeholders(shopNameParams)})
+           AND (platform IN (${placeholders(platformParams)}) OR platform IS NULL OR TRIM(platform) = '')`,
+        ...shopNameParams,
+        ...platformParams
+      )
+    };
+  }
+
+  function hasPlatformShopReferences(referenceCounts: ReturnType<typeof countPlatformShopReferences>) {
+    return Object.values(referenceCounts).some((count) => count > 0);
+  }
+
+  function platformShopWithDeletionMetadata(shop: PlatformShopRecord): PlatformShopListRecord {
+    const referenceCounts = countPlatformShopReferences(shop);
+    const hasReferences = hasPlatformShopReferences(referenceCounts);
+    return {
+      ...shop,
+      canHardDelete: isArchivedStatus(shop.status) && !hasReferences,
+      hasReferences
+    };
+  }
+
+  function archivePlatformShopAliases(shopId: string) {
+    const aliasRows = db.database
+      .prepare(
+        `SELECT alias.id, alias.shop_id, alias.raw_shop_name, alias.normalized_raw_shop_name, alias.status, shop.data_json AS shop_data_json
+         FROM platform_shop_aliases alias
+         LEFT JOIN platform_shops shop ON shop.id = alias.shop_id
+         WHERE alias.shop_id = ?
+           AND alias.status <> 'archived'
+           AND alias.status <> '已归档'`
+      )
+      .all(shopId) as PlatformShopAliasRow[];
+    const updateAlias = db.database.prepare('UPDATE platform_shop_aliases SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+    for (const aliasRow of aliasRows) {
+      const archivedAlias = platformShopAliasRecord({ ...aliasRow, status: archivedStatus });
+      updateAlias.run(archivedStatus, json(archivedAlias), aliasRow.id);
+    }
+    return aliasRows.length;
   }
 
   function findRoleByIdOrLabel(value: string) {
@@ -3620,7 +3932,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     },
     platformShops: {
       listShops() {
-        return listPlatformShopRows();
+        return listPlatformShopRows().map(platformShopWithDeletionMetadata);
       },
       listShopAliases() {
         return listPlatformShopAliasRows();
@@ -3755,6 +4067,104 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           throw error;
         }
       },
+      deleteShop(shopId: string, operator: string, options: { hard?: boolean } = {}) {
+        const previousRow = parseJson<PlatformShopRecord>(
+          db.database.prepare('SELECT data_json FROM platform_shops WHERE id = ?').get(shopId) as JsonRow | undefined
+        );
+        if (!previousRow) {
+          return { status: 'not_found' };
+        }
+        const previous = normalizePlatformShopRecord(previousRow);
+        const referenceCounts = countPlatformShopReferences(previous);
+        const hasReferences = hasPlatformShopReferences(referenceCounts);
+        const hardDelete = options.hard === true;
+        if (hardDelete && !isArchivedStatus(previous.status)) {
+          return { status: 'requires_archive', shop: previous, referenceCounts };
+        }
+        if (isArchivedStatus(previous.status) && hasReferences && hardDelete) {
+          return { status: 'referenced', shop: previous, referenceCounts };
+        }
+        if (isArchivedStatus(previous.status) && !hardDelete) {
+          return {
+            status: 'archived',
+            shop: {
+              ...previous,
+              deleteMode: 'archived' as const,
+              canHardDelete: !hasReferences,
+              hasReferences
+            },
+            deletedAliases: 0,
+            referenceCounts
+          };
+        }
+
+        db.database.exec('BEGIN');
+        try {
+          if (isArchivedStatus(previous.status)) {
+            const aliasResult = db.database.prepare('DELETE FROM platform_shop_aliases WHERE shop_id = ?').run(previous.id) as { changes?: number };
+            db.database.prepare('DELETE FROM platform_shops WHERE id = ?').run(previous.id);
+            const deletedAliases = aliasResult.changes ?? 0;
+            audit(db, operator, '删除店铺档案', previous.shop, {
+              shopId: previous.id,
+              shopCode: previous.shopCode,
+              shop: previous.shop,
+              platform: previous.platform,
+              channel: previous.channel,
+              deletedAliases,
+              referenceCounts
+            });
+            db.database.exec('COMMIT');
+            return {
+              status: 'deleted',
+              shop: {
+                ...previous,
+                deleteMode: 'hard_deleted' as const,
+                canHardDelete: true,
+                hasReferences: false
+              },
+              deletedAliases,
+              referenceCounts
+            };
+          }
+
+          const archivedAt = nowIso();
+          const archivedShop = {
+            ...previous,
+            status: archivedStatus,
+            archivedAt,
+            archivedBy: operator,
+            archiveReason: '首次删除先归档，二次确认后才允许彻底删除。'
+          };
+          db.database
+            .prepare('UPDATE platform_shops SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+            .run(archivedStatus, json(archivedShop), previous.id);
+          const archivedAliases = archivePlatformShopAliases(previous.id);
+          audit(db, operator, '归档店铺档案', previous.shop, {
+            shopId: previous.id,
+            shopCode: previous.shopCode,
+            shop: previous.shop,
+            platform: previous.platform,
+            channel: previous.channel,
+            archivedAliases,
+            referenceCounts
+          });
+          db.database.exec('COMMIT');
+          return {
+            status: 'archived',
+            shop: {
+              ...archivedShop,
+              deleteMode: 'archived' as const,
+              canHardDelete: !hasReferences,
+              hasReferences
+            },
+            deletedAliases: archivedAliases,
+            referenceCounts
+          };
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+      },
       updateShop(shopId: string, input: Record<string, unknown>, operator: string) {
         const previousRow = parseJson<PlatformShopRecord>(
           db.database.prepare('SELECT data_json FROM platform_shops WHERE id = ?').get(shopId) as JsonRow | undefined
@@ -3763,7 +4173,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           return undefined;
         }
         const previous = normalizePlatformShopRecord(previousRow);
-        const nextShop = platformShopPayload(input, previous);
+        const nextShop = platformShopWithPreviousIdentities(previous, platformShopPayload(input, previous));
         db.database.exec('BEGIN');
         try {
           db.database
@@ -3810,6 +4220,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         const channel = text(input.channel, 'manual');
         const effectiveFrom = text(input.effectiveFrom, new Date().toISOString().slice(0, 10));
         const platformShop = findPlatformShop({ shopCode: input.shopCode, shop: input.shop, channel });
+        if (!platformShop && findArchivedPlatformShop({ shopCode: input.shopCode, shop: input.shop, channel })) {
+          throw new Error('QUOTE_PLATFORM_SHOP_ARCHIVED');
+        }
         const { productCost, expressCost } = unitCostForSalesUnit(salesUnitCode);
         const estimatedProfit = round2(quotePrice - productCost - expressCost);
         const estimatedProfitRate = profitRatio4(estimatedProfit, quotePrice);

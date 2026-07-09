@@ -835,6 +835,20 @@ function dataJsonRecord(row: { data_json: string } | undefined) {
   return row ? (JSON.parse(row.data_json) as Record<string, unknown>) : undefined;
 }
 
+function normalizePlatformShopCode(value: unknown, fallback = '') {
+  return text(value, fallback)
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function platformShopNextIdFromPatch(previous: Record<string, unknown>, input: unknown) {
+  const body = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+  const previousId = bodyText(previous, 'id');
+  const previousShopCode = bodyText(previous, 'shopCode');
+  return normalizePlatformShopCode(body.shopCode ?? body.id, previousShopCode || previousId);
+}
+
 function quoteMonthsAffectedByPlatformShopCascade(database: StagingDatabase | undefined, shopId: string) {
   if (!database) {
     return [];
@@ -865,6 +879,39 @@ function quoteMonthsAffectedByPlatformShopCascade(database: StagingDatabase | un
     }
   }
   return Array.from(months);
+}
+
+function outboundMonthsAffectedByPlatformShopCascade(database: StagingDatabase | undefined, shopId: string, input: unknown) {
+  if (!database) {
+    return [];
+  }
+  const previous = dataJsonRecord(database.database.prepare('SELECT data_json FROM platform_shops WHERE id = ?').get(shopId) as { data_json: string } | undefined);
+  if (!previous) {
+    return [];
+  }
+  const previousId = bodyText(previous, 'id');
+  const nextId = platformShopNextIdFromPatch(previous, input);
+  if (!previousId || nextId === previousId) {
+    return [];
+  }
+  const rows = database.database
+    .prepare(
+      `SELECT DISTINCT substr(outbound_date, 1, 7) AS settlementMonth
+       FROM warehouse_outbound_lines
+       WHERE shop_id = ?
+       ORDER BY settlementMonth`
+    )
+    .all(previousId) as Array<{ settlementMonth: string | null }>;
+  return rows.map((row) => text(row.settlementMonth)).filter(isValidSettlementMonth);
+}
+
+function settlementMonthsAffectedByPlatformShopCascade(database: StagingDatabase | undefined, shopId: string, input: unknown) {
+  return Array.from(
+    new Set([
+      ...quoteMonthsAffectedByPlatformShopCascade(database, shopId),
+      ...outboundMonthsAffectedByPlatformShopCascade(database, shopId, input)
+    ])
+  );
 }
 
 function futureWriteApisEnabledAtStartup() {
@@ -1409,6 +1456,40 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, alias);
   });
 
+  app.delete('/api/platform-shops/:shopId', requirePermission('platformShop.manage'), (request, response) => {
+    const result = repositories.platformShops.deleteShop(request.params.shopId, operatorName(response), { hard: request.query.hard === 'true' });
+    if (result.status === 'not_found') {
+      sendError(response, 404, 'NOT_FOUND', '店铺不存在。');
+      return;
+    }
+    if (result.status === 'requires_archive') {
+      sendError(response, 409, 'PLATFORM_SHOP_ARCHIVE_REQUIRED', `店铺 ${result.shop.shop} 仍处于启用状态，请先归档后再执行永久删除。`, result.referenceCounts);
+      return;
+    }
+    if (result.status === 'referenced') {
+      const counts = result.referenceCounts;
+      const totalReferences =
+        counts.warehouseOutboundLines +
+        counts.previewedWarehouseOutboundImportBatches +
+        counts.salesOrders +
+        counts.channelQuotes +
+        counts.quoteHistory +
+        counts.ownerAssignmentRules;
+      sendError(
+        response,
+        409,
+        'PLATFORM_SHOP_HAS_REFERENCES',
+        `店铺 ${result.shop.shop} 已被业务数据引用 ${totalReferences} 条：出库明细 ${counts.warehouseOutboundLines} 条（active ${counts.activeWarehouseOutboundLines} 条）、未确认的出库导入批次 ${counts.previewedWarehouseOutboundImportBatches} 个、销售订单 ${counts.salesOrders} 条、渠道报价 ${counts.channelQuotes} 条、报价历史 ${counts.quoteHistory} 条、负责人规则 ${counts.ownerAssignmentRules} 条。建议保持归档状态，而不是彻底删除。`,
+        counts
+      );
+      return;
+    }
+    sendData(response, result.shop, {
+      deletedAliases: result.deletedAliases,
+      referenceCounts: result.referenceCounts
+    });
+  });
+
   app.patch('/api/platform-shops/:shopId', requirePermission('platformShop.manage'), (request, response) => {
     if (request.body && typeof request.body === 'object' && 'skuMappings' in request.body && !hasAllFiniteBodyNumbers(request.body, ['skuMappings'])) {
       sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', 'SKU 映射数必须是有效数字；空字段不会按 0 保存。');
@@ -1418,7 +1499,7 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '店铺类别必须是自营或渠道。');
       return;
     }
-    for (const settlementMonth of quoteMonthsAffectedByPlatformShopCascade(initialized.database, request.params.shopId)) {
+    for (const settlementMonth of settlementMonthsAffectedByPlatformShopCascade(initialized.database, request.params.shopId, request.body)) {
       if (rejectLockedSettlementMonth(initialized.database, response, settlementMonth)) {
         return;
       }

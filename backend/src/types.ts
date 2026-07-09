@@ -6,6 +6,8 @@ export interface ApiMeta {
   total?: number;
   requestId?: string;
   permissionPageMap?: Record<string, string[]>;
+  deletedAliases?: number;
+  referenceCounts?: Record<string, number>;
 }
 
 export interface ApiResponse<T> {
