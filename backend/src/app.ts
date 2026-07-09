@@ -953,7 +953,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.locals.stagingDatabase = initialized.database;
 
   app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
-  app.use(cors({ origin: corsOrigin(config) }));
+  app.use(cors({ origin: corsOrigin(config), exposedHeaders: ['x-renewed-auth-token'] }));
   app.use(express.json({ limit: '1mb' }));
   app.use(requestContext(repositories.users, config.authSecret, revokedTokenIds));
   app.use((request, response, next) => {

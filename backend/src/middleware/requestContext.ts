@@ -1,10 +1,33 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { UserRepository } from '../db/types.js';
-import { readBearerToken, verifyAuthToken } from '../auth/token.js';
+import { readBearerToken, renewAuthToken, verifyAuthToken } from '../auth/token.js';
 import { withEffectivePermissions } from '../auth/pagePermissionMap.js';
 import { runWithAuditContext } from '../audit/requestAuditContext.js';
+import { loadConfig } from '../config.js';
 
-export function requestContext(users: UserRepository, authSecret: string, revokedTokenIds = new Set<string>()) {
+const renewedAuthTokenHeader = 'x-renewed-auth-token';
+const renewalExcludedPaths = new Set(['/api/auth/login', '/api/auth/logout', '/api/auth/password', '/api/auth/switch-user', '/api/auth/exit-switch']);
+
+function normalizeRenewalPath(path: string) {
+  return path.length > 1 ? path.replace(/\/+$/, '') : path;
+}
+
+function shouldRenewAuthToken(request: Request) {
+  return !renewalExcludedPaths.has(normalizeRenewalPath(request.path));
+}
+
+function renewAuthTokenBeforeHeaders(response: Response, createToken: () => string) {
+  const originalWriteHead = response.writeHead;
+  response.writeHead = function writeHead(this: Response, ...args: Parameters<Response['writeHead']>) {
+    const statusCode = typeof args[0] === 'number' ? args[0] : this.statusCode;
+    if (statusCode < 400 && !this.headersSent && !this.hasHeader(renewedAuthTokenHeader)) {
+      this.setHeader(renewedAuthTokenHeader, createToken());
+    }
+    return originalWriteHead.apply(this, args);
+  } as Response['writeHead'];
+}
+
+export function requestContext(users: UserRepository, authSecret: string, revokedTokenIds = new Set<string>(), authTokenTtlSeconds = loadConfig().authTokenTtlSeconds) {
   return (request: Request, response: Response, next: NextFunction) => {
     runWithAuditContext({ ip: request.ip, userAgent: request.get('user-agent') }, () => {
       const claims = verifyAuthToken(readBearerToken(request.header('authorization')), authSecret);
@@ -20,6 +43,9 @@ export function requestContext(users: UserRepository, authSecret: string, revoke
       response.locals.authClaims = authenticatedUser ? claims : undefined;
       response.locals.actorUser = effectiveActor;
       response.locals.user = effectiveUser;
+      if (authenticatedUser && claims && shouldRenewAuthToken(request)) {
+        renewAuthTokenBeforeHeaders(response, () => renewAuthToken(claims, authTokenTtlSeconds, authSecret));
+      }
       const operator = effectiveActor ?? effectiveUser;
       if (operator) {
         const context = {

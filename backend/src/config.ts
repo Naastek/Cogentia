@@ -68,6 +68,6 @@ export function loadConfig(): BackendConfig {
     environment,
     dbPath: process.env.DB_PATH ?? defaultDbPath(),
     authSecret: resolveAuthSecret(environment),
-    authTokenTtlSeconds: positiveIntEnv(process.env.AUTH_TOKEN_TTL_SECONDS, 60 * 60 * 8)
+    authTokenTtlSeconds: positiveIntEnv(process.env.AUTH_TOKEN_TTL_SECONDS, 90 * 60)
   };
 }

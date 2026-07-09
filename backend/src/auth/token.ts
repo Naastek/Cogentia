@@ -37,6 +37,14 @@ export function signAuthToken(claims: Omit<AuthTokenClaims, 'exp' | 'jti'> & { j
   return `${payload}.${signPayload(payload, secret)}`;
 }
 
+export function renewAuthToken(claims: AuthTokenClaims, ttlSeconds: number, secret: string) {
+  const payload = encode({
+    ...claims,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds
+  } satisfies AuthTokenClaims);
+  return `${payload}.${signPayload(payload, secret)}`;
+}
+
 export function verifyAuthToken(token: string | undefined, secret: string): AuthTokenClaims | undefined {
   if (!token) {
     return undefined;

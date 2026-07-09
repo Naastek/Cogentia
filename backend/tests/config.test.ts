@@ -33,7 +33,7 @@ describe('backend config safety', () => {
     const config = loadConfig();
 
     expect(config.port).toBe(8787);
-    expect(config.authTokenTtlSeconds).toBe(60 * 60 * 8);
+    expect(config.authTokenTtlSeconds).toBe(90 * 60);
     expect(Number.isFinite(config.authTokenTtlSeconds)).toBe(true);
   });
 });
