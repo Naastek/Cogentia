@@ -53,6 +53,9 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'sales-shops')).toEqual(
       expect.objectContaining({ path: '/sales/shops', centerId: 'inventory', pageId: 'sales-shops', permission: 'sales.view', anyPermissions: ['system.view', 'inventory.view'], type: 'settings' })
     );
+    expect(routeDefinitions.find((route) => route.id === 'system-audit-logs')).toEqual(
+      expect.objectContaining({ path: '/system/audit-logs', centerId: 'system', pageId: 'system-audit-logs', permission: 'audit.view', type: 'list' })
+    );
     expect(routeDefinitions.find((route) => route.id === 'sales-import')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard')).toEqual(
       expect.objectContaining({ path: '/inventory/outbound/dashboard', centerId: 'inventory', pageId: 'outbound-dashboard', permission: 'inventory.view', type: 'analytics' })

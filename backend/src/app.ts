@@ -2,8 +2,9 @@ import cors, { type CorsOptions } from 'cors';
 import type { Request, Response } from 'express';
 import express from 'express';
 import { verifyPassword } from './auth/password.js';
-import { effectivePermissionsForPages, mappedPagesForPermission, metadataForPermission, withEffectivePermissions } from './auth/pagePermissionMap.js';
-import { signAuthToken } from './auth/token.js';
+import { effectivePermissionsForPages, mappedPagesForPermission, metadataForPermission, resolveAuditActionPage, withEffectivePermissions } from './auth/pagePermissionMap.js';
+import { signAuthToken, verifyAuthToken } from './auth/token.js';
+import { updateAuditContext } from './audit/requestAuditContext.js';
 import { loadConfig, type BackendConfig } from './config.js';
 import { openStagingDatabase, type StagingDatabase } from './db/connection.js';
 import { runMigrations } from './db/migrate.js';
@@ -503,6 +504,45 @@ function text(value: unknown, fallback = '') {
   return normalized || fallback;
 }
 
+function boundedQueryInt(value: unknown, fallback: number, max: number, min = 0) {
+  const parsed = typeof value === 'string' && value.trim() ? Number(value) : NaN;
+  if (!Number.isInteger(parsed) || parsed < min) {
+    return fallback;
+  }
+  return Math.min(parsed, max);
+}
+
+function queryText(value: unknown) {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+const minutePrecisionDateTimePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:$|Z$|[+-]\d{2}:?\d{2}$)/;
+
+function normalizedAuditTimeFilter(value: unknown, boundary: 'from' | 'to') {
+  const raw = queryText(value);
+  if (!raw) {
+    return undefined;
+  }
+  const timestamp = Date.parse(raw);
+  if (Number.isNaN(timestamp)) {
+    return null;
+  }
+  const inclusiveTimestamp = boundary === 'to' && minutePrecisionDateTimePattern.test(raw) ? timestamp + 59_999 : timestamp;
+  return new Date(inclusiveTimestamp).toISOString();
+}
+
+function requestAuditPayload(request: Request, extra: Record<string, unknown> = {}) {
+  return {
+    ip: request.ip,
+    userAgent: request.get('user-agent') ?? '',
+    ...extra
+  };
+}
+
+function sessionJtiFromToken(token: string, config: BackendConfig) {
+  return verifyAuthToken(token, config.authSecret)?.jti ?? null;
+}
+
 type ProductImportSource = {
   sheet: string;
   row: number;
@@ -856,6 +896,7 @@ export function createApp(options: CreateAppOptions = {}) {
   const futureWriteApisEnabled = options.futureWriteApisEnabled ?? futureWriteApisEnabledAtStartup();
   app.locals.stagingDatabase = initialized.database;
 
+  app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
   app.use(cors({ origin: corsOrigin(config) }));
   app.use(express.json({ limit: '1mb' }));
   app.use(requestContext(repositories.users, config.authSecret, revokedTokenIds));
@@ -896,6 +937,7 @@ export function createApp(options: CreateAppOptions = {}) {
     if (attempt?.lockedUntil && attempt.lockedUntil <= Date.now()) {
       failedLoginAttempts.delete(normalizedAccount);
     } else if (attempt && attempt.count >= maxFailedLoginAttempts) {
+      repositories.audit.record(account.trim() || '匿名', 'auth.login.failed', account.trim(), requestAuditPayload(request, { reason: 'LOGIN_RATE_LIMITED' }));
       sendError(response, 429, 'LOGIN_RATE_LIMITED', '登录失败次数过多，请稍后再试。');
       return;
     }
@@ -908,12 +950,15 @@ export function createApp(options: CreateAppOptions = {}) {
         count: nextCount,
         lockedUntil: nextCount >= maxFailedLoginAttempts ? Date.now() + loginLockMs : previous?.lockedUntil
       });
+      repositories.audit.record(account.trim() || '匿名', 'auth.login.failed', account.trim(), requestAuditPayload(request, { reason: 'INVALID_CREDENTIALS' }));
       sendError(response, 401, 'INVALID_CREDENTIALS', '登录账号或密码不正确。');
       return;
     }
 
     failedLoginAttempts.delete(normalizedAccount);
     const token = signSessionToken(user, config);
+    updateAuditContext({ sessionJti: sessionJtiFromToken(token, config) });
+    repositories.audit.record(user.name, 'auth.login', user.loginAccount, requestAuditPayload(request, { userId: user.id, loginAccount: user.loginAccount }));
     sendData(response, { token, user: sanitizeUser(user, { canSwitchAccount: canSwitchAccount(response, user) }) });
   });
 
@@ -952,6 +997,20 @@ export function createApp(options: CreateAppOptions = {}) {
     }
 
     const token = signSessionToken(targetUser, config, operator);
+    updateAuditContext({ sessionJti: sessionJtiFromToken(token, config) });
+    repositories.audit.record(
+      operator.name,
+      'auth.switch-user',
+      targetUser.loginAccount,
+      requestAuditPayload(request, {
+        actorId: operator.id,
+        actorName: operator.name,
+        targetUserId: targetUser.id,
+        targetUserName: targetUser.name,
+        impersonation: true,
+        previousSessionJti: response.locals.authClaims?.jti
+      })
+    );
     sendData(response, {
       token,
       user: sanitizeUser(targetUser, {
@@ -961,7 +1020,7 @@ export function createApp(options: CreateAppOptions = {}) {
     });
   });
 
-  app.post('/api/auth/exit-switch', (_request, response) => {
+  app.post('/api/auth/exit-switch', (request, response) => {
     const currentUser = response.locals.user as AuthenticatedUser | undefined;
     const actor = response.locals.actorUser as AuthenticatedUser | undefined;
     if (!currentUser) {
@@ -973,6 +1032,20 @@ export function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const token = signSessionToken(actor, config);
+    updateAuditContext({ sessionJti: sessionJtiFromToken(token, config) });
+    repositories.audit.record(
+      actor.name,
+      'auth.exit-switch',
+      currentUser.loginAccount,
+      requestAuditPayload(request, {
+        actorId: actor.id,
+        actorName: actor.name,
+        targetUserId: currentUser.id,
+        targetUserName: currentUser.name,
+        restoredSession: true,
+        previousSessionJti: response.locals.authClaims?.jti
+      })
+    );
     sendData(response, { token, user: sanitizeUser(actor, { canSwitchAccount: canSwitchAccount(response, actor) }) });
   });
 
@@ -1010,7 +1083,22 @@ export function createApp(options: CreateAppOptions = {}) {
     }
   });
 
-  app.post('/api/auth/logout', (_request, response) => {
+  app.post('/api/auth/logout', (request, response) => {
+    const user = response.locals.user as AuthenticatedUser | undefined;
+    const actor = response.locals.actorUser as AuthenticatedUser | undefined;
+    if (response.locals.authClaims?.jti && user) {
+      const operator = actor && actor.id !== user.id ? actor : user;
+      repositories.audit.record(
+        operator.name,
+        'auth.logout',
+        user.loginAccount,
+        requestAuditPayload(request, {
+          userId: user.id,
+          actorId: actor && actor.id !== user.id ? actor.id : undefined,
+          impersonation: Boolean(actor && actor.id !== user.id)
+        })
+      );
+    }
     if (response.locals.authClaims?.jti) {
       revokedTokenIds.add(response.locals.authClaims.jti);
     }
@@ -2117,9 +2205,47 @@ export function createApp(options: CreateAppOptions = {}) {
     );
   });
 
-  app.get('/api/audit-logs', requirePermission('audit.view'), (_request, response) => {
-    const rows = repositories.audit.listAuditLogs().map((row) => ({
+  app.get('/api/audit-logs', requirePermission('audit.view'), (request, response) => {
+    const limit = boundedQueryInt(request.query.limit, 200, 500, 1);
+    const offset = boundedQueryInt(request.query.offset, 0, Number.MAX_SAFE_INTEGER);
+    const from = normalizedAuditTimeFilter(request.query.from, 'from');
+    const to = normalizedAuditTimeFilter(request.query.to, 'to');
+    if (from === null || to === null) {
+      sendError(response, 400, 'INVALID_AUDIT_TIME_FILTER', '审计日志时间筛选必须是有效日期时间。');
+      return;
+    }
+    const result = repositories.audit.listAuditLogs({
+      limit,
+      offset,
+      from,
+      to,
+      operator: queryText(request.query.operator),
+      actionPrefix: queryText(request.query.action)
+    });
+    const rows = result.rows.map((row) => ({
       ...row,
+      page: resolveAuditActionPage(row.action),
+      payload: sanitizeAuditPayload(row.payload, response)
+    }));
+    sendData(response, rows, { total: result.total, pageSize: limit, page: Math.floor(offset / limit) + 1 });
+  });
+
+  app.get('/api/login-records', requirePermission('audit.view'), (request, response) => {
+    const limit = boundedQueryInt(request.query.limit, 200, 500, 1);
+    const offset = boundedQueryInt(request.query.offset, 0, Number.MAX_SAFE_INTEGER);
+    const result = repositories.audit.listLoginRecords({ limit, offset });
+    sendData(response, result.rows, { total: result.total, pageSize: limit, page: Math.floor(offset / limit) + 1 });
+  });
+
+  app.get('/api/login-records/:jti/actions', requirePermission('audit.view'), (request, response) => {
+    const sessionJti = request.params.jti.trim();
+    if (!sessionJti) {
+      sendError(response, 400, 'INVALID_SESSION_JTI', '会话标识不能为空。');
+      return;
+    }
+    const rows = repositories.audit.listSessionActions(sessionJti).map((row) => ({
+      ...row,
+      page: resolveAuditActionPage(row.action),
       payload: sanitizeAuditPayload(row.payload, response)
     }));
     sendData(response, rows, { total: rows.length });

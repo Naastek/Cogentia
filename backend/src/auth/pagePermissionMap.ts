@@ -57,7 +57,6 @@ export const pagePermissionMap = {
   'system.view': [
     'system.users',
     'system.system-roles',
-    'system.system-audit-logs',
     'system.system-backups',
     'inventory.sales-shops'
   ],
@@ -213,6 +212,69 @@ export const permissionMetadata = {
     description: '查看客户来源、归因和业务来源相关预留能力。'
   }
 } as const satisfies Record<string, PermissionMetadata>;
+
+export interface AuditActionPageMapping {
+  prefix: string;
+  pageKey?: string;
+  fallbackLabel: string;
+}
+
+export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
+  { prefix: '创建产品', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '编辑产品', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '归档产品', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '彻底删除产品', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '新增成本版本', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '新增价格版本', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '维护产品关联', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '回填产品目录项稳定 ID', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '创建产品目录项', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '更新产品目录项', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '编辑产品目录项', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '删除产品目录项', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '创建销售单元', pageKey: 'goods.sales-units', fallbackLabel: '商品管理' },
+  { prefix: '编辑销售单元', pageKey: 'goods.sales-units', fallbackLabel: '商品管理' },
+  { prefix: '归档销售单元', pageKey: 'goods.sales-units', fallbackLabel: '商品管理' },
+  { prefix: '彻底删除销售单元', pageKey: 'goods.sales-units', fallbackLabel: '商品管理' },
+  { prefix: '停用或恢复销售单元', pageKey: 'goods.sales-units', fallbackLabel: '商品管理' },
+  { prefix: '确认销售单元仓库编码导入', pageKey: 'inventory.outbound-import', fallbackLabel: '出库导入' },
+  { prefix: '预览仓库出库导入', pageKey: 'inventory.outbound-import', fallbackLabel: '出库导入' },
+  { prefix: '确认仓库出库导入', pageKey: 'inventory.outbound-import', fallbackLabel: '出库导入' },
+  { prefix: '创建仓库', pageKey: 'inventory.inventory', fallbackLabel: '库存管理' },
+  { prefix: '更新仓库', pageKey: 'inventory.inventory', fallbackLabel: '库存管理' },
+  { prefix: '归档仓库', pageKey: 'inventory.inventory', fallbackLabel: '库存管理' },
+  { prefix: '确认库存快照', pageKey: 'inventory.inventory', fallbackLabel: '库存管理' },
+  { prefix: '新增店铺档案', pageKey: 'inventory.sales-shops', fallbackLabel: '店铺管理' },
+  { prefix: '编辑店铺档案', pageKey: 'inventory.sales-shops', fallbackLabel: '店铺管理' },
+  { prefix: '新增店铺别名', pageKey: 'inventory.sales-shops', fallbackLabel: '店铺管理' },
+  { prefix: '恢复店铺别名', pageKey: 'inventory.sales-shops', fallbackLabel: '店铺管理' },
+  { prefix: '删除店铺别名', pageKey: 'inventory.sales-shops', fallbackLabel: '店铺管理' },
+  { prefix: '创建渠道报价', pageKey: 'sales.sales-quotes', fallbackLabel: '渠道报价' },
+  { prefix: '新增费用台账', pageKey: 'workbench.profit-dashboard', fallbackLabel: '成本与利润' },
+  { prefix: '新增业绩归因', pageKey: 'workbench.performance', fallbackLabel: '业绩与提成' },
+  { prefix: '生成提成快照', pageKey: 'workbench.performance', fallbackLabel: '业绩与提成' },
+  { prefix: '创建月结批次', pageKey: 'month-close.month-close', fallbackLabel: '月结' },
+  { prefix: '锁定月结', pageKey: 'month-close.month-close', fallbackLabel: '月结' },
+  { prefix: '创建用户', pageKey: 'system.users', fallbackLabel: '用户管理' },
+  { prefix: '编辑用户', pageKey: 'system.users', fallbackLabel: '用户管理' },
+  { prefix: '删除用户', pageKey: 'system.users', fallbackLabel: '用户管理' },
+  { prefix: '修改密码', pageKey: 'system.users', fallbackLabel: '用户管理' },
+  { prefix: '创建角色', pageKey: 'system.system-roles', fallbackLabel: '角色权限' },
+  { prefix: '编辑角色', pageKey: 'system.system-roles', fallbackLabel: '角色权限' },
+  { prefix: '删除角色', pageKey: 'system.system-roles', fallbackLabel: '角色权限' },
+  { prefix: '拒绝删除角色', pageKey: 'system.system-roles', fallbackLabel: '角色权限' },
+  { prefix: '预览销售导入', fallbackLabel: '销售入账(未开放页面)' },
+  { prefix: '保存销售导入记录', fallbackLabel: '销售入账(未开放页面)' },
+  { prefix: '新增手工销售订单', fallbackLabel: '销售入账(未开放页面)' },
+  { prefix: '新增退款校正', fallbackLabel: '销售入账(未开放页面)' },
+  { prefix: '创建销售负责人规则', pageKey: 'sales.sales-owner-rules', fallbackLabel: '负责人规则' },
+  { prefix: '更新销售负责人规则', pageKey: 'sales.sales-owner-rules', fallbackLabel: '负责人规则' }
+];
+
+export function resolveAuditActionPage(action: string): { pageKey?: string; fallbackLabel: string } {
+  const mapping = auditActionPageMappings.find((item) => action.startsWith(item.prefix));
+  return mapping ? { pageKey: mapping.pageKey, fallbackLabel: mapping.fallbackLabel } : { fallbackLabel: '其他' };
+}
 
 export function metadataForPermission(permission: string): PermissionMetadata {
   return permissionMetadata[permission as keyof typeof permissionMetadata] ?? { label: permission, description: permission };

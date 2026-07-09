@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { insertAuditLog } from '../audit/requestAuditContext.js';
 import type { StagingDatabase } from '../db/connection.js';
 
 type JsonRow = { data_json: string };
@@ -77,10 +78,6 @@ function parseJson<T>(row: JsonRow | undefined) {
 
 function listJson<T>(rows: JsonRow[]) {
   return rows.map((row) => JSON.parse(row.data_json) as T);
-}
-
-function nowIso() {
-  return new Date().toISOString();
 }
 
 function numberValue(value: unknown, label: string, options: { fallback?: number; min?: number; max?: number } = {}) {
@@ -180,12 +177,7 @@ function statusValue(value: unknown, refundAmount: number, returnQuantity: numbe
 }
 
 function audit(db: StagingDatabase, operator: string, action: string, target: string, payload: Record<string, unknown>) {
-  db.database
-    .prepare(
-      `INSERT INTO audit_logs (id, at, operator, action, target, data_json)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    )
-    .run(`AUDIT-${randomUUID()}`, nowIso(), operator, action, target, json(payload));
+  insertAuditLog(db, operator, action, target, payload);
 }
 
 export function isSettlementMonthLockedForSales(db: StagingDatabase, settlementMonth: string) {

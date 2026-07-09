@@ -7,6 +7,9 @@ import { PlatformBrandPage, UserListPage } from '../features/core/CorePages';
 import { setRuntimeUser } from '../lib/permission';
 
 const originalFetch = globalThis.fetch;
+const originalClipboard = navigator.clipboard;
+const originalClipboardItem = globalThis.ClipboardItem;
+const originalExecCommand = document.execCommand;
 
 function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -34,6 +37,9 @@ describe('admin interaction shell', () => {
     clearApiAuthToken();
     setRuntimeUser(undefined);
     globalThis.fetch = originalFetch;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: originalClipboard });
+    Object.defineProperty(globalThis, 'ClipboardItem', { configurable: true, value: originalClipboardItem });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: originalExecCommand });
   });
 
   it('renders login before authenticated backend data is available', () => {
@@ -214,7 +220,7 @@ describe('admin interaction shell', () => {
     expect(screen.queryByText('SHOP-NEW-REAL')).not.toBeInTheDocument();
   });
 
-  it('keeps a generated numeric initial password in memory so the admin can copy it', async () => {
+  it('saves and copies the generated initial password after creating a user', async () => {
     const route = routeDefinitions.find((item) => item.id === 'system-users');
     if (!route) {
       throw new Error('system-users route is missing');
@@ -258,14 +264,72 @@ describe('admin interaction shell', () => {
     fireEvent.change(within(dialog).getByLabelText('登录账号'), { target: { value: 'copy-user' } });
     expect(within(dialog).queryByLabelText('初始密码')).not.toBeInTheDocument();
     const generatedPassword = within(dialog).getByText(/^\d{16}$/).textContent ?? '';
-    fireEvent.click(within(dialog).getByRole('button', { name: '新增用户' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '新增并复制' }));
 
     expect(await screen.findByText(generatedPassword)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '复制 新成员 初始密码' }));
-
     await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith(`登录账号: copy-user\n初始密码: ${generatedPassword}`));
+    expect(await screen.findByText('新成员 已新增，初始密码已保存并复制')).toBeInTheDocument();
     const createRequest = requests.find((request) => request.method === 'POST' && request.url.endsWith('/users'));
     expect(createRequest?.body).toEqual(expect.objectContaining({ initialPassword: generatedPassword }));
+  });
+
+  it('prearms generated initial password copy before the create request completes', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'system-users');
+    if (!route) {
+      throw new Error('system-users route is missing');
+    }
+    const operations: string[] = [];
+    class TestClipboardItem {
+      constructor(readonly items: Record<string, unknown>) {}
+    }
+    const clipboard = {
+      write: vi.fn().mockImplementation(() => {
+        operations.push('clipboard.write');
+        return Promise.resolve();
+      }),
+      writeText: vi.fn().mockResolvedValue(undefined)
+    };
+    Object.defineProperty(globalThis, 'ClipboardItem', { configurable: true, value: TestClipboardItem });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/users') && method === 'POST') {
+        operations.push('fetch.create');
+        return jsonResponse({
+          data: {
+            id: 'U-FIN-97',
+            name: '新成员',
+            loginAccount: 'prearm-user',
+            role: '财务',
+            roleId: 'finance',
+            passwordSet: true,
+            passwordResetRequired: true,
+            status: '启用'
+          }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [{ id: 'finance', role: '财务', label: '财务', code: 'FIN', permissions: ['system.view'], sensitiveProfit: false, status: '启用' }]
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<UserListPage route={route} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增用户' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('登录账号'), { target: { value: 'prearm-user' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '新增并复制' }));
+
+    await screen.findByText('新成员 已新增，初始密码已保存并复制');
+    expect(operations.slice(0, 2)).toEqual(['clipboard.write', 'fetch.create']);
+    expect(clipboard.writeText).not.toHaveBeenCalled();
   });
 
   it('does not send read-only password status fields when toggling a user status', async () => {
@@ -363,11 +427,66 @@ describe('admin interaction shell', () => {
     });
   });
 
+  it('keeps a created initial password visible when automatic copy is unavailable', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'system-users');
+    if (!route) {
+      throw new Error('system-users route is missing');
+    }
+    const clipboard = { writeText: vi.fn().mockRejectedValue(new Error('blocked')) };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn().mockReturnValue(false) });
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/users') && method === 'POST') {
+        return jsonResponse({
+          data: {
+            id: 'U-FIN-98',
+            name: '新成员',
+            loginAccount: 'manual-copy-user',
+            role: '财务',
+            roleId: 'finance',
+            passwordSet: true,
+            passwordResetRequired: true,
+            status: '启用'
+          }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [{ id: 'finance', role: '财务', label: '财务', code: 'FIN', permissions: ['system.view'], sensitiveProfit: false, status: '启用' }]
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<UserListPage route={route} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增用户' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('登录账号'), { target: { value: 'manual-copy-user' } });
+    const generatedPassword = within(dialog).getByText(/^\d{16}$/).textContent ?? '';
+    fireEvent.click(within(dialog).getByRole('button', { name: '新增并复制' }));
+
+    await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/users'))).toBe(true));
+    expect(await screen.findByText(generatedPassword)).toBeInTheDocument();
+    expect(await screen.findByText('新成员 已新增，初始密码已保存；无法自动复制，请手动复制。')).toBeInTheDocument();
+  });
+
   it('keeps initial password reset out of the edit user drawer and uses a separate action', async () => {
     const route = routeDefinitions.find((item) => item.id === 'system-users');
     if (!route) {
       throw new Error('system-users route is missing');
     }
+    const clipboard = { writeText: vi.fn().mockRejectedValue(new Error('blocked')) };
+    const execCommand = vi.fn().mockReturnValue(true);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand });
     const requests: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
@@ -428,10 +547,146 @@ describe('admin interaction shell', () => {
     const passwordDialog = screen.getByRole('dialog', { name: '设置初始密码' });
     expect(within(passwordDialog).queryByLabelText('新的初始密码')).not.toBeInTheDocument();
     const generatedPassword = within(passwordDialog).getByText(/^\d{16}$/).textContent ?? '';
-    fireEvent.click(within(passwordDialog).getByRole('button', { name: '保存初始密码' }));
+    fireEvent.click(within(passwordDialog).getByRole('button', { name: '保存并复制' }));
 
     await waitFor(() => expect(requests.some((request) => request.body?.initialPassword === generatedPassword)).toBe(true));
     expect(await screen.findByText(generatedPassword)).toBeInTheDocument();
+    await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith(`登录账号: tina\n初始密码: ${generatedPassword}`));
+    expect(execCommand).toHaveBeenCalledWith('copy');
+    expect(await screen.findByText('田娜 的初始密码已保存并复制')).toBeInTheDocument();
+  });
+
+  it('keeps a reset initial password visible when automatic copy is unavailable', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'system-users');
+    if (!route) {
+      throw new Error('system-users route is missing');
+    }
+    const clipboard = { writeText: vi.fn().mockRejectedValue(new Error('blocked')) };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn().mockReturnValue(false) });
+    const requests: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      requests.push({ method, url, body });
+      if (url.endsWith('/users/U-FIN-01') && method === 'PATCH') {
+        return jsonResponse({
+          data: {
+            id: 'U-FIN-01',
+            name: '田娜',
+            loginAccount: 'tina',
+            role: '财务',
+            roleId: 'finance',
+            passwordSet: true,
+            passwordResetRequired: true,
+            status: '启用'
+          }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'U-FIN-01',
+              name: '田娜',
+              loginAccount: 'tina',
+              role: '财务',
+              roleId: 'finance',
+              passwordSet: true,
+              passwordResetRequired: false,
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [{ id: 'finance', role: '财务', label: '财务', code: 'FIN', permissions: ['system.view'], sensitiveProfit: false, status: '启用' }]
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<UserListPage route={route} />);
+
+    const tinaRow = await screen.findByRole('row', { name: /田娜.*tina.*财务/ });
+    fireEvent.click(tinaRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '设置初始密码' }));
+    const passwordDialog = screen.getByRole('dialog', { name: '设置初始密码' });
+    const generatedPassword = within(passwordDialog).getByText(/^\d{16}$/).textContent ?? '';
+    fireEvent.click(within(passwordDialog).getByRole('button', { name: '保存并复制' }));
+
+    await waitFor(() => expect(requests.some((request) => request.body?.initialPassword === generatedPassword)).toBe(true));
+    expect(await screen.findByText(generatedPassword)).toBeInTheDocument();
+    expect(await screen.findByText('田娜 的初始密码已保存；无法自动复制，请手动复制。')).toBeInTheDocument();
+  });
+
+  it('cancels a prearmed reset copy when the password save response is invalid', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'system-users');
+    if (!route) {
+      throw new Error('system-users route is missing');
+    }
+    const operations: string[] = [];
+    let clipboardPayload: Promise<Blob> | undefined;
+    class TestClipboardItem {
+      constructor(readonly items: Record<string, unknown>) {
+        clipboardPayload = items['text/plain'] as Promise<Blob>;
+      }
+    }
+    const clipboard = {
+      write: vi.fn().mockImplementation(() => {
+        operations.push('clipboard.write');
+        void clipboardPayload?.then(
+          () => operations.push('clipboard.completed'),
+          () => operations.push('clipboard.cancelled')
+        );
+        return Promise.resolve();
+      }),
+      writeText: vi.fn().mockResolvedValue(undefined)
+    };
+    Object.defineProperty(globalThis, 'ClipboardItem', { configurable: true, value: TestClipboardItem });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/users/U-FIN-01') && method === 'PATCH') {
+        return jsonResponse({ data: null });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'U-FIN-01',
+              name: '田娜',
+              loginAccount: 'tina',
+              role: '财务',
+              roleId: 'finance',
+              passwordSet: true,
+              passwordResetRequired: false,
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [{ id: 'finance', role: '财务', label: '财务', code: 'FIN', permissions: ['system.view'], sensitiveProfit: false, status: '启用' }]
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<UserListPage route={route} />);
+
+    const tinaRow = await screen.findByRole('row', { name: /田娜.*tina.*财务/ });
+    fireEvent.click(tinaRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '设置初始密码' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '设置初始密码' })).getByRole('button', { name: '保存并复制' }));
+
+    expect(await screen.findByText('田娜 的初始密码设置失败，请检查登录状态和权限。')).toBeInTheDocument();
+    await waitFor(() => expect(operations).toContain('clipboard.cancelled'));
+    expect(operations).not.toContain('clipboard.completed');
   });
 
   it('keeps role tables on the role management page instead of the user list', async () => {

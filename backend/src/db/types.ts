@@ -139,8 +139,52 @@ export interface ProfitRepository {
   addExpenseLedger: (input: Record<string, unknown>, operator: string) => Record<string, unknown>;
 }
 
+export interface AuditLogRecord {
+  id: string;
+  at: string;
+  operator: string;
+  action: string;
+  target: string;
+  sessionJti: string | null;
+  payload: Record<string, unknown>;
+}
+
+export interface AuditPageSummary {
+  pageKey?: string;
+  fallbackLabel: string;
+  count: number;
+}
+
+export interface LoginRecord {
+  id: string;
+  at: string;
+  operator: string;
+  action: string;
+  account: string;
+  sessionType: 'normal' | 'switch-user' | 'exit-switch' | 'failed';
+  sessionTypeLabel: '正常登录' | '切换账户' | '退出切换(恢复会话)' | '登录失败';
+  ip?: string;
+  userAgent?: string;
+  sessionJti: string | null;
+  isFailed: boolean;
+  isImpersonated: boolean;
+  pageSummaries: AuditPageSummary[];
+}
+
+export interface AuditListOptions {
+  limit: number;
+  offset: number;
+  from?: string;
+  to?: string;
+  operator?: string;
+  actionPrefix?: string;
+}
+
 export interface AuditRepository {
-  listAuditLogs: () => Array<Record<string, unknown>>;
+  record: (operator: string, action: string, target: string, payload: Record<string, unknown>) => void;
+  listAuditLogs: (options?: AuditListOptions) => { rows: AuditLogRecord[]; total: number };
+  listLoginRecords: (options?: { limit: number; offset: number }) => { rows: LoginRecord[]; total: number };
+  listSessionActions: (sessionJti: string) => AuditLogRecord[];
 }
 
 export interface InventoryRepository {

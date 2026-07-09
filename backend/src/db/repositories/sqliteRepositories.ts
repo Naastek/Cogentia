@@ -1,11 +1,17 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { insertAuditLog } from '../../audit/requestAuditContext.js';
 import { hashPassword, verifyPassword } from '../../auth/password.js';
+import { resolveAuditActionPage } from '../../auth/pagePermissionMap.js';
 import type { ProductRecord, RoleRecord, VersionRecord } from '../../data/seed.js';
 import { normalizeLookupValue } from '../../workflows/outboundImport.js';
 import type { StagingDatabase } from '../connection.js';
 import type {
   AuthenticatedUser,
+  AuditListOptions,
+  AuditLogRecord,
+  AuditPageSummary,
   CreatePlatformShopAliasResult,
+  LoginRecord,
   PlatformShopAliasRecord,
   PlatformShopRecord,
   ProductCatalogKind,
@@ -32,6 +38,15 @@ type UserAuthRow = {
   permissions_json: string;
   role_data_json?: string;
   data_json: string;
+};
+type AuditLogRow = {
+  id: string;
+  at: string;
+  operator: string;
+  action: string;
+  target: string;
+  data_json: string;
+  session_jti: string | null;
 };
 
 const processLocalPreviewSignatureSecret = randomUUID();
@@ -173,12 +188,18 @@ function nowIso() {
 }
 
 function audit(db: StagingDatabase, operator: string, action: string, target: string, payload: Record<string, unknown>) {
-  db.database
-    .prepare(
-      `INSERT INTO audit_logs (id, at, operator, action, target, data_json)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    )
-    .run(`AUDIT-${randomUUID()}`, nowIso(), operator, action, target, json(payload));
+  insertAuditLog(db, operator, action, target, payload);
+}
+
+const minutePrecisionDateTimePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:$|Z$|[+-]\d{2}:?\d{2}$)/;
+
+function normalizeAuditTimeFilter(value: string, boundary: 'from' | 'to') {
+  const timestamp = Date.parse(value);
+  if (Number.isNaN(timestamp)) {
+    throw new Error('INVALID_AUDIT_TIME_FILTER');
+  }
+  const inclusiveTimestamp = boundary === 'to' && minutePrecisionDateTimePattern.test(value) ? timestamp + 59_999 : timestamp;
+  return new Date(inclusiveTimestamp).toISOString();
 }
 
 function toUser(row: UserAuthRow | undefined): UserWithPassword | undefined {
@@ -4113,25 +4134,151 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       }
     },
     audit: {
-      listAuditLogs() {
-        return (
-          db.database.prepare('SELECT id, at, operator, action, target, data_json FROM audit_logs ORDER BY at DESC, id DESC').all() as Array<{
-            id: string;
-            at: string;
-            operator: string;
-            action: string;
-            target: string;
-            data_json: string;
-          }>
-        ).map((row) => ({
-          id: row.id,
-          at: row.at,
-          operator: row.operator,
-          action: row.action,
-          target: row.target,
-          payload: JSON.parse(row.data_json) as Record<string, unknown>
-        }));
+      record(operator: string, action: string, target: string, payload: Record<string, unknown>) {
+        audit(db, operator, action, target, payload);
+      },
+      listAuditLogs(options: AuditListOptions = { limit: 200, offset: 0 }) {
+        const where: string[] = [];
+        const params: Array<string | number> = [];
+        if (options.from) {
+          where.push('at >= ?');
+          params.push(normalizeAuditTimeFilter(options.from, 'from'));
+        }
+        if (options.to) {
+          where.push('at <= ?');
+          params.push(normalizeAuditTimeFilter(options.to, 'to'));
+        }
+        if (options.operator) {
+          where.push('operator LIKE ?');
+          params.push(`%${options.operator}%`);
+        }
+        if (options.actionPrefix) {
+          where.push('action LIKE ?');
+          params.push(`${options.actionPrefix}%`);
+        }
+        const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+        const total = (db.database.prepare(`SELECT COUNT(*) AS count FROM audit_logs ${whereSql}`).get(...params) as { count: number }).count;
+        const rows = db.database
+          .prepare(
+            `SELECT id, at, operator, action, target, data_json, session_jti
+             FROM audit_logs
+             ${whereSql}
+             ORDER BY at DESC, id DESC
+             LIMIT ? OFFSET ?`
+          )
+          .all(...params, options.limit, options.offset) as AuditLogRow[];
+        return { rows: rows.map(toAuditLogRecord), total };
+      },
+      listLoginRecords(options = { limit: 200, offset: 0 }) {
+        const sessionStartActions = "('auth.login', 'auth.login.failed', 'auth.switch-user', 'auth.exit-switch')";
+        const total = (
+          db.database
+            .prepare(`SELECT COUNT(*) AS count FROM audit_logs WHERE action IN ${sessionStartActions}`)
+            .get() as { count: number }
+        ).count;
+        const rows = db.database
+          .prepare(
+            `SELECT id, at, operator, action, target, data_json, session_jti
+             FROM audit_logs
+             WHERE action IN ${sessionStartActions}
+             ORDER BY at DESC, id DESC
+             LIMIT ? OFFSET ?`
+          )
+          .all(options.limit, options.offset) as AuditLogRow[];
+        return {
+          rows: rows.map((row): LoginRecord => {
+            const payload = JSON.parse(row.data_json) as Record<string, unknown>;
+            return {
+              id: row.id,
+              at: row.at,
+              operator: row.operator,
+              action: row.action,
+              account: row.target,
+              sessionType: loginSessionType(row.action),
+              sessionTypeLabel: loginSessionTypeLabel(row.action),
+              ip: typeof payload.ip === 'string' ? payload.ip : undefined,
+              userAgent: typeof payload.userAgent === 'string' ? payload.userAgent : undefined,
+              sessionJti: row.session_jti,
+              isFailed: row.action === 'auth.login.failed',
+              isImpersonated: row.action === 'auth.switch-user' || payload.impersonation === true,
+              pageSummaries: row.session_jti ? sessionPageSummaries(db, row.session_jti) : []
+            };
+          }),
+          total
+        };
+      },
+      listSessionActions(sessionJti: string) {
+        const rows = db.database
+          .prepare(
+            `SELECT id, at, operator, action, target, data_json, session_jti
+             FROM audit_logs
+             WHERE session_jti = ? AND action NOT LIKE 'auth.%'
+             ORDER BY at DESC, id DESC`
+          )
+          .all(sessionJti) as AuditLogRow[];
+        return rows.map(toAuditLogRecord);
       }
     }
   };
+}
+
+function loginSessionType(action: string): LoginRecord['sessionType'] {
+  if (action === 'auth.login.failed') {
+    return 'failed';
+  }
+  if (action === 'auth.switch-user') {
+    return 'switch-user';
+  }
+  if (action === 'auth.exit-switch') {
+    return 'exit-switch';
+  }
+  return 'normal';
+}
+
+function loginSessionTypeLabel(action: string): LoginRecord['sessionTypeLabel'] {
+  if (action === 'auth.login.failed') {
+    return '登录失败';
+  }
+  if (action === 'auth.switch-user') {
+    return '切换账户';
+  }
+  if (action === 'auth.exit-switch') {
+    return '退出切换(恢复会话)';
+  }
+  return '正常登录';
+}
+
+function toAuditLogRecord(row: AuditLogRow): AuditLogRecord {
+  return {
+    id: row.id,
+    at: row.at,
+    operator: row.operator,
+    action: row.action,
+    target: row.target,
+    sessionJti: row.session_jti,
+    payload: JSON.parse(row.data_json) as Record<string, unknown>
+  };
+}
+
+function sessionPageSummaries(db: StagingDatabase, sessionJti: string): AuditPageSummary[] {
+  const actionCounts = db.database
+    .prepare(
+      `SELECT action, COUNT(*) AS count
+       FROM audit_logs
+       WHERE session_jti = ? AND action NOT LIKE 'auth.%'
+       GROUP BY action`
+    )
+    .all(sessionJti) as Array<{ action: string; count: number }>;
+  const grouped = new Map<string, AuditPageSummary>();
+  for (const row of actionCounts) {
+    const page = resolveAuditActionPage(row.action);
+    const key = page.pageKey ?? `label:${page.fallbackLabel}`;
+    const existing = grouped.get(key);
+    if (existing) {
+      existing.count += row.count;
+    } else {
+      grouped.set(key, { pageKey: page.pageKey, fallbackLabel: page.fallbackLabel, count: row.count });
+    }
+  }
+  return Array.from(grouped.values()).sort((left, right) => right.count - left.count || left.fallbackLabel.localeCompare(right.fallbackLabel, 'zh-Hans-CN'));
 }

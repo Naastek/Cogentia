@@ -43,6 +43,7 @@ const domainValidationErrors: Record<string, { status: number; message: string }
   SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID: { status: 400, message: '仓库编码导入存在错误，请修正后再确认。' },
   INVALID_USER_ROLE: { status: 400, message: '用户角色不存在，请选择有效角色。' },
   INVALID_VISIBLE_PAGES: { status: 400, message: '页面可见性必须为 null 或页面 key 字符串数组，且最多 200 项。' },
+  INVALID_AUDIT_TIME_FILTER: { status: 400, message: '审计日志时间筛选必须是有效日期时间。' },
   DUPLICATE_LOGIN_ACCOUNT: { status: 409, message: '登录账号已存在，请更换后再保存。' },
   DUPLICATE_ROLE_ID: { status: 409, message: '角色 ID 已存在，请更换后再保存。' }
 };

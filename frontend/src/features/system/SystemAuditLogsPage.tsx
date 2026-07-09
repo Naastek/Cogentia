@@ -1,0 +1,352 @@
+import { useEffect, useMemo, useState } from 'react';
+import { AppShell, DataTable, DetailDrawer, EmptyState, ErrorState, LoadingSkeleton, PageHeader, StatusBadge, Tabs } from '@ds';
+import type { Column } from '@ds/components';
+import { appNavCenters, type RouteDefinition } from '../../app/routes';
+import {
+  listAuditLogs,
+  listLoginRecordActions,
+  listLoginRecords,
+  type AuditLogDto,
+  type AuditPageRef,
+  type AuditPageSummaryDto,
+  type LoginRecordDto
+} from '../../api/services/audit';
+import './SystemAuditLogsPage.css';
+
+type ViewMode = 'login-records' | 'audit-actions';
+
+const pageSize = 50;
+
+function formatTime(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false });
+}
+
+function pageLabel(page: AuditPageRef | undefined) {
+  if (!page?.pageKey) {
+    return page?.fallbackLabel ?? '其他';
+  }
+  const [centerId, pageId] = page.pageKey.split('.');
+  const center = appNavCenters.find((item) => item.id === centerId);
+  const navPage = center?.pages?.find((item) => item.id === pageId);
+  return navPage?.label ?? page.fallbackLabel;
+}
+
+function payloadText(payload: Record<string, unknown>) {
+  const text = JSON.stringify(payload, null, 2);
+  return text.length > 1200 ? `${text.slice(0, 1200)}...` : text;
+}
+
+function localDateTimeToIso(value: string, boundary: 'from' | 'to') {
+  if (!value) {
+    return '';
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  if (boundary === 'to') {
+    date.setSeconds(59, 999);
+  }
+  return date.toISOString();
+}
+
+function statusLabel(record: LoginRecordDto) {
+  if (record.sessionType === 'exit-switch') {
+    return '恢复';
+  }
+  if (record.sessionType === 'switch-user') {
+    return '代看';
+  }
+  if (record.sessionType === 'normal') {
+    return '正常';
+  }
+  if (record.isFailed) {
+    return '失败';
+  }
+  if (record.isImpersonated) {
+    return '代看';
+  }
+  return '正常';
+}
+
+function statusSemantic(record: LoginRecordDto) {
+  if (record.sessionType === 'exit-switch') {
+    return 'pending';
+  }
+  if (record.sessionType === 'switch-user') {
+    return 'warning';
+  }
+  if (record.sessionType === 'normal') {
+    return '启用';
+  }
+  if (record.isFailed) {
+    return 'danger';
+  }
+  if (record.isImpersonated) {
+    return 'warning';
+  }
+  return '启用';
+}
+
+export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
+  const [view, setView] = useState<ViewMode>('login-records');
+  const [loginRows, setLoginRows] = useState<LoginRecordDto[]>([]);
+  const [loginTotal, setLoginTotal] = useState(0);
+  const [loginOffset, setLoginOffset] = useState(0);
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [expandedLoginId, setExpandedLoginId] = useState<string | null>(null);
+  const [auditRows, setAuditRows] = useState<AuditLogDto[]>([]);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditOffset, setAuditOffset] = useState(0);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const [filters, setFilters] = useState({ from: '', to: '', operator: '', action: '' });
+  const [actionDrawer, setActionDrawer] = useState<{ title: string; page?: AuditPageSummaryDto; rows: AuditLogDto[]; loading: boolean; error?: string } | null>(null);
+  const auditQueryFilters = useMemo(
+    () => ({
+      ...filters,
+      from: localDateTimeToIso(filters.from, 'from'),
+      to: localDateTimeToIso(filters.to, 'to')
+    }),
+    [filters]
+  );
+
+  useEffect(() => {
+    if (view !== 'login-records') {
+      return;
+    }
+    let cancelled = false;
+    setLoginLoading(true);
+    setLoginError(null);
+    listLoginRecords({ limit: pageSize, offset: loginOffset })
+      .then((response) => {
+        if (!cancelled) {
+          setLoginRows(response.data);
+          setLoginTotal(response.meta?.total ?? response.data.length);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoginError('登录记录加载失败。');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoginLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [view, loginOffset]);
+
+  useEffect(() => {
+    if (view !== 'audit-actions') {
+      return;
+    }
+    let cancelled = false;
+    setAuditLoading(true);
+    setAuditError(null);
+    listAuditLogs({ ...auditQueryFilters, limit: pageSize, offset: auditOffset })
+      .then((response) => {
+        if (!cancelled) {
+          setAuditRows(response.data);
+          setAuditTotal(response.meta?.total ?? response.data.length);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAuditError('审计日志加载失败。');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setAuditLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [view, auditOffset, auditQueryFilters]);
+
+  function updateAuditFilter(key: keyof typeof filters, value: string) {
+    setAuditOffset(0);
+    setFilters((current) => ({ ...current, [key]: value }));
+  }
+
+  async function openActions(record: LoginRecordDto, page?: AuditPageSummaryDto) {
+    if (!record.sessionJti) {
+      setActionDrawer({ title: `${record.account} 的操作明细`, page, rows: [], loading: false });
+      return;
+    }
+    setActionDrawer({ title: `${record.account} 的操作明细`, page, rows: [], loading: true });
+    try {
+      const response = await listLoginRecordActions(record.sessionJti);
+      const rows = page
+        ? response.data.filter((row) => (page.pageKey ? row.page?.pageKey === page.pageKey : pageLabel(row.page) === page.fallbackLabel))
+        : response.data;
+      setActionDrawer({ title: `${record.account} 的操作明细`, page, rows, loading: false });
+    } catch {
+      setActionDrawer({ title: `${record.account} 的操作明细`, page, rows: [], loading: false, error: '操作明细加载失败。' });
+    }
+  }
+
+  const loginColumns = useMemo<Column<LoginRecordDto>[]>(
+    () => [
+      { key: 'account', title: '用户/账号', render: (row) => <strong>{row.account}</strong> },
+      { key: 'at', title: '时间', type: 'date', render: (row) => formatTime(row.at) },
+      { key: 'ip', title: 'IP', render: (row) => row.ip || '-' },
+      { key: 'action', title: '状态', render: (row) => <StatusBadge label={statusLabel(row)} status={statusSemantic(row)} size="sm" /> },
+      {
+        key: 'id',
+        title: '操作',
+        render: (row) => (
+          <div className="audit-page__row-actions">
+            <button className="ds-button" onClick={() => setExpandedLoginId((current) => (current === row.id ? null : row.id))} type="button">
+              {expandedLoginId === row.id ? '收起' : '展开'}
+            </button>
+            <button className="ds-button" disabled={!row.sessionJti} onClick={() => void openActions(row)} type="button">
+              查看明细
+            </button>
+          </div>
+        )
+      }
+    ],
+    [expandedLoginId]
+  );
+
+  const auditColumns = useMemo<Column<AuditLogDto>[]>(
+    () => [
+      { key: 'at', title: '时间', type: 'date', render: (row) => formatTime(row.at) },
+      { key: 'operator', title: '操作人' },
+      { key: 'action', title: '动作' },
+      { key: 'target', title: '对象' },
+      { key: 'id', title: '页面', render: (row) => pageLabel(row.page) }
+    ],
+    []
+  );
+
+  const drawerColumns = useMemo<Column<AuditLogDto>[]>(
+    () => [
+      { key: 'at', title: '时间', type: 'date', render: (row) => formatTime(row.at) },
+      { key: 'action', title: '动作' },
+      { key: 'target', title: '对象' },
+      { key: 'id', title: '载荷', render: (row) => <pre className="audit-page__payload">{payloadText(row.payload)}</pre> }
+    ],
+    []
+  );
+
+  const expandedRecord = loginRows.find((row) => row.id === expandedLoginId);
+
+  return (
+    <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters}>
+      <PageHeader description="查看登录记录、账号切换和写操作审计。" title={route.title} />
+      <Tabs
+        active={view}
+        items={[
+          { key: 'login-records', label: '登录记录' },
+          { key: 'audit-actions', label: '操作明细' }
+        ]}
+        onChange={(key) => setView(key as ViewMode)}
+      />
+
+      {view === 'login-records' ? (
+        <section className="core-page__panel audit-page__section">
+          {loginError ? <ErrorState description={loginError} title="无法加载登录记录" /> : null}
+          {loginLoading ? <LoadingSkeleton rows={5} variant="table" /> : null}
+          {!loginLoading && !loginError ? (
+            <>
+              <DataTable<LoginRecordDto> columns={loginColumns} pagination={{ page: Math.floor(loginOffset / pageSize) + 1, pageSize, total: loginTotal }} rowKey="id" rows={loginRows} />
+              {expandedRecord ? (
+                <div className="audit-page__expanded">
+                  <div className="audit-page__expanded-header">
+                    <strong>本次登录修改的页面</strong>
+                    <button className="ds-button" disabled={!expandedRecord.sessionJti} onClick={() => void openActions(expandedRecord)} type="button">
+                      查看明细
+                    </button>
+                  </div>
+                  <div className="audit-page__chips">
+                    {expandedRecord.pageSummaries.map((page) => (
+                      <button className="ds-chip audit-page__chip-button" key={`${page.pageKey ?? page.fallbackLabel}-${page.count}`} onClick={() => void openActions(expandedRecord, page)} type="button">
+                        {pageLabel(page)} x {page.count}
+                      </button>
+                    ))}
+                    {expandedRecord.pageSummaries.length === 0 ? <span className="ds-value ds-value--muted">本次会话没有写操作。</span> : null}
+                  </div>
+                </div>
+              ) : null}
+              <PaginationControls offset={loginOffset} setOffset={setLoginOffset} total={loginTotal} />
+            </>
+          ) : null}
+        </section>
+      ) : (
+        <section className="core-page__panel audit-page__section">
+          <div className="audit-page__filters">
+            <label className="core-page__write-field">
+              <span>开始时间</span>
+              <input className="ds-input" onChange={(event) => updateAuditFilter('from', event.target.value)} type="datetime-local" value={filters.from} />
+            </label>
+            <label className="core-page__write-field">
+              <span>结束时间</span>
+              <input className="ds-input" onChange={(event) => updateAuditFilter('to', event.target.value)} type="datetime-local" value={filters.to} />
+            </label>
+            <label className="core-page__write-field">
+              <span>操作人</span>
+              <input className="ds-input" onChange={(event) => updateAuditFilter('operator', event.target.value)} value={filters.operator} />
+            </label>
+            <label className="core-page__write-field">
+              <span>动作前缀</span>
+              <input className="ds-input" onChange={(event) => updateAuditFilter('action', event.target.value)} value={filters.action} />
+            </label>
+          </div>
+          {auditError ? <ErrorState description={auditError} title="无法加载审计日志" /> : null}
+          {auditLoading ? <LoadingSkeleton rows={5} variant="table" /> : null}
+          {!auditLoading && !auditError ? (
+            <>
+              <DataTable<AuditLogDto> columns={auditColumns} pagination={{ page: Math.floor(auditOffset / pageSize) + 1, pageSize, total: auditTotal }} rowKey="id" rows={auditRows} />
+              {auditRows.length === 0 ? <EmptyState title="暂无审计日志" /> : null}
+              <PaginationControls offset={auditOffset} setOffset={setAuditOffset} total={auditTotal} />
+            </>
+          ) : null}
+        </section>
+      )}
+
+      <DetailDrawer
+        footerActions={[{ key: 'close', label: '关闭', onClick: () => setActionDrawer(null) }]}
+        onClose={() => setActionDrawer(null)}
+        open={Boolean(actionDrawer)}
+        subtitle={actionDrawer?.page ? pageLabel(actionDrawer.page) : '全部写操作'}
+        title={actionDrawer?.title ?? '操作明细'}
+        width="lg"
+      >
+        {actionDrawer?.loading ? <LoadingSkeleton rows={5} variant="table" /> : null}
+        {actionDrawer?.error ? <ErrorState description={actionDrawer.error} title="无法加载操作明细" /> : null}
+        {actionDrawer && !actionDrawer.loading && !actionDrawer.error ? (
+          actionDrawer.rows.length > 0 ? (
+            <DataTable<AuditLogDto> columns={drawerColumns} rowKey="id" rows={actionDrawer.rows} />
+          ) : (
+            <EmptyState title="暂无会话写操作" />
+          )
+        ) : null}
+      </DetailDrawer>
+    </AppShell>
+  );
+}
+
+function PaginationControls({ offset, setOffset, total }: { offset: number; setOffset: (offset: number) => void; total: number }) {
+  return (
+    <div className="audit-page__pagination">
+      <span className="ds-value ds-value--muted">
+        {total === 0 ? '0 / 0' : `${offset + 1}-${Math.min(offset + pageSize, total)} / ${total}`}
+      </span>
+      <button className="ds-button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))} type="button">
+        上一页
+      </button>
+      <button className="ds-button" disabled={offset + pageSize >= total} onClick={() => setOffset(offset + pageSize)} type="button">
+        下一页
+      </button>
+    </div>
+  );
+}

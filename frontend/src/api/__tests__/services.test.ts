@@ -32,6 +32,7 @@ import {
   listOutboundDashboardSku,
   previewOutboundImport
 } from '../services/outbound';
+import { listAuditLogs, listLoginRecordActions, listLoginRecords } from '../services/audit';
 
 type FetchCall = Parameters<typeof fetch>;
 type FetchHandler = (input: FetchCall[0], init?: FetchCall[1]) => Response | Promise<Response>;
@@ -359,5 +360,20 @@ describe('API services', () => {
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/outbound-dashboard/sku', expect.objectContaining({ method: 'GET' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/outbound-dashboard/product?productId=P-1', expect.objectContaining({ method: 'GET' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/outbound-dashboard/filters', expect.objectContaining({ method: 'GET' })]);
+  });
+
+  it('calls audit log and login record endpoints with filters', async () => {
+    const calls = installFetch(() => jsonResponse({ data: [], meta: { total: 0 } }));
+
+    await listLoginRecords({ limit: 50, offset: 0 });
+    await listLoginRecordActions('jti-123');
+    await listAuditLogs({ limit: 50, offset: 100, operator: '王钧宇', action: '创建', from: '2026-07-01T00:00', to: '2026-07-09T23:59' });
+
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/login-records?limit=50&offset=0', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/login-records/jti-123/actions', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/audit-logs?limit=50&offset=100&operator=%E7%8E%8B%E9%92%A7%E5%AE%87&action=%E5%88%9B%E5%BB%BA&from=2026-07-01T00%3A00&to=2026-07-09T23%3A59',
+      expect.objectContaining({ method: 'GET' })
+    ]);
   });
 });

@@ -36,6 +36,7 @@ import { ChannelQuotePage } from './features/sales-ops/ChannelQuotePage';
 import { DataImportSettingsPage } from './features/sales-ops/DataImportSettingsPage';
 import { SalesDashboardPage } from './features/sales-ops/SalesDashboardPage';
 import { SalesOwnerRulesPage } from './features/sales-ops/SalesOwnerRulesPage';
+import { SystemAuditLogsPage } from './features/system/SystemAuditLogsPage';
 import { zhCN } from './i18n/zhCN';
 import { resolveRuntimePermissions, setRuntimeUser } from './lib/permission';
 
@@ -618,6 +619,10 @@ export function App() {
 
   if (route?.id === 'system-users') {
     return renderAuthenticatedPage(<UserListPage route={route} />);
+  }
+
+  if (route?.id === 'system-audit-logs') {
+    return renderAuthenticatedPage(<SystemAuditLogsPage route={route} />);
   }
 
   if (route?.id === 'sales-shops') {

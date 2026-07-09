@@ -110,6 +110,10 @@ type InitialPasswordCopyState = {
   initialPassword: string;
   copied: boolean;
 };
+type PrearmedClipboardWrite = {
+  complete: (text: string) => Promise<boolean>;
+  cancel: () => void;
+};
 type UserActionMenuState = {
   userId: string;
   left: number;
@@ -349,6 +353,87 @@ function accountUsersToRows(users: AccountUserDto[]): CoreRow[] {
 
 function formatInitialPasswordCredential(credential: InitialPasswordCopyState) {
   return `登录账号: ${credential.loginAccount}\n初始密码: ${credential.initialPassword}`;
+}
+
+function copyTextWithSelectionFallback(text: string) {
+  if (typeof document === 'undefined' || typeof document.execCommand !== 'function' || !document.body) {
+    return false;
+  }
+  const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const selection = document.getSelection();
+  const ranges = selection ? Array.from({ length: selection.rangeCount }, (_item, index) => selection.getRangeAt(index).cloneRange()) : [];
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', 'true');
+  textarea.style.position = 'fixed';
+  textarea.style.top = '0';
+  textarea.style.left = '0';
+  textarea.style.opacity = '0';
+  textarea.style.pointerEvents = 'none';
+  document.body.appendChild(textarea);
+  textarea.focus({ preventScroll: true });
+  textarea.select();
+  try {
+    return document.execCommand('copy');
+  } finally {
+    document.body.removeChild(textarea);
+    if (selection) {
+      selection.removeAllRanges();
+      ranges.forEach((range) => selection.addRange(range));
+    }
+    activeElement?.focus({ preventScroll: true });
+  }
+}
+
+function prearmClipboardWrite(): PrearmedClipboardWrite | null {
+  const clipboard = navigator.clipboard as (Clipboard & { write?: (items: ClipboardItem[]) => Promise<void> }) | undefined;
+  if (typeof clipboard?.write !== 'function' || typeof globalThis.ClipboardItem !== 'function') {
+    return null;
+  }
+  let resolvePayload: ((payload: Blob) => void) | undefined;
+  let rejectPayload: ((error: Error) => void) | undefined;
+  let settled = false;
+  const payload = new Promise<Blob>((resolve, reject) => {
+    resolvePayload = resolve;
+    rejectPayload = reject;
+  });
+  let writeResult: Promise<boolean>;
+  try {
+    writeResult = clipboard.write([new globalThis.ClipboardItem({ 'text/plain': payload })]).then(
+      () => true,
+      () => false
+    );
+  } catch {
+    return null;
+  }
+  return {
+    complete(text: string) {
+      if (!settled) {
+        settled = true;
+        resolvePayload?.(new Blob([text], { type: 'text/plain' }));
+      }
+      return writeResult;
+    },
+    cancel() {
+      if (!settled) {
+        settled = true;
+        rejectPayload?.(new Error('clipboard write cancelled'));
+      }
+      void writeResult;
+    }
+  };
+}
+
+async function writeClipboardText(text: string) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to the selection-based copy path for browsers that require a user activation window.
+  }
+  return copyTextWithSelectionFallback(text);
 }
 
 function generateNumericInitialPassword() {
@@ -3192,7 +3277,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
     }
   }
 
-  function rememberInitialPassword(user: CoreRow, initialPassword: string) {
+  function rememberInitialPassword(user: CoreRow, initialPassword: string, copied = false) {
     const trimmedPassword = initialPassword.trim();
     const userId = String(user.id ?? '');
     if (!userId || !trimmedPassword || !user.passwordResetRequired) {
@@ -3203,7 +3288,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       [userId]: {
         loginAccount: String(user.loginAccount ?? ''),
         initialPassword: trimmedPassword,
-        copied: false
+        copied
       }
     }));
   }
@@ -3226,16 +3311,18 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
     return initialPasswords[String(row.id ?? '')];
   }
 
-  async function copyInitialPassword(row: CoreRow) {
-    const credential = initialPasswordFor(row);
-    if (!credential) {
-      return;
-    }
+  async function copyInitialPasswordCredential(
+    row: CoreRow,
+    credential: InitialPasswordCopyState,
+    messages: { copied: string; failed: string },
+    prearmedCopy?: PrearmedClipboardWrite | null
+  ) {
     try {
-      if (!navigator.clipboard?.writeText) {
+      const credentialText = formatInitialPasswordCredential(credential);
+      const copied = prearmedCopy ? (await prearmedCopy.complete(credentialText)) || (await writeClipboardText(credentialText)) : await writeClipboardText(credentialText);
+      if (!copied) {
         throw new Error('clipboard unavailable');
       }
-      await navigator.clipboard.writeText(formatInitialPasswordCredential(credential));
       setInitialPasswords((current) => ({
         ...current,
         [String(row.id)]: {
@@ -3243,10 +3330,23 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           copied: true
         }
       }));
-      setMessage(`${String(row.name)} 的初始密码已复制`);
+      setMessage(messages.copied);
+      return true;
     } catch {
-      setMessage('无法复制初始密码，请手动复制。');
+      setMessage(messages.failed);
+      return false;
     }
+  }
+
+  async function copyInitialPassword(row: CoreRow) {
+    const credential = initialPasswordFor(row);
+    if (!credential) {
+      return;
+    }
+    await copyInitialPasswordCredential(row, credential, {
+      copied: `${String(row.name)} 的初始密码已复制`,
+      failed: '无法复制初始密码，请手动复制。'
+    });
   }
 
   useEffect(() => {
@@ -3313,8 +3413,16 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       roleId: String(selectedRoleForUser?.id ?? ''),
       status: '启用'
     };
-    const nextUser = accountUsersToRows([(await createAccountUser(input)).data])[0];
+    const pendingCopy = initialPassword ? prearmClipboardWrite() : null;
+    let nextUser: CoreRow | undefined;
+    try {
+      nextUser = accountUsersToRows([(await createAccountUser(input)).data])[0];
+    } catch (error) {
+      pendingCopy?.cancel();
+      throw error;
+    }
     if (!nextUser) {
+      pendingCopy?.cancel();
       return;
     }
     setUsersState((rows) => [nextUser, ...rows]);
@@ -3322,7 +3430,19 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
     rememberInitialPassword(nextUser, initialPassword);
     setNewUserForm((form) => ({ ...form, name: '新成员', loginAccount: '', initialPassword: generateNumericInitialPassword() }));
     setCreateUserDrawerOpen(false);
-    setMessage(`${newUserForm.name} 已新增，并分配到 ${newUserForm.role}${initialPassword ? '，初始密码可复制' : ''}`);
+    if (initialPassword) {
+      await copyInitialPasswordCredential(
+        nextUser,
+        { loginAccount: String(nextUser.loginAccount ?? ''), initialPassword, copied: false },
+        {
+          copied: `${newUserForm.name} 已新增，初始密码已保存并复制`,
+          failed: `${newUserForm.name} 已新增，初始密码已保存；无法自动复制，请手动复制。`
+        },
+        pendingCopy
+      );
+      return;
+    }
+    setMessage(`${newUserForm.name} 已新增，并分配到 ${newUserForm.role}`);
   }
 
   function openViewUser(row: CoreRow) {
@@ -3387,6 +3507,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       setMessage('请输入新的初始密码。');
       return;
     }
+    const pendingCopy = prearmClipboardWrite();
     try {
       const updatedUser = accountUsersToRows([
         (await updateAccountUser(String(initialPasswordTarget.id), { initialPassword })).data
@@ -3400,8 +3521,17 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       setUsersState((rows) => rows.map((row) => (row.id === initialPasswordTarget.id ? nextUser : row)));
       setSelectedUserId(String(nextUser.id));
       closeInitialPasswordReset();
-      setMessage(`${String(nextUser.name)} 的初始密码已设置，可复制给用户。`);
+      await copyInitialPasswordCredential(
+        nextUser,
+        { loginAccount: String(nextUser.loginAccount ?? ''), initialPassword, copied: false },
+        {
+          copied: `${String(nextUser.name)} 的初始密码已保存并复制`,
+          failed: `${String(nextUser.name)} 的初始密码已保存；无法自动复制，请手动复制。`
+        },
+        pendingCopy
+      );
     } catch {
+      pendingCopy?.cancel();
       setMessage(`${String(initialPasswordTarget.name)} 的初始密码设置失败，请检查登录状态和权限。`);
     }
   }
@@ -3589,7 +3719,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       <DetailDrawer
         footerActions={[
           { key: 'cancel', label: '取消', onClick: () => setCreateUserDrawerOpen(false) },
-          { key: 'create', label: '新增用户', onClick: () => void addUser(), variant: 'primary' }
+          { key: 'create', label: '新增并复制', onClick: () => void addUser(), variant: 'primary' }
         ]}
         onClose={() => setCreateUserDrawerOpen(false)}
         open={createUserDrawerOpen}
@@ -3729,7 +3859,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       <DetailDrawer
         footerActions={[
           { key: 'cancel', label: '取消', onClick: closeInitialPasswordReset },
-          { key: 'save', label: '保存初始密码', onClick: () => void saveInitialPassword(), variant: 'primary' }
+          { key: 'save', label: '保存并复制', onClick: () => void saveInitialPassword(), variant: 'primary' }
         ]}
         onClose={closeInitialPasswordReset}
         open={Boolean(initialPasswordTarget)}

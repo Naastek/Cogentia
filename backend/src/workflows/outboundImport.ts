@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { insertAuditLog } from '../audit/requestAuditContext.js';
 import type { StagingDatabase } from '../db/connection.js';
 import { isSettlementMonthLocked, WorkflowError } from './trialWorkflows.js';
 import type { OutboundTemplateType, StandardOutboundImportRow } from './outboundXlsx.js';
@@ -206,12 +207,7 @@ function lineId() {
 }
 
 function audit(db: StagingDatabase, operator: string, action: string, target: string, payload: Record<string, unknown>) {
-  db.database
-    .prepare(
-      `INSERT INTO audit_logs (id, at, operator, action, target, data_json)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    )
-    .run(`AUDIT-${randomUUID()}`, nowIso(), operator, action, target, json(payload));
+  insertAuditLog(db, operator, action, target, payload);
 }
 
 function withTransaction<T>(db: StagingDatabase, work: () => T): T {

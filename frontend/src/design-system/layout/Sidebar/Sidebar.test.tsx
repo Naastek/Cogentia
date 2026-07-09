@@ -14,6 +14,7 @@ const adminPermissions = [
   'inventory.view',
   'inventory.manage',
   'system.view',
+  'audit.view',
   'performance.view',
   'profit.view',
   'api.view',

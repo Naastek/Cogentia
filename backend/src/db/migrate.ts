@@ -628,6 +628,16 @@ function applyIntegrityConstraints(db: StagingDatabase) {
   }
 }
 
+function ensureAuditLogColumns(db: StagingDatabase) {
+  const columns = db.database.prepare('PRAGMA table_info(audit_logs)').all() as Array<{ name: string }>;
+  const columnNames = new Set(columns.map((column) => column.name));
+  if (!columnNames.has('session_jti')) {
+    db.database.exec('ALTER TABLE audit_logs ADD COLUMN session_jti TEXT');
+  }
+  db.database.exec('CREATE INDEX IF NOT EXISTS idx_audit_logs_session_jti ON audit_logs(session_jti)');
+  db.database.exec('CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action)');
+}
+
 export function runMigrations(db: StagingDatabase) {
   if (process.env.ENABLE_LEGACY_DATA_REPAIR === 'true' && process.env.NODE_ENV === 'production') {
     const message = 'ENABLE_LEGACY_DATA_REPAIR cannot run in production.';
@@ -642,6 +652,7 @@ export function runMigrations(db: StagingDatabase) {
     if (process.env.ENABLE_LEGACY_DATA_REPAIR === 'true') {
       runLegacyDataRepair(db);
     }
+    ensureAuditLogColumns(db);
     applyIntegrityConstraints(db);
     db.database.exec('COMMIT');
   } catch (error) {
