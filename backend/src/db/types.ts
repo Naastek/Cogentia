@@ -117,7 +117,8 @@ export interface PlatformShopAliasRecord extends Record<string, unknown> {
 export type CreatePlatformShopAliasResult =
   | { status: 'created'; alias: PlatformShopAliasRecord }
   | { status: 'raw_shop_name_required' | 'shop_not_found' | 'shop_archived' }
-  | { status: 'duplicate'; conflict: PlatformShopAliasRecord };
+  | { status: 'duplicate'; conflict: PlatformShopAliasRecord }
+  | { status: 'archived_conflict'; conflict: PlatformShopAliasRecord };
 
 export type CreatePlatformShopResult =
   | { status: 'created'; shop: PlatformShopRecord }
@@ -271,7 +272,15 @@ export interface SalesUnitWarehouseCodePreview {
 
 export interface SalesUnitWarehouseCodeRepository {
   listExportRows: () => Array<{ productName: string; shippingCode: string; warehouseName: string }>;
-  listMappings: () => Array<{ shippingCode: string; warehouseId: string; warehouseName: string; salesUnitId: string; salesUnitName: string }>;
+  listMappings: () => Array<{
+    shippingCode: string;
+    warehouseId: string;
+    warehouseName: string;
+    salesUnitId: string;
+    salesUnitName: string;
+    salesUnitKind: 'formal' | 'optional';
+    mappingStatus: string;
+  }>;
   previewImport: (input: Record<string, unknown>) => SalesUnitWarehouseCodePreview;
   confirmImport: (input: Record<string, unknown>, operator: string) => { created: number; updated: number; skipped: number };
 }

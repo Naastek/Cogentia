@@ -1905,11 +1905,6 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return salesUnitIdsByExactName(productName, { activeOnly: true });
   }
 
-  function activeSalesUnitIdByExactName(productName: string) {
-    const ids = activeSalesUnitIdsByExactName(productName);
-    return ids.length === 1 ? ids[0] : undefined;
-  }
-
   function activeFormalSalesUnitIdsByExactName(productName: string) {
     const rows = db.database
       .prepare("SELECT id, data_json FROM sales_units WHERE status = '启用' AND json_extract(data_json, '$.name') = ? ORDER BY id")
@@ -1940,9 +1935,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     if (!name) {
       return undefined;
     }
-    const activeSalesUnitId = activeSalesUnitIdByExactName(name);
-    if (activeSalesUnitId) {
-      return activeSalesUnitId;
+    const activeSalesUnitIds = activeSalesUnitIdsByExactName(name);
+    if (activeSalesUnitIds.length === 1) {
+      return activeSalesUnitIds[0];
     }
     if (salesUnitIdsByExactName(name).length > 0) {
       return undefined;
@@ -2122,7 +2117,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       const createSalesUnit = salesUnitResolution.createSalesUnit === true;
       const unmatchedSalesUnit = Boolean(productName && salesUnitResolution.unmatchedSalesUnit === true);
       if (createSalesUnit) {
-        warnings.push('未匹配到现有商品，确认后将创建无产品关联商品并绑定仓库编码');
+        warnings.push('未匹配到现有商品，确认后将创建待完善销售单元并绑定仓库编码');
       }
       if (unmatchedSalesUnit) {
         warnings.push('未匹配到唯一启用商品，将不关联SKU');
@@ -3600,27 +3595,49 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       listMappings() {
         const rows = db.database
           .prepare(
-	            `SELECT codes.shipping_code AS shippingCode,
-	                    codes.warehouse_id AS warehouseId,
-	                    warehouses.name AS warehouseName,
-	                    COALESCE(codes.sales_unit_id, '') AS salesUnitId,
-	                    COALESCE(json_extract(unit.data_json, '$.name'), codes.product_name, '') AS salesUnitName
-	             FROM sales_unit_warehouse_codes codes
-	             LEFT JOIN warehouses ON warehouses.id = codes.warehouse_id
-	             JOIN sales_units unit ON unit.id = codes.sales_unit_id
-	             WHERE codes.status <> 'archived'
-	               AND codes.status <> '已归档'
-	               AND unit.status <> 'archived'
-	               AND unit.status <> '已归档'
-	             ORDER BY codes.shipping_code`
-	          )
-          .all() as Array<{ shippingCode: string; warehouseId: string; warehouseName: string | null; salesUnitId: string; salesUnitName: string | null }>;
+            `WITH active_units AS (
+               SELECT id, data_json, 'formal' AS unit_type
+               FROM sales_units
+               WHERE status <> 'archived' AND status <> '已归档'
+               UNION ALL
+               SELECT id, data_json, 'optional' AS unit_type
+               FROM sales_units_optional
+               WHERE status <> 'archived' AND status <> '已归档'
+             )
+             SELECT codes.shipping_code AS shippingCode,
+                    codes.warehouse_id AS warehouseId,
+                    warehouses.name AS warehouseName,
+                    COALESCE(codes.sales_unit_id, '') AS salesUnitId,
+                    COALESCE(json_extract(unit.data_json, '$.name'), codes.product_name, '') AS salesUnitName,
+                    unit.unit_type AS salesUnitKind,
+                    CASE
+                      WHEN unit.unit_type = 'optional' THEN '待完善产品成分'
+                      ELSE '已匹配'
+                    END AS mappingStatus
+             FROM sales_unit_warehouse_codes codes
+             LEFT JOIN warehouses ON warehouses.id = codes.warehouse_id
+             JOIN active_units unit ON unit.id = codes.sales_unit_id
+             WHERE codes.status <> 'archived'
+               AND codes.status <> '已归档'
+             ORDER BY codes.shipping_code`
+          )
+          .all() as Array<{
+          shippingCode: string;
+          warehouseId: string;
+          warehouseName: string | null;
+          salesUnitId: string;
+          salesUnitName: string | null;
+          salesUnitKind: 'formal' | 'optional';
+          mappingStatus: string;
+        }>;
         return rows.map((row) => ({
           shippingCode: row.shippingCode,
           warehouseId: row.warehouseId,
           warehouseName: text(row.warehouseName),
           salesUnitId: row.salesUnitId,
-          salesUnitName: text(row.salesUnitName)
+          salesUnitName: text(row.salesUnitName),
+          salesUnitKind: row.salesUnitKind,
+          mappingStatus: row.mappingStatus
         }));
       },
       previewImport(input: Record<string, unknown>) {
@@ -3656,8 +3673,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         let created = 0;
         let updated = 0;
         let skipped = 0;
-        db.database.exec('BEGIN');
         try {
+          db.database.exec('BEGIN');
           const insert = db.database.prepare(
             `INSERT INTO sales_unit_warehouse_codes
                (id, shipping_code, product_name, warehouse_id, sales_unit_id, status, data_json, updated_at)
@@ -3992,6 +4009,10 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
             return { status: 'duplicate', conflict: platformShopAliasRecord(existing) };
           }
           if (existing) {
+            if (existing.shop_id !== shop.id) {
+              db.database.exec('ROLLBACK');
+              return { status: 'archived_conflict', conflict: platformShopAliasRecord(existing) };
+            }
             const alias: PlatformShopAliasRecord = {
               id: existing.id,
               shopId: shop.id,

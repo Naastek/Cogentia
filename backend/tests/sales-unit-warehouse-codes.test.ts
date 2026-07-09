@@ -226,7 +226,7 @@ describe('sales-unit warehouse code import/export API', () => {
     expect(preview.body.data.rows[0]).toMatchObject({
       action: 'create',
       next: { createSalesUnit: true },
-      warnings: expect.arrayContaining(['未匹配到现有商品，确认后将创建无产品关联商品并绑定仓库编码'])
+      warnings: expect.arrayContaining(['未匹配到现有商品，确认后将创建待完善销售单元并绑定仓库编码'])
     });
     expect(preview.body.data.rows[1]).toMatchObject({
       action: 'update',
@@ -270,6 +270,11 @@ describe('sales-unit warehouse code import/export API', () => {
       expect.objectContaining({ unmatchedSalesUnit: false }),
       expect.objectContaining({ unmatchedSalesUnit: false })
     ]);
+    const db = app.locals.stagingDatabase.database;
+    expect((db.prepare("SELECT COUNT(*) AS count FROM sales_units_optional WHERE json_extract(data_json, '$.name') IN (?, ?)").get('仓编商品新导入', '仓编商品历史导入') as { count: number }).count).toBe(2);
+    expect((db.prepare("SELECT COUNT(*) AS count FROM sales_units WHERE json_extract(data_json, '$.name') IN (?, ?)").get('仓编商品新导入', '仓编商品历史导入') as { count: number }).count).toBe(0);
+    expect((db.prepare('SELECT COUNT(*) AS count FROM sales_unit_components WHERE sales_unit_id IN (?, ?)').get(stored[0].sales_unit_id, stored[1].sales_unit_id) as { count: number }).count).toBe(0);
+    expect((db.prepare('PRAGMA foreign_key_check').all() as unknown[]).length).toBe(0);
   });
 
   it('marks legacy orphan warehouse-code mappings unmatched when names resolve ambiguously', async () => {
@@ -374,7 +379,7 @@ describe('sales-unit warehouse code import/export API', () => {
     expect(rows[0]).toMatchObject({
       action: 'create',
       errors: [],
-      warnings: expect.arrayContaining(['未匹配到现有商品，确认后将创建无产品关联商品并绑定仓库编码']),
+      warnings: expect.arrayContaining(['未匹配到现有商品，确认后将创建待完善销售单元并绑定仓库编码']),
       next: { createSalesUnit: true }
     });
     expect(rows[0].unmatchedSalesUnit).toBeUndefined();
@@ -1031,17 +1036,28 @@ describe('sales-unit warehouse code import/export API', () => {
 
     for (const token of [salesUnitViewer, inventoryViewer]) {
       const listed = await request(app).get('/api/sales-units/warehouse-codes').set('Authorization', `Bearer ${token}`).expect(200);
-      expect(listed.body.meta.total).toBe(1);
+      expect(listed.body.meta.total).toBe(2);
       expect(listed.body.data).toEqual([
         {
           shippingCode: 'SHIP-MAPPING-01',
           warehouseId: 'WH-AH-CZ',
           warehouseName: '安徽滁州润佳',
           salesUnitId: salesUnit.salesUnitId,
-          salesUnitName: '仓编映射商品'
+          salesUnitName: '仓编映射商品',
+          salesUnitKind: 'formal',
+          mappingStatus: '已匹配'
+        },
+        {
+          shippingCode: 'SHIP-MAPPING-OPTIONAL',
+          warehouseId: 'WH-AH-CZ',
+          warehouseName: '安徽滁州润佳',
+          salesUnitId: 'SUO-WHC-MAP-OPTIONAL',
+          salesUnitName: '仓编备选单元',
+          salesUnitKind: 'optional',
+          mappingStatus: '待完善产品成分'
         }
       ]);
-      expect(Object.keys(listed.body.data[0]).sort()).toEqual(['salesUnitId', 'salesUnitName', 'shippingCode', 'warehouseId', 'warehouseName'].sort());
+      expect(Object.keys(listed.body.data[0]).sort()).toEqual(['mappingStatus', 'salesUnitId', 'salesUnitKind', 'salesUnitName', 'shippingCode', 'warehouseId', 'warehouseName'].sort());
     }
   });
 

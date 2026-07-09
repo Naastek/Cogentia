@@ -207,7 +207,9 @@ function installOutboundImportFetch(
             warehouseId: 'WH-RJ',
             warehouseName: '安徽滁州润佳仓',
             salesUnitId: 'SU-HMR',
-            salesUnitName: '山药米饮组合装'
+            salesUnitName: '山药米饮组合装',
+            salesUnitKind: 'formal',
+            mappingStatus: '已匹配'
           }
         ]
       });
@@ -310,6 +312,7 @@ describe('OutboundImportPage', () => {
     expect(await screen.findByRole('dialog', { name: '已匹配映射' })).toBeInTheDocument();
     expect(await screen.findByText('SHIP-MAP-01')).toBeInTheDocument();
     expect(screen.getByText('山药米饮组合装')).toBeInTheDocument();
+    expect(screen.getByText('已匹配')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '店铺匹配' }));
     expect(await screen.findByText('别名原始店')).toBeInTheDocument();
@@ -766,5 +769,74 @@ describe('OutboundImportPage', () => {
 
     await screen.findByText('SKU-UNKNOWN 需要到仓库编码页确认新增或覆盖后，再重新预览出库导入。');
     expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm' && call.method === 'POST')).toBe(false);
+  });
+
+  it('creates an optional sales unit for an unmatched SKU and refreshes preview in place', async () => {
+    setRuntimePermissions(['inventory.manage', 'salesUnit.edit']);
+    const calls = installOutboundImportFetch(
+      [
+        previewPayload({ unmatchedShops: [], matched: { rows: 8, skuCodes: 7, shops: 8 } }),
+        previewPayload({
+          confirmable: true,
+          unmatchedSkuCodes: [],
+          unmatchedSkuMappings: [],
+          unmatchedShops: [],
+          matched: { rows: 8, skuCodes: 8, shops: 8 }
+        })
+      ],
+      {
+        warehouseCodePreview: (body) => ({
+          counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 },
+          rows: [
+            {
+              rowId: 'row-sku-new',
+              rowNo: 1,
+              action: 'create',
+              productName: body.rows?.[0]?.productName,
+              shippingCode: body.rows?.[0]?.shippingCode,
+              warehouseName: body.rows?.[0]?.warehouseName,
+              warehouseId: 'WH-RJ',
+              warnings: ['未匹配到现有商品，确认后将创建待完善销售单元并绑定仓库编码'],
+              errors: [],
+              next: {
+                productName: body.rows?.[0]?.productName,
+                shippingCode: body.rows?.[0]?.shippingCode,
+                warehouseName: body.rows?.[0]?.warehouseName,
+                warehouseId: 'WH-RJ',
+                createSalesUnit: true
+              }
+            }
+          ]
+        })
+      }
+    );
+
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: '新建货品编号 SKU-UNKNOWN' }));
+    const nameInput = await screen.findByLabelText('商品名称');
+    expect(nameInput).toHaveValue('山药米饮');
+    fireEvent.change(nameInput, { target: { value: '山药米饮新商品' } });
+    fireEvent.click(screen.getByRole('button', { name: '新建并刷新预览' }));
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'POST',
+        url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/preview',
+        contentType: 'application/json',
+        body: { rows: [{ rowNo: 1, productName: '山药米饮新商品', shippingCode: 'SKU-UNKNOWN', warehouseName: '安徽滁州润佳仓' }] }
+      })
+    );
+    await waitFor(() => expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm' && call.method === 'POST')).toBe(true));
+    await waitFor(() => expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: '确认导入' })).not.toBeDisabled());
+    expect(screen.getByText('全部匹配，可导入')).toBeInTheDocument();
   });
 });

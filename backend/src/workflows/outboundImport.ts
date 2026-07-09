@@ -387,15 +387,22 @@ function resolveShopId(db: StagingDatabase, rawShopName: string) {
 function resolveSalesUnitId(db: StagingDatabase, skuCode: string, warehouseId: string) {
   const rows = db.database
     .prepare(
-      `SELECT codes.sales_unit_id
+      `WITH active_units AS (
+         SELECT id
+         FROM sales_units
+         WHERE status <> 'archived' AND status <> '已归档'
+         UNION ALL
+         SELECT id
+         FROM sales_units_optional
+         WHERE status <> 'archived' AND status <> '已归档'
+       )
+       SELECT codes.sales_unit_id
        FROM sales_unit_warehouse_codes codes
-       JOIN sales_units unit ON unit.id = codes.sales_unit_id
+       JOIN active_units unit ON unit.id = codes.sales_unit_id
        WHERE codes.shipping_code = ?
          AND (codes.warehouse_id = ? OR codes.warehouse_id IS NULL OR codes.warehouse_id = '')
          AND codes.status <> 'archived'
          AND codes.status <> '已归档'
-         AND unit.status <> 'archived'
-         AND unit.status <> '已归档'
        ORDER BY codes.id`
     )
     .all(skuCode, warehouseId) as Array<{ sales_unit_id: string | null }>;
@@ -1001,9 +1008,30 @@ function shopRecord(db: StagingDatabase, shopId: string | null) {
 
 function salesUnitRecord(db: StagingDatabase, salesUnitId: string | null) {
   return parseJson<Record<string, unknown>>(
-    salesUnitId ? (db.database.prepare('SELECT data_json FROM sales_units WHERE id = ?').get(salesUnitId) as JsonRow | undefined) : undefined
+    salesUnitId
+      ? (db.database
+          .prepare(
+            `SELECT data_json
+             FROM sales_units
+             WHERE id = ?
+             UNION ALL
+             SELECT data_json
+             FROM sales_units_optional
+             WHERE id = ?
+             LIMIT 1`
+          )
+          .get(salesUnitId, salesUnitId) as JsonRow | undefined)
+      : undefined
   );
 }
+
+const salesUnitLookupSql = `(
+  SELECT id, sales_unit_code, data_json
+  FROM sales_units
+  UNION ALL
+  SELECT id, sales_unit_code, data_json
+  FROM sales_units_optional
+)`;
 
 function productRecord(db: StagingDatabase, productId: string | null) {
   return parseJson<Record<string, unknown>>(
@@ -1041,7 +1069,7 @@ export function listOutboundDashboardShopSku(db: StagingDatabase, query: Record<
        FROM warehouse_outbound_lines line
        LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
        LEFT JOIN platform_shops shop ON shop.id = line.shop_id
-       LEFT JOIN sales_units unit ON unit.id = line.sales_unit_id
+       LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
        ${sqlFilter.whereSql}
        GROUP BY line.shop_id, line.sales_unit_id
        ORDER BY line.shop_id, line.sales_unit_id`
@@ -1078,7 +1106,7 @@ export function listOutboundDashboardSku(db: StagingDatabase, query: Record<stri
          SUM(line.quantity) AS quantity
        FROM warehouse_outbound_lines line
        LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
-       LEFT JOIN sales_units unit ON unit.id = line.sales_unit_id
+       LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
        ${sqlFilter.whereSql}
        GROUP BY line.sales_unit_id
        ORDER BY line.sales_unit_id`

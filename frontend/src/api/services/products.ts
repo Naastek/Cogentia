@@ -387,6 +387,8 @@ export interface SalesUnitWarehouseCodeMappingRecord extends Record<string, unkn
   warehouseName: string;
   salesUnitId: string;
   salesUnitName: string;
+  salesUnitKind?: 'formal' | 'optional';
+  mappingStatus?: string;
 }
 
 export function importProductWorkbookPlan(input: Record<string, unknown>): Promise<ApiResponse<ProductWorkbookImportResult>> {

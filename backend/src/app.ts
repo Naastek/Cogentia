@@ -1441,6 +1441,18 @@ export function createApp(options: CreateAppOptions = {}) {
       });
       return;
     }
+    if (result.status === 'archived_conflict') {
+      sendError(response, 409, 'SHOP_ALIAS_ARCHIVED_CONFLICT', '原始店铺名曾绑定到其他店铺且已归档，请先到店铺别名管理处理后再新增。', {
+        id: result.conflict.id,
+        shopId: result.conflict.shopId,
+        shopCode: result.conflict.shopCode,
+        shop: result.conflict.shop,
+        rawShopName: result.conflict.rawShopName,
+        normalizedRawShopName: result.conflict.normalizedRawShopName,
+        status: result.conflict.status
+      });
+      return;
+    }
     if (result.status === 'created') {
       response.status(201);
       sendData(response, result.alias);

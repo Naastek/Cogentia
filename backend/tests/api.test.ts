@@ -2122,20 +2122,21 @@ describe('backend API foundation', () => {
       .post('/api/platform-shop-aliases')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: other.body.data.id, rawShopName: '可删除原始店铺' })
-      .expect(201)
+      .expect(409)
       .expect((response) => {
-        expect(response.body.data).toMatchObject({ shopId: other.body.data.id, rawShopName: '可删除原始店铺', status: '启用' });
+        expect(response.body.error.code).toBe('SHOP_ALIAS_ARCHIVED_CONFLICT');
+        expect(response.body.error.details).toEqual(expect.objectContaining({ shopId: created.body.data.id, rawShopName: '可删除原始店铺', status: '已归档' }));
       });
     expect(
       app.locals.stagingDatabase.database.prepare('SELECT shop_id, status FROM platform_shop_aliases WHERE normalized_raw_shop_name = ?').get('可删除原始店铺')
-    ).toEqual({ shop_id: 'SHOP-DELETE-OTHER', status: '启用' });
+    ).toEqual({ shop_id: 'SHOP-DELETE-OK', status: '已归档' });
 
     const deleted = await request(app).delete(`/api/platform-shops/${created.body.data.id}?hard=true`).set('Authorization', `Bearer ${token}`).expect(200);
     expect(deleted.body.data).toMatchObject({ id: 'SHOP-DELETE-OK', shop: '可删除店铺', deleteMode: 'hard_deleted' });
-    expect(deleted.body.meta).toMatchObject({ deletedAliases: 1 });
+    expect(deleted.body.meta).toMatchObject({ deletedAliases: 2 });
     expect(app.locals.stagingDatabase.database.prepare('SELECT id FROM platform_shops WHERE id = ?').get('SHOP-DELETE-OK')).toBeUndefined();
     expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM platform_shop_aliases WHERE shop_id = ?').get('SHOP-DELETE-OK') as { count: number }).count).toBe(0);
-    expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM platform_shop_aliases WHERE shop_id = ?').get('SHOP-DELETE-OTHER') as { count: number }).count).toBe(2);
+    expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM platform_shop_aliases WHERE shop_id = ?').get('SHOP-DELETE-OTHER') as { count: number }).count).toBe(1);
     expect(
       app.locals.stagingDatabase.database.prepare("SELECT action, target FROM audit_logs WHERE action = '删除店铺档案' AND target = ?").get('可删除店铺')
     ).toEqual({ action: '删除店铺档案', target: '可删除店铺' });

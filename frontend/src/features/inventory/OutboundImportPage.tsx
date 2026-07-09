@@ -60,7 +60,19 @@ const validationColumns: Array<Column<OutboundValidationError & { id: string }>>
 const skuMappingColumns: Array<Column<SalesUnitWarehouseCodeMappingRecord>> = [
   { key: 'shippingCode', title: '发货编码', width: 180 },
   { key: 'warehouseName', title: '所属仓库', width: 180 },
-  { key: 'salesUnitName', title: '匹配到的销售单元/产品名' }
+  { key: 'salesUnitName', title: '匹配到的销售单元/产品名' },
+  {
+    key: 'mappingStatus',
+    title: '状态',
+    width: 150,
+    render: (row) => (
+      <StatusBadge
+        label={row.mappingStatus ?? (row.salesUnitKind === 'optional' ? '待完善产品成分' : '已匹配')}
+        status={row.salesUnitKind === 'optional' ? 'pending' : 'success'}
+        size="sm"
+      />
+    )
+  }
 ];
 
 const shopMappingColumns: Array<Column<ShopMappingRow>> = [
@@ -149,6 +161,8 @@ function ImportPreviewWindow({
   const [shopSelections, setShopSelections] = useState<Record<string, string>>({});
   const [savingShopKey, setSavingShopKey] = useState<string | null>(null);
   const [savingSkuCode, setSavingSkuCode] = useState<string | null>(null);
+  const [creatingSkuRow, setCreatingSkuRow] = useState<{ skuCode: string; productName: string } | null>(null);
+  const [newSkuProductName, setNewSkuProductName] = useState('');
   const [resolverMessage, setResolverMessage] = useState<string | null>(null);
   const validationRows = useMemo(
     () => (preview?.validationErrors ?? []).map((row, index) => ({ ...row, id: `${row.rowNo}-${row.field}-${index}` })),
@@ -300,6 +314,51 @@ function ImportPreviewWindow({
     }
   }
 
+  function openCreateSkuMapping(row: { skuCode: string; productName: string }) {
+    setCreatingSkuRow(row);
+    setNewSkuProductName(nonEmptyText(row.productName, row.skuCode));
+    setResolverMessage(null);
+  }
+
+  async function createSkuMapping() {
+    if (!preview || !creatingSkuRow) {
+      return;
+    }
+    const productName = nonEmptyText(newSkuProductName, creatingSkuRow.skuCode);
+    setSavingSkuCode(creatingSkuRow.skuCode);
+    setResolverMessage(null);
+    try {
+      const response = await previewSalesUnitWarehouseCodes([
+        {
+          rowNo: 1,
+          productName,
+          shippingCode: creatingSkuRow.skuCode,
+          warehouseName: preview.warehouse.name
+        }
+      ]);
+      const row = response.data.rows[0];
+      if (!row || row.action === 'error' || row.errors.length > 0 || row.next?.createSalesUnit !== true || row.next?.unmatchedSalesUnit === true) {
+        const errorMessage = row?.errors[0] ?? `${creatingSkuRow.skuCode} 暂不能新建，请到仓库编码页处理。`;
+        setResolverMessage(errorMessage);
+        showToast('error', errorMessage);
+        return;
+      }
+      await confirmSalesUnitWarehouseCodes(response.data.rows);
+      onSkuResolved(creatingSkuRow.skuCode);
+      setCreatingSkuRow(null);
+      setNewSkuProductName('');
+      setResolverMessage(`已新建待完善销售单元 ${productName} 并绑定 ${creatingSkuRow.skuCode}，正在重新预览。`);
+      showToast('success', `已绑定 ${creatingSkuRow.skuCode}`);
+      onRepreview();
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : '新建商品并绑定货品编号失败，请检查名称、仓库或权限。';
+      setResolverMessage(errorMessage);
+      showToast('error', errorMessage);
+    } finally {
+      setSavingSkuCode(null);
+    }
+  }
+
   return (
     <DetailDrawer
       onClose={onClose}
@@ -436,6 +495,17 @@ function ImportPreviewWindow({
                       </div>
                       <div className="outbound-page__resolver-actions">
                         <button
+                          aria-label={`新建货品编号 ${row.skuCode}`}
+                          className="ds-button"
+                          disabled={!canResolveSku || savingSkuCode === row.skuCode}
+                          onClick={() => openCreateSkuMapping(row)}
+                          title={`新建商品并绑定 ${row.skuCode}`}
+                          type="button"
+                        >
+                          <Plus aria-hidden size={16} />
+                          新建
+                        </button>
+                        <button
                           aria-label={`匹配货品编号 ${row.skuCode}`}
                           className="ds-button"
                           disabled={!canResolveSku || savingSkuCode === row.skuCode}
@@ -487,6 +557,36 @@ function ImportPreviewWindow({
               {confirming ? '确认中' : '确认导入'}
             </button>
           </div>
+          {creatingSkuRow ? (
+            <div className="outbound-page__modal-backdrop" role="presentation">
+              <div aria-labelledby="outbound-create-sku-title" aria-modal="true" className="outbound-page__modal" role="dialog">
+                <div className="outbound-page__modal-header">
+                  <div>
+                    <h2 id="outbound-create-sku-title">新建待完善销售单元</h2>
+                    <p>{creatingSkuRow.skuCode} / {preview.warehouse.name}</p>
+                  </div>
+                </div>
+                <label className="outbound-page__field">
+                  <span>商品名称</span>
+                  <input className="ds-input" onChange={(event) => setNewSkuProductName(event.target.value)} value={newSkuProductName} />
+                </label>
+                <div className="outbound-page__modal-actions">
+                  <button className="ds-button" disabled={savingSkuCode === creatingSkuRow.skuCode} onClick={() => setCreatingSkuRow(null)} type="button">
+                    取消
+                  </button>
+                  <button
+                    className="ds-button ds-button--primary"
+                    disabled={!newSkuProductName.trim() || savingSkuCode === creatingSkuRow.skuCode}
+                    onClick={() => void createSkuMapping()}
+                    type="button"
+                  >
+                    <Plus aria-hidden size={16} />
+                    {savingSkuCode === creatingSkuRow.skuCode ? '新建中' : '新建并刷新预览'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </DetailDrawer>
