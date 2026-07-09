@@ -78,8 +78,19 @@ describe('platform shop row action menu', () => {
     await waitFor(() => expect(screen.getByRole('menuitem', { name: '查看店铺' })).toHaveFocus());
     fireEvent.keyDown(actionMenu, { key: 'ArrowDown' });
     expect(screen.getByRole('menuitem', { name: '编辑店铺' })).toHaveFocus();
-    expect(screen.getByRole('menuitem', { name: '停用店铺' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: '删除店铺' })).toBeInTheDocument();
+    const disabledStatusItem = screen.getByRole('menuitem', { name: '停用店铺（暂未开放）' });
+    expect(disabledStatusItem).toBeDisabled();
+    const deleteItem = screen.getByRole('menuitem', { name: '删除店铺' });
+    expect(deleteItem).toBeInTheDocument();
+    fireEvent.keyDown(actionMenu, { key: 'ArrowDown' });
+    expect(deleteItem).toHaveFocus();
+    expect(disabledStatusItem).not.toHaveFocus();
+    fireEvent.keyDown(actionMenu, { key: 'ArrowUp' });
+    expect(screen.getByRole('menuitem', { name: '编辑店铺' })).toHaveFocus();
+    fireEvent.keyDown(actionMenu, { key: 'Home' });
+    expect(screen.getByRole('menuitem', { name: '查看店铺' })).toHaveFocus();
+    fireEvent.keyDown(actionMenu, { key: 'End' });
+    expect(deleteItem).toHaveFocus();
     expect(screen.getByRole('button', { name: '新增店铺' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('menuitem', { name: '查看店铺' }));
@@ -152,7 +163,7 @@ describe('platform shop row action menu', () => {
     const actionMenu = screen.getByRole('menu', { name: '馥植广荟官方旗舰店 操作选单' });
     expect(within(actionMenu).getByRole('menuitem', { name: '查看店铺' })).toBeInTheDocument();
     expect(within(actionMenu).queryByRole('menuitem', { name: '编辑店铺' })).not.toBeInTheDocument();
-    expect(within(actionMenu).queryByRole('menuitem', { name: '停用店铺' })).not.toBeInTheDocument();
+    expect(within(actionMenu).queryByRole('menuitem', { name: /停用店铺/ })).not.toBeInTheDocument();
     expect(within(actionMenu).queryByRole('menuitem', { name: '删除店铺' })).not.toBeInTheDocument();
 
     expect(await screen.findAllByText('旧原始店')).not.toHaveLength(0);

@@ -1313,8 +1313,11 @@ describe('design-system foundation', () => {
       <>
         <PageHeader breadcrumbs={[{ label: '产品中心' }]} title="鹰嘴豆奶" code="BR-RTD-CP-BOX-001" status="已上市" locked />
         <FilterBar
-          filters={[{ key: 'channel', label: '渠道', type: 'select', options: [{ label: '抖音', value: 'douyin' }] }]}
-          value={{ channel: 'douyin' }}
+          filters={[
+            { key: 'channel', label: '渠道', type: 'select', options: [{ label: '抖音', value: 'douyin' }] },
+            { key: 'effectiveDateRange', label: '生效日期', type: 'dateRange' }
+          ]}
+          value={{ channel: 'douyin', effectiveDateRange: { from: '2026-07-01', to: '2026-07-31' } }}
           onChange={() => undefined}
           quickSearch
         />
@@ -1333,6 +1336,7 @@ describe('design-system foundation', () => {
 
     expect(screen.getByText('鹰嘴豆奶')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('搜索')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '生效日期，当前 2026-07-01 至 2026-07-31' })).toBeInTheDocument();
     expect(screen.getByText('弹窗内容')).toBeInTheDocument();
     expect(screen.getByText('v2')).toBeInTheDocument();
   });
@@ -1462,6 +1466,8 @@ describe('design-system foundation', () => {
     expect(cssRule(':root', 'src/design-system/tokens/tokens.css')).toContain('--table-part-row-stripe-bg: var(--color-surface-sunken)');
     expect(cssRule('.ds-table tbody tr')).toContain('--table-row-bg: var(--color-surface-card)');
     expect(cssRule('.ds-table tbody tr:nth-child(even)')).toContain('--table-row-bg: var(--table-part-row-stripe-bg)');
+    expect(cssRule('.ds-table tbody tr:hover')).not.toContain('--table-row-bg: var(--table-part-row-hover-bg)');
+    expect(cssRule(".ds-table tbody tr[data-clickable='true']:hover")).toContain('--table-row-bg: var(--table-part-row-hover-bg)');
     expect(cssRule('.ds-table .ds-table__cell--frozen')).toContain('background: var(--table-row-bg, var(--color-surface-card))');
 
     const productSheetRule = cssRule('.product-detail__sheet-shell', 'src/features/product/ProductDetailPage.css');
@@ -1503,19 +1509,31 @@ describe('design-system foundation', () => {
     const scrollAreaScrollbarRule = cssRule('.ds-scrollarea::-webkit-scrollbar');
     const navRule = cssRule('.ds-nav');
     const navHoverRule = cssRule('.ds-nav:hover,\n.ds-nav:focus-within,\n.ds-nav.ds-nav--scrolling');
+    const collapsedSidebarRule = cssRule(".ds-sidebar[data-collapsed='true']");
+    const collapsedNavRule = cssRule(".ds-sidebar[data-collapsed='true'] .ds-nav");
+    const collapsedNavItemRule = cssRule(".ds-sidebar[data-collapsed='true'] .ds-nav__item");
 
     expect(appShellSource).toContain('const sidebarMinWidth = 248;');
     expect(appShellSource).toContain('const sidebarDefaultWidth = 248;');
     expect(sidebarSource).toContain('if (nextWidth < minWidth)');
+    expect(sidebarSource).toContain('setPointerCapture');
+    expect(sidebarSource).toContain('requestAnimationFrame');
+    expect(sidebarSource).toContain("document.body.style.userSelect = 'none'");
     expect(styles).toContain('--sidebar-width: 248px');
+    expect(cssRule(".ds-app-shell[data-sidebar-resizing='true']")).toContain('transition: none');
+    expect(cssRule(".ds-sidebar[data-resizing='true']")).toContain('transition: none');
     expect(scrollAreaRule).toContain('scrollbar-gutter: stable');
     expect(scrollAreaRule).toContain('scrollbar-width: thin');
     expect(scrollAreaScrollbarRule).toContain('width: 8px');
     expect(scrollAreaScrollbarRule).toContain('height: 8px');
     expect(navRule).toContain('padding-right: var(--space-3)');
     expect(navRule).toContain('scrollbar-gutter: stable');
-    expect(cssRule(".ds-sidebar[data-collapsed='true'] .ds-nav")).toContain('scrollbar-gutter: auto');
-    expect(cssRule(".ds-sidebar[data-collapsed='true'] .ds-nav")).toContain('padding-right: 0');
+    expect(collapsedSidebarRule).toContain('justify-items: center');
+    expect(collapsedNavRule).toContain('scrollbar-gutter: auto');
+    expect(collapsedNavRule).toContain('padding-right: 0');
+    expect(collapsedNavRule).toContain('justify-items: center');
+    expect(collapsedNavItemRule).toContain('width: var(--space-10)');
+    expect(collapsedNavItemRule).toContain('place-items: center');
     expect(navRule).not.toContain('scrollbar-width: none');
     expect(navHoverRule).not.toContain('scrollbar-width: thin');
     expect(cssRule('.ds-nav__label')).toContain('white-space: nowrap');

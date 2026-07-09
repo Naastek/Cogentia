@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AppShell,
   DataTable,
+  DatePicker,
   EmptyState,
   ErrorState,
   InfoTooltip,
@@ -541,13 +542,17 @@ function FilterPanel({
       </label>
       <label className="sales-dashboard__filter-field">
         <span>周期</span>
-        <input
-          aria-label="周期"
-          className="ds-input"
-          onChange={(event) => onChange('periodKey', event.target.value)}
-          placeholder={filters.period === 'week' ? '2026-W23' : '2026-06'}
-          value={filters.periodKey}
-        />
+        {filters.period === 'month' ? (
+          <DatePicker ariaLabel="周期" mode="month" onValueChange={(value) => onChange('periodKey', value)} placeholder="2026-06" value={filters.periodKey} />
+        ) : (
+          <input
+            aria-label="周期"
+            className="ds-input"
+            onChange={(event) => onChange('periodKey', event.target.value)}
+            placeholder="2026-W23"
+            value={filters.periodKey}
+          />
+        )}
       </label>
       <label className="sales-dashboard__filter-field">
         <span>关键字</span>

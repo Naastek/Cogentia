@@ -11,7 +11,7 @@ export interface DetailDrawerProps {
   loading?: boolean;
   error?: { message: string } | null;
   noPermission?: boolean;
-  footerActions?: Array<{ key: string; label: string; onClick: () => void; variant?: 'primary' | 'secondary' | 'danger' | 'ghost' }>;
+  footerActions?: Array<{ key: string; label: string; onClick: () => void; variant?: 'primary' | 'secondary' | 'danger' | 'ghost'; disabled?: boolean }>;
   onClose: () => void;
   children: ReactNode;
 }

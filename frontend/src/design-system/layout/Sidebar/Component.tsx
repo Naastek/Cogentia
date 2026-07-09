@@ -122,6 +122,9 @@ export function Sidebar({
   const sidebarStyle = width ? ({ '--sidebar-width': `${width}px` } as CSSProperties) : undefined;
   const [navScrolling, setNavScrolling] = useState(false);
   const [activeTooltip, setActiveTooltip] = useState<{ id: string; style: CSSProperties; text: string } | null>(null);
+  const sidebarRef = useRef<HTMLElement | null>(null);
+  const resizeFrameRef = useRef<number | null>(null);
+  const activeResizeCleanupRef = useRef<(() => void) | null>(null);
   const shouldExpandForActivePage = useCallback(
     (center: NavCenter) => {
       const pages = center.pages?.filter((page) => canSeeForRole(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
@@ -138,8 +141,12 @@ export function Sidebar({
 
   useEffect(() => {
     return () => {
+      activeResizeCleanupRef.current?.();
       if (navScrollTimerRef.current) {
         window.clearTimeout(navScrollTimerRef.current);
+      }
+      if (resizeFrameRef.current) {
+        window.cancelAnimationFrame(resizeFrameRef.current);
       }
     };
   }, []);
@@ -224,35 +231,102 @@ export function Sidebar({
   }
 
   function handleResizePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || event.isPrimary === false) {
+      return;
+    }
     if (collapsed || !onResize || !width) {
       return;
     }
 
     event.preventDefault();
+    const commitResize = onResize;
+    const resizer = event.currentTarget;
+    const sidebar = sidebarRef.current;
+    const shell = sidebar?.closest<HTMLElement>('.ds-app-shell') ?? null;
     const startX = event.clientX;
     const startWidth = width;
+    let latestWidth = width;
+    let pendingWidth = width;
+    let stopped = false;
     const previousCursor = document.body.style.cursor;
     const previousUserSelect = document.body.style.userSelect;
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
+    sidebar?.setAttribute('data-resizing', 'true');
+    shell?.setAttribute('data-sidebar-resizing', 'true');
+    resizer.setPointerCapture?.(event.pointerId);
+
+    function writePreviewWidth(nextWidth: number) {
+      const value = `${nextWidth}px`;
+      sidebar?.style.setProperty('--sidebar-width', value);
+      shell?.style.setProperty('--sidebar-width', value);
+    }
+
+    function schedulePreviewWidth(nextWidth: number) {
+      pendingWidth = nextWidth;
+      if (resizeFrameRef.current) {
+        return;
+      }
+      resizeFrameRef.current = window.requestAnimationFrame(() => {
+        resizeFrameRef.current = null;
+        writePreviewWidth(pendingWidth);
+      });
+    }
 
     function handlePointerMove(moveEvent: PointerEvent) {
-      if (!resizeTo(startWidth + moveEvent.clientX - startX, true)) {
-        stopResize();
+      const nextWidth = startWidth + moveEvent.clientX - startX;
+      if (nextWidth < minWidth && onToggleCollapsed) {
+        stopResize(false);
+        onToggleCollapsed();
+        return;
+      }
+      latestWidth = clampWidth(nextWidth, minWidth, maxWidth);
+      schedulePreviewWidth(latestWidth);
+    }
+
+    function stopResize(commitWidth = true) {
+      if (stopped) {
+        return;
+      }
+      stopped = true;
+      if (resizeFrameRef.current) {
+        window.cancelAnimationFrame(resizeFrameRef.current);
+        resizeFrameRef.current = null;
+      }
+      writePreviewWidth(commitWidth ? latestWidth : startWidth);
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousUserSelect;
+      sidebar?.removeAttribute('data-resizing');
+      shell?.removeAttribute('data-sidebar-resizing');
+      resizer.releasePointerCapture?.(event.pointerId);
+      resizer.removeEventListener('pointermove', handlePointerMove);
+      resizer.removeEventListener('pointerup', handlePointerUp);
+      resizer.removeEventListener('pointercancel', handlePointerCancel);
+      if (activeResizeCleanupRef.current === cleanupResize) {
+        activeResizeCleanupRef.current = null;
+      }
+      if (commitWidth) {
+        commitResize(latestWidth);
       }
     }
 
-    function stopResize() {
-      document.body.style.cursor = previousCursor;
-      document.body.style.userSelect = previousUserSelect;
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', stopResize);
-      window.removeEventListener('pointercancel', stopResize);
+    function handlePointerUp() {
+      stopResize(true);
     }
 
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', stopResize);
-    window.addEventListener('pointercancel', stopResize);
+    function handlePointerCancel() {
+      stopResize(false);
+    }
+
+    function cleanupResize() {
+      stopResize(false);
+    }
+
+    activeResizeCleanupRef.current?.();
+    activeResizeCleanupRef.current = cleanupResize;
+    resizer.addEventListener('pointermove', handlePointerMove);
+    resizer.addEventListener('pointerup', handlePointerUp);
+    resizer.addEventListener('pointercancel', handlePointerCancel);
   }
 
   function handleRouteClick(event: MouseEvent<HTMLAnchorElement>, href?: string) {
@@ -398,7 +472,7 @@ export function Sidebar({
 
   return (
     <>
-      <aside className="ds-sidebar" data-collapsed={collapsed} style={sidebarStyle}>
+      <aside className="ds-sidebar" data-collapsed={collapsed} ref={sidebarRef} style={sidebarStyle}>
         <div className="ds-sidebar__brand">
           {!collapsed ? <strong>{zhCN.companyName}</strong> : null}
           <button aria-label={collapsed ? '展开侧边栏' : '折叠侧边栏'} className="ds-sidebar__collapse" onClick={onToggleCollapsed} type="button">

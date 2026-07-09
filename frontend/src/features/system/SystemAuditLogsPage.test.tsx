@@ -183,20 +183,62 @@ describe('SystemAuditLogsPage', () => {
       })).toBe(true);
     });
 
-    const fromValue = '2026-07-09T16:00';
-    const toValue = '2026-07-09T16:05';
-    const expectedFrom = new Date(fromValue).toISOString();
-    const expectedToDate = new Date(toValue);
-    expectedToDate.setSeconds(59, 999);
+    const fromValue = '2026-07-09';
+    const toValue = '2026-07-10';
+    const expectedFromDate = new Date(`${fromValue}T00:00:00`);
+    expectedFromDate.setHours(0, 0, 0, 0);
+    const expectedToDate = new Date(`${toValue}T00:00:00`);
+    expectedToDate.setHours(23, 59, 59, 999);
 
-    fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: fromValue } });
-    fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: toValue } });
+    fireEvent.change(screen.getByRole('button', { name: /开始日期/ }), { target: { value: fromValue } });
+    fireEvent.change(screen.getByRole('button', { name: /结束日期/ }), { target: { value: toValue } });
 
     await waitFor(() => {
       expect(calls.some((url) => {
         const params = new URL(url).searchParams;
-        return params.get('from') === expectedFrom && params.get('to') === expectedToDate.toISOString() && params.get('offset') === '0';
+        return params.get('from') === expectedFromDate.toISOString() && params.get('to') === expectedToDate.toISOString() && params.get('offset') === '0';
       })).toBe(true);
     });
+
+    const minuteFromDate = new Date(`${fromValue}T16:00:00`);
+    minuteFromDate.setSeconds(0, 0);
+    const minuteToDate = new Date(`${toValue}T16:05:00`);
+    minuteToDate.setSeconds(59, 999);
+
+    fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '16:00' } });
+    fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: '16:05' } });
+
+    await waitFor(() => {
+      expect(calls.some((url) => {
+        const params = new URL(url).searchParams;
+        return params.get('from') === minuteFromDate.toISOString() && params.get('to') === minuteToDate.toISOString() && params.get('offset') === '0';
+      })).toBe(true);
+    });
+  });
+
+  it('shows an inline error and skips audit requests for invalid time filters', async () => {
+    const calls: string[] = [];
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes('/login-records')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      if (url.includes('/audit-logs')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }) as typeof fetch;
+
+    render(<SystemAuditLogsPage route={route} />);
+    fireEvent.click(screen.getByRole('tab', { name: '操作明细' }));
+    await waitFor(() => expect(calls.some((url) => url.includes('/audit-logs'))).toBe(true));
+
+    const auditCallCount = calls.filter((url) => url.includes('/audit-logs')).length;
+    fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '16:0x' } });
+
+    expect(await screen.findByText('请输入 HH:mm 格式时间。')).toBeInTheDocument();
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    expect(calls.filter((url) => url.includes('/audit-logs'))).toHaveLength(auditCallCount);
   });
 });

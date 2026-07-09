@@ -1,0 +1,48 @@
+import type { CSSProperties } from 'react';
+
+export type DatePickerMode = 'date' | 'month' | 'range';
+
+export interface DateRangeValue {
+  from: string;
+  to: string;
+}
+
+interface DatePickerBaseProps {
+  ariaLabel?: string;
+  className?: string;
+  clearable?: boolean;
+  disabled?: boolean;
+  disabledDate?: (value: string) => boolean;
+  id?: string;
+  invalid?: boolean;
+  name?: string;
+  placeholder?: string;
+  readOnly?: boolean;
+  style?: CSSProperties;
+}
+
+export interface DatePickerDateProps extends DatePickerBaseProps {
+  max?: string;
+  min?: string;
+  mode?: 'date';
+  onValueChange?: (value: string) => void;
+  value: string;
+}
+
+export interface DatePickerMonthProps extends DatePickerBaseProps {
+  max?: string;
+  min?: string;
+  mode: 'month';
+  onValueChange?: (value: string) => void;
+  value: string;
+}
+
+export interface DatePickerRangeProps extends DatePickerBaseProps {
+  max?: string;
+  min?: string;
+  mode: 'range';
+  onValueChange?: (value: DateRangeValue) => void;
+  value: DateRangeValue;
+}
+
+export type DatePickerProps = DatePickerDateProps | DatePickerMonthProps | DatePickerRangeProps;

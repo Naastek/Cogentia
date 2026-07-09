@@ -5,7 +5,7 @@ import { App } from '../App';
 import { matchRoute, routeDefinitions } from '../app/routes';
 import { clearApiAuthToken, getStoredAuthToken, setApiAuthToken } from '../api/services/auth';
 import { configureApiClient } from '../api/client';
-import { InventoryFulfillmentPage, SkuChannelPage } from '../features/core/CorePages';
+import { InventoryFulfillmentPage, MonthClosePage, SkuChannelPage } from '../features/core/CorePages';
 import { setRuntimePermissions } from '../lib/permission';
 
 const writeExcelFileMocks = vi.hoisted(() => {
@@ -715,15 +715,49 @@ describe('app routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByDisplayValue('2026-07')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /月份.*2026-07/ })).toHaveAttribute('value', '2026-07');
     expect(screen.getByRole('heading', { name: '月结校正工作台' })).toBeInTheDocument();
 
     act(() => {
       window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/month-close' } }));
     });
 
-    await waitFor(() => expect(screen.getByDisplayValue('2026-06')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: /月份.*2026-06/ })).toHaveAttribute('value', '2026-06'));
     expect(window.location.pathname).toBe('/month-close');
+  });
+
+  it('requires confirmation before locking a settlement month', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'month-close');
+    if (!route) {
+      throw new Error('month-close route is missing');
+    }
+    setRuntimePermissions(['monthClose.lock']);
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/month-close/2026-07') && method === 'GET') {
+        return jsonResponse({ data: { settlementMonth: '2026-07', locked: false, status: 'open' } });
+      }
+      if (url.endsWith('/month-close/2026-07/lock') && method === 'POST') {
+        return jsonResponse({ data: { settlementMonth: '2026-07', locked: true, status: 'locked' } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<MonthClosePage initialSettlementMonth="2026-07" route={route} />);
+
+    await screen.findByText('2026-07 未锁账，可正常写入。');
+    fireEvent.click(screen.getByRole('button', { name: '锁定月份' }));
+
+    expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/month-close/2026-07/lock'))).toBe(false);
+    const dialog = screen.getByRole('dialog', { name: '锁定月份 2026-07' });
+    expect(within(dialog).getByText(/报价、费用、校正、归因等写入将被拒绝/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认锁定' }));
+
+    await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/month-close/2026-07/lock'))).toBe(true));
+    expect(await screen.findByText('月份已锁账。')).toBeInTheDocument();
   });
 
   it('applies source route role gating after source pages move under sales operations', async () => {
@@ -1484,11 +1518,16 @@ describe('app routing', () => {
     expect(within(previewDialog).getByText('未匹配到现有商品，确认后将创建无产品关联商品并绑定仓库编码')).toBeInTheDocument();
     expect(within(previewDialog).getByText('缺列：商品名称、所在仓库')).toBeInTheDocument();
 
-    expect(within(previewDialog).getByRole('checkbox', { name: '选择第 2 行' })).toBeChecked();
+    const createCheckbox = within(previewDialog).getByRole('checkbox', { name: '选择第 2 行' });
+    expect(createCheckbox).toBeChecked();
     const updateCheckbox = within(previewDialog).getByRole('checkbox', { name: '选择第 3 行' });
     expect(updateCheckbox).toBeChecked();
     fireEvent.click(updateCheckbox);
     expect(updateCheckbox).not.toBeChecked();
+    fireEvent.click(createCheckbox);
+    expect(within(previewDialog).getByRole('button', { name: '确认导入' })).toBeDisabled();
+    expect(within(previewDialog).getByText('请先勾选要导入的行')).toBeInTheDocument();
+    fireEvent.click(createCheckbox);
     fireEvent.click(updateCheckbox);
     expect(updateCheckbox).toBeChecked();
 
@@ -2430,7 +2469,7 @@ describe('app routing', () => {
     await waitFor(() => expect(screen.getAllByText('未知报表品名').length).toBeGreaterThan(0));
 
     fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
-    await screen.findByText('还有 2 行未处理，请为未匹配行选择产品或标记跳过。');
+    await screen.findByText('还有 2 行未处理，请补全匹配产品或将这些行标记为跳过后再确认。');
     expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))).toBe(false);
 
     fireEvent.change(screen.getByRole('combobox', { name: '未知报表品名匹配产品' }), { target: { value: 'MANUAL-01' } });
@@ -2601,12 +2640,12 @@ describe('app routing', () => {
     render(<InventoryFulfillmentPage route={route} />);
 
     await screen.findByText('库存状态总览');
-    fireEvent.change(screen.getByLabelText('截止日期'), { target: { value: 'bad-date' } });
+    fireEvent.change(screen.getByLabelText('截止日期'), { target: { value: '2026-06-28' } });
     const pasteInput = screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注');
     fireEvent.change(pasteInput, { target: { value: '1\t滁州润佳\t滁州库存产品\tN/A\toops\tbad\t20271128\t测试' } });
     fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
 
-    expect(await screen.findByText('库存预览失败：库存截止日期必须是有效日期。')).toBeInTheDocument();
+    expect(await screen.findByText('库存预览失败：库存截止日期必须是有效日期。 请检查列格式。')).toBeInTheDocument();
     expect(pasteInput).toHaveValue('1\t滁州润佳\t滁州库存产品\tN/A\toops\tbad\t20271128\t测试');
     expect(requests.find((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/preview'))?.body).toMatchObject({
       rows: [expect.objectContaining({ unitsPerBox: 'N/A', pieceQuantity: 'oops', boxQuantity: 'bad' })]
@@ -2640,7 +2679,7 @@ describe('app routing', () => {
       });
 
       expect(screen.getByText('库存状态总览')).toBeInTheDocument();
-      expect(screen.getByLabelText('截止日期')).toHaveValue('2026-07-04');
+      expect(screen.getByLabelText('截止日期')).toHaveAttribute('value', '2026-07-04');
     } finally {
       vi.useRealTimers();
     }
@@ -3084,6 +3123,7 @@ describe('app routing', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: '登录Cogentia' })).toBeInTheDocument();
+    expect(screen.getByText('登录状态已失效，请重新登录')).toBeInTheDocument();
     expect(getStoredAuthToken()).toBeUndefined();
   });
 

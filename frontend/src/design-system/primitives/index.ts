@@ -1,6 +1,7 @@
 export * from './Button';
 export * from './Checkbox';
 export * from './Chip';
+export * from './DatePicker';
 export * from './MoneyText';
 export * from './FormField';
 export * from './Input';

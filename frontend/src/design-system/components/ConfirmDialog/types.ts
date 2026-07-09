@@ -6,6 +6,7 @@ export interface ConfirmDialogProps {
   confirmText?: string;
   requireTyping?: string;
   loading?: boolean;
+  cancelDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }

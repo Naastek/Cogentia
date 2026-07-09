@@ -10,6 +10,7 @@ export function ConfirmDialog({
   confirmText = '确认',
   requireTyping,
   loading = false,
+  cancelDisabled = false,
   onConfirm,
   onCancel
 }: ConfirmDialogProps) {
@@ -53,7 +54,7 @@ export function ConfirmDialog({
         className="ds-dialog"
         data-state={motionState}
         onKeyDown={(event) => {
-          if (event.key === 'Escape' && !loading) {
+          if (event.key === 'Escape' && !loading && !cancelDisabled) {
             event.stopPropagation();
             onCancel();
           }
@@ -72,7 +73,7 @@ export function ConfirmDialog({
           ) : null}
         </div>
         <footer className="ds-dialog__footer">
-          <button className="ds-button" onClick={onCancel} ref={cancelRef} type="button">
+          <button className="ds-button" disabled={cancelDisabled} onClick={onCancel} ref={cancelRef} type="button">
             取消
           </button>
           <button className={`ds-button ds-button--${risk === 'danger' ? 'danger' : 'primary'}`} disabled={disabled} onClick={onConfirm} type="button">

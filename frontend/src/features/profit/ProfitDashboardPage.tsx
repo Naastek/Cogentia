@@ -4,6 +4,7 @@ import { ProfitWaterfall } from '@bc';
 import {
   AppShell,
   DataTable,
+  DatePicker,
   DateText,
   DetailDrawer,
   EmptyState,
@@ -36,6 +37,7 @@ import {
   type ProfitSummary,
   type SalesUnitProfitRow
 } from '../../api/services/profitDashboard';
+import { getApiErrorMessage } from '../../api/errorGuidance';
 import { appNavCenters } from '../../app/routes';
 import './ProfitDashboardPage.css';
 
@@ -233,8 +235,8 @@ function ExpenseWritePanel({ canEdit, onSaved }: { canEdit: boolean; onSaved: ()
       await addExpenseLedger({ ...form, amount });
       setMessage('费用记录已保存，状态为待复核。');
       onSaved();
-    } catch {
-      setMessage('费用记录保存失败，请检查登录状态和权限。');
+    } catch (error) {
+      setMessage(getApiErrorMessage(error, '费用记录保存失败，请稍后重试。'));
     }
   }
 
@@ -247,7 +249,7 @@ function ExpenseWritePanel({ canEdit, onSaved }: { canEdit: boolean; onSaved: ()
       <div className="profit-dashboard__write-grid">
         <label className="profit-dashboard__write-field">
           <span>费用日期</span>
-          <input className="ds-input" value={form.expenseDate} onChange={(event) => updateField('expenseDate', event.target.value)} />
+          <DatePicker ariaLabel="费用日期" onValueChange={(value) => updateField('expenseDate', value)} value={form.expenseDate} />
         </label>
         <label className="profit-dashboard__write-field">
           <span>费用类型</span>
@@ -270,7 +272,7 @@ function ExpenseWritePanel({ canEdit, onSaved }: { canEdit: boolean; onSaved: ()
         </label>
         <label className="profit-dashboard__write-field">
           <span>归属月份</span>
-          <input className="ds-input" value={form.settlementMonth} onChange={(event) => updateField('settlementMonth', event.target.value)} />
+          <DatePicker ariaLabel="归属月份" mode="month" onValueChange={(value) => updateField('settlementMonth', value)} value={form.settlementMonth} />
         </label>
         <label className="profit-dashboard__write-field">
           <span>来源</span>

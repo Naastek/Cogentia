@@ -22,6 +22,11 @@ export interface SortState {
 
 export type DataTableFilterValue = Record<string, unknown>;
 
+export interface DataTableDateRange {
+  from: string;
+  to?: string | null;
+}
+
 export interface DataTableFilterDef<T = Record<string, unknown>> {
   key: string;
   label: string;
@@ -29,6 +34,7 @@ export interface DataTableFilterDef<T = Record<string, unknown>> {
   options?: Array<{ label: string; value: string | number }>;
   placeholder?: string;
   field?: keyof T & string;
+  getRowRange?: (row: T) => DataTableDateRange;
   match?: (row: T, value: unknown, filterValue: DataTableFilterValue) => boolean;
 }
 

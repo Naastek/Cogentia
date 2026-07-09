@@ -14,6 +14,7 @@ import {
   switchAuthenticatedUser
 } from './api/services/auth';
 import { clearApiAuthToken } from './api/client';
+import { getApiErrorMessage } from './api/errorGuidance';
 import { listAccountUsers, type AccountUserDto } from './api/services/users';
 import type { CurrentUserDto } from './api/types';
 import {
@@ -290,6 +291,10 @@ function NotFoundPage({ user }: { user: CurrentUserDto }) {
 }
 
 function GuardedNoPermission({ route, user }: { route: RouteDefinition; user: CurrentUserDto }) {
+  function navigateHome() {
+    window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/workbench' } }));
+  }
+
   return (
     <AppShell
       activeCenter={route.centerId}
@@ -298,7 +303,15 @@ function GuardedNoPermission({ route, user }: { route: RouteDefinition; user: Cu
       permissions={resolveRuntimePermissions(user)}
       user={{ name: user.name, role: user.roleLabel, visiblePages: user.visiblePages ?? null }}
     >
-      <NoPermissionState description="当前角色不能进入该路由" requiredPermission={route.permission} />
+      <NoPermissionState
+        actions={
+          <button className="ds-button ds-button--primary" onClick={navigateHome} type="button">
+            返回工作台
+          </button>
+        }
+        description="当前角色不能进入该路由"
+        requiredPermission={route.permission}
+      />
     </AppShell>
   );
 }
@@ -381,10 +394,12 @@ export function App() {
         }
       })
       .catch((error: unknown) => {
-        if (isAuthRejectedError(error) && getStoredAuthToken() === authToken) {
+        const authRejected = isAuthRejectedError(error);
+        if (authRejected && getStoredAuthToken() === authToken) {
           clearApiAuthToken();
         }
         if (!cancelled) {
+          setLoginError(authRejected ? getApiErrorMessage(error, '登录状态已失效，请重新登录') : undefined);
           setSession({ status: 'unauthenticated' });
         }
       });

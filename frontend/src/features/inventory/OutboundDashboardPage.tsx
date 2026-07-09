@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { AppShell, DataTable, EmptyState, ErrorState, KpiCard, LoadingSkeleton, NoPermissionState, PageHeader, Select, Tabs } from '@ds';
+import { AppShell, DataTable, DatePicker, EmptyState, ErrorState, KpiCard, LoadingSkeleton, NoPermissionState, PageHeader, Select, Tabs } from '@ds';
 import type { Column } from '@ds/components';
 import { getRuntimePermissions, usePermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
@@ -190,11 +190,11 @@ function FilterPanel({
     <section className="outbound-page__panel outbound-page__filters" aria-label="出库看板筛选">
       <label className="outbound-page__field">
         <span>发货开始</span>
-        <input aria-label="发货开始" className="ds-input" onChange={(event) => onChange('dateFrom', event.target.value)} type="date" value={filters.dateFrom ?? ''} />
+        <DatePicker ariaLabel="发货开始" max={filters.dateTo ?? undefined} onValueChange={(value) => onChange('dateFrom', value)} value={filters.dateFrom ?? ''} />
       </label>
       <label className="outbound-page__field">
         <span>发货结束</span>
-        <input aria-label="发货结束" className="ds-input" onChange={(event) => onChange('dateTo', event.target.value)} type="date" value={filters.dateTo ?? ''} />
+        <DatePicker ariaLabel="发货结束" min={filters.dateFrom ?? undefined} onValueChange={(value) => onChange('dateTo', value)} value={filters.dateTo ?? ''} />
       </label>
       <label className="outbound-page__field">
         <span>仓库</span>

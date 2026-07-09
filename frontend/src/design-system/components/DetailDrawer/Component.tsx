@@ -42,11 +42,11 @@ export function DetailDrawer({
   function renderFooterAction(action: NonNullable<DetailDrawerProps['footerActions']>[number]) {
     const kind = getOperationButtonKind(action.label);
     if (kind) {
-      return <OperationButton ariaLabel={action.label} kind={kind} key={action.key} onClick={action.onClick} variant={action.variant} />;
+      return <OperationButton ariaLabel={action.label} disabled={action.disabled} kind={kind} key={action.key} onClick={action.onClick} variant={action.variant} />;
     }
     const variantClass = action.variant && action.variant !== 'secondary' ? ` ds-button--${action.variant}` : '';
     return (
-      <button className={`ds-button${variantClass}`} key={action.key} onClick={action.onClick} type="button">
+      <button className={`ds-button${variantClass}`} disabled={action.disabled} key={action.key} onClick={action.onClick} type="button">
         {action.label}
       </button>
     );

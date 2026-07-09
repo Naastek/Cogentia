@@ -12,6 +12,7 @@ import {
   Combobox,
   ConfirmDialog,
   DataTable,
+  DatePicker,
   DateText,
   DetailDrawer,
   EmptyState,
@@ -945,6 +946,49 @@ function productImportErrorMessage(error: unknown) {
   return productCodeMessage ? `导入失败：${productCodeMessage}` : '导入失败：请确认上传的是按“导出 XLSX”生成的产品资料表格。';
 }
 
+function productImportDetailMessages(error: unknown) {
+  if (!(error instanceof ApiError) || !Array.isArray(error.details)) {
+    return [];
+  }
+  return error.details
+    .map((detail) => {
+      const item = typeof detail === 'object' && detail !== null ? (detail as { sheet?: unknown; row?: unknown; field?: unknown; reason?: unknown }) : {};
+      const sheet = typeof item.sheet === 'string' && item.sheet.trim() ? item.sheet.trim() : '产品资料';
+      const row = typeof item.row === 'number' && Number.isFinite(item.row) ? ` 第 ${item.row} 行` : '';
+      const field = typeof item.field === 'string' && item.field.trim() ? ` ${item.field.trim()}` : '';
+      const reason = typeof item.reason === 'string' && item.reason.trim() ? item.reason.trim() : error.message;
+      return `${sheet}${row}${field}：${reason}`;
+    })
+    .filter((message) => message.trim().length > 0);
+}
+
+type PendingProductImport = {
+  fileName: string;
+  request: ReturnType<typeof buildProductWorkbookImportRequest>;
+  summary: {
+    productsToCreate: number;
+    productsToUpdate: number;
+    catalogOptionsToCreate: number;
+    catalogOptionsToUpdate: number;
+    costVersionsToCreate: number;
+    priceVersionsToCreate: number;
+    skippedProductRows: number;
+    skippedFinancialRows: number;
+  };
+};
+
+function productImportConfirmationDescription(importState: PendingProductImport | null) {
+  if (!importState) {
+    return '';
+  }
+  const { summary } = importState;
+  return [
+    `文件：${importState.fileName}`,
+    `将批量写入真实产品数据：新增产品 ${summary.productsToCreate} 条，更新产品 ${summary.productsToUpdate} 条，新增目录项 ${summary.catalogOptionsToCreate} 个，更新目录项 ${summary.catalogOptionsToUpdate} 个，新增成本版本 ${summary.costVersionsToCreate} 条，新增价格版本 ${summary.priceVersionsToCreate} 条。`,
+    `跳过产品资料 ${summary.skippedProductRows} 行，跳过成本/价格 ${summary.skippedFinancialRows} 行。`
+  ].join(' ');
+}
+
 type ProductProfileForm = Pick<ProductRecord, 'productCode' | 'productName' | 'category' | 'productCodeSegment' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'> & {
   brandName: string;
   status?: string;
@@ -1818,7 +1862,7 @@ function ProductWritePanel({
         <div className="product-detail__write-grid">
             <label className="product-detail__write-field">
               <span>生效日期</span>
-              <input className="ds-input" value={costForm.effectiveFrom} onChange={(event) => updateCostField('effectiveFrom', event.target.value)} />
+              <DatePicker ariaLabel="生效日期" value={costForm.effectiveFrom} onValueChange={(value) => updateCostField('effectiveFrom', value)} />
             </label>
             <label className="product-detail__write-field">
               <span>测算成本</span>
@@ -1861,7 +1905,7 @@ function ProductWritePanel({
         <div className="product-detail__write-grid">
             <label className="product-detail__write-field">
               <span>生效日期</span>
-              <input className="ds-input" value={priceForm.effectiveFrom} onChange={(event) => updatePriceField('effectiveFrom', event.target.value)} />
+              <DatePicker ariaLabel="生效日期" value={priceForm.effectiveFrom} onValueChange={(value) => updatePriceField('effectiveFrom', value)} />
             </label>
             <label className="product-detail__write-field">
               <span>建议零售价</span>
@@ -2580,6 +2624,9 @@ export function ProductListPage() {
   const [inlineMessage, setInlineMessage] = useState<string | null>(null);
   const [newProductCodeError, setNewProductCodeError] = useState<string | null>(null);
   const [productImporting, setProductImporting] = useState(false);
+  const [productImportDetailErrors, setProductImportDetailErrors] = useState<string[]>([]);
+  const [pendingProductImport, setPendingProductImport] = useState<PendingProductImport | null>(null);
+  const [newProductSaving, setNewProductSaving] = useState(false);
   const [createDrawer, setCreateDrawer] = useState<'product' | 'product-view' | 'product-edit' | 'cost-workbench' | 'price-workbench' | 'product-sku-list' | 'sku-create' | 'sku-edit' | null>(null);
   const [catalogDrawerOpen, setCatalogDrawerOpen] = useState(false);
   const [catalogOptions, setCatalogOptions] = useState<ProductCatalogDictionaries>(() => cloneCatalogOptions());
@@ -4283,6 +4330,9 @@ function formulaCellId(productId: string, key: string) {
   }
 
   async function addProduct() {
+    if (newProductSaving) {
+      return;
+    }
     const productCodeValidation = validateProductCodeInput(newProductForm.productCode);
     if (productCodeValidation.error) {
       setProductEditSection('profile');
@@ -4303,6 +4353,7 @@ function formulaCellId(productId: string, key: string) {
     };
     setNewProductCodeError(null);
     setInlineMessage('正在新增产品...');
+    setNewProductSaving(true);
     try {
       const response = await createProduct(productInput);
       await reloadProductList(response.data.productId);
@@ -4311,6 +4362,8 @@ function formulaCellId(productId: string, key: string) {
       setInlineMessage(`${response.data.productName} 已新增，可继续补充产品资料、成本和价格体系`);
     } catch (error) {
       setInlineMessage(productCodeApiErrorMessage(error) ?? '新增产品失败，请检查登录状态和权限。');
+    } finally {
+      setNewProductSaving(false);
     }
   }
 
@@ -4411,6 +4464,8 @@ function formulaCellId(productId: string, key: string) {
   async function importProductWorkbook(file: File) {
     setProductImporting(true);
     setInlineMessage('正在导入产品资料...');
+    setProductImportDetailErrors([]);
+    setPendingProductImport(null);
     try {
       const workbookSheets = await readExcelFile(file);
       const productSheetRows = workbookSheets.find((sheet) => sheet.sheet === '产品资料')?.data ?? workbookSheets[0]?.data ?? [];
@@ -4468,17 +4523,50 @@ function formulaCellId(productId: string, key: string) {
         setInlineMessage(productImportTooLargeMessage);
         return;
       }
-      const importResponse = await importProductWorkbookPlan(buildProductWorkbookImportRequest(plan, financialPlan));
-
-      await reloadProductList();
-      setInlineMessage(productImportCompletionMessage(importResponse.data.counts));
+      setPendingProductImport({
+        fileName: file.name,
+        request: buildProductWorkbookImportRequest(plan, financialPlan),
+        summary: {
+          productsToCreate: plan.productsToCreate.length,
+          productsToUpdate: plan.productsToUpdate.length,
+          catalogOptionsToCreate: plan.catalogOptionsToCreate.length,
+          catalogOptionsToUpdate: plan.catalogOptionsToUpdate.length,
+          costVersionsToCreate: financialPlan.costVersionsToCreate.length,
+          priceVersionsToCreate: financialPlan.priceVersionsToCreate.length,
+          skippedProductRows: plan.skippedRows,
+          skippedFinancialRows: financialPlan.skippedRows
+        }
+      });
+      setInlineMessage('已生成产品导入预览，请确认后写入真实产品数据。');
     } catch (error) {
       setInlineMessage(productImportErrorMessage(error));
+      setProductImportDetailErrors(productImportDetailMessages(error));
     } finally {
       setProductImporting(false);
       if (productImportInputRef.current) {
         productImportInputRef.current.value = '';
       }
+    }
+  }
+
+  async function confirmProductWorkbookImport() {
+    if (!pendingProductImport) {
+      return;
+    }
+    setProductImporting(true);
+    setInlineMessage('正在写入产品资料...');
+    setProductImportDetailErrors([]);
+    try {
+      const importResponse = await importProductWorkbookPlan(pendingProductImport.request);
+      setPendingProductImport(null);
+      await reloadProductList();
+      setInlineMessage(productImportCompletionMessage(importResponse.data.counts));
+    } catch (error) {
+      setPendingProductImport(null);
+      setInlineMessage(productImportErrorMessage(error));
+      setProductImportDetailErrors(productImportDetailMessages(error));
+    } finally {
+      setProductImporting(false);
     }
   }
 
@@ -4692,6 +4780,16 @@ function formulaCellId(productId: string, key: string) {
           type="file"
         />
         {inlineMessage ? <span className="product-detail__subtle">{inlineMessage}</span> : null}
+        {productImportDetailErrors.length > 0 ? (
+          <div className="product-detail__import-errors ds-scrollarea" role="alert">
+            <strong>导入错误明细</strong>
+            <ul>
+              {productImportDetailErrors.map((message, index) => (
+                <li key={`${index}-${message}`}>{message}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <section className="product-detail__panel product-detail__panel--product-list">
           <PanelHeader
             action={
@@ -4987,8 +5085,8 @@ function formulaCellId(productId: string, key: string) {
       </DetailDrawer>
       <DetailDrawer
         footerActions={[
-          { key: 'cancel', label: '取消', onClick: () => setCreateDrawer(null) },
-          { key: 'create', label: '新增产品', onClick: addProduct, variant: 'primary' }
+          { key: 'cancel', label: '取消', disabled: newProductSaving, onClick: () => setCreateDrawer(null) },
+          { key: 'create', label: newProductSaving ? '保存中…' : '新增产品', disabled: newProductSaving, onClick: addProduct, variant: 'primary' }
         ]}
         onClose={() => setCreateDrawer(null)}
         open={createDrawer === 'product'}
@@ -5369,7 +5467,7 @@ function formulaCellId(productId: string, key: string) {
                 </div>
                 <div className="product-detail__compact-grid product-detail__compact-grid--editor">
                   <Field label="生效日期">
-                    <input aria-label="生效日期" className="ds-input" disabled={!canManageCost} type="date" value={productFinancialForm.costEffectiveFrom} onChange={(event) => updateProductFinancialField('costEffectiveFrom', event.target.value)} />
+                    <DatePicker ariaLabel="生效日期" disabled={!canManageCost} value={productFinancialForm.costEffectiveFrom} onValueChange={(value) => updateProductFinancialField('costEffectiveFrom', value)} />
                   </Field>
                   <Field label="测算成本">
                     <input aria-label="测算成本" className="ds-input" readOnly value={numberInputValue(costModelTotalFromForm(productFinancialForm) ?? parseFinancialNumber(productFinancialForm.estimatedBomCost))} />
@@ -5403,7 +5501,7 @@ function formulaCellId(productId: string, key: string) {
                 </div>
                 <div className="product-detail__compact-grid product-detail__compact-grid--editor">
                   <Field label="生效日期">
-                    <input aria-label="生效日期" className="ds-input" disabled={!canManagePrice} type="date" value={productFinancialForm.priceEffectiveFrom} onChange={(event) => updateProductFinancialField('priceEffectiveFrom', event.target.value)} />
+                    <DatePicker ariaLabel="生效日期" disabled={!canManagePrice} value={productFinancialForm.priceEffectiveFrom} onValueChange={(value) => updateProductFinancialField('priceEffectiveFrom', value)} />
                   </Field>
                   <Field label="建议零售价">
                     <input aria-label="建议零售价" className="ds-input" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.msrp} onChange={(event) => updateProductFinancialField('msrp', event.target.value)} />
@@ -5551,6 +5649,17 @@ function formulaCellId(productId: string, key: string) {
           </label>
         </div>
       </DetailDrawer>
+      <ConfirmDialog
+        cancelDisabled={productImporting}
+        confirmText="确认导入"
+        description={productImportConfirmationDescription(pendingProductImport)}
+        loading={productImporting}
+        onCancel={() => setPendingProductImport(null)}
+        onConfirm={() => void confirmProductWorkbookImport()}
+        open={Boolean(pendingProductImport)}
+        risk="danger"
+        title="确认导入产品资料"
+      />
       <ConfirmDialog
         confirmText={productDeleteTarget?.status === '已归档' && productDeleteTarget.canHardDelete ? '彻底删除产品' : '归档产品'}
         description={
@@ -6556,6 +6665,10 @@ export function ProductDetailPage({ productId }: { productId: string }) {
     }
   }
 
+  function navigateToProductList() {
+    window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/products' } }));
+  }
+
   const primaryAction = canEditProduct
     ? {
         disabled: detail.monthClose.locked,
@@ -6567,6 +6680,11 @@ export function ProductDetailPage({ productId }: { productId: string }) {
     : undefined;
 
   const secondaryActions = [
+    {
+      key: 'back-to-products',
+      label: '返回产品列表',
+      onClick: navigateToProductList
+    },
     canManageLifecycle
       ? {
           disabled: detail.monthClose.locked,

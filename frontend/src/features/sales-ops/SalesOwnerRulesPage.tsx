@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { AppShell, DataTable, EmptyState, ErrorState, LoadingSkeleton, NoPermissionState, OperationButton, PageHeader, StatusBadge } from '@ds';
+import { AppShell, DataTable, ErrorState, FormField, LoadingSkeleton, NoPermissionState, OperationButton, PageHeader, StatusBadge } from '@ds';
 import type { Column, SortState } from '@ds/components';
 import { usePermission } from '@lib/permission';
 import { apiGet, apiPatch, apiPost } from '../../api/client';
@@ -147,6 +147,20 @@ function buildInput(form: RuleFormState): SalesOwnerRuleInput | null {
   return input;
 }
 
+type RuleFormErrors = Partial<Record<keyof Pick<RuleFormState, 'ownerUser' | 'priority'>, string>>;
+
+function validateRuleForm(form: RuleFormState): RuleFormErrors {
+  const errors: RuleFormErrors = {};
+  const priority = Number(form.priority);
+  if (!Number.isInteger(priority) || priority < 0) {
+    errors.priority = '优先级必须是非负整数。';
+  }
+  if (!form.ownerUser.trim()) {
+    errors.ownerUser = '负责人为必填项。';
+  }
+  return errors;
+}
+
 export function SalesOwnerRulesPage() {
   const canManageRules = usePermission(requiredPermission);
   const createPanelRef = useRef<HTMLElement | null>(null);
@@ -155,6 +169,9 @@ export function SalesOwnerRulesPage() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [form, setForm] = useState<RuleFormState>(() => emptyForm());
+  const [formErrors, setFormErrors] = useState<RuleFormErrors>({});
+  const priorityInputRef = useRef<HTMLInputElement | null>(null);
+  const ownerInputRef = useRef<HTMLInputElement | null>(null);
   const [saving, setSaving] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
@@ -197,18 +214,33 @@ export function SalesOwnerRulesPage() {
 
   function updateFormField<K extends keyof RuleFormState>(key: K, value: RuleFormState[K]) {
     setForm((current) => ({ ...current, [key]: value }));
+    if (key === 'priority' || key === 'ownerUser') {
+      setFormErrors((current) => ({ ...current, [key]: undefined }));
+    }
   }
 
   async function submitRule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const validationErrors = validateRuleForm(form);
+    if (Object.keys(validationErrors).length > 0) {
+      setFeedback(null);
+      setFormErrors(validationErrors);
+      if (validationErrors.priority) {
+        priorityInputRef.current?.focus();
+      } else {
+        ownerInputRef.current?.focus();
+      }
+      return;
+    }
     const input = buildInput(form);
     if (!input) {
-      setFeedback({ text: '请填写负责人，并确认优先级为非负整数。', tone: 'danger' });
+      setFeedback({ text: '规则内容校验失败，请检查输入。', tone: 'danger' });
       return;
     }
 
     setSaving(true);
     setFeedback(null);
+    setFormErrors({});
     try {
       const response = await createSalesOwnerRule(input);
       const created = normalizeRule(response.data);
@@ -350,22 +382,28 @@ export function SalesOwnerRulesPage() {
               <span>匹配关键词</span>
               <input className="ds-input" onChange={(event) => updateFormField('keyword', event.target.value)} value={form.keyword} />
             </label>
-            <label className="sales-owner-rules__field">
-              <span>优先级</span>
+            <FormField className="sales-owner-rules__field" error={formErrors.priority} htmlFor="sales-owner-rule-priority" label="优先级">
               <input
                 className="ds-input"
+                id="sales-owner-rule-priority"
                 inputMode="numeric"
                 min="0"
                 onChange={(event) => updateFormField('priority', event.target.value)}
+                ref={priorityInputRef}
                 step="1"
                 type="number"
                 value={form.priority}
               />
-            </label>
-            <label className="sales-owner-rules__field">
-              <span>负责人</span>
-              <input className="ds-input" onChange={(event) => updateFormField('ownerUser', event.target.value)} value={form.ownerUser} />
-            </label>
+            </FormField>
+            <FormField className="sales-owner-rules__field" error={formErrors.ownerUser} htmlFor="sales-owner-rule-owner" label="负责人">
+              <input
+                className="ds-input"
+                id="sales-owner-rule-owner"
+                onChange={(event) => updateFormField('ownerUser', event.target.value)}
+                ref={ownerInputRef}
+                value={form.ownerUser}
+              />
+            </FormField>
             <label className="sales-owner-rules__checkbox">
               <input checked={form.enabled} onChange={(event) => updateFormField('enabled', event.target.checked)} type="checkbox" />
               <span>默认启用</span>
@@ -380,21 +418,17 @@ export function SalesOwnerRulesPage() {
 
         <section className="sales-owner-rules__panel">
           <PanelHeader description="列表来自 GET /api/sales-owner-rules；状态按钮只 PATCH enabled 字段。" title="规则列表" />
-          {rows.length === 0 ? (
-            <EmptyState description="新增第一条规则后会在这里展示平台、店铺、销售单元、关键词和负责人。" title="暂无销售负责人规则" />
-          ) : (
-            <DataTable<SalesOwnerRuleRow>
-              columns={columns}
-              density="compact"
-              emptyState={{ title: '暂无销售负责人规则', description: '新增后会显示在当前列表中。' }}
-              onSortChange={setSort}
-              quickSearch
-              rowKey="id"
-              rows={rows}
-              sort={sort}
-              toolbar={{ densityToggle: true, columnToggle: true }}
-            />
-          )}
+          <DataTable<SalesOwnerRuleRow>
+            columns={columns}
+            density="compact"
+            emptyState={{ title: '暂无销售负责人规则', description: '新增后会显示在当前列表中。' }}
+            onSortChange={setSort}
+            quickSearch
+            rowKey="id"
+            rows={rows}
+            sort={sort}
+            toolbar={{ densityToggle: true, columnToggle: true }}
+          />
         </section>
       </div>
     </SalesOwnerRulesShell>

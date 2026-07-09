@@ -393,19 +393,247 @@ describe('Sidebar', () => {
     };
 
     render(<Sidebar {...props} />);
+    const resizer = screen.getByRole('separator', { name: '调整侧边栏宽度' });
 
     function dispatchPointer(target: EventTarget, type: string, clientX: number) {
       const event = new Event(type, { bubbles: true, cancelable: true }) as PointerEvent;
+      Object.defineProperty(event, 'button', { value: 0 });
       Object.defineProperty(event, 'clientX', { value: clientX });
+      Object.defineProperty(event, 'isPrimary', { value: true });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
       target.dispatchEvent(event);
     }
 
-    dispatchPointer(screen.getByRole('separator', { name: '调整侧边栏宽度' }), 'pointerdown', 320);
-    dispatchPointer(window, 'pointermove', 260);
-    dispatchPointer(window, 'pointermove', 240);
+    dispatchPointer(resizer, 'pointerdown', 320);
+    dispatchPointer(resizer, 'pointermove', 260);
+    dispatchPointer(resizer, 'pointermove', 240);
 
     expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
     expect(onResize).not.toHaveBeenCalled();
+  });
+
+  it('captures pointer resizing, previews with rAF, and commits width once on release', () => {
+    const onResize = vi.fn();
+    const requestAnimationFrameSpy = vi.spyOn(window, 'requestAnimationFrame');
+    const cancelAnimationFrameSpy = vi.spyOn(window, 'cancelAnimationFrame');
+    const pendingFrames: FrameRequestCallback[] = [];
+    requestAnimationFrameSpy.mockImplementation((callback: FrameRequestCallback) => {
+      pendingFrames[0] = callback;
+      return 11;
+    });
+    cancelAnimationFrameSpy.mockImplementation(() => {
+      pendingFrames.length = 0;
+    });
+
+    const { container } = render(
+      <div className="ds-app-shell">
+        <Sidebar
+          centers={reservedCenters}
+          maxWidth={304}
+          minWidth={248}
+          onResize={onResize}
+          permissions={adminPermissions}
+          user={{ name: '王钧宇', role: '系统管理员' }}
+          width={248}
+        />
+      </div>
+    );
+    const shell = container.querySelector('.ds-app-shell') as HTMLElement;
+    const sidebar = container.querySelector('.ds-sidebar') as HTMLElement;
+    const resizer = screen.getByRole('separator', { name: '调整侧边栏宽度' });
+    const setPointerCapture = vi.fn();
+    const releasePointerCapture = vi.fn();
+    Object.defineProperty(resizer, 'setPointerCapture', { configurable: true, value: setPointerCapture });
+    Object.defineProperty(resizer, 'releasePointerCapture', { configurable: true, value: releasePointerCapture });
+
+    function dispatchPointer(target: EventTarget, type: string, clientX: number) {
+      const event = new Event(type, { bubbles: true, cancelable: true }) as PointerEvent;
+      Object.defineProperty(event, 'button', { value: 0 });
+      Object.defineProperty(event, 'clientX', { value: clientX });
+      Object.defineProperty(event, 'isPrimary', { value: true });
+      Object.defineProperty(event, 'pointerId', { value: 7 });
+      target.dispatchEvent(event);
+    }
+
+    dispatchPointer(resizer, 'pointerdown', 320);
+    expect(setPointerCapture).toHaveBeenCalledWith(7);
+    expect(document.body.style.userSelect).toBe('none');
+    expect(sidebar).toHaveAttribute('data-resizing', 'true');
+    expect(shell).toHaveAttribute('data-sidebar-resizing', 'true');
+
+    dispatchPointer(resizer, 'pointermove', 350);
+    expect(onResize).not.toHaveBeenCalled();
+    const frame = pendingFrames[0];
+    expect(frame).toBeDefined();
+    if (!frame) {
+      throw new Error('resize preview frame was not scheduled');
+    }
+    frame(0);
+    expect(sidebar.style.getPropertyValue('--sidebar-width')).toBe('278px');
+    expect(shell.style.getPropertyValue('--sidebar-width')).toBe('278px');
+
+    dispatchPointer(resizer, 'pointermove', 360);
+    expect(onResize).not.toHaveBeenCalled();
+    dispatchPointer(resizer, 'pointerup', 360);
+
+    expect(onResize).toHaveBeenCalledTimes(1);
+    expect(onResize).toHaveBeenCalledWith(288);
+    expect(releasePointerCapture).toHaveBeenCalledWith(7);
+    expect(document.body.style.userSelect).toBe('');
+    expect(sidebar).not.toHaveAttribute('data-resizing');
+    expect(shell).not.toHaveAttribute('data-sidebar-resizing');
+    expect(sidebar.style.getPropertyValue('--sidebar-width')).toBe('288px');
+    expect(shell.style.getPropertyValue('--sidebar-width')).toBe('288px');
+
+    requestAnimationFrameSpy.mockRestore();
+    cancelAnimationFrameSpy.mockRestore();
+  });
+
+  it('cleans transient resize state when unmounted during a drag', () => {
+    const onResize = vi.fn();
+    const { container, unmount } = render(
+      <div className="ds-app-shell">
+        <Sidebar
+          centers={reservedCenters}
+          maxWidth={304}
+          minWidth={248}
+          onResize={onResize}
+          permissions={adminPermissions}
+          user={{ name: '王钧宇', role: '系统管理员' }}
+          width={248}
+        />
+      </div>
+    );
+    const shell = container.querySelector('.ds-app-shell') as HTMLElement;
+    const sidebar = container.querySelector('.ds-sidebar') as HTMLElement;
+    const resizer = screen.getByRole('separator', { name: '调整侧边栏宽度' });
+    const setPointerCapture = vi.fn();
+    const releasePointerCapture = vi.fn();
+    Object.defineProperty(resizer, 'setPointerCapture', { configurable: true, value: setPointerCapture });
+    Object.defineProperty(resizer, 'releasePointerCapture', { configurable: true, value: releasePointerCapture });
+
+    const event = new Event('pointerdown', { bubbles: true, cancelable: true }) as PointerEvent;
+    Object.defineProperty(event, 'button', { value: 0 });
+    Object.defineProperty(event, 'clientX', { value: 320 });
+    Object.defineProperty(event, 'isPrimary', { value: true });
+    Object.defineProperty(event, 'pointerId', { value: 10 });
+    resizer.dispatchEvent(event);
+
+    expect(document.body.style.cursor).toBe('col-resize');
+    expect(document.body.style.userSelect).toBe('none');
+    expect(sidebar).toHaveAttribute('data-resizing', 'true');
+    expect(shell).toHaveAttribute('data-sidebar-resizing', 'true');
+
+    unmount();
+
+    expect(releasePointerCapture).toHaveBeenCalledWith(10);
+    expect(onResize).not.toHaveBeenCalled();
+    expect(document.body.style.cursor).toBe('');
+    expect(document.body.style.userSelect).toBe('');
+    expect(shell).not.toHaveAttribute('data-sidebar-resizing');
+  });
+
+  it('ignores non-primary resize pointer starts without touching body interaction styles', () => {
+    const onResize = vi.fn();
+    const { container } = render(
+      <div className="ds-app-shell">
+        <Sidebar
+          centers={reservedCenters}
+          maxWidth={304}
+          minWidth={248}
+          onResize={onResize}
+          permissions={adminPermissions}
+          user={{ name: '王钧宇', role: '系统管理员' }}
+          width={248}
+        />
+      </div>
+    );
+    const sidebar = container.querySelector('.ds-sidebar') as HTMLElement;
+    const resizer = screen.getByRole('separator', { name: '调整侧边栏宽度' });
+    const setPointerCapture = vi.fn();
+    Object.defineProperty(resizer, 'setPointerCapture', { configurable: true, value: setPointerCapture });
+
+    function dispatchPointerDown(button: number, isPrimary: boolean) {
+      const event = new Event('pointerdown', { bubbles: true, cancelable: true }) as PointerEvent;
+      Object.defineProperty(event, 'button', { value: button });
+      Object.defineProperty(event, 'clientX', { value: 320 });
+      Object.defineProperty(event, 'isPrimary', { value: isPrimary });
+      Object.defineProperty(event, 'pointerId', { value: 8 });
+      resizer.dispatchEvent(event);
+    }
+
+    dispatchPointerDown(2, true);
+    dispatchPointerDown(0, false);
+
+    expect(setPointerCapture).not.toHaveBeenCalled();
+    expect(document.body.style.cursor).toBe('');
+    expect(document.body.style.userSelect).toBe('');
+    expect(sidebar).not.toHaveAttribute('data-resizing');
+    expect(onResize).not.toHaveBeenCalled();
+  });
+
+  it('rolls back preview width when resize is cancelled', () => {
+    const onResize = vi.fn();
+    const requestAnimationFrameSpy = vi.spyOn(window, 'requestAnimationFrame');
+    const cancelAnimationFrameSpy = vi.spyOn(window, 'cancelAnimationFrame');
+    const pendingFrames: FrameRequestCallback[] = [];
+    requestAnimationFrameSpy.mockImplementation((callback: FrameRequestCallback) => {
+      pendingFrames[0] = callback;
+      return 12;
+    });
+    cancelAnimationFrameSpy.mockImplementation(() => {
+      pendingFrames.length = 0;
+    });
+
+    const { container } = render(
+      <div className="ds-app-shell">
+        <Sidebar
+          centers={reservedCenters}
+          maxWidth={304}
+          minWidth={248}
+          onResize={onResize}
+          permissions={adminPermissions}
+          user={{ name: '王钧宇', role: '系统管理员' }}
+          width={248}
+        />
+      </div>
+    );
+    const shell = container.querySelector('.ds-app-shell') as HTMLElement;
+    const sidebar = container.querySelector('.ds-sidebar') as HTMLElement;
+    const resizer = screen.getByRole('separator', { name: '调整侧边栏宽度' });
+
+    function dispatchPointer(target: EventTarget, type: string, clientX: number) {
+      const event = new Event(type, { bubbles: true, cancelable: true }) as PointerEvent;
+      Object.defineProperty(event, 'button', { value: 0 });
+      Object.defineProperty(event, 'clientX', { value: clientX });
+      Object.defineProperty(event, 'isPrimary', { value: true });
+      Object.defineProperty(event, 'pointerId', { value: 9 });
+      target.dispatchEvent(event);
+    }
+
+    dispatchPointer(resizer, 'pointerdown', 320);
+    dispatchPointer(resizer, 'pointermove', 350);
+    const frame = pendingFrames[0];
+    expect(frame).toBeDefined();
+    if (!frame) {
+      throw new Error('resize preview frame was not scheduled');
+    }
+    frame(0);
+    expect(sidebar.style.getPropertyValue('--sidebar-width')).toBe('278px');
+    expect(shell.style.getPropertyValue('--sidebar-width')).toBe('278px');
+
+    dispatchPointer(resizer, 'pointermove', 360);
+    dispatchPointer(resizer, 'pointercancel', 360);
+
+    expect(cancelAnimationFrameSpy).toHaveBeenCalledWith(12);
+    expect(onResize).not.toHaveBeenCalled();
+    expect(sidebar.style.getPropertyValue('--sidebar-width')).toBe('248px');
+    expect(shell.style.getPropertyValue('--sidebar-width')).toBe('248px');
+    expect(document.body.style.userSelect).toBe('');
+    expect(sidebar).not.toHaveAttribute('data-resizing');
+
+    requestAnimationFrameSpy.mockRestore();
+    cancelAnimationFrameSpy.mockRestore();
   });
 
   it('keeps the brand fixed while the navigation owns transient scrollbar state', () => {

@@ -1,10 +1,36 @@
 import { useMemo, useState } from 'react';
-import { MultiSelect, Select } from '../../primitives';
+import { DatePicker, MultiSelect, Select, type DateRangeValue } from '../../primitives';
 import type { FilterBarProps } from './types';
+
+function isDateRangeValue(value: unknown): value is DateRangeValue {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value) && ('from' in value || 'to' in value));
+}
+
+function dateRangeValue(value: unknown): DateRangeValue {
+  if (isDateRangeValue(value)) {
+    return {
+      from: typeof value.from === 'string' ? value.from : '',
+      to: typeof value.to === 'string' ? value.to : ''
+    };
+  }
+  return { from: '', to: '' };
+}
 
 function printable(value: unknown) {
   if (Array.isArray(value)) {
     return value.join(', ');
+  }
+  if (isDateRangeValue(value)) {
+    const range = dateRangeValue(value);
+    if (range.from && range.to) {
+      return `${range.from} 至 ${range.to}`;
+    }
+    if (range.from) {
+      return `${range.from} 至 ...`;
+    }
+    if (range.to) {
+      return `... 至 ${range.to}`;
+    }
   }
   if (value === true) {
     return '是';
@@ -26,6 +52,9 @@ function hasFilterValue(item: unknown) {
   if (Array.isArray(item)) {
     return item.length > 0;
   }
+  if (isDateRangeValue(item)) {
+    return Boolean(item.from || item.to);
+  }
   return item !== undefined && item !== null && item !== '';
 }
 
@@ -37,13 +66,23 @@ function selectFilterOptions(options: FilterBarProps['filters'][number]['options
   return (options ?? []).map((option) => ({ ...option, value: String(option.value) }));
 }
 
+function filterValueWithUpdate(value: Record<string, unknown>, key: string, next: unknown) {
+  const nextValue = { ...value };
+  if (!hasFilterValue(next)) {
+    delete nextValue[key];
+  } else {
+    nextValue[key] = next;
+  }
+  return nextValue;
+}
+
 export function FilterBar({ filters, value, onChange, mode = 'instant', quickSearch = false, savedViews = [] }: FilterBarProps) {
   const [draft, setDraft] = useState(value);
   const active = mode === 'apply' ? draft : value;
   const chips = useMemo(() => Object.entries(active).filter(([, item]) => hasFilterValue(item)), [active]);
 
   function update(key: string, next: unknown) {
-    const nextValue = { ...active, [key]: next };
+    const nextValue = filterValueWithUpdate(active, key, next);
     if (mode === 'apply') {
       setDraft(nextValue);
     } else {
@@ -85,6 +124,14 @@ export function FilterBar({ filters, value, onChange, mode = 'instant', quickSea
                 ]}
                 placeholder="全部"
                 value={String(active[filter.key] ?? '')}
+              />
+            ) : filter.type === 'dateRange' ? (
+              <DatePicker
+                ariaLabel={filter.label}
+                mode="range"
+                onValueChange={(nextValue) => update(filter.key, nextValue)}
+                placeholder={filter.placeholder ?? '选择日期范围'}
+                value={dateRangeValue(active[filter.key])}
               />
             ) : (
               <input className="ds-input" onChange={(event) => update(filter.key, event.target.value)} placeholder={filter.placeholder} value={String(active[filter.key] ?? '')} />

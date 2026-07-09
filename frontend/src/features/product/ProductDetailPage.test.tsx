@@ -45,6 +45,12 @@ function cssRule(selector: string, filePath = 'src/features/product/ProductDetai
   return css.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[^}]+)\\}`))?.groups?.body ?? '';
 }
 
+async function confirmProductImport(fileName = 'products.xlsx') {
+  const dialog = await screen.findByRole('dialog', { name: '确认导入产品资料' });
+  expect(within(dialog).getByText(new RegExp(`文件：${fileName}`))).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: '确认导入' }));
+}
+
 type ProductTestFetchState = {
   requests: Array<{ method: string; url: string; body?: unknown }>;
   products: typeof product[];
@@ -147,7 +153,7 @@ function productCatalogOptionsPayload(brandName = '测试品牌') {
   };
 }
 
-function installProductFetch(options: { catalogResponses?: Array<Response | Promise<Response>> } = {}): ProductTestFetchState {
+function installProductFetch(options: { catalogResponses?: Array<Response | Promise<Response>>; importWorkbookResponse?: Response | Promise<Response> } = {}): ProductTestFetchState {
   const catalogResponses = [...(options.catalogResponses ?? [])];
   const state: ProductTestFetchState = {
     requests: [],
@@ -185,6 +191,9 @@ function installProductFetch(options: { catalogResponses?: Array<Response | Prom
       return jsonResponse({ data: created }, 201);
     }
     if (url.endsWith('/products/import-workbook') && method === 'POST') {
+      if (options.importWorkbookResponse) {
+        return options.importWorkbookResponse;
+      }
       const body = init?.body
         ? (JSON.parse(String(init.body)) as {
             productPlan?: {
@@ -203,7 +212,10 @@ function installProductFetch(options: { catalogResponses?: Array<Response | Prom
             error: {
               code: 'PRODUCT_IMPORT_VALIDATION_FAILED',
               message: '产品资料 第 2 行 产品编码：产品编码已存在，请更换后再导入。',
-              details: [{ sheet: '产品资料', row: 2, field: '产品编码', reason: '产品编码已存在，请更换后再导入。' }]
+              details: [
+                { sheet: '产品资料', row: 2, field: '产品编码', reason: '产品编码已存在，请更换后再导入。' },
+                { sheet: '价格体系', row: 4, field: '建议零售价', reason: '必须是有效金额。' }
+              ]
             }
           },
           400
@@ -546,6 +558,7 @@ describe('ProductListPage price display modes', () => {
     fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
+    await confirmProductImport();
 
     await waitFor(() =>
       expect(state.requests).toContainEqual(
@@ -567,6 +580,36 @@ describe('ProductListPage price display modes', () => {
     expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/cost-versions'))).toBe(false);
     expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/price-versions'))).toBe(false);
     expect(await screen.findByText(/新增成本版本 1 条，新增价格版本 1 条。/)).toBeInTheDocument();
+  });
+
+  it('disables product import cancellation once the write request starts', async () => {
+    const delayedImport = deferred<Response>();
+    installProductFetch({ importWorkbookResponse: delayedImport.promise });
+    readExcelFileMock.mockResolvedValueOnce([
+      {
+        sheet: '产品资料',
+        data: [
+          [...productExportHeaders],
+          ['NEW-CODE-02', '取消禁用导入新品', '测试品牌', 'TB', '测试品类', 'TC', '测试产品', 'PRICE', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
+        ]
+      }
+    ]);
+    render(<ProductListPage />);
+
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
+      target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+    const dialog = await screen.findByRole('dialog', { name: '确认导入产品资料' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认导入' }));
+
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: '取消' })).toBeDisabled());
+
+    await act(async () => {
+      delayedImport.resolve(jsonResponse({ data: { counts: { productsCreated: 1 } } }));
+      await delayedImport.promise;
+    });
   });
 
   it('allows more than 1000 parsed workbook rows when the effective import operations stay within the backend limit', async () => {
@@ -602,6 +645,7 @@ describe('ProductListPage price display modes', () => {
     fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
+    await confirmProductImport();
 
     await waitFor(() =>
       expect(state.requests).toContainEqual(
@@ -724,6 +768,7 @@ describe('ProductListPage price display modes', () => {
     fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
+    await confirmProductImport();
 
     expect(await screen.findByText('导入失败：单次产品导入最多支持 1000 行。')).toBeInTheDocument();
   });
@@ -746,8 +791,10 @@ describe('ProductListPage price display modes', () => {
     fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
+    await confirmProductImport();
 
     expect(await screen.findByText('导入失败：产品资料 第 2 行 产品编码：产品编码已存在，请更换后再导入。')).toBeInTheDocument();
+    expect(await screen.findByText('价格体系 第 4 行 建议零售价：必须是有效金额。')).toBeInTheDocument();
   });
 
   it('does not warn about unsaved changes in the create product drawer until the user edits it', async () => {

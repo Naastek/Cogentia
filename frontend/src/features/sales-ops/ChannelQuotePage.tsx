@@ -4,6 +4,7 @@ import {
   AppShell,
   AuditLogTimeline,
   DataTable,
+  DatePicker,
   DateText,
   DetailDrawer,
   EmptyState,
@@ -20,7 +21,7 @@ import {
   VersionTimeline
 } from '@ds';
 import type { Column, SortState } from '@ds/components';
-import { Can, usePermission } from '@lib/permission';
+import { usePermission } from '@lib/permission';
 import { isMonthLocked, useMonthCloseLocks, type MonthCloseLockMap } from '@lib/month-close';
 import {
   buildChannelQuoteResource,
@@ -31,10 +32,16 @@ import {
   type ChannelQuoteRecord,
   type QuoteHistoryRecord
 } from '../../api/services/channelQuotes';
+import { getApiErrorMessage } from '../../api/errorGuidance';
 import { appNavCenters } from '../../app/routes';
 import './ChannelQuotePage.css';
 
 type FilterValue = Record<string, unknown>;
+
+type DateRangeFilterValue = {
+  from: string;
+  to: string;
+};
 
 interface SkuCoverageRow extends Record<string, unknown> {
   id: string;
@@ -312,8 +319,8 @@ function QuoteWritePanel({ canCreate, onSaved, quotes }: { canCreate: boolean; o
       });
       setMessage('渠道报价已保存，旧报价会保留为历史记录。');
       onSaved();
-    } catch {
-      setMessage('渠道报价保存失败，请检查登录状态和权限。');
+    } catch (error) {
+      setMessage(getApiErrorMessage(error, '渠道报价保存失败，请稍后重试。'));
     }
   }
 
@@ -364,7 +371,7 @@ function QuoteWritePanel({ canCreate, onSaved, quotes }: { canCreate: boolean; o
         </label>
         <label className="channel-quotes__write-field">
           <span>生效日期</span>
-          <input className="ds-input" value={form.effectiveFrom} onChange={(event) => updateField('effectiveFrom', event.target.value)} />
+          <DatePicker ariaLabel="生效日期" value={form.effectiveFrom} onValueChange={(value) => updateField('effectiveFrom', value)} />
         </label>
         <label className="channel-quotes__write-field">
           <span>负责人</span>
@@ -429,9 +436,33 @@ function isEditableMonth(quote: ChannelQuoteRecord, locks: MonthCloseLockMap) {
   return !isMonthLocked(quote.settlementMonth, locks);
 }
 
+function filterDateRange(value: unknown): DateRangeFilterValue {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { from: '', to: '' };
+  }
+  const range = value as Partial<Record<keyof DateRangeFilterValue, unknown>>;
+  return {
+    from: typeof range.from === 'string' ? range.from : '',
+    to: typeof range.to === 'string' ? range.to : ''
+  };
+}
+
+function effectiveDatesIntersect(effectiveFrom: string, effectiveTo: string | null | undefined, value: unknown) {
+  const range = filterDateRange(value);
+  if (!range.from && !range.to) {
+    return true;
+  }
+  if (range.to && effectiveFrom > range.to) {
+    return false;
+  }
+  if (range.from && effectiveTo && effectiveTo < range.from) {
+    return false;
+  }
+  return true;
+}
+
 function matchesFilters(row: ChannelQuoteRecord, filters: FilterValue) {
   const keyword = String(filters.keyword ?? '').trim().toLowerCase();
-  const effectiveDateRange = String(filters.effectiveDateRange ?? '').trim();
 
   if (keyword) {
     const haystack = [row.id, row.channelLabel, row.shop, row.campaign, row.salesUnitCode, row.salesUnitName, row.ownerUser]
@@ -462,7 +493,7 @@ function matchesFilters(row: ChannelQuoteRecord, filters: FilterValue) {
   if (filters.ownerUser && row.ownerUser !== filters.ownerUser) {
     return false;
   }
-  if (effectiveDateRange && !`${row.effectiveFrom} ${row.effectiveTo ?? '至今'}`.includes(effectiveDateRange)) {
+  if (!effectiveDatesIntersect(row.effectiveFrom, row.effectiveTo, filters.effectiveDateRange)) {
     return false;
   }
   return true;
@@ -495,7 +526,6 @@ function matchesSkuCoverageFilters(row: SkuCoverageRow, filters: FilterValue) {
 
 function matchesHistoryFilters(row: QuoteHistoryRecord, filters: FilterValue) {
   const keyword = String(filters.keyword ?? '').trim().toLowerCase();
-  const effectiveDateRange = String(filters.effectiveDateRange ?? '').trim();
   if (keyword) {
     const haystack = [row.quoteId, row.quoteVersion, row.salesUnitCode, row.channelLabel, row.discount, row.commissionModeLabel, row.status, row.createdBy, row.changeReason]
       .join(' ')
@@ -516,7 +546,7 @@ function matchesHistoryFilters(row: QuoteHistoryRecord, filters: FilterValue) {
   if (filters.commissionMode && row.commissionMode !== filters.commissionMode) {
     return false;
   }
-  if (effectiveDateRange && !`${row.effectiveFrom} ${row.effectiveTo ?? '至今'}`.includes(effectiveDateRange)) {
+  if (!effectiveDatesIntersect(row.effectiveFrom, row.effectiveTo, filters.effectiveDateRange)) {
     return false;
   }
   return true;
@@ -812,7 +842,7 @@ function CurrentQuoteTable({
         },
         { key: 'commissionMode', field: 'commissionModeLabel', label: '费用规则', options: filterOptions.commissionModes, type: 'select' },
         ...(canViewSensitive ? [{ key: 'belowFloorOnly', field: 'belowFloor', label: '仅看低于底价', type: 'boolean' as const }] : []),
-        { key: 'effectiveDateRange', field: 'effectiveFrom', label: '生效日期', placeholder: 'YYYY-MM', type: 'dateRange' },
+        { key: 'effectiveDateRange', field: 'effectiveFrom', label: '生效日期', placeholder: '选择日期范围', type: 'dateRange' },
         { key: 'ownerUser', label: '负责人', options: filterOptions.owners, type: 'select' }
       ]}
       filterValue={filters}
@@ -879,7 +909,7 @@ function QuoteHistoryTable({ rows, canViewSensitive }: { rows: QuoteHistoryRecor
           { key: 'salesUnit', field: 'salesUnitCode', label: 'SKU', options: filterOptions.salesUnits, type: 'select' },
           { key: 'status', label: '历史状态', options: filterOptions.statuses, type: 'select' },
           { key: 'commissionMode', field: 'commissionModeLabel', label: '费用规则', options: filterOptions.commissionModes, type: 'select' },
-          { key: 'effectiveDateRange', field: 'effectiveFrom', label: '生效日期', placeholder: 'YYYY-MM', type: 'dateRange' }
+          { key: 'effectiveDateRange', field: 'effectiveFrom', label: '生效日期', placeholder: '选择日期范围', type: 'dateRange' }
         ]}
         filterValue={historyFilters}
         manualFiltering
@@ -1200,24 +1230,7 @@ export function ChannelQuotePage() {
         />
 
         <div className="channel-quotes__panel">
-          <SectionHeader
-            action={
-              <div className="channel-quotes__inline">
-                <Can permission="quote.create">
-                  <button className="ds-button ds-button--primary" disabled={locked} onClick={scrollToCreateQuote} type="button">
-                    新增报价
-                  </button>
-                </Can>
-                <Can permission="export.excel">
-                  <button className="ds-button" onClick={exportQuoteData} type="button">
-                    导出
-                  </button>
-                </Can>
-              </div>
-            }
-            description="大列表支持关键词、渠道、SKU、报价状态、低于底价和负责人筛选；点击报价查看版本历史。"
-            title="渠道报价列表"
-          />
+          <SectionHeader description="大列表支持关键词、渠道、SKU、报价状态、低于底价和负责人筛选；点击报价查看版本历史。" title="渠道报价列表" />
           <SkuVersionSummary canViewSensitive={canViewSensitive} rows={currentQuotes} />
           <SkuVersionCoverage history={quoteData.quoteHistory} quotes={quoteData.quotes} />
           {belowFloorQuotes.length > 0 ? (

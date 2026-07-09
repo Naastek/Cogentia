@@ -204,9 +204,9 @@ describe('SalesOwnerRulesPage', () => {
     expect(await screen.findByRole('heading', { name: '销售负责人规则' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '新增规则' }));
 
-    const validationAlert = screen.getByRole('alert');
-    expect(validationAlert).toHaveAttribute('data-tone', 'danger');
-    expect(validationAlert).toHaveTextContent('请填写负责人，并确认优先级为非负整数。');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('负责人为必填项。')).toBeInTheDocument();
+    expect(screen.getByLabelText('负责人')).toHaveFocus();
     expect(requests.filter((request) => request.method === 'POST')).toHaveLength(0);
 
     fireEvent.change(screen.getByLabelText('规则平台'), { target: { value: '天猫' } });
@@ -235,9 +235,9 @@ describe('SalesOwnerRulesPage', () => {
     fireEvent.change(screen.getByLabelText('负责人'), { target: { value: 'U-SALES-02 / 许岚' } });
     fireEvent.click(screen.getByRole('button', { name: '新增规则' }));
 
-    const validationAlert = screen.getByRole('alert');
-    expect(validationAlert).toHaveAttribute('data-tone', 'danger');
-    expect(validationAlert).toHaveTextContent('请填写负责人，并确认优先级为非负整数。');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('优先级必须是非负整数。')).toBeInTheDocument();
+    expect(screen.getByLabelText('优先级')).toHaveFocus();
     expect(requests.filter((request) => request.method === 'POST')).toHaveLength(0);
   });
 

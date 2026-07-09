@@ -1,6 +1,6 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Eye, FileUp, Link2, Plus, RefreshCw, Settings2 } from 'lucide-react';
-import { AppShell, DataTable, DetailDrawer, EmptyState, KpiCard, NoPermissionState, PageHeader, Select, SegmentedControl, showToast, StatusBadge } from '@ds';
+import { AppShell, DataTable, DatePicker, DetailDrawer, EmptyState, KpiCard, NoPermissionState, PageHeader, Select, SegmentedControl, showToast, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
 import { getRuntimePermissions, hasAnyPermission, usePermission } from '@lib/permission';
 import { withAppBasePath } from '../../app/basePath';
@@ -907,7 +907,7 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
         <div className="outbound-page__batch-grid">
           <label className="outbound-page__field">
             <span>数据月份</span>
-            <input aria-label="数据月份" className="ds-input" onChange={(event) => setSettlementMonth(event.target.value)} type="month" value={settlementMonth} />
+            <DatePicker ariaLabel="数据月份" mode="month" onValueChange={setSettlementMonth} value={settlementMonth} />
           </label>
           <label className="outbound-page__field">
             <span>月份起止时间</span>

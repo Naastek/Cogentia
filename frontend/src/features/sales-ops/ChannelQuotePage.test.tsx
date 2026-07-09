@@ -78,6 +78,44 @@ function quoteFixtureWithoutStatus(overrides: Partial<QuoteWithProfit> = {}): Qu
   return quote as QuoteWithProfit;
 }
 
+function historyFixture(overrides: Partial<QuoteHistoryRecord> = {}): QuoteHistoryRecord {
+  return {
+    channel: 'douyin_shop',
+    channelLabel: '抖音店铺',
+    changeReason: '初始化',
+    commissionMode: 'fixed_fee',
+    commissionModeLabel: '固定服务费',
+    createdBy: 'U-SALES-01 / 林青',
+    discount: '无优惠',
+    effectiveFrom: '2026-06-01',
+    effectiveTo: null,
+    id: 'HIST-001',
+    quoteId: 'CQ-001',
+    quotePrice: 120,
+    quoteVersion: 'v1',
+    salesUnitCode: 'SU-001',
+    status: '已生效',
+    ...overrides
+  };
+}
+
+function dateCellName(value: string) {
+  const [year, month, day] = value.split('-').map(Number);
+  return `${year}年${month}月${day}日`;
+}
+
+function chooseDateRange(from: string, to: string) {
+  fireEvent.click(screen.getByRole('button', { name: /生效日期，选择日期范围/ }));
+  fireEvent.click(screen.getByRole('gridcell', { name: dateCellName(from) }));
+  fireEvent.click(screen.getByRole('gridcell', { name: dateCellName(to) }));
+}
+
+function chooseOpenEndedDateRangeFrom(from: string) {
+  fireEvent.click(screen.getByRole('button', { name: /生效日期，选择日期范围/ }));
+  fireEvent.click(screen.getByRole('gridcell', { name: dateCellName(from) }));
+  fireEvent.click(screen.getByRole('button', { name: '应用' }));
+}
+
 function installChannelQuoteFetch({
   quotes,
   history = []
@@ -142,6 +180,56 @@ describe('ChannelQuotePage', () => {
     await waitFor(() => {
       expect(requests.some((request) => request.url.endsWith('/channel-quotes/influencer-commissions'))).toBe(false);
     });
+  });
+
+  it('filters current quotes by overlapping effective date ranges and can clear the filter', async () => {
+    installChannelQuoteFetch({
+      quotes: [
+        quoteFixture({ effectiveFrom: '2026-06-01', effectiveTo: '2026-07-15', id: 'CQ-JULY', quoteStatus: 'active', salesUnitCode: 'SU-JULY' }),
+        quoteFixture({ effectiveFrom: '2026-08-01', effectiveTo: null, id: 'CQ-AUG', quoteStatus: 'future', salesUnitCode: 'SU-AUG' })
+      ]
+    });
+    setRuntimePermissions(['quote.view']);
+
+    render(<ChannelQuotePage />);
+
+    expect(await screen.findByText('CQ-JULY')).toBeInTheDocument();
+    expect(screen.getByText('CQ-AUG')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: '生效日期筛选' })[0]);
+    chooseDateRange('2026-07-01', '2026-07-31');
+
+    expect(screen.getByRole('button', { name: '生效日期筛选，已筛选' })).toBeInTheDocument();
+    expect(screen.getByText('CQ-JULY')).toBeInTheDocument();
+    expect(screen.queryByText('CQ-AUG')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '移除筛选 生效日期: 2026-07-01 至 2026-07-31' }));
+
+    expect(screen.getByText('CQ-JULY')).toBeInTheDocument();
+    expect(screen.getByText('CQ-AUG')).toBeInTheDocument();
+  });
+
+  it('filters quote history with one-sided effective date ranges', async () => {
+    installChannelQuoteFetch({
+      quotes: [quoteFixture()],
+      history: [
+        historyFixture({ effectiveFrom: '2026-06-01', effectiveTo: '2026-07-15', id: 'HIST-ENDS', quoteId: 'CQ-HIST-ENDS', salesUnitCode: 'SU-HIST-ENDS' }),
+        historyFixture({ effectiveFrom: '2026-08-01', effectiveTo: null, id: 'HIST-OPEN', quoteId: 'CQ-HIST-OPEN', salesUnitCode: 'SU-HIST-OPEN', status: '待生效' })
+      ]
+    });
+    setRuntimePermissions(['quote.view']);
+
+    render(<ChannelQuotePage />);
+
+    expect(await screen.findByText('CQ-HIST-ENDS')).toBeInTheDocument();
+    expect(screen.getByText('CQ-HIST-OPEN')).toBeInTheDocument();
+
+    const historyRegion = screen.getByLabelText('报价历史表格');
+    fireEvent.click(within(historyRegion).getByRole('button', { name: '生效日期筛选' }));
+    chooseOpenEndedDateRangeFrom('2026-07-16');
+
+    expect(within(historyRegion).queryByText('CQ-HIST-ENDS')).not.toBeInTheDocument();
+    expect(within(historyRegion).getByText('CQ-HIST-OPEN')).toBeInTheDocument();
   });
 
   it('blocks users without quote.view before fetching protected quote data', () => {

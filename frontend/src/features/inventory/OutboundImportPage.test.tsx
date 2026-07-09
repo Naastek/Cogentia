@@ -231,9 +231,15 @@ function installOutboundImportFetch(
 }
 
 async function fillBatchContext(input: { month?: string; warehouseName?: string } = {}) {
-  fireEvent.change(screen.getByLabelText('数据月份'), { target: { value: input.month ?? '2026-06' } });
+  selectDataMonth(input.month ?? '2026-06');
   fireEvent.click(await screen.findByRole('combobox', { name: '导入仓库' }));
   fireEvent.click(await screen.findByRole('option', { name: input.warehouseName ?? '安徽滁州润佳仓' }));
+}
+
+function selectDataMonth(month: string) {
+  const [year, monthNumber] = month.split('-').map(Number);
+  fireEvent.click(screen.getByRole('button', { name: /数据月份/ }));
+  fireEvent.click(screen.getByRole('gridcell', { name: `${year}年${monthNumber}月` }));
 }
 
 function outboundPreviewFileCall(calls: FetchCall[]) {
@@ -276,12 +282,12 @@ describe('OutboundImportPage', () => {
 
     expect(screen.queryByRole('button', { name: '导入手工订单' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '线下店铺' })).not.toBeInTheDocument();
-    expect(screen.getByLabelText('数据月份')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '数据月份，请选择月份' })).toBeInTheDocument();
     expect(screen.getByLabelText('月份起止时间')).toHaveTextContent('选择月份后自动显示');
     expect(screen.getByRole('combobox', { name: '导入仓库' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '生成预览' })).toBeDisabled();
 
-    fireEvent.input(screen.getByLabelText('数据月份'), { target: { value: '2026-05' } });
+    selectDataMonth('2026-05');
     expect(screen.getByLabelText('月份起止时间')).toHaveTextContent('2026-05-01 至 2026-05-31');
 
     await fillBatchContext({ warehouseName: '湖南郴州景发仓' });

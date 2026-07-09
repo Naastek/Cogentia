@@ -3,7 +3,7 @@ import { GripVertical, ListFilter, Pin, PinOff, Search, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import writeExcelFile from 'write-excel-file/browser';
 import { hasPermission } from '@lib/permission';
-import { DateText, MoneyText, MultiSelect, PercentText, QuantityText, Select, StatusBadge } from '../../primitives';
+import { DatePicker, DateText, MoneyText, MultiSelect, PercentText, QuantityText, Select, StatusBadge, type DateRangeValue } from '../../primitives';
 import { EmptyState } from '../EmptyState';
 import { ErrorState } from '../ErrorState';
 import { LoadingSkeleton } from '../LoadingSkeleton';
@@ -232,7 +232,54 @@ function isEmptyFilterValue(value: unknown) {
   if (Array.isArray(value)) {
     return value.length === 0;
   }
+  if (isDateRangeValue(value)) {
+    return !value.from && !value.to;
+  }
   return value === undefined || value === null || value === '';
+}
+
+function isDateRangeValue(value: unknown): value is DateRangeValue {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value) && ('from' in value || 'to' in value));
+}
+
+function dateRangeValue(value: unknown): DateRangeValue {
+  if (isDateRangeValue(value)) {
+    return {
+      from: typeof value.from === 'string' ? value.from : '',
+      to: typeof value.to === 'string' ? value.to : ''
+    };
+  }
+  return { from: '', to: '' };
+}
+
+function normalizeDateBoundary(value: unknown) {
+  return typeof value === 'string' ? value.slice(0, 10) : '';
+}
+
+function rowRangeValue<T extends Record<string, unknown>>(row: T, filter: DataTableFilterDef<T>, rowValue: unknown) {
+  const explicitRange = filter.getRowRange?.(row);
+  if (explicitRange) {
+    return {
+      from: normalizeDateBoundary(explicitRange.from),
+      to: normalizeDateBoundary(explicitRange.to)
+    };
+  }
+  const rowDate = normalizeDateBoundary(rowValue);
+  return { from: rowDate, to: rowDate };
+}
+
+function dateRangesIntersect(rowRange: DateRangeValue, filterRange: DateRangeValue) {
+  if (!rowRange.from) {
+    return false;
+  }
+  const rowTo = rowRange.to || '';
+  if (filterRange.to && rowRange.from > filterRange.to) {
+    return false;
+  }
+  if (filterRange.from && rowTo && rowTo < filterRange.from) {
+    return false;
+  }
+  return true;
 }
 
 function textContains(value: unknown, keyword: string) {
@@ -257,6 +304,10 @@ function rowMatchesFilter<T extends Record<string, unknown>>(row: T, filter: Dat
   }
   if (filter.type === 'boolean') {
     return Boolean(rowValue) === value;
+  }
+  if (filter.type === 'dateRange') {
+    const range = dateRangeValue(value);
+    return dateRangesIntersect(rowRangeValue(row, filter, rowValue), range);
   }
   return textContains(rowValue, String(value));
 }
@@ -752,6 +803,18 @@ function printableFilterValue<T extends Record<string, unknown>>(filter: DataTab
   if (Array.isArray(value)) {
     return value.map((item) => (filter ? filterValueOptionLabel(filter, item) : String(item))).join(', ');
   }
+  if (filter?.type === 'dateRange') {
+    const range = dateRangeValue(value);
+    if (range.from && range.to) {
+      return `${range.from} 至 ${range.to}`;
+    }
+    if (range.from) {
+      return `${range.from} 至 ...`;
+    }
+    if (range.to) {
+      return `... 至 ${range.to}`;
+    }
+  }
   if (value === true) {
     return '是';
   }
@@ -777,6 +840,10 @@ function activeFilterEntries(value: DataTableFilterValue) {
 
 function isSelectListboxTarget(target: Node | null) {
   return target instanceof Element && Boolean(target.closest('[data-ds-select-listbox="true"]'));
+}
+
+function isDatePickerPanelTarget(target: Node | null) {
+  return target instanceof Element && Boolean(target.closest('.ds-datepicker__panel'));
 }
 
 function filterValueWithUpdate(value: DataTableFilterValue, key: string, next: unknown) {
@@ -829,13 +896,23 @@ function DataTableFilterControl<T extends Record<string, unknown>>({
         value={String(value ?? '')}
       />
     );
+  } else if (filter.type === 'dateRange') {
+    control = (
+      <DatePicker
+        ariaLabel={filter.label}
+        mode="range"
+        onValueChange={(nextValue) => onChange(nextValue)}
+        placeholder={filter.placeholder ?? '选择日期范围'}
+        value={dateRangeValue(value)}
+      />
+    );
   } else {
     control = (
       <input
         className="ds-input"
         onChange={(event) => onChange(event.target.value)}
         placeholder={filter.placeholder}
-        type={filter.type === 'dateRange' ? 'date' : filter.type === 'numberRange' ? 'number' : 'text'}
+        type={filter.type === 'numberRange' ? 'number' : 'text'}
         value={String(value ?? '')}
       />
     );
@@ -1036,7 +1113,7 @@ export function DataTable<T extends Record<string, unknown>>({
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       const openFilterButton = filterButtonRefs.current[openFilterKey];
-      if (filterLayerRef.current?.contains(target) || openFilterButton?.contains(target) || isSelectListboxTarget(target)) {
+      if (filterLayerRef.current?.contains(target) || openFilterButton?.contains(target) || isSelectListboxTarget(target) || isDatePickerPanelTarget(target)) {
         return;
       }
       setOpenFilterKey(null);
