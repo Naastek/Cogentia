@@ -724,11 +724,12 @@ describe('warehouse outbound import stage 1 backend', () => {
     const created = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shop: '馥植官方旗舰店（京东）', platform: '京东店铺', channel: 'jd' })
+      .send({ shop: '馥植官方旗舰店（京东）', category: '渠道', platform: '京东店铺', channel: 'jd' })
       .expect(201);
 
     expect(created.body.data).toMatchObject({
       shop: '馥植官方旗舰店（京东）',
+      category: '渠道',
       platform: '京东店铺',
       channel: 'jd',
       status: '启用'

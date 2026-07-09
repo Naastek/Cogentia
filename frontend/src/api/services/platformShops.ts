@@ -5,6 +5,7 @@ export interface PlatformShopRecord extends Record<string, unknown> {
   id: string;
   shopCode: string;
   channel: string;
+  category: string;
   platform: string;
   shop: string;
   owner: string;

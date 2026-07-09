@@ -102,7 +102,8 @@ describe('admin interaction shell', () => {
     const shopHeaders = within(shopListSection.querySelector('table') as HTMLTableElement)
       .getAllByRole('columnheader')
       .map((header) => (header.textContent?.replace(/\s+/g, '') ?? '').replace(/[↑↓]\d*$/, ''));
-    expect(shopHeaders.slice(0, 4)).toEqual(['店铺', '平台', '编码', '负责人']);
+    expect(shopHeaders.slice(0, 5)).toEqual(['店铺', '类别', '平台', '编码', '负责人']);
+    expect(shopList.getByRole('columnheader', { name: '类别' })).toBeInTheDocument();
     expect(shopList.getByRole('columnheader', { name: '编码' })).toBeInTheDocument();
     expect(shopList.getByText('SHOP-WEIXIN-VIDEO')).toBeInTheDocument();
     expect(shopList.getByText('SHOP-PDD')).toBeInTheDocument();
@@ -192,15 +193,35 @@ describe('admin interaction shell', () => {
     fireEvent.click(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' }));
   });
 
-  it('does not fake success for unsupported platform shop creation', async () => {
+  it('creates a platform shop through the backend with a validated category', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-shops');
     if (!route) {
       throw new Error('sales-shops route is missing');
     }
-    globalThis.fetch = (async (input) => {
+    let createdShop: Record<string, unknown> | null = null;
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    const shopRows = () => (createdShop ? [createdShop] : []);
+    globalThis.fetch = (async (input, init) => {
       const url = String(input);
-      if (url.endsWith('/platform-shops')) {
-        return jsonResponse({ data: [], meta: { total: 0 } });
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ method, url, body });
+      if (url.endsWith('/platform-shops') && method === 'GET') {
+        return jsonResponse({ data: shopRows(), meta: { total: shopRows().length } });
+      }
+      if (url.endsWith('/platform-shops') && method === 'POST') {
+        createdShop = {
+          id: body.shopCode,
+          shopCode: body.shopCode,
+          channel: body.channel,
+          category: body.category,
+          platform: body.platform,
+          shop: body.shop,
+          owner: body.owner,
+          skuMappings: body.skuMappings,
+          status: body.status
+        };
+        return jsonResponse({ data: createdShop }, 201);
       }
       if (url.endsWith('/users')) {
         return jsonResponse({ data: [{ id: 'U-ECM-01', name: '陈君权', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' }] });
@@ -214,10 +235,20 @@ describe('admin interaction shell', () => {
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('店铺编码'), { target: { value: 'SHOP-NEW-REAL' } });
     fireEvent.change(within(dialog).getByLabelText('店铺名称'), { target: { value: '新增测试店铺' } });
+    fireEvent.click(within(dialog).getByRole('combobox', { name: '类别' }));
+    fireEvent.click(screen.getByRole('option', { name: '渠道' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '保存店铺档案' }));
 
-    await screen.findByText('新增店铺暂未接入后端，未保存任何变更。');
-    expect(screen.queryByText('SHOP-NEW-REAL')).not.toBeInTheDocument();
+    await screen.findByText('已新增店铺 新增测试店铺');
+    expect(screen.getAllByText('SHOP-NEW-REAL').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('渠道').length).toBeGreaterThan(0);
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        url: 'http://127.0.0.1:8787/api/platform-shops',
+        body: expect.objectContaining({ shopCode: 'SHOP-NEW-REAL', shop: '新增测试店铺', category: '渠道' })
+      })
+    );
   });
 
   it('saves and copies the generated initial password after creating a user', async () => {

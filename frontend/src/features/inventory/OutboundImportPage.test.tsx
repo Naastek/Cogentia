@@ -82,7 +82,7 @@ function defaultWarehouseCodePreview(body: WarehouseCodePreviewRequestBody) {
 
 function installOutboundImportFetch(
   previews: Array<Record<string, unknown>>,
-  options: { warehouseCodePreview?: WarehouseCodePreviewFactory } = {}
+  options: { platformShopCreate?: { status: number; payload: unknown }; warehouseCodePreview?: WarehouseCodePreviewFactory } = {}
 ) {
   const calls: FetchCall[] = [];
   const warehouseCodePreview = options.warehouseCodePreview ?? defaultWarehouseCodePreview;
@@ -146,12 +146,16 @@ function installOutboundImportFetch(
     }
 
     if (url.endsWith('/platform-shops') && method === 'POST') {
+      if (options.platformShopCreate) {
+        return jsonResponse(options.platformShopCreate.payload, options.platformShopCreate.status);
+      }
       return jsonResponse(
         {
           data: {
             id: 'SHOP-RAW-DY',
             shopCode: 'SHOP-RAW-DY',
             channel: body.channel,
+            category: body.category,
             platform: body.platform,
             shop: body.shop,
             status: '启用'
@@ -524,7 +528,7 @@ describe('OutboundImportPage', () => {
     expect(screen.getByText('全部匹配，可导入')).toBeInTheDocument();
   });
 
-  it('creates a platform shop for an unmatched shop name and enables confirm after re-preview', async () => {
+  it('creates a dealer for an unmatched shop name and enables confirm after re-preview', async () => {
     setRuntimePermissions(['inventory.manage', 'platformShop.manage']);
     const calls = installOutboundImportFetch([
       previewPayload({ unmatchedSkuCodes: [], unmatchedSkuMappings: [], matched: { rows: 8, skuCodes: 8, shops: 7 } }),
@@ -546,20 +550,48 @@ describe('OutboundImportPage', () => {
     await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
     fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
 
-    fireEvent.click(await screen.findByRole('button', { name: '创建店铺 原始抖音店' }));
+    fireEvent.click(await screen.findByRole('button', { name: '创建经销商 原始抖音店' }));
     await waitFor(() =>
       expect(calls).toContainEqual({
         method: 'POST',
         url: 'http://127.0.0.1:8787/api/platform-shops',
         contentType: 'application/json',
-        body: { shop: '原始抖音店', platform: '手工渠道', channel: 'manual', status: '启用' }
+        body: { shop: '原始抖音店', category: '渠道', platform: '手工渠道', channel: 'manual', status: '启用' }
       })
     );
+    expect(await screen.findByText('已创建经销商 原始抖音店，请重新预览刷新结果。')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '重新预览' }));
 
     await waitFor(() => expect(screen.getByRole('button', { name: '确认导入' })).not.toBeDisabled());
     expect(screen.getByText('全部匹配，可导入')).toBeInTheDocument();
+  });
+
+  it('shows backend validation errors when dealer creation fails', async () => {
+    setRuntimePermissions(['inventory.manage', 'platformShop.manage']);
+    const calls = installOutboundImportFetch(
+      [previewPayload({ unmatchedSkuCodes: [], unmatchedSkuMappings: [], matched: { rows: 8, skuCodes: 8, shops: 7 } })],
+      {
+        platformShopCreate: {
+          status: 400,
+          payload: { error: { code: 'INVALID_PLATFORM_SHOP_PAYLOAD', message: '店铺类别必须是自营或渠道。' } }
+        }
+      }
+    );
+
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: '创建经销商 原始抖音店' }));
+
+    await screen.findByText('店铺类别必须是自营或渠道。');
+    expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/platform-shops'))).toBe(true);
   });
 
   it('matches an unmatched SKU code through warehouse-code mapping and enables confirm after re-preview', async () => {

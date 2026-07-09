@@ -51,6 +51,7 @@ import {
 } from '../../api/services/users';
 import { getAuthenticatedUser } from '../../api/services/auth';
 import {
+  createPlatformShop,
   createPlatformShopAlias,
   deletePlatformShopAlias,
   listPlatformShopAliases,
@@ -4702,6 +4703,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
 type ShopFormState = {
   shopCode: string;
   channel: string;
+  category: string;
   platform: string;
   shop: string;
   owner: string;
@@ -4715,6 +4717,11 @@ type ShopFormState = {
 
 type ShopEditSection = 'profile' | 'frontStore' | 'sync';
 
+const platformShopCategoryOptions = [
+  { label: '自营', value: '自营' },
+  { label: '渠道', value: '渠道' }
+];
+
 const shopEditSections: Array<{ key: ShopEditSection; label: string; meta: string; hint: string }> = [
   { key: 'profile', label: '基础资料', meta: '编码 / 名称', hint: '店铺唯一编码和展示名称' },
   { key: 'frontStore', label: '前台归属', meta: '渠道 / 链接', hint: '与产品前台渠道数据同源' },
@@ -4724,6 +4731,7 @@ const shopEditSections: Array<{ key: ShopEditSection; label: string; meta: strin
 const emptyShopForm: ShopFormState = {
   shopCode: '',
   channel: '',
+  category: '自营',
   platform: '',
   shop: '',
   owner: '',
@@ -4742,6 +4750,7 @@ function normalizePlatformShopRow(row: CoreRow | PlatformShopRecord): CoreRow {
     id: shopCode,
     shopCode,
     channel: String(row.channel ?? ''),
+    category: String(row.category ?? '自营'),
     platform: String(row.platform ?? ''),
     shop: String(row.shop ?? ''),
     owner: String(row.owner ?? ''),
@@ -4758,6 +4767,7 @@ function shopFormFromRow(row: CoreRow | undefined, defaultOwner: string): ShopFo
   return {
     shopCode: String(row?.shopCode ?? row?.id ?? ''),
     channel: String(row?.channel ?? ''),
+    category: String(row?.category ?? '自营'),
     platform: String(row?.platform ?? ''),
     shop: String(row?.shop ?? ''),
     owner: String(row?.owner ?? defaultOwner),
@@ -4783,8 +4793,14 @@ function shopFormInput(form: ShopFormState) {
   return {
     ...form,
     shopCode: form.shopCode.trim().toUpperCase(),
+    category: form.category.trim(),
+    shop: form.shop.trim(),
     skuMappings: parseShopSkuMappings(form.skuMappings)
   };
+}
+
+function validPlatformShopCategory(value: string) {
+  return platformShopCategoryOptions.some((option) => option.value === value);
 }
 
 function ShopEditorContent({
@@ -4867,6 +4883,15 @@ function ShopEditorContent({
                 />
               </label>
               <label className="core-page__write-field">
+                <span>类别</span>
+                <Select
+                  ariaLabel="类别"
+                  onValueChange={(nextValue) => onFormChange((current) => ({ ...current, category: nextValue }))}
+                  options={platformShopCategoryOptions}
+                  value={form.category}
+                />
+              </label>
+              <label className="core-page__write-field">
                 <span>状态</span>
                 <Select
                   ariaLabel="状态"
@@ -4937,6 +4962,7 @@ function ShopEditorContent({
           <DataTable<CoreRow>
             columns={[
               { key: 'shopCode', title: '店铺编码', width: 164 },
+              { key: 'category', title: '类别', width: 96 },
               { key: 'platform', title: '平台', width: 112 },
               { key: 'shop', title: '店铺', width: 180 },
               { key: 'status', title: '状态', type: 'status', width: 96 }
@@ -4982,7 +5008,12 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     const platform = String(filters.platform ?? '');
     const status = String(filters.status ?? '');
     return (
-      (!keyword || String(row.shopCode).includes(keyword) || String(row.id).includes(keyword) || String(row.shop).includes(keyword) || String(row.owner).includes(keyword)) &&
+      (!keyword ||
+        String(row.shopCode).includes(keyword) ||
+        String(row.id).includes(keyword) ||
+        String(row.shop).includes(keyword) ||
+        String(row.owner).includes(keyword) ||
+        String(row.category).includes(keyword)) &&
       (!platform || row.platform === platform) &&
       (!status || row.status === status)
     );
@@ -5186,16 +5217,6 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     };
   }, [closeShopActionMenu, shopActionMenu]);
 
-  function addShop() {
-    const input = shopFormInput(newShopForm);
-    if (input.skuMappings === null) {
-      setMessage('SKU 映射数必须是有效数字，空字段不会按 0 保存');
-      return;
-    }
-    setShopDrawerMode(null);
-    setMessage('新增店铺暂未接入后端，未保存任何变更。');
-  }
-
   function openCreateShopDrawer() {
     setShopEditSection('profile');
     setNewShopForm({ ...emptyShopForm, owner: defaultShopOwner });
@@ -5225,19 +5246,33 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
       setMessage('SKU 映射数必须是有效数字，空字段不会按 0 保存');
       return;
     }
+    if (!input.shop) {
+      setMessage('店铺名称不能为空。');
+      return;
+    }
+    if (!validPlatformShopCategory(input.category)) {
+      setMessage('店铺类别必须是自营或渠道。');
+      return;
+    }
     if (shopDrawerMode === 'edit') {
       try {
         const response = await updatePlatformShop(selectedShopId, input);
         await refreshPlatformShops(response.data.id);
         setShopDrawerMode(null);
         setMessage(`${input.shop} 的店铺资料已保存，相关前台引用会同步更新`);
-      } catch {
-        setMessage(`${input.shop} 的店铺资料保存失败，请检查登录状态和权限`);
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : `${input.shop} 的店铺资料保存失败，请检查登录状态和权限`);
       }
       return;
     }
-    setShopDrawerMode(null);
-    setMessage('新增店铺暂未接入后端，未保存任何变更。');
+    try {
+      const response = await createPlatformShop(input);
+      await refreshPlatformShops(response.data.id);
+      setShopDrawerMode(null);
+      setMessage(`已新增店铺 ${response.data.shop}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '新增店铺失败，请检查登录状态和权限');
+    }
   }
 
   function deleteShop(row: CoreRow) {
@@ -5327,6 +5362,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
         <DataTable<CoreRow>
           columns={[
             { key: 'shop', title: '店铺', sortable: true, width: 180 },
+            { key: 'category', title: '类别', sortable: true, width: 96 },
             { key: 'platform', title: '平台', sortable: true, width: 132 },
             { key: 'shopCode', title: '编码', sortable: true, width: 164 },
             { key: 'owner', title: '负责人', sortable: true },
@@ -5535,11 +5571,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
           onFormChange={setNewShopForm}
           onSelectShop={selectShopInEditor}
           onSave={() => {
-            if (shopDrawerMode === 'edit') {
-              void saveShop();
-              return;
-            }
-            addShop();
+            void saveShop();
           }}
           onSectionChange={setShopEditSection}
           ownerOptions={shopOwnerOptions}

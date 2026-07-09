@@ -548,7 +548,14 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
   function listPlatformShopRows() {
     return listJson<PlatformShopRecord>(
       db.database.prepare('SELECT data_json FROM platform_shops ORDER BY channel, shop').all() as JsonRow[]
-    );
+    ).map(normalizePlatformShopRecord);
+  }
+
+  function normalizePlatformShopRecord(row: PlatformShopRecord): PlatformShopRecord {
+    return {
+      ...row,
+      category: text(row.category, '自营')
+    };
   }
 
   function normalizeShopCode(value: unknown, fallback = '') {
@@ -566,6 +573,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       id: shopCode,
       shopCode,
       channel: text(input.channel, previous?.channel ?? 'manual'),
+      category: text(input.category, previous?.category ?? '自营'),
       platform,
       shop,
       owner: ownerLabelByRole('电商经理', input.owner, previous?.owner ?? ''),
@@ -594,7 +602,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       db.database
         .prepare("SELECT data_json FROM platform_shops WHERE shop = ? AND status <> 'archived' AND status <> '已归档' ORDER BY id LIMIT 2")
         .all(shopName) as JsonRow[]
-    );
+    ).map(normalizePlatformShopRecord);
   }
 
   function isArchivedStatus(value: unknown) {
@@ -641,7 +649,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     const row = db.database.prepare('SELECT id, status, data_json FROM platform_shops WHERE id = ?').get(shopId) as
       | { id: string; status: string; data_json: string }
       | undefined;
-    return row ? { id: row.id, status: row.status, shop: JSON.parse(row.data_json) as PlatformShopRecord } : undefined;
+    return row ? { id: row.id, status: row.status, shop: normalizePlatformShopRecord(JSON.parse(row.data_json) as PlatformShopRecord) } : undefined;
   }
 
   function listPlatformShopAliasRows() {
@@ -3748,12 +3756,13 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         }
       },
       updateShop(shopId: string, input: Record<string, unknown>, operator: string) {
-        const previous = parseJson<PlatformShopRecord>(
+        const previousRow = parseJson<PlatformShopRecord>(
           db.database.prepare('SELECT data_json FROM platform_shops WHERE id = ?').get(shopId) as JsonRow | undefined
         );
-        if (!previous) {
+        if (!previousRow) {
           return undefined;
         }
+        const previous = normalizePlatformShopRecord(previousRow);
         const nextShop = platformShopPayload(input, previous);
         db.database.exec('BEGIN');
         try {

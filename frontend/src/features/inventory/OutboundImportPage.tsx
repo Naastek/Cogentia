@@ -222,10 +222,12 @@ function ImportPreviewWindow({
     setSavingShopKey(`create:${rawShopName}`);
     setResolverMessage(null);
     try {
-      await createPlatformShop({ shop: rawShopName, platform: '手工渠道', channel: 'manual', status: '启用' });
-      setResolverMessage(`已创建店铺 ${rawShopName}，请重新预览刷新结果。`);
+      const response = await createPlatformShop({ shop: rawShopName, category: '渠道', platform: '手工渠道', channel: 'manual', status: '启用' });
+      setShops((current) => [response.data, ...current.filter((shop) => shop.id !== response.data.id)]);
+      setShopSelections((current) => ({ ...current, [rawShopName]: response.data.id }));
+      setResolverMessage(`已创建经销商 ${rawShopName}，请重新预览刷新结果。`);
     } catch (error) {
-      setResolverMessage(error instanceof Error ? error.message : '店铺创建失败，请检查是否重复或权限不足。');
+      setResolverMessage(error instanceof Error ? error.message : '经销商创建失败，请检查是否重复或权限不足。');
     } finally {
       setSavingShopKey(null);
     }
@@ -358,15 +360,15 @@ function ImportPreviewWindow({
                         </button>
                         {canCreateShop ? (
                           <button
-                            aria-label={`创建店铺 ${rawShopName}`}
+                            aria-label={`创建经销商 ${rawShopName}`}
                             className="ds-button"
                             disabled={savingShopKey === `create:${rawShopName}`}
                             onClick={() => void createShopForUnmatchedName(rawShopName)}
-                            title={`创建店铺 ${rawShopName}`}
+                            title={`创建经销商 ${rawShopName}`}
                             type="button"
                           >
                             <Plus aria-hidden size={16} />
-                            {savingShopKey === `create:${rawShopName}` ? '创建中' : '创建店铺'}
+                            {savingShopKey === `create:${rawShopName}` ? '创建中' : '创建经销商'}
                           </button>
                         ) : null}
                       </div>

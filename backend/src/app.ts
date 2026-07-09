@@ -249,6 +249,15 @@ function hasAllFiniteBodyNumbers(body: unknown, keys: string[]) {
   return keys.every((key) => finiteBodyNumber(record[key]));
 }
 
+const platformShopCategories = new Set(['自营', '渠道']);
+
+function hasValidPlatformShopCategory(body: unknown) {
+  if (!body || typeof body !== 'object' || !('category' in body)) {
+    return true;
+  }
+  return platformShopCategories.has(text((body as Record<string, unknown>).category));
+}
+
 function bodyNumberValue(value: unknown) {
   if (typeof value === 'number') {
     return Number.isFinite(value) ? value : undefined;
@@ -1327,6 +1336,10 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', 'SKU 映射数必须是有效数字；空字段不会按 0 保存。');
       return;
     }
+    if (!hasValidPlatformShopCategory(request.body)) {
+      sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '店铺类别必须是自营或渠道。');
+      return;
+    }
     if (!text((request.body as Record<string, unknown> | undefined)?.shop)) {
       sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '店铺名称不能为空。');
       return;
@@ -1399,6 +1412,10 @@ export function createApp(options: CreateAppOptions = {}) {
   app.patch('/api/platform-shops/:shopId', requirePermission('platformShop.manage'), (request, response) => {
     if (request.body && typeof request.body === 'object' && 'skuMappings' in request.body && !hasAllFiniteBodyNumbers(request.body, ['skuMappings'])) {
       sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', 'SKU 映射数必须是有效数字；空字段不会按 0 保存。');
+      return;
+    }
+    if (!hasValidPlatformShopCategory(request.body)) {
+      sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '店铺类别必须是自营或渠道。');
       return;
     }
     for (const settlementMonth of quoteMonthsAffectedByPlatformShopCascade(initialized.database, request.params.shopId)) {

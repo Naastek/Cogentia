@@ -1977,6 +1977,75 @@ describe('backend API foundation', () => {
     expect(cascadedQuote).toEqual(expect.objectContaining({ shopCode: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店', channel: 'douyin_shop', channelLabel: '抖音店铺' }));
   });
 
+  it('validates platform shop category and defaults legacy rows to self-owned', async () => {
+    const app = appForTest('rbos-api-platform-shop-category-');
+    const token = await adminToken(app);
+    const legacyFixture = {
+      id: 'SHOP-LEGACY-CATEGORY',
+      shopCode: 'SHOP-LEGACY-CATEGORY',
+      channel: 'legacy',
+      platform: '历史平台',
+      shop: '历史缺省类别店铺',
+      owner: 'U-ECM-01 / 陈君权',
+      skuMappings: 0,
+      frontStoreUrl: '',
+      importTemplate: '历史平台订单模板',
+      salesReportScope: '历史平台销售报表',
+      settlementEntity: '历史平台',
+      status: '启用'
+    };
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(legacyFixture.id, legacyFixture.channel, legacyFixture.platform, legacyFixture.shop, legacyFixture.status, JSON.stringify(legacyFixture));
+
+    const listed = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(listed.body.data.find((row: { id: string }) => row.id === 'SHOP-LEGACY-CATEGORY')).toEqual(expect.objectContaining({ category: '自营' }));
+
+    const existing = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shop: legacyFixture.shop, category: '自营', platform: legacyFixture.platform, channel: legacyFixture.channel })
+      .expect(200);
+    expect(existing.body.data).toMatchObject({ id: legacyFixture.id, shop: legacyFixture.shop, category: '自营' });
+
+    const created = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shop: '渠道经销商 A', category: '渠道', platform: '手工渠道', channel: 'manual' })
+      .expect(201);
+    expect(created.body.data).toMatchObject({ shop: '渠道经销商 A', category: '渠道', platform: '手工渠道', channel: 'manual' });
+
+    await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shop: '非法类别店铺', category: '经销商', platform: '手工渠道', channel: 'manual' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_PLATFORM_SHOP_PAYLOAD');
+        expect(response.body.error.message).toBe('店铺类别必须是自营或渠道。');
+      });
+
+    const patched = await request(app)
+      .patch(`/api/platform-shops/${created.body.data.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ category: '自营' })
+      .expect(200);
+    expect(patched.body.data).toMatchObject({ shop: '渠道经销商 A', category: '自营' });
+
+    await request(app)
+      .patch(`/api/platform-shops/${created.body.data.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ category: '直营网点' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_PLATFORM_SHOP_PAYLOAD');
+        expect(response.body.error.message).toBe('店铺类别必须是自营或渠道。');
+      });
+  });
+
   it('lets sales operations users read store management data without shop edit permission', async () => {
     const app = appForTest('rbos-api-platform-shop-read-');
     const shopFixture = {
