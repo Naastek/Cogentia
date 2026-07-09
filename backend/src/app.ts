@@ -1229,7 +1229,7 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, option);
   });
 
-  app.get('/api/platform-shops', requireAnyPermission(['sales.view', 'system.view', 'inventory.view']), (_request, response) => {
+  app.get('/api/platform-shops', requireAnyPermission(['sales.view', 'system.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), (_request, response) => {
     const rows = repositories.platformShops.listShops();
     sendData(response, rows, { total: rows.length });
   });
@@ -1262,7 +1262,7 @@ export function createApp(options: CreateAppOptions = {}) {
     }
   });
 
-  app.get('/api/platform-shop-aliases', requireAnyPermission(['sales.view', 'system.view', 'inventory.view']), (_request, response) => {
+  app.get('/api/platform-shop-aliases', requireAnyPermission(['sales.view', 'system.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), (_request, response) => {
     const rows = repositories.platformShops.listShopAliases();
     sendData(response, rows, { total: rows.length });
   });
@@ -1462,7 +1462,7 @@ export function createApp(options: CreateAppOptions = {}) {
 
   app.get(
     '/api/sales-units/warehouse-codes',
-    requireAnyPermission(['salesUnit.view', 'inventory.view']),
+    requireAnyPermission(['salesUnit.view', 'inventory.view', 'inventory.manage']),
     (_request, response) => {
       const rows = repositories.salesUnitWarehouseCodes.listMappings();
       sendData(response, rows, { total: rows.length });
@@ -1512,7 +1512,7 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, row);
   });
 
-  app.get('/api/inventory/warehouses', requirePermission('inventory.view'), (request, response) => {
+  app.get('/api/inventory/warehouses', requireAnyPermission(['inventory.view', 'inventory.manage']), (request, response) => {
     const includeArchived = request.query.includeArchived === 'true';
     const rows = repositories.inventory.listWarehouses({ includeArchived });
     sendData(response, rows, { total: rows.length });

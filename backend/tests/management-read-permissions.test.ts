@@ -1,0 +1,134 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import request from './helpers/request.js';
+import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
+
+describe('management permissions can read implied resources', () => {
+  type TestApp = ReturnType<typeof createApp>;
+  const apps: TestApp[] = [];
+  const dirs: string[] = [];
+
+  afterEach(() => {
+    for (const app of apps.splice(0)) {
+      app.locals.stagingDatabase?.close();
+    }
+    for (const dir of dirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function appForTest() {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-management-read-'));
+    dirs.push(dir);
+    const app = createApp({ dbPath: join(dir, 'staging.sqlite') });
+    seedDefaultTestUsers(app.locals.stagingDatabase);
+    apps.push(app);
+    return app;
+  }
+
+  async function tokenFor(app: TestApp, loginAccount: string, password = 'Demo123!') {
+    const response = await request(app).post('/api/auth/login').send({ loginAccount, password }).expect(200);
+    return response.body.data.token as string;
+  }
+
+  async function adminToken(app: TestApp) {
+    return tokenFor(app, 'junyu', 'Admin123321');
+  }
+
+  async function createSettledUserWithRole(
+    app: TestApp,
+    admin: string,
+    input: {
+      role: string;
+      code: string;
+      loginAccount: string;
+      permissions: string[];
+      visiblePages: string[];
+    }
+  ) {
+    const initialPassword = `${input.code}Initial123!`;
+    const settledPassword = `${input.code}Settled123!`;
+    await request(app)
+      .post('/api/roles')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        role: input.role,
+        code: input.code,
+        permissions: input.permissions,
+        visiblePages: input.visiblePages,
+        status: '启用'
+      })
+      .expect(201);
+    await request(app)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ name: input.role, loginAccount: input.loginAccount, initialPassword, role: input.role, status: '启用' })
+      .expect(201);
+    const initialToken = await tokenFor(app, input.loginAccount, initialPassword);
+    await request(app)
+      .post('/api/auth/password')
+      .set('Authorization', `Bearer ${initialToken}`)
+      .send({ currentPassword: initialPassword, newPassword: settledPassword })
+      .expect(200);
+    return tokenFor(app, input.loginAccount, settledPassword);
+  }
+
+  it('allows platformShop.manage scoped to sales shop pages to read platform shop resources', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const shopManager = await createSettledUserWithRole(app, admin, {
+      role: '店铺资源读取员',
+      code: 'SHOPREAD',
+      loginAccount: 'platform-shop-read-manager',
+      permissions: ['platformShop.manage'],
+      visiblePages: ['inventory.sales-shops']
+    });
+    const noAccess = await createSettledUserWithRole(app, admin, {
+      role: '店铺无权读取员',
+      code: 'SHOPNOACCESS',
+      loginAccount: 'platform-shop-read-blocked',
+      permissions: ['dashboard.view'],
+      visiblePages: ['inventory.sales-shops']
+    });
+
+    const shops = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${shopManager}`).expect(200);
+    expect(Array.isArray(shops.body.data)).toBe(true);
+    await request(app).get('/api/platform-shop-aliases').set('Authorization', `Bearer ${shopManager}`).expect(200);
+
+    await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${noAccess}`).expect(403);
+    await request(app).get('/api/platform-shop-aliases').set('Authorization', `Bearer ${noAccess}`).expect(403);
+  });
+
+  it('allows inventory.manage scoped to outbound import to read mapping drawer resources only as any-of permission', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const inventoryManager = await createSettledUserWithRole(app, admin, {
+      role: '出库导入映射读取员',
+      code: 'OUTMAPREAD',
+      loginAccount: 'outbound-mapping-read-manager',
+      permissions: ['inventory.manage'],
+      visiblePages: ['inventory.outbound-import']
+    });
+    const noAccess = await createSettledUserWithRole(app, admin, {
+      role: '出库导入映射无权读取员',
+      code: 'OUTMAPNOACCESS',
+      loginAccount: 'outbound-mapping-read-blocked',
+      permissions: ['dashboard.view'],
+      visiblePages: ['inventory.outbound-import']
+    });
+    const drawerReadEndpoints = [
+      '/api/sales-units/warehouse-codes',
+      '/api/platform-shop-aliases',
+      '/api/platform-shops',
+      '/api/inventory/warehouses?includeArchived=true'
+    ];
+
+    for (const endpoint of drawerReadEndpoints) {
+      await request(app).get(endpoint).set('Authorization', `Bearer ${inventoryManager}`).expect(200);
+      await request(app).get(endpoint).set('Authorization', `Bearer ${noAccess}`).expect(403);
+    }
+  });
+});
