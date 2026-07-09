@@ -10,6 +10,7 @@ describe('page permission suppression map', () => {
     for (const [permission, pageKeys] of Object.entries(pagePermissionMap)) {
       expect(seededPermissions.has(permission) || allowedFrontendOnlyPermissions.has(permission), `Unexpected mapped permission: ${permission}`).toBe(true);
       expect(new Set(pageKeys).size).toBe(pageKeys.length);
+      expect(pageKeys).not.toContain('system.permissions');
       for (const pageKey of pageKeys) {
         expect(pageKey).toMatch(/^[a-z0-9-]+\.[a-z0-9-]+$/);
       }

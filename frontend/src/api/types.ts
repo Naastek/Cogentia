@@ -45,3 +45,10 @@ export interface RoleDto {
   permissions: string[];
   visiblePages?: string[] | null;
 }
+
+export interface PermissionDto {
+  id: string;
+  label: string;
+  description: string;
+  pages: string[];
+}

@@ -513,7 +513,22 @@ describe('admin interaction shell', () => {
         });
       }
       if (url.endsWith('/permissions')) {
-        return jsonResponse({ data: ['system.view', 'role.manage', 'profit.field.view'] });
+        return jsonResponse({
+          data: [
+            { id: 'system.view', label: '系统信息查看', description: '查看系统用户、角色、审计、备份和店铺管理信息。', pages: ['system.users', 'system.system-roles'] },
+            { id: 'role.manage', label: '角色与权限管理', description: '维护角色、角色权限和页面可见性配置。', pages: ['system.system-roles'] },
+            { id: 'profit.field.view', label: '利润敏感字段查看', description: '查看利润、成本、提成等敏感字段；缺少时相应字段显示为脱敏。', pages: ['workbench.profit-dashboard'] },
+            { id: 'cost.edit', label: '成本版本编辑', description: '维护产品成本版本和成本生效信息。', pages: ['product.products'] }
+          ],
+          meta: {
+            permissionPageMap: {
+              'system.view': ['system.users', 'system.system-roles'],
+              'role.manage': ['system.system-roles'],
+              'profit.field.view': ['workbench.profit-dashboard'],
+              'cost.edit': ['product.products']
+            }
+          }
+        });
       }
       return jsonResponse({ data: [] });
     }) as typeof fetch;
@@ -559,7 +574,22 @@ describe('admin interaction shell', () => {
         });
       }
       if (url.endsWith('/permissions')) {
-        return jsonResponse({ data: ['system.view', 'role.manage', 'profit.field.view'] });
+        return jsonResponse({
+          data: [
+            { id: 'system.view', label: '系统信息查看', description: '查看系统用户、角色、审计、备份和店铺管理信息。', pages: ['system.users', 'system.system-roles'] },
+            { id: 'role.manage', label: '角色与权限管理', description: '维护角色、角色权限和页面可见性配置。', pages: ['system.system-roles'] },
+            { id: 'profit.field.view', label: '利润敏感字段查看', description: '查看利润、成本、提成等敏感字段；缺少时相应字段显示为脱敏。', pages: ['workbench.profit-dashboard'] },
+            { id: 'cost.edit', label: '成本版本编辑', description: '维护产品成本版本和成本生效信息。', pages: ['product.products'] }
+          ],
+          meta: {
+            permissionPageMap: {
+              'system.view': ['system.users', 'system.system-roles'],
+              'role.manage': ['system.system-roles'],
+              'profit.field.view': ['workbench.profit-dashboard'],
+              'cost.edit': ['product.products']
+            }
+          }
+        });
       }
       return jsonResponse({ data: [] });
     }) as typeof fetch;
@@ -599,9 +629,16 @@ describe('admin interaction shell', () => {
     actionMenu = await screen.findByRole('menu', { name: '运营主管 操作选单' });
     fireEvent.click(within(actionMenu).getByRole('menuitem', { name: '权限配置' }));
     const permissionsDialog = await screen.findByRole('dialog', { name: '权限配置' });
-    expect(within(permissionsDialog).getByLabelText('system.view · 运营主管')).toBeChecked();
-    expect(within(permissionsDialog).getByLabelText('role.manage · 运营主管')).not.toBeChecked();
-    expect(within(permissionsDialog).getByLabelText('profit.field.view · 运营主管')).not.toBeChecked();
+    expect(within(permissionsDialog).getByText('系统信息查看')).toBeInTheDocument();
+    expect(within(permissionsDialog).getByText('system.view')).toBeInTheDocument();
+    expect(within(permissionsDialog).getByText('查看系统用户、角色、审计、备份和店铺管理信息。')).toBeInTheDocument();
+    expect(within(permissionsDialog).getByRole('button', { name: '系统管理·用户列表' })).toBeInTheDocument();
+    expect(within(permissionsDialog).getByLabelText('系统信息查看 · 运营主管')).toBeChecked();
+    expect(within(permissionsDialog).getByLabelText('角色与权限管理 · 运营主管')).not.toBeChecked();
+    expect(within(permissionsDialog).getByLabelText('利润敏感字段查看 · 运营主管')).not.toBeChecked();
+    fireEvent.click(within(permissionsDialog).getByRole('button', { name: '产品中心·产品列表' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '权限配置' })).not.toBeInTheDocument());
+    expect(window.location.pathname).toBe('/products');
   });
 
   it('edits role page visibility from the role action modal', async () => {
@@ -647,7 +684,11 @@ describe('admin interaction shell', () => {
       }
       if (url.endsWith('/permissions')) {
         return jsonResponse({
-          data: ['system.view', 'role.manage', 'cost.edit'],
+          data: [
+            { id: 'system.view', label: '系统信息查看', description: '查看系统用户、角色、审计、备份和店铺管理信息。', pages: ['system.users', 'system.system-roles'] },
+            { id: 'role.manage', label: '角色与权限管理', description: '维护角色、角色权限和页面可见性配置。', pages: ['system.system-roles'] },
+            { id: 'cost.edit', label: '成本版本编辑', description: '维护产品成本版本和成本生效信息。', pages: ['product.products'] }
+          ],
           meta: {
             permissionPageMap: {
               'system.view': ['system.users', 'system.system-roles'],
@@ -673,7 +714,10 @@ describe('admin interaction shell', () => {
     expect(within(dialog).getByText('当前勾选不会收回此角色已分配权限。')).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByLabelText('产品中心'));
+    expect(within(dialog).getByText('成本版本编辑')).toBeInTheDocument();
     expect(within(dialog).getByText('cost.edit')).toBeInTheDocument();
+    expect(within(dialog).getByText('维护产品成本版本和成本生效信息。')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '产品中心·产品列表' })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByLabelText('工作台'));
     expect(within(dialog).getByLabelText('公司总览')).not.toBeChecked();
     expect(within(dialog).getByLabelText('预警中心')).not.toBeChecked();

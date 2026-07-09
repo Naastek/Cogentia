@@ -105,7 +105,6 @@ export const reservedCenters: NavCenter[] = [
       { id: 'my-account', label: zhCN.nav.myAccount, href: '/account/me' },
       { id: 'users', label: zhCN.nav.userList, href: '/system/users', permission: 'system.view' },
       { id: 'system-roles', label: zhCN.nav.roles, href: '/system/roles', permission: 'system.view' },
-      { id: 'permissions', label: zhCN.nav.permissionMatrix, href: '/system/permissions', permission: 'system.view' },
       { id: 'system-audit-logs', label: zhCN.nav.auditLogs, href: '/system/audit-logs', permission: 'system.view' },
       { id: 'system-backups', label: zhCN.nav.backups, href: '/system/backups', permission: 'system.view' }
     ]

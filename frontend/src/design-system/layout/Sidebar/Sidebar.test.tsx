@@ -291,6 +291,7 @@ describe('Sidebar', () => {
     const userListEvent = new MouseEvent('click', { bubbles: true, cancelable: true });
     const userListAllowed = userListLink.dispatchEvent(userListEvent);
 
+    expect(screen.queryByRole('link', { name: '权限矩阵' })).not.toBeInTheDocument();
     expect(userListAllowed).toBe(false);
     expect(userListEvent.defaultPrevented).toBe(true);
     expect(onNavigate).toHaveBeenCalledWith('/system/users');

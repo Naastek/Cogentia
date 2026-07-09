@@ -3409,9 +3409,23 @@ describe('backend API foundation', () => {
 
     expect(user.body.data.roleId).toBe('system_admin');
     expect(roles.body.data.some((role: { id: string }) => role.id === 'finance')).toBe(true);
-    expect(permissions.body.data).toContain('profit.field.view');
+    expect(permissions.body.data).toContainEqual(
+      expect.objectContaining({
+        id: 'profit.field.view',
+        label: '利润敏感字段查看',
+        description: expect.stringContaining('缺少时相应字段显示为脱敏'),
+        pages: ['workbench.profit-dashboard', 'workbench.performance']
+      })
+    );
     expect(permissions.body.meta.permissionPageMap['profit.field.view']).toEqual(['workbench.profit-dashboard', 'workbench.performance']);
     expect(permissions.body.meta.permissionPageMap['sales.import']).toEqual([]);
+    expect(permissions.body.data.find((permission: { id: string }) => permission.id === 'sales.import')).toEqual(
+      expect.objectContaining({
+        label: '销售导入入账(页面未开放)',
+        description: expect.any(String),
+        pages: []
+      })
+    );
   });
 
   it('returns an error envelope for missing resources', async () => {

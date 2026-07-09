@@ -144,6 +144,12 @@ describe('app routing', () => {
     expect(matchRoute('/sales-units')).toEqual(expect.objectContaining({ centerId: 'goods', pageId: 'sales-units' }));
   });
 
+  it('does not expose the retired permission matrix route', () => {
+    expect(routeDefinitions.find((route) => route.id === 'system-permissions')).toBeUndefined();
+    expect(matchRoute('/system/permissions')).toBeNull();
+    expect(matchRoute('/account/permissions')).toBeNull();
+  });
+
   it('routes sales operations pages and moved store management with their own permissions', () => {
     expect(routeDefinitions.find((route) => route.id === 'sales-dashboard')).toEqual(
       expect.objectContaining({

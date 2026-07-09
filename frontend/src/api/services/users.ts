@@ -1,5 +1,5 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from '../client';
-import type { ApiResponse, CurrentUserDto, RoleDto } from '../types';
+import type { ApiResponse, CurrentUserDto, PermissionDto, RoleDto } from '../types';
 
 export interface AccountUserDto {
   id: string;
@@ -95,7 +95,7 @@ export function listRoles(): Promise<ApiResponse<RoleDto[]>> {
   return apiGet('/roles');
 }
 
-export function listPermissions(): Promise<ApiResponse<string[]>> {
+export function listPermissions(): Promise<ApiResponse<PermissionDto[] | string[]>> {
   return apiGet('/permissions');
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { readSheet, type Schema } from 'read-excel-file/browser';
 import { createPortal } from 'react-dom';
 import writeExcelFile from 'write-excel-file/browser';
@@ -90,7 +90,7 @@ import {
   type SalesUnitWarehouseCodePreview,
   type SalesUnitWarehouseCodePreviewRow
 } from '../../api/services/products';
-import type { CurrentUserDto } from '../../api/types';
+import type { CurrentUserDto, PermissionDto } from '../../api/types';
 import { navPageKey, roleManagementPageKey } from '@ds/layout/Sidebar';
 import { normalizeProductCodeInput } from '@lib/productCodeValidation';
 import { normalizedQuantityValue, ownerSubmitValue, skuOwnerOptions } from '../product/SalesUnitFormControlHelpers';
@@ -167,7 +167,6 @@ const attributionRows: CoreRow[] = [];
 const commissionRuleRows: CoreRow[] = [];
 const correctionBatchRows: CoreRow[] = [];
 const expressCorrectionRows: CoreRow[] = [];
-const permissionMatrixRows: CoreRow[] = [];
 const personalPerformanceRows: CoreRow[] = [];
 const platformShopRows: CoreRow[] = [
   { id: 'SHOP-WEIXIN-VIDEO', shopCode: 'SHOP-WEIXIN-VIDEO', channel: 'weixin_video', platform: '微信视频号', shop: '馥植 Fiteaze', owner: '', skuMappings: 0, frontStoreUrl: 'https://channels.example.test/weixin-video/fiteaze', importTemplate: '微信视频号订单模板', salesReportScope: '视频号小店销售报表', settlementEntity: '微信视频号', status: '启用' },
@@ -302,13 +301,6 @@ function table(rows: CoreRow[], columns: Column<CoreRow>[]) {
 
 const statusColumn: Column<CoreRow> = { key: 'status', title: '状态', type: 'status', width: 112 };
 
-const permissionRoleColumns = [
-  { key: 'finance', title: '财务' },
-  { key: 'salesAssistant', title: '销售助理' },
-  { key: 'systemAdmin', title: '系统管理员' }
-] as const;
-
-type PermissionRoleKey = (typeof permissionRoleColumns)[number]['key'];
 function salesRecordsWithImports(importedRows: CoreRow[]) {
   return [...importedRows, ...salesRecordRows];
 }
@@ -340,21 +332,6 @@ function productSalesRowsWithImports(rows: CoreRow[], importedRows: CoreRow[]) {
     });
   });
   return Array.from(mergedRows.values());
-}
-
-function permissionRoleKeyForRole(row?: CoreRow | null): PermissionRoleKey {
-  const id = String(row?.id ?? '');
-  if (id === 'sales_assistant') {
-    return 'salesAssistant';
-  }
-  if (id === 'system_admin') {
-    return 'systemAdmin';
-  }
-  return 'finance';
-}
-
-function countEnabledPermissionCells(rows: CoreRow[]) {
-  return rows.reduce((sum, row) => sum + permissionRoleColumns.reduce((roleSum, role) => roleSum + Number(Boolean(row[role.key])), 0), 0);
 }
 
 function accountUsersToRows(users: AccountUserDto[]): CoreRow[] {
@@ -466,92 +443,12 @@ function nextAccountUserId(users: CoreRow[], roleCode: string) {
   return `${prefix}${String(nextNumber).padStart(2, '0')}`;
 }
 
-function PermissionMatrixTable({
-  rows,
-  filters,
-  sort,
-  onFilterChange,
-  onRowsChange,
-  onSortChange
-}: {
-  rows: CoreRow[];
-  filters: Record<string, unknown>;
-  sort: SortState;
-  onFilterChange: (value: Record<string, unknown>) => void;
-  onRowsChange: Dispatch<SetStateAction<CoreRow[]>>;
-  onSortChange: (sort: SortState) => void;
-}) {
-  function togglePermission(rowId: string, roleKey: PermissionRoleKey, checked: boolean) {
-    onRowsChange((currentRows) => currentRows.map((row) => (String(row.id) === rowId ? { ...row, [roleKey]: checked } : row)));
-  }
-
-  const columns: Column<CoreRow>[] = [
-    { key: 'permission', sortable: true, title: '权限', width: 220 },
-    ...permissionRoleColumns.map((role) => ({
-      key: role.key,
-      title: role.title,
-      render: (row: CoreRow) => {
-        const permission = String(row.permission);
-        const checked = Boolean(row[role.key]);
-        return (
-          <label className="core-page__permission-toggle">
-            <input
-              aria-label={`${permission} · ${role.title}`}
-              checked={checked}
-              onChange={(event) => togglePermission(String(row.id), role.key, event.target.checked)}
-              type="checkbox"
-            />
-            <span>{checked ? '已开放' : '未开放'}</span>
-          </label>
-        );
-      },
-      width: 136
-    })),
-    { ...statusColumn, sortable: true }
-  ];
-
-  return (
-    <DataTable
-      columns={columns}
-      density="compact"
-      emptyState={{ title: '暂无权限项', description: '当前筛选条件下没有匹配的权限。' }}
-      filters={[
-        { key: 'role', field: 'permission', label: '角色列', options: permissionRoleColumns.map((role) => ({ label: role.title, value: role.key })), type: 'select' },
-        {
-          key: 'availability',
-          field: 'status',
-          label: '开放状态',
-          options: [
-            { label: '已开放', value: 'open' },
-            { label: '未开放', value: 'closed' }
-          ],
-          type: 'select'
-        }
-      ]}
-      filterValue={filters}
-      manualFiltering
-      onFilterChange={onFilterChange}
-      onSortChange={onSortChange}
-      quickSearch
-      rowKey="id"
-      rowStatus={statusFor}
-      rows={rows}
-      sort={sort}
-      toolbar={{ densityToggle: true }}
-    />
-  );
-}
-
 function permissionsForRole(row?: CoreRow | null) {
   const serializedPermissions = String(row?.permissions ?? '')
     .split(',')
     .map((permission) => permission.trim())
     .filter(Boolean);
-  if (serializedPermissions.length > 0) {
-    return serializedPermissions;
-  }
-  const roleKey = permissionRoleKeyForRole(row);
-  return permissionMatrixRows.filter((permissionRow) => Boolean(permissionRow[roleKey])).map((permissionRow) => String(permissionRow.permission));
+  return serializedPermissions;
 }
 
 function serializePermissions(permissions: string[]) {
@@ -560,15 +457,120 @@ function serializePermissions(permissions: string[]) {
 
 function permissionRowsForRole(row?: CoreRow, availablePermissions: string[] = []) {
   const rolePermissions = new Set(permissionsForRole(row));
-  const allPermissions = Array.from(
-    new Set([...availablePermissions, ...permissionMatrixRows.map((permissionRow) => String(permissionRow.permission)), ...rolePermissions])
-  ).sort();
+  const allPermissions = Array.from(new Set([...availablePermissions, ...rolePermissions])).sort();
   return allPermissions.map((permission) => ({
     id: `ROLE-PERM-${permission}`,
     permission,
     enabled: rolePermissions.has(permission),
     status: rolePermissions.has(permission) ? '启用' : '停用'
   }));
+}
+
+type PermissionInfo = Pick<PermissionDto, 'label' | 'description'>;
+type PermissionInfoMap = Record<string, PermissionInfo>;
+
+function normalizePermissionData(data: PermissionDto[] | string[] | undefined) {
+  const ids: string[] = [];
+  const metadata: PermissionInfoMap = {};
+  const permissionPageMap: Record<string, string[]> = {};
+  for (const item of data ?? []) {
+    if (typeof item === 'string') {
+      ids.push(item);
+      metadata[item] = { label: item, description: item };
+      continue;
+    }
+    ids.push(item.id);
+    metadata[item.id] = { label: item.label || item.id, description: item.description || item.id };
+    permissionPageMap[item.id] = item.pages ?? [];
+  }
+  return { ids, metadata, permissionPageMap };
+}
+
+function permissionInfo(permission: string, metadata: PermissionInfoMap): PermissionInfo {
+  return metadata[permission] ?? { label: permission, description: permission };
+}
+
+const visiblePageLookup = new Map(
+  appNavCenters.flatMap((center) =>
+    (center.pages ?? []).map((page) => [
+      navPageKey(center.id, page.id),
+      {
+        href: page.href ?? '#',
+        label: `${center.label}·${page.label}`
+      }
+    ])
+  )
+);
+
+function navigateToPermissionPage(href: string, onNavigate?: () => void) {
+  onNavigate?.();
+  window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
+}
+
+function PermissionPageLinks({
+  permission,
+  permissionPageMap,
+  onNavigate
+}: {
+  permission: string;
+  permissionPageMap: Record<string, string[]>;
+  onNavigate?: () => void;
+}) {
+  const links = (permissionPageMap[permission] ?? []).map((pageKey) => visiblePageLookup.get(pageKey)).filter((page): page is { href: string; label: string } => Boolean(page));
+  if (links.length === 0) {
+    return <span className="core-page__permission-page-empty">无页面入口(全局能力)</span>;
+  }
+  return (
+    <div className="core-page__permission-pages" aria-label={`${permission} 关联页面`}>
+      {links.map((page) => (
+        <button className="ds-chip core-page__permission-page-chip" key={`${permission}-${page.href}`} onClick={() => navigateToPermissionPage(page.href, onNavigate)} type="button">
+          {page.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function PermissionSummary({
+  permission,
+  metadata,
+  permissionPageMap,
+  onNavigate
+}: {
+  permission: string;
+  metadata: PermissionInfoMap;
+  permissionPageMap: Record<string, string[]>;
+  onNavigate?: () => void;
+}) {
+  const info = permissionInfo(permission, metadata);
+  return (
+    <div className="core-page__permission-summary" title={info.description}>
+      <strong>{info.label}</strong>
+      <span className="core-page__permission-id">{permission}</span>
+      <span className="core-page__permission-description">{info.description}</span>
+      <PermissionPageLinks permission={permission} permissionPageMap={permissionPageMap} onNavigate={onNavigate} />
+    </div>
+  );
+}
+
+function PermissionImpactList({
+  permissions,
+  metadata,
+  permissionPageMap,
+  onNavigate
+}: {
+  permissions: string[];
+  metadata: PermissionInfoMap;
+  permissionPageMap: Record<string, string[]>;
+  onNavigate?: () => void;
+}) {
+  return (
+    <div className="core-page__permission-impact-list">
+      {permissions.map((permission) => (
+        <PermissionSummary key={permission} metadata={metadata} onNavigate={onNavigate} permission={permission} permissionPageMap={permissionPageMap} />
+      ))}
+    </div>
+  );
 }
 
 function revokedPermissionsForVisiblePages(permissions: string[], selectedPageKeys: string[], permissionPageMap: Record<string, string[]>) {
@@ -584,29 +586,49 @@ function revokedPermissionsForVisiblePages(permissions: string[], selectedPageKe
 
 function RolePermissionMatrixTable({
   availablePermissions,
+  metadata,
+  permissionPageMap,
   roleName,
   role,
+  onNavigate,
   onToggle
 }: {
   availablePermissions?: string[];
+  metadata: PermissionInfoMap;
+  permissionPageMap: Record<string, string[]>;
   roleName: string;
   role?: CoreRow;
+  onNavigate?: () => void;
   onToggle: (permission: string, checked: boolean) => void;
 }) {
   const rows = permissionRowsForRole(role, availablePermissions);
   return (
     <DataTable<CoreRow>
       columns={[
-        { key: 'permission', title: '权限', sortable: true, width: 240 },
+        {
+          key: 'permission',
+          title: '权限',
+          sortable: true,
+          render: (row) => (
+            <PermissionSummary
+              metadata={metadata}
+              onNavigate={onNavigate}
+              permission={String(row.permission)}
+              permissionPageMap={permissionPageMap}
+            />
+          ),
+          width: 340
+        },
         {
           key: 'enabled',
           title: roleName,
           render: (row) => {
             const permission = String(row.permission);
             const checked = Boolean(row.enabled);
+            const label = permissionInfo(permission, metadata).label;
             return (
               <label className="core-page__permission-toggle">
-                <input aria-label={`${permission} · ${roleName}`} checked={checked} onChange={(event) => onToggle(permission, event.target.checked)} type="checkbox" />
+                <input aria-label={`${label} · ${roleName}`} checked={checked} onChange={(event) => onToggle(permission, event.target.checked)} type="checkbox" />
                 <span>{checked ? '已开放' : '未开放'}</span>
               </label>
             );
@@ -3463,9 +3485,9 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
             <span className="ds-value ds-value--muted">停用账户不会出现在业务分配中。</span>
           </div>
           <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">权限入口</span>
-            <strong>{permissionMatrixRows.length}</strong>
-            <span className="ds-value ds-value--muted">通过权限矩阵按角色开放功能。</span>
+            <span className="ds-value ds-value--muted">角色权限</span>
+            <strong>{new Set(rolesState.flatMap((row) => permissionsForRole(row))).size}</strong>
+            <span className="ds-value ds-value--muted">通过角色管理维护功能权限。</span>
           </div>
         </div>
       </Section>
@@ -3753,6 +3775,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   const [usersState, setUsersState] = useState<CoreRow[]>([]);
   const [rolesState, setRolesState] = useState<CoreRow[]>([]);
   const [availablePermissions, setAvailablePermissions] = useState<string[]>([]);
+  const [permissionMetadata, setPermissionMetadata] = useState<PermissionInfoMap>({});
   const [permissionPageMap, setPermissionPageMap] = useState<Record<string, string[]>>({});
   const [selectedRoleId, setSelectedRoleId] = useState(String(roleRows[0]?.id ?? ''));
   const [createRoleDrawerOpen, setCreateRoleDrawerOpen] = useState(false);
@@ -3807,8 +3830,10 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         }
         setUsersState(accountUsersToRows(usersResponse.data));
         setRolesState(accountRolesToRows(rolesResponse.data));
-        setAvailablePermissions(permissionsResponse.data);
-        setPermissionPageMap(permissionsResponse.meta?.permissionPageMap ?? {});
+        const normalizedPermissions = normalizePermissionData(permissionsResponse.data);
+        setAvailablePermissions(normalizedPermissions.ids);
+        setPermissionMetadata(normalizedPermissions.metadata);
+        setPermissionPageMap({ ...normalizedPermissions.permissionPageMap, ...(permissionsResponse.meta?.permissionPageMap ?? {}) });
         setSelectedRoleId((current) => current || (rolesResponse.data[0]?.id ?? ''));
       })
       .catch(() => {
@@ -4457,7 +4482,15 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         title="权限配置"
         width="lg"
       >
-        <RolePermissionMatrixTable availablePermissions={availablePermissions} role={selectedRole} roleName={selectedRoleName} onToggle={toggleRolePermission} />
+        <RolePermissionMatrixTable
+          availablePermissions={availablePermissions}
+          metadata={permissionMetadata}
+          onNavigate={() => setRoleDrawerMode(null)}
+          onToggle={toggleRolePermission}
+          permissionPageMap={permissionPageMap}
+          role={selectedRole}
+          roleName={selectedRoleName}
+        />
       </DetailDrawer>
       <Modal
         description="隐藏页面将同时收回该页面对应的数据权限,相关接口调用将被拒绝;被多个可见页面共享的权限仍会保留。"
@@ -4486,11 +4519,16 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
           </div>
           <div className="core-page__visibility-impact" role="status">
             <strong>将收回权限</strong>
-            <span>
-              {roleVisibilityRevokedPermissions.length > 0
-                ? roleVisibilityRevokedPermissions.join('、')
-                : '当前勾选不会收回此角色已分配权限。'}
-            </span>
+            {roleVisibilityRevokedPermissions.length > 0 ? (
+              <PermissionImpactList
+                metadata={permissionMetadata}
+                onNavigate={closeRoleVisibility}
+                permissionPageMap={permissionPageMap}
+                permissions={roleVisibilityRevokedPermissions}
+              />
+            ) : (
+              <span>当前勾选不会收回此角色已分配权限。</span>
+            )}
           </div>
           <div className="core-page__visibility-tree">
             {visiblePageGroups.map((center) => (
@@ -4527,66 +4565,6 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         risk="danger"
         title="删除角色"
       />
-    </PageFrame>
-  );
-}
-
-export function PermissionMatrixPage({ route }: { route: RouteDefinition }) {
-  const [message, setMessage] = useState<string | null>(null);
-  const [filters, setFilters] = useState<Record<string, unknown>>({});
-  const [sort, setSort] = useState<SortState>({ field: 'permission', direction: 'asc' });
-  const [matrixRows, setMatrixRows] = useState<CoreRow[]>(permissionMatrixRows);
-  const enabledCells = countEnabledPermissionCells(matrixRows);
-  const visibleMatrixRows = sortedRows(
-    matrixRows.filter((row) => {
-      const keyword = String(filters.keyword ?? '').trim();
-      const role = String(filters.role ?? '');
-      const availability = String(filters.availability ?? '');
-      const roleAllowed = role ? Boolean(row[role]) : false;
-      return (
-        (!keyword || String(row.permission).includes(keyword) || String(row.status).includes(keyword)) &&
-        (!role || !availability || (availability === 'open' ? roleAllowed : !roleAllowed))
-      );
-    }),
-    sort
-  );
-  return (
-    <PageFrame description="用勾选矩阵管理不同角色可访问的页面、字段、导出和系统权限。" route={route}>
-      {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
-      <Section title="权限配置总览">
-        <div className="core-page__import-summary">
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">权限项</span>
-            <strong>{matrixRows.length}</strong>
-            <span className="ds-value ds-value--muted">页面、字段、导出和系统权限。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">角色列</span>
-            <strong>3</strong>
-            <span className="ds-value ds-value--muted">财务、销售助理、系统管理员。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">已开放授权</span>
-            <strong>{enabledCells}</strong>
-            <span className="ds-value ds-value--muted">勾选后点击保存权限生效。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">敏感权限</span>
-            <strong>{matrixRows.filter((row) => String(row.permission).includes('field')).length}</strong>
-            <span className="ds-value ds-value--muted">字段权限优先按角色控制。</span>
-          </div>
-        </div>
-      </Section>
-      <Section
-        action={
-          <button className="ds-button ds-button--primary" onClick={() => setMessage(`权限矩阵已暂存：当前开放 ${enabledCells} 个授权`)} type="button">
-            保存权限
-          </button>
-        }
-        title="权限矩阵"
-      >
-        <PermissionMatrixTable filters={filters} rows={visibleMatrixRows} sort={sort} onFilterChange={setFilters} onRowsChange={setMatrixRows} onSortChange={setSort} />
-      </Section>
     </PageFrame>
   );
 }

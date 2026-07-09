@@ -22,7 +22,6 @@ import {
   InventoryFulfillmentPage,
   MonthClosePage,
   MyAccountPage,
-  PermissionMatrixPage,
   PlatformBrandPage,
   PerformanceCommissionPage,
   RoleManagementPage,
@@ -619,10 +618,6 @@ export function App() {
 
   if (route?.id === 'system-users') {
     return renderAuthenticatedPage(<UserListPage route={route} />);
-  }
-
-  if (route?.id === 'system-permissions') {
-    return renderAuthenticatedPage(<PermissionMatrixPage route={route} />);
   }
 
   if (route?.id === 'sales-shops') {

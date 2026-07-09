@@ -125,13 +125,11 @@ export const cogentiaModules: CogentiaModule[] = [
       { id: 'my-account', path: '/account/me', title: zhCN.nav.myAccount, centerId: 'system', pageId: 'my-account', type: 'settings' },
       { id: 'system-users', path: '/system/users', title: zhCN.nav.userList, centerId: 'system', pageId: 'users', type: 'settings', permission: 'system.view' },
       { id: 'system-roles', path: '/system/roles', title: zhCN.nav.roles, centerId: 'system', pageId: 'system-roles', type: 'settings', permission: 'system.view' },
-      { id: 'system-permissions', path: '/system/permissions', title: zhCN.nav.permissionMatrix, centerId: 'system', pageId: 'permissions', type: 'settings', permission: 'system.view' },
       { id: 'system-audit-logs', path: '/system/audit-logs', title: zhCN.nav.auditLogs, centerId: 'system', pageId: 'system-audit-logs', type: 'list', permission: 'system.view' },
       { id: 'system-backups', path: '/system/backups', title: zhCN.nav.backups, centerId: 'system', pageId: 'system-backups', type: 'settings', permission: 'system.view' }
     ],
     legacyRedirects: [
       { from: '/account/users', to: '/system/users', replace: true },
-      { from: '/account/permissions', to: '/system/permissions', replace: true },
       { from: '/system/users-roles', to: '/system/roles', replace: true }
     ]
   }

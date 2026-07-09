@@ -2,7 +2,7 @@ import cors, { type CorsOptions } from 'cors';
 import type { Request, Response } from 'express';
 import express from 'express';
 import { verifyPassword } from './auth/password.js';
-import { effectivePermissionsForPages, mappedPagesForPermission, withEffectivePermissions } from './auth/pagePermissionMap.js';
+import { effectivePermissionsForPages, mappedPagesForPermission, metadataForPermission, withEffectivePermissions } from './auth/pagePermissionMap.js';
 import { signAuthToken } from './auth/token.js';
 import { loadConfig, type BackendConfig } from './config.js';
 import { openStagingDatabase, type StagingDatabase } from './db/connection.js';
@@ -2106,7 +2106,15 @@ export function createApp(options: CreateAppOptions = {}) {
   app.get('/api/permissions', requirePermission('system.view'), (_request, response) => {
     const permissions = repositories.users.listPermissions();
     const permissionPageMap = Object.fromEntries(permissions.map((permission) => [permission, [...mappedPagesForPermission(permission)]]));
-    sendData(response, permissions, { total: permissions.length, permissionPageMap });
+    sendData(
+      response,
+      permissions.map((permission) => ({
+        id: permission,
+        pages: permissionPageMap[permission],
+        ...metadataForPermission(permission)
+      })),
+      { total: permissions.length, permissionPageMap }
+    );
   });
 
   app.get('/api/audit-logs', requirePermission('audit.view'), (_request, response) => {
