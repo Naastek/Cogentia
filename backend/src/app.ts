@@ -1089,7 +1089,7 @@ export function createApp(options: CreateAppOptions = {}) {
   const revokedTokenIds = new Set<string>();
   const failedLoginAttempts = new Map<string, { count: number; lockedUntil?: number }>();
   const maxFailedLoginAttempts = 5;
-  const loginLockMs = 15 * 60 * 1000;
+  const loginLockMs = 3 * 60 * 1000;
   const futureWriteApisEnabled = options.futureWriteApisEnabled ?? futureWriteApisEnabledAtStartup();
   const commissionPreviewTtlMs =
     typeof options.commissionPreviewTtlMs === 'number' && Number.isFinite(options.commissionPreviewTtlMs) && options.commissionPreviewTtlMs > 0
