@@ -282,6 +282,7 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '停用或恢复销售单元', pageKey: 'goods.sales-units', fallbackLabel: '商品管理' },
   { prefix: '确认销售单元仓库编码导入', pageKey: 'inventory.outbound-import', fallbackLabel: '出库导入' },
   { prefix: '预览仓库出库导入', pageKey: 'inventory.outbound-import', fallbackLabel: '出库导入' },
+  { prefix: '检查仓库出库文件', pageKey: 'inventory.outbound-import', fallbackLabel: '出库导入' },
   { prefix: '确认仓库出库导入', pageKey: 'inventory.outbound-import', fallbackLabel: '出库导入' },
   { prefix: '创建仓库', pageKey: 'inventory.inventory', fallbackLabel: '库存管理' },
   { prefix: '更新仓库', pageKey: 'inventory.inventory', fallbackLabel: '库存管理' },
@@ -317,6 +318,10 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
 export function resolveAuditActionPage(action: string): { pageKey?: string; fallbackLabel: string } {
   const mapping = auditActionPageMappings.find((item) => action.startsWith(item.prefix));
   return mapping ? { pageKey: mapping.pageKey, fallbackLabel: mapping.fallbackLabel } : { fallbackLabel: '其他' };
+}
+
+export function auditActionDisplayLabel(action: string) {
+  return action === '预览仓库出库导入' ? '检查仓库出库文件' : action;
 }
 
 export function metadataForPermission(permission: string): PermissionMetadata {

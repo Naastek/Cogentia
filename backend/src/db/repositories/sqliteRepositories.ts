@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { insertAuditLog } from '../../audit/requestAuditContext.js';
 import { hashPassword, verifyPassword } from '../../auth/password.js';
-import { resolveAuditActionPage } from '../../auth/pagePermissionMap.js';
+import { auditActionDisplayLabel, resolveAuditActionPage } from '../../auth/pagePermissionMap.js';
 import type { ProductRecord, RoleRecord, VersionRecord } from '../../data/seed.js';
 import { normalizeLookupValue } from '../../workflows/outboundImport.js';
 import type { StagingDatabase } from '../connection.js';
@@ -4783,7 +4783,7 @@ function toAuditLogRecord(row: AuditLogRow): AuditLogRecord {
     id: row.id,
     at: row.at,
     operator: row.operator,
-    action: row.action,
+    action: auditActionDisplayLabel(row.action),
     target: row.target,
     sessionJti: row.session_jti,
     payload: JSON.parse(row.data_json) as Record<string, unknown>

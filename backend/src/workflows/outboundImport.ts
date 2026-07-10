@@ -925,7 +925,7 @@ export function previewOutboundImport(db: StagingDatabase, input: Record<string,
         operator,
         json(data)
       );
-    audit(db, operator, '预览仓库出库导入', `出库导入批次 ${id}`, {
+    audit(db, operator, '检查仓库出库文件', `出库导入批次 ${id}`, {
       batchId: id,
       warehouseId: warehouse.warehouseId,
       rowCount: rows.length,

@@ -501,6 +501,10 @@ describe('warehouse outbound import stage 1 backend', () => {
       templateType: 'runjia_chuzhou',
       warehouse: { id: 'WH-RUNJIA', name: '安徽滁州润佳仓', matchedBy: '页面选择' }
     });
+    const auditRow = app.locals.stagingDatabase.database
+      .prepare('SELECT action FROM audit_logs WHERE target = ?')
+      .get(`出库导入批次 ${preview.body.data.batchId}`) as { action: string };
+    expect(auditRow.action).toBe('检查仓库出库文件');
   });
 
   it('keeps a selected month mismatch in preview instead of confirming the batch', async () => {

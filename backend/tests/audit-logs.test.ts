@@ -6,6 +6,7 @@ import request from './helpers/request.js';
 import { createApp } from '../src/app.js';
 import { verifyAuthToken } from '../src/auth/token.js';
 import { hashPassword } from '../src/auth/password.js';
+import { resolveAuditActionPage } from '../src/auth/pagePermissionMap.js';
 import { loadConfig } from '../src/config.js';
 import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
@@ -220,6 +221,38 @@ describe('login records and audit logs', () => {
     expect(response.body.data).toHaveLength(1);
     expect(response.body.data[0].action).toBe('auth.login');
     expect(response.body.meta.total).toBeGreaterThanOrEqual(1);
+  });
+
+  it('presents legacy outbound preview actions in task language without rewriting stored audit history', async () => {
+    const app = freshApp();
+    const admin = await login(app);
+    const db = app.locals.stagingDatabase.database;
+    const insertedAt = '2026-07-10T08:00:00.000Z';
+
+    db.prepare(
+      `INSERT INTO audit_logs (id, at, operator, action, target, data_json)
+       VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)`
+    ).run(
+      'AUDIT-OUTBOUND-LEGACY', insertedAt, '王钧宇', '预览仓库出库导入', '旧出库导入批次', JSON.stringify({ legacy: true }),
+      'AUDIT-OUTBOUND-CURRENT', insertedAt, '王钧宇', '检查仓库出库文件', '新出库导入批次', JSON.stringify({ legacy: false })
+    );
+
+    const response = await request(app)
+      .get('/api/audit-logs')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+    const apiRows = response.body.data.filter((row: { id: string }) => row.id.startsWith('AUDIT-OUTBOUND-')) as Array<{
+      action: string;
+      page: { pageKey?: string };
+    }>;
+    expect(apiRows.map((row) => row.action)).toEqual(['检查仓库出库文件', '检查仓库出库文件']);
+    expect(apiRows.map((row) => row.page.pageKey)).toEqual(['inventory.outbound-import', 'inventory.outbound-import']);
+
+    expect(resolveAuditActionPage('预览仓库出库导入').pageKey).toBe('inventory.outbound-import');
+    expect(resolveAuditActionPage('检查仓库出库文件').pageKey).toBe('inventory.outbound-import');
+
+    const storedLegacy = db.prepare('SELECT action FROM audit_logs WHERE id = ?').get('AUDIT-OUTBOUND-LEGACY') as { action: string };
+    expect(storedLegacy.action).toBe('预览仓库出库导入');
   });
 
   it('normalizes audit log time filters and treats minute precision to as inclusive', async () => {
