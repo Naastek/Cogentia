@@ -5,8 +5,8 @@ import { App } from '../App';
 import { matchRoute, routeDefinitions } from '../app/routes';
 import { clearApiAuthToken, getStoredAuthToken, setApiAuthToken } from '../api/services/auth';
 import { configureApiClient } from '../api/client';
-import { InventoryFulfillmentPage, MonthClosePage, SkuChannelPage } from '../features/core/CorePages';
-import { setRuntimePermissions } from '../lib/permission';
+import { InventoryFulfillmentPage, MonthClosePage, PlatformBrandPage, SkuChannelPage } from '../features/core/CorePages';
+import { setRuntimePermissions, setRuntimeUser } from '../lib/permission';
 
 const writeExcelFileMocks = vi.hoisted(() => {
   const toFile = vi.fn(() => Promise.resolve());
@@ -44,6 +44,14 @@ function jsonResponse(payload: unknown, status = 200) {
     headers: { 'Content-Type': 'application/json' },
     status
   });
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 }
 
 function requestAuthHeader(init?: RequestInit) {
@@ -112,6 +120,7 @@ describe('app routing', () => {
   beforeEach(() => {
     clearApiAuthToken();
     setRuntimePermissions([]);
+    setRuntimeUser(undefined);
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
     globalThis.fetch = originalFetch;
     Object.defineProperty(window, 'localStorage', { configurable: true, value: preferenceLocalStorage });
@@ -127,6 +136,7 @@ describe('app routing', () => {
   afterEach(() => {
     clearApiAuthToken();
     setRuntimePermissions([]);
+    setRuntimeUser(undefined);
     globalThis.fetch = originalFetch;
     window.localStorage.clear();
     document.documentElement.removeAttribute('data-theme');
@@ -469,6 +479,99 @@ describe('app routing', () => {
     expect(await screen.findByRole('heading', { name: '店铺管理' })).toBeInTheDocument();
     expect((await screen.findAllByText('SHOP-DY-FZGH')).length).toBeGreaterThan(0);
     expect(requests.some((request) => request.url.endsWith('/platform-shops'))).toBe(true);
+  });
+
+  it('shows shop creation time before actions, defaults oldest-first, and lets a system preference override it', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
+    if (!route) {
+      throw new Error('sales-shops route is missing');
+    }
+    const preferenceResponse = deferred<Response>();
+    window.history.pushState({}, '', '/sales/shops');
+    setRuntimeUser({
+      id: 'U-SCM-01',
+      label: '供应链经理',
+      name: '刘晓阳',
+      permissions: ['inventory.view'],
+      roleId: 'supply_chain',
+      source: 'real'
+    });
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/platform-shops')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SHOP-NEWER',
+              shopCode: 'A-NEWER',
+              category: '自营',
+              channel: 'online',
+              platform: 'A平台',
+              shop: '较新店铺',
+              owner: 'U-ECM-01 / 陈君权',
+              skuMappings: 1,
+              frontStoreUrl: '',
+              importTemplate: '',
+              salesReportScope: '',
+              settlementEntity: '',
+              status: '启用',
+              createdAt: '2026-07-12T00:00:00.000Z'
+            },
+            {
+              id: 'SHOP-OLDER',
+              shopCode: 'Z-OLDER',
+              category: '渠道',
+              channel: 'offline',
+              platform: 'Z平台',
+              shop: '较早店铺',
+              owner: 'U-SCM-01 / 刘晓阳',
+              skuMappings: 2,
+              frontStoreUrl: '',
+              importTemplate: '',
+              salesReportScope: '',
+              settlementEntity: '',
+              status: '启用',
+              createdAt: '2026-07-10T16:05:45.000Z'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/platform-shop-aliases')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.includes('/table-preferences/') && url.includes('createdAt')) {
+        return preferenceResponse.promise;
+      }
+      if (url.includes('/table-preferences/')) {
+        return jsonResponse({ data: { source: 'code', tableKey: 'other-table', value: null } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<PlatformBrandPage route={route} />);
+
+    await screen.findByText('较早店铺');
+    const createdAtHeader = document.querySelector('th[data-column-key="createdAt"]') as HTMLTableCellElement;
+    expect(createdAtHeader).toHaveTextContent('添加时间');
+    const table = createdAtHeader.closest('table') as HTMLTableElement;
+    const columnKeys = Array.from(table.querySelectorAll('thead th[data-column-key]'), (header) => header.getAttribute('data-column-key'));
+    const rowTexts = () => Array.from(table.querySelectorAll('tbody tr'), (row) => row.textContent ?? '');
+    expect(columnKeys.slice(-2)).toEqual(['createdAt', 'action']);
+    expect(rowTexts()[0]).toContain('较早店铺');
+    expect(within(table).getByText('2026-07-11 00:05')).toBeInTheDocument();
+
+    await act(async () => {
+      preferenceResponse.resolve(
+        jsonResponse({
+          data: {
+            source: 'system',
+            tableKey: '/sales/shops:id:createdAt',
+            value: { columnOrder: [], sorts: [{ field: 'createdAt', direction: 'desc' }] }
+          }
+        })
+      );
+    });
+    await waitFor(() => expect(rowTexts()[0]).toContain('较新店铺'));
   });
 
   it('guards the owner rules route with sales.rule.manage before page fetches', async () => {
@@ -1121,6 +1224,92 @@ describe('app routing', () => {
     expect(within(editDialog).queryByText('仓库SKU编码')).not.toBeInTheDocument();
     expect(within(editDialog).getByRole('checkbox', { name: /组合产品.*P-COMBO-01/i })).toBeChecked();
     expect(within(editDialog).getByRole('checkbox', { name: /加赠产品.*P-COMBO-02/i })).toBeChecked();
+  });
+
+  it('shows goods creation time before actions, defaults oldest-first, and lets a personal preference override it', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    if (!route) {
+      throw new Error('sales-units route is missing');
+    }
+    const preferenceResponse = deferred<Response>();
+    window.history.pushState({}, '', '/sales-units');
+    setRuntimeUser({
+      id: 'U-ECM-01',
+      label: '电商经理',
+      name: '陈君权',
+      permissions: ['salesUnit.view'],
+      roleId: 'ecommerce_manager',
+      source: 'real'
+    });
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/sales-units')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SU-NEWER',
+              salesUnitId: 'A-NEWER',
+              salesUnitCode: 'A-NEWER',
+              name: '较新商品',
+              componentsSummary: '组合 A',
+              owner: 'U-ECM-01 / 陈君权',
+              listingStatus: '启用',
+              status: '启用',
+              createdAt: '2026-07-12T00:00:00.000Z'
+            },
+            {
+              id: 'SU-OLDER',
+              salesUnitId: 'Z-OLDER',
+              salesUnitCode: 'Z-OLDER',
+              name: '较早商品',
+              componentsSummary: '组合 Z',
+              owner: 'U-SCM-01 / 刘晓阳',
+              listingStatus: '启用',
+              status: '启用',
+              createdAt: '2026-07-10T16:05:45.000Z'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({ data: { brands: [], categories: [], specifications: [], lifecycleStages: [], owners: [], salesUnitOwners: [] } });
+      }
+      if (url.includes('/table-preferences/') && url.includes('createdAt')) {
+        return preferenceResponse.promise;
+      }
+      if (url.includes('/table-preferences/')) {
+        return jsonResponse({ data: { source: 'code', tableKey: 'goods-table', value: null } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage route={route} />);
+
+    await screen.findByText('较早商品');
+    const createdAtHeader = document.querySelector('th[data-column-key="createdAt"]') as HTMLTableCellElement;
+    expect(createdAtHeader).toHaveTextContent('添加时间');
+    const table = createdAtHeader.closest('table') as HTMLTableElement;
+    const columnKeys = Array.from(table.querySelectorAll('thead th[data-column-key]'), (header) => header.getAttribute('data-column-key'));
+    const rowTexts = () => Array.from(table.querySelectorAll('tbody tr'), (row) => row.textContent ?? '');
+    expect(columnKeys.slice(-2)).toEqual(['createdAt', 'action']);
+    expect(rowTexts()[0]).toContain('较早商品');
+    expect(within(table).getByText('2026-07-11 00:05')).toBeInTheDocument();
+
+    await act(async () => {
+      preferenceResponse.resolve(
+        jsonResponse({
+          data: {
+            source: 'personal',
+            tableKey: '/sales-units:salesUnitId:createdAt',
+            value: { columnOrder: [], sorts: [{ field: 'createdAt', direction: 'desc' }] }
+          }
+        })
+      );
+    });
+    await waitFor(() => expect(rowTexts()[0]).toContain('较新商品'));
   });
 
   it('exports the warehouse-code workbook with sales-unit view permission only', async () => {

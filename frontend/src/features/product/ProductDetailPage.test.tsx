@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { ProductDetailPage, ProductListPage } from './ProductDetailPage';
-import { setRuntimePermissions } from '../../lib/permission';
+import { setRuntimePermissions, setRuntimeUser } from '../../lib/permission';
 import { productCostExportHeaders, productExportHeaders, productPriceExportHeaders } from './productBulkMaintenance';
 
 const readExcelFileMock = vi.hoisted(() => vi.fn());
@@ -82,7 +82,8 @@ const product = {
   status: '启用',
   isSellable: true,
   isStockManaged: true,
-  isCostRequired: true
+  isCostRequired: true,
+  createdAt: '2026-07-11T08:00:00.000Z'
 };
 
 const costVersion = {
@@ -166,6 +167,7 @@ function installProductFetch(
     importWorkbookResponse?: Response | Promise<Response>;
     inventoryByWarehouse?: Array<Record<string, unknown>>;
     priceVersions?: Array<typeof priceVersion>;
+    tablePreferenceResponse?: Response | Promise<Response>;
   } = {}
 ): ProductTestFetchState {
   const catalogResponses = [...(options.catalogResponses ?? [])];
@@ -343,6 +345,9 @@ function installProductFetch(
     if (url.endsWith('/product-catalog/options')) {
       return catalogResponses.shift() ?? jsonResponse(productCatalogOptionsPayload());
     }
+    if (url.includes('/table-preferences/')) {
+      return options.tablePreferenceResponse ?? jsonResponse({ data: { source: 'code', tableKey: 'products-table', value: null } });
+    }
     const detailProduct = state.products.find((row) => url.endsWith(`/products/${row.productId}`));
     if (detailProduct) {
       return jsonResponse({ data: productDetailPayload(detailProduct, options.inventoryByWarehouse) });
@@ -391,6 +396,7 @@ describe('ProductListPage price display modes', () => {
     writeExcelFileMocks.writeExcelFile.mockClear();
     writeExcelFileMocks.toFile.mockClear();
     setRuntimePermissions([]);
+    setRuntimeUser(undefined);
     globalThis.fetch = originalFetch;
     window.history.pushState({}, '', '/');
   });
@@ -419,6 +425,62 @@ describe('ProductListPage price display modes', () => {
     expect(screen.queryByRole('columnheader', { name: '线上测算成本' })).not.toBeInTheDocument();
     expect(screen.getByText('¥35.30')).toBeInTheDocument();
     expect(screen.getByText('76.5%')).toBeInTheDocument();
+  });
+
+  it('shows authoritative creation time before actions, defaults oldest-first, and then applies a saved preference', async () => {
+    const preferenceResponse = deferred<Response>();
+    const state = installProductFetch({ tablePreferenceResponse: preferenceResponse.promise });
+    state.products = [
+      {
+        ...product,
+        productId: 'P-NEWER',
+        productCode: 'A-NEWER',
+        productName: '较新产品',
+        createdAt: '2026-07-12T00:00:00.000Z'
+      },
+      {
+        ...product,
+        productId: 'P-OLDER',
+        productCode: 'Z-OLDER',
+        productName: '较早产品',
+        createdAt: '2026-07-10T16:05:45.000Z'
+      }
+    ];
+    window.history.pushState({}, '', '/products');
+    setRuntimeUser({
+      id: 'U-PM-01',
+      label: '产品经理',
+      name: '蔡燕',
+      permissions: ['product.view', 'product.field.view'],
+      roleId: 'product_manager',
+      source: 'real'
+    });
+
+    render(<ProductListPage />);
+
+    await screen.findByText('较早产品');
+    const createdAtHeader = document.querySelector('th[data-column-key="createdAt"]') as HTMLTableCellElement;
+    expect(createdAtHeader).toHaveTextContent('添加时间');
+    const table = createdAtHeader.closest('table') as HTMLTableElement;
+    const columnKeys = Array.from(table.querySelectorAll('thead th[data-column-key]'), (header) => header.getAttribute('data-column-key'));
+    const rowTexts = () => Array.from(table.querySelectorAll('tbody tr'), (row) => row.textContent ?? '');
+    expect(columnKeys.slice(-2)).toEqual(['createdAt', 'action']);
+    expect(rowTexts()[0]).toContain('较早产品');
+    expect(within(table).getByText('2026-07-11 00:05')).toBeInTheDocument();
+
+    await act(async () => {
+      preferenceResponse.resolve(
+        jsonResponse({
+          data: {
+            source: 'personal',
+            tableKey: '/products:productId:createdAt',
+            value: { columnOrder: [], sorts: [{ field: 'createdAt', direction: 'desc' }] }
+          }
+        })
+      );
+    });
+
+    await waitFor(() => expect(rowTexts()[0]).toContain('较新产品'));
   });
 
   it('switches online and offline columns inside the price system drawer', async () => {

@@ -9,6 +9,7 @@ import {
   ConfirmDialog,
   DataTable,
   DatePicker,
+  DateText,
   DetailDrawer,
   EmptyState,
   ErrorState,
@@ -300,6 +301,13 @@ function table(rows: CoreRow[], columns: Column<CoreRow>[]) {
 }
 
 const statusColumn: Column<CoreRow> = { key: 'status', title: '状态', type: 'status', width: 112 };
+const createdAtColumn: Column<CoreRow> = {
+  key: 'createdAt',
+  render: (row) => <DateText format="datetime" value={typeof row.createdAt === 'string' ? row.createdAt : null} />,
+  sortable: true,
+  title: '添加时间',
+  width: 152
+};
 
 function accountUsersToRows(users: AccountUserDto[]): CoreRow[] {
   return users.map((user) => ({
@@ -1048,6 +1056,7 @@ function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
     name: String(row.name ?? salesUnitCode),
     componentsSummary: String(row.componentsSummary ?? ''),
     owner: String(row.owner ?? ''),
+    createdAt: String(row.createdAt ?? ''),
     listingStatus: salesStatus.listingStatus,
     status: salesStatus.status,
     salesDisplayStatus: salesUnitDisplayStatus({ listingStatus: salesStatus.listingStatus, status: salesStatus.status }),
@@ -1406,7 +1415,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   });
   const [skuSalesStatusDirty, setSkuSalesStatusDirty] = useState(false);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
-  const [sort, setSort] = useState<SortState>({ field: 'salesUnitId', direction: 'asc' });
+  const [sort, setSort] = useState<SortState>({ field: 'createdAt', direction: 'asc' });
   const [productRows, setProductRows] = useState<ProductListRecord[]>([]);
   const [skuCatalogOptions, setSkuCatalogOptions] = useState<ProductCatalogDictionaries>(() => emptyProductCatalog());
   const applySkuRows = useCallback((rows: ProductTableRow[]) => {
@@ -1602,6 +1611,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     { key: 'componentsSummary', title: '组成产品', width: 260 },
     { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
     { key: 'owner', sortable: true, title: '负责人', width: 180 },
+    createdAtColumn,
     {
       key: 'action',
       title: '操作',
@@ -5088,6 +5098,7 @@ function normalizePlatformShopRow(row: CoreRow | PlatformShopRecord): CoreRow {
     importTemplate: String(row.importTemplate ?? ''),
     salesReportScope: String(row.salesReportScope ?? ''),
     settlementEntity: String(row.settlementEntity ?? ''),
+    createdAt: String(row.createdAt ?? ''),
     status: String(row.status ?? '启用')
   };
 }
@@ -5357,7 +5368,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
   const [message, setMessage] = useState<string | null>(null);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [trafficSort, setTrafficSort] = useState<SortState>({ field: 'month', direction: 'desc' });
-  const [shopSort, setShopSort] = useState<SortState>({ field: 'platform', direction: 'asc' });
+  const [shopSort, setShopSort] = useState<SortState>({ field: 'createdAt', direction: 'asc' });
   const [shopsState, setShopsState] = useState<CoreRow[]>([]);
   const [selectedShopId, setSelectedShopId] = useState('');
   const [shopsLoading, setShopsLoading] = useState(true);
@@ -5808,6 +5819,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
               { key: 'owner', title: '负责人', sortable: true },
               { key: 'skuMappings', title: 'SKU 映射数', sortable: true, type: 'quantity' },
               statusColumn,
+              createdAtColumn,
               {
                 key: 'action',
                 title: '操作',
