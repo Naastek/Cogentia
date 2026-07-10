@@ -10,7 +10,7 @@ import { getRuntimeUser } from '@lib/permission';
 import { showToast } from '../../overlays';
 import { normalizeColumnOrder, type Column, type SortState } from './types';
 
-const validTableKeyPattern = /^[A-Za-z0-9._:/,|=-]+$/;
+const validTableKeyPattern = /^(?=.{1,200}$)(?=.*[A-Za-z0-9])[A-Za-z0-9._:/,|=-]+$/;
 
 function stableHash(value: string) {
   let hash = 0x811c9dc5;
@@ -47,6 +47,14 @@ function normalizeSorts<T>(columns: Column<T>[], requestedSorts: readonly SortSt
   return sortMode === 'single' ? normalized.slice(0, 1) : normalized;
 }
 
+function sameColumnOrder(left: readonly string[], right: readonly string[]) {
+  return left.length === right.length && left.every((key, index) => key === right[index]);
+}
+
+function sameSorts(left: readonly SortState[], right: readonly SortState[]) {
+  return left.length === right.length && left.every((sort, index) => sort.field === right[index]?.field && sort.direction === right[index]?.direction);
+}
+
 interface TableDefaults {
   tableKey: string;
   value: TablePreferenceValue;
@@ -58,6 +66,7 @@ interface UseTablePreferencesOptions<T> {
   currentSorts: SortState[];
   defaultColumnOrder: string[];
   defaultSorts: SortState[];
+  enabled?: boolean;
   onApplyColumnOrder: (columnOrder: string[]) => void;
   onApplySorts: (sorts: SortState[]) => void;
   preferenceKey?: string;
@@ -68,9 +77,10 @@ interface UseTablePreferencesOptions<T> {
 export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
   const runtimeUser = getRuntimeUser();
   const columnKeySignature = options.columns.map((column) => column.key).join(',');
+  const routePathname = window.location.pathname;
   const tableKey = useMemo(
-    () => deriveTablePreferenceKey(window.location.pathname, options.rowKey, columnKeySignature.split(','), options.preferenceKey),
-    [columnKeySignature, options.preferenceKey, options.rowKey]
+    () => deriveTablePreferenceKey(routePathname, options.rowKey, columnKeySignature.split(','), options.preferenceKey),
+    [columnKeySignature, options.preferenceKey, options.rowKey, routePathname]
   );
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -85,14 +95,25 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     };
   }
   const [pending, setPending] = useState(false);
+  const requestGenerationRef = useRef(0);
+  const preferenceContextRef = useRef<string | null>(null);
   const runtimeUserId = runtimeUser?.id;
-  const canWrite = Boolean(runtimeUser && !runtimeUser.impersonation?.readOnly);
+  const enabled = options.enabled !== false;
+  const canWrite = Boolean(enabled && runtimeUser && !runtimeUser.impersonation?.readOnly);
   const canSetSystem = Boolean(canWrite && runtimeUser?.roleId === 'system_admin');
 
   function applyValue(value: TablePreferenceValue) {
     const current = optionsRef.current;
-    current.onApplyColumnOrder(normalizeColumnOrder(current.columns, value.columnOrder));
-    current.onApplySorts(normalizeSorts(current.columns, value.sorts, current.sortMode));
+    const nextColumnOrder = normalizeColumnOrder(current.columns, value.columnOrder);
+    const activeColumnOrder = normalizeColumnOrder(current.columns, current.currentColumnOrder);
+    const nextSorts = normalizeSorts(current.columns, value.sorts, current.sortMode);
+    const activeSorts = normalizeSorts(current.columns, current.currentSorts, current.sortMode);
+    if (!sameColumnOrder(activeColumnOrder, nextColumnOrder)) {
+      current.onApplyColumnOrder(nextColumnOrder);
+    }
+    if (!sameSorts(activeSorts, nextSorts)) {
+      current.onApplySorts(nextSorts);
+    }
   }
 
   function currentValue(): TablePreferenceValue {
@@ -104,38 +125,56 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
   }
 
   useEffect(() => {
-    if (!runtimeUserId) {
+    const generation = requestGenerationRef.current + 1;
+    requestGenerationRef.current = generation;
+    setPending(false);
+    const codeDefaults = defaultsRef.current?.tableKey === tableKey ? defaultsRef.current.value : { columnOrder: [], sorts: [] };
+    const preferenceContext = `${enabled ? 'enabled' : 'disabled'}:${runtimeUserId ?? 'anonymous'}:${tableKey}`;
+    const contextChanged = preferenceContextRef.current !== null && preferenceContextRef.current !== preferenceContext;
+    preferenceContextRef.current = preferenceContext;
+    if (enabled && contextChanged) {
+      applyValue(codeDefaults);
+    }
+    if (!enabled || !runtimeUserId) {
       return undefined;
     }
-    let active = true;
     void getTablePreference(tableKey)
       .then((response) => {
-        if (active && response.data.value) {
-          applyValue(response.data.value);
+        if (requestGenerationRef.current === generation) {
+          applyValue(response.data.value ?? codeDefaults);
         }
       })
       .catch(() => {
-        if (active) {
+        if (requestGenerationRef.current === generation) {
+          applyValue(codeDefaults);
           showToast('error', '表格个性化设置加载失败，已使用当前默认设置。');
         }
       });
     return () => {
-      active = false;
+      requestGenerationRef.current += 1;
     };
-  }, [runtimeUserId, tableKey]);
+  }, [enabled, runtimeUserId, tableKey]);
 
   async function savePersonal() {
     if (!canWrite || pending) {
       return;
     }
+    const generation = requestGenerationRef.current + 1;
+    requestGenerationRef.current = generation;
     setPending(true);
     try {
       await saveTablePreference(tableKey, currentValue());
-      showToast('success', '本表排序个性化设置已保存。');
+      if (requestGenerationRef.current === generation) {
+        showToast('success', '本表排序个性化设置已保存。');
+      }
     } catch {
-      showToast('error', '表格个性化设置保存失败，请稍后重试。');
+      if (requestGenerationRef.current === generation) {
+        showToast('error', '表格个性化设置保存失败，请稍后重试。');
+      }
     } finally {
-      setPending(false);
+      if (requestGenerationRef.current === generation) {
+        setPending(false);
+      }
     }
   }
 
@@ -143,15 +182,24 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     if (!canWrite || pending) {
       return;
     }
+    const generation = requestGenerationRef.current + 1;
+    requestGenerationRef.current = generation;
     setPending(true);
     try {
       const response = await deleteTablePreference(tableKey);
-      applyValue(response.data.value ?? defaultsRef.current?.value ?? { columnOrder: [], sorts: [] });
-      showToast('success', '已恢复系统默认。');
+      if (requestGenerationRef.current === generation) {
+        const codeDefaults = defaultsRef.current?.tableKey === tableKey ? defaultsRef.current.value : { columnOrder: [], sorts: [] };
+        applyValue(response.data.value ?? codeDefaults);
+        showToast('success', '已恢复系统默认。');
+      }
     } catch {
-      showToast('error', '恢复系统默认失败，请稍后重试。');
+      if (requestGenerationRef.current === generation) {
+        showToast('error', '恢复系统默认失败，请稍后重试。');
+      }
     } finally {
-      setPending(false);
+      if (requestGenerationRef.current === generation) {
+        setPending(false);
+      }
     }
   }
 
@@ -159,14 +207,22 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     if (!canSetSystem || pending) {
       return;
     }
+    const generation = requestGenerationRef.current + 1;
+    requestGenerationRef.current = generation;
     setPending(true);
     try {
       await saveSystemTablePreference(tableKey, currentValue());
-      showToast('success', '系统默认已保存。');
+      if (requestGenerationRef.current === generation) {
+        showToast('success', '系统默认已保存。');
+      }
     } catch {
-      showToast('error', '系统默认保存失败，请稍后重试。');
+      if (requestGenerationRef.current === generation) {
+        showToast('error', '系统默认保存失败，请稍后重试。');
+      }
     } finally {
-      setPending(false);
+      if (requestGenerationRef.current === generation) {
+        setPending(false);
+      }
     }
   }
 

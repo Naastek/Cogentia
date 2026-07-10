@@ -155,11 +155,10 @@ describe('CoreDashboardPage', () => {
 
     render(<DashboardPage route={dashboardRoute} />);
 
-    expect(await screen.findByText('数据权限受限')).toBeInTheDocument();
-    expect(screen.getByText(/product\.view.*salesUnit\.view/)).toBeInTheDocument();
+    const visibilityNotice = (await screen.findByText('数据权限受限')).closest('[role="status"]') as HTMLElement;
+    expect(within(visibilityNotice).getByText(/product\.view.*salesUnit\.view/)).toBeInTheDocument();
     expect(screen.queryByText('产品域数据加载失败')).not.toBeInTheDocument();
-    expect(fetchStub).toHaveBeenCalledTimes(2);
-    expect(fetchStub.mock.calls.every(([input]) => String(input).includes('/table-preferences/'))).toBe(true);
+    expect(fetchStub).not.toHaveBeenCalled();
   });
 
   it('keeps base KPIs available when the aggregate readiness endpoint fails', async () => {
