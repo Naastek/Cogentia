@@ -282,29 +282,36 @@ describe('OutboundImportConflictPage', () => {
   });
 
   it('creates a named pending sales unit only after explicit confirmation', async () => {
+    const createWarning = '未匹配到现有商品，确认后将创建待完善销售单元并绑定仓库编码';
+    const initialSignedRow = {
+      previewSignature: 'sig-create-initial',
+      rowId: 'sku-hsjmd-initial',
+      rowNo: 1,
+      action: 'create',
+      productName: '花生酱抹刀',
+      shippingCode: 'HSJMD',
+      warehouseName: '安徽滁州润佳仓',
+      warehouseId: 'WH-AH-CZ',
+      errors: [],
+      warnings: [createWarning],
+      next: {
+        productName: '花生酱抹刀',
+        shippingCode: 'HSJMD',
+        warehouseId: 'WH-AH-CZ',
+        createSalesUnit: true
+      }
+    };
+    const freshSignedRow = {
+      ...initialSignedRow,
+      previewSignature: 'sig-create-fresh',
+      rowId: 'sku-hsjmd-fresh'
+    };
     const calls = installFetch({
       batch: conflictBatch({ unmatchedShops: [], validationErrors: [] }),
-      warehouseCodePreview: {
-        counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 },
-        rows: [
-          {
-            rowId: 'sku-hsjmd',
-            rowNo: 1,
-            action: 'create',
-            productName: '花生酱抹刀',
-            shippingCode: 'HSJMD',
-            warehouseName: '安徽滁州润佳仓',
-            errors: [],
-            warnings: [],
-            next: {
-              productName: '花生酱抹刀',
-              shippingCode: 'HSJMD',
-              warehouseId: 'WH-AH-CZ',
-              createSalesUnit: true
-            }
-          }
-        ]
-      }
+      warehouseCodePreviews: [
+        { counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 }, rows: [initialSignedRow] },
+        { counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 }, rows: [freshSignedRow] }
+      ]
     });
 
     render(<OutboundImportConflictPage />);
@@ -317,7 +324,12 @@ describe('OutboundImportConflictPage', () => {
     expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: '确认新建' }));
 
-    await waitFor(() => expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(true));
+    await waitFor(() => expect(calls).toContainEqual({
+      method: 'POST',
+      url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm',
+      body: { rows: [freshSignedRow] }
+    }));
+    expect(calls).not.toContainEqual(expect.objectContaining({ body: { rows: [initialSignedRow] } }));
     expect(await screen.findByText('待重新检查')).toBeInTheDocument();
   });
 

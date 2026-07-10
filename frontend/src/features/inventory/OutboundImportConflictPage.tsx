@@ -46,6 +46,22 @@ const filterOptions = [
   { label: '字段校验', value: 'field' }
 ];
 
+const CREATE_PENDING_SALES_UNIT_WARNING = '未匹配到现有商品，确认后将创建待完善销售单元并绑定仓库编码';
+
+function hasBlockingWarehouseCodeWarnings(row: SalesUnitWarehouseCodePreviewRow) {
+  const warnings = row.warnings ?? [];
+  if (warnings.length === 0) {
+    return false;
+  }
+  return !(
+    row.action === 'create' &&
+    row.next?.createSalesUnit === true &&
+    row.next?.unmatchedSalesUnit !== true &&
+    warnings.length === 1 &&
+    warnings[0] === CREATE_PENDING_SALES_UNIT_WARNING
+  );
+}
+
 const baseConflictColumns: Array<Column<ConflictRow>> = [
   {
     key: 'kindLabel',
@@ -222,7 +238,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
         return;
       }
       const warnings = previewRow.warnings ?? [];
-      if (previewRow.action !== 'create' || warnings.length > 0) {
+      if (previewRow.action !== 'create' || hasBlockingWarehouseCodeWarnings(previewRow)) {
         setSkuResolutions((current) => ({
           ...current,
           [row.id]: {
@@ -273,7 +289,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           !signedRow ||
           signedRow.action !== 'create' ||
           signedRow.errors.length > 0 ||
-          (signedRow.warnings?.length ?? 0) > 0 ||
+          hasBlockingWarehouseCodeWarnings(signedRow) ||
           signedRow.next?.createSalesUnit !== true ||
           signedRow.next?.unmatchedSalesUnit === true
         ) {
