@@ -1003,6 +1003,24 @@
   margin-top: var(--space-1);
 }
 
+.product-detail__code-suggestion {
+  background: none;
+  border: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  display: block;
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+  margin-top: var(--space-1);
+  padding: 0;
+  text-align: left;
+}
+
+.product-detail__code-suggestion:hover {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+}
+
 .product-detail__overview {
   display: grid;
   gap: var(--space-4);

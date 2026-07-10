@@ -45,6 +45,7 @@ import {
   deleteSalesUnit,
   deleteProductCatalogOption,
   emptyProductCatalog,
+  generateProductCodePrefixFromCatalog,
   getProduct,
   getProductCostVersions,
   getProductPriceVersions,
@@ -52,6 +53,7 @@ import {
   listProducts,
   listProductCatalogOptions,
   listSalesUnits,
+  previewProductCode,
   replaceProductRelations,
   updateProductCatalogOption,
   updateProduct,
@@ -4292,6 +4294,24 @@ function formulaCellId(productId: string, key: string) {
     );
   }
 
+  const suggestedNewProductCodePrefix = generateProductCodePrefixFromCatalog(
+    catalogOptions,
+    newProductForm.brandName,
+    newProductForm.category,
+    newProductForm.productName,
+    newProductForm.specification
+  );
+  const suggestedNewProductCode = suggestedNewProductCodePrefix
+    ? previewProductCode(
+        catalogOptions,
+        newProductForm.brandName,
+        newProductForm.category,
+        newProductForm.productName,
+        newProductForm.specification,
+        productProfileRows.map((profile) => profile.productCode)
+      )
+    : '';
+
   async function addProduct() {
     if (newProductSaving) {
       return;
@@ -5085,7 +5105,7 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>基础资料</strong>
-                    <span>产品编码由用户录入；目录字段支持选择已有项或直接键入新值。</span>
+                    <span>产品编码手工录入，可按品牌、分类、产品名称、规格生成建议编码一键填入；目录字段支持选择已有项或直接键入新值。</span>
                   </div>
                   <CatalogManagementButton onClick={() => openCatalogManager()} />
                 </div>
@@ -5107,15 +5127,21 @@ function formulaCellId(productId: string, key: string) {
                         {newProductCodeError}
                       </span>
                     ) : null}
+                    {suggestedNewProductCode && suggestedNewProductCode !== newProductForm.productCode ? (
+                      <button
+                        className="product-detail__code-suggestion"
+                        onClick={() => updateNewProductField('productCode', suggestedNewProductCode)}
+                        type="button"
+                      >
+                        建议编码：{suggestedNewProductCode}（点击填入）
+                      </button>
+                    ) : null}
                   </Field>
                   <Field label="品牌">
                     <Combobox ariaLabel="品牌" options={catalogComboboxOptions(catalogOptions.brands)} value={newProductForm.brandName} onChange={(value) => updateNewProductField('brandName', value)} />
                   </Field>
                   <Field label="分类">
                     <Combobox ariaLabel="分类" options={catalogComboboxOptions(catalogOptions.categories)} value={newProductForm.category} onChange={(value) => updateNewProductField('category', value)} />
-                  </Field>
-                  <Field label="产品">
-                    <Combobox ariaLabel="产品" options={catalogComboboxOptions(catalogOptions.productCodeSegments)} value={newProductForm.productCodeSegment} onChange={(value) => updateNewProductField('productCodeSegment', value)} />
                   </Field>
                   <Field label="规格">
                     <Combobox ariaLabel="规格" options={catalogComboboxOptions(catalogOptions.specifications)} value={newProductForm.specification} onChange={(value) => updateNewProductField('specification', value)} />

@@ -468,7 +468,7 @@ describe('ProductListPage price display modes', () => {
     expect(within(drawer).getByLabelText('产品名称')).toHaveValue('');
     expect(within(drawer).getByLabelText('品牌')).toHaveValue('');
     expect(within(drawer).getByLabelText('分类')).toHaveValue('');
-    expect(within(drawer).getByLabelText('产品')).toHaveValue('');
+    expect(within(drawer).queryByLabelText('产品')).not.toBeInTheDocument();
     expect(within(drawer).getByLabelText('规格')).toHaveValue('');
     expect(within(drawer).getByLabelText('生命周期')).toHaveValue('');
 
@@ -476,7 +476,6 @@ describe('ProductListPage price display modes', () => {
     fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '手工编码新品' } });
     fireEvent.change(within(drawer).getByLabelText('品牌'), { target: { value: '测试品牌' } });
     fireEvent.change(within(drawer).getByLabelText('分类'), { target: { value: '新输入分类' } });
-    fireEvent.change(within(drawer).getByLabelText('产品'), { target: { value: '新输入产品线' } });
     fireEvent.change(within(drawer).getByLabelText('规格'), { target: { value: '新输入规格' } });
     fireEvent.change(within(drawer).getByLabelText('生命周期'), { target: { value: '试销中' } });
     fireEvent.change(within(drawer).getByLabelText('产品备注'), { target: { value: '字典外新值应保存回显' } });
@@ -491,7 +490,7 @@ describe('ProductListPage price display modes', () => {
             productCode: 'MANUAL-CODE-01',
             productName: '手工编码新品',
             category: '新输入分类',
-            productCodeSegment: '新输入产品线',
+            productCodeSegment: '',
             specification: '新输入规格',
             lifecycleStage: '试销中'
           })
@@ -504,6 +503,29 @@ describe('ProductListPage price display modes', () => {
     const detailDrawer = await screen.findByRole('dialog', { name: '产品详情' });
     expect(within(detailDrawer).getByText('新输入分类')).toBeInTheDocument();
     expect(within(detailDrawer).getByText('新输入规格')).toBeInTheDocument();
+  });
+
+  it('suggests a product code from brand, category, product name and specification', async () => {
+    installProductFetch();
+    render(<ProductListPage />);
+
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增产品' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增产品' });
+
+    expect(within(drawer).queryByRole('button', { name: /建议编码/ })).not.toBeInTheDocument();
+
+    fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '测试产品' } });
+    fireEvent.change(within(drawer).getByLabelText('品牌'), { target: { value: '测试品牌' } });
+    fireEvent.change(within(drawer).getByLabelText('分类'), { target: { value: '测试品类' } });
+    fireEvent.change(within(drawer).getByLabelText('规格'), { target: { value: '标准规格' } });
+
+    const suggestion = await within(drawer).findByRole('button', { name: '建议编码：TB-TC-PRICE-STD-001（点击填入）' });
+    fireEvent.click(suggestion);
+
+    expect(within(drawer).getByLabelText('产品编码')).toHaveValue('TB-TC-PRICE-STD-001');
+    expect(within(drawer).queryByRole('button', { name: /建议编码/ })).not.toBeInTheDocument();
   });
 
   it('rejects invalid manual product codes before creating a product', async () => {
@@ -519,7 +541,6 @@ describe('ProductListPage price display modes', () => {
     fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '非法编码新品' } });
     fireEvent.change(within(drawer).getByLabelText('品牌'), { target: { value: '测试品牌' } });
     fireEvent.change(within(drawer).getByLabelText('分类'), { target: { value: '测试品类' } });
-    fireEvent.change(within(drawer).getByLabelText('产品'), { target: { value: '测试产品' } });
     fireEvent.change(within(drawer).getByLabelText('规格'), { target: { value: '标准规格' } });
     fireEvent.click(within(drawer).getByRole('button', { name: '新增产品' }));
 
@@ -540,7 +561,6 @@ describe('ProductListPage price display modes', () => {
     fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '重复编码新品' } });
     fireEvent.change(within(drawer).getByLabelText('品牌'), { target: { value: '测试品牌' } });
     fireEvent.change(within(drawer).getByLabelText('分类'), { target: { value: '测试品类' } });
-    fireEvent.change(within(drawer).getByLabelText('产品'), { target: { value: '测试产品' } });
     fireEvent.change(within(drawer).getByLabelText('规格'), { target: { value: '标准规格' } });
     fireEvent.click(within(drawer).getByRole('button', { name: '新增产品' }));
 
