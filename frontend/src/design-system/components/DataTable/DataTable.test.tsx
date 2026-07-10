@@ -186,6 +186,70 @@ describe('DataTable column ordering', () => {
     expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status', 'action']);
   });
 
+  it('moves focused column grips with arrow keys and keeps title sorting keyboard-activatable', () => {
+    const onColumnOrderChange = vi.fn();
+    const twoRows = [
+      { id: '2', name: '报价 B', amount: 120, status: '已失效', action: '查看' },
+      { id: '1', name: '报价 A', amount: 69, status: '已生效', action: '查看' }
+    ];
+    const { container } = render(<DataTable columns={columns} onColumnOrderChange={onColumnOrderChange} rowKey="id" rows={twoRows} />);
+
+    const nameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
+    expect(nameGrip).toHaveAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight');
+    expect(nameGrip).toHaveAttribute('aria-description', '当前第 1 列，共 3 列。使用左右方向键移动。');
+
+    nameGrip.focus();
+    fireEvent.keyDown(nameGrip, { key: 'ArrowRight' });
+
+    expect(onColumnOrderChange).toHaveBeenLastCalledWith(['amount', 'name', 'status', 'action']);
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status', 'action']);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '移动名称列顺序' }));
+
+    const movedNameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
+    expect(movedNameGrip).toHaveAttribute('aria-description', '当前第 2 列，共 3 列。使用左右方向键移动。');
+    fireEvent.keyDown(movedNameGrip, { key: 'ArrowLeft' });
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'amount', 'status', 'action']);
+
+    const sortButton = container.querySelector('.ds-table__sort') as HTMLButtonElement;
+    sortButton.focus();
+    fireEvent.click(sortButton, { detail: 0 });
+
+    expect(sortButton).toHaveAttribute('data-active', 'true');
+    expect(Array.from(container.querySelectorAll('tbody tr'), (row) => row.textContent)).toEqual([
+      expect.stringContaining('报价 A'),
+      expect.stringContaining('报价 B')
+    ]);
+  });
+
+  it('deduplicates repeated drag and pointer targets for controlled owners', () => {
+    const onColumnOrderChange = vi.fn();
+    render(<DataTable columns={columns} columnOrder={['name', 'amount', 'status', 'action']} onColumnOrderChange={onColumnOrderChange} rowKey="id" rows={rows} />);
+
+    const nameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
+    const amountGrip = screen.getByRole('button', { name: '移动金额列顺序' });
+    fireEvent.dragStart(nameGrip);
+    fireEvent.dragEnter(amountGrip);
+    fireEvent.dragEnter(amountGrip);
+    fireEvent.dragEnter(amountGrip);
+    fireEvent.dragEnter(nameGrip);
+    fireEvent.dragEnter(amountGrip);
+
+    expect(onColumnOrderChange).toHaveBeenCalledTimes(1);
+    expect(onColumnOrderChange).toHaveBeenLastCalledWith(['amount', 'name', 'status', 'action']);
+
+    fireEvent.dragEnd(nameGrip);
+    onColumnOrderChange.mockClear();
+    fireEvent.pointerDown(nameGrip, { button: 0, buttons: 1 });
+    fireEvent.pointerEnter(amountGrip, { buttons: 1 });
+    fireEvent.pointerEnter(amountGrip, { buttons: 1 });
+    fireEvent.pointerEnter(amountGrip, { buttons: 1 });
+    fireEvent.pointerEnter(nameGrip, { buttons: 1 });
+    fireEvent.pointerEnter(amountGrip, { buttons: 1 });
+
+    expect(onColumnOrderChange).toHaveBeenCalledTimes(1);
+    expect(onColumnOrderChange).toHaveBeenLastCalledWith(['amount', 'name', 'status', 'action']);
+  });
+
   it('keeps controlled order unchanged until its owner updates the prop', () => {
     const onColumnOrderChange = vi.fn();
     const { container, rerender } = render(
