@@ -1025,7 +1025,8 @@ export function DataTable<T extends Record<string, unknown>>({
     [explicitFilterKeys, filterPriority, manualFiltering, resolvedFilters]
   );
   const freezePinsEnabled = Boolean(toolbar?.columnToggle && orderedColumns.length > 0);
-  const columnReorderingEnabled = orderedColumns.filter((column) => column.key !== 'action').length > 1;
+  const reorderableColumnCount = orderedColumns.filter((column) => column.key !== 'action').length;
+  const columnReorderingEnabled = reorderableColumnCount > 1;
   const filteredRows = useMemo(
     () => filterRows(rows, orderedColumns, filtersForInternalRows, activeFilterValue, manualFiltering ? undefined : filterPredicate),
     [activeFilterValue, filterPredicate, filtersForInternalRows, manualFiltering, orderedColumns, rows]
@@ -1291,12 +1292,27 @@ export function DataTable<T extends Record<string, unknown>>({
     }
   }
 
-  function reorderColumnAtPoint(x: number, y: number) {
-    const sourceKey = draggingColumnKeyRef.current;
-    const targetKey = dragTargetKeyAtPoint('data-ds-column-reorder-handle', x, y);
-    if (sourceKey && targetKey && sourceKey !== targetKey) {
-      reorderColumns(sourceKey, targetKey);
+  function moveColumnByOffset(sourceKey: string, offset: -1 | 1) {
+    const sourceIndex = normalizedColumnOrder.indexOf(sourceKey);
+    const targetKey = normalizedColumnOrder[sourceIndex + offset];
+    if (sourceIndex === -1 || !targetKey || targetKey === 'action') {
+      return;
     }
+    reorderColumns(sourceKey, targetKey);
+  }
+
+  function reorderColumnToward(targetKey: string | undefined) {
+    const sourceKey = draggingColumnKeyRef.current;
+    if (!sourceKey || !targetKey || sourceKey === targetKey || lastColumnDragTargetRef.current === targetKey) {
+      return;
+    }
+    lastColumnDragTargetRef.current = targetKey;
+    reorderColumns(sourceKey, targetKey);
+  }
+
+  function reorderColumnAtPoint(x: number, y: number) {
+    const targetKey = dragTargetKeyAtPoint('data-ds-column-reorder-handle', x, y);
+    reorderColumnToward(targetKey);
   }
 
   function finishColumnDrag() {
@@ -1651,6 +1667,8 @@ export function DataTable<T extends Record<string, unknown>>({
                             <div className="ds-table-header-title-row">
                               {columnReorderingEnabled && column.key !== 'action' ? (
                                 <button
+                                  aria-description={`当前第 ${index + 1} 列，共 ${reorderableColumnCount} 列。使用左右方向键移动。`}
+                                  aria-keyshortcuts="ArrowLeft ArrowRight"
                                   aria-label={`移动${column.title}列顺序`}
                                   className="ds-table-column-reorder-handle"
                                   data-dragging={draggingColumnKey === column.key || undefined}
@@ -1661,11 +1679,7 @@ export function DataTable<T extends Record<string, unknown>>({
                                   onDragEnd={finishColumnDrag}
                                   onDragEnter={(event) => {
                                     event.preventDefault();
-                                    const sourceKey = draggingColumnKeyRef.current;
-                                    if (sourceKey && sourceKey !== column.key) {
-                                      reorderColumns(sourceKey, column.key);
-                                      lastColumnDragTargetRef.current = column.key;
-                                    }
+                                    reorderColumnToward(column.key);
                                   }}
                                   onDragOver={(event) => event.preventDefault()}
                                   onDragStart={(event) => {
@@ -1676,11 +1690,18 @@ export function DataTable<T extends Record<string, unknown>>({
                                   }}
                                   onDrop={(event) => {
                                     event.preventDefault();
-                                    const sourceKey = draggingColumnKeyRef.current ?? event.dataTransfer?.getData('text/plain');
-                                    if (sourceKey && lastColumnDragTargetRef.current !== column.key) {
-                                      reorderColumns(sourceKey, column.key);
+                                    if (!draggingColumnKeyRef.current) {
+                                      draggingColumnKeyRef.current = event.dataTransfer?.getData('text/plain') || null;
                                     }
+                                    reorderColumnToward(column.key);
                                     finishColumnDrag();
+                                  }}
+                                  onKeyDown={(event) => {
+                                    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+                                      return;
+                                    }
+                                    event.preventDefault();
+                                    moveColumnByOffset(column.key, event.key === 'ArrowLeft' ? -1 : 1);
                                   }}
                                   onPointerCancel={finishColumnDrag}
                                   onPointerDown={(event) => {
@@ -1692,11 +1713,7 @@ export function DataTable<T extends Record<string, unknown>>({
                                     setDraggingColumnKey(column.key);
                                   }}
                                   onPointerEnter={() => {
-                                    const sourceKey = draggingColumnKeyRef.current;
-                                    if (sourceKey && sourceKey !== column.key) {
-                                      reorderColumns(sourceKey, column.key);
-                                      lastColumnDragTargetRef.current = column.key;
-                                    }
+                                    reorderColumnToward(column.key);
                                   }}
                                   onPointerMove={(event) => {
                                     if (event.buttons === 1) {
