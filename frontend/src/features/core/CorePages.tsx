@@ -1161,7 +1161,6 @@ const dashboardProductRequiredFields: Array<keyof ProductListRecord> = [
   'productCode',
   'productName',
   'brandName',
-  'productCodeSegment',
   'specification',
   'category',
   'unit',

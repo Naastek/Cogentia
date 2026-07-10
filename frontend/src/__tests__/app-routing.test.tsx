@@ -1006,7 +1006,6 @@ describe('app routing', () => {
           data: {
             brands: [],
             categories: [],
-            productCodeSegments: [],
             specifications: [],
             lifecycleStages: [],
             owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }],
@@ -1146,7 +1145,6 @@ describe('app routing', () => {
           data: {
             brands: [],
             categories: [],
-            productCodeSegments: [],
             specifications: [],
             lifecycleStages: [],
             owners: [],
@@ -1198,7 +1196,6 @@ describe('app routing', () => {
           data: {
             brands: [],
             categories: [],
-            productCodeSegments: [],
             specifications: [],
             lifecycleStages: [],
             owners: [],
@@ -1245,7 +1242,6 @@ describe('app routing', () => {
           data: {
             brands: [],
             categories: [],
-            productCodeSegments: [],
             specifications: [],
             lifecycleStages: [],
             owners: [],
@@ -1318,7 +1314,6 @@ describe('app routing', () => {
           data: {
             brands: [],
             categories: [],
-            productCodeSegments: [],
             specifications: [],
             lifecycleStages: [],
             owners: [],
@@ -1377,7 +1372,6 @@ describe('app routing', () => {
           data: {
             brands: [],
             categories: [],
-            productCodeSegments: [],
             specifications: [],
             lifecycleStages: [],
             owners: [],
@@ -1489,7 +1483,6 @@ describe('app routing', () => {
           data: {
             brands: [],
             categories: [],
-            productCodeSegments: [],
             specifications: [],
             lifecycleStages: [],
             owners: [],
@@ -2028,7 +2021,6 @@ describe('app routing', () => {
           data: {
             brands: [],
             categories: [],
-            productCodeSegments: [],
             specifications: [],
             lifecycleStages: [],
             owners: [],
@@ -2128,7 +2120,6 @@ describe('app routing', () => {
           data: {
             brands: [],
             categories: [],
-            productCodeSegments: [],
             specifications: [],
             lifecycleStages: [],
             owners: [],
@@ -2195,7 +2186,6 @@ describe('app routing', () => {
           data: {
             brands: [],
             categories: [],
-            productCodeSegments: [],
             specifications: [],
             lifecycleStages: [],
             owners: [],
@@ -2481,7 +2471,6 @@ describe('app routing', () => {
               productCode: 'MANUAL-01',
               productName: '手工匹配产品',
               brandName: '测试品牌',
-              productCodeSegment: '测试',
               specification: '标准',
               category: '测试',
               unit: '箱',
@@ -3381,7 +3370,6 @@ describe('app routing', () => {
       productCode: 'TB-SWITCH-001',
       productName,
       brandName: '测试品牌',
-      productCodeSegment: '账户切换',
       specification: '标准规格',
       category: '测试品类',
       unit: '箱',
@@ -3486,7 +3474,6 @@ describe('app routing', () => {
           data: {
             brands: [],
             categories: [],
-            productCodeSegments: [],
             specifications: [],
             lifecycleStages: [],
             owners: [],
@@ -3643,7 +3630,6 @@ describe('app routing', () => {
               productName: '鹰嘴豆奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
               specification: '180g*10 袋/箱',
               productNote: '原始备注',
               productOwner: 'U-PM-01 / 蔡燕',
@@ -3662,7 +3648,6 @@ describe('app routing', () => {
           data: {
             brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            productCodeSegments: [{ id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
           }
@@ -3707,7 +3692,6 @@ describe('app routing', () => {
               productName: '鹰嘴豆奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
               specification: '180g*10 袋/箱',
               productNote: '原始备注',
               productOwner: 'U-PM-01 / 蔡燕',
@@ -3720,7 +3704,6 @@ describe('app routing', () => {
               productName: '杏仁奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '杏仁奶',
               specification: '200g*12 袋/箱',
               productOwner: 'U-PM-01 / 蔡燕',
               lifecycleStage: '试销期',
@@ -3738,10 +3721,6 @@ describe('app routing', () => {
           data: {
             brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            productCodeSegments: [
-              { id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' },
-              { id: 'PCS-XRN', kind: 'productCodeSegments', name: '杏仁奶', code: 'XRN', owner: 'U-PM-01 / 蔡燕', status: '启用' }
-            ],
             specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             lifecycleStages: [
               { id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', owner: 'U-PM-01 / 蔡燕', status: '启用' },
@@ -3818,7 +3797,6 @@ describe('app routing', () => {
               productName: '鹰嘴豆奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
               specification: '180g*10 袋/箱',
               productNote: '试算备注',
               productOwner: 'U-PM-01 / 蔡燕',
@@ -3838,7 +3816,6 @@ describe('app routing', () => {
               productName: '鹰嘴豆奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
               specification: '180g*10 袋/箱',
               productNote: '试算备注',
               productOwner: 'U-PM-01 / 蔡燕',
@@ -3889,7 +3866,6 @@ describe('app routing', () => {
           data: {
             brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            productCodeSegments: [{ id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
@@ -4088,7 +4064,6 @@ describe('app routing', () => {
               productName: '鹰嘴豆奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
               specification: '180g*10 袋/箱',
               productNote: '试算备注',
               productOwner: 'U-PM-01 / 蔡燕',
@@ -4108,7 +4083,6 @@ describe('app routing', () => {
               productName: '鹰嘴豆奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
               specification: '180g*10 袋/箱',
               productNote: '试算备注',
               productOwner: 'U-PM-01 / 蔡燕',
@@ -4148,7 +4122,6 @@ describe('app routing', () => {
           data: {
             brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            productCodeSegments: [{ id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
@@ -4219,7 +4192,6 @@ describe('app routing', () => {
               productName: '鹰嘴豆奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
               specification: '180g*10 袋/箱',
               productNote: '试算备注',
               productOwner: 'U-PM-01 / 蔡燕',
@@ -4239,7 +4211,6 @@ describe('app routing', () => {
               productName: '鹰嘴豆奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
               specification: '180g*10 袋/箱',
               productNote: '试算备注',
               productOwner: 'U-PM-01 / 蔡燕',
@@ -4279,7 +4250,6 @@ describe('app routing', () => {
           data: {
             brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            productCodeSegments: [{ id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
@@ -4345,7 +4315,6 @@ describe('app routing', () => {
               productName: '五黑红枣饮',
               brandName: '馥植 Fiteaze',
               category: '冲调饮品',
-              productCodeSegment: '五黑红枣饮',
               specification: '10 袋/盒',
               productNote: '试算备注',
               productOwner: 'U-PM-01 / 蔡燕',
@@ -4365,7 +4334,6 @@ describe('app routing', () => {
               productName: '五黑红枣饮',
               brandName: '馥植 Fiteaze',
               category: '冲调饮品',
-              productCodeSegment: '五黑红枣饮',
               specification: '10 袋/盒',
               productNote: '试算备注',
               productOwner: 'U-PM-01 / 蔡燕',
@@ -4425,7 +4393,6 @@ describe('app routing', () => {
           data: {
             brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             categories: [{ id: 'CAT-DRINK', kind: 'categories', name: '冲调饮品', code: 'DRINK', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            productCodeSegments: [{ id: 'PCS-WH', kind: 'productCodeSegments', name: '五黑红枣饮', code: 'WH', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             specifications: [{ id: 'SPEC-10', kind: 'specifications', name: '10 袋/盒', code: '10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
@@ -4507,7 +4474,6 @@ describe('app routing', () => {
               productName: '鹰嘴豆奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
               specification: '180g*10 袋/箱',
               productNote: '原始备注',
               productOwner: 'U-PM-01 / 蔡燕',
@@ -4527,7 +4493,6 @@ describe('app routing', () => {
               productName: '鹰嘴豆奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
               specification: '180g*10 袋/箱',
               productNote: '原始备注',
               productOwner: 'U-PM-01 / 蔡燕',
@@ -4548,7 +4513,6 @@ describe('app routing', () => {
           data: {
             brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            productCodeSegments: [{ id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
@@ -4588,187 +4552,6 @@ describe('app routing', () => {
     expect(within(editDialog).getByText('成本未维护、价格体系未维护')).toBeInTheDocument();
   });
 
-  it('replaces existing product code segments when saving by an existing code', async () => {
-    window.history.pushState({}, '', '/products');
-    setApiAuthToken('admin-token');
-    let catalogUpdated = false;
-    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      requests.push({ method: init?.method ?? 'GET', url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.endsWith('/auth/me')) {
-        return jsonResponse({
-          data: {
-            id: 'U-ADMIN-01',
-            loginAccount: 'junyu',
-            name: '王钧宇',
-            roleId: 'system_admin',
-            roleLabel: '系统管理员',
-            permissions: ['dashboard.view', 'product.view', 'product.field.view', 'product.create', 'product.edit']
-          }
-        });
-      }
-      if (url.endsWith('/products')) {
-        return jsonResponse({
-          data: [
-            {
-              productId: 'P-RTD-CP',
-              productCode: 'BR-RTD-CP-BOX-001',
-              productName: '鹰嘴豆奶',
-              brandName: '馥植 Fiteaze',
-              category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
-              specification: '180g*10 袋/箱',
-              productOwner: 'U-PM-01 / 蔡燕',
-              lifecycleStage: '已上市',
-              status: '启用'
-            }
-          ],
-          meta: { total: 1 }
-        });
-      }
-      if (url.endsWith('/sales-units')) {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/product-catalog/options')) {
-        return jsonResponse({
-          data: {
-            brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            productCodeSegments: [
-              { id: 'PCS-CP', kind: 'productCodeSegments', name: catalogUpdated ? '五黑红枣饮' : '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }
-            ],
-            specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
-          }
-        });
-      }
-      if (url.endsWith('/product-catalog/productCodeSegments')) {
-        catalogUpdated = true;
-        return jsonResponse(
-          { data: { id: 'PCS-CP', kind: 'productCodeSegments', name: '五黑红枣饮', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' } },
-          201
-        );
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<App />);
-
-    fireEvent.click(await screen.findByRole('button', { name: '参数管理' }));
-    const dialog = screen.getByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: '产品' }));
-    fireEvent.change(within(dialog).getByLabelText('产品名称'), { target: { value: '五黑红枣饮' } });
-    fireEvent.change(within(dialog).getByLabelText('产品编码'), { target: { value: 'CP' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: '新增目录项' }));
-
-    await waitFor(() => expect(within(dialog).getByText('五黑红枣饮')).toBeInTheDocument());
-    expect(within(dialog).queryByText('鹰嘴豆奶')).not.toBeInTheDocument();
-    expect(requests).toContainEqual(
-      expect.objectContaining({
-        method: 'POST',
-        url: 'http://127.0.0.1:8787/api/product-catalog/productCodeSegments',
-        body: expect.objectContaining({ name: '五黑红枣饮', code: 'CP' })
-      })
-    );
-  });
-
-  it('refreshes product rows after catalog parameter edits cascade to products', async () => {
-    window.history.pushState({}, '', '/products');
-    setApiAuthToken('admin-token');
-    let catalogUpdated = false;
-    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      requests.push({ method: init?.method ?? 'GET', url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.endsWith('/auth/me')) {
-        return jsonResponse({
-          data: {
-            id: 'U-ADMIN-01',
-            loginAccount: 'junyu',
-            name: '王钧宇',
-            roleId: 'system_admin',
-            roleLabel: '系统管理员',
-            permissions: ['dashboard.view', 'product.view', 'product.field.view', 'product.create', 'product.edit']
-          }
-        });
-      }
-      if (url.endsWith('/products')) {
-        return jsonResponse({
-          data: [
-            {
-              productId: 'P-RTD-CP',
-              productCode: catalogUpdated ? 'BR-RTD-WHHZ-BOX-001' : 'BR-RTD-CP-BOX-001',
-              productName: '鹰嘴豆奶',
-              brandName: '馥植 Fiteaze',
-              category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
-              specification: '180g*10 袋/箱',
-              productOwner: 'U-PM-01 / 蔡燕',
-              lifecycleStage: '已上市',
-              status: '启用'
-            }
-          ],
-          meta: { total: 1 }
-        });
-      }
-      if (url.endsWith('/sales-units')) {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/product-catalog/options')) {
-        return jsonResponse({
-          data: {
-            brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            productCodeSegments: [
-              {
-                id: 'PCS-CP',
-                kind: 'productCodeSegments',
-                name: '鹰嘴豆奶',
-                code: catalogUpdated ? 'WHHZ' : 'CP',
-                owner: 'U-PM-01 / 蔡燕',
-                status: '启用'
-              }
-            ],
-            specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
-          }
-        });
-      }
-      if (url.endsWith('/product-catalog/productCodeSegments/PCS-CP')) {
-        catalogUpdated = true;
-        return jsonResponse({
-          data: { id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'WHHZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }
-        });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<App />);
-
-    expect(await screen.findByText('BR-RTD-CP-BOX-001')).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('button', { name: '参数管理' }));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('参数管理')).toBeInTheDocument();
-    expect(within(dialog).queryByText('管理品牌/品类/产品/规格')).not.toBeInTheDocument();
-
-    fireEvent.click(within(dialog).getByRole('button', { name: '产品' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: '编辑目录项' }));
-    fireEvent.change(within(dialog).getByLabelText('产品编码'), { target: { value: 'WHHZ' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: '保存修改' }));
-
-    await waitFor(() => expect(screen.getByText('BR-RTD-WHHZ-BOX-001')).toBeInTheDocument());
-    expect(screen.queryByText('BR-RTD-CP-BOX-001')).not.toBeInTheDocument();
-    expect(requests.filter((request) => request.method === 'GET' && request.url === 'http://127.0.0.1:8787/api/products')).toHaveLength(2);
-    expect(requests).toContainEqual(
-      expect.objectContaining({
-        method: 'PATCH',
-        url: 'http://127.0.0.1:8787/api/product-catalog/productCodeSegments/PCS-CP',
-        body: expect.objectContaining({ code: 'WHHZ' })
-      })
-    );
-  });
-
   it('edits product financial maintenance from the product list drawer', async () => {
     window.history.pushState({}, '', '/products');
     setApiAuthToken('admin-token');
@@ -4797,7 +4580,6 @@ describe('app routing', () => {
               productName: '鹰嘴豆奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
               specification: '180g*10 袋/箱',
               productOwner: 'U-PM-01 / 蔡燕',
               lifecycleStage: '已上市',
@@ -4816,7 +4598,6 @@ describe('app routing', () => {
               productName: '鹰嘴豆奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
               specification: '180g*10 袋/箱',
               productOwner: 'U-PM-01 / 蔡燕',
               lifecycleStage: '已上市',
@@ -4862,7 +4643,6 @@ describe('app routing', () => {
           data: {
             brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            productCodeSegments: [{ id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
           }
@@ -4876,7 +4656,6 @@ describe('app routing', () => {
             productName: '鹰嘴豆奶升级',
             brandName: '馥植 Fiteaze',
             category: '植物蛋白饮品',
-            productCodeSegment: '鹰嘴豆奶',
             specification: '180g*10 袋/箱',
             productNote: '售卖型试喝装备注',
             productOwner: 'U-PM-01 / 蔡燕',
@@ -4961,7 +4740,6 @@ describe('app routing', () => {
               productName: '鹰嘴豆奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
               specification: '180g*10 袋/箱',
               productOwner: 'U-PM-01 / 蔡燕',
               lifecycleStage: '已上市',
@@ -4980,7 +4758,6 @@ describe('app routing', () => {
               productName: '鹰嘴豆奶',
               brandName: '馥植 Fiteaze',
               category: '植物蛋白饮品',
-              productCodeSegment: '鹰嘴豆奶',
               specification: '180g*10 袋/箱',
               productNote: '售卖型试喝装备注',
               productOwner: 'U-PM-01 / 蔡燕',
@@ -5021,7 +4798,6 @@ describe('app routing', () => {
           data: {
             brands: [{ id: 'BR-FZ', kind: 'brands', name: '馥植 Fiteaze', code: 'FZ', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             categories: [{ id: 'CAT-RTD', kind: 'categories', name: '植物蛋白饮品', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
-            productCodeSegments: [{ id: 'PCS-CP', kind: 'productCodeSegments', name: '鹰嘴豆奶', code: 'CP', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             specifications: [{ id: 'SPEC-180G10', kind: 'specifications', name: '180g*10 袋/箱', code: '180G10', owner: 'U-PM-01 / 蔡燕', status: '启用' }],
             lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', status: '启用' }],
             owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]

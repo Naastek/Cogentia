@@ -81,7 +81,6 @@ describe('SQLite staging persistence', () => {
     expect(firstRepos.productCatalog.listOptions()).toMatchObject({
       brands: [],
       categories: [],
-      productCodeSegments: [],
       specifications: [],
       lifecycleStages: []
     });
@@ -275,7 +274,6 @@ describe('SQLite staging persistence', () => {
         productName: '版本排序测试产品',
         brandName: '版本排序品牌',
         category: '版本排序品类',
-        productCodeSegment: '版本排序片段',
         specification: '标准规格',
         status: '启用'
       },
@@ -330,7 +328,6 @@ describe('SQLite staging persistence', () => {
         productName: '报价佣金校验产品',
         brandName: '报价佣金品牌',
         category: '报价佣金品类',
-        productCodeSegment: '报价佣金片段',
         specification: '标准规格',
         status: '启用'
       },
@@ -409,7 +406,6 @@ describe('SQLite staging persistence', () => {
         productName: '稳定关联产品 A',
         brandName: '同名品牌',
         category: '稳定品类',
-        productCodeSegment: '稳定片段',
         specification: '标准规格',
         catalogOptionIds: { brands: firstBrand.id }
       },
@@ -421,7 +417,6 @@ describe('SQLite staging persistence', () => {
         productName: '稳定关联产品 B',
         brandName: '同名品牌',
         category: '稳定品类',
-        productCodeSegment: '稳定片段',
         specification: '标准规格',
         catalogOptionIds: { brands: secondBrand.id }
       },
@@ -469,7 +464,6 @@ describe('SQLite staging persistence', () => {
           productName: '旧目录引用产品',
           brandName: '旧品牌',
           category: '旧名称品类',
-          productCodeSegment: '旧片段',
           specification: '标准规格',
           lifecycleStage: '准备上市',
           status: '启用'
@@ -563,7 +557,6 @@ describe('SQLite staging persistence', () => {
             productName: '旧数据产品',
             brandName: '唯一旧品牌',
             category: '重名旧品类',
-            productCodeSegment: '旧片段',
             specification: '标准规格',
             lifecycleStage: '准备上市',
             status: '启用'

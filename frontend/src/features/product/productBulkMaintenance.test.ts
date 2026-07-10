@@ -19,7 +19,6 @@ import {
 const catalog: ProductCatalogDictionaries = {
   brands: [{ id: 'BRAND-TB', kind: 'brands', name: '测试品牌', code: 'TB', status: '启用' }],
   categories: [{ id: 'CAT-TC', kind: 'categories', name: '测试品类', code: 'TC', status: '启用' }],
-  productCodeSegments: [{ id: 'SEG-TS', kind: 'productCodeSegments', name: '测试片段', code: 'TS', status: '启用' }],
   specifications: [{ id: 'SPEC-STD', kind: 'specifications', name: '标准规格', code: 'STD', status: '启用' }],
   lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', status: '启用' }],
   owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
@@ -31,7 +30,6 @@ const products: NormalizedProductRecord[] = [
     productCode: 'TB-TC-TS-001',
     productName: '测试产品',
     brandName: '测试品牌',
-    productCodeSegment: '测试片段',
     specification: '标准规格',
     category: '测试品类',
     unit: '箱',
@@ -405,8 +403,6 @@ describe('product bulk maintenance helpers', () => {
       '品牌编码',
       '品类',
       '品类编码',
-      '产品',
-      '产品参数编码',
       '规格',
       '规格编码',
       '负责人',
@@ -421,8 +417,6 @@ describe('product bulk maintenance helpers', () => {
         品牌编码: 'TB',
         品类: '测试品类',
         品类编码: 'TC',
-        产品: '测试片段',
-        产品参数编码: 'TS',
         规格: '标准规格',
         规格编码: 'STD',
         负责人: 'U-PM-01 / 蔡燕',
@@ -437,8 +431,8 @@ describe('product bulk maintenance helpers', () => {
       ['产品资料批量维护'],
       [],
       [...productExportHeaders],
-      ['TB-TC-TS-001', '测试产品升级款', '测试品牌', 'TB', '测试品类', 'TC', '测试片段', 'TS', '升级规格', '', 'U-PM-01 / 蔡燕', '准备上市', '升级款备注'],
-      ['NEW-OAT-01', '全新燕麦奶', '新品牌', '', '新饮品', '', '燕麦奶', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '新品备注']
+      ['TB-TC-TS-001', '测试产品升级款', '测试品牌', 'TB', '测试品类', 'TC', '升级规格', '', 'U-PM-01 / 蔡燕', '准备上市', '升级款备注'],
+      ['NEW-OAT-01', '全新燕麦奶', '新品牌', '', '新饮品', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '新品备注']
     ]);
 
     const plan = buildProductImportPlan(
@@ -455,7 +449,6 @@ describe('product bulk maintenance helpers', () => {
           productName: '测试产品升级款',
           brandName: '测试品牌',
           category: '测试品类',
-          productCodeSegment: '测试片段',
           specification: '升级规格',
           productOwner: 'U-PM-01 / 蔡燕',
           lifecycleStage: '准备上市',
@@ -469,7 +462,6 @@ describe('product bulk maintenance helpers', () => {
         productName: '全新燕麦奶',
         brandName: '新品牌',
         category: '新饮品',
-        productCodeSegment: '燕麦奶',
         specification: '250ml*12 盒/箱',
         productOwner: 'U-PM-01 / 蔡燕',
         lifecycleStage: '准备上市',
@@ -480,7 +472,6 @@ describe('product bulk maintenance helpers', () => {
       { kind: 'specifications', input: { name: '升级规格', code: 'SPEC001', owner: 'U-PM-01 / 蔡燕', status: '启用' } },
       { kind: 'brands', input: { name: '新品牌', code: 'BR001', owner: 'U-PM-01 / 蔡燕', status: '启用' } },
       { kind: 'categories', input: { name: '新饮品', code: 'CAT001', owner: 'U-PM-01 / 蔡燕', status: '启用' } },
-      { kind: 'productCodeSegments', input: { name: '燕麦奶', code: 'QXYMN', owner: 'U-PM-01 / 蔡燕', status: '启用' } },
       { kind: 'specifications', input: { name: '250ml*12 盒/箱', code: 'SPEC002', owner: 'U-PM-01 / 蔡燕', status: '启用' } }
     ]);
   });
@@ -490,7 +481,7 @@ describe('product bulk maintenance helpers', () => {
       ['产品资料批量维护'],
       [],
       [...productExportHeaders],
-      ['NEW-SOURCE-01', '带定位新品', '新品牌', '', '新饮品', '', '燕麦奶', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '']
+      ['NEW-SOURCE-01', '带定位新品', '新品牌', '', '新饮品', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '']
     ]);
     const costRows = productCostSpreadsheetRowsFromSheet([
       ['成本体系'],
@@ -511,7 +502,6 @@ describe('product bulk maintenance helpers', () => {
         productName: '带定位新品',
         brandName: '新品牌',
         category: '新饮品',
-        productCodeSegment: '燕麦奶',
         specification: '250ml*12 盒/箱',
         productOwner: 'U-PM-01 / 蔡燕',
         lifecycleStage: '准备上市',
@@ -538,7 +528,7 @@ describe('product bulk maintenance helpers', () => {
   it('skips new product import rows without a user-supplied product code', () => {
     const spreadsheetRows = productSpreadsheetRowsFromSheet([
       [...productExportHeaders],
-      ['', '缺编码新品', '新品牌', '', '新饮品', '', '燕麦奶', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '新品备注']
+      ['', '缺编码新品', '新品牌', '', '新饮品', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '新品备注']
     ]);
 
     const plan = buildProductImportPlan(spreadsheetRows, products, catalog);
@@ -555,7 +545,7 @@ describe('product bulk maintenance helpers', () => {
     ];
     const spreadsheetRows = productSpreadsheetRowsFromSheet([
       [...productExportHeaders],
-      ['dup-001', '重复编码产品改名', '重复品牌', '', '重复品类', '', '重复产品', '', '重复规格', '', 'U-PM-01 / 蔡燕', '准备上市', '重复编码备注']
+      ['dup-001', '重复编码产品改名', '重复品牌', '', '重复品类', '', '重复规格', '', 'U-PM-01 / 蔡燕', '准备上市', '重复编码备注']
     ]);
 
     const plan = buildProductImportPlan(spreadsheetRows, duplicateProducts, catalog);
@@ -604,8 +594,8 @@ describe('product bulk maintenance helpers', () => {
   it('skips same-file duplicate product codes before creating new products', () => {
     const spreadsheetRows = productSpreadsheetRowsFromSheet([
       [...productExportHeaders],
-      ['DUPLICATE-CODE-01', '重复编码新品 A', '新品牌 A', '', '新饮品', '', '燕麦奶 A', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '新品 A'],
-      ['DUPLICATE-CODE-01', '重复编码新品 B', '新品牌 B', '', '新饮品', '', '燕麦奶 B', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '新品 B']
+      ['DUPLICATE-CODE-01', '重复编码新品 A', '新品牌 A', '', '新饮品', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '新品 A'],
+      ['DUPLICATE-CODE-01', '重复编码新品 B', '新品牌 B', '', '新饮品', '', '250ml*12 盒/箱', '', 'U-PM-01 / 蔡燕', '准备上市', '新品 B']
     ]);
 
     const plan = buildProductImportPlan(spreadsheetRows, products, catalog);
@@ -620,7 +610,7 @@ describe('product bulk maintenance helpers', () => {
   it('skips product rows with slash codes before planning catalog changes', () => {
     const spreadsheetRows = productSpreadsheetRowsFromSheet([
       [...productExportHeaders],
-      ['BAD/CODE-01', '非法斜杠编码新品', '斜杠品牌', '', '斜杠品类', '', '斜杠产品', '', '斜杠规格', '', 'U-PM-01 / 蔡燕', '准备上市', '非法编码备注']
+      ['BAD/CODE-01', '非法斜杠编码新品', '斜杠品牌', '', '斜杠品类', '', '斜杠规格', '', 'U-PM-01 / 蔡燕', '准备上市', '非法编码备注']
     ]);
 
     const plan = buildProductImportPlan(spreadsheetRows, products, catalog);
@@ -636,7 +626,7 @@ describe('product bulk maintenance helpers', () => {
     const overlongProductCode = 'A'.repeat(65);
     const spreadsheetRows = productSpreadsheetRowsFromSheet([
       [...productExportHeaders],
-      [overlongProductCode, '超长编码新品', '超长品牌', '', '超长品类', '', '超长产品', '', '超长规格', '', 'U-PM-01 / 蔡燕', '准备上市', '超长编码备注']
+      [overlongProductCode, '超长编码新品', '超长品牌', '', '超长品类', '', '超长规格', '', 'U-PM-01 / 蔡燕', '准备上市', '超长编码备注']
     ]);
 
     const plan = buildProductImportPlan(spreadsheetRows, products, catalog);
@@ -651,7 +641,7 @@ describe('product bulk maintenance helpers', () => {
   it('updates catalog names by uploaded code instead of creating duplicate categories with generated codes', () => {
     const spreadsheetRows = productSpreadsheetRowsFromSheet([
       [...productExportHeaders],
-      ['TB-TC-TS-001', '测试产品', '测试品牌', 'TB', '用户上传新品类', 'TC', '测试片段', 'TS', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '准备上市']
+      ['TB-TC-TS-001', '测试产品', '测试品牌', 'TB', '用户上传新品类', 'TC', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '准备上市']
     ]);
 
     const plan = buildProductImportPlan(spreadsheetRows, products, catalog);
@@ -663,41 +653,21 @@ describe('product bulk maintenance helpers', () => {
     expect(plan.productsToUpdate[0]?.input.category).toBe('用户上传新品类');
   });
 
-  it('derives missing product code segment names and codes from product name initials during import', () => {
-    const spreadsheetRows = productSpreadsheetRowsFromSheet([
-      [...productExportHeaders],
-      ['SAMPLE-DRINK-01', 'Sample Drink', '测试品牌', 'TB', '测试品类', 'TC', '', '', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '准备上市']
-    ]);
-
-    const plan = buildProductImportPlan(spreadsheetRows, [], catalog);
-
-    expect(plan.productsToCreate[0]?.productCodeSegment).toBe('Sample Drink');
-    expect(plan.catalogOptionsToCreate).toContainEqual({
-      kind: 'productCodeSegments',
-      input: { name: 'Sample Drink', code: 'SAMPLEDRINK', owner: 'U-PM-01 / 蔡燕', status: '启用' }
-    });
-  });
-
   it('uses uploaded category codes as category identity when category names are blank', () => {
     const spreadsheetRows = productSpreadsheetRowsFromSheet([
       [...productExportHeaders],
-      ['SAMPLE-DRINK-02', 'Sample Drink', '馥植 Fiteaze', '', '', 'RTD', '', '', '180g*10袋/箱', '', '', '']
+      ['SAMPLE-DRINK-02', 'Sample Drink', '馥植 Fiteaze', '', '', 'RTD', '180g*10袋/箱', '', '', '']
     ]);
 
     const plan = buildProductImportPlan(spreadsheetRows, [], catalog);
 
     expect(plan.productsToCreate[0]).toMatchObject({
       productName: 'Sample Drink',
-      category: 'RTD',
-      productCodeSegment: 'Sample Drink'
+      category: 'RTD'
     });
     expect(plan.catalogOptionsToCreate).toContainEqual({
       kind: 'categories',
       input: { name: 'RTD', code: 'RTD', owner: 'U-PM-01 / 蔡燕', status: '启用' }
-    });
-    expect(plan.catalogOptionsToCreate).toContainEqual({
-      kind: 'productCodeSegments',
-      input: { name: 'Sample Drink', code: 'SAMPLEDRINK', owner: 'U-PM-01 / 蔡燕', status: '启用' }
     });
   });
 
@@ -724,7 +694,46 @@ describe('product bulk maintenance helpers', () => {
     expect(productSpreadsheetRowsFromSheet(previousTemplateRows)).toEqual([]);
   });
 
-  it('imports legacy product code segment headers from previously exported workbooks', () => {
+  it('still imports workbooks that carry the removed 产品/产品参数编码 columns by ignoring them', () => {
+    const spreadsheetRows = productSpreadsheetRowsFromSheet([
+      [
+        '产品编码',
+        '产品名称',
+        '品牌',
+        '品牌编码',
+        '品类',
+        '品类编码',
+        '产品',
+        '产品参数编码',
+        '规格',
+        '规格编码',
+        '负责人',
+        '生命周期',
+        '产品备注'
+      ],
+      ['OLD-EXPORT-01', '旧导出模板产品', '测试品牌', 'TB', '测试品类', 'TC', '测试片段', 'TS', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '准备上市', '旧模板备注']
+    ]);
+
+    const plan = buildProductImportPlan(spreadsheetRows, [], catalog);
+
+    expect(plan.skippedRows).toBe(0);
+    expect(plan.productsToCreate).toEqual([
+      {
+        productCode: 'OLD-EXPORT-01',
+        productName: '旧导出模板产品',
+        brandName: '测试品牌',
+        category: '测试品类',
+        specification: '标准规格',
+        productOwner: 'U-PM-01 / 蔡燕',
+        lifecycleStage: '准备上市',
+        productNote: '旧模板备注'
+      }
+    ]);
+    expect(plan.productsToCreate[0]).not.toHaveProperty('productCodeSegment');
+    expect(plan.catalogOptionsToCreate).toEqual([]);
+  });
+
+  it('still imports workbooks that carry the legacy 产品编码片段 columns by ignoring them', () => {
     const spreadsheetRows = productSpreadsheetRowsFromSheet([
       [
         '产品编码',
@@ -745,10 +754,15 @@ describe('product bulk maintenance helpers', () => {
 
     const plan = buildProductImportPlan(spreadsheetRows, [], catalog);
 
-    expect(plan.productsToCreate[0]?.productCodeSegment).toBe('旧模板产品');
-    expect(plan.catalogOptionsToCreate).toContainEqual({
-      kind: 'productCodeSegments',
-      input: { name: '旧模板产品', code: 'LEGACY', owner: 'U-PM-01 / 蔡燕', status: '启用' }
+    expect(plan.skippedRows).toBe(0);
+    expect(plan.productsToCreate[0]).toMatchObject({
+      productCode: 'LEGACY-PRODUCT-01',
+      productName: '传统模板产品',
+      brandName: '测试品牌',
+      category: '测试品类',
+      specification: '标准规格'
     });
+    expect(plan.productsToCreate[0]).not.toHaveProperty('productCodeSegment');
+    expect(plan.catalogOptionsToCreate).toEqual([]);
   });
 });

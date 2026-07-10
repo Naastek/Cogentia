@@ -643,7 +643,7 @@ function sanitizeAuditPayload(value: unknown, response: Response): unknown {
   return sanitized;
 }
 
-const productCatalogKinds = new Set(['brands', 'categories', 'productCodeSegments', 'specifications', 'lifecycleStages']);
+const productCatalogKinds = new Set(['brands', 'categories', 'specifications', 'lifecycleStages']);
 
 function productCatalogKind(value: string) {
   return productCatalogKinds.has(value) ? (value as ProductCatalogKind) : undefined;
@@ -1550,7 +1550,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.post('/api/product-catalog/:kind', requirePermission('product.edit'), (request, response) => {
     const kind = productCatalogKind(request.params.kind);
     if (!kind) {
-      sendError(response, 400, 'INVALID_CATALOG_KIND', '目录类型必须是 brands、categories、productCodeSegments、specifications 或 lifecycleStages。');
+      sendError(response, 400, 'INVALID_CATALOG_KIND', '目录类型必须是 brands、categories、specifications 或 lifecycleStages。');
       return;
     }
     const option = repositories.productCatalog.createOption(kind, request.body as Record<string, unknown>, operatorName(response));
@@ -1561,7 +1561,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.patch('/api/product-catalog/:kind/:optionId', requirePermission('product.edit'), (request, response) => {
     const kind = productCatalogKind(request.params.kind);
     if (!kind) {
-      sendError(response, 400, 'INVALID_CATALOG_KIND', '目录类型必须是 brands、categories、productCodeSegments、specifications 或 lifecycleStages。');
+      sendError(response, 400, 'INVALID_CATALOG_KIND', '目录类型必须是 brands、categories、specifications 或 lifecycleStages。');
       return;
     }
     const option = repositories.productCatalog.updateOption(kind, request.params.optionId, request.body as Record<string, unknown>, operatorName(response));
@@ -1575,7 +1575,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.delete('/api/product-catalog/:kind/:optionId', requirePermission('product.edit'), (request, response) => {
     const kind = productCatalogKind(request.params.kind);
     if (!kind) {
-      sendError(response, 400, 'INVALID_CATALOG_KIND', '目录类型必须是 brands、categories、productCodeSegments、specifications 或 lifecycleStages。');
+      sendError(response, 400, 'INVALID_CATALOG_KIND', '目录类型必须是 brands、categories、specifications 或 lifecycleStages。');
       return;
     }
     const option = repositories.productCatalog.deleteOption(kind, request.params.optionId, operatorName(response));

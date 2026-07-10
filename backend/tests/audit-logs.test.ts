@@ -101,7 +101,6 @@ describe('login records and audit logs', () => {
           productName: `审计产品 ${suffix}`,
           brandName: '测试品牌',
           category: '测试品类',
-          productCodeSegment: '测试片段',
           specification: '测试规格',
           status: '启用'
         })
@@ -149,7 +148,6 @@ describe('login records and audit logs', () => {
         productName: '恢复会话审计产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })

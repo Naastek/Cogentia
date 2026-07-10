@@ -182,11 +182,6 @@ describe('backend API foundation', () => {
       .send({ name: '测试品类', code: 'TC', owner: 'U-PM-01 / 蔡燕', status: '启用' })
       .expect(201);
     await request(app)
-      .post('/api/product-catalog/productCodeSegments')
-      .set('Authorization', `Bearer ${token}`)
-      .send({ name: '测试片段', code: 'TS', owner: 'U-PM-01 / 蔡燕', status: '启用' })
-      .expect(201);
-    await request(app)
       .post('/api/product-catalog/specifications')
       .set('Authorization', `Bearer ${token}`)
       .send({ name: '测试规格', code: 'SPEC', owner: 'U-PM-01 / 蔡燕', status: '启用' })
@@ -203,7 +198,6 @@ describe('backend API foundation', () => {
         productName: '接口测试产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -238,7 +232,6 @@ describe('backend API foundation', () => {
         productName,
         brandName: '组合测试品牌',
         category: '组合测试品类',
-        productCodeSegment: '组合测试片段',
         specification: '标准规格',
         status: '启用'
       })
@@ -338,7 +331,6 @@ describe('backend API foundation', () => {
                 productName: '应回滚导入产品',
                 brandName: '导入失败品牌',
                 category: '导入失败品类',
-                productCodeSegment: '导入失败片段',
                 specification: '标准规格',
                 productOwner: 'U-PM-01 / 蔡燕',
                 lifecycleStage: '准备上市',
@@ -393,7 +385,6 @@ describe('backend API foundation', () => {
                 productName: '无权限导入产品',
                 brandName: '无权限品牌',
                 category: '无权限品类',
-                productCodeSegment: '无权限片段',
                 specification: '标准规格',
                 productOwner: 'U-PM-01 / 蔡燕',
                 lifecycleStage: '准备上市',
@@ -428,11 +419,6 @@ describe('backend API foundation', () => {
           catalogOptionsToCreate: [
             { kind: 'brands', input: { name: '导入品牌', code: 'IMPBR', owner: 'U-PM-01 / 蔡燕', status: '启用' }, source: { sheet: '产品资料', row: 2, field: '品牌' } },
             { kind: 'categories', input: { name: '导入品类', code: 'IMPCAT', owner: 'U-PM-01 / 蔡燕', status: '启用' }, source: { sheet: '产品资料', row: 2, field: '品类' } },
-            {
-              kind: 'productCodeSegments',
-              input: { name: '导入片段', code: 'IMPSEG', owner: 'U-PM-01 / 蔡燕', status: '启用' },
-              source: { sheet: '产品资料', row: 2, field: '产品' }
-            },
             { kind: 'specifications', input: { name: '导入规格', code: 'IMPSPEC', owner: 'U-PM-01 / 蔡燕', status: '启用' }, source: { sheet: '产品资料', row: 2, field: '规格' } }
           ],
           catalogOptionsToUpdate: [],
@@ -443,7 +429,6 @@ describe('backend API foundation', () => {
                 productName: '成功导入产品',
                 brandName: '导入品牌',
                 category: '导入品类',
-                productCodeSegment: '导入片段',
                 specification: '导入规格',
                 productOwner: 'U-PM-01 / 蔡燕',
                 lifecycleStage: '准备上市',
@@ -476,7 +461,7 @@ describe('backend API foundation', () => {
       .expect(201);
 
     expect(imported.body.data.counts).toMatchObject({
-      catalogOptionsCreated: 4,
+      catalogOptionsCreated: 3,
       catalogOptionsUpdated: 0,
       productsCreated: 1,
       productsUpdated: 0,
@@ -529,7 +514,6 @@ describe('backend API foundation', () => {
                 productName: '复用目录编码导入产品',
                 brandName: '复用测试品牌',
                 category: '新目录项 B',
-                productCodeSegment: '复用测试片段',
                 specification: '标准规格',
                 productOwner: 'U-PM-01 / 蔡燕',
                 lifecycleStage: '准备上市',
@@ -606,7 +590,6 @@ describe('backend API foundation', () => {
         productName: '   ',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -638,7 +621,6 @@ describe('backend API foundation', () => {
         productOwner: '',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -1619,7 +1601,6 @@ describe('backend API foundation', () => {
         productName: '团队成本测试产品',
         brandName: '团队成本品牌',
         category: '团队成本品类',
-        productCodeSegment: '团队成本片段',
         specification: '标准规格',
         status: '启用'
       })
@@ -1657,7 +1638,6 @@ describe('backend API foundation', () => {
         productName: '空值防覆盖测试产品',
         brandName: '空值防覆盖品牌',
         category: '空值防覆盖品类',
-        productCodeSegment: '空值防覆盖片段',
         specification: '标准规格',
         status: '启用'
       })
@@ -1851,7 +1831,6 @@ describe('backend API foundation', () => {
 
     expect(catalog.body.data.brands).toEqual([]);
     expect(catalog.body.data.categories).toEqual([]);
-    expect(catalog.body.data.productCodeSegments).toEqual([]);
     expect(catalog.body.data.specifications).toEqual([]);
     expect(catalog.body.data.lifecycleStages).toEqual([]);
     expect(catalog.body.data.owners.map((owner: { label: string }) => owner.label)).toEqual(['U-PM-01 / 蔡燕']);

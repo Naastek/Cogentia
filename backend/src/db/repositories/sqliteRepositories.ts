@@ -1231,15 +1231,12 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     };
   }
 
-  function productCatalogField(kind: ProductCatalogKind): keyof Pick<ProductRecord, 'brandName' | 'category' | 'productCodeSegment' | 'specification' | 'lifecycleStage'> {
+  function productCatalogField(kind: ProductCatalogKind): keyof Pick<ProductRecord, 'brandName' | 'category' | 'specification' | 'lifecycleStage'> {
     if (kind === 'brands') {
       return 'brandName';
     }
     if (kind === 'categories') {
       return 'category';
-    }
-    if (kind === 'productCodeSegments') {
-      return 'productCodeSegment';
     }
     if (kind === 'lifecycleStages') {
       return 'lifecycleStage';
@@ -1247,7 +1244,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return 'specification';
   }
 
-  const productCatalogKindList = ['brands', 'categories', 'productCodeSegments', 'specifications', 'lifecycleStages'] as const satisfies readonly ProductCatalogKind[];
+  const productCatalogKindList = ['brands', 'categories', 'specifications', 'lifecycleStages'] as const satisfies readonly ProductCatalogKind[];
 
   function catalogOptionIdsFrom(value: unknown): ProductCatalogOptionIds {
     const record = plainRecord(value);
@@ -3024,7 +3021,6 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         }
         const brandName = text(input.brandName, '未填写品牌');
         const category = text(input.category, '未分类');
-        const productCodeSegment = text(input.productCodeSegment, productName);
         const specification = text(input.specification, '未填写');
         const productCode = normalizeProductCodeInput(input.productCode);
         if (productCodeExists(productCode)) {
@@ -3037,7 +3033,6 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           productCode,
           productName,
           brandName,
-          productCodeSegment,
           specification,
           category,
           unit: text(input.unit, '箱'),
@@ -3072,7 +3067,6 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           productName: text(input.productName, product.productName),
           brandName: text(input.brandName, product.brandName),
           category: text(input.category, product.category),
-          productCodeSegment: text(input.productCodeSegment, product.productCodeSegment ?? text(input.productName, product.productName)),
           specification: text(input.specification, product.specification)
         };
         const hasProductOwner = Object.prototype.hasOwnProperty.call(input, 'productOwner');
@@ -3083,7 +3077,6 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           productCode: product.productCode,
           productName: nextProfile.productName,
           brandName: nextProfile.brandName,
-          productCodeSegment: nextProfile.productCodeSegment,
           specification: nextProfile.specification,
           category: nextProfile.category,
           productOwner,
@@ -3092,6 +3085,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           productNote: text(input.productNote, product.productNote ?? ''),
           status: text(input.status, product.status)
         }, input, product as ProductRecordWithCatalogOptionIds);
+        // 旧记录可能仍带有已废弃的 productCodeSegment 键（来自上面的 ...product 展开），
+        // 在写回前剔除，使其在下一次自然编辑时随该记录一并消失（不做批量清理/迁移）。
+        delete (nextProduct as unknown as Record<string, unknown>).productCodeSegment;
         writeProductData(nextProduct);
         audit(db, operator, '编辑产品', `产品 ${productId}`, { before: product, after: nextProduct });
         return nextProduct;
@@ -3567,7 +3563,6 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         return {
           brands: rows.filter((row) => row.kind === 'brands'),
           categories: rows.filter((row) => row.kind === 'categories'),
-          productCodeSegments: rows.filter((row) => row.kind === 'productCodeSegments'),
           specifications: rows.filter((row) => row.kind === 'specifications'),
           lifecycleStages: rows.filter((row) => row.kind === 'lifecycleStages'),
           owners,

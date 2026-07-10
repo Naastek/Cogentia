@@ -20,7 +20,6 @@ function productFixture(productId: string, productName: string, overrides: Recor
     productCode: `${productId}-CODE`,
     productName,
     brandName: '馥植 Fiteaze',
-    productCodeSegment: productName,
     specification: '180g*10 袋/箱',
     category: '植物蛋白饮品',
     unit: '箱',

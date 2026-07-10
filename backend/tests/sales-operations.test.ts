@@ -77,7 +77,6 @@ describe('sales operations center backend phase 1', () => {
         productName: '销售运营测试产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '标准规格',
         status: '启用'
       })

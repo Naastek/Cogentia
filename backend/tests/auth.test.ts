@@ -348,7 +348,6 @@ describe('staging auth and RBAC', () => {
           productName: '切换账号只读产品',
           brandName: '切换账号只读品牌',
           category: '切换账号只读品类',
-          productCodeSegment: '切换账号只读片段',
           specification: '标准规格',
           status: '启用'
         })
@@ -377,7 +376,6 @@ describe('staging auth and RBAC', () => {
           productName: '旧切换令牌只读产品',
           brandName: '旧切换令牌只读品牌',
           category: '旧切换令牌只读品类',
-          productCodeSegment: '旧切换令牌只读片段',
           specification: '标准规格',
           status: '启用'
         })
@@ -408,7 +406,6 @@ describe('staging auth and RBAC', () => {
           productName: '退出模拟后可写产品',
           brandName: '退出模拟品牌',
           category: '退出模拟品类',
-          productCodeSegment: '退出模拟片段',
           specification: '标准规格',
           status: '启用'
         })
@@ -431,7 +428,6 @@ describe('staging auth and RBAC', () => {
           productName: '模拟观察脱敏产品',
           brandName: '模拟观察品牌',
           category: '模拟观察品类',
-          productCodeSegment: '模拟观察片段',
           specification: '标准规格',
           status: '启用'
         })

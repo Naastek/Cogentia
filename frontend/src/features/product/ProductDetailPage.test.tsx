@@ -73,7 +73,6 @@ const product = {
   productCode: 'TB-TC-PRICE-001',
   productName: '价格口径测试产品',
   brandName: '测试品牌',
-  productCodeSegment: '测试产品',
   specification: '标准规格',
   category: '测试品类',
   unit: '箱',
@@ -149,7 +148,6 @@ function productCatalogOptionsPayload(brandName = '测试品牌') {
     data: {
       brands: [{ id: 'BRAND-TB', kind: 'brands', name: brandName, code: 'TB', status: '启用' }],
       categories: [{ id: 'CAT-TC', kind: 'categories', name: '测试品类', code: 'TC', status: '启用' }],
-      productCodeSegments: [{ id: 'SEG-PRICE', kind: 'productCodeSegments', name: '测试产品', code: 'PRICE', status: '启用' }],
       specifications: [{ id: 'SPEC-STD', kind: 'specifications', name: '标准规格', code: 'STD', status: '启用' }],
       lifecycleStages: [{ id: 'LIFE-LAUNCHED', kind: 'lifecycleStages', name: '已上市', code: 'LAUNCHED', status: '启用' }],
       owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }],
@@ -196,7 +194,6 @@ function installProductFetch(
         productName: String(body.productName ?? ''),
         brandName: String(body.brandName ?? ''),
         category: String(body.category ?? ''),
-        productCodeSegment: String(body.productCodeSegment ?? ''),
         specification: String(body.specification ?? ''),
         productOwner: String(body.productOwner ?? ''),
         lifecycleStage: String(body.lifecycleStage ?? '准备上市'),
@@ -257,7 +254,6 @@ function installProductFetch(
         productName: String(row.input?.productName ?? ''),
         brandName: String(row.input?.brandName ?? ''),
         category: String(row.input?.category ?? ''),
-        productCodeSegment: String(row.input?.productCodeSegment ?? ''),
         specification: String(row.input?.specification ?? ''),
         productOwner: String(row.input?.productOwner ?? ''),
         lifecycleStage: String(row.input?.lifecycleStage ?? '准备上市'),
@@ -490,7 +486,6 @@ describe('ProductListPage price display modes', () => {
             productCode: 'MANUAL-CODE-01',
             productName: '手工编码新品',
             category: '新输入分类',
-            productCodeSegment: '',
             specification: '新输入规格',
             lifecycleStage: '试销中'
           })
@@ -521,10 +516,10 @@ describe('ProductListPage price display modes', () => {
     fireEvent.change(within(drawer).getByLabelText('分类'), { target: { value: '测试品类' } });
     fireEvent.change(within(drawer).getByLabelText('规格'), { target: { value: '标准规格' } });
 
-    const suggestion = await within(drawer).findByRole('button', { name: '建议编码：TB-TC-PRICE-STD-001（点击填入）' });
+    const suggestion = await within(drawer).findByRole('button', { name: '建议编码：TB-TC-CSCP-STD-001（点击填入）' });
     fireEvent.click(suggestion);
 
-    expect(within(drawer).getByLabelText('产品编码')).toHaveValue('TB-TC-PRICE-STD-001');
+    expect(within(drawer).getByLabelText('产品编码')).toHaveValue('TB-TC-CSCP-STD-001');
     expect(within(drawer).queryByRole('button', { name: /建议编码/ })).not.toBeInTheDocument();
   });
 
@@ -574,7 +569,7 @@ describe('ProductListPage price display modes', () => {
         sheet: '产品资料',
         data: [
           [...productExportHeaders],
-          ['NEW-CODE-01', '同表导入新品', '测试品牌', 'TB', '测试品类', 'TC', '测试产品', 'PRICE', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
+          ['NEW-CODE-01', '同表导入新品', '测试品牌', 'TB', '测试品类', 'TC', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
         ]
       },
       {
@@ -631,7 +626,7 @@ describe('ProductListPage price display modes', () => {
         sheet: '产品资料',
         data: [
           [...productExportHeaders],
-          ['NEW-CODE-02', '取消禁用导入新品', '测试品牌', 'TB', '测试品类', 'TC', '测试产品', 'PRICE', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
+          ['NEW-CODE-02', '取消禁用导入新品', '测试品牌', 'TB', '测试品类', 'TC', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
         ]
       }
     ]);
@@ -667,15 +662,13 @@ describe('ProductListPage price display modes', () => {
             'TB',
             '测试品类',
             'TC',
-            '测试产品',
-            'PRICE',
             '标准规格',
             'STD',
             'U-PM-01 / 蔡燕',
             '已上市',
             ''
           ]),
-          ['LIMIT-OK-001', '有效导入新品', '测试品牌', 'TB', '测试品类', 'TC', '测试产品', 'PRICE', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
+          ['LIMIT-OK-001', '有效导入新品', '测试品牌', 'TB', '测试品类', 'TC', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
         ]
       }
     ]);
@@ -712,7 +705,7 @@ describe('ProductListPage price display modes', () => {
         sheet: '产品资料',
         data: [
           [...productExportHeaders],
-          [product.productCode, '有效更新产品', '测试品牌', 'TB', '测试品类', 'TC', '测试产品', 'PRICE', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
+          [product.productCode, '有效更新产品', '测试品牌', 'TB', '测试品类', 'TC', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
         ]
       },
       {
@@ -791,8 +784,6 @@ describe('ProductListPage price display modes', () => {
             'TB',
             '测试品类',
             'TC',
-            '测试产品',
-            'PRICE',
             '标准规格',
             'STD',
             'U-PM-01 / 蔡燕',
@@ -821,7 +812,7 @@ describe('ProductListPage price display modes', () => {
         sheet: '产品资料',
         data: [
           [...productExportHeaders],
-          ['DUPLICATE-CODE-01', '重复编码导入新品', '测试品牌', 'TB', '测试品类', 'TC', '测试产品', 'PRICE', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
+          ['DUPLICATE-CODE-01', '重复编码导入新品', '测试品牌', 'TB', '测试品类', 'TC', '标准规格', 'STD', 'U-PM-01 / 蔡燕', '已上市', '']
         ]
       }
     ]);
@@ -884,7 +875,6 @@ describe('ProductListPage price display modes', () => {
       productId: 'P-COMBO-002',
       productCode: 'TB-TC-COMBO-002',
       productName: '组合配方第二产品',
-      productCodeSegment: '组合产品',
       specification: '组合规格'
     });
     setRuntimePermissions(['product.view', 'product.field.view', 'salesUnit.view', 'salesUnit.edit']);

@@ -1,5 +1,4 @@
 import {
-  productNameInitialCode,
   type NormalizedProductRecord,
   type ProductCatalogDictionaries,
   type ProductCatalogKind,
@@ -17,12 +16,12 @@ type ProductCodeCatalogKind = Exclude<ProductCatalogKind, 'lifecycleStages'>;
 
 type ProductBulkProfile = Pick<
   NormalizedProductRecord,
-  'productId' | 'productCode' | 'productName' | 'brandName' | 'category' | 'productCodeSegment' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'
+  'productId' | 'productCode' | 'productName' | 'brandName' | 'category' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'
 >;
 
 type ProductProfileInput = Pick<
   NormalizedProductRecord,
-  'productCode' | 'productName' | 'brandName' | 'category' | 'productCodeSegment' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'
+  'productCode' | 'productName' | 'brandName' | 'category' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'
 >;
 
 export type ProductSpreadsheetRow = Record<string, unknown>;
@@ -172,8 +171,6 @@ export const productExportHeaders = [
   '品牌编码',
   '品类',
   '品类编码',
-  '产品',
-  '产品参数编码',
   '规格',
   '规格编码',
   '负责人',
@@ -226,6 +223,7 @@ export const defaultStandardPriceDiscount = 0.85;
 const legacyProductHeaders = ['产品编码片段', '产品编码片段编码'] as const;
 const legacyProductCostHeaders = ['测算成本', '原料成本', '包材成本'] as const;
 const requiredTemplateHeaderSets = [
+  ['产品名称', '品牌', '品类', '规格'],
   ['产品名称', '品牌', '品类', '产品', '规格'],
   ['产品名称', '品牌', '品类', '产品编码片段', '规格']
 ] as const;
@@ -242,14 +240,12 @@ const requiredPriceTemplateHeaderSets = [
 const generatedCodePrefixes: Record<ProductCodeCatalogKind, string> = {
   brands: 'BR',
   categories: 'CAT',
-  productCodeSegments: 'PROD',
   specifications: 'SPEC'
 };
 
 const catalogFieldMap: Record<ProductCodeCatalogKind, { nameHeaders: readonly string[]; codeHeaders: readonly string[] }> = {
   brands: { nameHeaders: ['品牌'], codeHeaders: ['品牌编码'] },
   categories: { nameHeaders: ['品类'], codeHeaders: ['品类编码'] },
-  productCodeSegments: { nameHeaders: ['产品', '产品编码片段'], codeHeaders: ['产品参数编码', '产品编码片段编码'] },
   specifications: { nameHeaders: ['规格'], codeHeaders: ['规格编码'] }
 };
 
@@ -313,7 +309,6 @@ function cloneCatalog(catalog: ProductCatalogDictionaries): Record<ProductCodeCa
   return {
     brands: [...catalog.brands],
     categories: [...catalog.categories],
-    productCodeSegments: [...catalog.productCodeSegments],
     specifications: [...catalog.specifications]
   };
 }
@@ -336,10 +331,6 @@ function catalogNameFromRow(
   return fallback;
 }
 
-function productSegmentNameFromRow(row: ProductSpreadsheetRow, productName: string, existing?: ProductBulkProfile) {
-  return textFromHeaders(row, catalogFieldMap.productCodeSegments.nameHeaders, productName || existing?.productCodeSegment || '');
-}
-
 function profileInput(row: ProductSpreadsheetRow, existing: ProductBulkProfile | undefined, catalog: ProductCatalogDictionaries): ProductProfileInput {
   const productName = text(row.产品名称, existing?.productName ?? '未命名产品');
   const productCode = normalizeProductCodeInput(row.产品编码) || existing?.productCode || '';
@@ -348,7 +339,6 @@ function profileInput(row: ProductSpreadsheetRow, existing: ProductBulkProfile |
     productName,
     brandName: catalogNameFromRow(row, catalog, 'brands', existing?.brandName ?? ''),
     category: catalogNameFromRow(row, catalog, 'categories', existing?.category ?? ''),
-    productCodeSegment: productSegmentNameFromRow(row, productName, existing),
     specification: catalogNameFromRow(row, catalog, 'specifications', existing?.specification ?? '未填写'),
     productOwner: text(row.负责人, existing?.productOwner ?? catalog.owners[0]?.label ?? ''),
     lifecycleStage: text(row.生命周期, existing?.lifecycleStage ?? '准备上市'),
@@ -458,8 +448,6 @@ export function productRowsForExport(products: ProductBulkProfile[], catalog: Pr
     品牌编码: catalogCode(catalog.brands, product.brandName),
     品类: product.category,
     品类编码: catalogCode(catalog.categories, product.category),
-    产品: product.productCodeSegment,
-    产品参数编码: catalogCode(catalog.productCodeSegments, product.productCodeSegment),
     规格: product.specification,
     规格编码: catalogCode(catalog.specifications, product.specification),
     负责人: product.productOwner,
@@ -919,7 +907,6 @@ export function buildProductImportPlan(
 
     ensureCatalogOption('brands', row, input.productOwner, input.brandName);
     ensureCatalogOption('categories', row, input.productOwner, input.category);
-    ensureCatalogOption('productCodeSegments', row, input.productOwner, input.productCodeSegment, codeTextFromHeaders(row, catalogFieldMap.productCodeSegments.codeHeaders) || productNameInitialCode(input.productName));
     ensureCatalogOption('specifications', row, input.productOwner, input.specification);
 
     if (existing) {

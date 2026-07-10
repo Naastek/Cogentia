@@ -3,7 +3,6 @@ export interface ProductRecord {
   productCode: string;
   productName: string;
   brandName?: string;
-  productCodeSegment?: string;
   specification: string;
   category: string;
   unit: string;

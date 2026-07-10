@@ -93,7 +93,6 @@ describe('API services', () => {
         productCode: 'REAL-01',
         productName: '真实库存产品',
         brandName: '测试品牌',
-        productCodeSegment: '真实库存',
         specification: '标准规格',
         category: '测试品类',
         unit: '件',
@@ -241,7 +240,6 @@ describe('API services', () => {
     const detail = withProductDetailDefaults({ product: backendProduct, inventoryByWarehouse: [] });
 
     expect(detail.product.brandName).toBe('');
-    expect(detail.product.productCodeSegment).toBe('');
     expect(detail.product.productNote).toBe('');
   });
 
@@ -419,11 +417,11 @@ describe('API services', () => {
   });
 
   it('loads catalog dictionaries from the configured backend', async () => {
-    installFetch(() => jsonResponse({ data: { brands: [], categories: [], productCodeSegments: [], specifications: [], owners: [] } }));
+    installFetch(() => jsonResponse({ data: { brands: [], categories: [], specifications: [], owners: [] } }));
 
     const catalog = await listProductCatalogOptions();
 
-    expect(catalog.data.productCodeSegments).toEqual([]);
+    expect(catalog.data.specifications).toEqual([]);
   });
 
   it('preserves backend error status, code, and message for business failures', async () => {

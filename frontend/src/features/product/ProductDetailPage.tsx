@@ -121,11 +121,10 @@ const tabKeys = new Set<ProductTabKey>(productTabs.map((tab) => tab.key));
 const catalogKindLabels: Record<ProductCatalogKind, string> = {
   brands: '品牌',
   categories: '品类',
-  productCodeSegments: '产品',
   specifications: '规格',
   lifecycleStages: '生命周期'
 };
-const catalogKinds: ProductCatalogKind[] = ['brands', 'categories', 'productCodeSegments', 'specifications', 'lifecycleStages'];
+const catalogKinds: ProductCatalogKind[] = ['brands', 'categories', 'specifications', 'lifecycleStages'];
 const catalogManagementButtonLabel = '参数管理';
 const catalogKindDetails: Record<ProductCatalogKind, { nameLabel: string; codeLabel: string; helper: string; navHint: string; namePlaceholder: string; codePlaceholder: string }> = {
   brands: {
@@ -143,14 +142,6 @@ const catalogKindDetails: Record<ProductCatalogKind, { nameLabel: string; codeLa
     navHint: '产品编码第二段',
     namePlaceholder: '例如：植物蛋白饮品',
     codePlaceholder: '例如：RTD'
-  },
-  productCodeSegments: {
-    nameLabel: '产品名称',
-    codeLabel: '产品编码',
-    helper: '产品会作为产品编码第三段，新增后可立即在产品表单中选择。',
-    navHint: '产品编码第三段',
-    namePlaceholder: '例如：五黑红枣饮',
-    codePlaceholder: '例如：WHHZ'
   },
   specifications: {
     nameLabel: '规格名称',
@@ -991,14 +982,14 @@ function productImportConfirmationDescription(importState: PendingProductImport 
   ].join(' ');
 }
 
-type ProductProfileForm = Pick<NormalizedProductRecord, 'productCode' | 'productName' | 'category' | 'productCodeSegment' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'> & {
+type ProductProfileForm = Pick<NormalizedProductRecord, 'productCode' | 'productName' | 'category' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'> & {
   brandName: string;
   status?: string;
   canHardDelete?: boolean;
   hasReferences?: boolean;
 };
 
-type NewProductForm = Pick<ProductProfileForm, 'productCode' | 'productName' | 'brandName' | 'category' | 'productCodeSegment' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'>;
+type NewProductForm = Pick<ProductProfileForm, 'productCode' | 'productName' | 'brandName' | 'category' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'>;
 
 type ProductWriteProfileForm = ProductProfileForm & Pick<ProductRecord, 'status'>;
 
@@ -1050,7 +1041,6 @@ const productProfileFormKeys: Array<keyof ProductProfileForm> = [
   'productName',
   'brandName',
   'category',
-  'productCodeSegment',
   'specification',
   'productOwner',
   'lifecycleStage',
@@ -1068,7 +1058,6 @@ function newProductFormFromCatalog(catalog: ProductCatalogDictionaries): NewProd
     productName: '',
     brandName: '',
     category: '',
-    productCodeSegment: '',
     specification: '',
     productOwner: '',
     lifecycleStage: '',
@@ -1311,7 +1300,6 @@ function productWriteProfileFormFromDetail(detail: ProductDetail): ProductWriteP
     productCode: detail.product.productCode,
     productName: detail.product.productName,
     brandName: detail.product.brandName,
-    productCodeSegment: detail.product.productCodeSegment,
     specification: detail.product.specification,
     category: detail.product.category,
     productOwner: detail.product.productOwner,
@@ -1769,10 +1757,6 @@ function ProductWritePanel({
             <label className="product-detail__write-field">
               <span>分类</span>
               <Combobox options={catalogComboboxOptions(catalogOptions.categories)} value={productForm.category} onChange={(value) => updateProductField('category', value)} />
-            </label>
-            <label className="product-detail__write-field">
-              <span>产品</span>
-              <Combobox options={catalogComboboxOptions(catalogOptions.productCodeSegments)} value={productForm.productCodeSegment} onChange={(value) => updateProductField('productCodeSegment', value)} />
             </label>
             <label className="product-detail__write-field">
               <span>规格</span>
@@ -2614,7 +2598,6 @@ export function ProductListPage() {
     productName: '',
     brandName: '',
     category: '',
-    productCodeSegment: '',
     specification: '',
     productOwner: '',
     lifecycleStage: defaultLifecycle,
@@ -2679,7 +2662,6 @@ export function ProductListPage() {
       productName: '',
       brandName: '',
       category: '',
-      productCodeSegment: '',
       specification: '',
       productOwner: '',
       lifecycleStage: defaultLifecycle,
@@ -2735,7 +2717,7 @@ export function ProductListPage() {
 
   function productMaintenanceIssues(profile: ProductProfileForm & { productId: string }, detail?: ProductDetail) {
     const issues: string[] = [];
-    const requiredFields: Array<keyof ProductProfileForm> = ['productCode', 'productName', 'brandName', 'category', 'productCodeSegment', 'specification'];
+    const requiredFields: Array<keyof ProductProfileForm> = ['productCode', 'productName', 'brandName', 'category', 'specification'];
     if (requiredFields.some((field) => !String(profile[field] ?? '').trim() || String(profile[field]) === '待补充')) {
       issues.push('基础资料未维护');
     }
@@ -2773,7 +2755,6 @@ export function ProductListPage() {
       productName: profile.productName,
       brandName: profile.brandName,
       category: profile.category,
-      productCodeSegment: profile.productCodeSegment,
       specification: profile.specification,
       productNote: profile.productNote,
       productOwner: profile.productOwner,
@@ -4137,7 +4118,6 @@ function formulaCellId(productId: string, key: string) {
           productName: product.productName,
           brandName: product.brandName,
           category: product.category,
-          productCodeSegment: product.productCodeSegment,
           specification: product.specification,
           productOwner: product.productOwner,
           lifecycleStage: product.lifecycleStage,
@@ -4271,7 +4251,6 @@ function formulaCellId(productId: string, key: string) {
       productName: product.productName,
       brandName: product.brandName,
       category: product.category,
-      productCodeSegment: product.productCodeSegment,
       specification: product.specification,
       productOwner: product.productOwner,
       lifecycleStage: product.lifecycleStage,
@@ -4385,7 +4364,6 @@ function formulaCellId(productId: string, key: string) {
       productName: profile.productName,
       brandName: profile.brandName,
       category: profile.category,
-      productCodeSegment: profile.productCodeSegment,
       specification: profile.specification,
       productOwner: profile.productOwner,
       lifecycleStage: profile.lifecycleStage,
@@ -4478,7 +4456,6 @@ function formulaCellId(productId: string, key: string) {
           productName: update.input.productName,
           brandName: update.input.brandName,
           category: update.input.category,
-          productCodeSegment: update.input.productCodeSegment,
           specification: update.input.specification,
           productOwner: update.input.productOwner,
           lifecycleStage: update.input.lifecycleStage,
@@ -4492,7 +4469,6 @@ function formulaCellId(productId: string, key: string) {
           productName: input.productName,
           brandName: input.brandName,
           category: input.category,
-          productCodeSegment: input.productCodeSegment,
           specification: input.specification,
           productOwner: input.productOwner,
           lifecycleStage: input.lifecycleStage,
@@ -5259,7 +5235,6 @@ function formulaCellId(productId: string, key: string) {
                   <Field label="产品名称">{selectedProductProfile.productName}</Field>
                   <Field label="品牌">{selectedProductProfile.brandName}</Field>
                   <Field label="分类">{selectedProductProfile.category}</Field>
-                  <Field label="产品">{selectedProductProfile.productCodeSegment}</Field>
                   <Field label="规格">{selectedProductProfile.specification}</Field>
                   <Field label="负责人">{selectedProductProfile.productOwner}</Field>
                   <Field label="生命周期">
@@ -5426,9 +5401,6 @@ function formulaCellId(productId: string, key: string) {
                   </Field>
                   <Field label="分类">
                     <Combobox ariaLabel="分类" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.categories)} value={productEditForm.category} onChange={(value) => updateEditProductField('category', value)} />
-                  </Field>
-                  <Field label="产品">
-                    <Combobox ariaLabel="产品" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.productCodeSegments)} value={productEditForm.productCodeSegment} onChange={(value) => updateEditProductField('productCodeSegment', value)} />
                   </Field>
                   <Field label="规格">
                     <Combobox ariaLabel="规格" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.specifications)} value={productEditForm.specification} onChange={(value) => updateEditProductField('specification', value)} />

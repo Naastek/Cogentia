@@ -4,7 +4,7 @@ import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../client';
 import type { ApiResponse } from '../types';
 import type { OwnerOption } from './users';
 
-export type ProductCatalogKind = 'brands' | 'categories' | 'productCodeSegments' | 'specifications' | 'lifecycleStages';
+export type ProductCatalogKind = 'brands' | 'categories' | 'specifications' | 'lifecycleStages';
 
 export interface ProductCatalogOption {
   id: string;
@@ -18,7 +18,6 @@ export interface ProductCatalogOption {
 export interface ProductCatalogDictionaries {
   brands: ProductCatalogOption[];
   categories: ProductCatalogOption[];
-  productCodeSegments: ProductCatalogOption[];
   specifications: ProductCatalogOption[];
   lifecycleStages: ProductCatalogOption[];
   owners: OwnerOption[];
@@ -30,7 +29,6 @@ export interface ProductRecord {
   productCode: string;
   productName: string;
   brandName?: string | null;
-  productCodeSegment?: string | null;
   specification: string;
   category: string;
   unit: string;
@@ -53,7 +51,6 @@ export interface ProductRecord {
 
 export interface NormalizedProductRecord extends ProductRecord {
   brandName: string;
-  productCodeSegment: string;
   productNote: string;
 }
 
@@ -137,7 +134,6 @@ export function normalizeProductRecord(product: ProductRecord): NormalizedProduc
   return {
     ...product,
     brandName: product.brandName ?? '',
-    productCodeSegment: product.productCodeSegment ?? '',
     productNote: product.productNote ?? ''
   };
 }
@@ -202,14 +198,13 @@ export function generateProductCodePrefixFromCatalog(
   catalog: ProductCatalogDictionaries,
   brandName: string,
   categoryName: string,
-  productCodeSegment: string,
+  productName: string,
   specification: string
 ) {
   const brand = findCatalogOptionByNameOrCode(catalog.brands, brandName);
   const category = findCatalogOptionByNameOrCode(catalog.categories, categoryName);
-  const segment = findCatalogOptionByNameOrCode(catalog.productCodeSegments, productCodeSegment);
   const spec = findCatalogOptionByNameOrCode(catalog.specifications, specification);
-  return [brand?.code, category?.code, segment?.code ?? productNameInitialCode(productCodeSegment), spec?.code ?? productNameInitialCode(specification)]
+  return [brand?.code, category?.code, productNameInitialCode(productName), spec?.code ?? productNameInitialCode(specification)]
     .map((part) => String(part ?? '').trim().toUpperCase())
     .filter(Boolean)
     .join('-');
@@ -282,11 +277,11 @@ export function previewProductCode(
   catalog: ProductCatalogDictionaries,
   brandName: string,
   categoryName: string,
-  productCodeSegment: string,
+  productName: string,
   specification: string,
   existingProductCodes: string[]
 ) {
-  const prefix = generateProductCodePrefixFromCatalog(catalog, brandName, categoryName, productCodeSegment, specification);
+  const prefix = generateProductCodePrefixFromCatalog(catalog, brandName, categoryName, productName, specification);
   return [prefix, String(nextProductCodeSequence(existingProductCodes, prefix)).padStart(3, '0')].filter(Boolean).join('-');
 }
 
@@ -294,7 +289,6 @@ export function emptyProductCatalog(): ProductCatalogDictionaries {
   return {
     brands: [],
     categories: [],
-    productCodeSegments: [],
     specifications: [],
     lifecycleStages: [],
     owners: [],

@@ -60,7 +60,7 @@ export interface ProductRepository {
   updateSalesUnitStatus: (salesUnitId: string, status: string, operator: string) => Record<string, unknown> | undefined;
 }
 
-export type ProductCatalogKind = 'brands' | 'categories' | 'productCodeSegments' | 'specifications' | 'lifecycleStages';
+export type ProductCatalogKind = 'brands' | 'categories' | 'specifications' | 'lifecycleStages';
 
 export interface ProductCatalogOption {
   id: string;
@@ -75,7 +75,6 @@ export interface ProductCatalogRepository {
   listOptions: () => {
     brands: ProductCatalogOption[];
     categories: ProductCatalogOption[];
-    productCodeSegments: ProductCatalogOption[];
     specifications: ProductCatalogOption[];
     lifecycleStages: ProductCatalogOption[];
     owners: Array<{ id: string; name: string; role: string; label: string; status: string }>;

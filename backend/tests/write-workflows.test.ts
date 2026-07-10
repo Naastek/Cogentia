@@ -41,11 +41,6 @@ describe('core write workflows', () => {
       .send({ name: '测试品类', code: 'TC', owner: 'U-PM-01 / 蔡燕', status: '启用' })
       .expect(201);
     await request(app)
-      .post('/api/product-catalog/productCodeSegments')
-      .set('Authorization', `Bearer ${token}`)
-      .send({ name: '测试片段', code: 'TS', owner: 'U-PM-01 / 蔡燕', status: '启用' })
-      .expect(201);
-    await request(app)
       .post('/api/product-catalog/specifications')
       .set('Authorization', `Bearer ${token}`)
       .send({ name: '测试规格', code: 'SPEC', owner: 'U-PM-01 / 蔡燕', status: '启用' })
@@ -67,7 +62,6 @@ describe('core write workflows', () => {
         productName: '待删除产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -111,7 +105,6 @@ describe('core write workflows', () => {
         productName: '无引用草稿产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '草稿'
       })
@@ -142,7 +135,6 @@ describe('core write workflows', () => {
         productName: '有库存快照产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -202,7 +194,6 @@ describe('core write workflows', () => {
         productName: '用户删除后不应恢复的产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格'
       })
       .expect(201);
@@ -217,7 +208,6 @@ describe('core write workflows', () => {
         productName: '无线充电器 Pro',
         brandName: '真实品牌',
         category: '真实品类',
-        productCodeSegment: '真实片段',
         specification: '标准款'
       })
       .expect(201);
@@ -266,7 +256,6 @@ describe('core write workflows', () => {
         productName: 'SKU 写入测试产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -333,7 +322,6 @@ describe('core write workflows', () => {
         productName: '按编码删除测试产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -374,7 +362,6 @@ describe('core write workflows', () => {
         productName: '组件产品 A',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -387,7 +374,6 @@ describe('core write workflows', () => {
         productName: '组件产品 B',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -811,7 +797,6 @@ describe('core write workflows', () => {
         productName: 'SKU 旧字段产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -825,7 +810,6 @@ describe('core write workflows', () => {
         productName: 'SKU 旧字段另一产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -913,7 +897,6 @@ describe('core write workflows', () => {
         productName: 'SKU 关联测试产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -974,7 +957,6 @@ describe('core write workflows', () => {
         productName: 'SKU 关联改名前产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -1027,7 +1009,6 @@ describe('core write workflows', () => {
           productName: 'SKU 引用保护产品',
           brandName: '测试品牌',
           category: '测试品类',
-          productCodeSegment: '测试片段',
           specification: '测试规格',
           status: '启用'
         })
@@ -1079,7 +1060,6 @@ describe('core write workflows', () => {
           productName: 'SKU 订单引用产品',
           brandName: '测试品牌',
           category: '测试品类',
-          productCodeSegment: '测试片段',
           specification: '测试规格',
           status: '启用'
         })
@@ -1130,7 +1110,6 @@ describe('core write workflows', () => {
         productName: '缺少编码产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -1147,14 +1126,12 @@ describe('core write workflows', () => {
         productName: '测试产品编码',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
       .expect(201);
 
     expect(product.body.data.productCode).toBe('MANUAL-KEEP-01');
-    expect(product.body.data.productCodeSegment).toBe('测试片段');
 
     await request(app)
       .post('/api/products')
@@ -1164,7 +1141,6 @@ describe('core write workflows', () => {
         productName: '重复编码产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -1181,7 +1157,6 @@ describe('core write workflows', () => {
         productName: '测试产品编码已改名',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         status: '启用'
       })
@@ -1227,7 +1202,6 @@ describe('core write workflows', () => {
       })
       .expect(201);
 
-    expect(product.body.data.productCodeSegment).toBe('Sample Drink');
     expect(product.body.data.productCode).toBe('SAMPLE-DRINK-01');
 
     app.locals.stagingDatabase.close();
@@ -1249,7 +1223,6 @@ describe('core write workflows', () => {
         productName: '目录同步测试产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格'
       })
       .expect(201);
@@ -1271,46 +1244,6 @@ describe('core write workflows', () => {
     app.locals.stagingDatabase.close();
   });
 
-  it('keeps product codes stable when a product code segment code changes', async () => {
-    const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-segment-code-sync-')), 'staging.sqlite');
-    const app = createTestApp(dbPath);
-    const token = (
-      await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
-    ).body.data.token as string;
-    await createCatalogFragments(app, token);
-
-    const product = await request(app)
-      .post('/api/products')
-      .set('Authorization', `Bearer ${token}`)
-      .send({
-        productCode: 'SEGMENT-SYNC-01',
-        productName: '编码同步测试产品',
-        brandName: '测试品牌',
-        category: '测试品类',
-        productCodeSegment: '测试片段',
-        specification: '测试规格'
-      })
-      .expect(201);
-    expect(product.body.data.productCode).toBe('SEGMENT-SYNC-01');
-
-    const catalog = await request(app).get('/api/product-catalog/options').set('Authorization', `Bearer ${token}`).expect(200);
-    const segment = catalog.body.data.productCodeSegments.find((row: { code: string }) => row.code === 'TS') as { id: string };
-
-    await request(app)
-      .patch(`/api/product-catalog/productCodeSegments/${segment.id}`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ name: '测试片段', code: 'TP', owner: 'U-PM-01 / 蔡燕', status: '启用' })
-      .expect(200);
-
-    const products = await request(app).get('/api/products').set('Authorization', `Bearer ${token}`).expect(200);
-    const updatedProduct = await request(app).get(`/api/products/${product.body.data.productId}`).set('Authorization', `Bearer ${token}`).expect(200);
-
-    expect(products.body.data.find((row: { productId: string }) => row.productId === product.body.data.productId)?.productCode).toBe('SEGMENT-SYNC-01');
-    expect(updatedProduct.body.data.product.productCode).toBe('SEGMENT-SYNC-01');
-
-    app.locals.stagingDatabase.close();
-  });
-
   it('keeps product codes stable when a product specification code changes', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-spec-code-sync-')), 'staging.sqlite');
     const app = createTestApp(dbPath);
@@ -1327,7 +1260,6 @@ describe('core write workflows', () => {
         productName: '规格同步测试产品',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格'
       })
       .expect(201);
@@ -1365,7 +1297,6 @@ describe('core write workflows', () => {
         productName: '关联标准装',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         productNote: '标准售卖规格'
       })
@@ -1378,7 +1309,6 @@ describe('core write workflows', () => {
         productName: '关联试喝装',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '测试片段',
         specification: '测试规格',
         productNote: '售卖型试喝装'
       })
@@ -1423,7 +1353,6 @@ describe('core write workflows', () => {
         productName: '负责人保留测试',
         brandName: '测试品牌',
         category: '测试品类',
-        productCodeSegment: '负责人保留测试',
         specification: '标准规格',
         productOwner: '外部负责人'
       })
