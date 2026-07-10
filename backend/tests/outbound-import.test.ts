@@ -669,15 +669,61 @@ describe('warehouse outbound import stage 1 backend', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ batchId: preview.body.data.batchId })
       .expect(200);
-    expect(confirmed.body.data.status).toBe('confirmed');
+    expect(confirmed.body.data).toMatchObject({
+      status: 'confirmed',
+      confirmable: false,
+      recheckable: false,
+      sourceFileRequired: false
+    });
     expect(confirmed.body.data.rows).toBeUndefined();
     expect(confirmed.body.data.insertedRows).toBe(1);
     expect(confirmed.body.data.supersededRows).toBe(0);
+
+    const replayed = await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(200);
+    expect(replayed.body.data).toMatchObject({
+      status: 'confirmed',
+      confirmable: false,
+      recheckable: false,
+      sourceFileRequired: false
+    });
+
+    const restored = await request(app)
+      .get(`/api/outbound-import/batches/${preview.body.data.batchId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(restored.body.data).toMatchObject({
+      status: 'confirmed',
+      confirmable: false,
+      recheckable: false,
+      sourceFileRequired: false
+    });
 
     const db = app.locals.stagingDatabase.database;
     expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(1);
     expect((db.prepare('SELECT status FROM warehouse_outbound_lines').get() as { status: string }).status).toBe('active');
     expect((db.prepare('SELECT status FROM warehouse_outbound_import_batches WHERE id = ?').get(preview.body.data.batchId) as { status: string }).status).toBe('confirmed');
+
+    const stored = db.prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?').get(preview.body.data.batchId) as { data_json: string };
+    const legacyConfirmedData = JSON.parse(stored.data_json) as { summary: Record<string, unknown> };
+    legacyConfirmedData.summary.recheckable = true;
+    delete legacyConfirmedData.summary.sourceFileRequired;
+    db.prepare('UPDATE warehouse_outbound_import_batches SET data_json = ? WHERE id = ?').run(JSON.stringify(legacyConfirmedData), preview.body.data.batchId);
+
+    const legacyReplay = await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(200);
+    expect(legacyReplay.body.data).toMatchObject({
+      status: 'confirmed',
+      confirmable: false,
+      recheckable: false,
+      sourceFileRequired: false
+    });
   });
 
   it('uses aliases created through CRUD to resolve previously unmatched outbound shop names', async () => {
@@ -1120,12 +1166,32 @@ describe('warehouse outbound import stage 1 backend', () => {
     delete legacyData.sourceRows;
     db.prepare('UPDATE warehouse_outbound_import_batches SET data_json = ? WHERE id = ?').run(JSON.stringify(legacyData), preview.body.data.batchId);
 
+    const selectBatch = db.prepare('SELECT status, validation_json, data_json FROM warehouse_outbound_import_batches WHERE id = ?');
+    const before = selectBatch.get(preview.body.data.batchId);
+    const legacyBatch = await request(app)
+      .get(`/api/outbound-import/batches/${preview.body.data.batchId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(legacyBatch.body.data).toMatchObject({
+      status: 'previewed',
+      confirmable: false,
+      recheckable: false,
+      sourceFileRequired: true
+    });
+
     const legacyRecheck = await request(app)
       .post(`/api/outbound-import/batches/${preview.body.data.batchId}/recheck`)
       .set('Authorization', `Bearer ${token}`)
       .expect(409);
 
     expect(legacyRecheck.body.error.code).toBe('OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED');
+    const legacyConfirm = await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(409);
+    expect(legacyConfirm.body.error.code).toBe('OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED');
+    expect(selectBatch.get(preview.body.data.batchId)).toEqual(before);
     expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
   });
 

@@ -440,6 +440,59 @@ describe('sales-unit warehouse code import/export API', () => {
     });
   });
 
+  it('fails closed when an active formal sales unit shares its exact name with optional, disabled, or archived candidates', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    await createSalesUnit(app, admin, 'MIX-OPTIONAL-FORMAL', '仓编混合候选可选');
+    await createSalesUnit(app, admin, 'MIX-DISABLED-FORMAL', '仓编混合候选停用');
+    await createSalesUnit(app, admin, 'MIX-DISABLED-OTHER', '仓编混合候选停用', '停用');
+    await createSalesUnit(app, admin, 'MIX-ARCHIVED-FORMAL', '仓编混合候选归档');
+    const archived = await createSalesUnit(app, admin, 'MIX-ARCHIVED-OTHER', '仓编混合候选归档', '停用');
+    app.locals.stagingDatabase.database.prepare("UPDATE sales_units SET status = '已归档' WHERE id = ?").run(archived.salesUnitId);
+
+    const optionalProduct = await request(app)
+      .post('/api/products')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ productCode: 'WHC-MIX-OPTIONAL', productName: '仓编混合候选基础产品' })
+      .expect(201);
+    app.locals.stagingDatabase.database
+      .prepare(
+        `INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(
+        'SUO-WHC-MIX-OPTIONAL',
+        optionalProduct.body.data.productId,
+        'SUO-WHC-MIX-OPTIONAL',
+        '启用',
+        JSON.stringify({ salesUnitId: 'SUO-WHC-MIX-OPTIONAL', salesUnitCode: 'SUO-WHC-MIX-OPTIONAL', name: '仓编混合候选可选', status: '启用' })
+      );
+
+    const preview = await request(app)
+      .post('/api/sales-units/warehouse-codes/preview')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        rows: [
+          { rowNo: 2, productName: '仓编混合候选可选', shippingCode: 'SHIP-MIX-OPTIONAL', warehouseName: '安徽滁州润佳' },
+          { rowNo: 3, productName: '仓编混合候选停用', shippingCode: 'SHIP-MIX-DISABLED', warehouseName: '安徽滁州润佳' },
+          { rowNo: 4, productName: '仓编混合候选归档', shippingCode: 'SHIP-MIX-ARCHIVED', warehouseName: '安徽滁州润佳' }
+        ]
+      })
+      .expect(200);
+
+    for (const row of preview.body.data.rows as Array<Record<string, unknown>>) {
+      expect(row).toMatchObject({
+        action: 'create',
+        unmatchedSalesUnit: true,
+        warnings: expect.arrayContaining(['未匹配到唯一启用商品，将不关联SKU']),
+        next: { unmatchedSalesUnit: true }
+      });
+      expect(row.next).not.toHaveProperty('salesUnitId');
+      expect(row.next).not.toHaveProperty('formalSalesUnit');
+      expect(row.next).not.toHaveProperty('createSalesUnit');
+    }
+  });
+
   it('preserves text-like warehouse codes with leading zeroes and 18-digit numbers through preview and confirm', async () => {
     const app = appForTest();
     const admin = await adminToken(app);

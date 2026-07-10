@@ -46,6 +46,8 @@ function conflictBatch(overrides: Record<string, unknown> = {}) {
     matched: { rows: 5, skuCodes: 7, shops: 7 },
     overwriteImpact: { totalRows: 0, totalQuantity: 0, scopes: [] },
     confirmable: false,
+    recheckable: true,
+    sourceFileRequired: false,
     ...overrides
   };
 }
@@ -130,6 +132,7 @@ describe('OutboundImportConflictPage', () => {
     expect(screen.getByText('HSJMD')).toBeInTheDocument();
     expect(screen.getByText('润佳旗舰店')).toBeInTheDocument();
     expect(screen.getByText('数量必须为有效数字。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '返回导入设置' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '货品编号' }));
 
@@ -172,6 +175,19 @@ describe('OutboundImportConflictPage', () => {
     expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /绑定现有商品/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /匹配到现有店铺/ })).not.toBeInTheDocument();
+  });
+
+  it('renders voided and other non-previewed batches as invalid read-only tasks', async () => {
+    installFetch({ batch: conflictBatch({ status: 'voided', recheckable: false }) });
+
+    render(<OutboundImportConflictPage />);
+
+    expect(await screen.findByText('批次已作废，仅供查看')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /检查货品编号/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /匹配到现有店铺/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /创建经销商/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /替换文件/ })).not.toBeInTheDocument();
   });
 
   it('hides action-specific controls when the operator lacks their permissions', async () => {
@@ -252,6 +268,7 @@ describe('OutboundImportConflictPage', () => {
       }
     });
     expect(await screen.findByText('待重新检查')).toBeInTheDocument();
+    expect(screen.getByText('已处理 1 项 / 剩余 0 项')).toBeInTheDocument();
   });
 
   it('never guesses when warehouse-code matching is ambiguous', async () => {
@@ -544,7 +561,9 @@ describe('OutboundImportConflictPage', () => {
     const calls = installFetch({ batch: conflictBatch({ unmatchedShops: [], validationErrors: [] }), warehouseCodePreview: { counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 }, rows: [signedRow] } });
     render(<OutboundImportConflictPage />);
     fireEvent.click(await screen.findByRole('button', { name: '检查货品编号 HSJMD' }));
+    expect(await screen.findByText('发现唯一同名正式商品')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: '绑定现有商品 HSJMD' }));
+    expect(await screen.findByRole('dialog', { name: '确认绑定现有商品' })).toHaveTextContent('正式商品“花生酱抹刀”（销售单元 SU-F）');
     fireEvent.click(await screen.findByRole('button', { name: '确认绑定' }));
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm', body: { rows: [signedRow] } }));
   });

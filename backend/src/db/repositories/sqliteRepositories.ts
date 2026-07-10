@@ -1979,15 +1979,13 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
   }
 
   function warehouseCodeImportSalesUnitResolution(productName: string): Pick<SalesUnitWarehouseCodeMapping, 'salesUnitId' | 'formalSalesUnit' | 'unmatchedSalesUnit' | 'createSalesUnit'> {
-    const activeFormalIds = activeFormalSalesUnitIdsByExactName(productName);
-    if (activeFormalIds.length === 1) {
-      return { salesUnitId: activeFormalIds[0], formalSalesUnit: true };
-    }
+    const allIds = salesUnitIdsByExactName(productName);
     const activeIds = activeSalesUnitIdsByExactName(productName);
-    if (activeIds.length === 1) {
-      return { salesUnitId: activeIds[0] };
+    if (allIds.length === 1 && activeIds.length === 1 && allIds[0] === activeIds[0]) {
+      const formalSalesUnit = activeFormalSalesUnitIdsByExactName(productName).includes(activeIds[0]);
+      return { salesUnitId: activeIds[0], ...(formalSalesUnit ? { formalSalesUnit: true } : {}) };
     }
-    if (activeIds.length === 0 && salesUnitIdsByExactName(productName).length === 0) {
+    if (allIds.length === 0) {
       return { createSalesUnit: true };
     }
     return { unmatchedSalesUnit: true };
@@ -3732,11 +3730,17 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         const selectedRecords = (Array.isArray(input.rows) ? input.rows : [])
           .map((row) => plainRecord(row))
           .filter((record) => selectedImportRow(record));
+        const hasInvalidSignedPreview = selectedRecords.some(
+          (record) =>
+            record &&
+            (hasOwnField(record, 'existing') || hasOwnField(record, 'next') || hasOwnField(record, 'previewSignature')) &&
+            !verifyWarehouseCodePreviewSignature(record)
+        );
+        if (hasInvalidSignedPreview) {
+          throw new Error('SALES_UNIT_WAREHOUSE_CODE_IMPORT_STALE');
+        }
         const preview = previewSalesUnitWarehouseCodeImport(input, { selectedOnly: true, preferWarehouseId: true });
         if (preview.counts.error > 0) {
-          if (preview.rows.some((row) => row.errors.includes('导入数据已变化，请重新检查。'))) {
-            throw new Error('SALES_UNIT_WAREHOUSE_CODE_IMPORT_STALE');
-          }
           throw new Error('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
         }
         const previewStateDrifted = preview.rows.some((row, index) => {

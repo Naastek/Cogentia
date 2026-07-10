@@ -404,6 +404,21 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
         setSettlementMonth(restored.settlementMonth ?? '');
         setWarehouseId(restored.warehouse.id);
         setSourceFilename(restored.sourceFilename);
+        if (restored.status === 'confirmed') {
+          setPreviewOpen(true);
+          setMessage('已恢复已确认批次，仅供查看。');
+          return;
+        }
+        if (restored.status !== 'previewed') {
+          setPreviewOpen(false);
+          navigateOutboundImport(outboundConflictHref(restored.batchId));
+          return;
+        }
+        if (restored.sourceFileRequired || !restored.recheckable) {
+          setPreviewOpen(false);
+          setMessage('历史导入批次缺少原始文件，请重新上传文件。');
+          return;
+        }
         if (!restored.confirmable) {
           setPreviewOpen(false);
           navigateOutboundImport(outboundConflictHref(restored.batchId));
@@ -577,9 +592,11 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
               <h2>最近导入任务</h2>
               <p>{preview.settlementMonth ?? '未选择月份'} / {preview.warehouse.name} / {periodText(preview)} / 有效 {preview.rowCount} 行。</p>
             </div>
-            <button className="ds-button ds-button--primary" onClick={() => setPreviewOpen(true)} type="button">
-              打开确认窗口
-            </button>
+            {preview.status === 'confirmed' || (preview.status === 'previewed' && preview.confirmable) ? (
+              <button className="ds-button ds-button--primary" onClick={() => setPreviewOpen(true)} type="button">
+                {preview.status === 'confirmed' ? '查看最终结果' : '打开确认窗口'}
+              </button>
+            ) : null}
           </div>
         </section>
       ) : (

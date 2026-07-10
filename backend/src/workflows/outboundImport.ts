@@ -92,6 +92,8 @@ export type OutboundImportBatchPublic = {
   matched: PreviewMatched;
   overwriteImpact: OverwriteImpact;
   confirmable: boolean;
+  recheckable: boolean;
+  sourceFileRequired: boolean;
   insertedRows?: number;
   supersededRows?: number;
   outboundDates?: string[];
@@ -768,6 +770,8 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
   const sourceType = text(summary.sourceType);
   const sourceLabel = text(summary.sourceLabel);
   const settlementMonth = text(summary.settlementMonth);
+  const sourceRowsAvailable = Array.isArray(storedData.sourceRows);
+  const previewed = stored.status === 'previewed';
   return {
     batchId: stored.id,
     status: stored.status,
@@ -793,7 +797,9 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
     validationErrors: validation.validationErrors,
     matched: validation.matched,
     overwriteImpact: overwriteImpactFromSummary(summary),
-    confirmable: summary.confirmable === true && stored.status === 'previewed',
+    confirmable: summary.confirmable === true && previewed && sourceRowsAvailable,
+    recheckable: previewed && sourceRowsAvailable,
+    sourceFileRequired: previewed && !sourceRowsAvailable,
     ...(insertedRows !== undefined ? { insertedRows } : {}),
     ...(supersededRows !== undefined ? { supersededRows } : {}),
     ...(outboundDates.length > 0 ? { outboundDates } : {})
@@ -808,40 +814,6 @@ function loadOutboundImportBatch(db: StagingDatabase, id: string) {
        WHERE id = ?`
     )
     .get(id) as StoredOutboundImportBatch | undefined;
-}
-
-function storedRowsFromData(storedData: Record<string, unknown>): MatchedOutboundRow[] {
-  const rows = Array.isArray(storedData.rows) ? storedData.rows : [];
-  return rows.map((rawRow, index) => {
-    const row = plainRecord(rawRow) ?? {};
-    return {
-      rowNo: Math.max(Math.trunc(numberValue(row.rowNo) ?? index + 1), 1),
-      shopName: text(row.shopName),
-      skuCode: text(row.skuCode),
-      productName: text(row.productName),
-      quantity: numberValue(row.quantity) ?? 0,
-      orderNo: text(row.orderNo),
-      expressNo: text(row.expressNo),
-      paidDate: text(row.paidDate) || null,
-      outboundDate: text(row.outboundDate),
-      shopId: text(row.shopId) || null,
-      salesUnitId: text(row.salesUnitId) || null
-    };
-  });
-}
-
-function sourceRowsFromMatchedRows(rows: MatchedOutboundRow[]): StandardOutboundImportRow[] {
-  return rows.map((row) => ({
-    rowNo: row.rowNo,
-    shopName: row.shopName,
-    skuCode: row.skuCode,
-    productName: row.productName,
-    quantity: row.quantity,
-    orderNo: row.orderNo,
-    expressNo: row.expressNo,
-    paidAt: row.paidDate ?? undefined,
-    shippedAt: row.outboundDate
-  }));
 }
 
 function staleImportMessage(validation: PreviewValidation) {
@@ -897,7 +869,9 @@ export function previewOutboundImport(db: StagingDatabase, input: Record<string,
     validationErrors: validation.validationErrors,
     matched: validation.matched,
     overwriteImpact,
-    confirmable: confirmable(validation)
+    confirmable: confirmable(validation),
+    recheckable: true,
+    sourceFileRequired: false
   };
   const data = {
     summary: preview,
@@ -978,7 +952,9 @@ export function recheckOutboundImport(db: StagingDatabase, id: string, operator:
     validationErrors: validation.validationErrors,
     matched: validation.matched,
     overwriteImpact,
-    confirmable: confirmable(validation)
+    confirmable: confirmable(validation),
+    recheckable: true,
+    sourceFileRequired: false
   };
   const data = {
     summary,
@@ -1050,16 +1026,26 @@ export function confirmOutboundImport(db: StagingDatabase, input: Record<string,
   }
   const storedData = JSON.parse(stored.data_json) as Record<string, unknown>;
   if (stored.status === 'confirmed') {
-    return publicBatchSummary(storedData);
+    return {
+      ...publicBatchSummary(storedData),
+      status: 'confirmed',
+      confirmable: false,
+      recheckable: false,
+      sourceFileRequired: false
+    };
   }
-  const validation = JSON.parse(stored.validation_json) as PreviewValidation;
   if (stored.status !== 'previewed') {
     fail(409, 'OUTBOUND_IMPORT_BATCH_NOT_CONFIRMABLE', '导入批次不是可确认状态。');
   }
+  if (!Array.isArray(storedData.sourceRows)) {
+    fail(409, 'OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED', '历史导入批次缺少原始文件行，请重新上传文件。');
+  }
+  const validation = JSON.parse(stored.validation_json) as PreviewValidation;
   if (!confirmable(validation)) {
     fail(422, 'OUTBOUND_IMPORT_UNMATCHED', '导入批次存在未匹配或校验错误，不能确认。');
   }
-  const storedRows = storedRowsFromData(storedData);
+  const sourceRows = sourceRowsFromInput({ rows: storedData.sourceRows });
+  const { rows: sourceDataRows } = dataRowsFromSourceRows(sourceRows);
   const confirmedAt = nowIso();
   let supersededRows = 0;
   let insertedRows = 0;
@@ -1068,7 +1054,7 @@ export function confirmOutboundImport(db: StagingDatabase, input: Record<string,
   let overwriteImpact: OverwriteImpact = { totalRows: 0, totalQuantity: 0, scopes: [] };
   const previewSummary = publicBatchSummary(storedData);
   withTransaction(db, () => {
-    const current = validateAndMatchRows(db, sourceRowsFromMatchedRows(storedRows), stored.warehouse_id, text(previewSummary.settlementMonth));
+    const current = validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth));
     if (!confirmable(current.validation)) {
       fail(422, 'OUTBOUND_IMPORT_STALE', staleImportMessage(current.validation));
     }
@@ -1147,6 +1133,8 @@ export function confirmOutboundImport(db: StagingDatabase, input: Record<string,
       ...previewSummary,
       status: 'confirmed',
       confirmable: false,
+      recheckable: false,
+      sourceFileRequired: false,
       postedAt: confirmedAt,
       postedBy: operator,
       overwriteImpact,
@@ -1177,6 +1165,8 @@ export function confirmOutboundImport(db: StagingDatabase, input: Record<string,
     ...previewSummary,
     status: 'confirmed',
     confirmable: false,
+    recheckable: false,
+    sourceFileRequired: false,
     postedAt: confirmedAt,
     postedBy: operator,
     overwriteImpact,

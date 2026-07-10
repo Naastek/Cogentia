@@ -148,6 +148,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
   );
   const visibleRows = useMemo(() => (filter === 'all' ? rows : rows.filter((row) => row.kind === filter)), [filter, rows]);
   const confirmed = batch?.status === 'confirmed';
+  const writable = batch?.status === 'previewed' && batch.recheckable === true;
   const activeShopOptions = useMemo(
     () =>
       shops
@@ -253,7 +254,14 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
         return;
       }
       if (previewRow.next?.salesUnitId && previewRow.next?.unmatchedSalesUnit !== true) {
-        setSkuResolutions((current) => ({ ...current, [row.id]: { status: 'existing', message: '发现同名待完善销售单元', previewRow } }));
+        setSkuResolutions((current) => ({
+          ...current,
+          [row.id]: {
+            status: 'existing',
+            message: previewRow.next?.formalSalesUnit === true ? '发现唯一同名正式商品' : '发现同名待完善销售单元',
+            previewRow
+          }
+        }));
         return;
       }
       setSkuResolutions((current) => ({
@@ -336,7 +344,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
   }
 
   async function runRecheck() {
-    if (!batch) {
+    if (!batch || !writable) {
       return;
     }
     setRechecking(true);
@@ -367,7 +375,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
       title: '处理',
       width: 390,
       render: (row) => {
-        if (confirmed) {
+        if (!writable) {
           return <span className="ds-value ds-value--muted">只读</span>;
         }
         if (resolvedRows.has(row.id)) {
@@ -451,12 +459,17 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
         <PageHeader
           code={batch.batchId}
           description="冲突处理只维护主数据；正式出库写入仍只会发生在最终确认导入时。"
-          primaryAction={confirmed ? undefined : { key: 'recheck', label: rechecking ? '检查中' : '重新检查', disabled: rechecking, onClick: () => void runRecheck() }}
-          status={confirmed ? '历史只读' : '待确认'}
+          status={confirmed ? '历史只读' : batch.status === 'voided' ? '已作废' : writable ? '待确认' : batch.sourceFileRequired ? '需重新上传' : '历史只读'}
           subtitle={batch.sourceFilename}
           title={route?.title ?? '处理导入冲突'}
         />
         {confirmed ? <div className="outbound-page__fail-closed">批次已确认，仅供查看</div> : null}
+        {!confirmed && batch.status === 'voided' ? <div className="outbound-page__fail-closed">批次已作废，仅供查看</div> : null}
+        {!confirmed && batch.status !== 'voided' && !writable ? (
+          <div className="outbound-page__fail-closed">
+            {batch.sourceFileRequired ? '历史批次缺少原始文件，请返回导入页重新上传。' : `批次状态为 ${batch.status}，仅供查看。`}
+          </div>
+        ) : null}
         {actionError ? <div className="ds-value ds-value--danger" role="status">{actionError}</div> : null}
         <div className="outbound-page__kpis">
           <KpiCard format="quantity" title="待处理冲突" unit="项" value={rows.length} />
@@ -486,11 +499,26 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             rows={visibleRows}
           />
         </section>
+        <div className="outbound-conflict-page__taskbar">
+          <span className="ds-value ds-value--muted">
+            已处理 {resolvedRows.size} 项 / 剩余 {Math.max(rows.length - resolvedRows.size, 0)} 项
+          </span>
+          <div className="outbound-conflict-page__taskbar-actions">
+            <button className="ds-button" onClick={() => navigateToImport('/inventory/outbound/import')} type="button">
+              返回导入设置
+            </button>
+            {writable ? (
+              <button className="ds-button ds-button--primary" disabled={rechecking} onClick={() => void runRecheck()} type="button">
+                {rechecking ? '检查中' : '重新检查'}
+              </button>
+            ) : null}
+          </div>
+        </div>
         <ConfirmDialog
           confirmText={dialog?.kind === 'sku-existing' ? '确认绑定' : dialog?.kind === 'sku-create' ? '确认新建' : dialog?.kind === 'shop-existing' ? '确认匹配' : '确认创建'}
           description={
             dialog?.kind === 'sku-existing'
-              ? `将 ${dialog.row.skuCode} 绑定到销售单元 ${dialog.previewRow.next?.salesUnitId}。`
+              ? `将 ${dialog.row.skuCode} 绑定到${dialog.previewRow.next?.formalSalesUnit === true ? '正式' : '待完善'}商品“${dialog.row.productName}”（销售单元 ${dialog.previewRow.next?.salesUnitId}）。`
               : dialog?.kind === 'sku-create'
                 ? `将以“${dialog.row.productName}”新建待完善销售单元并绑定 ${dialog.row.skuCode}。`
                 : dialog?.kind === 'shop-existing'
@@ -513,7 +541,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
   return (
     <AppShell
       activeCenter={route?.centerId ?? 'inventory'}
-      activePage={route?.pageId ?? 'outbound-import'}
+      activePage="outbound-import"
       navModel={appNavCenters}
       permissions={permissions}
     >

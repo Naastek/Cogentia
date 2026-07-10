@@ -73,6 +73,8 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   };
   overwriteImpact: OutboundOverwriteImpact;
   confirmable: boolean;
+  recheckable: boolean;
+  sourceFileRequired: boolean;
   insertedRows?: number;
   supersededRows?: number;
   outboundDates?: string[];

@@ -50,6 +50,8 @@ function previewPayload(overrides: Record<string, unknown> = {}) {
     matched: { rows: 8, skuCodes: 7, shops: 7 },
     overwriteImpact: { totalRows: 4, totalQuantity: 12, scopes: [] },
     confirmable: false,
+    recheckable: true,
+    sourceFileRequired: false,
     ...overrides
   };
 }
@@ -349,6 +351,43 @@ describe('OutboundImportPage', () => {
   it('redirects a restored blocked batch to its conflict center', async () => {
     window.history.pushState({}, '', '/inventory/outbound/import?batchId=OBI-PREVIEW-01');
     installOutboundImportFetch([], { restoredBatch: previewPayload() });
+    let href = '';
+    const listener = (event: Event) => {
+      href = String((event as CustomEvent<{ href: string }>).detail.href);
+    };
+    window.addEventListener('rbos:navigate', listener);
+
+    render(<OutboundImportPage />);
+
+    await waitFor(() => expect(href).toBe('/inventory/outbound/import/conflicts?batchId=OBI-PREVIEW-01'));
+    expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
+    window.removeEventListener('rbos:navigate', listener);
+  });
+
+  it('requires the source file instead of restoring confirmation for a legacy batch without source rows', async () => {
+    window.history.pushState({}, '', '/inventory/outbound/import?batchId=OBI-PREVIEW-01');
+    installOutboundImportFetch([], {
+      restoredBatch: confirmablePreview({ recheckable: false, sourceFileRequired: true })
+    });
+    let href = '';
+    const listener = (event: Event) => {
+      href = String((event as CustomEvent<{ href: string }>).detail.href);
+    };
+    window.addEventListener('rbos:navigate', listener);
+
+    render(<OutboundImportPage />);
+
+    expect(await screen.findByText('历史导入批次缺少原始文件，请重新上传文件。')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
+    expect(href).toBe('');
+    window.removeEventListener('rbos:navigate', listener);
+  });
+
+  it('routes a recovered voided batch to the read-only conflict state even if stale summary data says confirmable', async () => {
+    window.history.pushState({}, '', '/inventory/outbound/import?batchId=OBI-PREVIEW-01');
+    installOutboundImportFetch([], {
+      restoredBatch: confirmablePreview({ status: 'voided', recheckable: false })
+    });
     let href = '';
     const listener = (event: Event) => {
       href = String((event as CustomEvent<{ href: string }>).detail.href);
