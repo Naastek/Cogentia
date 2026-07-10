@@ -77,6 +77,7 @@ export type DataTableRowPopup = boolean | 'menu' | 'listbox' | 'tree' | 'grid' |
 
 export interface DataTableProps<T = Record<string, unknown>> {
   columns: Column<T>[];
+  preferenceKey?: string;
   columnOrder?: string[];
   defaultColumnOrder?: string[];
   onColumnOrderChange?: (columnOrder: string[]) => void;

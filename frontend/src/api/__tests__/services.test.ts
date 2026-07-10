@@ -37,6 +37,12 @@ import {
 } from '../services/outbound';
 import { listAuditLogs, listLoginRecordActions, listLoginRecords } from '../services/audit';
 import type { ProductRecord } from '../services/products';
+import {
+  deleteTablePreference,
+  getTablePreference,
+  saveSystemTablePreference,
+  saveTablePreference
+} from '../services/tablePreferences';
 
 type FetchCall = Parameters<typeof fetch>;
 type FetchHandler = (input: FetchCall[0], init?: FetchCall[1]) => Response | Promise<Response>;
@@ -77,6 +83,45 @@ describe('API services', () => {
   afterEach(() => {
     clearApiAuthToken();
     globalThis.fetch = originalFetch;
+  });
+
+  it('loads and writes resolved table preferences through the account-backed endpoints', async () => {
+    const personalValue = {
+      columnOrder: ['status', 'name', 'action'],
+      sorts: [
+        { field: 'status', direction: 'desc' as const },
+        { field: 'name', direction: 'asc' as const }
+      ]
+    };
+    const systemValue = {
+      columnOrder: ['name', 'status', 'action'],
+      sorts: [{ field: 'name', direction: 'asc' as const }]
+    };
+    const calls = installFetchQueue([
+      jsonResponse({ data: { tableKey: '/quotes:id:name,status,action', source: 'personal', value: personalValue } }),
+      jsonResponse({ data: { tableKey: '/quotes:id:name,status,action', source: 'personal', value: personalValue } }),
+      jsonResponse({ data: { tableKey: '/quotes:id:name,status,action', source: 'system', value: systemValue } }),
+      jsonResponse({ data: { tableKey: '/quotes:id:name,status,action', source: 'system', value: systemValue } })
+    ]);
+
+    await expect(getTablePreference('/quotes:id:name,status,action')).resolves.toMatchObject({ data: { source: 'personal', value: personalValue } });
+    await expect(saveTablePreference('/quotes:id:name,status,action', personalValue)).resolves.toMatchObject({ data: { source: 'personal', value: personalValue } });
+    await expect(deleteTablePreference('/quotes:id:name,status,action')).resolves.toMatchObject({ data: { source: 'system', value: systemValue } });
+    await expect(saveSystemTablePreference('/quotes:id:name,status,action', systemValue)).resolves.toMatchObject({ data: { source: 'system', value: systemValue } });
+
+    const encodedKey = '%2Fquotes%3Aid%3Aname%2Cstatus%2Caction';
+    expect(calls).toEqual([
+      [`http://127.0.0.1:8787/api/table-preferences/${encodedKey}`, expect.objectContaining({ method: 'GET' })],
+      [
+        `http://127.0.0.1:8787/api/table-preferences/${encodedKey}`,
+        expect.objectContaining({ body: JSON.stringify(personalValue), method: 'PUT' })
+      ],
+      [`http://127.0.0.1:8787/api/table-preferences/${encodedKey}`, expect.objectContaining({ method: 'DELETE' })],
+      [
+        `http://127.0.0.1:8787/api/table-preferences/${encodedKey}/system`,
+        expect.objectContaining({ body: JSON.stringify(systemValue), method: 'PUT' })
+      ]
+    ]);
   });
 
   it('calls product endpoints through the normalized API envelope', async () => {

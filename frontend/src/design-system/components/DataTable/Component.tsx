@@ -10,6 +10,7 @@ import { LoadingSkeleton } from '../LoadingSkeleton';
 import { NoPermissionState } from '../NoPermissionState';
 import { displayStatus } from '../../tokens/status-map';
 import { normalizeColumnOrder, type Column, type DataTableFilterDef, type DataTableFilterValue, type DataTableProps, type SortState } from './types';
+import { useTablePreferences } from './useTablePreferences';
 import './DataTable.css';
 
 type ColumnSizing = {
@@ -973,6 +974,7 @@ function nextSorts(currentSorts: SortState[], columnKey: string, sortMode: NonNu
 
 export function DataTable<T extends Record<string, unknown>>({
   columns,
+  preferenceKey,
   columnOrder,
   defaultColumnOrder,
   onColumnOrderChange,
@@ -1037,6 +1039,18 @@ export function DataTable<T extends Record<string, unknown>>({
   const draggingColumnOrderRef = useRef<string[] | null>(null);
   const [draggingColumnKey, setDraggingColumnKey] = useState<string | null>(null);
   const activeSorts = useMemo(() => (sortMode === 'single' ? sorts ?? (sort ? [sort] : internalSorts) : sorts ?? internalSorts), [internalSorts, sort, sortMode, sorts]);
+  const tablePreferences = useTablePreferences({
+    columns,
+    currentColumnOrder: normalizedColumnOrder,
+    currentSorts: activeSorts,
+    defaultColumnOrder: normalizeColumnOrder(columns, defaultColumnOrder ?? columnOrder),
+    defaultSorts: sorts ?? (sort ? [sort] : []),
+    onApplyColumnOrder: commitColumnOrder,
+    onApplySorts: commitSorts,
+    preferenceKey,
+    rowKey,
+    sortMode
+  });
   const activeFilterValue = filterValue ?? internalFilterValue;
   const controlFilterValue = filterMode === 'apply' ? draftFilterValue : activeFilterValue;
   const hasQuickSearchValue = !isEmptyFilterValue(controlFilterValue.keyword);
@@ -1413,7 +1427,8 @@ export function DataTable<T extends Record<string, unknown>>({
     return <NoPermissionState requiredPermission={requiredPermission} />;
   }
 
-  if (rows.length === 0 && !hasFilters) {
+  const hasNoSourceRows = rows.length === 0 && !hasFilters;
+  if (hasNoSourceRows && !tablePreferences.canWrite) {
     return <EmptyState title={emptyState?.title ?? '暂无数据'} description={emptyState?.description} />;
   }
 
@@ -1664,11 +1679,26 @@ export function DataTable<T extends Record<string, unknown>>({
         </div>
       ) : null}
       <div className={`ds-table-shell ds-table-density-${density}`} ref={tableShellRef}>
-        {toolbar ? (
+        {toolbar || tablePreferences.canWrite ? (
           <div className="ds-table-toolbar">
             <span className="ds-value ds-value--muted">{visibleRows.length} 条记录</span>
             <div className="ds-table-toolbar__actions">
-              {toolbar.accessory}
+              {toolbar?.accessory}
+              {tablePreferences.canWrite ? (
+                <>
+                  <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.savePersonal()} type="button">
+                    本表排序个性化保存
+                  </button>
+                  <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.restoreSystem()} type="button">
+                    恢复系统默认
+                  </button>
+                  {tablePreferences.canSetSystem ? (
+                    <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.saveSystem()} type="button">
+                      设为系统默认
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
               {canExport ? (
                 <button className="ds-button" onClick={exportVisibleRows} type="button">
                   导出
@@ -1679,7 +1709,10 @@ export function DataTable<T extends Record<string, unknown>>({
         ) : null}
         {visibleRows.length === 0 ? (
           <div className="ds-table-empty">
-            <EmptyState title="无匹配数据" description="调整筛选条件后可查看其他记录。" />
+            <EmptyState
+              title={hasNoSourceRows ? emptyState?.title ?? '暂无数据' : '无匹配数据'}
+              description={hasNoSourceRows ? emptyState?.description : '调整筛选条件后可查看其他记录。'}
+            />
           </div>
         ) : (
           <div className="ds-table-wrap ds-scrollarea">
