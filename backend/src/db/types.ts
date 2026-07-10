@@ -32,6 +32,24 @@ export interface AuthenticatedUser {
   passwordResetRequired?: boolean;
 }
 
+export type TablePreferenceValue = {
+  columnOrder: string[];
+  sorts: Array<{ field: string; direction: 'asc' | 'desc' }>;
+};
+
+export type ResolvedTablePreference = {
+  tableKey: string;
+  source: 'personal' | 'system' | 'code';
+  value: TablePreferenceValue | null;
+};
+
+export interface TablePreferenceRepository {
+  resolve: (userId: string, tableKey: string) => ResolvedTablePreference;
+  savePersonal: (userId: string, tableKey: string, value: unknown) => TablePreferenceValue;
+  saveSystem: (tableKey: string, value: unknown) => TablePreferenceValue;
+  deletePersonal: (userId: string, tableKey: string) => boolean;
+}
+
 export interface UserWithPassword extends AuthenticatedUser {
   passwordHash: string | null;
 }
@@ -315,6 +333,7 @@ export interface UserRepository {
 }
 
 export interface RepositoryBundle {
+  tablePreferences: TablePreferenceRepository;
   products: ProductRepository;
   productCatalog: ProductCatalogRepository;
   inventory: InventoryRepository;

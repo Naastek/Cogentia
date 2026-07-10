@@ -357,6 +357,16 @@ const migrations = [
     value TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS table_preferences (
+    scope TEXT NOT NULL CHECK (scope IN ('personal', 'system')),
+    user_id TEXT NOT NULL,
+    table_key TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (scope, user_id, table_key),
+    CHECK ((scope = 'personal' AND user_id <> '') OR (scope = 'system' AND user_id = ''))
+  )`,
   'CREATE INDEX IF NOT EXISTS idx_product_cost_versions_product ON product_cost_versions(product_id)',
   'CREATE INDEX IF NOT EXISTS idx_product_catalog_options_kind ON product_catalog_options(kind)',
   'CREATE INDEX IF NOT EXISTS idx_product_price_versions_product ON product_price_versions(product_id)',
@@ -396,7 +406,9 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_sales_orders_status ON sales_orders(status)',
   'CREATE INDEX IF NOT EXISTS idx_owner_assignment_rules_match ON owner_assignment_rules(enabled, platform, shop, sales_unit_code, priority)',
   'CREATE INDEX IF NOT EXISTS idx_correction_rows_month ON correction_rows(settlement_month)',
-  'CREATE INDEX IF NOT EXISTS idx_commission_snapshots_month ON commission_settlement_snapshots(settlement_month)'
+  'CREATE INDEX IF NOT EXISTS idx_commission_snapshots_month ON commission_settlement_snapshots(settlement_month)',
+  'CREATE INDEX IF NOT EXISTS idx_table_preferences_resolution ON table_preferences(table_key, scope, user_id)',
+  'CREATE INDEX IF NOT EXISTS idx_table_preferences_user ON table_preferences(user_id, table_key)'
 ];
 
 const seedAccountLogins = [
