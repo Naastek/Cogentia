@@ -172,6 +172,7 @@ describe('sales import, month close, and commission trial workflows', () => {
         .expect(400)
         .expect((response) => {
           expect(response.body.error.code).toBe('EMPTY_SALES_IMPORT');
+          expect(response.body.error.message).toBe('销售导入文件没有可导入的数据行。');
         });
     }
 

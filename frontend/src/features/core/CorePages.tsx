@@ -2807,7 +2807,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               开始导入
             </button>
             <button className="ds-button ds-button--primary" disabled={!canManageInventory} onClick={() => void confirmPreviewRows()} type="button">
-              确认写入
+              确认导入
             </button>
           </div>
         }

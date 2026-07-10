@@ -3734,6 +3734,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           .filter((record) => selectedImportRow(record));
         const preview = previewSalesUnitWarehouseCodeImport(input, { selectedOnly: true, preferWarehouseId: true });
         if (preview.counts.error > 0) {
+          if (preview.rows.some((row) => row.errors.includes('导入数据已变化，请重新检查。'))) {
+            throw new Error('SALES_UNIT_WAREHOUSE_CODE_IMPORT_STALE');
+          }
           throw new Error('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
         }
         const previewStateDrifted = preview.rows.some((row, index) => {

@@ -462,7 +462,7 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
       return;
     }
     setLoading(true);
-    setMessage('正在上传并读取原档 sheet，确认前不会写入出库记录。');
+    setMessage('正在上传并检查原始文件；检查不会写入正式出库记录。');
     try {
       const response = await previewOutboundImportFile({ sourceFilename, file: sourceFile, warehouseId, settlementMonth, sourceType });
       setPreview(response.data);

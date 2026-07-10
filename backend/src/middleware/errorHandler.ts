@@ -42,6 +42,7 @@ const domainValidationErrors: Record<string, { status: number; message: string }
   WAREHOUSE_NAME_DUPLICATE: { status: 409, message: '仓库名称已存在，请更换后再保存。' },
   DUPLICATE_SALES_UNIT_CODE: { status: 409, message: 'SKU 编码已存在，请更换后再保存。' },
   SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID: { status: 400, message: '仓库编码导入存在错误，请修正后再确认。' },
+  SALES_UNIT_WAREHOUSE_CODE_IMPORT_STALE: { status: 409, message: '导入数据已变化，请重新检查。' },
   INVALID_USER_ROLE: { status: 400, message: '用户角色不存在，请选择有效角色。' },
   INVALID_USER_STATUS: { status: 400, message: '用户状态只能是启用或停用。' },
   INVALID_ROLE_STATUS: { status: 400, message: '角色状态只能是启用或停用。' },

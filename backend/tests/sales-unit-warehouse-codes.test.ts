@@ -698,9 +698,12 @@ describe('sales-unit warehouse code import/export API', () => {
           }
         ]
       })
-      .expect(400);
+      .expect(409);
 
-    expect(failed.body.error.code).toBe('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
+    expect(failed.body.error).toMatchObject({
+      code: 'SALES_UNIT_WAREHOUSE_CODE_IMPORT_STALE',
+      message: '导入数据已变化，请重新检查。'
+    });
     const stored = app.locals.stagingDatabase.database.prepare('SELECT id FROM sales_unit_warehouse_codes WHERE shipping_code = ?').get('SHIP-FORGED-PREVIEW');
     expect(stored).toBeUndefined();
   });

@@ -2433,7 +2433,7 @@ describe('app routing', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
     await screen.findByText('匹配产品编码');
-    fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
 
     await waitFor(() =>
       expect(
@@ -2604,7 +2604,7 @@ describe('app routing', () => {
     fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
     await waitFor(() => expect(screen.getAllByText('未知报表品名').length).toBeGreaterThan(0));
 
-    fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
     await screen.findByText('还有 2 行未处理，请补全匹配产品或将这些行标记为跳过后再确认。');
     expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))).toBe(false);
 
@@ -2613,7 +2613,7 @@ describe('app routing', () => {
     fireEvent.click(mappedRowSkip);
     fireEvent.click(mappedRowSkip);
     fireEvent.click(screen.getByRole('checkbox', { name: '跳过 跳过报表品名' }));
-    fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
 
     await waitFor(() => expect(requests.filter((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))).toHaveLength(1));
     expect(requests.find((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))?.body).toMatchObject({
@@ -2677,7 +2677,7 @@ describe('app routing', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
     await screen.findByText('匹配产品编码');
-    fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
 
     expect(await screen.findByText('库存写入失败：存在未匹配产品的库存行，请手工指定产品或跳过后再确认。')).toBeInTheDocument();
     expect(screen.getAllByText('滁州库存产品').length).toBeGreaterThan(0);
@@ -2741,7 +2741,7 @@ describe('app routing', () => {
 
     setInventoryCutoffDate('2026-06-29');
     expect(await screen.findByText('截止日期已变更，请重新检查。')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
 
     expect(await screen.findByText('请先开始导入并完成检查。')).toBeInTheDocument();
     expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))).toBe(false);
