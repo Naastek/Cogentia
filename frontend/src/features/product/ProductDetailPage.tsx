@@ -982,7 +982,7 @@ function productImportConfirmationDescription(importState: PendingProductImport 
   ].join(' ');
 }
 
-type ProductProfileForm = Pick<NormalizedProductRecord, 'productCode' | 'productName' | 'category' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'> & {
+type ProductProfileForm = Pick<NormalizedProductRecord, 'productCode' | 'productName' | 'category' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote' | 'createdAt'> & {
   brandName: string;
   status?: string;
   canHardDelete?: boolean;
@@ -2604,7 +2604,7 @@ export function ProductListPage() {
     productNote: ''
   });
   const [productFilters, setProductFilters] = useState<Record<string, unknown>>({});
-  const [productSort, setProductSort] = useState<SortState>({ field: 'productCode', direction: 'asc' });
+  const [productSort, setProductSort] = useState<SortState>({ field: 'createdAt', direction: 'asc' });
   const [costColumnFormulas, setCostColumnFormulas] = useState<Record<CostColumnFormulaKey, string>>(() => defaultCostColumnFormulas);
   const [costSheetEdits, setCostSheetEdits] = useState<Record<string, Partial<CostSheetEdit>>>({});
   const [activeCostFormulaCell, setActiveCostFormulaCell] = useState<{ productId: string; key: CostSheetCellKey } | null>(null);
@@ -2758,6 +2758,7 @@ export function ProductListPage() {
       specification: profile.specification,
       productNote: profile.productNote,
       productOwner: profile.productOwner,
+      createdAt: profile.createdAt,
       cost: offlineCost,
       onlineCost,
       onlineMsrp: msrp,
@@ -4042,6 +4043,13 @@ function formulaCellId(productId: string, key: string) {
     { key: 'lifecycleStage', sortable: true, title: '生命周期', type: 'status', width: 'auto' },
     { key: 'status', sortable: true, title: '状态', type: 'status', width: 'auto' }
   ];
+  const createdAtColumn: Column<ProductTableRow> = {
+    key: 'createdAt',
+    render: (row) => <DateText format="datetime" value={typeof row.createdAt === 'string' ? row.createdAt : null} />,
+    sortable: true,
+    title: '添加时间',
+    width: 152
+  };
   const actionColumn: Column<ProductTableRow> = {
     key: 'action',
     title: '操作',
@@ -4080,7 +4088,7 @@ function formulaCellId(productId: string, key: string) {
     },
     width: 248
   };
-  const columns = [...profileColumns, ...(priceDisplayMode === 'online' ? onlinePriceColumns : offlinePriceColumns), ...statusColumns, actionColumn];
+  const columns = [...profileColumns, ...(priceDisplayMode === 'online' ? onlinePriceColumns : offlinePriceColumns), ...statusColumns, createdAtColumn, actionColumn];
 
   function selectProduct(productId: string) {
     setSelectedProductId(productId);
@@ -4120,6 +4128,7 @@ function formulaCellId(productId: string, key: string) {
           category: product.category,
           specification: product.specification,
           productOwner: product.productOwner,
+          createdAt: product.createdAt,
           lifecycleStage: product.lifecycleStage,
           productNote: product.productNote ?? '',
           status: product.status ?? '启用',
@@ -4253,6 +4262,7 @@ function formulaCellId(productId: string, key: string) {
       category: product.category,
       specification: product.specification,
       productOwner: product.productOwner,
+      createdAt: product.createdAt,
       lifecycleStage: product.lifecycleStage,
       productNote: product.productNote ?? '',
       status: product.status ?? '启用',

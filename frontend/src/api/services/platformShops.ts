@@ -15,6 +15,7 @@ export interface PlatformShopRecord extends Record<string, unknown> {
   salesReportScope: string;
   settlementEntity: string;
   status: string;
+  createdAt?: string;
   canHardDelete?: boolean;
   deleteMode?: 'archived' | 'hard_deleted';
   hasReferences?: boolean;
