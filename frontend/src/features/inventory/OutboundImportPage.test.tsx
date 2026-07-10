@@ -99,6 +99,7 @@ function installOutboundImportFetch(
     previewFileFailureAtCall?: number;
     previewFileFailurePayload?: unknown;
     restoredBatch?: Record<string, unknown>;
+    restoredBatches?: Record<string, { status?: number; batch?: Record<string, unknown> }>;
     warehouseCodePreview?: WarehouseCodePreviewFactory;
   } = {}
 ) {
@@ -128,7 +129,12 @@ function installOutboundImportFetch(
     }
 
     if (new URL(url).pathname.includes('/outbound-import/batches/') && method === 'GET') {
-      return jsonResponse({ data: options.restoredBatch ?? previewPayload() });
+      const batchId = decodeURIComponent(new URL(url).pathname.split('/').at(-1) ?? '');
+      const configured = options.restoredBatches?.[batchId];
+      if (configured?.status && configured.status !== 200) {
+        return jsonResponse({ error: { code: 'NOT_FOUND', message: '导入批次不存在。' } }, configured.status);
+      }
+      return jsonResponse({ data: configured?.batch ?? options.restoredBatch ?? previewPayload({ batchId }) });
     }
 
     if (url.endsWith('/outbound-import/preview')) {
@@ -354,6 +360,22 @@ describe('OutboundImportPage', () => {
     await waitFor(() => expect(href).toBe('/inventory/outbound/import/conflicts?batchId=OBI-PREVIEW-01'));
     expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
     window.removeEventListener('rbos:navigate', listener);
+  });
+
+  it('clears a restored confirmation synchronously when the query changes and the new batch fails', async () => {
+    const batchA = confirmablePreview({ batchId: 'OBI-A' });
+    const calls = installOutboundImportFetch([], {
+      restoredBatches: { 'OBI-A': { batch: batchA }, 'OBI-B': { status: 404 } }
+    });
+    window.history.pushState({}, '', '/inventory/outbound/import?batchId=OBI-A');
+    const view = render(<OutboundImportPage />);
+    expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
+
+    window.history.pushState({}, '', '/inventory/outbound/import?batchId=OBI-B');
+    view.rerender(<OutboundImportPage />);
+    expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
+    expect(await screen.findByText('导入批次不存在。')).toBeInTheDocument();
+    expect(calls.some((call) => call.url.endsWith('/outbound-import/confirm'))).toBe(false);
   });
 
   it('shows data month and warehouse settings before file selection and sends them to preview', async () => {

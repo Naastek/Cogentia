@@ -103,12 +103,11 @@ function batchIdFromLocation() {
   return new URLSearchParams(window.location.search).get('batchId')?.trim() ?? '';
 }
 
-export function OutboundImportConflictPage({ route }: { route?: RouteDefinition }) {
+function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteDefinition; batchId: string }) {
   const canManage = usePermission('inventory.manage');
   const canResolveSku = usePermission('salesUnit.edit');
   const canCreateShop = usePermission('platformShop.manage');
   const permissions = getRuntimePermissions();
-  const batchId = batchIdFromLocation();
   const [batch, setBatch] = useState<OutboundImportPreview | null>(null);
   const [filter, setFilter] = useState<ConflictFilter>('all');
   const [loading, setLoading] = useState(Boolean(batchId && canManage));
@@ -222,6 +221,17 @@ export function OutboundImportConflictPage({ route }: { route?: RouteDefinition 
         }));
         return;
       }
+      const warnings = previewRow.warnings ?? [];
+      if (previewRow.action !== 'create' || warnings.length > 0) {
+        setSkuResolutions((current) => ({
+          ...current,
+          [row.id]: {
+            status: 'blocked',
+            message: warnings.length > 0 ? `需要人工复核：${warnings.join('；')}` : '当前操作会修改已有仓库编码，请前往商品维护人工复核。'
+          }
+        }));
+        return;
+      }
       if (previewRow.next?.createSalesUnit === true && previewRow.next?.unmatchedSalesUnit !== true) {
         setSkuResolutions((current) => ({ ...current, [row.id]: { status: 'create', message: '未找到可绑定商品', previewRow } }));
         return;
@@ -259,8 +269,15 @@ export function OutboundImportConflictPage({ route }: { route?: RouteDefinition 
           { rowNo: 1, productName: dialog.row.productName, shippingCode: dialog.row.skuCode, warehouseName: batch.warehouse.name }
         ]);
         const signedRow = response.data.rows[0];
-        if (!signedRow || signedRow.action === 'error' || signedRow.errors.length > 0 || signedRow.next?.createSalesUnit !== true) {
-          throw new Error(signedRow?.errors[0] ?? '商品状态已变化，请重新检查。');
+        if (
+          !signedRow ||
+          signedRow.action !== 'create' ||
+          signedRow.errors.length > 0 ||
+          (signedRow.warnings?.length ?? 0) > 0 ||
+          signedRow.next?.createSalesUnit !== true ||
+          signedRow.next?.unmatchedSalesUnit === true
+        ) {
+          throw new Error(signedRow?.errors[0] ?? signedRow?.warnings?.[0] ?? '商品状态已变化，请重新检查。');
         }
         await confirmSalesUnitWarehouseCodes([signedRow]);
       } else if (dialog.kind === 'shop-existing') {
@@ -278,6 +295,13 @@ export function OutboundImportConflictPage({ route }: { route?: RouteDefinition 
       setDialog(null);
       showToast('success', '主数据已更新，请重新检查当前批次。');
     } catch (error) {
+      if (dialog.kind === 'sku-existing') {
+        setSkuResolutions((current) => {
+          const next = { ...current };
+          delete next[dialog.row.id];
+          return next;
+        });
+      }
       const message = error instanceof Error ? error.message : '冲突处理失败，请稍后重试。';
       setActionError(message);
       showToast('error', message);
@@ -353,7 +377,7 @@ export function OutboundImportConflictPage({ route }: { route?: RouteDefinition 
             );
           }
           if (resolution?.status === 'blocked') {
-            return <button className="ds-button" onClick={navigateToProductMaintenance} type="button">前往商品维护</button>;
+            return <button aria-label={`前往商品维护 ${row.skuCode ?? row.subject}`} className="ds-button" onClick={navigateToProductMaintenance} type="button">前往商品维护</button>;
           }
           return (
             <button aria-label={`检查货品编号 ${row.skuCode}`} className="ds-button" disabled={busyRowId === row.id} onClick={() => void checkSku(row)} type="button">
@@ -391,7 +415,7 @@ export function OutboundImportConflictPage({ route }: { route?: RouteDefinition 
             </div>
           );
         }
-        return <button className="ds-button" onClick={() => navigateToImport('/inventory/outbound/import')} type="button">替换文件</button>;
+        return <button aria-label={`替换文件 ${row.subject.replace(' /', '')}`} className="ds-button" onClick={() => navigateToImport('/inventory/outbound/import')} type="button">替换文件</button>;
       }
     }
   ];
@@ -480,4 +504,9 @@ export function OutboundImportConflictPage({ route }: { route?: RouteDefinition 
       {content}
     </AppShell>
   );
+}
+
+export function OutboundImportConflictPage({ route }: { route?: RouteDefinition }) {
+  const batchId = batchIdFromLocation();
+  return <OutboundImportConflictPageForBatch key={batchId || '__missing__'} route={route} batchId={batchId} />;
 }

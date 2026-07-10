@@ -329,7 +329,7 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
   );
 }
 
-export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
+function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDefinition; restoreBatchId: string }) {
   const canImport = usePermission('inventory.manage');
   const permissions = getRuntimePermissions();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -347,7 +347,6 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const restoreBatchId = new URLSearchParams(window.location.search).get('batchId')?.trim() ?? '';
   const warehouseOptions = useMemo(
     () =>
       warehouses
@@ -612,4 +611,9 @@ export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
       {content}
     </AppShell>
   );
+}
+
+export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
+  const restoreBatchId = new URLSearchParams(window.location.search).get('batchId')?.trim() ?? '';
+  return <OutboundImportPageForBatch key={restoreBatchId || '__new__'} route={route} restoreBatchId={restoreBatchId} />;
 }

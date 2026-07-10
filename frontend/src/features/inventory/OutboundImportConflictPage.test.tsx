@@ -8,11 +8,14 @@ type FetchCall = { method: string; url: string; body?: unknown };
 type FetchOptions = {
   batch?: Record<string, unknown>;
   batchStatus?: number;
+  batches?: Record<string, { status?: number; batch?: Record<string, unknown> }>;
   warehouseCodePreview?: Record<string, unknown>;
+  warehouseCodePreviews?: Array<Record<string, unknown>>;
   shops?: Array<Record<string, unknown>>;
   aliasFailure?: { status: number; message: string };
   shopCreateFailure?: { status: number; message: string };
   recheckBatch?: Record<string, unknown>;
+  warehouseConfirmFailure?: { status: number; message: string };
 };
 
 const originalFetch = globalThis.fetch;
@@ -54,18 +57,24 @@ function installFetch(options: FetchOptions = {}) {
     const method = init?.method ?? 'GET';
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, url, body });
-    if (url.endsWith('/outbound-import/batches/OBI-123') && method === 'GET') {
-      return (options.batchStatus ?? 200) === 200
-        ? jsonResponse({ data: options.batch ?? conflictBatch() })
-        : jsonResponse({ error: { code: 'NOT_FOUND', message: '导入批次不存在。' } }, options.batchStatus);
+    const batchMatch = new URL(url).pathname.match(/\/outbound-import\/batches\/([^/]+)$/);
+    if (batchMatch && method === 'GET') {
+      const configured = options.batches?.[decodeURIComponent(batchMatch[1])];
+      const status = configured?.status ?? options.batchStatus ?? 200;
+      return status === 200
+        ? jsonResponse({ data: configured?.batch ?? options.batch ?? conflictBatch({ batchId: decodeURIComponent(batchMatch[1]) }) })
+        : jsonResponse({ error: { code: 'NOT_FOUND', message: '导入批次不存在。' } }, status);
     }
     if (url.endsWith('/outbound-import/batches/OBI-123/recheck') && method === 'POST') {
       return jsonResponse({ data: options.recheckBatch ?? options.batch ?? conflictBatch() });
     }
     if (url.endsWith('/sales-units/warehouse-codes/preview') && method === 'POST') {
-      return jsonResponse({ data: options.warehouseCodePreview });
+      return jsonResponse({ data: options.warehouseCodePreviews?.shift() ?? options.warehouseCodePreview });
     }
     if (url.endsWith('/sales-units/warehouse-codes/confirm') && method === 'POST') {
+      if (options.warehouseConfirmFailure) {
+        return jsonResponse({ error: { code: 'WAREHOUSE_CODE_DRIFT', message: options.warehouseConfirmFailure.message } }, options.warehouseConfirmFailure.status);
+      }
       return jsonResponse({ data: { created: 1, updated: 0, skipped: 0 } });
     }
     if (url.endsWith('/platform-shops') && method === 'GET') {
@@ -172,9 +181,9 @@ describe('OutboundImportConflictPage', () => {
     render(<OutboundImportConflictPage />);
 
     expect(await screen.findByText('3 项待处理')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /绑定现有商品/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /新建待完善商品/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '检查货品编号 HSJMD' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /创建经销商/ })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '匹配到现有店铺 润佳旗舰店' })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('正在加载导入批次...')).not.toBeInTheDocument());
   });
 
@@ -185,6 +194,7 @@ describe('OutboundImportConflictPage', () => {
         counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 },
         rows: [
           {
+            previewSignature: 'sig-optional-hsjmd',
             rowId: 'sku-hsjmd',
             rowNo: 1,
             action: 'create',
@@ -218,6 +228,29 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认绑定' }));
 
     await waitFor(() => expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(true));
+    expect(calls).toContainEqual({
+      method: 'POST',
+      url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm',
+      body: {
+        rows: [{
+          previewSignature: 'sig-optional-hsjmd',
+          rowId: 'sku-hsjmd',
+          rowNo: 1,
+          action: 'create',
+          productName: '花生酱抹刀',
+          shippingCode: 'HSJMD',
+          warehouseName: '安徽滁州润佳仓',
+          warehouseId: 'WH-AH-CZ',
+          errors: [],
+          next: {
+            salesUnitId: 'SU-CA8D7AB7',
+            productName: '花生酱抹刀',
+            shippingCode: 'HSJMD',
+            warehouseId: 'WH-AH-CZ'
+          }
+        }]
+      }
+    });
     expect(await screen.findByText('待重新检查')).toBeInTheDocument();
   });
 
@@ -244,7 +277,7 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '检查货品编号 HSJMD' }));
 
     expect(await screen.findByText('匹配到多个同名销售单元，不能自动选择。')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '前往商品维护' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '前往商品维护 HSJMD' })).toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);
   });
 
@@ -262,7 +295,7 @@ describe('OutboundImportConflictPage', () => {
             shippingCode: 'HSJMD',
             warehouseName: '安徽滁州润佳仓',
             errors: [],
-            warnings: ['未匹配到现有商品'],
+            warnings: [],
             next: {
               productName: '花生酱抹刀',
               shippingCode: 'HSJMD',
@@ -413,9 +446,112 @@ describe('OutboundImportConflictPage', () => {
     expect(screen.getByText('数量必须为有效数字。')).toBeInTheDocument();
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/订单号|数量|日期/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '替换文件' }));
+    fireEvent.click(screen.getByRole('button', { name: '替换文件 第 5 行 quantity' }));
 
     expect(href).toBe('/inventory/outbound/import');
     window.removeEventListener('rbos:navigate', listener);
+  });
+
+  it('clears the previous batch synchronously when the query changes and the new load fails', async () => {
+    const calls = installFetch({
+      batches: {
+        'OBI-A': { batch: conflictBatch({ batchId: 'OBI-A', unmatchedShops: [], validationErrors: [] }) },
+        'OBI-B': { status: 404 }
+      },
+      warehouseCodePreview: {
+        counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 },
+        rows: [{ previewSignature: 'sig-a', rowId: 'a', rowNo: 1, action: 'create', productName: '花生酱抹刀', shippingCode: 'HSJMD', warehouseName: '安徽滁州润佳仓', errors: [], next: { salesUnitId: 'SU-A' } }]
+      }
+    });
+    window.history.pushState({}, '', '/inventory/outbound/import/conflicts?batchId=OBI-A');
+    const view = render(<OutboundImportConflictPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '检查货品编号 HSJMD' }));
+    expect(await screen.findByRole('button', { name: '绑定现有商品 HSJMD' })).toBeInTheDocument();
+
+    window.history.pushState({}, '', '/inventory/outbound/import/conflicts?batchId=OBI-B');
+    view.rerender(<OutboundImportConflictPage />);
+    expect(screen.queryByRole('button', { name: '绑定现有商品 HSJMD' })).not.toBeInTheDocument();
+    expect(await screen.findByText('导入批次不存在')).toBeInTheDocument();
+    expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);
+  });
+
+  it('fails closed when a warehouse-code preview would update existing data', async () => {
+    const calls = installFetch({
+      batch: conflictBatch({ unmatchedShops: [], validationErrors: [] }),
+      warehouseCodePreview: {
+        counts: { total: 1, create: 0, update: 1, unchanged: 0, error: 0 },
+        rows: [{ previewSignature: 'sig-update', rowId: 'u', rowNo: 1, action: 'update', productName: '花生酱抹刀', shippingCode: 'HSJMD', errors: [], warnings: ['将覆盖现有仓库编码'], next: { salesUnitId: 'SU-U' } }]
+      }
+    });
+    render(<OutboundImportConflictPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '检查货品编号 HSJMD' }));
+    expect(await screen.findByText('需要人工复核：将覆盖现有仓库编码')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '前往商品维护 HSJMD' })).toBeInTheDocument();
+    expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);
+  });
+
+  it('fails closed when a fresh create preview gains a warning before confirmation', async () => {
+    const initialRow = { previewSignature: 'sig-create-1', rowId: 'c1', rowNo: 1, action: 'create', productName: '花生酱抹刀', shippingCode: 'HSJMD', errors: [], warnings: [], next: { createSalesUnit: true } };
+    const driftedRow = { ...initialRow, previewSignature: 'sig-create-2', warnings: ['商品状态已变化'] };
+    const calls = installFetch({
+      batch: conflictBatch({ unmatchedShops: [], validationErrors: [] }),
+      warehouseCodePreviews: [
+        { counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 }, rows: [initialRow] },
+        { counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 }, rows: [driftedRow] }
+      ]
+    });
+    render(<OutboundImportConflictPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '检查货品编号 HSJMD' }));
+    fireEvent.click(await screen.findByRole('button', { name: '新建待完善商品 HSJMD' }));
+    fireEvent.change(await screen.findByLabelText('输入 花生酱抹刀'), { target: { value: '花生酱抹刀' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认新建' }));
+    expect(await screen.findByText('商品状态已变化')).toBeInTheDocument();
+    expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);
+  });
+
+  it('invalidates an existing-target resolution after signed confirmation fails', async () => {
+    installFetch({
+      batch: conflictBatch({ unmatchedShops: [], validationErrors: [] }),
+      warehouseConfirmFailure: { status: 409, message: '商品状态已变化，请重新检查。' },
+      warehouseCodePreview: {
+        counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 },
+        rows: [{ previewSignature: 'sig-drift', rowId: 'd', rowNo: 1, action: 'create', productName: '花生酱抹刀', shippingCode: 'HSJMD', errors: [], next: { salesUnitId: 'SU-D' } }]
+      }
+    });
+    render(<OutboundImportConflictPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '检查货品编号 HSJMD' }));
+    fireEvent.click(await screen.findByRole('button', { name: '绑定现有商品 HSJMD' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认绑定' }));
+    expect(await screen.findByText('商品状态已变化，请重新检查。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '检查货品编号 HSJMD' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '绑定现有商品 HSJMD' })).not.toBeInTheDocument();
+  });
+
+  it('binds a unique formal sales unit with the exact signed preview row', async () => {
+    const signedRow = { previewSignature: 'sig-formal', rowId: 'f', rowNo: 1, action: 'create', productName: '花生酱抹刀', shippingCode: 'HSJMD', warehouseName: '安徽滁州润佳仓', warehouseId: 'WH-AH-CZ', errors: [], warnings: [], next: { salesUnitId: 'SU-F', formalSalesUnit: true } };
+    const calls = installFetch({ batch: conflictBatch({ unmatchedShops: [], validationErrors: [] }), warehouseCodePreview: { counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 }, rows: [signedRow] } });
+    render(<OutboundImportConflictPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '检查货品编号 HSJMD' }));
+    fireEvent.click(await screen.findByRole('button', { name: '绑定现有商品 HSJMD' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认绑定' }));
+    await waitFor(() => expect(calls).toContainEqual({ method: 'POST', url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm', body: { rows: [signedRow] } }));
+  });
+
+  it('blocks a real unmatched sales-unit preview and preserves a failed alias for retry', async () => {
+    const calls = installFetch({
+      aliasFailure: { status: 409, message: '店铺别名已变化，请重试。' },
+      warehouseCodePreview: { counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 }, rows: [{ previewSignature: 'sig-unmatched', rowId: 'x', rowNo: 1, action: 'create', productName: '花生酱抹刀', shippingCode: 'HSJMD', errors: [], warnings: ['未匹配到唯一销售单元'], unmatchedSalesUnit: true, next: { unmatchedSalesUnit: true } }] }
+    });
+    render(<OutboundImportConflictPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '检查货品编号 HSJMD' }));
+    expect(await screen.findByRole('button', { name: '前往商品维护 HSJMD' })).toBeInTheDocument();
+    const match = await screen.findByRole('button', { name: '匹配到现有店铺 润佳旗舰店' });
+    await waitFor(() => expect(match).not.toBeDisabled());
+    fireEvent.click(match);
+    fireEvent.click(await screen.findByRole('button', { name: '确认匹配' }));
+    expect(await screen.findByText('店铺别名已变化，请重试。')).toBeInTheDocument();
+    expect(screen.queryByText('待重新检查')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '匹配到现有店铺 润佳旗舰店' })).toBeInTheDocument();
+    expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);
   });
 });
