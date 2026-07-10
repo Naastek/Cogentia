@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { App } from '../App';
-import { matchRoute, routeDefinitions } from '../app/routes';
+import { appNavCenters, matchRoute, routeDefinitions } from '../app/routes';
 import { clearApiAuthToken, getStoredAuthToken, setApiAuthToken } from '../api/services/auth';
 import { configureApiClient } from '../api/client';
 import { InventoryFulfillmentPage, MonthClosePage, SkuChannelPage } from '../features/core/CorePages';
@@ -205,6 +205,44 @@ describe('app routing', () => {
     expect(matchRoute('/sales/dashboard')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-dashboard' }));
     expect(matchRoute('/settings/platform-brands')).toEqual({ from: '/settings/platform-brands', to: '/sales/shops', replace: true });
     expect(matchRoute('/sales/owner-rules')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-owner-rules' }));
+  });
+
+  it('keeps the outbound conflict workflow addressable without adding a sidebar page', () => {
+    expect(matchRoute('/inventory/outbound/import/conflicts')).toEqual(
+      expect.objectContaining({
+        id: 'outbound-import-conflicts',
+        permission: 'inventory.manage',
+        releaseStatus: 'released',
+        visibilityPageKey: 'inventory.outbound-import'
+      })
+    );
+    expect(appNavCenters.flatMap((center) => center.pages ?? []).some((page) => page.id === 'outbound-import-conflicts')).toBe(false);
+  });
+
+  it('renders the outbound import conflict route through App', async () => {
+    window.history.pushState({}, '', '/inventory/outbound/import/conflicts');
+    setApiAuthToken('inventory-token');
+    globalThis.fetch = (async (input) => {
+      if (String(input).endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-SCM-01',
+            loginAccount: 'liuxiaoyang',
+            name: '刘晓阳',
+            roleId: 'supply_chain',
+            roleLabel: '供应链经理',
+            permissions: ['inventory.view', 'inventory.manage'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '处理导入冲突' })).toBeInTheDocument();
   });
 
   it('renders the sales dashboard route through App and calls Phase 1 sales APIs', async () => {

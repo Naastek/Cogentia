@@ -27,11 +27,13 @@ import {
 } from '../services/inventory';
 import {
   confirmOutboundImport,
+  getOutboundImportBatch,
   listOutboundDashboardFilters,
   listOutboundDashboardProduct,
   listOutboundDashboardShopSku,
   listOutboundDashboardSku,
-  previewOutboundImport
+  previewOutboundImport,
+  recheckOutboundImport
 } from '../services/outbound';
 import { listAuditLogs, listLoginRecordActions, listLoginRecords } from '../services/audit';
 import type { ProductRecord } from '../services/products';
@@ -529,6 +531,8 @@ describe('API services', () => {
 
     await previewOutboundImport({ sourceFilename: '润佳出库.xlsx', rows: [{ rowNo: 2, shopName: '原始店铺', skuCode: 'SKU-1', quantity: 1, orderNo: 'SO-1' }] });
     await confirmOutboundImport('OBI-001');
+    await getOutboundImportBatch('OBI-123');
+    await recheckOutboundImport('OBI-123');
     await listOutboundDashboardShopSku({ dateFrom: '2026-06-01', dateTo: '2026-06-30', warehouseId: 'WH-1', shopId: 'SHOP-1', productId: 'P-1' });
     await listOutboundDashboardSku({});
     await listOutboundDashboardProduct({ productId: 'P-1' });
@@ -541,6 +545,14 @@ describe('API services', () => {
     expect(calls).toContainEqual([
       'http://127.0.0.1:8787/api/outbound-import/confirm',
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ batchId: 'OBI-001' }) })
+    ]);
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/outbound-import/batches/OBI-123',
+      expect.objectContaining({ method: 'GET' })
+    ]);
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/outbound-import/batches/OBI-123/recheck',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({}) })
     ]);
     expect(calls).toContainEqual([
       'http://127.0.0.1:8787/api/outbound-dashboard/shop-sku?dateFrom=2026-06-01&dateTo=2026-06-30&warehouseId=WH-1&shopId=SHOP-1&productId=P-1',

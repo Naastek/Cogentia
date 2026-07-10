@@ -34,6 +34,7 @@ import {
 import { ProductDetailPage, ProductListPage } from './features/product/ProductDetailPage';
 import { ProfitDashboardPage } from './features/profit/ProfitDashboardPage';
 import { OutboundDashboardPage } from './features/inventory/OutboundDashboardPage';
+import { OutboundImportConflictPage } from './features/inventory/OutboundImportConflictPage';
 import { OutboundImportPage } from './features/inventory/OutboundImportPage';
 import { ChannelQuotePage } from './features/sales-ops/ChannelQuotePage';
 import { DataImportSettingsPage } from './features/sales-ops/DataImportSettingsPage';
@@ -707,6 +708,10 @@ export function App() {
 
   if (route?.id === 'outbound-import') {
     return renderAuthenticatedPage(<OutboundImportPage route={route} />);
+  }
+
+  if (route?.id === 'outbound-import-conflicts') {
+    return renderAuthenticatedPage(<OutboundImportConflictPage route={route} />);
   }
 
   if (route?.id === 'outbound-dashboard') {

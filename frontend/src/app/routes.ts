@@ -94,6 +94,7 @@ export const cogentiaModules: CogentiaModule[] = [
     pages: [
       { id: 'inventory', path: '/inventory', title: zhCN.nav.inventory, centerId: 'inventory', pageId: 'inventory', type: 'list', permission: 'inventory.view', releaseStatus: 'released' },
       { id: 'outbound-import', path: '/inventory/outbound/import', title: zhCN.nav.outboundImport, centerId: 'inventory', pageId: 'outbound-import', type: 'workflow', permission: 'inventory.manage', releaseStatus: 'released' },
+      { id: 'outbound-import-conflicts', path: '/inventory/outbound/import/conflicts', title: '处理导入冲突', centerId: 'inventory', pageId: 'outbound-import-conflicts', visibilityPageKey: 'inventory.outbound-import', type: 'workflow', permission: 'inventory.manage', releaseStatus: 'released' },
       { id: 'outbound-dashboard', path: '/inventory/outbound/dashboard', title: zhCN.nav.outboundDashboard, centerId: 'inventory', pageId: 'outbound-dashboard', type: 'analytics', permission: 'inventory.view', releaseStatus: 'released' }
     ],
     legacyRedirects: [

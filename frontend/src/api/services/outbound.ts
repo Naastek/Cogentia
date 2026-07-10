@@ -205,6 +205,14 @@ export function confirmOutboundImport(batchId: string): Promise<ApiResponse<Outb
   return apiPost('/outbound-import/confirm', { batchId });
 }
 
+export function getOutboundImportBatch(batchId: string): Promise<ApiResponse<OutboundImportPreview>> {
+  return apiGet(`/outbound-import/batches/${encodeURIComponent(batchId)}`);
+}
+
+export function recheckOutboundImport(batchId: string): Promise<ApiResponse<OutboundImportPreview>> {
+  return apiPost(`/outbound-import/batches/${encodeURIComponent(batchId)}/recheck`, {});
+}
+
 export function listOutboundDashboardShopSku(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundShopSkuRow[]>> {
   return apiGet(`/outbound-dashboard/shop-sku${queryString(filters)}`);
 }

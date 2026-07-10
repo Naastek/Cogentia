@@ -60,6 +60,18 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard')).toEqual(
       expect.objectContaining({ path: '/inventory/outbound/dashboard', centerId: 'inventory', pageId: 'outbound-dashboard', permission: 'inventory.view', type: 'analytics' })
     );
+    expect(routeDefinitions.find((route) => route.id === 'outbound-import-conflicts')).toEqual(
+      expect.objectContaining({
+        path: '/inventory/outbound/import/conflicts',
+        centerId: 'inventory',
+        pageId: 'outbound-import-conflicts',
+        visibilityPageKey: 'inventory.outbound-import',
+        permission: 'inventory.manage',
+        type: 'workflow',
+        releaseStatus: 'released'
+      })
+    );
+    expect(appNavCenters.flatMap((center) => center.pages ?? []).some((page) => page.id === 'outbound-import-conflicts')).toBe(false);
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-shop-sku')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-sku')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-product')).toBeUndefined();
