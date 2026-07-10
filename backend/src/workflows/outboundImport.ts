@@ -48,11 +48,13 @@ type PreviewValidation = {
   unmatchedSkuMappings: Array<{ skuCode: string; productName: string }>;
   unmatchedShops: string[];
   validationErrors: ValidationError[];
-  matched: {
-    rows: number;
-    skuCodes: number;
-    shops: number;
-  };
+  matched: PreviewMatched;
+};
+
+type PreviewMatched = {
+  rows: number;
+  skuCodes: number;
+  shops: number;
 };
 
 type OverwriteImpactScope = {
@@ -69,6 +71,43 @@ type OverwriteImpact = {
   totalRows: number;
   totalQuantity: number;
   scopes: OverwriteImpactScope[];
+};
+
+export type OutboundImportBatchPublic = {
+  batchId: string;
+  status: string;
+  sourceFilename: string;
+  sourceType?: string;
+  sourceLabel?: string;
+  settlementMonth?: string;
+  templateType: string;
+  warehouse: { id: string; name: string; matchedBy: string };
+  period: { start: string | null; end: string | null };
+  rowCount: number;
+  skippedRows: SkippedRows;
+  unmatchedSkuCodes: string[];
+  unmatchedSkuMappings: Array<{ skuCode: string; productName: string }>;
+  unmatchedShops: string[];
+  validationErrors: ValidationError[];
+  matched: PreviewMatched;
+  overwriteImpact: OverwriteImpact;
+  confirmable: boolean;
+  insertedRows?: number;
+  supersededRows?: number;
+  outboundDates?: string[];
+};
+
+type StoredOutboundImportBatch = {
+  id: string;
+  warehouse_id: string;
+  source_filename: string;
+  template_type: string;
+  status: string;
+  period_start: string | null;
+  period_end: string | null;
+  row_count: number;
+  validation_json: string;
+  data_json: string;
 };
 
 type OutboundDashboardFilters = {
@@ -651,6 +690,126 @@ function publicBatchSummary(storedData: Record<string, unknown>) {
   return fallback;
 }
 
+function stringValues(value: unknown) {
+  return Array.isArray(value) ? value.map((item) => text(item)).filter(Boolean) : [];
+}
+
+function validationFromJson(value: string): PreviewValidation {
+  const stored = plainRecord(JSON.parse(value)) ?? {};
+  const mappings = Array.isArray(stored.unmatchedSkuMappings) ? stored.unmatchedSkuMappings : [];
+  const errors = Array.isArray(stored.validationErrors) ? stored.validationErrors : [];
+  const matched = plainRecord(stored.matched) ?? {};
+  return {
+    unmatchedSkuCodes: stringValues(stored.unmatchedSkuCodes),
+    unmatchedSkuMappings: mappings.map((item) => {
+      const mapping = plainRecord(item) ?? {};
+      return { skuCode: text(mapping.skuCode), productName: text(mapping.productName) };
+    }),
+    unmatchedShops: stringValues(stored.unmatchedShops),
+    validationErrors: errors.map((item) => {
+      const error = plainRecord(item) ?? {};
+      return {
+        rowNo: Math.max(Math.trunc(numberValue(error.rowNo) ?? 1), 1),
+        field: text(error.field),
+        code: text(error.code),
+        message: text(error.message),
+        ...(Object.prototype.hasOwnProperty.call(error, 'value') ? { value: error.value } : {})
+      };
+    }),
+    matched: {
+      rows: Math.max(Math.trunc(numberValue(matched.rows) ?? 0), 0),
+      skuCodes: Math.max(Math.trunc(numberValue(matched.skuCodes) ?? 0), 0),
+      shops: Math.max(Math.trunc(numberValue(matched.shops) ?? 0), 0)
+    }
+  };
+}
+
+function skippedRowsFromSummary(summary: Record<string, unknown>): SkippedRows {
+  const stored = plainRecord(summary.skippedRows) ?? {};
+  const byReason = plainRecord(stored.byReason) ?? {};
+  return {
+    total: Math.max(Math.trunc(numberValue(stored.total) ?? 0), 0),
+    byReason: {
+      empty: Math.max(Math.trunc(numberValue(byReason.empty) ?? 0), 0),
+      na: Math.max(Math.trunc(numberValue(byReason.na) ?? 0), 0)
+    }
+  };
+}
+
+function overwriteImpactFromSummary(summary: Record<string, unknown>): OverwriteImpact {
+  const stored = plainRecord(summary.overwriteImpact) ?? {};
+  const scopes = Array.isArray(stored.scopes) ? stored.scopes : [];
+  return {
+    totalRows: Math.max(Math.trunc(numberValue(stored.totalRows) ?? 0), 0),
+    totalQuantity: numberValue(stored.totalQuantity) ?? 0,
+    scopes: scopes.map((item) => {
+      const scope = plainRecord(item) ?? {};
+      return {
+        warehouseId: text(scope.warehouseId),
+        outboundDate: text(scope.outboundDate),
+        ...(text(scope.orderNo) ? { orderNo: text(scope.orderNo) } : {}),
+        ...(text(scope.expressNo) ? { expressNo: text(scope.expressNo) } : {}),
+        ...(scope.legacyMissingKey === true ? { legacyMissingKey: true } : {}),
+        rowCount: Math.max(Math.trunc(numberValue(scope.rowCount) ?? 0), 0),
+        quantity: numberValue(scope.quantity) ?? 0
+      };
+    })
+  };
+}
+
+function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImportBatchPublic {
+  const storedData = plainRecord(JSON.parse(stored.data_json)) ?? {};
+  const summary = plainRecord(storedData.summary) ?? {};
+  const warehouse = plainRecord(summary.warehouse) ?? {};
+  const validation = validationFromJson(stored.validation_json);
+  const insertedRows = numberValue(summary.insertedRows);
+  const supersededRows = numberValue(summary.supersededRows);
+  const outboundDates = stringValues(summary.outboundDates);
+  const sourceType = text(summary.sourceType);
+  const sourceLabel = text(summary.sourceLabel);
+  const settlementMonth = text(summary.settlementMonth);
+  return {
+    batchId: stored.id,
+    status: stored.status,
+    sourceFilename: stored.source_filename,
+    ...(sourceType ? { sourceType } : {}),
+    ...(sourceLabel ? { sourceLabel } : {}),
+    ...(settlementMonth ? { settlementMonth } : {}),
+    templateType: stored.template_type,
+    warehouse: {
+      id: stored.warehouse_id,
+      name: text(warehouse.name),
+      matchedBy: text(warehouse.matchedBy)
+    },
+    period: {
+      start: text(stored.period_start) || null,
+      end: text(stored.period_end) || null
+    },
+    rowCount: Math.max(Math.trunc(numberValue(stored.row_count) ?? 0), 0),
+    skippedRows: skippedRowsFromSummary(summary),
+    unmatchedSkuCodes: validation.unmatchedSkuCodes,
+    unmatchedSkuMappings: validation.unmatchedSkuMappings,
+    unmatchedShops: validation.unmatchedShops,
+    validationErrors: validation.validationErrors,
+    matched: validation.matched,
+    overwriteImpact: overwriteImpactFromSummary(summary),
+    confirmable: summary.confirmable === true && stored.status === 'previewed',
+    ...(insertedRows !== undefined ? { insertedRows } : {}),
+    ...(supersededRows !== undefined ? { supersededRows } : {}),
+    ...(outboundDates.length > 0 ? { outboundDates } : {})
+  };
+}
+
+function loadOutboundImportBatch(db: StagingDatabase, id: string) {
+  return db.database
+    .prepare(
+      `SELECT id, warehouse_id, source_filename, template_type, status, period_start, period_end, row_count, validation_json, data_json
+       FROM warehouse_outbound_import_batches
+       WHERE id = ?`
+    )
+    .get(id) as StoredOutboundImportBatch | undefined;
+}
+
 function storedRowsFromData(storedData: Record<string, unknown>): MatchedOutboundRow[] {
   const rows = Array.isArray(storedData.rows) ? storedData.rows : [];
   return rows.map((rawRow, index) => {
@@ -740,7 +899,11 @@ export function previewOutboundImport(db: StagingDatabase, input: Record<string,
     overwriteImpact,
     confirmable: confirmable(validation)
   };
-  const data = { summary: preview, rows: matchedRows };
+  const data = {
+    summary: preview,
+    rows: matchedRows,
+    sourceRows: sourceRows.map((row) => ({ ...row }))
+  };
 
   withTransaction(db, () => {
     db.database
@@ -778,6 +941,86 @@ export function previewOutboundImport(db: StagingDatabase, input: Record<string,
   });
 
   return preview;
+}
+
+export function getOutboundImportBatch(db: StagingDatabase, id: string): OutboundImportBatchPublic | undefined {
+  const stored = loadOutboundImportBatch(db, id);
+  return stored ? publicBatchFromStored(stored) : undefined;
+}
+
+export function recheckOutboundImport(db: StagingDatabase, id: string, operator: string): OutboundImportBatchPublic | undefined {
+  const stored = loadOutboundImportBatch(db, id);
+  if (!stored) {
+    return undefined;
+  }
+  if (stored.status !== 'previewed') {
+    fail(409, 'OUTBOUND_IMPORT_ALREADY_CONFIRMED', '已确认的导入批次不能重新检查。');
+  }
+  const storedData = plainRecord(JSON.parse(stored.data_json)) ?? {};
+  if (!Array.isArray(storedData.sourceRows)) {
+    fail(409, 'OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED', '历史导入批次缺少原始文件行，请重新上传文件。');
+  }
+  const sourceRows = sourceRowsFromInput({ rows: storedData.sourceRows });
+  const { rows, skipped } = dataRowsFromSourceRows(sourceRows);
+  const previous = publicBatchFromStored(stored);
+  const { matchedRows, validation } = validateAndMatchRows(db, rows, stored.warehouse_id, previous.settlementMonth);
+  const { periodStart, periodEnd } = periodFromRows(matchedRows);
+  const overwriteImpact = overwriteImpactForRows(db, stored.warehouse_id, matchedRows);
+  const summary: OutboundImportBatchPublic = {
+    ...previous,
+    status: 'previewed',
+    period: { start: periodStart, end: periodEnd },
+    rowCount: rows.length,
+    skippedRows: skipped,
+    unmatchedSkuCodes: validation.unmatchedSkuCodes,
+    unmatchedSkuMappings: validation.unmatchedSkuMappings,
+    unmatchedShops: validation.unmatchedShops,
+    validationErrors: validation.validationErrors,
+    matched: validation.matched,
+    overwriteImpact,
+    confirmable: confirmable(validation)
+  };
+  const data = {
+    summary,
+    rows: matchedRows,
+    sourceRows: sourceRows.map((row) => ({ ...row }))
+  };
+  const validationJson = json(validation);
+  const dataJson = json(data);
+
+  return withTransaction(db, () => {
+    const result = db.database
+      .prepare(
+        `UPDATE warehouse_outbound_import_batches
+         SET period_start = ?, period_end = ?, row_count = ?, validation_json = ?, data_json = ?
+         WHERE id = ? AND status = 'previewed'`
+      )
+      .run(periodStart, periodEnd, rows.length, validationJson, dataJson, id) as { changes?: number | bigint };
+    if (Number(result.changes ?? 0) !== 1) {
+      fail(409, 'OUTBOUND_IMPORT_ALREADY_CONFIRMED', '已确认的导入批次不能重新检查。');
+    }
+    audit(db, operator, '重新检查仓库出库文件', `出库导入批次 ${id}`, {
+      batchId: id,
+      warehouseId: stored.warehouse_id,
+      rowCount: rows.length,
+      skippedRows: skipped.total,
+      unmatchedSkuCodes: validation.unmatchedSkuCodes.length,
+      unmatchedShops: validation.unmatchedShops.length,
+      validationErrors: validation.validationErrors.length,
+      overwriteRows: overwriteImpact.totalRows,
+      overwriteQuantity: overwriteImpact.totalQuantity,
+      sourceType: summary.sourceType,
+      settlementMonth: summary.settlementMonth
+    });
+    return publicBatchFromStored({
+      ...stored,
+      period_start: periodStart,
+      period_end: periodEnd,
+      row_count: rows.length,
+      validation_json: validationJson,
+      data_json: dataJson
+    });
+  });
 }
 
 export function confirmOutboundImport(db: StagingDatabase, input: Record<string, unknown>, operator: string) {

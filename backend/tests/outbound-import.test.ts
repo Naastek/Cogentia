@@ -998,6 +998,133 @@ describe('warehouse outbound import stage 1 backend', () => {
     expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE sales_unit_id = ?').get('SU-COMBO') as { count: number }).count).toBe(1);
   });
 
+  it('persists lossless standardized source rows while GET returns only the public batch allowlist', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        source_filename: '6.01-30润佳山药米饮.xlsx',
+        rows: [{ ...baseRow, quantity: 'not-a-number', shippedAt: 'not-a-date', privateWorkbookColumn: 'PRIVATE-WORKBOOK-VALUE' }]
+      })
+      .expect(201);
+
+    const db = app.locals.stagingDatabase.database;
+    const stored = db
+      .prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?')
+      .get(preview.body.data.batchId) as { data_json: string };
+    expect(JSON.parse(stored.data_json).sourceRows[0]).toMatchObject({
+      quantity: 'not-a-number',
+      shippedAt: 'not-a-date'
+    });
+
+    const batch = await request(app)
+      .get(`/api/outbound-import/batches/${preview.body.data.batchId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(batch.body.data).toMatchObject({
+      batchId: preview.body.data.batchId,
+      status: 'previewed',
+      sourceFilename: '6.01-30润佳山药米饮.xlsx',
+      templateType: 'runjia_chuzhou',
+      rowCount: 1,
+      confirmable: false
+    });
+    expect(batch.body.data).not.toHaveProperty('sourceRows');
+    expect(batch.body.data).not.toHaveProperty('rows');
+    expect(JSON.stringify(batch.body.data)).not.toContain('privateWorkbookColumn');
+    expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
+  });
+
+  it('rechecks persisted source rows without creating formal outbound lines', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        source_filename: '6.01-30润佳山药米饮.xlsx',
+        rows: [{ ...baseRow, quantity: 'not-a-number', shippedAt: 'not-a-date' }]
+      })
+      .expect(201);
+    const db = app.locals.stagingDatabase.database;
+    const outboundLineCountBeforeRecheck = (db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count;
+
+    const rechecked = await request(app)
+      .post(`/api/outbound-import/batches/${preview.body.data.batchId}/recheck`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    expect(rechecked.body.data.validationErrors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'QUANTITY_INVALID', value: 'not-a-number' })])
+    );
+    expect(rechecked.body.data).not.toHaveProperty('sourceRows');
+    expect(rechecked.body.data).not.toHaveProperty('rows');
+    const outboundLineCountAfterRecheck = (db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count;
+    expect(outboundLineCountAfterRecheck).toBe(outboundLineCountBeforeRecheck);
+    const auditRow = db
+      .prepare("SELECT data_json FROM audit_logs WHERE action = '重新检查仓库出库文件' AND target = ?")
+      .get(`出库导入批次 ${preview.body.data.batchId}`) as { data_json: string };
+    expect(auditRow).toBeDefined();
+    expect(auditRow.data_json).not.toContain('sourceRows');
+    expect(auditRow.data_json).not.toContain('not-a-number');
+  });
+
+  it('rejects recheck after confirmation without mutating the batch or outbound lines', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows) })
+      .expect(201);
+    await request(app)
+      .post('/api/outbound-import/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId })
+      .expect(200);
+
+    const db = app.locals.stagingDatabase.database;
+    const selectBatch = db.prepare('SELECT status, validation_json, data_json FROM warehouse_outbound_import_batches WHERE id = ?');
+    const before = selectBatch.get(preview.body.data.batchId);
+    const outboundLineCountBeforeRecheck = (db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count;
+    const confirmedRecheck = await request(app)
+      .post(`/api/outbound-import/batches/${preview.body.data.batchId}/recheck`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(409);
+
+    expect(confirmedRecheck.body.error.code).toBe('OUTBOUND_IMPORT_ALREADY_CONFIRMED');
+    expect(selectBatch.get(preview.body.data.batchId)).toEqual(before);
+    const outboundLineCountAfterRecheck = (db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count;
+    expect(outboundLineCountAfterRecheck).toBe(outboundLineCountBeforeRecheck);
+  });
+
+  it('fails closed when a legacy preview batch has no persisted source rows', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const preview = await request(app)
+      .post('/api/outbound-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows) })
+      .expect(201);
+    const db = app.locals.stagingDatabase.database;
+    const stored = db.prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?').get(preview.body.data.batchId) as { data_json: string };
+    const legacyData = JSON.parse(stored.data_json) as Record<string, unknown>;
+    delete legacyData.sourceRows;
+    db.prepare('UPDATE warehouse_outbound_import_batches SET data_json = ? WHERE id = ?').run(JSON.stringify(legacyData), preview.body.data.batchId);
+
+    const legacyRecheck = await request(app)
+      .post(`/api/outbound-import/batches/${preview.body.data.batchId}/recheck`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(409);
+
+    expect(legacyRecheck.body.error.code).toBe('OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED');
+    expect((db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as { count: number }).count).toBe(0);
+  });
+
   it('uses inventory permissions for outbound import writes and dashboard reads', async () => {
     const app = appForTest();
     const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'OutboundSupplyChain123!');

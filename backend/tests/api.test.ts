@@ -3993,6 +3993,24 @@ describe('backend API foundation', () => {
     expect(Array.isArray(shops.body.data)).toBe(true);
   });
 
+  it('requires inventory.manage for outbound batch reads and rechecks', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const viewer = await createSettledUserWithRole(app, admin, {
+      role: '出库导入查看员',
+      code: 'VPOIVIEW',
+      loginAccount: 'visible-outbound-viewer',
+      permissions: ['inventory.view'],
+      visiblePages: ['inventory.outbound-import']
+    });
+
+    await request(app).get('/api/outbound-import/batches/MISSING-BATCH').set('Authorization', `Bearer ${viewer.token}`).expect(403);
+    await request(app).post('/api/outbound-import/batches/MISSING-BATCH/recheck').set('Authorization', `Bearer ${viewer.token}`).expect(403);
+
+    await request(app).get('/api/outbound-import/batches/MISSING-BATCH').set('Authorization', `Bearer ${admin}`).expect(404);
+    await request(app).post('/api/outbound-import/batches/MISSING-BATCH/recheck').set('Authorization', `Bearer ${admin}`).expect(404);
+  });
+
   it('rejects switch-user when user.manage is hidden by page visibility', async () => {
     const app = appForTest();
     const admin = await adminToken(app);

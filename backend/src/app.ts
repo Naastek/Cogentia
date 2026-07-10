@@ -48,11 +48,13 @@ import {
 } from './workflows/salesOperations.js';
 import {
   confirmOutboundImport,
+  getOutboundImportBatch,
   listOutboundDashboardFilters,
   listOutboundDashboardProduct,
   listOutboundDashboardShopSku,
   listOutboundDashboardSku,
-  previewOutboundImport
+  previewOutboundImport,
+  recheckOutboundImport
 } from './workflows/outboundImport.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer } from './workflows/outboundXlsx.js';
 
@@ -2237,6 +2239,46 @@ export function createApp(options: CreateAppOptions = {}) {
       }
     }
   );
+
+  app.get('/api/outbound-import/batches/:batchId', requirePermission('inventory.manage'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    try {
+      const batch = getOutboundImportBatch(database, request.params.batchId);
+      if (!batch) {
+        sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
+        return;
+      }
+      sendData(response, batch);
+    } catch (error) {
+      if (sendWorkflowError(response, error)) {
+        return;
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/outbound-import/batches/:batchId/recheck', requirePermission('inventory.manage'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    try {
+      const batch = recheckOutboundImport(database, request.params.batchId, operatorName(response));
+      if (!batch) {
+        sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
+        return;
+      }
+      sendData(response, batch);
+    } catch (error) {
+      if (sendWorkflowError(response, error)) {
+        return;
+      }
+      throw error;
+    }
+  });
 
   app.post('/api/outbound-import/confirm', requirePermission('inventory.manage'), (request, response) => {
     const database = requireDatabase(initialized.database, response);
