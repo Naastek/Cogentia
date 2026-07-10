@@ -1356,6 +1356,8 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
           ]}
           density="compact"
           emptyState={{ title: '暂无待补齐资料', description: '当前产品和商品主数据没有检测到版本或关联缺口。' }}
+          noPermission={!canViewProducts && !canViewSalesUnits}
+          requiredPermission="product.view 或 salesUnit.view"
           rowKey="id"
           rowStatus={statusFor}
           rows={issueRows}
@@ -1371,6 +1373,8 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
           ]}
           density="compact"
           emptyState={{ title: '暂无变更时间记录', description: '当前接口没有返回可用于排序的真实变更时间。' }}
+          noPermission={!canViewProducts && !canViewSalesUnits}
+          requiredPermission="product.view 或 salesUnit.view"
           rowKey="id"
           rowStatus={statusFor}
           rows={recentChangeRows}

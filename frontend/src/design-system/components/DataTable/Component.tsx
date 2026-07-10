@@ -1035,6 +1035,7 @@ export function DataTable<T extends Record<string, unknown>>({
     currentSorts: activeSorts,
     defaultColumnOrder: normalizeColumnOrder(columns, defaultColumnOrder ?? columnOrder),
     defaultSorts: sorts ?? (sort ? [sort] : []),
+    enabled: !noPermission,
     onApplyColumnOrder: commitColumnOrder,
     onApplySorts: commitSorts,
     preferenceKey,
