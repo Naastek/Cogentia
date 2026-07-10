@@ -4496,7 +4496,7 @@ function formulaCellId(productId: string, key: string) {
           skippedFinancialRows: financialPlan.skippedRows
         }
       });
-      setInlineMessage('已生成产品导入预览，请确认后写入真实产品数据。');
+      setInlineMessage('文件检查完成，请确认后导入产品资料。');
     } catch (error) {
       setInlineMessage(productImportErrorMessage(error));
       setProductImportDetailErrors(productImportDetailMessages(error));

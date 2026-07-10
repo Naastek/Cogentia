@@ -308,6 +308,7 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '删除角色', pageKey: 'system.system-roles', fallbackLabel: '角色权限' },
   { prefix: '拒绝删除角色', pageKey: 'system.system-roles', fallbackLabel: '角色权限' },
   { prefix: '预览销售导入', fallbackLabel: '销售入账(未开放页面)' },
+  { prefix: '检查销售导入文件', fallbackLabel: '销售入账(未开放页面)' },
   { prefix: '保存销售导入记录', fallbackLabel: '销售入账(未开放页面)' },
   { prefix: '新增手工销售订单', fallbackLabel: '销售入账(未开放页面)' },
   { prefix: '新增退款校正', fallbackLabel: '销售入账(未开放页面)' },
@@ -321,7 +322,13 @@ export function resolveAuditActionPage(action: string): { pageKey?: string; fall
 }
 
 export function auditActionDisplayLabel(action: string) {
-  return action === '预览仓库出库导入' ? '检查仓库出库文件' : action;
+  if (action === '预览仓库出库导入') {
+    return '检查仓库出库文件';
+  }
+  if (action === '预览销售导入') {
+    return '检查销售导入文件';
+  }
+  return action;
 }
 
 export function metadataForPermission(permission: string): PermissionMetadata {

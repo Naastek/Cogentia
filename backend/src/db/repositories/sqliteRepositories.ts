@@ -2136,7 +2136,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         text(submittedNext?.warehouseName) === warehouseName;
       const warnings: string[] = [];
       if (requiresPreviewSignature && !hasValidSubmittedPreviewSignature) {
-        errors.push('预览签名已失效，请重新生成预览。');
+        errors.push('导入数据已变化，请重新检查。');
       }
       if (!productName) {
         errors.push('商品名称不能为空。');
@@ -4683,8 +4683,21 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           params.push(`%${options.operator}%`);
         }
         if (options.actionPrefix) {
-          where.push("(CASE WHEN action = '预览仓库出库导入' THEN '检查仓库出库文件' ELSE action END) LIKE ?");
-          params.push(`${options.actionPrefix}%`);
+          const actionPatterns = new Set([`${options.actionPrefix}%`]);
+          const actionAliases = [
+            { display: '检查仓库出库文件', legacy: '预览仓库出库导入' },
+            { display: '检查销售导入文件', legacy: '预览销售导入' }
+          ];
+          for (const alias of actionAliases) {
+            if (alias.display.startsWith(options.actionPrefix)) {
+              actionPatterns.add(`${alias.legacy}%`);
+            }
+            if (alias.legacy.startsWith(options.actionPrefix)) {
+              actionPatterns.add(`${alias.display}%`);
+            }
+          }
+          where.push(`(${Array.from(actionPatterns, () => 'action LIKE ?').join(' OR ')})`);
+          params.push(...actionPatterns);
         }
         const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
         const total = (db.database.prepare(`SELECT COUNT(*) AS count FROM audit_logs ${whereSql}`).get(...params) as { count: number }).count;

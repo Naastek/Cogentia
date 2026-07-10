@@ -156,14 +156,14 @@ function ImportPreviewWindow({
     >
       {preview ? (
         <div className={`outbound-page__preview${repreviewing ? ' outbound-page__preview--loading' : ''}`}>
-          {repreviewing ? <div className="outbound-page__preview-loading" role="status">正在重新预览...</div> : null}
+          {repreviewing ? <div className="outbound-page__preview-loading" role="status">正在重新检查...</div> : null}
           <div className="outbound-page__kpis">
             <KpiCard title="有效行数" value={preview.rowCount} format="quantity" unit="行" />
             <KpiCard title="已跳过" value={preview.skippedRows.total} format="quantity" status={preview.skippedRows.total > 0 ? 'warning' : 'normal'} unit="行" />
             <KpiCard title="覆盖已有记录" value={preview.overwriteImpact.totalRows} format="quantity" status={preview.overwriteImpact.totalRows > 0 ? 'warning' : 'normal'} unit="行" />
             <KpiCard title="覆盖数量" value={preview.overwriteImpact.totalQuantity} format="quantity" unit="件" />
           </div>
-          <div className="outbound-page__summary-strip" aria-label="出库导入预览摘要">
+          <div className="outbound-page__summary-strip" aria-label="出库导入检查结果">
             <div className="outbound-page__summary-setting">
               <span>导入设定</span>
               <SegmentedControl ariaLabel="导入设定" disabled={!canRepreview} onValueChange={(value) => onSourceTypeChange(value as OutboundSourceType)} options={sourceTypeOptions} value={sourceType} />
@@ -173,13 +173,13 @@ function ImportPreviewWindow({
             <span>识别依据：{preview.warehouse.matchedBy}</span>
             <span>发货日期：{periodText(preview)}</span>
             <span>空行 {preview.skippedRows.byReason.empty} / 无效值 {preview.skippedRows.byReason.na}</span>
-            <StatusBadge label={sourceTypeChanged ? '导入设定已变更，需重新预览' : preview.status === 'confirmed' ? '批次已确认' : '全部匹配，可导入'} status={preview.status === 'confirmed' ? 'locked' : sourceTypeChanged ? 'danger' : 'success'} size="sm" />
+            <StatusBadge label={sourceTypeChanged ? '导入设定已变更，需重新检查' : preview.status === 'confirmed' ? '批次已确认' : '全部匹配，可导入'} status={preview.status === 'confirmed' ? 'locked' : sourceTypeChanged ? 'danger' : 'success'} size="sm" />
           </div>
           <div className="outbound-page__fail-closed">
-            {preview.status === 'confirmed' ? '该批次已经确认，当前仅展示最终结果。' : sourceTypeChanged ? '导入设定变更后必须重新预览；确认前不会使用旧批次写入。' : '当前批次已全部匹配。最终确认是唯一会正式写入出库记录的操作。'}
+            {preview.status === 'confirmed' ? '该批次已经确认，当前仅展示最终结果。' : sourceTypeChanged ? '导入设定变更后必须重新检查；确认前不会使用旧批次写入。' : '当前批次已全部匹配。最终确认是唯一会正式写入出库记录的操作。'}
           </div>
           <div className="outbound-page__actions">
-            {canRepreview ? <button className="ds-button" onClick={onRepreview} type="button"><RefreshCw aria-hidden size={16} />重新预览</button> : null}
+            {canRepreview ? <button className="ds-button" onClick={onRepreview} type="button"><RefreshCw aria-hidden size={16} />重新检查</button> : null}
             <button className="ds-button ds-button--primary" disabled={preview.status === 'confirmed' || !preview.confirmable || sourceTypeChanged || confirming} onClick={onConfirm} type="button">
               <CheckCircle2 aria-hidden size={16} />
               {confirming ? '确认中' : '确认导入'}
@@ -439,7 +439,7 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
     setSourceType('manual_order');
     setSourceFilename(file.name);
     setSourceFile(file);
-    setMessage(`已选择 ${file.name}，点击生成预览后由后端读取原档 sheet。`);
+    setMessage(`已选择 ${file.name}，点击开始导入后由系统读取原档工作表。`);
     if (inputRef.current) {
       inputRef.current.value = '';
     }
@@ -467,13 +467,13 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
       const response = await previewOutboundImportFile({ sourceFilename, file: sourceFile, warehouseId, settlementMonth, sourceType });
       setPreview(response.data);
       setPreviewOpen(response.data.confirmable);
-      setMessage(response.data.confirmable ? '预览通过，可打开确认窗口确认导入。' : `预览存在未匹配，先解决 ${unresolvedCount(response.data)} 个问题。`);
-      showToast(response.data.confirmable ? 'success' : 'error', response.data.confirmable ? '预览通过，可打开确认窗口确认导入。' : `预览存在未匹配，先解决 ${unresolvedCount(response.data)} 个问题。`);
+      setMessage(response.data.confirmable ? '检查通过，可打开确认窗口确认导入。' : `发现待处理问题，先解决 ${unresolvedCount(response.data)} 个问题。`);
+      showToast(response.data.confirmable ? 'success' : 'error', response.data.confirmable ? '检查通过，可打开确认窗口确认导入。' : `发现待处理问题，先解决 ${unresolvedCount(response.data)} 个问题。`);
       if (!response.data.confirmable) {
         navigateOutboundImport(outboundConflictHref(response.data.batchId));
       }
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : '出库导入预览失败，请检查文件名、权限或模板。';
+      const errorMessage = error instanceof Error ? error.message : '出库导入检查失败，请检查文件名、权限或模板。';
       setPreview(null);
       setPreviewOpen(false);
       setMessage(errorMessage);
@@ -485,8 +485,8 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
 
   async function runConfirm() {
     if (!preview?.confirmable) {
-      setMessage(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先生成可确认预览。');
-      showToast('error', preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先生成可确认预览。');
+      setMessage(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先开始导入并完成检查。');
+      showToast('error', preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先开始导入并完成检查。');
       return;
     }
     setConfirming(true);
@@ -512,14 +512,14 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
 
   const content = canImport ? (
     <div className="outbound-page">
-      <PageHeader description="先选择数据月份和仓库，确认月份起止时间后再上传仓库导出的 xlsx 原档生成预览。" title={route?.title ?? '仓库出库导入'} />
+      <PageHeader description="先选择数据月份和仓库，确认月份起止时间后再上传仓库导出的 xlsx 原档开始导入。" title={route?.title ?? '仓库出库导入'} />
       {message ? <span className="ds-value ds-value--muted" role="status">{message}</span> : null}
       {warehouseError ? <span className="ds-value ds-value--danger" role="status">{warehouseError}</span> : null}
       <section className="outbound-page__panel">
         <div className="outbound-page__section-header">
           <div>
             <h2>导入批次设定</h2>
-            <p>这些设定随本次文件一起进入后端预览；仓库以页面选择为准，文件模板由 xlsx 原档识别。</p>
+            <p>这些设定随本次文件一起进入系统检查；仓库以页面选择为准，文件模板由 xlsx 原档识别。</p>
           </div>
           <StatusBadge label="未匹配不可导入" status="locked" size="sm" />
         </div>
@@ -564,7 +564,7 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
           />
           <button className="ds-button ds-button--primary" disabled={!canGeneratePreview} onClick={() => void runPreview()} type="button">
             <FileUp aria-hidden size={16} />
-            {loading ? '预览中' : '生成预览'}
+            {loading ? '正在检查文件' : '开始导入'}
           </button>
           <span className="ds-value ds-value--muted">{sourceFilename || '尚未选择文件'}</span>
         </div>
@@ -574,7 +574,7 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
         <section className="outbound-page__panel">
           <div className="outbound-page__section-header">
             <div>
-              <h2>最近预览</h2>
+              <h2>最近导入任务</h2>
               <p>{preview.settlementMonth ?? '未选择月份'} / {preview.warehouse.name} / {periodText(preview)} / 有效 {preview.rowCount} 行。</p>
             </div>
             <button className="ds-button ds-button--primary" onClick={() => setPreviewOpen(true)} type="button">
@@ -583,7 +583,7 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
           </div>
         </section>
       ) : (
-        <EmptyState description="完成数据月份、月份起止时间、仓库和 xlsx 文件选择后，会展示仓库、发货日期、跳过行、覆盖影响和未匹配清单。" title="等待出库预览" />
+        <EmptyState description="完成数据月份、月份起止时间、仓库和 xlsx 文件选择后，会展示仓库、发货日期、跳过行、覆盖影响和未匹配清单。" title="等待开始导入" />
       )}
 
       <ImportPreviewWindow

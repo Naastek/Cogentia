@@ -259,6 +259,17 @@ describe('login records and audit logs', () => {
     expect(filteredRows.map((row) => row.action)).toEqual(['检查仓库出库文件', '检查仓库出库文件']);
     expect(filteredResponse.body.meta.total).toBe(2);
 
+    const legacyFilteredResponse = await request(app)
+      .get('/api/audit-logs')
+      .query({ action: '预览仓库出库导入' })
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+    const legacyFilteredRows = legacyFilteredResponse.body.data.filter((row: { id: string }) => row.id.startsWith('AUDIT-OUTBOUND-')) as Array<{
+      action: string;
+    }>;
+    expect(legacyFilteredRows.map((row) => row.action)).toEqual(['检查仓库出库文件', '检查仓库出库文件']);
+    expect(legacyFilteredResponse.body.meta.total).toBe(2);
+
     expect(resolveAuditActionPage('预览仓库出库导入').pageKey).toBe('inventory.outbound-import');
     expect(resolveAuditActionPage('检查仓库出库文件').pageKey).toBe('inventory.outbound-import');
 

@@ -148,7 +148,7 @@ describe('sales import, month close, and commission trial workflows', () => {
       });
 
     const batchCount = database.prepare('SELECT COUNT(*) AS count FROM sales_import_batches').get() as { count: number };
-    const auditCount = database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '预览销售导入'").get() as { count: number };
+    const auditCount = database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '检查销售导入文件'").get() as { count: number };
     expect(batchCount.count).toBe(0);
     expect(auditCount.count).toBe(0);
 
@@ -176,7 +176,7 @@ describe('sales import, month close, and commission trial workflows', () => {
     }
 
     const batchCount = database.prepare('SELECT COUNT(*) AS count FROM sales_import_batches').get() as { count: number };
-    const auditCount = database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '预览销售导入'").get() as { count: number };
+    const auditCount = database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '检查销售导入文件'").get() as { count: number };
     expect(batchCount.count).toBe(0);
     expect(auditCount.count).toBe(0);
 
@@ -203,7 +203,7 @@ describe('sales import, month close, and commission trial workflows', () => {
     }
 
     const batchCount = database.prepare('SELECT COUNT(*) AS count FROM sales_import_batches').get() as { count: number };
-    const auditCount = database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '预览销售导入'").get() as { count: number };
+    const auditCount = database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '检查销售导入文件'").get() as { count: number };
     expect(batchCount.count).toBe(0);
     expect(auditCount.count).toBe(0);
 
@@ -234,7 +234,7 @@ describe('sales import, month close, and commission trial workflows', () => {
       });
 
     const batchCount = database.prepare('SELECT COUNT(*) AS count FROM sales_import_batches').get() as { count: number };
-    const auditCount = database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '预览销售导入'").get() as { count: number };
+    const auditCount = database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '检查销售导入文件'").get() as { count: number };
     expect(batchCount.count).toBe(0);
     expect(auditCount.count).toBe(0);
 
@@ -602,7 +602,7 @@ describe('sales import, month close, and commission trial workflows', () => {
     database.exec(`
       CREATE TRIGGER fail_sales_import_preview_audit
       BEFORE INSERT ON audit_logs
-      WHEN NEW.action = '预览销售导入'
+      WHEN NEW.action = '检查销售导入文件'
       BEGIN
         SELECT RAISE(FAIL, 'forced preview audit failure');
       END;

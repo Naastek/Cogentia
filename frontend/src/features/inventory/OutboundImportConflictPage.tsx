@@ -440,7 +440,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
   if (!canManage) {
     content = <NoPermissionState description="当前角色不能查看或处理出库导入冲突" requiredPermission="inventory.manage" />;
   } else if (!batchId) {
-    content = <ErrorState description="请从出库导入预览进入冲突处理。" errorCode="BATCH_ID_REQUIRED" title="缺少导入批次" />;
+    content = <ErrorState description="请从出库导入任务进入冲突处理。" errorCode="BATCH_ID_REQUIRED" title="缺少导入批次" />;
   } else if (loadError) {
     content = <ErrorState description={loadError.message} errorCode="OUTBOUND_BATCH_LOAD_FAILED" title={loadError.title} />;
   } else if (loading || !batch) {

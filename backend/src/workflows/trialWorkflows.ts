@@ -155,7 +155,7 @@ export function previewSalesImport(db: StagingDatabase, input: Record<string, un
     ownerUser: resolveOwnerForImportRow(db, row)
   }));
   if (rows.length === 0) {
-    fail(400, 'EMPTY_SALES_IMPORT', '销售导入文件没有可预览的数据行。');
+    fail(400, 'EMPTY_SALES_IMPORT', '销售导入文件没有可导入的数据行。');
   }
   if (hasExplicitFallbackSettlementMonth) {
     assertSettlementMonthOpen(db, fallbackSettlementMonth);
@@ -222,7 +222,7 @@ export function previewSalesImport(db: StagingDatabase, input: Record<string, un
          VALUES (?, ?, ?, ?, ?, ?)`
       )
       .run(batch.batchId, batch.status, json(rows), json(mapping), json(validationErrors), json(batch));
-    audit(db, operator, '预览销售导入', `导入批次 ${batch.batchId}`, { batchId: batch.batchId, rowCount: rows.length, errorCount: validationErrors.length });
+    audit(db, operator, '检查销售导入文件', `导入批次 ${batch.batchId}`, { batchId: batch.batchId, rowCount: rows.length, errorCount: validationErrors.length });
   });
   return batch;
 }

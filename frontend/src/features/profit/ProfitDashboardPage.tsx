@@ -657,7 +657,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
         )}
 
         <div className="profit-dashboard__lock" role="note">
-          <StatusBadge label="预览口径" status="待复核" size="sm" />
+          <StatusBadge label="试算口径" status="待复核" size="sm" />
           <span>当前利润预览由 active quote 与费用台账 / 归因数据派生；尚未接入 sales_orders，退款口径不完整，不可作为正式经营利润。</span>
         </div>
 

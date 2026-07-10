@@ -1816,7 +1816,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     if (!file || !canEditSku) {
       return;
     }
-    setSkuMessage('正在预览仓库编码导入...');
+    setSkuMessage('正在检查仓库编码导入内容...');
     try {
       const sheet = await readSheet(file, {
         schema: warehouseCodeImportSchema,
@@ -1834,10 +1834,10 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       setWarehouseCodePreview(response.data);
       setSelectedWarehouseCodeRows(new Set(response.data.rows.filter(warehouseCodeRowIsEligible).map(warehouseCodePreviewRowKey)));
       setSkuMessage(
-        `仓库编码预览：新增 ${response.data.counts.create}，更新 ${response.data.counts.update}，无变化 ${response.data.counts.unchanged}，错误 ${response.data.counts.error}`
+        `仓库编码检查结果：新增 ${response.data.counts.create}，更新 ${response.data.counts.update}，无变化 ${response.data.counts.unchanged}，错误 ${response.data.counts.error}`
       );
     } catch (error) {
-      setSkuMessage(`仓库编码导入预览失败：${getApiErrorMessage(error, '请确认文件格式和权限。')}`);
+      setSkuMessage(`仓库编码导入检查失败：${getApiErrorMessage(error, '请确认文件格式和权限。')}`);
     } finally {
       if (warehouseCodeImportInputRef.current) {
         warehouseCodeImportInputRef.current.value = '';
@@ -1909,7 +1909,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             </button>
             <button className="ds-button" disabled={!canEditSku} onClick={() => warehouseCodeImportInputRef.current?.click()} ref={warehouseCodeImportButtonRef} type="button">
               <Upload aria-hidden size={16} />
-              导入
+              开始导入
             </button>
             <input
               accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -2537,10 +2537,10 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             }))
           : []
       );
-      setInventoryMessage(`已生成 ${Array.isArray(response.data.rows) ? response.data.rows.length : 0} 行预览；未匹配产品需补充后再确认。`);
+      setInventoryMessage(`检查完成：共 ${Array.isArray(response.data.rows) ? response.data.rows.length : 0} 行；未匹配产品需补充后再确认。`);
     } catch (error) {
       setPreviewRows([]);
-      setInventoryMessage(`库存预览失败：${getApiErrorMessage(error, '请检查库存表格列格式和权限。')} 请检查列格式。`);
+      setInventoryMessage(`库存导入检查失败：${getApiErrorMessage(error, '请检查库存表格列格式和权限。')} 请检查列格式。`);
     }
   }
 
@@ -2603,7 +2603,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     setCutoffDate(value);
     if (previewRows.length > 0) {
       setPreviewRows([]);
-      setInventoryMessage('截止日期已变更，请重新生成预览。');
+      setInventoryMessage('截止日期已变更，请重新检查。');
     }
   }
 
@@ -2613,7 +2613,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       return;
     }
     if (previewRows.length === 0) {
-      setInventoryMessage('请先生成预览。');
+      setInventoryMessage('请先开始导入并完成检查。');
       return;
     }
     const unresolvedRows = unresolvedPreviewRows();
@@ -2625,9 +2625,9 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       await confirmInventorySnapshot({ cutoffDate, rows: previewRows });
       await reloadInventory();
       setPreviewRows([]);
-      setInventoryMessage(`${cutoffDate} 库存快照已确认；同仓同日数据已按本次预览整体校正。`);
+      setInventoryMessage(`${cutoffDate} 库存快照已确认；同仓同日数据已按本次检查结果整体校正。`);
     } catch (error) {
-      setInventoryMessage(`库存写入失败：${getApiErrorMessage(error, '请检查预览行和权限。')}`);
+      setInventoryMessage(`库存写入失败：${getApiErrorMessage(error, '请检查待导入行和权限。')}`);
     }
   }
 
@@ -2804,7 +2804,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         action={
           <div className="core-page__inline">
             <button className="ds-button ds-button--secondary" disabled={!canManageInventory} onClick={() => void previewInventoryRows()} type="button">
-              生成预览
+              开始导入
             </button>
             <button className="ds-button ds-button--primary" disabled={!canManageInventory} onClick={() => void confirmPreviewRows()} type="button">
               确认写入
@@ -2865,7 +2865,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             { key: 'matchStatus', sortable: true, title: '匹配状态', type: 'status' }
           ]}
           density="compact"
-          emptyState={{ title: '暂无预览', description: '粘贴库存表格行后生成预览。' }}
+          emptyState={{ title: '暂无检查结果', description: '粘贴库存表格行后开始导入。' }}
           onSortChange={setPreviewSort}
           rowKey="previewRowId"
           rowStatus={(row) => (row.skip === true ? 'disabled' : row.matchStatus === 'unmatched' ? 'warning' : 'active')}
@@ -5933,7 +5933,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
               : [])
           ]}
           density="compact"
-          emptyState={{ title: '暂无店铺别名', description: canManageAliases ? '新增原始店铺名后，出库导入预览会用同一归一化规则匹配。' : '当前没有店铺别名映射。' }}
+          emptyState={{ title: '暂无店铺别名', description: canManageAliases ? '新增原始店铺名后，出库导入检查会用同一归一化规则匹配。' : '当前没有店铺别名映射。' }}
           rowKey="id"
           rows={shopAliases}
           toolbar={{ densityToggle: true }}
@@ -6091,12 +6091,12 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
 
 export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   return (
-    <PageFrame description="预览 API 密钥、授权范围和访问日志的信息架构；当前未接入真实密钥管理后端。" route={route}>
+    <PageFrame description="展示 API 密钥标识、授权范围和访问日志的信息架构；当前未接入真实密钥管理后端。" route={route}>
       <div className="core-page__visibility-impact" role="note">
-        <strong>预览只读</strong>
+        <strong>尚未开放编辑</strong>
         <span>当前页面不创建、不展示也不保存真实密钥；正式密钥管理 API 开放后再启用写入口。</span>
       </div>
-      <Section title="API 密钥列表">{table(apiKeyRows, [{ key: 'keyName', title: '名称' }, { key: 'keyPreview', title: '密钥预览' }, { key: 'owner', title: '负责人' }, { key: 'scopes', title: '授权范围' }, statusColumn])}</Section>
+      <Section title="API 密钥列表">{table(apiKeyRows, [{ key: 'keyName', title: '名称' }, { key: 'keyPreview', title: '密钥标识' }, { key: 'owner', title: '负责人' }, { key: 'scopes', title: '授权范围' }, statusColumn])}</Section>
       <Section title="授权范围表">{table(apiScopeRows, [{ key: 'scope', title: '授权范围' }, { key: 'description', title: '说明' }, statusColumn])}</Section>
       <Section title="访问日志">{table(accessLogRows, [{ key: 'at', title: '时间' }, { key: 'keyName', title: '密钥' }, { key: 'endpoint', title: '接口路径' }, statusColumn])}</Section>
     </PageFrame>

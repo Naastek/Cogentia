@@ -58,13 +58,13 @@ export function DataImportSettingsPage({ route }: { route: RouteDefinition }) {
     <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters} permissions={getRuntimePermissions()}>
       <div className="data-import-settings-page">
         <PageHeader
-          description="预览销售数据导入使用的数据来源和字段规范；当前内容是只读说明，不是已持久化的可编辑设置。"
-          meta={<StatusBadge label="预览只读" status="待复核" size="sm" />}
+          description="说明销售数据导入使用的数据来源和字段规范；当前内容只读，不是已持久化的可编辑设置。"
+          meta={<StatusBadge label="只读说明" status="待复核" size="sm" />}
           title={route.title}
         />
 
         <div className="core-page__visibility-impact" role="note">
-          <strong>预览只读</strong>
+          <strong>只读说明</strong>
           <span>字段别名来自当前导入解析规则；具体店铺与账期仍在上传页按批次填写，本页不会保存配置。</span>
         </div>
 

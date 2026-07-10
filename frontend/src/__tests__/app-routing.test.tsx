@@ -222,8 +222,10 @@ describe('app routing', () => {
   it('renders the outbound import conflict route through App', async () => {
     window.history.pushState({}, '', '/inventory/outbound/import/conflicts?batchId=OBI-ROUTING-01');
     setApiAuthToken('inventory-token');
-    globalThis.fetch = (async (input) => {
+    const requests: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
       const url = String(input);
+      requests.push({ method: init?.method ?? 'GET', url });
       if (url.endsWith('/auth/me')) {
         return jsonResponse({
           data: {
@@ -265,6 +267,13 @@ describe('app routing', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: '处理导入冲突' })).toBeInTheDocument();
+    expect(await screen.findByText('路由测试出库.xlsx')).toBeInTheDocument();
+    expect(await screen.findByText(/路由测试仓/)).toBeInTheDocument();
+    expect(requests).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ method: 'GET', url: expect.stringMatching(/\/outbound-import\/batches\/OBI-ROUTING-01$/) })
+      ])
+    );
   });
 
   it('renders the sales dashboard route through App and calls Phase 1 sales APIs', async () => {
@@ -1387,7 +1396,7 @@ describe('app routing', () => {
     render(<SkuChannelPage route={route} />);
 
     await screen.findByRole('heading', { level: 1, name: '商品列表' });
-    expect(screen.getByRole('button', { name: '导入' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '开始导入' })).toBeDisabled();
     const input = screen.getByLabelText('导入仓库编码');
     const workbookFile = new File(['xlsx'], 'warehouse-codes.xlsx', {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -1487,7 +1496,7 @@ describe('app routing', () => {
         { rowNo: 4, productName: '杏仁奶', shippingCode: 'WH-ALMOND', warehouseName: '北京仓' }
       ]
     });
-    expect(screen.queryByText('仓库编码导入预览失败，请确认文件格式和权限。')).not.toBeInTheDocument();
+    expect(screen.queryByText('仓库编码导入检查失败，请确认文件格式和权限。')).not.toBeInTheDocument();
   });
 
   it('previews warehouse-code imports and confirms only selected editable rows', async () => {
@@ -2422,7 +2431,7 @@ describe('app routing', () => {
     fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
       target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
     });
-    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
     await screen.findByText('匹配产品编码');
     fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
 
@@ -2592,7 +2601,7 @@ describe('app routing', () => {
     fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
       target: { value: '1\t滁州润佳\t未知报表品名\t12\t12\t1\t20271128\t测试\n2\t滁州润佳\t跳过报表品名\t12\t6\t0\t20271128\t测试' }
     });
-    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
     await waitFor(() => expect(screen.getAllByText('未知报表品名').length).toBeGreaterThan(0));
 
     fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
@@ -2666,7 +2675,7 @@ describe('app routing', () => {
     fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
       target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
     });
-    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
     await screen.findByText('匹配产品编码');
     fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
 
@@ -2727,14 +2736,14 @@ describe('app routing', () => {
     fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
       target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
     });
-    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
     await screen.findByText('匹配产品编码');
 
     setInventoryCutoffDate('2026-06-29');
-    expect(await screen.findByText('截止日期已变更，请重新生成预览。')).toBeInTheDocument();
+    expect(await screen.findByText('截止日期已变更，请重新检查。')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '确认写入' }));
 
-    expect(await screen.findByText('请先生成预览。')).toBeInTheDocument();
+    expect(await screen.findByText('请先开始导入并完成检查。')).toBeInTheDocument();
     expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))).toBe(false);
   });
 
@@ -2770,9 +2779,9 @@ describe('app routing', () => {
     fireEvent.change(screen.getByLabelText('截止日期'), { target: { value: '2026-06-28' } });
     const pasteInput = screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注');
     fireEvent.change(pasteInput, { target: { value: '1\t滁州润佳\t滁州库存产品\tN/A\toops\tbad\t20271128\t测试' } });
-    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
 
-    expect(await screen.findByText('库存预览失败：库存截止日期必须是有效日期。 请检查列格式。')).toBeInTheDocument();
+    expect(await screen.findByText('库存导入检查失败：库存截止日期必须是有效日期。 请检查列格式。')).toBeInTheDocument();
     expect(pasteInput).toHaveValue('1\t滁州润佳\t滁州库存产品\tN/A\toops\tbad\t20271128\t测试');
     expect(requests.find((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/preview'))?.body).toMatchObject({
       rows: [expect.objectContaining({ unitsPerBox: 'N/A', pieceQuantity: 'oops', boxQuantity: 'bad' })]

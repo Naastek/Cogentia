@@ -150,7 +150,7 @@ describe('OutboundImportConflictPage', () => {
     render(<OutboundImportConflictPage />);
 
     expect(screen.getByText('缺少导入批次')).toBeInTheDocument();
-    expect(screen.getByText('请从出库导入预览进入冲突处理。')).toBeInTheDocument();
+    expect(screen.getByText('请从出库导入任务进入冲突处理。')).toBeInTheDocument();
     expect(calls).toHaveLength(0);
   });
 
