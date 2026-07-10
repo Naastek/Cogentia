@@ -1,16 +1,483 @@
-import { AppShell, PageHeader } from '@ds';
+import { useEffect, useMemo, useState } from 'react';
+import { AppShell, ConfirmDialog, DataTable, ErrorState, KpiCard, NoPermissionState, PageHeader, SegmentedControl, Select, showToast, StatusBadge } from '@ds';
+import type { Column } from '@ds/components';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
-import { getRuntimePermissions } from '../../lib/permission';
+import { getOutboundImportBatch, recheckOutboundImport, type OutboundImportPreview } from '../../api/services/outbound';
+import {
+  confirmSalesUnitWarehouseCodes,
+  previewSalesUnitWarehouseCodes,
+  type SalesUnitWarehouseCodePreviewRow
+} from '../../api/services/products';
+import { createPlatformShop, createPlatformShopAlias, listPlatformShops, type PlatformShopRecord } from '../../api/services/platformShops';
+import { getRuntimePermissions, usePermission } from '../../lib/permission';
+import './OutboundPages.css';
+
+type ConflictKind = 'sku' | 'shop' | 'field';
+type ConflictFilter = 'all' | ConflictKind;
+
+interface ConflictRow extends Record<string, unknown> {
+  id: string;
+  kind: ConflictKind;
+  kindLabel: string;
+  subject: string;
+  context: string;
+  value: string;
+  message: string;
+  skuCode?: string;
+  productName?: string;
+  rawShopName?: string;
+}
+
+type SkuResolution =
+  | { status: 'existing'; message: string; previewRow: SalesUnitWarehouseCodePreviewRow }
+  | { status: 'create'; message: string; previewRow: SalesUnitWarehouseCodePreviewRow }
+  | { status: 'blocked'; message: string };
+
+type ResolutionDialog =
+  | { kind: 'sku-existing'; row: ConflictRow; previewRow: SalesUnitWarehouseCodePreviewRow }
+  | { kind: 'sku-create'; row: ConflictRow; previewRow: SalesUnitWarehouseCodePreviewRow }
+  | { kind: 'shop-existing'; row: ConflictRow; shop: PlatformShopRecord }
+  | { kind: 'shop-create'; row: ConflictRow };
+
+const filterOptions = [
+  { label: '全部', value: 'all' },
+  { label: '货品编号', value: 'sku' },
+  { label: '店铺', value: 'shop' },
+  { label: '字段校验', value: 'field' }
+];
+
+const baseConflictColumns: Array<Column<ConflictRow>> = [
+  {
+    key: 'kindLabel',
+    title: '类型',
+    width: 120,
+    render: (row) => (
+      <StatusBadge
+        label={row.kindLabel}
+        size="sm"
+        status={row.kind === 'field' ? 'danger' : row.kind === 'shop' ? 'warning' : 'pending'}
+      />
+    )
+  },
+  { key: 'subject', title: '冲突项', width: 190 },
+  { key: 'context', title: '来源', width: 180 },
+  { key: 'value', title: '原始值', width: 180 },
+  { key: 'message', title: '处理说明' }
+];
+
+function conflictRows(batch: OutboundImportPreview): ConflictRow[] {
+  const skuRows = (batch.unmatchedSkuMappings ?? []).map((mapping) => ({
+    id: `sku:${mapping.skuCode}`,
+    kind: 'sku' as const,
+    kindLabel: '货品编号',
+    subject: mapping.skuCode,
+    context: batch.warehouse.name,
+    value: mapping.productName,
+    message: '需要绑定现有商品或新建待完善商品。',
+    skuCode: mapping.skuCode,
+    productName: mapping.productName
+  }));
+  const shopRows = batch.unmatchedShops.map((rawShopName) => ({
+    id: `shop:${rawShopName}`,
+    kind: 'shop' as const,
+    kindLabel: '店铺',
+    subject: '未匹配店铺',
+    context: batch.sourceFilename,
+    value: rawShopName,
+    message: '需要匹配现有店铺或创建经销商。',
+    rawShopName
+  }));
+  const fieldRows = batch.validationErrors.map((error, index) => ({
+    id: `field:${error.rowNo}:${error.field}:${index}`,
+    kind: 'field' as const,
+    kindLabel: '字段校验',
+    subject: `第 ${error.rowNo} 行 / ${error.field}`,
+    context: batch.sourceFilename,
+    value: error.value === undefined || error.value === null ? '空值' : String(error.value),
+    message: error.message
+  }));
+  return [...skuRows, ...shopRows, ...fieldRows];
+}
+
+function batchIdFromLocation() {
+  return new URLSearchParams(window.location.search).get('batchId')?.trim() ?? '';
+}
 
 export function OutboundImportConflictPage({ route }: { route?: RouteDefinition }) {
+  const canManage = usePermission('inventory.manage');
+  const canResolveSku = usePermission('salesUnit.edit');
+  const canCreateShop = usePermission('platformShop.manage');
+  const permissions = getRuntimePermissions();
+  const batchId = batchIdFromLocation();
+  const [batch, setBatch] = useState<OutboundImportPreview | null>(null);
+  const [filter, setFilter] = useState<ConflictFilter>('all');
+  const [loading, setLoading] = useState(Boolean(batchId && canManage));
+  const [loadError, setLoadError] = useState<{ title: string; message: string } | null>(null);
+  const [shops, setShops] = useState<PlatformShopRecord[]>([]);
+  const [shopSelections, setShopSelections] = useState<Record<string, string>>({});
+  const [skuResolutions, setSkuResolutions] = useState<Record<string, SkuResolution>>({});
+  const [resolvedRows, setResolvedRows] = useState<Set<string>>(() => new Set());
+  const [busyRowId, setBusyRowId] = useState<string | null>(null);
+  const [rechecking, setRechecking] = useState(false);
+  const [dialog, setDialog] = useState<ResolutionDialog | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const rows = useMemo(
+    () =>
+      batch
+        ? conflictRows(batch).map((row) => ({
+            ...row,
+            message: resolvedRows.has(row.id) ? '待重新检查' : row.skuCode && skuResolutions[row.id] ? skuResolutions[row.id].message : row.message
+          }))
+        : [],
+    [batch, resolvedRows, skuResolutions]
+  );
+  const visibleRows = useMemo(() => (filter === 'all' ? rows : rows.filter((row) => row.kind === filter)), [filter, rows]);
+  const confirmed = batch?.status === 'confirmed';
+  const activeShopOptions = useMemo(
+    () =>
+      shops
+        .filter((shop) => shop.status !== '已归档' && shop.status !== 'archived')
+        .map((shop) => ({ label: `${shop.shop} / ${shop.shopCode}`, value: shop.id })),
+    [shops]
+  );
+
+  useEffect(() => {
+    if (!canManage || !batchId) {
+      setLoading(false);
+      return undefined;
+    }
+    let mounted = true;
+    setLoading(true);
+    setLoadError(null);
+    void getOutboundImportBatch(batchId)
+      .then((response) => {
+        if (mounted) {
+          setBatch(response.data);
+        }
+      })
+      .catch((error) => {
+        if (!mounted) {
+          return;
+        }
+        const message = error instanceof Error ? error.message : '导入批次加载失败，请稍后重试。';
+        setLoadError({ title: message === '导入批次不存在。' ? '导入批次不存在' : '导入批次加载失败', message });
+      })
+      .finally(() => {
+        if (mounted) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [batchId, canManage]);
+
+  useEffect(() => {
+    if (confirmed || !batch?.unmatchedShops.length) {
+      return undefined;
+    }
+    let mounted = true;
+    void listPlatformShops()
+      .then((response) => {
+        if (!mounted) {
+          return;
+        }
+        const activeShops = response.data.filter((shop) => shop.status !== '已归档' && shop.status !== 'archived');
+        setShops(activeShops);
+        const firstShopId = activeShops[0]?.id ?? '';
+        setShopSelections((current) => {
+          const next = { ...current };
+          for (const rawShopName of batch.unmatchedShops) {
+            next[rawShopName] ||= firstShopId;
+          }
+          return next;
+        });
+      })
+      .catch((error) => {
+        if (mounted) {
+          setActionError(error instanceof Error ? error.message : '店铺列表加载失败。');
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [batch, confirmed]);
+
+  async function checkSku(row: ConflictRow) {
+    if (!batch || !row.skuCode || !row.productName) {
+      return;
+    }
+    setBusyRowId(row.id);
+    setActionError(null);
+    try {
+      const response = await previewSalesUnitWarehouseCodes([
+        { rowNo: 1, productName: row.productName, shippingCode: row.skuCode, warehouseName: batch.warehouse.name }
+      ]);
+      const previewRow = response.data.rows[0];
+      const errorMessage = previewRow?.errors?.[0];
+      if (!previewRow || previewRow.action === 'error' || errorMessage) {
+        setSkuResolutions((current) => ({
+          ...current,
+          [row.id]: { status: 'blocked', message: errorMessage ?? '当前匹配不唯一或目标不可用，不能自动选择。' }
+        }));
+        return;
+      }
+      if (previewRow.next?.createSalesUnit === true && previewRow.next?.unmatchedSalesUnit !== true) {
+        setSkuResolutions((current) => ({ ...current, [row.id]: { status: 'create', message: '未找到可绑定商品', previewRow } }));
+        return;
+      }
+      if (previewRow.next?.salesUnitId && previewRow.next?.unmatchedSalesUnit !== true) {
+        setSkuResolutions((current) => ({ ...current, [row.id]: { status: 'existing', message: '发现同名待完善销售单元', previewRow } }));
+        return;
+      }
+      setSkuResolutions((current) => ({
+        ...current,
+        [row.id]: { status: 'blocked', message: '当前匹配不唯一或目标不可用，不能自动选择。' }
+      }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '货品编号匹配检查失败。';
+      setSkuResolutions((current) => ({ ...current, [row.id]: { status: 'blocked', message } }));
+    } finally {
+      setBusyRowId(null);
+    }
+  }
+
+  async function confirmResolution() {
+    if (!dialog) {
+      return;
+    }
+    setBusyRowId(dialog.row.id);
+    setActionError(null);
+    try {
+      if (dialog.kind === 'sku-existing') {
+        await confirmSalesUnitWarehouseCodes([dialog.previewRow]);
+      } else if (dialog.kind === 'sku-create') {
+        if (!batch || !dialog.row.skuCode || !dialog.row.productName) {
+          return;
+        }
+        const response = await previewSalesUnitWarehouseCodes([
+          { rowNo: 1, productName: dialog.row.productName, shippingCode: dialog.row.skuCode, warehouseName: batch.warehouse.name }
+        ]);
+        const signedRow = response.data.rows[0];
+        if (!signedRow || signedRow.action === 'error' || signedRow.errors.length > 0 || signedRow.next?.createSalesUnit !== true) {
+          throw new Error(signedRow?.errors[0] ?? '商品状态已变化，请重新检查。');
+        }
+        await confirmSalesUnitWarehouseCodes([signedRow]);
+      } else if (dialog.kind === 'shop-existing') {
+        await createPlatformShopAlias({ shopId: dialog.shop.id, rawShopName: dialog.row.rawShopName ?? '' });
+      } else {
+        await createPlatformShop({
+          shop: dialog.row.rawShopName,
+          category: '渠道',
+          platform: '手工渠道',
+          channel: 'manual',
+          status: '启用'
+        });
+      }
+      setResolvedRows((current) => new Set(current).add(dialog.row.id));
+      setDialog(null);
+      showToast('success', '主数据已更新，请重新检查当前批次。');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '冲突处理失败，请稍后重试。';
+      setActionError(message);
+      showToast('error', message);
+      setDialog(null);
+    } finally {
+      setBusyRowId(null);
+    }
+  }
+
+  function navigateToProductMaintenance() {
+    window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/sales-units?focus=warehouse-codes' } }));
+  }
+
+  function navigateToImport(href: string) {
+    window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
+  }
+
+  async function runRecheck() {
+    if (!batch) {
+      return;
+    }
+    setRechecking(true);
+    setActionError(null);
+    try {
+      const response = await recheckOutboundImport(batch.batchId);
+      if (response.data.confirmable) {
+        navigateToImport(`/inventory/outbound/import?batchId=${encodeURIComponent(response.data.batchId)}`);
+        return;
+      }
+      setBatch(response.data);
+      setResolvedRows(new Set());
+      setSkuResolutions({});
+      showToast('success', '重新检查完成，冲突列表已刷新。');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '重新检查失败，请稍后重试。';
+      setActionError(message);
+      showToast('error', message);
+    } finally {
+      setRechecking(false);
+    }
+  }
+
+  const columns: Array<Column<ConflictRow>> = [
+    ...baseConflictColumns,
+    {
+      key: 'actions',
+      title: '处理',
+      width: 390,
+      render: (row) => {
+        if (confirmed) {
+          return <span className="ds-value ds-value--muted">只读</span>;
+        }
+        if (resolvedRows.has(row.id)) {
+          return <StatusBadge label="已处理" size="sm" status="success" />;
+        }
+        if (row.kind === 'sku') {
+          if (!canResolveSku) {
+            return <span className="ds-value ds-value--muted">缺少商品维护权限</span>;
+          }
+          const resolution = skuResolutions[row.id];
+          if (resolution?.status === 'existing') {
+            return (
+              <button aria-label={`绑定现有商品 ${row.skuCode}`} className="ds-button" onClick={() => setDialog({ kind: 'sku-existing', row, previewRow: resolution.previewRow })} type="button">
+                绑定现有商品
+              </button>
+            );
+          }
+          if (resolution?.status === 'create') {
+            return (
+              <button aria-label={`新建待完善商品 ${row.skuCode}`} className="ds-button" onClick={() => setDialog({ kind: 'sku-create', row, previewRow: resolution.previewRow })} type="button">
+                新建待完善商品
+              </button>
+            );
+          }
+          if (resolution?.status === 'blocked') {
+            return <button className="ds-button" onClick={navigateToProductMaintenance} type="button">前往商品维护</button>;
+          }
+          return (
+            <button aria-label={`检查货品编号 ${row.skuCode}`} className="ds-button" disabled={busyRowId === row.id} onClick={() => void checkSku(row)} type="button">
+              {busyRowId === row.id ? '检查中' : '检查匹配'}
+            </button>
+          );
+        }
+        if (row.kind === 'shop') {
+          const selectedShopId = shopSelections[row.rawShopName ?? ''] ?? '';
+          const selectedShop = shops.find((shop) => shop.id === selectedShopId);
+          return (
+            <div className="outbound-conflict-page__shop-actions">
+              <Select
+                ariaLabel={`选择 ${row.rawShopName} 的规范店铺`}
+                disabled={activeShopOptions.length === 0 || busyRowId === row.id}
+                onValueChange={(shopId) => setShopSelections((current) => ({ ...current, [row.rawShopName ?? '']: shopId }))}
+                options={activeShopOptions}
+                placeholder="选择规范店铺"
+                value={selectedShopId}
+              />
+              <button
+                aria-label={`匹配到现有店铺 ${row.rawShopName}`}
+                className="ds-button"
+                disabled={!selectedShop}
+                onClick={() => selectedShop && setDialog({ kind: 'shop-existing', row, shop: selectedShop })}
+                type="button"
+              >
+                匹配现有店铺
+              </button>
+              {canCreateShop ? (
+                <button aria-label={`创建经销商 ${row.rawShopName}`} className="ds-button" onClick={() => setDialog({ kind: 'shop-create', row })} type="button">
+                  创建经销商
+                </button>
+              ) : null}
+            </div>
+          );
+        }
+        return <button className="ds-button" onClick={() => navigateToImport('/inventory/outbound/import')} type="button">替换文件</button>;
+      }
+    }
+  ];
+
+  let content;
+  if (!canManage) {
+    content = <NoPermissionState description="当前角色不能查看或处理出库导入冲突" requiredPermission="inventory.manage" />;
+  } else if (!batchId) {
+    content = <ErrorState description="请从出库导入预览进入冲突处理。" errorCode="BATCH_ID_REQUIRED" title="缺少导入批次" />;
+  } else if (loadError) {
+    content = <ErrorState description={loadError.message} errorCode="OUTBOUND_BATCH_LOAD_FAILED" title={loadError.title} />;
+  } else if (loading || !batch) {
+    content = <div className="ds-value ds-value--muted" role="status">正在加载导入批次...</div>;
+  } else {
+    content = (
+      <div className="outbound-page outbound-conflict-page">
+        <PageHeader
+          code={batch.batchId}
+          description="冲突处理只维护主数据；正式出库写入仍只会发生在最终确认导入时。"
+          primaryAction={confirmed ? undefined : { key: 'recheck', label: rechecking ? '检查中' : '重新检查', disabled: rechecking, onClick: () => void runRecheck() }}
+          status={confirmed ? '历史只读' : '待确认'}
+          subtitle={batch.sourceFilename}
+          title={route?.title ?? '处理导入冲突'}
+        />
+        {confirmed ? <div className="outbound-page__fail-closed">批次已确认，仅供查看</div> : null}
+        {actionError ? <div className="ds-value ds-value--danger" role="status">{actionError}</div> : null}
+        <div className="outbound-page__kpis">
+          <KpiCard format="quantity" title="待处理冲突" unit="项" value={rows.length} />
+          <KpiCard format="quantity" title="货品编号" unit="项" value={rows.filter((row) => row.kind === 'sku').length} />
+          <KpiCard format="quantity" title="店铺" unit="项" value={rows.filter((row) => row.kind === 'shop').length} />
+          <KpiCard format="quantity" title="字段校验" unit="项" value={rows.filter((row) => row.kind === 'field').length} />
+        </div>
+        <section className="outbound-page__panel">
+          <div className="outbound-page__section-header">
+            <div>
+              <h2>{rows.length} 项待处理</h2>
+              <p>{batch.warehouse.name} / {batch.settlementMonth ?? '未设置月份'} / 有效 {batch.rowCount} 行</p>
+            </div>
+            <SegmentedControl
+              ariaLabel="冲突类型"
+              disabled={rows.length === 0}
+              onValueChange={(value) => setFilter(value as ConflictFilter)}
+              options={filterOptions}
+              value={filter}
+            />
+          </div>
+          <DataTable
+            columns={columns}
+            density="compact"
+            emptyState={{ title: filter === 'all' ? '当前批次没有待处理冲突' : '当前分类没有待处理冲突' }}
+            rowKey="id"
+            rows={visibleRows}
+          />
+        </section>
+        <ConfirmDialog
+          confirmText={dialog?.kind === 'sku-existing' ? '确认绑定' : dialog?.kind === 'sku-create' ? '确认新建' : dialog?.kind === 'shop-existing' ? '确认匹配' : '确认创建'}
+          description={
+            dialog?.kind === 'sku-existing'
+              ? `将 ${dialog.row.skuCode} 绑定到销售单元 ${dialog.previewRow.next?.salesUnitId}。`
+              : dialog?.kind === 'sku-create'
+                ? `将以“${dialog.row.productName}”新建待完善销售单元并绑定 ${dialog.row.skuCode}。`
+                : dialog?.kind === 'shop-existing'
+                  ? `将原始店铺名“${dialog.row.rawShopName}”匹配到“${dialog.shop.shop}”。`
+                  : dialog?.kind === 'shop-create'
+                    ? `将以“${dialog.row.rawShopName}”创建渠道经销商。`
+                    : undefined
+          }
+          loading={Boolean(dialog && busyRowId === dialog.row.id)}
+          onCancel={() => setDialog(null)}
+          onConfirm={() => void confirmResolution()}
+          open={Boolean(dialog)}
+          requireTyping={dialog?.kind === 'sku-create' ? dialog.row.productName : undefined}
+          title={dialog?.kind === 'sku-existing' ? '确认绑定现有商品' : dialog?.kind === 'sku-create' ? '确认新建待完善商品' : dialog?.kind === 'shop-existing' ? '确认匹配现有店铺' : '确认创建经销商'}
+        />
+      </div>
+    );
+  }
+
   return (
     <AppShell
       activeCenter={route?.centerId ?? 'inventory'}
-      activePage="outbound-import"
+      activePage={route?.pageId ?? 'outbound-import'}
       navModel={appNavCenters}
-      permissions={getRuntimePermissions()}
+      permissions={permissions}
     >
-      <PageHeader title="处理导入冲突" />
+      {content}
     </AppShell>
   );
 }

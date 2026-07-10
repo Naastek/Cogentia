@@ -54,6 +54,18 @@ function previewPayload(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function confirmablePreview(overrides: Record<string, unknown> = {}) {
+  return previewPayload({
+    confirmable: true,
+    unmatchedSkuCodes: [],
+    unmatchedSkuMappings: [],
+    unmatchedShops: [],
+    validationErrors: [],
+    matched: { rows: 8, skuCodes: 8, shops: 8 },
+    ...overrides
+  });
+}
+
 function defaultWarehouseCodePreview(body: WarehouseCodePreviewRequestBody) {
   return {
     counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 },
@@ -86,6 +98,7 @@ function installOutboundImportFetch(
     platformShopCreate?: { status: number; payload: unknown };
     previewFileFailureAtCall?: number;
     previewFileFailurePayload?: unknown;
+    restoredBatch?: Record<string, unknown>;
     warehouseCodePreview?: WarehouseCodePreviewFactory;
   } = {}
 ) {
@@ -112,6 +125,10 @@ function installOutboundImportFetch(
           { id: 'WH-JF', code: 'WH-JF', name: '湖南郴州景发仓', status: '启用', region: '湖南郴州', type: '履约仓' }
         ]
       });
+    }
+
+    if (new URL(url).pathname.includes('/outbound-import/batches/') && method === 'GET') {
+      return jsonResponse({ data: options.restoredBatch ?? previewPayload() });
     }
 
     if (url.endsWith('/outbound-import/preview')) {
@@ -259,6 +276,7 @@ describe('OutboundImportPage', () => {
     setRuntimePermissions(['inventory.manage']);
     readSheetMock.mockReset();
     readSheetMock.mockResolvedValue(outboundSheetRows());
+    window.history.pushState({}, '', '/');
   });
 
   afterEach(() => {
@@ -275,8 +293,71 @@ describe('OutboundImportPage', () => {
     expect(screen.queryByRole('button', { name: '生成预览' })).not.toBeInTheDocument();
   });
 
-  it('shows data month and warehouse settings before file selection and sends them to preview', async () => {
+  it('navigates a newly uploaded blocked preview directly to the conflict center', async () => {
     const calls = installOutboundImportFetch([previewPayload()]);
+    let href = '';
+    const listener = (event: Event) => {
+      href = String((event as CustomEvent<{ href: string }>).detail.href);
+    };
+    window.addEventListener('rbos:navigate', listener);
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
+
+    await waitFor(() => expect(href).toBe('/inventory/outbound/import/conflicts?batchId=OBI-PREVIEW-01'));
+    expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
+    expect(calls.some((call) => call.url.endsWith('/outbound-import/confirm'))).toBe(false);
+    window.removeEventListener('rbos:navigate', listener);
+  });
+
+  it('restores a confirmable allowlisted batch from the query parameter and opens confirmation', async () => {
+    window.history.pushState({}, '', '/inventory/outbound/import?batchId=OBI-PREVIEW-01');
+    const restoredBatch = previewPayload({
+      confirmable: true,
+      unmatchedSkuCodes: [],
+      unmatchedSkuMappings: [],
+      unmatchedShops: [],
+      validationErrors: [],
+      matched: { rows: 8, skuCodes: 8, shops: 8 }
+    });
+    const calls = installOutboundImportFetch([], { restoredBatch });
+
+    render(<OutboundImportPage />);
+
+    expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认导入' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: '导入手工订单' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '线下店铺' })).toBeDisabled();
+    expect(calls).toContainEqual({
+      method: 'GET',
+      url: 'http://127.0.0.1:8787/api/outbound-import/batches/OBI-PREVIEW-01',
+      contentType: '',
+      body: undefined
+    });
+  });
+
+  it('redirects a restored blocked batch to its conflict center', async () => {
+    window.history.pushState({}, '', '/inventory/outbound/import?batchId=OBI-PREVIEW-01');
+    installOutboundImportFetch([], { restoredBatch: previewPayload() });
+    let href = '';
+    const listener = (event: Event) => {
+      href = String((event as CustomEvent<{ href: string }>).detail.href);
+    };
+    window.addEventListener('rbos:navigate', listener);
+
+    render(<OutboundImportPage />);
+
+    await waitFor(() => expect(href).toBe('/inventory/outbound/import/conflicts?batchId=OBI-PREVIEW-01'));
+    expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
+    window.removeEventListener('rbos:navigate', listener);
+  });
+
+  it('shows data month and warehouse settings before file selection and sends them to preview', async () => {
+    const calls = installOutboundImportFetch([confirmablePreview()]);
 
     render(<OutboundImportPage />);
 
@@ -338,8 +419,8 @@ describe('OutboundImportPage', () => {
 
   it('moves source type selection into the confirmation drawer and sends it on re-preview', async () => {
     const calls = installOutboundImportFetch([
-      previewPayload({ sourceType: 'manual_order', sourceLabel: '导入手工订单' }),
-      previewPayload({ sourceType: 'offline_shop', sourceLabel: '线下店铺' })
+      confirmablePreview({ sourceType: 'manual_order', sourceLabel: '导入手工订单' }),
+      confirmablePreview({ sourceType: 'offline_shop', sourceLabel: '线下店铺' })
     ]);
 
     render(<OutboundImportPage />);
@@ -431,8 +512,8 @@ describe('OutboundImportPage', () => {
 
   it('does not carry a drawer-only source type into the next file preview', async () => {
     const calls = installOutboundImportFetch([
-      previewPayload({ sourceType: 'manual_order', sourceLabel: '导入手工订单' }),
-      previewPayload({ sourceType: 'manual_order', sourceLabel: '导入手工订单' })
+      confirmablePreview({ sourceType: 'manual_order', sourceLabel: '导入手工订单' }),
+      confirmablePreview({ sourceType: 'manual_order', sourceLabel: '导入手工订单' })
     ]);
 
     render(<OutboundImportPage />);
@@ -458,44 +539,6 @@ describe('OutboundImportPage', () => {
     );
   });
 
-  it('renders preview details and blocks confirm when shops or SKU codes are unmatched', async () => {
-    const calls = installOutboundImportFetch([previewPayload()]);
-
-    render(<OutboundImportPage />);
-    await fillBatchContext();
-
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/zip' })] }
-    });
-    expect(await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。')).toBeInTheDocument();
-    expect(readSheetMock).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
-
-    expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
-    expect(screen.getByLabelText('出库导入预览摘要')).toHaveTextContent('安徽滁州润佳仓');
-    expect(screen.getByLabelText('出库导入预览摘要')).toHaveTextContent('空行 2 / 无效值 1');
-    expect(screen.getByText('覆盖已有记录')).toBeInTheDocument();
-    expect(screen.getAllByText('原始抖音店').length).toBeGreaterThan(0);
-    expect(screen.getByText('SKU-UNKNOWN')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
-    expect(screen.getByText(/未匹配或校验异常未解决前不可导入/)).toBeInTheDocument();
-    const previewCall = outboundPreviewFileCall(calls);
-    expect(previewCall?.body).toEqual({
-      byteLength: 4
-    });
-    expect(previewCall?.contentType).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    expect(previewCall?.url).toBe('http://127.0.0.1:8787/api/outbound-import/preview-file?sourceFilename=%E6%B6%A6%E4%BD%B3%E4%BB%93%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ&settlementMonth=2026-06&sourceType=manual_order');
-  });
-
-  it('stacks shop and SKU matching panels in the confirmation drawer', () => {
-    const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
-    const matchGridRule = css.match(/\.outbound-page__match-grid\s*{[^}]+}/)?.[0] ?? '';
-
-    expect(matchGridRule).toContain('grid-template-columns: minmax(0, 1fr);');
-    expect(matchGridRule).not.toContain('repeat(2');
-  });
-
   it('wraps batch settings before the sidebar can clip the import form', () => {
     const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
     const batchBreakpoint = css.match(/@media \(max-width: 1120px\)\s*{[\s\S]*?\.outbound-page__batch-grid\s*{[^}]+}/)?.[0] ?? '';
@@ -503,33 +546,19 @@ describe('OutboundImportPage', () => {
     expect(batchBreakpoint).toContain('grid-template-columns: minmax(220px, 1fr) minmax(150px, 0.8fr);');
   });
 
-  it('allows confirm after master data is resolved and preview is refreshed', async () => {
-    const calls = installOutboundImportFetch([
-      previewPayload(),
-      previewPayload({
-        confirmable: true,
-        unmatchedSkuCodes: [],
-        unmatchedShops: [],
-        matched: { rows: 8, skuCodes: 8, shops: 8 }
-      })
-    ]);
+  it('confirms a fully matched preview through the formal confirm endpoint', async () => {
+    const calls = installOutboundImportFetch([confirmablePreview()]);
 
     render(<OutboundImportPage />);
     await fillBatchContext();
-
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
-    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
     fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
-    expect(await screen.findByRole('button', { name: '确认导入' })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole('button', { name: '重新预览' }));
-
-    await waitFor(() => expect(screen.getByRole('button', { name: '确认导入' })).not.toBeDisabled());
-    expect(screen.getByText('全部匹配，可导入')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
+    const confirmButton = await screen.findByRole('button', { name: '确认导入' });
+    expect(confirmButton).not.toBeDisabled();
+    fireEvent.click(confirmButton);
 
     await waitFor(() =>
       expect(calls).toContainEqual({
@@ -542,307 +571,4 @@ describe('OutboundImportPage', () => {
     expect(await screen.findByText('出库导入完成：新增 8 行，覆盖 4 行。')).toBeInTheDocument();
   });
 
-  it('matches an unmatched shop to an existing shop without presenting alias creation language', async () => {
-    setRuntimePermissions(['inventory.manage', 'platformShop.manage']);
-    const calls = installOutboundImportFetch([
-      previewPayload({ unmatchedSkuCodes: [], matched: { rows: 8, skuCodes: 8, shops: 7 } }),
-      previewPayload({
-        confirmable: true,
-        unmatchedSkuCodes: [],
-        unmatchedShops: [],
-        matched: { rows: 8, skuCodes: 8, shops: 8 }
-      })
-    ]);
-
-    render(<OutboundImportPage />);
-    await fillBatchContext();
-
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
-    });
-    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
-    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
-    expect(await screen.findAllByText('原始抖音店')).not.toHaveLength(0);
-    expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
-
-    fireEvent.click(await screen.findByRole('combobox', { name: '选择 原始抖音店 的规范店铺' }));
-    fireEvent.click(await screen.findByRole('option', { name: /馥植广荟官方旗舰店/ }));
-    expect(screen.queryByText(/创建店铺别名/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '匹配到此店铺 原始抖音店' }));
-    await waitFor(() =>
-      expect(calls).toContainEqual({
-        method: 'POST',
-        url: 'http://127.0.0.1:8787/api/platform-shop-aliases',
-        contentType: 'application/json',
-        body: { shopId: 'SHOP-DY-FZGH', rawShopName: '原始抖音店' }
-      })
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: '重新预览' }));
-
-    await waitFor(() => expect(screen.getByRole('button', { name: '确认导入' })).not.toBeDisabled());
-    expect(screen.getByText('全部匹配，可导入')).toBeInTheDocument();
-  });
-
-  it('creates a dealer for an unmatched shop name and enables confirm after re-preview', async () => {
-    setRuntimePermissions(['inventory.manage', 'platformShop.manage']);
-    const calls = installOutboundImportFetch([
-      previewPayload({ unmatchedSkuCodes: [], unmatchedSkuMappings: [], matched: { rows: 8, skuCodes: 8, shops: 7 } }),
-      previewPayload({
-        confirmable: true,
-        unmatchedSkuCodes: [],
-        unmatchedSkuMappings: [],
-        unmatchedShops: [],
-        matched: { rows: 8, skuCodes: 8, shops: 8 }
-      })
-    ]);
-
-    render(<OutboundImportPage />);
-    await fillBatchContext();
-
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
-    });
-    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
-    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
-
-    fireEvent.click(await screen.findByRole('button', { name: '创建经销商 原始抖音店' }));
-    await waitFor(() =>
-      expect(calls).toContainEqual({
-        method: 'POST',
-        url: 'http://127.0.0.1:8787/api/platform-shops',
-        contentType: 'application/json',
-        body: { shop: '原始抖音店', category: '渠道', platform: '手工渠道', channel: 'manual', status: '启用' }
-      })
-    );
-    expect(await screen.findByText('已创建经销商 原始抖音店，请重新预览刷新结果。')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '重新预览' }));
-
-    await waitFor(() => expect(screen.getByRole('button', { name: '确认导入' })).not.toBeDisabled());
-    expect(screen.getByText('全部匹配，可导入')).toBeInTheDocument();
-  });
-
-  it('shows backend validation errors when dealer creation fails', async () => {
-    setRuntimePermissions(['inventory.manage', 'platformShop.manage']);
-    const calls = installOutboundImportFetch(
-      [previewPayload({ unmatchedSkuCodes: [], unmatchedSkuMappings: [], matched: { rows: 8, skuCodes: 8, shops: 7 } })],
-      {
-        platformShopCreate: {
-          status: 400,
-          payload: { error: { code: 'INVALID_PLATFORM_SHOP_PAYLOAD', message: '店铺类别必须是自营或渠道。' } }
-        }
-      }
-    );
-
-    render(<OutboundImportPage />);
-    await fillBatchContext();
-
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
-    });
-    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
-    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
-
-    fireEvent.click(await screen.findByRole('button', { name: '创建经销商 原始抖音店' }));
-
-    await screen.findByText('店铺类别必须是自营或渠道。');
-    expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/platform-shops'))).toBe(true);
-  });
-
-  it('matches an unmatched SKU code through warehouse-code mapping and enables confirm after re-preview', async () => {
-    setRuntimePermissions(['inventory.manage', 'salesUnit.edit']);
-    const calls = installOutboundImportFetch([
-      previewPayload({ unmatchedShops: [], matched: { rows: 8, skuCodes: 7, shops: 8 } }),
-      previewPayload({
-        confirmable: true,
-        unmatchedSkuCodes: [],
-        unmatchedSkuMappings: [],
-        unmatchedShops: [],
-        matched: { rows: 8, skuCodes: 8, shops: 8 }
-      })
-    ]);
-
-    render(<OutboundImportPage />);
-    await fillBatchContext();
-
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
-    });
-    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
-    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
-
-    fireEvent.click(await screen.findByRole('button', { name: '匹配货品编号 SKU-UNKNOWN' }));
-    await waitFor(() =>
-      expect(calls).toContainEqual({
-        method: 'POST',
-        url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/preview',
-        contentType: 'application/json',
-        body: { rows: [{ rowNo: 1, productName: '山药米饮', shippingCode: 'SKU-UNKNOWN', warehouseName: '安徽滁州润佳仓' }] }
-      })
-    );
-    await waitFor(() =>
-      expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm' && call.method === 'POST')).toBe(true)
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: '重新预览' }));
-
-    await waitFor(() => expect(screen.getByRole('button', { name: '确认导入' })).not.toBeDisabled());
-    expect(screen.getByText('全部匹配，可导入')).toBeInTheDocument();
-  });
-
-  it('does not auto-confirm SKU mapping when warehouse-code preview needs manual review', async () => {
-    setRuntimePermissions(['inventory.manage', 'salesUnit.edit']);
-    const calls = installOutboundImportFetch(
-      [previewPayload({ unmatchedShops: [], matched: { rows: 8, skuCodes: 7, shops: 8 } })],
-      {
-        warehouseCodePreview: (body) => ({
-          counts: { total: 1, create: 0, update: 1, unchanged: 0, error: 0 },
-          rows: [
-            {
-              rowId: 'row-sku-unknown',
-              rowNo: 1,
-              action: 'update',
-              productName: body.rows?.[0]?.productName,
-              shippingCode: body.rows?.[0]?.shippingCode,
-              warehouseName: body.rows?.[0]?.warehouseName,
-              warehouseId: 'WH-RJ',
-              warnings: ['将覆盖现有仓库编码'],
-              errors: [],
-              existing: { productName: '旧货品', shippingCode: body.rows?.[0]?.shippingCode, warehouseName: '其他仓' },
-              next: { productName: body.rows?.[0]?.productName, shippingCode: body.rows?.[0]?.shippingCode, warehouseName: body.rows?.[0]?.warehouseName, warehouseId: 'WH-RJ' }
-            }
-          ]
-        })
-      }
-    );
-
-    render(<OutboundImportPage />);
-    await fillBatchContext();
-
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
-    });
-    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
-    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
-
-    fireEvent.click(await screen.findByRole('button', { name: '匹配货品编号 SKU-UNKNOWN' }));
-
-    await screen.findByText('SKU-UNKNOWN 需要到仓库编码页确认新增或覆盖后，再重新预览出库导入。');
-    expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm' && call.method === 'POST')).toBe(false);
-  });
-
-  it('does not auto-confirm SKU mapping when it resolves only to an optional sales unit', async () => {
-    setRuntimePermissions(['inventory.manage', 'salesUnit.edit']);
-    const calls = installOutboundImportFetch(
-      [previewPayload({ unmatchedShops: [], matched: { rows: 8, skuCodes: 7, shops: 8 } })],
-      {
-        warehouseCodePreview: (body) => ({
-          counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 },
-          rows: [
-            {
-              rowId: 'row-sku-unknown',
-              rowNo: 1,
-              action: 'create',
-              productName: body.rows?.[0]?.productName,
-              shippingCode: body.rows?.[0]?.shippingCode,
-              warehouseName: body.rows?.[0]?.warehouseName,
-              warehouseId: 'WH-RJ',
-              errors: [],
-              next: {
-                productName: body.rows?.[0]?.productName,
-                shippingCode: body.rows?.[0]?.shippingCode,
-                warehouseName: body.rows?.[0]?.warehouseName,
-                warehouseId: 'WH-RJ',
-                salesUnitId: 'SU-OPTIONAL-ONLY'
-              }
-            }
-          ]
-        })
-      }
-    );
-
-    render(<OutboundImportPage />);
-    await fillBatchContext();
-
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
-    });
-    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
-    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
-
-    fireEvent.click(await screen.findByRole('button', { name: '匹配货品编号 SKU-UNKNOWN' }));
-
-    await screen.findByText('SKU-UNKNOWN 需要到仓库编码页确认新增或覆盖后，再重新预览出库导入。');
-    expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm' && call.method === 'POST')).toBe(false);
-  });
-
-  it('creates an optional sales unit for an unmatched SKU and refreshes preview in place', async () => {
-    setRuntimePermissions(['inventory.manage', 'salesUnit.edit']);
-    const calls = installOutboundImportFetch(
-      [
-        previewPayload({ unmatchedShops: [], matched: { rows: 8, skuCodes: 7, shops: 8 } }),
-        previewPayload({
-          confirmable: true,
-          unmatchedSkuCodes: [],
-          unmatchedSkuMappings: [],
-          unmatchedShops: [],
-          matched: { rows: 8, skuCodes: 8, shops: 8 }
-        })
-      ],
-      {
-        warehouseCodePreview: (body) => ({
-          counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 },
-          rows: [
-            {
-              rowId: 'row-sku-new',
-              rowNo: 1,
-              action: 'create',
-              productName: body.rows?.[0]?.productName,
-              shippingCode: body.rows?.[0]?.shippingCode,
-              warehouseName: body.rows?.[0]?.warehouseName,
-              warehouseId: 'WH-RJ',
-              warnings: ['未匹配到现有商品，确认后将创建待完善销售单元并绑定仓库编码'],
-              errors: [],
-              next: {
-                productName: body.rows?.[0]?.productName,
-                shippingCode: body.rows?.[0]?.shippingCode,
-                warehouseName: body.rows?.[0]?.warehouseName,
-                warehouseId: 'WH-RJ',
-                createSalesUnit: true
-              }
-            }
-          ]
-        })
-      }
-    );
-
-    render(<OutboundImportPage />);
-    await fillBatchContext();
-
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
-    });
-    await screen.findByText('已选择 润佳仓出库.xlsx，点击生成预览后由后端读取原档 sheet。');
-    fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
-
-    fireEvent.click(await screen.findByRole('button', { name: '新建货品编号 SKU-UNKNOWN' }));
-    const nameInput = await screen.findByLabelText('商品名称');
-    expect(nameInput).toHaveValue('山药米饮');
-    fireEvent.change(nameInput, { target: { value: '山药米饮新商品' } });
-    fireEvent.click(screen.getByRole('button', { name: '新建并刷新预览' }));
-
-    await waitFor(() =>
-      expect(calls).toContainEqual({
-        method: 'POST',
-        url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/preview',
-        contentType: 'application/json',
-        body: { rows: [{ rowNo: 1, productName: '山药米饮新商品', shippingCode: 'SKU-UNKNOWN', warehouseName: '安徽滁州润佳仓' }] }
-      })
-    );
-    await waitFor(() => expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm' && call.method === 'POST')).toBe(true));
-    await waitFor(() => expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(2));
-    await waitFor(() => expect(screen.getByRole('button', { name: '确认导入' })).not.toBeDisabled());
-    expect(screen.getByText('全部匹配，可导入')).toBeInTheDocument();
-  });
 });

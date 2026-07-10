@@ -208,6 +208,18 @@
   white-space: nowrap;
 }
 
+.outbound-conflict-page__shop-actions {
+  display: grid;
+  grid-template-columns: minmax(190px, 1fr) auto auto;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.outbound-conflict-page__shop-actions .ds-button {
+  white-space: nowrap;
+}
+
 .outbound-page__mapping-drawer {
   display: grid;
   gap: var(--space-4);
@@ -344,6 +356,10 @@
   .outbound-page__kpis,
   .outbound-page__resolver-row,
   .outbound-page__resolver-row--sku {
+    grid-template-columns: 1fr;
+  }
+
+  .outbound-conflict-page__shop-actions {
     grid-template-columns: 1fr;
   }
 
