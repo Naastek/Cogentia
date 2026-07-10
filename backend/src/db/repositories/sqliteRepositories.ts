@@ -4683,7 +4683,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           params.push(`%${options.operator}%`);
         }
         if (options.actionPrefix) {
-          where.push('action LIKE ?');
+          where.push("(CASE WHEN action = '预览仓库出库导入' THEN '检查仓库出库文件' ELSE action END) LIKE ?");
           params.push(`${options.actionPrefix}%`);
         }
         const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';

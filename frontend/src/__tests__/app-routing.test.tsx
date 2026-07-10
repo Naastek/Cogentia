@@ -220,10 +220,11 @@ describe('app routing', () => {
   });
 
   it('renders the outbound import conflict route through App', async () => {
-    window.history.pushState({}, '', '/inventory/outbound/import/conflicts');
+    window.history.pushState({}, '', '/inventory/outbound/import/conflicts?batchId=OBI-ROUTING-01');
     setApiAuthToken('inventory-token');
     globalThis.fetch = (async (input) => {
-      if (String(input).endsWith('/auth/me')) {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
         return jsonResponse({
           data: {
             id: 'U-SCM-01',
@@ -234,6 +235,27 @@ describe('app routing', () => {
             permissions: ['inventory.view', 'inventory.manage'],
             passwordSet: true,
             passwordResetRequired: false
+          }
+        });
+      }
+      if (url.endsWith('/outbound-import/batches/OBI-ROUTING-01')) {
+        return jsonResponse({
+          data: {
+            batchId: 'OBI-ROUTING-01',
+            status: 'previewed',
+            sourceFilename: '路由测试出库.xlsx',
+            templateType: 'manual_order',
+            warehouse: { id: 'WH-ROUTING', name: '路由测试仓', matchedBy: '页面选择' },
+            period: { start: '2026-07-01', end: '2026-07-01' },
+            rowCount: 1,
+            skippedRows: { total: 0, byReason: {} },
+            unmatchedSkuCodes: [],
+            unmatchedSkuMappings: [],
+            unmatchedShops: [],
+            validationErrors: [],
+            matched: { rows: 1, skuCodes: 1, shops: 1 },
+            overwriteImpact: { totalRows: 0, totalQuantity: 0, scopes: [] },
+            confirmable: true
           }
         });
       }
