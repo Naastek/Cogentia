@@ -9,10 +9,15 @@ export interface Column<T = Record<string, unknown>> {
   maxWidth?: number;
   align?: 'left' | 'right' | 'center';
   frozen?: 'left' | 'right' | boolean;
+  reorderable?: boolean;
   sortable?: boolean;
   type?: 'text' | 'money' | 'percent' | 'date' | 'quantity' | 'status';
   sensitive?: boolean;
   render?: (row: T) => ReactNode;
+}
+
+export function isColumnReorderable<T>(column: Column<T>) {
+  return column.reorderable !== false && column.title !== '操作';
 }
 
 export function normalizeColumnOrder<T>(columns: Column<T>[], requestedOrder: readonly string[] = []) {
@@ -21,19 +26,23 @@ export function normalizeColumnOrder<T>(columns: Column<T>[], requestedOrder: re
   const seen = new Set<string>();
 
   for (const key of requestedOrder) {
-    if (key !== 'action' && columnsByKey.has(key) && !seen.has(key)) {
+    const column = columnsByKey.get(key);
+    if (column && isColumnReorderable(column) && !seen.has(key)) {
       normalizedKeys.push(key);
       seen.add(key);
     }
   }
   for (const column of columns) {
-    if (column.key !== 'action' && !seen.has(column.key)) {
+    if (isColumnReorderable(column) && !seen.has(column.key)) {
       normalizedKeys.push(column.key);
       seen.add(column.key);
     }
   }
-  if (columnsByKey.has('action')) {
-    normalizedKeys.push('action');
+  for (const column of columns) {
+    if (!isColumnReorderable(column) && !seen.has(column.key)) {
+      normalizedKeys.push(column.key);
+      seen.add(column.key);
+    }
   }
   return normalizedKeys;
 }

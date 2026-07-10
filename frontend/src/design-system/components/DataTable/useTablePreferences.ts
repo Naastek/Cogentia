@@ -30,8 +30,8 @@ function validLengthTableKey(value: string) {
   return `${cleaned.slice(0, 200 - suffix.length)}${suffix}`;
 }
 
-export function deriveTablePreferenceKey(route: string, rowKey: string, columnKeys: readonly string[], explicitKey?: string) {
-  return validLengthTableKey(explicitKey?.trim() || `${route || '/'}:${rowKey}:${columnKeys.join(',')}`);
+export function deriveTablePreferenceKey(route: string, rowKey: string, explicitKey?: string) {
+  return validLengthTableKey(explicitKey?.trim() || `${route || '/'}:${rowKey}`);
 }
 
 function normalizeSorts<T>(columns: Column<T>[], requestedSorts: readonly SortState[], sortMode: 'single' | 'multiple') {
@@ -76,11 +76,10 @@ interface UseTablePreferencesOptions<T> {
 
 export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
   const runtimeUser = getRuntimeUser();
-  const columnKeySignature = options.columns.map((column) => column.key).join(',');
   const routePathname = window.location.pathname;
   const tableKey = useMemo(
-    () => deriveTablePreferenceKey(routePathname, options.rowKey, columnKeySignature.split(','), options.preferenceKey),
-    [columnKeySignature, options.preferenceKey, options.rowKey, routePathname]
+    () => deriveTablePreferenceKey(routePathname, options.rowKey, options.preferenceKey),
+    [options.preferenceKey, options.rowKey, routePathname]
   );
   const optionsRef = useRef(options);
   optionsRef.current = options;

@@ -608,7 +608,7 @@ describe('app routing', () => {
       if (url.endsWith('/platform-shop-aliases')) {
         return jsonResponse({ data: [] });
       }
-      if (url.includes('/table-preferences/') && url.includes('createdAt')) {
+      if (url.includes('/table-preferences/') && url.includes('platform-shops.main')) {
         return preferenceResponse.promise;
       }
       if (url.includes('/table-preferences/')) {
@@ -634,7 +634,7 @@ describe('app routing', () => {
         jsonResponse({
           data: {
             source: 'system',
-            tableKey: '/sales/shops:id:createdAt',
+            tableKey: 'platform-shops.main',
             value: { columnOrder: [], sorts: [{ field: 'createdAt', direction: 'desc' }] }
           }
         })
@@ -1346,7 +1346,7 @@ describe('app routing', () => {
       if (url.endsWith('/product-catalog/options')) {
         return jsonResponse({ data: { brands: [], categories: [], specifications: [], lifecycleStages: [], owners: [], salesUnitOwners: [] } });
       }
-      if (url.includes('/table-preferences/') && url.includes('createdAt')) {
+      if (url.includes('/table-preferences/') && url.includes('sales-units.main')) {
         return preferenceResponse.promise;
       }
       if (url.includes('/table-preferences/')) {
@@ -1372,7 +1372,7 @@ describe('app routing', () => {
         jsonResponse({
           data: {
             source: 'personal',
-            tableKey: '/sales-units:salesUnitId:createdAt',
+            tableKey: 'sales-units.main',
             value: { columnOrder: [], sorts: [{ field: 'createdAt', direction: 'desc' }] }
           }
         })

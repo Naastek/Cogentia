@@ -1762,11 +1762,17 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
 
   function findSalesUnitStorage(salesUnitId: string) {
     for (const table of ['sales_units', 'sales_units_optional'] as SalesUnitTable[]) {
-      const row = parseJson<Record<string, unknown>>(
-        db.database.prepare(`SELECT data_json FROM ${table} WHERE id = ? OR sales_unit_code = ?`).get(salesUnitId, salesUnitId) as JsonRow | undefined
-      );
+      const stored = db.database
+        .prepare(
+          `SELECT json_set(data_json, '$.createdAt', strftime('%Y-%m-%dT%H:%M:%fZ', created_at), '$.updatedAt', updated_at) AS data_json,
+                  created_at AS createdAt
+           FROM ${table}
+           WHERE id = ? OR sales_unit_code = ?`
+        )
+        .get(salesUnitId, salesUnitId) as (JsonRow & { createdAt: string }) | undefined;
+      const row = parseJson<Record<string, unknown>>(stored);
       if (row) {
-        return { table, row };
+        return { createdAt: stored?.createdAt ?? '', table, row };
       }
     }
     return undefined;
@@ -3558,7 +3564,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           db.database.exec('ROLLBACK');
           throw error;
         }
-        return normalizeSalesUnitRecord(row);
+        return normalizeSalesUnitRecord(findSalesUnitStorage(salesUnitId)?.row ?? row);
       },
       updateSalesUnit(salesUnitId: string, input: Record<string, unknown>, operator: string) {
         const stored = findSalesUnitStorage(salesUnitId);
@@ -3611,10 +3617,10 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
             db.database.prepare(`DELETE FROM ${table} WHERE id = ?`).run(storedId);
             db.database
               .prepare(
-                `INSERT INTO ${nextTable} (id, product_id, sales_unit_code, status, data_json, updated_at)
-                 VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+                `INSERT INTO ${nextTable} (id, product_id, sales_unit_code, status, data_json, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
               )
-              .run(storedId, String(nextRow.productId ?? ''), String(nextRow.salesUnitCode ?? ''), String(nextRow.status ?? '启用'), json(nextRow));
+              .run(storedId, String(nextRow.productId ?? ''), String(nextRow.salesUnitCode ?? ''), String(nextRow.status ?? '启用'), json(nextRow), stored.createdAt);
           }
           if (associationChanged || nextTable === 'sales_units') {
             writeSalesUnitComponents(storedId, nextTable === 'sales_units' ? components : []);
@@ -3625,7 +3631,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           db.database.exec('ROLLBACK');
           throw error;
         }
-        return normalizeSalesUnitRecord(nextRow);
+        return normalizeSalesUnitRecord(findSalesUnitStorage(storedId)?.row ?? nextRow);
       },
       deleteSalesUnit(salesUnitId: string, operator: string) {
         const stored = findSalesUnitStorage(salesUnitId);

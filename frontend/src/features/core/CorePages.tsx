@@ -728,6 +728,7 @@ function RolePermissionMatrixTable({
       ]}
       density="compact"
       emptyState={{ title: '暂无权限项', description: '当前角色没有可配置权限。' }}
+      preferenceKey="role-management.permissions"
       rowKey="id"
       rowStatus={statusFor}
       rows={rows}
@@ -1367,6 +1368,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
           density="compact"
           emptyState={{ title: '暂无待补齐资料', description: '当前产品和商品主数据没有检测到版本或关联缺口。' }}
           noPermission={!canViewProducts && !canViewSalesUnits}
+          preferenceKey="workbench.missing-data"
           requiredPermission="product.view 或 salesUnit.view"
           rowKey="id"
           rowStatus={statusFor}
@@ -1384,6 +1386,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
           density="compact"
           emptyState={{ title: '暂无变更时间记录', description: '当前接口没有返回可用于排序的真实变更时间。' }}
           noPermission={!canViewProducts && !canViewSalesUnits}
+          preferenceKey="workbench.recent-changes"
           requiredPermission="product.view 或 salesUnit.view"
           rowKey="id"
           rowStatus={statusFor}
@@ -1619,6 +1622,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     createdAtColumn,
     {
       key: 'action',
+      reorderable: false,
       title: '操作',
       render: (row) => (
         <div className="core-page__row-actions">
@@ -1957,6 +1961,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           onFilterChange={setFilters}
           onRowClick={(row) => (canEditSku ? openEditSkuDrawer(row) : openViewSkuDrawer(row))}
           onSortChange={setSort}
+          preferenceKey="sales-units.main"
           quickSearch
           rowKey="salesUnitId"
           rowStatus={salesUnitRowStatus}
@@ -2441,6 +2446,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     { key: 'productCount', sortable: true, title: '产品数', type: 'quantity', width: 112 },
     {
       key: 'actions',
+      reorderable: false,
       title: '操作',
       width: 220,
       render: (row) => {
@@ -2707,6 +2713,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           ]}
           onRowClick={openWarehouseProducts}
           onSortChange={setWarehouseSort}
+          preferenceKey="inventory.warehouses"
           quickSearch
           rowKey="id"
           rowStatus={warehouseRowStatus}
@@ -2745,6 +2752,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           ]}
           loading={warehouseProductsLoading}
           onSortChange={setWarehouseProductSort}
+          preferenceKey="inventory.warehouse-products"
           quickSearch
           rowKey="productRowKey"
           rowStatus={(row) => (row.source === 'warehouse_code' ? 'pending' : String(row.status ?? '') === '库存预警' ? 'warning' : 'active')}
@@ -2806,6 +2814,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           manualFiltering
           onFilterChange={setFilters}
           onSortChange={setSort}
+          preferenceKey="inventory.snapshots"
           quickSearch
           rowKey="id"
           rowStatus={(row) => (String(row.status ?? '') === '库存预警' ? 'warning' : 'active')}
@@ -2881,6 +2890,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           density="compact"
           emptyState={{ title: '暂无检查结果', description: '粘贴库存表格行后开始导入。' }}
           onSortChange={setPreviewSort}
+          preferenceKey="inventory.import-preview"
           rowKey="previewRowId"
           rowStatus={(row) => (row.skip === true ? 'disabled' : row.matchStatus === 'unmatched' ? 'warning' : 'active')}
           rows={visiblePreviewRows}
@@ -4732,6 +4742,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
               statusColumn,
               {
                 key: 'action',
+                reorderable: false,
                 title: '操作',
                 width: 72,
                 render: (row) => (
@@ -4759,6 +4770,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
             loading={rolesLoading}
             onRowClick={openRoleActionMenu}
             onSortChange={setRoleSort}
+            preferenceKey="role-management.roles"
             rowActivationDescription={(row) => `按 Enter 或空格打开 ${displayRoleLabel(row.role)} 操作选单`}
             rowActivationHasPopup="menu"
             rowKey="id"
@@ -5360,6 +5372,7 @@ function ShopEditorContent({
             density="compact"
             emptyState={{ title: '暂无店铺目录', description: '新增店铺后会进入同一套前台渠道数据源。' }}
             onRowClick={mode === 'edit' ? onSelectShop : undefined}
+            preferenceKey="platform-shops.editor-directory"
             rowKey="id"
             rows={directoryRows}
             toolbar={{ densityToggle: true }}
@@ -5828,6 +5841,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
               createdAtColumn,
               {
                 key: 'action',
+                reorderable: false,
                 title: '操作',
                 width: 72,
                 render: (row) => (
@@ -5875,6 +5889,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
             onFilterChange={setFilters}
             onRowClick={openShopActionMenu}
             onSortChange={setShopSort}
+            preferenceKey="platform-shops.main"
             quickSearch
             rowActivationDescription={(row) => `按 Enter 或空格打开 ${String(row.shop)} 操作选单`}
             rowActivationHasPopup="menu"
@@ -5927,6 +5942,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
               ? [
                   {
                     key: 'action',
+                    reorderable: false,
                     title: '操作',
                     width: 96,
                     render: (alias: PlatformShopAliasRecord) => (
@@ -5950,6 +5966,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
           ]}
           density="compact"
           emptyState={{ title: '暂无店铺别名', description: canManageAliases ? '新增原始店铺名后，出库导入检查会用同一归一化规则匹配。' : '当前没有店铺别名映射。' }}
+          preferenceKey="platform-shops.aliases"
           rowKey="id"
           rows={shopAliases}
           toolbar={{ densityToggle: true }}
@@ -6013,6 +6030,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
           density="compact"
           emptyState={{ title: '暂无投流数据', description: '导入平台投流文件后可在这里查看店铺和达人表现。' }}
           onSortChange={setTrafficSort}
+          preferenceKey="platform-shops.traffic"
           rowKey="id"
           rowStatus={statusFor}
           rows={sortedRows(trafficRows, trafficSort)}

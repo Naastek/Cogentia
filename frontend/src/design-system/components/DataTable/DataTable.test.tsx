@@ -180,6 +180,21 @@ describe('DataTable column ordering', () => {
     expect(normalizeColumnOrder(columns, ['action', 'amount'])).toEqual(['amount', 'name', 'status', 'action']);
   });
 
+  it('uses operation semantics instead of reserved keys when deciding which columns can move', () => {
+    const semanticColumns = [
+      { key: 'name' as const, title: '名称' },
+      { key: 'action' as const, title: '状态' },
+      { key: 'id' as const, reorderable: false, title: '操作' }
+    ];
+    const semanticRows = [{ id: 'row-1', name: '报价 A', action: '已生效' }];
+
+    expect(normalizeColumnOrder(semanticColumns, ['id', 'action', 'name'])).toEqual(['action', 'name', 'id']);
+    render(<DataTable columns={semanticColumns} rowKey="id" rows={semanticRows} />);
+
+    expect(screen.getByRole('button', { name: '移动状态列顺序' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '移动操作列顺序' })).not.toBeInTheDocument();
+  });
+
   it('reorders header, body, and colgroup together from the dedicated grip only', () => {
     const onColumnOrderChange = vi.fn();
     const { container } = render(
@@ -399,8 +414,8 @@ describe('DataTable account-backed preferences', () => {
   }
 
   it('sanitizes punctuation-only explicit keys to the backend grammar deterministically', () => {
-    const first = deriveTablePreferenceKey('/products', 'id', ['name', 'action'], '///::');
-    const second = deriveTablePreferenceKey('/products', 'id', ['name', 'action'], '///::');
+    const first = deriveTablePreferenceKey('/products', 'id', '///::');
+    const second = deriveTablePreferenceKey('/products', 'id', '///::');
 
     expect(first).toBe(second);
     expect(first).not.toBe('///::');
@@ -663,14 +678,38 @@ describe('DataTable account-backed preferences', () => {
     await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status', 'action']));
   });
 
-  it('derives its default key from route, row key, and code column keys', async () => {
+  it('derives a stable default key from route and row key', async () => {
     window.history.replaceState({}, '', '/products?view=list');
     setRuntimeUser(runtimeUser());
-    const calls = installFetch(() => jsonResponse({ data: { source: 'code', tableKey: '/products:id:name,amount,status,action', value: null } }));
+    const calls = installFetch(() => jsonResponse({ data: { source: 'code', tableKey: '/products:id', value: null } }));
     render(<DataTable columns={columns} rowKey="id" rows={rows} />);
 
     await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0]?.[0]).toBe('http://127.0.0.1:8787/api/table-preferences/%2Fproducts%3Aid%3Aname%2Camount%2Cstatus%2Caction');
+    expect(calls[0]?.[0]).toBe('http://127.0.0.1:8787/api/table-preferences/%2Fproducts%3Aid');
+    expect(deriveTablePreferenceKey('/products', 'id')).toBe('/products:id');
+  });
+
+  it('keeps a loaded preference when conditional columns appear and appends them in code order', async () => {
+    window.history.replaceState({}, '', '/products');
+    setRuntimeUser(runtimeUser());
+    const calls = installFetch(() =>
+      jsonResponse({
+        data: {
+          source: 'personal',
+          tableKey: '/products:id',
+          value: { columnOrder: ['status', 'name', 'action'], sorts: [] }
+        }
+      })
+    );
+    const initialColumns = columns.filter((column) => column.key !== 'amount');
+    const { container, rerender } = render(<DataTable columns={initialColumns} rowKey="id" rows={rows} />);
+    await waitFor(() => expect(headerKeys(container)).toEqual(['status', 'name', 'action']));
+
+    rerender(<DataTable columns={columns} rowKey="id" rows={rows} />);
+
+    expect(headerKeys(container)).toEqual(['status', 'name', 'amount', 'action']);
+    await Promise.resolve();
+    expect(calls).toHaveLength(1);
   });
 
   it('derives a new key when a mounted table is reused on another route', async () => {
@@ -685,8 +724,8 @@ describe('DataTable account-backed preferences', () => {
 
     await waitFor(() => expect(calls).toHaveLength(2));
     expect(calls.map(([input]) => input)).toEqual([
-      'http://127.0.0.1:8787/api/table-preferences/%2Fproducts%3Aid%3Aname%2Camount%2Cstatus%2Caction',
-      'http://127.0.0.1:8787/api/table-preferences/%2Fquotes%3Aid%3Aname%2Camount%2Cstatus%2Caction'
+      'http://127.0.0.1:8787/api/table-preferences/%2Fproducts%3Aid',
+      'http://127.0.0.1:8787/api/table-preferences/%2Fquotes%3Aid'
     ]);
   });
 

@@ -245,6 +245,43 @@ describe('SQLite staging persistence', () => {
     db.close();
   });
 
+  it('preserves relational sales-unit creation time when moving between optional and formal storage', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-sales-unit-created-at-move-'));
+    dirs.push(dir);
+    const db = openStagingDatabase(join(dir, 'staging.sqlite'));
+    runMigrations(db);
+    seedStagingDatabase(db);
+    const repos = createSqliteRepositories(db);
+    const product = repos.products.createProduct(
+      {
+        productCode: 'MOVE-CREATED-AT-001',
+        productName: '迁移创建时间产品',
+        brandName: '测试品牌',
+        category: '测试品类',
+        specification: '标准规格',
+        status: '启用'
+      },
+      '测试员'
+    );
+    const optional = repos.products.createSalesUnit({ salesUnitCode: 'SU-MOVE-CREATED-AT', name: '待完善商品' }, '测试员');
+    const salesUnitId = String(optional.salesUnitId);
+    const relationalCreatedAt = '2026-07-10 17:08:09';
+    const expectedCreatedAt = '2026-07-10T17:08:09.000Z';
+    db.database.prepare('UPDATE sales_units_optional SET created_at = ? WHERE id = ?').run(relationalCreatedAt, salesUnitId);
+
+    const formal = repos.products.updateSalesUnit(salesUnitId, { productId: product.productId }, '测试员');
+    const formalStorage = db.database.prepare('SELECT created_at AS createdAt FROM sales_units WHERE id = ?').get(salesUnitId) as { createdAt: string };
+    expect(formalStorage.createdAt).toBe(relationalCreatedAt);
+    expect(formal?.createdAt).toBe(expectedCreatedAt);
+
+    const optionalAgain = repos.products.updateSalesUnit(salesUnitId, { components: [] }, '测试员');
+    const optionalStorage = db.database.prepare('SELECT created_at AS createdAt FROM sales_units_optional WHERE id = ?').get(salesUnitId) as { createdAt: string };
+    expect(optionalStorage.createdAt).toBe(relationalCreatedAt);
+    expect(optionalAgain?.createdAt).toBe(expectedCreatedAt);
+
+    db.close();
+  });
+
   it('does not delete legacy auth rows or rewrite product codes during migrations', () => {
     const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-existing-'));
     dirs.push(dir);

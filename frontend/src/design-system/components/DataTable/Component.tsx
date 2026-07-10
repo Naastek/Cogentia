@@ -9,7 +9,7 @@ import { ErrorState } from '../ErrorState';
 import { LoadingSkeleton } from '../LoadingSkeleton';
 import { NoPermissionState } from '../NoPermissionState';
 import { displayStatus } from '../../tokens/status-map';
-import { normalizeColumnOrder, type Column, type DataTableFilterDef, type DataTableFilterValue, type DataTableProps, type SortState } from './types';
+import { isColumnReorderable, normalizeColumnOrder, type Column, type DataTableFilterDef, type DataTableFilterValue, type DataTableProps, type SortState } from './types';
 import { useTablePreferences } from './useTablePreferences';
 import './DataTable.css';
 
@@ -405,7 +405,7 @@ function columnAlignment<T extends Record<string, unknown>>(column: Column<T>, r
 }
 
 function exportCellValue<T extends Record<string, unknown>>(column: Column<T>, row: T) {
-  if (column.key === 'action' || column.title === '操作') {
+  if (isOperationColumn(column)) {
     return undefined;
   }
   if (column.sensitive) {
@@ -425,7 +425,7 @@ function exportCellValue<T extends Record<string, unknown>>(column: Column<T>, r
 }
 
 async function exportRowsToXlsx<T extends Record<string, unknown>>(scope: string, columns: Column<T>[], rows: T[]) {
-  const exportableColumns = columns.filter((column) => column.key !== 'action' && column.title !== '操作');
+  const exportableColumns = columns.filter((column) => !isOperationColumn(column));
   const sheetData = [exportableColumns.map((column) => column.title), ...rows.map((row) => exportableColumns.map((column) => exportCellValue(column, row)))];
   await writeExcelFile(sheetData, {
     sheet: '导出数据',
@@ -435,7 +435,7 @@ async function exportRowsToXlsx<T extends Record<string, unknown>>(scope: string
 
 function widthProfile<T extends Record<string, unknown>>(column: Column<T>, explicitAuto = false) {
   if (explicitAuto) {
-    if (column.key === 'action' || column.title === '操作') {
+    if (isOperationColumn(column)) {
       return { min: 96, max: 220 };
     }
     if (column.render) {
@@ -455,7 +455,7 @@ function widthProfile<T extends Record<string, unknown>>(column: Column<T>, expl
     }
     return { min: 56, max: 280 };
   }
-  if (column.key === 'action' || column.title === '操作') {
+  if (isOperationColumn(column)) {
     return { min: 96, max: 220 };
   }
   if (column.render) {
@@ -627,8 +627,8 @@ function filterLayerPositionFromRect(rect: DOMRect): FilterLayerPosition {
   };
 }
 
-function isActionColumn<T extends Record<string, unknown>>(column: Column<T>) {
-  return column.key === 'action' || column.title === '操作';
+function isOperationColumn<T extends Record<string, unknown>>(column: Column<T>) {
+  return column.title === '操作';
 }
 
 function defaultFrozenColumns<T extends Record<string, unknown>>(columns: Column<T>[], frozenLeft = 0, frozenRight = 0) {
@@ -685,7 +685,7 @@ function uniqueColumnOptions<T extends Record<string, unknown>>(rows: T[], colum
 }
 
 function autoFilterForColumn<T extends Record<string, unknown>>(column: Column<T>, rows: T[]): ResolvedDataTableFilterDef<T> | undefined {
-  if (isActionColumn(column) || column.sensitive || rows.length === 0) {
+  if (isOperationColumn(column) || column.sensitive || rows.length === 0) {
     return undefined;
   }
 
@@ -1026,6 +1026,7 @@ export function DataTable<T extends Record<string, unknown>>({
       return column ? [column] : [];
     });
   }, [columns, normalizedColumnOrder]);
+  const reorderableColumnKeys = useMemo(() => new Set(orderedColumns.filter(isColumnReorderable).map((column) => column.key)), [orderedColumns]);
   const [customFrozenColumns, setCustomFrozenColumns] = useState<FrozenColumnSelection[]>(() => defaultFrozenColumns(orderedColumns, frozenLeft, frozenRight));
   const tableShellRef = useRef<HTMLDivElement | null>(null);
   const filterLayerRef = useRef<HTMLDivElement | null>(null);
@@ -1062,7 +1063,7 @@ export function DataTable<T extends Record<string, unknown>>({
     [explicitFilterKeys, filterPriority, manualFiltering, resolvedFilters]
   );
   const freezePinsEnabled = Boolean(toolbar?.columnToggle && orderedColumns.length > 0);
-  const reorderableColumnCount = orderedColumns.filter((column) => column.key !== 'action').length;
+  const reorderableColumnCount = reorderableColumnKeys.size;
   const columnReorderingEnabled = reorderableColumnCount > 1;
   const filteredRows = useMemo(
     () => filterRows(rows, orderedColumns, filtersForInternalRows, activeFilterValue, manualFiltering ? undefined : filterPredicate),
@@ -1321,7 +1322,7 @@ export function DataTable<T extends Record<string, unknown>>({
   }
 
   function reorderColumns(sourceKey: string, targetKey: string) {
-    if (sourceKey === 'action' || targetKey === 'action') {
+    if (!reorderableColumnKeys.has(sourceKey) || !reorderableColumnKeys.has(targetKey)) {
       return;
     }
     const nextOrder = moveByKey(normalizedColumnOrder, sourceKey, targetKey, (key) => key);
@@ -1333,7 +1334,7 @@ export function DataTable<T extends Record<string, unknown>>({
   function moveColumnByOffset(sourceKey: string, offset: -1 | 1) {
     const sourceIndex = normalizedColumnOrder.indexOf(sourceKey);
     const targetKey = normalizedColumnOrder[sourceIndex + offset];
-    if (sourceIndex === -1 || !targetKey || targetKey === 'action') {
+    if (sourceIndex === -1 || !targetKey || !reorderableColumnKeys.has(targetKey)) {
       return;
     }
     reorderColumns(sourceKey, targetKey);
@@ -1341,7 +1342,7 @@ export function DataTable<T extends Record<string, unknown>>({
 
   function reorderColumnToward(targetKey: string | undefined, clientX?: number, targetRect?: DOMRect) {
     const sourceKey = draggingColumnKeyRef.current;
-    if (!sourceKey || !targetKey || sourceKey === targetKey || targetKey === 'action') {
+    if (!sourceKey || !targetKey || sourceKey === targetKey || !reorderableColumnKeys.has(sourceKey) || !reorderableColumnKeys.has(targetKey)) {
       return;
     }
     const gestureOrder = draggingColumnOrderRef.current ?? normalizedColumnOrder;
@@ -1748,7 +1749,7 @@ export function DataTable<T extends Record<string, unknown>>({
                         {hasTableHeaderControls ? (
                           <div className="ds-table-header-control">
                             <div className="ds-table-header-title-row">
-                              {columnReorderingEnabled && column.key !== 'action' ? (
+                              {columnReorderingEnabled && isColumnReorderable(column) ? (
                                 <button
                                   aria-description={`当前第 ${index + 1} 列，共 ${reorderableColumnCount} 列。使用左右方向键移动。`}
                                   aria-keyshortcuts="ArrowLeft ArrowRight"

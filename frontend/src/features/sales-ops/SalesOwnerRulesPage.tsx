@@ -286,6 +286,7 @@ export function SalesOwnerRulesPage() {
     },
     {
       key: 'actions',
+      reorderable: false,
       title: '操作',
       width: 132,
       render: (row) => (

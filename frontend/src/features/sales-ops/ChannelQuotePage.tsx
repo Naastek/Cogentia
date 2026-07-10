@@ -717,6 +717,7 @@ function SkuVersionCoverage({ quotes, history }: { quotes: ChannelQuoteRecord[];
         manualFiltering
         onFilterChange={setCoverageFilters}
         onSortChange={setCoverageSort}
+        preferenceKey="channel-quotes.coverage"
         quickSearch
         rowKey="id"
         rowStatus={(row) => (String(row.status) === '待生效' ? 'pending' : String(row.status) === '低于底价' ? 'danger' : 'active')}
@@ -826,6 +827,7 @@ function CurrentQuoteTable({
     { key: 'ownerUser', title: '负责人', width: 150 },
     {
       key: 'action',
+      reorderable: false,
       title: '操作',
       render: (row) => (
         <div className="channel-quotes__row-actions">
@@ -872,6 +874,7 @@ function CurrentQuoteTable({
       onFilterChange={onFilterChange}
       onRowClick={onOpenQuote}
       onSortChange={onSortChange}
+      preferenceKey="channel-quotes.current"
       quickSearch
       rowKey="id"
       rowStatus={(row) => (canViewSensitive && row.belowFloor ? 'danger' : row.quoteStatus === 'future' ? 'pending' : 'active')}
@@ -937,6 +940,7 @@ function QuoteHistoryTable({ rows, canViewSensitive }: { rows: QuoteHistoryRecor
         manualFiltering
         onFilterChange={setHistoryFilters}
         onSortChange={setHistorySort}
+        preferenceKey="channel-quotes.history"
         quickSearch
         rowKey="id"
         rowStatus={(row) => (row.status === '低于底价' ? 'danger' : row.status === '已失效' ? 'archived' : 'active')}
@@ -973,6 +977,7 @@ function InfluencerCommissionTable({
       columns={columns}
       density="compact"
       emptyState={{ title: '暂无达人佣金规则', description: '后端尚未返回达人佣金规则。' }}
+      preferenceKey="channel-quotes.influencer-commissions"
       rowKey="id"
       rowStatus={(row) => (row.status === '已生效' ? 'active' : 'pending')}
       rows={rows}

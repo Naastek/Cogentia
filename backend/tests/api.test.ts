@@ -694,6 +694,31 @@ describe('backend API foundation', () => {
       });
   });
 
+  it('returns the authoritative relational sales-unit creation time from create and update writes', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const product = await createSimpleProduct(app, token, 'CREATED-AT');
+
+    const created = await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ productId: product.productId, salesUnitCode: 'SU-WRITE-CREATED-AT', name: '创建时间商品' })
+      .expect(201);
+    const relational = app.locals.stagingDatabase.database
+      .prepare("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', created_at) AS createdAt FROM sales_units WHERE id = ?")
+      .get(created.body.data.salesUnitId) as { createdAt: string };
+
+    expect(created.body.data.createdAt).toBe(relational.createdAt);
+
+    const updated = await request(app)
+      .patch(`/api/sales-units/${created.body.data.salesUnitId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: '更新后的创建时间商品' })
+      .expect(200);
+
+    expect(updated.body.data.createdAt).toBe(relational.createdAt);
+  });
+
   it('preserves an explicitly blank product owner instead of assigning a default owner', async () => {
     const app = appForTest();
     const token = await adminToken(app);
