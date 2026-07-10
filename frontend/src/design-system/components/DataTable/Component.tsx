@@ -42,6 +42,7 @@ const tableHeaderActionSize = 24;
 const tableHeaderActionGap = 4;
 const tableHeaderTitleActionGap = 8;
 const tableHeaderSortIndicatorWidth = 22;
+const tableColumnReorderThreshold = 4;
 
 function rowKeyValue<T>(row: T, key: keyof T & string) {
   return row[key] as string | number;
@@ -768,7 +769,21 @@ function sameSorts(left: SortState[], right: SortState[]) {
   return left.length === right.length && left.every((item, index) => item.field === right[index].field && item.direction === right[index].direction);
 }
 
-function dragTargetKeyAtPoint(attribute: string, x: number, y: number) {
+function sameColumnOrder(left: string[], right: string[]) {
+  return left.length === right.length && left.every((key, index) => key === right[index]);
+}
+
+function moveColumnRelativeToTarget(columnOrder: string[], sourceKey: string, targetKey: string, placement: 'before' | 'after') {
+  if (sourceKey === targetKey || !columnOrder.includes(sourceKey) || !columnOrder.includes(targetKey)) {
+    return columnOrder;
+  }
+  const nextOrder = columnOrder.filter((key) => key !== sourceKey);
+  const targetIndex = nextOrder.indexOf(targetKey);
+  nextOrder.splice(targetIndex + (placement === 'after' ? 1 : 0), 0, sourceKey);
+  return nextOrder;
+}
+
+function dragTargetAtPoint(attribute: string, x: number, y: number) {
   if (typeof document === 'undefined' || (x === 0 && y === 0)) {
     return undefined;
   }
@@ -776,7 +791,13 @@ function dragTargetKeyAtPoint(attribute: string, x: number, y: number) {
   if (!(element instanceof Element)) {
     return undefined;
   }
-  return element.closest<HTMLElement>(`[${attribute}]`)?.getAttribute(attribute) ?? undefined;
+  const target = element.closest<HTMLElement>(`[${attribute}]`);
+  const key = target?.getAttribute(attribute);
+  return target && key ? { key, rect: target.getBoundingClientRect() } : undefined;
+}
+
+function dragTargetKeyAtPoint(attribute: string, x: number, y: number) {
+  return dragTargetAtPoint(attribute, x, y)?.key;
 }
 
 function filterForColumn<T extends Record<string, unknown>>(filters: DataTableFilterDef<T>[], column: Column<T>) {
@@ -1003,6 +1024,7 @@ export function DataTable<T extends Record<string, unknown>>({
   const draggingFilterKeyRef = useRef<string | null>(null);
   const draggingColumnKeyRef = useRef<string | null>(null);
   const lastColumnDragTargetRef = useRef<string | null>(null);
+  const draggingColumnOrderRef = useRef<string[] | null>(null);
   const [draggingColumnKey, setDraggingColumnKey] = useState<string | null>(null);
   const activeSorts = useMemo(() => (sortMode === 'single' ? sorts ?? (sort ? [sort] : internalSorts) : sorts ?? internalSorts), [internalSorts, sort, sortMode, sorts]);
   const activeFilterValue = filterValue ?? internalFilterValue;
@@ -1095,6 +1117,7 @@ export function DataTable<T extends Record<string, unknown>>({
     const finishPointerDrag = () => {
       draggingColumnKeyRef.current = null;
       lastColumnDragTargetRef.current = null;
+      draggingColumnOrderRef.current = null;
       setDraggingColumnKey(null);
     };
     document.addEventListener('pointerup', finishPointerDrag);
@@ -1291,23 +1314,49 @@ export function DataTable<T extends Record<string, unknown>>({
     reorderColumns(sourceKey, targetKey);
   }
 
-  function reorderColumnToward(targetKey: string | undefined) {
+  function reorderColumnToward(targetKey: string | undefined, clientX?: number, targetRect?: DOMRect) {
     const sourceKey = draggingColumnKeyRef.current;
-    if (!sourceKey || !targetKey || sourceKey === targetKey || lastColumnDragTargetRef.current === targetKey) {
+    if (!sourceKey || !targetKey || sourceKey === targetKey || targetKey === 'action') {
       return;
     }
+    const gestureOrder = draggingColumnOrderRef.current ?? normalizedColumnOrder;
+    const sourceIndex = gestureOrder.indexOf(sourceKey);
+    const targetIndex = gestureOrder.indexOf(targetKey);
+    if (sourceIndex === -1 || targetIndex === -1) {
+      return;
+    }
+    const hasTargetGeometry = targetRect !== undefined && targetRect.width > 0 && clientX !== undefined && Number.isFinite(clientX);
+    if (!hasTargetGeometry && lastColumnDragTargetRef.current === targetKey) {
+      return;
+    }
+    let placement: 'before' | 'after';
+    if (hasTargetGeometry) {
+      const midpointDelta = clientX - (targetRect.left + targetRect.width / 2);
+      if (Math.abs(midpointDelta) <= tableColumnReorderThreshold) {
+        return;
+      }
+      placement = midpointDelta < 0 ? 'before' : 'after';
+    } else {
+      placement = sourceIndex < targetIndex ? 'after' : 'before';
+    }
     lastColumnDragTargetRef.current = targetKey;
-    reorderColumns(sourceKey, targetKey);
+    const nextOrder = moveColumnRelativeToTarget(gestureOrder, sourceKey, targetKey, placement);
+    if (sameColumnOrder(gestureOrder, nextOrder)) {
+      return;
+    }
+    draggingColumnOrderRef.current = nextOrder;
+    commitColumnOrder(nextOrder);
   }
 
   function reorderColumnAtPoint(x: number, y: number) {
-    const targetKey = dragTargetKeyAtPoint('data-ds-column-reorder-handle', x, y);
-    reorderColumnToward(targetKey);
+    const target = dragTargetAtPoint('data-ds-column-reorder-handle', x, y);
+    reorderColumnToward(target?.key, x, target?.rect);
   }
 
   function finishColumnDrag() {
     draggingColumnKeyRef.current = null;
     lastColumnDragTargetRef.current = null;
+    draggingColumnOrderRef.current = null;
     setDraggingColumnKey(null);
   }
 
@@ -1669,12 +1718,13 @@ export function DataTable<T extends Record<string, unknown>>({
                                   onDragEnd={finishColumnDrag}
                                   onDragEnter={(event) => {
                                     event.preventDefault();
-                                    reorderColumnToward(column.key);
+                                    reorderColumnToward(column.key, event.clientX, event.currentTarget.getBoundingClientRect());
                                   }}
                                   onDragOver={(event) => event.preventDefault()}
                                   onDragStart={(event) => {
                                     draggingColumnKeyRef.current = column.key;
                                     lastColumnDragTargetRef.current = null;
+                                    draggingColumnOrderRef.current = normalizedColumnOrder;
                                     setDraggingColumnKey(column.key);
                                     event.dataTransfer?.setData('text/plain', column.key);
                                   }}
@@ -1682,8 +1732,9 @@ export function DataTable<T extends Record<string, unknown>>({
                                     event.preventDefault();
                                     if (!draggingColumnKeyRef.current) {
                                       draggingColumnKeyRef.current = event.dataTransfer?.getData('text/plain') || null;
+                                      draggingColumnOrderRef.current = normalizedColumnOrder;
                                     }
-                                    reorderColumnToward(column.key);
+                                    reorderColumnToward(column.key, event.clientX, event.currentTarget.getBoundingClientRect());
                                     finishColumnDrag();
                                   }}
                                   onKeyDown={(event) => {
@@ -1700,10 +1751,11 @@ export function DataTable<T extends Record<string, unknown>>({
                                     }
                                     draggingColumnKeyRef.current = column.key;
                                     lastColumnDragTargetRef.current = null;
+                                    draggingColumnOrderRef.current = normalizedColumnOrder;
                                     setDraggingColumnKey(column.key);
                                   }}
-                                  onPointerEnter={() => {
-                                    reorderColumnToward(column.key);
+                                  onPointerEnter={(event) => {
+                                    reorderColumnToward(column.key, event.clientX, event.currentTarget.getBoundingClientRect());
                                   }}
                                   onPointerMove={(event) => {
                                     if (event.buttons === 1) {
