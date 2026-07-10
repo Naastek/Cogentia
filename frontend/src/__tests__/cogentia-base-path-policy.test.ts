@@ -40,4 +40,13 @@ describe('shared-origin base path policy', () => {
     expect(compose).toContain('VITE_APP_BASE_PATH: ${VITE_APP_BASE_PATH:-}');
     expect(compose).toContain('VITE_ASSET_BASE: ${VITE_ASSET_BASE:-/}');
   });
+
+  it('copies public runtime assets into the container build before Vite runs', () => {
+    const dockerfile = readFileSync(join(frontendRoot, 'Dockerfile'), 'utf8');
+    const publicCopy = dockerfile.indexOf('COPY public ./public');
+    const viteBuild = dockerfile.indexOf('RUN npm run build');
+
+    expect(publicCopy).toBeGreaterThan(-1);
+    expect(publicCopy).toBeLessThan(viteBuild);
+  });
 });
