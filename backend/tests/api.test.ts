@@ -246,6 +246,92 @@ describe('backend API foundation', () => {
     expect(response.body.data.status).toBe('ok');
   });
 
+  it('persists isolated table preferences with personal-over-system precedence and restore-by-delete', async () => {
+    const app = appForTest('rbos-api-table-preferences-');
+    const admin = await adminToken(app);
+    const productManager = await activatedTokenFor(app, 'caiyan', 'ProductPreference123!');
+    const supplyChain = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyPreference123!');
+    const tableKey = '/products:productId:productCode,productName,createdAt,action';
+    const tablePath = `/api/table-preferences/${encodeURIComponent(tableKey)}`;
+    const systemValue = {
+      columnOrder: ['productCode', 'productName', 'createdAt', 'action'],
+      sorts: [{ field: 'createdAt', direction: 'asc' }]
+    };
+    const personalValue = {
+      columnOrder: ['productName', 'productCode', 'createdAt', 'action'],
+      sorts: [
+        { field: 'productName', direction: 'asc' },
+        { field: 'createdAt', direction: 'desc' }
+      ]
+    };
+
+    await request(app).get(tablePath).expect(401);
+    const savedSystem = await request(app)
+      .put(`${tablePath}/system`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send(systemValue)
+      .expect(200);
+    expect(savedSystem.body.data).toEqual({ tableKey, source: 'system', value: systemValue });
+
+    const savedPersonal = await request(app)
+      .put(tablePath)
+      .set('Authorization', `Bearer ${productManager}`)
+      .send(personalValue)
+      .expect(200);
+    expect(savedPersonal.body.data).toEqual({ tableKey, source: 'personal', value: personalValue });
+
+    const isolated = await request(app).get(tablePath).set('Authorization', `Bearer ${supplyChain}`).expect(200);
+    expect(isolated.body.data).toEqual({ tableKey, source: 'system', value: systemValue });
+
+    const nextSystemValue = { ...systemValue, sorts: [{ field: 'createdAt', direction: 'desc' }] };
+    await request(app).put(`${tablePath}/system`).set('Authorization', `Bearer ${admin}`).send(nextSystemValue).expect(200);
+    const stillPersonal = await request(app).get(tablePath).set('Authorization', `Bearer ${productManager}`).expect(200);
+    expect(stillPersonal.body.data.value).toEqual(personalValue);
+
+    const restored = await request(app).delete(tablePath).set('Authorization', `Bearer ${productManager}`).expect(200);
+    expect(restored.body.data).toEqual({ tableKey, source: 'system', value: nextSystemValue });
+  });
+
+  it('rejects unauthorized, simulated, and invalid table preference writes', async () => {
+    const app = appForTest('rbos-api-table-preference-guards-');
+    const admin = await adminToken(app);
+    const productManager = await activatedTokenFor(app, 'caiyan', 'PreferenceGuard123!');
+    const value = { columnOrder: ['productName', 'action'], sorts: [{ field: 'productName', direction: 'asc' }] };
+
+    const forbidden = await request(app)
+      .put('/api/table-preferences/products.main/system')
+      .set('Authorization', `Bearer ${productManager}`)
+      .send(value)
+      .expect(403);
+    expect(forbidden.body.error.code).toBe('FORBIDDEN');
+
+    const invalidKey = await request(app)
+      .put('/api/table-preferences/bad%20key')
+      .set('Authorization', `Bearer ${productManager}`)
+      .send(value)
+      .expect(400);
+    expect(invalidKey.body.error.code).toBe('INVALID_TABLE_KEY');
+
+    const invalidSort = await request(app)
+      .put('/api/table-preferences/products.main')
+      .set('Authorization', `Bearer ${productManager}`)
+      .send({ ...value, sorts: [{ field: 'productName', direction: 'sideways' }] })
+      .expect(400);
+    expect(invalidSort.body.error.code).toBe('INVALID_TABLE_PREFERENCE');
+
+    const switched = await request(app)
+      .post('/api/auth/switch-user')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ userId: 'U-PM-01' })
+      .expect(200);
+    const readOnly = await request(app)
+      .put('/api/table-preferences/products.main')
+      .set('Authorization', `Bearer ${switched.body.data.token}`)
+      .send(value)
+      .expect(403);
+    expect(readOnly.body.error.code).toBe('IMPERSONATION_READ_ONLY');
+  });
+
   it('allows configured local frontend origins for browser API requests', async () => {
     const previousCorsOrigin = process.env.CORS_ORIGIN;
     process.env.CORS_ORIGIN = 'http://127.0.0.1:5173,http://127.0.0.1:5180';
