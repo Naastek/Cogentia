@@ -250,6 +250,40 @@ describe('DataTable column ordering', () => {
     expect(onColumnOrderChange).toHaveBeenLastCalledWith(['amount', 'name', 'status', 'action']);
   });
 
+  it('allows an uncontrolled drag to reverse across the same target in one gesture', () => {
+    const onColumnOrderChange = vi.fn();
+    const twoColumns = [
+      { key: 'name' as const, title: '名称' },
+      { key: 'amount' as const, title: '金额', type: 'money' as const },
+      { key: 'action' as const, title: '操作' }
+    ];
+    const { container } = render(<DataTable columns={twoColumns} onColumnOrderChange={onColumnOrderChange} rowKey="id" rows={rows} />);
+
+    const nameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
+    const amountGrip = screen.getByRole('button', { name: '移动金额列顺序' });
+    vi.spyOn(amountGrip, 'getBoundingClientRect').mockReturnValue({ left: 100, width: 100 } as DOMRect);
+
+    fireEvent.dragStart(nameGrip);
+    fireEvent(amountGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 180 }));
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'action']);
+
+    const reorderedNameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
+    const reorderedAmountGrip = screen.getByRole('button', { name: '移动金额列顺序' });
+    vi.spyOn(reorderedAmountGrip, 'getBoundingClientRect').mockReturnValue({ left: 100, width: 100 } as DOMRect);
+    fireEvent(reorderedNameGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 180 }));
+    fireEvent(reorderedAmountGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 180 }));
+    fireEvent(reorderedAmountGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 148 }));
+    fireEvent(reorderedAmountGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 152 }));
+    expect(onColumnOrderChange).toHaveBeenCalledTimes(1);
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'action']);
+
+    fireEvent(reorderedAmountGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 120 }));
+
+    expect(onColumnOrderChange).toHaveBeenCalledTimes(2);
+    expect(onColumnOrderChange).toHaveBeenLastCalledWith(['name', 'amount', 'action']);
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'amount', 'action']);
+  });
+
   it('keeps controlled order unchanged until its owner updates the prop', () => {
     const onColumnOrderChange = vi.fn();
     const { container, rerender } = render(
