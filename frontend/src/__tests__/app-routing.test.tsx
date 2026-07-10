@@ -3127,6 +3127,80 @@ describe('app routing', () => {
     expect(getStoredAuthToken()).toBeUndefined();
   });
 
+  it('restores the authenticated page after a browser refresh from volatile session memory', async () => {
+    const originalSharedWorker = Object.getOwnPropertyDescriptor(globalThis, 'SharedWorker');
+    const requests: Array<{ auth?: string; url: string }> = [];
+
+    class InMemorySharedWorker {
+      static token: string | undefined = 'refresh-session-token';
+      readonly port: MessagePort;
+
+      addEventListener() {}
+
+      constructor() {
+        const port = {
+          onmessage: null as ((event: MessageEvent) => void) | null,
+          postMessage(message: { action: 'clear' | 'get' | 'set'; id: number; token?: string }) {
+            if (message.action === 'set') {
+              InMemorySharedWorker.token = message.token;
+            } else if (message.action === 'clear') {
+              InMemorySharedWorker.token = undefined;
+            }
+            queueMicrotask(() => {
+              port.onmessage?.(new MessageEvent('message', {
+                data: { id: message.id, token: InMemorySharedWorker.token }
+              }));
+            });
+          },
+          start() {}
+        };
+        this.port = port as unknown as MessagePort;
+      }
+    }
+
+    Object.defineProperty(globalThis, 'SharedWorker', {
+      configurable: true,
+      value: InMemorySharedWorker
+    });
+    window.history.pushState({}, '', '/account/me');
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      requests.push({ auth: requestAuthHeader(init), url });
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'junyu',
+            name: '王钧宇',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['product.view', 'product.field.view'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    try {
+      render(<App />);
+
+      expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument();
+      expect(requests).toContainEqual({
+        auth: 'Bearer refresh-session-token',
+        url: 'http://127.0.0.1:8787/api/auth/me'
+      });
+      expect(screen.queryByRole('heading', { name: '登录Cogentia' })).not.toBeInTheDocument();
+    } finally {
+      if (originalSharedWorker) {
+        Object.defineProperty(globalThis, 'SharedWorker', originalSharedWorker);
+      } else {
+        Reflect.deleteProperty(globalThis, 'SharedWorker');
+      }
+    }
+  });
+
   it('remounts product detail and refetches sensitive state after account switching', async () => {
     window.history.pushState({}, '', '/products/P-SWITCH-01');
     setApiAuthToken('admin-token');

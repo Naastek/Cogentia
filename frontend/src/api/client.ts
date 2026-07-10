@@ -4,6 +4,11 @@ import {
   stopSessionWatchdog,
   updateSessionWatchdogCallbacks
 } from './sessionWatchdog';
+import {
+  clearVolatileSessionToken,
+  restoreVolatileSessionToken,
+  storeVolatileSessionToken
+} from './volatileSessionBridge';
 
 export interface ApiClientConfig {
   baseUrl: string;
@@ -19,6 +24,13 @@ let lastSessionExtendedAt = 0;
 
 const RENEWED_AUTH_TOKEN_HEADER = 'x-renewed-auth-token';
 const SESSION_LOGOUT_EVENT = 'rbos:logout';
+const TOKEN_REPLACING_AUTH_PATHS = new Set([
+  '/auth/login',
+  '/auth/logout',
+  '/auth/password',
+  '/auth/switch-user',
+  '/auth/exit-switch'
+]);
 
 export class ApiError extends Error {
   readonly status: number;
@@ -54,7 +66,7 @@ export function getApiClientConfig() {
   return apiClientConfig;
 }
 
-export function setApiAuthToken(token: string) {
+function applyApiAuthToken(token: string) {
   memoryAuthToken = token;
   lastSessionExtendedAt = Date.now();
   startSessionWatchdog({
@@ -64,14 +76,31 @@ export function setApiAuthToken(token: string) {
   });
 }
 
+export function setApiAuthToken(token: string) {
+  applyApiAuthToken(token);
+  return storeVolatileSessionToken(token);
+}
+
 export function getStoredAuthToken() {
   return memoryAuthToken;
+}
+
+export async function restoreApiAuthToken() {
+  if (memoryAuthToken) {
+    return memoryAuthToken;
+  }
+  const restoredToken = await restoreVolatileSessionToken();
+  if (restoredToken) {
+    applyApiAuthToken(restoredToken);
+  }
+  return restoredToken;
 }
 
 export function clearApiAuthToken() {
   memoryAuthToken = undefined;
   lastSessionExtendedAt = 0;
   stopSessionWatchdog();
+  return clearVolatileSessionToken();
 }
 
 function getLastSessionExtendedAt() {
@@ -91,14 +120,22 @@ function dispatchSessionLogoutEvent() {
 }
 
 function expireApiSession() {
-  clearApiAuthToken();
+  void clearApiAuthToken();
   dispatchSessionLogoutEvent();
 }
 
-function applyRenewedAuthToken(response: Response, requestToken: string | undefined) {
+function isTokenReplacingAuthPath(path: string) {
+  const normalizedPath = path.split('?')[0]?.replace(/\/+$/, '') || '/';
+  return TOKEN_REPLACING_AUTH_PATHS.has(normalizedPath);
+}
+
+async function applyRenewedAuthToken(response: Response, requestToken: string | undefined, requestPath: string) {
+  if (isTokenReplacingAuthPath(requestPath)) {
+    return;
+  }
   const renewedToken = response.headers.get(RENEWED_AUTH_TOKEN_HEADER);
   if (renewedToken && requestToken && getStoredAuthToken() === requestToken) {
-    setApiAuthToken(renewedToken);
+    await setApiAuthToken(renewedToken);
   }
 }
 
@@ -113,13 +150,13 @@ function handleUnauthorizedResponse(status: number, code: string, requestToken: 
   expireApiSession();
 }
 
-function recordApiResponse(response: Response, requestToken: string | undefined) {
+async function recordApiResponse(response: Response, requestToken: string | undefined, requestPath: string) {
   updateSessionWatchdogCallbacks({
     getLastApiResponseAt: getLastSessionExtendedAt,
     onIdle: expireApiSession,
     onKeepAlive: keepApiSessionAlive
   });
-  applyRenewedAuthToken(response, requestToken);
+  await applyRenewedAuthToken(response, requestToken, requestPath);
 }
 
 async function parseApiError(response: Response) {
@@ -153,7 +190,7 @@ export async function apiGet<T>(path: string): Promise<ApiResponse<T>> {
     method: 'GET',
     headers: requestHeadersForToken(requestToken)
   });
-  recordApiResponse(response, requestToken);
+  await recordApiResponse(response, requestToken, path);
 
   if (!response.ok) {
     await throwApiError(response, requestToken);
@@ -172,7 +209,7 @@ export async function apiPost<TResponse, TBody extends Record<string, unknown> =
     headers: requestHeadersForToken(requestToken, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(body)
   });
-  recordApiResponse(response, requestToken);
+  await recordApiResponse(response, requestToken, path);
 
   if (!response.ok) {
     await throwApiError(response, requestToken);
@@ -188,7 +225,7 @@ export async function apiPostBinary<TResponse>(path: string, body: BodyInit, con
     headers: requestHeadersForToken(requestToken, { 'Content-Type': contentType }),
     body
   });
-  recordApiResponse(response, requestToken);
+  await recordApiResponse(response, requestToken, path);
 
   if (!response.ok) {
     await throwApiError(response, requestToken);
@@ -207,7 +244,7 @@ export async function apiPatch<TResponse, TBody extends Record<string, unknown> 
     headers: requestHeadersForToken(requestToken, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(body)
   });
-  recordApiResponse(response, requestToken);
+  await recordApiResponse(response, requestToken, path);
 
   if (!response.ok) {
     await throwApiError(response, requestToken);
@@ -226,7 +263,7 @@ export async function apiPut<TResponse, TBody extends Record<string, unknown> = 
     headers: requestHeadersForToken(requestToken, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(body)
   });
-  recordApiResponse(response, requestToken);
+  await recordApiResponse(response, requestToken, path);
 
   if (!response.ok) {
     await throwApiError(response, requestToken);
@@ -241,7 +278,7 @@ export async function apiDelete<TResponse>(path: string): Promise<ApiResponse<TR
     method: 'DELETE',
     headers: requestHeadersForToken(requestToken)
   });
-  recordApiResponse(response, requestToken);
+  await recordApiResponse(response, requestToken, path);
 
   if (!response.ok) {
     await throwApiError(response, requestToken);

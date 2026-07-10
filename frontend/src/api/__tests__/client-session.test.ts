@@ -58,6 +58,41 @@ function createDeferredResponse() {
   return { promise, resolve };
 }
 
+class NameKeyedSharedWorker {
+  static readonly names: string[] = [];
+  static readonly tokens = new Map<string, string | undefined>();
+  readonly port: MessagePort;
+
+  static reset() {
+    NameKeyedSharedWorker.names.length = 0;
+    NameKeyedSharedWorker.tokens.clear();
+  }
+
+  addEventListener() {}
+
+  constructor(_scriptUrl: string | URL, options?: string | WorkerOptions) {
+    const name = typeof options === 'string' ? options : options?.name ?? '';
+    NameKeyedSharedWorker.names.push(name);
+    const port = {
+      onmessage: null as ((event: MessageEvent) => void) | null,
+      postMessage(message: { action: 'clear' | 'get' | 'set'; id: number; token?: string }) {
+        if (message.action === 'set') {
+          NameKeyedSharedWorker.tokens.set(name, message.token);
+        } else if (message.action === 'clear') {
+          NameKeyedSharedWorker.tokens.delete(name);
+        }
+        queueMicrotask(() => {
+          port.onmessage?.(new MessageEvent('message', {
+            data: { id: message.id, token: NameKeyedSharedWorker.tokens.get(name) }
+          }));
+        });
+      },
+      start() {}
+    };
+    this.port = port as unknown as MessagePort;
+  }
+}
+
 async function expectRejectedRequest() {
   await expect(apiGet('/secure')).rejects.toMatchObject({ status: 401, code: 'UNAUTHENTICATED' });
 }
@@ -172,6 +207,17 @@ describe('API client session handling', () => {
 
     expect(calls).toHaveLength(2);
     expect(getStoredAuthToken()).toBe('password-body-token');
+  });
+
+  it('ignores renewal headers on auth endpoints that replace the current token', async () => {
+    setApiAuthToken('actor-token');
+    installFetch(() => jsonResponse({ data: { token: 'switched-user-token' } }, 200, {
+      'x-renewed-auth-token': 'stale-actor-renewal'
+    }));
+
+    await apiPost('/auth/switch-user', { userId: 'U-TARGET-01' });
+
+    expect(getStoredAuthToken()).toBe('actor-token');
   });
 
   it('clears the token and dispatches logout after 90 idle minutes', async () => {
@@ -324,6 +370,143 @@ describe('API client session handling', () => {
       if (originalSessionStorage) {
         Object.defineProperty(globalThis, 'sessionStorage', originalSessionStorage);
       }
+    }
+  });
+
+  it('restores the authenticated session after a page reload without browser storage', async () => {
+    const originalSharedWorker = Object.getOwnPropertyDescriptor(globalThis, 'SharedWorker');
+    const originalGetEntriesByType = Object.getOwnPropertyDescriptor(performance, 'getEntriesByType');
+    NameKeyedSharedWorker.reset();
+
+    Object.defineProperty(globalThis, 'SharedWorker', {
+      configurable: true,
+      value: NameKeyedSharedWorker
+    });
+
+    try {
+      vi.resetModules();
+      const currentClient = await import('../client');
+      await currentClient.setApiAuthToken('same-tab-session-token');
+      const currentTabId = window.sessionStorage.getItem('cogentia:volatile-session-tab-id');
+
+      Object.defineProperty(performance, 'getEntriesByType', {
+        configurable: true,
+        value: (entryType: string) => entryType === 'navigation' ? [{ type: 'reload' }] : []
+      });
+      Reflect.deleteProperty(window, '__cogentiaVolatileSessionTabId__');
+      vi.resetModules();
+      const reloadedClient = await import('../client');
+      expect(reloadedClient.getStoredAuthToken()).toBeUndefined();
+
+      await reloadedClient.restoreApiAuthToken();
+
+      expect(reloadedClient.getStoredAuthToken()).toBe('same-tab-session-token');
+      expect(NameKeyedSharedWorker.names).toHaveLength(2);
+      expect(NameKeyedSharedWorker.names[1]).toBe(NameKeyedSharedWorker.names[0]);
+      expect(window.sessionStorage.getItem('cogentia:volatile-session-tab-id')).toBe(currentTabId);
+      expect(window.sessionStorage.getItem('cogentia:volatile-session-tab-id')).not.toContain('same-tab-session-token');
+      await currentClient.clearApiAuthToken();
+      await reloadedClient.clearApiAuthToken();
+    } finally {
+      vi.resetModules();
+      if (originalSharedWorker) {
+        Object.defineProperty(globalThis, 'SharedWorker', originalSharedWorker);
+      } else {
+        Reflect.deleteProperty(globalThis, 'SharedWorker');
+      }
+      if (originalGetEntriesByType) {
+        Object.defineProperty(performance, 'getEntriesByType', originalGetEntriesByType);
+      } else {
+        Reflect.deleteProperty(performance, 'getEntriesByType');
+      }
+      Reflect.deleteProperty(window, '__cogentiaVolatileSessionTabId__');
+      window.sessionStorage.removeItem('cogentia:volatile-session-tab-id');
+    }
+  });
+
+  it('does not inherit the opener token when a new tab receives copied session storage', async () => {
+    const originalSharedWorker = Object.getOwnPropertyDescriptor(globalThis, 'SharedWorker');
+    NameKeyedSharedWorker.reset();
+    NameKeyedSharedWorker.tokens.set('cogentia-auth-session:copied-tab-id', 'opener-token');
+    window.sessionStorage.setItem('cogentia:volatile-session-tab-id', 'copied-tab-id');
+    Reflect.deleteProperty(window, '__cogentiaVolatileSessionTabId__');
+    Object.defineProperty(globalThis, 'SharedWorker', {
+      configurable: true,
+      value: NameKeyedSharedWorker
+    });
+
+    try {
+      vi.resetModules();
+      const newTabClient = await import('../client');
+
+      await newTabClient.restoreApiAuthToken();
+
+      expect(newTabClient.getStoredAuthToken()).toBeUndefined();
+      expect(NameKeyedSharedWorker.names).toHaveLength(1);
+      expect(NameKeyedSharedWorker.names[0]).not.toBe('cogentia-auth-session:copied-tab-id');
+      expect(NameKeyedSharedWorker.names[0]).not.toBe('cogentia-auth-session');
+      await newTabClient.clearApiAuthToken();
+    } finally {
+      vi.resetModules();
+      if (originalSharedWorker) {
+        Object.defineProperty(globalThis, 'SharedWorker', originalSharedWorker);
+      } else {
+        Reflect.deleteProperty(globalThis, 'SharedWorker');
+      }
+      Reflect.deleteProperty(window, '__cogentiaVolatileSessionTabId__');
+      window.sessionStorage.removeItem('cogentia:volatile-session-tab-id');
+    }
+  });
+
+  it('fails closed with distinct worker names when session storage is unavailable', async () => {
+    const originalSharedWorker = Object.getOwnPropertyDescriptor(globalThis, 'SharedWorker');
+    const originalSessionStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+    NameKeyedSharedWorker.reset();
+    Object.defineProperty(globalThis, 'SharedWorker', {
+      configurable: true,
+      value: NameKeyedSharedWorker
+    });
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      configurable: true,
+      value: {
+        getItem() {
+          throw new DOMException('blocked', 'SecurityError');
+        },
+        setItem() {
+          throw new DOMException('blocked', 'SecurityError');
+        }
+      }
+    });
+
+    try {
+      Reflect.deleteProperty(window, '__cogentiaVolatileSessionTabId__');
+      vi.resetModules();
+      const currentDocumentClient = await import('../client');
+      await currentDocumentClient.setApiAuthToken('document-only-token');
+      const currentWorkerName = NameKeyedSharedWorker.names[0];
+
+      Reflect.deleteProperty(window, '__cogentiaVolatileSessionTabId__');
+      vi.resetModules();
+      const nextDocumentClient = await import('../client');
+      await nextDocumentClient.restoreApiAuthToken();
+
+      expect(currentWorkerName).not.toBe('cogentia-auth-session');
+      expect(NameKeyedSharedWorker.names[1]).not.toBe('cogentia-auth-session');
+      expect(NameKeyedSharedWorker.names[1]).not.toBe(currentWorkerName);
+      expect(nextDocumentClient.getStoredAuthToken()).toBeUndefined();
+      await currentDocumentClient.clearApiAuthToken();
+      await nextDocumentClient.clearApiAuthToken();
+    } finally {
+      vi.resetModules();
+      if (originalSharedWorker) {
+        Object.defineProperty(globalThis, 'SharedWorker', originalSharedWorker);
+      } else {
+        Reflect.deleteProperty(globalThis, 'SharedWorker');
+      }
+      if (originalSessionStorage) {
+        Object.defineProperty(globalThis, 'sessionStorage', originalSessionStorage);
+      }
+      Reflect.deleteProperty(window, '__cogentiaVolatileSessionTabId__');
     }
   });
 });

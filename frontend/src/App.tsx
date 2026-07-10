@@ -11,6 +11,7 @@ import {
   getStoredAuthToken,
   login as loginRequest,
   logout as logoutRequest,
+  restoreApiAuthToken,
   switchAuthenticatedUser
 } from './api/services/auth';
 import { clearApiAuthToken } from './api/client';
@@ -318,7 +319,9 @@ function GuardedNoPermission({ route, user }: { route: RouteDefinition; user: Cu
 
 export function App() {
   const [session, setSession] = useState<SessionState>(() =>
-    getStoredAuthToken() ? { status: 'loading' } : { status: 'unauthenticated' }
+    getStoredAuthToken() || typeof SharedWorker !== 'undefined'
+      ? { status: 'loading' }
+      : { status: 'unauthenticated' }
   );
   const [loginError, setLoginError] = useState<string | undefined>();
   const [loginLoading, setLoginLoading] = useState(false);
@@ -379,30 +382,39 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const authToken = getStoredAuthToken();
-    if (!authToken) {
-      setSession({ status: 'unauthenticated' });
+    if (!getStoredAuthToken() && typeof SharedWorker === 'undefined') {
       return;
     }
 
     let cancelled = false;
-    setSession({ status: 'loading' });
-    getAuthenticatedUser()
-      .then((response) => {
+    async function restoreSession() {
+      const authToken = await restoreApiAuthToken();
+      if (cancelled) {
+        return;
+      }
+      if (!authToken) {
+        setSession({ status: 'unauthenticated' });
+        return;
+      }
+
+      try {
+        const response = await getAuthenticatedUser();
         if (!cancelled) {
           setSession({ status: 'authenticated', user: response.data });
         }
-      })
-      .catch((error: unknown) => {
+      } catch (error: unknown) {
         const authRejected = isAuthRejectedError(error);
         if (authRejected && getStoredAuthToken() === authToken) {
-          clearApiAuthToken();
+          void clearApiAuthToken();
         }
         if (!cancelled) {
           setLoginError(authRejected ? getApiErrorMessage(error, '登录状态已失效，请重新登录') : undefined);
           setSession({ status: 'unauthenticated' });
         }
-      });
+      }
+    }
+
+    void restoreSession();
 
     return () => {
       cancelled = true;
