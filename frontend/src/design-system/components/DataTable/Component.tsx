@@ -8,6 +8,7 @@ import { EmptyState } from '../EmptyState';
 import { ErrorState } from '../ErrorState';
 import { LoadingSkeleton } from '../LoadingSkeleton';
 import { NoPermissionState } from '../NoPermissionState';
+import { displayStatus } from '../../tokens/status-map';
 import type { Column, DataTableFilterDef, DataTableFilterValue, DataTableProps, SortState } from './types';
 
 type ColumnSizing = {
@@ -716,13 +717,14 @@ function displayFilterOptionLabels<T extends Record<string, unknown>>(columns: C
 
   const column = columns.find((candidate) => candidate.key === filterField(filter));
   const shouldFormatUserReference = column ? isUserReferenceColumn(column) : isUserReferenceTitle(filter.label);
-  if (!shouldFormatUserReference) {
+  const shouldFormatStatus = column?.type === 'status' || isStatusFilter(filter);
+  if (!shouldFormatUserReference && !shouldFormatStatus) {
     return filter;
   }
 
   const options = filter.options.map((option) => ({
     ...option,
-    label: splitUserReference(option.label)?.displayName ?? option.label
+    label: shouldFormatStatus ? displayStatus(option.label) : splitUserReference(option.label)?.displayName ?? option.label
   }));
   return { ...filter, options };
 }
@@ -790,13 +792,21 @@ function selectedStringValues(value: unknown) {
   return Array.isArray(value) ? value.map(String) : [];
 }
 
+function isStatusFilter<T extends Record<string, unknown>>(filter: DataTableFilterDef<T>) {
+  return filter.key.toLowerCase().includes('status') || filter.label.includes('状态');
+}
+
 function selectFilterOptions<T extends Record<string, unknown>>(filter: DataTableFilterDef<T>) {
-  return (filter.options ?? []).map((option) => ({ ...option, value: String(option.value) }));
+  return (filter.options ?? []).map((option) => ({
+    ...option,
+    label: isStatusFilter(filter) ? displayStatus(option.label) : option.label,
+    value: String(option.value)
+  }));
 }
 
 function filterValueOptionLabel<T extends Record<string, unknown>>(filter: DataTableFilterDef<T>, value: unknown) {
   const option = filter.options?.find((item) => String(item.value) === String(value));
-  return option?.label ?? String(value);
+  return option?.label ?? (isStatusFilter(filter) ? displayStatus(String(value)) : String(value));
 }
 
 function printableFilterValue<T extends Record<string, unknown>>(filter: DataTableFilterDef<T> | undefined, value: unknown) {

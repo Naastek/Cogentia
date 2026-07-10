@@ -163,7 +163,7 @@ async function recordApiResponse(response: Response, requestToken: string | unde
 
 async function parseApiError(response: Response) {
   let code = `HTTP_${response.status}`;
-  let message = `API request failed: ${response.status}`;
+  let message = `接口请求失败(HTTP ${response.status})`;
   let details: unknown;
   let requestId: string | undefined;
   try {

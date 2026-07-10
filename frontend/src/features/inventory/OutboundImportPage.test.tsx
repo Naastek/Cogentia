@@ -474,7 +474,7 @@ describe('OutboundImportPage', () => {
 
     expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
     expect(screen.getByLabelText('出库导入预览摘要')).toHaveTextContent('安徽滁州润佳仓');
-    expect(screen.getByLabelText('出库导入预览摘要')).toHaveTextContent('空行 2 / NA 1');
+    expect(screen.getByLabelText('出库导入预览摘要')).toHaveTextContent('空行 2 / 无效值 1');
     expect(screen.getByText('覆盖已有记录')).toBeInTheDocument();
     expect(screen.getAllByText('原始抖音店').length).toBeGreaterThan(0);
     expect(screen.getByText('SKU-UNKNOWN')).toBeInTheDocument();

@@ -21,7 +21,7 @@ export interface RouteDefinition {
   releaseStatus: ReleaseStatus;
   permission?: string;
   anyPermissions?: string[];
-  allowedRoleLabels?: string[];
+  allowedRoleIds?: string[];
 }
 
 export interface CogentiaModule {
@@ -77,8 +77,8 @@ export const cogentiaModules: CogentiaModule[] = [
       { id: 'sales-shops', path: '/sales/shops', title: zhCN.nav.storeManagement, centerId: 'sales', pageId: 'sales-shops', type: 'settings', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], releaseStatus: 'released' },
       { id: 'sales-owner-rules', path: '/sales/owner-rules', title: zhCN.nav.salesOwnerRules, centerId: 'sales', pageId: 'sales-owner-rules', type: 'settings', permission: 'sales.rule.manage', releaseStatus: 'released' },
       { id: 'sales-quotes', path: '/sales/quotes', title: zhCN.nav.channelQuotes, centerId: 'sales', pageId: 'sales-quotes', type: 'list', permission: 'quote.view', releaseStatus: 'released' },
-      { id: 'sources-attribution', path: '/sources/attribution', title: zhCN.nav.sourceAttribution, centerId: 'sales', pageId: 'sources-attribution', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleLabels: center('sales').pages?.find((page) => page.id === 'sources-attribution')?.allowedRoleLabels, releaseStatus: 'reserved' },
-      { id: 'sources-business-source', path: '/sources/business-source', title: zhCN.nav.businessSource, centerId: 'sales', pageId: 'sources-business-source', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleLabels: center('sales').pages?.find((page) => page.id === 'sources-business-source')?.allowedRoleLabels, releaseStatus: 'reserved' }
+      { id: 'sources-attribution', path: '/sources/attribution', title: zhCN.nav.sourceAttribution, centerId: 'sales', pageId: 'sources-attribution', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: center('sales').pages?.find((page) => page.id === 'sources-attribution')?.allowedRoleIds, releaseStatus: 'reserved' },
+      { id: 'sources-business-source', path: '/sources/business-source', title: zhCN.nav.businessSource, centerId: 'sales', pageId: 'sources-business-source', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: center('sales').pages?.find((page) => page.id === 'sources-business-source')?.allowedRoleIds, releaseStatus: 'reserved' }
     ],
     legacyRedirects: [
       { from: '/sales-dashboard', to: '/sales/dashboard', replace: true },

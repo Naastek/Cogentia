@@ -1,13 +1,7 @@
 import type { NavCenter } from './types';
 import { zhCN } from '../../../i18n/zhCN';
 
-const sourceCenterRoles = [
-  zhCN.roles.sales,
-  zhCN.roles.marketing_manager,
-  zhCN.roles.sales_assistant,
-  zhCN.roles.supervisor,
-  zhCN.roles.system_admin
-];
+const sourceCenterRoleIds = ['sales', 'marketing_manager', 'sales_assistant', 'supervisor', 'system_admin'];
 
 export const reservedCenters: NavCenter[] = [
   {
@@ -58,8 +52,8 @@ export const reservedCenters: NavCenter[] = [
       { id: 'sales-shops', label: zhCN.nav.storeManagement, href: '/sales/shops', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], releaseStatus: 'released' },
       { id: 'sales-owner-rules', label: zhCN.nav.salesOwnerRules, href: '/sales/owner-rules', permission: 'sales.rule.manage', releaseStatus: 'released' },
       { id: 'sales-quotes', label: zhCN.nav.channelQuotes, href: '/sales/quotes', permission: 'quote.view', releaseStatus: 'released' },
-      { id: 'sources-attribution', label: zhCN.nav.sourceAttribution, href: '/sources/attribution', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleLabels: sourceCenterRoles, releaseStatus: 'reserved' },
-      { id: 'sources-business-source', label: zhCN.nav.businessSource, href: '/sources/business-source', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleLabels: sourceCenterRoles, releaseStatus: 'reserved' }
+      { id: 'sources-attribution', label: zhCN.nav.sourceAttribution, href: '/sources/attribution', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: sourceCenterRoleIds, releaseStatus: 'reserved' },
+      { id: 'sources-business-source', label: zhCN.nav.businessSource, href: '/sources/business-source', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: sourceCenterRoleIds, releaseStatus: 'reserved' }
     ]
   },
   {

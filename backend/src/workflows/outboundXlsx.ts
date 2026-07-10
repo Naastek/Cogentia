@@ -244,7 +244,7 @@ function columnIndexFromCellRef(ref: string) {
 function readXml(files: Record<string, Uint8Array>, path: string) {
   const file = files[path];
   if (!file) {
-    throw new Error(`XLSX missing ${path}`);
+    throw new Error(`XLSX 文件缺少必要内容:${path}`);
   }
   return parser.parse(strFromU8(file)) as Record<string, unknown>;
 }
@@ -296,7 +296,7 @@ function worksheetPathForSheet(files: Record<string, Uint8Array>, sheetName: str
     .map((item) => item as Record<string, unknown>)
     .find((item) => text(item['@_name']) === sheetName);
   if (!sheet) {
-    throw new Error(`XLSX sheet ${sheetName} not found`);
+    throw new Error(`XLSX 文件中未找到工作表"${sheetName}"`);
   }
   const relationshipId = text(sheet['@_r:id']);
   const relationships = asArray((rels.Relationships as Record<string, unknown> | undefined)?.Relationship as unknown[] | unknown);
@@ -305,7 +305,7 @@ function worksheetPathForSheet(files: Record<string, Uint8Array>, sheetName: str
     .find((item) => text(item['@_Id']) === relationshipId);
   const target = text(relationship?.['@_Target']);
   if (!target) {
-    throw new Error(`XLSX sheet ${sheetName} relationship not found`);
+    throw new Error(`XLSX 文件中工作表"${sheetName}"的关联信息不存在`);
   }
   return targetPath('xl/workbook.xml', target);
 }
@@ -381,13 +381,13 @@ export function parseOutboundWorkbookBuffer(buffer: Buffer | Uint8Array, sourceF
   const rows = worksheetRows(files, '原档');
   const headerRowIndex = rows.findIndex((row) => row.cells.some((cell) => text(cell)));
   if (headerRowIndex < 0) {
-    throw new Error('XLSX sheet 原档 is empty');
+    throw new Error('XLSX 文件中的"原档"工作表为空');
   }
   const headerRow = rows[headerRowIndex];
   const headers = headerRow.cells.map((cell) => text(cell));
   const template = templateForHeaders(headers);
   if (!template) {
-    throw new Error('XLSX sheet 原档 does not match a supported outbound template');
+    throw new Error('XLSX 文件中的"原档"工作表不符合支持的出库模板');
   }
   const headerIndexes = new Map<string, number>();
   headers.forEach((header, index) => {

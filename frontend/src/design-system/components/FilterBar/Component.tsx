@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { DatePicker, MultiSelect, Select, type DateRangeValue } from '../../primitives';
+import { displayStatus } from '../../tokens/status-map';
 import type { FilterBarProps } from './types';
 
 function isDateRangeValue(value: unknown): value is DateRangeValue {
@@ -16,9 +17,14 @@ function dateRangeValue(value: unknown): DateRangeValue {
   return { from: '', to: '' };
 }
 
-function printable(value: unknown) {
+function isStatusFilter(key: string, filters: FilterBarProps['filters']) {
+  const filter = filters.find((item) => item.key === key);
+  return key.toLowerCase().includes('status') || Boolean(filter?.label.includes('状态'));
+}
+
+function printable(value: unknown, statusFilter = false) {
   if (Array.isArray(value)) {
-    return value.join(', ');
+    return value.map((item) => (statusFilter ? displayStatus(String(item)) : String(item))).join(', ');
   }
   if (isDateRangeValue(value)) {
     const range = dateRangeValue(value);
@@ -38,7 +44,7 @@ function printable(value: unknown) {
   if (value === false) {
     return '否';
   }
-  return String(value);
+  return statusFilter ? displayStatus(String(value)) : String(value);
 }
 
 function labelFor(key: string, filters: FilterBarProps['filters']) {
@@ -62,8 +68,8 @@ function selectedStringValues(value: unknown) {
   return Array.isArray(value) ? value.map(String) : [];
 }
 
-function selectFilterOptions(options: FilterBarProps['filters'][number]['options']) {
-  return (options ?? []).map((option) => ({ ...option, value: String(option.value) }));
+function selectFilterOptions(options: FilterBarProps['filters'][number]['options'], statusFilter = false) {
+  return (options ?? []).map((option) => ({ ...option, label: statusFilter ? displayStatus(option.label) : option.label, value: String(option.value) }));
 }
 
 function filterValueWithUpdate(value: Record<string, unknown>, key: string, next: unknown) {
@@ -108,12 +114,12 @@ export function FilterBar({ filters, value, onChange, mode = 'instant', quickSea
               <Select
                 ariaLabel={filter.label}
                 onValueChange={(nextValue) => update(filter.key, nextValue)}
-                options={selectFilterOptions(filter.options)}
+                options={selectFilterOptions(filter.options, isStatusFilter(filter.key, filters))}
                 placeholder={filter.placeholder ?? '全部'}
                 value={String(active[filter.key] ?? '')}
               />
             ) : filter.type === 'multiSelect' ? (
-              <MultiSelect ariaLabel={filter.label} onValueChange={(nextValue) => update(filter.key, nextValue)} options={selectFilterOptions(filter.options)} placeholder="全部" value={selectedStringValues(active[filter.key])} />
+              <MultiSelect ariaLabel={filter.label} onValueChange={(nextValue) => update(filter.key, nextValue)} options={selectFilterOptions(filter.options, isStatusFilter(filter.key, filters))} placeholder="全部" value={selectedStringValues(active[filter.key])} />
             ) : filter.type === 'boolean' ? (
               <Select
                 ariaLabel={filter.label}
@@ -152,7 +158,7 @@ export function FilterBar({ filters, value, onChange, mode = 'instant', quickSea
         <div className="ds-filter-bar__chips">
           {chips.map(([key, item]) => (
             <span className="ds-chip" key={key}>
-              {labelFor(key, filters)}: {printable(item)}
+              {labelFor(key, filters)}: {printable(item, isStatusFilter(key, filters))}
             </span>
           ))}
         </div>

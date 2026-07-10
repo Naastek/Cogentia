@@ -4,7 +4,7 @@ export type ReleaseStatus = 'released' | 'preview' | 'reserved';
 export interface NavPermissionGate {
   permission?: string;
   anyPermissions?: string[];
-  allowedRoleLabels?: string[];
+  allowedRoleIds?: string[];
 }
 
 export interface NavPage extends NavPermissionGate {
@@ -30,7 +30,7 @@ export interface SidebarProps {
   activePage?: string;
   collapsed?: boolean;
   permissions?: string[];
-  user?: { name: string; role: string; visiblePages?: string[] | null };
+  user?: { name: string; role: string; roleId?: string; visiblePages?: string[] | null };
   width?: number;
   minWidth?: number;
   maxWidth?: number;

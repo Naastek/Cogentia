@@ -6,11 +6,11 @@ function currencySymbol(currency: 'CNY' | 'USD') {
 
 function abbreviateValue(value: number) {
   const abs = Math.abs(value);
-  if (abs >= 1_000_000) {
-    return `${(value / 1_000_000).toFixed(1)}M`;
+  if (abs >= 100_000_000) {
+    return `${(value / 100_000_000).toFixed(2)}亿`;
   }
   if (abs >= 10_000) {
-    return `${(value / 10_000).toFixed(1)}万`;
+    return `${(value / 10_000).toFixed(2)}万`;
   }
   return null;
 }

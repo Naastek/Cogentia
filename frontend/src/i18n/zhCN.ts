@@ -2,7 +2,7 @@ export const zhCN = {
   companyName: 'Cogentia',
   appName: 'Cogentia',
   nav: {
-    dashboard: 'Dashboard',
+    dashboard: '仪表盘',
     workbench: '工作台',
     alertCenter: '预警中心',
     dashboardOverview: '公司总览',
@@ -73,7 +73,7 @@ export const zhCN = {
     finance: '财务',
     sales: '销售',
     marketing_manager: '市场经理',
-    supervisor: 'Supervisor',
+    supervisor: '主管',
     system_admin: '系统管理员'
   },
   terms: {

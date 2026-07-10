@@ -11,6 +11,7 @@ dist/
 coverage/
 node_modules/.tmp/
 .codex_tmp/
+.superpowers/
 .playwright-cli/
 output/
 outputs/

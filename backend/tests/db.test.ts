@@ -88,7 +88,7 @@ describe('SQLite staging persistence', () => {
     expect(firstRepos.users.listRoles().some((role) => role.id === 'finance')).toBe(true);
     expect(firstRepos.users.listRoles().some((role) => role.id === 'retail_director' || role.label === '零售总监')).toBe(false);
     expect(firstRepos.users.listRoles().some((role) => role.id === 'executive_viewer' || role.label === '高层查看者')).toBe(false);
-    expect(firstRepos.users.listRoles().some((role) => role.id === 'supervisor' && role.label === 'Supervisor')).toBe(true);
+    expect(firstRepos.users.listRoles().some((role) => role.id === 'supervisor' && role.label === '主管')).toBe(true);
     expect(firstRepos.users.listUsers()).toEqual([]);
     expect((first.database.prepare('SELECT COUNT(*) AS count FROM platform_shops').get() as { count: number }).count).toBe(0);
     expect((first.database.prepare('SELECT COUNT(*) AS count FROM product_catalog_options').get() as { count: number }).count).toBe(0);

@@ -121,6 +121,16 @@ describe('API client session handling', () => {
     expect(getStoredAuthToken()).toBe('renewed-token');
   });
 
+  it('uses a Chinese fallback message when an API error omits its message', async () => {
+    installFetch(() => jsonResponse({ error: { code: 'UPSTREAM_ERROR' } }, 502));
+
+    await expect(apiGet('/upstream-error')).rejects.toMatchObject({
+      code: 'UPSTREAM_ERROR',
+      message: '接口请求失败(HTTP 502)',
+      status: 502
+    });
+  });
+
   it('does not let a late renewal response overwrite a newer token', async () => {
     setApiAuthToken('old-token');
     const deferred = createDeferredResponse();

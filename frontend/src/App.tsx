@@ -3,7 +3,7 @@ import { AuthenticatedShell } from './app/AuthenticatedShell';
 import { stripAppBasePath, toAppHistoryPath } from './app/basePath';
 import { appNavCenters, isLegacyRedirect, matchRoute, type RouteDefinition } from './app/routes';
 import { AppShell, DetailDrawer, EmptyState, ErrorState, LoadingSkeleton, NoPermissionState, PageHeader } from './design-system';
-import { canUseVisiblePage } from './design-system/layout/Sidebar';
+import { canUseRoleGate, canUseVisiblePage } from './design-system/layout/Sidebar';
 import {
   changePassword as changePasswordRequest,
   exitAuthenticatedUserSwitch,
@@ -321,7 +321,7 @@ function NotFoundPage({ user }: { user: CurrentUserDto }) {
       activePage="not-found"
       navModel={appNavCenters}
       permissions={resolveRuntimePermissions(user)}
-      user={{ name: user.name, role: user.roleLabel, visiblePages: user.visiblePages ?? null }}
+      user={{ name: user.name, role: user.roleLabel, roleId: user.roleId, visiblePages: user.visiblePages ?? null }}
     >
       <PageHeader description="请从左侧导航进入已开放的业务页面。" title="页面不存在" />
       <EmptyState description="当前地址没有匹配到 Cogentia 的业务路由。" title="无法打开该页面" />
@@ -340,7 +340,7 @@ function GuardedNoPermission({ route, user }: { route: RouteDefinition; user: Cu
       activePage={route.pageId}
       navModel={appNavCenters}
       permissions={resolveRuntimePermissions(user)}
-      user={{ name: user.name, role: user.roleLabel, visiblePages: user.visiblePages ?? null }}
+      user={{ name: user.name, role: user.roleLabel, roleId: user.roleId, visiblePages: user.visiblePages ?? null }}
     >
       <NoPermissionState
         actions={
@@ -382,11 +382,11 @@ export function App() {
   const canSwitchAccount = Boolean(currentUser?.canSwitchAccount && !currentUser.impersonation?.active);
   const currentUserPermissions = resolveRuntimePermissions(currentUser);
   const routeCenter = route ? appNavCenters.find((center) => center.id === route.centerId) : undefined;
-  const routeAllowedRoleLabels = route?.allowedRoleLabels ?? routeCenter?.allowedRoleLabels;
+  const routeAllowedRoleIds = route?.allowedRoleIds ?? routeCenter?.allowedRoleIds;
   const canAccessRoute =
     canUseRoute(route, currentUserPermissions) &&
     (!route || !currentUser || canUseVisiblePage(route, currentUser.visiblePages, currentUserPermissions)) &&
-    (!routeAllowedRoleLabels || Boolean(currentUser?.roleLabel && routeAllowedRoleLabels.includes(currentUser.roleLabel)));
+    canUseRoleGate({ allowedRoleIds: routeAllowedRoleIds }, currentUser);
   const productMatch = path.match(/^\/products\/([^/]+)$/);
   const salesUnitMatch = path.match(/^\/sales-units\/([^/]+)$/);
   const monthCloseMatch = path.match(/^\/month-close\/([^/]+)$/);

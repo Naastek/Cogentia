@@ -3774,7 +3774,7 @@ describe('backend API foundation', () => {
     });
     expect(roles.body.data.some((role: { id: string }) => role.id === 'finance')).toBe(true);
     expect(roles.body.data.some((role: { id: string; role: string }) => role.id === 'retail_director' || role.role === '零售总监')).toBe(false);
-    expect(roles.body.data.some((role: { id: string; role: string }) => role.id === 'supervisor' && role.role === 'Supervisor')).toBe(true);
+    expect(roles.body.data.some((role: { id: string; role: string }) => role.id === 'supervisor' && role.role === '主管')).toBe(true);
     expect(users.body.data.map((user: { id: string }) => user.id).sort()).toEqual([
       'U-ADMIN-01',
       'U-ECM-01',

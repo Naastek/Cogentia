@@ -30,11 +30,13 @@ import {
   useState
 } from 'react';
 import { createPortal } from 'react-dom';
+import { displayRoleLabel } from '@lib/displayRoleLabel';
 import { hasPermission } from '@lib/permission';
 import { withAppBasePath } from '../../../app/basePath';
 import { zhCN } from '../../../i18n/zhCN';
 import { canUseVisiblePage } from './navVisibility';
 import { reservedCenters } from './reservedCenters';
+import { canUseRoleGate } from './roleGate';
 import type { NavCenter, NavPermissionGate, SidebarProps } from './types';
 
 function canSee(item: NavPermissionGate, explicitPermissions?: string[]) {
@@ -46,10 +48,6 @@ function canSee(item: NavPermissionGate, explicitPermissions?: string[]) {
     return acceptedPermissions.some((permission) => explicitPermissions.includes(permission));
   }
   return acceptedPermissions.some((permission) => hasPermission(permission));
-}
-
-function canSeeForRole(item: NavPermissionGate, user?: { role: string }) {
-  return !item.allowedRoleLabels || item.allowedRoleLabels.includes(user?.role ?? '');
 }
 
 const centerIcons = {
@@ -94,13 +92,13 @@ export function Sidebar({
   onSwitchAccount
 }: SidebarProps) {
   const visible = centers.filter((center) => {
-    if (!canSeeForRole(center, user)) {
+    if (!canUseRoleGate(center, user)) {
       return false;
     }
     if (!canSee(center, permissions)) {
       return false;
     }
-    const pages = center.pages?.filter((page) => page.releaseStatus === 'released' && canSeeForRole(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
+    const pages = center.pages?.filter((page) => page.releaseStatus === 'released' && canUseRoleGate(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
     return pages.length > 0 || !center.pages || center.pages.length === 0;
   });
   const orderedVisible = visible;
@@ -114,7 +112,7 @@ export function Sidebar({
   const activeResizeCleanupRef = useRef<(() => void) | null>(null);
   const shouldExpandForActivePage = useCallback(
     (center: NavCenter) => {
-      const pages = center.pages?.filter((page) => page.releaseStatus === 'released' && canSeeForRole(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
+      const pages = center.pages?.filter((page) => page.releaseStatus === 'released' && canUseRoleGate(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
       return center.id === activeCenter && Boolean(activePage) && pages.length > 1 && pages.some((page) => page.id === activePage);
     },
     [activeCenter, activePage, permissions, user]
@@ -364,7 +362,7 @@ export function Sidebar({
   }
 
   function renderCenter(center: NavCenter) {
-    const pages = center.pages?.filter((page) => page.releaseStatus === 'released' && canSeeForRole(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
+    const pages = center.pages?.filter((page) => page.releaseStatus === 'released' && canUseRoleGate(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
     const firstHref = pages[0]?.href;
     const canTogglePages = !collapsed && pages.length > 1;
     const pagesExpanded = canTogglePages && expandedCenterIds.has(center.id);
@@ -459,7 +457,7 @@ export function Sidebar({
           {!collapsed ? (
             <div className="ds-sidebar__user" title={user.name}>
               <strong>{user.name}</strong>
-              <span className="ds-value ds-value--muted">{user.role}</span>
+              <span className="ds-value ds-value--muted">{displayRoleLabel(user.role)}</span>
             </div>
           ) : null}
           <div className="ds-sidebar__account-actions">

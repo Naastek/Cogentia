@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { sendError } from '../types.js';
 
 export function notFound(_request: Request, response: Response) {
-  sendError(response, 404, 'NOT_FOUND', 'Route not found');
+  sendError(response, 404, 'NOT_FOUND', '接口不存在');
 }
 
 /**

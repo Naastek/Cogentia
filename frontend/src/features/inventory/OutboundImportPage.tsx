@@ -392,7 +392,7 @@ function ImportPreviewWindow({
             <span>仓库：{preview.warehouse.name}</span>
             <span>识别依据：{preview.warehouse.matchedBy}</span>
             <span>发货日期：{periodText(preview)}</span>
-            <span>空行 {preview.skippedRows.byReason.empty} / NA {preview.skippedRows.byReason.na}</span>
+            <span>空行 {preview.skippedRows.byReason.empty} / 无效值 {preview.skippedRows.byReason.na}</span>
             <StatusBadge
               label={sourceTypeChanged ? '导入设定已变更，需重新预览' : preview.confirmable ? '全部匹配，可导入' : `先解决 ${blockedCount} 个未匹配`}
               status={preview.confirmable && !sourceTypeChanged ? 'success' : 'danger'}
@@ -544,7 +544,7 @@ function ImportPreviewWindow({
             {sourceTypeChanged
               ? '导入设定变更后必须重新预览；确认前不会使用旧批次写入。'
               : preview.confirmable
-                ? '当前批次已全部匹配。确认后后端会按仓库、订单编号和出库单号/快递单号覆盖相同 active 出库记录，再写入本批次最新数据。'
+                ? '当前批次已全部匹配。确认后后端会按仓库、订单编号和出库单号/快递单号覆盖相同有效出库记录，再写入本批次最新数据。'
                 : `未匹配或校验异常未解决前不可导入；本批次不会部分导入。先解决 ${blockedCount} 个未匹配后重新预览。`}
           </div>
           <div className="outbound-page__actions">

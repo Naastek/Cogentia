@@ -1,5 +1,5 @@
 import { AlertTriangle, LockKeyhole, OctagonAlert } from 'lucide-react';
-import { resolveStatus } from '../../tokens/status-map';
+import { displayStatus, resolveStatus } from '../../tokens/status-map';
 import type { StatusBadgeProps } from './types';
 
 function CriticalIcon({ status }: { status: string }) {
@@ -17,7 +17,7 @@ function CriticalIcon({ status }: { status: string }) {
 
 export function StatusBadge({ status, label, size = 'md', withIcon = true, hint, onClick }: StatusBadgeProps) {
   const semantic = resolveStatus(status);
-  const text = label ?? status;
+  const text = displayStatus(label ?? status);
   const className = `ds-status-badge${size === 'sm' ? ' ds-status-badge--sm' : ''}`;
   const content = (
     <>

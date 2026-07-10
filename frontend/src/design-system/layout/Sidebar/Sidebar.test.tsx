@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { Sidebar } from './Component';
 import { reservedCenters } from './reservedCenters';
-import type { SidebarProps } from './types';
+import type { NavCenter, SidebarProps } from './types';
 
 const adminPermissions = [
   'dashboard.view',
@@ -22,6 +22,37 @@ const adminPermissions = [
 ];
 
 describe('Sidebar', () => {
+  it('keeps source configuration available to a legacy Supervisor-labeled supervisor role', () => {
+    const centers = [
+      {
+        id: 'sources',
+        label: '来源配置',
+        pages: [
+          {
+            id: 'source-settings',
+            label: '业务来源配置',
+            href: '/sources/business-source',
+            permission: 'performance.view',
+            allowedRoleIds: ['supervisor'],
+            releaseStatus: 'released'
+          }
+        ]
+      }
+    ] satisfies NavCenter[];
+
+    render(
+      <Sidebar
+        centers={centers}
+        permissions={['performance.view']}
+        user={{ name: '梁潘', role: 'Supervisor', roleId: 'supervisor' }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: '来源配置' })).toHaveAttribute('href', '/sources/business-source');
+    expect(screen.getByText('主管')).toBeInTheDocument();
+    expect(screen.queryByText('Supervisor')).not.toBeInTheDocument();
+  });
+
   it('keeps system admin navigation business-oriented without development version groups', () => {
     const { container } = render(
       <Sidebar

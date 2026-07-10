@@ -35,7 +35,7 @@ const tableColumns: Column<(typeof tableRows)[number]>[] = [
   { key: 'id', title: '报价编号', type: 'text', sortable: true },
   { key: 'channel', title: '渠道', type: 'text' },
   { key: 'amount', title: '报价金额', type: 'money' },
-  { key: 'margin', title: 'vs 底价', type: 'percent' },
+  { key: 'margin', title: '相对底价', type: 'percent' },
   { key: 'status', title: '状态', type: 'status' },
   { key: 'date', title: '生效时间', type: 'date' }
 ];
@@ -76,7 +76,7 @@ export function DesignSystemPreview() {
         />
 
         <section className="ds-preview__section">
-          <h2>KPI 卡片</h2>
+          <h2>关键指标卡片</h2>
           <div className="ds-preview__grid">
             <KpiCard title="渠道贡献利润" value={612740} format="money" trend={{ value: 3.2, direction: 'up', label: '较上月' }} />
             <KpiCard title="库存预警数" value={12} format="quantity" unit="项" status="warning" />
@@ -92,6 +92,7 @@ export function DesignSystemPreview() {
             <div className="ds-field">
               <MoneyText value={-1280.5} colored />
               <MoneyText value={1000} sensitive />
+              <MoneyText abbreviate value={123456789} />
               <PercentText value={12.4} kind="trend" />
               <PercentText value={-8.6} kind="trend" />
               <DateText value="2026-05-20T10:12:00+08:00" format="datetime" />
@@ -181,7 +182,7 @@ export function DesignSystemPreview() {
           onCancel={() => setDialogOpen(false)}
           onConfirm={() => setDialogOpen(false)}
           open={dialogOpen}
-          requireTyping="LOCK"
+          requireTyping="锁定"
           risk="danger"
           title="锁定 2026-05 月结"
         />

@@ -9,6 +9,7 @@ import {
   KpiCard,
   DataTable,
   FilterBar,
+  AuditLogTimeline,
   DetailDrawer,
   VersionTimeline,
   PageHeader,
@@ -106,6 +107,18 @@ describe('design-system foundation', () => {
     expect(screen.getByText('4,820 件')).toBeInTheDocument();
   });
 
+  it('uses Chinese units when abbreviating money values', () => {
+    render(
+      <div>
+        <MoneyText abbreviate value={123456789} />
+        <MoneyText abbreviate value={123456} />
+      </div>
+    );
+
+    expect(screen.getByText('¥1.23亿')).toBeInTheDocument();
+    expect(screen.getByText('¥12.35万')).toBeInTheDocument();
+  });
+
   it('formats DateText with deterministic timezones', () => {
     render(
       <div>
@@ -134,6 +147,34 @@ describe('design-system foundation', () => {
     render(<StatusBadge status="已锁账" withIcon />);
     expect(screen.getByText('已锁账')).toBeInTheDocument();
     expect(screen.getByTestId('status-badge')).toHaveAttribute('data-status', 'locked');
+  });
+
+  it('renders semantic status and audit sources in Chinese', () => {
+    render(
+      <>
+        <StatusBadge status="pending" />
+        <AuditLogTimeline entries={[{ id: '1', at: '2026-05-20T10:12:00+08:00', operator: 'U-SA-01', action: '新增报价', source: 'page' }]} />
+      </>
+    );
+
+    expect(screen.getByText('待处理')).toBeInTheDocument();
+    expect(screen.getByText('页面')).toBeInTheDocument();
+  });
+
+  it('keeps status values in DataTable filters while displaying Chinese labels', () => {
+    render(
+      <DataTable
+        columns={[{ key: 'status', title: '状态', type: 'status' }]}
+        filters={[{ key: 'status', label: '状态', options: [{ label: 'pending', value: 'pending' }], type: 'select' }]}
+        rowKey="id"
+        rows={[{ id: '1', status: 'pending' }]}
+      />
+    );
+
+    expect(screen.getByText('待处理')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
+    openSelectOptions('状态');
+    expect(screen.getByRole('option', { name: '待处理' })).toHaveValue('pending');
   });
 
   it('renders KPI values through primitives', () => {

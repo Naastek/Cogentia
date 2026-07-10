@@ -4,6 +4,12 @@ import { ErrorState } from '../ErrorState';
 import { LoadingSkeleton } from '../LoadingSkeleton';
 import type { AuditLogTimelineProps } from './types';
 
+const auditSourceLabels: Record<NonNullable<AuditLogTimelineProps['entries'][number]['source']>, string> = {
+  page: '页面',
+  api: '接口',
+  import: '导入'
+};
+
 export function AuditLogTimeline({ entries, loading, error, hasMore = false, onLoadMore }: AuditLogTimelineProps) {
   if (loading) {
     return <LoadingSkeleton rows={5} variant="detail" />;
@@ -27,7 +33,7 @@ export function AuditLogTimeline({ entries, loading, error, hasMore = false, onL
             {entry.operator}
             {entry.role ? ` · ${entry.role}` : ''} {entry.target ? `· ${entry.target}` : ''}
           </div>
-          {entry.source ? <span className="ds-chip">{entry.source}</span> : null}
+          {entry.source ? <span className="ds-chip">{auditSourceLabels[entry.source]}</span> : null}
         </section>
       ))}
       {hasMore && onLoadMore ? (

@@ -98,6 +98,7 @@ import {
 import type { CurrentUserDto, PermissionDto } from '../../api/types';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { navPageKey, roleManagementPageKey } from '@ds/layout/Sidebar';
+import { displayRoleLabel } from '@lib/displayRoleLabel';
 import { normalizeProductCodeInput } from '@lib/productCodeValidation';
 import { normalizedQuantityValue, ownerSubmitValue, skuOwnerOptions } from '../product/SalesUnitFormControlHelpers';
 import { OwnerSelect, QuantityStepper } from '../product/SalesUnitFormControls';
@@ -3214,7 +3215,7 @@ export function MyAccountPage({
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">角色</span>
-            <strong>{user.roleLabel}</strong>
+            <strong>{displayRoleLabel(user.roleLabel)}</strong>
             <span className="ds-value ds-value--muted">页面入口和字段权限由角色控制。</span>
           </div>
           <div className="core-page__template-card">
@@ -3628,7 +3629,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
       );
       return;
     }
-    setMessage(`${newUserForm.name} 已新增，并分配到 ${String(selectedRoleForUser.role)}`);
+    setMessage(`${newUserForm.name} 已新增，并分配到 ${displayRoleLabel(selectedRoleForUser.role)}`);
   }
 
   function openViewUser(row: CoreRow) {
@@ -3816,7 +3817,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">角色数</span>
             <strong>{rolesState.length}</strong>
-            <span className="ds-value ds-value--muted">{rolesState.map((row) => String(row.role)).join('、')}</span>
+            <span className="ds-value ds-value--muted">{rolesState.map((row) => displayRoleLabel(row.role)).join('、')}</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">启用账户</span>
@@ -3845,7 +3846,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
             columns={[
               { key: 'name', title: '姓名', sortable: true },
               { key: 'loginAccount', title: '登录账号', sortable: true, width: 220 },
-              { key: 'role', title: '角色', sortable: true },
+              { key: 'role', title: '角色', sortable: true, render: (row) => displayRoleLabel(row.role) },
               {
                 key: 'passwordSet',
                 title: '密码',
@@ -3866,7 +3867,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
               {
                 key: 'role',
                 label: '角色',
-                options: rolesState.map((row) => ({ label: String(row.role), value: String(row.role) })),
+                options: rolesState.map((row) => ({ label: displayRoleLabel(row.role), value: String(row.role) })),
                 type: 'select'
               },
               {
@@ -3971,7 +3972,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
               ariaLabel="角色"
               onValueChange={(nextValue) => setNewUserForm((form) => ({ ...form, roleId: nextValue }))}
               options={assignableRoleRows.map((row) => ({
-                label: `${String(row.role)} / ${normalizeRoleCode(row.code, String(row.id))}`,
+                label: `${displayRoleLabel(row.role)} / ${normalizeRoleCode(row.code, String(row.id))}`,
                 value: String(row.id)
               }))}
               value={newUserForm.roleId}
@@ -4021,12 +4022,12 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">角色</span>
-            <strong>{String(selectedUser?.role ?? '')}</strong>
+            <strong>{displayRoleLabel(selectedUser?.role)}</strong>
             <span className="ds-value ds-value--muted">角色决定页面、字段和导出权限。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">状态</span>
-            <strong>{String(selectedUser?.status ?? '')}</strong>
+            <StatusBadge status={String(selectedUser?.status ?? '')} size="sm" />
             <span className="ds-value ds-value--muted">停用账户不会出现在业务分配中。</span>
           </div>
         </div>
@@ -4062,7 +4063,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
               ariaLabel="角色"
               onValueChange={(nextValue) => setUserForm((form) => ({ ...form, roleId: nextValue }))}
               options={assignableRoleRows.map((row) => ({
-                label: `${String(row.role)} / ${normalizeRoleCode(row.code, String(row.id))}`,
+                label: `${displayRoleLabel(row.role)} / ${normalizeRoleCode(row.code, String(row.id))}`,
                 value: String(row.id)
               }))}
               value={userForm.roleId}
@@ -4169,6 +4170,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       ? '页面可见性'
       : '页面可见性（超出授权上限）';
   const selectedRoleName = String(selectedRole?.role ?? '');
+  const selectedRoleDisplayName = displayRoleLabel(selectedRoleName);
   const selectedRoleUsers = usersState.filter((row) => String(row.roleId ?? '') === selectedRoleId);
   const selectedRolePermissions = permissionsForRole(selectedRole);
   const roleVisibilityRevokedPermissions = revokedPermissionsForVisiblePages(
@@ -4356,7 +4358,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       setRolesState((rows) => [createdRole, ...rows]);
       setSelectedRoleId(String(createdRole.id ?? roleId));
       setCreateRoleDrawerOpen(false);
-      setMessage(`${String(createdRole.role ?? newRoleForm.role)} 角色已新增，可继续在权限配置开放权限`);
+      setMessage(`${displayRoleLabel(createdRole.role ?? newRoleForm.role)} 角色已新增，可继续在权限配置开放权限`);
     } catch {
       setMessage(`${newRoleForm.role} 角色新增失败，请检查登录状态和权限。`);
     }
@@ -4510,9 +4512,9 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       await refreshRoles();
       await refreshCurrentUserAfterRoleWrite(roleId);
       closeRoleVisibility();
-      setMessage(`${String(roleVisibilityTarget.role ?? '')} 的页面可见性已保存`);
+      setMessage(`${displayRoleLabel(roleVisibilityTarget.role)} 的页面可见性已保存`);
     } catch {
-      setMessage(`${String(roleVisibilityTarget.role ?? '')} 的页面可见性保存失败，请检查登录状态和权限。`);
+      setMessage(`${displayRoleLabel(roleVisibilityTarget.role)} 的页面可见性保存失败，请检查登录状态和权限。`);
     }
   }
 
@@ -4650,7 +4652,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       return;
     }
     const roleId = String(row.id);
-    const roleName = String(row.role ?? '');
+    const roleName = displayRoleLabel(row.role);
     try {
       await deleteAccountRole(roleId);
       setRolesState((rows) => rows.filter((role) => String(role.id) !== roleId));
@@ -4709,7 +4711,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         ) : (
           <DataTable<CoreRow>
             columns={[
-              { key: 'role', title: '角色', sortable: true },
+              { key: 'role', title: '角色', sortable: true, render: (row) => displayRoleLabel(row.role) },
               { key: 'code', title: '角色编码', sortable: true, width: 120 },
               { key: 'users', title: '用户数', sortable: true, type: 'quantity' },
               { key: 'sensitiveProfit', title: '利润敏感字段', render: (row) => boolBadge(row.sensitiveProfit) },
@@ -4723,7 +4725,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
                     <button
                       aria-expanded={roleActionMenu?.roleId === String(row.id)}
                       aria-haspopup="menu"
-                      aria-label={`打开 ${String(row.role)} 操作选单`}
+                      aria-label={`打开 ${displayRoleLabel(row.role)} 操作选单`}
                       className="core-page__row-action-trigger"
                       onClick={(event) => {
                         event.stopPropagation();
@@ -4743,7 +4745,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
             loading={rolesLoading}
             onRowClick={openRoleActionMenu}
             onSortChange={setRoleSort}
-            rowActivationDescription={(row) => `按 Enter 或空格打开 ${String(row.role)} 操作选单`}
+            rowActivationDescription={(row) => `按 Enter 或空格打开 ${displayRoleLabel(row.role)} 操作选单`}
             rowActivationHasPopup="menu"
             rowKey="id"
             rowStatus={statusFor}
@@ -4756,7 +4758,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       {roleActionMenu && roleActionMenuRow && typeof document !== 'undefined'
         ? createPortal(
             <div
-              aria-label={`${String(roleActionMenuRow.role)} 操作选单`}
+              aria-label={`${displayRoleLabel(roleActionMenuRow.role)} 操作选单`}
               className="core-page__row-action-menu"
               onKeyDown={handleRoleActionMenuKeyDown}
               ref={roleActionMenuRef}
@@ -4855,7 +4857,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         <div className="core-page__write-grid">
           <label className="core-page__write-field">
             <span>角色名称</span>
-            <input className="ds-input" value={roleForm.role} onChange={(event) => setRoleForm((form) => ({ ...form, role: event.target.value }))} />
+            <input className="ds-input" value={displayRoleLabel(roleForm.role)} onChange={(event) => setRoleForm((form) => ({ ...form, role: event.target.value }))} />
           </label>
           <label className="core-page__write-field">
             <span>角色编码</span>
@@ -4897,7 +4899,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         <div className="core-page__role-detail">
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">角色</span>
-            <strong>{selectedRoleName}</strong>
+            <strong>{selectedRoleDisplayName}</strong>
             <span className="ds-value ds-value--muted">角色用于控制页面、字段、导出和系统管理权限。</span>
           </div>
           <div className="core-page__template-card">
@@ -4929,7 +4931,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
         ]}
         onClose={() => setRoleDrawerMode(null)}
         open={canManageSelectedRole && !isEditingOwnRole && roleDrawerMode === 'permissions' && Boolean(selectedRole)}
-        subtitle={selectedRoleName}
+        subtitle={selectedRoleDisplayName}
         title="权限配置"
         width="lg"
       >
@@ -4945,7 +4947,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
           canTogglePermission={(permission) => canRuntimeUserGrantPermission(roleRuntimeUser, permission)}
           permissionPageMap={permissionPageMap}
           role={selectedRole}
-          roleName={selectedRoleName}
+          roleName={selectedRoleDisplayName}
         />
       </DetailDrawer>
       <Modal
@@ -4962,7 +4964,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
           <div className="core-page__visibility-header">
             <div>
               <h2>页面可见性</h2>
-              <span className="ds-value ds-value--muted">{String(roleVisibilityTarget?.role ?? '')}</span>
+              <span className="ds-value ds-value--muted">{displayRoleLabel(roleVisibilityTarget?.role)}</span>
             </div>
             <div className="core-page__inline">
               <button className="ds-button" onClick={selectAllVisiblePages} type="button">
@@ -5010,7 +5012,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       </Modal>
       <ConfirmDialog
         confirmText="删除角色"
-        description={`若 ${String(roleDeleteTarget?.role ?? '')} 仍绑定任何用户（包括停用用户），系统会拒绝删除；请先将全部关联用户迁移到其他角色。`}
+        description={`若 ${displayRoleLabel(roleDeleteTarget?.role)} 仍绑定任何用户（包括停用用户），系统会拒绝删除；请先将全部关联用户迁移到其他角色。`}
         onCancel={() => setRoleDeleteTarget(null)}
         onConfirm={() => {
           if (roleDeleteTarget) {

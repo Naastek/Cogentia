@@ -169,6 +169,7 @@ const defaultRoleCodes: Record<string, string> = {
   零售总监: 'ADMIN',
   supervisor: 'SUP',
   Supervisor: 'SUP',
+  主管: 'SUP',
   finance: 'FIN',
   财务: 'FIN'
 };

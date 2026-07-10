@@ -67,6 +67,21 @@ export const businessStatusMap: Record<string, StatusSemantic> = {
   下架: 'archived'
 };
 
+const statusDisplayMap: Record<string, string> = {
+  active: '启用',
+  success: '成功',
+  pending: '待处理',
+  warning: '警告',
+  danger: '风险',
+  locked: '已锁定',
+  disabled: '已停用',
+  archived: '已归档',
+  matched: '已匹配',
+  manual: '手工录入',
+  unmatched: '未匹配',
+  skipped: '已跳过'
+};
+
 const semanticSet = new Set<StatusSemantic>([
   'active',
   'success',
@@ -92,4 +107,14 @@ export function resolveStatus(input: string): StatusSemantic {
     console.warn(`[design-system] Unknown status "${input}", falling back to disabled.`);
   }
   return 'disabled';
+}
+
+export function displayStatus(input: string): string {
+  if (!input) {
+    return '未知状态';
+  }
+  if (statusDisplayMap[input]) {
+    return statusDisplayMap[input];
+  }
+  return /[A-Za-z]/.test(input) ? '未知状态' : input;
 }

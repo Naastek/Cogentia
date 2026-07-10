@@ -782,7 +782,7 @@ export function SalesDashboardPage() {
     <SalesDashboardShell>
       <div className="sales-dashboard">
         <PageHeader
-          description="销售运营口径来自后端 Phase 1 接口；筛选变更会同步刷新汇总、订单和退款退货。"
+          description="销售运营口径来自后端第一阶段接口；筛选变更会同步刷新汇总、订单和退款退货。"
           secondaryActions={[{ key: 'refresh', label: '刷新数据', onClick: () => setReloadToken((value) => value + 1) }]}
           title="销售看板"
         />

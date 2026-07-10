@@ -1716,7 +1716,7 @@ export function createApp(options: CreateAppOptions = {}) {
         response,
         409,
         'PLATFORM_SHOP_HAS_REFERENCES',
-        `店铺 ${result.shop.shop} 已被业务数据引用 ${totalReferences} 条：出库明细 ${counts.warehouseOutboundLines} 条（active ${counts.activeWarehouseOutboundLines} 条）、未确认的出库导入批次 ${counts.previewedWarehouseOutboundImportBatches} 个、销售订单 ${counts.salesOrders} 条、渠道报价 ${counts.channelQuotes} 条、报价历史 ${counts.quoteHistory} 条、负责人规则 ${counts.ownerAssignmentRules} 条。建议保持归档状态，而不是彻底删除。`,
+        `店铺 ${result.shop.shop} 已被业务数据引用 ${totalReferences} 条：出库明细 ${counts.warehouseOutboundLines} 条（启用中 ${counts.activeWarehouseOutboundLines} 条）、未确认的出库导入批次 ${counts.previewedWarehouseOutboundImportBatches} 个、销售订单 ${counts.salesOrders} 条、渠道报价 ${counts.channelQuotes} 条、报价历史 ${counts.quoteHistory} 条、负责人规则 ${counts.ownerAssignmentRules} 条。建议保持归档状态，而不是彻底删除。`,
         counts
       );
       return;
@@ -1772,7 +1772,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.get('/api/products/:productId', requirePermission('product.view'), (request, response) => {
     const product = repositories.products.findProduct(request.params.productId);
     if (!product) {
-      sendError(response, 404, 'NOT_FOUND', 'Product not found');
+      sendError(response, 404, 'NOT_FOUND', '产品不存在');
       return;
     }
     sendData(
@@ -1825,7 +1825,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.get('/api/products/:productId/cost-versions', requirePermission('product.view'), (request, response) => {
     const product = repositories.products.findProduct(request.params.productId);
     if (!product) {
-      sendError(response, 404, 'NOT_FOUND', 'Product not found');
+      sendError(response, 404, 'NOT_FOUND', '产品不存在');
       return;
     }
     const rows = sanitizeSnapshotVersions(repositories.products.listCostVersions(request.params.productId), hasApiPermission(response, 'product.field.view'));
@@ -1862,7 +1862,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.get('/api/products/:productId/price-versions', requirePermission('product.view'), (request, response) => {
     const product = repositories.products.findProduct(request.params.productId);
     if (!product) {
-      sendError(response, 404, 'NOT_FOUND', 'Product not found');
+      sendError(response, 404, 'NOT_FOUND', '产品不存在');
       return;
     }
     const rows = sanitizeSnapshotVersions(repositories.products.listPriceVersions(request.params.productId), hasApiPermission(response, 'product.field.view'));
