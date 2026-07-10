@@ -15,6 +15,29 @@ export interface Column<T = Record<string, unknown>> {
   render?: (row: T) => ReactNode;
 }
 
+export function normalizeColumnOrder<T>(columns: Column<T>[], requestedOrder: readonly string[] = []) {
+  const columnsByKey = new Map<string, Column<T>>(columns.map((column) => [column.key, column]));
+  const normalizedKeys: string[] = [];
+  const seen = new Set<string>();
+
+  for (const key of requestedOrder) {
+    if (key !== 'action' && columnsByKey.has(key) && !seen.has(key)) {
+      normalizedKeys.push(key);
+      seen.add(key);
+    }
+  }
+  for (const column of columns) {
+    if (column.key !== 'action' && !seen.has(column.key)) {
+      normalizedKeys.push(column.key);
+      seen.add(column.key);
+    }
+  }
+  if (columnsByKey.has('action')) {
+    normalizedKeys.push('action');
+  }
+  return normalizedKeys;
+}
+
 export interface SortState {
   field: string;
   direction: 'asc' | 'desc';
@@ -54,6 +77,9 @@ export type DataTableRowPopup = boolean | 'menu' | 'listbox' | 'tree' | 'grid' |
 
 export interface DataTableProps<T = Record<string, unknown>> {
   columns: Column<T>[];
+  columnOrder?: string[];
+  defaultColumnOrder?: string[];
+  onColumnOrderChange?: (columnOrder: string[]) => void;
   rows: T[];
   rowKey: keyof T & string;
   density?: TableDensity | 'default';

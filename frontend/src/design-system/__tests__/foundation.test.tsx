@@ -1580,6 +1580,17 @@ describe('design-system foundation', () => {
     expect(quantityStepperRule).not.toContain('grid-template-columns');
   });
 
+  it('keeps the DataTable column drag grip compact and visibly draggable', () => {
+    const dragHandleRule = cssRule('.ds-table-column-reorder-handle', 'src/design-system/components/DataTable/DataTable.css');
+    const activeDragHandleRule = cssRule(".ds-table-column-reorder-handle[data-dragging='true']", 'src/design-system/components/DataTable/DataTable.css');
+
+    expect(dragHandleRule).toContain('cursor: grab');
+    expect(dragHandleRule).toContain('width: var(--space-6)');
+    expect(dragHandleRule).toContain('height: var(--space-7)');
+    expect(activeDragHandleRule).toContain('cursor: grabbing');
+    expect(activeDragHandleRule).toContain('color: var(--color-brand-primary)');
+  });
+
   it('lets the product list table scroll without clipping page-bottom content', () => {
     const pageRule = cssRule('.product-detail--product-list', 'src/features/product/ProductDetailPage.css');
     const panelRule = cssRule('.product-detail__panel--product-list', 'src/features/product/ProductDetailPage.css');

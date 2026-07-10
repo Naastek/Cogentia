@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { DataTable } from './Component';
-import type { Column, DataTableFilterDef, DataTableFilterValue } from './types';
+import { normalizeColumnOrder, type Column, type DataTableFilterDef, type DataTableFilterValue } from './types';
 
 type RangeRow = Record<string, unknown> & {
   id: string;
@@ -95,5 +95,127 @@ describe('DataTable dateRange filters', () => {
 
     expect(screen.getByText('单日命中')).toBeInTheDocument();
     expect(screen.queryByText('单日未命中')).not.toBeInTheDocument();
+  });
+});
+
+describe('DataTable column ordering', () => {
+  const columns = [
+    { key: 'name' as const, sortable: true, title: '名称' },
+    { key: 'amount' as const, title: '金额', type: 'money' as const },
+    { key: 'status' as const, title: '状态' },
+    { key: 'action' as const, title: '操作' }
+  ];
+  const rows = [{ id: '1', name: '报价 A', amount: 69, status: '已生效', action: '查看' }];
+
+  function renderedColumnKeys(container: HTMLElement) {
+    return {
+      body: Array.from(container.querySelectorAll('tbody td[data-column-key]'), (cell) => cell.getAttribute('data-column-key')),
+      colgroup: Array.from(container.querySelectorAll('colgroup col[data-column-key]'), (col) => col.getAttribute('data-column-key')),
+      header: Array.from(container.querySelectorAll('thead th[data-column-key]'), (header) => header.getAttribute('data-column-key'))
+    };
+  }
+
+  it('normalizes missing, duplicate, new, and action column keys', () => {
+    expect(normalizeColumnOrder(columns, ['status', 'removed', 'name', 'status', 'action'])).toEqual(['status', 'name', 'amount', 'action']);
+    expect(normalizeColumnOrder(columns, ['action', 'amount'])).toEqual(['amount', 'name', 'status', 'action']);
+  });
+
+  it('reorders header, body, and colgroup together from the dedicated grip only', () => {
+    const onColumnOrderChange = vi.fn();
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        defaultColumnOrder={['status', 'removed', 'name', 'action']}
+        onColumnOrderChange={onColumnOrderChange}
+        rowKey="id"
+        rows={rows}
+      />
+    );
+
+    expect(renderedColumnKeys(container)).toEqual({
+      body: ['status', 'name', 'amount', 'action'],
+      colgroup: ['status', 'name', 'amount', 'action'],
+      header: ['status', 'name', 'amount', 'action']
+    });
+    expect(screen.queryByRole('button', { name: '移动操作列顺序' })).not.toBeInTheDocument();
+    expect(container.querySelector('th[data-column-key="status"]')).not.toHaveAttribute('draggable');
+
+    const nameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
+    const statusGrip = screen.getByRole('button', { name: '移动状态列顺序' });
+    expect(nameGrip).toHaveAttribute('draggable', 'true');
+
+    fireEvent.dragStart(nameGrip);
+    fireEvent.dragEnter(statusGrip);
+    fireEvent.drop(statusGrip);
+
+    expect(onColumnOrderChange).toHaveBeenLastCalledWith(['name', 'status', 'amount', 'action']);
+    expect(renderedColumnKeys(container)).toEqual({
+      body: ['name', 'status', 'amount', 'action'],
+      colgroup: ['name', 'status', 'amount', 'action'],
+      header: ['name', 'status', 'amount', 'action']
+    });
+  });
+
+  it('supports pointer reordering while preserving title click sorting', () => {
+    const twoRows = [
+      { id: '2', name: '报价 B', amount: 120, status: '已失效', action: '查看' },
+      { id: '1', name: '报价 A', amount: 69, status: '已生效', action: '查看' }
+    ];
+    const { container } = render(<DataTable columns={columns} rowKey="id" rows={twoRows} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '名称' }));
+    expect(Array.from(container.querySelectorAll('tbody tr'), (row) => row.textContent)).toEqual([
+      expect.stringContaining('报价 A'),
+      expect.stringContaining('报价 B')
+    ]);
+
+    const amountGrip = screen.getByRole('button', { name: '移动金额列顺序' });
+    const nameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
+    fireEvent.pointerDown(amountGrip, { button: 0, buttons: 1 });
+    fireEvent.pointerEnter(nameGrip, { buttons: 1 });
+    fireEvent.pointerUp(nameGrip);
+
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status', 'action']);
+    expect(container.querySelector('.ds-table__sort')).toHaveAttribute('data-active', 'true');
+
+    const statusGrip = screen.getByRole('button', { name: '移动状态列顺序' });
+    fireEvent.pointerDown(statusGrip, { button: 0, buttons: 1 });
+    fireEvent.pointerUp(document.body);
+    fireEvent.pointerEnter(nameGrip);
+
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status', 'action']);
+  });
+
+  it('keeps controlled order unchanged until its owner updates the prop', () => {
+    const onColumnOrderChange = vi.fn();
+    const { container, rerender } = render(
+      <DataTable columns={columns} columnOrder={['amount', 'name', 'action']} onColumnOrderChange={onColumnOrderChange} rowKey="id" rows={rows} />
+    );
+
+    fireEvent.dragStart(screen.getByRole('button', { name: '移动名称列顺序' }));
+    fireEvent.dragEnter(screen.getByRole('button', { name: '移动金额列顺序' }));
+
+    expect(onColumnOrderChange).toHaveBeenLastCalledWith(['name', 'amount', 'status', 'action']);
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status', 'action']);
+
+    rerender(<DataTable columns={columns} columnOrder={['name', 'amount', 'status', 'action']} onColumnOrderChange={onColumnOrderChange} rowKey="id" rows={rows} />);
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'amount', 'status', 'action']);
+  });
+
+  it('exports columns in the normalized displayed order', () => {
+    const onExport = vi.fn();
+    render(
+      <DataTable
+        columns={columns}
+        defaultColumnOrder={['status', 'name']}
+        rowKey="id"
+        rows={rows}
+        toolbar={{ export: { onExport, scope: 'quotes' } }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '导出' }));
+
+    expect(onExport.mock.calls[0]?.[0].columns.map((column: Column<(typeof rows)[number]>) => column.key)).toEqual(['status', 'name', 'amount', 'action']);
   });
 });
