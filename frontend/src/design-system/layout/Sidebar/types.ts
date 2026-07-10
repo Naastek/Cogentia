@@ -1,9 +1,17 @@
 export type DevelopmentStage = '1.0' | 'development' | '2.0' | '3.0' | '4.0';
+export type ReleaseStatus = 'released' | 'preview' | 'reserved';
 
 export interface NavPermissionGate {
   permission?: string;
   anyPermissions?: string[];
   allowedRoleLabels?: string[];
+}
+
+export interface NavPage extends NavPermissionGate {
+  id: string;
+  label: string;
+  href?: string;
+  releaseStatus: ReleaseStatus;
 }
 
 export interface NavCenter extends NavPermissionGate {
@@ -13,7 +21,7 @@ export interface NavCenter extends NavPermissionGate {
   developmentStage?: DevelopmentStage;
   developmentOrder?: number;
   alerts?: { warning?: number; danger?: number };
-  pages?: Array<NavPermissionGate & { id: string; label: string; href?: string }>;
+  pages?: NavPage[];
 }
 
 export interface SidebarProps {

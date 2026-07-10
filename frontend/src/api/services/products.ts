@@ -29,8 +29,8 @@ export interface ProductRecord {
   productId: string;
   productCode: string;
   productName: string;
-  brandName: string;
-  productCodeSegment: string;
+  brandName?: string | null;
+  productCodeSegment?: string | null;
   specification: string;
   category: string;
   unit: string;
@@ -39,17 +39,25 @@ export interface ProductRecord {
   isSellable: boolean;
   isStockManaged: boolean;
   isCostRequired: boolean;
-  productNote: string;
+  productNote?: string | null;
   status: string;
   archivedAt?: string;
   archivedBy?: string;
   archiveReason?: string;
+  createdAt?: string;
+  updatedAt?: string;
   canHardDelete?: boolean;
   deleteMode?: 'archived' | 'hard_deleted';
   hasReferences?: boolean;
 }
 
-export type ProductListRecord = Omit<ProductRecord, 'isCostRequired'>;
+export interface NormalizedProductRecord extends ProductRecord {
+  brandName: string;
+  productCodeSegment: string;
+  productNote: string;
+}
+
+export type ProductListRecord = Omit<NormalizedProductRecord, 'isCostRequired'>;
 
 export interface ProductRelationRecord {
   relationId: string;
@@ -84,8 +92,8 @@ export interface ProductInventoryByWarehouseRecord extends Record<string, unknow
   boxQuantity?: number | null;
   expiryDate?: string | null;
   status?: string;
-  currentCost?: number;
-  remainingValue?: number;
+  currentCost?: number | null;
+  remainingValue?: number | null;
 }
 
 export interface ProductSalesTrendPoint {
@@ -96,9 +104,9 @@ export interface ProductSalesTrendPoint {
 }
 
 export interface ProductDetail {
-  product: ProductRecord;
+  product: NormalizedProductRecord;
   kpi: ProductKpi;
-  monthClose: {
+  monthClose?: {
     month: string;
     status: string;
     locked: boolean;
@@ -109,26 +117,52 @@ export interface ProductDetail {
   relatedSalesUnits: ProductTableRow[];
   productRelations: ProductRelationRecord[];
   inventoryByWarehouse: ProductInventoryByWarehouseRecord[];
-  salesTrend: ProductSalesTrendPoint[];
-  profitSteps: WaterfallStep[];
-  auditLog: AuditEntry[];
+  salesTrend?: ProductSalesTrendPoint[];
+  profitSteps?: WaterfallStep[];
+  auditLog?: AuditEntry[];
+}
+
+export type ProductDetailResponse = Omit<Partial<ProductDetail>, 'product'> & { product: ProductRecord };
+
+export interface ProductReadinessRecord {
+  productId: string;
+  costVersionCount: number;
+  priceVersionCount: number;
+  updatedAt: string;
 }
 
 export type ProductTabKey = 'overview' | 'cost' | 'price' | 'sales-units' | 'inventory' | 'sales-trend' | 'audit-log';
+
+export function normalizeProductRecord(product: ProductRecord): NormalizedProductRecord {
+  return {
+    ...product,
+    brandName: product.brandName ?? '',
+    productCodeSegment: product.productCodeSegment ?? '',
+    productNote: product.productNote ?? ''
+  };
+}
 
 function snapshotNumber(version: VersionNode | undefined, key: string) {
   const value = version?.snapshot?.[key];
   return typeof value === 'number' ? value : null;
 }
 
-export function withProductDetailDefaults(detail: Partial<ProductDetail> & { product: ProductRecord }): ProductDetail {
+export function withProductDetailDefaults(detail: Omit<Partial<ProductDetail>, 'product'> & { product: ProductRecord }): ProductDetail {
   const costVersions = detail.costVersions ?? [];
   const priceVersions = detail.priceVersions ?? [];
+  const inventoryByWarehouse = detail.inventoryByWarehouse ?? [];
+  const hasInventorySource = Array.isArray(detail.inventoryByWarehouse);
+  const totalStock = hasInventorySource
+    ? inventoryByWarehouse.reduce(
+        (sum, row) => sum + (typeof row.pieceQuantity === 'number' && Number.isFinite(row.pieceQuantity) ? row.pieceQuantity : 0),
+        0
+      )
+    : null;
   const currentCost = costVersions[0];
   const currentPrice = priceVersions[0];
   return {
     product: {
-      ...detail.product,
+      ...normalizeProductRecord(detail.product),
       isSellable: detail.product.isSellable ?? true,
       isStockManaged: detail.product.isStockManaged ?? true,
       isCostRequired: detail.product.isCostRequired ?? true,
@@ -139,28 +173,28 @@ export function withProductDetailDefaults(detail: Partial<ProductDetail> & { pro
       currentBomCost: snapshotNumber(currentCost, 'factoryCost') ?? snapshotNumber(currentCost, 'estimatedBomCost'),
       floorPrice: snapshotNumber(currentPrice, 'floorPrice'),
       standardPrice: snapshotNumber(currentPrice, 'expectedDealPrice') ?? snapshotNumber(currentPrice, 'standardPrice'),
-      totalStock: null,
-      stockWarning: false,
+      totalStock,
+      stockWarning: inventoryByWarehouse.some((row) => row.status === '库存预警'),
       qty30d: null,
       grossProfit30d: null,
       grossProfitTrend: null,
-      ...detail.kpi
-    },
-    monthClose: {
-      month: '2026-06',
-      status: '可维护',
-      locked: false,
-      reason: '当前产品资料可维护。',
-      ...detail.monthClose
+      ...detail.kpi,
+      ...(hasInventorySource
+        ? {
+            totalStock,
+            stockWarning: inventoryByWarehouse.some((row) => row.status === '库存预警')
+          }
+        : {})
     },
     costVersions,
     priceVersions,
     relatedSalesUnits: detail.relatedSalesUnits ?? [],
     productRelations: detail.productRelations ?? [],
-    inventoryByWarehouse: detail.inventoryByWarehouse ?? [],
-    salesTrend: detail.salesTrend ?? [],
-    profitSteps: detail.profitSteps ?? [],
-    auditLog: detail.auditLog ?? []
+    inventoryByWarehouse,
+    ...(detail.monthClose ? { monthClose: detail.monthClose } : {}),
+    ...(detail.salesTrend?.length ? { salesTrend: detail.salesTrend } : {}),
+    ...(detail.profitSteps?.length ? { profitSteps: detail.profitSteps } : {}),
+    ...(detail.auditLog?.length ? { auditLog: detail.auditLog } : {})
   };
 }
 
@@ -268,11 +302,16 @@ export function emptyProductCatalog(): ProductCatalogDictionaries {
   };
 }
 
-export function listProducts(): Promise<ApiResponse<ProductListRecord[]>> {
-  return apiGet('/products');
+export async function listProducts(): Promise<ApiResponse<ProductListRecord[]>> {
+  const response = await apiGet<ProductRecord[]>('/products');
+  return { ...response, data: response.data.map(normalizeProductRecord) };
 }
 
-export function getProduct(productId: string): Promise<ApiResponse<ProductDetail | null>> {
+export function listProductReadiness(): Promise<ApiResponse<ProductReadinessRecord[]>> {
+  return apiGet('/products-readiness');
+}
+
+export function getProduct(productId: string): Promise<ApiResponse<ProductDetailResponse | null>> {
   return apiGet(`/products/${encodeURIComponent(productId)}`);
 }
 
@@ -289,12 +328,14 @@ export function listSalesUnits(productId?: string): Promise<ApiResponse<ProductT
   return apiGet(`/sales-units${query}`);
 }
 
-export function createProduct(input: Record<string, unknown>): Promise<ApiResponse<ProductRecord>> {
-  return apiPost('/products', input);
+export async function createProduct(input: Record<string, unknown>): Promise<ApiResponse<NormalizedProductRecord>> {
+  const response = await apiPost<ProductRecord>('/products', input);
+  return { ...response, data: normalizeProductRecord(response.data) };
 }
 
-export function updateProduct(productId: string, input: Record<string, unknown>): Promise<ApiResponse<ProductRecord>> {
-  return apiPatch(`/products/${encodeURIComponent(productId)}`, input);
+export async function updateProduct(productId: string, input: Record<string, unknown>): Promise<ApiResponse<NormalizedProductRecord>> {
+  const response = await apiPatch<ProductRecord>(`/products/${encodeURIComponent(productId)}`, input);
+  return { ...response, data: normalizeProductRecord(response.data) };
 }
 
 export function replaceProductRelations(productId: string, relatedProductIds: string[]): Promise<ApiResponse<ProductRelationRecord[]>> {

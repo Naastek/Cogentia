@@ -10,7 +10,8 @@ import {
   listProductCatalogOptions,
   listProducts,
   importProductWorkbookPlan,
-  updateSalesUnit
+  updateSalesUnit,
+  withProductDetailDefaults
 } from '../services/products';
 import { createPlatformShopAlias, deletePlatformShop, deletePlatformShopAlias, listPlatformShopAliases, listPlatformShops, updatePlatformShop } from '../services/platformShops';
 import { createAccountUser, deleteAccountUser, filterOwnerOptionsByRole, listAccountUsers } from '../services/users';
@@ -33,6 +34,7 @@ import {
   previewOutboundImport
 } from '../services/outbound';
 import { listAuditLogs, listLoginRecordActions, listLoginRecords } from '../services/audit';
+import type { ProductRecord } from '../services/products';
 
 type FetchCall = Parameters<typeof fetch>;
 type FetchHandler = (input: FetchCall[0], init?: FetchCall[1]) => Response | Promise<Response>;
@@ -82,6 +84,191 @@ describe('API services', () => {
 
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/products', expect.objectContaining({ method: 'GET' })]);
     expect(products.data[0]?.productCode).toBe('TB-TC-TS-001');
+  });
+
+  it('derives product inventory totals from real warehouse rows without inventing month-close or trend data', () => {
+    const detail = withProductDetailDefaults({
+      product: {
+        productId: 'P-REAL-01',
+        productCode: 'REAL-01',
+        productName: '真实库存产品',
+        brandName: '测试品牌',
+        productCodeSegment: '真实库存',
+        specification: '标准规格',
+        category: '测试品类',
+        unit: '件',
+        lifecycleStage: '已上市',
+        productOwner: 'U-PM-01 / 蔡燕',
+        isSellable: true,
+        isStockManaged: true,
+        isCostRequired: true,
+        productNote: '',
+        status: '启用'
+      },
+      inventoryByWarehouse: [
+        {
+          warehouseId: 'WH-01',
+          warehouseName: '一号仓',
+          productId: 'P-REAL-01',
+          productCode: 'REAL-01',
+          productName: '真实库存产品',
+          pieceQuantity: 12,
+          status: '正常'
+        },
+        {
+          warehouseId: 'WH-02',
+          warehouseName: '二号仓',
+          productId: 'P-REAL-01',
+          productCode: 'REAL-01',
+          productName: '真实库存产品',
+          pieceQuantity: 8,
+          status: '库存预警'
+        }
+      ]
+    });
+
+    expect(detail.kpi.totalStock).toBe(20);
+    expect(detail.kpi.stockWarning).toBe(true);
+    expect(detail.monthClose).toBeUndefined();
+    expect(detail.salesTrend).toBeUndefined();
+    expect(detail.profitSteps).toBeUndefined();
+    expect(detail.auditLog).toBeUndefined();
+  });
+
+  it('prefers warehouse-derived stock metrics over stale detail KPI values when warehouse rows exist', () => {
+    const detail = withProductDetailDefaults({
+      product: {
+        productId: 'P-STALE-KPI',
+        productCode: 'STALE-KPI',
+        productName: '库存指标优先级产品',
+        specification: '标准规格',
+        category: '测试品类',
+        unit: '件',
+        lifecycleStage: '已上市',
+        productOwner: 'U-PM-01 / 蔡燕',
+        isSellable: true,
+        isStockManaged: true,
+        isCostRequired: true,
+        status: '启用'
+      },
+      kpi: {
+        currentBomCost: null,
+        floorPrice: null,
+        standardPrice: null,
+        totalStock: 999,
+        stockWarning: false,
+        qty30d: null,
+        grossProfit30d: null,
+        grossProfitTrend: null
+      },
+      inventoryByWarehouse: [
+        {
+          warehouseId: 'WH-01',
+          warehouseName: '一号仓',
+          productId: 'P-STALE-KPI',
+          productCode: 'STALE-KPI',
+          productName: '库存指标优先级产品',
+          pieceQuantity: 12,
+          status: '正常'
+        },
+        {
+          warehouseId: 'WH-02',
+          warehouseName: '二号仓',
+          productId: 'P-STALE-KPI',
+          productCode: 'STALE-KPI',
+          productName: '库存指标优先级产品',
+          pieceQuantity: 8,
+          status: '库存预警'
+        }
+      ]
+    });
+
+    expect(detail.kpi.totalStock).toBe(20);
+    expect(detail.kpi.stockWarning).toBe(true);
+  });
+
+  it('distinguishes an explicitly empty warehouse source from an omitted inventory source', () => {
+    const product: ProductRecord = {
+      productId: 'P-NO-WAREHOUSE-ROWS',
+      productCode: 'NO-WAREHOUSE-ROWS',
+      productName: '无分仓明细产品',
+      specification: '标准规格',
+      category: '测试品类',
+      unit: '件',
+      lifecycleStage: '已上市',
+      productOwner: 'U-PM-01 / 蔡燕',
+      isSellable: true,
+      isStockManaged: true,
+      isCostRequired: true,
+      status: '启用'
+    };
+    const backendKpi = {
+      currentBomCost: null,
+      floorPrice: null,
+      standardPrice: null,
+      totalStock: 37,
+      stockWarning: true,
+      qty30d: null,
+      grossProfit30d: null,
+      grossProfitTrend: null
+    };
+
+    const withEmptyRows = withProductDetailDefaults({ product, kpi: backendKpi, inventoryByWarehouse: [] });
+    const withoutInventoryField = withProductDetailDefaults({ product, kpi: backendKpi });
+    const missingFieldWithoutKpi = withProductDetailDefaults({ product });
+
+    expect(withEmptyRows.kpi).toMatchObject({ totalStock: 0, stockWarning: false });
+    expect(withoutInventoryField.kpi).toMatchObject({ totalStock: 37, stockWarning: true });
+    expect(missingFieldWithoutKpi.kpi).toMatchObject({ totalStock: null, stockWarning: false });
+  });
+
+  it('normalizes optional legacy product fields to stable display strings', () => {
+    const backendProduct: ProductRecord = {
+      productId: 'P-LEGACY-01',
+      productCode: 'LEGACY-01',
+      productName: '遗留产品',
+      specification: '标准规格',
+      category: '测试品类',
+      unit: '件',
+      lifecycleStage: '已上市',
+      productOwner: 'U-PM-01 / 蔡燕',
+      isSellable: true,
+      isStockManaged: true,
+      isCostRequired: true,
+      status: '启用'
+    };
+
+    const detail = withProductDetailDefaults({ product: backendProduct, inventoryByWarehouse: [] });
+
+    expect(detail.product.brandName).toBe('');
+    expect(detail.product.productCodeSegment).toBe('');
+    expect(detail.product.productNote).toBe('');
+  });
+
+  it('treats empty optional product arrays as unavailable rather than connected data', () => {
+    const detail = withProductDetailDefaults({
+      product: {
+        productId: 'P-EMPTY-OPTIONAL',
+        productCode: 'EMPTY-OPTIONAL',
+        productName: '空数组产品',
+        specification: '标准规格',
+        category: '测试品类',
+        unit: '箱',
+        lifecycleStage: '已上市',
+        productOwner: 'U-PM-01 / 蔡燕',
+        isSellable: true,
+        isStockManaged: true,
+        isCostRequired: true,
+        status: '启用'
+      },
+      salesTrend: [],
+      profitSteps: [],
+      auditLog: []
+    });
+
+    expect(detail.salesTrend).toBeUndefined();
+    expect(detail.profitSteps).toBeUndefined();
+    expect(detail.auditLog).toBeUndefined();
   });
 
   it('calls account and catalog write endpoints', async () => {

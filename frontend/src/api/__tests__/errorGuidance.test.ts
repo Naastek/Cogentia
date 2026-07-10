@@ -20,9 +20,42 @@ describe('getApiErrorGuidance', () => {
     );
   });
 
+  it('uses the login rate-limit guidance instead of a credential error', () => {
+    expect(getApiErrorGuidance(new ApiError(429, 'LOGIN_RATE_LIMITED', 'backend message')).message).toBe(
+      '登录失败次数过多，请稍后再试。'
+    );
+  });
+
+  it('does not mislabel business 403 responses as missing permissions', () => {
+    expect(getApiErrorGuidance(new ApiError(403, 'IMPERSONATION_READ_ONLY', 'backend message')).message).toBe(
+      '只读观察模式不能执行写入操作。'
+    );
+    expect(getApiErrorGuidance(new ApiError(403, 'PASSWORD_RESET_REQUIRED', 'backend message')).message).toBe(
+      '请先修改初始密码后再访问业务功能。'
+    );
+    expect(getApiErrorGuidance(new ApiError(403, 'SELF_ROLE_PERMISSION_UPDATE_FORBIDDEN', '不能修改自身角色权限')).message).toBe(
+      '不能修改自身角色权限'
+    );
+    expect(getApiErrorGuidance(new ApiError(403, 'ROLE_PERMISSION_ESCALATION', '不能授予超出上限的权限')).message).toBe(
+      '不能授予超出上限的权限'
+    );
+    expect(getApiErrorGuidance(new ApiError(400, 'PERMISSION_DEPENDENCY_MISSING', '写权限缺少查看依赖')).message).toBe(
+      '写权限缺少查看依赖'
+    );
+  });
+
   it('explains roles with assigned users', () => {
     expect(getApiErrorGuidance(new ApiError(409, 'ROLE_HAS_ASSIGNED_USERS', 'cannot delete')).message).toBe(
-      '该角色下仍有绑定用户，请先在用户管理转移或停用'
+      '该角色下仍有绑定用户，请先在用户管理将全部用户迁移到其他角色'
+    );
+  });
+
+  it('explains account-switch role and permission ceilings', () => {
+    expect(getApiErrorGuidance(new ApiError(409, 'TARGET_ROLE_DISABLED', 'disabled')).message).toBe(
+      '目标用户所属角色已停用，不能切换或分配。'
+    );
+    expect(getApiErrorGuidance(new ApiError(403, 'SWITCH_TARGET_PERMISSION_ESCALATION', 'too privileged')).message).toBe(
+      '目标账户权限超出当前操作者，不能切换。'
     );
   });
 

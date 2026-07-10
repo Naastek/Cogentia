@@ -34,9 +34,12 @@ export function requestContext(users: UserRepository, authSecret: string, revoke
       const user = claims && !revokedTokenIds.has(claims.jti) ? users.getUserById(claims.sub) : undefined;
       const actorUser = claims?.actorSub ? users.getUserById(claims.actorSub) : undefined;
       const authenticatedActor =
-        actorUser && actorUser.status === '启用' && actorUser.tokenVersion === claims?.actorTokenVersion ? actorUser : undefined;
+        actorUser && actorUser.status === '启用' && actorUser.roleStatus === '启用' && actorUser.tokenVersion === claims?.actorTokenVersion
+          ? actorUser
+          : undefined;
       const actorValid = !claims?.actorSub || Boolean(authenticatedActor);
-      const authenticatedUser = actorValid && user && user.status === '启用' && user.tokenVersion === claims?.tokenVersion ? user : undefined;
+      const authenticatedUser =
+        actorValid && user && user.status === '启用' && user.roleStatus === '启用' && user.tokenVersion === claims?.tokenVersion ? user : undefined;
       const effectiveActor = authenticatedUser && authenticatedActor ? withEffectivePermissions(authenticatedActor) : undefined;
       const effectiveUser = authenticatedUser ? withEffectivePermissions(authenticatedUser) : undefined;
       response.locals.requestId = request.header('x-request-id') ?? `req-${Date.now()}`;

@@ -12,6 +12,7 @@ const route: RouteDefinition = {
   title: '审计日志',
   centerId: 'system',
   pageId: 'system-audit-logs',
+  releaseStatus: 'released',
   type: 'list',
   permission: 'audit.view'
 };

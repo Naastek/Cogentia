@@ -7,9 +7,20 @@ import { setRuntimePermissions } from '../../lib/permission';
 import { productCostExportHeaders, productExportHeaders, productPriceExportHeaders } from './productBulkMaintenance';
 
 const readExcelFileMock = vi.hoisted(() => vi.fn());
+const writeExcelFileMocks = vi.hoisted(() => {
+  const toFile = vi.fn(() => Promise.resolve());
+  return {
+    toFile,
+    writeExcelFile: vi.fn(() => ({ toFile }))
+  };
+});
 
 vi.mock('read-excel-file/browser', () => ({
   default: readExcelFileMock
+}));
+
+vi.mock('write-excel-file/browser', () => ({
+  default: writeExcelFileMocks.writeExcelFile
 }));
 
 const originalFetch = globalThis.fetch;
@@ -122,17 +133,14 @@ const priceVersion = {
   }
 };
 
-function productDetailPayload(row: typeof product) {
+function productDetailPayload(row: typeof product, inventoryByWarehouse: Array<Record<string, unknown>> = []) {
   return {
     product: row,
     costVersions: row.productId === product.productId ? [costVersion] : [],
     priceVersions: row.productId === product.productId ? [priceVersion] : [],
     relatedSalesUnits: [],
     productRelations: [],
-    inventoryByWarehouse: [],
-    salesTrend: [],
-    profitSteps: [],
-    auditLog: []
+    inventoryByWarehouse
   };
 }
 
@@ -153,7 +161,15 @@ function productCatalogOptionsPayload(brandName = '测试品牌') {
   };
 }
 
-function installProductFetch(options: { catalogResponses?: Array<Response | Promise<Response>>; importWorkbookResponse?: Response | Promise<Response> } = {}): ProductTestFetchState {
+function installProductFetch(
+  options: {
+    catalogResponses?: Array<Response | Promise<Response>>;
+    costVersions?: Array<typeof costVersion>;
+    importWorkbookResponse?: Response | Promise<Response>;
+    inventoryByWarehouse?: Array<Record<string, unknown>>;
+    priceVersions?: Array<typeof priceVersion>;
+  } = {}
+): ProductTestFetchState {
   const catalogResponses = [...(options.catalogResponses ?? [])];
   const state: ProductTestFetchState = {
     requests: [],
@@ -274,7 +290,7 @@ function installProductFetch(options: { catalogResponses?: Array<Response | Prom
         const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
         return jsonResponse({ data: { id: `COST-${productId}`, versionNo: 'C2', status: '已生效', snapshot: body } }, 201);
       }
-      return jsonResponse({ data: productId === product.productId ? [costVersion] : [] });
+      return jsonResponse({ data: productId === product.productId ? (options.costVersions ?? [costVersion]) : [] });
     }
     const priceVersionMatch = url.match(/\/products\/([^/]+)\/price-versions$/);
     if (priceVersionMatch) {
@@ -283,7 +299,7 @@ function installProductFetch(options: { catalogResponses?: Array<Response | Prom
         const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
         return jsonResponse({ data: { id: `PRICE-${productId}`, versionNo: 'P2', status: '已生效', snapshot: body } }, 201);
       }
-      return jsonResponse({ data: productId === product.productId ? [priceVersion] : [] });
+      return jsonResponse({ data: productId === product.productId ? (options.priceVersions ?? [priceVersion]) : [] });
     }
     if (url.endsWith(`/products/${product.productId}`) && method === 'PATCH') {
       const body = init?.body ? (JSON.parse(String(init.body)) as Partial<typeof product>) : {};
@@ -333,7 +349,7 @@ function installProductFetch(options: { catalogResponses?: Array<Response | Prom
     }
     const detailProduct = state.products.find((row) => url.endsWith(`/products/${row.productId}`));
     if (detailProduct) {
-      return jsonResponse({ data: productDetailPayload(detailProduct) });
+      return jsonResponse({ data: productDetailPayload(detailProduct, options.inventoryByWarehouse) });
     }
     throw new Error(`Unexpected product test fetch: ${url}`);
   }) as typeof fetch;
@@ -343,7 +359,9 @@ function installProductFetch(options: { catalogResponses?: Array<Response | Prom
 describe('ProductListPage price display modes', () => {
   beforeEach(() => {
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
-    setRuntimePermissions(['product.view', 'product.field.view', 'product.create', 'product.edit', 'cost.edit', 'price.edit', 'export.excel']);
+    setRuntimePermissions(['product.view', 'product.field.view', 'product.create', 'product.edit', 'cost.edit', 'price.edit', 'salesUnit.view', 'export.excel']);
+    writeExcelFileMocks.writeExcelFile.mockClear();
+    writeExcelFileMocks.toFile.mockClear();
     installProductFetch();
   });
 
@@ -374,8 +392,11 @@ describe('ProductListPage price display modes', () => {
 
   afterEach(() => {
     readExcelFileMock.mockReset();
+    writeExcelFileMocks.writeExcelFile.mockClear();
+    writeExcelFileMocks.toFile.mockClear();
     setRuntimePermissions([]);
     globalThis.fetch = originalFetch;
+    window.history.pushState({}, '', '/');
   });
 
   it('defaults the product list to online pricing and switches to offline pricing', async () => {
@@ -1157,5 +1178,120 @@ describe('ProductListPage price display modes', () => {
     );
     expect(await screen.findByRole('heading', { name: '保存后产品名' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: '产品资料' })).not.toBeInTheDocument();
+  });
+
+  it('shows an inventory permission state instead of hiding inventory by role', async () => {
+    window.history.pushState({}, '', `/products/${product.productId}?tab=inventory`);
+    setRuntimePermissions(['product.view']);
+    installProductFetch();
+
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByText('无权限查看')).toBeInTheDocument();
+    expect(screen.getByText('inventory.view')).toBeInTheDocument();
+  });
+
+  it('does not fetch or present empty sales-unit data when salesUnit.view is missing', async () => {
+    window.history.pushState({}, '', `/products/${product.productId}?tab=sales-units`);
+    setRuntimePermissions(['product.view']);
+    const state = installProductFetch();
+
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByText('无权限查看')).toBeInTheDocument();
+    expect(screen.getByText('salesUnit.view')).toBeInTheDocument();
+    expect(state.requests.some((request) => request.url.includes('/sales-units?productId='))).toBe(false);
+  });
+
+  it('shows a real empty state when inventory permission exists but the backend has no rows', async () => {
+    window.history.pushState({}, '', `/products/${product.productId}?tab=inventory`);
+    setRuntimePermissions(['product.view', 'inventory.view']);
+    installProductFetch();
+
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByText('暂无库存数据')).toBeInTheDocument();
+    expect(screen.queryByText('无权限查看')).not.toBeInTheDocument();
+  });
+
+  it('exports a real product-detail workbook and labels unavailable month-close data accurately', async () => {
+    window.history.pushState({}, '', `/products/${product.productId}`);
+    setRuntimePermissions(['product.view', 'inventory.view', 'export.excel']);
+    installProductFetch({
+      inventoryByWarehouse: [
+        {
+          warehouseId: 'WH-REAL-01',
+          warehouseName: '真实仓库',
+          productId: product.productId,
+          productCode: product.productCode,
+          productName: product.productName,
+          pieceQuantity: 18,
+          status: '正常'
+        }
+      ]
+    });
+
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect((await screen.findAllByText(/产品月结状态尚未接入/)).length).toBeGreaterThan(0);
+    expect(screen.getByText('18 件')).toBeInTheDocument();
+    expect(screen.queryByText('18 箱')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '导出' }));
+
+    await waitFor(() => expect(writeExcelFileMocks.writeExcelFile).toHaveBeenCalled());
+    expect(writeExcelFileMocks.toFile).toHaveBeenCalledWith(expect.stringContaining(product.productCode));
+  });
+
+  it('uses product.edit as the real lifecycle maintenance permission', async () => {
+    window.history.pushState({}, '', `/products/${product.productId}`);
+    setRuntimePermissions(['product.view', 'product.edit']);
+    installProductFetch();
+
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByRole('button', { name: '生命周期变更' })).toBeInTheDocument();
+  });
+
+  it('shows an actionable empty state when a product has no cost version', async () => {
+    window.history.pushState({}, '', `/products/${product.productId}?tab=cost`);
+    setRuntimePermissions(['product.view', 'cost.edit']);
+    installProductFetch({ costVersions: [] });
+
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByText('暂无成本版本')).toBeInTheDocument();
+    expect(screen.getByText('先新增成本版本，才能查看成本快照和版本历史。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新增成本版本' })).toBeInTheDocument();
+  });
+
+  it('shows an actionable empty state when a product has no price version', async () => {
+    window.history.pushState({}, '', `/products/${product.productId}?tab=price`);
+    setRuntimePermissions(['product.view', 'price.edit']);
+    installProductFetch({ priceVersions: [] });
+
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByText('暂无价格版本')).toBeInTheDocument();
+    expect(screen.getByText('先新增价格版本，才能查看价格体系和版本历史。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新增价格版本' })).toBeInTheDocument();
+  });
+
+  it('exports the price system through a real workbook download', async () => {
+    window.history.pushState({}, '', `/products/${product.productId}?tab=price`);
+    setRuntimePermissions(['product.view', 'product.field.view', 'export.excel']);
+    installProductFetch();
+
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect((await screen.findAllByText('标准售价')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('渠道指导价').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('最低允许价').length).toBeGreaterThan(0);
+    expect(screen.queryByText('集采价格')).not.toBeInTheDocument();
+    expect(screen.queryByText('一件代发价格')).not.toBeInTheDocument();
+    expect(screen.queryByText('活动价格')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: '导出价格体系' }));
+
+    await waitFor(() => expect(writeExcelFileMocks.writeExcelFile).toHaveBeenCalled());
+    expect(writeExcelFileMocks.toFile).toHaveBeenCalledWith(expect.stringContaining('price_system'));
   });
 });

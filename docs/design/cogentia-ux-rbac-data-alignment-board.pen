@@ -1,0 +1,212 @@
+{
+  "version": "2.14",
+  "variables": {
+    "color.brand": { "type": "color", "value": "#2F5BEA" },
+    "color.brandSubtle": { "type": "color", "value": "#EAF0FE" },
+    "color.canvas": { "type": "color", "value": "#F5F6F8" },
+    "color.card": { "type": "color", "value": "#FFFFFF" },
+    "color.text": { "type": "color", "value": "#1A2433" },
+    "color.muted": { "type": "color", "value": "#54607A" },
+    "color.border": { "type": "color", "value": "#DCE0E8" },
+    "color.successBg": { "type": "color", "value": "#E6F5EC" },
+    "color.warningBg": { "type": "color", "value": "#FDEBDA" },
+    "color.dangerBg": { "type": "color", "value": "#FCE9E7" }
+  },
+  "children": [
+    {
+      "id": "cogentia-audit-board",
+      "name": "Cogentia UX RBAC Data Alignment",
+      "type": "frame",
+      "x": 0,
+      "y": 0,
+      "width": 2460,
+      "height": 1460,
+      "fill": "$color.canvas",
+      "layout": "vertical",
+      "gap": 28,
+      "padding": 32,
+      "children": [
+        {
+          "id": "audit-header",
+          "name": "Header",
+          "type": "frame",
+          "width": "fill_container",
+          "height": 150,
+          "fill": "$color.brand",
+          "cornerRadius": 10,
+          "layout": "vertical",
+          "gap": 10,
+          "padding": [28, 32],
+          "justifyContent": "center",
+          "children": [
+            { "id": "audit-title", "type": "text", "content": "Cogentia UX × 权限 × 数据契约收口", "fill": "#FFFFFF", "fontFamily": "PingFang SC", "fontSize": 34, "fontWeight": 600, "width": "fill_container" },
+            { "id": "audit-subtitle", "type": "text", "content": "每个可见入口都真实可用；每个操作都符合权限；每个数值都来自后端或明确标注未接入。", "fill": "#FFFFFFCC", "fontFamily": "PingFang SC", "fontSize": 16, "fontWeight": 400, "width": "fill_container" }
+          ]
+        },
+        {
+          "id": "audit-columns",
+          "name": "Audit Columns",
+          "type": "frame",
+          "width": "fill_container",
+          "height": "fill_container",
+          "layout": "horizontal",
+          "gap": 24,
+          "children": [
+            {
+              "id": "ia-card",
+              "name": "01 Information Architecture",
+              "type": "frame",
+              "width": "fill_container",
+              "height": "fill_container",
+              "fill": "$color.card",
+              "stroke": "$color.border",
+              "strokeWidth": 1,
+              "cornerRadius": 10,
+              "layout": "vertical",
+              "gap": 18,
+              "padding": 24,
+              "children": [
+                { "id": "ia-kicker", "type": "text", "content": "01  信息架构", "fill": "$color.brand", "fontFamily": "PingFang SC", "fontSize": 13, "fontWeight": 600, "width": "fill_container" },
+                { "id": "ia-heading", "type": "text", "content": "8 个业务中心\n导航只展示已发布页面", "fill": "$color.text", "fontFamily": "PingFang SC", "fontSize": 24, "fontWeight": 600, "lineHeight": 1.3, "width": "fill_container" },
+                {
+                  "id": "ia-status-box",
+                  "type": "frame",
+                  "width": "fill_container",
+                  "height": "fit_content",
+                  "fill": "$color.brandSubtle",
+                  "cornerRadius": 7,
+                  "padding": 18,
+                  "children": [
+                    { "id": "ia-status-text", "type": "text", "content": "released  → 主导航\npreview   → 直达只读 / 明确说明\nreserved  → 保留路由，不进导航", "fill": "$color.text", "fontFamily": "PingFang SC", "fontSize": 15, "fontWeight": 500, "lineHeight": 1.6, "width": "fill_container" }
+                  ]
+                },
+                { "id": "ia-centers-title", "type": "text", "content": "最终中心", "fill": "$color.muted", "fontFamily": "PingFang SC", "fontSize": 13, "fontWeight": 600, "width": "fill_container" },
+                { "id": "ia-centers-text", "type": "text", "content": "1  工作台 — 产品域真实摘要\n2  产品中心 — 产品 / 成本 / 价格\n3  商品中心 — 销售单元 / 编码\n4  销售运营 — 看板 / 店铺 / 规则\n5  库存与履约 — 库存 / 出库\n6  月结与校正 — preview\n7  数据开放与集成 — preview\n8  系统管理 — 用户 / 角色 / 审计", "fill": "$color.text", "fontFamily": "PingFang SC", "fontSize": 15, "fontWeight": 500, "lineHeight": 1.65, "width": "fill_container" },
+                {
+                  "id": "ia-move-box",
+                  "type": "frame",
+                  "width": "fill_container",
+                  "height": "fit_content",
+                  "fill": "$color.warningBg",
+                  "cornerRadius": 7,
+                  "padding": 18,
+                  "children": [
+                    { "id": "ia-move-text", "type": "text", "content": "本轮移动\n• 店铺管理：库存 → 销售运营\n• 个人账户：系统侧栏 → 用户菜单\n• 研发版本分组：从用户导航移除", "fill": "$color.text", "fontFamily": "PingFang SC", "fontSize": 14, "fontWeight": 500, "lineHeight": 1.6, "width": "fill_container" }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "rbac-card",
+              "name": "02 RBAC",
+              "type": "frame",
+              "width": "fill_container",
+              "height": "fill_container",
+              "fill": "$color.card",
+              "stroke": "$color.border",
+              "strokeWidth": 1,
+              "cornerRadius": 10,
+              "layout": "vertical",
+              "gap": 18,
+              "padding": 24,
+              "children": [
+                { "id": "rbac-kicker", "type": "text", "content": "02  权限边界", "fill": "$color.brand", "fontFamily": "PingFang SC", "fontSize": 13, "fontWeight": 600, "width": "fill_container" },
+                { "id": "rbac-heading", "type": "text", "content": "可见、可写、可看敏感字段\n必须分开", "fill": "$color.text", "fontFamily": "PingFang SC", "fontSize": 24, "fontWeight": 600, "lineHeight": 1.3, "width": "fill_container" },
+                {
+                  "id": "rbac-levels-box",
+                  "type": "frame",
+                  "width": "fill_container",
+                  "height": "fit_content",
+                  "fill": "$color.brandSubtle",
+                  "cornerRadius": 7,
+                  "padding": 18,
+                  "children": [
+                    { "id": "rbac-levels-text", "type": "text", "content": "① 模块查看权限 → 中心 / 页面\n② 写权限 → 新增 / 编辑 / 启停\n③ field.view → 真实值或 ••••", "fill": "$color.text", "fontFamily": "PingFang SC", "fontSize": 15, "fontWeight": 500, "lineHeight": 1.65, "width": "fill_container" }
+                  ]
+                },
+                {
+                  "id": "rbac-risk-box",
+                  "type": "frame",
+                  "width": "fill_container",
+                  "height": "fit_content",
+                  "fill": "$color.dangerBg",
+                  "cornerRadius": 7,
+                  "padding": 18,
+                  "children": [
+                    { "id": "rbac-risk-text", "type": "text", "content": "审计确认的高风险\n• user.manage 可分配 system_admin\n• role.manage 可编辑自身并添加任意权限\n• 停用角色不会撤销既有访问\n• 字符串金额可能绕过利润脱敏", "fill": "$color.text", "fontFamily": "PingFang SC", "fontSize": 14, "fontWeight": 500, "lineHeight": 1.65, "width": "fill_container" }
+                  ]
+                },
+                {
+                  "id": "rbac-target-box",
+                  "type": "frame",
+                  "width": "fill_container",
+                  "height": "fit_content",
+                  "fill": "$color.successBg",
+                  "cornerRadius": 7,
+                  "padding": 18,
+                  "children": [
+                    { "id": "rbac-target-text", "type": "text", "content": "目标规则\n• 授权不超过操作者自身权限\n• 不能编辑自身角色；不能越权切换\n• 角色停用即时使登录与 token 失效\n• 写权限强制依赖查看权限\n• sensitiveProfit 由 profit.field.view 派生", "fill": "$color.text", "fontFamily": "PingFang SC", "fontSize": 14, "fontWeight": 500, "lineHeight": 1.65, "width": "fill_container" }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "contract-card",
+              "name": "03 Data Contract",
+              "type": "frame",
+              "width": "fill_container",
+              "height": "fill_container",
+              "fill": "$color.card",
+              "stroke": "$color.border",
+              "strokeWidth": 1,
+              "cornerRadius": 10,
+              "layout": "vertical",
+              "gap": 18,
+              "padding": 24,
+              "children": [
+                { "id": "contract-kicker", "type": "text", "content": "03  数据契约", "fill": "$color.brand", "fontFamily": "PingFang SC", "fontSize": 13, "fontWeight": 600, "width": "fill_container" },
+                { "id": "contract-heading", "type": "text", "content": "真实、脱敏、空数据、未接入\n四态分离", "fill": "$color.text", "fontFamily": "PingFang SC", "fontSize": 24, "fontWeight": 600, "lineHeight": 1.3, "width": "fill_container" },
+                {
+                  "id": "contract-states-box",
+                  "type": "frame",
+                  "width": "fill_container",
+                  "height": "fit_content",
+                  "fill": "$color.brandSubtle",
+                  "cornerRadius": 7,
+                  "padding": 18,
+                  "children": [
+                    { "id": "contract-states-text", "type": "text", "content": "真实数据 → 正常值 / 0\n无字段权限 → •••• + 权限说明\n有权限但无记录 → 空状态\n无后端来源 → 未接入，不生成假值", "fill": "$color.text", "fontFamily": "PingFang SC", "fontSize": 15, "fontWeight": 500, "lineHeight": 1.65, "width": "fill_container" }
+                  ]
+                },
+                {
+                  "id": "contract-fixes-box",
+                  "type": "frame",
+                  "width": "fill_container",
+                  "height": "fit_content",
+                  "fill": "$color.warningBg",
+                  "cornerRadius": 7,
+                  "padding": 18,
+                  "children": [
+                    { "id": "contract-fixes-text", "type": "text", "content": "本轮对齐\n• 总库存 = 分仓 quantity 求和\n• 移除固定月结、空趋势、空日志伪状态\n• 导出必须生成真实文件\n• ApiMeta / requestId / 引用计数保真\n• 429 与业务 403 按错误码解释", "fill": "$color.text", "fontFamily": "PingFang SC", "fontSize": 14, "fontWeight": 500, "lineHeight": 1.65, "width": "fill_container" }
+                  ]
+                },
+                {
+                  "id": "contract-gate-box",
+                  "type": "frame",
+                  "width": "fill_container",
+                  "height": "fit_content",
+                  "fill": "$color.successBg",
+                  "cornerRadius": 7,
+                  "padding": 18,
+                  "children": [
+                    { "id": "contract-gate-text", "type": "text", "content": "未开放模块\n• 后端 capabilities 是唯一开关来源\n• 关闭时隐藏写入口，保留准确只读说明\n• 不以空数组或固定月份冒充已接入\n• 主导航不展示 preview / reserved 页面", "fill": "$color.text", "fontFamily": "PingFang SC", "fontSize": 14, "fontWeight": 500, "lineHeight": 1.65, "width": "fill_container" }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

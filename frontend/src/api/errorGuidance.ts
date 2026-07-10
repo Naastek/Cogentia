@@ -20,10 +20,46 @@ function permissionCode(error: ApiError) {
 
 function isPermissionError(error: ApiError) {
   const code = error.code.toUpperCase();
-  return error.status === 403 || code.includes('PERMISSION') || code === 'FORBIDDEN' || code === 'ACCESS_DENIED';
+  return ['FORBIDDEN', 'ACCESS_DENIED', 'PERMISSION_DENIED', 'MISSING_PERMISSION', 'INSUFFICIENT_PERMISSION'].includes(code);
 }
 
 export function getApiErrorGuidance(error: ApiError): ApiErrorGuidance {
+  if (error.code === 'LOGIN_RATE_LIMITED') {
+    return { message: '登录失败次数过多，请稍后再试。' };
+  }
+
+  if (error.code === 'INVALID_CREDENTIALS') {
+    return { message: '登录账号或密码不正确，请重新输入。' };
+  }
+
+  if (error.code === 'IMPERSONATION_READ_ONLY') {
+    return { message: '只读观察模式不能执行写入操作。' };
+  }
+
+  if (error.code === 'PASSWORD_RESET_REQUIRED') {
+    return { message: '请先修改初始密码后再访问业务功能。' };
+  }
+
+  if (error.code === 'FUTURE_MODULE_NOT_ENABLED') {
+    return { message: '当前环境尚未开放该写入功能，本页仅支持只读查看。' };
+  }
+
+  if (error.code === 'TARGET_ACCOUNT_DISABLED') {
+    return { message: '目标用户已停用，不能切换。' };
+  }
+
+  if (error.code === 'TARGET_ROLE_DISABLED') {
+    return { message: '目标用户所属角色已停用，不能切换或分配。' };
+  }
+
+  if (error.code === 'SWITCH_TARGET_PERMISSION_ESCALATION') {
+    return { message: '目标账户权限超出当前操作者，不能切换。' };
+  }
+
+  if (error.code === 'TARGET_PASSWORD_RESET_REQUIRED') {
+    return { message: '目标用户需要先完成个人密码设置。' };
+  }
+
   if (error.code === 'SETTLEMENT_MONTH_LOCKED') {
     return {
       message: '该月份已锁账，不能再写入。如需调整请前往 月结与锁账 页面查看状态',
@@ -43,7 +79,7 @@ export function getApiErrorGuidance(error: ApiError): ApiErrorGuidance {
   }
 
   if (error.code === 'ROLE_HAS_ASSIGNED_USERS') {
-    return { message: '该角色下仍有绑定用户，请先在用户管理转移或停用' };
+    return { message: '该角色下仍有绑定用户，请先在用户管理将全部用户迁移到其他角色' };
   }
 
   return { message: error.message };

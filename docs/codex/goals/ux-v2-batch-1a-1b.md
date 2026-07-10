@@ -1,6 +1,8 @@
 # Codex Goal｜UX Architecture v2 Batch 1A + 1B
 
 > Repo path: `docs/codex/goals/ux-v2-batch-1a-1b.md`
+>
+> **历史文档 / 已被取代：** 本文件保留用于追溯早期 Batch 1A/1B 实施过程，不能再作为当前实现输入。当前顶级 IA 以 `docs/ux-v2/01-revised-information-architecture.md` v2.2 和 `docs/ux-v2/10-implementation-precedence-addendum.md` 为准：共 8 个顶级中心，成本与利润、业绩与提成归入工作台，客户与业务来源归入销售运营。后续代理不得按下文旧版“11 中心”清单回退代码。
 
 ## Goal
 

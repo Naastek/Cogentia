@@ -9,6 +9,13 @@ export type DeletionMetadata = {
 
 export type ProductListRecord = ProductRecord & DeletionMetadata;
 
+export interface ProductReadinessRecord {
+  productId: string;
+  costVersionCount: number;
+  priceVersionCount: number;
+  updatedAt: string;
+}
+
 export interface AuthenticatedUser {
   id: string;
   loginAccount: string;
@@ -16,6 +23,7 @@ export interface AuthenticatedUser {
   name: string;
   roleId: string;
   roleLabel: string;
+  roleStatus: string;
   status: string;
   permissions: string[];
   visiblePages?: string[] | null;
@@ -30,6 +38,7 @@ export interface UserWithPassword extends AuthenticatedUser {
 
 export interface ProductRepository {
   listProducts: () => ProductListRecord[];
+  listProductReadiness: () => ProductReadinessRecord[];
   findProduct: (productId: string) => ProductDetailRecord | undefined;
   listSalesUnits: (productId?: string) => Array<Record<string, unknown>>;
   listProductRelations: (productId: string) => ProductRelationRecord[];
@@ -299,7 +308,7 @@ export interface UserRepository {
     operator: string
   ) => { status: 'ok'; user: AuthenticatedUser } | { status: 'not_found' | 'invalid_current_password' };
   deleteUser: (userId: string, operator: string) => Record<string, unknown> | undefined;
-  listRoles: () => Array<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string }>;
+  listRoles: () => Array<RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string; visiblePages?: string[] | null }>;
   createRole: (input: Record<string, unknown>, operator: string) => Record<string, unknown>;
   updateRole: (roleId: string, input: Record<string, unknown>, operator: string) => Record<string, unknown> | undefined;
   deleteRole: (roleId: string, operator: string) => Record<string, unknown> | undefined;

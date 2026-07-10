@@ -2,7 +2,7 @@ import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { AuthenticatedShell } from './app/AuthenticatedShell';
 import { stripAppBasePath, toAppHistoryPath } from './app/basePath';
 import { appNavCenters, isLegacyRedirect, matchRoute, type RouteDefinition } from './app/routes';
-import { AppShell, DetailDrawer, EmptyState, LoadingSkeleton, NoPermissionState, PageHeader } from './design-system';
+import { AppShell, DetailDrawer, EmptyState, ErrorState, LoadingSkeleton, NoPermissionState, PageHeader } from './design-system';
 import { canUseVisiblePage } from './design-system/layout/Sidebar';
 import {
   changePassword as changePasswordRequest,
@@ -17,6 +17,7 @@ import {
 import { clearApiAuthToken } from './api/client';
 import { getApiErrorMessage } from './api/errorGuidance';
 import { listAccountUsers, type AccountUserDto } from './api/services/users';
+import { futureWritesReadOnlyMessage, getCapabilities } from './api/services/capabilities';
 import type { CurrentUserDto } from './api/types';
 import {
   ApiKeysPage,
@@ -64,7 +65,7 @@ function syncRuntimeUser(session: SessionState) {
     label: session.user.roleLabel,
     permissions: session.user.permissions,
     visiblePages: session.user.visiblePages ?? null,
-    canSwitchAccount: session.user.canSwitchAccount,
+    canSwitchAccount: Boolean(session.user.canSwitchAccount && !session.user.impersonation?.active),
     impersonation: session.user.impersonation,
     source: 'real'
   });
@@ -236,7 +237,11 @@ function AccountSwitchDialog({
       <div className="core-page__write-grid">
         {error ? <p className="auth-error">{error}</p> : null}
         {visibleUsers.map((user) => {
-          const disabled = !user.passwordSet || Boolean(user.passwordResetRequired);
+          const passwordUnavailable = !user.passwordSet || Boolean(user.passwordResetRequired);
+          const roleDisabled = Boolean(user.roleStatus && user.roleStatus !== '启用');
+          const currentPermissionSet = new Set(currentUser.permissions);
+          const exceedsPermissionCeiling = (user.permissions ?? []).some((permission) => !currentPermissionSet.has(permission));
+          const disabled = passwordUnavailable || roleDisabled || exceedsPermissionCeiling;
           const isCurrent = user.id === currentUser.id;
           return (
             <div className="core-page__template-card core-page__write-field--wide" key={user.id}>
@@ -252,7 +257,9 @@ function AccountSwitchDialog({
                 >
                   {switchingUserId === user.id ? '切换中' : isCurrent ? '当前账户' : `切换到 ${user.name}`}
                 </button>
-                {disabled ? <span className="ds-value ds-value--muted">需先由本人完成初始密码修改</span> : null}
+                {passwordUnavailable ? <span className="ds-value ds-value--muted">需先由本人完成初始密码修改</span> : null}
+                {roleDisabled ? <span className="ds-value ds-value--muted">所属角色已停用</span> : null}
+                {exceedsPermissionCeiling ? <span className="ds-value ds-value--muted">权限超出当前账号，不能切换</span> : null}
               </div>
             </div>
           );
@@ -272,6 +279,37 @@ function PlaceholderPage({ route }: { route: RouteDefinition }) {
     >
       <PageHeader description={`${zhCN.appName}的预留路由，详细业务流程将在后续阶段补齐。`} title={route.title} />
       <EmptyState description="此中心的业务表格和可接入 API 页面将在后续阶段补齐。" title={`${route.title} 暂未开放`} />
+    </AppShell>
+  );
+}
+
+function FutureWriteUnavailablePage({ route }: { route: RouteDefinition }) {
+  return (
+    <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters}>
+      <PageHeader description="该页面依赖尚未正式开放的写接口。" title={route.title} />
+      <EmptyState description={futureWritesReadOnlyMessage} title="当前仅支持只读查看" />
+    </AppShell>
+  );
+}
+
+function FutureWriteCapabilityLoadingPage({ route }: { route: RouteDefinition }) {
+  return (
+    <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters}>
+      <PageHeader description="正在读取后端能力状态。" title={route.title} />
+      <LoadingSkeleton rows={4} variant="detail" />
+    </AppShell>
+  );
+}
+
+function FutureWriteCapabilityErrorPage({ route, onRetry }: { route: RouteDefinition; onRetry: () => void }) {
+  return (
+    <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters}>
+      <PageHeader description="无法确认当前环境是否开放写接口。" title={route.title} />
+      <ErrorState
+        description="后端能力状态读取失败。为避免误开放或误报只读，当前未加载该页面。"
+        errorCode="CAPABILITIES_LOAD_FAILED"
+        onRetry={onRetry}
+      />
     </AppShell>
   );
 }
@@ -330,12 +368,18 @@ export function App() {
   const [switchLoading, setSwitchLoading] = useState(false);
   const [switchError, setSwitchError] = useState<string | undefined>();
   const [switchingUserId, setSwitchingUserId] = useState<string | undefined>();
+  const [capabilities, setCapabilities] = useState<{ futureWriteApis: boolean; status: 'idle' | 'loading' | 'ready' | 'error' }>({
+    futureWriteApis: false,
+    status: 'idle'
+  });
+  const [capabilityReloadToken, setCapabilityReloadToken] = useState(0);
   const [, setRouteVersion] = useState(0);
   const path = currentPath();
   const routeMatch = matchRoute(path);
   const legacyRedirect = isLegacyRedirect(routeMatch) ? routeMatch : null;
   const route: RouteDefinition | null = routeMatch && !isLegacyRedirect(routeMatch) ? routeMatch : null;
   const currentUser = session.status === 'authenticated' ? session.user : undefined;
+  const canSwitchAccount = Boolean(currentUser?.canSwitchAccount && !currentUser.impersonation?.active);
   const currentUserPermissions = resolveRuntimePermissions(currentUser);
   const routeCenter = route ? appNavCenters.find((center) => center.id === route.centerId) : undefined;
   const routeAllowedRoleLabels = route?.allowedRoleLabels ?? routeCenter?.allowedRoleLabels;
@@ -346,8 +390,39 @@ export function App() {
   const productMatch = path.match(/^\/products\/([^/]+)$/);
   const salesUnitMatch = path.match(/^\/sales-units\/([^/]+)$/);
   const monthCloseMatch = path.match(/^\/month-close\/([^/]+)$/);
+  const requiresFutureWriteCapability =
+    route?.id === 'sales-quotes' ||
+    route?.id === 'profit-dashboard' ||
+    route?.id === 'month-close' ||
+    route?.id === 'month-close-workspace' ||
+    route?.id === 'performance';
 
   syncRuntimeUser(session);
+
+  useEffect(() => {
+    if (session.status !== 'authenticated' || !requiresFutureWriteCapability) {
+      setCapabilities((current) => (current.status !== 'idle' || current.futureWriteApis ? { futureWriteApis: false, status: 'idle' } : current));
+      return undefined;
+    }
+
+    let cancelled = false;
+    setCapabilities({ futureWriteApis: false, status: 'loading' });
+    getCapabilities()
+      .then((response) => {
+        if (!cancelled) {
+          setCapabilities({ futureWriteApis: response.data.futureWriteApis === true, status: 'ready' });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCapabilities({ futureWriteApis: false, status: 'error' });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [capabilityReloadToken, currentUser?.id, requiresFutureWriteCapability, session.status]);
 
   useEffect(() => {
     if (!legacyRedirect) {
@@ -427,8 +502,8 @@ export function App() {
     try {
       const response = await loginRequest(loginAccount, password);
       setSession({ status: 'authenticated', user: response.data.user });
-    } catch {
-      setLoginError('登录账号或密码不正确，请重新输入。');
+    } catch (error) {
+      setLoginError(getApiErrorMessage(error, '登录账号或密码不正确，请重新输入。'));
     } finally {
       setLoginLoading(false);
     }
@@ -446,8 +521,8 @@ export function App() {
       const response = await switchAuthenticatedUser(userId);
       setSession({ status: 'authenticated', user: response.data.user });
       setSwitchDialogOpen(false);
-    } catch {
-      setSwitchError('账户切换失败，请确认目标用户已启用并完成个人密码设置。');
+    } catch (error) {
+      setSwitchError(getApiErrorMessage(error, '账户切换失败，请稍后重试。'));
     } finally {
       setSwitchingUserId(undefined);
     }
@@ -506,7 +581,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!switchDialogOpen || !currentUser?.canSwitchAccount) {
+    if (!switchDialogOpen || !canSwitchAccount) {
       return;
     }
     let cancelled = false;
@@ -532,7 +607,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [switchDialogOpen, currentUser?.canSwitchAccount]);
+  }, [canSwitchAccount, switchDialogOpen]);
 
   if (session.status === 'loading') {
     return <AuthLoadingPage />;
@@ -553,7 +628,7 @@ export function App() {
 
     const dialogs = (
       <>
-        {currentUser?.canSwitchAccount ? (
+        {canSwitchAccount ? (
           <AccountSwitchDialog
             currentUser={currentUser}
             error={switchError}
@@ -580,6 +655,16 @@ export function App() {
     return renderAuthenticatedPage(<GuardedNoPermission route={route} user={currentUser} />);
   }
 
+  if (route && requiresFutureWriteCapability && capabilities.status === 'loading') {
+    return renderAuthenticatedPage(<FutureWriteCapabilityLoadingPage route={route} />);
+  }
+
+  if (route && requiresFutureWriteCapability && capabilities.status === 'error') {
+    return renderAuthenticatedPage(
+      <FutureWriteCapabilityErrorPage route={route} onRetry={() => setCapabilityReloadToken((value) => value + 1)} />
+    );
+  }
+
   if (route?.id === 'workbench') {
     return renderAuthenticatedPage(<CoreDashboardPage route={route} />);
   }
@@ -601,11 +686,11 @@ export function App() {
   }
 
   if (route?.id === 'sales-quotes') {
-    return renderAuthenticatedPage(<ChannelQuotePage />);
+    return renderAuthenticatedPage(<ChannelQuotePage futureWriteApis={capabilities.status === 'ready' && capabilities.futureWriteApis} />);
   }
 
   if (route?.id === 'profit-dashboard') {
-    return renderAuthenticatedPage(<ProfitDashboardPage />);
+    return renderAuthenticatedPage(<ProfitDashboardPage futureWriteApis={capabilities.status === 'ready' && capabilities.futureWriteApis} />);
   }
 
   if (productMatch) {
@@ -629,10 +714,16 @@ export function App() {
   }
 
   if (route?.id === 'month-close' || route?.id === 'month-close-workspace') {
+    if (!capabilities.futureWriteApis) {
+      return renderAuthenticatedPage(<FutureWriteUnavailablePage route={route} />);
+    }
     return renderAuthenticatedPage(<MonthClosePage route={route} initialSettlementMonth={decodeURIComponent(monthCloseMatch?.[1] ?? '')} />);
   }
 
   if (route?.id === 'performance') {
+    if (!capabilities.futureWriteApis) {
+      return renderAuthenticatedPage(<FutureWriteUnavailablePage route={route} />);
+    }
     return renderAuthenticatedPage(<PerformanceCommissionPage route={route} />);
   }
 

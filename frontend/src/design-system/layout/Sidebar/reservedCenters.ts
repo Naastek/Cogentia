@@ -13,20 +13,20 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'workbench',
     label: zhCN.nav.workbench,
-    description: '查看经营摘要、月结状态、预警和待办',
+    description: '查看真实产品与商品资料的运营准备度',
     developmentStage: '1.0',
     developmentOrder: 1,
     permission: 'dashboard.view',
     anyPermissions: ['profit.view', 'performance.view'],
     pages: [
-      { id: 'workbench', label: zhCN.nav.dashboardOverview, href: '/workbench', permission: 'dashboard.view' },
-      { id: 'workbench-alerts', label: zhCN.nav.alertCenter, href: '/workbench/alerts', permission: 'dashboard.view' },
-      { id: 'profit-dashboard', label: zhCN.nav.profit, href: '/profit', permission: 'profit.view' },
-      { id: 'profit-expenses', label: zhCN.nav.expenses, href: '/profit/expenses', permission: 'profit.view' },
-      { id: 'performance', label: zhCN.nav.performance, href: '/performance', permission: 'performance.view' },
-      { id: 'performance-attribution', label: zhCN.nav.performanceAttribution, href: '/performance/attribution', permission: 'performance.view' },
-      { id: 'performance-commission-plans', label: zhCN.nav.commissionPlans, href: '/performance/commission-plans', permission: 'performance.view' },
-      { id: 'performance-settlements', label: zhCN.nav.commissionSettlements, href: '/performance/settlements', permission: 'performance.view' }
+      { id: 'workbench', label: zhCN.nav.dashboardOverview, href: '/workbench', permission: 'dashboard.view', releaseStatus: 'released' },
+      { id: 'workbench-alerts', label: zhCN.nav.alertCenter, href: '/workbench/alerts', permission: 'dashboard.view', releaseStatus: 'reserved' },
+      { id: 'profit-dashboard', label: zhCN.nav.profit, href: '/profit', permission: 'profit.view', releaseStatus: 'preview' },
+      { id: 'profit-expenses', label: zhCN.nav.expenses, href: '/profit/expenses', permission: 'profit.view', releaseStatus: 'reserved' },
+      { id: 'performance', label: zhCN.nav.performance, href: '/performance', permission: 'performance.view', releaseStatus: 'preview' },
+      { id: 'performance-attribution', label: zhCN.nav.performanceAttribution, href: '/performance/attribution', permission: 'performance.view', releaseStatus: 'reserved' },
+      { id: 'performance-commission-plans', label: zhCN.nav.commissionPlans, href: '/performance/commission-plans', permission: 'performance.view', releaseStatus: 'reserved' },
+      { id: 'performance-settlements', label: zhCN.nav.commissionSettlements, href: '/performance/settlements', permission: 'performance.view', releaseStatus: 'reserved' }
     ]
   },
   {
@@ -36,7 +36,7 @@ export const reservedCenters: NavCenter[] = [
     developmentStage: '1.0',
     developmentOrder: 2,
     permission: 'product.view',
-    pages: [{ id: 'products', label: zhCN.nav.productList, href: '/products', permission: 'product.view' }]
+    pages: [{ id: 'products', label: zhCN.nav.productList, href: '/products', permission: 'product.view', releaseStatus: 'released' }]
   },
   {
     id: 'goods',
@@ -45,33 +45,33 @@ export const reservedCenters: NavCenter[] = [
     developmentStage: '1.0',
     developmentOrder: 3,
     permission: 'salesUnit.view',
-    pages: [{ id: 'sales-units', label: zhCN.nav.goodsList, href: '/sales-units', permission: 'salesUnit.view' }]
+    pages: [{ id: 'sales-units', label: zhCN.nav.goodsList, href: '/sales-units', permission: 'salesUnit.view', releaseStatus: 'released' }]
   },
   {
     id: 'sales',
     label: zhCN.nav.sales,
-    description: '查看销售看板、维护客户与业务来源、负责人规则和渠道报价',
+    description: '查看销售看板，维护店铺、负责人规则和渠道报价',
     developmentStage: '1.0',
     developmentOrder: 4,
     pages: [
-      { id: 'sales-dashboard', label: zhCN.nav.salesDashboard, href: '/sales/dashboard', permission: 'sales.view' },
-      { id: 'sales-owner-rules', label: zhCN.nav.salesOwnerRules, href: '/sales/owner-rules', permission: 'sales.rule.manage' },
-      { id: 'sales-quotes', label: zhCN.nav.channelQuotes, href: '/sales/quotes', permission: 'quote.view' },
-      { id: 'sources-attribution', label: zhCN.nav.sourceAttribution, href: '/sources/attribution', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleLabels: sourceCenterRoles },
-      { id: 'sources-business-source', label: zhCN.nav.businessSource, href: '/sources/business-source', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleLabels: sourceCenterRoles }
+      { id: 'sales-dashboard', label: zhCN.nav.salesDashboard, href: '/sales/dashboard', permission: 'sales.view', releaseStatus: 'released' },
+      { id: 'sales-shops', label: zhCN.nav.storeManagement, href: '/sales/shops', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], releaseStatus: 'released' },
+      { id: 'sales-owner-rules', label: zhCN.nav.salesOwnerRules, href: '/sales/owner-rules', permission: 'sales.rule.manage', releaseStatus: 'released' },
+      { id: 'sales-quotes', label: zhCN.nav.channelQuotes, href: '/sales/quotes', permission: 'quote.view', releaseStatus: 'released' },
+      { id: 'sources-attribution', label: zhCN.nav.sourceAttribution, href: '/sources/attribution', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleLabels: sourceCenterRoles, releaseStatus: 'reserved' },
+      { id: 'sources-business-source', label: zhCN.nav.businessSource, href: '/sources/business-source', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleLabels: sourceCenterRoles, releaseStatus: 'reserved' }
     ]
   },
   {
     id: 'inventory',
     label: zhCN.nav.inventory,
-    description: '管理出库导入、出库销量、店铺别名和履约库存',
+    description: '管理出库导入、出库销量和履约库存',
     developmentStage: '1.0',
     developmentOrder: 5,
     pages: [
-      { id: 'inventory', label: zhCN.nav.inventory, href: '/inventory', permission: 'inventory.view' },
-      { id: 'outbound-import', label: zhCN.nav.outboundImport, href: '/inventory/outbound/import', permission: 'inventory.manage' },
-      { id: 'outbound-dashboard', label: zhCN.nav.outboundDashboard, href: '/inventory/outbound/dashboard', permission: 'inventory.view' },
-      { id: 'sales-shops', label: zhCN.nav.storeManagement, href: '/sales/shops', permission: 'sales.view', anyPermissions: ['inventory.view'] }
+      { id: 'inventory', label: zhCN.nav.inventory, href: '/inventory', permission: 'inventory.view', releaseStatus: 'released' },
+      { id: 'outbound-import', label: zhCN.nav.outboundImport, href: '/inventory/outbound/import', permission: 'inventory.manage', releaseStatus: 'released' },
+      { id: 'outbound-dashboard', label: zhCN.nav.outboundDashboard, href: '/inventory/outbound/dashboard', permission: 'inventory.view', releaseStatus: 'released' }
     ]
   },
   {
@@ -81,7 +81,7 @@ export const reservedCenters: NavCenter[] = [
     developmentStage: '1.0',
     developmentOrder: 6,
     permission: 'monthClose.view',
-    pages: [{ id: 'month-close', label: zhCN.nav.monthClose, href: '/month-close', permission: 'monthClose.view' }]
+    pages: [{ id: 'month-close', label: zhCN.nav.monthClose, href: '/month-close', permission: 'monthClose.view', releaseStatus: 'preview' }]
   },
   {
     id: 'integration',
@@ -90,23 +90,22 @@ export const reservedCenters: NavCenter[] = [
     developmentStage: '3.0',
     developmentOrder: 8,
     pages: [
-      { id: 'api-keys', label: zhCN.nav.apiKeys, href: '/integration/api-keys', permission: 'api.view' },
-      { id: 'integration-import-templates', label: zhCN.nav.importTemplates, href: '/integration/import-templates', permission: 'api.view' },
-      { id: 'integration-export-logs', label: zhCN.nav.exportLogs, href: '/integration/export-logs', permission: 'api.view' }
+      { id: 'api-keys', label: zhCN.nav.apiKeys, href: '/integration/api-keys', permission: 'api.view', releaseStatus: 'preview' },
+      { id: 'integration-import-templates', label: zhCN.nav.importTemplates, href: '/integration/import-templates', permission: 'api.view', releaseStatus: 'preview' },
+      { id: 'integration-export-logs', label: zhCN.nav.exportLogs, href: '/integration/export-logs', permission: 'api.view', releaseStatus: 'reserved' }
     ]
   },
   {
     id: 'system',
     label: zhCN.nav.systemAdmin,
-    description: '管理个人账号、用户、角色、权限、日志和备份',
+    description: '管理用户、角色、权限、日志和备份',
     developmentStage: '1.0',
     developmentOrder: 7,
     pages: [
-      { id: 'my-account', label: zhCN.nav.myAccount, href: '/account/me' },
-      { id: 'users', label: zhCN.nav.userList, href: '/system/users', permission: 'system.view' },
-      { id: 'system-roles', label: zhCN.nav.roles, href: '/system/roles', permission: 'system.view' },
-      { id: 'system-audit-logs', label: zhCN.nav.auditLogs, href: '/system/audit-logs', permission: 'audit.view' },
-      { id: 'system-backups', label: zhCN.nav.backups, href: '/system/backups', permission: 'system.view' }
+      { id: 'users', label: zhCN.nav.userList, href: '/system/users', permission: 'system.view', releaseStatus: 'released' },
+      { id: 'system-roles', label: zhCN.nav.roles, href: '/system/roles', permission: 'system.view', releaseStatus: 'released' },
+      { id: 'system-audit-logs', label: zhCN.nav.auditLogs, href: '/system/audit-logs', permission: 'audit.view', releaseStatus: 'released' },
+      { id: 'system-backups', label: zhCN.nav.backups, href: '/system/backups', permission: 'system.view', releaseStatus: 'reserved' }
     ]
   }
 ];

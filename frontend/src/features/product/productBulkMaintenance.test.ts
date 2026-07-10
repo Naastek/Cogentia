@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ProductCatalogDictionaries, ProductRecord } from '../../api/services/products';
+import type { NormalizedProductRecord, ProductCatalogDictionaries } from '../../api/services/products';
 import * as productBulkMaintenance from './productBulkMaintenance';
 import {
   buildProductFinancialImportPlan,
@@ -25,7 +25,7 @@ const catalog: ProductCatalogDictionaries = {
   owners: [{ id: 'U-PM-01', name: '蔡燕', role: '产品经理', label: 'U-PM-01 / 蔡燕', status: '启用' }]
 };
 
-const products: ProductRecord[] = [
+const products: NormalizedProductRecord[] = [
   {
     productId: 'P-TEST-001',
     productCode: 'TB-TC-TS-001',
@@ -49,7 +49,7 @@ describe('product bulk maintenance helpers', () => {
   it('builds an editable multi-sheet workbook for product, cost, price, and parameters', () => {
     const buildWorkbook = (productBulkMaintenance as unknown as {
       buildProductMaintenanceWorkbook?: (
-        products: ProductRecord[],
+        products: NormalizedProductRecord[],
         catalog: ProductCatalogDictionaries,
         detailsById: Record<string, unknown>
       ) => Array<{ sheet: string; data: unknown[][] }>
@@ -143,7 +143,7 @@ describe('product bulk maintenance helpers', () => {
   it('writes online and offline price modules with a per-product editable 85 percent deal rate', () => {
     const buildWorkbook = (productBulkMaintenance as unknown as {
       buildProductMaintenanceWorkbook?: (
-        products: ProductRecord[],
+        products: NormalizedProductRecord[],
         catalog: ProductCatalogDictionaries,
         detailsById: Record<string, unknown>
       ) => Array<{ sheet: string; data: unknown[][] }>
@@ -199,7 +199,7 @@ describe('product bulk maintenance helpers', () => {
       buildProductFinancialImportPlan?: (
         costRows: Array<Record<string, unknown>>,
         priceRows: Array<Record<string, unknown>>,
-        products: ProductRecord[]
+        products: NormalizedProductRecord[]
       ) => {
         costVersionsToCreate: Array<{ productId: string; input: Record<string, unknown> }>;
         priceVersionsToCreate: Array<{ productId: string; input: Record<string, unknown> }>;
@@ -273,7 +273,7 @@ describe('product bulk maintenance helpers', () => {
       buildProductFinancialImportPlan?: (
         costRows: Array<Record<string, unknown>>,
         priceRows: Array<Record<string, unknown>>,
-        products: ProductRecord[]
+        products: NormalizedProductRecord[]
       ) => {
         costVersionsToCreate: Array<{ productId: string; input: Record<string, unknown> }>;
         priceVersionsToCreate: Array<{ productId: string; input: Record<string, unknown> }>;
@@ -304,14 +304,14 @@ describe('product bulk maintenance helpers', () => {
       buildProductFinancialImportPlan?: (
         costRows: Array<Record<string, unknown>>,
         priceRows: Array<Record<string, unknown>>,
-        products: ProductRecord[]
+        products: NormalizedProductRecord[]
       ) => {
         costVersionsToCreate: Array<{ productId: string; input: Record<string, unknown> }>;
         priceVersionsToCreate: Array<{ productId: string; input: Record<string, unknown> }>;
         skippedRows: number;
       };
     };
-    const duplicateProducts: ProductRecord[] = [
+    const duplicateProducts: NormalizedProductRecord[] = [
       { ...products[0], productId: 'P-DUP-1', productCode: 'DUP-001', productName: '重复编码产品 A' },
       { ...products[0], productId: 'P-DUP-2', productCode: 'DUP-001', productName: '重复编码产品 B' }
     ];
@@ -337,7 +337,7 @@ describe('product bulk maintenance helpers', () => {
       buildProductFinancialImportPlan?: (
         costRows: Array<Record<string, unknown>>,
         priceRows: Array<Record<string, unknown>>,
-        products: ProductRecord[]
+        products: NormalizedProductRecord[]
       ) => {
         costVersionsToCreate: Array<{ productId: string; input: Record<string, unknown> }>;
         priceVersionsToCreate: Array<{ productId: string; input: Record<string, unknown> }>;
@@ -367,7 +367,7 @@ describe('product bulk maintenance helpers', () => {
       buildProductFinancialImportPlan?: (
         costRows: Array<Record<string, unknown>>,
         priceRows: Array<Record<string, unknown>>,
-        products: ProductRecord[]
+        products: NormalizedProductRecord[]
       ) => {
         costVersionsToCreate: Array<{ productId: string; input: Record<string, unknown> }>;
         priceVersionsToCreate: Array<{ productId: string; input: Record<string, unknown> }>;
@@ -549,7 +549,7 @@ describe('product bulk maintenance helpers', () => {
   });
 
   it('skips product rows whose product code is duplicated in existing products', () => {
-    const duplicateProducts: ProductRecord[] = [
+    const duplicateProducts: NormalizedProductRecord[] = [
       { ...products[0], productId: 'P-DUP-1', productCode: 'DUP-001', productName: '重复编码产品 A' },
       { ...products[0], productId: 'P-DUP-2', productCode: 'DUP-001', productName: '重复编码产品 B' }
     ];

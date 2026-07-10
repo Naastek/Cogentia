@@ -10,6 +10,9 @@ export interface AccountUserDto {
   passwordResetRequired?: boolean;
   role: string;
   roleId?: string;
+  roleStatus?: string;
+  permissions?: string[];
+  visiblePages?: string[] | null;
   status: string;
 }
 

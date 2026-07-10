@@ -221,6 +221,7 @@ function toUser(row: UserAuthRow | undefined): UserWithPassword | undefined {
     name: row.name,
     roleId: row.role_id,
     roleLabel: row.role_label,
+    roleStatus: text(roleData.status, '启用'),
     status: row.status,
     permissions: JSON.parse(row.permissions_json) as string[],
     visiblePages,
@@ -243,6 +244,7 @@ function withoutPassword(user: UserWithPassword | undefined): AuthenticatedUser 
     name: user.name,
     roleId: user.roleId,
     roleLabel: user.roleLabel,
+    roleStatus: user.roleStatus,
     status: user.status,
     permissions: user.permissions,
     visiblePages: user.visiblePages ?? null,
@@ -275,7 +277,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       ...role,
       code: normalizeRoleCode(role.code, defaultRoleCode(role.label, role.id)),
       role: role.role ?? role.label,
-      sensitiveProfit: role.sensitiveProfit ?? role.permissions.includes('profit.field.view'),
+      sensitiveProfit: role.permissions.includes('profit.field.view'),
       visiblePages: Array.isArray(role.visiblePages) ? role.visiblePages : null,
       status: role.status ?? '启用'
     }));
@@ -297,6 +299,29 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
 
   function ownerOptionsByRoles(roleLabels: string[]) {
     return roleLabels.flatMap((roleLabel) => ownerOptionsByRole(roleLabel));
+  }
+
+  function platformShopOwnerOptions() {
+    return (
+      db.database
+        .prepare(`${userSelect} WHERE users.status = '启用' AND roles.id = 'ecommerce_manager' ORDER BY users.id`)
+        .all() as UserAuthRow[]
+    )
+      .filter((row) => {
+        const role = row.role_data_json ? (JSON.parse(row.role_data_json) as Record<string, unknown>) : {};
+        return text(role.status, '启用') === '启用';
+      })
+      .map((row) => {
+        const data = JSON.parse(row.data_json) as Record<string, unknown>;
+        return {
+          id: row.id,
+          name: row.name,
+          loginAccount: text(data.loginAccount ?? row.email, row.email),
+          role: row.role_label,
+          label: `${row.id} / ${row.name}`,
+          status: row.status
+        };
+      });
   }
 
   function publicOwnerOptions(owners: Array<ReturnType<typeof ownerOptionsByRole>[number]>) {
@@ -566,7 +591,36 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       .replace(/^-+|-+$/g, '');
   }
 
-  function platformShopPayload(input: Record<string, unknown>, previous?: PlatformShopRecord): PlatformShopRecord {
+  function resolvePlatformShopOwner(input: Record<string, unknown>, previous?: PlatformShopRecord) {
+    const hasRequestedOwner = Object.prototype.hasOwnProperty.call(input, 'owner');
+    if (!hasRequestedOwner && previous) {
+      return previous.owner;
+    }
+
+    const requestedOwner = text(input.owner);
+    if (previous && requestedOwner === previous.owner) {
+      return previous.owner;
+    }
+
+    const owners = platformShopOwnerOptions();
+    if (!hasRequestedOwner) {
+      const defaultOwner = owners[0]?.label;
+      if (defaultOwner) {
+        return defaultOwner;
+      }
+      throw new Error('INVALID_PLATFORM_SHOP_OWNER');
+    }
+
+    const matched = owners.find(
+      (owner) => owner.label === requestedOwner || owner.id === requestedOwner || owner.loginAccount === requestedOwner
+    );
+    if (!matched) {
+      throw new Error('INVALID_PLATFORM_SHOP_OWNER');
+    }
+    return matched.label;
+  }
+
+  function platformShopPayload(input: Record<string, unknown>, owner: string, previous?: PlatformShopRecord): PlatformShopRecord {
     const platform = text(input.platform, previous?.platform ?? text(input.channelLabel, '手工渠道'));
     const shop = text(input.shop, previous?.shop ?? '未填写店铺');
     const shopCode = normalizeShopCode(input.shopCode ?? input.id, previous?.shopCode ?? previous?.id ?? `SHOP-${slug(`${platform}-${shop}`).toUpperCase()}`);
@@ -577,7 +631,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       category: text(input.category, previous?.category ?? '自营'),
       platform,
       shop,
-      owner: ownerLabelByRole('电商经理', input.owner, previous?.owner ?? ''),
+      owner,
       skuMappings: optionalNumberValue(input.skuMappings) ?? previous?.skuMappings ?? 0,
       frontStoreUrl: text(input.frontStoreUrl, previous?.frontStoreUrl ?? ''),
       importTemplate: text(input.importTemplate, previous?.importTemplate ?? `${platform}订单模板`),
@@ -1043,12 +1097,18 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
   }
 
   function findRoleByIdOrLabel(value: string) {
-    return listRoleRows().find((role) => role.id === value || role.label === value || role.role === value);
+    const roles = listRoleRows();
+    return roles.find((role) => role.id === value) ?? roles.find((role) => role.label === value || role.role === value);
   }
 
   function roleForUserInput(input: Record<string, unknown>, previous?: Record<string, unknown>) {
-    const requestedRole = text(input.role ?? input.roleId, String(previous?.roleId ?? 'system_admin'));
-    const role = findRoleByIdOrLabel(requestedRole);
+    const hasRequestedRoleId = Object.prototype.hasOwnProperty.call(input, 'roleId');
+    if (hasRequestedRoleId && (typeof input.roleId !== 'string' || !input.roleId.trim())) {
+      throw new Error('INVALID_USER_ROLE');
+    }
+    const requestedRoleId = hasRequestedRoleId ? (input.roleId as string).trim() : '';
+    const requestedRole = requestedRoleId || text(input.role, typeof previous?.roleId === 'string' ? previous.roleId : '');
+    const role = requestedRoleId ? listRoleRows().find((candidate) => candidate.id === requestedRoleId) : findRoleByIdOrLabel(requestedRole);
     if (!role) {
       throw new Error('INVALID_USER_ROLE');
     }
@@ -1089,31 +1149,33 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     if (!Array.isArray(value)) {
       throw new Error('INVALID_VISIBLE_PAGES');
     }
-    const unique = Array.from(new Set(value));
+    const unique = Array.from(new Set(value.map((page) => (page === 'inventory.sales-shops' ? 'sales.sales-shops' : page))));
     if (unique.length > 200 || !unique.every((page) => typeof page === 'string' && /^[a-z0-9-]+\.[a-z0-9-]+$/.test(page))) {
       throw new Error('INVALID_VISIBLE_PAGES');
     }
     return unique;
   }
 
+  function managedRecordStatus(input: Record<string, unknown>, previous: string | undefined, invalidStatusCode: string) {
+    if (!Object.prototype.hasOwnProperty.call(input, 'status')) {
+      return previous ?? '启用';
+    }
+    if (input.status !== '启用' && input.status !== '停用') {
+      throw new Error(invalidStatusCode);
+    }
+    return input.status;
+  }
+
   function rolePayload(input: Record<string, unknown>, previous?: RoleRecord & { role?: string; sensitiveProfit?: boolean; status?: string; visiblePages?: string[] | null }) {
     const label = text(input.role ?? input.label, previous?.label ?? '新角色');
-    const id = text(input.id, previous?.id ?? `role_${slug(label) || randomUUID().slice(0, 8)}`);
+    if (previous && Object.prototype.hasOwnProperty.call(input, 'id') && input.id !== previous.id) {
+      throw new Error('ROLE_ID_IMMUTABLE');
+    }
+    const id = previous?.id ?? text(input.id, `role_${slug(label) || randomUUID().slice(0, 8)}`);
     const code = normalizeRoleCode(input.code, previous?.code ?? defaultRoleCode(label, id));
-    const sensitiveProfit =
-      typeof input.sensitiveProfit === 'boolean'
-        ? input.sensitiveProfit
-        : typeof input.sensitiveProfit === 'string'
-          ? input.sensitiveProfit === 'true'
-          : previous?.sensitiveProfit ?? false;
     const permissions = Array.isArray(input.permissions)
-      ? input.permissions.map(String)
-      : Array.from(
-          new Set([
-            ...(previous?.permissions ?? ['dashboard.view']),
-            ...(sensitiveProfit ? ['profit.field.view'] : [])
-          ])
-        ).filter((permission) => sensitiveProfit || permission !== 'profit.field.view');
+      ? Array.from(new Set(input.permissions.map(String)))
+      : [...(previous?.permissions ?? ['dashboard.view'])];
     return {
       id,
       label,
@@ -1122,8 +1184,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       name: text(input.name, previous?.name ?? label),
       permissions,
       visiblePages: normalizeVisiblePages(input, previous),
-      sensitiveProfit,
-      status: text(input.status, previous?.status ?? '启用')
+      sensitiveProfit: permissions.includes('profit.field.view'),
+      status: managedRecordStatus(input, previous?.status, 'INVALID_ROLE_STATUS')
     };
   }
 
@@ -1163,7 +1225,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       role: role.label,
       roleLabel: role.label,
       roleCode: normalizeRoleCode(role.code, defaultRoleCode(role.label, role.id)),
-      status: text(input.status, String(previous?.status ?? '启用')),
+      status: managedRecordStatus(input, typeof previous?.status === 'string' ? previous.status : undefined, 'INVALID_USER_STATUS'),
       tokenVersion: previous ? previousTokenVersion + (hasInitialPassword ? 1 : 0) : 0,
       passwordResetRequired
     };
@@ -1597,17 +1659,20 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
 
   type SalesUnitTable = 'sales_units' | 'sales_units_optional';
 
-  const optionalSalesUnitJson = `CASE
-    WHEN product_id IS NOT NULL AND product_id <> '' THEN json_set(data_json, '$.productId', product_id)
-    ELSE data_json
-  END AS data_json`;
+  const optionalSalesUnitJson = `json_set(
+    CASE
+      WHEN product_id IS NOT NULL AND product_id <> '' THEN json_set(data_json, '$.productId', product_id)
+      ELSE data_json
+    END,
+    '$.updatedAt', updated_at
+  ) AS data_json`;
 
   function salesUnitRowsFromTable(table: SalesUnitTable, productId?: string) {
     if (productId && table === 'sales_units') {
       return listJson<Record<string, unknown>>(
         db.database
           .prepare(
-            `SELECT DISTINCT sales_units.data_json
+            `SELECT DISTINCT json_set(sales_units.data_json, '$.updatedAt', sales_units.updated_at) AS data_json
              FROM sales_units
              LEFT JOIN sales_unit_components components ON components.sales_unit_id = sales_units.id
              WHERE sales_units.product_id = ? OR components.product_id = ?
@@ -1636,8 +1701,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       return listJson<Record<string, unknown>>((productId ? statement.all(productId) : statement.all()) as JsonRow[]);
     }
     const statement = productId
-      ? db.database.prepare(`SELECT data_json FROM ${table} WHERE product_id = ? ORDER BY sales_unit_code`)
-      : db.database.prepare(`SELECT data_json FROM ${table} ORDER BY sales_unit_code`);
+      ? db.database.prepare(`SELECT json_set(data_json, '$.updatedAt', updated_at) AS data_json FROM ${table} WHERE product_id = ? ORDER BY sales_unit_code`)
+      : db.database.prepare(`SELECT json_set(data_json, '$.updatedAt', updated_at) AS data_json FROM ${table} ORDER BY sales_unit_code`);
     return listJson<Record<string, unknown>>((productId ? statement.all(productId) : statement.all()) as JsonRow[]);
   }
 
@@ -2841,8 +2906,32 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     products: {
       listProducts() {
         return listJson<ProductRecord>(
-          db.database.prepare('SELECT data_json FROM products ORDER BY product_code').all() as JsonRow[]
+          db.database.prepare("SELECT json_set(data_json, '$.updatedAt', updated_at) AS data_json FROM products ORDER BY product_code").all() as JsonRow[]
         ).map(productListRecord);
+      },
+      listProductReadiness() {
+        return (
+          db.database
+            .prepare(
+              `SELECT
+                 products.product_id AS productId,
+                 (SELECT COUNT(*) FROM product_cost_versions WHERE product_id = products.product_id) AS costVersionCount,
+                 (SELECT COUNT(*) FROM product_price_versions WHERE product_id = products.product_id) AS priceVersionCount,
+                 MAX(
+                   products.updated_at,
+                   COALESCE((SELECT MAX(created_at) FROM product_cost_versions WHERE product_id = products.product_id), products.updated_at),
+                   COALESCE((SELECT MAX(created_at) FROM product_price_versions WHERE product_id = products.product_id), products.updated_at)
+                 ) AS updatedAt
+               FROM products
+               ORDER BY products.product_code`
+            )
+            .all() as Array<{ productId: string; costVersionCount: number; priceVersionCount: number; updatedAt: string }>
+        ).map((row) => ({
+          productId: row.productId,
+          costVersionCount: Number(row.costVersionCount),
+          priceVersionCount: Number(row.priceVersionCount),
+          updatedAt: row.updatedAt
+        }));
       },
       findProduct(productId: string) {
         const product = parseJson<ProductRecord>(
@@ -3956,6 +4045,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       },
       createShop(input: Record<string, unknown>, operator: string) {
         const inputWithShopCode = { ...input };
+        const owner = resolvePlatformShopOwner(inputWithShopCode);
         const requestedShop = text(inputWithShopCode.shop);
         const existingShops = activePlatformShopsByExactName(requestedShop);
         if (existingShops.length === 1) {
@@ -3967,7 +4057,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         if (!text(inputWithShopCode.shopCode) && !text(inputWithShopCode.id)) {
           inputWithShopCode.shopCode = generatedPlatformShopCode();
         }
-        const nextShop = platformShopPayload(inputWithShopCode);
+        const nextShop = platformShopPayload(inputWithShopCode, owner);
         db.database.exec('BEGIN');
         try {
           db.database
@@ -4194,7 +4284,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           return undefined;
         }
         const previous = normalizePlatformShopRecord(previousRow);
-        const nextShop = platformShopWithPreviousIdentities(previous, platformShopPayload(input, previous));
+        const owner = resolvePlatformShopOwner(input, previous);
+        const nextShop = platformShopWithPreviousIdentities(previous, platformShopPayload(input, owner, previous));
         db.database.exec('BEGIN');
         try {
           db.database
@@ -4561,7 +4652,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         if (!existing) {
           return undefined;
         }
-        const assignedUsers = (db.database.prepare("SELECT COUNT(*) AS count FROM users WHERE role_id = ? AND status = '启用'").get(roleId) as { count: number }).count;
+        const assignedUsers = (db.database.prepare('SELECT COUNT(*) AS count FROM users WHERE role_id = ?').get(roleId) as { count: number }).count;
         if (assignedUsers > 0) {
           audit(db, operator, '拒绝删除角色', `角色 ${existing.label}`, { roleId, assignedUsers });
           return { deleteBlocked: 'assigned_users', assignedUsers, roleId, role: existing.label };

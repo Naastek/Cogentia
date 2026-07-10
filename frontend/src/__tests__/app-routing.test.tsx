@@ -164,10 +164,11 @@ describe('app routing', () => {
     expect(routeDefinitions.find((route) => route.id === 'sales-shops')).toEqual(
       expect.objectContaining({
         path: '/sales/shops',
-        centerId: 'inventory',
+        centerId: 'sales',
         pageId: 'sales-shops',
         permission: 'sales.view',
-        anyPermissions: ['system.view', 'inventory.view'],
+        anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'],
+        releaseStatus: 'released',
         title: '店铺管理'
       })
     );
@@ -707,6 +708,9 @@ describe('app routing', () => {
           }
         });
       }
+      if (url.endsWith('/capabilities')) {
+        return jsonResponse({ data: { futureWriteApis: true } });
+      }
       if (url.endsWith('/month-close/2026-07')) {
         return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
       }
@@ -722,8 +726,82 @@ describe('app routing', () => {
       window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/month-close' } }));
     });
 
-    await waitFor(() => expect(screen.getByRole('button', { name: /月份.*2026-06/ })).toHaveAttribute('value', '2026-06'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /月份.*2026-07/ })).toHaveAttribute('value', '2026-07'));
     expect(window.location.pathname).toBe('/month-close');
+  });
+
+  it('uses backend capabilities to replace unavailable month-close and commission writes with one read-only state', async () => {
+    window.history.pushState({}, '', '/month-close');
+    setApiAuthToken('finance-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-FIN-01',
+            loginAccount: 'tina',
+            name: 'Tina',
+            roleId: 'finance',
+            roleLabel: '财务',
+            permissions: ['dashboard.view', 'monthClose.view', 'performance.view']
+          }
+        });
+      }
+      if (url.endsWith('/capabilities')) {
+        return jsonResponse({ data: { futureWriteApis: false } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '月结与校正' })).toBeInTheDocument();
+    expect(screen.getByText('当前环境未开放未来写入接口，本页仅显示已接入的真实只读数据。')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '锁定月份' })).not.toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/performance' } }));
+    });
+
+    expect(await screen.findByRole('heading', { name: '业绩与提成' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /新增|保存|结算/ })).not.toBeInTheDocument();
+  });
+
+  it('does not misreport a capabilities request failure as a disabled environment', async () => {
+    window.history.pushState({}, '', '/month-close');
+    setApiAuthToken('finance-token');
+    let capabilityCalls = 0;
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-FIN-01',
+            loginAccount: 'tina',
+            name: 'Tina',
+            roleId: 'finance',
+            roleLabel: '财务',
+            permissions: ['dashboard.view', 'monthClose.view']
+          }
+        });
+      }
+      if (url.endsWith('/capabilities')) {
+        capabilityCalls += 1;
+        return capabilityCalls === 1
+          ? jsonResponse({ error: { code: 'CAPABILITY_DOWN', message: '能力接口不可用' } }, 500)
+          : jsonResponse({ data: { futureWriteApis: false } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByText(/后端能力状态读取失败/)).toBeInTheDocument();
+    expect(screen.queryByText('当前环境未开放未来写入接口，本页仅显示已接入的真实只读数据。')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+
+    expect(await screen.findByText('当前环境未开放未来写入接口，本页仅显示已接入的真实只读数据。')).toBeInTheDocument();
+    expect(capabilityCalls).toBe(2);
   });
 
   it('requires confirmation before locking a settlement month', async () => {
@@ -2927,6 +3005,33 @@ describe('app routing', () => {
     expect(screen.getByRole('textbox', { name: '登录账号' })).toHaveValue('');
   });
 
+  it('shows the real login rate-limit guidance', async () => {
+    window.history.pushState({}, '', '/workbench');
+    globalThis.fetch = (async (input) => {
+      if (String(input).endsWith('/auth/login')) {
+        return jsonResponse(
+          {
+            error: {
+              code: 'LOGIN_RATE_LIMITED',
+              message: '登录失败次数过多，请稍后再试。',
+              requestId: 'req-login-rate-limit'
+            }
+          },
+          429
+        );
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    fireEvent.change(screen.getByRole('textbox', { name: '登录账号' }), { target: { value: 'junyu' } });
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'wrong-password' } });
+    fireEvent.click(screen.getByRole('button', { name: '登录' }));
+
+    expect(await screen.findByText('登录失败次数过多，请稍后再试。')).toBeInTheDocument();
+  });
+
   it('renders a not-found page for unknown authenticated routes', async () => {
     window.history.pushState({}, '', '/unknown-admin-path');
     setApiAuthToken('admin-token');
@@ -3107,6 +3212,71 @@ describe('app routing', () => {
         body: { userId: 'U-PM-01' }
       })
     );
+  });
+
+  it('disables account-switch targets with a stopped role or permissions above the actor ceiling', async () => {
+    window.history.pushState({}, '', '/account/me');
+    setApiAuthToken('delegated-token');
+    const switchRequests: string[] = [];
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-DM-01',
+            loginAccount: 'delegated',
+            name: '受限管理员',
+            roleId: 'delegated_manager',
+            roleLabel: '受限管理员',
+            permissions: ['dashboard.view', 'system.view', 'user.manage'],
+            passwordSet: true,
+            passwordResetRequired: false,
+            canSwitchAccount: true
+          }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'U-HIGH-01',
+              loginAccount: 'high',
+              name: '高权限用户',
+              role: '高权限角色',
+              roleStatus: '启用',
+              permissions: ['dashboard.view', 'system.view', 'user.manage', 'role.manage'],
+              passwordSet: true,
+              status: '启用'
+            },
+            {
+              id: 'U-STOP-01',
+              loginAccount: 'stopped',
+              name: '停用角色用户',
+              role: '停用角色',
+              roleStatus: '停用',
+              permissions: ['dashboard.view'],
+              passwordSet: true,
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/auth/switch-user')) {
+        switchRequests.push(url);
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '切换账户' }));
+    const dialog = await screen.findByRole('dialog', { name: '切换账户' });
+
+    expect(within(dialog).getByRole('button', { name: '切换到 高权限用户' })).toBeDisabled();
+    expect(within(dialog).getByText('权限超出当前账号，不能切换')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '切换到 停用角色用户' })).toBeDisabled();
+    expect(within(dialog).getByText('所属角色已停用')).toBeInTheDocument();
+    expect(switchRequests).toEqual([]);
   });
 
   it('clears the in-memory auth token when restoring /auth/me is rejected', async () => {
@@ -3402,6 +3572,15 @@ describe('app routing', () => {
 
     expect(await screen.findByText('模拟观察(只读)')).toBeInTheDocument();
     expect(screen.getByText('以 蔡燕 视角查看，所有写入操作已禁用。')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '切换账户' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      window.dispatchEvent(new Event('rbos:switch-account'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByRole('dialog', { name: '切换账户' })).not.toBeInTheDocument();
+    expect(requests.some((entry) => entry.url.endsWith('/users'))).toBe(false);
+
     fireEvent.click(screen.getByRole('button', { name: '退出模拟' }));
 
     await waitFor(() => expect(getStoredAuthToken()).toBe('actor-token'));
@@ -4898,6 +5077,9 @@ describe('app routing', () => {
           }
         });
       }
+      if (url.endsWith('/capabilities')) {
+        return jsonResponse({ data: { futureWriteApis: false } });
+      }
       if (url.endsWith('/profit-dashboard/summary')) {
         summaryCalls += 1;
         return jsonResponse({
@@ -4932,6 +5114,9 @@ describe('app routing', () => {
     render(<App />);
 
     await waitFor(() => expect(screen.getByRole('heading', { name: '成本与利润' })).toBeInTheDocument());
+    expect(screen.getByText('当前环境未开放未来写入接口，本页仅显示已接入的真实只读数据。')).toBeInTheDocument();
+    expect(screen.getByText(/尚未接入 sales_orders，退款口径不完整/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '新增费用记录' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '刷新数据' }));
 
     await waitFor(() => expect(summaryCalls).toBeGreaterThanOrEqual(2));

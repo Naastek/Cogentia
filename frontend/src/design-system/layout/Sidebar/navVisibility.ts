@@ -36,5 +36,5 @@ export function canUseVisiblePage(route: VisiblePageRoute, visiblePages: Visible
   if (visiblePages == null) {
     return true;
   }
-  return visiblePages.includes(effectivePageKey);
+  return visiblePages.some((page) => (page === 'inventory.sales-shops' ? 'sales.sales-shops' : page) === effectivePageKey);
 }

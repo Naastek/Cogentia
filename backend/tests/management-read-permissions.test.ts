@@ -84,22 +84,38 @@ describe('management permissions can read implied resources', () => {
       code: 'SHOPREAD',
       loginAccount: 'platform-shop-read-manager',
       permissions: ['platformShop.manage'],
-      visiblePages: ['inventory.sales-shops']
+      visiblePages: ['sales.sales-shops']
     });
     const noAccess = await createSettledUserWithRole(app, admin, {
       role: '店铺无权读取员',
       code: 'SHOPNOACCESS',
       loginAccount: 'platform-shop-read-blocked',
       permissions: ['dashboard.view'],
-      visiblePages: ['inventory.sales-shops']
+      visiblePages: ['sales.sales-shops']
+    });
+    const systemViewer = await createSettledUserWithRole(app, admin, {
+      role: '系统只读非店铺角色',
+      code: 'SHOPSYSNO',
+      loginAccount: 'system-view-shop-blocked',
+      permissions: ['system.view'],
+      visiblePages: ['system.users']
     });
 
     const shops = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${shopManager}`).expect(200);
     expect(Array.isArray(shops.body.data)).toBe(true);
     await request(app).get('/api/platform-shop-aliases').set('Authorization', `Bearer ${shopManager}`).expect(200);
+    const owners = await request(app).get('/api/platform-shops/owner-options').set('Authorization', `Bearer ${shopManager}`).expect(200);
+    expect(owners.body.data).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'U-ECM-01', name: '陈君权', role: '电商经理', status: '启用' })])
+    );
+    expect(JSON.stringify(owners.body.data)).not.toMatch(/loginAccount|password|permissions/);
+    await request(app).get('/api/users').set('Authorization', `Bearer ${shopManager}`).expect(403);
 
     await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${noAccess}`).expect(403);
     await request(app).get('/api/platform-shop-aliases').set('Authorization', `Bearer ${noAccess}`).expect(403);
+    await request(app).get('/api/platform-shops/owner-options').set('Authorization', `Bearer ${noAccess}`).expect(403);
+    await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${systemViewer}`).expect(403);
+    await request(app).get('/api/platform-shop-aliases').set('Authorization', `Bearer ${systemViewer}`).expect(403);
   });
 
   it('allows inventory.manage scoped to outbound import to read mapping drawer resources only as any-of permission', async () => {
@@ -109,7 +125,7 @@ describe('management permissions can read implied resources', () => {
       role: '出库导入映射读取员',
       code: 'OUTMAPREAD',
       loginAccount: 'outbound-mapping-read-manager',
-      permissions: ['inventory.manage'],
+      permissions: ['inventory.view', 'inventory.manage'],
       visiblePages: ['inventory.outbound-import']
     });
     const noAccess = await createSettledUserWithRole(app, admin, {

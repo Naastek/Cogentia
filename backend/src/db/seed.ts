@@ -49,6 +49,11 @@ function seedWarehouseMasterData(db: StagingDatabase) {
   }
 }
 
+function permissionSyncRoleIds() {
+  const configured = process.env.SEED_PERMISSION_SYNC_ROLE_IDS?.split(',').map((roleId) => roleId.trim()).filter(Boolean) ?? [];
+  return new Set(configured.length > 0 ? configured : ['system_admin']);
+}
+
 function syncDefaultRolePermissions(db: StagingDatabase, seedRoles: RoleRecord[]) {
   const insertPermission = db.database.prepare('INSERT OR IGNORE INTO permissions (id, description) VALUES (?, ?)');
   const updateRole = db.database.prepare(
@@ -57,7 +62,8 @@ function syncDefaultRolePermissions(db: StagingDatabase, seedRoles: RoleRecord[]
      WHERE id = ?`
   );
 
-  for (const role of seedRoles) {
+  const allowedRoleIds = permissionSyncRoleIds();
+  for (const role of seedRoles.filter((candidate) => allowedRoleIds.has(candidate.id))) {
     const row = db.database.prepare('SELECT permissions_json, data_json FROM roles WHERE id = ?').get(role.id) as
       | { permissions_json: string; data_json: string }
       | undefined;

@@ -9,6 +9,8 @@ status: "已确认 / Frozen"
 
 # 07｜Current-to-Target Delta v2
 
+> **v2.2 校正：** 本文件中的“11 中心”与 G1 验收数量已由 `01-revised-information-architecture.md` v2.2 取代。当前固定为 8 个顶级中心；成本与利润、业绩与提成归入工作台，客户与业务来源归入销售运营。其余页面级 Delta 仍可用于历史问题追溯，但不能据此把 `preview/reserved` 页面放回生产主导航。
+
 > 动作词：**保留 Keep** · **移动 Move** · **拆开 Split** · **删除 Remove** · **补充 Add**。
 > 引用：`screenshot 01..27`（见 `screenshot-index.md`）；审计文件 `00..04`；源码 `frontend/src/...`。
 

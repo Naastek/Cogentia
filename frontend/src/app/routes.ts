@@ -1,4 +1,4 @@
-import { reservedCenters, type NavCenter } from '@ds/layout/Sidebar';
+import { reservedCenters, type NavCenter, type ReleaseStatus } from '@ds/layout/Sidebar';
 import { withAppBasePath } from './basePath';
 import { zhCN } from '../i18n/zhCN';
 
@@ -18,6 +18,7 @@ export interface RouteDefinition {
   pageId: string;
   visibilityPageKey?: string;
   type: PagePatternType;
+  releaseStatus: ReleaseStatus;
   permission?: string;
   anyPermissions?: string[];
   allowedRoleLabels?: string[];
@@ -43,14 +44,14 @@ export const cogentiaModules: CogentiaModule[] = [
     center: center('workbench'),
     permissions: ['dashboard.view', 'profit.view', 'performance.view'],
     pages: [
-      { id: 'workbench', path: '/workbench', title: zhCN.nav.workbench, centerId: 'workbench', pageId: 'workbench', type: 'analytics', permission: 'dashboard.view' },
-      { id: 'workbench-alerts', path: '/workbench/alerts', title: zhCN.nav.alertCenter, centerId: 'workbench', pageId: 'workbench-alerts', type: 'list', permission: 'dashboard.view' },
-      { id: 'profit-dashboard', path: '/profit', title: zhCN.nav.profit, centerId: 'workbench', pageId: 'profit-dashboard', type: 'analytics', permission: 'profit.view' },
-      { id: 'profit-expenses', path: '/profit/expenses', title: zhCN.nav.expenses, centerId: 'workbench', pageId: 'profit-expenses', type: 'list', permission: 'profit.view' },
-      { id: 'performance', path: '/performance', title: zhCN.nav.performance, centerId: 'workbench', pageId: 'performance', type: 'analytics', permission: 'performance.view' },
-      { id: 'performance-attribution', path: '/performance/attribution', title: zhCN.nav.performanceAttribution, centerId: 'workbench', pageId: 'performance-attribution', type: 'workflow', permission: 'performance.view' },
-      { id: 'performance-commission-plans', path: '/performance/commission-plans', title: zhCN.nav.commissionPlans, centerId: 'workbench', pageId: 'performance-commission-plans', type: 'settings', permission: 'performance.view' },
-      { id: 'performance-settlements', path: '/performance/settlements', title: zhCN.nav.commissionSettlements, centerId: 'workbench', pageId: 'performance-settlements', type: 'workflow', permission: 'performance.view' }
+      { id: 'workbench', path: '/workbench', title: zhCN.nav.workbench, centerId: 'workbench', pageId: 'workbench', type: 'analytics', permission: 'dashboard.view', releaseStatus: 'released' },
+      { id: 'workbench-alerts', path: '/workbench/alerts', title: zhCN.nav.alertCenter, centerId: 'workbench', pageId: 'workbench-alerts', type: 'list', permission: 'dashboard.view', releaseStatus: 'reserved' },
+      { id: 'profit-dashboard', path: '/profit', title: zhCN.nav.profit, centerId: 'workbench', pageId: 'profit-dashboard', type: 'analytics', permission: 'profit.view', releaseStatus: 'preview' },
+      { id: 'profit-expenses', path: '/profit/expenses', title: zhCN.nav.expenses, centerId: 'workbench', pageId: 'profit-expenses', type: 'list', permission: 'profit.view', releaseStatus: 'reserved' },
+      { id: 'performance', path: '/performance', title: zhCN.nav.performance, centerId: 'workbench', pageId: 'performance', type: 'analytics', permission: 'performance.view', releaseStatus: 'preview' },
+      { id: 'performance-attribution', path: '/performance/attribution', title: zhCN.nav.performanceAttribution, centerId: 'workbench', pageId: 'performance-attribution', type: 'workflow', permission: 'performance.view', releaseStatus: 'reserved' },
+      { id: 'performance-commission-plans', path: '/performance/commission-plans', title: zhCN.nav.commissionPlans, centerId: 'workbench', pageId: 'performance-commission-plans', type: 'settings', permission: 'performance.view', releaseStatus: 'reserved' },
+      { id: 'performance-settlements', path: '/performance/settlements', title: zhCN.nav.commissionSettlements, centerId: 'workbench', pageId: 'performance-settlements', type: 'workflow', permission: 'performance.view', releaseStatus: 'reserved' }
     ],
     legacyRedirects: [
       { from: '/', to: '/workbench', replace: true },
@@ -61,22 +62,23 @@ export const cogentiaModules: CogentiaModule[] = [
   {
     center: center('product'),
     permissions: ['product.view'],
-    pages: [{ id: 'products', path: '/products', title: zhCN.nav.productList, centerId: 'product', pageId: 'products', type: 'list', permission: 'product.view' }]
+    pages: [{ id: 'products', path: '/products', title: zhCN.nav.productList, centerId: 'product', pageId: 'products', type: 'list', permission: 'product.view', releaseStatus: 'released' }]
   },
   {
     center: center('goods'),
     permissions: ['salesUnit.view'],
-    pages: [{ id: 'sales-units', path: '/sales-units', title: zhCN.nav.goodsList, centerId: 'goods', pageId: 'sales-units', type: 'list', permission: 'salesUnit.view' }]
+    pages: [{ id: 'sales-units', path: '/sales-units', title: zhCN.nav.goodsList, centerId: 'goods', pageId: 'sales-units', type: 'list', permission: 'salesUnit.view', releaseStatus: 'released' }]
   },
   {
     center: center('sales'),
     permissions: ['sales.view', 'sales.rule.manage', 'quote.view', 'performance.view'],
     pages: [
-      { id: 'sales-dashboard', path: '/sales/dashboard', title: zhCN.nav.salesDashboard, centerId: 'sales', pageId: 'sales-dashboard', type: 'analytics', permission: 'sales.view' },
-      { id: 'sales-owner-rules', path: '/sales/owner-rules', title: zhCN.nav.salesOwnerRules, centerId: 'sales', pageId: 'sales-owner-rules', type: 'settings', permission: 'sales.rule.manage' },
-      { id: 'sales-quotes', path: '/sales/quotes', title: zhCN.nav.channelQuotes, centerId: 'sales', pageId: 'sales-quotes', type: 'list', permission: 'quote.view' },
-      { id: 'sources-attribution', path: '/sources/attribution', title: zhCN.nav.sourceAttribution, centerId: 'sales', pageId: 'sources-attribution', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleLabels: center('sales').pages?.find((page) => page.id === 'sources-attribution')?.allowedRoleLabels },
-      { id: 'sources-business-source', path: '/sources/business-source', title: zhCN.nav.businessSource, centerId: 'sales', pageId: 'sources-business-source', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleLabels: center('sales').pages?.find((page) => page.id === 'sources-business-source')?.allowedRoleLabels }
+      { id: 'sales-dashboard', path: '/sales/dashboard', title: zhCN.nav.salesDashboard, centerId: 'sales', pageId: 'sales-dashboard', type: 'analytics', permission: 'sales.view', releaseStatus: 'released' },
+      { id: 'sales-shops', path: '/sales/shops', title: zhCN.nav.storeManagement, centerId: 'sales', pageId: 'sales-shops', type: 'settings', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], releaseStatus: 'released' },
+      { id: 'sales-owner-rules', path: '/sales/owner-rules', title: zhCN.nav.salesOwnerRules, centerId: 'sales', pageId: 'sales-owner-rules', type: 'settings', permission: 'sales.rule.manage', releaseStatus: 'released' },
+      { id: 'sales-quotes', path: '/sales/quotes', title: zhCN.nav.channelQuotes, centerId: 'sales', pageId: 'sales-quotes', type: 'list', permission: 'quote.view', releaseStatus: 'released' },
+      { id: 'sources-attribution', path: '/sources/attribution', title: zhCN.nav.sourceAttribution, centerId: 'sales', pageId: 'sources-attribution', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleLabels: center('sales').pages?.find((page) => page.id === 'sources-attribution')?.allowedRoleLabels, releaseStatus: 'reserved' },
+      { id: 'sources-business-source', path: '/sources/business-source', title: zhCN.nav.businessSource, centerId: 'sales', pageId: 'sources-business-source', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleLabels: center('sales').pages?.find((page) => page.id === 'sources-business-source')?.allowedRoleLabels, releaseStatus: 'reserved' }
     ],
     legacyRedirects: [
       { from: '/sales-dashboard', to: '/sales/dashboard', replace: true },
@@ -90,10 +92,9 @@ export const cogentiaModules: CogentiaModule[] = [
     center: center('inventory'),
     permissions: ['inventory.view', 'inventory.manage'],
     pages: [
-      { id: 'inventory', path: '/inventory', title: zhCN.nav.inventory, centerId: 'inventory', pageId: 'inventory', type: 'list', permission: 'inventory.view' },
-      { id: 'outbound-import', path: '/inventory/outbound/import', title: zhCN.nav.outboundImport, centerId: 'inventory', pageId: 'outbound-import', type: 'workflow', permission: 'inventory.manage' },
-      { id: 'outbound-dashboard', path: '/inventory/outbound/dashboard', title: zhCN.nav.outboundDashboard, centerId: 'inventory', pageId: 'outbound-dashboard', type: 'analytics', permission: 'inventory.view' },
-      { id: 'sales-shops', path: '/sales/shops', title: zhCN.nav.storeManagement, centerId: 'inventory', pageId: 'sales-shops', type: 'settings', permission: 'sales.view', anyPermissions: ['system.view', 'inventory.view'] }
+      { id: 'inventory', path: '/inventory', title: zhCN.nav.inventory, centerId: 'inventory', pageId: 'inventory', type: 'list', permission: 'inventory.view', releaseStatus: 'released' },
+      { id: 'outbound-import', path: '/inventory/outbound/import', title: zhCN.nav.outboundImport, centerId: 'inventory', pageId: 'outbound-import', type: 'workflow', permission: 'inventory.manage', releaseStatus: 'released' },
+      { id: 'outbound-dashboard', path: '/inventory/outbound/dashboard', title: zhCN.nav.outboundDashboard, centerId: 'inventory', pageId: 'outbound-dashboard', type: 'analytics', permission: 'inventory.view', releaseStatus: 'released' }
     ],
     legacyRedirects: [
       { from: '/inventory/outbound/shop-sku', to: '/inventory/outbound/dashboard?tab=shop-sku', replace: true },
@@ -104,15 +105,15 @@ export const cogentiaModules: CogentiaModule[] = [
   {
     center: center('month-close'),
     permissions: ['monthClose.view'],
-    pages: [{ id: 'month-close', path: '/month-close', title: zhCN.nav.monthClose, centerId: 'month-close', pageId: 'month-close', type: 'workflow', permission: 'monthClose.view' }]
+    pages: [{ id: 'month-close', path: '/month-close', title: zhCN.nav.monthClose, centerId: 'month-close', pageId: 'month-close', type: 'workflow', permission: 'monthClose.view', releaseStatus: 'preview' }]
   },
   {
     center: center('integration'),
     permissions: ['api.view', 'system.view'],
     pages: [
-      { id: 'integration-api-keys', path: '/integration/api-keys', title: zhCN.nav.apiKeys, centerId: 'integration', pageId: 'api-keys', type: 'settings', permission: 'api.view' },
-      { id: 'integration-import-templates', path: '/integration/import-templates', title: zhCN.nav.importTemplates, centerId: 'integration', pageId: 'integration-import-templates', type: 'settings', permission: 'api.view' },
-      { id: 'integration-export-logs', path: '/integration/export-logs', title: zhCN.nav.exportLogs, centerId: 'integration', pageId: 'integration-export-logs', type: 'list', permission: 'api.view' }
+      { id: 'integration-api-keys', path: '/integration/api-keys', title: zhCN.nav.apiKeys, centerId: 'integration', pageId: 'api-keys', type: 'settings', permission: 'api.view', releaseStatus: 'preview' },
+      { id: 'integration-import-templates', path: '/integration/import-templates', title: zhCN.nav.importTemplates, centerId: 'integration', pageId: 'integration-import-templates', type: 'settings', permission: 'api.view', releaseStatus: 'preview' },
+      { id: 'integration-export-logs', path: '/integration/export-logs', title: zhCN.nav.exportLogs, centerId: 'integration', pageId: 'integration-export-logs', type: 'list', permission: 'api.view', releaseStatus: 'reserved' }
     ],
     legacyRedirects: [
       { from: '/data-integration/api-keys', to: '/integration/api-keys', replace: true }
@@ -122,11 +123,11 @@ export const cogentiaModules: CogentiaModule[] = [
     center: center('system'),
     permissions: ['system.view', 'audit.view'],
     pages: [
-      { id: 'my-account', path: '/account/me', title: zhCN.nav.myAccount, centerId: 'system', pageId: 'my-account', type: 'settings' },
-      { id: 'system-users', path: '/system/users', title: zhCN.nav.userList, centerId: 'system', pageId: 'users', type: 'settings', permission: 'system.view' },
-      { id: 'system-roles', path: '/system/roles', title: zhCN.nav.roles, centerId: 'system', pageId: 'system-roles', type: 'settings', permission: 'system.view' },
-      { id: 'system-audit-logs', path: '/system/audit-logs', title: zhCN.nav.auditLogs, centerId: 'system', pageId: 'system-audit-logs', type: 'list', permission: 'audit.view' },
-      { id: 'system-backups', path: '/system/backups', title: zhCN.nav.backups, centerId: 'system', pageId: 'system-backups', type: 'settings', permission: 'system.view' }
+      { id: 'my-account', path: '/account/me', title: zhCN.nav.myAccount, centerId: 'system', pageId: 'my-account', type: 'settings', releaseStatus: 'released' },
+      { id: 'system-users', path: '/system/users', title: zhCN.nav.userList, centerId: 'system', pageId: 'users', type: 'settings', permission: 'system.view', releaseStatus: 'released' },
+      { id: 'system-roles', path: '/system/roles', title: zhCN.nav.roles, centerId: 'system', pageId: 'system-roles', type: 'settings', permission: 'system.view', releaseStatus: 'released' },
+      { id: 'system-audit-logs', path: '/system/audit-logs', title: zhCN.nav.auditLogs, centerId: 'system', pageId: 'system-audit-logs', type: 'list', permission: 'audit.view', releaseStatus: 'released' },
+      { id: 'system-backups', path: '/system/backups', title: zhCN.nav.backups, centerId: 'system', pageId: 'system-backups', type: 'settings', permission: 'system.view', releaseStatus: 'reserved' }
     ],
     legacyRedirects: [
       { from: '/account/users', to: '/system/users', replace: true },
@@ -170,7 +171,8 @@ export function matchRoute(pathname: string): RouteDefinition | LegacyRedirect |
       pageId: 'product-detail',
       visibilityPageKey: 'product.products',
       type: 'object-detail',
-      permission: 'product.view'
+      permission: 'product.view',
+      releaseStatus: 'released'
     };
   }
 
@@ -183,7 +185,8 @@ export function matchRoute(pathname: string): RouteDefinition | LegacyRedirect |
       pageId: 'sales-unit-detail',
       visibilityPageKey: 'goods.sales-units',
       type: 'object-detail',
-      permission: 'salesUnit.view'
+      permission: 'salesUnit.view',
+      releaseStatus: 'released'
     };
   }
 
@@ -196,7 +199,8 @@ export function matchRoute(pathname: string): RouteDefinition | LegacyRedirect |
       pageId: 'month-close-workspace',
       visibilityPageKey: 'month-close.month-close',
       type: 'workflow',
-      permission: 'monthClose.view'
+      permission: 'monthClose.view',
+      releaseStatus: 'preview'
     };
   }
 

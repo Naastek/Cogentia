@@ -175,6 +175,27 @@ describe('API client session handling', () => {
     expect(logoutListener).not.toHaveBeenCalled();
   });
 
+  it('preserves the backend request id on API errors', async () => {
+    installFetch(() =>
+      jsonResponse(
+        {
+          error: {
+            code: 'LOGIN_RATE_LIMITED',
+            message: '登录失败次数过多，请稍后再试。',
+            requestId: 'req-login-429'
+          }
+        },
+        429
+      )
+    );
+
+    await expect(apiGet('/secure')).rejects.toMatchObject({
+      status: 429,
+      code: 'LOGIN_RATE_LIMITED',
+      requestId: 'req-login-429'
+    });
+  });
+
   it('does not dispatch logout when changing password with a wrong current password', async () => {
     setApiAuthToken('active-token');
     installFetch(() => jsonResponse({ error: { code: 'INVALID_CURRENT_PASSWORD', message: 'wrong password' } }, 401));

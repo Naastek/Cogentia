@@ -23,8 +23,8 @@ describe('core write workflows', () => {
     }
   }
 
-  function createTestApp(dbPath: string) {
-    const app = createApp({ dbPath });
+  function createTestApp(dbPath: string, options: { futureWriteApisEnabled?: boolean } = {}) {
+    const app = createApp({ dbPath, futureWriteApisEnabled: options.futureWriteApisEnabled });
     seedDefaultTestUsers(app.locals.stagingDatabase);
     return app;
   }
@@ -1565,7 +1565,7 @@ describe('core write workflows', () => {
 
   it('validates sales import amounts and rejects confirmation after month close', async () => {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-import-guard-')), 'staging.sqlite');
-    const app = createTestApp(dbPath);
+    const app = createTestApp(dbPath, { futureWriteApisEnabled: true });
     const token = (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;

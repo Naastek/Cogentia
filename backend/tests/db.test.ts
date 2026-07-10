@@ -6,6 +6,7 @@ import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { createSqliteRepositories } from '../src/db/repositories/sqliteRepositories.js';
 import { seedStagingDatabase } from '../src/db/seed.js';
+import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
 const requiredTables = [
   'users',
@@ -215,6 +216,11 @@ describe('SQLite staging persistence', () => {
     const adminRole = db.database.prepare('SELECT permissions_json FROM roles WHERE id = ?').get('system_admin') as { permissions_json: string };
     const adminPermissions = JSON.parse(adminRole.permissions_json) as string[];
     expect(adminPermissions).toEqual(expect.arrayContaining(['user.manage', 'role.manage', 'audit.view', 'platformShop.manage']));
+    const supplyChainBeforeScopedSync = db.database.prepare('SELECT permissions_json FROM roles WHERE id = ?').get('supply_chain') as { permissions_json: string };
+    expect(JSON.parse(supplyChainBeforeScopedSync.permissions_json)).toEqual(['dashboard.view']);
+
+    setEnv('SEED_PERMISSION_SYNC_ROLE_IDS', 'system_admin,supply_chain');
+    seedStagingDatabase(db);
     const supplyChainRole = db.database.prepare('SELECT permissions_json FROM roles WHERE id = ?').get('supply_chain') as { permissions_json: string };
     const supplyChainPermissions = JSON.parse(supplyChainRole.permissions_json) as string[];
     expect(supplyChainPermissions).toEqual(expect.arrayContaining(['dashboard.view', 'product.view', 'inventory.view', 'inventory.manage', 'monthClose.view']));
@@ -476,6 +482,54 @@ describe('SQLite staging persistence', () => {
       category: '新名称品类',
       catalogOptionIds: expect.objectContaining({ categories: category.id })
     });
+    db.close();
+  });
+
+  it('enforces platform shop owner candidates while preserving unchanged legacy owners', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-platform-shop-owner-'));
+    dirs.push(dir);
+    const db = openStagingDatabase(join(dir, 'staging.sqlite'));
+    runMigrations(db);
+    seedDefaultTestUsers(db);
+    const repos = createSqliteRepositories(db);
+
+    expect(() =>
+      repos.platformShops.createShop(
+        { shopCode: 'SHOP-INVALID-OWNER', shop: '无效负责人店铺', owner: 'U-SALES-01', platform: '手工渠道', channel: 'manual' },
+        '测试员'
+      )
+    ).toThrow(/INVALID_PLATFORM_SHOP_OWNER/);
+
+    const created = repos.platformShops.createShop(
+      { shopCode: 'SHOP-VALID-OWNER', shop: '合法负责人店铺', owner: 'U-ECM-01', platform: '手工渠道', channel: 'manual' },
+      '测试员'
+    );
+    expect(created).toMatchObject({ status: 'created', shop: { owner: 'U-ECM-01 / 陈君权' } });
+
+    const legacyShop = {
+      id: 'SHOP-LEGACY-OWNER',
+      shopCode: 'SHOP-LEGACY-OWNER',
+      channel: 'legacy',
+      category: '自营',
+      platform: '历史平台',
+      shop: '历史负责人店铺',
+      owner: 'U-SALES-01 / 陈秉宏',
+      skuMappings: 0,
+      frontStoreUrl: '',
+      importTemplate: '历史模板',
+      salesReportScope: '历史报表',
+      settlementEntity: '历史主体',
+      status: '启用'
+    };
+    db.database
+      .prepare('INSERT INTO platform_shops (id, channel, platform, shop, status, data_json) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(legacyShop.id, legacyShop.channel, legacyShop.platform, legacyShop.shop, legacyShop.status, JSON.stringify(legacyShop));
+
+    const updated = repos.platformShops.updateShop(legacyShop.id, { platform: '历史平台更新' }, '测试员');
+    expect(updated).toMatchObject({ platform: '历史平台更新', owner: legacyShop.owner });
+    expect(() => repos.platformShops.updateShop(legacyShop.id, { owner: 'U-SALES-01' }, '测试员')).toThrow(/INVALID_PLATFORM_SHOP_OWNER/);
+    expect(repos.platformShops.listShops().find((shop) => shop.id === legacyShop.id)).toMatchObject({ owner: legacyShop.owner });
+
     db.close();
   });
 

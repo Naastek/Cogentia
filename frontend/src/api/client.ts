@@ -36,13 +36,15 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly details?: unknown;
+  readonly requestId?: string;
 
-  constructor(status: number, code: string, message: string, details?: unknown) {
+  constructor(status: number, code: string, message: string, details?: unknown, requestId?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.details = details;
+    this.requestId = requestId;
   }
 }
 
@@ -163,8 +165,9 @@ async function parseApiError(response: Response) {
   let code = `HTTP_${response.status}`;
   let message = `API request failed: ${response.status}`;
   let details: unknown;
+  let requestId: string | undefined;
   try {
-    const payload = (await response.json()) as { error?: { code?: unknown; message?: unknown; details?: unknown } };
+    const payload = (await response.json()) as { error?: { code?: unknown; message?: unknown; details?: unknown; requestId?: unknown } };
     if (typeof payload.error?.code === 'string' && payload.error.code.trim()) {
       code = payload.error.code;
     }
@@ -172,16 +175,19 @@ async function parseApiError(response: Response) {
       message = payload.error.message;
     }
     details = payload.error?.details;
+    if (typeof payload.error?.requestId === 'string' && payload.error.requestId.trim()) {
+      requestId = payload.error.requestId.trim();
+    }
   } catch {
     // Keep the generic HTTP error when the backend does not return JSON.
   }
-  return { code, message, details };
+  return { code, message, details, requestId };
 }
 
 async function throwApiError(response: Response, requestToken: string | undefined): Promise<never> {
-  const { code, message, details } = await parseApiError(response);
+  const { code, message, details, requestId } = await parseApiError(response);
   handleUnauthorizedResponse(response.status, code, requestToken);
-  throw new ApiError(response.status, code, message, details);
+  throw new ApiError(response.status, code, message, details, requestId);
 }
 
 export async function apiGet<T>(path: string): Promise<ApiResponse<T>> {

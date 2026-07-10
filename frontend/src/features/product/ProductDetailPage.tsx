@@ -32,7 +32,7 @@ import {
   VersionTimeline
 } from '@ds';
 import type { Column, SortState, VersionNode } from '@ds/components';
-import { getRuntimeUser, usePermission } from '@lib/permission';
+import { usePermission } from '@lib/permission';
 import { useUnsavedChangesWarning } from '@lib/navigation/useUnsavedChangesWarning';
 import { appNavCenters } from '../../app/routes';
 import {
@@ -62,6 +62,7 @@ import {
   type ProductCatalogOption,
   type ProductDetail,
   type ProductListRecord,
+  type NormalizedProductRecord,
   type ProductRecord,
   type ProductInventoryByWarehouseRecord,
   type ProductSalesTrendPoint,
@@ -115,7 +116,6 @@ const productTabs: Array<{ key: ProductTabKey; label: string; count?: number }> 
 ];
 
 const tabKeys = new Set<ProductTabKey>(productTabs.map((tab) => tab.key));
-const productManagerHiddenTabs = new Set<ProductTabKey>(['inventory', 'sales-trend']);
 const catalogKindLabels: Record<ProductCatalogKind, string> = {
   brands: '品牌',
   categories: '品类',
@@ -989,7 +989,7 @@ function productImportConfirmationDescription(importState: PendingProductImport 
   ].join(' ');
 }
 
-type ProductProfileForm = Pick<ProductRecord, 'productCode' | 'productName' | 'category' | 'productCodeSegment' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'> & {
+type ProductProfileForm = Pick<NormalizedProductRecord, 'productCode' | 'productName' | 'category' | 'productCodeSegment' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'> & {
   brandName: string;
   status?: string;
   canHardDelete?: boolean;
@@ -2045,7 +2045,7 @@ function priceInputSourcesFromVersion(version: VersionNode | undefined) {
   return snapshotStringMap(version, 'priceInputSources', priceColumnFormulaKeys);
 }
 
-function latestVersion(versions: VersionNode[]) {
+function latestVersion(versions: VersionNode[]): VersionNode | undefined {
   return versions[0];
 }
 
@@ -2511,54 +2511,15 @@ function ProductStatePage({ productId }: { productId: string }) {
 function ProductKpis({
   detail,
   canViewSensitive,
-  setActiveTab,
-  isProductManager
+  canViewInventory,
+  setActiveTab
 }: {
   detail: ProductDetail;
   canViewSensitive: boolean;
+  canViewInventory: boolean;
   setActiveTab: (tab: ProductTabKey) => void;
-  isProductManager: boolean;
 }) {
   const { kpi } = detail;
-  if (isProductManager) {
-    return (
-      <div className="product-detail__kpis">
-        <KpiCard
-          format="money"
-          onClick={() => setActiveTab('cost')}
-          sensitive={!canViewSensitive}
-          title="当前测算成本"
-          value={kpi.currentBomCost}
-        />
-        <KpiCard
-          format="money"
-          onClick={() => setActiveTab('price')}
-          sensitive={!canViewSensitive}
-          status={kpi.floorPrice === null ? 'warning' : 'normal'}
-          title="当前标准售价 / 底价"
-          value={kpi.standardPrice}
-        >
-          <div className="product-detail__money-row">
-            <span className="product-detail__subtle">底价</span>
-            <MoneyText sensitive={!canViewSensitive} value={kpi.floorPrice} />
-          </div>
-        </KpiCard>
-        <KpiCard
-          format="number"
-          onClick={() => setActiveTab('sales-units')}
-          title="关联商品"
-          value={detail.relatedSalesUnits.length}
-        />
-        <KpiCard format="number" onClick={() => setActiveTab('overview')} title="资料状态" value={detail.product.status === '启用' ? 1 : 0}>
-          <div className="product-detail__money-row">
-            <span className="product-detail__subtle">{detail.product.lifecycleStage}</span>
-            <StatusBadge status={detail.product.status} size="sm" />
-          </div>
-        </KpiCard>
-      </div>
-    );
-  }
-
   return (
     <div className="product-detail__kpis">
       <KpiCard
@@ -2566,7 +2527,7 @@ function ProductKpis({
         onClick={() => setActiveTab('cost')}
         sensitive={!canViewSensitive}
         title="当前测算成本"
-        value={kpi.currentBomCost}
+        value={canViewSensitive ? kpi.currentBomCost : 0}
       />
       <KpiCard
         format="money"
@@ -2574,7 +2535,7 @@ function ProductKpis({
         sensitive={!canViewSensitive}
         status={kpi.floorPrice === null ? 'warning' : 'normal'}
         title="当前标准售价 / 底价"
-        value={kpi.standardPrice}
+        value={canViewSensitive ? kpi.standardPrice : 0}
       >
         <div className="product-detail__money-row">
           <span className="product-detail__subtle">底价</span>
@@ -2586,9 +2547,11 @@ function ProductKpis({
         onClick={() => setActiveTab('inventory')}
         status={kpi.stockWarning ? 'warning' : 'normal'}
         title="总库存"
-        unit={detail.product.unit}
-        value={kpi.totalStock}
-      />
+        unit="件"
+        value={canViewInventory ? kpi.totalStock : null}
+      >
+        {!canViewInventory ? <span className="product-detail__subtle">需要 inventory.view 权限</span> : null}
+      </KpiCard>
       <KpiCard format="quantity" onClick={() => setActiveTab('sales-trend')} title="近 30 天销量" unit={detail.product.unit} value={kpi.qty30d} />
       <KpiCard
         format="money"
@@ -2601,7 +2564,7 @@ function ProductKpis({
             ? { direction: kpi.grossProfitTrend >= 0 ? 'up' : 'down', label: '较上月', value: kpi.grossProfitTrend }
             : undefined
         }
-        value={kpi.grossProfit30d}
+        value={canViewSensitive ? kpi.grossProfit30d : 0}
       />
     </div>
   );
@@ -5759,8 +5722,14 @@ function OverviewTab({
       <div className="product-detail__card">
         <h3>产品维护状态</h3>
         <div className="product-detail__lock-row">
-          <StatusBadge status={detail.monthClose.status} size="sm" />
-          <span className="product-detail__subtle">{detail.monthClose.reason}</span>
+          {detail.monthClose ? (
+            <StatusBadge status={detail.monthClose.status} size="sm" />
+          ) : (
+            <StatusBadge label="未接入" status="停用" size="sm" />
+          )}
+          <span className="product-detail__subtle">
+            {detail.monthClose?.reason ?? '产品月结状态尚未接入；维护是否允许由对应写接口在后端校验。'}
+          </span>
         </div>
       </div>
 
@@ -5828,12 +5797,31 @@ function CostTab({
   onOpenVersion
 }: {
   detail: ProductDetail;
-  currentVersion: VersionNode;
+  currentVersion: VersionNode | undefined;
   canManageVersions: boolean;
   canViewSensitive: boolean;
   onCreateVersion: () => void;
   onOpenVersion: (version: VersionNode) => void;
 }) {
+  if (!currentVersion) {
+    return (
+      <div className="product-detail__panel">
+        <PanelHeader
+          action={
+            canManageVersions ? (
+              <button className="ds-button ds-button--primary" onClick={onCreateVersion} type="button">
+                新增成本版本
+              </button>
+            ) : null
+          }
+          description="成本版本创建后会保留历史记录，不静默覆盖。"
+          title="产品测算成本历史"
+        />
+        <EmptyState description="先新增成本版本，才能查看成本快照和版本历史。" title="暂无成本版本" />
+      </div>
+    );
+  }
+
   const previous = detail.costVersions[1];
   const diffRows = [
     {
@@ -5856,7 +5844,7 @@ function CostTab({
         <PanelHeader
           action={
             canManageVersions ? (
-              <button className="ds-button ds-button--primary" disabled={detail.monthClose.locked} onClick={onCreateVersion} type="button">
+              <button className="ds-button ds-button--primary" onClick={onCreateVersion} type="button">
                 新增成本版本
               </button>
             ) : null
@@ -5892,13 +5880,15 @@ function PriceTab({
   detail,
   currentVersion,
   canManageVersions,
+  canExport,
   canViewSensitive,
   onCreateVersion,
   onOpenVersion
 }: {
   detail: ProductDetail;
-  currentVersion: VersionNode;
+  currentVersion: VersionNode | undefined;
   canManageVersions: boolean;
+  canExport: boolean;
   canViewSensitive: boolean;
   onCreateVersion: () => void;
   onOpenVersion: (version: VersionNode) => void;
@@ -5907,6 +5897,25 @@ function PriceTab({
   const [sort, setSort] = useState<SortState>({ field: 'label', direction: 'asc' });
   const [hideCostOnExport, setHideCostOnExport] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  if (!currentVersion) {
+    return (
+      <div className="product-detail__panel">
+        <PanelHeader
+          action={
+            canManageVersions ? (
+              <button className="ds-button ds-button--primary" onClick={onCreateVersion} type="button">
+                新增价格版本
+              </button>
+            ) : null
+          }
+          description="价格版本创建后只影响后续报价和试算。"
+          title="产品价格体系"
+        />
+        <EmptyState description="先新增价格版本，才能查看价格体系和版本历史。" title="暂无价格版本" />
+      </div>
+    );
+  }
+
   const prices = [
     { key: 'msrp', label: '建议零售价（MSRP）', value: snapshotNumber(currentVersion, 'msrp') },
     { key: 'standardPrice', label: '标准售价', value: snapshotNumber(currentVersion, 'standardPrice') },
@@ -5916,10 +5925,10 @@ function PriceTab({
   ];
   const priceSystemRows = [
     { id: 'cost', label: '测算成本', value: snapshotNumber(latestVersion(detail.costVersions), 'estimatedBomCost'), visibility: '可选隐藏', status: currentVersion.status },
-    { id: 'bulk', label: '集采价格', value: snapshotNumber(currentVersion, 'standardPrice'), visibility: '默认导出', status: currentVersion.status },
-    { id: 'dropship', label: '一件代发价格', value: snapshotNumber(currentVersion, 'channelGuidancePrice'), visibility: '默认导出', status: currentVersion.status },
+    { id: 'standard', label: '标准售价', value: snapshotNumber(currentVersion, 'standardPrice'), visibility: '默认导出', status: currentVersion.status },
+    { id: 'channel-guidance', label: '渠道指导价', value: snapshotNumber(currentVersion, 'channelGuidancePrice'), visibility: '默认导出', status: currentVersion.status },
     { id: 'msrp', label: '建议零售价', value: snapshotNumber(currentVersion, 'msrp'), visibility: '默认导出', status: currentVersion.status },
-    { id: 'campaign', label: '活动价格', value: snapshotNumber(currentVersion, 'floorPrice'), visibility: '默认导出', status: '待生效' }
+    { id: 'floor', label: '最低允许价', value: snapshotNumber(currentVersion, 'floorPrice'), visibility: '默认导出', status: currentVersion.status }
   ] as ProductTableRow[];
   const visiblePriceSystemRows = priceSystemRows.filter((row) => {
     const keyword = String(filters.keyword ?? '').trim();
@@ -5933,15 +5942,27 @@ function PriceTab({
     );
   });
 
-  function exportPriceSystem() {
+  async function exportPriceSystem() {
     const exportFields = [
       hideCostOnExport ? null : '测算成本',
-      '集采价格',
-      '一件代发价格',
+      '标准售价',
+      '渠道指导价',
       '建议零售价',
-      '活动价格'
+      '最低允许价'
     ].filter(Boolean);
-    setMessage(`${detail.product.productName} 价格体系已导出：${exportFields.join('、')}`);
+    try {
+      const rows = [
+        ['价格类型', '金额', '可见性', '状态'],
+        ...visiblePriceSystemRows.map((row) => [row.label, row.value, row.visibility, row.status])
+      ].map((row) => row.map(productDetailExportCell));
+      await writeExcelFile(rows, {
+        sheet: '价格体系',
+        columns: [{ width: 24 }, { width: 16 }, { width: 16 }, { width: 14 }]
+      }).toFile(`price_system_${detail.product.productCode}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      setMessage(`${detail.product.productName} 价格体系已导出：${exportFields.join('、')}`);
+    } catch {
+      setMessage('价格体系导出失败，请稍后重试。');
+    }
   }
 
   return (
@@ -5950,7 +5971,7 @@ function PriceTab({
         <PanelHeader
           action={
             canManageVersions ? (
-              <button className="ds-button ds-button--primary" disabled={detail.monthClose.locked} onClick={onCreateVersion} type="button">
+              <button className="ds-button ds-button--primary" onClick={onCreateVersion} type="button">
                 新增价格版本
               </button>
             ) : null
@@ -5975,17 +5996,21 @@ function PriceTab({
             <div className="product-detail__panel-title">
               <div className="ds-heading-with-help">
                 <h2>完整价格体系</h2>
-                <InfoTooltip content="导出包含测算成本（可隐藏）、集采价格、一件代发价格、建议零售价和活动价格。" label="完整价格体系说明" />
+                <InfoTooltip content="导出包含后端已定义的测算成本（可隐藏）、标准售价、渠道指导价、建议零售价和最低允许价。" label="完整价格体系说明" />
               </div>
             </div>
             <div className="product-detail__write-actions">
-              <label className="product-detail__checkbox">
-                <input checked={hideCostOnExport} onChange={(event) => setHideCostOnExport(event.target.checked)} type="checkbox" />
-                <span>导出时隐藏测算成本</span>
-              </label>
-              <button className="ds-button" onClick={exportPriceSystem} type="button">
-                导出价格体系
-              </button>
+              {canExport ? (
+                <>
+                  <label className="product-detail__checkbox">
+                    <input checked={hideCostOnExport} onChange={(event) => setHideCostOnExport(event.target.checked)} type="checkbox" />
+                    <span>导出时隐藏测算成本</span>
+                  </label>
+                  <button className="ds-button" onClick={() => void exportPriceSystem()} type="button">
+                    导出价格体系
+                  </button>
+                </>
+              ) : null}
             </div>
           </div>
           {message ? <span className="product-detail__subtle">{message}</span> : null}
@@ -6011,10 +6036,7 @@ function PriceTab({
               {
                 key: 'status',
                 label: '状态',
-                options: [
-                  { label: '已生效', value: '已生效' },
-                  { label: '待生效', value: '待生效' }
-                ],
+                options: Array.from(new Set(priceSystemRows.map((row) => String(row.status)))).map((status) => ({ label: status, value: status })),
                 type: 'select'
               }
             ]}
@@ -6024,7 +6046,7 @@ function PriceTab({
             onSortChange={setSort}
             quickSearch
             rowKey="id"
-            rowStatus={(row) => (row.status === '待生效' ? 'pending' : 'active')}
+            rowStatus={(row) => (row.status === '已生效' ? 'active' : 'pending')}
             rows={visiblePriceSystemRows}
             sort={sort}
             toolbar={{ densityToggle: true, export: { scope: 'product_price_system', permission: 'export.excel' } }}
@@ -6037,17 +6059,20 @@ function PriceTab({
 
 function SalesUnitsTab({
   rows,
+  canView,
   canViewSensitive,
-  isProductManager,
   onOpenSalesUnit
 }: {
   rows: ProductTableRow[];
+  canView: boolean;
   canViewSensitive: boolean;
-  isProductManager: boolean;
   onOpenSalesUnit: (row: ProductTableRow) => void;
 }) {
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'salesUnitId', direction: 'asc' });
+  if (!canView) {
+    return <NoPermissionState description="当前账号无权查看该产品的关联商品。" requiredPermission="salesUnit.view" />;
+  }
   const baseColumns: Column<ProductTableRow>[] = [
     { key: 'salesUnitId', sortable: true, title: '商品编码', width: 140 },
     { key: 'name', sortable: true, title: '商品名称', width: 220 },
@@ -6074,7 +6099,7 @@ function SalesUnitsTab({
     ),
     width: 100
   };
-  const columns = isProductManager ? [...baseColumns, actionColumn] : [...baseColumns, ...operationsColumns, actionColumn];
+  const columns = [...baseColumns, ...operationsColumns, actionColumn];
   const filterOptions = {
     salesDisplayStatuses: Array.from(new Set(rows.map((row) => String(row.salesDisplayStatus ?? '')).filter(Boolean))).map((value) => ({ label: value, value }))
   };
@@ -6116,7 +6141,7 @@ function SalesUnitsTab({
   );
 }
 
-function InventoryTab({ rows }: { rows: ProductInventoryByWarehouseRecord[] }) {
+function InventoryTab({ canView, rows }: { canView: boolean; rows: ProductInventoryByWarehouseRecord[] }) {
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'warehouseName', direction: 'asc' });
   const showValueColumns = rows.some((row) => 'currentCost' in row || 'remainingValue' in row);
@@ -6148,6 +6173,19 @@ function InventoryTab({ rows }: { rows: ProductInventoryByWarehouseRecord[] }) {
       (!status || row.status === status)
     );
   });
+
+  if (!canView) {
+    return <NoPermissionState description="当前账号无权查看该产品的分仓库存。" requiredPermission="inventory.view" />;
+  }
+
+  if (rows.length === 0) {
+    return (
+      <div className="product-detail__panel">
+        <PanelHeader description="按后端最新仓库快照展示；当前产品没有库存行。" title="分仓库存" />
+        <EmptyState description="该产品暂无分仓库存。" title="暂无库存数据" />
+      </div>
+    );
+  }
 
   return (
     <div className="product-detail__panel">
@@ -6211,6 +6249,9 @@ function SalesTrendChart({ points }: { points: ProductSalesTrendPoint[] }) {
 
 function SalesTrendTab({ detail, canViewSensitive }: { detail: ProductDetail; canViewSensitive: boolean }) {
   const [filters, setFilters] = useState<Record<string, unknown>>({ channel: 'all', range: 'last-6-months' });
+  if (!detail.salesTrend || !detail.profitSteps) {
+    return <EmptyState description="产品销售趋势与利润瀑布尚未接入真实后端数据。" title="销售趋势尚未接入" />;
+  }
   return (
     <div className="product-detail__panel">
       <PanelHeader description="折线图位置以真实图表组件接入前的图表占位呈现。" title="销售趋势与利润" />
@@ -6246,6 +6287,9 @@ function SalesTrendTab({ detail, canViewSensitive }: { detail: ProductDetail; ca
 }
 
 function AuditTab({ detail }: { detail: ProductDetail }) {
+  if (!detail.auditLog) {
+    return <EmptyState description="产品操作记录尚未接入真实审计日志。" title="操作记录尚未接入" />;
+  }
   return (
     <div className="product-detail__panel">
       <PanelHeader description="关键产品资料、成本、价格和导出操作会保留记录，便于追溯。" title="操作记录" />
@@ -6482,6 +6526,60 @@ function ProductDrawer({
   );
 }
 
+type ProductDetailExportCell = string | number | boolean | Date | null;
+
+function productDetailExportCell(value: unknown): ProductDetailExportCell {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value instanceof Date) {
+    return value;
+  }
+  return JSON.stringify(value);
+}
+
+async function exportProductDetailWorkbook(detail: ProductDetail, canViewSensitive: boolean) {
+  const product = detail.product;
+  const workbook = [
+    {
+      sheet: '产品资料',
+      data: [
+        ['字段', '值'],
+        ['产品 ID', product.productId],
+        ['产品编码', product.productCode],
+        ['产品名称', product.productName],
+        ['品牌', product.brandName],
+        ['分类', product.category],
+        ['规格', product.specification],
+        ['单位', product.unit],
+        ['生命周期', product.lifecycleStage],
+        ['负责人', product.productOwner],
+        ['状态', product.status],
+        ['产品备注', product.productNote]
+      ].map((row) => row.map(productDetailExportCell))
+    },
+    {
+      sheet: '分仓库存',
+      data: [
+        ['仓库', '快照日期', '产品编码', '产品名称', '散件数', '箱数', '有效期', ...(canViewSensitive ? ['当前成本', '剩余货值'] : []), '状态'],
+        ...detail.inventoryByWarehouse.map((row) => [
+          row.warehouseName,
+          row.cutoffDate,
+          row.productCode,
+          row.productName,
+          row.pieceQuantity,
+          row.boxQuantity,
+          row.expiryDate,
+          ...(canViewSensitive ? [row.currentCost, row.remainingValue] : []),
+          row.status
+        ])
+      ].map((row) => row.map(productDetailExportCell))
+    }
+  ];
+
+  await writeExcelFile(workbook).toFile(`product_${product.productCode}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
 export function ProductDetailPage({ productId }: { productId: string }) {
   const canViewPage = usePermission('product.view');
   const canViewSensitive = usePermission('product.field.view');
@@ -6489,9 +6587,10 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   const canManageCost = usePermission('cost.edit');
   const canManagePrice = usePermission('price.edit');
   const canManageSalesUnit = usePermission('salesUnit.edit');
-  const canManageLifecycle = usePermission('product.lifecycle.manage');
+  const canViewSalesUnits = usePermission('salesUnit.view');
+  const canManageLifecycle = canEditProduct;
+  const canViewInventory = usePermission('inventory.view');
   const canExport = usePermission('export.excel');
-  const isProductManager = getRuntimeUser()?.roleId === 'product_manager';
   const [activeTab, setActiveTabState] = useState<ProductTabKey>(initialTab);
   const [drawer, setDrawer] = useState<DrawerState>(null);
   const [maintenanceRequest, setMaintenanceRequest] = useState<ProductMaintenanceRequest>(null);
@@ -6511,7 +6610,8 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   useEffect(() => {
     let active = true;
     setResource((value) => ({ ...value, loading: true, error: null }));
-    Promise.all([getProduct(productId), getProductCostVersions(productId), getProductPriceVersions(productId), listSalesUnits(productId), listProducts()])
+    const salesUnitRequest = canViewSalesUnits ? listSalesUnits(productId) : Promise.resolve({ data: [] as ProductTableRow[] });
+    Promise.all([getProduct(productId), getProductCostVersions(productId), getProductPriceVersions(productId), salesUnitRequest, listProducts()])
       .then(([productResponse, costResponse, priceResponse, salesUnitResponse, productsResponse]) => {
         if (!active) {
           return;
@@ -6548,14 +6648,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
     return () => {
       active = false;
     };
-  }, [productId, reloadToken]);
-
-  useEffect(() => {
-    if (isProductManager && productManagerHiddenTabs.has(activeTab)) {
-      setActiveTabState('overview');
-      setUrlTab('overview');
-    }
-  }, [activeTab, isProductManager]);
+  }, [canViewSalesUnits, productId, reloadToken]);
 
   const clearHandledMaintenanceRequest = useCallback((requestId: number) => {
     setMaintenanceRequest((current) => (current?.id === requestId ? null : current));
@@ -6608,25 +6701,20 @@ export function ProductDetailPage({ productId }: { productId: string }) {
 
   const currentCostVersion = latestVersion(detail.costVersions);
   const currentPriceVersion = latestVersion(detail.priceVersions);
-  const tabs = productTabs.filter((tab) => !isProductManager || !productManagerHiddenTabs.has(tab.key)).map((tab) => {
+  const tabs = productTabs.map((tab) => {
     if (tab.key === 'cost') {
       return { ...tab, count: detail.costVersions.length };
     }
     if (tab.key === 'sales-units') {
-      return { ...tab, count: detail.relatedSalesUnits.length };
+      return canViewSalesUnits ? { ...tab, count: detail.relatedSalesUnits.length } : tab;
     }
     if (tab.key === 'inventory') {
-      return { ...tab, count: detail.inventoryByWarehouse.length };
+      return canViewInventory ? { ...tab, count: detail.inventoryByWarehouse.length } : tab;
     }
     return tab;
   });
 
   function setActiveTab(tab: ProductTabKey) {
-    if (isProductManager && productManagerHiddenTabs.has(tab)) {
-      setActiveTabState('overview');
-      setUrlTab('overview');
-      return;
-    }
     setActiveTabState(tab);
     setUrlTab(tab);
   }
@@ -6671,7 +6759,6 @@ export function ProductDetailPage({ productId }: { productId: string }) {
 
   const primaryAction = canEditProduct
     ? {
-        disabled: detail.monthClose.locked,
         key: 'edit',
         label: '编辑资料',
         onClick: () => requestMaintenance('product'),
@@ -6687,7 +6774,6 @@ export function ProductDetailPage({ productId }: { productId: string }) {
     },
     canManageLifecycle
       ? {
-          disabled: detail.monthClose.locked,
           key: 'lifecycle',
           label: '生命周期变更',
           onClick: () => requestMaintenance('product', '生命周期可在产品资料窗口中调整。')
@@ -6697,12 +6783,21 @@ export function ProductDetailPage({ productId }: { productId: string }) {
       ? {
           key: 'export',
           label: '导出',
-          onClick: () => setPageMessage(`${detail.product.productName} 产品资料已导出。`)
+          onClick: () => {
+            void exportProductDetailWorkbook(detail, canViewSensitive)
+              .then(() => setPageMessage(`${detail.product.productName} 产品资料已导出。`))
+              .catch(() => setPageMessage('产品资料导出失败，请稍后重试。'));
+          }
         }
       : null
   ].filter((action): action is NonNullable<typeof action> => action !== null);
 
-  const titleMeta = <InfoTooltip content={detail.monthClose.reason} label="锁账说明" />;
+  const titleMeta = (
+    <InfoTooltip
+      content={detail.monthClose?.reason ?? '产品月结状态尚未接入；维护是否允许由对应写接口在后端校验。'}
+      label="产品维护状态说明"
+    />
+  );
 
   let content: React.ReactNode = (
     <>
@@ -6734,6 +6829,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   } else if (activeTab === 'price') {
     content = (
       <PriceTab
+        canExport={canExport}
         canManageVersions={canManagePrice}
         canViewSensitive={canViewSensitive}
         currentVersion={currentPriceVersion}
@@ -6745,15 +6841,15 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   } else if (activeTab === 'sales-units') {
     content = (
       <SalesUnitsTab
+        canView={canViewSalesUnits}
         canViewSensitive={canViewSensitive}
-        isProductManager={isProductManager}
         onOpenSalesUnit={(row) => setDrawer({ row, type: 'sales-unit' })}
         rows={detail.relatedSalesUnits}
       />
     );
-  } else if (!isProductManager && activeTab === 'inventory') {
-    content = <InventoryTab rows={detail.inventoryByWarehouse} />;
-  } else if (!isProductManager && activeTab === 'sales-trend') {
+  } else if (activeTab === 'inventory') {
+    content = <InventoryTab canView={canViewInventory} rows={detail.inventoryByWarehouse} />;
+  } else if (activeTab === 'sales-trend') {
     content = <SalesTrendTab canViewSensitive={canViewSensitive} detail={detail} />;
   } else if (activeTab === 'audit-log') {
     content = <AuditTab detail={detail} />;
@@ -6772,7 +6868,14 @@ export function ProductDetailPage({ productId }: { productId: string }) {
           title={detail.product.productName}
         />
         {pageMessage ? <span className="product-detail__subtle">{pageMessage}</span> : null}
-        {activeTab === 'overview' ? <ProductKpis canViewSensitive={canViewSensitive} detail={detail} isProductManager={isProductManager} setActiveTab={setActiveTab} /> : null}
+        {activeTab === 'overview' ? (
+          <ProductKpis
+            canViewInventory={canViewInventory}
+            canViewSensitive={canViewSensitive}
+            detail={detail}
+            setActiveTab={setActiveTab}
+          />
+        ) : null}
         <ProductWritePanel
           canEditProduct={canEditProduct}
           canManageCost={canManageCost}

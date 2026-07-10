@@ -27,11 +27,15 @@ import {
   buildChannelQuoteResource,
   createChannelQuote,
   listChannelQuotes,
+  listInfluencerCommissionModes,
   listQuoteHistory,
   type ChannelQuoteResource,
   type ChannelQuoteRecord,
+  type InfluencerCommissionRecord,
   type QuoteHistoryRecord
 } from '../../api/services/channelQuotes';
+import { listSalesUnits, type ProductTableRow } from '../../api/services/products';
+import { futureWritesReadOnlyMessage } from '../../api/services/capabilities';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { appNavCenters } from '../../app/routes';
 import './ChannelQuotePage.css';
@@ -234,17 +238,35 @@ async function exportChannelQuoteWorkbook(quotes: ChannelQuoteRecord[], history:
   }).toFile(`channel_quotes_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
-function QuoteWritePanel({ canCreate, onSaved, quotes }: { canCreate: boolean; onSaved: () => void; quotes: ChannelQuoteRecord[] }) {
+function QuoteWritePanel({
+  canCreate,
+  onSaved,
+  quotes,
+  salesUnits
+}: {
+  canCreate: boolean;
+  onSaved: () => void;
+  quotes: ChannelQuoteRecord[];
+  salesUnits: ProductTableRow[];
+}) {
   const salesUnitOptions = Array.from(
     new Map(
-      quotes.map((quote) => [
-        quote.salesUnitCode,
-        {
-          code: quote.salesUnitCode,
-          name: quote.salesUnitName,
-          productRef: quote.productRef ?? ''
-        }
-      ])
+      salesUnits
+        .map((salesUnit) => {
+          const code = String(salesUnit.salesUnitCode ?? salesUnit.salesUnitId ?? '').trim();
+          if (!code) {
+            return null;
+          }
+          return [
+            code,
+            {
+              code,
+              name: String(salesUnit.name ?? salesUnit.salesUnitName ?? code),
+              productRef: String(salesUnit.productId ?? salesUnit.productRef ?? '')
+            }
+          ] as const;
+        })
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
     ).values()
   );
   const channelOptions = Array.from(new Map(quotes.map((quote) => [quote.channelLabel, quote.channel])).entries()).map(([label, value]) => ({
@@ -867,7 +889,7 @@ function QuoteHistoryTable({ rows, canViewSensitive }: { rows: QuoteHistoryRecor
     () => ({
       channels: Array.from(new Map(rows.map((row) => [row.channel, row.channelLabel])).entries()).map(([value, label]) => ({ label, value })),
       salesUnits: Array.from(new Set(rows.map((row) => row.salesUnitCode))).map((value) => ({ label: value, value })),
-      statuses: Array.from(new Set(rows.map((row) => row.status))).map((value) => ({ label: value, value })),
+      statuses: Array.from(new Set(rows.map((row) => row.status).filter((value): value is string => Boolean(value)))).map((value) => ({ label: value, value })),
       commissionModes: Array.from(new Map(rows.map((row) => [String(row.commissionMode ?? ''), String(row.commissionModeLabel ?? '未设置')])).entries())
         .filter(([value]) => Boolean(value))
         .map(([value, label]) => ({ label, value }))
@@ -922,6 +944,39 @@ function QuoteHistoryTable({ rows, canViewSensitive }: { rows: QuoteHistoryRecor
         sort={historySort}
       />
     </div>
+  );
+}
+
+function InfluencerCommissionTable({
+  canViewSensitive,
+  rows
+}: {
+  canViewSensitive: boolean;
+  rows: InfluencerCommissionRecord[];
+}) {
+  const columns: Column<InfluencerCommissionRecord>[] = [
+    { key: 'id', title: '规则编号', width: 132 },
+    { key: 'relatedInfluencer', title: '达人', width: 160 },
+    { key: 'relatedChannel', title: '渠道', width: 112 },
+    { key: 'commissionModeLabel', title: '佣金模式', width: 140 },
+    { key: 'commissionBase', title: '计佣基数', width: 120 },
+    { key: 'rate', sensitive: !canViewSensitive, title: '费率', type: 'percent', width: 100 },
+    { key: 'fixedFee', sensitive: !canViewSensitive, title: '固定费用', type: 'money', width: 120 },
+    { key: 'tierSummary', title: '阶梯说明', width: 180 },
+    { key: 'effectiveFrom', title: '生效起', type: 'date', width: 112 },
+    { key: 'effectiveTo', title: '生效止', type: 'date', width: 112 },
+    { key: 'status', title: '状态', type: 'status', width: 104 }
+  ];
+
+  return (
+    <DataTable
+      columns={columns}
+      density="compact"
+      emptyState={{ title: '暂无达人佣金规则', description: '后端尚未返回达人佣金规则。' }}
+      rowKey="id"
+      rowStatus={(row) => (row.status === '已生效' ? 'active' : 'pending')}
+      rows={rows}
+    />
   );
 }
 
@@ -1022,8 +1077,12 @@ function QuoteDrawerContent({
       </div>
 
       <div className="channel-quotes__panel channel-quotes__panel--flat">
-        <SectionHeader description="真实审批和 OA 日志暂不接入，仅保留操作记录展示位置。" title="操作记录占位" />
-        <AuditLogTimeline entries={quote.auditLog ?? []} />
+        <SectionHeader description="真实审批和 OA 日志尚未接入，不生成占位操作记录。" title="操作记录" />
+        {quote.auditLog ? (
+          <AuditLogTimeline entries={quote.auditLog} />
+        ) : (
+          <EmptyState description="报价操作记录尚未接入真实审计日志。" title="操作记录尚未接入" />
+        )}
       </div>
     </div>
   );
@@ -1051,11 +1110,12 @@ function QuoteDrawer({
   );
 }
 
-export function ChannelQuotePage() {
+export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?: boolean }) {
   const state = queryState();
   const canViewPage = usePermission('quote.view');
   const canViewSensitive = usePermission('quote.field.view');
   const canCreate = usePermission('quote.create');
+  const canViewSalesUnits = usePermission('salesUnit.view');
   const canExport = usePermission('export.excel');
   const createPanelRef = useRef<HTMLDivElement | null>(null);
   const forceLockedState = state === 'locked';
@@ -1063,6 +1123,7 @@ export function ChannelQuotePage() {
   const [selectedQuote, setSelectedQuote] = useState<ChannelQuoteRecord | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [quoteSort, setQuoteSort] = useState<SortState>({ field: 'effectiveFrom', direction: 'desc' });
+  const [salesUnits, setSalesUnits] = useState<ProductTableRow[]>([]);
   const [resource, setResource] = useState<{ data: ChannelQuoteResource; loading: boolean; error: string | null }>(() => ({
     data: buildChannelQuoteResource([], [], []),
     loading: true,
@@ -1087,16 +1148,18 @@ export function ChannelQuotePage() {
 
     let active = true;
     setResource((value) => ({ ...value, loading: true, error: null }));
-    Promise.all([listChannelQuotes(), listQuoteHistory()])
-      .then(([quoteResponse, historyResponse]) => {
+    const salesUnitRequest = canViewSalesUnits ? listSalesUnits() : Promise.resolve({ data: [] as ProductTableRow[] });
+    Promise.all([listChannelQuotes(), listQuoteHistory(), listInfluencerCommissionModes(), salesUnitRequest])
+      .then(([quoteResponse, historyResponse, commissionResponse, salesUnitResponse]) => {
         if (!active) {
           return;
         }
         setResource({
-          data: buildChannelQuoteResource(quoteResponse.data, historyResponse.data, []),
+          data: buildChannelQuoteResource(quoteResponse.data, historyResponse.data, commissionResponse.data),
           loading: false,
           error: null
         });
+        setSalesUnits(salesUnitResponse.data);
       })
       .catch((error: unknown) => {
         if (!active) {
@@ -1107,12 +1170,13 @@ export function ChannelQuotePage() {
           loading: false,
           error: error instanceof Error ? error.message : '渠道报价接口请求失败'
         });
+        setSalesUnits([]);
       });
 
     return () => {
       active = false;
     };
-  }, [canViewPage, reloadToken]);
+  }, [canViewPage, canViewSalesUnits, reloadToken]);
 
   const filterOptions = useMemo(() => {
     const quotes = quoteData.quotes;
@@ -1204,7 +1268,7 @@ export function ChannelQuotePage() {
           description="按 SKU 查看各渠道当前价格版本；新版本覆盖旧版本，旧版本进入历史。"
           meta={titleMeta}
           primaryAction={
-            canCreate
+            canCreate && canViewSalesUnits && futureWriteApis
               ? {
                   disabled: locked,
                   key: 'create',
@@ -1228,6 +1292,20 @@ export function ChannelQuotePage() {
           status={belowFloorQuotes.length > 0 ? '低于底价' : '已生效'}
           title="渠道报价管理"
         />
+
+        {!futureWriteApis ? (
+          <div className="channel-quotes__lock" role="status">
+            <StatusBadge label="只读" status="历史只读" size="sm" />
+            <span>{futureWritesReadOnlyMessage}</span>
+          </div>
+        ) : null}
+
+        {futureWriteApis && canCreate && !canViewSalesUnits ? (
+          <div className="channel-quotes__lock" role="status">
+            <StatusBadge label="只读" status="历史只读" size="sm" />
+            <span>新增报价需要 salesUnit.view 权限，以便从商品主数据选择真实 SKU。</span>
+          </div>
+        ) : null}
 
         <div className="channel-quotes__panel">
           <SectionHeader description="大列表支持关键词、渠道、SKU、报价状态、低于底价和负责人筛选；点击报价查看版本历史。" title="渠道报价列表" />
@@ -1258,7 +1336,17 @@ export function ChannelQuotePage() {
         </div>
 
         <div ref={createPanelRef}>
-          <QuoteWritePanel canCreate={canCreate} quotes={quoteData.quotes} onSaved={() => setReloadToken((value) => value + 1)} />
+          <QuoteWritePanel
+            canCreate={canCreate && canViewSalesUnits && futureWriteApis}
+            quotes={quoteData.quotes}
+            salesUnits={salesUnits}
+            onSaved={() => setReloadToken((value) => value + 1)}
+          />
+        </div>
+
+        <div className="channel-quotes__panel">
+          <SectionHeader description="规则来自达人佣金只读接口；未开放写能力时不提供新增或编辑入口。" title="达人佣金规则" />
+          <InfluencerCommissionTable canViewSensitive={canViewSensitive} rows={quoteData.influencerCommissions} />
         </div>
 
         <div className="channel-quotes__panel">

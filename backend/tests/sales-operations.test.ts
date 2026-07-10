@@ -23,7 +23,7 @@ describe('sales operations center backend phase 1', () => {
   function appForTest(prefix = 'rbos-sales-ops-', options: { futureWriteApisEnabled?: boolean } = {}) {
     const dir = mkdtempSync(join(tmpdir(), prefix));
     dirs.push(dir);
-    const app = createApp({ dbPath: join(dir, 'staging.sqlite'), futureWriteApisEnabled: options.futureWriteApisEnabled });
+    const app = createApp({ dbPath: join(dir, 'staging.sqlite'), futureWriteApisEnabled: options.futureWriteApisEnabled ?? true });
     seedDefaultTestUsers(app.locals.stagingDatabase);
     apps.push(app);
     return app;
@@ -400,7 +400,7 @@ describe('sales operations center backend phase 1', () => {
       });
   });
 
-  it('derives import lock months from order dates when settlement month is omitted', async () => {
+  it('rejects import preview when an order date derives a locked month', async () => {
     const app = appForTest();
     const token = await adminToken(app);
     app.locals.stagingDatabase.database
@@ -415,17 +415,11 @@ describe('sales operations center backend phase 1', () => {
       .post('/api/sales-import/preview')
       .set('Authorization', `Bearer ${token}`)
       .send({ csv, settlementMonth: '2026-05' })
-      .expect(201);
+      .expect(409);
 
-    expect(preview.body.data.settlementMonths).toEqual(['2026-06']);
-    await request(app)
-      .post('/api/sales-import/confirm')
-      .set('Authorization', `Bearer ${token}`)
-      .send({ batchId: preview.body.data.batchId })
-      .expect(409)
-      .expect((response) => {
-        expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
-      });
+    expect(preview.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+    const batchCount = app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM sales_import_batches').get() as { count: number };
+    expect(batchCount.count).toBe(0);
   });
 
   it('persists import rows without row dates to the preview fallback settlement month', async () => {

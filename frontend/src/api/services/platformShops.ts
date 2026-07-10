@@ -31,8 +31,19 @@ export interface PlatformShopAliasRecord extends Record<string, unknown> {
   status: string;
 }
 
+export interface PlatformShopOwnerOptionRecord {
+  id: string;
+  name: string;
+  role: string;
+  status: string;
+}
+
 export function listPlatformShops(): Promise<ApiResponse<PlatformShopRecord[]>> {
   return apiGet('/platform-shops');
+}
+
+export function listPlatformShopOwnerOptions(): Promise<ApiResponse<PlatformShopOwnerOptionRecord[]>> {
+  return apiGet('/platform-shops/owner-options');
 }
 
 export function createPlatformShop(input: Record<string, unknown>): Promise<ApiResponse<PlatformShopRecord>> {

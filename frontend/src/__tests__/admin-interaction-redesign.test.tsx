@@ -38,7 +38,7 @@ describe('admin interaction shell', () => {
       id: 'U-ADMIN-01',
       label: '系统管理员',
       name: '王钧宇',
-      permissions: ['system.view', 'sales.view', 'platformShop.manage'],
+      permissions: ['system.view', 'user.manage', 'sales.view', 'platformShop.manage'],
       roleId: 'system_admin',
       source: 'real'
     });
@@ -197,12 +197,11 @@ describe('admin interaction shell', () => {
     }
     const fetchStub = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.endsWith('/users')) {
+      if (url.endsWith('/platform-shops/owner-options')) {
         return jsonResponse({
           data: [
-            { id: 'U-ECM-02', name: '李晓', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' },
             { id: 'U-ECM-01', name: '陈君权', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' },
-            { id: 'U-SALES-01', name: '张颖', role: '销售', roleId: 'sales', status: '启用' }
+            { id: 'U-ECM-02', name: '李晓', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' }
           ]
         });
       }
@@ -221,8 +220,225 @@ describe('admin interaction shell', () => {
     fireEvent.click(ownerSelect);
     expect(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /U-ECOMMERCE-/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'U-SALES-01 / 张颖' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' }));
+  });
+
+  it('keeps a legacy shop with an empty owner unchanged after owner candidates load and the shop is saved', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
+    if (!route) {
+      throw new Error('sales-shops route is missing');
+    }
+    const legacyShop = {
+      id: 'SHOP-LEGACY',
+      shopCode: 'SHOP-LEGACY',
+      channel: 'legacy_channel',
+      category: '自营',
+      platform: '历史平台',
+      shop: '旧店铺',
+      owner: '',
+      skuMappings: 0,
+      frontStoreUrl: '',
+      importTemplate: '',
+      salesReportScope: '',
+      settlementEntity: '',
+      status: '启用'
+    };
+    let resolveOwnerOptions: ((response: Response) => void) | undefined;
+    const ownerOptionsResponse = new Promise<Response>((resolve) => {
+      resolveOwnerOptions = resolve;
+    });
+    const requests: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      requests.push({ method, url, body });
+      if (url.endsWith('/platform-shops/owner-options')) {
+        return ownerOptionsResponse;
+      }
+      if (url.endsWith('/platform-shops/SHOP-LEGACY') && method === 'PATCH') {
+        return jsonResponse({ data: { ...legacyShop, ...body, owner: '' } });
+      }
+      if (url.endsWith('/platform-shops') && method === 'GET') {
+        return jsonResponse({ data: [legacyShop], meta: { total: 1 } });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<PlatformBrandPage route={route} />);
+
+    expect(await screen.findByRole('row', { name: /旧店铺.*历史平台.*SHOP-LEGACY/ })).not.toHaveTextContent('陈君权');
+    resolveOwnerOptions?.(
+      jsonResponse({ data: [{ id: 'U-ECM-01', name: '陈君权', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' }] })
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: '新增店铺' })).toBeEnabled());
+
+    const legacyRow = screen.getByRole('row', { name: /旧店铺.*历史平台.*SHOP-LEGACY/ });
+    expect(legacyRow).not.toHaveTextContent('陈君权');
+    fireEvent.click(legacyRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑店铺' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: '负责人' })).toHaveValue('');
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存店铺档案' }));
+
+    await waitFor(() =>
+      expect(requests).toContainEqual(
+        expect.objectContaining({
+          method: 'PATCH',
+          url: 'http://127.0.0.1:8787/api/platform-shops/SHOP-LEGACY',
+          body: expect.objectContaining({ owner: '' })
+        })
+      )
+    );
+  });
+
+  it('blocks shop creation while owner candidates are still loading', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
+    if (!route) {
+      throw new Error('sales-shops route is missing');
+    }
+    let resolveOwnerOptions: ((response: Response) => void) | undefined;
+    const ownerOptionsResponse = new Promise<Response>((resolve) => {
+      resolveOwnerOptions = resolve;
+    });
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/platform-shops/owner-options')) {
+        return ownerOptionsResponse;
+      }
+      if (url.endsWith('/platform-shops')) {
+        return jsonResponse({ data: platformShopFixtures(), meta: { total: platformShopFixtures().length } });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<PlatformBrandPage route={route} />);
+
+    expect(screen.getByRole('button', { name: '新增店铺' })).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('店铺负责人候选加载中，加载完成前不能新增或保存店铺。');
+
+    resolveOwnerOptions?.(
+      jsonResponse({ data: [{ id: 'U-ECM-01', name: '陈君权', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' }] })
+    );
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '新增店铺' })).toBeEnabled());
+    expect(screen.queryByText('店铺负责人候选加载中，加载完成前不能新增或保存店铺。')).not.toBeInTheDocument();
+  });
+
+  it('blocks editing and saving when no approved shop owner candidate exists', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
+    if (!route) {
+      throw new Error('sales-shops route is missing');
+    }
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/platform-shops/owner-options')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/platform-shops')) {
+        return jsonResponse({ data: platformShopFixtures(), meta: { total: platformShopFixtures().length } });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<PlatformBrandPage route={route} />);
+
+    expect(await screen.findByText('暂无可用店铺负责人，需先启用电商经理账号后才能新增或保存店铺。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新增店铺' })).toBeDisabled();
+
+    const douyinRow = await screen.findByRole('row', { name: /馥植广荟食品专卖店.*抖音店铺.*SHOP-DOUYIN/ });
+    fireEvent.click(douyinRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑店铺' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: '负责人' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: '保存店铺档案' })).toBeDisabled();
+    expect(within(dialog).getByText('暂无可用店铺负责人')).toBeInTheDocument();
+  });
+
+  it('clears previously approved owners and blocks saving when a later owner request fails', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
+    if (!route) {
+      throw new Error('sales-shops route is missing');
+    }
+    let ownerRequestMode: 'success' | 'failure' = 'success';
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/platform-shops/owner-options')) {
+        if (ownerRequestMode === 'failure') {
+          return jsonResponse({ error: { code: 'OWNER_OPTIONS_DOWN', message: '负责人候选服务暂不可用' } }, 503);
+        }
+        return jsonResponse({ data: [{ id: 'U-ECM-01', name: '陈君权', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' }] });
+      }
+      if (url.endsWith('/platform-shops')) {
+        return jsonResponse({ data: platformShopFixtures(), meta: { total: platformShopFixtures().length } });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    const view = render(<PlatformBrandPage route={route} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: '新增店铺' })).toBeEnabled());
+
+    setRuntimeUser({
+      id: 'U-AUDIT-01',
+      label: '只读管理员',
+      name: '审计员',
+      permissions: ['sales.view'],
+      roleId: 'readonly_admin',
+      source: 'real'
+    });
+    view.rerender(<PlatformBrandPage route={route} />);
+    await waitFor(() => expect(screen.queryByRole('button', { name: '新增店铺' })).not.toBeInTheDocument());
+
+    ownerRequestMode = 'failure';
+    setRuntimeUser({
+      id: 'U-ADMIN-01',
+      label: '系统管理员',
+      name: '王钧宇',
+      permissions: ['system.view', 'user.manage', 'sales.view', 'platformShop.manage'],
+      roleId: 'system_admin',
+      source: 'real'
+    });
+    view.rerender(<PlatformBrandPage route={route} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('负责人候选服务暂不可用');
+    expect(screen.getByRole('button', { name: '新增店铺' })).toBeDisabled();
+
+    const douyinRow = await screen.findByRole('row', { name: /馥植广荟食品专卖店.*抖音店铺.*SHOP-DOUYIN/ });
+    fireEvent.click(douyinRow);
+    fireEvent.click(screen.getByRole('menuitem', { name: '编辑店铺' }));
+
+    const dialog = screen.getByRole('dialog');
+    const ownerSelect = within(dialog).getByRole('combobox', { name: '负责人' });
+    expect(ownerSelect).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: '保存店铺档案' })).toBeDisabled();
+    expect(screen.queryByRole('option', { name: 'U-ECM-01 / 陈君权' })).not.toBeInTheDocument();
+  });
+
+  it('keeps backend-approved shop owner candidates visible after the role display name changes', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
+    if (!route) {
+      throw new Error('sales-shops route is missing');
+    }
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/platform-shops/owner-options')) {
+        return jsonResponse({
+          data: [{ id: 'U-ECM-01', name: '陈君权', role: '渠道运营负责人', status: '启用' }]
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<PlatformBrandPage route={route} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增店铺' }));
+
+    const ownerSelect = screen.getByRole('combobox', { name: '负责人' });
+    expect(ownerSelect).toHaveValue('U-ECM-01 / 陈君权');
+    fireEvent.click(ownerSelect);
+    expect(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' })).toBeInTheDocument();
   });
 
   it('creates a platform shop through the backend with a validated category', async () => {
@@ -255,7 +471,7 @@ describe('admin interaction shell', () => {
         };
         return jsonResponse({ data: createdShop }, 201);
       }
-      if (url.endsWith('/users')) {
+      if (url.endsWith('/platform-shops/owner-options')) {
         return jsonResponse({ data: [{ id: 'U-ECM-01', name: '陈君权', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' }] });
       }
       return jsonResponse({ data: [] });
@@ -278,7 +494,12 @@ describe('admin interaction shell', () => {
       expect.objectContaining({
         method: 'POST',
         url: 'http://127.0.0.1:8787/api/platform-shops',
-        body: expect.objectContaining({ shopCode: 'SHOP-NEW-REAL', shop: '新增测试店铺', category: '渠道' })
+        body: expect.objectContaining({
+          shopCode: 'SHOP-NEW-REAL',
+          shop: '新增测试店铺',
+          category: '渠道',
+          owner: 'U-ECM-01 / 陈君权'
+        })
       })
     );
   });
@@ -343,6 +564,60 @@ describe('admin interaction shell', () => {
     expect(await screen.findByRole('row', { name: /田娜.*tina.*财务/ })).toBeInTheDocument();
   });
 
+  it('keeps user mutations hidden for system viewers without user.manage', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'system-users');
+    if (!route) {
+      throw new Error('system-users route is missing');
+    }
+    setRuntimeUser({
+      id: 'U-AUDIT-01',
+      label: '只读管理员',
+      name: '审计员',
+      permissions: ['system.view'],
+      roleId: 'readonly_admin',
+      source: 'real'
+    });
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/users')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'U-FIN-01',
+              name: '田娜',
+              loginAccount: 'tina',
+              role: '财务',
+              roleId: 'finance',
+              passwordSet: true,
+              passwordResetRequired: false,
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [{ id: 'finance', role: '财务', label: '财务', code: 'FIN', permissions: ['system.view'], sensitiveProfit: false, status: '启用' }]
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<UserListPage route={route} />);
+
+    const row = await screen.findByRole('row', { name: /田娜.*tina.*财务/ });
+    expect(screen.queryByRole('button', { name: '新增用户' })).not.toBeInTheDocument();
+    fireEvent.click(row);
+    const menu = screen.getByRole('menu', { name: '田娜 操作选单' });
+    expect(within(menu).getByRole('menuitem', { name: '查看用户' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: '编辑用户' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: '设置初始密码' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: '停用用户' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: '删除用户' })).not.toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '查看用户' }));
+    expect(within(screen.getByRole('dialog', { name: '用户详情' })).queryByRole('button', { name: '编辑用户' })).not.toBeInTheDocument();
+  });
+
   it('shows retryable role loading errors instead of an empty role state', async () => {
     const route = routeDefinitions.find((item) => item.id === 'system-roles');
     if (!route) {
@@ -374,6 +649,96 @@ describe('admin interaction shell', () => {
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
 
     expect(await screen.findByRole('row', { name: /财务.*FIN/ })).toBeInTheDocument();
+  });
+
+  it('creates roles with dependency-safe baseline permissions and no duplicate sensitive-field switch', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'system-roles');
+    if (!route) {
+      throw new Error('system-roles route is missing');
+    }
+    setRuntimeUser({
+      id: 'U-ADMIN-01',
+      label: '系统管理员',
+      name: '王钧宇',
+      permissions: ['system.view', 'role.manage'],
+      roleId: 'system_admin',
+      source: 'real'
+    });
+    const posts: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/roles') && method === 'POST') {
+        const payload = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        posts.push(payload);
+        return jsonResponse({ data: { ...payload, id: 'role_ops', sensitiveProfit: false, status: '启用' } }, 201);
+      }
+      if (url.endsWith('/roles') || url.endsWith('/users') || url.endsWith('/permissions')) {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<RoleManagementPage route={route} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增角色' }));
+    const dialog = screen.getByRole('dialog', { name: '新增角色' });
+    expect(within(dialog).queryByLabelText('利润敏感字段')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: '新增角色' }));
+
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]?.permissions).toEqual(['dashboard.view']);
+    expect(posts[0]).not.toHaveProperty('sensitiveProfit');
+  });
+
+  it('submits the selected stable role id when role display names collide', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'system-users');
+    if (!route) {
+      throw new Error('system-users route is missing');
+    }
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockResolvedValue(undefined) } });
+    const requests: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/users') && method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        requests.push(body);
+        return jsonResponse({
+          data: {
+            ...body,
+            id: 'U-DUPLICATE-ROLE',
+            passwordSet: true,
+            passwordResetRequired: true
+          }
+        }, 201);
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [
+            { id: 'duplicate_role_a', role: '重复角色', label: '重复角色', code: 'DRA', permissions: ['dashboard.view'], status: '启用' },
+            { id: 'duplicate_role_b', role: '重复角色', label: '重复角色', code: 'DRB', permissions: ['dashboard.view'], status: '启用' }
+          ]
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<UserListPage route={route} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增用户' }));
+    const dialog = screen.getByRole('dialog', { name: '新增用户' });
+    fireEvent.change(within(dialog).getByLabelText('登录账号'), { target: { value: 'duplicate-role-user' } });
+    fireEvent.click(within(dialog).getByRole('combobox', { name: '角色' }));
+    expect(screen.getByRole('option', { name: '重复角色 / DRA' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: '重复角色 / DRB' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '新增并复制' }));
+
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]).toEqual(expect.objectContaining({ role: '重复角色', roleId: 'duplicate_role_b' }));
   });
 
   it('saves and copies the generated initial password after creating a user', async () => {
@@ -488,7 +853,7 @@ describe('admin interaction shell', () => {
     expect(clipboard.writeText).not.toHaveBeenCalled();
   });
 
-  it('does not send read-only password status fields when toggling a user status', async () => {
+  it('sends only the user status when the assigned role is disabled', async () => {
     const route = routeDefinitions.find((item) => item.id === 'system-users');
     if (!route) {
       throw new Error('system-users route is missing');
@@ -531,7 +896,7 @@ describe('admin interaction shell', () => {
       }
       if (url.endsWith('/roles')) {
         return jsonResponse({
-          data: [{ id: 'finance', role: '财务', label: '财务', code: 'FIN', permissions: ['system.view'], sensitiveProfit: false, status: '启用' }]
+          data: [{ id: 'finance', role: '财务', label: '财务', code: 'FIN', permissions: ['system.view'], sensitiveProfit: false, status: '停用' }]
         });
       }
       return jsonResponse({ data: [] });
@@ -574,13 +939,7 @@ describe('admin interaction shell', () => {
 
     await waitFor(() => expect(requests.some((request) => request.method === 'PATCH')).toBe(true));
     const patchRequest = requests.find((request) => request.method === 'PATCH');
-    expect(patchRequest?.body).toEqual({
-      name: '田娜',
-      loginAccount: 'tina',
-      role: '财务',
-      roleId: 'finance',
-      status: '停用'
-    });
+    expect(patchRequest?.body).toEqual({ status: '停用' });
   });
 
   it('keeps a created initial password visible when automatic copy is unavailable', async () => {
@@ -955,6 +1314,74 @@ describe('admin interaction shell', () => {
     await waitFor(() => expect(requests.some((url) => url.endsWith('/permissions'))).toBe(true));
   });
 
+  it('uses role ids for duplicate-name user counts, details, and rename updates', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'system-roles');
+    if (!route) {
+      throw new Error('system-roles route is missing');
+    }
+    setRuntimeUser({
+      id: 'U-ADMIN-01',
+      label: '系统管理员',
+      name: '王钧宇',
+      permissions: ['system.view', 'role.manage'],
+      roleId: 'system_admin',
+      source: 'real'
+    });
+    const roles = [
+      { id: 'duplicate_role_a', role: '同名角色', label: '同名角色', code: 'RA', permissions: ['dashboard.view'], sensitiveProfit: false, status: '启用' },
+      { id: 'duplicate_role_b', role: '同名角色', label: '同名角色', code: 'RB', permissions: ['dashboard.view'], sensitiveProfit: false, status: '启用' }
+    ];
+    const users = [
+      { id: 'U-ROLE-A', name: '角色甲用户', loginAccount: 'role-a-user', role: '同名角色', roleId: 'duplicate_role_a', passwordSet: true, passwordResetRequired: false, status: '启用' },
+      { id: 'U-ROLE-B', name: '角色乙用户', loginAccount: 'role-b-user', role: '同名角色', roleId: 'duplicate_role_b', passwordSet: true, passwordResetRequired: false, status: '启用' }
+    ];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: users });
+      }
+      if (url.endsWith('/roles/duplicate_role_a') && method === 'PATCH') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        roles[0] = { ...roles[0], ...body, role: String(body.role), label: String(body.label) };
+        return jsonResponse({ data: roles[0] });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({ data: roles });
+      }
+      if (url.endsWith('/permissions')) {
+        return jsonResponse({ data: [{ id: 'dashboard.view', label: '工作台查看', description: '查看工作台。', pages: ['workbench.workbench'] }] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<RoleManagementPage route={route} />);
+
+    let roleARow = await screen.findByRole('row', { name: /同名角色.*RA.*1/ });
+    expect(screen.getByRole('row', { name: /同名角色.*RB.*1/ })).toBeInTheDocument();
+    fireEvent.click(within(roleARow).getByRole('button', { name: '打开 同名角色 操作选单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '查看角色' }));
+    let dialog = await screen.findByRole('dialog', { name: '角色详情' });
+    expect(within(dialog).getByText('角色甲用户')).toBeInTheDocument();
+    expect(within(dialog).queryByText('角色乙用户')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByText('关闭', { selector: 'button' }));
+
+    roleARow = screen.getByRole('row', { name: /同名角色.*RA.*1/ });
+    fireEvent.click(within(roleARow).getByRole('button', { name: '打开 同名角色 操作选单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '编辑角色' }));
+    dialog = await screen.findByRole('dialog', { name: '编辑角色' });
+    fireEvent.change(within(dialog).getByLabelText('角色名称'), { target: { value: '角色甲已改名' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存角色' }));
+
+    await screen.findByRole('row', { name: /角色甲已改名.*RA.*1/ });
+    const roleBRow = screen.getByRole('row', { name: /同名角色.*RB.*1/ });
+    fireEvent.click(within(roleBRow).getByRole('button', { name: '打开 同名角色 操作选单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '查看角色' }));
+    dialog = await screen.findByRole('dialog', { name: '角色详情' });
+    expect(within(dialog).getByText('角色乙用户')).toBeInTheDocument();
+    expect(within(dialog).queryByText('角色甲用户')).not.toBeInTheDocument();
+  });
+
   it('opens role row actions in a menu and keeps permissions available there', async () => {
     window.history.pushState({}, '', '/system/roles');
     setApiAuthToken('role-manager-token');
@@ -1052,6 +1479,193 @@ describe('admin interaction shell', () => {
     expect(window.location.pathname).toBe('/products');
   });
 
+  it('auto-adds permission dependencies and explains high-risk permissions before saving', async () => {
+    window.history.pushState({}, '', '/system/roles');
+    setApiAuthToken('role-manager-token');
+    const patches: Array<Record<string, unknown>> = [];
+    let rolePermissions = ['system.view', 'role.manage', 'product.view'];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'admin',
+            name: '系统管理员',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['system.view', 'role.manage'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/roles/admin_backup') && method === 'PATCH') {
+        const payload = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        patches.push(payload);
+        rolePermissions = Array.isArray(payload.permissions) ? payload.permissions.map(String) : rolePermissions;
+        return jsonResponse({
+          data: {
+            id: 'admin_backup',
+            role: '备用管理员',
+            label: '备用管理员',
+            code: 'ADMIN2',
+            permissions: rolePermissions,
+            sensitiveProfit: false,
+            status: '启用'
+          }
+        });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'admin_backup',
+              role: '备用管理员',
+              label: '备用管理员',
+              code: 'ADMIN2',
+              permissions: rolePermissions,
+              sensitiveProfit: false,
+              status: '启用'
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/permissions')) {
+        return jsonResponse({
+          data: [
+            { id: 'system.view', label: '系统信息查看', description: '查看系统信息。', pages: ['system.system-roles'], dependencies: [] },
+            { id: 'role.manage', label: '角色与权限管理', description: '维护角色权限。', pages: ['system.system-roles'], dependencies: ['system.view'] },
+            { id: 'product.view', label: '产品查看', description: '查看产品。', pages: ['product.products'], dependencies: [] },
+            { id: 'cost.edit', label: '成本版本编辑', description: '维护成本。', pages: ['product.products'], dependencies: ['product.view'] }
+          ]
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<App />);
+
+    const roleRow = await screen.findByRole('row', { name: /备用管理员.*ADMIN2/ });
+    fireEvent.click(roleRow);
+    fireEvent.click(await screen.findByRole('menuitem', { name: '权限配置' }));
+    const dialog = await screen.findByRole('dialog', { name: '权限配置' });
+    expect(within(dialog).getByText('高风险权限')).toBeInTheDocument();
+    expect(within(dialog).getByText(/依赖.*产品查看/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByLabelText('产品查看 · 备用管理员'));
+    fireEvent.click(within(dialog).getByLabelText('成本版本编辑 · 备用管理员'));
+    expect(within(dialog).getByLabelText('产品查看 · 备用管理员')).toBeChecked();
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存权限' }));
+
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]?.permissions).toEqual(expect.arrayContaining(['cost.edit', 'product.view']));
+  });
+
+  it('disables permissions outside a delegated role manager effective ceiling', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'system-roles');
+    if (!route) {
+      throw new Error('system-roles route is missing');
+    }
+    setRuntimeUser({
+      id: 'U-DM-01',
+      label: '受限管理员',
+      name: '受限管理员',
+      permissions: ['dashboard.view', 'system.view', 'role.manage', 'product.view'],
+      roleId: 'delegated_manager',
+      source: 'real'
+    });
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [{ id: 'catalog_viewer', role: '目录查看员', label: '目录查看员', code: 'CAT', permissions: ['dashboard.view'], sensitiveProfit: false, status: '启用' }]
+        });
+      }
+      if (url.endsWith('/permissions')) {
+        return jsonResponse({
+          data: [
+            { id: 'dashboard.view', label: '工作台查看', description: '查看工作台。', pages: ['workbench.workbench'], dependencies: [] },
+            { id: 'product.view', label: '产品查看', description: '查看产品。', pages: ['product.products'], dependencies: [] },
+            { id: 'user.manage', label: '用户管理', description: '维护用户。', pages: ['system.users'], dependencies: ['system.view'] }
+          ]
+        });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<RoleManagementPage route={route} />);
+
+    fireEvent.click(await screen.findByRole('row', { name: /目录查看员.*CAT/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '权限配置' }));
+    const dialog = await screen.findByRole('dialog', { name: '权限配置' });
+    expect(within(dialog).getByLabelText('产品查看 · 目录查看员')).toBeEnabled();
+    expect(within(dialog).getByLabelText('用户管理 · 目录查看员')).toBeDisabled();
+    expect(within(dialog).getByText('超出当前授权上限')).toBeInTheDocument();
+  });
+
+  it('keeps every write action disabled for the immutable built-in system role', async () => {
+    window.history.pushState({}, '', '/system/roles');
+    setApiAuthToken('system-admin-token');
+    let authMeCalls = 0;
+    let rolePatchCalls = 0;
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/auth/me')) {
+        authMeCalls += 1;
+        return jsonResponse({
+          data: {
+            id: 'U-ADMIN-01',
+            loginAccount: 'admin',
+            name: '系统管理员',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
+            permissions: ['system.view', 'role.manage'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      if (url.endsWith('/users')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/roles/system_admin') && method === 'PATCH') {
+        rolePatchCalls += 1;
+        return jsonResponse({
+          data: { id: 'system_admin', role: '系统管理员', label: '系统管理员', code: 'ADMIN', permissions: ['system.view', 'role.manage'], sensitiveProfit: false, status: '启用' }
+        });
+      }
+      if (url.endsWith('/roles')) {
+        return jsonResponse({
+          data: [{ id: 'system_admin', role: '系统管理员', label: '系统管理员', code: 'ADMIN', permissions: ['system.view', 'role.manage'], sensitiveProfit: false, status: '启用' }]
+        });
+      }
+      if (url.endsWith('/permissions')) {
+        return jsonResponse({ data: ['system.view', 'role.manage'] });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<App />);
+
+    const roleRow = await screen.findByRole('row', { name: /系统管理员.*ADMIN/ });
+    fireEvent.click(roleRow);
+    const actionMenu = await screen.findByRole('menu', { name: '系统管理员 操作选单' });
+    expect(within(actionMenu).getByRole('menuitem', { name: '权限配置（内置角色不可编辑）' })).toBeDisabled();
+    expect(within(actionMenu).getByRole('menuitem', { name: '页面可见性（内置角色不可编辑）' })).toBeDisabled();
+    expect(within(actionMenu).getByRole('menuitem', { name: '编辑角色（内置角色不可编辑）' })).toBeDisabled();
+    expect(within(actionMenu).getByRole('menuitem', { name: '删除角色（内置角色不可删除）' })).toBeDisabled();
+    expect(authMeCalls).toBe(1);
+    expect(rolePatchCalls).toBe(0);
+  });
+
   it('edits role page visibility from the role action modal', async () => {
     window.history.pushState({}, '', '/system/roles');
     setApiAuthToken('role-manager-token');
@@ -1063,13 +1677,13 @@ describe('admin interaction shell', () => {
       if (url.endsWith('/auth/me')) {
         return jsonResponse({
           data: {
-            id: 'U-OPS-01',
-            loginAccount: 'ops01',
-            name: '运营同事',
-            roleId: 'ops_manager',
-            roleLabel: '运营主管',
+            id: 'U-ADMIN-01',
+            loginAccount: 'admin',
+            name: '系统管理员',
+            roleId: 'system_admin',
+            roleLabel: '系统管理员',
             permissions: ['system.view', 'role.manage'],
-            visiblePages,
+            visiblePages: null,
             passwordSet: true,
             passwordResetRequired: false
           }
@@ -1173,7 +1787,7 @@ describe('admin interaction shell', () => {
         shopUpdated = true;
         return jsonResponse({ data: shopRows()[1] });
       }
-      if (url.endsWith('/users')) {
+      if (url.endsWith('/platform-shops/owner-options')) {
         return jsonResponse({ data: [{ id: 'U-ECM-01', name: '陈君权', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' }] });
       }
       return jsonResponse({ data: [] });

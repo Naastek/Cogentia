@@ -14,6 +14,8 @@ export interface ProductRecord {
   archivedAt?: string;
   archivedBy?: string;
   archiveReason?: string;
+  createdAt?: string;
+  updatedAt?: string;
   canHardDelete?: boolean;
   deleteMode?: 'archived' | 'hard_deleted';
   hasReferences?: boolean;
@@ -100,7 +102,7 @@ export const roles: RoleRecord[] = [
   { id: 'marketing_manager', label: '市场经理', code: 'MKT', name: '黄诗敏', permissions: ['dashboard.view', 'quote.view', 'profit.view', 'performance.view', 'api.view'] },
   { id: 'supply_chain', label: '供应链经理', code: 'SCM', name: '刘晓阳', permissions: ['dashboard.view', 'product.view', 'inventory.view', 'inventory.manage', 'monthClose.view', 'salesUnit.view', 'salesUnit.edit'] },
   { id: 'supervisor', label: 'Supervisor', code: 'SUP', name: '梁潘', permissions: [...allReadPermissions, 'export.excel'] },
-  { id: 'finance', label: '财务', code: 'FIN', name: 'Tina', permissions: ['dashboard.view', 'sales.view', 'sales.rule.manage', 'inventory.view', 'profit.view', 'profit.field.view', 'monthClose.view', 'profit.expense.edit', 'sales.import', 'monthClose.lock', 'commission.preview', 'export.excel'] },
+  { id: 'finance', label: '财务', code: 'FIN', name: 'Tina', permissions: ['dashboard.view', 'sales.view', 'sales.rule.manage', 'inventory.view', 'profit.view', 'profit.field.view', 'performance.view', 'monthClose.view', 'profit.expense.edit', 'sales.import', 'monthClose.lock', 'commission.preview', 'export.excel'] },
   { id: 'system_admin', label: '系统管理员', code: 'ADMIN', name: '王钧宇', permissions: [...adminPermissions, ...systemAdminPermissions] }
 ];
 

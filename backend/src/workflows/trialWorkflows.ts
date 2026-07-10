@@ -72,12 +72,30 @@ function requireSettlementMonth(value: unknown, fallback = new Date().toISOStrin
   return settlementMonth;
 }
 
+function requireExplicitSettlementMonth(value: unknown) {
+  if (typeof value !== 'string') {
+    fail(400, 'INVALID_SETTLEMENT_MONTH', '结算月份必须是有效的 YYYY-MM。');
+  }
+  const settlementMonth = value.trim();
+  if (!settlementMonth || !isValidSettlementMonth(settlementMonth)) {
+    fail(400, 'INVALID_SETTLEMENT_MONTH', '结算月份必须是有效的 YYYY-MM。');
+  }
+  return settlementMonth;
+}
+
 function strictNumberValue(value: unknown, label: string, options: { min?: number; max?: number; fallback?: number } = {}) {
   const empty = value === undefined || value === null || (typeof value === 'string' && !value.trim());
   if (empty && options.fallback === undefined) {
     fail(400, 'INVALID_NUMERIC_VALUE', `${label}必须是有效数字。`);
   }
-  const parsed = empty && options.fallback !== undefined ? options.fallback : typeof value === 'number' ? value : Number(value);
+  const parsed =
+    empty && options.fallback !== undefined
+      ? options.fallback
+      : typeof value === 'number'
+        ? value
+        : typeof value === 'string'
+          ? Number(value.trim())
+          : Number.NaN;
   if (!Number.isFinite(parsed)) {
     fail(400, 'INVALID_NUMERIC_VALUE', `${label}必须是有效数字。`);
   }
@@ -126,12 +144,22 @@ function parseCsv(csv: string) {
   });
 }
 
-export function previewSalesImport(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
-  const rows: Array<Record<string, unknown>> = parseCsv(text(input.csv)).map((row): Record<string, unknown> => ({
+export function previewSalesImport(db: StagingDatabase, input: Record<string, unknown> | undefined, operator: string) {
+  const payload = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const hasExplicitFallbackSettlementMonth = Object.prototype.hasOwnProperty.call(payload, 'settlementMonth');
+  const fallbackSettlementMonth = hasExplicitFallbackSettlementMonth
+    ? requireExplicitSettlementMonth(payload.settlementMonth)
+    : new Date().toISOString().slice(0, 7);
+  const rows: Array<Record<string, unknown>> = parseCsv(text(payload.csv)).map((row): Record<string, unknown> => ({
     ...row,
     ownerUser: resolveOwnerForImportRow(db, row)
   }));
-  const fallbackSettlementMonth = text(input.settlementMonth, new Date().toISOString().slice(0, 7));
+  if (rows.length === 0) {
+    fail(400, 'EMPTY_SALES_IMPORT', '销售导入文件没有可预览的数据行。');
+  }
+  if (hasExplicitFallbackSettlementMonth) {
+    assertSettlementMonthOpen(db, fallbackSettlementMonth);
+  }
   const validationErrors = rows.flatMap((row) => {
     const errors: Array<{ rowNo: number; field: string; message: string }> = [];
     if (!row.order_no) {
@@ -159,6 +187,9 @@ export function previewSalesImport(db: StagingDatabase, input: Record<string, un
     return errors;
   });
   const settlementMonths = Array.from(new Set(rows.map((row) => settlementMonthValue(row, fallbackSettlementMonth)).filter(Boolean)));
+  for (const settlementMonth of settlementMonths) {
+    assertSettlementMonthOpen(db, settlementMonth);
+  }
   const mapping = [
     { sourceField: 'order_no', targetField: '订单号', required: true },
     { sourceField: 'platform', targetField: '平台', required: false },
@@ -356,21 +387,47 @@ export function createPerformanceAttribution(db: StagingDatabase, input: Record<
   return row;
 }
 
-export function previewCommission(input: Record<string, unknown>) {
-  const baseAmount = strictNumberValue(input.baseAmount, '提成基数', { min: 0 });
-  const tiers = Array.isArray(input.tiers) ? (input.tiers as Array<Record<string, unknown>>) : [];
-  const selectedTier = tiers
-    .map((tier) => ({
-      threshold: strictNumberValue(tier.threshold, '阶梯门槛', { min: 0 }),
-      rate: strictNumberValue(tier.rate, '提成比例', { min: 0, max: 1 })
-    }))
+const maxCommissionPlanNameLength = 120;
+const maxCommissionTierCount = 50;
+
+export function previewCommission(input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    fail(400, 'INVALID_COMMISSION_PLAN', '提成试算请求必须是有效对象。');
+  }
+  const inputRecord = input as Record<string, unknown>;
+  const planName = text(inputRecord.planName);
+  if (!planName) {
+    fail(400, 'INVALID_COMMISSION_PLAN', '提成方案名称不能为空。');
+  }
+  if (planName.length > maxCommissionPlanNameLength) {
+    fail(400, 'INVALID_COMMISSION_PLAN', `提成方案名称不能超过 ${maxCommissionPlanNameLength} 个字符。`);
+  }
+  const baseAmount = strictNumberValue(inputRecord.baseAmount, '提成基数', { min: 0 });
+  const tiers = Array.isArray(inputRecord.tiers) ? inputRecord.tiers : [];
+  if (tiers.length === 0) {
+    fail(400, 'INVALID_COMMISSION_PLAN', '提成方案必须包含至少一个有效费率档。');
+  }
+  if (tiers.length > maxCommissionTierCount) {
+    fail(400, 'INVALID_COMMISSION_PLAN', `提成方案最多包含 ${maxCommissionTierCount} 个费率档。`);
+  }
+  const normalizedTiers = tiers.map((tier) => {
+    if (!tier || typeof tier !== 'object' || Array.isArray(tier)) {
+      fail(400, 'INVALID_COMMISSION_PLAN', '每个提成费率档必须是包含门槛与比例的对象。');
+    }
+    const tierRecord = tier as Record<string, unknown>;
+    return {
+      threshold: strictNumberValue(tierRecord.threshold, '阶梯门槛', { min: 0 }),
+      rate: strictNumberValue(tierRecord.rate, '提成比例', { min: 0, max: 1 })
+    };
+  });
+  const selectedTier = normalizedTiers
     .sort((a, b) => b.threshold - a.threshold)
     .find((tier) => baseAmount >= tier.threshold) ?? { threshold: 0, rate: 0 };
   return {
-    previewId: `CPV-${randomUUID().slice(0, 8).toUpperCase()}`,
-    planName: text(input.planName, '预发阶梯提成'),
+    previewId: `CPV-${randomUUID().toUpperCase()}`,
+    planName,
     baseAmount,
-    tiers,
+    tiers: normalizedTiers,
     appliedRate: selectedTier.rate,
     commissionAmount: Math.round(baseAmount * selectedTier.rate),
     status: '试算完成'
@@ -379,10 +436,20 @@ export function previewCommission(input: Record<string, unknown>) {
 
 export function snapshotCommission(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
   const settlementMonth = assertSettlementMonthOpen(db, text(input.settlementMonth, new Date().toISOString().slice(0, 7)));
+  const preview = input.preview && typeof input.preview === 'object' && !Array.isArray(input.preview) ? (input.preview as Record<string, unknown>) : undefined;
+  const previewId = text(input.previewId);
+  if (!preview || !previewId || text(preview.previewId) !== previewId) {
+    fail(400, 'INVALID_COMMISSION_PREVIEW', '提成试算不存在或已失效，请重新试算。');
+  }
   const row = {
     id: `CSS-${randomUUID().slice(0, 8).toUpperCase()}`,
     settlementMonth,
-    previewId: text(input.previewId),
+    previewId,
+    planName: text(preview.planName),
+    baseAmount: strictNumberValue(preview.baseAmount, '提成基数', { min: 0 }),
+    tiers: preview.tiers,
+    appliedRate: strictNumberValue(preview.appliedRate, '命中费率', { min: 0, max: 1 }),
+    commissionAmount: strictNumberValue(preview.commissionAmount, '提成金额', { min: 0 }),
     status: '已生成快照',
     createdBy: operator
   };

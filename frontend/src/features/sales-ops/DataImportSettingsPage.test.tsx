@@ -14,6 +14,7 @@ describe('DataImportSettingsPage', () => {
           id: 'integration-import-templates',
           pageId: 'integration-import-templates',
           path: '/integration/import-templates',
+          releaseStatus: 'preview',
           type: 'settings',
           title: '数据导入设置'
         }}
@@ -21,7 +22,8 @@ describe('DataImportSettingsPage', () => {
     );
 
     expect(screen.getByRole('heading', { name: '数据导入设置' })).toBeInTheDocument();
-    expect(screen.getByText('查看销售数据导入使用的数据来源和字段规范；具体店铺与账期在上传页按批次填写。')).toBeInTheDocument();
+    expect(screen.getByText(/预览销售数据导入使用的数据来源和字段规范/)).toBeInTheDocument();
+    expect(screen.getAllByText('预览只读').length).toBeGreaterThan(0);
     expect(screen.getByRole('heading', { name: '字段规范' })).toBeInTheDocument();
     expect(screen.getByText('商品/销售单元编码')).toBeInTheDocument();
     expect(screen.getByText('platform_sku / item_code / outer_id / sku_id')).toBeInTheDocument();

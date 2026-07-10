@@ -3,33 +3,34 @@ import { apiGet, apiPost } from '../client';
 import type { ApiResponse } from '../types';
 
 export interface ProfitSummary {
-  salesAmount: number;
-  refunds: number;
-  netSales: number;
-  productGrossProfit: number;
-  fulfillmentProfit: number;
-  channelContributionProfit: number;
-  contributionMargin: number;
-  expenseRatio: number;
-  refundRatio: number;
+  salesAmount: number | null;
+  refunds: number | null;
+  netSales: number | null;
+  productGrossProfit: number | null;
+  fulfillmentProfit: number | null;
+  channelContributionProfit: number | null;
+  contributionMargin: number | null;
+  expenseRatio: number | null;
+  refundRatio: number | null;
 }
 
 export interface ChannelContributionRow extends Record<string, unknown> {
   id: string;
   channel: string;
+  channelLabel: string;
   shop: string;
   settlementMonth: string;
-  netSales: number;
-  productGrossProfit: number;
-  expressCost: number;
-  fulfillmentProfit: number;
-  platformCommission: number;
-  influencerCommission: number;
-  adSpend: number;
-  salesCommission: number;
-  otherChannelExpenses: number;
-  channelContributionProfit: number;
-  contributionMargin: number;
+  netSales: number | null;
+  productGrossProfit: number | null;
+  expressCost: number | null;
+  fulfillmentProfit: number | null;
+  platformCommission: number | null;
+  influencerCommission: number | null;
+  adSpend: number | null;
+  salesCommission: number | null;
+  otherChannelExpenses: number | null;
+  channelContributionProfit: number | null;
+  contributionMargin: number | null;
   status: string;
   owner: string;
 }
@@ -39,11 +40,11 @@ export interface InfluencerProfitRow extends Record<string, unknown> {
   influencer: string;
   channel: string;
   campaign: string;
-  netSales: number;
-  influencerCommission: number;
-  adSpend: number;
-  contributionProfit: number;
-  contributionMargin: number;
+  netSales: number | null;
+  influencerCommission: number | null;
+  adSpend: number | null;
+  contributionProfit: number | null;
+  contributionMargin: number | null;
   status: string;
 }
 
@@ -51,12 +52,12 @@ export interface SalesUnitProfitRow extends Record<string, unknown> {
   id: string;
   salesUnitCode: string;
   salesUnitName: string;
-  quantity: number;
-  netSales: number;
-  productGrossProfit: number;
-  fulfillmentProfit: number;
-  contributionProfit: number;
-  contributionMargin: number;
+  quantity: number | null;
+  netSales: number | null;
+  productGrossProfit: number | null;
+  fulfillmentProfit: number | null;
+  contributionProfit: number | null;
+  contributionMargin: number | null;
   status: string;
 }
 
@@ -66,7 +67,7 @@ export interface ExpenseLedgerRow extends Record<string, unknown> {
   category: string;
   source: string;
   channel: string;
-  amount: number;
+  amount: number | null;
   settlementMonth: string;
   locked: boolean;
   status: string;
@@ -79,7 +80,7 @@ export interface ProfitDashboardResource {
     status: string;
     locked: boolean;
     reason: string;
-  };
+  } | null;
   summary: ProfitSummary;
   waterfall: WaterfallStep[];
   channelContribution: ChannelContributionRow[];
@@ -89,33 +90,63 @@ export interface ProfitDashboardResource {
 }
 
 export const emptyProfitSummary: ProfitSummary = {
-  salesAmount: 0,
-  refunds: 0,
-  netSales: 0,
-  productGrossProfit: 0,
-  fulfillmentProfit: 0,
-  channelContributionProfit: 0,
-  contributionMargin: 0,
-  expenseRatio: 0,
-  refundRatio: 0
+  salesAmount: null,
+  refunds: null,
+  netSales: null,
+  productGrossProfit: null,
+  fulfillmentProfit: null,
+  channelContributionProfit: null,
+  contributionMargin: null,
+  expenseRatio: null,
+  refundRatio: null
 };
 
+function nullableFiniteNumber(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export function normalizeProfitSummary(summary: Partial<ProfitSummary> | undefined): ProfitSummary {
+  return {
+    salesAmount: nullableFiniteNumber(summary?.salesAmount),
+    refunds: nullableFiniteNumber(summary?.refunds),
+    netSales: nullableFiniteNumber(summary?.netSales),
+    productGrossProfit: nullableFiniteNumber(summary?.productGrossProfit),
+    fulfillmentProfit: nullableFiniteNumber(summary?.fulfillmentProfit),
+    channelContributionProfit: nullableFiniteNumber(summary?.channelContributionProfit),
+    contributionMargin: nullableFiniteNumber(summary?.contributionMargin),
+    expenseRatio: nullableFiniteNumber(summary?.expenseRatio),
+    refundRatio: nullableFiniteNumber(summary?.refundRatio)
+  };
+}
+
 export function profitWaterfallFromSummary(summary: ProfitSummary): WaterfallStep[] {
+  const requiredValues = [
+    summary.salesAmount,
+    summary.refunds,
+    summary.netSales,
+    summary.productGrossProfit,
+    summary.fulfillmentProfit,
+    summary.channelContributionProfit
+  ];
+  if (!requiredValues.every((value): value is number => typeof value === 'number' && Number.isFinite(value))) {
+    return [];
+  }
+  const [salesAmount, refunds, netSales, productGrossProfit, fulfillmentProfit, channelContributionProfit] = requiredValues;
   return [
-    { key: 'salesAmount', label: '销售总额', type: 'total', value: summary.salesAmount },
-    { key: 'refunds', label: '退款', type: 'decrease', value: -Math.abs(summary.refunds) },
-    { key: 'netSales', label: '净销售额', type: 'subtotal', value: summary.netSales },
-    { key: 'productCost', label: '产品成本', type: 'decrease', value: summary.productGrossProfit - summary.netSales },
-    { key: 'productGrossProfit', label: '产品毛利', type: 'subtotal', value: summary.productGrossProfit },
-    { key: 'fulfillmentCost', label: '履约成本', type: 'decrease', value: summary.fulfillmentProfit - summary.productGrossProfit },
-    { key: 'fulfillmentProfit', label: '履约后利润', type: 'subtotal', value: summary.fulfillmentProfit },
+    { key: 'salesAmount', label: '销售总额', type: 'total', value: salesAmount },
+    { key: 'refunds', label: '退款', type: 'decrease', value: -Math.abs(refunds) },
+    { key: 'netSales', label: '净销售额', type: 'subtotal', value: netSales },
+    { key: 'productCost', label: '产品成本', type: 'decrease', value: productGrossProfit - netSales },
+    { key: 'productGrossProfit', label: '产品毛利', type: 'subtotal', value: productGrossProfit },
+    { key: 'fulfillmentCost', label: '履约成本', type: 'decrease', value: fulfillmentProfit - productGrossProfit },
+    { key: 'fulfillmentProfit', label: '履约后利润', type: 'subtotal', value: fulfillmentProfit },
     {
       key: 'channelExpenses',
       label: '渠道费用',
       type: 'decrease',
-      value: summary.channelContributionProfit - summary.fulfillmentProfit
+      value: channelContributionProfit - fulfillmentProfit
     },
-    { key: 'channelContributionProfit', label: '渠道贡献利润', type: 'subtotal', value: summary.channelContributionProfit }
+    { key: 'channelContributionProfit', label: '渠道贡献利润', type: 'subtotal', value: channelContributionProfit }
   ];
 }
 
@@ -126,14 +157,8 @@ export function buildProfitDashboardResource(
   salesUnits: SalesUnitProfitRow[],
   expenseLedger: ExpenseLedgerRow[]
 ): ProfitDashboardResource {
-  const month = expenseLedger[0]?.settlementMonth ?? channelContribution[0]?.settlementMonth ?? '';
   return {
-    monthClose: {
-      month,
-      status: month ? '接口数据' : '暂无数据',
-      locked: false,
-      reason: month ? `${month} 利润数据来自后端接口。` : '后端暂无利润数据。'
-    },
+    monthClose: null,
     summary,
     waterfall: profitWaterfallFromSummary(summary),
     channelContribution,
@@ -143,8 +168,9 @@ export function buildProfitDashboardResource(
   };
 }
 
-export function getProfitDashboardSummary(): Promise<ApiResponse<ProfitSummary>> {
-  return apiGet('/profit-dashboard/summary');
+export async function getProfitDashboardSummary(): Promise<ApiResponse<ProfitSummary>> {
+  const response = await apiGet<Partial<ProfitSummary>>('/profit-dashboard/summary');
+  return { ...response, data: normalizeProfitSummary(response.data) };
 }
 
 export function listChannelContribution(): Promise<ApiResponse<ChannelContributionRow[]>> {

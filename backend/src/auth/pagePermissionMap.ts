@@ -12,15 +12,15 @@ export const pagePermissionMap = {
     'goods.sales-units',
     'sales.sales-quotes',
     'inventory.inventory',
-    'inventory.sales-shops'
+    'sales.sales-shops'
   ],
-  'inventory.manage': ['inventory.inventory', 'inventory.outbound-import', 'inventory.sales-shops'],
+  'inventory.manage': ['inventory.inventory', 'inventory.outbound-import', 'sales.sales-shops'],
   'inventory.view': [
     'product.products',
     'inventory.inventory',
     'inventory.outbound-import',
     'inventory.outbound-dashboard',
-    'inventory.sales-shops'
+    'sales.sales-shops'
   ],
   'monthClose.lock': ['month-close.month-close'],
   'monthClose.view': ['month-close.month-close', 'sales.sales-quotes'],
@@ -33,7 +33,7 @@ export const pagePermissionMap = {
     'sales.sources-attribution',
     'sales.sources-business-source'
   ],
-  'platformShop.manage': ['inventory.sales-shops', 'inventory.outbound-import'],
+  'platformShop.manage': ['sales.sales-shops', 'inventory.outbound-import'],
   'price.edit': ['product.products'],
   'product.create': ['product.products'],
   'product.edit': ['product.products'],
@@ -43,12 +43,16 @@ export const pagePermissionMap = {
   'profit.field.view': ['workbench.profit-dashboard', 'workbench.performance'],
   'profit.view': ['workbench.profit-dashboard', 'workbench.profit-expenses'],
   'quote.create': ['sales.sales-quotes'],
+  'quote.edit': ['sales.sales-quotes'],
   'quote.field.view': ['sales.sales-quotes'],
+  'quote.void': ['sales.sales-quotes'],
   'quote.view': ['sales.sales-quotes'],
   'role.manage': ['system.system-roles'],
   'sales.rule.manage': ['sales.sales-owner-rules'],
+  'sales.import': [],
   'sales.view': [
     'sales.sales-dashboard',
+    'sales.sales-shops',
     'sales.sources-attribution',
     'sales.sources-business-source'
   ],
@@ -57,8 +61,7 @@ export const pagePermissionMap = {
   'system.view': [
     'system.users',
     'system.system-roles',
-    'system.system-backups',
-    'inventory.sales-shops'
+    'system.system-backups'
   ],
   'user.manage': ['system.users']
 } as const satisfies Record<string, readonly string[]>;
@@ -86,10 +89,6 @@ export const permissionMetadata = {
   'product.field.view': {
     label: '产品敏感字段查看',
     description: '查看产品成本、价格等敏感字段；缺少时相应字段显示为脱敏。'
-  },
-  'product.lifecycle.manage': {
-    label: '产品生命周期管理',
-    description: '管理产品启停用、归档和生命周期状态。'
   },
   'cost.edit': {
     label: '成本版本编辑',
@@ -130,6 +129,10 @@ export const permissionMetadata = {
   'quote.edit': {
     label: '渠道报价编辑(暂未使用)',
     description: '编辑渠道报价信息；当前页面能力暂未开放使用。'
+  },
+  'quote.void': {
+    label: '渠道报价作废(暂未使用)',
+    description: '作废渠道报价；当前页面能力暂未开放使用。'
   },
   'quote.field.view': {
     label: '报价敏感字段查看',
@@ -181,7 +184,7 @@ export const permissionMetadata = {
   },
   'system.view': {
     label: '系统信息查看',
-    description: '查看系统用户、角色、审计、备份和店铺管理信息。'
+    description: '查看系统用户、角色和备份等系统管理信息；审计日志与店铺管理使用独立权限。'
   },
   'user.manage': {
     label: '用户管理(含切换账户)',
@@ -212,6 +215,46 @@ export const permissionMetadata = {
     description: '查看客户来源、归因和业务来源相关预留能力。'
   }
 } as const satisfies Record<string, PermissionMetadata>;
+
+export type PermissionDependencyViolation = {
+  permission: string;
+  requires: string[];
+  missing: string[];
+};
+
+export const permissionDependencies = {
+  'product.create': ['product.view'],
+  'product.edit': ['product.view'],
+  'product.field.view': ['product.view'],
+  'cost.edit': ['product.view'],
+  'price.edit': ['product.view'],
+  'salesUnit.edit': ['salesUnit.view'],
+  'inventory.manage': ['inventory.view'],
+  'quote.create': ['quote.view', 'salesUnit.view'],
+  'quote.edit': ['quote.view'],
+  'quote.field.view': ['quote.view'],
+  'quote.void': ['quote.view'],
+  'profit.expense.edit': ['profit.view'],
+  'profit.field.view': ['profit.view'],
+  'sales.import': ['sales.view'],
+  'sales.rule.manage': ['sales.view'],
+  'monthClose.lock': ['monthClose.view'],
+  'performance.edit': ['performance.view'],
+  'commission.preview': ['performance.view'],
+  'user.manage': ['system.view'],
+  'role.manage': ['system.view']
+} as const satisfies Record<string, readonly string[]>;
+
+export function missingPermissionDependencies(permissions: readonly string[]): PermissionDependencyViolation[] {
+  const permissionSet = new Set(permissions);
+  return Object.entries(permissionDependencies).flatMap(([permission, requires]) => {
+    if (!permissionSet.has(permission)) {
+      return [];
+    }
+    const missing = requires.filter((dependency) => !permissionSet.has(dependency));
+    return missing.length > 0 ? [{ permission, requires: [...requires], missing }] : [];
+  });
+}
 
 export interface AuditActionPageMapping {
   prefix: string;
@@ -244,11 +287,11 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '更新仓库', pageKey: 'inventory.inventory', fallbackLabel: '库存管理' },
   { prefix: '归档仓库', pageKey: 'inventory.inventory', fallbackLabel: '库存管理' },
   { prefix: '确认库存快照', pageKey: 'inventory.inventory', fallbackLabel: '库存管理' },
-  { prefix: '新增店铺档案', pageKey: 'inventory.sales-shops', fallbackLabel: '店铺管理' },
-  { prefix: '编辑店铺档案', pageKey: 'inventory.sales-shops', fallbackLabel: '店铺管理' },
-  { prefix: '新增店铺别名', pageKey: 'inventory.sales-shops', fallbackLabel: '店铺管理' },
-  { prefix: '恢复店铺别名', pageKey: 'inventory.sales-shops', fallbackLabel: '店铺管理' },
-  { prefix: '删除店铺别名', pageKey: 'inventory.sales-shops', fallbackLabel: '店铺管理' },
+  { prefix: '新增店铺档案', pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' },
+  { prefix: '编辑店铺档案', pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' },
+  { prefix: '新增店铺别名', pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' },
+  { prefix: '恢复店铺别名', pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' },
+  { prefix: '删除店铺别名', pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' },
   { prefix: '创建渠道报价', pageKey: 'sales.sales-quotes', fallbackLabel: '渠道报价' },
   { prefix: '新增费用台账', pageKey: 'workbench.profit-dashboard', fallbackLabel: '成本与利润' },
   { prefix: '新增业绩归因', pageKey: 'workbench.performance', fallbackLabel: '业绩与提成' },
@@ -285,20 +328,46 @@ export function mappedPagesForPermission(permission: string) {
 }
 
 export function effectivePermissionsForPages(permissions: string[], visiblePages?: string[] | null) {
-  if (visiblePages == null) {
-    return permissions;
+  const visiblePageSet =
+    visiblePages == null
+      ? null
+      : new Set(visiblePages.map((page) => (page === 'inventory.sales-shops' ? 'sales.sales-shops' : page)));
+  const effective = new Set(
+    permissions.filter((permission) => {
+      if (visiblePageSet === null || permission === 'role.manage') {
+        return true;
+      }
+      const mappedPages: readonly string[] = mappedPagesForPermission(permission);
+      if (mappedPages.length === 0) {
+        return true;
+      }
+      return mappedPages.some((page) => visiblePageSet.has(page));
+    })
+  );
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const permission of Array.from(effective)) {
+      for (const dependency of permissionDependencies[permission as keyof typeof permissionDependencies] ?? []) {
+        if (permissions.includes(dependency) && !effective.has(dependency)) {
+          effective.add(dependency);
+          changed = true;
+        }
+      }
+    }
   }
-  const visiblePageSet = new Set(visiblePages);
-  return permissions.filter((permission) => {
-    if (permission === 'role.manage') {
-      return true;
+  changed = true;
+  while (changed) {
+    changed = false;
+    for (const permission of Array.from(effective)) {
+      const dependencies = permissionDependencies[permission as keyof typeof permissionDependencies] ?? [];
+      if (dependencies.some((dependency) => !effective.has(dependency))) {
+        effective.delete(permission);
+        changed = true;
+      }
     }
-    const mappedPages: readonly string[] = mappedPagesForPermission(permission);
-    if (mappedPages.length === 0) {
-      return true;
-    }
-    return mappedPages.some((page) => visiblePageSet.has(page));
-  });
+  }
+  return permissions.filter((permission) => effective.has(permission));
 }
 
 export function withEffectivePermissions<T extends { permissions: string[]; visiblePages?: string[] | null }>(user: T): T {

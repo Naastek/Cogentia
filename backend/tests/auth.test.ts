@@ -55,6 +55,45 @@ describe('staging auth and RBAC', () => {
     return loginWith(testApp, loginAccount, nextPassword);
   }
 
+  async function createDelegatedManager(testApp: TestApp) {
+    const admin = await loginWith(testApp, 'junyu', 'Admin123321');
+    const role = await request(testApp)
+      .post('/api/roles')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        id: 'delegated_manager',
+        role: '受限管理员',
+        code: 'DM',
+        permissions: ['dashboard.view', 'system.view', 'user.manage', 'role.manage'],
+        status: '启用'
+      })
+      .expect(201);
+    const user = await request(testApp)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        id: 'U-DM-01',
+        name: '受限管理员',
+        loginAccount: 'delegated-manager',
+        initialPassword: 'DelegatedInitial123!',
+        roleId: role.body.data.id,
+        status: '启用'
+      })
+      .expect(201);
+    const initial = await loginWith(testApp, 'delegated-manager', 'DelegatedInitial123!');
+    await request(testApp)
+      .post('/api/auth/password')
+      .set('Authorization', `Bearer ${initial.token}`)
+      .send({ currentPassword: 'DelegatedInitial123!', newPassword: 'DelegatedSettled123!' })
+      .expect(200);
+    return {
+      admin,
+      roleId: role.body.data.id as string,
+      userId: user.body.data.id as string,
+      manager: await loginWith(testApp, 'delegated-manager', 'DelegatedSettled123!')
+    };
+  }
+
   function tokenVersionFor(testApp: TestApp, userId: string) {
     const row = testApp.locals.stagingDatabase.database.prepare('SELECT data_json FROM users WHERE id = ?').get(userId) as { data_json: string };
     return (JSON.parse(row.data_json) as { tokenVersion: number }).tokenVersion;
@@ -253,7 +292,7 @@ describe('staging auth and RBAC', () => {
     }
   });
 
-  it('lets user managers switch to an enabled settled account without knowing that password', async () => {
+  it('lets user managers enter one settled-account simulation and requires exit before another switch', async () => {
     const { app: caseApp, cleanup } = freshApp();
     try {
       await activateSeedUser(caseApp, 'caiyan', 'ProductSettled123!');
@@ -266,11 +305,18 @@ describe('staging auth and RBAC', () => {
         .expect(200);
 
       expect(switched.body.data.token).toMatch(/\./);
-      expect(switched.body.data.user).toEqual(expect.objectContaining({ id: 'U-PM-01', loginAccount: 'caiyan', canSwitchAccount: true }));
+      expect(switched.body.data.user).toEqual(expect.objectContaining({ id: 'U-PM-01', loginAccount: 'caiyan', canSwitchAccount: false }));
       expect(JSON.stringify(switched.body)).not.toContain('ProductSettled123!');
 
       const current = await request(caseApp).get('/api/auth/me').set('Authorization', `Bearer ${switched.body.data.token}`).expect(200);
-      expect(current.body.data).toEqual(expect.objectContaining({ id: 'U-PM-01', loginAccount: 'caiyan', canSwitchAccount: true }));
+      expect(current.body.data).toEqual(expect.objectContaining({ id: 'U-PM-01', loginAccount: 'caiyan', canSwitchAccount: false }));
+
+      const blockedNestedSwitch = await request(caseApp)
+        .post('/api/auth/switch-user')
+        .set('Authorization', `Bearer ${switched.body.data.token}`)
+        .send({ userId: 'U-ADMIN-01' })
+        .expect(409);
+      expect(blockedNestedSwitch.body.error.code).toBe('IMPERSONATION_EXIT_REQUIRED');
     } finally {
       cleanup();
     }
@@ -436,6 +482,429 @@ describe('staging auth and RBAC', () => {
     }
   });
 
+  it('prevents delegated role managers from granting permissions they do not own', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const { manager } = await createDelegatedManager(caseApp);
+
+      const response = await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${manager.token}`)
+        .send({ role: '越权产品角色', code: 'ESC', permissions: ['dashboard.view', 'product.view'], status: '启用' })
+        .expect(403);
+
+      expect(response.body.error.code).toBe('ROLE_PERMISSION_ESCALATION');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('rejects role id mutation before it can distort delegated authorization ceilings', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const { admin, manager } = await createDelegatedManager(caseApp);
+      await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'identity_target', role: '身份校验角色', code: 'IDT', permissions: ['dashboard.view'], status: '启用' })
+        .expect(201);
+      const before = caseApp.locals.stagingDatabase.database
+        .prepare('SELECT id, data_json FROM roles WHERE id = ?')
+        .get('identity_target');
+
+      const response = await request(caseApp)
+        .patch('/api/roles/identity_target')
+        .set('Authorization', `Bearer ${manager.token}`)
+        .send({ id: 'system_admin', role: '身份校验角色', permissions: ['dashboard.view'], status: '启用' })
+        .expect(400);
+
+      expect(response.body.error.code).toBe('ROLE_ID_IMMUTABLE');
+      expect(caseApp.locals.stagingDatabase.database.prepare('SELECT id, data_json FROM roles WHERE id = ?').get('identity_target')).toEqual(before);
+      expect(JSON.parse((before as { data_json: string }).data_json).id).toBe('identity_target');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('authorizes role resource paths by exact id when another role label collides with that id', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const { manager } = await createDelegatedManager(caseApp);
+      await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${manager.token}`)
+        .send({ id: 'alias_collision', role: 'system_admin', code: 'ALIAS', permissions: ['dashboard.view'], status: '启用' })
+        .expect(201);
+      const before = caseApp.locals.stagingDatabase.database
+        .prepare('SELECT id, data_json FROM roles WHERE id = ?')
+        .get('system_admin');
+
+      const response = await request(caseApp)
+        .patch('/api/roles/system_admin')
+        .set('Authorization', `Bearer ${manager.token}`)
+        .send({ id: 'system_admin', status: '停用' })
+        .expect(403);
+
+      expect(response.body.error.code).toBe('SYSTEM_ROLE_IMMUTABLE');
+      expect(caseApp.locals.stagingDatabase.database.prepare('SELECT id, data_json FROM roles WHERE id = ?').get('system_admin')).toEqual(before);
+
+      const deleteResponse = await request(caseApp)
+        .delete('/api/roles/system_admin')
+        .set('Authorization', `Bearer ${manager.token}`)
+        .expect(403);
+      expect(deleteResponse.body.error.code).toBe('SYSTEM_ROLE_IMMUTABLE');
+      expect(caseApp.locals.stagingDatabase.database.prepare('SELECT id, data_json FROM roles WHERE id = ?').get('system_admin')).toEqual(before);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('prefers an explicit roleId over a conflicting role display value when assigning users', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+      await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'alias_collision_user', role: 'system_admin', code: 'ALIASU', permissions: ['dashboard.view'], status: '启用' })
+        .expect(201);
+
+      const response = await request(caseApp)
+        .post('/api/users')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({
+          id: 'U-ROLE-ID-PRECEDENCE',
+          loginAccount: 'role-id-precedence',
+          name: '角色 ID 优先用户',
+          role: 'system_admin',
+          roleId: 'alias_collision_user',
+          status: '启用'
+        })
+        .expect(201);
+
+      expect(response.body.data.roleId).toBe('alias_collision_user');
+      expect(response.body.data.role).toBe('system_admin');
+      expect(
+        caseApp.locals.stagingDatabase.database.prepare('SELECT role_id FROM users WHERE id = ?').get('U-ROLE-ID-PRECEDENCE')
+      ).toEqual({ role_id: 'alias_collision_user' });
+
+      const updated = await request(caseApp)
+        .patch('/api/users/U-PM-01')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ role: 'system_admin', roleId: 'alias_collision_user' })
+        .expect(200);
+      expect(updated.body.data.roleId).toBe('alias_collision_user');
+      expect(caseApp.locals.stagingDatabase.database.prepare('SELECT role_id FROM users WHERE id = ?').get('U-PM-01')).toEqual({
+        role_id: 'alias_collision_user'
+      });
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('uses page-restricted effective permissions for delegated authorization ceilings', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+      await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({
+          id: 'visible_limited_manager',
+          role: '页面受限角色管理员',
+          code: 'VLRM',
+          permissions: ['dashboard.view', 'system.view', 'role.manage', 'product.view'],
+          visiblePages: ['system.system-roles'],
+          status: '启用'
+        })
+        .expect(201);
+      await request(caseApp)
+        .post('/api/users')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({
+          id: 'U-VLRM-01',
+          name: '页面受限角色管理员',
+          loginAccount: 'visible-limited-manager',
+          initialPassword: 'VisibleLimitedInitial123!',
+          roleId: 'visible_limited_manager',
+          status: '启用'
+        })
+        .expect(201);
+      const initial = await loginWith(caseApp, 'visible-limited-manager', 'VisibleLimitedInitial123!');
+      await request(caseApp)
+        .post('/api/auth/password')
+        .set('Authorization', `Bearer ${initial.token}`)
+        .send({ currentPassword: 'VisibleLimitedInitial123!', newPassword: 'VisibleLimitedSettled123!' })
+        .expect(200);
+      const manager = await loginWith(caseApp, 'visible-limited-manager', 'VisibleLimitedSettled123!');
+      expect(manager.user.permissions).not.toContain('product.view');
+
+      const response = await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${manager.token}`)
+        .send({ role: '越权产品查看角色', code: 'VLRMT', permissions: ['product.view'], status: '启用' })
+        .expect(403);
+      expect(response.body.error.code).toBe('ROLE_PERMISSION_ESCALATION');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('fails closed when a persisted legacy role is missing a required permission dependency', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+      const role = await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({
+          id: 'legacy_invalid_commission',
+          role: '遗留无效提成角色',
+          code: 'LIC',
+          permissions: ['performance.view', 'commission.preview'],
+          status: '启用'
+        })
+        .expect(201);
+      await request(caseApp)
+        .post('/api/users')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({
+          id: 'U-LIC-01',
+          name: '遗留无效提成角色',
+          loginAccount: 'legacy-invalid-commission',
+          initialPassword: 'LegacyInvalidInitial123!',
+          roleId: role.body.data.id,
+          status: '启用'
+        })
+        .expect(201);
+      const initial = await loginWith(caseApp, 'legacy-invalid-commission', 'LegacyInvalidInitial123!');
+      await request(caseApp)
+        .post('/api/auth/password')
+        .set('Authorization', `Bearer ${initial.token}`)
+        .send({ currentPassword: 'LegacyInvalidInitial123!', newPassword: 'LegacyInvalidSettled123!' })
+        .expect(200);
+      const roleData = { ...role.body.data, permissions: ['commission.preview'] };
+      caseApp.locals.stagingDatabase.database
+        .prepare('UPDATE roles SET permissions_json = ?, data_json = ? WHERE id = ?')
+        .run(JSON.stringify(roleData.permissions), JSON.stringify(roleData), role.body.data.id);
+
+      const session = await loginWith(caseApp, 'legacy-invalid-commission', 'LegacyInvalidSettled123!');
+      expect(session.user.permissions).not.toContain('commission.preview');
+      await request(caseApp)
+        .post('/api/commission/preview')
+        .set('Authorization', `Bearer ${session.token}`)
+        .send({ planName: '不应执行', baseAmount: 1000, tiers: [{ threshold: 0, rate: 0.05 }] })
+        .expect(403);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('prevents every operator from editing their own role permissions', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const { roleId, manager } = await createDelegatedManager(caseApp);
+
+      const delegatedResponse = await request(caseApp)
+        .patch(`/api/roles/${roleId}`)
+        .set('Authorization', `Bearer ${manager.token}`)
+        .send({ permissions: ['dashboard.view', 'system.view', 'user.manage', 'role.manage', 'product.view'] })
+        .expect(403);
+      expect(delegatedResponse.body.error.code).toBe('SELF_ROLE_PERMISSION_UPDATE_FORBIDDEN');
+
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+      const adminResponse = await request(caseApp)
+        .patch('/api/roles/system_admin')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ permissions: admin.user.permissions })
+        .expect(403);
+      expect(adminResponse.body.error.code).toBe('SELF_ROLE_PERMISSION_UPDATE_FORBIDDEN');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('keeps the built-in system_admin role immutable even to a delegated role with the same permission set', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+      const peerRole = await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({
+          id: 'peer_root_admin',
+          role: '同级根管理员',
+          code: 'PRA',
+          permissions: admin.user.permissions,
+          status: '启用'
+        })
+        .expect(201);
+      await request(caseApp)
+        .post('/api/users')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({
+          id: 'U-PRA-01',
+          name: '同级根管理员',
+          loginAccount: 'peer-root-admin',
+          initialPassword: 'PeerRootInitial123!',
+          roleId: peerRole.body.data.id,
+          status: '启用'
+        })
+        .expect(201);
+      const initial = await loginWith(caseApp, 'peer-root-admin', 'PeerRootInitial123!');
+      await request(caseApp)
+        .post('/api/auth/password')
+        .set('Authorization', `Bearer ${initial.token}`)
+        .send({ currentPassword: 'PeerRootInitial123!', newPassword: 'PeerRootSettled123!' })
+        .expect(200);
+      const peer = await loginWith(caseApp, 'peer-root-admin', 'PeerRootSettled123!');
+
+      const updated = await request(caseApp)
+        .patch('/api/roles/system_admin')
+        .set('Authorization', `Bearer ${peer.token}`)
+        .send({ label: '系统根管理员' })
+        .expect(403);
+
+      expect(updated.body.error.code).toBe('SYSTEM_ROLE_IMMUTABLE');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('prevents an operator from disabling their own role', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+      const response = await request(caseApp)
+        .patch('/api/roles/system_admin')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ status: '停用' })
+        .expect(403);
+
+      expect(response.body.error.code).toBe('SELF_ROLE_STATUS_UPDATE_FORBIDDEN');
+      expect((await request(caseApp).get('/api/auth/me').set('Authorization', `Bearer ${admin.token}`).expect(200)).body.data.roleStatus).toBe('启用');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('prevents an operator from changing their own role page visibility', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+      const response = await request(caseApp)
+        .patch('/api/roles/system_admin')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ visiblePages: ['system.system-roles'] })
+        .expect(403);
+
+      expect(response.body.error.code).toBe('SELF_ROLE_VISIBILITY_UPDATE_FORBIDDEN');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('prevents delegated user managers from assigning system_admin', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const { userId, manager } = await createDelegatedManager(caseApp);
+
+      const response = await request(caseApp)
+        .patch(`/api/users/${userId}`)
+        .set('Authorization', `Bearer ${manager.token}`)
+        .send({ roleId: 'system_admin' })
+        .expect(403);
+
+      expect(response.body.error.code).toBe('USER_ROLE_ASSIGNMENT_FORBIDDEN');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('prevents delegated user managers from switching to a more privileged account', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const { manager } = await createDelegatedManager(caseApp);
+
+      const response = await request(caseApp)
+        .post('/api/auth/switch-user')
+        .set('Authorization', `Bearer ${manager.token}`)
+        .send({ userId: 'U-ADMIN-01' })
+        .expect(403);
+
+      expect(response.body.error.code).toBe('SWITCH_TARGET_PERMISSION_ESCALATION');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('requires an explicit valid role when creating a user', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+
+      const response = await request(caseApp)
+        .post('/api/users')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'U-NO-ROLE', name: '未选角色', loginAccount: 'missing-role', initialPassword: 'MissingRole123!' })
+        .expect(400);
+
+      expect(response.body.error.code).toBe('USER_ROLE_REQUIRED');
+      expect(caseApp.locals.stagingDatabase.database.prepare('SELECT id FROM users WHERE id = ?').get('U-NO-ROLE')).toBeUndefined();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('invalidates login and existing sessions as soon as the assigned role is disabled', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const productManager = await activateSeedUser(caseApp, 'caiyan', 'ProductRoleDisabled123!');
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+
+      const disabledRole = await request(caseApp)
+        .patch('/api/roles/product_manager')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ status: '停用' })
+        .expect(200);
+      expect(disabledRole.body.data.status).toBe('停用');
+
+      const relogin = await request(caseApp).post('/api/auth/login').send({ loginAccount: 'caiyan', password: 'ProductRoleDisabled123!' });
+      const existingSession = await request(caseApp).get('/api/auth/me').set('Authorization', `Bearer ${productManager.token}`);
+
+      expect(relogin.status).toBe(401);
+      expect(relogin.body.error.code).toBe('INVALID_CREDENTIALS');
+      expect(existingSession.status).toBe(401);
+      expect(existingSession.body.error.code).toBe('UNAUTHENTICATED');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('rejects login and existing sessions as soon as the user is disabled', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const productManager = await activateSeedUser(caseApp, 'caiyan', 'ProductUserDisabled123!');
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+
+      await request(caseApp)
+        .patch(`/api/users/${productManager.user.id}`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ status: '停用' })
+        .expect(200);
+
+      const relogin = await request(caseApp).post('/api/auth/login').send({ loginAccount: 'caiyan', password: 'ProductUserDisabled123!' });
+      const existingSession = await request(caseApp).get('/api/auth/me').set('Authorization', `Bearer ${productManager.token}`);
+
+      expect(relogin.status).toBe(401);
+      expect(relogin.body.error.code).toBe('INVALID_CREDENTIALS');
+      expect(existingSession.status).toBe(401);
+      expect(existingSession.body.error.code).toBe('UNAUTHENTICATED');
+    } finally {
+      cleanup();
+    }
+  });
+
   it('fails closed for malformed password hashes and unsupported scrypt costs', () => {
     expect(verifyPassword('Secret123!', hashPassword('Secret123!'))).toBe(true);
 
@@ -454,13 +923,21 @@ describe('staging auth and RBAC', () => {
     }
   });
 
-  it('rejects deleting a role while enabled users are still assigned to it', async () => {
+  it('rejects deleting a role while any users are still assigned to it', async () => {
     const { app: caseApp, cleanup } = freshApp();
     try {
       const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
 
       const blocked = await request(caseApp).delete('/api/roles/finance').set('Authorization', `Bearer ${admin.token}`).expect(409);
       expect(blocked.body.error.code).toBe('ROLE_HAS_ASSIGNED_USERS');
+
+      await request(caseApp)
+        .patch('/api/users/U-FIN-01')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ status: '停用' })
+        .expect(200);
+      const stillBlocked = await request(caseApp).delete('/api/roles/finance').set('Authorization', `Bearer ${admin.token}`).expect(409);
+      expect(stillBlocked.body.error.code).toBe('ROLE_HAS_ASSIGNED_USERS');
 
       const users = await request(caseApp).get('/api/users').set('Authorization', `Bearer ${admin.token}`).expect(200);
       const financeUser = users.body.data.find((user: { id: string }) => user.id === 'U-FIN-01') as { roleId: string } | undefined;
@@ -478,11 +955,21 @@ describe('staging auth and RBAC', () => {
       const createResponse = await request(caseApp)
         .post('/api/users')
         .set('Authorization', `Bearer ${admin.token}`)
-        .send({ id: 'U-BAD-ROLE', loginAccount: 'bad-role', name: '错误角色', roleId: 'missing_role' })
+        .send({ id: 'U-BAD-ROLE', loginAccount: 'bad-role', name: '错误角色', role: '财务', roleId: 'missing_role' })
         .expect(400);
       expect(createResponse.body.error.code).toBe('INVALID_USER_ROLE');
       const missing = caseApp.locals.stagingDatabase.database.prepare('SELECT id FROM users WHERE id = ?').get('U-BAD-ROLE');
       expect(missing).toBeUndefined();
+
+      for (const [index, invalidRoleId] of ['', '   ', null].entries()) {
+        const response = await request(caseApp)
+          .post('/api/users')
+          .set('Authorization', `Bearer ${admin.token}`)
+          .send({ id: `U-BLANK-ROLE-${index}`, loginAccount: `blank-role-${index}`, name: '空角色 ID', role: '财务', roleId: invalidRoleId })
+          .expect(400);
+        expect(response.body.error.code).toBe('INVALID_USER_ROLE');
+        expect(caseApp.locals.stagingDatabase.database.prepare('SELECT id FROM users WHERE id = ?').get(`U-BLANK-ROLE-${index}`)).toBeUndefined();
+      }
 
       const before = caseApp.locals.stagingDatabase.database.prepare('SELECT role_id, data_json FROM users WHERE id = ?').get('U-PM-01') as {
         role_id: string;
@@ -491,11 +978,140 @@ describe('staging auth and RBAC', () => {
       const updateResponse = await request(caseApp)
         .patch('/api/users/U-PM-01')
         .set('Authorization', `Bearer ${admin.token}`)
-        .send({ roleId: 'missing_role' })
+        .send({ role: '财务', roleId: 'missing_role' })
         .expect(400);
       expect(updateResponse.body.error.code).toBe('INVALID_USER_ROLE');
+      for (const invalidRoleId of ['', '   ', null]) {
+        const response = await request(caseApp)
+          .patch('/api/users/U-PM-01')
+          .set('Authorization', `Bearer ${admin.token}`)
+          .send({ role: '财务', roleId: invalidRoleId })
+          .expect(400);
+        expect(response.body.error.code).toBe('INVALID_USER_ROLE');
+      }
       const after = caseApp.locals.stagingDatabase.database.prepare('SELECT role_id, data_json FROM users WHERE id = ?').get('U-PM-01');
       expect(after).toEqual(before);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('rejects assigning a disabled role on both user creation and update', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+      await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'disabled_assignment', role: '停用分配测试', code: 'DAT', permissions: ['dashboard.view'], status: '停用' })
+        .expect(201);
+
+      const createResponse = await request(caseApp)
+        .post('/api/users')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'U-DISABLED-ROLE', loginAccount: 'disabled-role', name: '停用角色用户', roleId: 'disabled_assignment' })
+        .expect(409);
+      expect(createResponse.body.error.code).toBe('TARGET_ROLE_DISABLED');
+
+      const updateResponse = await request(caseApp)
+        .patch('/api/users/U-PM-01')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ roleId: 'disabled_assignment' })
+        .expect(409);
+      expect(updateResponse.body.error.code).toBe('TARGET_ROLE_DISABLED');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('updates user status without reassigning a role that has since been disabled', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+      await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'later_disabled_role', role: '后续停用角色', code: 'LDR', permissions: ['dashboard.view'], status: '启用' })
+        .expect(201);
+      await request(caseApp)
+        .post('/api/users')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'U-LATER-DISABLED', loginAccount: 'later-disabled', name: '后续停用用户', roleId: 'later_disabled_role', status: '启用' })
+        .expect(201);
+      await request(caseApp)
+        .patch('/api/roles/later_disabled_role')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ status: '停用' })
+        .expect(200);
+
+      const response = await request(caseApp)
+        .patch('/api/users/U-LATER-DISABLED')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ status: '停用' })
+        .expect(200);
+
+      expect(response.body.data).toEqual(expect.objectContaining({ id: 'U-LATER-DISABLED', roleId: 'later_disabled_role', status: '停用' }));
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('rejects arbitrary role status values on both creation and update', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+      const invalidCreate = await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'invalid_status_role', role: '非法状态角色', code: 'ISR', permissions: ['dashboard.view'], status: 'archived' })
+        .expect(400);
+      expect(invalidCreate.body.error.code).toBe('INVALID_ROLE_STATUS');
+      expect(caseApp.locals.stagingDatabase.database.prepare('SELECT id FROM roles WHERE id = ?').get('invalid_status_role')).toBeUndefined();
+
+      await request(caseApp)
+        .post('/api/roles')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'role_status_target', role: '状态校验目标角色', code: 'RST', permissions: ['dashboard.view'], status: '启用' })
+        .expect(201);
+      const before = caseApp.locals.stagingDatabase.database
+        .prepare('SELECT data_json FROM roles WHERE id = ?')
+        .get('role_status_target');
+      const invalidUpdate = await request(caseApp)
+        .patch('/api/roles/role_status_target')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ status: '已归档' })
+        .expect(400);
+
+      expect(invalidUpdate.body.error.code).toBe('INVALID_ROLE_STATUS');
+      expect(caseApp.locals.stagingDatabase.database.prepare('SELECT data_json FROM roles WHERE id = ?').get('role_status_target')).toEqual(before);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('rejects arbitrary user status values on both creation and update', async () => {
+    const { app: caseApp, cleanup } = freshApp();
+    try {
+      const admin = await loginWith(caseApp, 'junyu', 'Admin123321');
+      const invalidCreate = await request(caseApp)
+        .post('/api/users')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ id: 'U-INVALID-STATUS', loginAccount: 'invalid-status', name: '非法状态用户', roleId: 'sales_assistant', status: 'archived' })
+        .expect(400);
+      expect(invalidCreate.body.error.code).toBe('INVALID_USER_STATUS');
+      expect(caseApp.locals.stagingDatabase.database.prepare('SELECT id FROM users WHERE id = ?').get('U-INVALID-STATUS')).toBeUndefined();
+
+      const before = caseApp.locals.stagingDatabase.database
+        .prepare('SELECT status, data_json FROM users WHERE id = ?')
+        .get('U-PM-01');
+      const invalidUpdate = await request(caseApp)
+        .patch('/api/users/U-PM-01')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ status: '已归档' })
+        .expect(400);
+
+      expect(invalidUpdate.body.error.code).toBe('INVALID_USER_STATUS');
+      expect(caseApp.locals.stagingDatabase.database.prepare('SELECT status, data_json FROM users WHERE id = ?').get('U-PM-01')).toEqual(before);
     } finally {
       cleanup();
     }

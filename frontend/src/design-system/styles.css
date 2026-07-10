@@ -2543,7 +2543,9 @@ button:disabled {
 }
 
 .ds-sidebar[data-collapsed='true'] .ds-sidebar__account-actions {
+  flex-direction: column;
   justify-content: center;
+  gap: var(--space-1);
   width: 100%;
 }
 

@@ -1,4 +1,10 @@
-import { productNameInitialCode, type ProductCatalogDictionaries, type ProductCatalogKind, type ProductCatalogOption, type ProductRecord } from '../../api/services/products';
+import {
+  productNameInitialCode,
+  type NormalizedProductRecord,
+  type ProductCatalogDictionaries,
+  type ProductCatalogKind,
+  type ProductCatalogOption
+} from '../../api/services/products';
 import {
   calculateCostSheetRow,
   costSheetCellKeys,
@@ -10,12 +16,12 @@ import { normalizeProductCodeInput, validateProductCodeInput } from '@lib/produc
 type ProductCodeCatalogKind = Exclude<ProductCatalogKind, 'lifecycleStages'>;
 
 type ProductBulkProfile = Pick<
-  ProductRecord,
+  NormalizedProductRecord,
   'productId' | 'productCode' | 'productName' | 'brandName' | 'category' | 'productCodeSegment' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'
 >;
 
 type ProductProfileInput = Pick<
-  ProductRecord,
+  NormalizedProductRecord,
   'productCode' | 'productName' | 'brandName' | 'category' | 'productCodeSegment' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'
 >;
 

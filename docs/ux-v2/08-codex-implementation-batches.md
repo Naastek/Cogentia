@@ -9,7 +9,9 @@ status: "已确认 / Frozen"
 
 # 08｜Codex Implementation Batches v2
 
-> 落地顺序遵循"先骨架后纵切片"：先全局 IA/导航/路由（让 11 中心成立），再逐域纵切。
+> **v2.2 校正：** Batch 1A 中“11 中心”的数量要求已由 `01-revised-information-architecture.md` v2.2 取代，当前固定为 8 个顶级中心。页面还必须经过独立的 `released / preview / reserved` 发布状态门禁；有路由或有权限不等于已经正式发布，主导航不得指向通用占位页。
+
+> 落地顺序遵循"先骨架后纵切片"：先让 8 中心、发布状态门禁、导航与路由成立，再逐域纵切。
 > 每批以 `docs/ux-v2/01..06` 为设计输入，以 `docs/design/*`（tokens/组件契约/页面契约）为实现契约。**禁改 `docs/design/*` 与 Design Tokens 数值。**
 
 ## 批次依赖图

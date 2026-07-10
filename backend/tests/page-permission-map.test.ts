@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { effectivePermissionsForPages, pagePermissionMap } from '../src/auth/pagePermissionMap.js';
-import { listPermissions } from '../src/data/seed.js';
+import {
+  effectivePermissionsForPages,
+  missingPermissionDependencies,
+  pagePermissionMap,
+  permissionDependencies,
+  permissionMetadata
+} from '../src/auth/pagePermissionMap.js';
+import { listPermissions, roles } from '../src/data/seed.js';
 
 describe('page permission suppression map', () => {
   it('keeps mapped page keys well-formed and mapped permissions aligned with seeded permissions', () => {
@@ -18,11 +24,58 @@ describe('page permission suppression map', () => {
   });
 
   it('never adds permissions and preserves unmapped permissions plus role.manage', () => {
-    const assignedPermissions = ['role.manage', 'sales.import', 'product.view', 'product.field.view'];
+    const assignedPermissions = ['role.manage', 'system.view', 'sales.import', 'sales.view', 'product.view', 'product.field.view'];
     const effective = effectivePermissionsForPages(assignedPermissions, []);
 
-    expect(effective).toEqual(['role.manage', 'sales.import']);
+    expect(effective).toEqual(['role.manage', 'system.view', 'sales.import', 'sales.view']);
     expect(effective.every((permission) => assignedPermissions.includes(permission))).toBe(true);
-    expect(effectivePermissionsForPages(assignedPermissions, null)).toBe(assignedPermissions);
+    expect(effectivePermissionsForPages(assignedPermissions, null)).toEqual(assignedPermissions);
+    expect(effectivePermissionsForPages(['commission.preview'], null)).toEqual([]);
+    expect(effectivePermissionsForPages(['performance.view', 'commission.preview'], null)).toEqual([
+      'performance.view',
+      'commission.preview'
+    ]);
+  });
+
+  it('keeps store management owned by the sales center across permission mappings', () => {
+    expect(pagePermissionMap['sales.view']).toContain('sales.sales-shops');
+    expect(pagePermissionMap['platformShop.manage']).toContain('sales.sales-shops');
+    expect(pagePermissionMap['inventory.manage']).toContain('sales.sales-shops');
+    expect(Object.values(pagePermissionMap).flat()).not.toContain('inventory.sales-shops');
+    expect(effectivePermissionsForPages(['sales.view', 'platformShop.manage'], ['inventory.sales-shops'])).toEqual([
+      'sales.view',
+      'platformShop.manage'
+    ]);
+  });
+
+  it('registers every dependency against known permissions and reports missing views', () => {
+    const seededPermissions = new Set(listPermissions());
+
+    for (const [permission, dependencies] of Object.entries(permissionDependencies)) {
+      expect(seededPermissions.has(permission), `Unknown write permission dependency key: ${permission}`).toBe(true);
+      expect(permissionMetadata).toHaveProperty(permission);
+      for (const dependency of dependencies) {
+        expect(seededPermissions.has(dependency), `Unknown dependency ${dependency} for ${permission}`).toBe(true);
+        expect(permissionMetadata).toHaveProperty(dependency);
+      }
+    }
+
+    expect(permissionDependencies).toMatchObject({
+      'product.edit': ['product.view'],
+      'product.field.view': ['product.view'],
+      'quote.create': ['quote.view', 'salesUnit.view'],
+      'quote.field.view': ['quote.view'],
+      'profit.expense.edit': ['profit.view'],
+      'profit.field.view': ['profit.view'],
+      'user.manage': ['system.view'],
+      'role.manage': ['system.view']
+    });
+    expect(missingPermissionDependencies(['product.edit', 'dashboard.view'])).toEqual([
+      { permission: 'product.edit', requires: ['product.view'], missing: ['product.view'] }
+    ]);
+    expect(missingPermissionDependencies(['product.view', 'product.edit'])).toEqual([]);
+    for (const role of roles) {
+      expect(missingPermissionDependencies(role.permissions), `Seed role ${role.id} has incomplete dependencies`).toEqual([]);
+    }
   });
 });

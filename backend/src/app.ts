@@ -2,7 +2,15 @@ import cors, { type CorsOptions } from 'cors';
 import type { Request, Response } from 'express';
 import express from 'express';
 import { verifyPassword } from './auth/password.js';
-import { effectivePermissionsForPages, mappedPagesForPermission, metadataForPermission, resolveAuditActionPage, withEffectivePermissions } from './auth/pagePermissionMap.js';
+import {
+  effectivePermissionsForPages,
+  mappedPagesForPermission,
+  metadataForPermission,
+  missingPermissionDependencies,
+  permissionDependencies,
+  resolveAuditActionPage,
+  withEffectivePermissions
+} from './auth/pagePermissionMap.js';
 import { signAuthToken, verifyAuthToken } from './auth/token.js';
 import { updateAuditContext } from './audit/requestAuditContext.js';
 import { loadConfig, type BackendConfig } from './config.js';
@@ -53,7 +61,22 @@ interface CreateAppOptions {
   database?: StagingDatabase;
   dbPath?: string;
   futureWriteApisEnabled?: boolean;
+  commissionPreviewTtlMs?: number;
+  commissionPreviewCacheMaxEntries?: number;
+  commissionPreviewCacheMaxEntriesPerSession?: number;
 }
+
+type CommissionPreview = ReturnType<typeof previewCommission>;
+type CommissionPreviewCacheEntry = {
+  preview: CommissionPreview;
+  userId: string;
+  sessionJti: string;
+  expiresAt: number;
+};
+
+const defaultCommissionPreviewTtlMs = 15 * 60 * 1000;
+const defaultCommissionPreviewCacheMaxEntries = 500;
+const defaultCommissionPreviewCacheMaxEntriesPerSession = 5;
 
 function corsOrigin(config: BackendConfig): CorsOptions['origin'] {
   const configuredOrigins = config.corsOrigin
@@ -89,11 +112,24 @@ function switchOperator(response: Response): AuthenticatedUser | undefined {
   return (response.locals.actorUser as AuthenticatedUser | undefined) ?? response.locals.user;
 }
 
-function canSwitchAccount(response: Response, user: AuthenticatedUser | undefined = response.locals.user) {
-  const operator = switchOperator(response) ?? user;
+function isImpersonatedUser(response: Response, user: AuthenticatedUser | undefined = response.locals.user) {
+  const actor = response.locals.actorUser as AuthenticatedUser | undefined;
+  return Boolean(actor && user && actor.id !== user.id);
+}
+
+function canSwitchAccount(
+  response: Response,
+  user: AuthenticatedUser | undefined = response.locals.user,
+  actor: AuthenticatedUser | undefined = response.locals.actorUser as AuthenticatedUser | undefined
+) {
+  if (actor && user && actor.id !== user.id) {
+    return false;
+  }
+  const operator = actor ?? switchOperator(response) ?? user;
   return Boolean(
     operator &&
       operator.status === '启用' &&
+      operator.roleStatus === '启用' &&
       !operator.passwordResetRequired &&
       effectivePermissionsForPages(operator.permissions, operator.visiblePages).includes('user.manage')
   );
@@ -132,6 +168,7 @@ function sanitizeUser(user: AuthenticatedUser, options: { canSwitchAccount?: boo
     name: effectiveUser.name,
     roleId: effectiveUser.roleId,
     roleLabel: effectiveUser.roleLabel,
+    roleStatus: effectiveUser.roleStatus,
     status: effectiveUser.status,
     permissions: effectiveUser.permissions,
     visiblePages: effectiveUser.visiblePages ?? null,
@@ -199,6 +236,69 @@ function hasApiPermission(response: Response, permission: string) {
   return Boolean(response.locals.user?.permissions.includes(permission));
 }
 
+type ManageableRole = ReturnType<RepositoryBundle['users']['listRoles']>[number];
+
+const reservedRolePermissions = new Set(['user.manage', 'role.manage', 'audit.view']);
+
+function isReservedRolePermission(permission: string) {
+  return reservedRolePermissions.has(permission) || permission.endsWith('.field.view');
+}
+
+function findManageableRole(roles: ManageableRole[], value: unknown) {
+  if (typeof value !== 'string' || !value.trim()) {
+    return undefined;
+  }
+  const normalized = value.trim();
+  return roles.find((role) => role.id === normalized) ?? roles.find((role) => role.label === normalized || role.role === normalized);
+}
+
+function findManageableRoleById(roles: ManageableRole[], value: unknown) {
+  return typeof value === 'string' ? roles.find((role) => role.id === value) : undefined;
+}
+
+function roleFromUserInput(roles: ManageableRole[], input: Record<string, unknown>) {
+  if (Object.prototype.hasOwnProperty.call(input, 'roleId')) {
+    if (typeof input.roleId !== 'string' || !input.roleId.trim()) {
+      return undefined;
+    }
+    return findManageableRoleById(roles, input.roleId.trim());
+  }
+  return findManageableRole(roles, input.role);
+}
+
+function hasExplicitUserRole(input: Record<string, unknown>) {
+  return [input.roleId, input.role].some((value) => typeof value === 'string' && Boolean(value.trim()));
+}
+
+function permissionsFromRoleInput(input: Record<string, unknown>, previous?: ManageableRole) {
+  return Array.isArray(input.permissions) ? Array.from(new Set(input.permissions.map(String))) : [...(previous?.permissions ?? ['dashboard.view'])];
+}
+
+function assignedPermissionsForActor(_roles: ManageableRole[], actor: AuthenticatedUser) {
+  return actor.permissions;
+}
+
+function permissionsWithinActorCeiling(actor: AuthenticatedUser, actorPermissions: readonly string[], permissions: readonly string[]) {
+  if (actor.roleId === 'system_admin') {
+    return true;
+  }
+  const actorPermissionSet = new Set(actorPermissions);
+  return !permissions.some(isReservedRolePermission) && permissions.every((permission) => actorPermissionSet.has(permission));
+}
+
+function roleWithinActorCeiling(actor: AuthenticatedUser, actorPermissions: readonly string[], role: ManageableRole) {
+  return actor.roleId === 'system_admin' || (role.id !== 'system_admin' && permissionsWithinActorCeiling(actor, actorPermissions, role.permissions));
+}
+
+function sendRoleDependencyError(response: Response, permissions: readonly string[]) {
+  const violations = missingPermissionDependencies(permissions);
+  if (violations.length === 0) {
+    return false;
+  }
+  sendError(response, 400, 'PERMISSION_DEPENDENCY_MISSING', '写权限必须同时包含对应的查看权限。', violations);
+  return true;
+}
+
 type SnapshotVersion = {
   snapshot?: Record<string, unknown>;
 };
@@ -210,16 +310,25 @@ function sanitizeSnapshotVersions<T extends SnapshotVersion>(rows: T[], allowed:
   return rows.map((row) => ({ ...row, snapshot: {} }));
 }
 
-function sanitizeProductDetail<T extends { costVersions?: SnapshotVersion[]; priceVersions?: SnapshotVersion[]; inventoryByWarehouse?: Array<Record<string, unknown>> }>(
+function sanitizeProductDetail<
+  T extends {
+    costVersions?: SnapshotVersion[];
+    priceVersions?: SnapshotVersion[];
+    inventoryByWarehouse?: Array<Record<string, unknown>>;
+    relatedSalesUnits?: Array<Record<string, unknown>>;
+  }
+>(
   product: T,
   canViewProductFields: boolean,
-  canViewInventory: boolean
+  canViewInventory: boolean,
+  canViewSalesUnits: boolean
 ) {
   return {
     ...product,
     costVersions: canViewProductFields ? (product.costVersions ?? []) : sanitizeSnapshotVersions(product.costVersions ?? [], false),
     priceVersions: canViewProductFields ? (product.priceVersions ?? []) : sanitizeSnapshotVersions(product.priceVersions ?? [], false),
-    inventoryByWarehouse: canViewInventory ? sanitizeInventoryRows(product.inventoryByWarehouse ?? [], canViewProductFields) : []
+    inventoryByWarehouse: canViewInventory ? sanitizeInventoryRows(product.inventoryByWarehouse ?? [], canViewProductFields) : [],
+    relatedSalesUnits: canViewSalesUnits ? sanitizeSalesUnitRows(product.relatedSalesUnits ?? [], canViewProductFields) : []
   };
 }
 
@@ -310,6 +419,7 @@ function hasInvalidBodyNumberRange(body: unknown, keys: string[], options: { min
 const costVersionNumberKeys = [
   'estimatedBomCost',
   'factoryCost',
+  'offlineCost',
   'onlineCost',
   'teamCost',
   'materialCost',
@@ -350,6 +460,7 @@ const quoteFieldKeys = [
   'quotedGrossProfit',
   'quotedGrossProfitRate',
   'commissionRate',
+  'rate',
   'commissionAmount',
   'fixedFee',
   'commissionEstimate',
@@ -391,9 +502,11 @@ function sanitizeInventoryRows<T extends Record<string, unknown>>(rows: T[], all
 
 const profitFieldKeys = new Set([
   'netSales',
+  'netSales30d',
   'salesAmount',
   'refunds',
   'grossProfit',
+  'grossProfit30d',
   'grossProfitRate',
   'grossProfitTrend',
   'avgContributionMargin',
@@ -429,27 +542,55 @@ const profitFieldKeys = new Set([
   'rate'
 ]);
 
-function sanitizeProfitRecord<T extends Record<string, unknown>>(row: T, allowed: boolean): T {
-  if (allowed) {
-    return row;
+const salesUnitSensitiveFieldKeys = new Set([
+  ...profitFieldKeys,
+  ...costVersionNumberKeys,
+  ...priceVersionNumberKeys,
+  ...inventorySensitiveFieldKeys
+]);
+
+function sanitizeSalesUnitValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sanitizeSalesUnitValue);
+  }
+  if (!value || typeof value !== 'object') {
+    return value;
   }
   return Object.fromEntries(
-    Object.entries(row).map(([key, value]) => {
-      if (profitFieldKeys.has(key) && typeof value === 'number') {
+    Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+      key,
+      salesUnitSensitiveFieldKeys.has(key) ? null : sanitizeSalesUnitValue(item)
+    ])
+  );
+}
+
+function sanitizeSalesUnitRecord<T extends Record<string, unknown>>(row: T, allowed: boolean): T {
+  return allowed ? row : (sanitizeSalesUnitValue(row) as T);
+}
+
+function sanitizeSalesUnitRows<T extends Record<string, unknown>>(rows: T[], allowed: boolean) {
+  return allowed ? rows : rows.map((row) => sanitizeSalesUnitRecord(row, false));
+}
+
+function sanitizeProfitValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sanitizeProfitValue);
+  }
+  if (!value || typeof value !== 'object') {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([key, item]) => {
+      if (profitFieldKeys.has(key)) {
         return [key, null];
       }
-      if (Array.isArray(value)) {
-        return [
-          key,
-          value.map((item) => (item && typeof item === 'object' && !Array.isArray(item) ? sanitizeProfitRecord(item as Record<string, unknown>, false) : item))
-        ];
-      }
-      if (value && typeof value === 'object') {
-        return [key, sanitizeProfitRecord(value as Record<string, unknown>, false)];
-      }
-      return [key, value];
+      return [key, sanitizeProfitValue(item)];
     })
-  ) as T;
+  );
+}
+
+function sanitizeProfitRecord<T extends Record<string, unknown>>(row: T, allowed: boolean): T {
+  return allowed ? row : (sanitizeProfitValue(row) as T);
 }
 
 function sanitizeProfitRows<T extends Record<string, unknown>>(rows: T[], allowed: boolean) {
@@ -950,6 +1091,60 @@ export function createApp(options: CreateAppOptions = {}) {
   const maxFailedLoginAttempts = 5;
   const loginLockMs = 15 * 60 * 1000;
   const futureWriteApisEnabled = options.futureWriteApisEnabled ?? futureWriteApisEnabledAtStartup();
+  const commissionPreviewTtlMs =
+    typeof options.commissionPreviewTtlMs === 'number' && Number.isFinite(options.commissionPreviewTtlMs) && options.commissionPreviewTtlMs > 0
+      ? Math.floor(options.commissionPreviewTtlMs)
+      : defaultCommissionPreviewTtlMs;
+  const commissionPreviewCacheMaxEntries =
+    typeof options.commissionPreviewCacheMaxEntries === 'number' &&
+    Number.isInteger(options.commissionPreviewCacheMaxEntries) &&
+    options.commissionPreviewCacheMaxEntries > 0
+      ? options.commissionPreviewCacheMaxEntries
+      : defaultCommissionPreviewCacheMaxEntries;
+  const commissionPreviewCacheMaxEntriesPerSession =
+    typeof options.commissionPreviewCacheMaxEntriesPerSession === 'number' &&
+    Number.isInteger(options.commissionPreviewCacheMaxEntriesPerSession) &&
+    options.commissionPreviewCacheMaxEntriesPerSession > 0
+      ? options.commissionPreviewCacheMaxEntriesPerSession
+      : defaultCommissionPreviewCacheMaxEntriesPerSession;
+  const commissionPreviews = new Map<string, CommissionPreviewCacheEntry>();
+  const pruneExpiredCommissionPreviews = (now = Date.now()) => {
+    for (const [previewId, entry] of commissionPreviews) {
+      if (entry.expiresAt <= now) {
+        commissionPreviews.delete(previewId);
+      }
+    }
+  };
+  const cacheCommissionPreview = (preview: CommissionPreview, response: Response) => {
+    const userId = (response.locals.user as AuthenticatedUser | undefined)?.id;
+    const sessionJti = response.locals.authClaims?.jti as string | undefined;
+    if (!userId || !sessionJti) {
+      return false;
+    }
+    const now = Date.now();
+    pruneExpiredCommissionPreviews(now);
+    const sameSessionPreviewIds = Array.from(commissionPreviews.entries())
+      .filter(([, entry]) => entry.userId === userId && entry.sessionJti === sessionJti)
+      .map(([previewId]) => previewId);
+    const sessionEntriesToEvict = Math.max(0, sameSessionPreviewIds.length - commissionPreviewCacheMaxEntriesPerSession + 1);
+    for (const previewId of sameSessionPreviewIds.slice(0, sessionEntriesToEvict)) {
+      commissionPreviews.delete(previewId);
+    }
+    while (commissionPreviews.size >= commissionPreviewCacheMaxEntries) {
+      const oldestPreviewId = commissionPreviews.keys().next().value as string | undefined;
+      if (!oldestPreviewId) {
+        break;
+      }
+      commissionPreviews.delete(oldestPreviewId);
+    }
+    commissionPreviews.set(preview.previewId, {
+      preview,
+      userId,
+      sessionJti,
+      expiresAt: now + commissionPreviewTtlMs
+    });
+    return true;
+  };
   app.locals.stagingDatabase = initialized.database;
 
   app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
@@ -980,6 +1175,10 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, { status: 'ok', environment: config.environment });
   });
 
+  app.get('/api/capabilities', (_request, response) => {
+    sendData(response, { futureWriteApis: futureWriteApisEnabled });
+  });
+
   app.post('/api/auth/login', (request, response) => {
     const { loginAccount, email, password } = request.body as { loginAccount?: unknown; email?: unknown; password?: unknown };
     const account = typeof loginAccount === 'string' ? loginAccount : typeof email === 'string' ? email : '';
@@ -999,7 +1198,7 @@ export function createApp(options: CreateAppOptions = {}) {
     }
 
     const user = repositories.users.getUserByLoginAccount(account.trim());
-    if (!user || !verifyPassword(password, user.passwordHash)) {
+    if (!user || user.roleStatus !== '启用' || !verifyPassword(password, user.passwordHash)) {
       const previous = failedLoginAttempts.get(normalizedAccount);
       const nextCount = (previous?.count ?? 0) + 1;
       failedLoginAttempts.set(normalizedAccount, {
@@ -1027,6 +1226,10 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再切换账户。');
       return;
     }
+    if (response.locals.authClaims?.impersonation === true || isImpersonatedUser(response, currentUser)) {
+      sendError(response, 409, 'IMPERSONATION_EXIT_REQUIRED', '请先退出当前模拟观察，再切换到其他账户。');
+      return;
+    }
     if (operator.passwordResetRequired || !operator.permissions.includes('user.manage')) {
       sendError(response, 403, 'FORBIDDEN', '当前账号没有切换账户权限。');
       return;
@@ -1047,12 +1250,22 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 409, 'TARGET_ACCOUNT_DISABLED', '目标用户已停用，不能切换。');
       return;
     }
+    if (targetUser.roleStatus !== '启用') {
+      sendError(response, 409, 'TARGET_ROLE_DISABLED', '目标用户的角色已停用，不能切换。');
+      return;
+    }
     if (!targetUser.passwordSet || targetUser.passwordResetRequired) {
       sendError(response, 409, 'TARGET_PASSWORD_RESET_REQUIRED', '目标用户需要先使用初始密码完成个人密码设置。');
       return;
     }
+    const effectiveTarget = withEffectivePermissions(targetUser);
+    const operatorPermissions = new Set(operator.permissions);
+    if (effectiveTarget.permissions.some((permission) => !operatorPermissions.has(permission))) {
+      sendError(response, 403, 'SWITCH_TARGET_PERMISSION_ESCALATION', '目标账户的权限超出当前操作者，不能切换。');
+      return;
+    }
 
-    const token = signSessionToken(targetUser, config, operator);
+    const token = signSessionToken(effectiveTarget, config, operator);
     updateAuditContext({ sessionJti: sessionJtiFromToken(token, config) });
     repositories.audit.record(
       operator.name,
@@ -1069,9 +1282,9 @@ export function createApp(options: CreateAppOptions = {}) {
     );
     sendData(response, {
       token,
-      user: sanitizeUser(targetUser, {
-        canSwitchAccount: canSwitchAccount(response, targetUser),
-        impersonation: impersonationSummary(operator, targetUser)
+      user: sanitizeUser(effectiveTarget, {
+        canSwitchAccount: canSwitchAccount(response, effectiveTarget, operator),
+        impersonation: impersonationSummary(operator, effectiveTarget)
       })
     });
   });
@@ -1373,8 +1586,16 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, option);
   });
 
-  app.get('/api/platform-shops', requireAnyPermission(['sales.view', 'system.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), (_request, response) => {
+  app.get('/api/platform-shops', requireAnyPermission(['sales.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), (_request, response) => {
     const rows = repositories.platformShops.listShops();
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.get('/api/platform-shops/owner-options', requirePermission('platformShop.manage'), (_request, response) => {
+    const rows = repositories.users
+      .listUsers()
+      .filter((user) => user.status === '启用' && user.roleStatus === '启用' && user.roleId === 'ecommerce_manager')
+      .map((user) => ({ id: user.id, name: user.name, role: user.roleLabel, status: user.status }));
     sendData(response, rows, { total: rows.length });
   });
 
@@ -1402,6 +1623,10 @@ export function createApp(options: CreateAppOptions = {}) {
       response.status(result.status === 'created' ? 201 : 200);
       sendData(response, result.shop);
     } catch (error) {
+      if (error instanceof Error && error.message === 'INVALID_PLATFORM_SHOP_OWNER') {
+        sendError(response, 400, 'INVALID_PLATFORM_SHOP_OWNER', '店铺负责人必须是启用的电商经理。');
+        return;
+      }
       if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
         sendError(response, 409, 'PLATFORM_SHOP_DUPLICATE', '店铺编码已存在，请更换后再保存。');
         return;
@@ -1410,7 +1635,7 @@ export function createApp(options: CreateAppOptions = {}) {
     }
   });
 
-  app.get('/api/platform-shop-aliases', requireAnyPermission(['sales.view', 'system.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), (_request, response) => {
+  app.get('/api/platform-shop-aliases', requireAnyPermission(['sales.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), (_request, response) => {
     const rows = repositories.platformShops.listShopAliases();
     sendData(response, rows, { total: rows.length });
   });
@@ -1516,7 +1741,16 @@ export function createApp(options: CreateAppOptions = {}) {
         return;
       }
     }
-    const shop = repositories.platformShops.updateShop(request.params.shopId, request.body as Record<string, unknown>, operatorName(response));
+    let shop;
+    try {
+      shop = repositories.platformShops.updateShop(request.params.shopId, request.body as Record<string, unknown>, operatorName(response));
+    } catch (error) {
+      if (error instanceof Error && error.message === 'INVALID_PLATFORM_SHOP_OWNER') {
+        sendError(response, 400, 'INVALID_PLATFORM_SHOP_OWNER', '店铺负责人必须是启用的电商经理。');
+        return;
+      }
+      throw error;
+    }
     if (!shop) {
       sendError(response, 404, 'NOT_FOUND', '店铺不存在。');
       return;
@@ -1530,13 +1764,26 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, product);
   });
 
+  app.get('/api/products-readiness', requirePermission('product.view'), (_request, response) => {
+    const rows = repositories.products.listProductReadiness();
+    sendData(response, rows, { total: rows.length });
+  });
+
   app.get('/api/products/:productId', requirePermission('product.view'), (request, response) => {
     const product = repositories.products.findProduct(request.params.productId);
     if (!product) {
       sendError(response, 404, 'NOT_FOUND', 'Product not found');
       return;
     }
-    sendData(response, sanitizeProductDetail(product, hasApiPermission(response, 'product.field.view'), hasApiPermission(response, 'inventory.view')));
+    sendData(
+      response,
+      sanitizeProductDetail(
+        product,
+        hasApiPermission(response, 'product.field.view'),
+        hasApiPermission(response, 'inventory.view'),
+        hasApiPermission(response, 'salesUnit.view')
+      )
+    );
   });
 
   app.patch('/api/products/:productId', requirePermission('product.edit'), (request, response) => {
@@ -1654,7 +1901,7 @@ export function createApp(options: CreateAppOptions = {}) {
 
   app.get('/api/sales-units', requirePermission('salesUnit.view'), (request, response) => {
     const productId = typeof request.query.productId === 'string' ? request.query.productId : undefined;
-    const rows = repositories.products.listSalesUnits(productId);
+    const rows = sanitizeSalesUnitRows(repositories.products.listSalesUnits(productId), hasApiPermission(response, 'product.field.view'));
     sendData(response, rows, { total: rows.length });
   });
 
@@ -1689,7 +1936,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.post('/api/sales-units', requirePermission('salesUnit.edit'), (request, response) => {
     const row = repositories.products.createSalesUnit(request.body as Record<string, unknown>, operatorName(response));
     response.status(201);
-    sendData(response, row);
+    sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
   });
 
   app.patch('/api/sales-units/:salesUnitId', requirePermission('salesUnit.edit'), (request, response) => {
@@ -1698,7 +1945,7 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 404, 'NOT_FOUND', '销售单元不存在。');
       return;
     }
-    sendData(response, row);
+    sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
   });
 
   app.delete('/api/sales-units/:salesUnitId', requirePermission('salesUnit.edit'), (request, response) => {
@@ -1707,7 +1954,7 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 404, 'NOT_FOUND', '销售单元不存在。');
       return;
     }
-    sendData(response, row);
+    sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
   });
 
   app.get('/api/inventory/warehouses', requireAnyPermission(['inventory.view', 'inventory.manage']), (request, response) => {
@@ -1877,16 +2124,30 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/sales-import/preview', requirePermission('sales.import'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+      return;
+    }
     const database = requireDatabase(initialized.database, response);
     if (!database) {
       return;
     }
-    const batch = previewSalesImport(database, request.body as Record<string, unknown>, operatorName(response));
+    let batch: ReturnType<typeof previewSalesImport>;
+    try {
+      batch = previewSalesImport(database, request.body as Record<string, unknown>, operatorName(response));
+    } catch (error) {
+      if (sendWorkflowError(response, error)) {
+        return;
+      }
+      throw error;
+    }
     response.status(201);
     sendData(response, batch);
   });
 
   app.post('/api/sales-import/confirm', requirePermission('sales.import'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+      return;
+    }
     const database = requireDatabase(initialized.database, response);
     if (!database) {
       return;
@@ -2051,6 +2312,9 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/sales-orders', requirePermission('sales.import'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+      return;
+    }
     const database = requireDatabase(initialized.database, response);
     if (!database) {
       return;
@@ -2122,6 +2386,9 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/corrections', requirePermission('sales.import'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+      return;
+    }
     const database = requireDatabase(initialized.database, response);
     if (!database) {
       return;
@@ -2198,8 +2465,16 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/commission/preview', requirePermission('commission.preview'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+      return;
+    }
     try {
-      sendData(response, sanitizeProfitRecord(previewCommission(request.body as Record<string, unknown>), hasApiPermission(response, 'profit.field.view')));
+      const preview = previewCommission(request.body as Record<string, unknown>);
+      if (!cacheCommissionPreview(preview, response)) {
+        sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再执行提成试算。');
+        return;
+      }
+      sendData(response, sanitizeProfitRecord(preview, hasApiPermission(response, 'profit.field.view')));
     } catch (error) {
       if (sendWorkflowError(response, error)) {
         return;
@@ -2218,7 +2493,18 @@ export function createApp(options: CreateAppOptions = {}) {
     }
     let row: ReturnType<typeof snapshotCommission>;
     try {
-      row = snapshotCommission(database, request.body as Record<string, unknown>, operatorName(response));
+      const input = request.body as Record<string, unknown>;
+      const previewId = bodyText(input, 'previewId');
+      const userId = (response.locals.user as AuthenticatedUser | undefined)?.id;
+      const sessionJti = response.locals.authClaims?.jti as string | undefined;
+      pruneExpiredCommissionPreviews();
+      const previewEntry = commissionPreviews.get(previewId);
+      if (!previewEntry || !userId || !sessionJti || previewEntry.userId !== userId || previewEntry.sessionJti !== sessionJti) {
+        sendError(response, 400, 'INVALID_COMMISSION_PREVIEW', '提成试算不存在或已失效，请重新试算。');
+        return;
+      }
+      row = snapshotCommission(database, { ...input, preview: previewEntry.preview }, operatorName(response));
+      commissionPreviews.delete(previewId);
     } catch (error) {
       if (sendWorkflowError(response, error)) {
         return;
@@ -2226,13 +2512,13 @@ export function createApp(options: CreateAppOptions = {}) {
       throw error;
     }
     response.status(201);
-    sendData(response, row);
+    sendData(response, sanitizeProfitRecord(row, hasApiPermission(response, 'profit.field.view')));
   });
 
   app.get('/api/users/me', sendCurrentUser);
 
   app.get('/api/users', requirePermission('system.view'), (_request, response) => {
-    const users = repositories.users.listUsers();
+    const users = repositories.users.listUsers().map((user) => withEffectivePermissions(user));
     sendData(response, users, { total: users.length });
   });
 
@@ -2241,7 +2527,27 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 400, 'PASSWORD_UPDATE_NOT_ALLOWED', '管理员只能设置一次性初始密码，不能直接写入用户正式密码。');
       return;
     }
-    const user = repositories.users.createUser(request.body as Record<string, unknown>, operatorName(response));
+    const input = request.body as Record<string, unknown>;
+    if (!hasExplicitUserRole(input)) {
+      sendError(response, 400, 'USER_ROLE_REQUIRED', '新建用户必须显式选择有效角色。');
+      return;
+    }
+    const operator = switchOperator(response);
+    const roles = repositories.users.listRoles();
+    const requestedRole = roleFromUserInput(roles, input);
+    if (!requestedRole) {
+      sendError(response, 400, 'INVALID_USER_ROLE', '用户角色不存在，请选择有效角色。');
+      return;
+    }
+    if (requestedRole.status !== '启用') {
+      sendError(response, 409, 'TARGET_ROLE_DISABLED', '目标角色已停用，不能分配给用户。');
+      return;
+    }
+    if (!operator || !roleWithinActorCeiling(operator, assignedPermissionsForActor(roles, operator), requestedRole)) {
+      sendError(response, 403, 'USER_ROLE_ASSIGNMENT_FORBIDDEN', '不能分配超出当前操作者授权上限的角色。');
+      return;
+    }
+    const user = repositories.users.createUser(input, operatorName(response));
     response.status(201);
     sendData(response, user);
   });
@@ -2251,7 +2557,39 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 400, 'PASSWORD_UPDATE_NOT_ALLOWED', '管理员只能设置一次性初始密码，不能直接写入用户正式密码。');
       return;
     }
-    const user = repositories.users.updateUser(request.params.userId, request.body as Record<string, unknown>, operatorName(response));
+    const input = request.body as Record<string, unknown>;
+    const operator = switchOperator(response);
+    const roles = repositories.users.listRoles();
+    const existingUser = repositories.users.listUsers().find((user) => user.id === request.params.userId);
+    if (!existingUser) {
+      sendError(response, 404, 'NOT_FOUND', '用户不存在。');
+      return;
+    }
+    const currentRole = findManageableRoleById(roles, existingUser.roleId);
+    const actorPermissions = operator ? assignedPermissionsForActor(roles, operator) : [];
+    if (!operator || (currentRole && !roleWithinActorCeiling(operator, actorPermissions, currentRole))) {
+      sendError(response, 403, 'USER_ROLE_ASSIGNMENT_FORBIDDEN', '不能管理超出当前操作者授权上限的用户。');
+      return;
+    }
+    if (hasExplicitUserRole(input)) {
+      const requestedRole = roleFromUserInput(roles, input);
+      if (!requestedRole) {
+        sendError(response, 400, 'INVALID_USER_ROLE', '用户角色不存在，请选择有效角色。');
+        return;
+      }
+      if (requestedRole.status !== '启用') {
+        sendError(response, 409, 'TARGET_ROLE_DISABLED', '目标角色已停用，不能分配给用户。');
+        return;
+      }
+      if (!roleWithinActorCeiling(operator, actorPermissions, requestedRole)) {
+        sendError(response, 403, 'USER_ROLE_ASSIGNMENT_FORBIDDEN', '不能分配超出当前操作者授权上限的角色。');
+        return;
+      }
+    } else if (Object.prototype.hasOwnProperty.call(input, 'role') || Object.prototype.hasOwnProperty.call(input, 'roleId')) {
+      sendError(response, 400, 'INVALID_USER_ROLE', '用户角色不存在，请选择有效角色。');
+      return;
+    }
+    const user = repositories.users.updateUser(request.params.userId, input, operatorName(response));
     if (!user) {
       sendError(response, 404, 'NOT_FOUND', '用户不存在。');
       return;
@@ -2260,6 +2598,14 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.delete('/api/users/:userId', requirePermission('user.manage'), (request, response) => {
+    const operator = switchOperator(response);
+    const roles = repositories.users.listRoles();
+    const existingUser = repositories.users.listUsers().find((user) => user.id === request.params.userId);
+    const currentRole = existingUser ? findManageableRoleById(roles, existingUser.roleId) : undefined;
+    if (existingUser && (!operator || (currentRole && !roleWithinActorCeiling(operator, assignedPermissionsForActor(roles, operator), currentRole)))) {
+      sendError(response, 403, 'USER_ROLE_ASSIGNMENT_FORBIDDEN', '不能管理超出当前操作者授权上限的用户。');
+      return;
+    }
     const user = repositories.users.deleteUser(request.params.userId, operatorName(response));
     if (!user) {
       sendError(response, 404, 'NOT_FOUND', '用户不存在。');
@@ -2274,13 +2620,65 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/roles', requirePermission('role.manage'), (request, response) => {
-    const role = repositories.users.createRole(request.body as Record<string, unknown>, operatorName(response));
+    const input = request.body as Record<string, unknown>;
+    const permissions = permissionsFromRoleInput(input);
+    if (sendRoleDependencyError(response, permissions)) {
+      return;
+    }
+    const operator = switchOperator(response);
+    const roles = repositories.users.listRoles();
+    if (!operator || !permissionsWithinActorCeiling(operator, assignedPermissionsForActor(roles, operator), permissions)) {
+      sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能授予当前操作者未拥有或无权维护的权限。');
+      return;
+    }
+    const role = repositories.users.createRole(input, operatorName(response));
     response.status(201);
     sendData(response, role);
   });
 
   app.patch('/api/roles/:roleId', requirePermission('role.manage'), (request, response) => {
-    const role = repositories.users.updateRole(request.params.roleId, request.body as Record<string, unknown>, operatorName(response));
+    const input = request.body as Record<string, unknown>;
+    const operator = switchOperator(response);
+    const roles = repositories.users.listRoles();
+    const existingRole = findManageableRoleById(roles, request.params.roleId);
+    if (!existingRole) {
+      sendError(response, 404, 'NOT_FOUND', '角色不存在。');
+      return;
+    }
+    if (operator?.roleId === existingRole.id && Object.prototype.hasOwnProperty.call(input, 'permissions')) {
+      sendError(response, 403, 'SELF_ROLE_PERMISSION_UPDATE_FORBIDDEN', '不能修改当前操作者自身角色的权限。');
+      return;
+    }
+    if (operator?.roleId === existingRole.id && Object.prototype.hasOwnProperty.call(input, 'visiblePages')) {
+      sendError(response, 403, 'SELF_ROLE_VISIBILITY_UPDATE_FORBIDDEN', '不能修改当前操作者自身角色的页面可见性，请由另一名系统管理员处理。');
+      return;
+    }
+    if (
+      operator?.roleId === existingRole.id &&
+      Object.prototype.hasOwnProperty.call(input, 'status') &&
+      String(input.status) !== String(existingRole.status ?? '启用')
+    ) {
+      sendError(response, 403, 'SELF_ROLE_STATUS_UPDATE_FORBIDDEN', '不能修改当前操作者自身角色的启停状态，请由另一名系统管理员处理。');
+      return;
+    }
+    if (existingRole.id === 'system_admin') {
+      sendError(response, 403, 'SYSTEM_ROLE_IMMUTABLE', '内置系统管理员角色不可修改；请创建受限管理员角色承接日常授权。');
+      return;
+    }
+    const actorPermissions = operator ? assignedPermissionsForActor(roles, operator) : [];
+    if (!operator || !roleWithinActorCeiling(operator, actorPermissions, existingRole)) {
+      sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能维护超出当前操作者授权上限的角色。');
+      return;
+    }
+    const permissions = permissionsFromRoleInput(input, existingRole);
+    if (sendRoleDependencyError(response, permissions)) {
+      return;
+    }
+    if (!permissionsWithinActorCeiling(operator, actorPermissions, permissions)) {
+      sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能授予当前操作者未拥有或无权维护的权限。');
+      return;
+    }
+    const role = repositories.users.updateRole(request.params.roleId, input, operatorName(response));
     if (!role) {
       sendError(response, 404, 'NOT_FOUND', '角色不存在。');
       return;
@@ -2289,13 +2687,24 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.delete('/api/roles/:roleId', requirePermission('role.manage'), (request, response) => {
+    const operator = switchOperator(response);
+    const roles = repositories.users.listRoles();
+    const existingRole = findManageableRoleById(roles, request.params.roleId);
+    if (existingRole?.id === 'system_admin') {
+      sendError(response, 403, 'SYSTEM_ROLE_IMMUTABLE', '内置系统管理员角色不可删除。');
+      return;
+    }
+    if (existingRole && (!operator || !roleWithinActorCeiling(operator, assignedPermissionsForActor(roles, operator), existingRole))) {
+      sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能管理超出当前操作者授权上限的角色。');
+      return;
+    }
     const role = repositories.users.deleteRole(request.params.roleId, operatorName(response));
     if (!role) {
       sendError(response, 404, 'NOT_FOUND', '角色不存在。');
       return;
     }
     if (role.deleteBlocked === 'assigned_users') {
-      sendError(response, 409, 'ROLE_HAS_ASSIGNED_USERS', `仍有 ${Number(role.assignedUsers ?? 0)} 个启用用户绑定该角色，请先显式迁移或停用用户。`);
+      sendError(response, 409, 'ROLE_HAS_ASSIGNED_USERS', `仍有 ${Number(role.assignedUsers ?? 0)} 个用户绑定该角色，请先将全部关联用户迁移到其他角色。`);
       return;
     }
     sendData(response, role);
@@ -2304,11 +2713,13 @@ export function createApp(options: CreateAppOptions = {}) {
   app.get('/api/permissions', requirePermission('system.view'), (_request, response) => {
     const permissions = repositories.users.listPermissions();
     const permissionPageMap = Object.fromEntries(permissions.map((permission) => [permission, [...mappedPagesForPermission(permission)]]));
+    const dependencies = Object.fromEntries(permissions.map((permission) => [permission, [...(permissionDependencies[permission as keyof typeof permissionDependencies] ?? [])]]));
     sendData(
       response,
       permissions.map((permission) => ({
         id: permission,
         pages: permissionPageMap[permission],
+        dependencies: dependencies[permission],
         ...metadataForPermission(permission)
       })),
       { total: permissions.length, permissionPageMap }

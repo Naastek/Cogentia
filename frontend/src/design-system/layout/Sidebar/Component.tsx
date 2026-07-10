@@ -15,7 +15,8 @@ import {
   ShoppingBag,
   Target,
   Tags,
-  Truck
+  Truck,
+  UserCircle
 } from 'lucide-react';
 import {
   type CSSProperties,
@@ -30,6 +31,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { hasPermission } from '@lib/permission';
+import { withAppBasePath } from '../../../app/basePath';
 import { zhCN } from '../../../i18n/zhCN';
 import { canUseVisiblePage } from './navVisibility';
 import { reservedCenters } from './reservedCenters';
@@ -67,23 +69,11 @@ const centerIcons = {
 
 const deferredCenterIds = new Set<string>();
 const lightIconProps = { size: 18, strokeWidth: 1.55 } as const;
-const developmentStages = ['1.0', 'development', '2.0', '3.0', '4.0'] as const;
-const developmentStageLabels: Record<(typeof developmentStages)[number], string> = {
-  '1.0': '1.0 版本',
-  development: '开发中',
-  '2.0': '2.0 版本',
-  '3.0': '3.0 版本',
-  '4.0': '4.0 版本'
-};
 const resizeStep = 12;
 const scrollIndicatorDuration = 700;
 
 function clampWidth(width: number, minWidth: number, maxWidth: number) {
   return Math.min(maxWidth, Math.max(minWidth, width));
-}
-
-function isSystemAdminRole(user?: { role: string }) {
-  return user?.role === zhCN.roles.system_admin;
 }
 
 export function Sidebar({
@@ -110,13 +100,10 @@ export function Sidebar({
     if (!canSee(center, permissions)) {
       return false;
     }
-    const pages = center.pages?.filter((page) => canSeeForRole(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
+    const pages = center.pages?.filter((page) => page.releaseStatus === 'released' && canSeeForRole(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
     return pages.length > 0 || !center.pages || center.pages.length === 0;
   });
-  const usesDevelopmentStages = isSystemAdminRole(user);
-  const orderedVisible = usesDevelopmentStages
-    ? [...visible].sort((first, second) => (first.developmentOrder ?? 999) - (second.developmentOrder ?? 999))
-    : visible;
+  const orderedVisible = visible;
   const primaryCenters = orderedVisible.filter((center) => !deferredCenterIds.has(center.id));
   const deferredCenters = orderedVisible.filter((center) => deferredCenterIds.has(center.id));
   const sidebarStyle = width ? ({ '--sidebar-width': `${width}px` } as CSSProperties) : undefined;
@@ -127,7 +114,7 @@ export function Sidebar({
   const activeResizeCleanupRef = useRef<(() => void) | null>(null);
   const shouldExpandForActivePage = useCallback(
     (center: NavCenter) => {
-      const pages = center.pages?.filter((page) => canSeeForRole(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
+      const pages = center.pages?.filter((page) => page.releaseStatus === 'released' && canSeeForRole(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
       return center.id === activeCenter && Boolean(activePage) && pages.length > 1 && pages.some((page) => page.id === activePage);
     },
     [activeCenter, activePage, permissions, user]
@@ -377,7 +364,7 @@ export function Sidebar({
   }
 
   function renderCenter(center: NavCenter) {
-    const pages = center.pages?.filter((page) => canSeeForRole(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
+    const pages = center.pages?.filter((page) => page.releaseStatus === 'released' && canSeeForRole(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
     const firstHref = pages[0]?.href;
     const canTogglePages = !collapsed && pages.length > 1;
     const pagesExpanded = canTogglePages && expandedCenterIds.has(center.id);
@@ -452,22 +439,7 @@ export function Sidebar({
   }
 
   function renderPrimaryNavigation() {
-    if (!usesDevelopmentStages) {
-      return primaryCenters.map(renderCenter);
-    }
-
-    return developmentStages
-      .map((stage) => ({
-        stage,
-        centers: primaryCenters.filter((center) => center.developmentStage === stage)
-      }))
-      .filter((section) => section.centers.length > 0)
-      .map((section) => (
-        <section aria-label={developmentStageLabels[section.stage]} className="ds-nav__stage" key={section.stage}>
-          {!collapsed ? <span className="ds-nav__stage-title">{developmentStageLabels[section.stage]}</span> : null}
-          {section.centers.map(renderCenter)}
-        </section>
-      ));
+    return primaryCenters.map(renderCenter);
   }
 
   return (
@@ -491,6 +463,15 @@ export function Sidebar({
             </div>
           ) : null}
           <div className="ds-sidebar__account-actions">
+            <a
+              aria-label="个人账户"
+              className="ds-sidebar__account-button"
+              href={withAppBasePath('/account/me')}
+              onClick={(event) => handleRouteClick(event, '/account/me')}
+              title="个人账户"
+            >
+              <UserCircle aria-hidden />
+            </a>
             {onSwitchAccount ? (
               <button aria-label="快速切换账户" className="ds-sidebar__account-button" onClick={onSwitchAccount} title="切换账户" type="button">
                 <Repeat2 aria-hidden />

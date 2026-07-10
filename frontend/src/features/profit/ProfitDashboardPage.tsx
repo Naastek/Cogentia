@@ -5,7 +5,6 @@ import {
   AppShell,
   DataTable,
   DatePicker,
-  DateText,
   DetailDrawer,
   EmptyState,
   ErrorState,
@@ -20,7 +19,7 @@ import {
   StatusBadge
 } from '@ds';
 import type { Column } from '@ds/components';
-import { usePermission } from '@lib/permission';
+import { getRuntimeUser, usePermission } from '@lib/permission';
 import {
   addExpenseLedger,
   buildProfitDashboardResource,
@@ -38,6 +37,7 @@ import {
   type SalesUnitProfitRow
 } from '../../api/services/profitDashboard';
 import { getApiErrorMessage } from '../../api/errorGuidance';
+import { futureWritesReadOnlyMessage } from '../../api/services/capabilities';
 import { appNavCenters } from '../../app/routes';
 import './ProfitDashboardPage.css';
 
@@ -115,8 +115,8 @@ function appendSheetTable<T extends Record<string, unknown>>(
 async function exportProfitDashboardWorkbook(resource: ProfitDashboardResource) {
   const rows: SheetCell[][] = [
     ['利润看板'],
-    ['锁账月份', resource.monthClose.month],
-    ['锁账状态', resource.monthClose.status],
+    ['月结月份', resource.monthClose?.month ?? '尚未接入'],
+    ['月结状态', resource.monthClose?.status ?? '尚未接入'],
     [],
     ['汇总指标', '值'],
     ['销售总额', sheetCell(resource.summary.salesAmount)],
@@ -202,13 +202,17 @@ async function exportProfitDashboardWorkbook(resource: ProfitDashboardResource) 
 
 function ExpenseWritePanel({ canEdit, onSaved }: { canEdit: boolean; onSaved: () => void }) {
   const [message, setMessage] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    expenseDate: '2026-06-03',
-    category: '投放费用',
-    amount: '1200',
-    settlementMonth: '2026-06',
-    source: '预发手工录入',
-    owner: '系统管理员'
+  const [form, setForm] = useState(() => {
+    const now = new Date();
+    const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    return {
+      expenseDate: currentDate,
+      category: '投放费用',
+      amount: '',
+      settlementMonth: currentDate.slice(0, 7),
+      source: '手工录入',
+      owner: getRuntimeUser()?.name ?? ''
+    };
   });
 
   function updateField(key: keyof typeof form, value: string) {
@@ -292,7 +296,7 @@ function ExpenseWritePanel({ canEdit, onSaved }: { canEdit: boolean; onSaved: ()
 function matchesFilters(row: ChannelContributionRow, filters: FilterValue) {
   const keyword = String(filters.keyword ?? '').trim().toLowerCase();
   if (keyword) {
-    const haystack = [row.id, row.channel, row.shop, row.owner, row.status].join(' ').toLowerCase();
+    const haystack = [row.id, row.channel, row.channelLabel, row.shop, row.owner, row.status].join(' ').toLowerCase();
     if (!haystack.includes(keyword)) {
       return false;
     }
@@ -350,35 +354,42 @@ function ProfitDashboardStatePage({ state }: { state: string | null }) {
 }
 
 function SummaryKpis({ canViewSensitive, summary }: { canViewSensitive: boolean; summary: ProfitSummary }) {
+  const visibleValue = (value: number | null) => (canViewSensitive ? value : 0);
   return (
     <div className="profit-dashboard__kpis">
-      <KpiCard format="money" sensitive={!canViewSensitive} title="销售总额" value={summary.salesAmount} />
-      <KpiCard format="money" sensitive={!canViewSensitive} title="净销售额" value={summary.netSales} />
-      <KpiCard format="money" sensitive={!canViewSensitive} title="产品毛利" value={summary.productGrossProfit} />
-      <KpiCard format="money" sensitive={!canViewSensitive} title="履约后利润" value={summary.fulfillmentProfit} />
-      <KpiCard format="money" sensitive={!canViewSensitive} title="渠道贡献利润" value={summary.channelContributionProfit} />
-      <KpiCard format="percent" sensitive={!canViewSensitive} title="贡献利润率" value={summary.contributionMargin} />
-      <KpiCard format="percent" title="费用率" value={summary.expenseRatio} />
-      <KpiCard format="percent" title="退款率" value={summary.refundRatio} />
+      <KpiCard format="money" sensitive={!canViewSensitive} title="销售总额" value={visibleValue(summary.salesAmount)} />
+      <KpiCard format="money" sensitive={!canViewSensitive} title="净销售额" value={visibleValue(summary.netSales)} />
+      <KpiCard format="money" sensitive={!canViewSensitive} title="产品毛利" value={visibleValue(summary.productGrossProfit)} />
+      <KpiCard format="money" sensitive={!canViewSensitive} title="履约后利润" value={visibleValue(summary.fulfillmentProfit)} />
+      <KpiCard format="money" sensitive={!canViewSensitive} title="渠道贡献利润" value={visibleValue(summary.channelContributionProfit)} />
+      <KpiCard format="percent" sensitive={!canViewSensitive} title="贡献利润率" value={visibleValue(summary.contributionMargin)} />
+      <KpiCard format="percent" sensitive={!canViewSensitive} title="费用率" value={visibleValue(summary.expenseRatio)} />
+      <KpiCard format="percent" sensitive={!canViewSensitive} title="退款率" value={visibleValue(summary.refundRatio)} />
     </div>
   );
 }
 
 function ChannelContributionTable({
   rows,
+  allRows,
   canViewSensitive,
   filters,
   onFilterChange,
   onOpen
 }: {
   rows: ChannelContributionRow[];
+  allRows: ChannelContributionRow[];
   canViewSensitive: boolean;
   filters: Record<string, unknown>;
   onFilterChange: (value: Record<string, unknown>) => void;
   onOpen: (row: ChannelContributionRow) => void;
 }) {
+  const channelOptions = Array.from(new Map(allRows.map((row) => [row.channel, row.channelLabel || row.channel])).entries()).map(
+    ([value, label]) => ({ label, value })
+  );
+  const statusOptions = Array.from(new Set(allRows.map((row) => row.status).filter(Boolean))).map((status) => ({ label: status, value: status }));
   const columns: Column<ChannelContributionRow>[] = [
-    { key: 'channel', title: '渠道', width: 96 },
+    { key: 'channelLabel', title: '渠道', width: 112 },
     { key: 'shop', title: '店铺 / 直播间', width: 160 },
     { key: 'netSales', sensitive: !canViewSensitive, title: '净销售额', type: 'money', width: 124 },
     { key: 'productGrossProfit', sensitive: !canViewSensitive, title: '产品毛利', type: 'money', width: 132 },
@@ -402,21 +413,13 @@ function ChannelContributionTable({
           key: 'channel',
           label: '渠道',
           type: 'select',
-          options: [
-            { label: '抖音', value: '抖音' },
-            { label: '天猫', value: '天猫' },
-            { label: '小红书', value: '小红书' },
-            { label: '京东', value: '京东' }
-          ]
+          options: channelOptions
         },
         {
           key: 'status',
           label: '状态',
           type: 'select',
-          options: [
-            { label: '已锁账', value: '已锁账' },
-            { label: '待复核', value: '待复核' }
-          ]
+          options: statusOptions
         }
       ]}
       filterValue={filters}
@@ -542,7 +545,7 @@ function ChannelContributionDrawer({
   );
 }
 
-export function ProfitDashboardPage() {
+export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteApis?: boolean }) {
   const state = queryState();
   const statePage = ProfitDashboardStatePage({ state });
   const canViewPage = usePermission('profit.view');
@@ -593,6 +596,7 @@ export function ProfitDashboardPage() {
     () => profitData.channelContribution.filter((row) => matchesFilters(row, filters)),
     [filters, profitData.channelContribution]
   );
+  const reportingMonth = profitData.expenseLedger[0]?.settlementMonth ?? profitData.channelContribution[0]?.settlementMonth;
 
   if (statePage) {
     return statePage;
@@ -634,16 +638,33 @@ export function ProfitDashboardPage() {
       <div className="profit-dashboard">
         <PageHeader
           description="经营口径数据来自后端接口；老板视角的销售和产品运转先在工作台查看。"
-          locked={profitData.monthClose.locked}
+          locked={Boolean(profitData.monthClose?.locked)}
           primaryAction={canExport ? { key: 'export', label: '导出数据', onClick: () => void exportProfitDashboardWorkbook(profitData) } : undefined}
           secondaryActions={[{ key: 'refresh', label: '刷新数据', onClick: () => setReloadToken((value) => value + 1) }]}
           title="成本与利润"
         />
 
-        {profitData.monthClose.locked ? (
+        {profitData.monthClose ? (
           <div className="profit-dashboard__lock">
             <StatusBadge status={profitData.monthClose.status} size="sm" />
             <span>{profitData.monthClose.reason}</span>
+          </div>
+        ) : (
+          <div className="profit-dashboard__lock" role="status">
+            <StatusBadge label="未接入" status="停用" size="sm" />
+            <span>利润看板尚未接入真实月结状态；写入是否允许由后端接口校验。</span>
+          </div>
+        )}
+
+        <div className="profit-dashboard__lock" role="note">
+          <StatusBadge label="预览口径" status="待复核" size="sm" />
+          <span>当前利润预览由 active quote 与费用台账 / 归因数据派生；尚未接入 sales_orders，退款口径不完整，不可作为正式经营利润。</span>
+        </div>
+
+        {!futureWriteApis ? (
+          <div className="profit-dashboard__lock" role="status">
+            <StatusBadge label="只读" status="历史只读" size="sm" />
+            <span>{futureWritesReadOnlyMessage}</span>
           </div>
         ) : null}
 
@@ -651,21 +672,22 @@ export function ProfitDashboardPage() {
 
         <section className="profit-dashboard__panel">
           <SectionHeader description="销售总额 - 退款 - 产品 BOM 测算成本 - 快递成本 - 渠道费用 = 渠道贡献利润。" title="利润拆解" />
-          <ProfitWaterfall sensitive={!canViewSensitive} steps={profitData.waterfall} />
+          {profitData.waterfall.length > 0 ? (
+            <ProfitWaterfall sensitive={!canViewSensitive} steps={profitData.waterfall} />
+          ) : (
+            <EmptyState description="后端数据缺失或已脱敏，当前无法生成真实利润瀑布。" title="利润瀑布暂不可用" />
+          )}
         </section>
 
         <section className="profit-dashboard__panel">
           <SectionHeader
             action={
-              <div className="profit-dashboard__inline">
-                <DateText value="2026-05-31" />
-                <StatusBadge status="已锁账" size="sm" />
-              </div>
+              reportingMonth ? <span className="ds-value ds-value--muted">数据月份：{reportingMonth}</span> : undefined
             }
             description="渠道贡献利润不是法定净利润；费用来自后端费用台账和调整记录。"
             title="渠道贡献利润明细"
           />
-          <ChannelContributionTable canViewSensitive={canViewSensitive} filters={filters} rows={filteredChannels} onFilterChange={setFilters} onOpen={setSelectedChannel} />
+          <ChannelContributionTable allRows={profitData.channelContribution} canViewSensitive={canViewSensitive} filters={filters} rows={filteredChannels} onFilterChange={setFilters} onOpen={setSelectedChannel} />
         </section>
 
         <section className="profit-dashboard__panel">
@@ -680,7 +702,7 @@ export function ProfitDashboardPage() {
 
         <section className="profit-dashboard__panel">
           <SectionHeader description="费用台账来自后端接口，第三方账单接入后会在同表合并。" title="费用台账" />
-          <ExpenseWritePanel canEdit={canEditExpense} onSaved={() => setReloadToken((value) => value + 1)} />
+          <ExpenseWritePanel canEdit={canEditExpense && futureWriteApis} onSaved={() => setReloadToken((value) => value + 1)} />
           <ExpenseLedgerTable canViewSensitive={canViewSensitive} rows={profitData.expenseLedger} />
         </section>
 

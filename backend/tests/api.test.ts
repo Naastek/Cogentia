@@ -290,6 +290,7 @@ describe('backend API foundation', () => {
     const product = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${token}`).expect(200);
     const costVersions = await request(app).get(`/api/products/${fixture.productId}/cost-versions`).set('Authorization', `Bearer ${token}`).expect(200);
     const salesUnits = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
+    const readiness = await request(app).get('/api/products-readiness').set('Authorization', `Bearer ${token}`).expect(200);
 
     expect(products.body.meta.total).toBe(1);
     const productListRow = products.body.data.find((row: { productId: string }) => row.productId === fixture.productId);
@@ -297,12 +298,20 @@ describe('backend API foundation', () => {
     expect(productListRow.status).toBe('启用');
     expect(productListRow.hasReferences).toBe(true);
     expect(productListRow.canHardDelete).toBe(false);
+    expect(productListRow.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2} /);
     expect(productListRow).not.toHaveProperty('isCostRequired');
     expect(productListRow).not.toHaveProperty('maintenanceStatus');
     expect(product.body.data.product.productName).toBe('接口测试产品');
     expect(product.body.data.product.status).toBe('启用');
     expect(costVersions.body.data[0].versionNo).toBe('v1');
     expect(salesUnits.body.data.some((row: { salesUnitCode: string }) => row.salesUnitCode === 'SU-API-001')).toBe(true);
+    expect(salesUnits.body.data.find((row: { salesUnitCode: string }) => row.salesUnitCode === 'SU-API-001')?.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2} /);
+    expect(readiness.body.data).toEqual([
+      expect.objectContaining({ productId: fixture.productId, costVersionCount: 1, priceVersionCount: 1, updatedAt: expect.any(String) })
+    ]);
+
+    const salesAssistant = await activatedTokenFor(app, 'wangjiaojiao', 'SalesAssistantReadiness123!');
+    await request(app).get('/api/products-readiness').set('Authorization', `Bearer ${salesAssistant}`).expect(403);
   });
 
   it('imports product workbooks as one transaction and returns precise row locations for failures', async () => {
@@ -2046,6 +2055,71 @@ describe('backend API foundation', () => {
       });
   });
 
+  it('enforces enabled ecommerce-manager owners without rewriting legacy owners on unrelated edits', async () => {
+    const app = appForTest('rbos-api-platform-shop-owner-');
+    const token = await adminToken(app);
+
+    await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopCode: 'SHOP-SALES-OWNER', shop: '销售负责人店铺', owner: 'U-SALES-01', platform: '手工渠道', channel: 'manual' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error).toMatchObject({
+          code: 'INVALID_PLATFORM_SHOP_OWNER',
+          message: '店铺负责人必须是启用的电商经理。'
+        });
+      });
+
+    const created = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopCode: 'SHOP-ECOMMERCE-OWNER', shop: '电商负责人店铺', owner: 'U-ECM-01', platform: '手工渠道', channel: 'manual' })
+      .expect(201);
+    expect(created.body.data).toMatchObject({ owner: 'U-ECM-01 / 陈君权' });
+
+    const legacyShop = {
+      id: 'SHOP-LEGACY-OWNER',
+      shopCode: 'SHOP-LEGACY-OWNER',
+      channel: 'legacy',
+      category: '自营',
+      platform: '历史平台',
+      shop: '历史负责人店铺',
+      owner: 'U-SALES-01 / 陈秉宏',
+      skuMappings: 0,
+      frontStoreUrl: '',
+      importTemplate: '历史模板',
+      salesReportScope: '历史报表',
+      settlementEntity: '历史主体',
+      status: '启用'
+    };
+    app.locals.stagingDatabase.database
+      .prepare('INSERT INTO platform_shops (id, channel, platform, shop, status, data_json) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(legacyShop.id, legacyShop.channel, legacyShop.platform, legacyShop.shop, legacyShop.status, JSON.stringify(legacyShop));
+
+    const patched = await request(app)
+      .patch(`/api/platform-shops/${legacyShop.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ platform: '历史平台更新' })
+      .expect(200);
+    expect(patched.body.data).toMatchObject({ platform: '历史平台更新', owner: legacyShop.owner });
+
+    await request(app)
+      .patch(`/api/platform-shops/${legacyShop.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ owner: 'U-SALES-01' })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_PLATFORM_SHOP_OWNER');
+      });
+
+    const listed = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(listed.body.data.find((shop: { id: string }) => shop.id === legacyShop.id)).toMatchObject({
+      platform: '历史平台更新',
+      owner: legacyShop.owner
+    });
+  });
+
   it('archives unreferenced active platform shops before hard deleting archived shops', async () => {
     const app = appForTest('rbos-api-platform-shop-delete-');
     const token = await adminToken(app);
@@ -2919,6 +2993,14 @@ describe('backend API foundation', () => {
       .set('Authorization', `Bearer ${admin}`)
       .send({ expenseDate: '2026-06-03', category: '平台服务费', amount: 1200, settlementMonth: '2026-06', source: '接口测试', owner: '系统管理员' })
       .expect(201);
+    app.locals.stagingDatabase.database
+      .prepare('INSERT INTO influencer_commissions (id, commission_mode, status, data_json) VALUES (?, ?, ?, ?)')
+      .run(
+        'INFLUENCER-SENSITIVE-01',
+        'rate',
+        '启用',
+        JSON.stringify({ id: 'INFLUENCER-SENSITIVE-01', influencer: '测试达人', platform: '抖音', rate: 0.18, status: '启用' })
+      );
 
     const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChain123!');
     const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesUser123!');
@@ -2929,6 +3011,10 @@ describe('backend API foundation', () => {
     const costVersions = await request(app).get(`/api/products/${fixture.productId}/cost-versions`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
     const priceVersions = await request(app).get(`/api/products/${fixture.productId}/price-versions`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
     const quotes = await request(app).get('/api/channel-quotes').set('Authorization', `Bearer ${salesToken}`).expect(200);
+    const influencerCommissions = await request(app)
+      .get('/api/channel-quotes/influencer-commissions')
+      .set('Authorization', `Bearer ${salesToken}`)
+      .expect(200);
     const profit = await request(app).get('/api/profit-dashboard/summary').set('Authorization', `Bearer ${ecommerceToken}`).expect(200);
     const ledger = await request(app).get('/api/profit-dashboard/expense-ledger').set('Authorization', `Bearer ${ecommerceToken}`).expect(200);
     const forbiddenProfit = await request(app).get('/api/profit-dashboard/summary').set('Authorization', `Bearer ${salesAssistantToken}`).expect(403);
@@ -2943,6 +3029,8 @@ describe('backend API foundation', () => {
     expect(quotes.body.data[0]).not.toHaveProperty('commissionEstimate');
     expect(quotes.body.data[0]).not.toHaveProperty('belowFloor');
     expect(quotes.body.data[0]).not.toHaveProperty('status');
+    expect(influencerCommissions.body.data[0]).not.toHaveProperty('rate');
+    expect(influencerCommissions.body.data[0]).not.toHaveProperty('status');
     // 利润看板现在从真实写入派生，但敏感数值字段对无 profit.field.view 的查看者脱敏。
     expect(Object.keys(profit.body.data).length).toBeGreaterThan(0);
     expect(profit.body.data.settlementMonth).toBe('2026-06');
@@ -2953,6 +3041,278 @@ describe('backend API foundation', () => {
     expect(forbiddenProfit.body.error.code).toBe('FORBIDDEN');
   });
 
+  it('recursively redacts profit values through nested arrays while preserving authorized values', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const ecommerceToken = await activatedTokenFor(app, 'chenjunquan', 'EcommerceStringRedaction123!');
+    const expense = {
+      id: 'EXP-STRING-REDACTION',
+      expenseDate: '2026-07-10',
+      category: '平台服务费',
+      amount: '1200.50',
+      status: '待复核',
+      nested: { commissionAmount: '88.00' },
+      breakdown: [{ contributionProfit: '42.00' }],
+      groups: [
+        [
+          {
+            label: '嵌套组',
+            amount: '1200.00',
+            children: [[{ grossProfit: '360.00' }]]
+          }
+        ]
+      ]
+    };
+    app.locals.stagingDatabase.database
+      .prepare('INSERT INTO profit_expense_ledger (id, expense_date, category, amount, status, data_json) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(expense.id, expense.expenseDate, expense.category, 1200.5, expense.status, JSON.stringify(expense));
+
+    const restrictedResponse = await request(app).get('/api/profit-dashboard/expense-ledger').set('Authorization', `Bearer ${ecommerceToken}`).expect(200);
+    const authorizedResponse = await request(app).get('/api/profit-dashboard/expense-ledger').set('Authorization', `Bearer ${admin}`).expect(200);
+    const row = restrictedResponse.body.data.find((item: { id: string }) => item.id === expense.id);
+    const authorizedRow = authorizedResponse.body.data.find((item: { id: string }) => item.id === expense.id);
+
+    expect(row.amount).toBeNull();
+    expect(row.nested.commissionAmount).toBeNull();
+    expect(row.breakdown[0].contributionProfit).toBeNull();
+    expect(row.groups[0][0]).toMatchObject({ label: '嵌套组', amount: null });
+    expect(row.groups[0][0].children[0][0].grossProfit).toBeNull();
+    expect(authorizedRow.groups[0][0]).toMatchObject({ label: '嵌套组', amount: '1200.00' });
+    expect(authorizedRow.groups[0][0].children[0][0].grossProfit).toBe('360.00');
+  });
+
+  it('rejects roles with incomplete write-permission dependencies and lists the missing views', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+
+    const response = await request(app)
+      .post('/api/roles')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ role: '缺失产品查看角色', code: 'NODEP', permissions: ['product.edit'], status: '启用' })
+      .expect(400);
+
+    expect(response.body.error.code).toBe('PERMISSION_DEPENDENCY_MISSING');
+    expect(response.body.error.details).toEqual([
+      { permission: 'product.edit', requires: ['product.view'], missing: ['product.view'] }
+    ]);
+  });
+
+  it('derives sensitiveProfit only from profit.field.view', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+
+    const withoutPermission = await request(app)
+      .post('/api/roles')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ role: '敏感开关不生效', code: 'SPFALSE', permissions: ['dashboard.view'], sensitiveProfit: true, status: '启用' })
+      .expect(201);
+    const withPermission = await request(app)
+      .post('/api/roles')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ role: '敏感权限唯一真值', code: 'SPTRUE', permissions: ['profit.view', 'profit.field.view'], sensitiveProfit: false, status: '启用' })
+      .expect(201);
+
+    expect(withoutPermission.body.data.sensitiveProfit).toBe(false);
+    expect(withoutPermission.body.data.permissions).not.toContain('profit.field.view');
+    expect(withPermission.body.data.sensitiveProfit).toBe(true);
+    expect(withPermission.body.data.permissions).toContain('profit.field.view');
+  });
+
+  it('exposes only the snapshotted future-write capability', async () => {
+    const disabledApp = appForTest('rbos-capabilities-disabled-', { futureWriteApisEnabled: false });
+    const enabledApp = appForTest('rbos-capabilities-enabled-', { futureWriteApisEnabled: true });
+
+    const disabled = await request(disabledApp).get('/api/capabilities').expect(200);
+    const enabled = await request(enabledApp).get('/api/capabilities').expect(200);
+
+    expect(disabled.body.data).toEqual({ futureWriteApis: false });
+    expect(enabled.body.data).toEqual({ futureWriteApis: true });
+    expect(JSON.stringify(enabled.body)).not.toMatch(/AUTH_SECRET|ENABLE_FUTURE_WRITE_APIS|process\.env/);
+  });
+
+  it('fails closed for every capability-controlled write when future writes are disabled', async () => {
+    const app = appForTest('rbos-future-writes-disabled-', { futureWriteApisEnabled: false });
+    const token = await adminToken(app);
+    const requests = [
+      request(app).post('/api/sales-import/preview').set('Authorization', `Bearer ${token}`).send({ csv: 'order_no,amount\nSO-1,100' }),
+      request(app).post('/api/sales-import/confirm').set('Authorization', `Bearer ${token}`).send({ batchId: 'B-MISSING' }),
+      request(app).post('/api/sales-orders').set('Authorization', `Bearer ${token}`).send({ orderNo: 'SO-MANUAL-1', amount: 100 }),
+      request(app).post('/api/corrections').set('Authorization', `Bearer ${token}`).send({ orderNo: 'SO-1', reason: '测试' })
+    ];
+
+    for (const pending of requests) {
+      const response = await pending.expect(404);
+      expect(response.body.error.code).toBe('FUTURE_MODULE_NOT_ENABLED');
+    }
+  });
+
+  it('redacts sales-unit financial rollups in the API without product field permission', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const fixture = await createProductFixture(app, admin);
+    const ecommerce = await activatedTokenFor(app, 'chenjunquan', 'EcommerceSalesUnit123!');
+
+    const visible = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
+    const redacted = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${ecommerce}`).expect(200);
+
+    expect(visible.body.data.length).toBeGreaterThan(0);
+    expect(redacted.body.data.length).toBe(visible.body.data.length);
+    expect(redacted.body.data[0]).toEqual(expect.objectContaining({ netSales30d: null, grossProfit30d: null }));
+
+    const productManager = await createSettledUserWithRole(app, admin, {
+      role: '仅产品查看',
+      code: 'POR',
+      loginAccount: 'product-only-reader',
+      permissions: ['product.view']
+    });
+    const visibleDetail = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${admin}`).expect(200);
+    const restrictedDetail = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${productManager.token}`).expect(200);
+    expect(visibleDetail.body.data.relatedSalesUnits).toHaveLength(1);
+    expect(restrictedDetail.body.data.relatedSalesUnits).toEqual([]);
+  });
+
+  it('recursively redacts legacy sales-unit cost, price, inventory value, and profit fields regardless of value type', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const fixture = await createProductFixture(app, admin);
+    const ecommerce = await activatedTokenFor(app, 'chenjunquan', 'EcommerceLegacySalesUnit123!');
+    const productReader = await createSettledUserWithRole(app, admin, {
+      role: '销售单元关联只读',
+      code: 'SURL',
+      loginAccount: 'sales-unit-related-reader',
+      permissions: ['product.view', 'salesUnit.view']
+    });
+    const database = app.locals.stagingDatabase.database;
+    const stored = database
+      .prepare("SELECT id, data_json FROM sales_units WHERE sales_unit_code = 'SU-API-001'")
+      .get() as { id: string; data_json: string };
+    const legacyRow = {
+      ...(JSON.parse(stored.data_json) as Record<string, unknown>),
+      estimatedBomCost: '42.50',
+      offlineCost: '39.50',
+      standardPrice: '159.00',
+      currentCost: '12.50',
+      remainingValue: '1250.00',
+      legacyFinancials: {
+        factoryCost: '40.00',
+        versions: [
+          {
+            offlineCost: '38.00',
+            floorPrice: '99.00',
+            inventory: [{ remainingValue: '500.00', netSales30d: '88.00' }]
+          }
+        ]
+      }
+    };
+    database.prepare('UPDATE sales_units SET data_json = ? WHERE id = ?').run(JSON.stringify(legacyRow), stored.id);
+
+    const visible = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
+    const redacted = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${ecommerce}`).expect(200);
+    const visibleRow = visible.body.data.find((row: { salesUnitCode: string }) => row.salesUnitCode === 'SU-API-001');
+    const redactedRow = redacted.body.data.find((row: { salesUnitCode: string }) => row.salesUnitCode === 'SU-API-001');
+
+    expect(visibleRow).toMatchObject({
+      estimatedBomCost: '42.50',
+      offlineCost: '39.50',
+      standardPrice: '159.00',
+      currentCost: '12.50',
+      remainingValue: '1250.00',
+      legacyFinancials: { versions: [{ offlineCost: '38.00' }] }
+    });
+    expect(redactedRow).toMatchObject({
+      estimatedBomCost: null,
+      offlineCost: null,
+      standardPrice: null,
+      currentCost: null,
+      remainingValue: null,
+      legacyFinancials: {
+        factoryCost: null,
+        versions: [
+          {
+            offlineCost: null,
+            floorPrice: null,
+            inventory: [{ remainingValue: null, netSales30d: null }]
+          }
+        ]
+      }
+    });
+
+    const detail = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${productReader.token}`).expect(200);
+    const relatedRow = detail.body.data.relatedSalesUnits.find((row: { salesUnitCode: string }) => row.salesUnitCode === 'SU-API-001');
+    expect(relatedRow).toMatchObject({
+      estimatedBomCost: null,
+      offlineCost: null,
+      standardPrice: null,
+      currentCost: null,
+      remainingValue: null,
+      legacyFinancials: {
+        factoryCost: null,
+        versions: [{ offlineCost: null, floorPrice: null, inventory: [{ remainingValue: null, netSales30d: null }] }]
+      }
+    });
+  });
+
+  it('redacts sales-unit financial rollups from every write response without product field permission', async () => {
+    const app = appForTest();
+    const ecommerce = await activatedTokenFor(app, 'chenjunquan', 'EcommerceSalesUnitWrites123!');
+
+    const created = await request(app)
+      .post('/api/sales-units')
+      .set('Authorization', `Bearer ${ecommerce}`)
+      .send({ salesUnitCode: 'SU-REDACTED-WRITES', name: '写响应脱敏商品' })
+      .expect(201);
+    expect(created.body.data).toEqual(expect.objectContaining({ netSales30d: null, grossProfit30d: null }));
+
+    const database = app.locals.stagingDatabase.database;
+    const stored = database
+      .prepare('SELECT data_json FROM sales_units_optional WHERE id = ?')
+      .get(created.body.data.salesUnitId) as { data_json: string };
+    const legacyRow = {
+      ...(JSON.parse(stored.data_json) as Record<string, unknown>),
+      estimatedBomCost: '31.50',
+      offlineCost: '29.50',
+      standardPrice: '89.00',
+      currentCost: '15.75',
+      remainingValue: '315.00',
+      nestedFinancials: [{ factoryCost: '30.00', offlineCost: '28.00', floorPrice: '70.00', inventory: { remainingValue: '157.50' } }]
+    };
+    database
+      .prepare('UPDATE sales_units_optional SET data_json = ? WHERE id = ?')
+      .run(JSON.stringify(legacyRow), created.body.data.salesUnitId);
+
+    const expectFullyRedacted = (row: Record<string, unknown>) => {
+      expect(row).toMatchObject({
+        netSales30d: null,
+        grossProfit30d: null,
+        estimatedBomCost: null,
+        offlineCost: null,
+        standardPrice: null,
+        currentCost: null,
+        remainingValue: null,
+        nestedFinancials: [{ factoryCost: null, offlineCost: null, floorPrice: null, inventory: { remainingValue: null } }]
+      });
+    };
+
+    const updated = await request(app)
+      .patch(`/api/sales-units/${created.body.data.salesUnitId}`)
+      .set('Authorization', `Bearer ${ecommerce}`)
+      .send({ name: '写响应脱敏商品已更新' })
+      .expect(200);
+    expectFullyRedacted(updated.body.data);
+
+    const archived = await request(app)
+      .delete(`/api/sales-units/${created.body.data.salesUnitId}`)
+      .set('Authorization', `Bearer ${ecommerce}`)
+      .expect(200);
+    expectFullyRedacted(archived.body.data);
+
+    const hardDeleted = await request(app)
+      .delete(`/api/sales-units/${created.body.data.salesUnitId}`)
+      .set('Authorization', `Bearer ${ecommerce}`)
+      .expect(200);
+    expectFullyRedacted(hardDeleted.body.data);
+  });
+
   it('masks sensitive financial write responses without field permissions', async () => {
     const app = appForTest('rbos-api-', { futureWriteApisEnabled: true });
     const admin = await adminToken(app);
@@ -2960,7 +3320,7 @@ describe('backend API foundation', () => {
     await request(app)
       .post('/api/roles')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ role: '费用录入员', code: 'EXPONLY', permissions: ['profit.expense.edit'], status: '启用' })
+      .send({ role: '费用录入员', code: 'EXPONLY', permissions: ['profit.view', 'profit.expense.edit'], status: '启用' })
       .expect(201);
     await request(app)
       .post('/api/users')
@@ -2970,7 +3330,7 @@ describe('backend API foundation', () => {
     await request(app)
       .post('/api/roles')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ role: '绩效录入员', code: 'PERFONLY', permissions: ['performance.edit', 'commission.preview'], status: '启用' })
+      .send({ role: '绩效录入员', code: 'PERFONLY', permissions: ['performance.view', 'performance.edit', 'commission.preview'], status: '启用' })
       .expect(201);
     await request(app)
       .post('/api/users')
@@ -3006,7 +3366,7 @@ describe('backend API foundation', () => {
     const commission = await request(app)
       .post('/api/commission/preview')
       .set('Authorization', `Bearer ${performanceToken}`)
-      .send({ baseAmount: 1000, tiers: [{ threshold: 0, rate: 0.05 }] })
+      .send({ planName: '接口显式方案', baseAmount: 1000, tiers: [{ threshold: 0, rate: 0.05 }] })
       .expect(200);
 
     expect(expense.body.data.amount).toBeNull();
@@ -3555,16 +3915,28 @@ describe('backend API foundation', () => {
       role: '页面清空角色管理员',
       code: 'VPRM',
       loginAccount: 'visible-role-manager',
-      permissions: ['role.manage'],
+      permissions: ['dashboard.view', 'system.view', 'role.manage'],
       visiblePages: []
     });
 
-    const updated = await request(app)
+    const blocked = await request(app)
       .patch(`/api/roles/${targetRole.body.data.id}`)
       .set('Authorization', `Bearer ${manager.token}`)
       .send({ role: '被编辑角色已更新', code: 'VPTGT', permissions: ['dashboard.view'], status: '启用' })
+      .expect(403);
+    expect(blocked.body.error.code).toBe('ROLE_PERMISSION_ESCALATION');
+
+    const emptyTarget = await request(app)
+      .post('/api/roles')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ role: '无页面权限角色', code: 'EMPTY', permissions: [], status: '启用' })
+      .expect(201);
+    const updated = await request(app)
+      .patch(`/api/roles/${emptyTarget.body.data.id}`)
+      .set('Authorization', `Bearer ${manager.token}`)
+      .send({ role: '无页面权限角色已更新', code: 'EMPTY', permissions: [], status: '启用' })
       .expect(200);
-    expect(updated.body.data.role).toBe('被编辑角色已更新');
+    expect(updated.body.data.role).toBe('无页面权限角色已更新');
   });
 
   it('uses suppressed field permissions in audit payload redaction', async () => {
@@ -3587,7 +3959,7 @@ describe('backend API foundation', () => {
       role: '页面抑制审计员',
       code: 'VPAUD',
       loginAccount: 'visible-audit-viewer',
-      permissions: ['audit.view', 'quote.field.view'],
+      permissions: ['audit.view', 'quote.view', 'quote.field.view'],
       visiblePages: ['system.system-audit-logs']
     });
 
@@ -3649,7 +4021,7 @@ describe('backend API foundation', () => {
       role: '页面抑制用户管理员',
       code: 'VPUSER',
       loginAccount: 'visible-user-manager',
-      permissions: ['user.manage'],
+      permissions: ['system.view', 'user.manage'],
       visiblePages: []
     });
 
@@ -3945,8 +4317,15 @@ describe('backend API foundation', () => {
       expect.objectContaining({
         label: '销售导入入账(页面未开放)',
         description: expect.any(String),
-        pages: []
+        pages: [],
+        dependencies: ['sales.view']
       })
+    );
+    expect(permissions.body.data.find((permission: { id: string }) => permission.id === 'product.edit')).toEqual(
+      expect.objectContaining({ dependencies: ['product.view'] })
+    );
+    expect(permissions.body.data.find((permission: { id: string }) => permission.id === 'platformShop.manage')).toEqual(
+      expect.objectContaining({ dependencies: [] })
     );
   });
 

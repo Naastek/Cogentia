@@ -27,18 +27,18 @@ export interface ChannelQuoteRecord extends Record<string, unknown> {
   salesUnitCode: string;
   salesUnitName: string;
   productRef?: string;
-  quotePrice: number;
-  floorPrice: number;
+  quotePrice?: number | null;
+  floorPrice?: number | null;
   discountType?: string;
   discountValue?: string;
-  belowFloor: boolean;
+  belowFloor?: boolean;
   vsFloorPct?: number;
   commissionMode?: CommissionMode;
   commissionModeLabel?: string;
   commissionBase?: string;
   commissionRate?: number | null;
   fixedFee?: number | null;
-  commissionEstimate?: number;
+  commissionEstimate?: number | null;
   settlementMethod?: string;
   effectiveFrom: string;
   effectiveTo: string | null;
@@ -57,13 +57,13 @@ export interface QuoteHistoryRecord extends Record<string, unknown> {
   channel: ChannelKey;
   channelLabel: string;
   quoteVersion: string;
-  quotePrice: number;
+  quotePrice?: number | null;
   discount?: string;
   commissionMode?: CommissionMode;
   commissionModeLabel?: string;
   effectiveFrom: string;
   effectiveTo: string | null;
-  status: string;
+  status?: string;
   createdBy: string;
   changeReason: string;
 }
@@ -73,23 +73,23 @@ export interface InfluencerCommissionRecord extends Record<string, unknown> {
   commissionMode: CommissionMode;
   commissionModeLabel: string;
   commissionBase: string;
-  rate: number | null;
-  fixedFee: number | null;
+  rate?: number | null;
+  fixedFee?: number | null;
   tierSummary: string;
   settlementMethod: string;
   relatedChannel: string;
   relatedInfluencer: string;
   effectiveFrom: string;
   effectiveTo: string | null;
-  status: string;
+  status?: string;
 }
 
 export interface ChannelQuoteResource {
   kpi: {
     activeQuotes: number;
-    belowFloorQuotes: number;
-    averageQuotePrice: number;
-    estimatedCommissionAmount: number;
+    belowFloorQuotes: number | null;
+    averageQuotePrice: number | null;
+    estimatedCommissionAmount: number | null;
     channelsCovered: number;
     influencersCovered: number;
   };
@@ -104,12 +104,20 @@ export function buildChannelQuoteResource(
   influencerCommissions: InfluencerCommissionRecord[]
 ): ChannelQuoteResource {
   const activeQuotes = quotes.filter((quote) => quote.quoteStatus === 'active' || quote.quoteStatus === 'future');
-  const estimatedCommissionAmount = quotes.reduce((sum, quote) => sum + Number(quote.commissionEstimate ?? 0), 0);
+  const visibleQuotePrices = activeQuotes
+    .map((quote) => quote.quotePrice)
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+  const visibleCommissionAmounts = quotes
+    .map((quote) => quote.commissionEstimate)
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+  const estimatedCommissionAmount =
+    visibleCommissionAmounts.length > 0 ? visibleCommissionAmounts.reduce((sum, value) => sum + value, 0) : null;
+  const hasBelowFloorData = quotes.some((quote) => Object.prototype.hasOwnProperty.call(quote, 'belowFloor'));
   return {
     kpi: {
       activeQuotes: activeQuotes.length,
-      belowFloorQuotes: quotes.filter((quote) => quote.belowFloor).length,
-      averageQuotePrice: activeQuotes.length > 0 ? activeQuotes.reduce((sum, quote) => sum + Number(quote.quotePrice ?? 0), 0) / activeQuotes.length : 0,
+      belowFloorQuotes: hasBelowFloorData ? quotes.filter((quote) => quote.belowFloor).length : null,
+      averageQuotePrice: visibleQuotePrices.length > 0 ? visibleQuotePrices.reduce((sum, value) => sum + value, 0) / visibleQuotePrices.length : null,
       estimatedCommissionAmount,
       channelsCovered: new Set(quotes.map((quote) => quote.channel)).size,
       influencersCovered: new Set(quotes.map((quote) => quote.influencer).filter(Boolean)).size

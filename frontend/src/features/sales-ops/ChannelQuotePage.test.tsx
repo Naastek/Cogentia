@@ -117,11 +117,15 @@ function chooseOpenEndedDateRangeFrom(from: string) {
 }
 
 function installChannelQuoteFetch({
+  commissions = [],
   quotes,
-  history = []
+  history = [],
+  salesUnits = []
 }: {
+  commissions?: Array<Record<string, unknown>>;
   quotes: QuoteWithProfit[];
   history?: QuoteHistoryRecord[];
+  salesUnits?: Array<Record<string, unknown>>;
 }) {
   const requests: FetchRequest[] = [];
   globalThis.fetch = (async (input, init) => {
@@ -135,6 +139,14 @@ function installChannelQuoteFetch({
 
     if (url.endsWith('/channel-quotes/history') && method === 'GET') {
       return jsonResponse({ data: history });
+    }
+
+    if (url.endsWith('/channel-quotes/influencer-commissions') && method === 'GET') {
+      return jsonResponse({ data: commissions });
+    }
+
+    if (url.endsWith('/sales-units') && method === 'GET') {
+      return jsonResponse({ data: salesUnits });
     }
 
     if (url.includes('/month-close/') && method === 'GET') {
@@ -178,8 +190,9 @@ describe('ChannelQuotePage', () => {
     expect(screen.queryByRole('heading', { name: '渠道费用规则' })).not.toBeInTheDocument();
 
     await waitFor(() => {
-      expect(requests.some((request) => request.url.endsWith('/channel-quotes/influencer-commissions'))).toBe(false);
+      expect(requests.some((request) => request.url.endsWith('/channel-quotes/influencer-commissions'))).toBe(true);
     });
+    expect(requests.some((request) => request.url.endsWith('/sales-units'))).toBe(false);
   });
 
   it('filters current quotes by overlapping effective date ranges and can clear the filter', async () => {
@@ -343,6 +356,71 @@ describe('ChannelQuotePage', () => {
     expect(rows.flat()).not.toContain('达人费用规则');
     expect(rows.flat()).not.toContain('规则编号');
     expect(options).toMatchObject({ sheet: '渠道报价' });
-    expect(requests.some((request) => request.url.endsWith('/channel-quotes/influencer-commissions'))).toBe(false);
+    expect(requests.some((request) => request.url.endsWith('/channel-quotes/influencer-commissions'))).toBe(true);
+  });
+
+  it('uses goods master data for quote candidates and loads real influencer commission rows', async () => {
+    const { requests } = installChannelQuoteFetch({
+      commissions: [
+        {
+          id: 'IC-REAL-01',
+          commissionMode: 'cps_percentage',
+          commissionModeLabel: '纯佣',
+          commissionBase: '实付金额',
+          rate: 0.2,
+          fixedFee: null,
+          tierSummary: '固定 20%',
+          settlementMethod: '月结',
+          relatedChannel: '抖音店铺',
+          relatedInfluencer: '真实达人',
+          effectiveFrom: '2026-07-01',
+          effectiveTo: null,
+          status: '已生效'
+        }
+      ],
+      quotes: [],
+      salesUnits: [
+        {
+          salesUnitId: 'SU-MASTER-01',
+          salesUnitCode: 'SU-MASTER-01',
+          name: '商品主数据候选',
+          productId: 'P-MASTER-01',
+          status: '启用'
+        }
+      ]
+    });
+    setRuntimePermissions(['quote.view', 'quote.create', 'salesUnit.view']);
+
+    render(<ChannelQuotePage futureWriteApis />);
+
+    expect(await screen.findByText('IC-REAL-01')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('combobox', { name: 'SKU 编码' }));
+    expect(screen.getByRole('option', { name: 'SU-MASTER-01 / 商品主数据候选' })).toBeInTheDocument();
+    expect(requests.some((request) => request.url.endsWith('/sales-units'))).toBe(true);
+  });
+
+  it('hides future quote writes and explains read-only mode when capabilities are disabled', async () => {
+    installChannelQuoteFetch({ quotes: [quoteFixture()] });
+    setRuntimePermissions(['quote.view', 'quote.create']);
+
+    render(<ChannelQuotePage futureWriteApis={false} />);
+
+    expect(await screen.findByText('CQ-001')).toBeInTheDocument();
+    expect(screen.getByText('当前环境未开放未来写入接口，本页仅显示已接入的真实只读数据。')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '新增报价' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '新增报价' })).not.toBeInTheDocument();
+  });
+
+  it('accepts nullable redacted quote fields without rendering them as zero', async () => {
+    installChannelQuoteFetch({
+      quotes: [quoteFixture({ belowFloor: undefined, floorPrice: null, quotePrice: null })]
+    });
+    setRuntimePermissions(['quote.view']);
+
+    render(<ChannelQuotePage futureWriteApis={false} />);
+
+    expect(await screen.findByText('CQ-001')).toBeInTheDocument();
+    expect(screen.getAllByText('¥••••').length).toBeGreaterThan(0);
+    expect(screen.queryByText('¥0.00')).not.toBeInTheDocument();
   });
 });

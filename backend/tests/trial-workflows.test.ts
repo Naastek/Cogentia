@@ -7,9 +7,22 @@ import { createApp } from '../src/app.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
 describe('sales import, month close, and commission trial workflows', () => {
-  function appForTest(options: { futureWriteApisEnabled?: boolean } = {}) {
+  function appForTest(
+    options: {
+      futureWriteApisEnabled?: boolean;
+      commissionPreviewTtlMs?: number;
+      commissionPreviewCacheMaxEntries?: number;
+      commissionPreviewCacheMaxEntriesPerSession?: number;
+    } = {}
+  ) {
     const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-trial-')), 'staging.sqlite');
-    const app = createApp({ dbPath, futureWriteApisEnabled: options.futureWriteApisEnabled });
+    const app = createApp({
+      dbPath,
+      futureWriteApisEnabled: options.futureWriteApisEnabled ?? true,
+      commissionPreviewTtlMs: options.commissionPreviewTtlMs,
+      commissionPreviewCacheMaxEntries: options.commissionPreviewCacheMaxEntries,
+      commissionPreviewCacheMaxEntriesPerSession: options.commissionPreviewCacheMaxEntriesPerSession
+    });
     seedDefaultTestUsers(app.locals.stagingDatabase);
     return app;
   }
@@ -18,6 +31,34 @@ describe('sales import, month close, and commission trial workflows', () => {
     return (
       await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)
     ).body.data.token as string;
+  }
+
+  async function createCommissionUser(app: ReturnType<typeof createApp>, admin: string, suffix: string) {
+    const roleId = `commission_${suffix}`;
+    const loginAccount = `commission-${suffix}`;
+    const initialPassword = `Commission${suffix}Initial123!`;
+    const settledPassword = `Commission${suffix}Settled123!`;
+    await request(app)
+      .post('/api/roles')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ id: roleId, role: `提成试算员 ${suffix}`, code: `C${suffix.toUpperCase()}`, permissions: ['performance.view', 'commission.preview'], status: '启用' })
+      .expect(201);
+    await request(app)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ id: `U-COMMISSION-${suffix.toUpperCase()}`, name: `提成试算员 ${suffix}`, loginAccount, initialPassword, roleId, status: '启用' })
+      .expect(201);
+    const initial = await request(app).post('/api/auth/login').send({ loginAccount, password: initialPassword }).expect(200);
+    await request(app)
+      .post('/api/auth/password')
+      .set('Authorization', `Bearer ${initial.body.data.token}`)
+      .send({ currentPassword: initialPassword, newPassword: settledPassword })
+      .expect(200);
+    return {
+      loginAccount,
+      settledPassword,
+      token: (await request(app).post('/api/auth/login').send({ loginAccount, password: settledPassword }).expect(200)).body.data.token as string
+    };
   }
 
   it('previews and posts sales import, locks month, and snapshots commission trial', async () => {
@@ -84,6 +125,122 @@ describe('sales import, month close, and commission trial workflows', () => {
     app.locals.stagingDatabase.close();
   });
 
+  it('rejects sales import preview before persistence when any parsed settlement month is locked', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const database = app.locals.stagingDatabase.database;
+    database
+      .prepare(
+        `INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
+         VALUES ('MC-PREVIEW-LOCKED', '2026-06', 1, '已锁账', '{}', '{}')`
+      )
+      .run();
+
+    await request(app)
+      .post('/api/sales-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        csv: 'order_no,amount,settlement_month\nSO-PREVIEW-OPEN,100,2026-05\nSO-PREVIEW-LOCKED,200,2026-06'
+      })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+      });
+
+    const batchCount = database.prepare('SELECT COUNT(*) AS count FROM sales_import_batches').get() as { count: number };
+    const auditCount = database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '预览销售导入'").get() as { count: number };
+    expect(batchCount.count).toBe(0);
+    expect(auditCount.count).toBe(0);
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('rejects zero-row sales import previews without creating a batch or audit log', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const database = app.locals.stagingDatabase.database;
+    const emptyInputs: Array<Record<string, unknown> | undefined> = [undefined, { csv: '' }, { csv: 'order_no,amount,settlement_month' }];
+
+    for (const input of emptyInputs) {
+      const pending = request(app)
+        .post('/api/sales-import/preview')
+        .set('Authorization', `Bearer ${token}`);
+      if (input !== undefined) {
+        pending.send(input);
+      }
+      await pending
+        .expect(400)
+        .expect((response) => {
+          expect(response.body.error.code).toBe('EMPTY_SALES_IMPORT');
+        });
+    }
+
+    const batchCount = database.prepare('SELECT COUNT(*) AS count FROM sales_import_batches').get() as { count: number };
+    const auditCount = database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '预览销售导入'").get() as { count: number };
+    expect(batchCount.count).toBe(0);
+    expect(auditCount.count).toBe(0);
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('strictly validates an explicitly supplied fallback settlement month before persistence', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const database = app.locals.stagingDatabase.database;
+
+    for (const settlementMonth of ['2026-13', '', 202606]) {
+      await request(app)
+        .post('/api/sales-import/preview')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          settlementMonth,
+          csv: 'order_no,amount,settlement_month\nSO-EXPLICIT-FALLBACK,100,2026-05'
+        })
+        .expect(400)
+        .expect((response) => {
+          expect(response.body.error.code).toBe('INVALID_SETTLEMENT_MONTH');
+        });
+    }
+
+    const batchCount = database.prepare('SELECT COUNT(*) AS count FROM sales_import_batches').get() as { count: number };
+    const auditCount = database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '预览销售导入'").get() as { count: number };
+    expect(batchCount.count).toBe(0);
+    expect(auditCount.count).toBe(0);
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('rejects a locked explicit fallback settlement month before persistence even when rows declare an open month', async () => {
+    const app = appForTest();
+    const token = await adminToken(app);
+    const database = app.locals.stagingDatabase.database;
+    database
+      .prepare(
+        `INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
+         VALUES ('MC-FALLBACK-LOCKED', '2026-06', 1, '已锁账', '{}', '{}')`
+      )
+      .run();
+
+    await request(app)
+      .post('/api/sales-import/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        settlementMonth: '2026-06',
+        csv: 'order_no,amount,settlement_month\nSO-OPEN-ROW,100,2026-05'
+      })
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+      });
+
+    const batchCount = database.prepare('SELECT COUNT(*) AS count FROM sales_import_batches').get() as { count: number };
+    const auditCount = database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '预览销售导入'").get() as { count: number };
+    expect(batchCount.count).toBe(0);
+    expect(auditCount.count).toBe(0);
+
+    app.locals.stagingDatabase.close();
+  });
+
   it('rejects invalid numeric values in trial workflow writes', async () => {
     const app = appForTest({ futureWriteApisEnabled: true });
     const token = await adminToken(app);
@@ -119,8 +276,178 @@ describe('sales import, month close, and commission trial workflows', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ planName: '非法阶梯', baseAmount: -120000, tiers: [{ threshold: 0, rate: 1.2 }] })
       .expect(400);
+    await request(app)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ planName: '布尔提成基数', baseAmount: true, tiers: [{ threshold: 0, rate: 0.05 }] })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_NUMERIC_VALUE');
+      });
+    await request(app)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ planName: '布尔提成比例', baseAmount: 1000, tiers: [{ threshold: 0, rate: true }] })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_NUMERIC_VALUE');
+      });
+    await request(app)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ planName: '空阶梯对象', baseAmount: 1000, tiers: [null] })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_COMMISSION_PLAN');
+      });
+
+    const invalidNumericBodies = [
+      { planName: '空提成基数', baseAmount: null, tiers: [{ threshold: 0, rate: 0.05 }] },
+      { planName: '数组提成基数', baseAmount: [], tiers: [{ threshold: 0, rate: 0.05 }] },
+      { planName: '空阶梯门槛', baseAmount: 1000, tiers: [{ threshold: null, rate: 0.05 }] },
+      { planName: '数组阶梯门槛', baseAmount: 1000, tiers: [{ threshold: [], rate: 0.05 }] },
+      { planName: '空提成比例', baseAmount: 1000, tiers: [{ threshold: 0, rate: null }] },
+      { planName: '数组提成比例', baseAmount: 1000, tiers: [{ threshold: 0, rate: [] }] }
+    ];
+    for (const body of invalidNumericBodies) {
+      await request(app)
+        .post('/api/commission/preview')
+        .set('Authorization', `Bearer ${token}`)
+        .send(body)
+        .expect(400)
+        .expect((response) => {
+          expect(response.body.error.code).toBe('INVALID_NUMERIC_VALUE');
+        });
+    }
+    await request(app)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_COMMISSION_PLAN');
+      });
+    await request(app)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ planName: '超长阶梯', baseAmount: 1000, tiers: Array.from({ length: 51 }, (_, threshold) => ({ threshold, rate: 0.05 })) })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_COMMISSION_PLAN');
+      });
+    await request(app)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ planName: '方'.repeat(121), baseAmount: 1000, tiers: [{ threshold: 0, rate: 0.05 }] })
+      .expect(400)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('INVALID_COMMISSION_PLAN');
+      });
 
     app.locals.stagingDatabase.close();
+  });
+
+  it('binds commission previews to one user session and redacts snapshot responses without profit field access', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const userA = await createCommissionUser(app, admin, 'a');
+    const userB = await createCommissionUser(app, admin, 'b');
+    const secondSessionA = (
+      await request(app).post('/api/auth/login').send({ loginAccount: userA.loginAccount, password: userA.settledPassword }).expect(200)
+    ).body.data.token as string;
+
+    const preview = await request(app)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ planName: '会话隔离方案', baseAmount: 1000, tiers: [{ threshold: 0, rate: 0.05 }] })
+      .expect(200);
+    expect(preview.body.data).toMatchObject({ baseAmount: null, appliedRate: null, commissionAmount: null });
+
+    for (const foreignToken of [userB.token, secondSessionA]) {
+      await request(app)
+        .post('/api/commission/snapshot')
+        .set('Authorization', `Bearer ${foreignToken}`)
+        .send({ settlementMonth: '2026-08', previewId: preview.body.data.previewId })
+        .expect(400)
+        .expect((response) => {
+          expect(response.body.error.code).toBe('INVALID_COMMISSION_PREVIEW');
+        });
+    }
+    expect((app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM commission_settlement_snapshots').get() as { count: number }).count).toBe(0);
+
+    const snapshot = await request(app)
+      .post('/api/commission/snapshot')
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ settlementMonth: '2026-08', previewId: preview.body.data.previewId })
+      .expect(201);
+    expect(snapshot.body.data).toMatchObject({ baseAmount: null, appliedRate: null, commissionAmount: null });
+    expect(snapshot.body.data.tiers).toEqual([{ threshold: null, rate: null }]);
+
+    app.locals.stagingDatabase.close();
+  });
+
+  it('expires and bounds the in-memory commission preview cache', async () => {
+    const expiryApp = appForTest({ commissionPreviewTtlMs: 1 });
+    const expiryToken = await adminToken(expiryApp);
+    const expiring = await request(expiryApp)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${expiryToken}`)
+      .send({ planName: '短期方案', baseAmount: 1000, tiers: [{ threshold: 0, rate: 0.05 }] })
+      .expect(200);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await request(expiryApp)
+      .post('/api/commission/snapshot')
+      .set('Authorization', `Bearer ${expiryToken}`)
+      .send({ settlementMonth: '2026-08', previewId: expiring.body.data.previewId })
+      .expect(400);
+    expiryApp.locals.stagingDatabase.close();
+
+    const boundedApp = appForTest({ commissionPreviewCacheMaxEntries: 1 });
+    const boundedToken = await adminToken(boundedApp);
+    const first = await request(boundedApp)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${boundedToken}`)
+      .send({ planName: '被淘汰方案', baseAmount: 1000, tiers: [{ threshold: 0, rate: 0.05 }] })
+      .expect(200);
+    const second = await request(boundedApp)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${boundedToken}`)
+      .send({ planName: '保留方案', baseAmount: 2000, tiers: [{ threshold: 0, rate: 0.06 }] })
+      .expect(200);
+    await request(boundedApp)
+      .post('/api/commission/snapshot')
+      .set('Authorization', `Bearer ${boundedToken}`)
+      .send({ settlementMonth: '2026-08', previewId: first.body.data.previewId })
+      .expect(400);
+    await request(boundedApp)
+      .post('/api/commission/snapshot')
+      .set('Authorization', `Bearer ${boundedToken}`)
+      .send({ settlementMonth: '2026-08', previewId: second.body.data.previewId })
+      .expect(201);
+    boundedApp.locals.stagingDatabase.close();
+
+    const sessionBoundedApp = appForTest({ commissionPreviewCacheMaxEntries: 10, commissionPreviewCacheMaxEntriesPerSession: 1 });
+    const sessionBoundedToken = await adminToken(sessionBoundedApp);
+    const sessionFirst = await request(sessionBoundedApp)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${sessionBoundedToken}`)
+      .send({ planName: '会话内被淘汰方案', baseAmount: 1000, tiers: [{ threshold: 0, rate: 0.05 }] })
+      .expect(200);
+    const sessionSecond = await request(sessionBoundedApp)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${sessionBoundedToken}`)
+      .send({ planName: '会话内保留方案', baseAmount: 2000, tiers: [{ threshold: 0, rate: 0.06 }] })
+      .expect(200);
+    await request(sessionBoundedApp)
+      .post('/api/commission/snapshot')
+      .set('Authorization', `Bearer ${sessionBoundedToken}`)
+      .send({ settlementMonth: '2026-08', previewId: sessionFirst.body.data.previewId })
+      .expect(400);
+    await request(sessionBoundedApp)
+      .post('/api/commission/snapshot')
+      .set('Authorization', `Bearer ${sessionBoundedToken}`)
+      .send({ settlementMonth: '2026-08', previewId: sessionSecond.body.data.previewId })
+      .expect(201);
+    sessionBoundedApp.locals.stagingDatabase.close();
   });
 
   it('rejects correction writes when a locked month-close snapshot is hidden behind an unlocked batch', async () => {
@@ -248,10 +575,16 @@ describe('sales import, month close, and commission trial workflows', () => {
       END;
     `);
 
+    const preview = await request(app)
+      .post('/api/commission/preview')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ planName: '回滚测试方案', baseAmount: 1000, tiers: [{ threshold: 0, rate: 0.05 }] })
+      .expect(200);
+
     await request(app)
       .post('/api/commission/snapshot')
       .set('Authorization', `Bearer ${token}`)
-      .send({ settlementMonth: '2026-06', previewId: 'CPV-ROLLBACK' })
+      .send({ settlementMonth: '2026-06', previewId: preview.body.data.previewId })
       .expect(500);
 
     const count = database
