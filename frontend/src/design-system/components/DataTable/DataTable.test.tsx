@@ -1,6 +1,55 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach } from 'vitest';
+import { useState } from 'react';
+import { configureApiClient } from '../../../api/client';
+import { setRuntimeUser, type RuntimeUser } from '../../../lib/permission';
+import { subscribeToast, type ToastInput } from '../../overlays';
 import { DataTable } from './Component';
 import { normalizeColumnOrder, type Column, type DataTableFilterDef, type DataTableFilterValue } from './types';
+
+type FetchCall = Parameters<typeof fetch>;
+type FetchHandler = (input: FetchCall[0], init?: FetchCall[1]) => Response | Promise<Response>;
+
+const originalFetch = globalThis.fetch;
+
+function jsonResponse(payload: unknown, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    headers: { 'Content-Type': 'application/json' },
+    status
+  });
+}
+
+function installFetch(handler: FetchHandler) {
+  const calls: FetchCall[] = [];
+  globalThis.fetch = (async (input, init) => {
+    calls.push([input, init]);
+    return handler(input, init);
+  }) as typeof fetch;
+  return calls;
+}
+
+function runtimeUser(overrides: Partial<RuntimeUser> = {}): RuntimeUser {
+  return {
+    id: 'U-01',
+    label: '测试用户',
+    name: '测试用户',
+    permissions: [],
+    roleId: 'operator',
+    source: 'real',
+    ...overrides
+  };
+}
+
+beforeEach(() => {
+  configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
+  setRuntimeUser(undefined);
+  window.history.replaceState({}, '', '/');
+});
+
+afterEach(() => {
+  setRuntimeUser(undefined);
+  globalThis.fetch = originalFetch;
+});
 
 type RangeRow = Record<string, unknown> & {
   id: string;
@@ -315,5 +364,239 @@ describe('DataTable column ordering', () => {
     fireEvent.click(screen.getByRole('button', { name: '导出' }));
 
     expect(onExport.mock.calls[0]?.[0].columns.map((column: Column<(typeof rows)[number]>) => column.key)).toEqual(['status', 'name', 'amount', 'action']);
+  });
+});
+
+describe('DataTable account-backed preferences', () => {
+  const columns = [
+    { key: 'name' as const, sortable: true, title: '名称' },
+    { key: 'amount' as const, sortable: true, title: '金额', type: 'money' as const },
+    { key: 'status' as const, sortable: true, title: '状态' },
+    { key: 'action' as const, title: '操作' }
+  ];
+  const rows = [
+    { id: '1', name: '报价 A', amount: 69, status: '已生效', action: '查看' },
+    { id: '2', name: '报价 B', amount: 120, status: '已失效', action: '查看' }
+  ];
+
+  function headerKeys(container: HTMLElement) {
+    return Array.from(container.querySelectorAll('thead th[data-column-key]'), (header) => header.getAttribute('data-column-key'));
+  }
+
+  function rowTexts(container: HTMLElement) {
+    return Array.from(container.querySelectorAll('tbody tr'), (row) => row.textContent ?? '');
+  }
+
+  it('loads the resolved personal value ahead of code defaults', async () => {
+    setRuntimeUser(runtimeUser());
+    installFetch(() =>
+      jsonResponse({
+        data: {
+          source: 'personal',
+          tableKey: 'quotes-table',
+          value: {
+            columnOrder: ['status', 'name', 'amount', 'action'],
+            sorts: [{ field: 'amount', direction: 'desc' }]
+          }
+        }
+      })
+    );
+
+    const { container } = render(
+      <DataTable columns={columns} defaultColumnOrder={['name', 'amount', 'status', 'action']} preferenceKey="quotes-table" rowKey="id" rows={rows} />
+    );
+
+    await waitFor(() => expect(headerKeys(container)).toEqual(['status', 'name', 'amount', 'action']));
+    expect(rowTexts(container)[0]).toContain('报价 B');
+  });
+
+  it('saves current column order and every active sort without other table state', async () => {
+    setRuntimeUser(runtimeUser());
+    const calls = installFetch((_input, init) =>
+      init?.method === 'GET'
+        ? jsonResponse({ data: { source: 'code', tableKey: 'quotes-table', value: null } })
+        : jsonResponse({ data: { source: 'personal', tableKey: 'quotes-table', value: JSON.parse(String(init?.body)) } })
+    );
+    render(
+      <DataTable
+        columns={columns}
+        defaultFilterValue={{ keyword: '报价' }}
+        preferenceKey="quotes-table"
+        rowKey="id"
+        rows={rows}
+        toolbar={{ columnToggle: true, densityToggle: true }}
+      />
+    );
+    await waitFor(() => expect(calls).toHaveLength(1));
+
+    fireEvent.dragStart(screen.getByRole('button', { name: '移动状态列顺序' }));
+    fireEvent.dragEnter(screen.getByRole('button', { name: '移动名称列顺序' }));
+    fireEvent.click(screen.getByRole('button', { name: '名称' }));
+    fireEvent.click(screen.getByRole('button', { name: '金额' }));
+    fireEvent.click(screen.getByRole('button', { name: '本表排序个性化保存' }));
+
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toEqual([
+      'http://127.0.0.1:8787/api/table-preferences/quotes-table',
+      expect.objectContaining({
+        body: JSON.stringify({
+          columnOrder: ['status', 'name', 'amount', 'action'],
+          sorts: [
+            { field: 'name', direction: 'asc' },
+            { field: 'amount', direction: 'asc' }
+          ]
+        }),
+        method: 'PUT'
+      })
+    ]);
+  });
+
+  it('restores the resolved system value immediately after deleting the personal value', async () => {
+    setRuntimeUser(runtimeUser());
+    const calls = installFetch((_input, init) => {
+      if (init?.method === 'DELETE') {
+        return jsonResponse({
+          data: {
+            source: 'system',
+            tableKey: 'quotes-table',
+            value: {
+              columnOrder: ['amount', 'name', 'status', 'action'],
+              sorts: [{ field: 'name', direction: 'desc' }]
+            }
+          }
+        });
+      }
+      return jsonResponse({
+        data: {
+          source: 'personal',
+          tableKey: 'quotes-table',
+          value: {
+            columnOrder: ['status', 'name', 'amount', 'action'],
+            sorts: [{ field: 'amount', direction: 'desc' }]
+          }
+        }
+      });
+    });
+    const { container } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
+    await waitFor(() => expect(headerKeys(container)[0]).toBe('status'));
+
+    fireEvent.click(screen.getByRole('button', { name: '恢复系统默认' }));
+
+    await waitFor(() => expect(calls.some(([, init]) => init?.method === 'DELETE')).toBe(true));
+    await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status', 'action']));
+    expect(rowTexts(container)[0]).toContain('报价 B');
+  });
+
+  it('shows system save only to the platform administrator and hides every write control in read-only simulation', async () => {
+    installFetch(() => jsonResponse({ data: { source: 'code', tableKey: 'quotes-table', value: null } }));
+    setRuntimeUser(runtimeUser({ roleId: 'system_admin' }));
+    const { rerender } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
+
+    expect(await screen.findByRole('button', { name: '设为系统默认' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '本表排序个性化保存' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '恢复系统默认' })).toBeInTheDocument();
+
+    setRuntimeUser(runtimeUser({ impersonation: { active: true, readOnly: true } }));
+    rerender(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
+
+    expect(screen.queryByRole('button', { name: '设为系统默认' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '本表排序个性化保存' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '恢复系统默认' })).not.toBeInTheDocument();
+  });
+
+  it('keeps rows usable and emits a toast when preference loading fails', async () => {
+    setRuntimeUser(runtimeUser());
+    installFetch(() => jsonResponse({ error: { code: 'BROKEN', message: '失败' } }, 500));
+    const toasts: ToastInput[] = [];
+    const unsubscribe = subscribeToast((toast) => toasts.push(toast));
+    const { container } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
+
+    await waitFor(() => expect(toasts).toContainEqual(expect.objectContaining({ tone: 'error' })));
+    expect(screen.getByText('报价 A')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '金额' }));
+    expect(rowTexts(container)[0]).toContain('报价 A');
+    unsubscribe();
+  });
+
+  it('preserves code column and sort defaults when the server resolves no preference', async () => {
+    setRuntimeUser(runtimeUser());
+    installFetch(() => jsonResponse({ data: { source: 'code', tableKey: 'quotes-table', value: null } }));
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        defaultColumnOrder={['amount', 'name', 'status', 'action']}
+        preferenceKey="quotes-table"
+        rowKey="id"
+        rows={rows}
+        sort={{ field: 'amount', direction: 'desc' }}
+      />
+    );
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '本表排序个性化保存' })).toBeInTheDocument());
+    expect(headerKeys(container)).toEqual(['amount', 'name', 'status', 'action']);
+    expect(rowTexts(container)[0]).toContain('报价 B');
+  });
+
+  it('restores the initial controlled column order when no system value exists', async () => {
+    setRuntimeUser(runtimeUser());
+    installFetch((_input, init) =>
+      init?.method === 'DELETE'
+        ? jsonResponse({ data: { source: 'code', tableKey: 'quotes-table', value: null } })
+        : jsonResponse({
+            data: {
+              source: 'personal',
+              tableKey: 'quotes-table',
+              value: { columnOrder: ['status', 'name', 'amount', 'action'], sorts: [] }
+            }
+          })
+    );
+
+    function ControlledTable() {
+      const [columnOrder, setColumnOrder] = useState(['amount', 'name', 'status', 'action']);
+      return (
+        <DataTable
+          columns={columns}
+          columnOrder={columnOrder}
+          onColumnOrderChange={setColumnOrder}
+          preferenceKey="quotes-table"
+          rowKey="id"
+          rows={rows}
+        />
+      );
+    }
+
+    const { container } = render(<ControlledTable />);
+    await waitFor(() => expect(headerKeys(container)[0]).toBe('status'));
+    fireEvent.click(screen.getByRole('button', { name: '恢复系统默认' }));
+
+    await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status', 'action']));
+  });
+
+  it('derives its default key from route, row key, and code column keys', async () => {
+    window.history.replaceState({}, '', '/products?view=list');
+    setRuntimeUser(runtimeUser());
+    const calls = installFetch(() => jsonResponse({ data: { source: 'code', tableKey: '/products:id:name,amount,status,action', value: null } }));
+    render(<DataTable columns={columns} rowKey="id" rows={rows} />);
+
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.[0]).toBe('http://127.0.0.1:8787/api/table-preferences/%2Fproducts%3Aid%3Aname%2Camount%2Cstatus%2Caction');
+  });
+
+  it('keeps preference controls available when an authenticated table is empty', async () => {
+    setRuntimeUser(runtimeUser());
+    installFetch(() => jsonResponse({ data: { source: 'code', tableKey: 'quotes-table', value: null } }));
+    render(
+      <DataTable
+        columns={columns}
+        emptyState={{ title: '暂无报价', description: '创建后会显示在这里。' }}
+        preferenceKey="quotes-table"
+        rowKey="id"
+        rows={[]}
+      />
+    );
+
+    expect(await screen.findByRole('button', { name: '本表排序个性化保存' })).toBeInTheDocument();
+    expect(screen.getByText('暂无报价')).toBeInTheDocument();
+    expect(screen.getByText('创建后会显示在这里。')).toBeInTheDocument();
   });
 });

@@ -150,7 +150,7 @@ describe('CoreDashboardPage', () => {
       permissions: ['dashboard.view'],
       source: 'real'
     });
-    const fetchStub = vi.fn(async () => jsonResponse({ error: { code: 'FORBIDDEN' } }, 403));
+    const fetchStub = vi.fn<typeof fetch>(async () => jsonResponse({ error: { code: 'FORBIDDEN' } }, 403));
     globalThis.fetch = fetchStub as typeof fetch;
 
     render(<DashboardPage route={dashboardRoute} />);
@@ -158,7 +158,8 @@ describe('CoreDashboardPage', () => {
     expect(await screen.findByText('数据权限受限')).toBeInTheDocument();
     expect(screen.getByText(/product\.view.*salesUnit\.view/)).toBeInTheDocument();
     expect(screen.queryByText('产品域数据加载失败')).not.toBeInTheDocument();
-    expect(fetchStub).not.toHaveBeenCalled();
+    expect(fetchStub).toHaveBeenCalledTimes(2);
+    expect(fetchStub.mock.calls.every(([input]) => String(input).includes('/table-preferences/'))).toBe(true);
   });
 
   it('keeps base KPIs available when the aggregate readiness endpoint fails', async () => {
