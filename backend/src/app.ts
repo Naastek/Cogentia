@@ -1079,6 +1079,21 @@ function sendWorkflowError(response: Response, error: unknown) {
   return false;
 }
 
+function sendTablePreferenceError(response: Response, error: unknown) {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  if (error.message === 'INVALID_TABLE_KEY') {
+    sendError(response, 400, 'INVALID_TABLE_KEY', '表格标识格式无效。');
+    return true;
+  }
+  if (error.message === 'INVALID_TABLE_PREFERENCE') {
+    sendError(response, 400, 'INVALID_TABLE_PREFERENCE', '列顺序或排序规则格式无效。');
+    return true;
+  }
+  return false;
+}
+
 export function createApp(options: CreateAppOptions = {}) {
   const config = loadConfig();
   const initialized = options.repositories
@@ -1177,6 +1192,73 @@ export function createApp(options: CreateAppOptions = {}) {
 
   app.get('/api/capabilities', (_request, response) => {
     sendData(response, { futureWriteApis: futureWriteApisEnabled });
+  });
+
+  app.get('/api/table-preferences/:tableKey', (request, response) => {
+    const user = response.locals.user as AuthenticatedUser | undefined;
+    if (!user) {
+      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
+      return;
+    }
+    try {
+      sendData(response, repositories.tablePreferences.resolve(user.id, request.params.tableKey));
+    } catch (error) {
+      if (!sendTablePreferenceError(response, error)) {
+        throw error;
+      }
+    }
+  });
+
+  app.put('/api/table-preferences/:tableKey/system', (request, response) => {
+    const user = response.locals.user as AuthenticatedUser | undefined;
+    if (!user) {
+      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
+      return;
+    }
+    if (user.roleId !== 'system_admin') {
+      sendError(response, 403, 'FORBIDDEN', '只有系统管理员可以设置系统默认。');
+      return;
+    }
+    try {
+      repositories.tablePreferences.saveSystem(request.params.tableKey, request.body);
+      sendData(response, repositories.tablePreferences.resolve(user.id, request.params.tableKey));
+    } catch (error) {
+      if (!sendTablePreferenceError(response, error)) {
+        throw error;
+      }
+    }
+  });
+
+  app.put('/api/table-preferences/:tableKey', (request, response) => {
+    const user = response.locals.user as AuthenticatedUser | undefined;
+    if (!user) {
+      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
+      return;
+    }
+    try {
+      repositories.tablePreferences.savePersonal(user.id, request.params.tableKey, request.body);
+      sendData(response, repositories.tablePreferences.resolve(user.id, request.params.tableKey));
+    } catch (error) {
+      if (!sendTablePreferenceError(response, error)) {
+        throw error;
+      }
+    }
+  });
+
+  app.delete('/api/table-preferences/:tableKey', (request, response) => {
+    const user = response.locals.user as AuthenticatedUser | undefined;
+    if (!user) {
+      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
+      return;
+    }
+    try {
+      repositories.tablePreferences.deletePersonal(user.id, request.params.tableKey);
+      sendData(response, repositories.tablePreferences.resolve(user.id, request.params.tableKey));
+    } catch (error) {
+      if (!sendTablePreferenceError(response, error)) {
+        throw error;
+      }
+    }
   });
 
   app.post('/api/auth/login', (request, response) => {

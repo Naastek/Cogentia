@@ -22,6 +22,7 @@ import type {
   SalesUnitWarehouseCodeMapping,
   SalesUnitWarehouseCodePreview,
   SalesUnitWarehouseCodePreviewRow,
+  TablePreferenceValue,
   UserWithPassword
 } from '../types.js';
 
@@ -49,6 +50,7 @@ type AuditLogRow = {
   data_json: string;
   session_jti: string | null;
 };
+type TablePreferenceRow = { scope: 'personal' | 'system'; value_json: string };
 
 const processLocalPreviewSignatureSecret = randomUUID();
 
@@ -186,6 +188,57 @@ function defaultRoleCode(label: string, roleId = '') {
 
 function nowIso() {
   return new Date().toISOString();
+}
+
+const tablePreferenceKeyPattern = /^(?=.{1,200}$)(?=.*[A-Za-z0-9])[A-Za-z0-9._:/,|=-]+$/;
+const tableColumnKeyPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+function validatedTableKey(value: string) {
+  if (typeof value !== 'string' || !tablePreferenceKeyPattern.test(value)) {
+    throw new Error('INVALID_TABLE_KEY');
+  }
+  return value;
+}
+
+function validatedTablePreferenceValue(value: unknown): TablePreferenceValue {
+  const record = plainRecord(value);
+  if (!record || !Array.isArray(record.columnOrder) || !Array.isArray(record.sorts) || record.columnOrder.length > 200 || record.sorts.length > 20) {
+    throw new Error('INVALID_TABLE_PREFERENCE');
+  }
+  const columnOrder = record.columnOrder.filter((column): column is string => typeof column === 'string');
+  if (
+    columnOrder.length !== record.columnOrder.length ||
+    columnOrder.some((column) => !tableColumnKeyPattern.test(column)) ||
+    new Set(columnOrder).size !== columnOrder.length
+  ) {
+    throw new Error('INVALID_TABLE_PREFERENCE');
+  }
+  const sorts = record.sorts.map((sort) => {
+    const entry = plainRecord(sort);
+    if (
+      !entry ||
+      typeof entry.field !== 'string' ||
+      !tableColumnKeyPattern.test(entry.field) ||
+      entry.field === 'action' ||
+      (entry.direction !== 'asc' && entry.direction !== 'desc')
+    ) {
+      throw new Error('INVALID_TABLE_PREFERENCE');
+    }
+    const direction: 'asc' | 'desc' = entry.direction;
+    return { field: entry.field, direction };
+  });
+  if (new Set(sorts.map((sort) => sort.field)).size !== sorts.length) {
+    throw new Error('INVALID_TABLE_PREFERENCE');
+  }
+  return { columnOrder, sorts };
+}
+
+function parseStoredTablePreference(valueJson: string) {
+  try {
+    return validatedTablePreferenceValue(JSON.parse(valueJson));
+  } catch {
+    return undefined;
+  }
 }
 
 function audit(db: StagingDatabase, operator: string, action: string, target: string, payload: Record<string, unknown>) {
@@ -573,7 +626,9 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
 
   function listPlatformShopRows() {
     return listJson<PlatformShopRecord>(
-      db.database.prepare('SELECT data_json FROM platform_shops ORDER BY channel, shop').all() as JsonRow[]
+      db.database
+        .prepare("SELECT json_set(data_json, '$.createdAt', strftime('%Y-%m-%dT%H:%M:%fZ', created_at)) AS data_json FROM platform_shops ORDER BY channel, shop")
+        .all() as JsonRow[]
     ).map(normalizePlatformShopRecord);
   }
 
@@ -1661,6 +1716,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       WHEN product_id IS NOT NULL AND product_id <> '' THEN json_set(data_json, '$.productId', product_id)
       ELSE data_json
     END,
+    '$.createdAt', strftime('%Y-%m-%dT%H:%M:%fZ', created_at),
     '$.updatedAt', updated_at
   ) AS data_json`;
 
@@ -1669,7 +1725,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       return listJson<Record<string, unknown>>(
         db.database
           .prepare(
-            `SELECT DISTINCT json_set(sales_units.data_json, '$.updatedAt', sales_units.updated_at) AS data_json
+            `SELECT DISTINCT json_set(sales_units.data_json, '$.createdAt', strftime('%Y-%m-%dT%H:%M:%fZ', sales_units.created_at), '$.updatedAt', sales_units.updated_at) AS data_json
              FROM sales_units
              LEFT JOIN sales_unit_components components ON components.sales_unit_id = sales_units.id
              WHERE sales_units.product_id = ? OR components.product_id = ?
@@ -1698,8 +1754,8 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       return listJson<Record<string, unknown>>((productId ? statement.all(productId) : statement.all()) as JsonRow[]);
     }
     const statement = productId
-      ? db.database.prepare(`SELECT json_set(data_json, '$.updatedAt', updated_at) AS data_json FROM ${table} WHERE product_id = ? ORDER BY sales_unit_code`)
-      : db.database.prepare(`SELECT json_set(data_json, '$.updatedAt', updated_at) AS data_json FROM ${table} ORDER BY sales_unit_code`);
+      ? db.database.prepare(`SELECT json_set(data_json, '$.createdAt', strftime('%Y-%m-%dT%H:%M:%fZ', created_at), '$.updatedAt', updated_at) AS data_json FROM ${table} WHERE product_id = ? ORDER BY sales_unit_code`)
+      : db.database.prepare(`SELECT json_set(data_json, '$.createdAt', strftime('%Y-%m-%dT%H:%M:%fZ', created_at), '$.updatedAt', updated_at) AS data_json FROM ${table} ORDER BY sales_unit_code`);
     return listJson<Record<string, unknown>>((productId ? statement.all(productId) : statement.all()) as JsonRow[]);
   }
 
@@ -2900,10 +2956,78 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
   }
 
   return {
+    tablePreferences: {
+      resolve(userId: string, tableKey: string) {
+        const resolvedTableKey = validatedTableKey(tableKey);
+        if (!text(userId)) {
+          throw new Error('INVALID_USER_ID');
+        }
+        const rows = db.database
+          .prepare(
+            `SELECT scope, value_json
+             FROM table_preferences
+             WHERE table_key = ?
+               AND ((scope = 'personal' AND user_id = ?) OR (scope = 'system' AND user_id = ''))
+             ORDER BY CASE scope WHEN 'personal' THEN 0 ELSE 1 END`
+          )
+          .all(resolvedTableKey, userId) as TablePreferenceRow[];
+        for (const row of rows) {
+          const value = parseStoredTablePreference(row.value_json);
+          if (value) {
+            return { tableKey: resolvedTableKey, source: row.scope, value };
+          }
+        }
+        return { tableKey: resolvedTableKey, source: 'code', value: null };
+      },
+      savePersonal(userId: string, tableKey: string, value: unknown) {
+        const resolvedUserId = text(userId);
+        if (!resolvedUserId) {
+          throw new Error('INVALID_USER_ID');
+        }
+        const resolvedTableKey = validatedTableKey(tableKey);
+        const resolvedValue = validatedTablePreferenceValue(value);
+        db.database
+          .prepare(
+            `INSERT INTO table_preferences (scope, user_id, table_key, value_json)
+             VALUES ('personal', ?, ?, ?)
+             ON CONFLICT(scope, user_id, table_key) DO UPDATE SET
+               value_json = excluded.value_json,
+               updated_at = CURRENT_TIMESTAMP`
+          )
+          .run(resolvedUserId, resolvedTableKey, json(resolvedValue));
+        return resolvedValue;
+      },
+      saveSystem(tableKey: string, value: unknown) {
+        const resolvedTableKey = validatedTableKey(tableKey);
+        const resolvedValue = validatedTablePreferenceValue(value);
+        db.database
+          .prepare(
+            `INSERT INTO table_preferences (scope, user_id, table_key, value_json)
+             VALUES ('system', '', ?, ?)
+             ON CONFLICT(scope, user_id, table_key) DO UPDATE SET
+               value_json = excluded.value_json,
+               updated_at = CURRENT_TIMESTAMP`
+          )
+          .run(resolvedTableKey, json(resolvedValue));
+        return resolvedValue;
+      },
+      deletePersonal(userId: string, tableKey: string) {
+        const resolvedUserId = text(userId);
+        if (!resolvedUserId) {
+          throw new Error('INVALID_USER_ID');
+        }
+        const result = db.database
+          .prepare("DELETE FROM table_preferences WHERE scope = 'personal' AND user_id = ? AND table_key = ?")
+          .run(resolvedUserId, validatedTableKey(tableKey));
+        return Number(result.changes) > 0;
+      }
+    },
     products: {
       listProducts() {
         return listJson<ProductRecord>(
-          db.database.prepare("SELECT json_set(data_json, '$.updatedAt', updated_at) AS data_json FROM products ORDER BY product_code").all() as JsonRow[]
+          db.database
+            .prepare("SELECT json_set(data_json, '$.createdAt', strftime('%Y-%m-%dT%H:%M:%fZ', created_at), '$.updatedAt', updated_at) AS data_json FROM products ORDER BY product_code")
+            .all() as JsonRow[]
         ).map(productListRecord);
       },
       listProductReadiness() {
