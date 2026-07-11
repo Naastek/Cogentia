@@ -561,7 +561,11 @@ export function reconcileSalesOrder(
       }
     }
     const existingActivePosting = activePostedSnapshot(db, normalizedKey);
-    if (existingActivePosting && shop?.shopType === 'dealer') {
+    const currentShopType = shop?.shopType ?? 'missing';
+    const protectsImmutablePosting = existingActivePosting && (
+      existingActivePosting.shopTypeSnapshot === 'dealer' || existingActivePosting.shopTypeSnapshot !== currentShopType
+    );
+    if (existingActivePosting && protectsImmutablePosting) {
       if (actor.auditAction) {
         throw new SalesReconciliationError('DEALER_RECALCULATION_STATE_INVALID', 409, '已入账经销商订单不能作为价格缺失订单重新计算。');
       }

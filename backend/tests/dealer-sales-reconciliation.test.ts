@@ -248,6 +248,38 @@ describe('dealer sales reconciliation', () => {
     expect(activeLines[0]).toMatchObject({ unitPriceCents: 1000, priceVersionId: junePrice.id, pricingDate: '2026-06-10', revenueCents: 1000 });
   });
 
+  it('protects an immutable posted dealer snapshot after the mutable shop type changes', () => {
+    const { db } = database();
+    const priceId = addPrice(db, 'SU-1', 1800);
+    addPlatform(db, 'ORDER-SHOP-TYPE-CHANGED', 1800, '2026-06-10');
+    addOutbound(db, {
+      batchId: 'OBI-SHOP-TYPE-CHANGED', orderNo: 'ORDER-SHOP-TYPE-CHANGED', salesUnitId: 'SU-1', quantity: 1,
+      sourceAmountCents: 1800, expressNo: 'EXP-ORIGINAL'
+    });
+    const initial = reconcileSalesOrder(db, key('ORDER-SHOP-TYPE-CHANGED'), actor);
+    expect(initial).toMatchObject({ status: 'posted', version: 2, dealerRevenueCents: 1800, pricingDate: '2026-06-10' });
+
+    const shopRow = db.database.prepare('SELECT data_json FROM platform_shops WHERE id = ?').get('SHOP-DEALER') as { data_json: string };
+    db.database.prepare('UPDATE platform_shops SET data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+      .run(JSON.stringify({ ...JSON.parse(shopRow.data_json), shopType: 'self_operated' }), 'SHOP-DEALER');
+    addOutbound(db, {
+      batchId: 'OBI-SHOP-TYPE-CHANGED-2', orderNo: 'ORDER-SHOP-TYPE-CHANGED', salesUnitId: 'SU-1', quantity: 1,
+      sourceAmountCents: 1, expressNo: 'EXP-LATER'
+    });
+
+    expect(reconcileSalesOrder(db, key('ORDER-SHOP-TYPE-CHANGED'), actor)).toEqual(initial);
+    expect(db.database.prepare('SELECT version_no, status FROM staged_sales_orders WHERE order_no = ? ORDER BY version_no').all('ORDER-SHOP-TYPE-CHANGED')).toEqual([
+      { version_no: 1, status: 'ready' }, { version_no: 2, status: 'posted' }
+    ]);
+    const activeLines = db.database.prepare("SELECT data_json FROM posted_sales_lines WHERE status = 'active' AND staged_order_id = ?")
+      .all(initial.id).map((row) => JSON.parse((row as { data_json: string }).data_json));
+    expect(activeLines).toHaveLength(1);
+    expect(activeLines[0]).toMatchObject({
+      shopTypeSnapshot: 'dealer', unitPriceCents: 1800, priceVersionId: priceId,
+      pricingDate: '2026-06-10', pricingDateSource: 'platform_payment_date', revenueCents: 1800
+    });
+  });
+
   it('requires the server future-write gate and salesData.import for manual recalculation', async () => {
     const { app, db } = database();
     seedDefaultTestUsers(db);
