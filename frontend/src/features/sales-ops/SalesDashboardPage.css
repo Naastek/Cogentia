@@ -20,7 +20,7 @@
 }
 
 .sales-dashboard__filters {
-  grid-template-columns: repeat(5, minmax(150px, 1fr)) auto;
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
   align-items: end;
 }
 
@@ -41,6 +41,54 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(160px, 1fr));
   gap: var(--space-4);
+}
+
+.sales-dashboard__kpi-stack {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.sales-dashboard__kpis--primary {
+  grid-template-columns: repeat(2, minmax(220px, 1fr));
+}
+
+.sales-dashboard__kpis--decomposition {
+  opacity: 0.94;
+}
+
+.sales-dashboard__quality {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(180px, 1fr));
+  gap: var(--space-4);
+}
+
+.sales-dashboard__quality-card {
+  display: grid;
+  gap: var(--space-2);
+  border: 1px solid var(--color-border-subtle);
+  border-left: 4px solid var(--color-brand-primary);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-card);
+  padding: var(--space-4);
+}
+
+.sales-dashboard__quality-card--warning {
+  border-left-color: var(--color-status-warning);
+}
+
+.sales-dashboard__quality-card--danger {
+  border-left-color: var(--color-status-danger);
+}
+
+.sales-dashboard__quality-card span,
+.sales-dashboard__quality-card small {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.sales-dashboard__quality-card strong {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
 }
 
 .sales-dashboard__summary-grid {
@@ -78,6 +126,36 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4);
+}
+
+.sales-dashboard__section-header h2,
+.sales-dashboard__section-header p {
+  margin: 0;
+}
+
+.sales-dashboard__section-header p {
+  margin-top: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.sales-dashboard__dimension-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(140px, 1fr));
+  gap: var(--space-3);
+  min-width: min(100%, 520px);
+}
+
+.sales-dashboard__dimension-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.sales-dashboard__masked-price {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
 }
 
 .sales-dashboard__section-title {
@@ -138,6 +216,10 @@
   .sales-dashboard__summary-grid {
     grid-template-columns: 1fr;
   }
+
+  .sales-dashboard__quality {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 720px) {
@@ -162,7 +244,8 @@
 
   .sales-dashboard__filters,
   .sales-dashboard__kpis,
-  .sales-dashboard__refund-kpis {
+  .sales-dashboard__refund-kpis,
+  .sales-dashboard__dimension-controls {
     grid-template-columns: 1fr;
   }
 
