@@ -243,14 +243,21 @@ function analyzeDealerPriceImport(db: StagingDatabase, rows: DealerPriceImportRo
   const operations: DealerPriceImportOperation[] = [];
   const duplicateCounts = new Map<string, number>();
   const prospectiveByUnit = new Map<string, DealerPriceImportOperation[]>();
-  rows.forEach((row) => {
+  const indexedRows = rows.map((row, index) => ({ ...row, rowNo: Number((row as Record<string, unknown>).rowNo) || index + 2 }));
+  indexedRows.forEach((row) => {
     const skuCode = String(row['货品编号'] ?? '').trim();
     const effectiveFrom = String(row['生效日期'] ?? '').trim();
     if (skuCode && effectiveFrom) duplicateCounts.set(`${skuCode}\u0000${effectiveFrom}`, (duplicateCounts.get(`${skuCode}\u0000${effectiveFrom}`) ?? 0) + 1);
   });
 
-  rows.forEach((row, index) => {
-    const rowNo = Number((row as Record<string, unknown>).rowNo) || index + 2;
+  const orderedRows = [...indexedRows].sort((left, right) => {
+    const skuOrder = String(left['货品编号'] ?? '').trim().localeCompare(String(right['货品编号'] ?? '').trim(), 'zh-CN');
+    if (skuOrder !== 0) return skuOrder;
+    const dateOrder = String(left['生效日期'] ?? '').trim().localeCompare(String(right['生效日期'] ?? '').trim());
+    return dateOrder !== 0 ? dateOrder : left.rowNo - right.rowNo;
+  });
+  orderedRows.forEach((row) => {
+    const rowNo = row.rowNo;
     const skuCode = String(row['货品编号'] ?? '').trim();
     const effectiveFromRaw = String(row['生效日期'] ?? '').trim();
     const reason = String(row['修改原因'] ?? '').trim();

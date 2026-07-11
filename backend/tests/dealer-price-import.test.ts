@@ -177,6 +177,24 @@ describe('dealer price workbook check and confirm', () => {
       { effective_from: '2026-07-01', effective_to: '2026-08-01' },
       { effective_from: '2026-08-01', effective_to: '2026-10-01' }
     ]);
+
+    const reversedApp = appForTest();
+    seedCatalog(reversedApp, ['SKU-RANGE']);
+    createDealerPriceVersion(reversedApp.locals.stagingDatabase, {
+      shopId: 'SHOP-DEALER', salesUnitId: 'SU-SKU-RANGE', priceCents: 1900, effectiveFrom: '2026-06-01', reason: '原协议'
+    }, actor);
+    const reversed = checkDealerPriceImport(reversedApp.locals.stagingDatabase, [
+      { '货品编号': 'SKU-RANGE', '经销商单价': '21.00', '生效日期': '2026-08-01', '失效日期': '2026-10-01', '修改原因': '秋季价' },
+      { '货品编号': 'SKU-RANGE', '经销商单价': '20.00', '生效日期': '2026-07-01', '失效日期': '2026-08-01', '修改原因': '夏季价' }
+    ] as DealerPriceImportRow[], 'SHOP-DEALER', actor);
+    expect(reversed.canConfirm).toBe(true);
+    expect(reversed.summary).toEqual(clean.summary);
+    confirmDealerPriceImport(reversedApp.locals.stagingDatabase, reversed.batchId, actor);
+    expect(reversedApp.locals.stagingDatabase.database.prepare(
+      `SELECT effective_from, effective_to FROM dealer_price_versions WHERE sales_unit_id = 'SU-SKU-RANGE' ORDER BY effective_from`
+    ).all()).toEqual(cleanApp.locals.stagingDatabase.database.prepare(
+      `SELECT effective_from, effective_to FROM dealer_price_versions WHERE sales_unit_id = 'SU-SKU-RANGE' ORDER BY effective_from`
+    ).all());
   });
 
   it('confirms one addition, future change, and deactivation atomically and idempotently', () => {
