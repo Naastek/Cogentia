@@ -44,11 +44,12 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'sales',
     label: zhCN.nav.sales,
-    description: '查看销售看板，维护店铺、负责人规则和渠道报价',
+    description: '查看销售看板，管理销售数据、店铺、负责人规则和渠道报价',
     developmentStage: '1.0',
     developmentOrder: 4,
     pages: [
       { id: 'sales-dashboard', label: zhCN.nav.salesDashboard, href: '/sales/dashboard', permission: 'sales.view', releaseStatus: 'released' },
+      { id: 'sales-data-import', label: zhCN.nav.salesDataImport, href: '/sales/data-import', permission: 'salesData.view', releaseStatus: 'released' },
       { id: 'sales-shops', label: zhCN.nav.storeManagement, href: '/sales/shops', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], releaseStatus: 'released' },
       { id: 'sales-owner-rules', label: zhCN.nav.salesOwnerRules, href: '/sales/owner-rules', permission: 'sales.rule.manage', releaseStatus: 'released' },
       { id: 'sales-quotes', label: zhCN.nav.channelQuotes, href: '/sales/quotes', permission: 'quote.view', releaseStatus: 'released' },
@@ -59,12 +60,11 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'inventory',
     label: zhCN.nav.inventory,
-    description: '管理出库导入、出库销量和履约库存',
+    description: '查看出库销量和管理履约库存',
     developmentStage: '1.0',
     developmentOrder: 5,
     pages: [
       { id: 'inventory', label: zhCN.nav.inventory, href: '/inventory', permission: 'inventory.view', releaseStatus: 'released' },
-      { id: 'outbound-import', label: zhCN.nav.outboundImport, href: '/inventory/outbound/import', permission: 'inventory.manage', releaseStatus: 'released' },
       { id: 'outbound-dashboard', label: zhCN.nav.outboundDashboard, href: '/inventory/outbound/dashboard', permission: 'inventory.view', releaseStatus: 'released' }
     ]
   },

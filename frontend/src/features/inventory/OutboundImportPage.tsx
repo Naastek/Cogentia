@@ -92,8 +92,8 @@ function navigateOutboundImport(href: string) {
   window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
 }
 
-function outboundConflictHref(batchId: string) {
-  return `/inventory/outbound/import/conflicts?batchId=${encodeURIComponent(batchId)}`;
+function outboundConflictHref(importRoot: string, batchId: string) {
+  return `${importRoot}/conflicts?batchId=${encodeURIComponent(batchId)}`;
 }
 
 function previewSourceType(preview: OutboundImportPreview) {
@@ -330,7 +330,9 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
 }
 
 function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDefinition; restoreBatchId: string }) {
-  const canImport = usePermission('inventory.manage');
+  const importPermission = route?.centerId === 'sales' ? 'salesData.import' : 'inventory.manage';
+  const importRoot = route?.centerId === 'sales' ? '/sales/data-import/outbound' : '/inventory/outbound/import';
+  const canImport = usePermission(importPermission);
   const permissions = getRuntimePermissions();
   const inputRef = useRef<HTMLInputElement>(null);
   const [sourceType, setSourceType] = useState<OutboundSourceType>('manual_order');
@@ -411,7 +413,7 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
         }
         if (restored.status !== 'previewed') {
           setPreviewOpen(false);
-          navigateOutboundImport(outboundConflictHref(restored.batchId));
+          navigateOutboundImport(outboundConflictHref(importRoot, restored.batchId));
           return;
         }
         if (restored.sourceFileRequired || !restored.recheckable) {
@@ -421,7 +423,7 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
         }
         if (!restored.confirmable) {
           setPreviewOpen(false);
-          navigateOutboundImport(outboundConflictHref(restored.batchId));
+          navigateOutboundImport(outboundConflictHref(importRoot, restored.batchId));
           return;
         }
         setPreviewOpen(true);
@@ -442,7 +444,7 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
     return () => {
       mounted = false;
     };
-  }, [canImport, restoreBatchId]);
+  }, [canImport, importRoot, restoreBatchId]);
 
   async function readWorkbook(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -485,7 +487,7 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
       setMessage(response.data.confirmable ? '检查通过，可打开确认窗口确认导入。' : `发现待处理问题，先解决 ${unresolvedCount(response.data)} 个问题。`);
       showToast(response.data.confirmable ? 'success' : 'error', response.data.confirmable ? '检查通过，可打开确认窗口确认导入。' : `发现待处理问题，先解决 ${unresolvedCount(response.data)} 个问题。`);
       if (!response.data.confirmable) {
-        navigateOutboundImport(outboundConflictHref(response.data.batchId));
+        navigateOutboundImport(outboundConflictHref(importRoot, response.data.batchId));
       }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : '出库导入检查失败，请检查文件名、权限或模板。';
@@ -619,7 +621,7 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
     </div>
   ) : (
     <div className="outbound-page">
-      <NoPermissionState description="当前角色不能上传或确认仓库出库导入" requiredPermission="inventory.manage" />
+      <NoPermissionState description="当前角色不能上传或确认仓库出库导入" requiredPermission={importPermission} />
     </div>
   );
 

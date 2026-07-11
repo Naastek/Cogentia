@@ -71,9 +71,12 @@ export const cogentiaModules: CogentiaModule[] = [
   },
   {
     center: center('sales'),
-    permissions: ['sales.view', 'sales.rule.manage', 'quote.view', 'performance.view'],
+    permissions: ['sales.view', 'salesData.view', 'salesData.import', 'sales.rule.manage', 'quote.view', 'performance.view'],
     pages: [
       { id: 'sales-dashboard', path: '/sales/dashboard', title: zhCN.nav.salesDashboard, centerId: 'sales', pageId: 'sales-dashboard', type: 'analytics', permission: 'sales.view', releaseStatus: 'released' },
+      { id: 'sales-data-import', path: '/sales/data-import', title: zhCN.nav.salesDataImport, centerId: 'sales', pageId: 'sales-data-import', type: 'workflow', permission: 'salesData.view', releaseStatus: 'released' },
+      { id: 'sales-data-outbound', path: '/sales/data-import/outbound', title: '仓库出库导入', centerId: 'sales', pageId: 'sales-data-import', visibilityPageKey: 'sales.sales-data-import', type: 'workflow', permission: 'salesData.view', releaseStatus: 'released' },
+      { id: 'sales-data-outbound-conflicts', path: '/sales/data-import/outbound/conflicts', title: '处理导入冲突', centerId: 'sales', pageId: 'sales-data-import', visibilityPageKey: 'sales.sales-data-import', type: 'workflow', permission: 'salesData.view', releaseStatus: 'released' },
       { id: 'sales-shops', path: '/sales/shops', title: zhCN.nav.storeManagement, centerId: 'sales', pageId: 'sales-shops', type: 'settings', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], releaseStatus: 'released' },
       { id: 'sales-owner-rules', path: '/sales/owner-rules', title: zhCN.nav.salesOwnerRules, centerId: 'sales', pageId: 'sales-owner-rules', type: 'settings', permission: 'sales.rule.manage', releaseStatus: 'released' },
       { id: 'sales-quotes', path: '/sales/quotes', title: zhCN.nav.channelQuotes, centerId: 'sales', pageId: 'sales-quotes', type: 'list', permission: 'quote.view', releaseStatus: 'released' },
@@ -85,7 +88,9 @@ export const cogentiaModules: CogentiaModule[] = [
       { from: '/sales-owner-rules', to: '/sales/owner-rules', replace: true },
       { from: '/channel-quotes', to: '/sales/quotes', replace: true },
       { from: '/integration/connectors', to: '/sales/shops', replace: true },
-      { from: '/settings/platform-brands', to: '/sales/shops', replace: true }
+      { from: '/settings/platform-brands', to: '/sales/shops', replace: true },
+      { from: '/inventory/outbound/import', to: '/sales/data-import/outbound', replace: true },
+      { from: '/inventory/outbound/import/conflicts', to: '/sales/data-import/outbound/conflicts', replace: true }
     ]
   },
   {
@@ -93,8 +98,6 @@ export const cogentiaModules: CogentiaModule[] = [
     permissions: ['inventory.view', 'inventory.manage'],
     pages: [
       { id: 'inventory', path: '/inventory', title: zhCN.nav.inventory, centerId: 'inventory', pageId: 'inventory', type: 'list', permission: 'inventory.view', releaseStatus: 'released' },
-      { id: 'outbound-import', path: '/inventory/outbound/import', title: zhCN.nav.outboundImport, centerId: 'inventory', pageId: 'outbound-import', type: 'workflow', permission: 'inventory.manage', releaseStatus: 'released' },
-      { id: 'outbound-import-conflicts', path: '/inventory/outbound/import/conflicts', title: '处理导入冲突', centerId: 'inventory', pageId: 'outbound-import-conflicts', visibilityPageKey: 'inventory.outbound-import', type: 'workflow', permission: 'inventory.manage', releaseStatus: 'released' },
       { id: 'outbound-dashboard', path: '/inventory/outbound/dashboard', title: zhCN.nav.outboundDashboard, centerId: 'inventory', pageId: 'outbound-dashboard', type: 'analytics', permission: 'inventory.view', releaseStatus: 'released' }
     ],
     legacyRedirects: [

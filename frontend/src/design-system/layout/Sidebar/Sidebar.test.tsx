@@ -9,6 +9,8 @@ const adminPermissions = [
   'salesUnit.view',
   'quote.view',
   'sales.view',
+  'salesData.view',
+  'salesData.import',
   'sales.import',
   'sales.rule.manage',
   'inventory.view',
@@ -178,7 +180,7 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: 'API 密钥' })).not.toBeInTheDocument();
   });
 
-  it('keeps store management in sales operations instead of inventory', () => {
+  it('keeps store management and sales-data import ownership in sales operations', () => {
     const { rerender } = render(
       <Sidebar
         centers={reservedCenters}
@@ -190,7 +192,7 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: '库存与履约中心' })).toHaveAttribute('href', '/inventory');
     expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/shops');
     fireEvent.click(screen.getByRole('button', { name: '展开库存与履约中心页面' }));
-    expect(screen.getByRole('link', { name: '出库导入' })).toHaveAttribute('href', '/inventory/outbound/import');
+    expect(screen.queryByRole('link', { name: '出库导入' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '出库销量看板' })).toHaveAttribute('href', '/inventory/outbound/dashboard');
     expect(screen.queryByRole('link', { name: '店铺管理' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '店铺 x SKU 销量' })).not.toBeInTheDocument();
@@ -201,7 +203,7 @@ describe('Sidebar', () => {
     rerender(
       <Sidebar
         centers={reservedCenters}
-        permissions={['dashboard.view', 'sales.view', 'quote.view']}
+        permissions={['dashboard.view', 'sales.view', 'salesData.view', 'salesData.import', 'quote.view']}
         user={{ name: '销售助理', role: '销售助理' }}
       />
     );
@@ -211,6 +213,7 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: '店铺管理' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '展开销售运营中心页面' }));
+    expect(screen.getByRole('link', { name: '销售数据导入中心' })).toHaveAttribute('href', '/sales/data-import');
     expect(screen.getByRole('link', { name: '店铺管理' })).toHaveAttribute('href', '/sales/shops');
     expect(screen.queryByRole('link', { name: '业绩归属配置' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '业务来源配置' })).not.toBeInTheDocument();

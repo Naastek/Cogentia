@@ -39,6 +39,7 @@ import { OutboundImportPage } from './features/inventory/OutboundImportPage';
 import { ChannelQuotePage } from './features/sales-ops/ChannelQuotePage';
 import { DataImportSettingsPage } from './features/sales-ops/DataImportSettingsPage';
 import { SalesDashboardPage } from './features/sales-ops/SalesDashboardPage';
+import { SalesDataImportPage } from './features/sales-ops/SalesDataImportPage';
 import { SalesOwnerRulesPage } from './features/sales-ops/SalesOwnerRulesPage';
 import { SystemAuditLogsPage } from './features/system/SystemAuditLogsPage';
 import { zhCN } from './i18n/zhCN';
@@ -682,6 +683,10 @@ export function App() {
     return renderAuthenticatedPage(<SalesDashboardPage />);
   }
 
+  if (route?.id === 'sales-data-import') {
+    return renderAuthenticatedPage(<SalesDataImportPage route={route} />);
+  }
+
   if (route?.id === 'sales-owner-rules') {
     return renderAuthenticatedPage(<SalesOwnerRulesPage />);
   }
@@ -706,11 +711,11 @@ export function App() {
     return renderAuthenticatedPage(<InventoryFulfillmentPage route={route} />);
   }
 
-  if (route?.id === 'outbound-import') {
+  if (route?.id === 'sales-data-outbound') {
     return renderAuthenticatedPage(<OutboundImportPage route={route} />);
   }
 
-  if (route?.id === 'outbound-import-conflicts') {
+  if (route?.id === 'sales-data-outbound-conflicts') {
     return renderAuthenticatedPage(<OutboundImportConflictPage route={route} />);
   }
 

@@ -120,7 +120,9 @@ function batchIdFromLocation() {
 }
 
 function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteDefinition; batchId: string }) {
-  const canManage = usePermission('inventory.manage');
+  const importPermission = route?.centerId === 'sales' ? 'salesData.import' : 'inventory.manage';
+  const importRoot = route?.centerId === 'sales' ? '/sales/data-import/outbound' : '/inventory/outbound/import';
+  const canManage = usePermission(importPermission);
   const canResolveSku = usePermission('salesUnit.edit');
   const canCreateShop = usePermission('platformShop.manage');
   const permissions = getRuntimePermissions();
@@ -352,7 +354,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
     try {
       const response = await recheckOutboundImport(batch.batchId);
       if (response.data.confirmable) {
-        navigateToImport(`/inventory/outbound/import?batchId=${encodeURIComponent(response.data.batchId)}`);
+        navigateToImport(`${importRoot}?batchId=${encodeURIComponent(response.data.batchId)}`);
         return;
       }
       setBatch(response.data);
@@ -439,14 +441,14 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             </div>
           );
         }
-        return <button aria-label={`替换文件 ${row.subject.replace(' /', '')}`} className="ds-button" onClick={() => navigateToImport('/inventory/outbound/import')} type="button">替换文件</button>;
+        return <button aria-label={`替换文件 ${row.subject.replace(' /', '')}`} className="ds-button" onClick={() => navigateToImport(importRoot)} type="button">替换文件</button>;
       }
     }
   ];
 
   let content;
   if (!canManage) {
-    content = <NoPermissionState description="当前角色不能查看或处理出库导入冲突" requiredPermission="inventory.manage" />;
+    content = <NoPermissionState description="当前角色不能查看或处理出库导入冲突" requiredPermission={importPermission} />;
   } else if (!batchId) {
     content = <ErrorState description="请从出库导入任务进入冲突处理。" errorCode="BATCH_ID_REQUIRED" title="缺少导入批次" />;
   } else if (loadError) {
@@ -504,7 +506,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             已处理 {resolvedRows.size} 项 / 剩余 {Math.max(rows.length - resolvedRows.size, 0)} 项
           </span>
           <div className="outbound-conflict-page__taskbar-actions">
-            <button className="ds-button" onClick={() => navigateToImport('/inventory/outbound/import')} type="button">
+            <button className="ds-button" onClick={() => navigateToImport(importRoot)} type="button">
               返回导入设置
             </button>
             {writable ? (

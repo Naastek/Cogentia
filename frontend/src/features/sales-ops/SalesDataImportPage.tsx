@@ -1,0 +1,131 @@
+import { useEffect, useState } from 'react';
+import { FileSpreadsheet, PackageCheck } from 'lucide-react';
+import { AppShell, EmptyState, ErrorState, KpiCard, LoadingSkeleton, PageHeader, StatusBadge } from '@ds';
+import { getRuntimePermissions, usePermission } from '@lib/permission';
+import { getSalesDataReadiness, type SalesDataReadiness } from '../../api/services/salesData';
+import { appNavCenters, type RouteDefinition } from '../../app/routes';
+import './SalesDataImportPage.css';
+
+const emptyReadiness: SalesDataReadiness = {
+  platformOrders: 0,
+  stagedOrders: 0,
+  postedOrders: 0,
+  blockingExceptions: 0
+};
+
+function navigateTo(href: string) {
+  window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
+}
+
+export function SalesDataImportPage({ route }: { route?: RouteDefinition }) {
+  const canImport = usePermission('salesData.import');
+  const [readiness, setReadiness] = useState<SalesDataReadiness>(emptyReadiness);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [platformTaskStarted, setPlatformTaskStarted] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    setLoading(true);
+    setError(null);
+    void getSalesDataReadiness()
+      .then((response) => {
+        if (mounted) {
+          setReadiness(response.data);
+        }
+      })
+      .catch((loadError) => {
+        if (mounted) {
+          setError(loadError instanceof Error ? loadError.message : '销售数据准备状态加载失败，请稍后重试。');
+        }
+      })
+      .finally(() => {
+        if (mounted) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  return (
+    <AppShell
+      activeCenter={route?.centerId ?? 'sales'}
+      activePage={route?.pageId ?? 'sales-data-import'}
+      navModel={appNavCenters}
+      permissions={getRuntimePermissions()}
+    >
+      <div className="sales-data-import-page">
+        <PageHeader
+          description="统一承接平台订单和仓库出库数据，查看检查、待入账、已入账和阻断异常状态。"
+          meta={<StatusBadge label="销售数据任务" size="sm" status="active" />}
+          title={route?.title ?? '销售数据导入中心'}
+        />
+
+        {loading ? (
+          <LoadingSkeleton rows={4} variant="kpi" />
+        ) : error ? (
+          <ErrorState description={error} errorCode="SALES_DATA_READINESS_LOAD_FAILED" title="准备状态加载失败" />
+        ) : (
+          <section aria-label="销售数据准备状态" className="sales-data-import-page__kpis">
+            <KpiCard format="quantity" title="平台订单" value={readiness.platformOrders} />
+            <KpiCard format="quantity" title="待入账订单" value={readiness.stagedOrders} />
+            <KpiCard format="quantity" title="已入账订单" value={readiness.postedOrders} />
+            <KpiCard
+              format="quantity"
+              status={readiness.blockingExceptions > 0 ? 'warning' : 'normal'}
+              title="阻断异常"
+              value={readiness.blockingExceptions}
+            />
+          </section>
+        )}
+
+        <section aria-label="导入任务入口" className="sales-data-import-page__flows">
+          <article className="sales-data-import-page__flow-card">
+            <div className="sales-data-import-page__flow-icon" aria-hidden>
+              <FileSpreadsheet size={22} />
+            </div>
+            <div className="sales-data-import-page__flow-copy">
+              <h2>平台订单</h2>
+              <p>导入平台订单源文件，建立自营订单的权威金额与持续对账基准。</p>
+            </div>
+            {canImport ? (
+              <button className="ds-button ds-button--primary" onClick={() => setPlatformTaskStarted(true)} type="button">
+                开始平台订单导入
+              </button>
+            ) : null}
+          </article>
+
+          <article className="sales-data-import-page__flow-card">
+            <div className="sales-data-import-page__flow-icon" aria-hidden>
+              <PackageCheck size={22} />
+            </div>
+            <div className="sales-data-import-page__flow-copy">
+              <h2>仓库出库</h2>
+              <p>复用仓库出库检查、冲突处理与确认流程，形成销售事实来源。</p>
+            </div>
+            {canImport ? (
+              <button className="ds-button ds-button--primary" onClick={() => navigateTo('/sales/data-import/outbound')} type="button">
+                开始仓库出库导入
+              </button>
+            ) : null}
+          </article>
+        </section>
+
+        <section className="sales-data-import-page__history">
+          <div className="sales-data-import-page__section-header">
+            <div>
+              <h2>任务历史</h2>
+              <p>查看已检查、待确认、已入账和阻断异常的销售数据任务。</p>
+            </div>
+          </div>
+          <EmptyState
+            description={platformTaskStarted ? '平台订单文件检查与确认流程将在后续任务接入；当前不会写入业务数据。' : '当前还没有可展示的销售数据任务。'}
+            title={platformTaskStarted ? '平台订单导入尚未接入' : '暂无任务历史'}
+          />
+        </section>
+      </div>
+    </AppShell>
+  );
+}

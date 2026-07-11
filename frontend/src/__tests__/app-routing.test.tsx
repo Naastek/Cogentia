@@ -207,21 +207,26 @@ describe('app routing', () => {
     expect(matchRoute('/sales/owner-rules')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-owner-rules' }));
   });
 
-  it('keeps the outbound conflict workflow addressable without adding a sidebar page', () => {
-    expect(matchRoute('/inventory/outbound/import/conflicts')).toEqual(
+  it('keeps the sales-owned outbound conflict workflow addressable without adding a sidebar page', () => {
+    expect(matchRoute('/sales/data-import/outbound/conflicts')).toEqual(
       expect.objectContaining({
-        id: 'outbound-import-conflicts',
-        permission: 'inventory.manage',
+        id: 'sales-data-outbound-conflicts',
+        permission: 'salesData.view',
         releaseStatus: 'released',
-        visibilityPageKey: 'inventory.outbound-import'
+        visibilityPageKey: 'sales.sales-data-import'
       })
     );
-    expect(appNavCenters.flatMap((center) => center.pages ?? []).some((page) => page.id === 'outbound-import-conflicts')).toBe(false);
+    expect(matchRoute('/inventory/outbound/import/conflicts')).toEqual({
+      from: '/inventory/outbound/import/conflicts',
+      to: '/sales/data-import/outbound/conflicts',
+      replace: true
+    });
+    expect(appNavCenters.flatMap((center) => center.pages ?? []).some((page) => page.id === 'sales-data-outbound-conflicts')).toBe(false);
   });
 
   it('renders the outbound import conflict route through App', async () => {
-    window.history.pushState({}, '', '/inventory/outbound/import/conflicts?batchId=OBI-ROUTING-01');
-    setApiAuthToken('inventory-token');
+    window.history.pushState({}, '', '/sales/data-import/outbound/conflicts?batchId=OBI-ROUTING-01');
+    setApiAuthToken('sales-data-token');
     const requests: Array<{ method: string; url: string }> = [];
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
@@ -229,12 +234,12 @@ describe('app routing', () => {
       if (url.endsWith('/auth/me')) {
         return jsonResponse({
           data: {
-            id: 'U-SCM-01',
-            loginAccount: 'liuxiaoyang',
-            name: '刘晓阳',
-            roleId: 'supply_chain',
-            roleLabel: '供应链经理',
-            permissions: ['inventory.view', 'inventory.manage'],
+            id: 'U-SA-01',
+            loginAccount: 'wangjiaojiao',
+            name: '王娇娇',
+            roleId: 'sales_assistant',
+            roleLabel: '销售助理',
+            permissions: ['salesData.view', 'salesData.import'],
             passwordSet: true,
             passwordResetRequired: false
           }

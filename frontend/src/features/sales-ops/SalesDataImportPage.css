@@ -1,0 +1,95 @@
+.sales-data-import-page {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.sales-data-import-page__kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(160px, 1fr));
+  gap: var(--space-4);
+}
+
+.sales-data-import-page__flows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.sales-data-import-page__flow-card,
+.sales-data-import-page__history {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-card);
+  padding: var(--space-5);
+}
+
+.sales-data-import-page__flow-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.sales-data-import-page__flow-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  color: var(--color-brand-primary);
+}
+
+.sales-data-import-page__flow-copy,
+.sales-data-import-page__section-header,
+.sales-data-import-page__history {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sales-data-import-page__flow-copy h2,
+.sales-data-import-page__section-header h2 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-tight);
+}
+
+.sales-data-import-page__flow-copy p,
+.sales-data-import-page__section-header p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+@media (max-width: 1080px) {
+  .sales-data-import-page__kpis,
+  .sales-data-import-page__flows {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sales-data-import-page__flow-card {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .sales-data-import-page__flow-card .ds-button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
+@media (max-width: 720px) {
+  body:has(.sales-data-import-page) .ds-sidebar {
+    display: none;
+  }
+
+  body:has(.sales-data-import-page) .ds-app-content {
+    padding: var(--space-4);
+  }
+
+  .sales-data-import-page__kpis,
+  .sales-data-import-page__flows {
+    grid-template-columns: 1fr;
+  }
+}
