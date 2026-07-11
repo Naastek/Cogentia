@@ -159,6 +159,10 @@ export function submitSalesRefundDraft(id: string): Promise<ApiResponse<SalesRef
   return apiPost(`/sales-refund-records/${encodeURIComponent(id)}/submit`, {});
 }
 
+export function confirmSalesRefundRecord(id: string): Promise<ApiResponse<SalesRefundRecord>> {
+  return apiPost(`/sales-refund-records/${encodeURIComponent(id)}/confirm`, { confirm: true });
+}
+
 export type SalesExceptionSeverity = 'blocking' | 'warning';
 
 export interface SalesExceptionItem extends Record<string, unknown> {

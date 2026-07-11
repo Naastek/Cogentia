@@ -332,6 +332,7 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '创建销售退款草稿', pageKey: 'sales.sales-refunds', fallbackLabel: '退款处理' },
   { prefix: '更新销售退款草稿', pageKey: 'sales.sales-refunds', fallbackLabel: '退款处理' },
   { prefix: '提交销售退款待核实', pageKey: 'sales.sales-refunds', fallbackLabel: '退款处理' },
+  { prefix: '确认销售退款', pageKey: 'sales.sales-refunds', fallbackLabel: '退款处理' },
   { prefix: '新增经销商价格版本', pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' },
   { prefix: '归档经销商价格版本', pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' },
   { prefix: '导入经销商价格', pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' },

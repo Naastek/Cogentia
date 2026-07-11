@@ -185,8 +185,124 @@ describe('sales refund workbench', () => {
     expect(gated.body.error.code).toBe('FUTURE_MODULE_NOT_ENABLED');
   });
 
+  it('confirms manual open-month refund effects atomically against the original sales lines', async () => {
+    const { app, db } = setup();
+    const assistant = await activatedToken(app, 'wangjiaojiao', 'Assistant123!');
+    const headers = { Authorization: `Bearer ${assistant}` };
+    const postedBefore = db.database.prepare('SELECT id, status, data_json FROM posted_sales_lines ORDER BY id').all();
+    const inventoryBefore = db.database.prepare('SELECT COUNT(*) AS count FROM inventory_snapshots').get();
+
+    const created = await request(app).post('/api/sales-refund-records').set(headers).send(draft).expect(200);
+    await request(app).post(`/api/sales-refund-records/${created.body.data.id}/submit`).set(headers).send({}).expect(200);
+    const confirmed = await request(app).post(`/api/sales-refund-records/${created.body.data.id}/confirm`)
+      .set(headers).send({ confirm: true }).expect(200);
+
+    expect(confirmed.body.data).toMatchObject({
+      id: created.body.data.id,
+      status: 'confirmed',
+      totalRefundAmountCents: 9930,
+      totalReturnQuantity: 2,
+      confirmedBy: '王娇娇'
+    });
+    expect(confirmed.body.data.lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ postedSalesLineId: 'LINE-A', settlementMonth: '2026-07', refundAmountCents: 5940, returnQuantity: 1 }),
+      expect.objectContaining({ postedSalesLineId: 'LINE-B', settlementMonth: '2026-07', refundAmountCents: 3990, returnQuantity: 1 })
+    ]));
+    expect(db.database.prepare('SELECT event_type, status FROM sales_refund_events WHERE refund_record_id = ? ORDER BY created_at, id').all(created.body.data.id))
+      .toEqual(expect.arrayContaining([{ event_type: 'confirmed', status: 'confirmed' }]));
+    expect(db.database.prepare('SELECT id, status, data_json FROM posted_sales_lines ORDER BY id').all()).toEqual(postedBefore);
+    expect(db.database.prepare('SELECT COUNT(*) AS count FROM inventory_snapshots').get()).toEqual(inventoryBefore);
+
+    const dashboard = await request(app).get('/api/sales-dashboard-v2/summary').set(headers).expect(200);
+    expect(dashboard.body.data).toMatchObject({
+      grossSalesCents: 20880,
+      grossQuantity: 5,
+      confirmedRefundCents: 5940,
+      returnedQuantity: 1,
+      netSalesCents: 14940,
+      netQuantity: 4
+    });
+  });
+
+  it('supports multiple confirmed refunds while rejecting cumulative over-refund and over-return', async () => {
+    const { app } = setup();
+    const assistant = await activatedToken(app, 'wangjiaojiao', 'Assistant123!');
+    const headers = { Authorization: `Bearer ${assistant}` };
+    const createSubmitConfirm = async (body: typeof draft, expectedStatus: number) => {
+      const created = await request(app).post('/api/sales-refund-records').set(headers).send(body).expect(200);
+      await request(app).post(`/api/sales-refund-records/${created.body.data.id}/submit`).set(headers).send({}).expect(200);
+      return request(app).post(`/api/sales-refund-records/${created.body.data.id}/confirm`).set(headers).send({ confirm: true }).expect(expectedStatus);
+    };
+
+    await createSubmitConfirm({
+      ...draft,
+      refundType: 'refund_only',
+      lines: [{ postedSalesLineId: 'LINE-A', refundAmountCents: 5000, returnQuantity: 0 }]
+    }, 200);
+    await createSubmitConfirm({
+      ...draft,
+      lines: [{ postedSalesLineId: 'LINE-A', refundAmountCents: 6000, returnQuantity: 1 }]
+    }, 200);
+
+    const overAmount = await createSubmitConfirm({
+      ...draft,
+      refundType: 'refund_only',
+      lines: [{ postedSalesLineId: 'LINE-A', refundAmountCents: 1000, returnQuantity: 0 }]
+    }, 409);
+    expect(overAmount.body.error.code).toBe('SALES_REFUND_AMOUNT_EXCEEDED');
+
+    const overReturn = await createSubmitConfirm({
+      ...draft,
+      lines: [{ postedSalesLineId: 'LINE-A', refundAmountCents: 100, returnQuantity: 2 }]
+    }, 409);
+    expect(overReturn.body.error.code).toBe('SALES_REFUND_QUANTITY_EXCEEDED');
+
+    const detail = await request(app).get('/api/refund-workbench/orders/ORDER-POSTED-1').set(headers).expect(200);
+    expect(detail.body.data.lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: 'LINE-A', originalAmountCents: 11880, confirmedRefundAmountCents: 11000,
+        remainingRefundAmountCents: 880, confirmedReturnQuantity: 1, remainingReturnQuantity: 1
+      })
+    ]));
+  });
+
+  it('rolls back failed confirmation, makes replay idempotent, and rejects locked months and unauthorized actors', async () => {
+    const { app, db } = setup();
+    const assistant = await activatedToken(app, 'wangjiaojiao', 'Assistant123!');
+    const supervisor = await activatedToken(app, 'liangpan', 'Supervisor123!');
+    const headers = { Authorization: `Bearer ${assistant}` };
+    const created = await request(app).post('/api/sales-refund-records').set(headers).send(draft).expect(200);
+    await request(app).post(`/api/sales-refund-records/${created.body.data.id}/submit`).set(headers).send({}).expect(200);
+
+    const activeLine = db.database.prepare("SELECT id, data_json FROM sales_refund_lines WHERE refund_record_id = ? AND posted_sales_line_id = 'LINE-B' AND status = 'active'")
+      .get(created.body.data.id) as { id: string; data_json: string };
+    db.database.prepare('UPDATE sales_refund_lines SET data_json = ? WHERE id = ?')
+      .run(JSON.stringify({ ...JSON.parse(activeLine.data_json), refundAmountCents: 50000 }), activeLine.id);
+    const failed = await request(app).post(`/api/sales-refund-records/${created.body.data.id}/confirm`).set(headers).send({ confirm: true }).expect(409);
+    expect(failed.body.error.code).toBe('SALES_REFUND_AMOUNT_EXCEEDED');
+    expect(db.database.prepare('SELECT status FROM sales_refund_records WHERE id = ?').get(created.body.data.id)).toEqual({ status: 'pending' });
+    expect(db.database.prepare("SELECT COUNT(*) AS count FROM sales_refund_events WHERE refund_record_id = ? AND event_type = 'confirmed'").get(created.body.data.id)).toEqual({ count: 0 });
+
+    db.database.prepare('UPDATE sales_refund_lines SET data_json = ? WHERE id = ?').run(activeLine.data_json, activeLine.id);
+    await request(app).post(`/api/sales-refund-records/${created.body.data.id}/confirm`)
+      .set('Authorization', `Bearer ${supervisor}`).send({ confirm: true }).expect(403);
+    await request(app).post(`/api/sales-refund-records/${created.body.data.id}/confirm`).set(headers).send({ confirm: true }).expect(200);
+    const replay = await request(app).post(`/api/sales-refund-records/${created.body.data.id}/confirm`).set(headers).send({ confirm: true }).expect(200);
+    expect(replay.body.data).toMatchObject({ id: created.body.data.id, status: 'confirmed' });
+    expect(db.database.prepare("SELECT COUNT(*) AS count FROM sales_refund_events WHERE refund_record_id = ? AND event_type = 'confirmed'").get(created.body.data.id)).toEqual({ count: 1 });
+
+    db.database.prepare(`INSERT INTO month_close_batches
+      (id, settlement_month, locked, status, diff_json, data_json, created_at, locked_at)
+      VALUES ('MC-2026-06', '2026-06', 1, 'locked', '{}', '{}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).run();
+    const lockedDraft = { ...draft, postedOrderId: 'ORDER-POSTED-2', lines: [{ postedSalesLineId: 'LINE-C', refundAmountCents: 1000, returnQuantity: 1 }] };
+    const locked = await request(app).post('/api/sales-refund-records').set(headers).send(lockedDraft).expect(200);
+    await request(app).post(`/api/sales-refund-records/${locked.body.data.id}/submit`).set(headers).send({}).expect(200);
+    const lockedConfirm = await request(app).post(`/api/sales-refund-records/${locked.body.data.id}/confirm`).set(headers).send({ confirm: true }).expect(409);
+    expect(lockedConfirm.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+  });
+
   it('owns refund draft audit actions under the refund page', () => {
-    for (const action of ['创建销售退款草稿', '更新销售退款草稿', '提交销售退款待核实']) {
+    for (const action of ['创建销售退款草稿', '更新销售退款草稿', '提交销售退款待核实', '确认销售退款']) {
       expect(resolveAuditActionPage(action)).toEqual({ pageKey: 'sales.sales-refunds', fallbackLabel: '退款处理' });
     }
   });

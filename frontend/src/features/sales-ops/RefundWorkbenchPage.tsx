@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, DetailDrawer, ErrorState, LoadingSkeleton, PageHeader, Select, StatusBadge } from '@ds';
+import { AppShell, ConfirmDialog, DetailDrawer, ErrorState, LoadingSkeleton, PageHeader, Select, StatusBadge } from '@ds';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import {
   createSalesRefundDraft,
+  confirmSalesRefundRecord,
   getRefundWorkbenchOrder,
   listRefundWorkbenchOrders,
   submitSalesRefundDraft,
@@ -64,6 +65,7 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
   const [savedDraftId, setSavedDraftId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<SalesRefundRecord | null>(null);
 
   async function load(nextFilters: RefundWorkbenchFilters = filters) {
     setLoading(true);
@@ -190,6 +192,23 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
     }
   }
 
+  async function confirmPendingRefund() {
+    if (!detail || !confirmTarget) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      await confirmSalesRefundRecord(confirmTarget.id);
+      setConfirmTarget(null);
+      setMessage('退款已确认并计入原销售月份。');
+      await refreshDetail(detail.id);
+      await load(filters);
+    } catch (failure) {
+      setMessage(failure instanceof Error ? failure.message : '退款确认失败。');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function editDraft(record: SalesRefundRecord) {
     setEditingDraftId(record.id);
     setSavedDraftId(record.id);
@@ -254,7 +273,11 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
                 const checked = selectedLineIds.has(line.id);
                 return <article className={checked ? 'refund-workbench-page__line is-selected' : 'refund-workbench-page__line'} key={line.id}>
                   <label className="refund-workbench-page__line-select"><input aria-label={`选择 ${line.skuCode}`} checked={checked} onChange={() => toggleLine(line.id)} type="checkbox" /><strong>{line.skuCode}</strong><span>原数量 {line.quantity} · 剩余可退 {line.remainingReturnQuantity}</span></label>
-                  <span>{money(line.originalAmountCents)}</span>
+                  <div className="refund-workbench-page__line-amounts">
+                    <span>原销售 {money(line.originalAmountCents)}</span>
+                    <span>已确认 {money(line.confirmedRefundAmountCents)}</span>
+                    <span>剩余可退 {money(line.remainingRefundAmountCents)}</span>
+                  </div>
                   {checked ? <div className="refund-workbench-page__line-fields"><label>实际退款金额<input aria-label={`${line.skuCode} 实际退款金额`} inputMode="decimal" value={lineDrafts[line.id]?.refundAmount ?? ''} onChange={(event) => setLineField(line.id, 'refundAmount', event.target.value)} /></label><label>退货数量<input aria-label={`${line.skuCode} 退货数量`} inputMode="decimal" value={lineDrafts[line.id]?.returnQuantity ?? ''} onChange={(event) => setLineField(line.id, 'returnQuantity', event.target.value)} /></label></div> : null}
                 </article>;
               })}</div>
@@ -262,9 +285,19 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
             </section> : <p className="refund-workbench-page__read-only">当前账号仅可查看退款记录。</p>}
             {canManage && !futureWriteApis ? <p className="refund-workbench-page__read-only">退款写入能力尚未开放，当前仅可查看。</p> : null}
             {message ? <p className="refund-workbench-page__message" role="status">{message}</p> : null}
-            <section aria-label="退款记录" className="refund-workbench-page__history"><h3>退款记录</h3>{detail.refundRecords.length === 0 ? <p>暂无退款记录。</p> : detail.refundRecords.map((record) => <article key={record.id}><div><StatusBadge label={statusLabels[record.status]} size="sm" status={statusTone(record.status)} /><strong>{record.refundType === 'refund_only' ? '仅退款' : '退货退款'}</strong><span>{money(record.totalRefundAmountCents)}</span></div><p>{record.handler} · {record.notes || '无备注'}</p><div className="refund-workbench-page__history-actions">{record.status === 'draft' && canManage && futureWriteApis ? <button className="ds-button" onClick={() => editDraft(record)} type="button">编辑草稿</button> : null}{record.status === 'pending' ? <button className="ds-button" disabled type="button">确认退款（后续任务）</button> : null}{record.status === 'confirmed' ? <button className="ds-button" disabled type="button">冲销（后续任务）</button> : null}</div></article>)}</section>
+            <section aria-label="退款记录" className="refund-workbench-page__history"><h3>退款记录</h3>{detail.refundRecords.length === 0 ? <p>暂无退款记录。</p> : detail.refundRecords.map((record) => <article key={record.id}><div><StatusBadge label={statusLabels[record.status]} size="sm" status={statusTone(record.status)} /><strong>{record.refundType === 'refund_only' ? '仅退款' : '退货退款'}</strong><span>{money(record.totalRefundAmountCents)}</span></div><p>{record.handler} · {record.notes || '无备注'}</p><div className="refund-workbench-page__history-actions">{record.status === 'draft' && canManage && futureWriteApis ? <button className="ds-button" onClick={() => editDraft(record)} type="button">编辑草稿</button> : null}{record.status === 'pending' && canManage && futureWriteApis ? <button className="ds-button ds-button--primary" onClick={() => setConfirmTarget(record)} type="button">确认退款</button> : null}{record.status === 'confirmed' ? <button className="ds-button" disabled type="button">冲销（后续任务）</button> : null}</div></article>)}</section>
           </div> : null}
         </DetailDrawer>
+        <ConfirmDialog
+          open={Boolean(confirmTarget)}
+          title="确认退款"
+          description={confirmTarget ? `本次确认退款 ${money(confirmTarget.totalRefundAmountCents)}。确认后将按原销售月份计入净销售数据，且不能直接编辑或删除。` : undefined}
+          confirmText="确认退款"
+          loading={saving}
+          cancelDisabled={saving}
+          onCancel={() => setConfirmTarget(null)}
+          onConfirm={() => void confirmPendingRefund()}
+        />
       </div>
     </AppShell>
   );

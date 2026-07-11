@@ -99,6 +99,7 @@ import {
   listNetSalesTrend
 } from './workflows/salesData/dashboard.js';
 import {
+  confirmRefundRecord,
   createRefundDraft,
   getRefundWorkbenchOrder,
   listRefundWorkbenchOrders,
@@ -1582,6 +1583,24 @@ export function createApp(options: CreateAppOptions = {}) {
     if (!database) return;
     try {
       sendData(response, submitRefundDraft(database, request.params.id, {
+        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+        name: operatorName(response)
+      }));
+    } catch (error) {
+      if (error instanceof SalesRefundError) {
+        sendError(response, error.statusCode, error.code, error.publicMessage);
+        return;
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/sales-refund-records/:id/confirm', requirePermission('salesRefund.manage'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    try {
+      sendData(response, confirmRefundRecord(database, request.params.id, request.body, {
         id: (response.locals.user as AuthenticatedUser | undefined)?.id,
         name: operatorName(response)
       }));

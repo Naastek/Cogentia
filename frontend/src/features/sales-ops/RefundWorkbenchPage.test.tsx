@@ -109,8 +109,49 @@ describe('RefundWorkbenchPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '处理 TM-001' }));
     const drawer = await screen.findByRole('dialog', { name: '订单退款详情' });
     expect(within(drawer).getByText('待核实')).toBeInTheDocument();
-    expect(within(drawer).getByRole('button', { name: '确认退款（后续任务）' })).toBeDisabled();
+    expect(within(drawer).queryByRole('button', { name: '确认退款' })).not.toBeInTheDocument();
     expect(within(drawer).queryByRole('button', { name: '保存草稿' })).not.toBeInTheDocument();
     expect(within(drawer).getByText('当前账号仅可查看退款记录。')).toBeInTheDocument();
+  });
+
+  it('shows per-line refundable context and requires an explicit dialog before confirming pending refunds', async () => {
+    const pending = {
+      id: 'PENDING-1', postedOrderId: 'ORDER-1', status: 'pending', refundType: 'return_refund', handler: '王娇娇', notes: '已核对',
+      totalRefundAmountCents: 5940, totalReturnQuantity: 1, createdBy: '王娇娇', createdAt: '2026-07-11', updatedAt: '2026-07-11',
+      lines: [{ postedSalesLineId: 'LINE-A', salesUnitId: 'SU-A', skuCode: 'SKU-A', settlementMonth: '2026-07', refundAmountCents: 5940, returnQuantity: 1 }]
+    };
+    let confirmed = false;
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/sales-refund-records/PENDING-1/confirm') && method === 'POST') {
+        confirmed = true;
+        return new Response(JSON.stringify({ data: { ...pending, status: 'confirmed', confirmedBy: '王娇娇' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.endsWith('/refund-workbench/orders/ORDER-1')) {
+        return new Response(JSON.stringify({ data: detail([{ ...pending, status: confirmed ? 'confirmed' : 'pending' }]) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ data: [{ ...order, refundStatus: confirmed ? 'confirmed' : 'pending' }], meta: { total: 1, page: 1, pageSize: 20 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as typeof fetch;
+
+    render(<RefundWorkbenchPage futureWriteApis />);
+    fireEvent.click(await screen.findByRole('button', { name: '处理 TM-001' }));
+    const drawer = await screen.findByRole('dialog', { name: '订单退款详情' });
+    const skuALine = within(drawer).getByText('SKU-A').closest('article')!;
+    expect(within(skuALine).getByText('原销售 ¥118.80')).toBeInTheDocument();
+    expect(within(skuALine).getByText('已确认 ¥0.00')).toBeInTheDocument();
+    expect(within(skuALine).getByText('剩余可退 ¥118.80')).toBeInTheDocument();
+
+    fireEvent.click(within(drawer).getByRole('button', { name: '确认退款' }));
+    expect(requests.some((request) => request.url.endsWith('/confirm'))).toBe(false);
+    const dialog = await screen.findByRole('dialog', { name: '确认退款' });
+    expect(within(dialog).getByText(/确认后将按原销售月份计入净销售数据/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认退款' }));
+    await waitFor(() => expect(requests).toContainEqual(expect.objectContaining({
+      method: 'POST', url: 'http://refund.test/api/sales-refund-records/PENDING-1/confirm', body: { confirm: true }
+    })));
+    await waitFor(() => expect(within(drawer).getByText('退款已确认并计入原销售月份。')).toBeInTheDocument());
   });
 });

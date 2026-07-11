@@ -120,7 +120,7 @@ function refundEffects(db: StagingDatabase) {
   for (const row of rows) {
     const data = parseObject(row.data_json);
     const refundCents = safeInteger(data.refundAmountCents) ?? 0;
-    const returnedQuantity = finiteQuantity(data.returnedQuantity) ?? 0;
+    const returnedQuantity = finiteQuantity(data.returnQuantity) ?? finiteQuantity(data.returnedQuantity) ?? 0;
     if (refundCents < 0) continue;
     const current = effects.get(row.posted_sales_line_id) ?? { refundCents: 0, returnedQuantity: 0 };
     current.refundCents += refundCents;

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { insertAuditLog } from '../../audit/requestAuditContext.js';
 import type { StagingDatabase } from '../../db/connection.js';
+import { isSettlementMonthLocked } from '../trialWorkflows.js';
 import { assertNonNegativeQuantity, moneyCents } from './domain.js';
 
 export type RefundStatus = 'draft' | 'pending' | 'confirmed' | 'reversed';
@@ -71,6 +72,10 @@ interface StoredRefundRecord extends StoredObject {
   submittedAt?: string;
   submittedBy?: string;
   submittedById?: string;
+  confirmedAt?: string;
+  confirmedBy?: string;
+  confirmedById?: string;
+  effectSettlementMonths?: string[];
 }
 
 export interface RefundActor {
@@ -114,6 +119,18 @@ function lineAmount(line: StoredPostedLine) {
   } catch {
     return 0;
   }
+}
+
+function checkedCentsSum(values: number[], label: string) {
+  let total = 0;
+  for (const value of values) {
+    const cents = moneyCents(value, label);
+    if (!Number.isSafeInteger(total + cents)) {
+      throw new SalesRefundError('SALES_REFUND_AMOUNT_UNSAFE', 422, `${label}超出安全金额范围。`);
+    }
+    total += cents;
+  }
+  return total;
 }
 
 function activePostedLines(db: StagingDatabase, postedOrderId?: string) {
@@ -187,8 +204,16 @@ function confirmedByLine(db: StagingDatabase, orderId: string) {
   for (const row of rows) {
     const line = parseObject(row.data_json) as StoredRefundLine;
     const current = result.get(row.posted_sales_line_id) ?? { amountCents: 0, returnQuantity: 0 };
-    current.amountCents += Number.isSafeInteger(line.refundAmountCents) ? line.refundAmountCents : 0;
-    current.returnQuantity += Number.isFinite(line.returnQuantity) ? line.returnQuantity : 0;
+    const refundAmountCents = Number.isSafeInteger(line.refundAmountCents) ? line.refundAmountCents : 0;
+    if (!Number.isSafeInteger(current.amountCents + refundAmountCents)) {
+      throw new SalesRefundError('SALES_REFUND_AMOUNT_UNSAFE', 500, '已确认退款金额超出安全范围。');
+    }
+    current.amountCents += refundAmountCents;
+    const returnQuantity = Number.isFinite(line.returnQuantity) ? line.returnQuantity : 0;
+    if (!Number.isFinite(current.returnQuantity + returnQuantity)) {
+      throw new SalesRefundError('SALES_REFUND_QUANTITY_UNSAFE', 500, '已确认退货数量超出安全范围。');
+    }
+    current.returnQuantity += returnQuantity;
     result.set(row.posted_sales_line_id, current);
   }
   return result;
@@ -274,6 +299,9 @@ function publicRefundRecord(db: StagingDatabase, record: StoredRefundRecord, can
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     submittedAt: record.submittedAt,
+    confirmedAt: record.confirmedAt,
+    confirmedBy: record.confirmedBy,
+    effectSettlementMonths: record.effectSettlementMonths,
     lines: lines.map((line) => ({
       id: line.id,
       postedSalesLineId: line.postedSalesLineId,
@@ -412,19 +440,31 @@ function loadRefundRecord(db: StagingDatabase, id: string) {
   return { ...parseObject(row.data_json), status: row.status } as StoredRefundRecord;
 }
 
-function appendRefundEvent(db: StagingDatabase, record: StoredRefundRecord, eventType: 'created' | 'updated' | 'submitted', actor: RefundActor, at: string) {
+type RefundEventType = 'created' | 'updated' | 'submitted' | 'confirmed';
+
+function appendRefundEvent(
+  db: StagingDatabase,
+  record: StoredRefundRecord,
+  eventType: RefundEventType,
+  actor: RefundActor,
+  at: string,
+  effects?: Array<{ postedSalesLineId: string; salesUnitId: string; settlementMonth: string; refundAmountCents: number; returnQuantity: number }>
+) {
   const id = `SRE-${randomUUID()}`;
+  const effectsBySettlementMonth = effects ? Object.fromEntries(Array.from(new Set(effects.map((effect) => effect.settlementMonth))).sort()
+    .map((month) => [month, effects.filter((effect) => effect.settlementMonth === month)])) : undefined;
   const data = {
     id,
     refundRecordId: record.id,
     eventType,
-    fromStatus: eventType === 'submitted' ? 'draft' : record.status,
+    fromStatus: eventType === 'submitted' ? 'draft' : eventType === 'confirmed' ? 'pending' : record.status,
     toStatus: record.status,
     postedOrderId: record.postedOrderId,
     lineIds: (db.database.prepare("SELECT posted_sales_line_id FROM sales_refund_lines WHERE refund_record_id = ? AND status = 'active' ORDER BY posted_sales_line_id")
       .all(record.id) as Array<{ posted_sales_line_id: string }>).map((row) => row.posted_sales_line_id),
     actorId: actor.id,
     actorName: actor.name,
+    ...(effects ? { effects, effectsBySettlementMonth } : {}),
     at
   };
   db.database.prepare(`INSERT INTO sales_refund_events
@@ -571,4 +611,121 @@ export function submitRefundDraft(db: StagingDatabase, id: string, actor: Refund
     throw error;
   }
   return publicRefundRecord(db, record, true);
+}
+
+export function confirmRefundRecord(db: StagingDatabase, id: string, raw: unknown, actor: RefundActor) {
+  const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  if (input.confirm !== true) {
+    throw new SalesRefundError('SALES_REFUND_CONFIRMATION_REQUIRED', 422, '请明确确认本次退款。');
+  }
+  const at = new Date().toISOString();
+  let confirmed!: StoredRefundRecord;
+  db.database.exec('BEGIN IMMEDIATE');
+  try {
+    const current = loadRefundRecord(db, id);
+    if (current.status === 'confirmed') {
+      confirmed = current;
+      db.database.exec('COMMIT');
+      return publicRefundRecord(db, confirmed, true);
+    }
+    if (current.status !== 'pending') {
+      throw new SalesRefundError('SALES_REFUND_RECORD_NOT_CONFIRMABLE', 409, '只有待核实退款可以确认。');
+    }
+    const postedRows = activePostedLines(db, current.postedOrderId);
+    if (postedRows.length === 0) {
+      throw new SalesRefundError('SALES_REFUND_ORDER_NOT_POSTED', 409, '原销售订单已不再处于可退款的正式入账状态。');
+    }
+    const postedById = new Map(postedRows.map(({ line }) => [line.id, line]));
+    const storedLines = (db.database.prepare(
+      "SELECT posted_sales_line_id, data_json FROM sales_refund_lines WHERE refund_record_id = ? AND status = 'active' ORDER BY created_at, id"
+    ).all(id) as Array<{ posted_sales_line_id: string; data_json: string }>).map((row) => ({
+      postedSalesLineId: row.posted_sales_line_id,
+      line: parseObject(row.data_json) as StoredRefundLine
+    }));
+    if (storedLines.length === 0) {
+      throw new SalesRefundError('SALES_REFUND_LINES_REQUIRED', 422, '退款记录没有可确认的销售明细。');
+    }
+    const confirmedEffects = confirmedByLine(db, current.postedOrderId);
+    const effects = storedLines.map(({ postedSalesLineId, line }) => {
+      const posted = postedById.get(postedSalesLineId);
+      if (!posted || line.postedSalesLineId !== postedSalesLineId) {
+        throw new SalesRefundError('SALES_REFUND_LINE_NOT_REFUNDABLE', 409, '退款明细对应的原销售明细已变化，请重新核对。');
+      }
+      let refundAmountCents: number;
+      let returnQuantity: number;
+      try {
+        refundAmountCents = moneyCents(line.refundAmountCents, '实际退款金额');
+        returnQuantity = assertNonNegativeQuantity(line.returnQuantity, '退货数量');
+      } catch (error) {
+        throw new SalesRefundError('SALES_REFUND_LINE_INVALID', 422, error instanceof Error ? error.message : '退款明细格式不正确。');
+      }
+      if (refundAmountCents < 0) {
+        throw new SalesRefundError('SALES_REFUND_AMOUNT_NEGATIVE', 422, '实际退款金额不能为负数。');
+      }
+      if (current.refundType === 'refund_only' && returnQuantity !== 0) {
+        throw new SalesRefundError('SALES_REFUND_ONLY_QUANTITY_INVALID', 422, '仅退款的退货数量必须为零。');
+      }
+      if (current.refundType === 'return_refund' && returnQuantity <= 0) {
+        throw new SalesRefundError('SALES_RETURN_QUANTITY_REQUIRED', 422, '退货退款必须填写大于零的退货数量。');
+      }
+      const prior = confirmedEffects.get(postedSalesLineId) ?? { amountCents: 0, returnQuantity: 0 };
+      const originalAmountCents = lineAmount(posted);
+      const cumulativeAmount = checkedCentsSum([prior.amountCents, refundAmountCents], '累计确认退款金额');
+      if (cumulativeAmount > originalAmountCents) {
+        throw new SalesRefundError('SALES_REFUND_AMOUNT_EXCEEDED', 409, `销售明细 ${line.skuCode || postedSalesLineId} 的累计确认退款不能超过原销售金额。`);
+      }
+      const cumulativeReturnQuantity = prior.returnQuantity + returnQuantity;
+      if (!Number.isFinite(cumulativeReturnQuantity)) {
+        throw new SalesRefundError('SALES_REFUND_QUANTITY_UNSAFE', 422, '累计退货数量超出安全范围。');
+      }
+      if (cumulativeReturnQuantity > posted.quantity) {
+        throw new SalesRefundError('SALES_REFUND_QUANTITY_EXCEEDED', 409, `销售明细 ${line.skuCode || postedSalesLineId} 的累计退货数量不能超过原销售数量。`);
+      }
+      return {
+        postedSalesLineId,
+        salesUnitId: posted.salesUnitId,
+        settlementMonth: posted.settlementMonth,
+        refundAmountCents,
+        returnQuantity
+      };
+    });
+    const totalRefundAmountCents = checkedCentsSum(effects.map((effect) => effect.refundAmountCents), '实际退款金额合计');
+    if (totalRefundAmountCents <= 0) {
+      throw new SalesRefundError('SALES_REFUND_AMOUNT_REQUIRED', 422, '实际退款金额合计必须大于零。');
+    }
+    const totalReturnQuantity = effects.reduce((sum, effect) => sum + effect.returnQuantity, 0);
+    if (!Number.isFinite(totalReturnQuantity)) {
+      throw new SalesRefundError('SALES_REFUND_QUANTITY_UNSAFE', 422, '退货数量合计超出安全范围。');
+    }
+    const lockedMonth = Array.from(new Set(effects.map((effect) => effect.settlementMonth))).find((month) => isSettlementMonthLocked(db, month));
+    if (lockedMonth) {
+      throw new SalesRefundError('SETTLEMENT_MONTH_LOCKED', 409, `结算月份 ${lockedMonth} 已锁账，请使用历史月份退款调整流程。`);
+    }
+    confirmed = {
+      ...current,
+      status: 'confirmed',
+      totalRefundAmountCents,
+      totalReturnQuantity,
+      confirmedAt: at,
+      confirmedBy: actor.name,
+      confirmedById: actor.id,
+      effectSettlementMonths: Array.from(new Set(effects.map((effect) => effect.settlementMonth))).sort(),
+      updatedBy: actor.name,
+      updatedById: actor.id,
+      updatedAt: at
+    };
+    const changed = db.database.prepare(
+      "UPDATE sales_refund_records SET status = 'confirmed', data_json = ?, updated_at = ? WHERE id = ? AND status = 'pending'"
+    ).run(JSON.stringify(confirmed), at, id);
+    if (Number(changed.changes) !== 1) {
+      throw new SalesRefundError('SALES_REFUND_RECORD_NOT_CONFIRMABLE', 409, '退款记录状态已变化，请刷新后重试。');
+    }
+    appendRefundEvent(db, confirmed, 'confirmed', actor, at, effects);
+    auditRefund(db, actor, '确认销售退款', confirmed);
+    db.database.exec('COMMIT');
+  } catch (error) {
+    db.database.exec('ROLLBACK');
+    throw error;
+  }
+  return publicRefundRecord(db, confirmed, true);
 }
