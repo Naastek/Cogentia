@@ -92,6 +92,12 @@ import {
   recalculateSalesException,
   SalesExceptionError
 } from './workflows/salesData/exceptions.js';
+import {
+  getNetSalesDataQuality,
+  getNetSalesSummary,
+  listNetSalesDimensions,
+  listNetSalesTrend
+} from './workflows/salesData/dashboard.js';
 
 interface CreateAppOptions {
   repositories?: RepositoryBundle;
@@ -2910,6 +2916,40 @@ export function createApp(options: CreateAppOptions = {}) {
     }
     const rows = listSalesDashboardSummary(database, request.query as Record<string, unknown>);
     sendData(response, rows, { total: rows.length });
+  });
+
+  app.get('/api/sales-dashboard-v2/summary', requirePermission('sales.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    sendData(response, getNetSalesSummary(database, request.query as Record<string, unknown>));
+  });
+
+  app.get('/api/sales-dashboard-v2/trend', requirePermission('sales.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    const rows = listNetSalesTrend(database, request.query as Record<string, unknown>);
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.get('/api/sales-dashboard-v2/dimensions', requirePermission('sales.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    const result = listNetSalesDimensions(
+      database,
+      request.query as Record<string, unknown>,
+      hasApiPermission(response, 'quote.field.view')
+    );
+    sendData(response, result.rows, {
+      total: result.total,
+      page: result.page,
+      pageSize: result.pageSize
+    });
+  });
+
+  app.get('/api/sales-dashboard-v2/data-quality', requirePermission('sales.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    sendData(response, getNetSalesDataQuality(database, request.query as Record<string, unknown>));
   });
 
   app.get('/api/sales-orders', requirePermission('sales.view'), (request, response) => {

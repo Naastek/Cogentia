@@ -260,3 +260,81 @@ export function checkPlatformOrderWorkbook(scope: PlatformOrderImportScope, file
 export function confirmPlatformOrderWorkbook(batchId: string): Promise<ApiResponse<PlatformOrderImportResult>> {
   return apiPost(`/platform-order-import/${encodeURIComponent(batchId)}/confirm`, {});
 }
+
+export interface NetSalesSummary extends Record<string, unknown> {
+  grossSalesCents: number;
+  grossQuantity: number;
+  confirmedRefundCents: number;
+  returnedQuantity: number;
+  netSalesCents: number;
+  netQuantity: number;
+}
+
+export type SalesDashboardDimension = 'platform' | 'shop' | 'shopType' | 'sku' | 'combination' | 'warehouse';
+export type SalesDashboardSort = keyof Pick<NetSalesSummary,
+  'grossSalesCents' | 'grossQuantity' | 'confirmedRefundCents' | 'returnedQuantity' | 'netSalesCents' | 'netQuantity'>;
+
+export interface NetSalesTrendRow extends NetSalesSummary {
+  period: string;
+}
+
+export interface NetSalesDimensionRow extends NetSalesSummary {
+  key: string;
+  label: string;
+  dimension: SalesDashboardDimension;
+  combination: boolean;
+  unitPriceCents?: number | null;
+  unitPriceMasked?: boolean;
+}
+
+export interface NetSalesDataQuality extends Record<string, unknown> {
+  missingPriceOrders: number;
+  missingPriceSkus: number;
+  blockingOrders: number;
+  fallbackDateOrders: number;
+  excludedGrossQuantity: number;
+}
+
+export interface SalesDashboardV2Filters extends Record<string, string | number | undefined> {
+  platform?: string;
+  shopId?: string;
+  shopType?: string;
+  sku?: string;
+  combination?: string;
+  warehouse?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+export interface SalesDashboardDimensionQuery extends SalesDashboardV2Filters {
+  dimension: SalesDashboardDimension;
+  sortBy: SalesDashboardSort;
+  sortDirection: 'asc' | 'desc';
+  page: number;
+  pageSize: number;
+}
+
+function dashboardQuery(filters: Record<string, string | number | undefined>) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== '') query.set(key, String(value));
+  }
+  const value = query.toString();
+  return value ? `?${value}` : '';
+}
+
+export function getSalesDashboardV2Summary(filters: SalesDashboardV2Filters = {}): Promise<ApiResponse<NetSalesSummary>> {
+  return apiGet(`/sales-dashboard-v2/summary${dashboardQuery(filters)}`);
+}
+
+export function listSalesDashboardV2Trend(filters: SalesDashboardV2Filters = {}): Promise<ApiResponse<NetSalesTrendRow[]>> {
+  return apiGet(`/sales-dashboard-v2/trend${dashboardQuery({ ...filters, granularity: 'day' })}`);
+}
+
+export function listSalesDashboardV2Dimensions(query: SalesDashboardDimensionQuery): Promise<ApiResponse<NetSalesDimensionRow[]>> {
+  return apiGet(`/sales-dashboard-v2/dimensions${dashboardQuery(query)}`);
+}
+
+export function getSalesDashboardV2DataQuality(filters: SalesDashboardV2Filters = {}): Promise<ApiResponse<NetSalesDataQuality>> {
+  return apiGet(`/sales-dashboard-v2/data-quality${dashboardQuery(filters)}`);
+}

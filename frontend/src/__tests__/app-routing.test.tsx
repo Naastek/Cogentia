@@ -281,7 +281,7 @@ describe('app routing', () => {
     );
   });
 
-  it('renders the sales dashboard route through App and calls Phase 1 sales APIs', async () => {
+  it('renders the sales dashboard route through App and calls the net-sales read models', async () => {
     window.history.pushState({}, '', '/sales/dashboard');
     setApiAuthToken('sales-token');
     const requests: Array<{ method: string; url: string }> = [];
@@ -303,19 +303,23 @@ describe('app routing', () => {
           }
         });
       }
-      if (url.includes('/sales-dashboard/summary')) {
+      if (url.includes('/sales-dashboard-v2/summary')) {
+        return jsonResponse({ data: {
+          grossSalesCents: 0, grossQuantity: 0, confirmedRefundCents: 0,
+          returnedQuantity: 0, netSalesCents: 0, netQuantity: 0
+        } });
+      }
+      if (url.includes('/sales-dashboard-v2/trend')) {
         return jsonResponse({ data: [], meta: { total: 0 } });
       }
-      if (url.includes('/sales-orders')) {
-        return jsonResponse({ data: [], meta: { total: 0, page: 1, pageSize: 10 } });
+      if (url.includes('/sales-dashboard-v2/dimensions')) {
+        return jsonResponse({ data: [], meta: { total: 0, page: 1, pageSize: 2 } });
       }
-      if (url.includes('/sales-refunds')) {
-        return jsonResponse({
-          data: {
-            summary: { refundAmount: 0, returnQuantity: 0, orderRefundAmount: 0, correctionRefundAmount: 0 },
-            rows: []
-          }
-        });
+      if (url.includes('/sales-dashboard-v2/data-quality')) {
+        return jsonResponse({ data: {
+          missingPriceOrders: 0, missingPriceSkus: 0, blockingOrders: 0,
+          fallbackDateOrders: 0, excludedGrossQuantity: 0
+        } });
       }
       return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
     }) as typeof fetch;
@@ -324,9 +328,10 @@ describe('app routing', () => {
 
     expect(await screen.findByRole('heading', { name: '销售看板' })).toBeInTheDocument();
     await waitFor(() => {
-      expect(requests.some((request) => request.url.includes('/sales-dashboard/summary'))).toBe(true);
-      expect(requests.some((request) => request.url.includes('/sales-orders'))).toBe(true);
-      expect(requests.some((request) => request.url.includes('/sales-refunds'))).toBe(true);
+      expect(requests.some((request) => request.url.includes('/sales-dashboard-v2/summary'))).toBe(true);
+      expect(requests.some((request) => request.url.includes('/sales-dashboard-v2/trend'))).toBe(true);
+      expect(requests.some((request) => request.url.includes('/sales-dashboard-v2/dimensions'))).toBe(true);
+      expect(requests.some((request) => request.url.includes('/sales-dashboard-v2/data-quality'))).toBe(true);
     });
   });
 
