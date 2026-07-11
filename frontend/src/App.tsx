@@ -684,7 +684,7 @@ export function App() {
   }
 
   if (route?.id === 'sales-data-import') {
-    return renderAuthenticatedPage(<SalesDataImportPage route={route} />);
+    return renderAuthenticatedPage(<SalesDataImportPage futureWriteApis={capabilities.status === 'ready' && capabilities.futureWriteApis} route={route} />);
   }
 
   if (route?.id === 'sales-owner-rules') {
@@ -754,7 +754,7 @@ export function App() {
   }
 
   if (route?.id === 'sales-shops') {
-    return renderAuthenticatedPage(<PlatformBrandPage route={route} />);
+    return renderAuthenticatedPage(<PlatformBrandPage futureWriteApis={capabilities.status === 'ready' && capabilities.futureWriteApis} route={route} />);
   }
 
   if (route?.id === 'integration-api-keys') {

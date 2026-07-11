@@ -59,8 +59,10 @@ import {
   listPlatformShopOwnerOptions,
   listPlatformShops,
   updatePlatformShop,
+  updatePlatformShopSettlementType,
   type PlatformShopAliasRecord,
-  type PlatformShopRecord
+  type PlatformShopRecord,
+  type PlatformShopType
 } from '../../api/services/platformShops';
 import {
   archiveWarehouse,
@@ -5031,6 +5033,7 @@ type ShopFormState = {
   shopCode: string;
   channel: string;
   category: string;
+  shopType: PlatformShopType;
   platform: string;
   shop: string;
   owner: string;
@@ -5048,9 +5051,10 @@ type ShopOwnerOptionsState =
   | { status: 'idle' | 'loading' | 'ready' | 'empty' }
   | { status: 'error'; message: string };
 
-const platformShopCategoryOptions = [
-  { label: '自营', value: '自营' },
-  { label: '渠道', value: '渠道' }
+const platformShopTypeOptions = [
+  { label: '自营店铺', value: 'self_operated' },
+  { label: '经销商店铺', value: 'dealer' },
+  { label: '待确认类型', value: 'unclassified' }
 ];
 
 const shopEditSections: Array<{ key: ShopEditSection; label: string; meta: string; hint: string }> = [
@@ -5063,6 +5067,7 @@ const emptyShopForm: ShopFormState = {
   shopCode: '',
   channel: '',
   category: '自营',
+  shopType: 'self_operated',
   platform: '',
   shop: '',
   owner: '',
@@ -5076,12 +5081,15 @@ const emptyShopForm: ShopFormState = {
 
 function normalizePlatformShopRow(row: CoreRow | PlatformShopRecord): CoreRow {
   const shopCode = String(row.shopCode ?? row.id ?? '');
+  const shopType = String(row.shopType ?? (String(row.category ?? '自营') === '自营' ? 'self_operated' : 'unclassified')) as PlatformShopType;
   return {
     ...row,
     id: shopCode,
     shopCode,
     channel: String(row.channel ?? ''),
     category: String(row.category ?? '自营'),
+    shopType,
+    shopTypeLabel: platformShopTypeOptions.find((option) => option.value === shopType)?.label ?? '待确认类型',
     platform: String(row.platform ?? ''),
     shop: String(row.shop ?? ''),
     owner: String(row.owner ?? ''),
@@ -5095,10 +5103,12 @@ function normalizePlatformShopRow(row: CoreRow | PlatformShopRecord): CoreRow {
 }
 
 function shopFormFromRow(row: CoreRow | undefined): ShopFormState {
+  const category = String(row?.category ?? '自营');
   return {
     shopCode: String(row?.shopCode ?? row?.id ?? ''),
     channel: String(row?.channel ?? ''),
-    category: String(row?.category ?? '自营'),
+    category,
+    shopType: String(row?.shopType ?? (category === '自营' ? 'self_operated' : 'unclassified')) as PlatformShopType,
     platform: String(row?.platform ?? ''),
     shop: String(row?.shop ?? ''),
     owner: String(row?.owner ?? ''),
@@ -5121,17 +5131,18 @@ function parseShopSkuMappings(value: string) {
 }
 
 function shopFormInput(form: ShopFormState) {
+  const category = form.shopType === 'self_operated' ? '自营' : '渠道';
   return {
     ...form,
     shopCode: form.shopCode.trim().toUpperCase(),
-    category: form.category.trim(),
+    category,
     shop: form.shop.trim(),
     skuMappings: parseShopSkuMappings(form.skuMappings)
   };
 }
 
 function validPlatformShopCategory(value: string) {
-  return platformShopCategoryOptions.some((option) => option.value === value);
+  return value === '自营' || value === '渠道';
 }
 
 function isArchivedPlatformShop(row: CoreRow | null | undefined) {
@@ -5178,6 +5189,7 @@ function ShopEditorContent({
   ownerOptions,
   ownerOptionsReady,
   ownerOptionsState,
+  canManageShopSettlement,
   defaultOwner,
   onSectionChange,
   onFormChange,
@@ -5193,6 +5205,7 @@ function ShopEditorContent({
   ownerOptions: OwnerOption[];
   ownerOptionsReady: boolean;
   ownerOptionsState: ShopOwnerOptionsState;
+  canManageShopSettlement: boolean;
   defaultOwner: string;
   onSectionChange: (section: ShopEditSection) => void;
   onFormChange: (updater: (form: ShopFormState) => ShopFormState) => void;
@@ -5258,12 +5271,13 @@ function ShopEditorContent({
                 />
               </label>
               <label className="core-page__write-field">
-                <span>类别</span>
+                <span>店铺类型</span>
                 <Select
-                  ariaLabel="类别"
-                  onValueChange={(nextValue) => onFormChange((current) => ({ ...current, category: nextValue }))}
-                  options={platformShopCategoryOptions}
-                  value={form.category}
+                  ariaLabel="店铺类型"
+                  disabled={!canManageShopSettlement}
+                  onValueChange={(nextValue) => onFormChange((current) => ({ ...current, shopType: nextValue as PlatformShopType }))}
+                  options={platformShopTypeOptions}
+                  value={form.shopType}
                 />
               </label>
               <label className="core-page__write-field">
@@ -5337,7 +5351,7 @@ function ShopEditorContent({
           <DataTable<CoreRow>
             columns={[
               { key: 'shopCode', title: '店铺编码', width: 164 },
-              { key: 'category', title: '类别', width: 96 },
+              { key: 'shopTypeLabel', title: '店铺类型', width: 120 },
               { key: 'platform', title: '平台', width: 112 },
               { key: 'shop', title: '店铺', width: 180 },
               { key: 'status', title: '状态', type: 'status', width: 96 }
@@ -5355,7 +5369,7 @@ function ShopEditorContent({
   );
 }
 
-export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
+export function PlatformBrandPage({ route, futureWriteApis = false }: { route: RouteDefinition; futureWriteApis?: boolean }) {
   const [message, setMessage] = useState<string | null>(null);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [trafficSort, setTrafficSort] = useState<SortState>({ field: 'month', direction: 'desc' });
@@ -5369,7 +5383,8 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
   const [aliasRawShopName, setAliasRawShopName] = useState('');
   const [aliasSaving, setAliasSaving] = useState(false);
   const [aliasDeletingId, setAliasDeletingId] = useState<string | null>(null);
-  const [shopDrawerMode, setShopDrawerMode] = useState<'create' | 'view' | 'edit' | null>(null);
+  const [shopDrawerMode, setShopDrawerMode] = useState<'create' | 'view' | 'edit' | 'settlement' | null>(null);
+  const [settlementShopType, setSettlementShopType] = useState<PlatformShopType>('unclassified');
   const [shopEditSection, setShopEditSection] = useState<ShopEditSection>('profile');
   const [shopDeleteTarget, setShopDeleteTarget] = useState<CoreRow | null>(null);
   const [shopActionMenu, setShopActionMenu] = useState<ShopActionMenuState | null>(null);
@@ -5390,7 +5405,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
         String(row.id).includes(keyword) ||
         String(row.shop).includes(keyword) ||
         String(row.owner).includes(keyword) ||
-        String(row.category).includes(keyword)) &&
+        String(row.shopTypeLabel).includes(keyword)) &&
       (!platform || row.platform === platform) &&
       (!status || row.status === status)
     );
@@ -5400,8 +5415,10 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
   const shopActionMenuDeleteBlocked = isArchivedPlatformShop(shopActionMenuRow) && !canHardDeletePlatformShop(shopActionMenuRow);
   const shopDeleteTargetIsArchived = isArchivedPlatformShop(shopDeleteTarget);
   const shopDeleteTargetCanHardDelete = canHardDeletePlatformShop(shopDeleteTarget);
-  const canViewShopList = hasAnyPermission(['sales.view', 'platformShop.manage', 'inventory.view', 'inventory.manage']);
+  const canViewShopList = hasAnyPermission(['sales.view', 'salesData.view', 'dealerPrice.manage', 'platformShop.manage', 'inventory.view', 'inventory.manage']);
   const canManageShopProfiles = usePermission('platformShop.manage');
+  const hasShopSettlementPermission = usePermission('dealerPrice.manage') || getRuntimeUser()?.roleId === 'system_admin';
+  const canManageShopSettlement = hasShopSettlementPermission && futureWriteApis;
   const canManageInventory = usePermission('inventory.manage');
   const canManageAliases = canManageShopProfiles || canManageInventory;
   const shopOwnerOptionsReady =
@@ -5651,6 +5668,12 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     setShopDrawerMode('edit');
   }
 
+  function openSettlementShopDrawer(row: CoreRow) {
+    setSelectedShopId(String(row.id));
+    setSettlementShopType(String(row.shopType ?? 'unclassified') as PlatformShopType);
+    setShopDrawerMode('settlement');
+  }
+
   function selectShopInEditor(row: CoreRow) {
     setSelectedShopId(String(row.id));
     setNewShopForm(shopFormFromRow(row));
@@ -5684,7 +5707,10 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
     }
     if (shopDrawerMode === 'edit') {
       try {
-        const response = await updatePlatformShop(selectedShopId, input);
+        let response = await updatePlatformShop(selectedShopId, input);
+        if (canManageShopSettlement && input.shopType !== selectedShop?.shopType) {
+          response = await updatePlatformShopSettlementType(selectedShopId, input.shopType);
+        }
         await refreshPlatformShops(response.data.id);
         setShopDrawerMode(null);
         setMessage(`${input.shop} 的店铺资料已保存，相关前台引用会同步更新`);
@@ -5697,13 +5723,34 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
       return;
     }
     try {
-      const response = await createPlatformShop(input);
+      let response = await createPlatformShop(input);
+      const defaultCreatedType = String(response.data.shopType ?? (response.data.category === '自营' ? 'self_operated' : 'unclassified'));
+      if (canManageShopSettlement && input.shopType !== defaultCreatedType) {
+        response = await updatePlatformShopSettlementType(response.data.id, input.shopType);
+      }
       await refreshPlatformShops(response.data.id);
       setShopDrawerMode(null);
       setMessage(`已新增店铺 ${response.data.shop}`);
       showToast('success', `已新增店铺 ${response.data.shop}`);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : '新增店铺失败，请检查登录状态和权限';
+      setMessage(errorMessage);
+      showToast('error', errorMessage);
+    }
+  }
+
+  async function saveShopSettlementType() {
+    if (!selectedShop || !canManageShopSettlement) {
+      return;
+    }
+    try {
+      const response = await updatePlatformShopSettlementType(String(selectedShop.id), settlementShopType);
+      await refreshPlatformShops(response.data.id);
+      setShopDrawerMode(null);
+      setMessage(`${response.data.shop} 的店铺类型已保存`);
+      showToast('success', `${response.data.shop} 的店铺类型已保存`);
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : '店铺类型保存失败，请检查权限和写入能力。';
       setMessage(errorMessage);
       showToast('error', errorMessage);
     }
@@ -5804,7 +5851,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
           <DataTable<CoreRow>
             columns={[
               { key: 'shop', title: '店铺', sortable: true, width: 180 },
-              { key: 'category', title: '类别', sortable: true, width: 96 },
+              { key: 'shopTypeLabel', title: '店铺类型', sortable: true, width: 120 },
               { key: 'platform', title: '平台', sortable: true, width: 132 },
               { key: 'shopCode', title: '编码', sortable: true, width: 164 },
               { key: 'owner', title: '负责人', sortable: true },
@@ -5976,6 +6023,12 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
                   </button>
                 </>
               ) : null}
+              {!canManageShopProfiles && canManageShopSettlement ? (
+                <button role="menuitem" type="button" onClick={() => runShopMenuAction(() => openSettlementShopDrawer(shopActionMenuRow))}>
+                  <PencilLine aria-hidden="true" size={15} />
+                  设置店铺类型
+                </button>
+              ) : null}
             </div>,
             document.body
           )
@@ -6015,6 +6068,7 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
         width="lg"
       >
         <ShopEditorContent
+          canManageShopSettlement={canManageShopSettlement}
           defaultOwner={defaultShopOwner}
           form={newShopForm}
           mode={shopDrawerMode === 'edit' ? 'edit' : 'create'}
@@ -6057,6 +6111,11 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
             <span className="ds-value ds-value--muted">影响销售数据导入设置。</span>
           </div>
           <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">店铺类型</span>
+            <strong>{String(selectedShop?.shopTypeLabel ?? '待确认类型')}</strong>
+            <span className="ds-value ds-value--muted">决定自营仓库金额或经销商 SKU 价格口径。</span>
+          </div>
+          <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">店铺</span>
             <strong>{String(selectedShop?.shop ?? '')}</strong>
             <span className="ds-value ds-value--muted">负责人：{String(selectedShop?.owner ?? '')}</span>
@@ -6065,6 +6124,33 @@ export function PlatformBrandPage({ route }: { route: RouteDefinition }) {
             <span className="ds-value ds-value--muted">SKU 映射</span>
             <strong>{Number(selectedShop?.skuMappings ?? 0)}</strong>
             <span className="ds-value ds-value--muted">平台编码对齐系统 SKU。</span>
+          </div>
+        </div>
+      </DetailDrawer>
+      <DetailDrawer
+        footerActions={[
+          { key: 'close', label: '关闭', onClick: () => setShopDrawerMode(null) },
+          { key: 'save', label: '保存店铺类型', onClick: () => void saveShopSettlementType(), variant: 'primary' }
+        ]}
+        onClose={() => setShopDrawerMode(null)}
+        open={shopDrawerMode === 'settlement' && Boolean(selectedShop) && canManageShopSettlement}
+        subtitle={String(selectedShop?.shop ?? '')}
+        title="设置店铺类型"
+        width="md"
+      >
+        <div className="core-page__catalog-form">
+          <label className="core-page__write-field">
+            <span>店铺类型</span>
+            <Select
+              ariaLabel="店铺类型"
+              onValueChange={(nextValue) => setSettlementShopType(nextValue as PlatformShopType)}
+              options={platformShopTypeOptions}
+              value={settlementShopType}
+            />
+          </label>
+          <div className="core-page__visibility-impact" role="note">
+            <strong>结算口径</strong>
+            <span>自营店铺读取仓库销售额字段；经销商店铺按店铺专属 SKU 价目表结算；待确认类型不会进入正式销售入账。</span>
           </div>
         </div>
       </DetailDrawer>

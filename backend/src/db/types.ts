@@ -107,7 +107,12 @@ export interface PlatformShopRecord extends Record<string, unknown> {
   salesReportScope: string;
   settlementEntity: string;
   status: string;
+  shopType?: PlatformShopType;
+  shopTypeConfirmedAt?: string;
+  shopTypeConfirmedBy?: string;
 }
+
+export type PlatformShopType = 'self_operated' | 'dealer' | 'unclassified';
 
 export type PlatformShopListRecord = PlatformShopRecord & DeletionMetadata;
 
@@ -168,6 +173,30 @@ export interface PlatformShopRepository {
   deleteShopAlias: (id: string, operator: string) => PlatformShopAliasRecord | undefined;
   deleteShop: (shopId: string, operator: string, options?: { hard?: boolean }) => DeletePlatformShopResult;
   updateShop: (shopId: string, input: Record<string, unknown>, operator: string) => PlatformShopRecord | undefined;
+  updateShopSettlementType: (shopId: string, shopType: PlatformShopType, operator: string) => PlatformShopRecord | undefined;
+}
+
+export type WarehouseSalesAmountGranularity = 'line' | 'package';
+export type WarehouseSalesRuleStatus = 'active' | 'archived';
+
+export interface WarehouseSalesRuleRecord extends Record<string, unknown> {
+  id: string;
+  warehouseId: string;
+  warehouseName: string;
+  templateType: string;
+  amountField: string;
+  amountGranularity: WarehouseSalesAmountGranularity;
+  effectiveFrom: string;
+  version: number;
+  status: WarehouseSalesRuleStatus;
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface WarehouseSalesRuleRepository {
+  listRules: () => WarehouseSalesRuleRecord[];
+  createRule: (input: Record<string, unknown>, operator: string) => WarehouseSalesRuleRecord;
+  updateRule: (ruleId: string, input: Record<string, unknown>, operator: string) => WarehouseSalesRuleRecord | undefined;
 }
 
 export interface ProfitRepository {
@@ -320,6 +349,7 @@ export interface RepositoryBundle {
   inventory: InventoryRepository;
   salesUnitWarehouseCodes: SalesUnitWarehouseCodeRepository;
   platformShops: PlatformShopRepository;
+  warehouseSalesRules: WarehouseSalesRuleRepository;
   channelQuotes: ChannelQuoteRepository;
   profit: ProfitRepository;
   users: UserRepository;

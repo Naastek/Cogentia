@@ -15,6 +15,7 @@ import type {
   PlatformShopAliasRecord,
   PlatformShopListRecord,
   PlatformShopRecord,
+  PlatformShopType,
   ProductCatalogKind,
   ProductCatalogOption,
   ProductListRecord,
@@ -22,6 +23,9 @@ import type {
   SalesUnitWarehouseCodeMapping,
   SalesUnitWarehouseCodePreview,
   SalesUnitWarehouseCodePreviewRow,
+  WarehouseSalesAmountGranularity,
+  WarehouseSalesRuleRecord,
+  WarehouseSalesRuleStatus,
   UserWithPassword
 } from '../types.js';
 
@@ -579,10 +583,135 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
   }
 
   function normalizePlatformShopRecord(row: PlatformShopRecord): PlatformShopRecord {
+    const explicitType = text(row.shopType);
+    const shopType: PlatformShopType =
+      explicitType === 'self_operated' || explicitType === 'dealer' || explicitType === 'unclassified'
+        ? explicitType
+        : text(row.category, '自营') === '自营'
+          ? 'self_operated'
+          : 'unclassified';
     return {
       ...row,
-      category: text(row.category, '自营')
+      category: text(row.category, '自营'),
+      shopType
     };
+  }
+
+  const warehouseSalesTemplateAmountFields: Record<string, readonly string[]> = {
+    runjia: ['货品成交总价'],
+    runjia_chuzhou: ['货品成交总价'],
+    chenzhou: ['买家实付'],
+    jingfa_chenzhou: ['买家实付']
+  };
+
+  function warehouseSalesRuleRows() {
+    return listJson<WarehouseSalesRuleRecord>(
+      db.database
+        .prepare(
+          `SELECT current.data_json
+           FROM warehouse_sales_rules current
+           WHERE current.version_no = (
+             SELECT MAX(versioned.version_no)
+             FROM warehouse_sales_rules versioned
+             WHERE versioned.warehouse_id = current.warehouse_id
+               AND versioned.template_type = current.template_type
+           )
+           ORDER BY current.warehouse_id, current.template_type`
+        )
+        .all() as JsonRow[]
+    );
+  }
+
+  function warehouseSalesRuleInput(input: Record<string, unknown>, previous?: WarehouseSalesRuleRecord) {
+    if (
+      previous &&
+      ((Object.prototype.hasOwnProperty.call(input, 'warehouseId') && text(input.warehouseId) !== previous.warehouseId) ||
+        (Object.prototype.hasOwnProperty.call(input, 'templateType') && text(input.templateType) !== previous.templateType))
+    ) {
+      throw new Error('WAREHOUSE_SALES_RULE_IDENTITY_IMMUTABLE');
+    }
+    const warehouseId = text(input.warehouseId, previous?.warehouseId ?? '');
+    const templateType = text(input.templateType, previous?.templateType ?? '');
+    const amountField = text(input.amountField, previous?.amountField ?? '');
+    const amountGranularity = text(input.amountGranularity, previous?.amountGranularity ?? '') as WarehouseSalesAmountGranularity;
+    const effectiveFrom = text(input.effectiveFrom, previous?.effectiveFrom ?? nowIso().slice(0, 10));
+    const status = text(input.status, previous?.status ?? 'active') as WarehouseSalesRuleStatus;
+    const warehouse = db.database
+      .prepare("SELECT id, name, status FROM warehouses WHERE id = ? AND status <> 'archived' AND status <> '已归档' LIMIT 1")
+      .get(warehouseId) as { id: string; name: string; status: string } | undefined;
+    if (!warehouse) {
+      throw new Error('WAREHOUSE_NOT_FOUND');
+    }
+    const allowedFields = warehouseSalesTemplateAmountFields[templateType];
+    if (!allowedFields) {
+      throw new Error('INVALID_WAREHOUSE_SALES_TEMPLATE');
+    }
+    if (!allowedFields.includes(amountField)) {
+      throw new Error('INVALID_WAREHOUSE_SALES_AMOUNT_FIELD');
+    }
+    if (amountGranularity !== 'line' && amountGranularity !== 'package') {
+      throw new Error('INVALID_WAREHOUSE_SALES_AMOUNT_GRANULARITY');
+    }
+    const effectiveDate = new Date(`${effectiveFrom}T00:00:00Z`);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom) ||
+      Number.isNaN(effectiveDate.getTime()) ||
+      effectiveDate.toISOString().slice(0, 10) !== effectiveFrom
+    ) {
+      throw new Error('INVALID_WAREHOUSE_SALES_EFFECTIVE_FROM');
+    }
+    if (status !== 'active' && status !== 'archived') {
+      throw new Error('INVALID_WAREHOUSE_SALES_STATUS');
+    }
+    return { warehouseId, warehouseName: warehouse.name, templateType, amountField, amountGranularity, effectiveFrom, status };
+  }
+
+  function insertWarehouseSalesRule(input: Record<string, unknown>, operator: string, action: string, previous?: WarehouseSalesRuleRecord) {
+    const validated = warehouseSalesRuleInput(input, previous);
+    const versionRow = db.database
+      .prepare('SELECT MAX(version_no) AS version FROM warehouse_sales_rules WHERE warehouse_id = ? AND template_type = ?')
+      .get(validated.warehouseId, validated.templateType) as { version: number | null } | undefined;
+    const version = (versionRow?.version ?? 0) + 1;
+    const id = `WSR-${randomUUID().slice(0, 12).toUpperCase()}`;
+    const createdAt = nowIso();
+    const rule: WarehouseSalesRuleRecord = {
+      id,
+      ...validated,
+      version,
+      createdAt,
+      createdBy: operator
+    };
+    db.database
+      .prepare(
+        `INSERT INTO warehouse_sales_rules
+           (id, warehouse_id, template_type, amount_field, amount_granularity, effective_from, version_no, status, data_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        rule.warehouseId,
+        rule.templateType,
+        rule.amountField,
+        rule.amountGranularity,
+        rule.effectiveFrom,
+        rule.version,
+        rule.status,
+        json(rule),
+        createdAt,
+        createdAt
+      );
+    audit(db, operator, action, `${rule.warehouseName} / ${rule.templateType}`, {
+      ruleId: rule.id,
+      previousRuleId: previous?.id ?? null,
+      warehouseId: rule.warehouseId,
+      templateType: rule.templateType,
+      amountField: rule.amountField,
+      amountGranularity: rule.amountGranularity,
+      effectiveFrom: rule.effectiveFrom,
+      status: rule.status,
+      version: rule.version
+    });
+    return rule;
   }
 
   function normalizeShopCode(value: unknown, fallback = '') {
@@ -638,7 +767,14 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       importTemplate: text(input.importTemplate, previous?.importTemplate ?? `${platform}订单模板`),
       salesReportScope: text(input.salesReportScope, previous?.salesReportScope ?? `${platform}销售报表`),
       settlementEntity: text(input.settlementEntity, previous?.settlementEntity ?? platform),
-      status: text(input.status, previous?.status ?? '启用')
+      status: text(input.status, previous?.status ?? '启用'),
+      ...(previous?.shopTypeConfirmedAt && previous.shopType
+        ? {
+            shopType: previous.shopType,
+            shopTypeConfirmedAt: previous.shopTypeConfirmedAt,
+            shopTypeConfirmedBy: previous.shopTypeConfirmedBy
+          }
+        : {})
     };
   }
 
@@ -4306,6 +4442,77 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           throw error;
         }
         return nextShop;
+      },
+      updateShopSettlementType(shopId: string, shopType: PlatformShopType, operator: string) {
+        const previousRow = parseJson<PlatformShopRecord>(
+          db.database.prepare('SELECT data_json FROM platform_shops WHERE id = ?').get(shopId) as JsonRow | undefined
+        );
+        if (!previousRow) {
+          return undefined;
+        }
+        const previous = normalizePlatformShopRecord(previousRow);
+        const nextShop: PlatformShopRecord = {
+          ...previousRow,
+          shopType,
+          shopTypeConfirmedAt: nowIso(),
+          shopTypeConfirmedBy: operator
+        };
+        db.database.exec('BEGIN');
+        try {
+          db.database
+            .prepare('UPDATE platform_shops SET data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+            .run(json(nextShop), shopId);
+          audit(db, operator, '确认店铺类型', `${previous.shop} / ${shopType}`, {
+            shopId,
+            before: previous.shopType,
+            after: shopType,
+            confirmedAt: nextShop.shopTypeConfirmedAt
+          });
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+        return normalizePlatformShopRecord(nextShop);
+      }
+    },
+    warehouseSalesRules: {
+      listRules() {
+        return warehouseSalesRuleRows();
+      },
+      createRule(input: Record<string, unknown>, operator: string) {
+        db.database.exec('BEGIN');
+        try {
+          const rule = insertWarehouseSalesRule(input, operator, '新增仓库销售规则');
+          db.database.exec('COMMIT');
+          return rule;
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
+      },
+      updateRule(ruleId: string, input: Record<string, unknown>, operator: string) {
+        const previous = parseJson<WarehouseSalesRuleRecord>(
+          db.database.prepare('SELECT data_json FROM warehouse_sales_rules WHERE id = ?').get(ruleId) as JsonRow | undefined
+        );
+        if (!previous) {
+          return undefined;
+        }
+        const latest = db.database
+          .prepare('SELECT MAX(version_no) AS version FROM warehouse_sales_rules WHERE warehouse_id = ? AND template_type = ?')
+          .get(previous.warehouseId, previous.templateType) as { version: number | null } | undefined;
+        if (previous.version !== latest?.version) {
+          throw new Error('WAREHOUSE_SALES_RULE_STALE_VERSION');
+        }
+        db.database.exec('BEGIN');
+        try {
+          const rule = insertWarehouseSalesRule(input, operator, '更新仓库销售规则', previous);
+          db.database.exec('COMMIT');
+          return rule;
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
       }
     },
     channelQuotes: {

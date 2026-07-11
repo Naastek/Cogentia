@@ -408,6 +408,20 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS warehouse_sales_rules (
+    id TEXT PRIMARY KEY,
+    warehouse_id TEXT NOT NULL,
+    template_type TEXT NOT NULL,
+    amount_field TEXT NOT NULL,
+    amount_granularity TEXT NOT NULL,
+    effective_from TEXT NOT NULL,
+    version_no INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
+  )`,
   `CREATE TABLE IF NOT EXISTS sales_refund_records (
     id TEXT PRIMARY KEY,
     posted_order_id TEXT NOT NULL,
@@ -526,6 +540,8 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_sales_data_exceptions_order_status ON sales_data_exceptions(order_key, severity, status)',
   'CREATE INDEX IF NOT EXISTS idx_dealer_price_versions_identity_status ON dealer_price_versions(shop_id, sales_unit_id, effective_from, status)',
   'CREATE INDEX IF NOT EXISTS idx_dealer_price_import_batches_shop_status ON dealer_price_import_batches(shop_id, status)',
+  'CREATE INDEX IF NOT EXISTS idx_warehouse_sales_rules_identity_version ON warehouse_sales_rules(warehouse_id, template_type, version_no)',
+  'CREATE INDEX IF NOT EXISTS idx_warehouse_sales_rules_status_effective ON warehouse_sales_rules(status, effective_from)',
   'CREATE INDEX IF NOT EXISTS idx_sales_refund_records_order_status ON sales_refund_records(posted_order_id, status)',
   'CREATE INDEX IF NOT EXISTS idx_sales_refund_lines_record_status ON sales_refund_lines(refund_record_id, posted_sales_line_id, status)',
   'CREATE INDEX IF NOT EXISTS idx_sales_refund_events_record_status ON sales_refund_events(refund_record_id, event_type, status)',
@@ -594,6 +610,7 @@ const jsonDataTables = [
   'sales_data_exceptions',
   'dealer_price_versions',
   'dealer_price_import_batches',
+  'warehouse_sales_rules',
   'sales_refund_records',
   'sales_refund_lines',
   'sales_refund_events',

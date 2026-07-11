@@ -1083,6 +1083,28 @@ function sendWorkflowError(response: Response, error: unknown) {
   return false;
 }
 
+function sendWarehouseSalesRuleError(response: Response, error: unknown) {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  const errors: Record<string, { status: number; message: string }> = {
+    WAREHOUSE_NOT_FOUND: { status: 404, message: '仓库不存在或已归档。' },
+    INVALID_WAREHOUSE_SALES_TEMPLATE: { status: 400, message: '导入模板不在仓库销售规则允许范围内。' },
+    INVALID_WAREHOUSE_SALES_AMOUNT_FIELD: { status: 400, message: '销售额字段不在所选模板的允许字段中。' },
+    INVALID_WAREHOUSE_SALES_AMOUNT_GRANULARITY: { status: 400, message: '金额粒度必须是 SKU 行金额或包裹金额。' },
+    INVALID_WAREHOUSE_SALES_EFFECTIVE_FROM: { status: 400, message: '生效日期必须是有效的 YYYY-MM-DD。' },
+    INVALID_WAREHOUSE_SALES_STATUS: { status: 400, message: '规则状态必须是 active 或 archived。' },
+    WAREHOUSE_SALES_RULE_IDENTITY_IMMUTABLE: { status: 400, message: '仓库和导入模板属于规则身份，不能通过版本更新修改。' },
+    WAREHOUSE_SALES_RULE_STALE_VERSION: { status: 409, message: '该规则已有后续版本，请刷新后再操作。' }
+  };
+  const mapped = errors[error.message];
+  if (!mapped) {
+    return false;
+  }
+  sendError(response, mapped.status, error.message, mapped.message);
+  return true;
+}
+
 export function createApp(options: CreateAppOptions = {}) {
   const config = loadConfig();
   const initialized = options.repositories
@@ -1615,6 +1637,85 @@ export function createApp(options: CreateAppOptions = {}) {
       .filter((user) => user.status === '启用' && user.roleStatus === '启用' && user.roleId === 'ecommerce_manager')
       .map((user) => ({ id: user.id, name: user.name, role: user.roleLabel, status: user.status }));
     sendData(response, rows, { total: rows.length });
+  });
+
+  app.patch('/api/platform-shops/:shopId/settlement-type', requirePermission('dealerPrice.manage'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+      return;
+    }
+    const shopType = text((request.body as Record<string, unknown> | undefined)?.shopType);
+    if (shopType !== 'self_operated' && shopType !== 'dealer' && shopType !== 'unclassified') {
+      sendError(response, 400, 'INVALID_PLATFORM_SHOP_TYPE', '店铺类型必须是自营店铺、经销商店铺或待确认类型。');
+      return;
+    }
+    const shop = repositories.platformShops.updateShopSettlementType(request.params.shopId, shopType, operatorName(response));
+    if (!shop) {
+      sendError(response, 404, 'NOT_FOUND', '店铺不存在。');
+      return;
+    }
+    sendData(response, shop);
+  });
+
+  app.get('/api/warehouse-sales-rules', requirePermission('salesData.view'), (_request, response) => {
+    const rows = repositories.warehouseSalesRules.listRules();
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.post('/api/warehouse-sales-rules', requirePermission('dealerPrice.manage'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+      return;
+    }
+    try {
+      const rule = repositories.warehouseSalesRules.createRule(request.body as Record<string, unknown>, operatorName(response));
+      response.status(201);
+      sendData(response, rule);
+    } catch (error) {
+      if (!sendWarehouseSalesRuleError(response, error)) {
+        throw error;
+      }
+    }
+  });
+
+  app.patch('/api/warehouse-sales-rules', requirePermission('dealerPrice.manage'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+      return;
+    }
+    const input = request.body as Record<string, unknown>;
+    const ruleId = text(input?.ruleId ?? input?.id);
+    if (!ruleId) {
+      sendError(response, 400, 'WAREHOUSE_SALES_RULE_ID_REQUIRED', '更新仓库销售规则时必须提供 ruleId。');
+      return;
+    }
+    try {
+      const rule = repositories.warehouseSalesRules.updateRule(ruleId, input, operatorName(response));
+      if (!rule) {
+        sendError(response, 404, 'WAREHOUSE_SALES_RULE_NOT_FOUND', '仓库销售规则不存在。');
+        return;
+      }
+      sendData(response, rule);
+    } catch (error) {
+      if (!sendWarehouseSalesRuleError(response, error)) {
+        throw error;
+      }
+    }
+  });
+
+  app.patch('/api/warehouse-sales-rules/:ruleId', requirePermission('dealerPrice.manage'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+      return;
+    }
+    try {
+      const rule = repositories.warehouseSalesRules.updateRule(request.params.ruleId, request.body as Record<string, unknown>, operatorName(response));
+      if (!rule) {
+        sendError(response, 404, 'WAREHOUSE_SALES_RULE_NOT_FOUND', '仓库销售规则不存在。');
+        return;
+      }
+      sendData(response, rule);
+    } catch (error) {
+      if (!sendWarehouseSalesRuleError(response, error)) {
+        throw error;
+      }
+    }
   });
 
   app.post('/api/platform-shops', requirePermission('platformShop.manage'), (request, response) => {

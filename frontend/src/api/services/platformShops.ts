@@ -15,9 +15,28 @@ export interface PlatformShopRecord extends Record<string, unknown> {
   salesReportScope: string;
   settlementEntity: string;
   status: string;
+  shopType: PlatformShopType;
+  shopTypeConfirmedAt?: string;
+  shopTypeConfirmedBy?: string;
   canHardDelete?: boolean;
   deleteMode?: 'archived' | 'hard_deleted';
   hasReferences?: boolean;
+}
+
+export type PlatformShopType = 'self_operated' | 'dealer' | 'unclassified';
+
+export type WarehouseSalesAmountGranularity = 'line' | 'package';
+
+export interface WarehouseSalesRuleRecord extends Record<string, unknown> {
+  id: string;
+  warehouseId: string;
+  warehouseName: string;
+  templateType: string;
+  amountField: string;
+  amountGranularity: WarehouseSalesAmountGranularity;
+  effectiveFrom: string;
+  version: number;
+  status: 'active' | 'archived';
 }
 
 export interface PlatformShopAliasRecord extends Record<string, unknown> {
@@ -68,4 +87,30 @@ export function deletePlatformShop(shopId: string, options: { hard?: boolean } =
 
 export function updatePlatformShop(shopId: string, input: Record<string, unknown>): Promise<ApiResponse<PlatformShopRecord>> {
   return apiPatch(`/platform-shops/${encodeURIComponent(shopId)}`, input);
+}
+
+export function updatePlatformShopSettlementType(shopId: string, shopType: PlatformShopType): Promise<ApiResponse<PlatformShopRecord>> {
+  return apiPatch(`/platform-shops/${encodeURIComponent(shopId)}/settlement-type`, { shopType });
+}
+
+export function listWarehouseSalesRules(): Promise<ApiResponse<WarehouseSalesRuleRecord[]>> {
+  return apiGet('/warehouse-sales-rules');
+}
+
+export function createWarehouseSalesRule(input: {
+  warehouseId: string;
+  templateType: string;
+  amountField: string;
+  amountGranularity: WarehouseSalesAmountGranularity;
+  effectiveFrom: string;
+  status: 'active' | 'archived';
+}): Promise<ApiResponse<WarehouseSalesRuleRecord>> {
+  return apiPost('/warehouse-sales-rules', input);
+}
+
+export function updateWarehouseSalesRule(
+  ruleId: string,
+  input: Partial<Pick<WarehouseSalesRuleRecord, 'amountField' | 'amountGranularity' | 'effectiveFrom' | 'status'>>
+): Promise<ApiResponse<WarehouseSalesRuleRecord>> {
+  return apiPatch('/warehouse-sales-rules', { ruleId, ...input });
 }

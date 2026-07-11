@@ -10,6 +10,7 @@ import {
   type SalesDataTaskHistoryItem
 } from '../../api/services/salesData';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
+import { WarehouseSalesRulePanel } from './WarehouseSalesRulePanel';
 import './SalesDataImportPage.css';
 
 const emptyReadiness: SalesDataReadiness = {
@@ -54,7 +55,7 @@ const taskHistoryColumns: Array<Column<SalesDataTaskHistoryItem>> = [
   }
 ];
 
-export function SalesDataImportPage({ route }: { route?: RouteDefinition }) {
+export function SalesDataImportPage({ route, futureWriteApis = false }: { route?: RouteDefinition; futureWriteApis?: boolean }) {
   const canImport = usePermission('salesData.import');
   const [readiness, setReadiness] = useState<SalesDataReadiness>(emptyReadiness);
   const [tasks, setTasks] = useState<SalesDataTaskHistoryItem[]>([]);
@@ -171,6 +172,8 @@ export function SalesDataImportPage({ route }: { route?: RouteDefinition }) {
             />
           )}
         </section>
+
+        <WarehouseSalesRulePanel futureWriteApis={futureWriteApis} />
       </div>
     </AppShell>
   );

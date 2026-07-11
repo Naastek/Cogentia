@@ -107,7 +107,7 @@ describe('admin interaction shell', () => {
       return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
     }) as typeof fetch;
 
-    render(<PlatformBrandPage route={route} />);
+    render(<PlatformBrandPage futureWriteApis route={route} />);
 
     const shopListSection = (await screen.findByRole('heading', { name: '店铺列表' })).closest('section');
     if (!shopListSection) {
@@ -124,8 +124,10 @@ describe('admin interaction shell', () => {
     const shopHeaders = within(shopListSection.querySelector('table') as HTMLTableElement)
       .getAllByRole('columnheader')
       .map((header) => (header.textContent?.replace(/\s+/g, '') ?? '').replace(/[↑↓]\d*$/, ''));
-    expect(shopHeaders.slice(0, 5)).toEqual(['店铺', '类别', '平台', '编码', '负责人']);
-    expect(shopList.getByRole('columnheader', { name: '类别' })).toBeInTheDocument();
+    expect(shopHeaders.slice(0, 5)).toEqual(['店铺', '店铺类型', '平台', '编码', '负责人']);
+    expect(shopList.getByRole('columnheader', { name: '店铺类型' })).toBeInTheDocument();
+    expect(shopList.getAllByText('自营店铺').length).toBeGreaterThan(0);
+    expect(shopList.getByText('待确认类型')).toBeInTheDocument();
     expect(shopList.getByRole('columnheader', { name: '编码' })).toBeInTheDocument();
     expect(shopList.getByText('SHOP-WEIXIN-VIDEO')).toBeInTheDocument();
     expect(shopList.getByText('SHOP-PDD')).toBeInTheDocument();
@@ -188,6 +190,87 @@ describe('admin interaction shell', () => {
     fireEvent.click(within(actionMenu).getByRole('menuitem', { name: '查看店铺' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).queryByRole('button', { name: '编辑档案' })).not.toBeInTheDocument();
+  });
+
+  it('lets a dealer price manager confirm only the shop settlement type', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
+    if (!route) {
+      throw new Error('sales-shops route is missing');
+    }
+    setRuntimeUser({
+      id: 'U-SA-01',
+      label: '销售助理',
+      name: '王娇娇',
+      permissions: ['salesData.view', 'dealerPrice.manage'],
+      roleId: 'sales_assistant',
+      source: 'real'
+    });
+    const legacyShop = { ...platformShopFixtures()[4], shopType: 'unclassified' };
+    const requests: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      requests.push({ method, url, body });
+      if (url.endsWith('/platform-shops') && method === 'GET') {
+        return jsonResponse({ data: [legacyShop], meta: { total: 1 } });
+      }
+      if (url.endsWith('/platform-shop-aliases')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/platform-shops/SHOP-DOUYIN/settlement-type') && method === 'PATCH') {
+        return jsonResponse({ data: { ...legacyShop, shopType: body?.shopType, shopTypeConfirmedBy: '王娇娇' } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<PlatformBrandPage futureWriteApis route={route} />);
+
+    const row = await screen.findByRole('row', { name: /馥植广荟食品专卖店.*待确认类型.*抖音店铺.*SHOP-DOUYIN/ });
+    fireEvent.click(row);
+    fireEvent.click(screen.getByRole('menuitem', { name: '设置店铺类型' }));
+    const dialog = screen.getByRole('dialog');
+    const shopTypeSelect = within(dialog).getByRole('combobox', { name: '店铺类型' });
+    fireEvent.click(shopTypeSelect);
+    fireEvent.click(screen.getByRole('option', { name: '经销商店铺' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存店铺类型' }));
+
+    await waitFor(() =>
+      expect(requests).toContainEqual({
+        method: 'PATCH',
+        url: 'http://127.0.0.1:8787/api/platform-shops/SHOP-DOUYIN/settlement-type',
+        body: { shopType: 'dealer' }
+      })
+    );
+    expect(requests.some((entry) => entry.method === 'PATCH' && entry.url.endsWith('/platform-shops/SHOP-DOUYIN'))).toBe(false);
+  });
+
+  it('keeps shop settlement type writes hidden while the future-write capability is off', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'sales-shops');
+    if (!route) {
+      throw new Error('sales-shops route is missing');
+    }
+    setRuntimeUser({
+      id: 'U-SA-01',
+      label: '销售助理',
+      name: '王娇娇',
+      permissions: ['salesData.view', 'dealerPrice.manage'],
+      roleId: 'sales_assistant',
+      source: 'real'
+    });
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/platform-shops')) return jsonResponse({ data: [{ ...platformShopFixtures()[4], shopType: 'unclassified' }] });
+      if (url.endsWith('/platform-shop-aliases')) return jsonResponse({ data: [] });
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<PlatformBrandPage futureWriteApis={false} route={route} />);
+
+    const row = await screen.findByRole('row', { name: /馥植广荟食品专卖店.*待确认类型.*抖音店铺.*SHOP-DOUYIN/ });
+    fireEvent.click(row);
+    const menu = screen.getByRole('menu', { name: '馥植广荟食品专卖店 操作选单' });
+    expect(within(menu).queryByRole('menuitem', { name: '设置店铺类型' })).not.toBeInTheDocument();
   });
 
   it('defaults shop owner selection to the first enabled ecommerce manager', async () => {
@@ -441,7 +524,7 @@ describe('admin interaction shell', () => {
     expect(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' })).toBeInTheDocument();
   });
 
-  it('creates a platform shop through the backend with a validated category', async () => {
+  it('creates a platform shop through the backend with a validated settlement type', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-shops');
     if (!route) {
       throw new Error('sales-shops route is missing');
@@ -471,25 +554,29 @@ describe('admin interaction shell', () => {
         };
         return jsonResponse({ data: createdShop }, 201);
       }
+      if (url.endsWith('/platform-shops/SHOP-NEW-REAL/settlement-type') && method === 'PATCH') {
+        createdShop = { ...createdShop, shopType: body.shopType };
+        return jsonResponse({ data: createdShop });
+      }
       if (url.endsWith('/platform-shops/owner-options')) {
         return jsonResponse({ data: [{ id: 'U-ECM-01', name: '陈君权', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' }] });
       }
       return jsonResponse({ data: [] });
     }) as typeof fetch;
 
-    render(<PlatformBrandPage route={route} />);
+    render(<PlatformBrandPage futureWriteApis route={route} />);
 
     fireEvent.click(await screen.findByRole('button', { name: '新增店铺' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('店铺编码'), { target: { value: 'SHOP-NEW-REAL' } });
     fireEvent.change(within(dialog).getByLabelText('店铺名称'), { target: { value: '新增测试店铺' } });
-    fireEvent.click(within(dialog).getByRole('combobox', { name: '类别' }));
-    fireEvent.click(screen.getByRole('option', { name: '渠道' }));
+    fireEvent.click(within(dialog).getByRole('combobox', { name: '店铺类型' }));
+    fireEvent.click(screen.getByRole('option', { name: '经销商店铺' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '保存店铺档案' }));
 
     await screen.findByText('已新增店铺 新增测试店铺');
     expect(screen.getAllByText('SHOP-NEW-REAL').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('渠道').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('经销商店铺').length).toBeGreaterThan(0);
     expect(requests).toContainEqual(
       expect.objectContaining({
         method: 'POST',
@@ -500,6 +587,13 @@ describe('admin interaction shell', () => {
           category: '渠道',
           owner: 'U-ECM-01 / 陈君权'
         })
+      })
+    );
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        method: 'PATCH',
+        url: 'http://127.0.0.1:8787/api/platform-shops/SHOP-NEW-REAL/settlement-type',
+        body: { shopType: 'dealer' }
       })
     );
   });
