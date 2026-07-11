@@ -5053,8 +5053,7 @@ type ShopOwnerOptionsState =
 
 const platformShopTypeOptions = [
   { label: '自营店铺', value: 'self_operated' },
-  { label: '经销商店铺', value: 'dealer' },
-  { label: '待确认类型', value: 'unclassified' }
+  { label: '经销商店铺', value: 'dealer' }
 ];
 
 const shopEditSections: Array<{ key: ShopEditSection; label: string; meta: string; hint: string }> = [
@@ -5139,6 +5138,15 @@ function shopFormInput(form: ShopFormState) {
     shop: form.shop.trim(),
     skuMappings: parseShopSkuMappings(form.skuMappings)
   };
+}
+
+function platformShopWriteInput(input: ReturnType<typeof shopFormInput>, canManageShopSettlement: boolean) {
+  if (canManageShopSettlement && input.shopType !== 'unclassified') {
+    return input;
+  }
+  const profileInput: Record<string, unknown> = { ...input };
+  delete profileInput.shopType;
+  return profileInput;
 }
 
 function validPlatformShopCategory(value: string) {
@@ -5707,10 +5715,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
     }
     if (shopDrawerMode === 'edit') {
       try {
-        let response = await updatePlatformShop(selectedShopId, input);
-        if (canManageShopSettlement && input.shopType !== selectedShop?.shopType) {
-          response = await updatePlatformShopSettlementType(selectedShopId, input.shopType);
-        }
+        const response = await updatePlatformShop(selectedShopId, platformShopWriteInput(input, canManageShopSettlement));
         await refreshPlatformShops(response.data.id);
         setShopDrawerMode(null);
         setMessage(`${input.shop} 的店铺资料已保存，相关前台引用会同步更新`);
@@ -5723,11 +5728,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
       return;
     }
     try {
-      let response = await createPlatformShop(input);
-      const defaultCreatedType = String(response.data.shopType ?? (response.data.category === '自营' ? 'self_operated' : 'unclassified'));
-      if (canManageShopSettlement && input.shopType !== defaultCreatedType) {
-        response = await updatePlatformShopSettlementType(response.data.id, input.shopType);
-      }
+      const response = await createPlatformShop(platformShopWriteInput(input, canManageShopSettlement));
       await refreshPlatformShops(response.data.id);
       setShopDrawerMode(null);
       setMessage(`已新增店铺 ${response.data.shop}`);

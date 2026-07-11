@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { setRuntimeUser } from '../../lib/permission';
+import { businessDateInShanghai } from '../../lib/businessDate';
 import { WarehouseSalesRulePanel } from './WarehouseSalesRulePanel';
 
 const originalFetch = globalThis.fetch;
@@ -43,7 +44,7 @@ describe('WarehouseSalesRulePanel', () => {
         return jsonResponse({
           data: [
             { id: 'WSR-AH-1', warehouseId: 'WH-AH-CZ', warehouseName: '安徽滁州润佳仓', templateType: 'runjia_chuzhou', amountField: '货品成交总价', amountGranularity: 'line', effectiveFrom: '2026-07-01', version: 1, status: 'active' },
-            { id: 'WSR-HN-1', warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州景发仓', templateType: 'chenzhou', amountField: '买家实付', amountGranularity: 'package', effectiveFrom: '2026-07-01', version: 1, status: 'active' }
+            { id: 'WSR-HN-1', warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州景发仓', templateType: 'jingfa_chenzhou', amountField: '买家实付', amountGranularity: 'package', effectiveFrom: '2026-07-01', version: 1, status: 'active' }
           ]
         });
       }
@@ -81,7 +82,7 @@ describe('WarehouseSalesRulePanel', () => {
               id: 'WSR-HN-1',
               warehouseId: 'WH-HN-CZ',
               warehouseName: '湖南郴州景发仓',
-              templateType: 'chenzhou',
+              templateType: 'jingfa_chenzhou',
               amountField: '买家实付',
               amountGranularity: 'package',
               effectiveFrom: '2026-07-11',
@@ -102,7 +103,7 @@ describe('WarehouseSalesRulePanel', () => {
     fireEvent.click(screen.getByRole('combobox', { name: '仓库' }));
     fireEvent.click(screen.getByRole('option', { name: '湖南郴州景发仓' }));
     fireEvent.click(screen.getByRole('combobox', { name: '导入模板' }));
-    fireEvent.click(screen.getByRole('option', { name: '湖南郴州出库模板' }));
+    fireEvent.click(screen.getByRole('option', { name: '湖南郴州景发出库模板' }));
     fireEvent.click(screen.getByRole('combobox', { name: '销售额字段' }));
     fireEvent.click(screen.getByRole('option', { name: '买家实付' }));
     fireEvent.click(screen.getByRole('combobox', { name: '金额粒度' }));
@@ -115,7 +116,7 @@ describe('WarehouseSalesRulePanel', () => {
         url: 'http://127.0.0.1:8787/api/warehouse-sales-rules',
         body: expect.objectContaining({
           warehouseId: 'WH-HN-CZ',
-          templateType: 'chenzhou',
+          templateType: 'jingfa_chenzhou',
           amountField: '买家实付',
           amountGranularity: 'package',
           status: 'active'
@@ -137,11 +138,11 @@ describe('WarehouseSalesRulePanel', () => {
       }
       if (url.endsWith('/warehouse-sales-rules') && method === 'GET') {
         return jsonResponse({
-          data: [{ id: 'WSR-HN-1', warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州景发仓', templateType: 'chenzhou', amountField: '买家实付', amountGranularity: 'package', effectiveFrom: '2026-07-01', version: 1, status: 'active' }]
+          data: [{ id: 'WSR-HN-1', warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州景发仓', templateType: 'jingfa_chenzhou', amountField: '买家实付', amountGranularity: 'package', effectiveFrom: '2026-07-01', version: 1, status: 'active' }]
         });
       }
       if (url.endsWith('/warehouse-sales-rules') && method === 'PATCH') {
-        return jsonResponse({ data: { id: 'WSR-HN-2', warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州景发仓', templateType: 'chenzhou', amountField: '买家实付', amountGranularity: 'package', effectiveFrom: body?.effectiveFrom, version: 2, status: 'archived' } });
+        return jsonResponse({ data: { id: 'WSR-HN-2', warehouseId: 'WH-HN-CZ', warehouseName: '湖南郴州景发仓', templateType: 'jingfa_chenzhou', amountField: '买家实付', amountGranularity: 'package', effectiveFrom: body?.effectiveFrom, version: 2, status: 'archived' } });
       }
       return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
     }) as typeof fetch;
@@ -191,5 +192,10 @@ describe('WarehouseSalesRulePanel', () => {
     view.rerender(<WarehouseSalesRulePanel futureWriteApis={false} />);
     expect(screen.getByText('销售配置写入尚未开放')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '新增仓库规则' })).not.toBeInTheDocument();
+  });
+
+  it('uses the Asia/Shanghai business date for China morning defaults', () => {
+    expect(businessDateInShanghai(new Date('2026-07-10T16:00:00.000Z'))).toBe('2026-07-11');
+    expect(businessDateInShanghai(new Date('2026-07-10T23:59:59.000Z'))).toBe('2026-07-11');
   });
 });

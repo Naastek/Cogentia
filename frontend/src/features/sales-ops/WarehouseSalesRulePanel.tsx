@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { DataTable, ErrorState, LoadingSkeleton, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
 import { usePermission } from '@lib/permission';
+import { businessDateInShanghai } from '../../lib/businessDate';
 import { listWarehouses, type WarehouseRecord } from '../../api/services/inventory';
 import {
   createWarehouseSalesRule,
@@ -22,16 +23,16 @@ type RuleForm = {
 
 const templateOptions = [
   { label: '安徽润佳出库模板', value: 'runjia_chuzhou' },
-  { label: '湖南郴州出库模板', value: 'chenzhou' }
+  { label: '湖南郴州景发出库模板', value: 'jingfa_chenzhou' }
 ];
 
 const amountFieldsByTemplate: Record<string, string[]> = {
   runjia_chuzhou: ['货品成交总价'],
-  chenzhou: ['买家实付']
+  jingfa_chenzhou: ['买家实付']
 };
 
 function today() {
-  return new Date().toISOString().slice(0, 10);
+  return businessDateInShanghai();
 }
 
 function initialForm(): RuleForm {
@@ -126,7 +127,7 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
 
   function updateWarehouse(warehouseId: string) {
     const warehouse = warehouses.find((row) => row.id === warehouseId);
-    const templateType = warehouse && /湖南|郴州|景发/.test(warehouse.name) ? 'chenzhou' : 'runjia_chuzhou';
+    const templateType = warehouse && /湖南|郴州|景发/.test(warehouse.name) ? 'jingfa_chenzhou' : 'runjia_chuzhou';
     setForm((current) => ({ ...current, warehouseId, templateType, amountField: amountFieldsByTemplate[templateType]?.[0] ?? '' }));
   }
 

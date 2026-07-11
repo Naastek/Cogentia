@@ -1,11 +1,47 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { strToU8, zipSync } from 'fflate';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveAuditActionPage } from '../src/auth/pagePermissionMap.js';
 import { createApp } from '../src/app.js';
+import { createSqliteRepositories } from '../src/db/repositories/sqliteRepositories.js';
+import { businessDateInShanghai } from '../src/workflows/salesData/businessDate.js';
+import { parseOutboundWorkbookBuffer } from '../src/workflows/outboundXlsx.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
+
+function minimalJingfaWorkbookBuffer() {
+  const headers = ['序号', '店铺', '平台订单号', '付款时间', '发货时间', '快递单号', '货品编号', '规格名称', '货品数量'];
+  const cells = headers
+    .map((header, index) => `<c r="${String.fromCharCode(65 + index)}1" t="inlineStr"><is><t>${header}</t></is></c>`)
+    .join('');
+  return Buffer.from(
+    zipSync({
+      '[Content_Types].xml': strToU8(`<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+</Types>`),
+      '_rels/.rels': strToU8(`<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`),
+      'xl/workbook.xml': strToU8(`<?xml version="1.0" encoding="UTF-8"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="原档" sheetId="1" r:id="rId1"/></sheets>
+</workbook>`),
+      'xl/_rels/workbook.xml.rels': strToU8(`<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+</Relationships>`),
+      'xl/worksheets/sheet1.xml': strToU8(`<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">${cells}</row></sheetData></worksheet>`)
+    })
+  );
+}
 
 describe('sales settlement settings', () => {
   type TestApp = ReturnType<typeof createApp>;
@@ -13,6 +49,7 @@ describe('sales settlement settings', () => {
   const dirs: string[] = [];
 
   afterEach(() => {
+    vi.useRealTimers();
     for (const app of apps.splice(0)) {
       app.locals.stagingDatabase?.close();
     }
@@ -82,6 +119,14 @@ describe('sales settlement settings', () => {
     insert.run('WH-HN-CZ', '湖南郴州景发仓', JSON.stringify({ id: 'WH-HN-CZ', name: '湖南郴州景发仓', status: '启用' }));
   }
 
+  function setRolePermissions(app: TestApp, roleId: string, permissions: string[]) {
+    const row = app.locals.stagingDatabase.database.prepare('SELECT data_json FROM roles WHERE id = ?').get(roleId) as { data_json: string };
+    const role = JSON.parse(row.data_json) as Record<string, unknown>;
+    app.locals.stagingDatabase.database
+      .prepare('UPDATE roles SET permissions_json = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+      .run(JSON.stringify(permissions), JSON.stringify({ ...role, permissions }), roleId);
+  }
+
   it('preserves legacy channel shops as unclassified while legacy self-operated shops remain self-operated', async () => {
     const app = appForTest();
     insertShop(app, { id: 'SHOP-LEGACY-CHANNEL', category: '渠道' });
@@ -127,6 +172,82 @@ describe('sales settlement settings', () => {
       .get() as { action: string; data_json: string };
     expect(audit.action).toBe('确认店铺类型');
     expect(JSON.parse(audit.data_json)).toMatchObject({ shopId: 'SHOP-SETTLEMENT', before: 'unclassified', after: 'dealer' });
+
+    const invalid = await request(app)
+      .patch('/api/platform-shops/SHOP-SETTLEMENT/settlement-type')
+      .set('Authorization', `Bearer ${salesAssistant}`)
+      .send({ shopType: 'unclassified' })
+      .expect(400);
+    expect(invalid.body.error.code).toBe('INVALID_PLATFORM_SHOP_TYPE');
+  });
+
+  it('blocks platform shop managers without dealer price permission from changing settlement through generic fields', async () => {
+    const app = appForTest();
+    insertShop(app, { id: 'SHOP-GENERIC-BYPASS', category: '自营' });
+    setRolePermissions(app, 'ecommerce_manager', ['dashboard.view', 'salesData.view', 'platformShop.manage']);
+    const platformManager = await tokenFor(app, 'chenjunquan', 'Demo123!', 'PlatformSettlement123!');
+
+    const categoryAttempt = await request(app)
+      .patch('/api/platform-shops/SHOP-GENERIC-BYPASS')
+      .set('Authorization', `Bearer ${platformManager}`)
+      .send({ category: '渠道' })
+      .expect(403);
+    expect(categoryAttempt.body.error.code).toBe('PLATFORM_SHOP_SETTLEMENT_PERMISSION_REQUIRED');
+
+    const typeAttempt = await request(app)
+      .patch('/api/platform-shops/SHOP-GENERIC-BYPASS')
+      .set('Authorization', `Bearer ${platformManager}`)
+      .send({ shopType: 'dealer' })
+      .expect(403);
+    expect(typeAttempt.body.error.code).toBe('PLATFORM_SHOP_SETTLEMENT_PERMISSION_REQUIRED');
+
+    const createAttempt = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${platformManager}`)
+      .send({ shopCode: 'SHOP-GENERIC-CREATE', shop: '越权新增经销商', category: '渠道', shopType: 'dealer' })
+      .expect(403);
+    expect(createAttempt.body.error.code).toBe('PLATFORM_SHOP_SETTLEMENT_PERMISSION_REQUIRED');
+
+    const listed = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${platformManager}`).expect(200);
+    expect(listed.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'SHOP-GENERIC-BYPASS', category: '自营', shopType: 'self_operated' })]));
+  });
+
+  it('lets system_admin create and update a confirmed shop type atomically and rolls back when audit fails', async () => {
+    const app = appForTest();
+    const admin = await tokenFor(app, 'junyu', 'Admin123321');
+
+    const created = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        shopCode: 'SHOP-ATOMIC-DEALER',
+        shop: '原子经销商店铺',
+        category: '渠道',
+        shopType: 'dealer',
+        platform: '手工渠道',
+        channel: 'manual'
+      })
+      .expect(201);
+    expect(created.body.data).toMatchObject({ id: 'SHOP-ATOMIC-DEALER', category: '渠道', shopType: 'dealer', shopTypeConfirmedBy: '王钧宇' });
+
+    app.locals.stagingDatabase.database.exec(`
+      CREATE TRIGGER fail_atomic_shop_type_audit
+      BEFORE INSERT ON audit_logs
+      WHEN NEW.action = '编辑店铺档案'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced shop audit failure');
+      END;
+    `);
+    await request(app)
+      .patch('/api/platform-shops/SHOP-ATOMIC-DEALER')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ category: '自营', shopType: 'self_operated' })
+      .expect(500);
+
+    const stored = app.locals.stagingDatabase.database
+      .prepare('SELECT data_json FROM platform_shops WHERE id = ?')
+      .get('SHOP-ATOMIC-DEALER') as { data_json: string };
+    expect(JSON.parse(stored.data_json)).toMatchObject({ category: '渠道', shopType: 'dealer', shopTypeConfirmedBy: '王钧宇' });
   });
 
   it('rejects invalid shop types and keeps the existing type unchanged', async () => {
@@ -184,10 +305,17 @@ describe('sales settlement settings', () => {
     const response = await request(app)
       .post('/api/warehouse-sales-rules')
       .set('Authorization', `Bearer ${token}`)
-      .send({ warehouseId: 'WH-HN-CZ', templateType: 'chenzhou', amountField: '任意金额', amountGranularity: 'package' })
+      .send({ warehouseId: 'WH-HN-CZ', templateType: 'jingfa_chenzhou', amountField: '任意金额', amountGranularity: 'package' })
       .expect(400);
 
     expect(response.body.error.code).toBe('INVALID_WAREHOUSE_SALES_AMOUNT_FIELD');
+
+    const legacyAlias = await request(app)
+      .post('/api/warehouse-sales-rules')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ warehouseId: 'WH-HN-CZ', templateType: 'chenzhou', amountField: '买家实付', amountGranularity: 'package' })
+      .expect(400);
+    expect(legacyAlias.body.error.code).toBe('INVALID_WAREHOUSE_SALES_TEMPLATE');
   });
 
   it('rejects invalid effective dates instead of normalizing them silently', async () => {
@@ -208,6 +336,48 @@ describe('sales settlement settings', () => {
       .expect(400);
 
     expect(response.body.error.code).toBe('INVALID_WAREHOUSE_SALES_EFFECTIVE_FROM');
+  });
+
+  it('uses the Asia/Shanghai business date for default rule dates around the China morning boundary', async () => {
+    expect(businessDateInShanghai(new Date('2026-07-10T16:30:00.000Z'))).toBe('2026-07-11');
+    expect(businessDateInShanghai(new Date('2026-07-10T23:59:59.000Z'))).toBe('2026-07-11');
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-07-10T16:30:00.000Z'));
+    const app = appForTest();
+    insertWarehouses(app);
+    const token = await salesAssistantToken(app);
+
+    const response = await request(app)
+      .post('/api/warehouse-sales-rules')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ warehouseId: 'WH-HN-CZ', templateType: 'jingfa_chenzhou', amountField: '买家实付', amountGranularity: 'package' })
+      .expect(201);
+    expect(response.body.data.effectiveFrom).toBe('2026-07-11');
+  });
+
+  it('lets system_admin write the canonical Jingfa rule', async () => {
+    const app = appForTest();
+    insertWarehouses(app);
+    const admin = await tokenFor(app, 'junyu', 'Admin123321');
+
+    const response = await request(app)
+      .post('/api/warehouse-sales-rules')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({
+        warehouseId: 'WH-HN-CZ',
+        templateType: 'jingfa_chenzhou',
+        amountField: '买家实付',
+        amountGranularity: 'package',
+        effectiveFrom: '2026-07-01'
+      })
+      .expect(201);
+
+    expect(response.body.data).toMatchObject({
+      warehouseId: 'WH-HN-CZ',
+      templateType: 'jingfa_chenzhou',
+      amountField: '买家实付',
+      amountGranularity: 'package'
+    });
   });
 
   it('creates versioned allowlisted warehouse rules and keeps earlier versions immutable', async () => {
@@ -232,7 +402,7 @@ describe('sales settlement settings', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({
         warehouseId: 'WH-HN-CZ',
-        templateType: 'chenzhou',
+        templateType: 'jingfa_chenzhou',
         amountField: '买家实付',
         amountGranularity: 'package',
         effectiveFrom: '2026-07-01',
@@ -241,7 +411,7 @@ describe('sales settlement settings', () => {
       .expect(201);
 
     expect(runjia.body.data).toMatchObject({ warehouseId: 'WH-AH-CZ', amountField: '货品成交总价', amountGranularity: 'line', version: 1 });
-    expect(chenzhou.body.data).toMatchObject({ warehouseId: 'WH-HN-CZ', amountField: '买家实付', amountGranularity: 'package', version: 1 });
+    expect(chenzhou.body.data).toMatchObject({ warehouseId: 'WH-HN-CZ', templateType: 'jingfa_chenzhou', amountField: '买家实付', amountGranularity: 'package', version: 1 });
 
     const identityChange = await request(app)
       .patch('/api/warehouse-sales-rules')
@@ -259,7 +429,7 @@ describe('sales settlement settings', () => {
 
     const storedVersions = app.locals.stagingDatabase.database
       .prepare('SELECT version_no, status, amount_field FROM warehouse_sales_rules WHERE warehouse_id = ? AND template_type = ? ORDER BY version_no')
-      .all('WH-HN-CZ', 'chenzhou');
+      .all('WH-HN-CZ', 'jingfa_chenzhou');
     expect(storedVersions).toEqual([
       { version_no: 1, status: 'active', amount_field: '买家实付' },
       { version_no: 2, status: 'archived', amount_field: '买家实付' }
@@ -272,6 +442,14 @@ describe('sales settlement settings', () => {
         expect.objectContaining({ id: archived.body.data.id, version: 2, status: 'archived' })
       ])
     );
+
+    const actualOutboundTemplate = parseOutboundWorkbookBuffer(minimalJingfaWorkbookBuffer(), '郴州景发出库.xlsx').templateType;
+    const repositories = createSqliteRepositories(app.locals.stagingDatabase);
+    expect(repositories.warehouseSalesRules.resolveRule('WH-HN-CZ', actualOutboundTemplate, '2026-07-15')).toMatchObject({
+      id: chenzhou.body.data.id,
+      templateType: actualOutboundTemplate,
+      amountField: '买家实付'
+    });
   });
 
   it('enforces the future-write capability and dealerPrice.manage on warehouse rule writes', async () => {

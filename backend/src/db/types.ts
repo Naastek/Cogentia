@@ -195,6 +195,7 @@ export interface WarehouseSalesRuleRecord extends Record<string, unknown> {
 
 export interface WarehouseSalesRuleRepository {
   listRules: () => WarehouseSalesRuleRecord[];
+  resolveRule: (warehouseId: string, templateType: 'runjia_chuzhou' | 'jingfa_chenzhou', businessDate: string) => WarehouseSalesRuleRecord | undefined;
   createRule: (input: Record<string, unknown>, operator: string) => WarehouseSalesRuleRecord;
   updateRule: (ruleId: string, input: Record<string, unknown>, operator: string) => WarehouseSalesRuleRecord | undefined;
 }

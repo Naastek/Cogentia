@@ -2019,9 +2019,9 @@ describe('backend API foundation', () => {
     const patched = await request(app)
       .patch(`/api/platform-shops/${created.body.data.id}`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ category: '自营' })
+      .send({ category: '自营', shopType: 'self_operated' })
       .expect(200);
-    expect(patched.body.data).toMatchObject({ shop: '渠道经销商 A', category: '自营' });
+    expect(patched.body.data).toMatchObject({ shop: '渠道经销商 A', category: '自营', shopType: 'self_operated' });
 
     await request(app)
       .patch(`/api/platform-shops/${created.body.data.id}`)

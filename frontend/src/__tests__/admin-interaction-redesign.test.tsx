@@ -232,6 +232,7 @@ describe('admin interaction shell', () => {
     const dialog = screen.getByRole('dialog');
     const shopTypeSelect = within(dialog).getByRole('combobox', { name: '店铺类型' });
     fireEvent.click(shopTypeSelect);
+    expect(screen.queryByRole('option', { name: '待确认类型' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('option', { name: '经销商店铺' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '保存店铺类型' }));
 
@@ -529,6 +530,14 @@ describe('admin interaction shell', () => {
     if (!route) {
       throw new Error('sales-shops route is missing');
     }
+    setRuntimeUser({
+      id: 'U-ADMIN-01',
+      label: '系统管理员',
+      name: '王钧宇',
+      permissions: ['system.view', 'user.manage', 'sales.view', 'platformShop.manage', 'dealerPrice.manage'],
+      roleId: 'system_admin',
+      source: 'real'
+    });
     let createdShop: Record<string, unknown> | null = null;
     const requests: Array<{ method: string; url: string; body?: unknown }> = [];
     const shopRows = () => (createdShop ? [createdShop] : []);
@@ -548,15 +557,12 @@ describe('admin interaction shell', () => {
           category: body.category,
           platform: body.platform,
           shop: body.shop,
+          shopType: body.shopType,
           owner: body.owner,
           skuMappings: body.skuMappings,
           status: body.status
         };
         return jsonResponse({ data: createdShop }, 201);
-      }
-      if (url.endsWith('/platform-shops/SHOP-NEW-REAL/settlement-type') && method === 'PATCH') {
-        createdShop = { ...createdShop, shopType: body.shopType };
-        return jsonResponse({ data: createdShop });
       }
       if (url.endsWith('/platform-shops/owner-options')) {
         return jsonResponse({ data: [{ id: 'U-ECM-01', name: '陈君权', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' }] });
@@ -585,17 +591,12 @@ describe('admin interaction shell', () => {
           shopCode: 'SHOP-NEW-REAL',
           shop: '新增测试店铺',
           category: '渠道',
+          shopType: 'dealer',
           owner: 'U-ECM-01 / 陈君权'
         })
       })
     );
-    expect(requests).toContainEqual(
-      expect.objectContaining({
-        method: 'PATCH',
-        url: 'http://127.0.0.1:8787/api/platform-shops/SHOP-NEW-REAL/settlement-type',
-        body: { shopType: 'dealer' }
-      })
-    );
+    expect(requests.some((entry) => entry.method === 'PATCH')).toBe(false);
   });
 
   it('shows a retryable error instead of sample shops when the shop API fails', async () => {

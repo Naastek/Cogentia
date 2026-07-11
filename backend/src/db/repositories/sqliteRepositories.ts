@@ -4,6 +4,7 @@ import { hashPassword, verifyPassword } from '../../auth/password.js';
 import { auditActionDisplayLabel, resolveAuditActionPage } from '../../auth/pagePermissionMap.js';
 import type { ProductRecord, RoleRecord, VersionRecord } from '../../data/seed.js';
 import { normalizeLookupValue } from '../../workflows/outboundImport.js';
+import { businessDateInShanghai } from '../../workflows/salesData/businessDate.js';
 import type { StagingDatabase } from '../connection.js';
 import type {
   AuthenticatedUser,
@@ -598,9 +599,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
   }
 
   const warehouseSalesTemplateAmountFields: Record<string, readonly string[]> = {
-    runjia: ['货品成交总价'],
     runjia_chuzhou: ['货品成交总价'],
-    chenzhou: ['买家实付'],
     jingfa_chenzhou: ['买家实付']
   };
 
@@ -634,7 +633,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     const templateType = text(input.templateType, previous?.templateType ?? '');
     const amountField = text(input.amountField, previous?.amountField ?? '');
     const amountGranularity = text(input.amountGranularity, previous?.amountGranularity ?? '') as WarehouseSalesAmountGranularity;
-    const effectiveFrom = text(input.effectiveFrom, previous?.effectiveFrom ?? nowIso().slice(0, 10));
+    const effectiveFrom = text(input.effectiveFrom, previous?.effectiveFrom ?? businessDateInShanghai());
     const status = text(input.status, previous?.status ?? 'active') as WarehouseSalesRuleStatus;
     const warehouse = db.database
       .prepare("SELECT id, name, status FROM warehouses WHERE id = ? AND status <> 'archived' AND status <> '已归档' LIMIT 1")
@@ -750,15 +749,18 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     return matched.label;
   }
 
-  function platformShopPayload(input: Record<string, unknown>, owner: string, previous?: PlatformShopRecord): PlatformShopRecord {
+  function platformShopPayload(input: Record<string, unknown>, owner: string, operator: string, previous?: PlatformShopRecord): PlatformShopRecord {
     const platform = text(input.platform, previous?.platform ?? text(input.channelLabel, '手工渠道'));
     const shop = text(input.shop, previous?.shop ?? '未填写店铺');
     const shopCode = normalizeShopCode(input.shopCode ?? input.id, previous?.shopCode ?? previous?.id ?? `SHOP-${slug(`${platform}-${shop}`).toUpperCase()}`);
+    const requestedShopType = text(input.shopType);
+    const confirmedShopType = requestedShopType === 'self_operated' || requestedShopType === 'dealer' ? requestedShopType : undefined;
+    const category = confirmedShopType === 'self_operated' ? '自营' : confirmedShopType === 'dealer' ? '渠道' : text(input.category, previous?.category ?? '自营');
     return {
       id: shopCode,
       shopCode,
       channel: text(input.channel, previous?.channel ?? 'manual'),
-      category: text(input.category, previous?.category ?? '自营'),
+      category,
       platform,
       shop,
       owner,
@@ -768,7 +770,13 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
       salesReportScope: text(input.salesReportScope, previous?.salesReportScope ?? `${platform}销售报表`),
       settlementEntity: text(input.settlementEntity, previous?.settlementEntity ?? platform),
       status: text(input.status, previous?.status ?? '启用'),
-      ...(previous?.shopTypeConfirmedAt && previous.shopType
+      ...(confirmedShopType
+        ? {
+            shopType: confirmedShopType,
+            shopTypeConfirmedAt: nowIso(),
+            shopTypeConfirmedBy: operator
+          }
+        : previous?.shopTypeConfirmedAt && previous.shopType
         ? {
             shopType: previous.shopType,
             shopTypeConfirmedAt: previous.shopTypeConfirmedAt,
@@ -4196,7 +4204,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         if (!text(inputWithShopCode.shopCode) && !text(inputWithShopCode.id)) {
           inputWithShopCode.shopCode = generatedPlatformShopCode();
         }
-        const nextShop = platformShopPayload(inputWithShopCode, owner);
+        const nextShop = platformShopPayload(inputWithShopCode, owner, operator);
         db.database.exec('BEGIN');
         try {
           db.database
@@ -4424,7 +4432,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         }
         const previous = normalizePlatformShopRecord(previousRow);
         const owner = resolvePlatformShopOwner(input, previous);
-        const nextShop = platformShopWithPreviousIdentities(previous, platformShopPayload(input, owner, previous));
+        const nextShop = platformShopWithPreviousIdentities(previous, platformShopPayload(input, owner, operator, previous));
         db.database.exec('BEGIN');
         try {
           db.database
@@ -4453,6 +4461,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
         const previous = normalizePlatformShopRecord(previousRow);
         const nextShop: PlatformShopRecord = {
           ...previousRow,
+          category: shopType === 'self_operated' ? '自营' : '渠道',
           shopType,
           shopTypeConfirmedAt: nowIso(),
           shopTypeConfirmedBy: operator
@@ -4479,6 +4488,21 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
     warehouseSalesRules: {
       listRules() {
         return warehouseSalesRuleRows();
+      },
+      resolveRule(warehouseId: string, templateType: 'runjia_chuzhou' | 'jingfa_chenzhou', businessDate: string) {
+        const row = db.database
+          .prepare(
+            `SELECT data_json
+             FROM warehouse_sales_rules
+             WHERE warehouse_id = ?
+               AND template_type = ?
+               AND effective_from <= ?
+             ORDER BY effective_from DESC, version_no DESC
+             LIMIT 1`
+          )
+          .get(warehouseId, templateType, businessDate) as JsonRow | undefined;
+        const rule = parseJson<WarehouseSalesRuleRecord>(row);
+        return rule?.status === 'active' ? rule : undefined;
       },
       createRule(input: Record<string, unknown>, operator: string) {
         db.database.exec('BEGIN');
