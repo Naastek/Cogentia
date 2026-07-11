@@ -70,6 +70,14 @@ import {
   type CreateDealerPriceInput,
   type DealerPriceRecord
 } from './workflows/salesData/dealerPrices.js';
+import {
+  checkPlatformOrderImport,
+  confirmPlatformOrderImport,
+  getPlatformOrder,
+  listPlatformOrderBatches,
+  parsePlatformOrderWorkbookBuffer,
+  PlatformOrderImportError
+} from './workflows/salesData/platformOrders.js';
 
 interface CreateAppOptions {
   repositories?: RepositoryBundle;
@@ -1135,6 +1143,12 @@ function sendDealerPriceError(response: Response, error: unknown) {
   return true;
 }
 
+function sendPlatformOrderImportError(response: Response, error: unknown) {
+  if (!(error instanceof PlatformOrderImportError)) return false;
+  sendError(response, error.statusCode, error.code, error.publicMessage);
+  return true;
+}
+
 function sanitizeDealerPrice(record: DealerPriceRecord, allowed: boolean) {
   return allowed ? record : { ...record, priceCents: null, priceMasked: true };
 }
@@ -1451,6 +1465,81 @@ export function createApp(options: CreateAppOptions = {}) {
       postedOrders: count('SELECT COUNT(DISTINCT staged_order_id) AS count FROM posted_sales_lines WHERE status = \'active\''),
       blockingExceptions: count("SELECT COUNT(*) AS count FROM sales_data_exceptions WHERE severity = 'blocking' AND status NOT IN ('resolved', 'archived')")
     });
+  });
+
+  app.get('/api/platform-order-import/batches', requirePermission('salesData.view'), (_request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    const canViewSource = hasApiPermission(response, 'salesData.import');
+    const rows = listPlatformOrderBatches(database).map((row) => canViewSource ? row : { ...row, sourceFilename: undefined, sourceMasked: true });
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.get('/api/platform-order-import/order', requirePermission('salesData.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    const platform = text(request.query.platform);
+    const shopId = text(request.query.shopId);
+    const orderNo = text(request.query.orderNo);
+    if (!platform || !shopId || !orderNo) {
+      sendError(response, 400, 'PLATFORM_ORDER_KEY_REQUIRED', '平台、店铺和平台订单号不能为空。');
+      return;
+    }
+    const canViewSensitive = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
+    const order = getPlatformOrder(database, { platform, shopId, orderNo }, canViewSensitive);
+    if (!order) {
+      sendError(response, 404, 'PLATFORM_ORDER_NOT_FOUND', '平台订单不存在。');
+      return;
+    }
+    sendData(response, order);
+  });
+
+  app.post(
+    '/api/platform-order-import/check-file',
+    requirePermission('salesData.import'),
+    express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }),
+    (request, response) => {
+      if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+      const database = requireDatabase(initialized.database, response);
+      if (!database) return;
+      if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
+        sendError(response, 400, 'PLATFORM_ORDER_IMPORT_FILE_REQUIRED', '请上传 xlsx 文件。');
+        return;
+      }
+      let rows;
+      try {
+        rows = parsePlatformOrderWorkbookBuffer(request.body);
+      } catch (error) {
+        const message = error instanceof Error && error.message.startsWith('XLSX ')
+          ? error.message
+          : 'XLSX 文件读取失败，请确认文件包含“平台订单”工作表。';
+        sendError(response, 422, 'PLATFORM_ORDER_IMPORT_XLSX_INVALID', message);
+        return;
+      }
+      try {
+        const checked = checkPlatformOrderImport(database, rows, {
+          platform: request.query.platform ?? request.header('x-platform'),
+          shopId: request.query.shopId ?? request.header('x-shop-id'),
+          settlementMonth: request.query.settlementMonth ?? request.header('x-settlement-month'),
+          amountField: request.query.amountField ?? request.header('x-amount-field')
+        }, { name: operatorName(response) }, request.query.sourceFilename ?? request.header('x-source-filename'));
+        response.status(201);
+        sendData(response, checked);
+      } catch (error) {
+        if (!sendPlatformOrderImportError(response, error)) throw error;
+      }
+    }
+  );
+
+  app.post('/api/platform-order-import/:batchId/confirm', requirePermission('salesData.import'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    try {
+      sendData(response, confirmPlatformOrderImport(database, request.params.batchId, { name: operatorName(response) }));
+    } catch (error) {
+      if (!sendPlatformOrderImportError(response, error)) throw error;
+    }
   });
 
   app.post('/api/products/import-workbook', (request, response) => {

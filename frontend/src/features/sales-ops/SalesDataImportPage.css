@@ -63,6 +63,70 @@
   font-size: var(--font-size-sm);
 }
 
+.sales-data-import-page__platform-flow,
+.sales-data-import-page__platform-result {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.sales-data-import-page__platform-flow .sales-data-import-page__section-header {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+
+.sales-data-import-page__platform-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(140px, 1fr));
+  gap: var(--space-3);
+}
+
+.sales-data-import-page__platform-fields label {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.sales-data-import-page__platform-fields .sales-data-import-page__file-field {
+  grid-column: 1 / -1;
+}
+
+.sales-data-import-page__platform-actions,
+.sales-data-import-page__change-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.sales-data-import-page__notice,
+.sales-data-import-page__error,
+.sales-data-import-page__success {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.sales-data-import-page__notice { color: var(--color-text-secondary); }
+.sales-data-import-page__error { color: var(--color-status-danger-fg); }
+.sales-data-import-page__success { color: var(--color-status-success-fg); }
+
+.sales-data-import-page__preview-table-wrap {
+  overflow-x: auto;
+}
+
+.sales-data-import-page__preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.sales-data-import-page__preview-table th,
+.sales-data-import-page__preview-table td {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--color-border-default);
+  text-align: left;
+  white-space: nowrap;
+}
+
 @media (max-width: 1080px) {
   .sales-data-import-page__kpis,
   .sales-data-import-page__flows {
@@ -71,6 +135,10 @@
 
   .sales-data-import-page__flow-card {
     grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .sales-data-import-page__platform-fields {
+    grid-template-columns: repeat(2, minmax(140px, 1fr));
   }
 
   .sales-data-import-page__flow-card .ds-button {
@@ -90,6 +158,12 @@
 
   .sales-data-import-page__kpis,
   .sales-data-import-page__flows {
+    grid-template-columns: 1fr;
+  }
+
+
+  .sales-data-import-page__platform-fields,
+  .sales-data-import-page__platform-flow .sales-data-import-page__section-header {
     grid-template-columns: 1fr;
   }
 }

@@ -96,3 +96,46 @@ export function checkDealerPriceWorkbook(shopId: string, file: File): Promise<Ap
 export function confirmDealerPriceWorkbook(batchId: string): Promise<ApiResponse<DealerPriceImportResult>> {
   return apiPost(`/dealer-price-import/${encodeURIComponent(batchId)}/confirm`, {});
 }
+
+export interface PlatformOrderImportRow extends Record<string, unknown> {
+  rowNo: number;
+  orderNo: string;
+  paidDate: string;
+  amountCents: number;
+  refundReference: { status: string; amountText: string };
+  changeType: 'addition' | 'unchanged' | 'source_change';
+  priorVersion: number;
+}
+
+export interface PlatformOrderImportResult extends Record<string, unknown> {
+  batchId: string;
+  platform: string;
+  shopId: string;
+  settlementMonth: string;
+  amountField: string;
+  status: 'checked' | 'confirmed';
+  canConfirm: boolean;
+  rows: PlatformOrderImportRow[];
+  issues: Array<{ rowNo: number; orderNo: string; code: string; message: string }>;
+  summary: { additions: number; unchanged: number; sourceChanges: number; errors: number };
+}
+
+export interface PlatformOrderImportScope extends Record<string, unknown> {
+  platform: string;
+  shopId: string;
+  settlementMonth: string;
+  amountField: string;
+}
+
+export function checkPlatformOrderWorkbook(scope: PlatformOrderImportScope, file: File): Promise<ApiResponse<PlatformOrderImportResult>> {
+  const query = new URLSearchParams({ ...scope, sourceFilename: file.name });
+  return apiPostBinary(
+    `/platform-order-import/check-file?${query.toString()}`,
+    file,
+    file.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
+}
+
+export function confirmPlatformOrderWorkbook(batchId: string): Promise<ApiResponse<PlatformOrderImportResult>> {
+  return apiPost(`/platform-order-import/${encodeURIComponent(batchId)}/confirm`, {});
+}

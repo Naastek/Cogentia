@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import { FileSpreadsheet, PackageCheck } from 'lucide-react';
-import { AppShell, DataTable, EmptyState, ErrorState, KpiCard, LoadingSkeleton, PageHeader, StatusBadge } from '@ds';
+import { AppShell, DataTable, ErrorState, KpiCard, LoadingSkeleton, PageHeader, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
 import { getRuntimePermissions, usePermission } from '@lib/permission';
 import {
+  checkPlatformOrderWorkbook,
+  confirmPlatformOrderWorkbook,
   getSalesDataReadiness,
   listSalesDataTasks,
+  type PlatformOrderImportResult,
   type SalesDataReadiness,
   type SalesDataTaskHistoryItem
 } from '../../api/services/salesData';
@@ -62,6 +65,54 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [platformTaskStarted, setPlatformTaskStarted] = useState(false);
+  const [platform, setPlatform] = useState('');
+  const [shopId, setShopId] = useState('');
+  const [settlementMonth, setSettlementMonth] = useState('');
+  const [amountField, setAmountField] = useState('');
+  const [platformFile, setPlatformFile] = useState<File | null>(null);
+  const [platformCheck, setPlatformCheck] = useState<PlatformOrderImportResult | null>(null);
+  const [platformCheckDirty, setPlatformCheckDirty] = useState(false);
+  const [platformBusy, setPlatformBusy] = useState(false);
+  const [platformMessage, setPlatformMessage] = useState<string | null>(null);
+  const [platformError, setPlatformError] = useState<string | null>(null);
+
+  function invalidatePlatformCheck() {
+    if (platformCheck) setPlatformCheckDirty(true);
+    setPlatformMessage(null);
+  }
+
+  async function checkPlatformFile() {
+    if (!platformFile) return;
+    setPlatformBusy(true);
+    setPlatformError(null);
+    setPlatformMessage(null);
+    try {
+      const response = await checkPlatformOrderWorkbook({ platform, shopId, settlementMonth, amountField }, platformFile);
+      setPlatformCheck(response.data);
+      setPlatformCheckDirty(false);
+    } catch (checkError) {
+      setPlatformCheck(null);
+      setPlatformCheckDirty(false);
+      setPlatformError(checkError instanceof Error ? checkError.message : '平台订单文件检查失败。');
+    } finally {
+      setPlatformBusy(false);
+    }
+  }
+
+  async function confirmPlatformFile() {
+    if (!platformCheck || platformCheckDirty || !platformCheck.canConfirm) return;
+    setPlatformBusy(true);
+    setPlatformError(null);
+    try {
+      await confirmPlatformOrderWorkbook(platformCheck.batchId);
+      setPlatformCheck((current) => current ? { ...current, status: 'confirmed' } : current);
+      setPlatformMessage('平台订单批次已确认');
+    } catch (confirmError) {
+      setPlatformError(confirmError instanceof Error ? confirmError.message : '平台订单批次确认失败。');
+    } finally {
+      setPlatformBusy(false);
+    }
+  }
 
   useEffect(() => {
     let mounted = true;
@@ -161,7 +212,59 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
             </div>
           </div>
           {platformTaskStarted ? (
-            <EmptyState description="平台订单文件检查与确认流程将在后续任务接入；当前不会写入业务数据。" title="平台订单导入尚未接入" />
+            <div className="sales-data-import-page__platform-flow">
+              <div className="sales-data-import-page__section-header">
+                <div>
+                  <h2>平台订单导入</h2>
+                  <p>先固定平台、店铺、月份和金额字段，再由服务器检查文件；任何范围或文件变化都必须重新检查。</p>
+                </div>
+                <button className="ds-button" onClick={() => setPlatformTaskStarted(false)} type="button">返回任务历史</button>
+              </div>
+              <div className="sales-data-import-page__platform-fields">
+                <label>平台<input aria-label="平台" className="ds-input" disabled={platformBusy} onChange={(event) => { invalidatePlatformCheck(); setPlatform(event.target.value); }} value={platform} /></label>
+                <label>店铺 ID<input aria-label="店铺 ID" className="ds-input" disabled={platformBusy} onChange={(event) => { invalidatePlatformCheck(); setShopId(event.target.value); }} value={shopId} /></label>
+                <label>数据月份<input aria-label="数据月份" className="ds-input" disabled={platformBusy} onChange={(event) => { invalidatePlatformCheck(); setSettlementMonth(event.target.value); }} placeholder="YYYY-MM" value={settlementMonth} /></label>
+                <label>订单金额字段<input aria-label="订单金额字段" className="ds-input" disabled={platformBusy} onChange={(event) => { invalidatePlatformCheck(); setAmountField(event.target.value); }} placeholder="例如：买家实付" value={amountField} /></label>
+                <label className="sales-data-import-page__file-field">平台订单文件<input accept=".xlsx" aria-label="平台订单文件" disabled={platformBusy} onChange={(event) => { invalidatePlatformCheck(); setPlatformFile(event.target.files?.[0] ?? null); }} type="file" /></label>
+              </div>
+              {!futureWriteApis ? <p className="sales-data-import-page__notice">平台订单写入功能尚未开放。</p> : null}
+              {platformCheckDirty ? <p className="sales-data-import-page__notice">范围或文件已变化，请重新检查文件。</p> : null}
+              {platformError ? <p className="sales-data-import-page__error" role="alert">{platformError}</p> : null}
+              {platformMessage ? <p className="sales-data-import-page__success" role="status">{platformMessage}</p> : null}
+              <div className="sales-data-import-page__platform-actions">
+                <button
+                  className="ds-button"
+                  disabled={!futureWriteApis || platformBusy || !platform || !shopId || !settlementMonth || !amountField || !platformFile}
+                  onClick={() => void checkPlatformFile()}
+                  type="button"
+                >检查文件</button>
+                <button
+                  className="ds-button ds-button--primary"
+                  disabled={!futureWriteApis || platformBusy || !platformCheck?.canConfirm || platformCheckDirty || platformCheck.status === 'confirmed'}
+                  onClick={() => void confirmPlatformFile()}
+                  type="button"
+                >确认导入</button>
+              </div>
+              {platformCheck ? (
+                <div className="sales-data-import-page__platform-result">
+                  <div className="sales-data-import-page__change-summary" aria-label="变更摘要">
+                    <StatusBadge label={`新增 ${platformCheck.summary.additions}`} size="sm" status="active" />
+                    <StatusBadge label={`无变化 ${platformCheck.summary.unchanged}`} size="sm" status="pending" />
+                    <StatusBadge label={`来源变化 ${platformCheck.summary.sourceChanges}`} size="sm" status={platformCheck.summary.sourceChanges > 0 ? 'locked' : 'pending'} />
+                    <StatusBadge label={`错误 ${platformCheck.summary.errors}`} size="sm" status={platformCheck.summary.errors > 0 ? 'locked' : 'success'} />
+                  </div>
+                  <div className="sales-data-import-page__preview-table-wrap">
+                    <table className="sales-data-import-page__preview-table">
+                      <thead><tr><th>平台订单号</th><th>付款日期</th><th>金额（分）</th><th>变化</th></tr></thead>
+                      <tbody>{platformCheck.rows.map((row) => (
+                        <tr key={`${row.rowNo}-${row.orderNo}`}><td>{row.orderNo}</td><td>{row.paidDate}</td><td>{row.amountCents}</td><td>{row.changeType === 'source_change' ? '来源变化待处理' : row.changeType === 'addition' ? '新增' : '无变化'}</td></tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                  {platformCheck.issues.map((issue) => <p className="sales-data-import-page__error" key={`${issue.rowNo}-${issue.code}`}>第 {issue.rowNo} 行 · {issue.orderNo || '缺少订单号'}：{issue.message}</p>)}
+                </div>
+              ) : null}
+            </div>
           ) : (
             <DataTable
               columns={taskHistoryColumns}

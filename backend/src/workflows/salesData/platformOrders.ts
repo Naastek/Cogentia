@@ -1,0 +1,411 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { insertAuditLog } from '../../audit/requestAuditContext.js';
+import type { StagingDatabase } from '../../db/connection.js';
+import { normalizeXlsxDateCell, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseXlsxWorksheet } from '../outboundXlsx.js';
+import { moneyFromDecimal } from './domain.js';
+
+export interface PlatformOrderActor {
+  id?: string;
+  name: string;
+}
+
+export interface PlatformOrderImportRow extends Record<string, unknown> {
+  '平台订单号'?: unknown;
+  '订单号'?: unknown;
+  '付款时间'?: unknown;
+  '支付时间'?: unknown;
+  '退款状态'?: unknown;
+  '退款金额'?: unknown;
+  rowNo?: number;
+}
+
+export interface PlatformOrderImportInput {
+  platform: unknown;
+  shopId: unknown;
+  settlementMonth: unknown;
+  amountField: unknown;
+}
+
+export interface PlatformOrderImportIssue extends Record<string, unknown> {
+  rowNo: number;
+  orderNo: string;
+  code: string;
+  message: string;
+}
+
+export interface CheckedPlatformOrderRow extends Record<string, unknown> {
+  rowNo: number;
+  orderNo: string;
+  paidDate: string;
+  amountCents: number;
+  refundReference: { status: string; amountText: string };
+  changeType: 'addition' | 'unchanged' | 'source_change';
+  priorVersion: number;
+}
+
+export interface PlatformOrderImportResult extends Record<string, unknown> {
+  batchId: string;
+  platform: string;
+  shopId: string;
+  settlementMonth: string;
+  amountField: string;
+  sourceFilename?: string;
+  status: 'checked' | 'confirmed';
+  canConfirm: boolean;
+  rows: CheckedPlatformOrderRow[];
+  issues: PlatformOrderImportIssue[];
+  summary: { additions: number; unchanged: number; sourceChanges: number; errors: number };
+  createdAt: string;
+  createdBy: string;
+  confirmedAt?: string;
+  confirmedBy?: string;
+}
+
+export interface PlatformOrderRecord extends Record<string, unknown> {
+  id: string;
+  platform: string;
+  shopId: string;
+  orderNo: string;
+  paidDate: string;
+  settlementMonth: string;
+  amountField: string;
+  amountCents: number | null;
+  amountMasked?: boolean;
+  refundReference: { status: string; amountText: string };
+  sourceVersion: number;
+  status: string;
+  source?: { batchId: string; sourceFilename?: string; rowNo: number };
+  createdAt: string;
+}
+
+export class PlatformOrderImportError extends Error {
+  constructor(public readonly code: string, public readonly statusCode: number, public readonly publicMessage: string) {
+    super(code);
+    this.name = 'PlatformOrderImportError';
+  }
+}
+
+type PlatformOrderRow = {
+  id: string;
+  platform: string;
+  shop_id: string;
+  order_no: string;
+  source_version: number;
+  status: string;
+  data_json: string;
+  created_at: string;
+};
+
+type StoredBatch = PlatformOrderImportResult & { stateFingerprint: string };
+type NormalizedPlatformOrderInput = {
+  platform: string;
+  shopId: string;
+  settlementMonth: string;
+  amountField: string;
+};
+
+const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+function text(value: unknown) {
+  return typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+}
+
+function requiredText(value: unknown, code: string, message: string) {
+  const result = text(value);
+  if (!result) throw new PlatformOrderImportError(code, 400, message);
+  return result;
+}
+
+function safeFilename(value: unknown) {
+  const raw = text(value).replace(/\\/g, '/');
+  return raw ? raw.split('/').filter(Boolean).at(-1) : undefined;
+}
+
+function businessDate(value: unknown) {
+  const normalized = typeof value === 'number' ? normalizeXlsxDateCell(value, false) : value;
+  const raw = text(normalized);
+  const candidate = raw.slice(0, 10);
+  const parsed = new Date(`${candidate}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(candidate) || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== candidate) {
+    throw new PlatformOrderImportError('PLATFORM_ORDER_INVALID_PAYMENT_DATE', 400, '付款时间必须是有效日期。');
+  }
+  return candidate;
+}
+
+function amountCents(value: unknown) {
+  let cents: number;
+  try {
+    cents = moneyFromDecimal(value, '平台订单金额');
+  } catch {
+    throw new PlatformOrderImportError('PLATFORM_ORDER_INVALID_AMOUNT', 400, '订单金额必须是非负数且最多保留两位小数。');
+  }
+  if (cents < 0) throw new PlatformOrderImportError('PLATFORM_ORDER_INVALID_AMOUNT', 400, '订单金额必须是非负数且最多保留两位小数。');
+  return cents;
+}
+
+function issue(rowNo: number, orderNo: string, code: string, message: string): PlatformOrderImportIssue {
+  return { rowNo, orderNo, code, message };
+}
+
+function latestOrderRow(db: StagingDatabase, platform: string, shopId: string, orderNo: string) {
+  return db.database.prepare(
+    `SELECT id, platform, shop_id, order_no, source_version, status, data_json, created_at
+     FROM platform_orders WHERE platform = ? AND shop_id = ? AND order_no = ?
+     ORDER BY source_version DESC, created_at DESC, id DESC LIMIT 1`
+  ).get(platform, shopId, orderNo) as PlatformOrderRow | undefined;
+}
+
+function parseStoredOrder(row: PlatformOrderRow) {
+  return JSON.parse(row.data_json) as Record<string, unknown>;
+}
+
+function sameSource(row: PlatformOrderRow, checked: Pick<CheckedPlatformOrderRow, 'paidDate' | 'amountCents'>, amountField: string) {
+  const stored = parseStoredOrder(row);
+  return stored.paidDate === checked.paidDate && stored.amountCents === checked.amountCents && stored.amountField === amountField;
+}
+
+function stateFingerprint(db: StagingDatabase, platform: string, shopId: string, orderNos: string[]) {
+  const state = [...new Set(orderNos)].sort().map((orderNo) => {
+    const row = latestOrderRow(db, platform, shopId, orderNo);
+    return row ? `${orderNo}\u0000${row.id}\u0000${row.source_version}\u0000${row.status}` : `${orderNo}\u0000missing`;
+  }).join('\u0001');
+  return createHash('sha256').update(state).digest('hex');
+}
+
+function assertShop(db: StagingDatabase, platform: string, shopId: string) {
+  const row = db.database.prepare('SELECT platform, status FROM platform_shops WHERE id = ?').get(shopId) as { platform: string; status: string } | undefined;
+  if (!row || row.status === '已归档' || row.status === 'archived') {
+    throw new PlatformOrderImportError('PLATFORM_ORDER_SHOP_NOT_FOUND', 404, '店铺不存在或已归档。');
+  }
+  if (row.platform !== platform) {
+    throw new PlatformOrderImportError('PLATFORM_ORDER_SHOP_PLATFORM_MISMATCH', 409, '所选平台与店铺的平台不一致。');
+  }
+}
+
+function analyzeRows(db: StagingDatabase, rawRows: PlatformOrderImportRow[], input: NormalizedPlatformOrderInput) {
+  const counts = new Map<string, number>();
+  rawRows.forEach((row) => {
+    const orderNo = text(row['平台订单号'] ?? row['订单号']);
+    if (orderNo) counts.set(orderNo, (counts.get(orderNo) ?? 0) + 1);
+  });
+  const rows: CheckedPlatformOrderRow[] = [];
+  const issues: PlatformOrderImportIssue[] = [];
+  rawRows.forEach((raw, index) => {
+    const rowNo = Number(raw.rowNo) || index + 2;
+    const orderNo = text(raw['平台订单号'] ?? raw['订单号']);
+    if (!orderNo) {
+      issues.push(issue(rowNo, '', 'PLATFORM_ORDER_ORDER_NO_REQUIRED', '平台订单号不能为空。'));
+      return;
+    }
+    if ((counts.get(orderNo) ?? 0) > 1) {
+      issues.push(issue(rowNo, orderNo, 'PLATFORM_ORDER_DUPLICATE_ROW', '同一文件中平台订单号重复。'));
+      return;
+    }
+    try {
+      const paidDate = businessDate(raw['付款时间'] ?? raw['支付时间']);
+      if (!paidDate.startsWith(`${input.settlementMonth}-`)) {
+        throw new PlatformOrderImportError('PLATFORM_ORDER_DATE_OUTSIDE_MONTH', 400, '付款日期不属于所选数据月份。');
+      }
+      const amount = amountCents(raw[input.amountField]);
+      const prior = latestOrderRow(db, input.platform, input.shopId, orderNo);
+      const candidate = { paidDate, amountCents: amount };
+      const changeType = !prior ? 'addition' : sameSource(prior, candidate, input.amountField) ? 'unchanged' : 'source_change';
+      rows.push({
+        rowNo,
+        orderNo,
+        paidDate,
+        amountCents: amount,
+        refundReference: { status: text(raw['退款状态']), amountText: text(raw['退款金额']) },
+        changeType,
+        priorVersion: prior?.source_version ?? 0
+      });
+    } catch (error) {
+      const typed = error instanceof PlatformOrderImportError
+        ? error
+        : new PlatformOrderImportError('PLATFORM_ORDER_INVALID_ROW', 400, '平台订单行数据无效。');
+      issues.push(issue(rowNo, orderNo, typed.code, typed.publicMessage));
+    }
+  });
+  return {
+    rows,
+    issues,
+    summary: {
+      additions: rows.filter((row) => row.changeType === 'addition').length,
+      unchanged: rows.filter((row) => row.changeType === 'unchanged').length,
+      sourceChanges: rows.filter((row) => row.changeType === 'source_change').length,
+      errors: issues.length
+    }
+  };
+}
+
+function loadBatch(db: StagingDatabase, batchId: string) {
+  const row = db.database.prepare('SELECT status, data_json FROM platform_order_import_batches WHERE id = ?').get(batchId) as { status: string; data_json: string } | undefined;
+  if (!row) throw new PlatformOrderImportError('PLATFORM_ORDER_BATCH_NOT_FOUND', 404, '平台订单导入批次不存在。');
+  return JSON.parse(row.data_json) as StoredBatch;
+}
+
+export function parsePlatformOrderWorkbookBuffer(buffer: Buffer | Uint8Array): PlatformOrderImportRow[] {
+  const parsed = parseXlsxWorksheet(buffer, '平台订单', OUTBOUND_WORKBOOK_UPLOAD_LIMITS);
+  const headerIndex = parsed.rows.findIndex((row) => row.cells.some((cell) => text(cell)));
+  if (headerIndex < 0) throw new Error('XLSX 文件中的"平台订单"工作表为空');
+  const headers = parsed.rows[headerIndex].cells.map((cell) => text(cell));
+  return parsed.rows.slice(headerIndex + 1)
+    .filter((row) => row.cells.some((cell) => text(cell)))
+    .map((row) => {
+      const result: PlatformOrderImportRow = { rowNo: row.rowNo };
+      headers.forEach((header, index) => {
+        if (!header) return;
+        const raw = row.cells[index];
+        result[header] = header === '付款时间' || header === '支付时间' ? normalizeXlsxDateCell(raw, parsed.date1904) : raw;
+      });
+      return result;
+    });
+}
+
+export function checkPlatformOrderImport(
+  db: StagingDatabase,
+  rawRows: PlatformOrderImportRow[],
+  rawInput: PlatformOrderImportInput,
+  actor: PlatformOrderActor,
+  sourceFilename?: unknown
+): PlatformOrderImportResult {
+  const platform = requiredText(rawInput.platform, 'PLATFORM_ORDER_PLATFORM_REQUIRED', '平台不能为空。');
+  const shopId = requiredText(rawInput.shopId, 'PLATFORM_ORDER_SHOP_REQUIRED', '店铺不能为空。');
+  const settlementMonth = requiredText(rawInput.settlementMonth, 'PLATFORM_ORDER_MONTH_REQUIRED', '数据月份不能为空。');
+  const amountField = requiredText(rawInput.amountField, 'PLATFORM_ORDER_AMOUNT_FIELD_REQUIRED', '必须明确选择订单金额字段。');
+  if (!monthPattern.test(settlementMonth)) throw new PlatformOrderImportError('PLATFORM_ORDER_INVALID_MONTH', 400, '数据月份必须是 YYYY-MM。');
+  assertShop(db, platform, shopId);
+  if (!Array.isArray(rawRows) || rawRows.length === 0) throw new PlatformOrderImportError('PLATFORM_ORDER_ROWS_REQUIRED', 400, '平台订单文件没有数据行。');
+  const normalizedInput = { platform, shopId, settlementMonth, amountField };
+  const analyzed = analyzeRows(db, rawRows, normalizedInput);
+  const batchId = `POI-${randomUUID()}`;
+  const createdAt = new Date().toISOString();
+  const result: StoredBatch = {
+    batchId,
+    ...normalizedInput,
+    ...(safeFilename(sourceFilename) ? { sourceFilename: safeFilename(sourceFilename) } : {}),
+    status: 'checked',
+    canConfirm: analyzed.issues.length === 0 && analyzed.rows.length > 0,
+    ...analyzed,
+    createdAt,
+    createdBy: actor.name,
+    stateFingerprint: stateFingerprint(db, platform, shopId, analyzed.rows.map((row) => row.orderNo))
+  };
+  db.database.prepare(
+    `INSERT INTO platform_order_import_batches (id, platform, shop_id, settlement_month, status, data_json)
+     VALUES (?, ?, ?, ?, 'checked', ?)`
+  ).run(batchId, platform, shopId, settlementMonth, JSON.stringify(result));
+  return result;
+}
+
+export function confirmPlatformOrderImport(db: StagingDatabase, batchId: string, actor: PlatformOrderActor): PlatformOrderImportResult {
+  db.database.exec('BEGIN IMMEDIATE');
+  try {
+    const stored = loadBatch(db, batchId);
+    if (stored.status === 'confirmed') {
+      db.database.exec('COMMIT');
+      return stored;
+    }
+    if (!stored.canConfirm || stored.issues.length > 0) {
+      throw new PlatformOrderImportError('PLATFORM_ORDER_IMPORT_NOT_CLEAN', 409, '该批次仍有错误，不能确认。');
+    }
+    const currentFingerprint = stateFingerprint(db, stored.platform, stored.shopId, stored.rows.map((row) => row.orderNo));
+    if (currentFingerprint !== stored.stateFingerprint) {
+      throw new PlatformOrderImportError('PLATFORM_ORDER_IMPORT_STALE_CHECK', 409, '来源数据已变化，请重新检查文件后再确认。');
+    }
+    const insert = db.database.prepare(
+      `INSERT INTO platform_orders (id, platform, shop_id, order_no, source_version, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const row of stored.rows) {
+      if (row.changeType === 'unchanged') continue;
+      const id = `PO-${randomUUID()}`;
+      const sourceVersion = row.priorVersion + 1;
+      const status = row.changeType === 'source_change' ? 'source_change_pending' : 'active';
+      insert.run(id, stored.platform, stored.shopId, row.orderNo, sourceVersion, status, JSON.stringify({
+        id,
+        platform: stored.platform,
+        shopId: stored.shopId,
+        orderNo: row.orderNo,
+        paidDate: row.paidDate,
+        settlementMonth: stored.settlementMonth,
+        amountField: stored.amountField,
+        amountCents: row.amountCents,
+        refundReference: row.refundReference,
+        sourceVersion,
+        status,
+        source: { batchId, ...(stored.sourceFilename ? { sourceFilename: stored.sourceFilename } : {}), rowNo: row.rowNo },
+        createdAt: new Date().toISOString(),
+        createdBy: actor.name
+      }));
+    }
+    const confirmed: StoredBatch = { ...stored, status: 'confirmed', confirmedAt: new Date().toISOString(), confirmedBy: actor.name };
+    db.database.prepare(
+      `UPDATE platform_order_import_batches SET status = 'confirmed', data_json = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND status = 'checked'`
+    ).run(JSON.stringify(confirmed), batchId);
+    insertAuditLog(db, actor.name, '确认平台订单导入', `平台订单批次 ${batchId}`, {
+      batchId,
+      platform: stored.platform,
+      shopId: stored.shopId,
+      settlementMonth: stored.settlementMonth,
+      rowCount: stored.rows.length,
+      additions: stored.summary.additions,
+      sourceChanges: stored.summary.sourceChanges
+    });
+    db.database.exec('COMMIT');
+    return confirmed;
+  } catch (error) {
+    db.database.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+export function listPlatformOrderBatches(db: StagingDatabase) {
+  return (db.database.prepare('SELECT data_json FROM platform_order_import_batches ORDER BY created_at DESC, id DESC').all() as Array<{ data_json: string }>).map((row) => {
+    const stored = JSON.parse(row.data_json) as StoredBatch;
+    return {
+      batchId: stored.batchId,
+      platform: stored.platform,
+      shopId: stored.shopId,
+      settlementMonth: stored.settlementMonth,
+      amountField: stored.amountField,
+      sourceFilename: stored.sourceFilename,
+      status: stored.status,
+      canConfirm: stored.canConfirm,
+      rowCount: stored.rows.length,
+      issueCount: stored.issues.length,
+      summary: stored.summary,
+      createdAt: stored.createdAt,
+      createdBy: stored.createdBy,
+      confirmedAt: stored.confirmedAt,
+      confirmedBy: stored.confirmedBy
+    };
+  });
+}
+
+export function getPlatformOrder(
+  db: StagingDatabase,
+  key: { platform: string; shopId: string; orderNo: string },
+  canViewSensitive = false
+): PlatformOrderRecord | undefined {
+  const row = latestOrderRow(db, key.platform, key.shopId, key.orderNo);
+  if (!row) return undefined;
+  const stored = parseStoredOrder(row);
+  return {
+    id: row.id,
+    platform: row.platform,
+    shopId: row.shop_id,
+    orderNo: row.order_no,
+    paidDate: text(stored.paidDate),
+    settlementMonth: text(stored.settlementMonth),
+    amountField: text(stored.amountField),
+    amountCents: canViewSensitive ? Number(stored.amountCents) : null,
+    ...(!canViewSensitive ? { amountMasked: true } : {}),
+    refundReference: (stored.refundReference as { status: string; amountText: string }) ?? { status: '', amountText: '' },
+    sourceVersion: row.source_version,
+    status: row.status,
+    ...(canViewSensitive ? { source: stored.source as PlatformOrderRecord['source'] } : { source: undefined }),
+    createdAt: text(stored.createdAt) || row.created_at
+  };
+}
