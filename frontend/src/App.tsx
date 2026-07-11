@@ -42,6 +42,7 @@ import { SalesDashboardPage } from './features/sales-ops/SalesDashboardPage';
 import { SalesDataImportPage } from './features/sales-ops/SalesDataImportPage';
 import { SalesExceptionPage } from './features/sales-ops/SalesExceptionPage';
 import { SalesOwnerRulesPage } from './features/sales-ops/SalesOwnerRulesPage';
+import { RefundWorkbenchPage } from './features/sales-ops/RefundWorkbenchPage';
 import { SystemAuditLogsPage } from './features/system/SystemAuditLogsPage';
 import { zhCN } from './i18n/zhCN';
 import { resolveRuntimePermissions, setRuntimeUser } from './lib/permission';
@@ -396,6 +397,7 @@ export function App() {
   const requiresFutureWriteCapability =
     route?.id === 'sales-data-import' ||
     route?.id === 'sales-exceptions' ||
+    route?.id === 'sales-refunds' ||
     route?.id === 'sales-shops' ||
     route?.id === 'sales-quotes' ||
     route?.id === 'profit-dashboard' ||
@@ -693,6 +695,10 @@ export function App() {
 
   if (route?.id === 'sales-exceptions') {
     return renderAuthenticatedPage(<SalesExceptionPage futureWriteApis={capabilities.status === 'ready' && capabilities.futureWriteApis} route={route} />);
+  }
+
+  if (route?.id === 'sales-refunds') {
+    return renderAuthenticatedPage(<RefundWorkbenchPage futureWriteApis={capabilities.status === 'ready' && capabilities.futureWriteApis} route={route} />);
   }
 
   if (route?.id === 'sales-owner-rules') {

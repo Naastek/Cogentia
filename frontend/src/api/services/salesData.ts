@@ -1,4 +1,4 @@
-import { apiGet, apiPost, apiPostBinary } from '../client';
+import { apiGet, apiPatch, apiPost, apiPostBinary } from '../client';
 import type { ApiResponse } from '../types';
 
 export interface SalesDataReadiness extends Record<string, unknown> {
@@ -32,6 +32,131 @@ export interface SalesDataTaskHistoryItem extends Record<string, unknown> {
 
 export function getSalesDataReadiness(): Promise<ApiResponse<SalesDataReadiness>> {
   return apiGet('/sales-data/readiness');
+}
+
+export type SalesRefundStatus = 'draft' | 'pending' | 'confirmed' | 'reversed';
+export type SalesRefundType = 'refund_only' | 'return_refund';
+export type RefundOrderStatus = 'none' | SalesRefundStatus;
+
+export interface RefundWorkbenchOrder extends Record<string, unknown> {
+  id: string;
+  platform: string;
+  shopId: string;
+  shopName: string;
+  orderNo: string;
+  settlementMonth: string;
+  orderDate: string;
+  postedAt: string;
+  refundStatus: RefundOrderStatus;
+  lineCount: number;
+  skuCodes: string[];
+  expressNos: string[];
+  draftCount: number;
+  pendingCount: number;
+  originalAmountCents?: number;
+  amountMasked?: boolean;
+}
+
+export interface RefundWorkbenchLine extends Record<string, unknown> {
+  id: string;
+  salesUnitId: string;
+  skuCode: string;
+  quantity: number;
+  settlementMonth: string;
+  expressNo: string;
+  warehouseId: string;
+  originalAmountCents?: number;
+  confirmedRefundAmountCents?: number;
+  remainingRefundAmountCents?: number;
+  confirmedReturnQuantity: number;
+  remainingReturnQuantity: number;
+  amountMasked?: boolean;
+}
+
+export interface SalesRefundLine extends Record<string, unknown> {
+  id?: string;
+  postedSalesLineId: string;
+  salesUnitId?: string;
+  skuCode?: string;
+  settlementMonth?: string;
+  refundAmountCents: number;
+  returnQuantity: number;
+  amountMasked?: boolean;
+}
+
+export interface SalesRefundRecord extends Record<string, unknown> {
+  id: string;
+  postedOrderId: string;
+  status: SalesRefundStatus;
+  refundType: SalesRefundType;
+  handler: string;
+  notes: string;
+  totalRefundAmountCents?: number;
+  totalReturnQuantity: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  submittedAt?: string;
+  lines: SalesRefundLine[];
+  amountMasked?: boolean;
+}
+
+export interface RefundWorkbenchOrderDetail extends RefundWorkbenchOrder {
+  lines: RefundWorkbenchLine[];
+  refundableLineIds?: string[];
+  refundRecords: SalesRefundRecord[];
+  confirmedRefundAmountCents?: number;
+  remainingRefundAmountCents?: number;
+}
+
+export interface RefundWorkbenchFilters extends Record<string, string | number | undefined> {
+  page?: number;
+  pageSize?: number;
+  keyword?: string;
+  platform?: string;
+  shopId?: string;
+  sku?: string;
+  month?: string;
+  refundStatus?: RefundOrderStatus | '';
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+export interface SaveSalesRefundDraftInput extends Record<string, unknown> {
+  postedOrderId: string;
+  refundType: SalesRefundType;
+  handler: string;
+  notes: string;
+  lines: Array<{ postedSalesLineId: string; refundAmountCents: number; returnQuantity: number }>;
+}
+
+function refundQuery(filters: RefundWorkbenchFilters) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== '') query.set(key, String(value));
+  }
+  return query.toString();
+}
+
+export function listRefundWorkbenchOrders(filters: RefundWorkbenchFilters = {}): Promise<ApiResponse<RefundWorkbenchOrder[]>> {
+  const query = refundQuery(filters);
+  return apiGet(`/refund-workbench/orders${query ? `?${query}` : ''}`);
+}
+
+export function getRefundWorkbenchOrder(orderId: string): Promise<ApiResponse<RefundWorkbenchOrderDetail>> {
+  return apiGet(`/refund-workbench/orders/${encodeURIComponent(orderId)}`);
+}
+
+export function createSalesRefundDraft(input: SaveSalesRefundDraftInput): Promise<ApiResponse<SalesRefundRecord>> {
+  return apiPost('/sales-refund-records', input);
+}
+
+export function updateSalesRefundDraft(id: string, input: SaveSalesRefundDraftInput): Promise<ApiResponse<SalesRefundRecord>> {
+  return apiPatch(`/sales-refund-records/${encodeURIComponent(id)}`, input);
+}
+
+export function submitSalesRefundDraft(id: string): Promise<ApiResponse<SalesRefundRecord>> {
+  return apiPost(`/sales-refund-records/${encodeURIComponent(id)}/submit`, {});
 }
 
 export type SalesExceptionSeverity = 'blocking' | 'warning';

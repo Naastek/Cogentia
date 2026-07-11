@@ -98,6 +98,14 @@ import {
   listNetSalesDimensions,
   listNetSalesTrend
 } from './workflows/salesData/dashboard.js';
+import {
+  createRefundDraft,
+  getRefundWorkbenchOrder,
+  listRefundWorkbenchOrders,
+  SalesRefundError,
+  submitRefundDraft,
+  updateRefundDraft
+} from './workflows/salesData/refunds.js';
 
 interface CreateAppOptions {
   repositories?: RepositoryBundle;
@@ -1507,6 +1515,83 @@ export function createApp(options: CreateAppOptions = {}) {
         GROUP BY exception_type, order_key
       )`)
     });
+  });
+
+  app.get('/api/refund-workbench/orders', requirePermission('salesData.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    const canViewAmounts = hasApiPermission(response, 'salesRefund.manage') || hasApiPermission(response, 'quote.field.view');
+    const result = listRefundWorkbenchOrders(database, request.query, canViewAmounts);
+    sendData(response, result.rows, { total: result.total, page: result.page, pageSize: result.pageSize });
+  });
+
+  app.get('/api/refund-workbench/orders/:orderId', requirePermission('salesData.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    try {
+      const canViewAmounts = hasApiPermission(response, 'salesRefund.manage') || hasApiPermission(response, 'quote.field.view');
+      sendData(response, getRefundWorkbenchOrder(database, request.params.orderId, canViewAmounts));
+    } catch (error) {
+      if (error instanceof SalesRefundError) {
+        sendError(response, error.statusCode, error.code, error.publicMessage);
+        return;
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/sales-refund-records', requirePermission('salesRefund.manage'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    try {
+      sendData(response, createRefundDraft(database, request.body, {
+        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+        name: operatorName(response)
+      }));
+    } catch (error) {
+      if (error instanceof SalesRefundError) {
+        sendError(response, error.statusCode, error.code, error.publicMessage);
+        return;
+      }
+      throw error;
+    }
+  });
+
+  app.patch('/api/sales-refund-records/:id', requirePermission('salesRefund.manage'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    try {
+      sendData(response, updateRefundDraft(database, request.params.id, request.body, {
+        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+        name: operatorName(response)
+      }));
+    } catch (error) {
+      if (error instanceof SalesRefundError) {
+        sendError(response, error.statusCode, error.code, error.publicMessage);
+        return;
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/sales-refund-records/:id/submit', requirePermission('salesRefund.manage'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    try {
+      sendData(response, submitRefundDraft(database, request.params.id, {
+        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+        name: operatorName(response)
+      }));
+    } catch (error) {
+      if (error instanceof SalesRefundError) {
+        sendError(response, error.statusCode, error.code, error.publicMessage);
+        return;
+      }
+      throw error;
+    }
   });
 
   app.get('/api/sales-exceptions', requirePermission('salesData.view'), (request, response) => {
