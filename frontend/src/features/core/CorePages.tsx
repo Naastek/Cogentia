@@ -104,6 +104,7 @@ import { displayRoleLabel } from '@lib/displayRoleLabel';
 import { normalizeProductCodeInput } from '@lib/productCodeValidation';
 import { normalizedQuantityValue, ownerSubmitValue, skuOwnerOptions } from '../product/SalesUnitFormControlHelpers';
 import { OwnerSelect, QuantityStepper } from '../product/SalesUnitFormControls';
+import { DealerPricePanel } from '../sales-ops/DealerPricePanel';
 import './CorePages.css';
 
 export type CoreRow = Record<string, string | number | boolean | string[] | null>;
@@ -6098,7 +6099,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
         status={String(selectedShop?.status ?? '')}
         subtitle={String(selectedShop?.platform ?? '')}
         title="店铺详情"
-        width="md"
+        width="lg"
       >
         <div className="core-page__detail-grid">
           <div className="core-page__template-card">
@@ -6127,6 +6128,13 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
             <span className="ds-value ds-value--muted">平台编码对齐系统 SKU。</span>
           </div>
         </div>
+        {selectedShop ? (
+          <DealerPricePanel
+            futureWriteApis={futureWriteApis}
+            shopId={String(selectedShop.id)}
+            shopType={String(selectedShop.shopType ?? 'unclassified')}
+          />
+        ) : null}
       </DetailDrawer>
       <DetailDrawer
         footerActions={[

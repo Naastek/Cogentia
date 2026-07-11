@@ -1,4 +1,4 @@
-import { apiGet } from '../client';
+import { apiGet, apiPost } from '../client';
 import type { ApiResponse } from '../types';
 
 export interface SalesDataReadiness extends Record<string, unknown> {
@@ -32,4 +32,40 @@ export function getSalesDataReadiness(): Promise<ApiResponse<SalesDataReadiness>
 
 export function listSalesDataTasks(): Promise<ApiResponse<SalesDataTaskHistoryItem[]>> {
   return apiGet('/sales-data/tasks');
+}
+
+export interface DealerPriceRecord extends Record<string, unknown> {
+  id: string;
+  shopId: string;
+  salesUnitId: string;
+  salesUnitCode: string;
+  salesUnitName: string;
+  priceCents: number | null;
+  priceMasked?: boolean;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  status: 'active' | 'archived';
+  version: number;
+  reason: string;
+  archiveReason?: string;
+}
+
+export interface CreateDealerPriceInput extends Record<string, unknown> {
+  salesUnitId: string;
+  priceCents: number;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  reason: string;
+}
+
+export function listDealerPrices(shopId: string): Promise<ApiResponse<DealerPriceRecord[]>> {
+  return apiGet(`/platform-shops/${encodeURIComponent(shopId)}/dealer-prices`);
+}
+
+export function createDealerPrice(shopId: string, input: CreateDealerPriceInput): Promise<ApiResponse<DealerPriceRecord>> {
+  return apiPost(`/platform-shops/${encodeURIComponent(shopId)}/dealer-prices`, input);
+}
+
+export function archiveDealerPrice(priceId: string, reason: string): Promise<ApiResponse<DealerPriceRecord>> {
+  return apiPost(`/dealer-prices/${encodeURIComponent(priceId)}/archive`, { reason });
 }

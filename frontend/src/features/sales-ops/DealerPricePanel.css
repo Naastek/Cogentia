@@ -1,0 +1,54 @@
+.dealer-price-panel {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.dealer-price-panel__header {
+  align-items: flex-start;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.dealer-price-panel__header h2,
+.dealer-price-panel__header p {
+  margin: 0;
+}
+
+.dealer-price-panel__header p {
+  margin-top: 4px;
+}
+
+.dealer-price-panel__form {
+  background: var(--ds-color-surface-subtle, #f7f8fa);
+  border: 1px solid var(--ds-color-border, #d9dde5);
+  border-radius: 12px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 16px;
+}
+
+.dealer-price-panel__form label {
+  display: grid;
+  gap: 6px;
+}
+
+.dealer-price-panel__reason {
+  grid-column: span 2;
+}
+
+.dealer-price-panel__form-actions {
+  align-items: flex-end;
+  display: flex;
+  gap: 8px;
+  grid-column: span 2;
+  justify-content: flex-end;
+}
+
+@media (max-width: 900px) {
+  .dealer-price-panel__form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

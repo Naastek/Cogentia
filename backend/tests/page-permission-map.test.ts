@@ -104,7 +104,7 @@ describe('page permission suppression map', () => {
     });
     expect(permissionDependencies).toMatchObject({
       'salesData.import': ['salesData.view'],
-      'dealerPrice.manage': ['salesData.view'],
+      'dealerPrice.manage': ['salesData.view', 'salesUnit.view'],
       'salesRefund.manage': ['salesData.view'],
       'salesRefund.approve': ['salesData.view', 'salesRefund.manage'],
       'salesException.manage': ['salesData.view']

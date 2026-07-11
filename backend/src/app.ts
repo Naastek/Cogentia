@@ -59,6 +59,14 @@ import {
   recheckOutboundImport
 } from './workflows/outboundImport.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer } from './workflows/outboundXlsx.js';
+import {
+  archiveDealerPriceVersion,
+  createDealerPriceVersion,
+  DealerPriceError,
+  listDealerPrices,
+  type CreateDealerPriceInput,
+  type DealerPriceRecord
+} from './workflows/salesData/dealerPrices.js';
 
 interface CreateAppOptions {
   repositories?: RepositoryBundle;
@@ -1118,6 +1126,16 @@ function sendWarehouseSalesRuleError(response: Response, error: unknown) {
   return true;
 }
 
+function sendDealerPriceError(response: Response, error: unknown) {
+  if (!(error instanceof DealerPriceError)) return false;
+  sendError(response, error.statusCode, error.code, error.publicMessage);
+  return true;
+}
+
+function sanitizeDealerPrice(record: DealerPriceRecord, allowed: boolean) {
+  return allowed ? record : { ...record, priceCents: null, priceMasked: true };
+}
+
 export function createApp(options: CreateAppOptions = {}) {
   const config = loadConfig();
   const initialized = options.repositories
@@ -1642,6 +1660,52 @@ export function createApp(options: CreateAppOptions = {}) {
   app.get('/api/platform-shops', requireAnyPermission(['sales.view', 'salesData.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), (_request, response) => {
     const rows = repositories.platformShops.listShops();
     sendData(response, rows, { total: rows.length });
+  });
+
+  app.get('/api/platform-shops/:shopId/dealer-prices', requirePermission('salesData.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    const shop = repositories.platformShops.listShops().find((row) => row.id === request.params.shopId);
+    if (!shop) {
+      sendError(response, 404, 'DEALER_PRICE_SHOP_NOT_FOUND', '店铺不存在。');
+      return;
+    }
+    const canViewPrice = hasApiPermission(response, 'dealerPrice.manage') || hasApiPermission(response, 'quote.field.view');
+    const rows = listDealerPrices(database, request.params.shopId).map((row) => sanitizeDealerPrice(row, canViewPrice));
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.post('/api/platform-shops/:shopId/dealer-prices', requirePermission('dealerPrice.manage'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    try {
+      const record = createDealerPriceVersion(
+        database,
+        { ...(request.body as Record<string, unknown>), shopId: request.params.shopId } as CreateDealerPriceInput,
+        { name: operatorName(response) }
+      );
+      response.status(201);
+      sendData(response, record);
+    } catch (error) {
+      if (!sendDealerPriceError(response, error)) throw error;
+    }
+  });
+
+  app.post('/api/dealer-prices/:priceId/archive', requirePermission('dealerPrice.manage'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    try {
+      sendData(
+        response,
+        archiveDealerPriceVersion(database, request.params.priceId, (request.body as Record<string, unknown> | undefined)?.reason, {
+          name: operatorName(response)
+        })
+      );
+    } catch (error) {
+      if (!sendDealerPriceError(response, error)) throw error;
+    }
   });
 
   app.get('/api/platform-shops/owner-options', requirePermission('platformShop.manage'), (_request, response) => {
