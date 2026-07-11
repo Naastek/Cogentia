@@ -50,6 +50,7 @@ export const reservedCenters: NavCenter[] = [
     pages: [
       { id: 'sales-dashboard', label: zhCN.nav.salesDashboard, href: '/sales/dashboard', permission: 'sales.view', releaseStatus: 'released' },
       { id: 'sales-data-import', label: zhCN.nav.salesDataImport, href: '/sales/data-import', permission: 'salesData.view', releaseStatus: 'released' },
+      { id: 'sales-exceptions', label: '销售异常中心', href: '/sales/exceptions', permission: 'salesData.view', releaseStatus: 'released' },
       { id: 'sales-shops', label: zhCN.nav.storeManagement, href: '/sales/shops', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], releaseStatus: 'released' },
       { id: 'sales-owner-rules', label: zhCN.nav.salesOwnerRules, href: '/sales/owner-rules', permission: 'sales.rule.manage', releaseStatus: 'released' },
       { id: 'sales-quotes', label: zhCN.nav.channelQuotes, href: '/sales/quotes', permission: 'quote.view', releaseStatus: 'released' },

@@ -34,6 +34,76 @@ export function getSalesDataReadiness(): Promise<ApiResponse<SalesDataReadiness>
   return apiGet('/sales-data/readiness');
 }
 
+export type SalesExceptionSeverity = 'blocking' | 'warning';
+
+export interface SalesExceptionItem extends Record<string, unknown> {
+  id: string;
+  type: string;
+  title: string;
+  severity: SalesExceptionSeverity;
+  state: string;
+  status: 'open' | 'pending_review';
+  platform: string;
+  shopId: string;
+  shopName?: string;
+  orderNo: string;
+  skuCodes: string[];
+  warehouses: string[];
+  settlementMonth: string;
+  updatedAt: string;
+  recalculable: boolean;
+  amountMasked?: boolean;
+  platformAmountCents?: number | null;
+  warehouseAmountCents?: number | null;
+  differenceCents?: number | null;
+  sourceDetails?: { sourceCount: number; sourceIds?: string[]; sourceIdsMasked: boolean };
+  resolutionTarget: { label: string; href: string };
+}
+
+export interface SalesExceptionFilters extends Record<string, string | number | undefined> {
+  page?: number;
+  pageSize?: number;
+  state?: string;
+  platform?: string;
+  shopId?: string;
+  orderNo?: string;
+  sku?: string;
+  warehouse?: string;
+  month?: string;
+  severity?: SalesExceptionSeverity | '';
+}
+
+export interface SalesExceptionListResponse extends ApiResponse<SalesExceptionItem[]> {
+  summary: { total: number; blocking: number; warning: number };
+}
+
+function exceptionQuery(filters: SalesExceptionFilters) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== '') query.set(key, String(value));
+  }
+  return query.toString();
+}
+
+export function listSalesExceptions(filters: SalesExceptionFilters = {}): Promise<SalesExceptionListResponse> {
+  const query = exceptionQuery(filters);
+  return apiGet<SalesExceptionItem[]>(`/sales-exceptions${query ? `?${query}` : ''}`) as Promise<SalesExceptionListResponse>;
+}
+
+export function getSalesException(id: string): Promise<ApiResponse<SalesExceptionItem>> {
+  return apiGet(`/sales-exceptions/${encodeURIComponent(id)}`);
+}
+
+export interface SalesExceptionRecalculation extends Record<string, unknown> {
+  authoritative: true;
+  outcome: 'open' | 'resolved';
+  exception: SalesExceptionItem | null;
+}
+
+export function recalculateSalesException(id: string): Promise<ApiResponse<SalesExceptionRecalculation>> {
+  return apiPost(`/sales-exceptions/${encodeURIComponent(id)}/recalculate`, {});
+}
+
 export function listSalesDataTasks(): Promise<ApiResponse<SalesDataTaskHistoryItem[]>> {
   return apiGet('/sales-data/tasks');
 }

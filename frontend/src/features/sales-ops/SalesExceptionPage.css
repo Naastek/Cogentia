@@ -1,0 +1,13 @@
+.sales-exception-page { display: grid; gap: var(--space-5); }
+.sales-exception-page__summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
+.sales-exception-page__filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-lg); background: var(--color-bg-surface); }
+.sales-exception-page__filters label { display: grid; gap: var(--space-1); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.sales-exception-page__filters input, .sales-exception-page__filters select { min-width: 116px; min-height: 36px; padding: 0 var(--space-2); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-bg-surface); color: var(--color-text-primary); }
+.sales-exception-page__detail { display: grid; gap: var(--space-4); }
+.sales-exception-page__detail h3 { margin: 0; }
+.sales-exception-page__detail dl { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-3); margin: 0; }
+.sales-exception-page__detail dt { color: var(--color-text-secondary); }
+.sales-exception-page__detail dd { margin: 0; overflow-wrap: anywhere; }
+.sales-exception-page__notice { margin: 0; padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-status-warning-bg); color: var(--color-status-warning-fg); }
+.sales-exception-page__pagination { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); color: var(--color-text-secondary); }
+@media (max-width: 900px) { .sales-exception-page__summary { grid-template-columns: 1fr; } }

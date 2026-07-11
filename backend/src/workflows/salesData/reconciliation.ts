@@ -33,7 +33,7 @@ export interface SalesOrderKey {
 export interface SalesReconciliationActor {
   id?: string;
   name: string;
-  auditAction?: '重新计算经销商销售订单';
+  auditAction?: '重新计算经销商销售订单' | '重新计算销售异常';
 }
 
 export class SalesReconciliationError extends Error {
@@ -997,7 +997,7 @@ export function reconcileSalesOrder(
     const normalizedOrderNo = normalizedIdentity(normalizedKey.orderNo);
     const shop = shopSnapshot(db, normalizedKey.shopId);
     const latestBeforeReconciliation = latestStored(db, normalizedKey);
-    if (actor.auditAction) {
+    if (actor.auditAction === '重新计算经销商销售订单') {
       if (!latestBeforeReconciliation) {
         throw new SalesReconciliationError('DEALER_RECALCULATION_ORDER_NOT_FOUND', 404, '未找到可重新计算的经销商销售订单。');
       }
@@ -1007,6 +1007,8 @@ export function reconcileSalesOrder(
       if (latestBeforeReconciliation.status !== 'price_missing') {
         throw new SalesReconciliationError('DEALER_RECALCULATION_STATE_INVALID', 409, '仅当前状态为经销商价格缺失的订单可以重新计算。');
       }
+    } else if (actor.auditAction === '重新计算销售异常' && !latestBeforeReconciliation) {
+      throw new SalesReconciliationError('SALES_EXCEPTION_ORDER_NOT_FOUND', 404, '未找到可重新计算的销售订单。');
     }
     const existingActivePosting = activePostedSnapshot(db, normalizedKey);
     const currentShopType = shop?.shopType ?? 'missing';
@@ -1015,7 +1017,7 @@ export function reconcileSalesOrder(
       postedShopTypeChanged || existingActivePosting.shopTypeSnapshot === 'dealer'
     );
     if (existingActivePosting && protectsImmutablePostingBeforeSourceReaggregation) {
-      if (actor.auditAction) {
+      if (actor.auditAction === '重新计算经销商销售订单') {
         throw new SalesReconciliationError('DEALER_RECALCULATION_STATE_INVALID', 409, '已入账经销商订单不能作为价格缺失订单重新计算。');
       }
       db.database.exec('COMMIT');

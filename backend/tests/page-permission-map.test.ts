@@ -56,7 +56,7 @@ describe('page permission suppression map', () => {
       'sales.sales-exceptions',
       'sales.sales-refunds'
     ]);
-    expect(pagePermissionMap['salesData.import']).toEqual(['sales.sales-data-import']);
+    expect(pagePermissionMap['salesData.import']).toEqual(['sales.sales-data-import', 'sales.sales-exceptions']);
     expect(pagePermissionMap['dealerPrice.manage']).toContain('sales.sales-data-import');
     expect(pagePermissionMap['salesRefund.manage']).toEqual(['sales.sales-refunds']);
     expect(pagePermissionMap['salesRefund.approve']).toEqual(['sales.sales-refunds']);
@@ -82,6 +82,10 @@ describe('page permission suppression map', () => {
     expect(resolveAuditActionPage('重新计算经销商销售订单')).toEqual({ pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' });
     expect(resolveAuditActionPage('确认经销商销售入账')).toEqual({ pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' });
     expect(resolveAuditActionPage('创建历史销售来源调整请求')).toEqual({ pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' });
+  });
+
+  it('owns manual exception recalculation under the sales exception page', () => {
+    expect(resolveAuditActionPage('重新计算销售异常').pageKey).toBe('sales.sales-exceptions');
   });
 
   it('registers every dependency against known permissions and reports missing views', () => {

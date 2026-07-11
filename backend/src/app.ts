@@ -86,6 +86,12 @@ import {
   SalesReconciliationError,
   sanitizeSalesReconciliationOrder
 } from './workflows/salesData/reconciliation.js';
+import {
+  getSalesException,
+  listSalesExceptions,
+  recalculateSalesException,
+  SalesExceptionError
+} from './workflows/salesData/exceptions.js';
 
 interface CreateAppOptions {
   repositories?: RepositoryBundle;
@@ -1495,6 +1501,54 @@ export function createApp(options: CreateAppOptions = {}) {
         GROUP BY exception_type, order_key
       )`)
     });
+  });
+
+  app.get('/api/sales-exceptions', requirePermission('salesData.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    const canViewAmounts = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
+    const result = listSalesExceptions(database, request.query, canViewAmounts);
+    response.json({
+      data: result.rows,
+      meta: { requestId: response.locals.requestId, total: result.total, page: result.page, pageSize: result.pageSize },
+      summary: result.summary
+    });
+  });
+
+  app.get('/api/sales-exceptions/:id', requirePermission('salesData.view'), (request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    try {
+      const canViewAmounts = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
+      sendData(response, getSalesException(database, request.params.id, canViewAmounts));
+    } catch (error) {
+      if (error instanceof SalesExceptionError) {
+        sendError(response, error.statusCode, error.code, error.publicMessage);
+        return;
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/sales-exceptions/:id/recalculate', requirePermission('salesData.import'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    try {
+      const actor = {
+        name: operatorName(response),
+        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+        auditAction: '重新计算销售异常' as const
+      };
+      const canViewAmounts = hasApiPermission(response, 'quote.field.view');
+      sendData(response, recalculateSalesException(database, request.params.id, actor, canViewAmounts));
+    } catch (error) {
+      if (error instanceof SalesExceptionError || error instanceof SalesReconciliationError) {
+        sendError(response, error.statusCode, error.code, error.publicMessage);
+        return;
+      }
+      throw error;
+    }
   });
 
   app.get('/api/sales-data/reconciliation', requirePermission('salesData.view'), (_request, response) => {

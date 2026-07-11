@@ -1,0 +1,169 @@
+import { useEffect, useMemo, useState } from 'react';
+import { AppShell, DataTable, DetailDrawer, ErrorState, KpiCard, LoadingSkeleton, PageHeader, Select, StatusBadge } from '@ds';
+import type { Column } from '@ds/components';
+import { appNavCenters, type RouteDefinition } from '../../app/routes';
+import { getRuntimePermissions, usePermission } from '../../lib/permission';
+import {
+  getSalesException,
+  listSalesExceptions,
+  recalculateSalesException,
+  type SalesExceptionFilters,
+  type SalesExceptionItem
+} from '../../api/services/salesData';
+import './SalesExceptionPage.css';
+
+const emptySummary = { total: 0, blocking: 0, warning: 0 };
+
+function navigateTo(href: string) {
+  window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
+}
+
+function sourceLabel(item: SalesExceptionItem) {
+  const details = item.sourceDetails;
+  if (!details) return '暂无来源记录';
+  return details.sourceIdsMasked
+    ? `源记录 ${details.sourceCount} 条（标识已隐藏）`
+    : `源记录 ${details.sourceCount} 条${details.sourceIds?.length ? `：${details.sourceIds.join('、')}` : ''}`;
+}
+
+export function SalesExceptionPage({ route, futureWriteApis = false }: { route?: RouteDefinition; futureWriteApis?: boolean }) {
+  const canRecalculate = usePermission('salesData.import');
+  const [rows, setRows] = useState<SalesExceptionItem[]>([]);
+  const [summary, setSummary] = useState(emptySummary);
+  const [meta, setMeta] = useState({ total: 0, page: 1, pageSize: 20 });
+  const [filters, setFilters] = useState<SalesExceptionFilters>({ page: 1, pageSize: 20 });
+  const [draft, setDraft] = useState<SalesExceptionFilters>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<SalesExceptionItem | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [recalculating, setRecalculating] = useState(false);
+
+  async function load(nextFilters: SalesExceptionFilters = filters) {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await listSalesExceptions(nextFilters);
+      setRows(response.data);
+      setSummary(response.summary ?? emptySummary);
+      setMeta({ total: response.meta?.total ?? response.data.length, page: response.meta?.page ?? 1, pageSize: response.meta?.pageSize ?? 20 });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '销售异常加载失败。');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load(filters);
+    // The server query is replaced atomically through applyFilters/page actions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters]);
+
+  async function openDetail(row: SalesExceptionItem) {
+    setSelected(row);
+    setDetailLoading(true);
+    try {
+      const response = await getSalesException(row.id);
+      setSelected(response.data);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '异常详情加载失败。');
+      setSelected(null);
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
+  async function recalculate() {
+    if (!selected) return;
+    setRecalculating(true);
+    setError(null);
+    try {
+      const response = await recalculateSalesException(selected.id);
+      setSelected(response.data.exception);
+      await load(filters);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '重新计算失败，请稍后重试。');
+    } finally {
+      setRecalculating(false);
+    }
+  }
+
+  const columns = useMemo<Array<Column<SalesExceptionItem>>>(() => [
+    { key: 'severity', title: '级别', width: 90, render: (row) => <StatusBadge label={row.severity === 'blocking' ? '阻断' : '提示'} size="sm" status={row.severity === 'blocking' ? 'danger' : 'warning'} /> },
+    { key: 'title', title: '异常类型', width: 190 },
+    { key: 'orderNo', title: '平台订单号', minWidth: 180 },
+    { key: 'platform', title: '平台', width: 100 },
+    { key: 'shopName', title: '店铺', width: 150, render: (row) => row.shopName || row.shopId || '—' },
+    { key: 'skuCodes', title: 'SKU', width: 160, render: (row) => row.skuCodes.join('、') || '—' },
+    { key: 'warehouses', title: '仓库', width: 160, render: (row) => row.warehouses.join('、') || '—' },
+    { key: 'settlementMonth', title: '月份', width: 100 },
+    { key: 'actions', title: '操作', width: 110, render: (row) => <button className="ds-button" aria-label={`查看 ${row.orderNo}`} onClick={() => void openDetail(row)} type="button">查看</button> }
+  ], []);
+
+  function setDraftField(key: keyof SalesExceptionFilters, value: string) {
+    setDraft((current) => ({ ...current, [key]: value }));
+  }
+
+  function applyFilters() {
+    setFilters({ ...draft, page: 1, pageSize: meta.pageSize });
+  }
+
+  return (
+    <AppShell activeCenter={route?.centerId ?? 'sales'} activePage={route?.pageId ?? 'sales-exceptions'} navModel={appNavCenters} permissions={getRuntimePermissions()}>
+      <div className="sales-exception-page">
+        <PageHeader title={route?.title ?? '销售异常中心'} description="集中查看销售数据阻断与提示；异常状态由服务端根据来源事实计算，不能人工关闭。" meta={<StatusBadge label="服务端状态" size="sm" status="active" />} />
+
+        <section aria-label="异常摘要" className="sales-exception-page__summary">
+          <KpiCard format="quantity" title="全部异常" value={summary.total} />
+          <KpiCard format="quantity" status={summary.blocking ? 'warning' : 'normal'} title="阻断异常" value={summary.blocking} />
+          <KpiCard format="quantity" title="提示异常" value={summary.warning} />
+        </section>
+
+        <section aria-label="异常筛选" className="sales-exception-page__filters">
+          <label>级别<Select ariaLabel="级别筛选" value={draft.severity ?? ''} onValueChange={(value) => setDraftField('severity', value)} options={[{ label: '全部', value: '' }, { label: '阻断', value: 'blocking' }, { label: '提示', value: 'warning' }]} /></label>
+          <label>状态<input aria-label="状态筛选" value={draft.state ?? ''} onChange={(event) => setDraftField('state', event.target.value)} /></label>
+          <label>平台<input aria-label="平台条件" value={draft.platform ?? ''} onChange={(event) => setDraftField('platform', event.target.value)} /></label>
+          <label>店铺<input aria-label="店铺筛选" value={draft.shopId ?? ''} onChange={(event) => setDraftField('shopId', event.target.value)} /></label>
+          <label>订单<input aria-label="订单筛选" value={draft.orderNo ?? ''} onChange={(event) => setDraftField('orderNo', event.target.value)} /></label>
+          <label>SKU<input aria-label="SKU 筛选" value={draft.sku ?? ''} onChange={(event) => setDraftField('sku', event.target.value)} /></label>
+          <label>仓库<input aria-label="仓库筛选" value={draft.warehouse ?? ''} onChange={(event) => setDraftField('warehouse', event.target.value)} /></label>
+          <label>月份<input aria-label="月份筛选" type="month" value={draft.month ?? ''} onChange={(event) => setDraftField('month', event.target.value)} /></label>
+          <button className="ds-button ds-button--primary" onClick={applyFilters} type="button">查询</button>
+        </section>
+
+        {error ? <ErrorState description={error} onRetry={() => void load(filters)} title="销售异常暂时不可用" /> : null}
+        {loading ? <LoadingSkeleton rows={6} variant="table" /> : (
+          <>
+            <DataTable columns={columns} density="compact" emptyState={{ title: '当前筛选范围内没有异常', description: '异常解决后会由服务器自动从列表移除。' }} pagination={{ ...meta, mode: 'paged' }} rowKey="id" rows={rows} />
+            {meta.total > meta.pageSize ? <nav aria-label="异常列表分页" className="sales-exception-page__pagination">
+              <button className="ds-button" disabled={meta.page <= 1} onClick={() => setFilters((current) => ({ ...current, page: Math.max(1, meta.page - 1) }))} type="button">上一页</button>
+              <span>第 {meta.page} 页</span>
+              <button className="ds-button" disabled={meta.page * meta.pageSize >= meta.total} onClick={() => setFilters((current) => ({ ...current, page: meta.page + 1 }))} type="button">下一页</button>
+            </nav> : null}
+          </>
+        )}
+
+        <DetailDrawer
+          open={Boolean(selected)}
+          loading={detailLoading}
+          title="异常详情"
+          subtitle={selected ? `${selected.platform} · ${selected.orderNo}` : undefined}
+          status={selected?.severity === 'blocking' ? 'danger' : 'warning'}
+          onClose={() => setSelected(null)}
+          footerActions={selected ? [
+            ...(selected.resolutionTarget ? [{ key: 'target', label: `前往${selected.resolutionTarget.label}`, onClick: () => navigateTo(selected.resolutionTarget.href), variant: 'secondary' as const }] : []),
+            ...(canRecalculate && futureWriteApis && selected.recalculable ? [{ key: 'recalculate', label: recalculating ? '正在重新计算…' : '重新计算', onClick: () => void recalculate(), disabled: recalculating, variant: 'primary' as const }] : [])
+          ] : []}
+        >
+          {selected ? <div className="sales-exception-page__detail">
+            <StatusBadge label={selected.severity === 'blocking' ? '阻断异常' : '提示异常'} status={selected.severity === 'blocking' ? 'danger' : 'warning'} />
+            <h3>{selected.title}</h3>
+            <dl><dt>店铺</dt><dd>{selected.shopName || selected.shopId || '—'}</dd><dt>平台订单号</dt><dd>{selected.orderNo}</dd><dt>SKU</dt><dd>{selected.skuCodes.join('、') || '—'}</dd><dt>仓库</dt><dd>{selected.warehouses.join('、') || '—'}</dd><dt>结算月份</dt><dd>{selected.settlementMonth || '—'}</dd><dt>来源</dt><dd>{sourceLabel(selected)}</dd></dl>
+            <p className="sales-exception-page__notice">异常只能通过维护来源数据并重新计算解决，不提供人工“标记已解决”。</p>
+          </div> : null}
+        </DetailDrawer>
+      </div>
+    </AppShell>
+  );
+}
