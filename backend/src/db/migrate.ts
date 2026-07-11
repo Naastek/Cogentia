@@ -506,6 +506,16 @@ const migrations = [
     value TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS table_preferences (
+    scope TEXT NOT NULL CHECK (scope IN ('personal', 'system')),
+    user_id TEXT NOT NULL,
+    table_key TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (scope, user_id, table_key),
+    CHECK ((scope = 'personal' AND user_id <> '') OR (scope = 'system' AND user_id = ''))
+  )`,
   'CREATE INDEX IF NOT EXISTS idx_product_cost_versions_product ON product_cost_versions(product_id)',
   'CREATE INDEX IF NOT EXISTS idx_product_catalog_options_kind ON product_catalog_options(kind)',
   'CREATE INDEX IF NOT EXISTS idx_product_price_versions_product ON product_price_versions(product_id)',
@@ -562,7 +572,9 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_sales_refund_adjustments_month_status ON sales_refund_adjustments(settlement_month, refund_record_id, status)',
   'CREATE INDEX IF NOT EXISTS idx_sales_adjustment_versions_identity_status ON sales_adjustment_versions(adjustment_id, settlement_month, version_no, status)',
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_historical_source_adjustments_fingerprint ON sales_historical_source_adjustments(order_key, source_fingerprint)',
-  'CREATE INDEX IF NOT EXISTS idx_sales_historical_source_adjustments_month_status ON sales_historical_source_adjustments(settlement_month, status)'
+  'CREATE INDEX IF NOT EXISTS idx_sales_historical_source_adjustments_month_status ON sales_historical_source_adjustments(settlement_month, status)',
+  'CREATE INDEX IF NOT EXISTS idx_table_preferences_resolution ON table_preferences(table_key, scope, user_id)',
+  'CREATE INDEX IF NOT EXISTS idx_table_preferences_user ON table_preferences(user_id, table_key)'
 ];
 
 const seedAccountLogins = [

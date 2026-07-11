@@ -241,6 +241,7 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
           columns={columns}
           density="compact"
           emptyState={{ title: '尚未配置仓库销售额字段规则', description: '新增规则后，自营店铺销售额会按所选字段和金额粒度计算。' }}
+          preferenceKey="sales-ops.warehouse-sales-rules"
           rowKey="id"
           rows={rows}
           toolbar={{ densityToggle: true }}

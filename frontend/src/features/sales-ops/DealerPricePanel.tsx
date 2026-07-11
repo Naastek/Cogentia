@@ -312,7 +312,7 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
       {loading ? <LoadingSkeleton rows={3} variant="table" /> : error ? (
         <ErrorState description={error} errorCode="DEALER_PRICES_LOAD_FAILED" />
       ) : (
-        <DataTable columns={columns} density="compact" emptyState={{ title: '尚未配置经销商 SKU 价格', description: '新增价格版本后，系统会按订单付款日期匹配店铺与商品价格。' }} rowKey="id" rows={rows} toolbar={{ densityToggle: true }} />
+        <DataTable columns={columns} density="compact" emptyState={{ title: '尚未配置经销商 SKU 价格', description: '新增价格版本后，系统会按订单付款日期匹配店铺与商品价格。' }} preferenceKey="sales-ops.dealer-prices" rowKey="id" rows={rows} toolbar={{ densityToggle: true }} />
       )}
     </section>
   );

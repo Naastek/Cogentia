@@ -29,7 +29,8 @@ const requiredTables = [
   'month_close_snapshots',
   'performance_attributions',
   'api_keys',
-  'audit_logs'
+  'audit_logs',
+  'table_preferences'
 ];
 
 describe('SQLite staging persistence', () => {
@@ -109,6 +110,176 @@ describe('SQLite staging persistence', () => {
     const repositoryStagingPath = resolve(__dirname, '..', 'data', 'staging.sqlite');
 
     expect(() => openStagingDatabase(repositoryStagingPath)).toThrow(/Refusing to open non-temporary SQLite database during tests/);
+  });
+
+  it('resolves isolated table preferences with personal-over-system precedence and restore-by-delete', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-table-preferences-'));
+    dirs.push(dir);
+    const db = openStagingDatabase(join(dir, 'staging.sqlite'));
+    runMigrations(db);
+    const repos = createSqliteRepositories(db);
+    const systemValue = {
+      columnOrder: ['productCode', 'productName', 'createdAt', 'action'],
+      sorts: [{ field: 'createdAt', direction: 'asc' as const }]
+    };
+    const personalValue = {
+      columnOrder: ['productName', 'productCode', 'createdAt', 'action'],
+      sorts: [
+        { field: 'productName', direction: 'asc' as const },
+        { field: 'createdAt', direction: 'desc' as const }
+      ]
+    };
+
+    expect(repos.tablePreferences.resolve('U-PM-01', 'products.main')).toEqual({
+      tableKey: 'products.main',
+      source: 'code',
+      value: null
+    });
+
+    repos.tablePreferences.saveSystem('products.main', systemValue);
+    expect(repos.tablePreferences.resolve('U-PM-01', 'products.main')).toEqual({
+      tableKey: 'products.main',
+      source: 'system',
+      value: systemValue
+    });
+
+    repos.tablePreferences.savePersonal('U-PM-01', 'products.main', personalValue);
+    expect(repos.tablePreferences.resolve('U-PM-01', 'products.main')).toEqual({
+      tableKey: 'products.main',
+      source: 'personal',
+      value: personalValue
+    });
+    expect(repos.tablePreferences.resolve('U-SCM-01', 'products.main')).toEqual({
+      tableKey: 'products.main',
+      source: 'system',
+      value: systemValue
+    });
+
+    const nextSystemValue = { ...systemValue, sorts: [{ field: 'createdAt', direction: 'desc' as const }] };
+    repos.tablePreferences.saveSystem('products.main', nextSystemValue);
+    expect(repos.tablePreferences.resolve('U-PM-01', 'products.main').value).toEqual(personalValue);
+    expect(repos.tablePreferences.deletePersonal('U-PM-01', 'products.main')).toBe(true);
+    expect(repos.tablePreferences.resolve('U-PM-01', 'products.main')).toEqual({
+      tableKey: 'products.main',
+      source: 'system',
+      value: nextSystemValue
+    });
+
+    db.close();
+  });
+
+  it('projects canonical UTC creation times from relational list columns', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-created-at-projection-'));
+    dirs.push(dir);
+    const db = openStagingDatabase(join(dir, 'staging.sqlite'));
+    runMigrations(db);
+    seedDefaultTestUsers(db);
+    const staleCreatedAt = '1999-01-01T00:00:00.000Z';
+    const relationalCreatedAt = '2026-07-10 17:08:09';
+    const expectedCreatedAt = '2026-07-10T17:08:09.000Z';
+    const product = {
+      productId: 'P-CREATED-AT',
+      productCode: 'CREATED-AT-001',
+      productName: '添加时间产品',
+      brandName: '测试品牌',
+      category: '测试品类',
+      specification: '标准规格',
+      status: '启用',
+      createdAt: staleCreatedAt
+    };
+    const formalUnit = {
+      id: 'SU-CREATED-AT',
+      salesUnitId: 'SU-CREATED-AT',
+      productId: product.productId,
+      salesUnitCode: 'SU-CREATED-AT',
+      name: '正式销售单元',
+      status: '启用',
+      createdAt: staleCreatedAt
+    };
+    const optionalUnit = {
+      id: 'SUO-CREATED-AT',
+      salesUnitId: 'SUO-CREATED-AT',
+      productId: product.productId,
+      salesUnitCode: 'SUO-CREATED-AT',
+      name: '待完善销售单元',
+      status: '启用',
+      createdAt: staleCreatedAt
+    };
+    const shop = {
+      id: 'SHOP-CREATED-AT',
+      shopCode: 'SHOP-CREATED-AT',
+      channel: 'manual',
+      category: '自营',
+      platform: '手工渠道',
+      shop: '添加时间店铺',
+      owner: 'U-ECM-01 / 陈君权',
+      skuMappings: 0,
+      frontStoreUrl: '',
+      importTemplate: '',
+      salesReportScope: '',
+      settlementEntity: '',
+      status: '启用',
+      createdAt: staleCreatedAt
+    };
+
+    db.database
+      .prepare('INSERT INTO products (product_id, product_code, product_name, status, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(product.productId, product.productCode, product.productName, product.status, JSON.stringify(product), relationalCreatedAt);
+    db.database
+      .prepare('INSERT INTO sales_units (id, product_id, sales_unit_code, status, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(formalUnit.id, formalUnit.productId, formalUnit.salesUnitCode, formalUnit.status, JSON.stringify(formalUnit), relationalCreatedAt);
+    db.database
+      .prepare('INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(optionalUnit.id, optionalUnit.productId, optionalUnit.salesUnitCode, optionalUnit.status, JSON.stringify(optionalUnit), relationalCreatedAt);
+    db.database
+      .prepare('INSERT INTO platform_shops (id, channel, platform, shop, status, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(shop.id, shop.channel, shop.platform, shop.shop, shop.status, JSON.stringify(shop), relationalCreatedAt);
+
+    const repos = createSqliteRepositories(db);
+    expect(repos.products.listProducts().find((row) => row.productId === product.productId)?.createdAt).toBe(expectedCreatedAt);
+    const salesUnits = repos.products.listSalesUnits();
+    expect(salesUnits.find((row) => row.salesUnitCode === formalUnit.salesUnitCode)?.createdAt).toBe(expectedCreatedAt);
+    expect(salesUnits.find((row) => row.salesUnitCode === optionalUnit.salesUnitCode)?.createdAt).toBe(expectedCreatedAt);
+    expect(repos.platformShops.listShops().find((row) => row.id === shop.id)?.createdAt).toBe(expectedCreatedAt);
+
+    db.close();
+  });
+
+  it('preserves relational sales-unit creation time when moving between optional and formal storage', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-sales-unit-created-at-move-'));
+    dirs.push(dir);
+    const db = openStagingDatabase(join(dir, 'staging.sqlite'));
+    runMigrations(db);
+    seedStagingDatabase(db);
+    const repos = createSqliteRepositories(db);
+    const product = repos.products.createProduct(
+      {
+        productCode: 'MOVE-CREATED-AT-001',
+        productName: '迁移创建时间产品',
+        brandName: '测试品牌',
+        category: '测试品类',
+        specification: '标准规格',
+        status: '启用'
+      },
+      '测试员'
+    );
+    const optional = repos.products.createSalesUnit({ salesUnitCode: 'SU-MOVE-CREATED-AT', name: '待完善商品' }, '测试员');
+    const salesUnitId = String(optional.salesUnitId);
+    const relationalCreatedAt = '2026-07-10 17:08:09';
+    const expectedCreatedAt = '2026-07-10T17:08:09.000Z';
+    db.database.prepare('UPDATE sales_units_optional SET created_at = ? WHERE id = ?').run(relationalCreatedAt, salesUnitId);
+
+    const formal = repos.products.updateSalesUnit(salesUnitId, { productId: product.productId }, '测试员');
+    const formalStorage = db.database.prepare('SELECT created_at AS createdAt FROM sales_units WHERE id = ?').get(salesUnitId) as { createdAt: string };
+    expect(formalStorage.createdAt).toBe(relationalCreatedAt);
+    expect(formal?.createdAt).toBe(expectedCreatedAt);
+
+    const optionalAgain = repos.products.updateSalesUnit(salesUnitId, { components: [] }, '测试员');
+    const optionalStorage = db.database.prepare('SELECT created_at AS createdAt FROM sales_units_optional WHERE id = ?').get(salesUnitId) as { createdAt: string };
+    expect(optionalStorage.createdAt).toBe(relationalCreatedAt);
+    expect(optionalAgain?.createdAt).toBe(expectedCreatedAt);
+
+    db.close();
   });
 
   it('does not delete legacy auth rows or rewrite product codes during migrations', () => {

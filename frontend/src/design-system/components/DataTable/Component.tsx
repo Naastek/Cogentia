@@ -9,7 +9,9 @@ import { ErrorState } from '../ErrorState';
 import { LoadingSkeleton } from '../LoadingSkeleton';
 import { NoPermissionState } from '../NoPermissionState';
 import { displayStatus } from '../../tokens/status-map';
-import type { Column, DataTableFilterDef, DataTableFilterValue, DataTableProps, SortState } from './types';
+import { isColumnReorderable, normalizeColumnOrder, type Column, type DataTableFilterDef, type DataTableFilterValue, type DataTableProps, type SortState } from './types';
+import { useTablePreferences } from './useTablePreferences';
+import './DataTable.css';
 
 type ColumnSizing = {
   align: NonNullable<Column['align']>;
@@ -42,6 +44,7 @@ const tableHeaderActionSize = 24;
 const tableHeaderActionGap = 4;
 const tableHeaderTitleActionGap = 8;
 const tableHeaderSortIndicatorWidth = 22;
+const tableColumnReorderThreshold = 4;
 
 function rowKeyValue<T>(row: T, key: keyof T & string) {
   return row[key] as string | number;
@@ -402,7 +405,7 @@ function columnAlignment<T extends Record<string, unknown>>(column: Column<T>, r
 }
 
 function exportCellValue<T extends Record<string, unknown>>(column: Column<T>, row: T) {
-  if (column.key === 'action' || column.title === '操作') {
+  if (isOperationColumn(column)) {
     return undefined;
   }
   if (column.sensitive) {
@@ -422,7 +425,7 @@ function exportCellValue<T extends Record<string, unknown>>(column: Column<T>, r
 }
 
 async function exportRowsToXlsx<T extends Record<string, unknown>>(scope: string, columns: Column<T>[], rows: T[]) {
-  const exportableColumns = columns.filter((column) => column.key !== 'action' && column.title !== '操作');
+  const exportableColumns = columns.filter((column) => !isOperationColumn(column));
   const sheetData = [exportableColumns.map((column) => column.title), ...rows.map((row) => exportableColumns.map((column) => exportCellValue(column, row)))];
   await writeExcelFile(sheetData, {
     sheet: '导出数据',
@@ -432,7 +435,7 @@ async function exportRowsToXlsx<T extends Record<string, unknown>>(scope: string
 
 function widthProfile<T extends Record<string, unknown>>(column: Column<T>, explicitAuto = false) {
   if (explicitAuto) {
-    if (column.key === 'action' || column.title === '操作') {
+    if (isOperationColumn(column)) {
       return { min: 96, max: 220 };
     }
     if (column.render) {
@@ -452,7 +455,7 @@ function widthProfile<T extends Record<string, unknown>>(column: Column<T>, expl
     }
     return { min: 56, max: 280 };
   }
-  if (column.key === 'action' || column.title === '操作') {
+  if (isOperationColumn(column)) {
     return { min: 96, max: 220 };
   }
   if (column.render) {
@@ -624,8 +627,8 @@ function filterLayerPositionFromRect(rect: DOMRect): FilterLayerPosition {
   };
 }
 
-function isActionColumn<T extends Record<string, unknown>>(column: Column<T>) {
-  return column.key === 'action' || column.title === '操作';
+function isOperationColumn<T extends Record<string, unknown>>(column: Column<T>) {
+  return column.title === '操作';
 }
 
 function defaultFrozenColumns<T extends Record<string, unknown>>(columns: Column<T>[], frozenLeft = 0, frozenRight = 0) {
@@ -682,7 +685,7 @@ function uniqueColumnOptions<T extends Record<string, unknown>>(rows: T[], colum
 }
 
 function autoFilterForColumn<T extends Record<string, unknown>>(column: Column<T>, rows: T[]): ResolvedDataTableFilterDef<T> | undefined {
-  if (isActionColumn(column) || column.sensitive || rows.length === 0) {
+  if (isOperationColumn(column) || column.sensitive || rows.length === 0) {
     return undefined;
   }
 
@@ -769,7 +772,21 @@ function sameSorts(left: SortState[], right: SortState[]) {
   return left.length === right.length && left.every((item, index) => item.field === right[index].field && item.direction === right[index].direction);
 }
 
-function dragTargetKeyAtPoint(attribute: string, x: number, y: number) {
+function sameColumnOrder(left: string[], right: string[]) {
+  return left.length === right.length && left.every((key, index) => key === right[index]);
+}
+
+function moveColumnRelativeToTarget(columnOrder: string[], sourceKey: string, targetKey: string, placement: 'before' | 'after') {
+  if (sourceKey === targetKey || !columnOrder.includes(sourceKey) || !columnOrder.includes(targetKey)) {
+    return columnOrder;
+  }
+  const nextOrder = columnOrder.filter((key) => key !== sourceKey);
+  const targetIndex = nextOrder.indexOf(targetKey);
+  nextOrder.splice(targetIndex + (placement === 'after' ? 1 : 0), 0, sourceKey);
+  return nextOrder;
+}
+
+function dragTargetAtPoint(attribute: string, x: number, y: number) {
   if (typeof document === 'undefined' || (x === 0 && y === 0)) {
     return undefined;
   }
@@ -777,7 +794,13 @@ function dragTargetKeyAtPoint(attribute: string, x: number, y: number) {
   if (!(element instanceof Element)) {
     return undefined;
   }
-  return element.closest<HTMLElement>(`[${attribute}]`)?.getAttribute(attribute) ?? undefined;
+  const target = element.closest<HTMLElement>(`[${attribute}]`);
+  const key = target?.getAttribute(attribute);
+  return target && key ? { key, rect: target.getBoundingClientRect() } : undefined;
+}
+
+function dragTargetKeyAtPoint(attribute: string, x: number, y: number) {
+  return dragTargetAtPoint(attribute, x, y)?.key;
 }
 
 function filterForColumn<T extends Record<string, unknown>>(filters: DataTableFilterDef<T>[], column: Column<T>) {
@@ -951,6 +974,10 @@ function nextSorts(currentSorts: SortState[], columnKey: string, sortMode: NonNu
 
 export function DataTable<T extends Record<string, unknown>>({
   columns,
+  preferenceKey,
+  columnOrder,
+  defaultColumnOrder,
+  onColumnOrderChange,
   rows,
   rowKey,
   density = 'standard',
@@ -984,13 +1011,23 @@ export function DataTable<T extends Record<string, unknown>>({
   rowActivationHasPopup,
 }: DataTableProps<T>) {
   const [internalSorts, setInternalSorts] = useState<SortState[]>(sorts ?? (sort ? [sort] : []));
+  const [internalColumnOrder, setInternalColumnOrder] = useState<string[]>(() => normalizeColumnOrder(columns, defaultColumnOrder));
   const [internalFilterValue, setInternalFilterValue] = useState<DataTableFilterValue>(defaultFilterValue);
   const [draftFilterValue, setDraftFilterValue] = useState<DataTableFilterValue>(filterValue ?? defaultFilterValue);
   const [openFilterKey, setOpenFilterKey] = useState<string | null>(null);
   const [filterLayerPosition, setFilterLayerPosition] = useState<FilterLayerPosition | null>(null);
   const [filterPriority, setFilterPriority] = useState<string[]>([]);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
-  const [customFrozenColumns, setCustomFrozenColumns] = useState<FrozenColumnSelection[]>(() => defaultFrozenColumns(columns, frozenLeft, frozenRight));
+  const normalizedColumnOrder = useMemo(() => normalizeColumnOrder(columns, columnOrder ?? internalColumnOrder), [columnOrder, columns, internalColumnOrder]);
+  const orderedColumns = useMemo(() => {
+    const columnsByKey = new Map(columns.map((column) => [column.key, column]));
+    return normalizedColumnOrder.flatMap((key) => {
+      const column = columnsByKey.get(key);
+      return column ? [column] : [];
+    });
+  }, [columns, normalizedColumnOrder]);
+  const reorderableColumnKeys = useMemo(() => new Set(orderedColumns.filter(isColumnReorderable).map((column) => column.key)), [orderedColumns]);
+  const [customFrozenColumns, setCustomFrozenColumns] = useState<FrozenColumnSelection[]>(() => defaultFrozenColumns(orderedColumns, frozenLeft, frozenRight));
   const tableShellRef = useRef<HTMLDivElement | null>(null);
   const filterLayerRef = useRef<HTMLDivElement | null>(null);
   const quickSearchRef = useRef<HTMLDivElement | null>(null);
@@ -998,43 +1035,62 @@ export function DataTable<T extends Record<string, unknown>>({
   const filterButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const draggingSortFieldRef = useRef<string | null>(null);
   const draggingFilterKeyRef = useRef<string | null>(null);
+  const draggingColumnKeyRef = useRef<string | null>(null);
+  const lastColumnDragTargetRef = useRef<string | null>(null);
+  const draggingColumnOrderRef = useRef<string[] | null>(null);
+  const [draggingColumnKey, setDraggingColumnKey] = useState<string | null>(null);
   const activeSorts = useMemo(() => (sortMode === 'single' ? sorts ?? (sort ? [sort] : internalSorts) : sorts ?? internalSorts), [internalSorts, sort, sortMode, sorts]);
+  const tablePreferences = useTablePreferences({
+    columns,
+    currentColumnOrder: normalizedColumnOrder,
+    currentSorts: activeSorts,
+    defaultColumnOrder: normalizeColumnOrder(columns, defaultColumnOrder ?? columnOrder),
+    defaultSorts: sorts ?? (sort ? [sort] : []),
+    enabled: !noPermission,
+    onApplyColumnOrder: commitColumnOrder,
+    onApplySorts: commitSorts,
+    preferenceKey,
+    rowKey,
+    sortMode
+  });
   const activeFilterValue = filterValue ?? internalFilterValue;
   const controlFilterValue = filterMode === 'apply' ? draftFilterValue : activeFilterValue;
   const hasQuickSearchValue = !isEmptyFilterValue(controlFilterValue.keyword);
-  const resolvedFilters = useMemo(() => resolveFilters(columns, rows, filters), [columns, filters, rows]);
+  const resolvedFilters = useMemo(() => resolveFilters(orderedColumns, rows, filters), [filters, orderedColumns, rows]);
   const explicitFilterKeys = useMemo(() => new Set(filters.map((filter) => filter.key)), [filters]);
   const filtersForInternalRows = useMemo(
     () => orderByPriority(manualFiltering ? resolvedFilters.filter((filter) => !explicitFilterKeys.has(filter.key)) : resolvedFilters, filterPriority, (filter) => filter.key),
     [explicitFilterKeys, filterPriority, manualFiltering, resolvedFilters]
   );
-  const freezePinsEnabled = Boolean(toolbar?.columnToggle && columns.length > 0);
+  const freezePinsEnabled = Boolean(toolbar?.columnToggle && orderedColumns.length > 0);
+  const reorderableColumnCount = reorderableColumnKeys.size;
+  const columnReorderingEnabled = reorderableColumnCount > 1;
   const filteredRows = useMemo(
-    () => filterRows(rows, columns, filtersForInternalRows, activeFilterValue, manualFiltering ? undefined : filterPredicate),
-    [activeFilterValue, columns, filterPredicate, filtersForInternalRows, manualFiltering, rows]
+    () => filterRows(rows, orderedColumns, filtersForInternalRows, activeFilterValue, manualFiltering ? undefined : filterPredicate),
+    [activeFilterValue, filterPredicate, filtersForInternalRows, manualFiltering, orderedColumns, rows]
   );
   const visibleRows = useMemo(() => sortRows(filteredRows, activeSorts), [activeSorts, filteredRows]);
   const columnSizings = useMemo(
-    () => columns.map((column) => columnSizing(column, rows, headerActionCountForColumn(resolvedFilters, column, freezePinsEnabled))),
-    [columns, freezePinsEnabled, resolvedFilters, rows]
+    () => orderedColumns.map((column) => columnSizing(column, rows, headerActionCountForColumn(resolvedFilters, column, freezePinsEnabled))),
+    [freezePinsEnabled, orderedColumns, resolvedFilters, rows]
   );
-  const defaultFrozenColumnSignature = useMemo(() => frozenColumnSelectionSignature(defaultFrozenColumns(columns, frozenLeft, frozenRight)), [columns, frozenLeft, frozenRight]);
+  const defaultFrozenColumnSignature = useMemo(() => frozenColumnSelectionSignature(defaultFrozenColumns(orderedColumns, frozenLeft, frozenRight)), [frozenLeft, frozenRight, orderedColumns]);
   const defaultFrozenColumnSelection = useMemo(() => JSON.parse(defaultFrozenColumnSignature) as FrozenColumnSelection[], [defaultFrozenColumnSignature]);
   const activeFrozenColumnSides = useMemo(() => (freezePinsEnabled ? new Map(customFrozenColumns.map((selection) => [selection.key, selection.side])) : undefined), [customFrozenColumns, freezePinsEnabled]);
-  const frozenPlacements = useMemo(() => frozenCellPlacements(columns, columnSizings, frozenLeft, frozenRight, activeFrozenColumnSides), [activeFrozenColumnSides, columnSizings, columns, frozenLeft, frozenRight]);
+  const frozenPlacements = useMemo(() => frozenCellPlacements(orderedColumns, columnSizings, frozenLeft, frozenRight, activeFrozenColumnSides), [activeFrozenColumnSides, columnSizings, frozenLeft, frozenRight, orderedColumns]);
   const tableMinWidth = columnSizings.reduce((sum, sizing) => sum + sizing.minWidth, selection ? 48 : 0);
   const tableStyle = { '--ds-table-min-width': `${tableMinWidth}px` } as CSSProperties;
   const hasFilters = quickSearch || resolvedFilters.length > 0;
-  const hasTableHeaderControls = resolvedFilters.length > 0 || columns.some((column) => column.sortable) || freezePinsEnabled;
+  const hasTableHeaderControls = resolvedFilters.length > 0 || orderedColumns.some((column) => column.sortable) || freezePinsEnabled || columnReorderingEnabled;
   const activeFilterChips = useMemo(() => orderByPriority(activeFilterEntries(activeFilterValue), filterPriority, ([key]) => key), [activeFilterValue, filterPriority]);
   const sortChips = useMemo(
     () =>
       activeSorts.map((item, index) => ({
         ...item,
         index,
-        label: columns.find((column) => column.key === item.field)?.title ?? item.field
+        label: orderedColumns.find((column) => column.key === item.field)?.title ?? item.field
       })),
-    [activeSorts, columns]
+    [activeSorts, orderedColumns]
   );
   const openFilter = openFilterKey ? resolvedFilters.find((filter) => filter.key === openFilterKey) : undefined;
   const exportConfig = toolbar?.export;
@@ -1079,6 +1135,24 @@ export function DataTable<T extends Record<string, unknown>>({
   useEffect(() => {
     setCustomFrozenColumns(defaultFrozenColumnSelection);
   }, [defaultFrozenColumnSelection]);
+
+  useEffect(() => {
+    if (!draggingColumnKey) {
+      return undefined;
+    }
+    const finishPointerDrag = () => {
+      draggingColumnKeyRef.current = null;
+      lastColumnDragTargetRef.current = null;
+      draggingColumnOrderRef.current = null;
+      setDraggingColumnKey(null);
+    };
+    document.addEventListener('pointerup', finishPointerDrag);
+    document.addEventListener('pointercancel', finishPointerDrag);
+    return () => {
+      document.removeEventListener('pointerup', finishPointerDrag);
+      document.removeEventListener('pointercancel', finishPointerDrag);
+    };
+  }, [draggingColumnKey]);
 
   useEffect(() => {
     onFilteredRowsChange?.(filteredRows);
@@ -1239,6 +1313,79 @@ export function DataTable<T extends Record<string, unknown>>({
     }
   }
 
+  function commitColumnOrder(nextOrder: string[]) {
+    const normalizedNextOrder = normalizeColumnOrder(columns, nextOrder);
+    if (columnOrder === undefined) {
+      setInternalColumnOrder(normalizedNextOrder);
+    }
+    onColumnOrderChange?.(normalizedNextOrder);
+  }
+
+  function reorderColumns(sourceKey: string, targetKey: string) {
+    if (!reorderableColumnKeys.has(sourceKey) || !reorderableColumnKeys.has(targetKey)) {
+      return;
+    }
+    const nextOrder = moveByKey(normalizedColumnOrder, sourceKey, targetKey, (key) => key);
+    if (nextOrder !== normalizedColumnOrder) {
+      commitColumnOrder(nextOrder);
+    }
+  }
+
+  function moveColumnByOffset(sourceKey: string, offset: -1 | 1) {
+    const sourceIndex = normalizedColumnOrder.indexOf(sourceKey);
+    const targetKey = normalizedColumnOrder[sourceIndex + offset];
+    if (sourceIndex === -1 || !targetKey || !reorderableColumnKeys.has(targetKey)) {
+      return;
+    }
+    reorderColumns(sourceKey, targetKey);
+  }
+
+  function reorderColumnToward(targetKey: string | undefined, clientX?: number, targetRect?: DOMRect) {
+    const sourceKey = draggingColumnKeyRef.current;
+    if (!sourceKey || !targetKey || sourceKey === targetKey || !reorderableColumnKeys.has(sourceKey) || !reorderableColumnKeys.has(targetKey)) {
+      return;
+    }
+    const gestureOrder = draggingColumnOrderRef.current ?? normalizedColumnOrder;
+    const sourceIndex = gestureOrder.indexOf(sourceKey);
+    const targetIndex = gestureOrder.indexOf(targetKey);
+    if (sourceIndex === -1 || targetIndex === -1) {
+      return;
+    }
+    const hasTargetGeometry = targetRect !== undefined && targetRect.width > 0 && clientX !== undefined && Number.isFinite(clientX);
+    if (!hasTargetGeometry && lastColumnDragTargetRef.current === targetKey) {
+      return;
+    }
+    let placement: 'before' | 'after';
+    if (hasTargetGeometry) {
+      const midpointDelta = clientX - (targetRect.left + targetRect.width / 2);
+      if (Math.abs(midpointDelta) <= tableColumnReorderThreshold) {
+        return;
+      }
+      placement = midpointDelta < 0 ? 'before' : 'after';
+    } else {
+      placement = sourceIndex < targetIndex ? 'after' : 'before';
+    }
+    lastColumnDragTargetRef.current = targetKey;
+    const nextOrder = moveColumnRelativeToTarget(gestureOrder, sourceKey, targetKey, placement);
+    if (sameColumnOrder(gestureOrder, nextOrder)) {
+      return;
+    }
+    draggingColumnOrderRef.current = nextOrder;
+    commitColumnOrder(nextOrder);
+  }
+
+  function reorderColumnAtPoint(x: number, y: number) {
+    const target = dragTargetAtPoint('data-ds-column-reorder-handle', x, y);
+    reorderColumnToward(target?.key, x, target?.rect);
+  }
+
+  function finishColumnDrag() {
+    draggingColumnKeyRef.current = null;
+    lastColumnDragTargetRef.current = null;
+    draggingColumnOrderRef.current = null;
+    setDraggingColumnKey(null);
+  }
+
   function toggleFrozenColumn(columnKey: string, currentSide?: FrozenCellPlacement['side']) {
     setCustomFrozenColumns((current) => {
       const selected = new Map(current.map((selection) => [selection.key, selection.side]));
@@ -1247,7 +1394,7 @@ export function DataTable<T extends Record<string, unknown>>({
       } else {
         selected.set(columnKey, 'left');
       }
-      return columns.flatMap((column) => {
+      return orderedColumns.flatMap((column) => {
         const side = selected.get(column.key);
         return side ? [{ key: column.key, side }] : [];
       });
@@ -1258,7 +1405,7 @@ export function DataTable<T extends Record<string, unknown>>({
     if (!exportConfig) {
       return;
     }
-    const payload = { columns, rows: visibleRows, scope: exportConfig.scope };
+    const payload = { columns: orderedColumns, rows: visibleRows, scope: exportConfig.scope };
     if (exportConfig.onExport) {
       void exportConfig.onExport(payload);
       return;
@@ -1282,7 +1429,8 @@ export function DataTable<T extends Record<string, unknown>>({
     return <NoPermissionState requiredPermission={requiredPermission} />;
   }
 
-  if (rows.length === 0 && !hasFilters) {
+  const hasNoSourceRows = rows.length === 0 && !hasFilters;
+  if (hasNoSourceRows && !tablePreferences.canWrite) {
     return <EmptyState title={emptyState?.title ?? '暂无数据'} description={emptyState?.description} />;
   }
 
@@ -1533,11 +1681,26 @@ export function DataTable<T extends Record<string, unknown>>({
         </div>
       ) : null}
       <div className={`ds-table-shell ds-table-density-${density}`} ref={tableShellRef}>
-        {toolbar ? (
+        {toolbar || tablePreferences.canWrite ? (
           <div className="ds-table-toolbar">
             <span className="ds-value ds-value--muted">{visibleRows.length} 条记录</span>
             <div className="ds-table-toolbar__actions">
-              {toolbar.accessory}
+              {toolbar?.accessory}
+              {tablePreferences.canWrite ? (
+                <>
+                  <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.savePersonal()} type="button">
+                    本表排序个性化保存
+                  </button>
+                  <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.restoreSystem()} type="button">
+                    恢复系统默认
+                  </button>
+                  {tablePreferences.canSetSystem ? (
+                    <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.saveSystem()} type="button">
+                      设为系统默认
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
               {canExport ? (
                 <button className="ds-button" onClick={exportVisibleRows} type="button">
                   导出
@@ -1548,21 +1711,24 @@ export function DataTable<T extends Record<string, unknown>>({
         ) : null}
         {visibleRows.length === 0 ? (
           <div className="ds-table-empty">
-            <EmptyState title="无匹配数据" description="调整筛选条件后可查看其他记录。" />
+            <EmptyState
+              title={hasNoSourceRows ? emptyState?.title ?? '暂无数据' : '无匹配数据'}
+              description={hasNoSourceRows ? emptyState?.description : '调整筛选条件后可查看其他记录。'}
+            />
           </div>
         ) : (
           <div className="ds-table-wrap ds-scrollarea">
             <table className={fit === 'content' ? 'ds-table ds-table--fit-content' : 'ds-table'} style={tableStyle}>
               <colgroup>
                 {selection ? <col style={{ width: 48 }} /> : null}
-                {columns.map((column, index) => (
-                  <col key={column.key} style={{ width: columnSizings[index].preferredWidth }} />
+                {orderedColumns.map((column, index) => (
+                  <col data-column-key={column.key} key={column.key} style={{ width: columnSizings[index].preferredWidth }} />
                 ))}
               </colgroup>
               <thead>
                 <tr>
                   {selection ? <th aria-label="选择" data-align="center" /> : null}
-                  {columns.map((column, index) => {
+                  {orderedColumns.map((column, index) => {
                     const sizing = columnSizings[index];
                     const frozenPlacement = frozenPlacements[index];
                     const sortIndex = activeSorts.findIndex((item) => item.field === column.key);
@@ -1575,6 +1741,7 @@ export function DataTable<T extends Record<string, unknown>>({
                       <th
                         className={frozenCellClassName(frozenPlacement)}
                         data-align={sizing.align}
+                        data-column-key={column.key}
                         data-frozen={frozenPlacement?.side}
                         key={column.key}
                         style={frozenCellStyle(sizing, frozenPlacement)}
@@ -1582,6 +1749,71 @@ export function DataTable<T extends Record<string, unknown>>({
                         {hasTableHeaderControls ? (
                           <div className="ds-table-header-control">
                             <div className="ds-table-header-title-row">
+                              {columnReorderingEnabled && isColumnReorderable(column) ? (
+                                <button
+                                  aria-description={`当前第 ${index + 1} 列，共 ${reorderableColumnCount} 列。使用左右方向键移动。`}
+                                  aria-keyshortcuts="ArrowLeft ArrowRight"
+                                  aria-label={`移动${column.title}列顺序`}
+                                  className="ds-table-column-reorder-handle"
+                                  data-dragging={draggingColumnKey === column.key || undefined}
+                                  data-ds-column-reorder-handle={column.key}
+                                  draggable
+                                  onClick={(event) => event.stopPropagation()}
+                                  onDrag={(event) => reorderColumnAtPoint(event.clientX, event.clientY)}
+                                  onDragEnd={finishColumnDrag}
+                                  onDragEnter={(event) => {
+                                    event.preventDefault();
+                                    reorderColumnToward(column.key, event.clientX, event.currentTarget.getBoundingClientRect());
+                                  }}
+                                  onDragOver={(event) => event.preventDefault()}
+                                  onDragStart={(event) => {
+                                    draggingColumnKeyRef.current = column.key;
+                                    lastColumnDragTargetRef.current = null;
+                                    draggingColumnOrderRef.current = normalizedColumnOrder;
+                                    setDraggingColumnKey(column.key);
+                                    event.dataTransfer?.setData('text/plain', column.key);
+                                  }}
+                                  onDrop={(event) => {
+                                    event.preventDefault();
+                                    if (!draggingColumnKeyRef.current) {
+                                      draggingColumnKeyRef.current = event.dataTransfer?.getData('text/plain') || null;
+                                      draggingColumnOrderRef.current = normalizedColumnOrder;
+                                    }
+                                    reorderColumnToward(column.key, event.clientX, event.currentTarget.getBoundingClientRect());
+                                    finishColumnDrag();
+                                  }}
+                                  onKeyDown={(event) => {
+                                    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+                                      return;
+                                    }
+                                    event.preventDefault();
+                                    moveColumnByOffset(column.key, event.key === 'ArrowLeft' ? -1 : 1);
+                                  }}
+                                  onPointerCancel={finishColumnDrag}
+                                  onPointerDown={(event) => {
+                                    if (event.button > 0) {
+                                      return;
+                                    }
+                                    draggingColumnKeyRef.current = column.key;
+                                    lastColumnDragTargetRef.current = null;
+                                    draggingColumnOrderRef.current = normalizedColumnOrder;
+                                    setDraggingColumnKey(column.key);
+                                  }}
+                                  onPointerEnter={(event) => {
+                                    reorderColumnToward(column.key, event.clientX, event.currentTarget.getBoundingClientRect());
+                                  }}
+                                  onPointerMove={(event) => {
+                                    if (event.buttons === 1) {
+                                      reorderColumnAtPoint(event.clientX, event.clientY);
+                                    }
+                                  }}
+                                  onPointerUp={finishColumnDrag}
+                                  title={`拖动以移动${column.title}列`}
+                                  type="button"
+                                >
+                                  <GripVertical aria-hidden size={13} strokeWidth={2.1} />
+                                </button>
+                              ) : null}
                               {column.sortable ? (
                                 <button className="ds-table__sort" data-active={Boolean(activeColumnSort) || undefined} onClick={() => updateSort(column)} type="button">
                                   <span>{column.title}</span>
@@ -1669,13 +1901,14 @@ export function DataTable<T extends Record<string, unknown>>({
                           />
                         </td>
                       ) : null}
-                      {columns.map((column, index) => {
+                      {orderedColumns.map((column, index) => {
                         const sizing = columnSizings[index];
                         const frozenPlacement = frozenPlacements[index];
                         return (
                           <td
                             className={frozenCellClassName(frozenPlacement, sizing.align === 'right' ? 'ds-table__number' : undefined)}
                             data-align={sizing.align}
+                            data-column-key={column.key}
                             data-frozen={frozenPlacement?.side}
                             key={column.key}
                             style={frozenCellStyle(sizing, frozenPlacement)}

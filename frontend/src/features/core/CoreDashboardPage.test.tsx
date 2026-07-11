@@ -150,13 +150,13 @@ describe('CoreDashboardPage', () => {
       permissions: ['dashboard.view'],
       source: 'real'
     });
-    const fetchStub = vi.fn(async () => jsonResponse({ error: { code: 'FORBIDDEN' } }, 403));
+    const fetchStub = vi.fn<typeof fetch>(async () => jsonResponse({ error: { code: 'FORBIDDEN' } }, 403));
     globalThis.fetch = fetchStub as typeof fetch;
 
     render(<DashboardPage route={dashboardRoute} />);
 
-    expect(await screen.findByText('数据权限受限')).toBeInTheDocument();
-    expect(screen.getByText(/product\.view.*salesUnit\.view/)).toBeInTheDocument();
+    const visibilityNotice = (await screen.findByText('数据权限受限')).closest('[role="status"]') as HTMLElement;
+    expect(within(visibilityNotice).getByText(/product\.view.*salesUnit\.view/)).toBeInTheDocument();
     expect(screen.queryByText('产品域数据加载失败')).not.toBeInTheDocument();
     expect(fetchStub).not.toHaveBeenCalled();
   });

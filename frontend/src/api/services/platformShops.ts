@@ -18,6 +18,7 @@ export interface PlatformShopRecord extends Record<string, unknown> {
   shopType: PlatformShopType;
   shopTypeConfirmedAt?: string;
   shopTypeConfirmedBy?: string;
+  createdAt?: string;
   canHardDelete?: boolean;
   deleteMode?: 'archived' | 'hard_deleted';
   hasReferences?: boolean;

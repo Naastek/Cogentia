@@ -377,6 +377,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
     ...baseConflictColumns,
     {
       key: 'actions',
+      reorderable: false,
       title: '处理',
       width: 390,
       render: (row) => {
@@ -500,6 +501,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             columns={columns}
             density="compact"
             emptyState={{ title: filter === 'all' ? '当前批次没有待处理冲突' : '当前分类没有待处理冲突' }}
+            preferenceKey="outbound-import.conflicts"
             rowKey="id"
             rows={visibleRows}
           />

@@ -286,6 +286,7 @@ export function SalesOwnerRulesPage() {
     },
     {
       key: 'actions',
+      reorderable: false,
       title: '操作',
       width: 132,
       render: (row) => (
@@ -423,6 +424,7 @@ export function SalesOwnerRulesPage() {
             density="compact"
             emptyState={{ title: '暂无销售负责人规则', description: '新增后会显示在当前列表中。' }}
             onSortChange={setSort}
+            preferenceKey="sales-owner-rules.main"
             quickSearch
             rowKey="id"
             rows={rows}

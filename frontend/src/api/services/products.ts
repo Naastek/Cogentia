@@ -76,7 +76,9 @@ export interface ProductKpi {
   grossProfitTrend: number | null;
 }
 
-export type ProductTableRow = Record<string, unknown>;
+export interface ProductTableRow extends Record<string, unknown> {
+  createdAt?: string;
+}
 
 export interface ProductInventoryByWarehouseRecord extends Record<string, unknown> {
   warehouseId: string;

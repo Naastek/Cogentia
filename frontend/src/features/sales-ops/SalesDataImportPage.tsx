@@ -354,6 +354,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
               columns={taskHistoryColumns}
               density="compact"
               emptyState={{ title: '暂无任务历史', description: '当前还没有可展示的销售数据任务。' }}
+              preferenceKey="sales-ops.sales-data-import.tasks"
               rowKey="batchId"
               rows={tasks}
             />
@@ -371,6 +372,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
             columns={reconciliationColumns}
             density="compact"
             emptyState={{ title: '暂无对账订单', description: '确认平台订单或仓库出库后，系统会自动进行精确对账。' }}
+            preferenceKey="sales-ops.sales-data-import.reconciliation"
             rowKey="id"
             rows={reconciliationOrders}
           />

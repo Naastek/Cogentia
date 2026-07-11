@@ -1,0 +1,31 @@
+.ds-table-column-reorder-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-6);
+  height: var(--space-7);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: grab;
+  flex: none;
+  padding: 0;
+}
+
+.ds-table-column-reorder-handle:hover,
+.ds-table-column-reorder-handle:focus-visible {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+  outline: none;
+}
+
+.ds-table-column-reorder-handle:focus-visible {
+  box-shadow: var(--shadow-focus);
+}
+
+.ds-table-column-reorder-handle[data-dragging='true'] {
+  background: var(--color-brand-primary-subtle);
+  color: var(--color-brand-primary);
+  cursor: grabbing;
+}

@@ -9,10 +9,42 @@ export interface Column<T = Record<string, unknown>> {
   maxWidth?: number;
   align?: 'left' | 'right' | 'center';
   frozen?: 'left' | 'right' | boolean;
+  reorderable?: boolean;
   sortable?: boolean;
   type?: 'text' | 'money' | 'percent' | 'date' | 'quantity' | 'status';
   sensitive?: boolean;
   render?: (row: T) => ReactNode;
+}
+
+export function isColumnReorderable<T>(column: Column<T>) {
+  return column.reorderable !== false && column.title !== '操作';
+}
+
+export function normalizeColumnOrder<T>(columns: Column<T>[], requestedOrder: readonly string[] = []) {
+  const columnsByKey = new Map<string, Column<T>>(columns.map((column) => [column.key, column]));
+  const normalizedKeys: string[] = [];
+  const seen = new Set<string>();
+
+  for (const key of requestedOrder) {
+    const column = columnsByKey.get(key);
+    if (column && isColumnReorderable(column) && !seen.has(key)) {
+      normalizedKeys.push(key);
+      seen.add(key);
+    }
+  }
+  for (const column of columns) {
+    if (isColumnReorderable(column) && !seen.has(column.key)) {
+      normalizedKeys.push(column.key);
+      seen.add(column.key);
+    }
+  }
+  for (const column of columns) {
+    if (!isColumnReorderable(column) && !seen.has(column.key)) {
+      normalizedKeys.push(column.key);
+      seen.add(column.key);
+    }
+  }
+  return normalizedKeys;
 }
 
 export interface SortState {
@@ -54,6 +86,10 @@ export type DataTableRowPopup = boolean | 'menu' | 'listbox' | 'tree' | 'grid' |
 
 export interface DataTableProps<T = Record<string, unknown>> {
   columns: Column<T>[];
+  preferenceKey?: string;
+  columnOrder?: string[];
+  defaultColumnOrder?: string[];
+  onColumnOrderChange?: (columnOrder: string[]) => void;
   rows: T[];
   rowKey: keyof T & string;
   density?: TableDensity | 'default';

@@ -699,6 +699,7 @@ function CatalogManagerContent({
                 { key: 'status', sortable: true, title: '状态', type: 'status', width: 88 },
                 {
                   key: 'action',
+                  reorderable: false,
                   title: '操作',
                   render: (row) => (
                     <div className="product-detail__row-actions">
@@ -711,6 +712,7 @@ function CatalogManagerContent({
               ]}
               density="compact"
               emptyState={{ title: `暂无${catalogKindLabels[catalogKind]}`, description: `新增${catalogKindLabels[catalogKind]}后会出现在产品表单下拉中。` }}
+              preferenceKey="product.catalog-options"
               rowKey="id"
               rows={rows as unknown as ProductTableRow[]}
               toolbar={{ densityToggle: true }}
@@ -982,7 +984,7 @@ function productImportConfirmationDescription(importState: PendingProductImport 
   ].join(' ');
 }
 
-type ProductProfileForm = Pick<NormalizedProductRecord, 'productCode' | 'productName' | 'category' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote'> & {
+type ProductProfileForm = Pick<NormalizedProductRecord, 'productCode' | 'productName' | 'category' | 'specification' | 'productOwner' | 'lifecycleStage' | 'productNote' | 'createdAt'> & {
   brandName: string;
   status?: string;
   canHardDelete?: boolean;
@@ -2604,7 +2606,7 @@ export function ProductListPage() {
     productNote: ''
   });
   const [productFilters, setProductFilters] = useState<Record<string, unknown>>({});
-  const [productSort, setProductSort] = useState<SortState>({ field: 'productCode', direction: 'asc' });
+  const [productSort, setProductSort] = useState<SortState>({ field: 'createdAt', direction: 'asc' });
   const [costColumnFormulas, setCostColumnFormulas] = useState<Record<CostColumnFormulaKey, string>>(() => defaultCostColumnFormulas);
   const [costSheetEdits, setCostSheetEdits] = useState<Record<string, Partial<CostSheetEdit>>>({});
   const [activeCostFormulaCell, setActiveCostFormulaCell] = useState<{ productId: string; key: CostSheetCellKey } | null>(null);
@@ -2758,6 +2760,7 @@ export function ProductListPage() {
       specification: profile.specification,
       productNote: profile.productNote,
       productOwner: profile.productOwner,
+      createdAt: profile.createdAt,
       cost: offlineCost,
       onlineCost,
       onlineMsrp: msrp,
@@ -4042,8 +4045,16 @@ function formulaCellId(productId: string, key: string) {
     { key: 'lifecycleStage', sortable: true, title: '生命周期', type: 'status', width: 'auto' },
     { key: 'status', sortable: true, title: '状态', type: 'status', width: 'auto' }
   ];
+  const createdAtColumn: Column<ProductTableRow> = {
+    key: 'createdAt',
+    render: (row) => <DateText format="datetime" value={typeof row.createdAt === 'string' ? row.createdAt : null} />,
+    sortable: true,
+    title: '添加时间',
+    width: 152
+  };
   const actionColumn: Column<ProductTableRow> = {
     key: 'action',
+    reorderable: false,
     title: '操作',
     render: (row) => {
       const profile = profileFromRow(row);
@@ -4080,7 +4091,7 @@ function formulaCellId(productId: string, key: string) {
     },
     width: 248
   };
-  const columns = [...profileColumns, ...(priceDisplayMode === 'online' ? onlinePriceColumns : offlinePriceColumns), ...statusColumns, actionColumn];
+  const columns = [...profileColumns, ...(priceDisplayMode === 'online' ? onlinePriceColumns : offlinePriceColumns), ...statusColumns, createdAtColumn, actionColumn];
 
   function selectProduct(productId: string) {
     setSelectedProductId(productId);
@@ -4120,6 +4131,7 @@ function formulaCellId(productId: string, key: string) {
           category: product.category,
           specification: product.specification,
           productOwner: product.productOwner,
+          createdAt: product.createdAt,
           lifecycleStage: product.lifecycleStage,
           productNote: product.productNote ?? '',
           status: product.status ?? '启用',
@@ -4253,6 +4265,7 @@ function formulaCellId(productId: string, key: string) {
       category: product.category,
       specification: product.specification,
       productOwner: product.productOwner,
+      createdAt: product.createdAt,
       lifecycleStage: product.lifecycleStage,
       productNote: product.productNote ?? '',
       status: product.status ?? '启用',
@@ -4797,6 +4810,7 @@ function formulaCellId(productId: string, key: string) {
             }}
             onFilterChange={setProductFilters}
             onSortChange={setProductSort}
+            preferenceKey="products.main"
             quickSearch
             rowKey="productId"
             rowStatus={(row) => (row.lifecycleStage === '清货' ? 'warning' : 'active')}
@@ -4992,6 +5006,7 @@ function formulaCellId(productId: string, key: string) {
               { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
               {
                 key: 'action',
+                reorderable: false,
                 title: '操作',
                 render: (row) => (
                   <div className="product-detail__row-actions">
@@ -5033,6 +5048,7 @@ function formulaCellId(productId: string, key: string) {
             onFilterChange={setInlineSkuFilters}
             onSortChange={setInlineSkuSort}
             onRowClick={openEditInlineSkuDrawer}
+            preferenceKey="products.associated-sales-units"
             quickSearch
             rowStatus={salesUnitRowStatus}
             rowKey="salesUnitId"
@@ -6042,6 +6058,7 @@ function PriceTab({
             manualFiltering
             onFilterChange={setFilters}
             onSortChange={setSort}
+            preferenceKey="product-detail.price-system"
             quickSearch
             rowKey="id"
             rowStatus={(row) => (row.status === '已生效' ? 'active' : 'pending')}
@@ -6085,6 +6102,7 @@ function SalesUnitsTab({
   ];
   const actionColumn: Column<ProductTableRow> = {
     key: 'action',
+    reorderable: false,
     title: '操作',
     render: (row) => (
       <OperationButton
@@ -6128,6 +6146,7 @@ function SalesUnitsTab({
         onFilterChange={setFilters}
         onSortChange={setSort}
         onRowClick={onOpenSalesUnit}
+        preferenceKey="product-detail.sales-units"
         quickSearch
         rowKey="salesUnitId"
         rowStatus={salesUnitRowStatus}
@@ -6211,6 +6230,7 @@ function InventoryTab({ canView, rows }: { canView: boolean; rows: ProductInvent
         manualFiltering
         onFilterChange={setFilters}
         onSortChange={setSort}
+        preferenceKey="product-detail.inventory"
         quickSearch
         rowKey="warehouseId"
         rowStatus={(row) => (row.status === '库存预警' ? 'warning' : row.status === '已下架' ? 'archived' : 'active')}

@@ -135,7 +135,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
         {error ? <ErrorState description={error} onRetry={() => void load(filters)} title="销售异常暂时不可用" /> : null}
         {loading ? <LoadingSkeleton rows={6} variant="table" /> : (
           <>
-            <DataTable columns={columns} density="compact" emptyState={{ title: '当前筛选范围内没有异常', description: '异常解决后会由服务器自动从列表移除。' }} pagination={{ ...meta, mode: 'paged' }} rowKey="id" rows={rows} />
+            <DataTable columns={columns} density="compact" emptyState={{ title: '当前筛选范围内没有异常', description: '异常解决后会由服务器自动从列表移除。' }} pagination={{ ...meta, mode: 'paged' }} preferenceKey="sales-ops.sales-exceptions" rowKey="id" rows={rows} />
             {meta.total > meta.pageSize ? <nav aria-label="异常列表分页" className="sales-exception-page__pagination">
               <button className="ds-button" disabled={meta.page <= 1} onClick={() => setFilters((current) => ({ ...current, page: Math.max(1, meta.page - 1) }))} type="button">上一页</button>
               <span>第 {meta.page} 页</span>

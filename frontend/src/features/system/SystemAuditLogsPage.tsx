@@ -226,6 +226,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
       { key: 'action', title: '状态', render: (row) => <StatusBadge label={statusLabel(row)} status={statusSemantic(row)} size="sm" /> },
       {
         key: 'id',
+        reorderable: false,
         title: '操作',
         render: (row) => (
           <div className="audit-page__row-actions">
@@ -287,6 +288,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
                 columns={loginColumns}
                 emptyState={{ title: '暂无登录记录' }}
                 pagination={{ page: Math.floor(loginOffset / pageSize) + 1, pageSize, total: loginTotal }}
+                preferenceKey="system-audit.login-records"
                 rowKey="id"
                 rows={loginRows}
               />
@@ -366,6 +368,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
                 columns={auditColumns}
                 emptyState={{ title: '暂无审计日志' }}
                 pagination={{ page: Math.floor(auditOffset / pageSize) + 1, pageSize, total: auditTotal }}
+                preferenceKey="system-audit.actions"
                 rowKey="id"
                 rows={auditRows}
               />
@@ -386,7 +389,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
         {actionDrawer?.loading ? <LoadingSkeleton rows={5} variant="table" /> : null}
         {actionDrawer?.error ? <ErrorState description={actionDrawer.error} onRetry={actionDrawer.retry} title="无法加载操作明细" /> : null}
         {actionDrawer && !actionDrawer.loading && !actionDrawer.error ? (
-          <DataTable<AuditLogDto> columns={drawerColumns} emptyState={{ title: '暂无会话写操作' }} rowKey="id" rows={actionDrawer.rows} />
+          <DataTable<AuditLogDto> columns={drawerColumns} emptyState={{ title: '暂无会话写操作' }} preferenceKey="system-audit.action-drawer" rowKey="id" rows={actionDrawer.rows} />
         ) : null}
       </DetailDrawer>
     </AppShell>

@@ -426,6 +426,7 @@ function ChannelContributionTable({
       manualFiltering
       onFilterChange={onFilterChange}
       onRowClick={onOpen}
+      preferenceKey="profit-dashboard.channel-contribution"
       quickSearch
       rowKey="id"
       rowStatus={(row) => (row.status === '待复核' ? 'warning' : row.status === '已锁账' ? 'locked' : 'active')}
@@ -448,7 +449,7 @@ function InfluencerTable({ rows, canViewSensitive }: { rows: InfluencerProfitRow
     { key: 'status', title: '状态', type: 'status', width: 112 }
   ];
 
-  return <DataTable columns={columns} density="compact" rowKey="id" rowStatus={(row) => (row.status === '待复核' ? 'warning' : 'locked')} rows={rows} />;
+  return <DataTable columns={columns} density="compact" preferenceKey="profit-dashboard.influencers" rowKey="id" rowStatus={(row) => (row.status === '待复核' ? 'warning' : 'locked')} rows={rows} />;
 }
 
 function SalesUnitTable({ rows, canViewSensitive }: { rows: SalesUnitProfitRow[]; canViewSensitive: boolean }) {
@@ -464,7 +465,7 @@ function SalesUnitTable({ rows, canViewSensitive }: { rows: SalesUnitProfitRow[]
     { key: 'status', title: '状态', type: 'status', width: 112 }
   ];
 
-  return <DataTable columns={columns} density="compact" rowKey="id" rowStatus={() => 'active'} rows={rows} />;
+  return <DataTable columns={columns} density="compact" preferenceKey="profit-dashboard.sales-units" rowKey="id" rowStatus={() => 'active'} rows={rows} />;
 }
 
 function ExpenseLedgerTable({ rows, canViewSensitive }: { rows: ExpenseLedgerRow[]; canViewSensitive: boolean }) {
@@ -480,7 +481,7 @@ function ExpenseLedgerTable({ rows, canViewSensitive }: { rows: ExpenseLedgerRow
     { key: 'owner', title: '负责人', width: 148 }
   ];
 
-  return <DataTable columns={columns} density="compact" rowKey="id" rowStatus={(row) => (row.status === '待复核' ? 'warning' : row.locked ? 'locked' : 'active')} rows={rows} />;
+  return <DataTable columns={columns} density="compact" preferenceKey="profit-dashboard.expense-ledger" rowKey="id" rowStatus={(row) => (row.status === '待复核' ? 'warning' : row.locked ? 'locked' : 'active')} rows={rows} />;
 }
 
 function ChannelContributionDrawer({

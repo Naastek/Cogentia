@@ -210,7 +210,7 @@ function DimensionTable({ rows, loading }: { rows: NetSalesDimensionRow[]; loadi
           : <MoneyText value={cents(row.unitPriceCents)} />
     }
   ];
-  return <DataTable columns={columns} density="compact" emptyState={{ title: '暂无维度数据', description: '调整筛选条件后再试。' }} loading={loading} rowKey="key" rows={rows} />;
+  return <DataTable columns={columns} density="compact" emptyState={{ title: '暂无维度数据', description: '调整筛选条件后再试。' }} loading={loading} preferenceKey="sales-dashboard.v2.dimensions" rowKey="key" rows={rows} />;
 }
 
 function TrendTable({ rows }: { rows: NetSalesTrendRow[] }) {
@@ -223,7 +223,7 @@ function TrendTable({ rows }: { rows: NetSalesTrendRow[] }) {
     { key: 'returnedQuantity', title: '退货数量', type: 'quantity', width: 104 },
     { key: 'netQuantity', title: '净销量', type: 'quantity', width: 96 }
   ];
-  return <DataTable columns={columns} density="compact" emptyState={{ title: '暂无趋势数据' }} rowKey="period" rows={rows} />;
+  return <DataTable columns={columns} density="compact" emptyState={{ title: '暂无趋势数据' }} preferenceKey="sales-dashboard.v2.trend" rowKey="period" rows={rows} />;
 }
 
 export function SalesDashboardPage() {
