@@ -296,9 +296,9 @@ function statusFor(row: CoreRow) {
   return 'active' as const;
 }
 
-function table(rows: CoreRow[], columns: Column<CoreRow>[]) {
+function table(preferenceKey: string, rows: CoreRow[], columns: Column<CoreRow>[]) {
   const sortableColumns = columns.map((column) => ({ ...column, sortable: column.sortable ?? !column.render }));
-  return <DataTable columns={sortableColumns} density="compact" rowKey="id" rowStatus={statusFor} rows={rows} toolbar={{ densityToggle: true }} />;
+  return <DataTable columns={sortableColumns} density="compact" preferenceKey={preferenceKey} rowKey="id" rowStatus={statusFor} rows={rows} toolbar={{ densityToggle: true }} />;
 }
 
 const statusColumn: Column<CoreRow> = { key: 'status', title: '状态', type: 'status', width: 112 };
@@ -3081,10 +3081,10 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
           )}
         </div>
       </Section>
-      <Section title="校正批次列表">{table(correctionBatchRows, [{ key: 'batchType', title: '批次类型' }, { key: 'records', title: '记录数', type: 'quantity' }, { key: 'amount', title: '金额', type: 'money' }, { key: 'settlementMonth', title: '月份' }, statusColumn])}</Section>
-      <Section title="销售校正">{table(salesCorrectionRows, [{ key: 'orderNo', title: '订单' }, { key: 'fieldName', title: '字段' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn])}</Section>
-      <Section title="退款校正">{table(refundCorrectionRows, [{ key: 'orderNo', title: '订单' }, { key: 'fieldName', title: '字段' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn])}</Section>
-      <Section title="快递成本校正">{table(expressCorrectionRows, [{ key: 'packageNo', title: '包裹' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn])}</Section>
+      <Section title="校正批次列表">{table('corrections.batches', correctionBatchRows, [{ key: 'batchType', title: '批次类型' }, { key: 'records', title: '记录数', type: 'quantity' }, { key: 'amount', title: '金额', type: 'money' }, { key: 'settlementMonth', title: '月份' }, statusColumn])}</Section>
+      <Section title="销售校正">{table('corrections.sales', salesCorrectionRows, [{ key: 'orderNo', title: '订单' }, { key: 'fieldName', title: '字段' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn])}</Section>
+      <Section title="退款校正">{table('corrections.refunds', refundCorrectionRows, [{ key: 'orderNo', title: '订单' }, { key: 'fieldName', title: '字段' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn])}</Section>
+      <Section title="快递成本校正">{table('corrections.express-costs', expressCorrectionRows, [{ key: 'packageNo', title: '包裹' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn])}</Section>
       <ConfirmDialog
         confirmText="确认锁定"
         description={`确认锁定 ${settlementMonth}？锁定后该月的报价、费用、校正、归因等写入将被拒绝，相关接口会返回锁账错误。`}
@@ -3142,10 +3142,10 @@ export function PerformanceCommissionPage({ route }: { route: RouteDefinition })
         <EmptyState description="真实提成方案与版本尚未接入，当前不提供手工费率试算或结算快照写入。" title="提成试算暂未开放" />
         {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
       </Section>
-      <Section title="个人业绩">{table(personalPerformanceRows, [{ key: 'owner', title: '人员' }, { key: 'role', title: '角色' }, { key: 'netSales', title: '净销售额', type: 'money' }, { key: 'contributionProfit', title: '渠道贡献利润', type: 'money' }, { key: 'commissionEstimate', title: '预估提成', type: 'money' }, statusColumn])}</Section>
-      <Section title="归因表">{table(attributionRows, [{ key: 'orderNo', title: '订单' }, { key: 'owner', title: '归因人' }, { key: 'source', title: '来源' }, { key: 'attributionRate', title: '归因比例', type: 'percent' }, statusColumn])}</Section>
-      <Section title="提成规则版本表">{table(commissionRuleRows, [{ key: 'ruleName', title: '规则' }, { key: 'version', title: '版本' }, { key: 'effectiveFrom', title: '生效日', type: 'date' }, statusColumn])}</Section>
-      <Section title="结算试算">{table(settlementRows, [{ key: 'owner', title: '人员' }, { key: 'amount', title: '结算金额', type: 'money' }, { key: 'settlementMonth', title: '月份' }, statusColumn])}</Section>
+      <Section title="个人业绩">{table('commission.personal-performance', personalPerformanceRows, [{ key: 'owner', title: '人员' }, { key: 'role', title: '角色' }, { key: 'netSales', title: '净销售额', type: 'money' }, { key: 'contributionProfit', title: '渠道贡献利润', type: 'money' }, { key: 'commissionEstimate', title: '预估提成', type: 'money' }, statusColumn])}</Section>
+      <Section title="归因表">{table('commission.attribution', attributionRows, [{ key: 'orderNo', title: '订单' }, { key: 'owner', title: '归因人' }, { key: 'source', title: '来源' }, { key: 'attributionRate', title: '归因比例', type: 'percent' }, statusColumn])}</Section>
+      <Section title="提成规则版本表">{table('commission.rule-versions', commissionRuleRows, [{ key: 'ruleName', title: '规则' }, { key: 'version', title: '版本' }, { key: 'effectiveFrom', title: '生效日', type: 'date' }, statusColumn])}</Section>
+      <Section title="结算试算">{table('commission.settlement-trial', settlementRows, [{ key: 'owner', title: '人员' }, { key: 'amount', title: '结算金额', type: 'money' }, { key: 'settlementMonth', title: '月份' }, statusColumn])}</Section>
     </PageFrame>
   );
 }
@@ -3910,6 +3910,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
             onFilterChange={setFilters}
             onRowClick={openUserActionMenu}
             onSortChange={setUserSort}
+            preferenceKey="system-users.main"
             quickSearch
             rowActivationDescription={(row) => `按 Enter 或空格打开 ${String(row.name)} 操作选单`}
             rowActivationHasPopup="menu"
@@ -6130,9 +6131,9 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
         <strong>尚未开放编辑</strong>
         <span>当前页面不创建、不展示也不保存真实密钥；正式密钥管理 API 开放后再启用写入口。</span>
       </div>
-      <Section title="API 密钥列表">{table(apiKeyRows, [{ key: 'keyName', title: '名称' }, { key: 'keyPreview', title: '密钥标识' }, { key: 'owner', title: '负责人' }, { key: 'scopes', title: '授权范围' }, statusColumn])}</Section>
-      <Section title="授权范围表">{table(apiScopeRows, [{ key: 'scope', title: '授权范围' }, { key: 'description', title: '说明' }, statusColumn])}</Section>
-      <Section title="访问日志">{table(accessLogRows, [{ key: 'at', title: '时间' }, { key: 'keyName', title: '密钥' }, { key: 'endpoint', title: '接口路径' }, statusColumn])}</Section>
+      <Section title="API 密钥列表">{table('api-management.keys', apiKeyRows, [{ key: 'keyName', title: '名称' }, { key: 'keyPreview', title: '密钥标识' }, { key: 'owner', title: '负责人' }, { key: 'scopes', title: '授权范围' }, statusColumn])}</Section>
+      <Section title="授权范围表">{table('api-management.scopes', apiScopeRows, [{ key: 'scope', title: '授权范围' }, { key: 'description', title: '说明' }, statusColumn])}</Section>
+      <Section title="访问日志">{table('api-management.access-logs', accessLogRows, [{ key: 'at', title: '时间' }, { key: 'keyName', title: '密钥' }, { key: 'endpoint', title: '接口路径' }, statusColumn])}</Section>
     </PageFrame>
   );
 }

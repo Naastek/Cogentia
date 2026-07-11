@@ -69,11 +69,11 @@ export function DataImportSettingsPage({ route }: { route: RouteDefinition }) {
         </div>
 
         <Section title="数据来源">
-          <DataTable columns={sourceColumns} density="compact" rowKey="id" rowStatus={rowStatus} rows={sourceRows} toolbar={{ densityToggle: true }} />
+          <DataTable columns={sourceColumns} density="compact" preferenceKey="data-import-settings.sources" rowKey="id" rowStatus={rowStatus} rows={sourceRows} toolbar={{ densityToggle: true }} />
         </Section>
 
         <Section title="字段规范">
-          <DataTable columns={fieldRuleColumns} density="compact" rowKey="id" rowStatus={rowStatus} rows={fieldRuleRows} toolbar={{ densityToggle: true }} />
+          <DataTable columns={fieldRuleColumns} density="compact" preferenceKey="data-import-settings.field-rules" rowKey="id" rowStatus={rowStatus} rows={fieldRuleRows} toolbar={{ densityToggle: true }} />
         </Section>
       </div>
     </AppShell>

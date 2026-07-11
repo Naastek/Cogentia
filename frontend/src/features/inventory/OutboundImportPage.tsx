@@ -292,6 +292,7 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
               columns={skuMappingColumns}
               density="compact"
               emptyState={{ title: '暂无货品编号映射', description: keyword ? '没有符合当前关键字的映射。' : '系统还没有已确认的发货编码映射。' }}
+              preferenceKey="outbound-import.mappings.sku"
               rowKey="shippingCode"
               rows={filteredSkuMappings}
             />
@@ -304,6 +305,7 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
               columns={shopMappingColumns}
               density="compact"
               emptyState={{ title: '暂无店铺匹配', description: keyword ? '没有符合当前关键字的店铺匹配。' : '系统还没有店铺别名或规范店铺。' }}
+              preferenceKey="outbound-import.mappings.shops"
               rowKey="id"
               rows={filteredShopRows}
             />
@@ -319,6 +321,7 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
               columns={warehouseMappingColumns}
               density="compact"
               emptyState={{ title: '暂无仓库字典', description: keyword ? '没有符合当前关键字的仓库。' : '系统还没有可用于识别的仓库主数据。' }}
+              preferenceKey="outbound-import.mappings.warehouses"
               rowKey="id"
               rows={filteredWarehouses}
             />

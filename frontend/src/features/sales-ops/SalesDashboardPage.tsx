@@ -348,6 +348,7 @@ function SalesSummaryTable({ rows, loading }: { rows: SalesSummaryRow[]; loading
       density="compact"
       emptyState={{ title: '暂无销售汇总', description: '调整负责人、平台或周期后可查看其他销售单元。' }}
       loading={loading}
+      preferenceKey="sales-dashboard.summary"
       rowKey="id"
       rowStatus={(row) => (numberValue(row.refundAmount) > 0 ? 'warning' : 'active')}
       rows={rows.map((row, index) => ({ ...row, id: rowId(row, index) }))}
@@ -422,6 +423,7 @@ function SalesOrderTable({ rows, loading, tab }: { rows: SalesOrderRow[]; loadin
       emptyState={{ title: tab === 'details' ? '暂无销售明细' : '暂无销售订单', description: '当前筛选条件下没有订单流水。' }}
       key={tab}
       loading={loading}
+      preferenceKey={`sales-dashboard.orders.${tab}`}
       quickSearch
       rowKey="id"
       rowStatus={(row) => (row.status === '已退款' || row.status === '已退货' ? 'warning' : row.status === '已取消' ? 'danger' : 'active')}
@@ -461,6 +463,7 @@ function RefundModule({ refunds, loading }: { refunds: SalesRefundResponse; load
         density="compact"
         emptyState={{ title: '暂无退款退货', description: '当前筛选条件下没有退款、退货或校正记录。' }}
         loading={loading}
+        preferenceKey="sales-dashboard.refunds"
         quickSearch
         rowKey="id"
         rowStatus={(row) => (row.source === 'correction' ? 'warning' : 'active')}

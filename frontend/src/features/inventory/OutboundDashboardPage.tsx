@@ -352,6 +352,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             density="compact"
             emptyState={{ title: '暂无出库销量', description: '当前筛选条件下后端没有返回记录。' }}
             loading={resource.loading}
+            preferenceKey={`outbound-dashboard.${activeKind}`}
             quickSearch
             rowKey="id"
             rows={rows}
