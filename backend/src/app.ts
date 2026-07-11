@@ -1739,7 +1739,13 @@ export function createApp(options: CreateAppOptions = {}) {
         return;
       }
       try {
-        const checked = checkDealerPriceImport(database, rows, shopId, { name: operatorName(response) });
+        const checked = checkDealerPriceImport(
+          database,
+          rows,
+          shopId,
+          { name: operatorName(response) },
+          request.query.sourceFilename ?? request.header('x-source-filename')
+        );
         response.status(201);
         sendData(response, checked);
       } catch (error) {

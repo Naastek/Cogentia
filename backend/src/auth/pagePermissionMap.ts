@@ -324,6 +324,7 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '更新仓库销售规则', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '新增经销商价格版本', pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' },
   { prefix: '归档经销商价格版本', pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' },
+  { prefix: '导入经销商价格', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '创建仓库', pageKey: 'inventory.inventory', fallbackLabel: '库存管理' },
   { prefix: '更新仓库', pageKey: 'inventory.inventory', fallbackLabel: '库存管理' },
   { prefix: '归档仓库', pageKey: 'inventory.inventory', fallbackLabel: '库存管理' },

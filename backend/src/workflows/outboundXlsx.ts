@@ -218,7 +218,7 @@ function excelSerialDate(serial: number, date1904: boolean) {
   return new Date(utc).toISOString().slice(0, 10);
 }
 
-function dateCellValue(value: WorksheetCell, date1904: boolean) {
+export function normalizeXlsxDateCell(value: WorksheetCell, date1904: boolean) {
   const valueText = text(value);
   if (!valueText) {
     return value;
@@ -363,14 +363,19 @@ function worksheetRows(files: Record<string, Uint8Array>, sheetName: string) {
   });
 }
 
-export function parseXlsxWorksheetRows(
+export function parseXlsxWorksheet(
   buffer: Buffer | Uint8Array,
   sheetName: string,
   options: OutboundWorkbookParseOptions = {}
 ) {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   assertZipInflatedSize(bytes, options);
-  return worksheetRows(unzipSync(bytes), sheetName);
+  const files = unzipSync(bytes);
+  return { rows: worksheetRows(files, sheetName), date1904: workbookUsesDate1904(files) };
+}
+
+export function parseXlsxWorksheetRows(buffer: Buffer | Uint8Array, sheetName: string, options: OutboundWorkbookParseOptions = {}) {
+  return parseXlsxWorksheet(buffer, sheetName, options).rows;
 }
 
 function templateForHeaders(headers: string[]) {
@@ -415,8 +420,8 @@ export function parseOutboundWorkbookBuffer(buffer: Buffer | Uint8Array, sourceF
       quantity: quantityCellValue(cellByHeader(row.cells, headerIndexes, template.mapping.quantity)),
       orderNo: text(cellByHeader(row.cells, headerIndexes, template.mapping.orderNo)),
       expressNo: text(cellByHeader(row.cells, headerIndexes, template.mapping.expressNo)),
-      paidAt: dateCellValue(cellByHeader(row.cells, headerIndexes, template.mapping.paidAt), date1904),
-      shippedAt: dateCellValue(cellByHeader(row.cells, headerIndexes, template.mapping.shippedAt), date1904)
+      paidAt: normalizeXlsxDateCell(cellByHeader(row.cells, headerIndexes, template.mapping.paidAt), date1904),
+      shippedAt: normalizeXlsxDateCell(cellByHeader(row.cells, headerIndexes, template.mapping.shippedAt), date1904)
     } satisfies StandardOutboundImportRow;
   });
 

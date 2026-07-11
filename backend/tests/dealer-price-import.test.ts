@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { openStagingDatabase } from '../src/db/connection.js';
 import {
   checkDealerPriceImport,
   confirmDealerPriceImport,
@@ -40,6 +41,9 @@ function workbookBuffer(rows: unknown[][]) {
     const rowNo = rowIndex + 1;
     const cells = row.map((cell, cellIndex) => {
       const ref = `${columnName(cellIndex)}${rowNo}`;
+      if (cell && typeof cell === 'object' && 'numeric' in cell) {
+        return `<c r="${ref}"><v>${xmlEscape((cell as { numeric: unknown }).numeric)}</v></c>`;
+      }
       return `<c r="${ref}" t="inlineStr"><is><t>${xmlEscape(cell)}</t></is></c>`;
     }).join('');
     return `<row r="${rowNo}">${cells}</row>`;
@@ -140,6 +144,41 @@ describe('dealer price workbook check and confirm', () => {
     expect(() => confirmDealerPriceImport(db, preview.batchId, actor)).toThrow('DEALER_PRICE_IMPORT_NOT_CLEAN');
   });
 
+  it('rejects overlapping rows for one SKU inside the workbook while allowing sequential future ranges', () => {
+    const dirtyApp = appForTest();
+    seedCatalog(dirtyApp, ['SKU-RANGE']);
+    const dirty = checkDealerPriceImport(dirtyApp.locals.stagingDatabase, [
+      { 货品编号: 'SKU-RANGE', 经销商单价: '20.00', 生效日期: '2026-07-01', 失效日期: '2026-09-01', 修改原因: '夏季价' },
+      { 货品编号: 'SKU-RANGE', 经销商单价: '21.00', 生效日期: '2026-08-01', 失效日期: '2026-10-01', 修改原因: '秋季价' }
+    ], 'SHOP-DEALER', actor);
+    expect(dirty.canConfirm).toBe(false);
+    expect(dirty.conflicts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ skuCode: 'SKU-RANGE', code: 'DEALER_PRICE_IMPORT_INTRA_WORKBOOK_OVERLAP' })
+    ]));
+    expect(() => confirmDealerPriceImport(dirtyApp.locals.stagingDatabase, dirty.batchId, actor)).toThrow('DEALER_PRICE_IMPORT_NOT_CLEAN');
+    expect((dirtyApp.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM dealer_price_versions').get() as { count: number }).count).toBe(0);
+
+    const cleanApp = appForTest();
+    seedCatalog(cleanApp, ['SKU-RANGE']);
+    createDealerPriceVersion(cleanApp.locals.stagingDatabase, {
+      shopId: 'SHOP-DEALER', salesUnitId: 'SU-SKU-RANGE', priceCents: 1900, effectiveFrom: '2026-06-01', reason: '原协议'
+    }, actor);
+    const clean = checkDealerPriceImport(cleanApp.locals.stagingDatabase, [
+      { 货品编号: 'SKU-RANGE', 经销商单价: '20.00', 生效日期: '2026-07-01', 失效日期: '2026-08-01', 修改原因: '夏季价' },
+      { 货品编号: 'SKU-RANGE', 经销商单价: '21.00', 生效日期: '2026-08-01', 失效日期: '2026-10-01', 修改原因: '秋季价' }
+    ], 'SHOP-DEALER', actor);
+    expect(clean.canConfirm).toBe(true);
+    expect(clean.summary).toMatchObject({ additions: 0, priceChanges: 2, conflicts: 0 });
+    confirmDealerPriceImport(cleanApp.locals.stagingDatabase, clean.batchId, actor);
+    expect(cleanApp.locals.stagingDatabase.database.prepare(
+      `SELECT effective_from, effective_to FROM dealer_price_versions WHERE sales_unit_id = 'SU-SKU-RANGE' ORDER BY effective_from`
+    ).all()).toEqual([
+      { effective_from: '2026-06-01', effective_to: '2026-07-01' },
+      { effective_from: '2026-07-01', effective_to: '2026-08-01' },
+      { effective_from: '2026-08-01', effective_to: '2026-10-01' }
+    ]);
+  });
+
   it('confirms one addition, future change, and deactivation atomically and idempotently', () => {
     const app = appForTest();
     seedCatalog(app, ['SKU-NEW', 'SKU-CHANGE', 'SKU-STOP']);
@@ -192,6 +231,23 @@ describe('dealer price workbook check and confirm', () => {
     expect((rollbackDb.database.prepare('SELECT status FROM dealer_price_import_batches WHERE id = ?').get(clean.batchId) as { status: string }).status).toBe('checked');
   });
 
+  it('rejects cross-connection range drift without partial writes', () => {
+    const app = appForTest();
+    seedCatalog(app, ['SKU-DRIFT']);
+    const db = app.locals.stagingDatabase;
+    createDealerPriceVersion(db, { shopId: 'SHOP-DEALER', salesUnitId: 'SU-SKU-DRIFT', priceCents: 2000, effectiveFrom: '2026-06-01', reason: '原协议' }, actor);
+    const checked = checkDealerPriceImport(db, [
+      { 货品编号: 'SKU-DRIFT', 经销商单价: '21.00', 生效日期: '2026-07-01', 失效日期: '', 修改原因: '调价' }
+    ], 'SHOP-DEALER', actor);
+    const other = openStagingDatabase(db.path);
+    other.database.prepare("UPDATE dealer_price_versions SET effective_to = '2026-06-20' WHERE sales_unit_id = 'SU-SKU-DRIFT'").run();
+    other.close();
+
+    expect(() => confirmDealerPriceImport(db, checked.batchId, actor)).toThrow('DEALER_PRICE_IMPORT_DIRTY_CONFIRM');
+    expect(db.database.prepare("SELECT COUNT(*) AS count FROM dealer_price_versions WHERE sales_unit_id = 'SU-SKU-DRIFT'").get()).toEqual({ count: 1 });
+    expect(db.database.prepare('SELECT status FROM dealer_price_import_batches WHERE id = ?').get(checked.batchId)).toEqual({ status: 'checked' });
+  });
+
   it('accepts only the five workbook columns and enforces RBAC, capability, and safe confirmation responses', async () => {
     const app = appForTest();
     seedCatalog(app, ['SKU-NEW']);
@@ -205,11 +261,14 @@ describe('dealer price workbook check and confirm', () => {
     await request(app).post('/api/dealer-price-import/check-file?shopId=SHOP-DEALER&sourceFilename=dealer-price.xlsx')
       .set('Authorization', `Bearer ${supplyChain}`).set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .send(file).expect(403);
-    const checked = await request(app).post('/api/dealer-price-import/check-file?shopId=SHOP-DEALER&sourceFilename=dealer-price.xlsx')
+    const checked = await request(app).post('/api/dealer-price-import/check-file?shopId=SHOP-DEALER&sourceFilename=..%2F..%2Fsecret%2Fdealer-price.xlsx')
       .set('Authorization', `Bearer ${salesAssistant}`).set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .send(file).expect(201);
-    expect(checked.body.data).toMatchObject({ shopId: 'SHOP-DEALER', canConfirm: true, summary: { additions: 1, conflicts: 0, errors: 0 } });
+    expect(checked.body.data).toMatchObject({ shopId: 'SHOP-DEALER', sourceFilename: 'dealer-price.xlsx', canConfirm: true, summary: { additions: 1, conflicts: 0, errors: 0 } });
     expect(JSON.stringify(checked.body)).not.toContain('priceCents');
+    const storedBatch = app.locals.stagingDatabase.database.prepare('SELECT data_json FROM dealer_price_import_batches WHERE id = ?').get(checked.body.data.batchId) as { data_json: string };
+    expect(JSON.parse(storedBatch.data_json)).toMatchObject({ sourceFilename: 'dealer-price.xlsx' });
+    expect(storedBatch.data_json).not.toContain('../');
 
     const confirmed = await request(app).post(`/api/dealer-price-import/${checked.body.data.batchId as string}/confirm`)
       .set('Authorization', `Bearer ${salesAssistant}`).send({}).expect(200);
@@ -232,5 +291,23 @@ describe('dealer price workbook check and confirm', () => {
       .set('Authorization', `Bearer ${admin}`).set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .send(file).expect(404);
     expect(blocked.body.error.code).toBe('FUTURE_MODULE_NOT_ENABLED');
+  });
+
+  it('normalizes standard numeric Excel date cells, including time fractions, to business dates', async () => {
+    const app = appForTest();
+    seedCatalog(app, ['SKU-DATE']);
+    const token = await tokenFor(app, 'wangjiaojiao', 'Demo123!', 'DealerDate123!');
+    const file = workbookBuffer([
+      ['货品编号', '经销商单价', '生效日期', '失效日期', '修改原因'],
+      ['SKU-DATE', '42.40', { numeric: 46204.75 }, '', '日期格式化']
+    ]);
+    const checked = await request(app).post('/api/dealer-price-import/check-file?shopId=SHOP-DEALER&sourceFilename=numeric-date.xlsx')
+      .set('Authorization', `Bearer ${token}`).set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .send(file).expect(201);
+    expect(checked.body.data).toMatchObject({ canConfirm: true, summary: { errors: 0 } });
+    await request(app).post(`/api/dealer-price-import/${checked.body.data.batchId as string}/confirm`)
+      .set('Authorization', `Bearer ${token}`).send({}).expect(200);
+    expect(app.locals.stagingDatabase.database.prepare("SELECT effective_from FROM dealer_price_versions WHERE sales_unit_id = 'SU-SKU-DATE'").get())
+      .toEqual({ effective_from: '2026-07-01' });
   });
 });

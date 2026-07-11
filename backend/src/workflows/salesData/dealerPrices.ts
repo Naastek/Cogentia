@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { insertAuditLog } from '../../audit/requestAuditContext.js';
 import type { StagingDatabase } from '../../db/connection.js';
-import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseXlsxWorksheetRows } from '../outboundXlsx.js';
+import { normalizeXlsxDateCell, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseXlsxWorksheet } from '../outboundXlsx.js';
 import { moneyCents } from './domain.js';
 
 export type DealerPriceStatus = 'active' | 'archived';
@@ -75,6 +75,7 @@ export type DealerPriceImportResult = {
   createdBy: string;
   confirmedAt?: string;
   confirmedBy?: string;
+  sourceFilename?: string;
 };
 
 export class DealerPriceError extends Error {
@@ -110,6 +111,8 @@ type DealerPriceImportOperation = {
   effectiveTo: string | null;
   reason: string;
   priorPriceId?: string;
+  priorEffectiveFrom?: string;
+  priorEffectiveTo?: string | null;
 };
 
 type StoredDealerPriceImport = DealerPriceImportResult & {
@@ -136,7 +139,7 @@ function businessDate(value: unknown, required = true) {
 }
 
 function withTransaction<T>(db: StagingDatabase, work: () => T): T {
-  db.database.exec('BEGIN');
+  db.database.exec('BEGIN IMMEDIATE');
   try {
     const result = work();
     db.database.exec('COMMIT');
@@ -239,6 +242,7 @@ function analyzeDealerPriceImport(db: StagingDatabase, rows: DealerPriceImportRo
   const errors: DealerPriceImportIssue[] = [];
   const operations: DealerPriceImportOperation[] = [];
   const duplicateCounts = new Map<string, number>();
+  const prospectiveByUnit = new Map<string, DealerPriceImportOperation[]>();
   rows.forEach((row) => {
     const skuCode = String(row['货品编号'] ?? '').trim();
     const effectiveFrom = String(row['生效日期'] ?? '').trim();
@@ -277,25 +281,52 @@ function analyzeDealerPriceImport(db: StagingDatabase, rows: DealerPriceImportRo
       return;
     }
     const existing = activePriceRows(db, shopId, salesUnit.id);
+    const prospective = prospectiveByUnit.get(salesUnit.id) ?? [];
     if (priceCents === null) {
+      if (prospective.length > 0) {
+        conflicts.push(importIssue(rowNo, skuCode, 'DEALER_PRICE_IMPORT_INTRA_WORKBOOK_OVERLAP', '同一文件中该 SKU 的价格区间或停用操作相互冲突。', effectiveFrom));
+        return;
+      }
       const prior = existing.find((candidate) => candidate.effective_from < effectiveFrom && (candidate.effective_to === null || candidate.effective_to > effectiveFrom));
       if (!prior) {
         conflicts.push(importIssue(rowNo, skuCode, 'DEALER_PRICE_DEACTIVATION_TARGET_NOT_FOUND', '未找到可在该日期停用的生效价格版本。', effectiveFrom));
         return;
       }
-      operations.push({ rowNo, skuCode, salesUnitId: salesUnit.id, kind: 'deactivation', priceCents, effectiveFrom, effectiveTo: null, reason, priorPriceId: prior.id });
+      const operation: DealerPriceImportOperation = {
+        rowNo, skuCode, salesUnitId: salesUnit.id, kind: 'deactivation', priceCents, effectiveFrom, effectiveTo: null, reason,
+        priorPriceId: prior.id, priorEffectiveFrom: prior.effective_from, priorEffectiveTo: prior.effective_to
+      };
+      operations.push(operation);
+      prospectiveByUnit.set(salesUnit.id, [operation]);
       summary.deactivations += 1;
       return;
     }
-    const exact = existing.find((candidate) => candidate.effective_from === effectiveFrom);
-    const overlaps = existing.filter((candidate) => intervalsOverlap(effectiveFrom, effectiveTo, candidate.effective_from, candidate.effective_to));
+    if (prospective.some((candidate) => candidate.kind === 'deactivation' || intervalsOverlap(effectiveFrom, effectiveTo, candidate.effectiveFrom, candidate.effectiveTo))) {
+      conflicts.push(importIssue(rowNo, skuCode, 'DEALER_PRICE_IMPORT_INTRA_WORKBOOK_OVERLAP', '同一文件中该 SKU 的价格区间相互重叠。', effectiveFrom));
+      return;
+    }
+    const virtualExisting = existing.map((candidate) => {
+      const priorChange = prospective.find((operation) => operation.priorPriceId === candidate.id);
+      return priorChange ? { ...candidate, effective_to: priorChange.effectiveFrom } : candidate;
+    });
+    const exact = virtualExisting.find((candidate) => candidate.effective_from === effectiveFrom);
+    const overlaps = virtualExisting.filter((candidate) => intervalsOverlap(effectiveFrom, effectiveTo, candidate.effective_from, candidate.effective_to));
     const truncatable = overlaps.length === 1 && overlaps[0]?.effective_to === null && overlaps[0].effective_from < effectiveFrom;
     if (exact || (overlaps.length > 0 && !truncatable)) {
       conflicts.push(importIssue(rowNo, skuCode, 'DEALER_PRICE_RANGE_CONFLICT', '价格区间与现有版本重叠。', effectiveFrom));
       return;
     }
-    const kind = truncatable || existing.length > 0 ? 'price_change' : 'addition';
-    operations.push({ rowNo, skuCode, salesUnitId: salesUnit.id, kind, priceCents, effectiveFrom, effectiveTo, reason, ...(truncatable ? { priorPriceId: overlaps[0]?.id } : {}) });
+    const kind = truncatable || existing.length > 0 || prospective.length > 0 ? 'price_change' : 'addition';
+    const operation: DealerPriceImportOperation = {
+      rowNo, skuCode, salesUnitId: salesUnit.id, kind, priceCents, effectiveFrom, effectiveTo, reason,
+      ...(truncatable ? {
+        priorPriceId: overlaps[0]?.id,
+        priorEffectiveFrom: overlaps[0]?.effective_from,
+        priorEffectiveTo: overlaps[0]?.effective_to
+      } : {})
+    };
+    operations.push(operation);
+    prospectiveByUnit.set(salesUnit.id, [...prospective, operation]);
     if (kind === 'addition') summary.additions += 1;
     else summary.priceChanges += 1;
   });
@@ -313,7 +344,8 @@ function publicImport(stored: StoredDealerPriceImport): DealerPriceImportResult 
 }
 
 export function parseDealerPriceWorkbookBuffer(buffer: Buffer | Uint8Array): DealerPriceImportRow[] {
-  const worksheet = parseXlsxWorksheetRows(buffer, '经销商价格', OUTBOUND_WORKBOOK_UPLOAD_LIMITS);
+  const parsed = parseXlsxWorksheet(buffer, '经销商价格', OUTBOUND_WORKBOOK_UPLOAD_LIMITS);
+  const worksheet = parsed.rows;
   const headerIndex = worksheet.findIndex((row) => row.cells.some((cell) => String(cell ?? '').trim()));
   if (headerIndex < 0) throw new Error('XLSX 经销商价格工作表为空。');
   const headers = worksheet[headerIndex].cells.map((cell) => String(cell ?? '').trim());
@@ -325,14 +357,29 @@ export function parseDealerPriceWorkbookBuffer(buffer: Buffer | Uint8Array): Dea
     .map((row) => ({
       '货品编号': row.cells[0],
       '经销商单价': row.cells[1],
-      '生效日期': row.cells[2],
-      '失效日期': row.cells[3],
+      '生效日期': normalizeXlsxDateCell(row.cells[2], parsed.date1904),
+      '失效日期': normalizeXlsxDateCell(row.cells[3], parsed.date1904),
       '修改原因': row.cells[4],
       rowNo: row.rowNo
     }));
 }
 
-export function checkDealerPriceImport(db: StagingDatabase, rows: DealerPriceImportRow[], shopIdValue: unknown, actor: DealerPriceActor): DealerPriceImportResult {
+function safeSourceFilename(value: unknown) {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) return undefined;
+  const leaf = raw.split(/[\\/]/).pop() ?? '';
+  const withoutControls = Array.from(leaf).filter((character) => character.charCodeAt(0) > 31 && character.charCodeAt(0) !== 127).join('');
+  const sanitized = withoutControls.replace(/[^\p{L}\p{N}._() -]/gu, '_').slice(0, 180);
+  return sanitized || undefined;
+}
+
+export function checkDealerPriceImport(
+  db: StagingDatabase,
+  rows: DealerPriceImportRow[],
+  shopIdValue: unknown,
+  actor: DealerPriceActor,
+  sourceFilenameValue?: unknown
+): DealerPriceImportResult {
   const shopId = requiredText(shopIdValue, 'DEALER_PRICE_SHOP_REQUIRED', '店铺不能为空。');
   const analysis = analyzeDealerPriceImport(db, rows, shopId);
   const batchId = `DPI-${randomUUID().slice(0, 12).toUpperCase()}`;
@@ -350,6 +397,8 @@ export function checkDealerPriceImport(db: StagingDatabase, rows: DealerPriceImp
     rows,
     fingerprint: analysis.fingerprint
   };
+  const sourceFilename = safeSourceFilename(sourceFilenameValue);
+  if (sourceFilename) stored.sourceFilename = sourceFilename;
   db.database.prepare(
     `INSERT INTO dealer_price_import_batches (id, shop_id, status, data_json, created_at, updated_at)
      VALUES (?, ?, 'checked', ?, ?, ?)`
@@ -357,12 +406,17 @@ export function checkDealerPriceImport(db: StagingDatabase, rows: DealerPriceImp
   return publicImport(stored);
 }
 
-function updatePriorEffectiveTo(db: StagingDatabase, priceId: string, effectiveTo: string) {
-  const row = db.database.prepare('SELECT data_json FROM dealer_price_versions WHERE id = ? AND status = \'active\'').get(priceId) as { data_json: string } | undefined;
+function updatePriorEffectiveTo(db: StagingDatabase, operation: DealerPriceImportOperation) {
+  const priceId = operation.priorPriceId as string;
+  const row = db.database.prepare(
+    'SELECT data_json FROM dealer_price_versions WHERE id = ? AND status = \'active\' AND effective_from = ? AND effective_to IS ?'
+  ).get(priceId, operation.priorEffectiveFrom as string, operation.priorEffectiveTo ?? null) as { data_json: string } | undefined;
   if (!row) throw new DealerPriceError('DEALER_PRICE_IMPORT_DIRTY_CONFIRM', 409, '价格版本已变化，请重新检查文件。');
-  const data = { ...(JSON.parse(row.data_json) as Record<string, unknown>), effectiveTo };
-  db.database.prepare('UPDATE dealer_price_versions SET effective_to = ?, data_json = ?, updated_at = ? WHERE id = ?')
-    .run(effectiveTo, JSON.stringify(data), new Date().toISOString(), priceId);
+  const data = { ...(JSON.parse(row.data_json) as Record<string, unknown>), effectiveTo: operation.effectiveFrom };
+  const changed = db.database.prepare(
+    'UPDATE dealer_price_versions SET effective_to = ?, data_json = ?, updated_at = ? WHERE id = ? AND status = \'active\' AND effective_from = ? AND effective_to IS ?'
+  ).run(operation.effectiveFrom, JSON.stringify(data), new Date().toISOString(), priceId, operation.priorEffectiveFrom as string, operation.priorEffectiveTo ?? null);
+  if (changed.changes !== 1) throw new DealerPriceError('DEALER_PRICE_IMPORT_DIRTY_CONFIRM', 409, '价格版本已变化，请重新检查文件。');
 }
 
 function insertImportedVersion(db: StagingDatabase, shopId: string, operation: DealerPriceImportOperation, actor: DealerPriceActor) {
@@ -386,18 +440,18 @@ function insertImportedVersion(db: StagingDatabase, shopId: string, operation: D
 
 export function confirmDealerPriceImport(db: StagingDatabase, batchIdValue: unknown, actor: DealerPriceActor): DealerPriceImportResult {
   const batchId = requiredText(batchIdValue, 'DEALER_PRICE_IMPORT_BATCH_REQUIRED', '导入批次不能为空。');
-  const batch = db.database.prepare('SELECT status, data_json FROM dealer_price_import_batches WHERE id = ?').get(batchId) as { status: string; data_json: string } | undefined;
-  if (!batch) throw new DealerPriceError('DEALER_PRICE_IMPORT_BATCH_NOT_FOUND', 404, '经销商价格导入批次不存在。');
-  const stored = JSON.parse(batch.data_json) as StoredDealerPriceImport;
-  if (batch.status === 'confirmed' || stored.status === 'confirmed') return publicImport(stored);
-  if (!stored.canConfirm) throw new DealerPriceError('DEALER_PRICE_IMPORT_NOT_CLEAN', 409, '导入检查存在冲突或错误，不能确认。');
-  const current = analyzeDealerPriceImport(db, stored.rows, stored.shopId);
-  if (!current.canConfirm || current.fingerprint !== stored.fingerprint) {
-    throw new DealerPriceError('DEALER_PRICE_IMPORT_DIRTY_CONFIRM', 409, '价格数据已变化，请重新检查文件。');
-  }
   return withTransaction(db, () => {
+    const batch = db.database.prepare('SELECT status, data_json FROM dealer_price_import_batches WHERE id = ?').get(batchId) as { status: string; data_json: string } | undefined;
+    if (!batch) throw new DealerPriceError('DEALER_PRICE_IMPORT_BATCH_NOT_FOUND', 404, '经销商价格导入批次不存在。');
+    const stored = JSON.parse(batch.data_json) as StoredDealerPriceImport;
+    if (batch.status === 'confirmed' || stored.status === 'confirmed') return publicImport(stored);
+    if (!stored.canConfirm) throw new DealerPriceError('DEALER_PRICE_IMPORT_NOT_CLEAN', 409, '导入检查存在冲突或错误，不能确认。');
+    const current = analyzeDealerPriceImport(db, stored.rows, stored.shopId);
+    if (!current.canConfirm || current.fingerprint !== stored.fingerprint) {
+      throw new DealerPriceError('DEALER_PRICE_IMPORT_DIRTY_CONFIRM', 409, '价格数据已变化，请重新检查文件。');
+    }
     for (const operation of current.operations) {
-      if (operation.priorPriceId) updatePriorEffectiveTo(db, operation.priorPriceId, operation.effectiveFrom);
+      if (operation.priorPriceId) updatePriorEffectiveTo(db, operation);
       insertImportedVersion(db, stored.shopId, operation, actor);
       insertAuditLog(db, actor.name, '导入经销商价格', `经销商价格导入 ${batchId}`, {
         batchId, shopId: stored.shopId, salesUnitId: operation.salesUnitId, operation: operation.kind,
