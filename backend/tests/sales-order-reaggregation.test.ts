@@ -329,4 +329,70 @@ describe('sales order reaggregation', () => {
       id: initial.id, status: 'posted', historicalAdjustmentPending: true
     });
   });
+
+  it('keeps a locked amount-short stage exact and requests one adjustment when a late warehouse resolves it', () => {
+    const db = database();
+    addPlatform(db, 'ORDER-LOCKED-SHORT', 1000);
+    addOutbound(db, { batchId: 'OBI-LOCKED-SHORT-A', orderNo: 'ORDER-LOCKED-SHORT', expressNo: 'EXP-A', amountCents: 600 });
+    const staged = reconcileSalesOrder(db, key('ORDER-LOCKED-SHORT'), actor);
+    expect(staged).toMatchObject({ status: 'amount_short', version: 1 });
+    const before = db.database.prepare('SELECT id, version_no, status, data_json FROM staged_sales_orders WHERE order_no = ?').all('ORDER-LOCKED-SHORT');
+    db.database.prepare(
+      `INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
+       VALUES ('MC-LOCKED-SHORT', '2026-06', 1, 'locked', '{}', '{}')`
+    ).run();
+    addOutbound(db, { batchId: 'OBI-LOCKED-SHORT-B', warehouseId: 'WH-B', orderNo: 'ORDER-LOCKED-SHORT', expressNo: 'EXP-B', salesUnitId: 'SU-B', amountCents: 400 });
+
+    const first = reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-LOCKED-SHORT-B' }, actor);
+    const second = reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-LOCKED-SHORT-B' }, actor);
+    expect(first).toEqual([expect.objectContaining({ id: staged.id, status: 'amount_short', historicalAdjustmentPending: true })]);
+    expect(second).toEqual(first);
+    expect(db.database.prepare('SELECT id, version_no, status, data_json FROM staged_sales_orders WHERE order_no = ?').all('ORDER-LOCKED-SHORT')).toEqual(before);
+    expect(activePosted(db, 'ORDER-LOCKED-SHORT')).toHaveLength(0);
+    expect(db.database.prepare("SELECT COUNT(*) AS count FROM sales_historical_source_adjustments WHERE status = 'pending_review'").get()).toEqual({ count: 1 });
+    expect(db.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '创建历史销售来源调整请求'").get()).toEqual({ count: 1 });
+  });
+
+  it('keeps a locked attribution-pending stage unchanged when combination configuration later resolves it', () => {
+    const db = database();
+    addPlatform(db, 'ORDER-LOCKED-ATTR', 1000);
+    addOutbound(db, { batchId: 'OBI-LOCKED-ATTR', orderNo: 'ORDER-LOCKED-ATTR', expressNo: 'EXP-A', salesUnitId: 'SU-A', quantity: 2, amountCents: 1000, granularity: 'package' });
+    addOutbound(db, { batchId: 'OBI-LOCKED-ATTR', orderNo: 'ORDER-LOCKED-ATTR', expressNo: 'EXP-A', salesUnitId: 'SU-B', quantity: 1, amountCents: 1000, granularity: 'package' });
+    const staged = reconcileSalesOrder(db, key('ORDER-LOCKED-ATTR'), actor);
+    expect(staged).toMatchObject({ status: 'amount_attribution_pending', version: 1 });
+    db.database.prepare(
+      `INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
+       VALUES ('MC-LOCKED-ATTR', '2026-06', 1, 'locked', '{}', '{}')`
+    ).run();
+    addCombination(db);
+
+    expect(reaggregateAffectedOrders(db, { type: 'orders', keys: [key('ORDER-LOCKED-ATTR')] }, actor)[0]).toMatchObject({
+      id: staged.id, status: 'amount_attribution_pending', historicalAdjustmentPending: true
+    });
+    expect(db.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders WHERE order_no = ?').get('ORDER-LOCKED-ATTR')).toEqual({ count: 1 });
+    expect(activePosted(db, 'ORDER-LOCKED-ATTR')).toHaveLength(0);
+  });
+
+  it('creates an idempotent pending adjustment without stage or active lines for a first-time locked order', () => {
+    const db = database();
+    db.database.prepare(
+      `INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
+       VALUES ('MC-FIRST-LOCKED', '2026-06', 1, 'locked', '{}', '{}')`
+    ).run();
+    addPlatform(db, 'ORDER-FIRST-LOCKED', 1000);
+    addOutbound(db, { batchId: 'OBI-FIRST-LOCKED', orderNo: 'ORDER-FIRST-LOCKED', expressNo: 'EXP-1', amountCents: 1000 });
+
+    const first = reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-FIRST-LOCKED' }, actor);
+    const second = reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-FIRST-LOCKED' }, actor);
+    expect(first).toEqual([expect.objectContaining({
+      orderNo: 'ORDER-FIRST-LOCKED', settlementMonth: '2026-06', status: 'historical_adjustment_pending', historicalAdjustmentPending: true
+    })]);
+    expect(second).toEqual(first);
+    expect(db.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders WHERE order_no = ?').get('ORDER-FIRST-LOCKED')).toEqual({ count: 0 });
+    expect(activePosted(db, 'ORDER-FIRST-LOCKED')).toHaveLength(0);
+    expect(db.database.prepare("SELECT COUNT(*) AS count FROM sales_historical_source_adjustments WHERE status = 'pending_review'").get()).toEqual({ count: 1 });
+    expect(listSalesReconciliationOrders(db, true).find((row) => row.orderNo === 'ORDER-FIRST-LOCKED')).toMatchObject({
+      status: 'historical_adjustment_pending', historicalAdjustmentPending: true
+    });
+  });
 });

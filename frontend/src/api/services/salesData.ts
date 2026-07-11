@@ -45,6 +45,7 @@ export type SalesReconciliationState =
   | 'amount_over'
   | 'identity_conflict'
   | 'amount_attribution_pending'
+  | 'historical_adjustment_pending'
   | 'price_missing'
   | 'reference_amount_warning'
   | 'ready'

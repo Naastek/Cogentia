@@ -334,6 +334,29 @@ describe('dealer sales reconciliation', () => {
     expect(db.database.prepare("SELECT COUNT(*) AS count FROM posted_sales_lines WHERE status = 'active'").get()).toEqual({ count: 2 });
   });
 
+  it('keeps a locked dealer price-missing stage unchanged when the missing price is later added', () => {
+    const { db } = database();
+    addOutbound(db, {
+      batchId: 'OBI-DEALER-LOCKED-MISSING', orderNo: 'ORDER-DEALER-LOCKED-MISSING', salesUnitId: 'SU-2', quantity: 1,
+      sourceAmountCents: 2000, expressNo: 'EXP-MISSING'
+    });
+    const staged = reconcileSalesOrder(db, key('ORDER-DEALER-LOCKED-MISSING'), actor);
+    expect(staged).toMatchObject({ status: 'price_missing', version: 1, settlementMonth: '2026-06' });
+    const before = db.database.prepare('SELECT id, version_no, status, data_json FROM staged_sales_orders WHERE order_no = ?').all('ORDER-DEALER-LOCKED-MISSING');
+    db.database.prepare(
+      `INSERT INTO month_close_batches (id, settlement_month, locked, status, diff_json, data_json)
+       VALUES ('MC-DEALER-LOCKED-MISSING', '2026-06', 1, 'locked', '{}', '{}')`
+    ).run();
+    addPrice(db, 'SU-2', 2000);
+
+    expect(reaggregateAffectedOrders(db, { type: 'orders', keys: [key('ORDER-DEALER-LOCKED-MISSING')] }, actor)[0]).toMatchObject({
+      id: staged.id, status: 'price_missing', historicalAdjustmentPending: true
+    });
+    expect(db.database.prepare('SELECT id, version_no, status, data_json FROM staged_sales_orders WHERE order_no = ?').all('ORDER-DEALER-LOCKED-MISSING')).toEqual(before);
+    expect(db.database.prepare("SELECT COUNT(*) AS count FROM posted_sales_lines WHERE status = 'active'").get()).toEqual({ count: 0 });
+    expect(db.database.prepare("SELECT COUNT(*) AS count FROM sales_historical_source_adjustments WHERE status = 'pending_review'").get()).toEqual({ count: 1 });
+  });
+
   it('requires the server future-write gate and salesData.import for manual recalculation', async () => {
     const { app, db } = database();
     seedDefaultTestUsers(db);

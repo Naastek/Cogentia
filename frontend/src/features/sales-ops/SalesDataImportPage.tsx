@@ -43,7 +43,8 @@ function formatCents(value: number | null) {
 }
 
 function reconciliationStatusLabel(row: SalesReconciliationOrder) {
-  if (row.historicalAdjustmentPending) return '已入账 · 历史来源调整待审核';
+  if (row.historicalAdjustmentPending && row.status === 'posted') return '已入账 · 历史来源调整待审核';
+  if (row.historicalAdjustmentPending || row.status === 'historical_adjustment_pending') return '历史来源调整待审核';
   if (row.status === 'posted') return '已入账';
   if (row.status === 'ready') return '待入账';
   if (row.status === 'waiting_platform') return '等待平台订单';

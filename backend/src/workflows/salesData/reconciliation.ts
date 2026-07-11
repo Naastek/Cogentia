@@ -10,6 +10,7 @@ export type SalesReconciliationState =
   | 'amount_over'
   | 'identity_conflict'
   | 'amount_attribution_pending'
+  | 'historical_adjustment_pending'
   | 'price_missing'
   | 'reference_amount_warning'
   | 'ready'
@@ -574,11 +575,20 @@ function publicOrder(stored: StoredReconciliation, canViewAmounts = true, histor
   };
 }
 
-function pendingHistoricalAdjustmentOrderKeys(db: StagingDatabase) {
+function pendingHistoricalAdjustments(db: StagingDatabase) {
   const rows = db.database.prepare(
-    "SELECT DISTINCT order_key FROM sales_historical_source_adjustments WHERE status = 'pending_review'"
-  ).all() as Array<{ order_key: string }>;
-  return new Set(rows.map((row) => row.order_key));
+    "SELECT order_key, data_json FROM sales_historical_source_adjustments WHERE status = 'pending_review' ORDER BY created_at DESC, id DESC"
+  ).all() as Array<{ order_key: string; data_json: string }>;
+  const pending = new Map<string, StoredReconciliation | undefined>();
+  for (const row of rows) {
+    if (pending.has(row.order_key)) continue;
+    const data = parseObject(row.data_json);
+    const projection = data.projection;
+    pending.set(row.order_key, projection && typeof projection === 'object' && !Array.isArray(projection)
+      ? projection as StoredReconciliation
+      : undefined);
+  }
+  return pending;
 }
 
 export function sanitizeSalesReconciliationOrder(order: SalesReconciliationOrder, canViewAmounts: boolean) {
@@ -599,6 +609,19 @@ function dealerPricingDate(platform: PlatformSource | undefined, outbound: Outbo
   }
   const pricingDate = outbound.map((row) => row.outboundDate).filter(Boolean).sort()[0];
   return pricingDate ? { pricingDate, pricingDateSource: 'earliest_outbound_date' as const } : undefined;
+}
+
+function validBusinessDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year!, month! - 1, day!));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month! - 1 && date.getUTCDate() === day;
+}
+
+function candidateSettlementMonth(platform: PlatformSource | undefined, outbound: OutboundSource[]) {
+  if (platform?.paidDate && validBusinessDate(platform.paidDate)) return platform.paidDate.slice(0, 7);
+  const earliestOutboundDate = outbound.map((row) => row.outboundDate).filter(validBusinessDate).sort()[0];
+  return earliestOutboundDate?.slice(0, 7) ?? '';
 }
 
 function postedDealerLineSnapshots(db: StagingDatabase, key: SalesOrderKey) {
@@ -815,51 +838,65 @@ function updateReaggregationException(
 
 function createHistoricalSourceAdjustment(
   db: StagingDatabase,
-  stored: StoredReconciliation,
-  sourceFingerprintValue: string,
-  sourceOutboundLineIds: string[],
-  actor: SalesReconciliationActor
+  input: {
+    key: SalesOrderKey;
+    settlementMonth: string;
+    sourceFingerprintValue: string;
+    sourceOutboundLineIds: string[];
+    actor: SalesReconciliationActor;
+    original?: StoredReconciliation;
+    projection: StoredReconciliation;
+  }
 ) {
-  const identity = orderKey(stored);
+  const identity = orderKey(input.key);
   const existing = db.database.prepare(
-    'SELECT id FROM sales_historical_source_adjustments WHERE order_key = ? AND source_fingerprint = ?'
-  ).get(identity, sourceFingerprintValue) as { id: string } | undefined;
-  if (existing) return existing.id;
+    'SELECT id, data_json FROM sales_historical_source_adjustments WHERE order_key = ? AND source_fingerprint = ?'
+  ).get(identity, input.sourceFingerprintValue) as { id: string; data_json: string } | undefined;
+  if (existing) return { id: existing.id, data: parseObject(existing.data_json) };
   const id = `HSA-${randomUUID()}`;
   const createdAt = nowIso();
+  const projection: StoredReconciliation = {
+    ...input.projection,
+    id,
+    version: input.original?.version ?? 0,
+    status: 'historical_adjustment_pending',
+    postedLineCount: 0,
+    settlementMonth: input.settlementMonth,
+    historicalAdjustmentPending: true
+  };
   const data = {
     id,
     type: 'historical_source_change',
-    platform: stored.platform,
-    shopId: stored.shopId,
-    orderNo: stored.orderNo,
-    settlementMonth: stored.settlementMonth,
-    originalStagedOrderId: stored.id,
-    originalSourceFingerprint: stored.sourceFingerprint,
-    sourceFingerprint: sourceFingerprintValue,
-    sourceOutboundLineIds: [...sourceOutboundLineIds].sort(),
+    platform: input.key.platform,
+    shopId: input.key.shopId,
+    orderNo: input.key.orderNo,
+    settlementMonth: input.settlementMonth,
+    ...(input.original ? { originalStagedOrderId: input.original.id, originalSourceFingerprint: input.original.sourceFingerprint } : {}),
+    sourceFingerprint: input.sourceFingerprintValue,
+    sourceOutboundLineIds: [...input.sourceOutboundLineIds].sort(),
+    projection,
     allowedAction: 'review_historical_source_change',
     status: 'pending_review',
     createdAt,
-    createdBy: actor.name,
-    createdById: actor.id
+    createdBy: input.actor.name,
+    createdById: input.actor.id
   };
   db.database.prepare(
     `INSERT INTO sales_historical_source_adjustments
      (id, order_key, settlement_month, source_fingerprint, status, data_json, created_at, updated_at)
      VALUES (?, ?, ?, ?, 'pending_review', ?, ?, ?)`
-  ).run(id, identity, stored.settlementMonth, sourceFingerprintValue, JSON.stringify(data), createdAt, createdAt);
-  insertAuditLog(db, actor.name, '\u521b\u5efa\u5386\u53f2\u9500\u552e\u6765\u6e90\u8c03\u6574\u8bf7\u6c42', `\u9500\u552e\u8ba2\u5355 ${stored.orderNo}`, {
+  ).run(id, identity, input.settlementMonth, input.sourceFingerprintValue, JSON.stringify(data), createdAt, createdAt);
+  insertAuditLog(db, input.actor.name, '\u521b\u5efa\u5386\u53f2\u9500\u552e\u6765\u6e90\u8c03\u6574\u8bf7\u6c42', `\u9500\u552e\u8ba2\u5355 ${input.key.orderNo}`, {
     adjustmentId: id,
-    stagedOrderId: stored.id,
-    platform: stored.platform,
-    shopId: stored.shopId,
-    orderNo: stored.orderNo,
-    settlementMonth: stored.settlementMonth,
-    sourceOutboundLineCount: sourceOutboundLineIds.length,
-    actorId: actor.id
+    stagedOrderId: input.original?.id,
+    platform: input.key.platform,
+    shopId: input.key.shopId,
+    orderNo: input.key.orderNo,
+    settlementMonth: input.settlementMonth,
+    sourceOutboundLineCount: input.sourceOutboundLineIds.length,
+    actorId: input.actor.id
   });
-  return id;
+  return { id, data };
 }
 
 function nextVersion(db: StagingDatabase, key: SalesOrderKey) {
@@ -973,11 +1010,11 @@ export function reconcileSalesOrder(
     }
     const existingActivePosting = activePostedSnapshot(db, normalizedKey);
     const currentShopType = shop?.shopType ?? 'missing';
-    const protectsImmutablePosting = existingActivePosting && (
-      existingActivePosting.shopTypeSnapshot !== currentShopType ||
-      (existingActivePosting.shopTypeSnapshot === 'dealer' && !options.reaggregatePostedSources)
+    const postedShopTypeChanged = existingActivePosting?.shopTypeSnapshot !== undefined && existingActivePosting.shopTypeSnapshot !== currentShopType;
+    const protectsImmutablePostingBeforeSourceReaggregation = existingActivePosting && !options.reaggregatePostedSources && (
+      postedShopTypeChanged || existingActivePosting.shopTypeSnapshot === 'dealer'
     );
-    if (existingActivePosting && protectsImmutablePosting) {
+    if (existingActivePosting && protectsImmutablePostingBeforeSourceReaggregation) {
       if (actor.auditAction) {
         throw new SalesReconciliationError('DEALER_RECALCULATION_STATE_INVALID', 409, '已入账经销商订单不能作为价格缺失订单重新计算。');
       }
@@ -1025,19 +1062,6 @@ export function reconcileSalesOrder(
       db.database.exec('COMMIT');
       return publicOrder(existingLatest);
     }
-    if (existingActivePosting && isSettlementMonthLocked(db, existingActivePosting.settlementMonth)) {
-      createHistoricalSourceAdjustment(
-        db,
-        existingActivePosting,
-        fingerprint,
-        outbound.map((row) => row.id),
-        actor
-      );
-      db.database.exec('COMMIT');
-      return publicOrder({ ...existingActivePosting, historicalAdjustmentPending: true });
-    }
-    if (existingLatest) markPriorStageColumnsHistorical(db, normalizedKey);
-
     const packages = Array.from(new Set(outbound.map((row) => row.expressNo).filter(Boolean))).sort();
     const warehouseIdentities = new Map(outbound.map((row) => [row.warehouseId, row.warehouseName]));
     const warehouses = Array.from(warehouseIdentities.values()).sort();
@@ -1073,8 +1097,8 @@ export function reconcileSalesOrder(
       else calculatedStatus = 'ready';
     }
 
-    const firstVersion = nextVersion(db, normalizedKey);
     const updatedAt = nowIso();
+    const settlementMonth = candidateSettlementMonth(platform, outbound);
     const baseStored = {
       ...normalizedKey,
       platformAmountCents,
@@ -1088,13 +1112,44 @@ export function reconcileSalesOrder(
       warehouseCount: warehouseIdentities.size,
       packages,
       warehouses,
-      settlementMonth: platform?.settlementMonth || outbound.map((row) => row.outboundDate.slice(0, 7)).sort()[0] || '',
+      settlementMonth,
       updatedAt,
       sourceFingerprint: fingerprint,
       ...(platform ? { platformOrderSourceId: platform.id } : {}),
       sourceOutboundLineIds: outbound.map((row) => row.id).sort(),
       shopTypeSnapshot: shop?.shopType ?? 'missing'
     };
+    if (settlementMonth && isSettlementMonthLocked(db, settlementMonth)) {
+      const projection: StoredReconciliation = {
+        id: existingLatest?.id ?? '',
+        ...baseStored,
+        version: existingLatest?.version ?? 0,
+        status: calculatedStatus,
+        postedLineCount: 0
+      };
+      const adjustment = createHistoricalSourceAdjustment(db, {
+        key: normalizedKey,
+        settlementMonth,
+        sourceFingerprintValue: fingerprint,
+        sourceOutboundLineIds: outbound.map((row) => row.id),
+        actor,
+        original: existingLatest,
+        projection
+      });
+      db.database.exec('COMMIT');
+      const storedProjection = adjustment.data.projection;
+      return existingLatest
+        ? publicOrder({ ...existingLatest, historicalAdjustmentPending: true })
+        : publicOrder(storedProjection && typeof storedProjection === 'object' && !Array.isArray(storedProjection)
+          ? storedProjection as StoredReconciliation
+          : { ...projection, id: adjustment.id, status: 'historical_adjustment_pending', historicalAdjustmentPending: true });
+    }
+    if (existingActivePosting && postedShopTypeChanged) {
+      db.database.exec('COMMIT');
+      return publicOrder(existingActivePosting);
+    }
+    if (existingLatest) markPriorStageColumnsHistorical(db, normalizedKey);
+    const firstVersion = nextVersion(db, normalizedKey);
     const insertStage = db.database.prepare(
       `INSERT INTO staged_sales_orders
        (id, platform, shop_id, order_no, normalized_order_no, source_fingerprint, version_no, status, data_json)
@@ -1326,10 +1381,13 @@ export function listSalesReconciliationOrders(db: StagingDatabase, canViewAmount
     const identity = [stored.platform, stored.shopId, normalizedIdentity(stored.orderNo)].join('\u001f');
     if (!latest.has(identity)) latest.set(identity, stored);
   }
-  const pendingHistoricalAdjustments = pendingHistoricalAdjustmentOrderKeys(db);
+  const pending = pendingHistoricalAdjustments(db);
+  for (const [identity, projection] of pending) {
+    if (!latest.has(identity) && projection) latest.set(identity, projection);
+  }
   return Array.from(latest.values())
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || right.id.localeCompare(left.id))
-    .map((stored) => publicOrder(stored, canViewAmounts, pendingHistoricalAdjustments.has(orderKey(stored))));
+    .map((stored) => publicOrder(stored, canViewAmounts, pending.has(orderKey(stored))));
 }
 
 export function listSalesReconciliationHistory(db: StagingDatabase, canViewAmounts: boolean) {
@@ -1338,9 +1396,9 @@ export function listSalesReconciliationHistory(db: StagingDatabase, canViewAmoun
      FROM staged_sales_orders
      ORDER BY version_no DESC, updated_at DESC, id DESC`
   ).all() as Array<{ data_json: string }>;
-  const pendingHistoricalAdjustments = pendingHistoricalAdjustmentOrderKeys(db);
+  const pending = pendingHistoricalAdjustments(db);
   return rows.map((row) => {
     const stored = parseObject(row.data_json) as StoredReconciliation;
-    return publicOrder(stored, canViewAmounts, pendingHistoricalAdjustments.has(orderKey(stored)) && stored.status === 'posted');
+    return publicOrder(stored, canViewAmounts, pending.has(orderKey(stored)) && stored.status === 'posted');
   });
 }

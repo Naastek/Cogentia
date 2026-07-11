@@ -234,6 +234,12 @@ describe('SalesDataImportPage', () => {
           status: 'posted', historicalAdjustmentPending: true, platformAmountCents: null, warehouseAmountCents: null, differenceCents: null,
           packageCount: 1, warehouseCount: 1, packages: ['包裹 · ***0002'], warehouses: ['湖南郴州景发仓'],
           postedLineCount: 1, settlementMonth: '2026-06', updatedAt: '2026-07-11T00:00:00Z'
+        },
+        {
+          id: 'HSA-FIRST', platform: '抖音', shopId: 'SHOP-1', orderNo: 'ORDER-FIRST-LOCKED', version: 0,
+          status: 'historical_adjustment_pending', historicalAdjustmentPending: true, platformAmountCents: null, warehouseAmountCents: null, differenceCents: null,
+          packageCount: 1, warehouseCount: 1, packages: ['包裹 · ***0003'], warehouses: ['安徽滁州润佳仓'],
+          postedLineCount: 0, settlementMonth: '2026-06', updatedAt: '2026-07-11T00:00:00Z'
         }
       ] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       return new Response(JSON.stringify({ data: [] }), { status: 200 });
@@ -243,5 +249,6 @@ describe('SalesDataImportPage', () => {
 
     expect(await screen.findByText('组合商品金额归属待处理')).toBeInTheDocument();
     expect(screen.getByText('已入账 · 历史来源调整待审核').closest('[data-status]')).toHaveAttribute('data-status', 'warning');
+    expect(screen.getByText('历史来源调整待审核').closest('[data-status]')).toHaveAttribute('data-status', 'warning');
   });
 });
