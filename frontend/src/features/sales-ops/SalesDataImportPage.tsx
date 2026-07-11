@@ -43,6 +43,7 @@ function formatCents(value: number | null) {
 }
 
 function reconciliationStatusLabel(row: SalesReconciliationOrder) {
+  if (row.historicalAdjustmentPending) return '已入账 · 历史来源调整待审核';
   if (row.status === 'posted') return '已入账';
   if (row.status === 'ready') return '待入账';
   if (row.status === 'waiting_platform') return '等待平台订单';
@@ -50,6 +51,7 @@ function reconciliationStatusLabel(row: SalesReconciliationOrder) {
   if (row.status === 'amount_short') return `金额少 ${Math.abs(row.differenceCents ?? 0)} 分`;
   if (row.status === 'amount_over') return `金额多 ${Math.abs(row.differenceCents ?? 0)} 分`;
   if (row.status === 'price_missing') return '经销商价格缺失';
+  if (row.status === 'amount_attribution_pending') return '组合商品金额归属待处理';
   if (row.status === 'reference_amount_warning') return '参考金额与经销价不同';
   return '订单身份冲突';
 }

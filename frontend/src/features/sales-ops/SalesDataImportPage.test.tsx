@@ -215,4 +215,33 @@ describe('SalesDataImportPage', () => {
     expect(screen.getByRole('button', { name: '维护华东经销商的 SKU-002 价格' })).toHaveTextContent('SKU-002');
     window.removeEventListener('rbos:navigate', onNavigate);
   });
+
+  it('shows package attribution and locked historical-source states from the server', async () => {
+    setRuntimePermissions(['salesData.view']);
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/sales-data/readiness')) return new Response(JSON.stringify({ data: { platformOrders: 2, stagedOrders: 2, postedOrders: 1, blockingExceptions: 1 } }), { status: 200 });
+      if (url.endsWith('/sales-data/tasks')) return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      if (url.endsWith('/sales-data/reconciliation')) return new Response(JSON.stringify({ data: [
+        {
+          id: 'SSO-ATTR', platform: '抖音', shopId: 'SHOP-1', orderNo: 'ORDER-ATTR', version: 1,
+          status: 'amount_attribution_pending', platformAmountCents: null, warehouseAmountCents: null, differenceCents: null,
+          packageCount: 1, warehouseCount: 1, packages: ['包裹 · ***0001'], warehouses: ['安徽滁州润佳仓'],
+          postedLineCount: 0, settlementMonth: '2026-06', updatedAt: '2026-07-11T00:00:00Z'
+        },
+        {
+          id: 'SSO-LOCKED', platform: '抖音', shopId: 'SHOP-1', orderNo: 'ORDER-LOCKED', version: 2,
+          status: 'posted', historicalAdjustmentPending: true, platformAmountCents: null, warehouseAmountCents: null, differenceCents: null,
+          packageCount: 1, warehouseCount: 1, packages: ['包裹 · ***0002'], warehouses: ['湖南郴州景发仓'],
+          postedLineCount: 1, settlementMonth: '2026-06', updatedAt: '2026-07-11T00:00:00Z'
+        }
+      ] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    render(<SalesDataImportPage />);
+
+    expect(await screen.findByText('组合商品金额归属待处理')).toBeInTheDocument();
+    expect(screen.getByText('已入账 · 历史来源调整待审核')).toBeInTheDocument();
+  });
 });

@@ -13,6 +13,7 @@ import {
 } from '../src/workflows/salesData/platformOrders.js';
 import {
   listSalesReconciliationHistory,
+  reaggregateAffectedOrders,
   reconcileOutboundBatch,
   reconcilePlatformOrderBatch,
   reconcileSalesOrder,
@@ -278,6 +279,33 @@ describe('dealer sales reconciliation', () => {
       shopTypeSnapshot: 'dealer', unitPriceCents: 1800, priceVersionId: priceId,
       pricingDate: '2026-06-10', pricingDateSource: 'platform_payment_date', revenueCents: 1800
     });
+  });
+
+  it('preserves the original dealer price snapshot when a late outbound line is reaggregated', () => {
+    const { db } = database();
+    const originalPriceId = addPrice(db, 'SU-1', 1000);
+    addPlatform(db, 'ORDER-DEALER-LATE', 3000, '2026-06-10');
+    const originalLineId = addOutbound(db, {
+      batchId: 'OBI-DEALER-INITIAL', orderNo: 'ORDER-DEALER-LATE', salesUnitId: 'SU-1', quantity: 1,
+      sourceAmountCents: 1000, expressNo: 'EXP-INITIAL'
+    });
+    expect(reconcileSalesOrder(db, key('ORDER-DEALER-LATE'), actor)).toMatchObject({ status: 'posted', dealerRevenueCents: 1000 });
+    db.database.prepare("UPDATE dealer_price_versions SET status = 'archived' WHERE id = ?").run(originalPriceId);
+    const laterPriceId = addPrice(db, 'SU-1', 2000);
+    const lateLineId = addOutbound(db, {
+      batchId: 'OBI-DEALER-LATE', orderNo: 'ORDER-DEALER-LATE', salesUnitId: 'SU-1', quantity: 1,
+      sourceAmountCents: 2000, expressNo: 'EXP-LATE'
+    });
+
+    expect(reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-DEALER-LATE' }, actor)[0]).toMatchObject({
+      status: 'posted', dealerRevenueCents: 3000
+    });
+    const active = db.database.prepare("SELECT data_json FROM posted_sales_lines WHERE status = 'active' ORDER BY id").all()
+      .map((row) => JSON.parse((row as { data_json: string }).data_json));
+    expect(active).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sourceOutboundLineId: originalLineId, unitPriceCents: 1000, priceVersionId: originalPriceId }),
+      expect.objectContaining({ sourceOutboundLineId: lateLineId, unitPriceCents: 2000, priceVersionId: laterPriceId })
+    ]));
   });
 
   it('requires the server future-write gate and salesData.import for manual recalculation', async () => {

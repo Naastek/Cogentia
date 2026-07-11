@@ -81,8 +81,7 @@ import {
 import {
   listSalesReconciliationHistory,
   listSalesReconciliationOrders,
-  reconcileOutboundBatch,
-  reconcilePlatformOrderBatch,
+  reaggregateAffectedOrders,
   reconcileSalesOrder,
   SalesReconciliationError,
   sanitizeSalesReconciliationOrder
@@ -1612,7 +1611,8 @@ export function createApp(options: CreateAppOptions = {}) {
     try {
       const actor = { name: operatorName(response), id: (response.locals.user as AuthenticatedUser | undefined)?.id };
       const confirmed = confirmPlatformOrderImport(database, request.params.batchId, actor);
-      reconcilePlatformOrderBatch(database, {
+      reaggregateAffectedOrders(database, {
+        type: 'platform_orders',
         platform: confirmed.platform,
         shopId: confirmed.shopId,
         orderNos: confirmed.rows.map((row) => row.orderNo)
@@ -2797,7 +2797,10 @@ export function createApp(options: CreateAppOptions = {}) {
         return;
       }
       if (futureWriteApisEnabled) {
-        reconcileOutboundBatch(database, text((request.body as Record<string, unknown>).batchId ?? (request.body as Record<string, unknown>).batch_id), {
+        reaggregateAffectedOrders(database, {
+          type: 'outbound_batch',
+          batchId: text((request.body as Record<string, unknown>).batchId ?? (request.body as Record<string, unknown>).batch_id)
+        }, {
           name: operatorName(response),
           id: (response.locals.user as AuthenticatedUser | undefined)?.id
         });

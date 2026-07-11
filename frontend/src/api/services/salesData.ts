@@ -44,6 +44,7 @@ export type SalesReconciliationState =
   | 'amount_short'
   | 'amount_over'
   | 'identity_conflict'
+  | 'amount_attribution_pending'
   | 'price_missing'
   | 'reference_amount_warning'
   | 'ready'
@@ -72,6 +73,7 @@ export interface SalesReconciliationOrder extends Record<string, unknown> {
   postedLineCount: number;
   settlementMonth: string;
   updatedAt: string;
+  historicalAdjustmentPending?: boolean;
 }
 
 export function listSalesReconciliationOrders(): Promise<ApiResponse<SalesReconciliationOrder[]>> {

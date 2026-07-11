@@ -471,6 +471,16 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS sales_historical_source_adjustments (
+    id TEXT PRIMARY KEY,
+    order_key TEXT NOT NULL,
+    settlement_month TEXT NOT NULL,
+    source_fingerprint TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
   `CREATE TABLE IF NOT EXISTS api_keys (
     id TEXT PRIMARY KEY,
     key_name TEXT NOT NULL,
@@ -550,7 +560,9 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_sales_refund_lines_record_status ON sales_refund_lines(refund_record_id, posted_sales_line_id, status)',
   'CREATE INDEX IF NOT EXISTS idx_sales_refund_events_record_status ON sales_refund_events(refund_record_id, event_type, status)',
   'CREATE INDEX IF NOT EXISTS idx_sales_refund_adjustments_month_status ON sales_refund_adjustments(settlement_month, refund_record_id, status)',
-  'CREATE INDEX IF NOT EXISTS idx_sales_adjustment_versions_identity_status ON sales_adjustment_versions(adjustment_id, settlement_month, version_no, status)'
+  'CREATE INDEX IF NOT EXISTS idx_sales_adjustment_versions_identity_status ON sales_adjustment_versions(adjustment_id, settlement_month, version_no, status)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_historical_source_adjustments_fingerprint ON sales_historical_source_adjustments(order_key, source_fingerprint)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_historical_source_adjustments_month_status ON sales_historical_source_adjustments(settlement_month, status)'
 ];
 
 const seedAccountLogins = [
@@ -620,6 +632,7 @@ const jsonDataTables = [
   'sales_refund_events',
   'sales_refund_adjustments',
   'sales_adjustment_versions',
+  'sales_historical_source_adjustments',
   'api_keys',
   'audit_logs'
 ] as const;

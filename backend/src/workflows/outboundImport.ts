@@ -102,6 +102,7 @@ export type OutboundImportBatchPublic = {
   insertedRows?: number;
   supersededRows?: number;
   outboundDates?: string[];
+  affectedOrders?: Array<{ shopId: string; orderNo: string }>;
 };
 
 export type OutboundImportTaskHistoryItem = {
@@ -673,6 +674,19 @@ function periodFromRows(rows: MatchedOutboundRow[]) {
     periodStart: dates[0] ?? null,
     periodEnd: dates[dates.length - 1] ?? null
   };
+}
+
+function affectedOrdersFromRows(rows: MatchedOutboundRow[]) {
+  const orders = new Map<string, { shopId: string; orderNo: string }>();
+  for (const row of rows) {
+    const shopId = text(row.shopId);
+    const orderNo = text(row.orderNo);
+    if (!shopId || !orderNo) continue;
+    orders.set(`${shopId}\u001f${normalizedOrderIdentity(orderNo)}`, { shopId, orderNo });
+  }
+  return Array.from(orders.values()).sort((left, right) =>
+    left.shopId.localeCompare(right.shopId) || left.orderNo.localeCompare(right.orderNo)
+  );
 }
 
 function replacementKeysForRows(warehouseId: string, rows: MatchedOutboundRow[]) {
@@ -1312,7 +1326,8 @@ export function confirmOutboundImport(db: StagingDatabase, input: Record<string,
       overwriteImpact,
       insertedRows,
       supersededRows,
-      outboundDates
+      outboundDates,
+      affectedOrders: affectedOrdersFromRows(rows)
     };
     const confirmedData = { summary: confirmedSummary, rows };
     db.database
@@ -1344,7 +1359,8 @@ export function confirmOutboundImport(db: StagingDatabase, input: Record<string,
     overwriteImpact,
     insertedRows,
     supersededRows,
-    outboundDates
+    outboundDates,
+    affectedOrders: affectedOrdersFromRows(rows)
   };
 }
 

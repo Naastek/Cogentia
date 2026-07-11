@@ -142,14 +142,14 @@ describe('self-operated exact sales reconciliation', () => {
     expect(result).toEqual([expect.objectContaining({
       status: 'posted', platformAmountCents: 1000, warehouseAmountCents: 1000, differenceCents: 0,
       packageCount: 2, warehouseCount: 2, packages: ['包裹 · ***XP-A', '包裹 · ***XP-B'],
-      warehouses: ['安徽滁州润佳仓', '湖南郴州景发仓'], postedLineCount: 3
+      warehouses: ['安徽滁州润佳仓', '湖南郴州景发仓'], postedLineCount: 2
     })]);
     expect(db.database.prepare('SELECT version_no, status FROM staged_sales_orders WHERE order_no = ? ORDER BY version_no').all('SPLIT-EXACT')).toEqual([
       { version_no: 1, status: 'ready' },
       { version_no: 2, status: 'posted' }
     ]);
     expect(listSalesReconciliationHistory(db, true).filter((row) => row.orderNo === 'SPLIT-EXACT').map((row) => row.status)).toEqual(['posted', 'ready']);
-    expect(db.database.prepare('SELECT COUNT(*) AS count FROM posted_sales_lines').get()).toEqual({ count: 3 });
+    expect(db.database.prepare('SELECT COUNT(*) AS count FROM posted_sales_lines').get()).toEqual({ count: 2 });
   });
 
   it.each([
