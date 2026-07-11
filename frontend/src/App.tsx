@@ -393,6 +393,8 @@ export function App() {
   const salesUnitMatch = path.match(/^\/sales-units\/([^/]+)$/);
   const monthCloseMatch = path.match(/^\/month-close\/([^/]+)$/);
   const requiresFutureWriteCapability =
+    route?.id === 'sales-data-import' ||
+    route?.id === 'sales-shops' ||
     route?.id === 'sales-quotes' ||
     route?.id === 'profit-dashboard' ||
     route?.id === 'month-close' ||

@@ -511,6 +511,9 @@ describe('app routing', () => {
           }
         });
       }
+      if (url.endsWith('/capabilities')) {
+        return jsonResponse({ data: { futureWriteApis: true } });
+      }
       if (url.endsWith('/platform-shops')) {
         return jsonResponse({
           data: [
@@ -802,6 +805,79 @@ describe('app routing', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: /月份.*2026-07/ })).toHaveAttribute('value', '2026-07'));
     expect(window.location.pathname).toBe('/month-close');
+  });
+
+  it('loads enabled backend capabilities for sales data import and shop settlement controls', async () => {
+    window.history.pushState({}, '', '/sales/data-import');
+    setApiAuthToken('sales-settlement-capability-token');
+    const requests: string[] = [];
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      requests.push(url);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-SA-01',
+            loginAccount: 'wangjiaojiao',
+            name: '王娇娇',
+            roleId: 'sales_assistant',
+            roleLabel: '销售助理',
+            permissions: ['sales.view', 'salesData.view', 'dealerPrice.manage']
+          }
+        });
+      }
+      if (url.endsWith('/capabilities')) {
+        return jsonResponse({ data: { futureWriteApis: true } });
+      }
+      if (url.endsWith('/sales-data/readiness')) {
+        return jsonResponse({ data: { platformOrders: 0, stagedOrders: 0, postedOrders: 0, blockingExceptions: 0 } });
+      }
+      if (url.endsWith('/sales-data/tasks') || url.endsWith('/inventory/warehouses') || url.endsWith('/warehouse-sales-rules')) {
+        return jsonResponse({ data: [] });
+      }
+      if (url.endsWith('/platform-shops')) {
+        return jsonResponse({
+          data: [
+            {
+              id: 'SHOP-CAPABILITY-DEALER',
+              shopCode: 'SHOP-CAPABILITY-DEALER',
+              channel: 'manual',
+              category: '渠道',
+              shopType: 'unclassified',
+              platform: '手工渠道',
+              shop: '能力测试店铺',
+              owner: 'U-ECM-01 / 陈君权',
+              skuMappings: 0,
+              frontStoreUrl: '',
+              importTemplate: '',
+              salesReportScope: '',
+              settlementEntity: '',
+              status: '启用'
+            }
+          ],
+          meta: { total: 1 }
+        });
+      }
+      if (url.endsWith('/platform-shop-aliases')) {
+        return jsonResponse({ data: [] });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '销售数据导入中心' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '新增仓库规则' })).toBeEnabled();
+    expect(requests.filter((url) => url.endsWith('/capabilities'))).toHaveLength(1);
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/sales/shops' } }));
+    });
+
+    const shopRow = await screen.findByRole('row', { name: /能力测试店铺.*待确认类型.*手工渠道.*SHOP-CAPABILITY-DEALER/ });
+    fireEvent.click(shopRow);
+    expect(screen.getByRole('menuitem', { name: '设置店铺类型' })).toBeInTheDocument();
+    expect(requests.filter((url) => url.endsWith('/capabilities'))).toHaveLength(1);
   });
 
   it('uses backend capabilities to replace unavailable month-close and commission writes with one read-only state', async () => {
