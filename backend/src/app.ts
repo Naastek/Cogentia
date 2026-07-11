@@ -1381,6 +1381,20 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, rows, { total: rows.length });
   });
 
+  app.get('/api/sales-data/readiness', requirePermission('salesData.view'), (_request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    const count = (sql: string) => (database.database.prepare(sql).get() as { count: number }).count;
+    sendData(response, {
+      platformOrders: count('SELECT COUNT(*) AS count FROM platform_orders'),
+      stagedOrders: count('SELECT COUNT(*) AS count FROM staged_sales_orders'),
+      postedOrders: count('SELECT COUNT(DISTINCT staged_order_id) AS count FROM posted_sales_lines WHERE status = \'active\''),
+      blockingExceptions: count("SELECT COUNT(*) AS count FROM sales_data_exceptions WHERE severity = 'blocking' AND status NOT IN ('resolved', 'archived')")
+    });
+  });
+
   app.post('/api/products/import-workbook', (request, response) => {
     const user = response.locals.user as AuthenticatedUser | undefined;
     if (!user) {

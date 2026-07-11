@@ -48,6 +48,29 @@ describe('page permission suppression map', () => {
     ]);
   });
 
+  it('registers sales data, exception, and refund pages with separate read and write permissions', () => {
+    expect(pagePermissionMap['salesData.view']).toEqual([
+      'sales.sales-data-import',
+      'sales.sales-exceptions',
+      'sales.sales-refunds'
+    ]);
+    expect(pagePermissionMap['salesData.import']).toEqual(['sales.sales-data-import']);
+    expect(pagePermissionMap['dealerPrice.manage']).toContain('sales.sales-data-import');
+    expect(pagePermissionMap['salesRefund.manage']).toEqual(['sales.sales-refunds']);
+    expect(pagePermissionMap['salesRefund.approve']).toEqual(['sales.sales-refunds']);
+    expect(pagePermissionMap['salesException.manage']).toEqual(['sales.sales-exceptions']);
+    expect(listPermissions()).toEqual(
+      expect.arrayContaining([
+        'salesData.view',
+        'salesData.import',
+        'dealerPrice.manage',
+        'salesRefund.manage',
+        'salesRefund.approve',
+        'salesException.manage'
+      ])
+    );
+  });
+
   it('registers every dependency against known permissions and reports missing views', () => {
     const seededPermissions = new Set(listPermissions());
 
@@ -69,6 +92,13 @@ describe('page permission suppression map', () => {
       'profit.field.view': ['profit.view'],
       'user.manage': ['system.view'],
       'role.manage': ['system.view']
+    });
+    expect(permissionDependencies).toMatchObject({
+      'salesData.import': ['salesData.view'],
+      'dealerPrice.manage': ['salesData.view'],
+      'salesRefund.manage': ['salesData.view'],
+      'salesRefund.approve': ['salesData.view', 'salesRefund.manage'],
+      'salesException.manage': ['salesData.view']
     });
     expect(missingPermissionDependencies(['product.edit', 'dashboard.view'])).toEqual([
       { permission: 'product.edit', requires: ['product.view'], missing: ['product.view'] }

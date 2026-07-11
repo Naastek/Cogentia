@@ -50,6 +50,12 @@ export const pagePermissionMap = {
   'role.manage': ['system.system-roles'],
   'sales.rule.manage': ['sales.sales-owner-rules'],
   'sales.import': [],
+  'salesData.view': ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-refunds'],
+  'salesData.import': ['sales.sales-data-import'],
+  'dealerPrice.manage': ['sales.sales-data-import', 'sales.sales-shops'],
+  'salesRefund.manage': ['sales.sales-refunds'],
+  'salesRefund.approve': ['sales.sales-refunds'],
+  'salesException.manage': ['sales.sales-exceptions'],
   'sales.view': [
     'sales.sales-dashboard',
     'sales.sales-shops',
@@ -162,6 +168,30 @@ export const permissionMetadata = {
     label: '销售负责人规则管理',
     description: '维护销售负责人归属规则和自动分配配置。'
   },
+  'salesData.view': {
+    label: '销售数据运营查看',
+    description: '查看销售数据导入、异常和退款工作台。'
+  },
+  'salesData.import': {
+    label: '销售数据导入',
+    description: '开始、检查并确认平台订单和仓库出库销售数据任务。'
+  },
+  'dealerPrice.manage': {
+    label: '经销商价格管理',
+    description: '维护经销商店铺的 SKU 价格版本和导入规则。'
+  },
+  'salesRefund.manage': {
+    label: '销售退款管理',
+    description: '创建、编辑并提交销售退款和退货记录。'
+  },
+  'salesRefund.approve': {
+    label: '销售退款审批',
+    description: '确认退款并审批锁账月份的后续调整版本。'
+  },
+  'salesException.manage': {
+    label: '销售异常管理',
+    description: '重新计算并处理销售数据异常。'
+  },
   'monthClose.view': {
     label: '月结状态查看',
     description: '查看月结状态、月结工作台和报价月结关联信息。'
@@ -238,6 +268,11 @@ export const permissionDependencies = {
   'profit.field.view': ['profit.view'],
   'sales.import': ['sales.view'],
   'sales.rule.manage': ['sales.view'],
+  'salesData.import': ['salesData.view'],
+  'dealerPrice.manage': ['salesData.view'],
+  'salesRefund.manage': ['salesData.view'],
+  'salesRefund.approve': ['salesData.view', 'salesRefund.manage'],
+  'salesException.manage': ['salesData.view'],
   'monthClose.lock': ['monthClose.view'],
   'performance.edit': ['performance.view'],
   'commission.preview': ['performance.view'],

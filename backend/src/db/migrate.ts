@@ -332,6 +332,124 @@ const migrations = [
     data_json TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS platform_order_import_batches (
+    id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    shop_id TEXT NOT NULL,
+    settlement_month TEXT,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS platform_orders (
+    id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    shop_id TEXT NOT NULL,
+    order_no TEXT NOT NULL,
+    source_version INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS staged_sales_orders (
+    id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    shop_id TEXT NOT NULL,
+    order_no TEXT NOT NULL,
+    version_no INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS posted_sales_lines (
+    id TEXT PRIMARY KEY,
+    staged_order_id TEXT NOT NULL,
+    sales_unit_id TEXT NOT NULL,
+    settlement_month TEXT NOT NULL,
+    version_no INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS sales_data_exceptions (
+    id TEXT PRIMARY KEY,
+    exception_type TEXT NOT NULL,
+    order_key TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS dealer_price_versions (
+    id TEXT PRIMARY KEY,
+    shop_id TEXT NOT NULL,
+    sales_unit_id TEXT NOT NULL,
+    effective_from TEXT NOT NULL,
+    effective_to TEXT,
+    version_no INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS dealer_price_import_batches (
+    id TEXT PRIMARY KEY,
+    shop_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS sales_refund_records (
+    id TEXT PRIMARY KEY,
+    posted_order_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS sales_refund_lines (
+    id TEXT PRIMARY KEY,
+    refund_record_id TEXT NOT NULL,
+    posted_sales_line_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS sales_refund_events (
+    id TEXT PRIMARY KEY,
+    refund_record_id TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS sales_refund_adjustments (
+    id TEXT PRIMARY KEY,
+    refund_record_id TEXT NOT NULL,
+    settlement_month TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS sales_adjustment_versions (
+    id TEXT PRIMARY KEY,
+    adjustment_id TEXT NOT NULL,
+    settlement_month TEXT NOT NULL,
+    version_no INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
   `CREATE TABLE IF NOT EXISTS api_keys (
     id TEXT PRIMARY KEY,
     key_name TEXT NOT NULL,
@@ -396,7 +514,20 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_sales_orders_status ON sales_orders(status)',
   'CREATE INDEX IF NOT EXISTS idx_owner_assignment_rules_match ON owner_assignment_rules(enabled, platform, shop, sales_unit_code, priority)',
   'CREATE INDEX IF NOT EXISTS idx_correction_rows_month ON correction_rows(settlement_month)',
-  'CREATE INDEX IF NOT EXISTS idx_commission_snapshots_month ON commission_settlement_snapshots(settlement_month)'
+  'CREATE INDEX IF NOT EXISTS idx_commission_snapshots_month ON commission_settlement_snapshots(settlement_month)',
+  'CREATE INDEX IF NOT EXISTS idx_platform_order_batches_identity_status ON platform_order_import_batches(platform, shop_id, status)',
+  'CREATE INDEX IF NOT EXISTS idx_platform_orders_identity_status ON platform_orders(platform, shop_id, order_no, status)',
+  'CREATE INDEX IF NOT EXISTS idx_staged_sales_orders_identity_status ON staged_sales_orders(platform, shop_id, order_no, status)',
+  'CREATE INDEX IF NOT EXISTS idx_posted_sales_lines_order_status ON posted_sales_lines(staged_order_id, status)',
+  'CREATE INDEX IF NOT EXISTS idx_posted_sales_lines_month_status ON posted_sales_lines(settlement_month, status)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_data_exceptions_order_status ON sales_data_exceptions(order_key, severity, status)',
+  'CREATE INDEX IF NOT EXISTS idx_dealer_price_versions_identity_status ON dealer_price_versions(shop_id, sales_unit_id, effective_from, status)',
+  'CREATE INDEX IF NOT EXISTS idx_dealer_price_import_batches_shop_status ON dealer_price_import_batches(shop_id, status)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_refund_records_order_status ON sales_refund_records(posted_order_id, status)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_refund_lines_record_status ON sales_refund_lines(refund_record_id, posted_sales_line_id, status)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_refund_events_record_status ON sales_refund_events(refund_record_id, event_type, status)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_refund_adjustments_month_status ON sales_refund_adjustments(settlement_month, refund_record_id, status)',
+  'CREATE INDEX IF NOT EXISTS idx_sales_adjustment_versions_identity_status ON sales_adjustment_versions(adjustment_id, settlement_month, version_no, status)'
 ];
 
 const seedAccountLogins = [
@@ -453,6 +584,18 @@ const jsonDataTables = [
   'month_close_batches',
   'commission_plan_versions',
   'commission_settlement_snapshots',
+  'platform_order_import_batches',
+  'platform_orders',
+  'staged_sales_orders',
+  'posted_sales_lines',
+  'sales_data_exceptions',
+  'dealer_price_versions',
+  'dealer_price_import_batches',
+  'sales_refund_records',
+  'sales_refund_lines',
+  'sales_refund_events',
+  'sales_refund_adjustments',
+  'sales_adjustment_versions',
   'api_keys',
   'audit_logs'
 ] as const;
