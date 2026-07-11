@@ -167,6 +167,7 @@ describe('platform order import', () => {
       .set('Authorization', `Bearer ${token}`).set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(file).expect(201);
     expect(checked.body.data.rows[0]).toMatchObject({ orderNo: '1234567890123456789012345', amountCents: 4240 });
     await request(app).post(`/api/platform-order-import/${checked.body.data.batchId as string}/confirm`).set('Authorization', `Bearer ${token}`).send({}).expect(200);
+    expect(app.locals.stagingDatabase.database.prepare('SELECT status FROM staged_sales_orders WHERE order_no = ?').get('1234567890123456789012345')).toEqual({ status: 'waiting_outbound' });
     await request(app).get('/api/platform-order-import/batches').set('Authorization', `Bearer ${token}`).expect(200);
 
     const disabled = appForTest(false);

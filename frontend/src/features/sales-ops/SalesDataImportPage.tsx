@@ -7,10 +7,12 @@ import {
   checkPlatformOrderWorkbook,
   confirmPlatformOrderWorkbook,
   getSalesDataReadiness,
+  listSalesReconciliationOrders,
   listSalesDataTasks,
   type PlatformOrderImportResult,
   type SalesDataReadiness,
-  type SalesDataTaskHistoryItem
+  type SalesDataTaskHistoryItem,
+  type SalesReconciliationOrder
 } from '../../api/services/salesData';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { WarehouseSalesRulePanel } from './WarehouseSalesRulePanel';
@@ -34,6 +36,37 @@ function taskStatusLabel(status: string) {
   if (status === 'voided') return '已作废';
   return status;
 }
+
+function formatCents(value: number | null) {
+  return value === null ? '—' : (value / 100).toFixed(2);
+}
+
+function reconciliationStatusLabel(row: SalesReconciliationOrder) {
+  if (row.status === 'posted') return '已入账';
+  if (row.status === 'ready') return '待入账';
+  if (row.status === 'waiting_platform') return '等待平台订单';
+  if (row.status === 'waiting_outbound') return '等待仓库出库';
+  if (row.status === 'amount_short') return `金额少 ${Math.abs(row.differenceCents ?? 0)} 分`;
+  if (row.status === 'amount_over') return `金额多 ${Math.abs(row.differenceCents ?? 0)} 分`;
+  return '订单身份冲突';
+}
+
+const reconciliationColumns: Array<Column<SalesReconciliationOrder>> = [
+  { key: 'orderNo', title: '平台订单号' },
+  { key: 'platform', title: '平台', width: 100 },
+  { key: 'settlementMonth', title: '数据月份', width: 110 },
+  { key: 'platformAmountCents', title: '平台金额', width: 110, render: (row) => formatCents(row.platformAmountCents) },
+  { key: 'warehouseAmountCents', title: '仓库金额', width: 110, render: (row) => formatCents(row.warehouseAmountCents) },
+  { key: 'differenceCents', title: '精确差额', width: 100, render: (row) => row.differenceCents === null ? '—' : `${row.differenceCents} 分` },
+  { key: 'packageCount', title: '包裹', width: 80 },
+  { key: 'warehouseCount', title: '仓库', width: 80 },
+  {
+    key: 'status',
+    title: '状态',
+    width: 150,
+    render: (row) => <StatusBadge label={reconciliationStatusLabel(row)} size="sm" status={row.status === 'posted' ? 'success' : row.status === 'ready' ? 'active' : row.status.startsWith('waiting_') ? 'pending' : 'locked'} />
+  }
+];
 
 const taskHistoryColumns: Array<Column<SalesDataTaskHistoryItem>> = [
   { key: 'taskLabel', title: '任务类型', width: 120 },
@@ -68,6 +101,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
   const canImport = usePermission('salesData.import');
   const [readiness, setReadiness] = useState<SalesDataReadiness>(emptyReadiness);
   const [tasks, setTasks] = useState<SalesDataTaskHistoryItem[]>([]);
+  const [reconciliationOrders, setReconciliationOrders] = useState<SalesReconciliationOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [platformTaskStarted, setPlatformTaskStarted] = useState(false);
@@ -123,8 +157,14 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
 
   async function returnToTaskHistory() {
     try {
-      const response = await listSalesDataTasks();
-      setTasks(response.data);
+      const [taskResponse, readinessResponse, reconciliationResponse] = await Promise.all([
+        listSalesDataTasks(),
+        getSalesDataReadiness(),
+        listSalesReconciliationOrders()
+      ]);
+      setTasks(taskResponse.data);
+      setReadiness(readinessResponse.data);
+      setReconciliationOrders(reconciliationResponse.data);
     } catch {
       // Keep the last successfully loaded history if refresh is temporarily unavailable.
     } finally {
@@ -136,11 +176,12 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
     let mounted = true;
     setLoading(true);
     setError(null);
-    void Promise.all([getSalesDataReadiness(), listSalesDataTasks()])
-      .then(([readinessResponse, tasksResponse]) => {
+    void Promise.all([getSalesDataReadiness(), listSalesDataTasks(), listSalesReconciliationOrders()])
+      .then(([readinessResponse, tasksResponse, reconciliationResponse]) => {
         if (mounted) {
           setReadiness(readinessResponse.data);
           setTasks(tasksResponse.data);
+          setReconciliationOrders(reconciliationResponse.data);
         }
       })
       .catch((loadError) => {
@@ -292,6 +333,22 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
               rows={tasks}
             />
           )}
+        </section>
+
+        <section className="sales-data-import-page__history" aria-label="自营订单精确对账">
+          <div className="sales-data-import-page__section-header">
+            <div>
+              <h2>自营订单精确对账</h2>
+              <p>仅当平台订单金额与仓库规则金额按分完全一致时入账；差异不可忽略。</p>
+            </div>
+          </div>
+          <DataTable
+            columns={reconciliationColumns}
+            density="compact"
+            emptyState={{ title: '暂无对账订单', description: '确认平台订单或仓库出库后，系统会自动进行精确对账。' }}
+            rowKey="id"
+            rows={reconciliationOrders}
+          />
         </section>
 
         <WarehouseSalesRulePanel futureWriteApis={futureWriteApis} />

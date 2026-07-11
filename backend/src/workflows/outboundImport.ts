@@ -3,6 +3,7 @@ import { insertAuditLog } from '../audit/requestAuditContext.js';
 import type { StagingDatabase } from '../db/connection.js';
 import { isSettlementMonthLocked, WorkflowError } from './trialWorkflows.js';
 import type { OutboundTemplateType, StandardOutboundImportRow } from './outboundXlsx.js';
+import { moneyFromDecimal } from './salesData/domain.js';
 
 type WarehouseResolution = {
   warehouseId: string;
@@ -25,6 +26,10 @@ type MatchedOutboundRow = {
   outboundDate: string;
   shopId: string | null;
   salesUnitId: string | null;
+  sourceAmountCents?: number;
+  sourceAmountField?: string;
+  amountGranularity?: 'line' | 'package';
+  warehouseSalesRuleId?: string;
 };
 
 type ValidationError = {
@@ -482,9 +487,32 @@ function sourceRowsFromInput(input: Record<string, unknown>): StandardOutboundIm
       orderNo: text(row.orderNo),
       expressNo: text(row.expressNo),
       paidAt: row.paidAt,
-      shippedAt: row.shippedAt
+      shippedAt: row.shippedAt,
+      salesAmount: row.salesAmount
     };
   });
+}
+
+type EffectiveWarehouseSalesRule = {
+  id: string;
+  amount_field: string;
+  amount_granularity: 'line' | 'package';
+};
+
+function effectiveWarehouseSalesRule(
+  db: StagingDatabase,
+  warehouseId: string,
+  templateType: OutboundTemplateType,
+  businessDate: string
+) {
+  if (!businessDate) return undefined;
+  return db.database.prepare(
+    `SELECT id, amount_field, amount_granularity
+     FROM warehouse_sales_rules
+     WHERE warehouse_id = ? AND template_type = ? AND effective_from <= ? AND status = 'active'
+     ORDER BY effective_from DESC, version_no DESC, created_at DESC, id DESC
+     LIMIT 1`
+  ).get(warehouseId, templateType, businessDate) as EffectiveWarehouseSalesRule | undefined;
 }
 
 function dataRowsFromSourceRows(sourceRows: StandardOutboundImportRow[]) {
@@ -502,7 +530,13 @@ function dataRowsFromSourceRows(sourceRows: StandardOutboundImportRow[]) {
   return { rows, skipped };
 }
 
-function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundImportRow[], warehouseId: string, settlementMonth = '') {
+function validateAndMatchRows(
+  db: StagingDatabase,
+  sourceRows: StandardOutboundImportRow[],
+  warehouseId: string,
+  settlementMonth = '',
+  templateType?: OutboundTemplateType
+) {
   const validationErrors: ValidationError[] = [];
   const matchedRows: MatchedOutboundRow[] = [];
   const unmatchedSkuCodes: string[] = [];
@@ -522,6 +556,29 @@ function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundI
     const shopId = shopName ? resolveShopId(db, shopName) : undefined;
     const orderNo = text(row.orderNo);
     const expressNo = text(row.expressNo);
+    const warehouseRule = templateType ? effectiveWarehouseSalesRule(db, warehouseId, templateType, outboundDate) : undefined;
+    let amountSnapshot: Pick<MatchedOutboundRow, 'sourceAmountCents' | 'sourceAmountField' | 'amountGranularity' | 'warehouseSalesRuleId'> = {};
+
+    if (warehouseRule) {
+      try {
+        const cents = moneyFromDecimal(row.salesAmount, '仓库销售金额');
+        if (cents < 0) throw new Error('negative');
+        amountSnapshot = {
+          sourceAmountCents: cents,
+          sourceAmountField: warehouseRule.amount_field,
+          amountGranularity: warehouseRule.amount_granularity,
+          warehouseSalesRuleId: warehouseRule.id
+        };
+      } catch {
+        validationErrors.push({
+          rowNo,
+          field: 'salesAmount',
+          code: 'WAREHOUSE_SALES_AMOUNT_INVALID',
+          message: `已配置的销售金额字段「${warehouseRule.amount_field}」必须是非负数且最多两位小数。`,
+          value: row.salesAmount
+        });
+      }
+    }
 
     if (!shopName) {
       validationErrors.push({ rowNo, field: 'shopName', code: 'SHOP_REQUIRED', message: '店铺不能为空。' });
@@ -581,7 +638,8 @@ function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundI
       paidDate: paidDate || null,
       outboundDate,
       shopId: shopId ?? null,
-      salesUnitId: salesUnitId ?? null
+      salesUnitId: salesUnitId ?? null,
+      ...amountSnapshot
     });
   }
 
@@ -858,7 +916,7 @@ export function previewOutboundImport(db: StagingDatabase, input: Record<string,
     fail(400, 'OUTBOUND_IMPORT_ROWS_REQUIRED', '导入行不能为空。');
   }
   const { rows, skipped } = dataRowsFromSourceRows(sourceRows);
-  const { matchedRows, validation } = validateAndMatchRows(db, rows, warehouse.warehouseId, settlementMonth);
+  const { matchedRows, validation } = validateAndMatchRows(db, rows, warehouse.warehouseId, settlementMonth, warehouse.templateType);
   const { periodStart, periodEnd } = periodFromRows(matchedRows);
   const overwriteImpact = overwriteImpactForRows(db, warehouse.warehouseId, matchedRows);
   const id = batchId();
@@ -1035,7 +1093,7 @@ export function recheckOutboundImport(db: StagingDatabase, id: string, operator:
   const sourceRows = sourceRowsFromInput({ rows: storedData.sourceRows });
   const { rows, skipped } = dataRowsFromSourceRows(sourceRows);
   const previous = publicBatchFromStored(stored);
-  const { matchedRows, validation } = validateAndMatchRows(db, rows, stored.warehouse_id, previous.settlementMonth);
+  const { matchedRows, validation } = validateAndMatchRows(db, rows, stored.warehouse_id, previous.settlementMonth, stored.template_type as OutboundTemplateType);
   const { periodStart, periodEnd } = periodFromRows(matchedRows);
   const overwriteImpact = overwriteImpactForRows(db, stored.warehouse_id, matchedRows);
   const summary: OutboundImportBatchPublic = {
@@ -1152,7 +1210,13 @@ export function confirmOutboundImport(db: StagingDatabase, input: Record<string,
   let overwriteImpact: OverwriteImpact = { totalRows: 0, totalQuantity: 0, scopes: [] };
   const previewSummary = publicBatchSummary(storedData);
   withTransaction(db, () => {
-    const current = validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth));
+    const current = validateAndMatchRows(
+      db,
+      sourceDataRows,
+      stored.warehouse_id,
+      text(previewSummary.settlementMonth),
+      stored.template_type as OutboundTemplateType
+    );
     if (!confirmable(current.validation)) {
       fail(422, 'OUTBOUND_IMPORT_STALE', staleImportMessage(current.validation));
     }
@@ -1224,7 +1288,12 @@ export function confirmOutboundImport(db: StagingDatabase, input: Record<string,
         row.paidDate,
         row.orderNo,
         row.expressNo,
-        json({})
+        json({
+          ...(row.sourceAmountCents !== undefined ? { sourceAmountCents: row.sourceAmountCents } : {}),
+          ...(row.sourceAmountField ? { sourceAmountField: row.sourceAmountField } : {}),
+          ...(row.amountGranularity ? { amountGranularity: row.amountGranularity } : {}),
+          ...(row.warehouseSalesRuleId ? { warehouseSalesRuleId: row.warehouseSalesRuleId } : {})
+        })
       );
     }
     const confirmedSummary = {

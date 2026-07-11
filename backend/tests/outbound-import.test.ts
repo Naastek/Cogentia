@@ -326,10 +326,10 @@ describe('warehouse outbound import stage 1 backend', () => {
     }
   });
 
-  function appForTest(prefix = 'rbos-outbound-') {
+  function appForTest(prefix = 'rbos-outbound-', futureWriteApisEnabled?: boolean) {
     const dir = join(tmpdir(), `${prefix}${randomUUID()}`);
     dirs.push(dir);
-    const app = createApp({ dbPath: join(dir, 'staging.sqlite') });
+    const app = createApp({ dbPath: join(dir, 'staging.sqlite'), ...(futureWriteApisEnabled === undefined ? {} : { futureWriteApisEnabled }) });
     seedDefaultTestUsers(app.locals.stagingDatabase);
     seedOutboundMasterData(app);
     apps.push(app);
@@ -402,6 +402,44 @@ describe('warehouse outbound import stage 1 backend', () => {
     expect(jingfa.rows[0]).toMatchObject({ shopName: '测试旗舰店', skuCode: 'SKU-COMBO', productName: '组合装测试规格', quantity: 2, orderNo: 'B-ORDER-1' });
     expect('raw' in jingfa.rows[0]).toBe(false);
     expectNoSensitiveOutboundData(jingfa.rows);
+  });
+
+  it('snapshots the effective allowlisted warehouse amount rule as exact cents on confirmed lines', async () => {
+    const app = appForTest('rbos-outbound-sales-snapshot-', true);
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    const token = await adminToken(app);
+    db.database.prepare("UPDATE platform_shops SET data_json = json_set(data_json, '$.shopType', 'self_operated') WHERE id = 'SHOP-TEST'").run();
+    db.database.prepare(
+      `INSERT INTO warehouse_sales_rules
+       (id, warehouse_id, template_type, amount_field, amount_granularity, effective_from, version_no, status, data_json)
+       VALUES ('WSR-SNAPSHOT', 'WH-RUNJIA', 'runjia_chuzhou', '货品成交总价', 'line', '2026-01-01', 1, 'active', ?)`
+    ).run(json({ id: 'WSR-SNAPSHOT', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', amountField: '货品成交总价', amountGranularity: 'line', effectiveFrom: '2026-01-01', version: 1, status: 'active' }));
+
+    const parsed = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows);
+    expect(parsed[0]).toMatchObject({ salesAmount: '99' });
+    const preview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: parsed }).expect(201);
+    await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId }).expect(200);
+
+    const stored = db.database.prepare('SELECT data_json FROM warehouse_outbound_lines WHERE batch_id = ?').get(preview.body.data.batchId) as { data_json: string };
+    expect(JSON.parse(stored.data_json)).toMatchObject({
+      sourceAmountCents: 9900,
+      sourceAmountField: '货品成交总价',
+      amountGranularity: 'line',
+      warehouseSalesRuleId: 'WSR-SNAPSHOT'
+    });
+    expect(db.database.prepare('SELECT status FROM staged_sales_orders WHERE order_no = ?').get('A-ORDER-1')).toEqual({ status: 'waiting_platform' });
+  });
+
+  it('keeps automatic sales reconciliation writes behind the future capability', async () => {
+    const app = appForTest('rbos-outbound-future-off-', false);
+    const token = await adminToken(app);
+    const preview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+      .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows) }).expect(201);
+    await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+      .send({ batchId: preview.body.data.batchId }).expect(200);
+    expect(app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders').get()).toEqual({ count: 0 });
   });
 
   it('preserves identifier cells as exact strings when xlsx stores them as numeric values', () => {

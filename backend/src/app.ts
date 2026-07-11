@@ -78,6 +78,11 @@ import {
   parsePlatformOrderWorkbookBuffer,
   PlatformOrderImportError
 } from './workflows/salesData/platformOrders.js';
+import {
+  listSalesReconciliationOrders,
+  reconcileOutboundBatch,
+  reconcilePlatformOrderBatch
+} from './workflows/salesData/reconciliation.js';
 
 interface CreateAppOptions {
   repositories?: RepositoryBundle;
@@ -1488,6 +1493,14 @@ export function createApp(options: CreateAppOptions = {}) {
     });
   });
 
+  app.get('/api/sales-data/reconciliation', requirePermission('salesData.view'), (_request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    const canViewAmounts = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
+    const rows = listSalesReconciliationOrders(database, canViewAmounts);
+    sendData(response, rows, { total: rows.length });
+  });
+
   app.get('/api/platform-order-import/batches', requirePermission('salesData.view'), (_request, response) => {
     const database = requireDatabase(initialized.database, response);
     if (!database) return;
@@ -1557,7 +1570,14 @@ export function createApp(options: CreateAppOptions = {}) {
     const database = requireDatabase(initialized.database, response);
     if (!database) return;
     try {
-      sendData(response, confirmPlatformOrderImport(database, request.params.batchId, { name: operatorName(response) }));
+      const actor = { name: operatorName(response), id: (response.locals.user as AuthenticatedUser | undefined)?.id };
+      const confirmed = confirmPlatformOrderImport(database, request.params.batchId, actor);
+      reconcilePlatformOrderBatch(database, {
+        platform: confirmed.platform,
+        shopId: confirmed.shopId,
+        orderNos: confirmed.rows.map((row) => row.orderNo)
+      }, actor);
+      sendData(response, confirmed);
     } catch (error) {
       if (!sendPlatformOrderImportError(response, error)) throw error;
     }
@@ -2735,6 +2755,12 @@ export function createApp(options: CreateAppOptions = {}) {
       if (!batch) {
         sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
         return;
+      }
+      if (futureWriteApisEnabled) {
+        reconcileOutboundBatch(database, text((request.body as Record<string, unknown>).batchId ?? (request.body as Record<string, unknown>).batch_id), {
+          name: operatorName(response),
+          id: (response.locals.user as AuthenticatedUser | undefined)?.id
+        });
       }
       sendData(response, batch);
     } catch (error) {

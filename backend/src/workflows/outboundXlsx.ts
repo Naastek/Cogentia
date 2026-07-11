@@ -15,6 +15,8 @@ export interface StandardOutboundImportRow {
   expressNo?: string;
   paidAt?: unknown;
   shippedAt?: unknown;
+  /** Canonical amount cell selected by the supported warehouse template. */
+  salesAmount?: unknown;
 }
 
 export interface ParsedOutboundWorkbook {
@@ -47,6 +49,7 @@ type TemplateConfig = {
     expressNo: string;
     paidAt: string;
     shippedAt: string;
+    salesAmount: string;
   };
 };
 
@@ -70,7 +73,8 @@ const templateConfigs: TemplateConfig[] = [
       orderNo: '原始单号',
       expressNo: '物流单号',
       paidAt: '付款时间',
-      shippedAt: '发货时间'
+      shippedAt: '发货时间',
+      salesAmount: '货品成交总价'
     }
   },
   {
@@ -84,7 +88,8 @@ const templateConfigs: TemplateConfig[] = [
       orderNo: '平台订单号',
       expressNo: '快递单号',
       paidAt: '付款时间',
-      shippedAt: '发货时间'
+      shippedAt: '发货时间',
+      salesAmount: '买家实付'
     }
   }
 ];
@@ -421,7 +426,8 @@ export function parseOutboundWorkbookBuffer(buffer: Buffer | Uint8Array, sourceF
       orderNo: text(cellByHeader(row.cells, headerIndexes, template.mapping.orderNo)),
       expressNo: text(cellByHeader(row.cells, headerIndexes, template.mapping.expressNo)),
       paidAt: normalizeXlsxDateCell(cellByHeader(row.cells, headerIndexes, template.mapping.paidAt), date1904),
-      shippedAt: normalizeXlsxDateCell(cellByHeader(row.cells, headerIndexes, template.mapping.shippedAt), date1904)
+      shippedAt: normalizeXlsxDateCell(cellByHeader(row.cells, headerIndexes, template.mapping.shippedAt), date1904),
+      salesAmount: cellByHeader(row.cells, headerIndexes, template.mapping.salesAmount)
     } satisfies StandardOutboundImportRow;
   });
 

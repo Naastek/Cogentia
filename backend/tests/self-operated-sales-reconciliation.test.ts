@@ -1,0 +1,208 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import type { StagingDatabase } from '../src/db/connection.js';
+import {
+  listSalesReconciliationOrders,
+  reconcileOutboundBatch,
+  reconcileSalesOrder,
+  type SalesOrderKey
+} from '../src/workflows/salesData/reconciliation.js';
+import request from './helpers/request.js';
+import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
+
+const actor = { id: 'U-SA-01', name: '王娇娇' };
+
+describe('self-operated exact sales reconciliation', () => {
+  const apps: Array<ReturnType<typeof createApp>> = [];
+  const dirs: string[] = [];
+
+  afterEach(() => {
+    for (const app of apps.splice(0)) app.locals.stagingDatabase?.close();
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  function database() {
+    const dir = mkdtempSync(join(tmpdir(), 'rbos-self-sales-'));
+    dirs.push(dir);
+    const app = createApp({ dbPath: join(dir, 'staging.sqlite'), futureWriteApisEnabled: true });
+    apps.push(app);
+    const db = app.locals.stagingDatabase as StagingDatabase;
+    db.database.prepare('INSERT INTO warehouses (id, name, status, data_json) VALUES (?, ?, ?, ?)')
+      .run('WH-A', '安徽滁州润佳仓', '启用', JSON.stringify({ id: 'WH-A', name: '安徽滁州润佳仓' }));
+    db.database.prepare('INSERT INTO warehouses (id, name, status, data_json) VALUES (?, ?, ?, ?)')
+      .run('WH-B', '湖南郴州景发仓', '启用', JSON.stringify({ id: 'WH-B', name: '湖南郴州景发仓' }));
+    const shop = { id: 'SHOP-SELF', channel: '抖音', platform: '抖音', shop: '自营旗舰店', shopType: 'self_operated', status: '启用' };
+    db.database.prepare('INSERT INTO platform_shops (id, channel, platform, shop, status, data_json) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(shop.id, shop.channel, shop.platform, shop.shop, shop.status, JSON.stringify(shop));
+    const other = { ...shop, id: 'SHOP-OTHER', shop: '自营备用店' };
+    db.database.prepare('INSERT INTO platform_shops (id, channel, platform, shop, status, data_json) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(other.id, other.channel, other.platform, other.shop, other.status, JSON.stringify(other));
+    db.database.prepare('INSERT INTO products (product_id, product_code, product_name, status, data_json) VALUES (?, ?, ?, ?, ?)')
+      .run('P-1', 'P-1', '商品一', '启用', '{}');
+    for (const salesUnitId of ['SU-1', 'SU-2']) {
+      db.database.prepare('INSERT INTO sales_units (id, product_id, sales_unit_code, status, data_json) VALUES (?, ?, ?, ?, ?)')
+        .run(salesUnitId, 'P-1', salesUnitId, '启用', JSON.stringify({ id: salesUnitId, name: salesUnitId }));
+    }
+    return db;
+  }
+
+  function addPlatform(db: StagingDatabase, orderNo: string, amountCents: number, shopId = 'SHOP-SELF', status = 'active') {
+    const id = `PO-${randomUUID()}`;
+    db.database.prepare(
+      'INSERT INTO platform_orders (id, platform, shop_id, order_no, source_version, status, data_json) VALUES (?, ?, ?, ?, 1, ?, ?)'
+    ).run(id, '抖音', shopId, orderNo, status, JSON.stringify({
+      id,
+      platform: '抖音',
+      shopId,
+      orderNo,
+      paidDate: '2026-06-10',
+      settlementMonth: '2026-06',
+      amountField: '买家实付',
+      amountCents,
+      sourceVersion: 1,
+      status
+    }));
+  }
+
+  function addOutbound(
+    db: StagingDatabase,
+    input: {
+      batchId?: string;
+      warehouseId: 'WH-A' | 'WH-B';
+      shopId?: string | null;
+      orderNo: string;
+      expressNo: string;
+      salesUnitId?: string | null;
+      quantity?: number;
+      sourceAmountCents: number;
+      sourceAmountField?: string;
+      amountGranularity: 'line' | 'package';
+    }
+  ) {
+    const id = `OBL-${randomUUID()}`;
+    const batchId = input.batchId ?? 'OBI-TEST';
+    db.database.prepare(
+      `INSERT OR IGNORE INTO warehouse_outbound_import_batches
+       (id, warehouse_id, source_filename, template_type, status, row_count, validation_json, data_json)
+       VALUES (?, ?, 'test.xlsx', ?, 'confirmed', 1, '{}', '{}')`
+    ).run(batchId, input.warehouseId, input.warehouseId === 'WH-A' ? 'runjia_chuzhou' : 'jingfa_chenzhou');
+    db.database.prepare(
+      `INSERT INTO warehouse_outbound_lines
+       (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, source_product_name,
+        quantity, outbound_date, paid_date, order_no, express_no, status, data_json)
+       VALUES (?, ?, ?, ?, ?, '自营旗舰店', ?, '测试商品', ?, '2026-06-11', '2026-06-10', ?, ?, 'active', ?)`
+    ).run(
+      id,
+      batchId,
+      input.warehouseId,
+      input.shopId === undefined ? 'SHOP-SELF' : input.shopId,
+      input.salesUnitId === undefined ? 'SU-1' : input.salesUnitId,
+      input.salesUnitId === 'SU-2' ? 'SKU-2' : 'SKU-1',
+      input.quantity ?? 1,
+      input.orderNo,
+      input.expressNo,
+      JSON.stringify({
+        sourceAmountCents: input.sourceAmountCents,
+        sourceAmountField: input.sourceAmountField ?? (input.warehouseId === 'WH-A' ? '货品成交总价' : '买家实付'),
+        amountGranularity: input.amountGranularity
+      })
+    );
+    return id;
+  }
+
+  const key = (orderNo: string): SalesOrderKey => ({ platform: '抖音', shopId: 'SHOP-SELF', orderNo });
+
+  it('stages waiting states when only one authoritative source exists', () => {
+    const db = database();
+    addOutbound(db, { warehouseId: 'WH-A', orderNo: 'WAIT-PLATFORM', expressNo: 'EXP-1', sourceAmountCents: 1000, amountGranularity: 'line' });
+    expect(reconcileSalesOrder(db, key('WAIT-PLATFORM'), actor)).toMatchObject({ status: 'waiting_platform', platformAmountCents: null, warehouseAmountCents: 1000 });
+
+    addPlatform(db, 'WAIT-OUTBOUND', 2000);
+    expect(reconcileSalesOrder(db, key('WAIT-OUTBOUND'), actor)).toMatchObject({ status: 'waiting_outbound', platformAmountCents: 2000, warehouseAmountCents: null });
+    expect(db.database.prepare('SELECT COUNT(*) AS count FROM posted_sales_lines').get()).toEqual({ count: 0 });
+  });
+
+  it('posts all lines atomically only when split warehouses close to the exact cent', () => {
+    const db = database();
+    addPlatform(db, 'SPLIT-EXACT', 1000);
+    addOutbound(db, { batchId: 'OBI-SPLIT', warehouseId: 'WH-A', orderNo: 'SPLIT-EXACT', expressNo: 'EXP-A', sourceAmountCents: 600, amountGranularity: 'line' });
+    addOutbound(db, { batchId: 'OBI-SPLIT', warehouseId: 'WH-B', orderNo: 'SPLIT-EXACT', expressNo: 'EXP-B', salesUnitId: 'SU-2', sourceAmountCents: 400, amountGranularity: 'package' });
+    // A package amount may be repeated over SKU rows and is counted once per shop/order/express.
+    addOutbound(db, { batchId: 'OBI-SPLIT', warehouseId: 'WH-B', orderNo: 'SPLIT-EXACT', expressNo: 'EXP-B', salesUnitId: 'SU-2', quantity: 2, sourceAmountCents: 400, amountGranularity: 'package' });
+
+    const result = reconcileOutboundBatch(db, 'OBI-SPLIT', actor);
+
+    expect(result).toEqual([expect.objectContaining({ status: 'posted', platformAmountCents: 1000, warehouseAmountCents: 1000, differenceCents: 0, packageCount: 2, warehouseCount: 2, postedLineCount: 3 })]);
+    expect(db.database.prepare('SELECT status FROM staged_sales_orders WHERE order_no = ?').all('SPLIT-EXACT')).toEqual([{ status: 'posted' }]);
+    expect(db.database.prepare('SELECT COUNT(*) AS count FROM posted_sales_lines').get()).toEqual({ count: 3 });
+  });
+
+  it.each([
+    ['amount_short', 999, -1],
+    ['amount_over', 1001, 1]
+  ] as const)('keeps %s blocked for an exact one-cent difference and writes no partial lines', (expectedStatus, warehouseAmountCents, differenceCents) => {
+    const db = database();
+    addPlatform(db, expectedStatus, 1000);
+    addOutbound(db, { warehouseId: 'WH-A', orderNo: expectedStatus, expressNo: 'EXP-1', sourceAmountCents: warehouseAmountCents, amountGranularity: 'line' });
+
+    expect(reconcileSalesOrder(db, key(expectedStatus), actor)).toMatchObject({ status: expectedStatus, differenceCents });
+    expect(db.database.prepare('SELECT COUNT(*) AS count FROM posted_sales_lines').get()).toEqual({ count: 0 });
+  });
+
+  it('quarantines identity conflicts and incomplete outbound identities without partial posting', () => {
+    const db = database();
+    addPlatform(db, 'IDENTITY-CONFLICT', 1000);
+    addOutbound(db, { warehouseId: 'WH-A', orderNo: 'IDENTITY-CONFLICT', expressNo: 'EXP-1', sourceAmountCents: 500, amountGranularity: 'line' });
+    addOutbound(db, { warehouseId: 'WH-B', shopId: 'SHOP-OTHER', orderNo: 'IDENTITY-CONFLICT', expressNo: 'EXP-2', sourceAmountCents: 500, amountGranularity: 'line' });
+    expect(reconcileSalesOrder(db, key('IDENTITY-CONFLICT'), actor)).toMatchObject({ status: 'identity_conflict' });
+
+    addPlatform(db, 'INCOMPLETE-LINE', 1000);
+    addOutbound(db, { warehouseId: 'WH-A', orderNo: 'INCOMPLETE-LINE', expressNo: 'EXP-3', salesUnitId: null, sourceAmountCents: 1000, amountGranularity: 'line' });
+    expect(reconcileSalesOrder(db, key('INCOMPLETE-LINE'), actor)).toMatchObject({ status: 'identity_conflict' });
+    expect(db.database.prepare('SELECT COUNT(*) AS count FROM posted_sales_lines').get()).toEqual({ count: 0 });
+  });
+
+  it('is idempotent and projects masked or unmasked reconciliation rows', () => {
+    const db = database();
+    addPlatform(db, 'IDEMPOTENT', 1000);
+    addOutbound(db, { warehouseId: 'WH-A', orderNo: 'IDEMPOTENT', expressNo: 'EXP-1', sourceAmountCents: 1000, amountGranularity: 'line' });
+    const first = reconcileSalesOrder(db, key('IDEMPOTENT'), actor);
+    const second = reconcileSalesOrder(db, key('IDEMPOTENT'), actor);
+    expect(second).toEqual(first);
+    expect(db.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders').get()).toEqual({ count: 1 });
+    expect(db.database.prepare('SELECT COUNT(*) AS count FROM posted_sales_lines').get()).toEqual({ count: 1 });
+
+    expect(listSalesReconciliationOrders(db, false)[0]).toMatchObject({ status: 'posted', platformAmountCents: null, warehouseAmountCents: null, differenceCents: null, amountMasked: true });
+    expect(listSalesReconciliationOrders(db, true)[0]).toMatchObject({ status: 'posted', platformAmountCents: 1000, warehouseAmountCents: 1000, differenceCents: 0 });
+  });
+
+  it('keeps one append-only version sequence for NFKC-equivalent order identities', () => {
+    const db = database();
+    addPlatform(db, 'ORDER-NFKC', 1000);
+    addOutbound(db, { warehouseId: 'WH-A', orderNo: 'ORDER-NFKC', expressNo: 'EXP-1', sourceAmountCents: 1000, amountGranularity: 'line' });
+    expect(reconcileSalesOrder(db, key('ORDER-NFKC'), actor)).toMatchObject({ status: 'posted', version: 1 });
+    addOutbound(db, { warehouseId: 'WH-B', orderNo: 'ORDER-NFKC', expressNo: 'EXP-2', sourceAmountCents: 1, amountGranularity: 'line' });
+
+    expect(reconcileSalesOrder(db, key('ＯＲＤＥＲ－ＮＦＫＣ'), actor)).toMatchObject({ status: 'amount_over', version: 2 });
+    expect(listSalesReconciliationOrders(db, true)).toHaveLength(1);
+  });
+
+  it('exposes reconciliation rows through a read-only sales-owned API with sensitive amount masking', async () => {
+    const db = database();
+    const app = apps.at(-1)!;
+    seedDefaultTestUsers(db);
+    addPlatform(db, 'API-ORDER', 1000);
+    addOutbound(db, { warehouseId: 'WH-A', orderNo: 'API-ORDER', expressNo: 'EXP-API', sourceAmountCents: 1000, amountGranularity: 'line' });
+    reconcileSalesOrder(db, key('API-ORDER'), actor);
+    const login = await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200);
+
+    const response = await request(app).get('/api/sales-data/reconciliation')
+      .set('Authorization', `Bearer ${login.body.data.token as string}`).expect(200);
+    expect(response.body.data).toEqual([expect.objectContaining({ orderNo: 'API-ORDER', status: 'posted', platformAmountCents: 1000, warehouseAmountCents: 1000, differenceCents: 0 })]);
+    await request(app).get('/api/sales-data/reconciliation').expect(401);
+  });
+});

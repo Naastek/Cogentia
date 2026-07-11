@@ -38,6 +38,39 @@ export function listSalesDataTasks(): Promise<ApiResponse<SalesDataTaskHistoryIt
   return apiGet('/sales-data/tasks');
 }
 
+export type SalesReconciliationState =
+  | 'waiting_platform'
+  | 'waiting_outbound'
+  | 'amount_short'
+  | 'amount_over'
+  | 'identity_conflict'
+  | 'ready'
+  | 'posted';
+
+export interface SalesReconciliationOrder extends Record<string, unknown> {
+  id: string;
+  platform: string;
+  shopId: string;
+  orderNo: string;
+  version: number;
+  status: SalesReconciliationState;
+  platformAmountCents: number | null;
+  warehouseAmountCents: number | null;
+  differenceCents: number | null;
+  amountMasked?: boolean;
+  packageCount: number;
+  warehouseCount: number;
+  packages: string[];
+  warehouses: string[];
+  postedLineCount: number;
+  settlementMonth: string;
+  updatedAt: string;
+}
+
+export function listSalesReconciliationOrders(): Promise<ApiResponse<SalesReconciliationOrder[]>> {
+  return apiGet('/sales-data/reconciliation');
+}
+
 export interface DealerPriceRecord extends Record<string, unknown> {
   id: string;
   shopId: string;

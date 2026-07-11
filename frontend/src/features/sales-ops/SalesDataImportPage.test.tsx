@@ -10,7 +10,9 @@ describe('SalesDataImportPage', () => {
   beforeEach(() => {
     configureApiClient({ baseUrl: 'http://sales-data.test/api' });
     globalThis.fetch = (async (input) => {
-      const data = String(input).endsWith('/sales-data/tasks')
+      const data = String(input).endsWith('/sales-data/reconciliation')
+        ? []
+        : String(input).endsWith('/sales-data/tasks')
           ? [
             {
               batchId: 'POI-HISTORY-01',
@@ -92,6 +94,7 @@ describe('SalesDataImportPage', () => {
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
       calls.push(`${init?.method ?? 'GET'} ${url}`);
+      if (url.endsWith('/sales-data/reconciliation')) return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       if (url.endsWith('/sales-data/tasks')) return new Response(JSON.stringify({ data: platformConfirmed ? [{
         batchId: 'POI-1', taskType: 'platform_order', taskLabel: '平台订单', status: 'confirmed', sourceFilename: '六月平台订单.xlsx',
         settlementMonth: '2026-06', platform: '抖音', shopId: 'SHOP-1', shopName: '自营旗舰店', rowCount: 1, issueCount: 0, createdAt: '2026-07-11T00:00:00Z'
@@ -140,5 +143,31 @@ describe('SalesDataImportPage', () => {
     expect(await screen.findByText('六月平台订单.xlsx')).toBeInTheDocument();
     expect(screen.getByText('抖音 · 自营旗舰店')).toBeInTheDocument();
     expect(calls.some((call) => call.includes('amountField=%E4%B9%B0%E5%AE%B6%E5%AE%9E%E4%BB%98'))).toBe(true);
+  });
+
+  it('shows exact self-operated reconciliation amounts, package and warehouse counts, and server state without an ignore action', async () => {
+    setRuntimePermissions(['salesData.view', 'salesData.import', 'quote.field.view']);
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/sales-data/readiness')) return new Response(JSON.stringify({ data: { platformOrders: 1, stagedOrders: 1, postedOrders: 0, blockingExceptions: 1 } }), { status: 200 });
+      if (url.endsWith('/sales-data/tasks')) return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      if (url.endsWith('/sales-data/reconciliation')) return new Response(JSON.stringify({ data: [{
+        id: 'SSO-1', platform: '抖音', shopId: 'SHOP-1', orderNo: 'ORDER-SHORT', version: 1,
+        status: 'amount_short', platformAmountCents: 1000, warehouseAmountCents: 999, differenceCents: -1,
+        packageCount: 2, warehouseCount: 2, packages: ['EXP-A', 'EXP-B'], warehouses: ['WH-A', 'WH-B'],
+        postedLineCount: 0, settlementMonth: '2026-06', updatedAt: '2026-07-11T00:00:00Z'
+      }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    render(<SalesDataImportPage futureWriteApis />);
+
+    expect(await screen.findByRole('heading', { name: '自营订单精确对账' })).toBeInTheDocument();
+    expect(screen.getByText('ORDER-SHORT')).toBeInTheDocument();
+    expect(screen.getByText('金额少 1 分')).toBeInTheDocument();
+    expect(screen.getByText('10.00')).toBeInTheDocument();
+    expect(screen.getByText('9.99')).toBeInTheDocument();
+    expect(screen.getAllByText('2')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /忽略差异/ })).not.toBeInTheDocument();
   });
 });
