@@ -134,9 +134,6 @@ describe('self-operated exact sales reconciliation', () => {
     addPlatform(db, 'SPLIT-EXACT', 1000);
     addOutbound(db, { batchId: 'OBI-SPLIT', warehouseId: 'WH-A', orderNo: 'SPLIT-EXACT', expressNo: 'EXP-A', sourceAmountCents: 600, amountGranularity: 'line' });
     addOutbound(db, { batchId: 'OBI-SPLIT', warehouseId: 'WH-B', orderNo: 'SPLIT-EXACT', expressNo: 'EXP-B', salesUnitId: 'SU-2', sourceAmountCents: 400, amountGranularity: 'package' });
-    // A package amount may be repeated over SKU rows and is counted once per shop/order/express.
-    addOutbound(db, { batchId: 'OBI-SPLIT', warehouseId: 'WH-B', orderNo: 'SPLIT-EXACT', expressNo: 'EXP-B', salesUnitId: 'SU-2', quantity: 2, sourceAmountCents: 400, amountGranularity: 'package' });
-
     const result = reconcileOutboundBatch(db, 'OBI-SPLIT', actor);
 
     expect(result).toEqual([expect.objectContaining({

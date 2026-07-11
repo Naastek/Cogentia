@@ -308,6 +308,32 @@ describe('dealer sales reconciliation', () => {
     ]));
   });
 
+  it('quarantines all active dealer lines when a late SKU has no price and rebuilds after pricing', () => {
+    const { db } = database();
+    addPrice(db, 'SU-1', 1000);
+    addPlatform(db, 'ORDER-DEALER-LATE-MISSING', 3000, '2026-06-10');
+    addOutbound(db, {
+      batchId: 'OBI-DEALER-CLEAN', orderNo: 'ORDER-DEALER-LATE-MISSING', salesUnitId: 'SU-1', quantity: 1,
+      sourceAmountCents: 1000, expressNo: 'EXP-CLEAN'
+    });
+    expect(reconcileSalesOrder(db, key('ORDER-DEALER-LATE-MISSING'), actor).status).toBe('posted');
+    addOutbound(db, {
+      batchId: 'OBI-DEALER-MISSING', orderNo: 'ORDER-DEALER-LATE-MISSING', salesUnitId: 'SU-2', quantity: 1,
+      sourceAmountCents: 2000, expressNo: 'EXP-MISSING'
+    });
+
+    expect(reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-DEALER-MISSING' }, actor)[0]).toMatchObject({
+      status: 'price_missing', postedLineCount: 0
+    });
+    expect(db.database.prepare("SELECT COUNT(*) AS count FROM posted_sales_lines WHERE status = 'active'").get()).toEqual({ count: 0 });
+
+    addPrice(db, 'SU-2', 2000);
+    expect(reaggregateAffectedOrders(db, { type: 'orders', keys: [key('ORDER-DEALER-LATE-MISSING')] }, actor)[0]).toMatchObject({
+      status: 'posted', dealerRevenueCents: 3000, postedLineCount: 2
+    });
+    expect(db.database.prepare("SELECT COUNT(*) AS count FROM posted_sales_lines WHERE status = 'active'").get()).toEqual({ count: 2 });
+  });
+
   it('requires the server future-write gate and salesData.import for manual recalculation', async () => {
     const { app, db } = database();
     seedDefaultTestUsers(db);

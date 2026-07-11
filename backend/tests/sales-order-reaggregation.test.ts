@@ -6,10 +6,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import {
+  listSalesReconciliationOrders,
   reaggregateAffectedOrders,
   reconcileSalesOrder,
   type SalesOrderKey
 } from '../src/workflows/salesData/reconciliation.js';
+import request from './helpers/request.js';
+import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
 const actor = { id: 'U-SA-01', name: '王娇娇' };
 
@@ -162,6 +165,58 @@ describe('sales order reaggregation', () => {
       .toEqual({ exception_type: 'duplicate_sales_fact', status: 'open' });
   });
 
+  it.each([
+    ['quantity', { quantity: 2, amountCents: 500 }],
+    ['amount', { quantity: 1, amountCents: 600 }]
+  ] as const)('uses only canonical business identity when duplicate %s facts differ', (_difference, changed) => {
+    const db = database();
+    addPlatform(db, `ORDER-DUP-${_difference}`, 500);
+    const firstId = addOutbound(db, {
+      batchId: 'OBI-DUP-A', orderNo: `ORDER-DUP-${_difference}`, expressNo: 'EXP-DUP', quantity: 1, amountCents: 500
+    });
+    const secondId = addOutbound(db, {
+      batchId: 'OBI-DUP-B', orderNo: `ORDER-DUP-${_difference}`, expressNo: 'EXP-DUP', ...changed
+    });
+
+    expect(reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-DUP-B' }, actor)[0]).toMatchObject({
+      status: 'identity_conflict', postedLineCount: 0
+    });
+    const row = db.database.prepare("SELECT data_json FROM sales_data_exceptions WHERE exception_type = 'duplicate_sales_fact'").get() as { data_json: string };
+    expect(JSON.parse(row.data_json)).toMatchObject({
+      duplicateSourceGroups: [expect.objectContaining({
+        sourceOutboundLineIds: [firstId, secondId].sort(),
+        facts: expect.arrayContaining([
+          expect.objectContaining({ sourceOutboundLineId: firstId, quantity: 1, sourceAmountCents: 500 }),
+          expect.objectContaining({ sourceOutboundLineId: secondId, quantity: changed.quantity, sourceAmountCents: changed.amountCents })
+        ])
+      })]
+    });
+  });
+
+  it('quarantines a posted unlocked order on a late duplicate and rebuilds active lines after resolution', () => {
+    const db = database();
+    addPlatform(db, 'ORDER-POSTED-DUP', 1000);
+    const originalId = addOutbound(db, {
+      batchId: 'OBI-DUP-INITIAL', orderNo: 'ORDER-POSTED-DUP', expressNo: 'EXP-DUP', quantity: 1, amountCents: 1000
+    });
+    expect(reconcileSalesOrder(db, key('ORDER-POSTED-DUP'), actor).status).toBe('posted');
+    const duplicateId = addOutbound(db, {
+      batchId: 'OBI-DUP-LATE', orderNo: 'ORDER-POSTED-DUP', expressNo: 'EXP-DUP', quantity: 2, amountCents: 1000
+    });
+
+    expect(reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-DUP-LATE' }, actor)[0]).toMatchObject({
+      status: 'identity_conflict', postedLineCount: 0
+    });
+    expect(activePosted(db, 'ORDER-POSTED-DUP')).toHaveLength(0);
+    expect(db.database.prepare("SELECT COUNT(*) AS count FROM posted_sales_lines WHERE status = 'superseded'").get()).toEqual({ count: 1 });
+
+    db.database.prepare("UPDATE warehouse_outbound_lines SET status = 'superseded' WHERE id = ?").run(duplicateId);
+    expect(reaggregateAffectedOrders(db, { type: 'orders', keys: [key('ORDER-POSTED-DUP')] }, actor)[0]).toMatchObject({
+      status: 'posted', postedLineCount: 1
+    });
+    expect(activePosted(db, 'ORDER-POSTED-DUP')).toEqual([expect.objectContaining({ sourceOutboundLineId: originalId })]);
+  });
+
   it('counts a repeated package amount once and posts one configured combination line with component trace', () => {
     const db = database();
     addCombination(db);
@@ -200,6 +255,31 @@ describe('sales order reaggregation', () => {
       .toEqual({ status: 'resolved' });
   });
 
+  it('removes prior active lines while a late multi-SKU package is attribution-blocked and restores after configuration', () => {
+    const db = database();
+    addPlatform(db, 'ORDER-POSTED-COMBO', 1000);
+    addOutbound(db, {
+      batchId: 'OBI-COMBO-INITIAL', orderNo: 'ORDER-POSTED-COMBO', expressNo: 'EXP-COMBO',
+      salesUnitId: 'SU-A', quantity: 2, amountCents: 1000, granularity: 'package'
+    });
+    expect(reconcileSalesOrder(db, key('ORDER-POSTED-COMBO'), actor).status).toBe('posted');
+    addOutbound(db, {
+      batchId: 'OBI-COMBO-LATE', orderNo: 'ORDER-POSTED-COMBO', expressNo: 'EXP-COMBO',
+      salesUnitId: 'SU-B', quantity: 1, amountCents: 1000, granularity: 'package'
+    });
+
+    expect(reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-COMBO-LATE' }, actor)[0]).toMatchObject({
+      status: 'amount_attribution_pending', postedLineCount: 0
+    });
+    expect(activePosted(db, 'ORDER-POSTED-COMBO')).toHaveLength(0);
+
+    addCombination(db);
+    expect(reaggregateAffectedOrders(db, { type: 'orders', keys: [key('ORDER-POSTED-COMBO')] }, actor)[0]).toMatchObject({
+      status: 'posted', postedLineCount: 1
+    });
+    expect(activePosted(db, 'ORDER-POSTED-COMBO')).toEqual([expect.objectContaining({ salesUnitId: 'SU-COMBO', quantity: 1 })]);
+  });
+
   it('quarantines an ambiguous combination match deterministically', () => {
     const db = database();
     addCombination(db);
@@ -215,7 +295,7 @@ describe('sales order reaggregation', () => {
     expect(JSON.parse(data.data_json)).toMatchObject({ reason: 'combination_ambiguous', candidateSalesUnitIds: ['SU-COMBO', 'SU-COMBO-2'] });
   });
 
-  it('creates a constrained historical-source adjustment request for a locked month without mutating its posting', () => {
+  it('creates and projects a constrained historical-source adjustment request for a locked month without mutating its posting', async () => {
     const db = database();
     addPlatform(db, 'ORDER-LOCKED-LATE', 1500);
     const initialLineId = addOutbound(db, { batchId: 'OBI-LOCKED-INITIAL', orderNo: 'ORDER-LOCKED-LATE', expressNo: 'EXP-1', amountCents: 1500 });
@@ -232,11 +312,21 @@ describe('sales order reaggregation', () => {
     ]);
     expect(activePosted(db, 'ORDER-LOCKED-LATE')).toEqual([expect.objectContaining({ sourceOutboundLineId: initialLineId })]);
     expect(db.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders WHERE order_no = ?').get('ORDER-LOCKED-LATE')).toEqual({ count: 2 });
-    const request = db.database.prepare("SELECT settlement_month, status, data_json FROM sales_historical_source_adjustments WHERE status = 'pending_review'").get() as { settlement_month: string; status: string; data_json: string };
-    expect(request.settlement_month).toBe('2026-06');
-    expect(JSON.parse(request.data_json)).toMatchObject({
+    const adjustment = db.database.prepare("SELECT settlement_month, status, data_json FROM sales_historical_source_adjustments WHERE status = 'pending_review'").get() as { settlement_month: string; status: string; data_json: string };
+    expect(adjustment.settlement_month).toBe('2026-06');
+    expect(JSON.parse(adjustment.data_json)).toMatchObject({
       type: 'historical_source_change', platform: '抖音', shopId: 'SHOP-SELF', orderNo: 'ORDER-LOCKED-LATE',
       originalStagedOrderId: initial.id, sourceOutboundLineIds: expect.arrayContaining([initialLineId, lateLineId])
+    });
+    expect(listSalesReconciliationOrders(db, true).find((row) => row.orderNo === 'ORDER-LOCKED-LATE')).toMatchObject({
+      id: initial.id, status: 'posted', historicalAdjustmentPending: true
+    });
+    seedDefaultTestUsers(db);
+    const app = apps.at(-1)!;
+    const token = (await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)).body.data.token as string;
+    const response = await request(app).get('/api/sales-data/reconciliation').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(response.body.data.find((row: { orderNo: string }) => row.orderNo === 'ORDER-LOCKED-LATE')).toMatchObject({
+      id: initial.id, status: 'posted', historicalAdjustmentPending: true
     });
   });
 });

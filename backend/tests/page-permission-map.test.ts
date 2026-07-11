@@ -81,6 +81,7 @@ describe('page permission suppression map', () => {
     expect(resolveAuditActionPage('导入经销商价格')).toEqual({ pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' });
     expect(resolveAuditActionPage('重新计算经销商销售订单')).toEqual({ pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' });
     expect(resolveAuditActionPage('确认经销商销售入账')).toEqual({ pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' });
+    expect(resolveAuditActionPage('创建历史销售来源调整请求')).toEqual({ pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' });
   });
 
   it('registers every dependency against known permissions and reports missing views', () => {

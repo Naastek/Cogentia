@@ -136,6 +136,25 @@ type AmountAttributionIssue = {
   candidateSalesUnitIds: string[];
 };
 
+type DuplicateSourceGroup = {
+  businessIdentity: {
+    warehouseId: string;
+    shopId: string;
+    normalizedOrderNo: string;
+    normalizedExpressNo: string;
+    normalizedSkuCode: string;
+  };
+  sourceOutboundLineIds: string[];
+  facts: Array<{
+    sourceOutboundLineId: string;
+    batchId: string;
+    quantity: number;
+    sourceAmountCents: number | null;
+    amountGranularity: string;
+    salesUnitId: string | null;
+  }>;
+};
+
 type PriorDealerLineSnapshot = {
   salesUnitId: string;
   sourceOutboundLineIds: string[];
@@ -278,8 +297,39 @@ function outboundAggregate(rows: OutboundSource[]) {
   let amountCents: number | null = 0;
   let identityConflict = false;
   const packageAmounts = new Map<string, number>();
-  const sourceIdentities = new Set<string>();
-  const duplicateSourceIdentities: string[] = [];
+  const sourceGroups = new Map<string, OutboundSource[]>();
+  for (const row of rows) {
+    if (!row.shopId || !row.orderNo || !row.expressNo || !row.sourceSkuCode) continue;
+    const businessIdentity = [
+      row.warehouseId,
+      row.shopId,
+      normalizedIdentity(row.orderNo),
+      normalizedIdentity(row.expressNo),
+      normalizedIdentity(row.sourceSkuCode)
+    ].join('\u001f');
+    const group = sourceGroups.get(businessIdentity) ?? [];
+    group.push(row);
+    sourceGroups.set(businessIdentity, group);
+  }
+  const duplicateSourceGroups: DuplicateSourceGroup[] = [];
+  for (const [businessIdentity, group] of sourceGroups) {
+    if (group.length < 2) continue;
+    const [warehouseId, shopId, normalizedOrderNo, normalizedExpressNo, normalizedSkuCode] = businessIdentity.split('\u001f');
+    duplicateSourceGroups.push({
+      businessIdentity: { warehouseId: warehouseId!, shopId: shopId!, normalizedOrderNo: normalizedOrderNo!, normalizedExpressNo: normalizedExpressNo!, normalizedSkuCode: normalizedSkuCode! },
+      sourceOutboundLineIds: group.map((row) => row.id).sort(),
+      facts: group.map((row) => ({
+        sourceOutboundLineId: row.id,
+        batchId: row.batchId,
+        quantity: row.quantity,
+        sourceAmountCents: row.sourceAmountCents,
+        amountGranularity: row.amountGranularity,
+        salesUnitId: row.salesUnitId
+      })).sort((left, right) => left.sourceOutboundLineId.localeCompare(right.sourceOutboundLineId))
+    });
+  }
+  duplicateSourceGroups.sort((left, right) => left.sourceOutboundLineIds.join('\u001f').localeCompare(right.sourceOutboundLineIds.join('\u001f')));
+  const countedSourceIdentities = new Set<string>();
   for (const row of rows) {
     if (
       !row.shopId || !row.salesUnitId || !row.expressNo || !row.orderNo ||
@@ -295,17 +345,13 @@ function outboundAggregate(rows: OutboundSource[]) {
       row.shopId,
       normalizedIdentity(row.orderNo),
       normalizedIdentity(row.expressNo),
-      normalizedIdentity(row.sourceSkuCode),
-      row.quantity,
-      row.sourceAmountCents,
-      row.amountGranularity
+      normalizedIdentity(row.sourceSkuCode)
     ].join('\u001f');
-    if (sourceIdentities.has(sourceIdentity)) {
+    if (countedSourceIdentities.has(sourceIdentity)) {
       identityConflict = true;
-      duplicateSourceIdentities.push(sourceIdentity);
       continue;
     }
-    sourceIdentities.add(sourceIdentity);
+    countedSourceIdentities.add(sourceIdentity);
     if (row.amountGranularity === 'line') {
       const nextAmount: number | undefined = amountCents === null ? undefined : checkedAdd(amountCents, row.sourceAmountCents);
       if (nextAmount === undefined) {
@@ -333,7 +379,7 @@ function outboundAggregate(rows: OutboundSource[]) {
     }
     amountCents = nextAmount;
   }
-  return { amountCents, identityConflict, duplicateSourceIdentities };
+  return { amountCents, identityConflict, duplicateSourceGroups };
 }
 
 function productQuantitiesForRows(db: StagingDatabase, rows: OutboundSource[]) {
@@ -494,23 +540,13 @@ function activePostedSnapshot(db: StagingDatabase, key: SalesOrderKey) {
     .find((stored) => normalizedIdentity(stored.orderNo) === normalizedIdentity(key.orderNo) && stored.status === 'posted');
 }
 
-function storedForFingerprint(db: StagingDatabase, key: SalesOrderKey, fingerprint: string) {
-  const rows = db.database.prepare(
-    `SELECT data_json FROM staged_sales_orders
-     WHERE platform = ? AND shop_id = ? AND normalized_order_no = ? AND source_fingerprint = ?
-     ORDER BY version_no DESC, created_at DESC, id DESC`
-  ).all(key.platform, key.shopId, normalizedIdentity(key.orderNo), fingerprint) as Array<{ data_json: string }>;
-  return rows.map((row) => parseObject(row.data_json) as StoredReconciliation)
-    .find((row) => row.status === 'posted') ?? rows.map((row) => parseObject(row.data_json) as StoredReconciliation)[0];
-}
-
 function safePackageLabel(value: string) {
   const normalized = text(value);
   const suffix = normalized.slice(-4);
   return `包裹 · ${normalized.length > 4 ? `***${suffix}` : normalized}`;
 }
 
-function publicOrder(stored: StoredReconciliation, canViewAmounts = true): SalesReconciliationOrder {
+function publicOrder(stored: StoredReconciliation, canViewAmounts = true, historicalAdjustmentPending = false): SalesReconciliationOrder {
   return {
     id: stored.id,
     platform: stored.platform,
@@ -534,8 +570,15 @@ function publicOrder(stored: StoredReconciliation, canViewAmounts = true): Sales
     postedLineCount: stored.postedLineCount,
     settlementMonth: stored.settlementMonth,
     updatedAt: stored.updatedAt,
-    ...(stored.historicalAdjustmentPending ? { historicalAdjustmentPending: true } : {})
+    ...(stored.historicalAdjustmentPending || historicalAdjustmentPending ? { historicalAdjustmentPending: true } : {})
   };
+}
+
+function pendingHistoricalAdjustmentOrderKeys(db: StagingDatabase) {
+  const rows = db.database.prepare(
+    "SELECT DISTINCT order_key FROM sales_historical_source_adjustments WHERE status = 'pending_review'"
+  ).all() as Array<{ order_key: string }>;
+  return new Set(rows.map((row) => row.order_key));
 }
 
 export function sanitizeSalesReconciliationOrder(order: SalesReconciliationOrder, canViewAmounts: boolean) {
@@ -558,13 +601,14 @@ function dealerPricingDate(platform: PlatformSource | undefined, outbound: Outbo
   return pricingDate ? { pricingDate, pricingDateSource: 'earliest_outbound_date' as const } : undefined;
 }
 
-function activePostedDealerLineSnapshots(db: StagingDatabase, key: SalesOrderKey) {
+function postedDealerLineSnapshots(db: StagingDatabase, key: SalesOrderKey) {
   const rows = db.database.prepare(
     `SELECT posted.data_json, staged.data_json AS staged_data_json
      FROM posted_sales_lines AS posted
      JOIN staged_sales_orders AS staged ON staged.id = posted.staged_order_id
-     WHERE posted.status = 'active' AND staged.platform = ? AND staged.shop_id = ?
-       AND (staged.normalized_order_no = ? OR staged.normalized_order_no IS NULL)`
+     WHERE posted.status IN ('active', 'superseded') AND staged.platform = ? AND staged.shop_id = ?
+       AND (staged.normalized_order_no = ? OR staged.normalized_order_no IS NULL)
+     ORDER BY staged.version_no DESC, posted.created_at DESC, posted.id DESC`
   ).all(key.platform, key.shopId, normalizedIdentity(key.orderNo)) as Array<{ data_json: string; staged_data_json: string }>;
   const snapshots: PriorDealerLineSnapshot[] = [];
   for (const row of rows) {
@@ -598,11 +642,15 @@ function activePostedDealerLineSnapshots(db: StagingDatabase, key: SalesOrderKey
 function priorDealerPriceForCandidate(candidate: SalesLineCandidate, snapshots: PriorDealerLineSnapshot[], pricingDate: string) {
   const candidateIds = candidate.outbound.map((row) => row.id).sort();
   const candidateIdSet = new Set(candidateIds);
-  const relevant = snapshots.filter((snapshot) =>
-    snapshot.salesUnitId === candidate.salesUnitId && snapshot.pricingDate === pricingDate &&
-    snapshot.sourceOutboundLineIds.every((id) => candidateIdSet.has(id))
-  );
-  const covered = Array.from(new Set(relevant.flatMap((snapshot) => snapshot.sourceOutboundLineIds))).sort();
+  const selectedBySourceId = new Map<string, PriorDealerLineSnapshot>();
+  for (const snapshot of snapshots) {
+    if (snapshot.salesUnitId !== candidate.salesUnitId || snapshot.pricingDate !== pricingDate) continue;
+    for (const id of snapshot.sourceOutboundLineIds) {
+      if (candidateIdSet.has(id) && !selectedBySourceId.has(id)) selectedBySourceId.set(id, snapshot);
+    }
+  }
+  const relevant = Array.from(new Set(selectedBySourceId.values()));
+  const covered = Array.from(selectedBySourceId.keys()).sort();
   if (covered.join('\u001f') !== candidateIds.join('\u001f') || relevant.length === 0) return undefined;
   const priceIdentity = new Set(relevant.map((snapshot) =>
     [snapshot.unitPriceCents, snapshot.priceVersionId, snapshot.pricingDateSource].join('\u001f')
@@ -825,6 +873,49 @@ function nextVersion(db: StagingDatabase, key: SalesOrderKey) {
   return version + 1;
 }
 
+function markPriorStageColumnsHistorical(db: StagingDatabase, key: SalesOrderKey) {
+  const rows = db.database.prepare(
+    `SELECT id, order_no, version_no, status FROM staged_sales_orders
+     WHERE platform = ? AND shop_id = ? AND (normalized_order_no = ? OR normalized_order_no IS NULL)`
+  ).all(key.platform, key.shopId, normalizedIdentity(key.orderNo)) as Array<{
+    id: string;
+    order_no: string;
+    version_no: number;
+    status: string;
+  }>;
+  const update = db.database.prepare('UPDATE staged_sales_orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+  for (const row of rows) {
+    if (normalizedIdentity(row.order_no) !== normalizedIdentity(key.orderNo) || row.status.startsWith('historical:')) continue;
+    update.run(`historical:${row.version_no}:${row.status}`, row.id);
+  }
+}
+
+function supersedeActivePostedLines(db: StagingDatabase, key: SalesOrderKey, supersededByStagedOrderId: string) {
+  const normalizedOrderNo = normalizedIdentity(key.orderNo);
+  const supersededAt = nowIso();
+  const priorLines = db.database.prepare(
+    `SELECT posted.id, posted.data_json, staged.data_json AS staged_data_json FROM posted_sales_lines AS posted
+     JOIN staged_sales_orders AS staged ON staged.id = posted.staged_order_id
+     WHERE posted.status = 'active' AND staged.platform = ? AND staged.shop_id = ?
+       AND (staged.normalized_order_no = ? OR staged.normalized_order_no IS NULL)`
+  ).all(key.platform, key.shopId, normalizedOrderNo) as Array<{ id: string; data_json: string; staged_data_json: string }>;
+  const supersede = db.database.prepare(
+    "UPDATE posted_sales_lines SET status = 'superseded', data_json = ?, updated_at = ? WHERE id = ? AND status = 'active'"
+  );
+  for (const prior of priorLines) {
+    const priorStage = parseObject(prior.staged_data_json) as StoredReconciliation;
+    if (normalizedIdentity(priorStage.orderNo) !== normalizedOrderNo) continue;
+    const priorData = parseObject(prior.data_json);
+    supersede.run(JSON.stringify({
+      ...priorData,
+      status: 'superseded',
+      supersededByStagedOrderId,
+      supersededAt
+    }), supersededAt, prior.id);
+  }
+  return priorLines.length;
+}
+
 function insertReconciliationAudit(
   db: StagingDatabase,
   actor: SalesReconciliationActor,
@@ -901,8 +992,8 @@ export function reconcileSalesOrder(
     const materialization = buildSalesLineCandidates(db, outbound);
     const isDealer = shop?.shopType === 'dealer';
     const pricing = isDealer ? dealerPricingDate(platform, outbound) : undefined;
-    const priorDealerLineSnapshots = isDealer && existingActivePosting
-      ? activePostedDealerLineSnapshots(db, normalizedKey)
+    const priorDealerLineSnapshots = isDealer && latestBeforeReconciliation
+      ? postedDealerLineSnapshots(db, normalizedKey)
       : [];
     const dealerLines = isDealer && pricing
       ? resolveDealerLines(db, normalizedKey.shopId, materialization.candidates, pricing.pricingDate, priorDealerLineSnapshots)
@@ -934,12 +1025,6 @@ export function reconcileSalesOrder(
       db.database.exec('COMMIT');
       return publicOrder(existingLatest);
     }
-    const existingFingerprint = storedForFingerprint(db, normalizedKey, fingerprint);
-    if (existingFingerprint) {
-      if (actor.auditAction) insertReconciliationAudit(db, actor, existingFingerprint);
-      db.database.exec('COMMIT');
-      return publicOrder(existingFingerprint);
-    }
     if (existingActivePosting && isSettlementMonthLocked(db, existingActivePosting.settlementMonth)) {
       createHistoricalSourceAdjustment(
         db,
@@ -951,6 +1036,7 @@ export function reconcileSalesOrder(
       db.database.exec('COMMIT');
       return publicOrder({ ...existingActivePosting, historicalAdjustmentPending: true });
     }
+    if (existingLatest) markPriorStageColumnsHistorical(db, normalizedKey);
 
     const packages = Array.from(new Set(outbound.map((row) => row.expressNo).filter(Boolean))).sort();
     const warehouseIdentities = new Map(outbound.map((row) => [row.warehouseId, row.warehouseName]));
@@ -962,7 +1048,7 @@ export function reconcileSalesOrder(
     let calculatedStatus: SalesReconciliationState;
     let hasReferenceAmountWarning = false;
     if (isDealer) {
-      if (hasBaseIdentityConflict || aggregate.duplicateSourceIdentities.length > 0) calculatedStatus = 'identity_conflict';
+      if (hasBaseIdentityConflict || aggregate.duplicateSourceGroups.length > 0) calculatedStatus = 'identity_conflict';
       else if (outbound.length === 0) calculatedStatus = 'waiting_outbound';
       else if (materialization.issues.length > 0) calculatedStatus = 'amount_attribution_pending';
       else if (!dealerLines || dealerLines.identityConflict || !pricing) calculatedStatus = 'identity_conflict';
@@ -977,7 +1063,7 @@ export function reconcileSalesOrder(
     } else {
       const hasIdentityConflict =
         hasBaseIdentityConflict || shop?.shopType !== 'self_operated' ||
-        platformLookup.identityConflict || aggregate.identityConflict || aggregate.duplicateSourceIdentities.length > 0;
+        platformLookup.identityConflict || aggregate.identityConflict || aggregate.duplicateSourceGroups.length > 0;
       if (hasIdentityConflict) calculatedStatus = 'identity_conflict';
       else if (!platform) calculatedStatus = 'waiting_platform';
       else if (outbound.length === 0) calculatedStatus = 'waiting_outbound';
@@ -1068,29 +1154,7 @@ export function reconcileSalesOrder(
          (id, staged_order_id, sales_unit_id, settlement_month, version_no, status, data_json)
          VALUES (?, ?, ?, ?, 1, 'active', ?)`
       );
-      if (existingActivePosting) {
-        const supersededAt = nowIso();
-        const priorLines = db.database.prepare(
-          `SELECT posted.id, posted.data_json, staged.data_json AS staged_data_json FROM posted_sales_lines AS posted
-           JOIN staged_sales_orders AS staged ON staged.id = posted.staged_order_id
-           WHERE posted.status = 'active' AND staged.platform = ? AND staged.shop_id = ?
-             AND (staged.normalized_order_no = ? OR staged.normalized_order_no IS NULL)`
-        ).all(normalizedKey.platform, normalizedKey.shopId, normalizedOrderNo) as Array<{ id: string; data_json: string; staged_data_json: string }>;
-        const supersede = db.database.prepare(
-          "UPDATE posted_sales_lines SET status = 'superseded', data_json = ?, updated_at = ? WHERE id = ? AND status = 'active'"
-        );
-        for (const prior of priorLines) {
-          const priorStage = parseObject(prior.staged_data_json) as StoredReconciliation;
-          if (normalizedIdentity(priorStage.orderNo) !== normalizedOrderNo) continue;
-          const priorData = parseObject(prior.data_json);
-          supersede.run(JSON.stringify({
-            ...priorData,
-            status: 'superseded',
-            supersededByStagedOrderId: finalStored.id,
-            supersededAt
-          }), supersededAt, prior.id);
-        }
-      }
+      if (existingActivePosting) supersedeActivePostedLines(db, normalizedKey, finalStored.id);
       for (const candidate of materialization.candidates) {
         const row = candidate.outbound[0]!;
         const lineId = `PSL-${randomUUID()}`;
@@ -1143,6 +1207,7 @@ export function reconcileSalesOrder(
         postedLineCount: 0
       };
       insertStored(finalStored);
+      if (existingActivePosting) supersedeActivePostedLines(db, normalizedKey, finalStored.id);
     }
     if (isDealer) updateDealerPriceException(db, finalStored, finalStored.status === 'price_missing' ? dealerLines?.missingPrices ?? [] : [], actor);
     const attributionIssue = materialization.issues[0];
@@ -1153,8 +1218,8 @@ export function reconcileSalesOrder(
       componentQuantities: attributionIssue.componentQuantities,
       candidateSalesUnitIds: attributionIssue.candidateSalesUnitIds
     } : undefined, actor);
-    updateReaggregationException(db, finalStored, 'duplicate_sales_fact', aggregate.duplicateSourceIdentities.length > 0 ? {
-      duplicateSourceIdentities: aggregate.duplicateSourceIdentities
+    updateReaggregationException(db, finalStored, 'duplicate_sales_fact', aggregate.duplicateSourceGroups.length > 0 ? {
+      duplicateSourceGroups: aggregate.duplicateSourceGroups
     } : undefined, actor);
     insertReconciliationAudit(db, actor, finalStored, {
       readyStageId: readyId,
@@ -1261,9 +1326,10 @@ export function listSalesReconciliationOrders(db: StagingDatabase, canViewAmount
     const identity = [stored.platform, stored.shopId, normalizedIdentity(stored.orderNo)].join('\u001f');
     if (!latest.has(identity)) latest.set(identity, stored);
   }
+  const pendingHistoricalAdjustments = pendingHistoricalAdjustmentOrderKeys(db);
   return Array.from(latest.values())
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || right.id.localeCompare(left.id))
-    .map((stored) => publicOrder(stored, canViewAmounts));
+    .map((stored) => publicOrder(stored, canViewAmounts, pendingHistoricalAdjustments.has(orderKey(stored))));
 }
 
 export function listSalesReconciliationHistory(db: StagingDatabase, canViewAmounts: boolean) {
@@ -1272,5 +1338,9 @@ export function listSalesReconciliationHistory(db: StagingDatabase, canViewAmoun
      FROM staged_sales_orders
      ORDER BY version_no DESC, updated_at DESC, id DESC`
   ).all() as Array<{ data_json: string }>;
-  return rows.map((row) => publicOrder(parseObject(row.data_json) as StoredReconciliation, canViewAmounts));
+  const pendingHistoricalAdjustments = pendingHistoricalAdjustmentOrderKeys(db);
+  return rows.map((row) => {
+    const stored = parseObject(row.data_json) as StoredReconciliation;
+    return publicOrder(stored, canViewAmounts, pendingHistoricalAdjustments.has(orderKey(stored)) && stored.status === 'posted');
+  });
 }

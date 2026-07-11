@@ -71,7 +71,7 @@ const reconciliationColumns: Array<Column<SalesReconciliationOrder>> = [
     key: 'status',
     title: '状态',
     width: 150,
-    render: (row) => <StatusBadge label={reconciliationStatusLabel(row)} size="sm" status={row.status === 'posted' ? 'success' : row.status === 'ready' ? 'active' : row.status.startsWith('waiting_') ? 'pending' : 'locked'} />
+    render: (row) => <StatusBadge label={reconciliationStatusLabel(row)} size="sm" status={row.historicalAdjustmentPending ? 'warning' : row.status === 'posted' ? 'success' : row.status === 'ready' ? 'active' : row.status.startsWith('waiting_') ? 'pending' : 'locked'} />
   }
 ];
 

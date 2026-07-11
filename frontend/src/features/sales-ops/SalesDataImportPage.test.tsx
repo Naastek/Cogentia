@@ -242,6 +242,6 @@ describe('SalesDataImportPage', () => {
     render(<SalesDataImportPage />);
 
     expect(await screen.findByText('组合商品金额归属待处理')).toBeInTheDocument();
-    expect(screen.getByText('已入账 · 历史来源调整待审核')).toBeInTheDocument();
+    expect(screen.getByText('已入账 · 历史来源调整待审核').closest('[data-status]')).toHaveAttribute('data-status', 'warning');
   });
 });
