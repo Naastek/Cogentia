@@ -110,6 +110,10 @@ function text(value: unknown) {
   return typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
 }
 
+function normalizedOrderIdentity(value: unknown) {
+  return text(value).normalize('NFKC').trim().toLocaleLowerCase();
+}
+
 function requiredText(value: unknown, code: string, message: string) {
   const result = text(value);
   if (!result) throw new PlatformOrderImportError(code, 400, message);
@@ -148,11 +152,13 @@ function issue(rowNo: number, orderNo: string, code: string, message: string): P
 }
 
 function latestOrderRow(db: StagingDatabase, platform: string, shopId: string, orderNo: string) {
-  return db.database.prepare(
+  const rows = db.database.prepare(
     `SELECT id, platform, shop_id, order_no, source_version, status, data_json, created_at
-     FROM platform_orders WHERE platform = ? AND shop_id = ? AND order_no = ?
-     ORDER BY source_version DESC, created_at DESC, id DESC LIMIT 1`
-  ).get(platform, shopId, orderNo) as PlatformOrderRow | undefined;
+     FROM platform_orders
+     WHERE platform = ? AND shop_id = ? AND (normalized_order_no = ? OR normalized_order_no IS NULL)
+     ORDER BY source_version DESC, created_at DESC, id DESC`
+  ).all(platform, shopId, normalizedOrderIdentity(orderNo)) as PlatformOrderRow[];
+  return rows.find((row) => normalizedOrderIdentity(row.order_no) === normalizedOrderIdentity(orderNo));
 }
 
 function parseStoredOrder(row: PlatformOrderRow) {
@@ -186,7 +192,8 @@ function analyzeRows(db: StagingDatabase, rawRows: PlatformOrderImportRow[], inp
   const counts = new Map<string, number>();
   rawRows.forEach((row) => {
     const orderNo = text(row['平台订单号'] ?? row['订单号']);
-    if (orderNo) counts.set(orderNo, (counts.get(orderNo) ?? 0) + 1);
+    const identity = normalizedOrderIdentity(orderNo);
+    if (identity) counts.set(identity, (counts.get(identity) ?? 0) + 1);
   });
   const rows: CheckedPlatformOrderRow[] = [];
   const issues: PlatformOrderImportIssue[] = [];
@@ -197,7 +204,7 @@ function analyzeRows(db: StagingDatabase, rawRows: PlatformOrderImportRow[], inp
       issues.push(issue(rowNo, '', 'PLATFORM_ORDER_ORDER_NO_REQUIRED', '平台订单号不能为空。'));
       return;
     }
-    if ((counts.get(orderNo) ?? 0) > 1) {
+    if ((counts.get(normalizedOrderIdentity(orderNo)) ?? 0) > 1) {
       issues.push(issue(rowNo, orderNo, 'PLATFORM_ORDER_DUPLICATE_ROW', '同一文件中平台订单号重复。'));
       return;
     }
@@ -314,15 +321,15 @@ export function confirmPlatformOrderImport(db: StagingDatabase, batchId: string,
       throw new PlatformOrderImportError('PLATFORM_ORDER_IMPORT_STALE_CHECK', 409, '来源数据已变化，请重新检查文件后再确认。');
     }
     const insert = db.database.prepare(
-      `INSERT INTO platform_orders (id, platform, shop_id, order_no, source_version, status, data_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO platform_orders (id, platform, shop_id, order_no, normalized_order_no, source_version, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     );
     for (const row of stored.rows) {
       if (row.changeType === 'unchanged') continue;
       const id = `PO-${randomUUID()}`;
       const sourceVersion = row.priorVersion + 1;
       const status = row.changeType === 'source_change' ? 'source_change_pending' : 'active';
-      insert.run(id, stored.platform, stored.shopId, row.orderNo, sourceVersion, status, JSON.stringify({
+      insert.run(id, stored.platform, stored.shopId, row.orderNo, normalizedOrderIdentity(row.orderNo), sourceVersion, status, JSON.stringify({
         id,
         platform: stored.platform,
         shopId: stored.shopId,

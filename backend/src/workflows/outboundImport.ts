@@ -206,6 +206,10 @@ function normalizeLookupValue(value: unknown) {
     .toLocaleLowerCase();
 }
 
+function normalizedOrderIdentity(value: unknown) {
+  return text(value).normalize('NFKC').trim().toLocaleLowerCase();
+}
+
 function isOutboundSourceType(value: string): value is OutboundSourceType {
   return value === 'manual_order' || value === 'offline_shop';
 }
@@ -1270,8 +1274,8 @@ export function confirmOutboundImport(db: StagingDatabase, input: Record<string,
     const insertStatement = db.database.prepare(
       `INSERT INTO warehouse_outbound_lines
          (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, source_product_name,
-          quantity, outbound_date, paid_date, order_no, express_no, status, data_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`
+          quantity, outbound_date, paid_date, order_no, normalized_order_no, express_no, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`
     );
     for (const row of rows) {
       insertStatement.run(
@@ -1287,6 +1291,7 @@ export function confirmOutboundImport(db: StagingDatabase, input: Record<string,
         row.outboundDate,
         row.paidDate,
         row.orderNo,
+        normalizedOrderIdentity(row.orderNo),
         row.expressNo,
         json({
           ...(row.sourceAmountCents !== undefined ? { sourceAmountCents: row.sourceAmountCents } : {}),

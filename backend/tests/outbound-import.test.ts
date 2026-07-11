@@ -422,7 +422,8 @@ describe('warehouse outbound import stage 1 backend', () => {
     await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
       .send({ batchId: preview.body.data.batchId }).expect(200);
 
-    const stored = db.database.prepare('SELECT data_json FROM warehouse_outbound_lines WHERE batch_id = ?').get(preview.body.data.batchId) as { data_json: string };
+    const stored = db.database.prepare('SELECT normalized_order_no, data_json FROM warehouse_outbound_lines WHERE batch_id = ?').get(preview.body.data.batchId) as { normalized_order_no: string; data_json: string };
+    expect(stored.normalized_order_no).toBe('a-order-1');
     expect(JSON.parse(stored.data_json)).toMatchObject({
       sourceAmountCents: 9900,
       sourceAmountField: '货品成交总价',

@@ -55,6 +55,7 @@ type OutboundSource = {
   id: string;
   batchId: string;
   warehouseId: string;
+  warehouseName: string;
   shopId: string | null;
   salesUnitId: string | null;
   sourceSkuCode: string;
@@ -91,6 +92,11 @@ function safeInteger(value: unknown) {
   return Number.isSafeInteger(result) ? result : undefined;
 }
 
+function checkedAdd(left: number, right: number) {
+  const result = left + right;
+  return Number.isSafeInteger(left) && Number.isSafeInteger(right) && Number.isSafeInteger(result) ? result : undefined;
+}
+
 function parseObject(value: string) {
   const parsed = JSON.parse(value) as unknown;
   return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
@@ -110,16 +116,17 @@ function shopSnapshot(db: StagingDatabase, shopId: string) {
 }
 
 function platformSources(db: StagingDatabase, key: SalesOrderKey) {
-  const normalizedOrderNo = text(key.orderNo).normalize('NFKC').trim();
+  const normalizedOrderNo = normalizedIdentity(key.orderNo);
   const rows = db.database.prepare(
-    `SELECT id, order_no, source_version, status, data_json
+    `SELECT id, order_no, normalized_order_no, source_version, status, data_json
      FROM platform_orders
      WHERE platform = ? AND shop_id = ?
-       AND (order_no = ? OR order_no = ? OR LOWER(TRIM(order_no)) = ?)
+       AND (normalized_order_no = ? OR normalized_order_no IS NULL)
      ORDER BY source_version DESC, created_at DESC, id DESC`
-  ).all(key.platform, key.shopId, key.orderNo, normalizedOrderNo, normalizedIdentity(key.orderNo)) as Array<{
+  ).all(key.platform, key.shopId, normalizedOrderNo) as Array<{
     id: string;
     order_no: string;
+    normalized_order_no: string | null;
     source_version: number;
     status: string;
     data_json: string;
@@ -140,41 +147,45 @@ function platformSources(db: StagingDatabase, key: SalesOrderKey) {
   } satisfies PlatformSource;
   return {
     source,
-    identityConflict: exactIdentities.size > 1 || latest.status !== 'active' || amountCents === undefined
+    identityConflict: exactIdentities.size > 1 || latest.status !== 'active' || amountCents === undefined || amountCents < 0
   };
 }
 
 function outboundSources(db: StagingDatabase, key: SalesOrderKey) {
-  const normalizedOrderNo = text(key.orderNo).normalize('NFKC').trim();
+  const normalizedOrderNo = normalizedIdentity(key.orderNo);
   const rows = db.database.prepare(
-    `SELECT id, batch_id, warehouse_id, shop_id, sales_unit_id, source_sku_code, quantity,
-            outbound_date, order_no, express_no, data_json
-     FROM warehouse_outbound_lines
-     WHERE status = 'active' AND order_no IS NOT NULL
-       AND (order_no = ? OR order_no = ? OR LOWER(TRIM(order_no)) = ?)`
-  ).all(key.orderNo, normalizedOrderNo, normalizedIdentity(key.orderNo)) as Array<{
+    `SELECT line.id, line.batch_id, line.warehouse_id, warehouse.name AS warehouse_name,
+            line.shop_id, line.sales_unit_id, line.source_sku_code, line.quantity,
+            line.outbound_date, line.order_no, line.normalized_order_no, line.express_no, line.data_json
+     FROM warehouse_outbound_lines AS line
+     LEFT JOIN warehouses AS warehouse ON warehouse.id = line.warehouse_id
+     WHERE line.status = 'active' AND line.order_no IS NOT NULL AND line.shop_id = ?
+       AND (line.normalized_order_no = ? OR line.normalized_order_no IS NULL)`
+  ).all(key.shopId, normalizedOrderNo) as Array<{
     id: string;
     batch_id: string;
     warehouse_id: string;
+    warehouse_name: string | null;
     shop_id: string | null;
     sales_unit_id: string | null;
     source_sku_code: string | null;
     quantity: number;
     outbound_date: string;
     order_no: string;
+    normalized_order_no: string | null;
     express_no: string | null;
     data_json: string;
   }>;
-  const matchingOrder = rows.filter((row) => normalizedIdentity(row.order_no) === normalizedIdentity(key.orderNo));
-  const identityConflict = matchingOrder.some((row) => row.shop_id !== key.shopId);
+  const matchingOrder = rows.filter((row) => normalizedIdentity(row.order_no) === normalizedOrderNo);
   return {
-    identityConflict,
-    rows: matchingOrder.filter((row) => row.shop_id === key.shopId).map((row): OutboundSource => {
+    identityConflict: false,
+    rows: matchingOrder.map((row): OutboundSource => {
       const data = parseObject(row.data_json);
       return {
         id: row.id,
         batchId: row.batch_id,
         warehouseId: row.warehouse_id,
+        warehouseName: text(row.warehouse_name) || row.warehouse_id,
         shopId: row.shop_id,
         salesUnitId: row.sales_unit_id,
         sourceSkuCode: text(row.source_sku_code),
@@ -192,13 +203,13 @@ function outboundSources(db: StagingDatabase, key: SalesOrderKey) {
 }
 
 function outboundAggregate(rows: OutboundSource[]) {
-  let amountCents = 0;
+  let amountCents: number | null = 0;
   let identityConflict = false;
   const packageAmounts = new Map<string, number>();
   for (const row of rows) {
     if (
       !row.shopId || !row.salesUnitId || !row.expressNo || !row.orderNo ||
-      !Number.isFinite(row.quantity) || row.quantity < 0 || row.sourceAmountCents === null ||
+      !Number.isFinite(row.quantity) || row.quantity < 0 || row.sourceAmountCents === null || row.sourceAmountCents < 0 ||
       (row.amountGranularity !== 'line' && row.amountGranularity !== 'package') ||
       !row.sourceAmountField
     ) {
@@ -206,7 +217,13 @@ function outboundAggregate(rows: OutboundSource[]) {
       continue;
     }
     if (row.amountGranularity === 'line') {
-      amountCents += row.sourceAmountCents;
+      const nextAmount: number | undefined = amountCents === null ? undefined : checkedAdd(amountCents, row.sourceAmountCents);
+      if (nextAmount === undefined) {
+        amountCents = null;
+        identityConflict = true;
+      } else {
+        amountCents = nextAmount;
+      }
       continue;
     }
     const packageKey = [row.shopId, normalizedIdentity(row.orderNo), normalizedIdentity(row.expressNo)].join('\u001f');
@@ -217,7 +234,15 @@ function outboundAggregate(rows: OutboundSource[]) {
     }
     packageAmounts.set(packageKey, row.sourceAmountCents);
   }
-  for (const amount of packageAmounts.values()) amountCents += amount;
+  for (const amount of packageAmounts.values()) {
+    const nextAmount: number | undefined = amountCents === null ? undefined : checkedAdd(amountCents, amount);
+    if (nextAmount === undefined) {
+      amountCents = null;
+      identityConflict = true;
+      break;
+    }
+    amountCents = nextAmount;
+  }
   return { amountCents, identityConflict };
 }
 
@@ -246,11 +271,28 @@ function latestStored(db: StagingDatabase, key: SalesOrderKey) {
   const rows = db.database.prepare(
     `SELECT data_json FROM staged_sales_orders
      WHERE platform = ? AND shop_id = ?
+       AND (normalized_order_no = ? OR normalized_order_no IS NULL)
      ORDER BY version_no DESC, created_at DESC, id DESC`
-  ).all(key.platform, key.shopId) as Array<{ data_json: string }>;
+  ).all(key.platform, key.shopId, normalizedIdentity(key.orderNo)) as Array<{ data_json: string }>;
   const matching = rows.map((row) => parseObject(row.data_json) as StoredReconciliation)
     .find((row) => normalizedIdentity(row.orderNo) === normalizedIdentity(key.orderNo));
   return matching;
+}
+
+function storedForFingerprint(db: StagingDatabase, key: SalesOrderKey, fingerprint: string) {
+  const rows = db.database.prepare(
+    `SELECT data_json FROM staged_sales_orders
+     WHERE platform = ? AND shop_id = ? AND normalized_order_no = ? AND source_fingerprint = ?
+     ORDER BY version_no DESC, created_at DESC, id DESC`
+  ).all(key.platform, key.shopId, normalizedIdentity(key.orderNo), fingerprint) as Array<{ data_json: string }>;
+  return rows.map((row) => parseObject(row.data_json) as StoredReconciliation)
+    .find((row) => row.status === 'posted') ?? rows.map((row) => parseObject(row.data_json) as StoredReconciliation)[0];
+}
+
+function safePackageLabel(value: string) {
+  const normalized = text(value);
+  const suffix = normalized.slice(-4);
+  return `包裹 · ${normalized.length > 4 ? `***${suffix}` : normalized}`;
 }
 
 function publicOrder(stored: StoredReconciliation, canViewAmounts = true): SalesReconciliationOrder {
@@ -267,7 +309,7 @@ function publicOrder(stored: StoredReconciliation, canViewAmounts = true): Sales
     ...(!canViewAmounts ? { amountMasked: true } : {}),
     packageCount: stored.packageCount,
     warehouseCount: stored.warehouseCount,
-    packages: stored.packages,
+    packages: stored.packages.map(safePackageLabel),
     warehouses: stored.warehouses,
     postedLineCount: stored.postedLineCount,
     settlementMonth: stored.settlementMonth,
@@ -277,8 +319,9 @@ function publicOrder(stored: StoredReconciliation, canViewAmounts = true): Sales
 
 function nextVersion(db: StagingDatabase, key: SalesOrderKey) {
   const rows = db.database.prepare(
-    'SELECT order_no, version_no FROM staged_sales_orders WHERE platform = ? AND shop_id = ?'
-  ).all(key.platform, key.shopId) as Array<{ order_no: string; version_no: number }>;
+    `SELECT order_no, normalized_order_no, version_no FROM staged_sales_orders
+     WHERE platform = ? AND shop_id = ? AND (normalized_order_no = ? OR normalized_order_no IS NULL)`
+  ).all(key.platform, key.shopId, normalizedIdentity(key.orderNo)) as Array<{ order_no: string; normalized_order_no: string | null; version_no: number }>;
   const version = rows
     .filter((row) => normalizedIdentity(row.order_no) === normalizedIdentity(key.orderNo))
     .reduce((maximum, row) => Math.max(maximum, row.version_no), 0);
@@ -290,65 +333,104 @@ export function reconcileSalesOrder(
   key: SalesOrderKey,
   actor: SalesReconciliationActor
 ): SalesReconciliationOrder {
-  const normalizedKey = { platform: text(key.platform), shopId: text(key.shopId), orderNo: text(key.orderNo) };
-  const shop = shopSnapshot(db, normalizedKey.shopId);
-  const platformLookup = platformSources(db, normalizedKey);
-  const outboundLookup = outboundSources(db, normalizedKey);
-  const aggregate = outboundAggregate(outboundLookup.rows);
-  const platform = platformLookup.source;
-  const outbound = outboundLookup.rows;
-  const fingerprint = sourceFingerprint(platform, outbound);
-  const existing = latestStored(db, normalizedKey);
-  if (existing?.sourceFingerprint === fingerprint) return publicOrder(existing);
-
-  const packages = Array.from(new Set(outbound.map((row) => row.expressNo).filter(Boolean))).sort();
-  const warehouses = Array.from(new Set(outbound.map((row) => row.warehouseId).filter(Boolean))).sort();
-  const warehouseAmountCents = outbound.length > 0 ? aggregate.amountCents : null;
-  const platformAmountCents = platform?.amountCents ?? null;
-  const differenceCents = platformAmountCents === null || warehouseAmountCents === null ? null : warehouseAmountCents - platformAmountCents;
-  const hasIdentityConflict =
-    !shop || shop.platform !== normalizedKey.platform || shop.shopType !== 'self_operated' ||
-    platformLookup.identityConflict || outboundLookup.identityConflict || aggregate.identityConflict;
-  let status: SalesReconciliationState;
-  if (hasIdentityConflict) status = 'identity_conflict';
-  else if (!platform) status = 'waiting_platform';
-  else if (outbound.length === 0) status = 'waiting_outbound';
-  else if (differenceCents! < 0) status = 'amount_short';
-  else if (differenceCents! > 0) status = 'amount_over';
-  else status = 'posted';
-
-  const id = `SSO-${randomUUID()}`;
-  const version = nextVersion(db, normalizedKey);
-  const updatedAt = nowIso();
-  const stored: StoredReconciliation = {
-    id,
-    ...normalizedKey,
-    version,
-    status,
-    platformAmountCents,
-    warehouseAmountCents,
-    differenceCents,
-    packageCount: packages.length,
-    warehouseCount: warehouses.length,
-    packages,
-    warehouses,
-    postedLineCount: status === 'posted' ? outbound.length : 0,
-    settlementMonth: platform?.settlementMonth || outbound.map((row) => row.outboundDate.slice(0, 7)).sort()[0] || '',
-    updatedAt,
-    sourceFingerprint: fingerprint,
-    ...(platform ? { platformOrderSourceId: platform.id } : {}),
-    sourceOutboundLineIds: outbound.map((row) => row.id).sort(),
-    shopTypeSnapshot: shop?.shopType ?? 'missing',
-    ...(status === 'posted' ? { readyAt: updatedAt, postedAt: updatedAt, postedBy: actor.name } : {})
-  };
-
   db.database.exec('BEGIN IMMEDIATE');
   try {
-    db.database.prepare(
-      `INSERT INTO staged_sales_orders (id, platform, shop_id, order_no, version_no, status, data_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).run(id, stored.platform, stored.shopId, stored.orderNo, version, status, JSON.stringify(stored));
-    if (status === 'posted') {
+    const normalizedKey = { platform: text(key.platform), shopId: text(key.shopId), orderNo: text(key.orderNo) };
+    const normalizedOrderNo = normalizedIdentity(normalizedKey.orderNo);
+    const shop = shopSnapshot(db, normalizedKey.shopId);
+    const platformLookup = platformSources(db, normalizedKey);
+    const outboundLookup = outboundSources(db, normalizedKey);
+    const aggregate = outboundAggregate(outboundLookup.rows);
+    const platform = platformLookup.source;
+    const outbound = outboundLookup.rows;
+    const fingerprint = sourceFingerprint(platform, outbound);
+    const existingLatest = latestStored(db, normalizedKey);
+    if (existingLatest?.sourceFingerprint === fingerprint) {
+      db.database.exec('COMMIT');
+      return publicOrder(existingLatest);
+    }
+    const existingFingerprint = storedForFingerprint(db, normalizedKey, fingerprint);
+    if (existingFingerprint) {
+      db.database.exec('COMMIT');
+      return publicOrder(existingFingerprint);
+    }
+
+    const packages = Array.from(new Set(outbound.map((row) => row.expressNo).filter(Boolean))).sort();
+    const warehouseIdentities = new Map(outbound.map((row) => [row.warehouseId, row.warehouseName]));
+    const warehouses = Array.from(warehouseIdentities.values()).sort();
+    const warehouseAmountCents = outbound.length > 0 ? aggregate.amountCents : null;
+    const platformAmountCents = platform?.amountCents ?? null;
+    const differenceCents = platformAmountCents === null || warehouseAmountCents === null ? null : warehouseAmountCents - platformAmountCents;
+    const hasIdentityConflict =
+      !shop || shop.platform !== normalizedKey.platform || shop.shopType !== 'self_operated' ||
+      platformLookup.identityConflict || outboundLookup.identityConflict || aggregate.identityConflict;
+    let calculatedStatus: SalesReconciliationState;
+    if (hasIdentityConflict) calculatedStatus = 'identity_conflict';
+    else if (!platform) calculatedStatus = 'waiting_platform';
+    else if (outbound.length === 0) calculatedStatus = 'waiting_outbound';
+    else if (differenceCents! < 0) calculatedStatus = 'amount_short';
+    else if (differenceCents! > 0) calculatedStatus = 'amount_over';
+    else calculatedStatus = 'ready';
+
+    const firstVersion = nextVersion(db, normalizedKey);
+    const updatedAt = nowIso();
+    const baseStored = {
+      ...normalizedKey,
+      platformAmountCents,
+      warehouseAmountCents,
+      differenceCents,
+      packageCount: packages.length,
+      warehouseCount: warehouseIdentities.size,
+      packages,
+      warehouses,
+      settlementMonth: platform?.settlementMonth || outbound.map((row) => row.outboundDate.slice(0, 7)).sort()[0] || '',
+      updatedAt,
+      sourceFingerprint: fingerprint,
+      ...(platform ? { platformOrderSourceId: platform.id } : {}),
+      sourceOutboundLineIds: outbound.map((row) => row.id).sort(),
+      shopTypeSnapshot: shop?.shopType ?? 'missing'
+    };
+    const insertStage = db.database.prepare(
+      `INSERT INTO staged_sales_orders
+       (id, platform, shop_id, order_no, normalized_order_no, source_fingerprint, version_no, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    const insertStored = (stored: StoredReconciliation) => insertStage.run(
+      stored.id,
+      stored.platform,
+      stored.shopId,
+      stored.orderNo,
+      normalizedOrderNo,
+      fingerprint,
+      stored.version,
+      stored.status,
+      JSON.stringify(stored)
+    );
+
+    let finalStored: StoredReconciliation;
+    let readyId: string | undefined;
+    if (calculatedStatus === 'ready') {
+      readyId = `SSO-${randomUUID()}`;
+      const readyStored: StoredReconciliation = {
+        id: readyId,
+        ...baseStored,
+        version: firstVersion,
+        status: 'ready',
+        postedLineCount: 0,
+        readyAt: updatedAt
+      };
+      insertStored(readyStored);
+      finalStored = {
+        id: `SSO-${randomUUID()}`,
+        ...baseStored,
+        version: firstVersion + 1,
+        status: 'posted',
+        postedLineCount: outbound.length,
+        readyAt: updatedAt,
+        postedAt: updatedAt,
+        postedBy: actor.name
+      };
+      insertStored(finalStored);
       const insertLine = db.database.prepare(
         `INSERT INTO posted_sales_lines
          (id, staged_order_id, sales_unit_id, settlement_month, version_no, status, data_json)
@@ -356,12 +438,12 @@ export function reconcileSalesOrder(
       );
       for (const row of outbound) {
         const lineId = `PSL-${randomUUID()}`;
-        insertLine.run(lineId, id, row.salesUnitId, stored.settlementMonth, JSON.stringify({
+        insertLine.run(lineId, finalStored.id, row.salesUnitId, finalStored.settlementMonth, JSON.stringify({
           id: lineId,
-          stagedOrderId: id,
-          platform: stored.platform,
-          shopId: stored.shopId,
-          orderNo: stored.orderNo,
+          stagedOrderId: finalStored.id,
+          platform: finalStored.platform,
+          shopId: finalStored.shopId,
+          orderNo: finalStored.orderNo,
           shopTypeSnapshot: 'self_operated',
           salesUnitId: row.salesUnitId,
           sourceSkuCode: row.sourceSkuCode,
@@ -376,29 +458,39 @@ export function reconcileSalesOrder(
           sourceAmountField: row.sourceAmountField,
           warehouseSalesRuleId: row.warehouseSalesRuleId,
           platformOrderSourceId: platform?.id,
-          settlementMonth: stored.settlementMonth,
+          settlementMonth: finalStored.settlementMonth,
           status: 'active',
           createdAt: updatedAt
         }));
       }
+    } else {
+      finalStored = {
+        id: `SSO-${randomUUID()}`,
+        ...baseStored,
+        version: firstVersion,
+        status: calculatedStatus,
+        postedLineCount: 0
+      };
+      insertStored(finalStored);
     }
-    insertAuditLog(db, actor.name, status === 'posted' ? '确认自营销售入账' : '自动对账销售订单', `销售订单 ${stored.orderNo}`, {
-      stagedOrderId: id,
-      platform: stored.platform,
-      shopId: stored.shopId,
-      orderNo: stored.orderNo,
-      status,
+    insertAuditLog(db, actor.name, finalStored.status === 'posted' ? '确认自营销售入账' : '自动对账销售订单', `销售订单 ${finalStored.orderNo}`, {
+      stagedOrderId: finalStored.id,
+      readyStageId: readyId,
+      platform: finalStored.platform,
+      shopId: finalStored.shopId,
+      orderNo: finalStored.orderNo,
+      status: finalStored.status,
       sourceOutboundLines: outbound.length,
       packages: packages.length,
       warehouses: warehouses.length,
       actorId: actor.id
     });
     db.database.exec('COMMIT');
+    return publicOrder(finalStored);
   } catch (error) {
     db.database.exec('ROLLBACK');
     throw error;
   }
-  return publicOrder(stored);
 }
 
 export function reconcileOutboundBatch(db: StagingDatabase, batchId: string, actor: SalesReconciliationActor) {
@@ -436,4 +528,13 @@ export function listSalesReconciliationOrders(db: StagingDatabase, canViewAmount
   return Array.from(latest.values())
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || right.id.localeCompare(left.id))
     .map((stored) => publicOrder(stored, canViewAmounts));
+}
+
+export function listSalesReconciliationHistory(db: StagingDatabase, canViewAmounts: boolean) {
+  const rows = db.database.prepare(
+    `SELECT data_json
+     FROM staged_sales_orders
+     ORDER BY version_no DESC, updated_at DESC, id DESC`
+  ).all() as Array<{ data_json: string }>;
+  return rows.map((row) => publicOrder(parseObject(row.data_json) as StoredReconciliation, canViewAmounts));
 }

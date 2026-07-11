@@ -154,7 +154,7 @@ describe('SalesDataImportPage', () => {
       if (url.endsWith('/sales-data/reconciliation')) return new Response(JSON.stringify({ data: [{
         id: 'SSO-1', platform: '抖音', shopId: 'SHOP-1', orderNo: 'ORDER-SHORT', version: 1,
         status: 'amount_short', platformAmountCents: 1000, warehouseAmountCents: 999, differenceCents: -1,
-        packageCount: 2, warehouseCount: 2, packages: ['EXP-A', 'EXP-B'], warehouses: ['WH-A', 'WH-B'],
+        packageCount: 2, warehouseCount: 2, packages: ['包裹 · ***P-A', '包裹 · ***P-B'], warehouses: ['安徽滁州润佳仓', '湖南郴州景发仓'],
         postedLineCount: 0, settlementMonth: '2026-06', updatedAt: '2026-07-11T00:00:00Z'
       }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       return new Response(JSON.stringify({ data: [] }), { status: 200 });
@@ -168,6 +168,8 @@ describe('SalesDataImportPage', () => {
     expect(screen.getByText('10.00')).toBeInTheDocument();
     expect(screen.getByText('9.99')).toBeInTheDocument();
     expect(screen.getAllByText('2')).toHaveLength(2);
+    expect(screen.getByText('包裹 · ***P-A、包裹 · ***P-B')).toBeInTheDocument();
+    expect(screen.getByText('安徽滁州润佳仓、湖南郴州景发仓')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /忽略差异/ })).not.toBeInTheDocument();
   });
 });

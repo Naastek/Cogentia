@@ -37,6 +37,7 @@ export function openStagingDatabase(dbPath: string): StagingDatabase {
 
   const database = new DatabaseSync(dbPath);
   database.exec('PRAGMA foreign_keys = ON;');
+  database.exec('PRAGMA busy_timeout = 5000;');
   if (dbPath !== ':memory:') {
     database.exec('PRAGMA journal_mode = WAL;');
   }

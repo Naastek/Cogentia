@@ -59,7 +59,9 @@ const reconciliationColumns: Array<Column<SalesReconciliationOrder>> = [
   { key: 'warehouseAmountCents', title: '仓库金额', width: 110, render: (row) => formatCents(row.warehouseAmountCents) },
   { key: 'differenceCents', title: '精确差额', width: 100, render: (row) => row.differenceCents === null ? '—' : `${row.differenceCents} 分` },
   { key: 'packageCount', title: '包裹', width: 80 },
+  { key: 'packages', title: '包裹标识', width: 220, render: (row) => row.packages.join('、') || '—' },
   { key: 'warehouseCount', title: '仓库', width: 80 },
+  { key: 'warehouses', title: '涉及仓库', width: 220, render: (row) => row.warehouses.join('、') || '—' },
   {
     key: 'status',
     title: '状态',

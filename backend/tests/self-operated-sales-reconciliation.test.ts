@@ -1,14 +1,17 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import {
+  listSalesReconciliationHistory,
   listSalesReconciliationOrders,
   reconcileOutboundBatch,
   reconcileSalesOrder,
+  type SalesReconciliationOrder,
   type SalesOrderKey
 } from '../src/workflows/salesData/reconciliation.js';
 import request from './helpers/request.js';
@@ -136,8 +139,16 @@ describe('self-operated exact sales reconciliation', () => {
 
     const result = reconcileOutboundBatch(db, 'OBI-SPLIT', actor);
 
-    expect(result).toEqual([expect.objectContaining({ status: 'posted', platformAmountCents: 1000, warehouseAmountCents: 1000, differenceCents: 0, packageCount: 2, warehouseCount: 2, postedLineCount: 3 })]);
-    expect(db.database.prepare('SELECT status FROM staged_sales_orders WHERE order_no = ?').all('SPLIT-EXACT')).toEqual([{ status: 'posted' }]);
+    expect(result).toEqual([expect.objectContaining({
+      status: 'posted', platformAmountCents: 1000, warehouseAmountCents: 1000, differenceCents: 0,
+      packageCount: 2, warehouseCount: 2, packages: ['包裹 · ***XP-A', '包裹 · ***XP-B'],
+      warehouses: ['安徽滁州润佳仓', '湖南郴州景发仓'], postedLineCount: 3
+    })]);
+    expect(db.database.prepare('SELECT version_no, status FROM staged_sales_orders WHERE order_no = ? ORDER BY version_no').all('SPLIT-EXACT')).toEqual([
+      { version_no: 1, status: 'ready' },
+      { version_no: 2, status: 'posted' }
+    ]);
+    expect(listSalesReconciliationHistory(db, true).filter((row) => row.orderNo === 'SPLIT-EXACT').map((row) => row.status)).toEqual(['posted', 'ready']);
     expect(db.database.prepare('SELECT COUNT(*) AS count FROM posted_sales_lines').get()).toEqual({ count: 3 });
   });
 
@@ -156,8 +167,9 @@ describe('self-operated exact sales reconciliation', () => {
   it('quarantines identity conflicts and incomplete outbound identities without partial posting', () => {
     const db = database();
     addPlatform(db, 'IDENTITY-CONFLICT', 1000);
+    addPlatform(db, 'ＩＤＥＮＴＩＴＹ－ＣＯＮＦＬＩＣＴ', 1000);
     addOutbound(db, { warehouseId: 'WH-A', orderNo: 'IDENTITY-CONFLICT', expressNo: 'EXP-1', sourceAmountCents: 500, amountGranularity: 'line' });
-    addOutbound(db, { warehouseId: 'WH-B', shopId: 'SHOP-OTHER', orderNo: 'IDENTITY-CONFLICT', expressNo: 'EXP-2', sourceAmountCents: 500, amountGranularity: 'line' });
+    addOutbound(db, { warehouseId: 'WH-B', orderNo: 'IDENTITY-CONFLICT', expressNo: 'EXP-2', sourceAmountCents: 500, amountGranularity: 'line' });
     expect(reconcileSalesOrder(db, key('IDENTITY-CONFLICT'), actor)).toMatchObject({ status: 'identity_conflict' });
 
     addPlatform(db, 'INCOMPLETE-LINE', 1000);
@@ -173,7 +185,8 @@ describe('self-operated exact sales reconciliation', () => {
     const first = reconcileSalesOrder(db, key('IDEMPOTENT'), actor);
     const second = reconcileSalesOrder(db, key('IDEMPOTENT'), actor);
     expect(second).toEqual(first);
-    expect(db.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders').get()).toEqual({ count: 1 });
+    expect(first).toMatchObject({ status: 'posted', version: 2 });
+    expect(db.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders').get()).toEqual({ count: 2 });
     expect(db.database.prepare('SELECT COUNT(*) AS count FROM posted_sales_lines').get()).toEqual({ count: 1 });
 
     expect(listSalesReconciliationOrders(db, false)[0]).toMatchObject({ status: 'posted', platformAmountCents: null, warehouseAmountCents: null, differenceCents: null, amountMasked: true });
@@ -184,11 +197,88 @@ describe('self-operated exact sales reconciliation', () => {
     const db = database();
     addPlatform(db, 'ORDER-NFKC', 1000);
     addOutbound(db, { warehouseId: 'WH-A', orderNo: 'ORDER-NFKC', expressNo: 'EXP-1', sourceAmountCents: 1000, amountGranularity: 'line' });
-    expect(reconcileSalesOrder(db, key('ORDER-NFKC'), actor)).toMatchObject({ status: 'posted', version: 1 });
+    expect(reconcileSalesOrder(db, key('ORDER-NFKC'), actor)).toMatchObject({ status: 'posted', version: 2 });
     addOutbound(db, { warehouseId: 'WH-B', orderNo: 'ORDER-NFKC', expressNo: 'EXP-2', sourceAmountCents: 1, amountGranularity: 'line' });
 
-    expect(reconcileSalesOrder(db, key('ＯＲＤＥＲ－ＮＦＫＣ'), actor)).toMatchObject({ status: 'amount_over', version: 2 });
+    expect(reconcileSalesOrder(db, key('ＯＲＤＥＲ－ＮＦＫＣ'), actor)).toMatchObject({ status: 'amount_over', version: 3 });
     expect(listSalesReconciliationOrders(db, true)).toHaveLength(1);
+  });
+
+  it('matches NFKC order identity symmetrically when full-width sources arrive before an ASCII reconciliation key', () => {
+    const db = database();
+    addPlatform(db, 'ＯＲＤＥＲ－ＲＥＶＥＲＳＥ', 1000);
+    addOutbound(db, { warehouseId: 'WH-A', orderNo: 'ＯＲＤＥＲ－ＲＥＶＥＲＳＥ', expressNo: 'EXP-1', sourceAmountCents: 1000, amountGranularity: 'line' });
+
+    expect(reconcileSalesOrder(db, key('ORDER-REVERSE'), actor)).toMatchObject({ status: 'posted', version: 2 });
+  });
+
+  it('allows the same platform order number in another canonical shop without creating an identity conflict', () => {
+    const db = database();
+    addPlatform(db, 'CROSS-SHOP', 1000);
+    addPlatform(db, 'CROSS-SHOP', 500, 'SHOP-OTHER');
+    addOutbound(db, { warehouseId: 'WH-A', orderNo: 'CROSS-SHOP', expressNo: 'EXP-SELF', sourceAmountCents: 1000, amountGranularity: 'line' });
+    addOutbound(db, { warehouseId: 'WH-B', shopId: 'SHOP-OTHER', orderNo: 'CROSS-SHOP', expressNo: 'EXP-OTHER', sourceAmountCents: 500, amountGranularity: 'line' });
+
+    expect(reconcileSalesOrder(db, key('CROSS-SHOP'), actor)).toMatchObject({ status: 'posted', warehouseAmountCents: 1000 });
+  });
+
+  it('fails closed on safe-integer overflow instead of rounding or posting', () => {
+    const db = database();
+    addPlatform(db, 'OVERFLOW', 1000);
+    addOutbound(db, { warehouseId: 'WH-A', orderNo: 'OVERFLOW', expressNo: 'EXP-1', sourceAmountCents: Number.MAX_SAFE_INTEGER, amountGranularity: 'line' });
+    addOutbound(db, { warehouseId: 'WH-B', orderNo: 'OVERFLOW', expressNo: 'EXP-2', sourceAmountCents: 1, amountGranularity: 'line' });
+
+    expect(reconcileSalesOrder(db, key('OVERFLOW'), actor)).toMatchObject({ status: 'identity_conflict', warehouseAmountCents: null, differenceCents: null });
+    expect(db.database.prepare('SELECT COUNT(*) AS count FROM posted_sales_lines').get()).toEqual({ count: 0 });
+  });
+
+  function runReconciliationWorker(dbPath: string) {
+    return new Promise<SalesReconciliationOrder>((resolve, reject) => {
+      const command = join(process.cwd(), 'node_modules', '.bin', 'tsx');
+      const child = spawn(command, ['tests/helpers/reconcileSalesOrderWorker.ts', dbPath, '抖音', 'SHOP-SELF', 'CONCURRENT'], {
+        cwd: process.cwd(),
+        env: { ...process.env, NODE_ENV: 'test', VITEST: 'true' },
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', (chunk: string) => { stdout += chunk; });
+      child.stderr.on('data', (chunk: string) => { stderr += chunk; });
+      child.once('error', reject);
+      child.once('close', (code) => {
+        if (code !== 0) {
+          reject(new Error(`reconciliation worker exited ${code}: ${stderr}`));
+          return;
+        }
+        resolve(JSON.parse(stdout) as SalesReconciliationOrder);
+      });
+    });
+  }
+
+  it('serializes concurrent two-connection reconciliation and enforces unique logical ready and posted results', async () => {
+    const db = database();
+    addPlatform(db, 'CONCURRENT', 1000);
+    addOutbound(db, { warehouseId: 'WH-A', orderNo: 'CONCURRENT', expressNo: 'EXP-1', sourceAmountCents: 1000, amountGranularity: 'line' });
+
+    const [firstResult, secondResult] = await Promise.all([
+      runReconciliationWorker(db.path),
+      runReconciliationWorker(db.path)
+    ]);
+
+    expect(secondResult).toEqual(firstResult);
+    expect(firstResult).toMatchObject({ status: 'posted', version: 2 });
+    expect(db.database.prepare('SELECT version_no, status FROM staged_sales_orders WHERE order_no = ? ORDER BY version_no').all('CONCURRENT')).toEqual([
+      { version_no: 1, status: 'ready' },
+      { version_no: 2, status: 'posted' }
+    ]);
+    expect(db.database.prepare('SELECT COUNT(*) AS count FROM posted_sales_lines').get()).toEqual({ count: 1 });
+    const indexes = db.database.prepare("PRAGMA index_list('staged_sales_orders')").all() as Array<{ name: string; unique: number }>;
+    expect(indexes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'idx_staged_sales_orders_normalized_version_unique', unique: 1 }),
+      expect.objectContaining({ name: 'idx_staged_sales_orders_fingerprint_status_unique', unique: 1 })
+    ]));
   });
 
   it('exposes reconciliation rows through a read-only sales-owned API with sensitive amount masking', async () => {
@@ -203,6 +293,9 @@ describe('self-operated exact sales reconciliation', () => {
     const response = await request(app).get('/api/sales-data/reconciliation')
       .set('Authorization', `Bearer ${login.body.data.token as string}`).expect(200);
     expect(response.body.data).toEqual([expect.objectContaining({ orderNo: 'API-ORDER', status: 'posted', platformAmountCents: 1000, warehouseAmountCents: 1000, differenceCents: 0 })]);
+    const history = await request(app).get('/api/sales-data/reconciliation/history')
+      .set('Authorization', `Bearer ${login.body.data.token as string}`).expect(200);
+    expect(history.body.data.map((row: { status: string }) => row.status)).toEqual(['posted', 'ready']);
     await request(app).get('/api/sales-data/reconciliation').expect(401);
   });
 });

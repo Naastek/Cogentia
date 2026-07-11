@@ -79,6 +79,7 @@ import {
   PlatformOrderImportError
 } from './workflows/salesData/platformOrders.js';
 import {
+  listSalesReconciliationHistory,
   listSalesReconciliationOrders,
   reconcileOutboundBatch,
   reconcilePlatformOrderBatch
@@ -1466,24 +1467,25 @@ export function createApp(options: CreateAppOptions = {}) {
     const count = (sql: string) => (database.database.prepare(sql).get() as { count: number }).count;
     sendData(response, {
       platformOrders: count(`SELECT COUNT(*) AS count FROM (
-        SELECT platform, shop_id, order_no FROM platform_orders AS current
+        SELECT platform, shop_id, COALESCE(normalized_order_no, order_no) AS order_identity FROM platform_orders AS current
         WHERE source_version = (
           SELECT MAX(candidate.source_version) FROM platform_orders AS candidate
-          WHERE candidate.platform = current.platform AND candidate.shop_id = current.shop_id AND candidate.order_no = current.order_no
+          WHERE candidate.platform = current.platform AND candidate.shop_id = current.shop_id
+            AND COALESCE(candidate.normalized_order_no, candidate.order_no) = COALESCE(current.normalized_order_no, current.order_no)
         ) AND status NOT IN ('archived', 'superseded')
-        GROUP BY platform, shop_id, order_no
+        GROUP BY platform, shop_id, order_identity
       )`),
       stagedOrders: count(`SELECT COUNT(*) AS count FROM (
-        SELECT platform, shop_id, order_no FROM staged_sales_orders
+        SELECT platform, shop_id, COALESCE(normalized_order_no, order_no) AS order_identity FROM staged_sales_orders
         WHERE status NOT IN ('archived', 'superseded')
-        GROUP BY platform, shop_id, order_no
+        GROUP BY platform, shop_id, order_identity
       )`),
       postedOrders: count(`SELECT COUNT(*) AS count FROM (
-        SELECT staged.platform, staged.shop_id, staged.order_no
+        SELECT staged.platform, staged.shop_id, COALESCE(staged.normalized_order_no, staged.order_no) AS order_identity
         FROM posted_sales_lines AS posted
         JOIN staged_sales_orders AS staged ON staged.id = posted.staged_order_id
         WHERE posted.status = 'active'
-        GROUP BY staged.platform, staged.shop_id, staged.order_no
+        GROUP BY staged.platform, staged.shop_id, order_identity
       )`),
       blockingExceptions: count(`SELECT COUNT(*) AS count FROM (
         SELECT exception_type, order_key FROM sales_data_exceptions
@@ -1498,6 +1500,14 @@ export function createApp(options: CreateAppOptions = {}) {
     if (!database) return;
     const canViewAmounts = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
     const rows = listSalesReconciliationOrders(database, canViewAmounts);
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.get('/api/sales-data/reconciliation/history', requirePermission('salesData.view'), (_request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    const canViewAmounts = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
+    const rows = listSalesReconciliationHistory(database, canViewAmounts);
     sendData(response, rows, { total: rows.length });
   });
 

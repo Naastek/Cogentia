@@ -148,6 +148,21 @@ describe('platform order import', () => {
     expect(JSON.parse((db.database.prepare('SELECT data_json FROM posted_sales_lines WHERE id = ?').get('POSTED-1') as { data_json: string }).data_json)).toMatchObject({ platformAmountCents: 3000 });
   });
 
+  it('uses one source-version identity for NFKC-equivalent platform order numbers in either arrival direction', () => {
+    const app = appForTest();
+    const db = app.locals.stagingDatabase;
+    const first = checkPlatformOrderImport(db, [{ 平台订单号: 'ＯＲＤＥＲ－ＮＦＫＣ', 付款时间: '2026-06-03', 买家实付: '30.00' }], input, actor);
+    confirmPlatformOrderImport(db, first.batchId, actor);
+
+    const equivalent = checkPlatformOrderImport(db, [{ 平台订单号: 'ORDER-NFKC', 付款时间: '2026-06-03', 买家实付: '30.00' }], input, actor);
+
+    expect(equivalent.summary).toMatchObject({ unchanged: 1, additions: 0, sourceChanges: 0 });
+    confirmPlatformOrderImport(db, equivalent.batchId, actor);
+    expect(db.database.prepare('SELECT order_no, normalized_order_no, source_version FROM platform_orders').all()).toEqual([
+      { order_no: 'ＯＲＤＥＲ－ＮＦＫＣ', normalized_order_no: 'order-nfkc', source_version: 1 }
+    ]);
+  });
+
   it('lists batches and masks amount and source details without sensitive field access', () => {
     const app = appForTest();
     const checked = checkPlatformOrderImport(app.locals.stagingDatabase, [{ 平台订单号: 'ORDER-MASK', 付款时间: '2026-06-01', 买家实付: '99.00' }], input, actor, 'secret/orders.xlsx');
@@ -167,6 +182,7 @@ describe('platform order import', () => {
       .set('Authorization', `Bearer ${token}`).set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(file).expect(201);
     expect(checked.body.data.rows[0]).toMatchObject({ orderNo: '1234567890123456789012345', amountCents: 4240 });
     await request(app).post(`/api/platform-order-import/${checked.body.data.batchId as string}/confirm`).set('Authorization', `Bearer ${token}`).send({}).expect(200);
+    expect(app.locals.stagingDatabase.database.prepare('SELECT normalized_order_no FROM platform_orders WHERE order_no = ?').get('1234567890123456789012345')).toEqual({ normalized_order_no: '1234567890123456789012345' });
     expect(app.locals.stagingDatabase.database.prepare('SELECT status FROM staged_sales_orders WHERE order_no = ?').get('1234567890123456789012345')).toEqual({ status: 'waiting_outbound' });
     await request(app).get('/api/platform-order-import/batches').set('Authorization', `Bearer ${token}`).expect(200);
 

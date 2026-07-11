@@ -252,6 +252,7 @@ const migrations = [
     outbound_date TEXT NOT NULL,
     paid_date TEXT,
     order_no TEXT,
+    normalized_order_no TEXT,
     express_no TEXT,
     status TEXT NOT NULL DEFAULT 'active',
     superseded_by_batch_id TEXT,
@@ -350,6 +351,7 @@ const migrations = [
     platform TEXT NOT NULL,
     shop_id TEXT NOT NULL,
     order_no TEXT NOT NULL,
+    normalized_order_no TEXT,
     source_version INTEGER NOT NULL DEFAULT 1,
     status TEXT NOT NULL,
     data_json TEXT NOT NULL,
@@ -361,6 +363,8 @@ const migrations = [
     platform TEXT NOT NULL,
     shop_id TEXT NOT NULL,
     order_no TEXT NOT NULL,
+    normalized_order_no TEXT,
+    source_fingerprint TEXT,
     version_no INTEGER NOT NULL DEFAULT 1,
     status TEXT NOT NULL,
     data_json TEXT NOT NULL,
@@ -816,6 +820,37 @@ function ensureWarehouseOutboundImportSummaryColumns(db: StagingDatabase) {
   }
 }
 
+function ensureSalesReconciliationIdentityColumns(db: StagingDatabase) {
+  const requiredColumns = [
+    ['warehouse_outbound_lines', 'normalized_order_no', 'TEXT'],
+    ['platform_orders', 'normalized_order_no', 'TEXT'],
+    ['staged_sales_orders', 'normalized_order_no', 'TEXT'],
+    ['staged_sales_orders', 'source_fingerprint', 'TEXT']
+  ] as const;
+  for (const [table, column, type] of requiredColumns) {
+    const columns = db.database.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!columns.some((existing) => existing.name === column)) {
+      db.database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    }
+  }
+  db.database.exec(
+    'CREATE INDEX IF NOT EXISTS idx_platform_orders_normalized_identity ON platform_orders(platform, shop_id, normalized_order_no, status)'
+  );
+  db.database.exec(
+    'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_normalized_identity ON warehouse_outbound_lines(shop_id, normalized_order_no, status)'
+  );
+  db.database.exec(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_sales_orders_normalized_version_unique
+     ON staged_sales_orders(platform, shop_id, normalized_order_no, version_no)
+     WHERE normalized_order_no IS NOT NULL`
+  );
+  db.database.exec(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_sales_orders_fingerprint_status_unique
+     ON staged_sales_orders(platform, shop_id, normalized_order_no, source_fingerprint, status)
+     WHERE normalized_order_no IS NOT NULL AND source_fingerprint IS NOT NULL`
+  );
+}
+
 export function runMigrations(db: StagingDatabase) {
   if (process.env.ENABLE_LEGACY_DATA_REPAIR === 'true' && process.env.NODE_ENV === 'production') {
     const message = 'ENABLE_LEGACY_DATA_REPAIR cannot run in production.';
@@ -832,6 +867,7 @@ export function runMigrations(db: StagingDatabase) {
     }
     ensureAuditLogColumns(db);
     ensureWarehouseOutboundImportSummaryColumns(db);
+    ensureSalesReconciliationIdentityColumns(db);
     applyIntegrityConstraints(db);
     db.database.exec('COMMIT');
   } catch (error) {
