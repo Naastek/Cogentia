@@ -9,13 +9,25 @@ const originalFetch = globalThis.fetch;
 describe('SalesDataImportPage', () => {
   beforeEach(() => {
     configureApiClient({ baseUrl: 'http://sales-data.test/api' });
-    globalThis.fetch = (async () =>
-      new Response(
-        JSON.stringify({
-          data: { platformOrders: 12, stagedOrders: 7, postedOrders: 5, blockingExceptions: 2 }
-        }),
-        { headers: { 'Content-Type': 'application/json' }, status: 200 }
-      )) as typeof fetch;
+    globalThis.fetch = (async (input) => {
+      const data = String(input).endsWith('/sales-data/tasks')
+        ? [
+            {
+              batchId: 'OBI-HISTORY-01',
+              taskType: 'warehouse_outbound',
+              taskLabel: '仓库出库',
+              status: 'confirmed',
+              sourceFilename: '六月出库.xlsx',
+              settlementMonth: '2026-06',
+              warehouseName: '安徽滁州润佳仓',
+              rowCount: 18,
+              issueCount: 0,
+              createdAt: '2026-07-11T08:00:00.000Z'
+            }
+          ]
+        : { platformOrders: 12, stagedOrders: 7, postedOrders: 5, blockingExceptions: 2 };
+      return new Response(JSON.stringify({ data }), { headers: { 'Content-Type': 'application/json' }, status: 200 });
+    }) as typeof fetch;
   });
 
   afterEach(() => {
@@ -32,6 +44,9 @@ describe('SalesDataImportPage', () => {
     expect(screen.getByRole('heading', { name: '平台订单' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '仓库出库' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '任务历史' })).toBeInTheDocument();
+    expect(await screen.findByText('六月出库.xlsx')).toBeInTheDocument();
+    expect(screen.getByText('安徽滁州润佳仓')).toBeInTheDocument();
+    expect(screen.getByText('18')).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByText('12')).toBeInTheDocument();
       expect(screen.getByText('7')).toBeInTheDocument();
@@ -40,6 +55,7 @@ describe('SalesDataImportPage', () => {
     });
     expect(screen.queryByRole('button', { name: '开始平台订单导入' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '开始仓库出库导入' })).not.toBeInTheDocument();
+    expect(screen.queryByText('暂无任务历史')).not.toBeInTheDocument();
   });
 
   it('exposes start actions only with salesData.import', async () => {

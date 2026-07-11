@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { configureApiClient } from '../../api/client';
+import type { RouteDefinition } from '../../app/routes';
 import { setRuntimePermissions } from '../../lib/permission';
 import { OutboundImportConflictPage } from './OutboundImportConflictPage';
 
@@ -175,6 +176,41 @@ describe('OutboundImportConflictPage', () => {
     expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /绑定现有商品/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /匹配到现有店铺/ })).not.toBeInTheDocument();
+  });
+
+  it('renders a redacted sales-owned conflict task for salesData.view users without write controls', async () => {
+    setRuntimePermissions(['salesData.view']);
+    window.history.pushState({}, '', '/sales/data-import/outbound/conflicts?batchId=OBI-123');
+    const calls = installFetch({
+      batch: conflictBatch({
+        unmatchedSkuCodes: [],
+        unmatchedSkuMappings: [],
+        unmatchedShops: [],
+        validationErrors: [],
+        recheckable: false
+      })
+    });
+    const route: RouteDefinition = {
+      id: 'sales-data-outbound-conflicts',
+      path: '/sales/data-import/outbound/conflicts',
+      title: '处理导入冲突',
+      centerId: 'sales',
+      pageId: 'sales-data-import',
+      visibilityPageKey: 'sales.sales-data-import',
+      type: 'workflow',
+      permission: 'salesData.view',
+      releaseStatus: 'released'
+    };
+
+    render(<OutboundImportConflictPage route={route} />);
+
+    expect(await screen.findByRole('heading', { name: '处理导入冲突' })).toBeInTheDocument();
+    expect(screen.getByText('当前批次没有待处理冲突')).toBeInTheDocument();
+    expect(screen.queryByText('当前角色不能查看或处理出库导入冲突')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
+    expect(calls).toEqual([
+      { method: 'GET', url: 'http://127.0.0.1:8787/api/outbound-import/batches/OBI-123', body: undefined }
+    ]);
   });
 
   it('renders voided and other non-previewed batches as invalid read-only tasks', async () => {

@@ -121,14 +121,17 @@ function batchIdFromLocation() {
 
 function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteDefinition; batchId: string }) {
   const importPermission = route?.centerId === 'sales' ? 'salesData.import' : 'inventory.manage';
+  const viewPermission = route?.centerId === 'sales' ? 'salesData.view' : 'inventory.view';
   const importRoot = route?.centerId === 'sales' ? '/sales/data-import/outbound' : '/inventory/outbound/import';
   const canManage = usePermission(importPermission);
+  const hasViewPermission = usePermission(viewPermission);
+  const canView = canManage || hasViewPermission;
   const canResolveSku = usePermission('salesUnit.edit');
   const canCreateShop = usePermission('platformShop.manage');
   const permissions = getRuntimePermissions();
   const [batch, setBatch] = useState<OutboundImportPreview | null>(null);
   const [filter, setFilter] = useState<ConflictFilter>('all');
-  const [loading, setLoading] = useState(Boolean(batchId && canManage));
+  const [loading, setLoading] = useState(Boolean(batchId && canView));
   const [loadError, setLoadError] = useState<{ title: string; message: string } | null>(null);
   const [shops, setShops] = useState<PlatformShopRecord[]>([]);
   const [shopSelections, setShopSelections] = useState<Record<string, string>>({});
@@ -150,7 +153,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
   );
   const visibleRows = useMemo(() => (filter === 'all' ? rows : rows.filter((row) => row.kind === filter)), [filter, rows]);
   const confirmed = batch?.status === 'confirmed';
-  const writable = batch?.status === 'previewed' && batch.recheckable === true;
+  const writable = canManage && batch?.status === 'previewed' && batch.recheckable === true;
   const activeShopOptions = useMemo(
     () =>
       shops
@@ -160,7 +163,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
   );
 
   useEffect(() => {
-    if (!canManage || !batchId) {
+    if (!canView || !batchId) {
       setLoading(false);
       return undefined;
     }
@@ -188,10 +191,10 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
     return () => {
       mounted = false;
     };
-  }, [batchId, canManage]);
+  }, [batchId, canView]);
 
   useEffect(() => {
-    if (confirmed || !batch?.unmatchedShops.length) {
+    if (!canManage || confirmed || !batch?.unmatchedShops.length) {
       return undefined;
     }
     let mounted = true;
@@ -219,7 +222,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
     return () => {
       mounted = false;
     };
-  }, [batch, confirmed]);
+  }, [batch, canManage, confirmed]);
 
   async function checkSku(row: ConflictRow) {
     if (!batch || !row.skuCode || !row.productName) {
@@ -447,8 +450,8 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
   ];
 
   let content;
-  if (!canManage) {
-    content = <NoPermissionState description="当前角色不能查看或处理出库导入冲突" requiredPermission={importPermission} />;
+  if (!canView) {
+    content = <NoPermissionState description="当前角色不能查看出库导入任务" requiredPermission={viewPermission} />;
   } else if (!batchId) {
     content = <ErrorState description="请从出库导入任务进入冲突处理。" errorCode="BATCH_ID_REQUIRED" title="缺少导入批次" />;
   } else if (loadError) {

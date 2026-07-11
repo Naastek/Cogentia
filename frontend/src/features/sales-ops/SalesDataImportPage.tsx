@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react';
 import { FileSpreadsheet, PackageCheck } from 'lucide-react';
-import { AppShell, EmptyState, ErrorState, KpiCard, LoadingSkeleton, PageHeader, StatusBadge } from '@ds';
+import { AppShell, DataTable, EmptyState, ErrorState, KpiCard, LoadingSkeleton, PageHeader, StatusBadge } from '@ds';
+import type { Column } from '@ds/components';
 import { getRuntimePermissions, usePermission } from '@lib/permission';
-import { getSalesDataReadiness, type SalesDataReadiness } from '../../api/services/salesData';
+import {
+  getSalesDataReadiness,
+  listSalesDataTasks,
+  type SalesDataReadiness,
+  type SalesDataTaskHistoryItem
+} from '../../api/services/salesData';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import './SalesDataImportPage.css';
 
@@ -17,9 +23,41 @@ function navigateTo(href: string) {
   window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
 }
 
+function taskStatusLabel(status: string) {
+  if (status === 'confirmed') return '已确认';
+  if (status === 'previewed') return '待确认';
+  if (status === 'voided') return '已作废';
+  return status;
+}
+
+const taskHistoryColumns: Array<Column<SalesDataTaskHistoryItem>> = [
+  { key: 'taskLabel', title: '任务类型', width: 120 },
+  { key: 'sourceFilename', title: '源文件' },
+  { key: 'settlementMonth', title: '数据月份', width: 120, render: (row) => row.settlementMonth ?? '未设置' },
+  { key: 'warehouseName', title: '仓库', width: 180 },
+  { key: 'rowCount', title: '有效行', width: 100 },
+  {
+    key: 'status',
+    title: '状态',
+    width: 110,
+    render: (row) => <StatusBadge label={taskStatusLabel(row.status)} size="sm" status={row.status === 'confirmed' ? 'success' : row.status === 'voided' ? 'locked' : 'pending'} />
+  },
+  {
+    key: 'actions',
+    title: '操作',
+    width: 100,
+    render: (row) => (
+      <button className="ds-button" onClick={() => navigateTo(`/sales/data-import/outbound?batchId=${encodeURIComponent(row.batchId)}`)} type="button">
+        查看
+      </button>
+    )
+  }
+];
+
 export function SalesDataImportPage({ route }: { route?: RouteDefinition }) {
   const canImport = usePermission('salesData.import');
   const [readiness, setReadiness] = useState<SalesDataReadiness>(emptyReadiness);
+  const [tasks, setTasks] = useState<SalesDataTaskHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [platformTaskStarted, setPlatformTaskStarted] = useState(false);
@@ -28,10 +66,11 @@ export function SalesDataImportPage({ route }: { route?: RouteDefinition }) {
     let mounted = true;
     setLoading(true);
     setError(null);
-    void getSalesDataReadiness()
-      .then((response) => {
+    void Promise.all([getSalesDataReadiness(), listSalesDataTasks()])
+      .then(([readinessResponse, tasksResponse]) => {
         if (mounted) {
-          setReadiness(response.data);
+          setReadiness(readinessResponse.data);
+          setTasks(tasksResponse.data);
         }
       })
       .catch((loadError) => {
@@ -120,10 +159,17 @@ export function SalesDataImportPage({ route }: { route?: RouteDefinition }) {
               <p>查看已检查、待确认、已入账和阻断异常的销售数据任务。</p>
             </div>
           </div>
-          <EmptyState
-            description={platformTaskStarted ? '平台订单文件检查与确认流程将在后续任务接入；当前不会写入业务数据。' : '当前还没有可展示的销售数据任务。'}
-            title={platformTaskStarted ? '平台订单导入尚未接入' : '暂无任务历史'}
-          />
+          {platformTaskStarted ? (
+            <EmptyState description="平台订单文件检查与确认流程将在后续任务接入；当前不会写入业务数据。" title="平台订单导入尚未接入" />
+          ) : (
+            <DataTable
+              columns={taskHistoryColumns}
+              density="compact"
+              emptyState={{ title: '暂无任务历史', description: '当前还没有可展示的销售数据任务。' }}
+              rowKey="batchId"
+              rows={tasks}
+            />
+          )}
         </section>
       </div>
     </AppShell>

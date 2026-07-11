@@ -49,11 +49,13 @@ import {
 import {
   confirmOutboundImport,
   getOutboundImportBatch,
+  listOutboundImportTaskHistory,
   listOutboundDashboardFilters,
   listOutboundDashboardProduct,
   listOutboundDashboardShopSku,
   listOutboundDashboardSku,
   previewOutboundImport,
+  readOnlyOutboundImportBatch,
   recheckOutboundImport
 } from './workflows/outboundImport.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer } from './workflows/outboundXlsx.js';
@@ -1602,7 +1604,7 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, option);
   });
 
-  app.get('/api/platform-shops', requireAnyPermission(['sales.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), (_request, response) => {
+  app.get('/api/platform-shops', requireAnyPermission(['sales.view', 'salesData.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), (_request, response) => {
     const rows = repositories.platformShops.listShops();
     sendData(response, rows, { total: rows.length });
   });
@@ -1651,7 +1653,7 @@ export function createApp(options: CreateAppOptions = {}) {
     }
   });
 
-  app.get('/api/platform-shop-aliases', requireAnyPermission(['sales.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), (_request, response) => {
+  app.get('/api/platform-shop-aliases', requireAnyPermission(['sales.view', 'salesData.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), (_request, response) => {
     const rows = repositories.platformShops.listShopAliases();
     sendData(response, rows, { total: rows.length });
   });
@@ -1923,7 +1925,7 @@ export function createApp(options: CreateAppOptions = {}) {
 
   app.get(
     '/api/sales-units/warehouse-codes',
-    requireAnyPermission(['salesUnit.view', 'inventory.view', 'inventory.manage']),
+    requireAnyPermission(['salesData.view', 'salesUnit.view', 'inventory.view', 'inventory.manage']),
     (_request, response) => {
       const rows = repositories.salesUnitWarehouseCodes.listMappings();
       sendData(response, rows, { total: rows.length });
@@ -1973,7 +1975,7 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
   });
 
-  app.get('/api/inventory/warehouses', requireAnyPermission(['inventory.view', 'inventory.manage']), (request, response) => {
+  app.get('/api/inventory/warehouses', requireAnyPermission(['salesData.view', 'inventory.view', 'inventory.manage']), (request, response) => {
     const includeArchived = request.query.includeArchived === 'true';
     const rows = repositories.inventory.listWarehouses({ includeArchived });
     sendData(response, rows, { total: rows.length });
@@ -2184,7 +2186,7 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, batch);
   });
 
-  app.post('/api/outbound-import/preview', requirePermission('inventory.manage'), (request, response) => {
+  app.post('/api/outbound-import/preview', requirePermission('salesData.import'), (request, response) => {
     const database = requireDatabase(initialized.database, response);
     if (!database) {
       return;
@@ -2203,7 +2205,7 @@ export function createApp(options: CreateAppOptions = {}) {
 
   app.post(
     '/api/outbound-import/preview-file',
-    requirePermission('inventory.manage'),
+    requirePermission('salesData.import'),
     express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }),
     (request, response) => {
       const database = requireDatabase(initialized.database, response);
@@ -2254,7 +2256,16 @@ export function createApp(options: CreateAppOptions = {}) {
     }
   );
 
-  app.get('/api/outbound-import/batches/:batchId', requirePermission('inventory.manage'), (request, response) => {
+  app.get('/api/sales-data/tasks', requirePermission('salesData.view'), (_request, response) => {
+    const database = requireDatabase(initialized.database, response);
+    if (!database) {
+      return;
+    }
+    const rows = listOutboundImportTaskHistory(database);
+    sendData(response, rows, { total: rows.length });
+  });
+
+  app.get('/api/outbound-import/batches/:batchId', requirePermission('salesData.view'), (request, response) => {
     const database = requireDatabase(initialized.database, response);
     if (!database) {
       return;
@@ -2265,7 +2276,7 @@ export function createApp(options: CreateAppOptions = {}) {
         sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
         return;
       }
-      sendData(response, batch);
+      sendData(response, hasApiPermission(response, 'salesData.import') ? batch : readOnlyOutboundImportBatch(batch));
     } catch (error) {
       if (sendWorkflowError(response, error)) {
         return;
@@ -2274,7 +2285,7 @@ export function createApp(options: CreateAppOptions = {}) {
     }
   });
 
-  app.post('/api/outbound-import/batches/:batchId/recheck', requirePermission('inventory.manage'), (request, response) => {
+  app.post('/api/outbound-import/batches/:batchId/recheck', requirePermission('salesData.import'), (request, response) => {
     const database = requireDatabase(initialized.database, response);
     if (!database) {
       return;
@@ -2294,7 +2305,7 @@ export function createApp(options: CreateAppOptions = {}) {
     }
   });
 
-  app.post('/api/outbound-import/confirm', requirePermission('inventory.manage'), (request, response) => {
+  app.post('/api/outbound-import/confirm', requirePermission('salesData.import'), (request, response) => {
     const database = requireDatabase(initialized.database, response);
     if (!database) {
       return;

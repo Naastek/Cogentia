@@ -99,6 +99,24 @@ export type OutboundImportBatchPublic = {
   outboundDates?: string[];
 };
 
+export type OutboundImportTaskHistoryItem = {
+  batchId: string;
+  taskType: 'warehouse_outbound';
+  taskLabel: '仓库出库';
+  status: string;
+  sourceFilename: string;
+  sourceType?: string;
+  sourceLabel?: string;
+  settlementMonth?: string;
+  warehouseId: string;
+  warehouseName: string;
+  period: { start: string | null; end: string | null };
+  rowCount: number;
+  issueCount: number;
+  createdAt: string;
+  postedAt?: string;
+};
+
 type StoredOutboundImportBatch = {
   id: string;
   warehouse_id: string;
@@ -920,6 +938,77 @@ export function previewOutboundImport(db: StagingDatabase, input: Record<string,
 export function getOutboundImportBatch(db: StagingDatabase, id: string): OutboundImportBatchPublic | undefined {
   const stored = loadOutboundImportBatch(db, id);
   return stored ? publicBatchFromStored(stored) : undefined;
+}
+
+export function readOnlyOutboundImportBatch(batch: OutboundImportBatchPublic): OutboundImportBatchPublic {
+  return {
+    ...batch,
+    unmatchedSkuCodes: [],
+    unmatchedSkuMappings: [],
+    unmatchedShops: [],
+    validationErrors: [],
+    overwriteImpact: {
+      totalRows: batch.overwriteImpact.totalRows,
+      totalQuantity: batch.overwriteImpact.totalQuantity,
+      scopes: []
+    },
+    confirmable: false,
+    recheckable: false
+  };
+}
+
+export function listOutboundImportTaskHistory(db: StagingDatabase, limit = 100): OutboundImportTaskHistoryItem[] {
+  const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 200);
+  const rows = db.database
+    .prepare(
+      `SELECT batch.id, batch.warehouse_id, batch.source_filename, batch.status,
+              batch.period_start, batch.period_end, batch.row_count, batch.validation_json,
+              batch.data_json, batch.created_at, batch.posted_at, warehouse.name AS warehouse_name
+       FROM warehouse_outbound_import_batches AS batch
+       LEFT JOIN warehouses AS warehouse ON warehouse.id = batch.warehouse_id
+       ORDER BY batch.created_at DESC, batch.id DESC
+       LIMIT ?`
+    )
+    .all(safeLimit) as Array<{
+      id: string;
+      warehouse_id: string;
+      source_filename: string;
+      status: string;
+      period_start: string | null;
+      period_end: string | null;
+      row_count: number;
+      validation_json: string;
+      data_json: string;
+      created_at: string;
+      posted_at: string | null;
+      warehouse_name: string | null;
+    }>;
+
+  return rows.map((row) => {
+    const storedData = plainRecord(JSON.parse(row.data_json)) ?? {};
+    const summary = plainRecord(storedData.summary) ?? {};
+    const validation = validationFromJson(row.validation_json);
+    const sourceType = text(summary.sourceType);
+    const sourceLabel = text(summary.sourceLabel);
+    const settlementMonth = text(summary.settlementMonth);
+    return {
+      batchId: row.id,
+      taskType: 'warehouse_outbound',
+      taskLabel: '仓库出库',
+      status: row.status,
+      sourceFilename: row.source_filename,
+      ...(sourceType ? { sourceType } : {}),
+      ...(sourceLabel ? { sourceLabel } : {}),
+      ...(settlementMonth ? { settlementMonth } : {}),
+      warehouseId: row.warehouse_id,
+      warehouseName: row.warehouse_name ?? '',
+      period: { start: row.period_start, end: row.period_end },
+      rowCount: Math.max(Math.trunc(numberValue(row.row_count) ?? 0), 0),
+      issueCount: validation.unmatchedSkuCodes.length + validation.unmatchedShops.length + validation.validationErrors.length,
+      createdAt: row.created_at,
+      ...(row.posted_at ? { postedAt: row.posted_at } : {})
+    };
+  });
 }
 
 export function recheckOutboundImport(db: StagingDatabase, id: string, operator: string): OutboundImportBatchPublic | undefined {

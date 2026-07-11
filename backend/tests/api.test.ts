@@ -3956,7 +3956,7 @@ describe('backend API foundation', () => {
       code: 'VPOISYS',
       loginAccount: 'visible-outbound-system',
       permissions: ['system.view'],
-      visiblePages: ['inventory.outbound-import']
+      visiblePages: ['sales.sales-data-import']
     });
 
     const blocked = await request(app).get('/api/users').set('Authorization', `Bearer ${user.token}`).expect(403);
@@ -3971,40 +3971,40 @@ describe('backend API foundation', () => {
       code: 'VPOISA',
       loginAccount: 'visible-outbound-sales',
       permissions: ['sales.view'],
-      visiblePages: ['inventory.outbound-import']
+      visiblePages: ['sales.sales-data-import']
     });
 
     const blocked = await request(app).get('/api/sales-orders').set('Authorization', `Bearer ${user.token}`).expect(403);
     expect(blocked.body.error.code).toBe('FORBIDDEN');
   });
 
-  it('keeps inventory.view shop reads for the outbound import page any-of endpoint', async () => {
+  it('keeps salesData.view supporting reads for the sales-owned outbound import page', async () => {
     const app = appForTest();
     const admin = await adminToken(app);
     const user = await createSettledUserWithRole(app, admin, {
-      role: '出库导入库存查看员',
-      code: 'VPOIINV',
-      loginAccount: 'visible-outbound-inventory',
-      permissions: ['inventory.view'],
-      visiblePages: ['inventory.outbound-import']
+      role: '出库导入销售数据查看员',
+      code: 'VPOISDATA',
+      loginAccount: 'visible-outbound-sales-data',
+      permissions: ['salesData.view'],
+      visiblePages: ['sales.sales-data-import']
     });
 
     const shops = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${user.token}`).expect(200);
     expect(Array.isArray(shops.body.data)).toBe(true);
   });
 
-  it('requires inventory.manage for outbound batch reads and rechecks', async () => {
+  it('allows salesData.view batch reads but requires salesData.import for rechecks', async () => {
     const app = appForTest();
     const admin = await adminToken(app);
     const viewer = await createSettledUserWithRole(app, admin, {
       role: '出库导入查看员',
       code: 'VPOIVIEW',
       loginAccount: 'visible-outbound-viewer',
-      permissions: ['inventory.view'],
-      visiblePages: ['inventory.outbound-import']
+      permissions: ['salesData.view'],
+      visiblePages: ['sales.sales-data-import']
     });
 
-    await request(app).get('/api/outbound-import/batches/MISSING-BATCH').set('Authorization', `Bearer ${viewer.token}`).expect(403);
+    await request(app).get('/api/outbound-import/batches/MISSING-BATCH').set('Authorization', `Bearer ${viewer.token}`).expect(404);
     await request(app).post('/api/outbound-import/batches/MISSING-BATCH/recheck').set('Authorization', `Bearer ${viewer.token}`).expect(403);
 
     await request(app).get('/api/outbound-import/batches/MISSING-BATCH').set('Authorization', `Bearer ${admin}`).expect(404);

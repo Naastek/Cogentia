@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
+import type { RouteDefinition } from '../../app/routes';
 import { setRuntimePermissions } from '../../lib/permission';
 import { OutboundImportPage } from './OutboundImportPage';
 
@@ -297,7 +298,7 @@ describe('OutboundImportPage', () => {
 
     render(<OutboundImportPage />);
 
-    expect(screen.getByText('当前角色不能上传或确认仓库出库导入')).toBeInTheDocument();
+    expect(screen.getByText('当前角色不能查看仓库出库导入任务')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '开始导入' })).not.toBeInTheDocument();
   });
 
@@ -343,6 +344,47 @@ describe('OutboundImportPage', () => {
     expect(calls).toContainEqual({
       method: 'GET',
       url: 'http://127.0.0.1:8787/api/outbound-import/batches/OBI-PREVIEW-01',
+      contentType: '',
+      body: undefined
+    });
+  });
+
+  it('shows authoritative batch history to sales-data viewers without exposing write controls', async () => {
+    setRuntimePermissions(['salesData.view']);
+    window.history.pushState({}, '', '/sales/data-import/outbound?batchId=OBI-HISTORY-01');
+    const calls = installOutboundImportFetch([], {
+      restoredBatch: confirmablePreview({
+        batchId: 'OBI-HISTORY-01',
+        confirmable: false,
+        recheckable: false,
+        status: 'confirmed',
+        sourceFilename: '六月出库.xlsx'
+      })
+    });
+    const route: RouteDefinition = {
+      id: 'sales-data-outbound',
+      path: '/sales/data-import/outbound',
+      title: '仓库出库导入',
+      centerId: 'sales',
+      pageId: 'sales-data-import',
+      visibilityPageKey: 'sales.sales-data-import',
+      type: 'workflow',
+      permission: 'salesData.view',
+      releaseStatus: 'released'
+    };
+
+    render(<OutboundImportPage route={route} />);
+
+    expect(await screen.findByText('只读任务历史')).toBeInTheDocument();
+    expect(screen.getByText(/六月出库\.xlsx/)).toBeInTheDocument();
+    expect(screen.getByText('已恢复只读任务历史；当前角色不能重新检查或确认导入。')).toBeInTheDocument();
+    expect(screen.queryByText('当前角色不能上传或确认仓库出库导入')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '开始导入' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
+    expect(calls).toContainEqual({
+      method: 'GET',
+      url: 'http://127.0.0.1:8787/api/outbound-import/batches/OBI-HISTORY-01',
       contentType: '',
       body: undefined
     });

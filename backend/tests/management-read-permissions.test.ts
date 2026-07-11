@@ -118,22 +118,22 @@ describe('management permissions can read implied resources', () => {
     await request(app).get('/api/platform-shop-aliases').set('Authorization', `Bearer ${systemViewer}`).expect(403);
   });
 
-  it('allows inventory.manage scoped to outbound import to read mapping drawer resources only as any-of permission', async () => {
+  it('allows salesData.import scoped to the sales data page to read outbound supporting resources', async () => {
     const app = appForTest();
     const admin = await adminToken(app);
-    const inventoryManager = await createSettledUserWithRole(app, admin, {
+    const salesDataImporter = await createSettledUserWithRole(app, admin, {
       role: '出库导入映射读取员',
       code: 'OUTMAPREAD',
       loginAccount: 'outbound-mapping-read-manager',
-      permissions: ['inventory.view', 'inventory.manage'],
-      visiblePages: ['inventory.outbound-import']
+      permissions: ['salesData.view', 'salesData.import'],
+      visiblePages: ['sales.sales-data-import']
     });
     const noAccess = await createSettledUserWithRole(app, admin, {
       role: '出库导入映射无权读取员',
       code: 'OUTMAPNOACCESS',
       loginAccount: 'outbound-mapping-read-blocked',
       permissions: ['dashboard.view'],
-      visiblePages: ['inventory.outbound-import']
+      visiblePages: ['sales.sales-data-import']
     });
     const drawerReadEndpoints = [
       '/api/sales-units/warehouse-codes',
@@ -143,7 +143,7 @@ describe('management permissions can read implied resources', () => {
     ];
 
     for (const endpoint of drawerReadEndpoints) {
-      await request(app).get(endpoint).set('Authorization', `Bearer ${inventoryManager}`).expect(200);
+      await request(app).get(endpoint).set('Authorization', `Bearer ${salesDataImporter}`).expect(200);
       await request(app).get(endpoint).set('Authorization', `Bearer ${noAccess}`).expect(403);
     }
   });

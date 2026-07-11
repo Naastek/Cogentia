@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  auditActionDisplayLabel,
   effectivePermissionsForPages,
   missingPermissionDependencies,
   pagePermissionMap,
   permissionDependencies,
-  permissionMetadata
+  permissionMetadata,
+  resolveAuditActionPage
 } from '../src/auth/pagePermissionMap.js';
 import { listPermissions, roles } from '../src/data/seed.js';
 
@@ -69,6 +71,13 @@ describe('page permission suppression map', () => {
         'salesException.manage'
       ])
     );
+  });
+
+  it('owns outbound import audit activity under the sales data import page while preserving legacy labels', () => {
+    for (const action of ['预览仓库出库导入', '检查仓库出库文件', '重新检查仓库出库文件', '确认仓库出库导入']) {
+      expect(resolveAuditActionPage(action)).toEqual({ pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' });
+    }
+    expect(auditActionDisplayLabel('预览仓库出库导入')).toBe('检查仓库出库文件');
   });
 
   it('registers every dependency against known permissions and reports missing views', () => {
