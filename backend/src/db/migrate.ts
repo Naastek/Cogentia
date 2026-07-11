@@ -220,6 +220,9 @@ const migrations = [
     warehouse_id TEXT NOT NULL,
     source_filename TEXT NOT NULL,
     template_type TEXT NOT NULL,
+    source_type TEXT,
+    source_label TEXT,
+    settlement_month TEXT,
     status TEXT NOT NULL,
     period_start TEXT,
     period_end TEXT,
@@ -781,6 +784,21 @@ function ensureAuditLogColumns(db: StagingDatabase) {
   db.database.exec('CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action)');
 }
 
+function ensureWarehouseOutboundImportSummaryColumns(db: StagingDatabase) {
+  const columns = db.database.prepare('PRAGMA table_info(warehouse_outbound_import_batches)').all() as Array<{ name: string }>;
+  const columnNames = new Set(columns.map((column) => column.name));
+  const summaryColumns = [
+    ['source_type', 'TEXT'],
+    ['source_label', 'TEXT'],
+    ['settlement_month', 'TEXT']
+  ] as const;
+  for (const [column, type] of summaryColumns) {
+    if (!columnNames.has(column)) {
+      db.database.exec(`ALTER TABLE warehouse_outbound_import_batches ADD COLUMN ${column} ${type}`);
+    }
+  }
+}
+
 export function runMigrations(db: StagingDatabase) {
   if (process.env.ENABLE_LEGACY_DATA_REPAIR === 'true' && process.env.NODE_ENV === 'production') {
     const message = 'ENABLE_LEGACY_DATA_REPAIR cannot run in production.';
@@ -796,6 +814,7 @@ export function runMigrations(db: StagingDatabase) {
       runLegacyDataRepair(db);
     }
     ensureAuditLogColumns(db);
+    ensureWarehouseOutboundImportSummaryColumns(db);
     applyIntegrityConstraints(db);
     db.database.exec('COMMIT');
   } catch (error) {

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { zipSync, strToU8 } from 'fflate';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { identifyWarehouseFromFilename, normalizeLookupValue } from '../src/workflows/outboundImport.js';
@@ -648,7 +648,26 @@ describe('warehouse outbound import stage 1 backend', () => {
       })
       .expect(201);
 
+    app.locals.stagingDatabase.database
+      .prepare(
+        `UPDATE warehouse_outbound_import_batches
+         SET data_json = json_set(data_json, '$.sourceRows[0].scalabilityMarker', 'TASK-HISTORY-FULL-PAYLOAD'),
+             source_type = NULL,
+             source_label = NULL,
+             settlement_month = NULL
+         WHERE id = ?`
+      )
+      .run(preview.body.data.batchId);
+    const jsonParse = vi.spyOn(JSON, 'parse');
     const history = await request(app).get('/api/sales-data/tasks').set('Authorization', `Bearer ${viewer}`).expect(200);
+    const parsedFullPayload = jsonParse.mock.calls.some(
+      ([value]) => typeof value === 'string' && value.includes('TASK-HISTORY-FULL-PAYLOAD')
+    );
+    jsonParse.mockRestore();
+    expect(
+      parsedFullPayload,
+      'task history must not load and parse the complete batch data_json payload'
+    ).toBe(false);
     expect(history.body.data).toEqual([
       expect.objectContaining({
         batchId: preview.body.data.batchId,

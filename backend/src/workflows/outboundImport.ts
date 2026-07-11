@@ -901,14 +901,18 @@ export function previewOutboundImport(db: StagingDatabase, input: Record<string,
     db.database
       .prepare(
         `INSERT INTO warehouse_outbound_import_batches
-           (id, warehouse_id, source_filename, template_type, status, period_start, period_end, row_count, validation_json, operator, data_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           (id, warehouse_id, source_filename, template_type, source_type, source_label, settlement_month,
+            status, period_start, period_end, row_count, validation_json, operator, data_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
         warehouse.warehouseId,
         sourceFilename,
         warehouse.templateType,
+        sourceType,
+        sourceTypeLabels[sourceType],
+        settlementMonth || null,
         'previewed',
         periodStart,
         periodEnd,
@@ -962,8 +966,14 @@ export function listOutboundImportTaskHistory(db: StagingDatabase, limit = 100):
   const rows = db.database
     .prepare(
       `SELECT batch.id, batch.warehouse_id, batch.source_filename, batch.status,
-              batch.period_start, batch.period_end, batch.row_count, batch.validation_json,
-              batch.data_json, batch.created_at, batch.posted_at, warehouse.name AS warehouse_name
+              batch.period_start, batch.period_end, batch.row_count,
+              COALESCE(batch.source_type, json_extract(batch.data_json, '$.summary.sourceType')) AS source_type,
+              COALESCE(batch.source_label, json_extract(batch.data_json, '$.summary.sourceLabel')) AS source_label,
+              COALESCE(batch.settlement_month, json_extract(batch.data_json, '$.summary.settlementMonth')) AS settlement_month,
+              COALESCE(json_array_length(batch.validation_json, '$.unmatchedSkuCodes'), 0)
+                + COALESCE(json_array_length(batch.validation_json, '$.unmatchedShops'), 0)
+                + COALESCE(json_array_length(batch.validation_json, '$.validationErrors'), 0) AS issue_count,
+              batch.created_at, batch.posted_at, warehouse.name AS warehouse_name
        FROM warehouse_outbound_import_batches AS batch
        LEFT JOIN warehouses AS warehouse ON warehouse.id = batch.warehouse_id
        ORDER BY batch.created_at DESC, batch.id DESC
@@ -977,20 +987,19 @@ export function listOutboundImportTaskHistory(db: StagingDatabase, limit = 100):
       period_start: string | null;
       period_end: string | null;
       row_count: number;
-      validation_json: string;
-      data_json: string;
+      source_type: string | null;
+      source_label: string | null;
+      settlement_month: string | null;
+      issue_count: number;
       created_at: string;
       posted_at: string | null;
       warehouse_name: string | null;
     }>;
 
   return rows.map((row) => {
-    const storedData = plainRecord(JSON.parse(row.data_json)) ?? {};
-    const summary = plainRecord(storedData.summary) ?? {};
-    const validation = validationFromJson(row.validation_json);
-    const sourceType = text(summary.sourceType);
-    const sourceLabel = text(summary.sourceLabel);
-    const settlementMonth = text(summary.settlementMonth);
+    const sourceType = text(row.source_type);
+    const sourceLabel = text(row.source_label);
+    const settlementMonth = text(row.settlement_month);
     return {
       batchId: row.id,
       taskType: 'warehouse_outbound',
@@ -1004,7 +1013,7 @@ export function listOutboundImportTaskHistory(db: StagingDatabase, limit = 100):
       warehouseName: row.warehouse_name ?? '',
       period: { start: row.period_start, end: row.period_end },
       rowCount: Math.max(Math.trunc(numberValue(row.row_count) ?? 0), 0),
-      issueCount: validation.unmatchedSkuCodes.length + validation.unmatchedShops.length + validation.validationErrors.length,
+      issueCount: Math.max(Math.trunc(numberValue(row.issue_count) ?? 0), 0),
       createdAt: row.created_at,
       ...(row.posted_at ? { postedAt: row.posted_at } : {})
     };
