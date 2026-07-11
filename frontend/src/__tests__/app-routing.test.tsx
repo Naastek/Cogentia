@@ -208,6 +208,22 @@ describe('app routing', () => {
   });
 
   it('keeps the sales-owned outbound conflict workflow addressable without adding a sidebar page', () => {
+    expect(matchRoute('/sales/data-import')).toEqual(expect.objectContaining({
+      id: 'sales-data-import', centerId: 'sales', permission: 'salesData.view'
+    }));
+    expect(matchRoute('/sales/exceptions')).toEqual(expect.objectContaining({
+      id: 'sales-exceptions', centerId: 'sales', permission: 'salesData.view'
+    }));
+    expect(matchRoute('/sales/refunds')).toEqual(expect.objectContaining({
+      id: 'sales-refunds', centerId: 'sales', permission: 'salesData.view'
+    }));
+    expect(appNavCenters.find((center) => center.id === 'sales')?.pages?.filter((page) =>
+      ['sales-data-import', 'sales-exceptions', 'sales-refunds'].includes(page.id)
+    )).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'sales-data-import', permission: 'salesData.view' }),
+      expect.objectContaining({ id: 'sales-exceptions', permission: 'salesData.view' }),
+      expect.objectContaining({ id: 'sales-refunds', permission: 'salesData.view' })
+    ]));
     expect(matchRoute('/sales/data-import/outbound/conflicts')).toEqual(
       expect.objectContaining({
         id: 'sales-data-outbound-conflicts',
@@ -222,6 +238,7 @@ describe('app routing', () => {
       replace: true
     });
     expect(appNavCenters.flatMap((center) => center.pages ?? []).some((page) => page.id === 'sales-data-outbound-conflicts')).toBe(false);
+    expect(appNavCenters.find((center) => center.id === 'inventory')?.pages?.some((page) => /import/.test(page.id))).toBe(false);
   });
 
   it('renders the outbound import conflict route through App', async () => {

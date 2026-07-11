@@ -100,9 +100,12 @@ import {
 } from './workflows/salesData/dashboard.js';
 import {
   confirmRefundRecord,
+  correctRefundRecord,
+  approveRefundAdjustment,
   createRefundDraft,
   getRefundWorkbenchOrder,
   listRefundWorkbenchOrders,
+  reverseRefundRecord,
   SalesRefundError,
   submitRefundDraft,
   updateRefundDraft
@@ -1601,6 +1604,60 @@ export function createApp(options: CreateAppOptions = {}) {
     if (!database) return;
     try {
       sendData(response, confirmRefundRecord(database, request.params.id, request.body, {
+        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+        name: operatorName(response)
+      }));
+    } catch (error) {
+      if (error instanceof SalesRefundError) {
+        sendError(response, error.statusCode, error.code, error.publicMessage);
+        return;
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/sales-refund-adjustments/:id/approve', requirePermission('salesRefund.approve'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    try {
+      sendData(response, approveRefundAdjustment(database, request.params.id, request.body, {
+        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+        name: operatorName(response)
+      }));
+    } catch (error) {
+      if (error instanceof SalesRefundError) {
+        sendError(response, error.statusCode, error.code, error.publicMessage);
+        return;
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/sales-refund-records/:id/reverse', requirePermission('salesRefund.manage'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    try {
+      sendData(response, reverseRefundRecord(database, request.params.id, request.body, {
+        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+        name: operatorName(response)
+      }));
+    } catch (error) {
+      if (error instanceof SalesRefundError) {
+        sendError(response, error.statusCode, error.code, error.publicMessage);
+        return;
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/sales-refund-records/:id/correct', requirePermission('salesRefund.manage'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    try {
+      sendData(response, correctRefundRecord(database, request.params.id, request.body, {
         id: (response.locals.user as AuthenticatedUser | undefined)?.id,
         name: operatorName(response)
       }));

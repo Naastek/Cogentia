@@ -769,7 +769,12 @@ describe('admin interaction shell', () => {
         return jsonResponse({ data: { ...payload, id: 'role_ops', sensitiveProfit: false, status: '启用' } }, 201);
       }
       if (url.endsWith('/roles') || url.endsWith('/users') || url.endsWith('/permissions')) {
-        return jsonResponse({ data: [] });
+        return jsonResponse({
+          data: url.endsWith('/permissions') ? [
+            { id: 'salesData.view', label: '销售数据运营查看', description: '查看销售数据导入、异常和退款工作台。', pages: ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-refunds'], dependencies: [] },
+            { id: 'salesRefund.manage', label: '销售退款管理', description: '创建、编辑并提交销售退款和退货记录。', pages: ['sales.sales-refunds'], dependencies: ['salesData.view'] }
+          ] : []
+        });
       }
       return jsonResponse({ data: [] });
     }) as typeof fetch;

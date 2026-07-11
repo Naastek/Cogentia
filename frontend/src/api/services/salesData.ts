@@ -97,7 +97,37 @@ export interface SalesRefundRecord extends Record<string, unknown> {
   createdAt: string;
   updatedAt: string;
   submittedAt?: string;
+  confirmedAt?: string;
+  confirmedBy?: string;
+  reversedAt?: string;
+  reversedBy?: string;
+  reversalReason?: string;
+  adjustments?: SalesRefundAdjustment[];
   lines: SalesRefundLine[];
+  amountMasked?: boolean;
+}
+
+export interface SalesRefundAdjustment extends Record<string, unknown> {
+  id: string;
+  refundRecordId: string;
+  settlementMonth: string;
+  status: 'pending_adjustment' | 'approved';
+  requestedAt: string;
+  requestedBy: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  approvalReason?: string;
+  versionNo?: number;
+  totalRefundAmountCents?: number;
+  totalReturnQuantity?: number;
+  effects: Array<{
+    postedSalesLineId: string;
+    salesUnitId: string;
+    settlementMonth: string;
+    refundAmountCents?: number;
+    returnQuantity: number;
+    amountMasked?: boolean;
+  }>;
   amountMasked?: boolean;
 }
 
@@ -161,6 +191,18 @@ export function submitSalesRefundDraft(id: string): Promise<ApiResponse<SalesRef
 
 export function confirmSalesRefundRecord(id: string): Promise<ApiResponse<SalesRefundRecord>> {
   return apiPost(`/sales-refund-records/${encodeURIComponent(id)}/confirm`, { confirm: true });
+}
+
+export function approveSalesRefundAdjustment(id: string, reason: string): Promise<ApiResponse<SalesRefundAdjustment>> {
+  return apiPost(`/sales-refund-adjustments/${encodeURIComponent(id)}/approve`, { confirm: true, reason });
+}
+
+export function reverseSalesRefundRecord(id: string, reason: string): Promise<ApiResponse<SalesRefundRecord>> {
+  return apiPost(`/sales-refund-records/${encodeURIComponent(id)}/reverse`, { confirm: true, reason });
+}
+
+export function correctSalesRefundRecord(id: string, reason: string, correction: SaveSalesRefundDraftInput): Promise<ApiResponse<{ original: SalesRefundRecord; correction: SalesRefundRecord | null; pendingAdjustment?: boolean }>> {
+  return apiPost(`/sales-refund-records/${encodeURIComponent(id)}/correct`, { confirm: true, reason, correction });
 }
 
 export type SalesExceptionSeverity = 'blocking' | 'warning';

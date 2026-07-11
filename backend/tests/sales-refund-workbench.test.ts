@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { openStagingDatabase } from '../src/db/connection.js';
 import { resolveAuditActionPage } from '../src/auth/pagePermissionMap.js';
+import { updateRefundDraft } from '../src/workflows/salesData/refunds.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
@@ -266,7 +268,7 @@ describe('sales refund workbench', () => {
     ]));
   });
 
-  it('rolls back failed confirmation, makes replay idempotent, and rejects locked months and unauthorized actors', async () => {
+  it('rolls back failed confirmation, makes replay idempotent, routes locked months to adjustments, and rejects unauthorized actors', async () => {
     const { app, db } = setup();
     const assistant = await activatedToken(app, 'wangjiaojiao', 'Assistant123!');
     const supervisor = await activatedToken(app, 'liangpan', 'Supervisor123!');
@@ -297,13 +299,35 @@ describe('sales refund workbench', () => {
     const lockedDraft = { ...draft, postedOrderId: 'ORDER-POSTED-2', lines: [{ postedSalesLineId: 'LINE-C', refundAmountCents: 1000, returnQuantity: 1 }] };
     const locked = await request(app).post('/api/sales-refund-records').set(headers).send(lockedDraft).expect(200);
     await request(app).post(`/api/sales-refund-records/${locked.body.data.id}/submit`).set(headers).send({}).expect(200);
-    const lockedConfirm = await request(app).post(`/api/sales-refund-records/${locked.body.data.id}/confirm`).set(headers).send({ confirm: true }).expect(409);
-    expect(lockedConfirm.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED');
+    const lockedConfirm = await request(app).post(`/api/sales-refund-records/${locked.body.data.id}/confirm`).set(headers).send({ confirm: true }).expect(200);
+    expect(lockedConfirm.body.data).toMatchObject({ status: 'confirmed', effectSettlementMonths: ['2026-06'] });
+    expect(db.database.prepare('SELECT settlement_month, status FROM sales_refund_adjustments WHERE refund_record_id = ?').get(locked.body.data.id))
+      .toEqual({ settlement_month: '2026-06', status: 'pending_adjustment' });
   });
 
   it('owns refund draft audit actions under the refund page', () => {
     for (const action of ['创建销售退款草稿', '更新销售退款草稿', '提交销售退款待核实', '确认销售退款']) {
       expect(resolveAuditActionPage(action)).toEqual({ pageKey: 'sales.sales-refunds', fallbackLabel: '退款处理' });
+    }
+  });
+
+  it('serializes draft updates across two connections and never replaces lines after submission wins', async () => {
+    const { app, db } = setup();
+    const assistant = await activatedToken(app, 'wangjiaojiao', 'Assistant123!');
+    const headers = { Authorization: `Bearer ${assistant}` };
+    const created = await request(app).post('/api/sales-refund-records').set(headers).send(draft).expect(200);
+    const competitor = openStagingDatabase(db.path);
+    try {
+      db.database.exec('PRAGMA busy_timeout = 1');
+      competitor.database.exec('BEGIN IMMEDIATE');
+      expect(() => updateRefundDraft(db, created.body.data.id, { ...draft, notes: '不应越过并发锁' }, { id: 'U-SA-01', name: '王娇娇' })).toThrow();
+      competitor.database.exec('COMMIT');
+      await request(app).post(`/api/sales-refund-records/${created.body.data.id}/submit`).set(headers).send({}).expect(200);
+      const linesBefore = db.database.prepare("SELECT id, status, data_json FROM sales_refund_lines WHERE refund_record_id = ? ORDER BY id").all(created.body.data.id);
+      await request(app).patch(`/api/sales-refund-records/${created.body.data.id}`).set(headers).send({ ...draft, notes: '提交后竞争更新' }).expect(409);
+      expect(db.database.prepare("SELECT id, status, data_json FROM sales_refund_lines WHERE refund_record_id = ? ORDER BY id").all(created.body.data.id)).toEqual(linesBefore);
+    } finally {
+      competitor.close();
     }
   });
 });

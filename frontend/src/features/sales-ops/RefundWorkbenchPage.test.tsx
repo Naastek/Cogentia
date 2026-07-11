@@ -154,4 +154,24 @@ describe('RefundWorkbenchPage', () => {
     })));
     await waitFor(() => expect(within(drawer).getByText('退款已确认并计入原销售月份。')).toBeInTheDocument());
   });
+
+  it('shows derived locked-month adjustment totals and effects in the drawer', async () => {
+    setRuntimePermissions(['salesData.view', 'salesRefund.manage', 'salesRefund.approve']);
+    const confirmed = {
+      id: 'REFUND-L', postedOrderId: 'ORDER-1', status: 'confirmed', refundType: 'return_refund', handler: '王娇娇', notes: '锁账月退款',
+      totalRefundAmountCents: 3000, totalReturnQuantity: 1, createdBy: '王娇娇', createdAt: '2026-07-11', updatedAt: '2026-07-11', lines: [],
+      adjustments: [{ id: 'ADJ-L', refundRecordId: 'REFUND-L', settlementMonth: '2026-06', status: 'pending_adjustment', requestedAt: '2026-07-11', requestedBy: '王娇娇', totalRefundAmountCents: 3000, totalReturnQuantity: 1, effects: [{ postedSalesLineId: 'LINE-A', salesUnitId: 'SU-A', settlementMonth: '2026-06', refundAmountCents: 3000, returnQuantity: 1 }] }]
+    };
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/refund-workbench/orders/ORDER-1')) return new Response(JSON.stringify({ data: detail([confirmed]) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ data: [order], meta: { total: 1, page: 1, pageSize: 20 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as typeof fetch;
+    render(<RefundWorkbenchPage futureWriteApis />);
+    fireEvent.click(await screen.findByRole('button', { name: '处理 TM-001' }));
+    const drawer = await screen.findByRole('dialog', { name: '订单退款详情' });
+    expect(within(drawer).getByText(/2026-06 历史月份调整/)).toBeInTheDocument();
+    expect(within(drawer).getAllByText(/¥30.00/).length).toBeGreaterThan(0);
+    expect(within(drawer).getAllByText(/退货 1/).length).toBeGreaterThan(0);
+  });
 });

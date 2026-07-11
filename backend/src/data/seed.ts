@@ -99,6 +99,13 @@ const writePermissions = [
 const adminPermissions = [...allReadPermissions, ...writePermissions, 'export.excel', 'system.view'];
 const systemAdminPermissions = ['user.manage', 'role.manage', 'audit.view', 'platformShop.manage'];
 
+// Permission discovery is intentionally independent from role assignment. New
+// permissions must be visible in role management without mutating any existing
+// production role during seed startup.
+export const canonicalPermissions = Array.from(
+  new Set([...allReadPermissions, ...writePermissions, ...systemAdminPermissions, 'export.excel', 'system.view'])
+).sort();
+
 export const roles: RoleRecord[] = [
   { id: 'product_manager', label: '产品经理', code: 'PM', name: '蔡燕', permissions: ['dashboard.view', 'product.view', 'product.field.view', 'salesUnit.view', 'quote.view', 'quote.field.view', 'product.create', 'product.edit', 'cost.edit', 'price.edit', 'salesUnit.edit'] },
   { id: 'ecommerce_manager', label: '电商经理', code: 'ECM', name: '陈君权', permissions: ['dashboard.view', 'sales.view', 'sales.rule.manage', 'quote.view', 'quote.field.view', 'quote.create', 'quote.edit', 'profit.view', 'performance.view', 'salesUnit.view', 'salesUnit.edit'] },
@@ -112,5 +119,5 @@ export const roles: RoleRecord[] = [
 ];
 
 export function listPermissions() {
-  return Array.from(new Set(roles.flatMap((role) => role.permissions))).sort();
+  return canonicalPermissions;
 }

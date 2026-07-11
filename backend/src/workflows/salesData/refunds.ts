@@ -76,6 +76,33 @@ interface StoredRefundRecord extends StoredObject {
   confirmedBy?: string;
   confirmedById?: string;
   effectSettlementMonths?: string[];
+  reversedAt?: string;
+  reversedBy?: string;
+  reversedById?: string;
+  reversalReason?: string;
+  correctedFromRefundRecordId?: string;
+  correctionRecordId?: string;
+}
+
+interface StoredRefundAdjustment extends StoredObject {
+  id: string;
+  refundRecordId: string;
+  settlementMonth: string;
+  status: 'pending_adjustment' | 'approved';
+  totalRefundAmountCents: number;
+  totalReturnQuantity: number;
+  effects: Array<{ postedSalesLineId: string; salesUnitId: string; settlementMonth: string; refundAmountCents: number; returnQuantity: number }>;
+  requestedAt: string;
+  requestedBy: string;
+  requestedById?: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  approvedById?: string;
+  approvalReason?: string;
+  versionNo?: number;
+  action?: 'confirm' | 'reverse' | 'correct';
+  actionReason?: string;
+  correctionDraft?: RefundDraftInput;
 }
 
 export interface RefundActor {
@@ -287,6 +314,8 @@ export function listRefundWorkbenchOrders(db: StagingDatabase, query: Record<str
 function publicRefundRecord(db: StagingDatabase, record: StoredRefundRecord, canViewAmounts: boolean) {
   const lines = (db.database.prepare("SELECT data_json FROM sales_refund_lines WHERE refund_record_id = ? AND status = 'active' ORDER BY created_at, id")
     .all(record.id) as Array<{ data_json: string }>).map((row) => parseObject(row.data_json) as StoredRefundLine);
+  const adjustments = (db.database.prepare('SELECT status, data_json FROM sales_refund_adjustments WHERE refund_record_id = ? ORDER BY settlement_month, created_at')
+    .all(record.id) as Array<{ status: string; data_json: string }>).map((row) => ({ ...parseObject(row.data_json), status: row.status }) as StoredRefundAdjustment);
   return {
     id: record.id,
     postedOrderId: record.postedOrderId,
@@ -301,7 +330,13 @@ function publicRefundRecord(db: StagingDatabase, record: StoredRefundRecord, can
     submittedAt: record.submittedAt,
     confirmedAt: record.confirmedAt,
     confirmedBy: record.confirmedBy,
+    reversedAt: record.reversedAt,
+    reversedBy: record.reversedBy,
+    reversalReason: record.reversalReason,
+    correctedFromRefundRecordId: record.correctedFromRefundRecordId,
+    correctionRecordId: record.correctionRecordId,
     effectSettlementMonths: record.effectSettlementMonths,
+    adjustments: adjustments.map((adjustment) => publicAdjustment(adjustment, canViewAmounts)),
     lines: lines.map((line) => ({
       id: line.id,
       postedSalesLineId: line.postedSalesLineId,
@@ -440,7 +475,7 @@ function loadRefundRecord(db: StagingDatabase, id: string) {
   return { ...parseObject(row.data_json), status: row.status } as StoredRefundRecord;
 }
 
-type RefundEventType = 'created' | 'updated' | 'submitted' | 'confirmed';
+type RefundEventType = 'created' | 'updated' | 'submitted' | 'confirmed' | 'reversed';
 
 function appendRefundEvent(
   db: StagingDatabase,
@@ -457,7 +492,7 @@ function appendRefundEvent(
     id,
     refundRecordId: record.id,
     eventType,
-    fromStatus: eventType === 'submitted' ? 'draft' : eventType === 'confirmed' ? 'pending' : record.status,
+    fromStatus: eventType === 'submitted' ? 'draft' : eventType === 'confirmed' ? 'pending' : eventType === 'reversed' ? 'confirmed' : record.status,
     toStatus: record.status,
     postedOrderId: record.postedOrderId,
     lineIds: (db.database.prepare("SELECT posted_sales_line_id FROM sales_refund_lines WHERE refund_record_id = ? AND status = 'active' ORDER BY posted_sales_line_id")
@@ -552,26 +587,28 @@ export function createRefundDraft(db: StagingDatabase, raw: unknown, actor: Refu
 }
 
 export function updateRefundDraft(db: StagingDatabase, id: string, raw: unknown, actor: RefundActor) {
-  const current = loadRefundRecord(db, id);
-  if (current.status !== 'draft') throw new SalesRefundError('SALES_REFUND_RECORD_NOT_EDITABLE', 409, '只有草稿退款可以修改。');
-  const input = validateDraftInput(db, raw, current.postedOrderId);
   const at = new Date().toISOString();
-  const record: StoredRefundRecord = {
-    ...current,
-    refundType: input.refundType,
-    handler: input.handler,
-    notes: input.notes,
-    totalRefundAmountCents: input.lines.reduce((sum, line) => sum + line.refundAmountCents, 0),
-    totalReturnQuantity: input.lines.reduce((sum, line) => sum + line.returnQuantity, 0),
-    updatedBy: actor.name,
-    updatedById: actor.id,
-    updatedAt: at
-  };
+  let record!: StoredRefundRecord;
   db.database.exec('BEGIN IMMEDIATE');
   try {
-    replaceDraftLines(db, id, input, at);
-    db.database.prepare("UPDATE sales_refund_records SET data_json = ?, updated_at = ? WHERE id = ? AND status = 'draft'")
+    const current = loadRefundRecord(db, id);
+    if (current.status !== 'draft') throw new SalesRefundError('SALES_REFUND_RECORD_NOT_EDITABLE', 409, '只有草稿退款可以修改。');
+    const input = validateDraftInput(db, raw, current.postedOrderId);
+    record = {
+      ...current,
+      refundType: input.refundType,
+      handler: input.handler,
+      notes: input.notes,
+      totalRefundAmountCents: input.lines.reduce((sum, line) => sum + line.refundAmountCents, 0),
+      totalReturnQuantity: input.lines.reduce((sum, line) => sum + line.returnQuantity, 0),
+      updatedBy: actor.name,
+      updatedById: actor.id,
+      updatedAt: at
+    };
+    const changed = db.database.prepare("UPDATE sales_refund_records SET data_json = ?, updated_at = ? WHERE id = ? AND status = 'draft'")
       .run(JSON.stringify(record), at, id);
+    if (Number(changed.changes) !== 1) throw new SalesRefundError('SALES_REFUND_RECORD_NOT_EDITABLE', 409, '退款草稿状态已变化，请刷新后重试。');
+    replaceDraftLines(db, id, input, at);
     appendRefundEvent(db, record, 'updated', actor, at);
     auditRefund(db, actor, '更新销售退款草稿', record);
     db.database.exec('COMMIT');
@@ -697,10 +734,8 @@ export function confirmRefundRecord(db: StagingDatabase, id: string, raw: unknow
     if (!Number.isFinite(totalReturnQuantity)) {
       throw new SalesRefundError('SALES_REFUND_QUANTITY_UNSAFE', 422, '退货数量合计超出安全范围。');
     }
-    const lockedMonth = Array.from(new Set(effects.map((effect) => effect.settlementMonth))).find((month) => isSettlementMonthLocked(db, month));
-    if (lockedMonth) {
-      throw new SalesRefundError('SETTLEMENT_MONTH_LOCKED', 409, `结算月份 ${lockedMonth} 已锁账，请使用历史月份退款调整流程。`);
-    }
+    const lockedMonths = Array.from(new Set(effects.map((effect) => effect.settlementMonth)))
+      .filter((month) => isSettlementMonthLocked(db, month)).sort();
     confirmed = {
       ...current,
       status: 'confirmed',
@@ -720,6 +755,26 @@ export function confirmRefundRecord(db: StagingDatabase, id: string, raw: unknow
     if (Number(changed.changes) !== 1) {
       throw new SalesRefundError('SALES_REFUND_RECORD_NOT_CONFIRMABLE', 409, '退款记录状态已变化，请刷新后重试。');
     }
+    const insertAdjustment = db.database.prepare(`INSERT INTO sales_refund_adjustments
+      (id, refund_record_id, settlement_month, status, data_json, created_at, updated_at)
+      VALUES (?, ?, ?, 'pending_adjustment', ?, ?, ?)`);
+    for (const settlementMonth of lockedMonths) {
+      const monthEffects = effects.filter((effect) => effect.settlementMonth === settlementMonth);
+      const adjustmentId = `SRA-${randomUUID()}`;
+      const adjustment: StoredRefundAdjustment = {
+        id: adjustmentId,
+        refundRecordId: id,
+        settlementMonth,
+        status: 'pending_adjustment',
+        totalRefundAmountCents: checkedCentsSum(monthEffects.map((effect) => effect.refundAmountCents), '历史月份退款金额'),
+        totalReturnQuantity: monthEffects.reduce((sum, effect) => sum + effect.returnQuantity, 0),
+        effects: monthEffects,
+        requestedAt: at,
+        requestedBy: actor.name,
+        requestedById: actor.id
+      };
+      insertAdjustment.run(adjustmentId, id, settlementMonth, JSON.stringify(adjustment), at, at);
+    }
     appendRefundEvent(db, confirmed, 'confirmed', actor, at, effects);
     auditRefund(db, actor, '确认销售退款', confirmed);
     db.database.exec('COMMIT');
@@ -728,4 +783,284 @@ export function confirmRefundRecord(db: StagingDatabase, id: string, raw: unknow
     throw error;
   }
   return publicRefundRecord(db, confirmed, true);
+}
+
+function loadRefundAdjustment(db: StagingDatabase, id: string) {
+  const row = db.database.prepare('SELECT status, data_json FROM sales_refund_adjustments WHERE id = ?').get(id) as { status: string; data_json: string } | undefined;
+  if (!row) throw new SalesRefundError('SALES_REFUND_ADJUSTMENT_NOT_FOUND', 404, '历史月份退款调整不存在。');
+  return { ...parseObject(row.data_json), status: row.status } as StoredRefundAdjustment;
+}
+
+function approvalInput(raw: unknown) {
+  const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  const allowed = new Set(['confirm', 'reason']);
+  if (Object.keys(input).some((key) => !allowed.has(key))) {
+    throw new SalesRefundError('SALES_REFUND_ADJUSTMENT_PAYLOAD_INVALID', 422, '审批请求只能包含确认意图和原因。');
+  }
+  if (input.confirm !== true) throw new SalesRefundError('SALES_REFUND_ADJUSTMENT_CONFIRMATION_REQUIRED', 422, '请明确确认历史月份退款调整。');
+  const reason = text(input.reason);
+  if (!reason) throw new SalesRefundError('SALES_REFUND_ADJUSTMENT_REASON_REQUIRED', 422, '审批原因不能为空。');
+  if (reason.length > 500) throw new SalesRefundError('SALES_REFUND_ADJUSTMENT_REASON_TOO_LONG', 422, '审批原因不能超过 500 个字符。');
+  return reason;
+}
+
+function publicAdjustment(adjustment: StoredRefundAdjustment, canViewAmounts = true) {
+  return {
+    id: adjustment.id,
+    refundRecordId: adjustment.refundRecordId,
+    settlementMonth: adjustment.settlementMonth,
+    status: adjustment.status,
+    requestedAt: adjustment.requestedAt,
+    requestedBy: adjustment.requestedBy,
+    approvedAt: adjustment.approvedAt,
+    approvedBy: adjustment.approvedBy,
+    approvalReason: adjustment.approvalReason,
+    versionNo: adjustment.versionNo,
+    totalReturnQuantity: adjustment.totalReturnQuantity,
+    effects: adjustment.effects.map((effect) => ({
+      postedSalesLineId: effect.postedSalesLineId,
+      salesUnitId: effect.salesUnitId,
+      settlementMonth: effect.settlementMonth,
+      returnQuantity: effect.returnQuantity,
+      ...amountFields(canViewAmounts, { refundAmountCents: effect.refundAmountCents })
+    })),
+    ...(canViewAmounts ? { totalRefundAmountCents: adjustment.totalRefundAmountCents } : { amountMasked: true })
+  };
+}
+
+export function approveRefundAdjustment(db: StagingDatabase, id: string, raw: unknown, actor: RefundActor) {
+  const reason = approvalInput(raw);
+  const at = new Date().toISOString();
+  let approved!: StoredRefundAdjustment;
+  db.database.exec('BEGIN IMMEDIATE');
+  try {
+    const current = loadRefundAdjustment(db, id);
+    if (current.status === 'approved') {
+      db.database.exec('COMMIT');
+      return publicAdjustment(current);
+    }
+    if (current.status !== 'pending_adjustment') throw new SalesRefundError('SALES_REFUND_ADJUSTMENT_NOT_APPROVABLE', 409, '该历史月份退款调整不能审批。');
+    const refund = loadRefundRecord(db, current.refundRecordId);
+    if (refund.status !== 'confirmed') throw new SalesRefundError('SALES_REFUND_ADJUSTMENT_SOURCE_INVALID', 409, '来源退款记录不是已确认状态。');
+    const sourceLines = (db.database.prepare("SELECT posted_sales_line_id, data_json FROM sales_refund_lines WHERE refund_record_id = ? AND status = 'active' ORDER BY created_at, id")
+      .all(refund.id) as Array<{ posted_sales_line_id: string; data_json: string }>).map((row) => parseObject(row.data_json) as StoredRefundLine)
+      .filter((line) => line.settlementMonth === current.settlementMonth);
+    const sourceEffects = sourceLines.map((line) => ({
+      postedSalesLineId: line.postedSalesLineId,
+      salesUnitId: line.salesUnitId,
+      settlementMonth: line.settlementMonth,
+      refundAmountCents: moneyCents(line.refundAmountCents, '历史月份退款金额'),
+      returnQuantity: assertNonNegativeQuantity(line.returnQuantity, '历史月份退货数量')
+    }));
+    const derivedEffects = current.action === 'reverse' || current.action === 'correct'
+      ? sourceEffects.map((effect) => ({ ...effect, refundAmountCents: -effect.refundAmountCents, returnQuantity: -effect.returnQuantity }))
+      : sourceEffects;
+    if (derivedEffects.length === 0 || JSON.stringify(derivedEffects) !== JSON.stringify(current.effects)) {
+      throw new SalesRefundError('SALES_REFUND_ADJUSTMENT_SOURCE_CHANGED', 409, '来源退款明细已变化，不能审批。');
+    }
+    const versionNo = ((db.database.prepare('SELECT MAX(version_no) AS value FROM sales_adjustment_versions WHERE adjustment_id = ?').get(id) as { value: number | null }).value ?? 0) + 1;
+    approved = { ...current, status: 'approved', approvedAt: at, approvedBy: actor.name, approvedById: actor.id, approvalReason: reason, versionNo };
+    const versionId = `SAV-${randomUUID()}`;
+    const version = { id: versionId, adjustmentId: id, refundRecordId: refund.id, settlementMonth: current.settlementMonth, versionNo,
+      kind: current.action === 'reverse' ? 'refund_reversal' : current.action === 'correct' ? 'refund_correction_reversal' : 'refund_adjustment', predecessorVersionNo: versionNo > 1 ? versionNo - 1 : null,
+      totalRefundAmountCents: current.totalRefundAmountCents, totalReturnQuantity: current.totalReturnQuantity,
+      effects: derivedEffects, approvedAt: at, approvedBy: actor.name, approvedById: actor.id, approvalReason: reason };
+    db.database.prepare(`INSERT INTO sales_adjustment_versions
+      (id, adjustment_id, settlement_month, version_no, status, data_json, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`).run(versionId, id, current.settlementMonth, versionNo, JSON.stringify(version), at, at);
+    const changed = db.database.prepare("UPDATE sales_refund_adjustments SET status = 'approved', data_json = ?, updated_at = ? WHERE id = ? AND status = 'pending_adjustment'")
+      .run(JSON.stringify(approved), at, id);
+    if (Number(changed.changes) !== 1) throw new SalesRefundError('SALES_REFUND_ADJUSTMENT_NOT_APPROVABLE', 409, '调整状态已变化，请刷新后重试。');
+    if (current.action === 'reverse' || current.action === 'correct') {
+      const pending = (db.database.prepare("SELECT COUNT(*) AS count FROM sales_refund_adjustments WHERE refund_record_id = ? AND status = 'pending_adjustment' AND id <> ? AND json_extract(data_json, '$.action') = ?")
+        .get(refund.id, id, current.action) as { count: number }).count;
+      if (pending === 0) {
+        let correctionId: string | undefined;
+        if (current.action === 'correct') {
+          if (!current.correctionDraft) throw new SalesRefundError('SALES_REFUND_CORRECTION_SOURCE_INVALID', 409, '历史月份退款更正内容缺失。');
+          correctionId = `SRR-${randomUUID()}`;
+          const draft = current.correctionDraft;
+          const correction: StoredRefundRecord = { id: correctionId, postedOrderId: draft.postedOrderId, status: 'draft', refundType: draft.refundType,
+            handler: draft.handler, notes: draft.notes, totalRefundAmountCents: checkedCentsSum(draft.lines.map((line) => line.refundAmountCents), '更正退款金额'),
+            totalReturnQuantity: draft.lines.reduce((sum, line) => sum + line.returnQuantity, 0), correctedFromRefundRecordId: refund.id,
+            createdBy: actor.name, createdById: actor.id, createdAt: at, updatedBy: actor.name, updatedById: actor.id, updatedAt: at };
+          db.database.prepare(`INSERT INTO sales_refund_records (id, posted_order_id, status, data_json, created_at, updated_at)
+            VALUES (?, ?, 'draft', ?, ?, ?)`).run(correctionId, draft.postedOrderId, JSON.stringify(correction), at, at);
+          replaceDraftLines(db, correctionId, draft, at);
+          appendRefundEvent(db, correction, 'created', actor, at);
+          auditRefund(db, actor, '创建销售退款更正草稿', correction);
+        }
+        const reversed: StoredRefundRecord = { ...refund, status: 'reversed', reversedAt: at, reversedBy: actor.name, reversedById: actor.id,
+          reversalReason: current.actionReason || reason, updatedBy: actor.name, updatedById: actor.id, updatedAt: at };
+        if (correctionId) reversed.correctionRecordId = correctionId;
+        const reversedChange = db.database.prepare("UPDATE sales_refund_records SET status = 'reversed', data_json = ?, updated_at = ? WHERE id = ? AND status = 'confirmed'")
+          .run(JSON.stringify(reversed), at, refund.id);
+        if (Number(reversedChange.changes) !== 1) throw new SalesRefundError('SALES_REFUND_RECORD_NOT_REVERSIBLE', 409, '退款记录状态已变化，请刷新后重试。');
+        appendRefundEvent(db, reversed, 'reversed', actor, at);
+        auditRefund(db, actor, '冲销销售退款', reversed);
+      }
+    }
+    insertAuditLog(db, actor.name, '审批历史月份销售退款调整', `退款调整 ${id}`, { adjustmentId: id, refundRecordId: refund.id, settlementMonth: current.settlementMonth, versionNo, actorId: actor.id });
+    db.database.exec('COMMIT');
+  } catch (error) {
+    db.database.exec('ROLLBACK');
+    throw error;
+  }
+  return publicAdjustment(approved);
+}
+
+export function reverseRefundRecord(db: StagingDatabase, id: string, raw: unknown, actor: RefundActor) {
+  const reason = approvalInput(raw);
+  const at = new Date().toISOString();
+  let reversed!: StoredRefundRecord;
+  db.database.exec('BEGIN IMMEDIATE');
+  try {
+    const current = loadRefundRecord(db, id);
+    if (current.status === 'reversed') {
+      db.database.exec('COMMIT');
+      return publicRefundRecord(db, current, true);
+    }
+    if (current.status !== 'confirmed') throw new SalesRefundError('SALES_REFUND_RECORD_NOT_REVERSIBLE', 409, '只有已确认退款可以冲销。');
+    const adjustments = (db.database.prepare('SELECT status, data_json FROM sales_refund_adjustments WHERE refund_record_id = ? ORDER BY settlement_month')
+      .all(id) as Array<{ status: string; data_json: string }>).map((row) => ({ ...parseObject(row.data_json), status: row.status }) as StoredRefundAdjustment);
+    const reverseAdjustmentMonths = new Set(adjustments.filter((adjustment) => adjustment.action === 'reverse').map((adjustment) => adjustment.settlementMonth));
+    const newlyLockedMonths = (current.effectSettlementMonths ?? []).filter((month) => isSettlementMonthLocked(db, month) && !reverseAdjustmentMonths.has(month));
+    if (newlyLockedMonths.length > 0) {
+      const sourceLines = (db.database.prepare("SELECT data_json FROM sales_refund_lines WHERE refund_record_id = ? AND status = 'active' ORDER BY created_at, id")
+        .all(id) as Array<{ data_json: string }>).map((row) => parseObject(row.data_json) as StoredRefundLine);
+      const insert = db.database.prepare(`INSERT INTO sales_refund_adjustments
+        (id, refund_record_id, settlement_month, status, data_json, created_at, updated_at)
+        VALUES (?, ?, ?, 'pending_adjustment', ?, ?, ?)`);
+      for (const settlementMonth of newlyLockedMonths) {
+        const effects = sourceLines.filter((line) => line.settlementMonth === settlementMonth).map((line) => ({
+          postedSalesLineId: line.postedSalesLineId, salesUnitId: line.salesUnitId, settlementMonth,
+          refundAmountCents: -moneyCents(line.refundAmountCents, '历史月份冲销金额'), returnQuantity: -assertNonNegativeQuantity(line.returnQuantity, '历史月份冲销数量')
+        }));
+        const adjustmentId = `SRA-${randomUUID()}`;
+        const adjustment: StoredRefundAdjustment = { id: adjustmentId, refundRecordId: id, settlementMonth, status: 'pending_adjustment', action: 'reverse', actionReason: reason,
+          totalRefundAmountCents: checkedCentsSum(effects.map((effect) => -effect.refundAmountCents), '历史月份冲销金额') * -1,
+          totalReturnQuantity: effects.reduce((sum, effect) => sum + effect.returnQuantity, 0), effects, requestedAt: at, requestedBy: actor.name, requestedById: actor.id };
+        insert.run(adjustmentId, id, settlementMonth, JSON.stringify(adjustment), at, at);
+      }
+      auditRefund(db, actor, '提交历史月份销售退款冲销审批', current);
+      db.database.exec('COMMIT');
+      return publicRefundRecord(db, current, true);
+    }
+    if (adjustments.some((adjustment) => adjustment.action === 'reverse' && adjustment.status === 'pending_adjustment')) {
+      db.database.exec('COMMIT');
+      return publicRefundRecord(db, current, true);
+    }
+    if (adjustments.some((adjustment) => adjustment.status !== 'approved')) {
+      throw new SalesRefundError('SALES_REFUND_ADJUSTMENT_PENDING', 409, '历史月份退款调整尚未审批，不能冲销。');
+    }
+    for (const adjustment of adjustments) {
+      const versionNo = ((db.database.prepare('SELECT MAX(version_no) AS value FROM sales_adjustment_versions WHERE adjustment_id = ?').get(adjustment.id) as { value: number | null }).value ?? 0) + 1;
+      const versionId = `SAV-${randomUUID()}`;
+      const inverseEffects = adjustment.effects.map((effect) => ({ ...effect, refundAmountCents: -effect.refundAmountCents, returnQuantity: -effect.returnQuantity }));
+      const version = { id: versionId, adjustmentId: adjustment.id, refundRecordId: id, settlementMonth: adjustment.settlementMonth, versionNo,
+        kind: 'refund_reversal', predecessorVersionNo: versionNo - 1, totalRefundAmountCents: -adjustment.totalRefundAmountCents,
+        totalReturnQuantity: -adjustment.totalReturnQuantity, effects: inverseEffects, reversedAt: at, reversedBy: actor.name, reversedById: actor.id, reversalReason: reason };
+      db.database.prepare(`INSERT INTO sales_adjustment_versions
+        (id, adjustment_id, settlement_month, version_no, status, data_json, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`).run(versionId, adjustment.id, adjustment.settlementMonth, versionNo, JSON.stringify(version), at, at);
+    }
+    reversed = { ...current, status: 'reversed', reversedAt: at, reversedBy: actor.name, reversedById: actor.id, reversalReason: reason, updatedBy: actor.name, updatedById: actor.id, updatedAt: at };
+    const changed = db.database.prepare("UPDATE sales_refund_records SET status = 'reversed', data_json = ?, updated_at = ? WHERE id = ? AND status = 'confirmed'")
+      .run(JSON.stringify(reversed), at, id);
+    if (Number(changed.changes) !== 1) throw new SalesRefundError('SALES_REFUND_RECORD_NOT_REVERSIBLE', 409, '退款记录状态已变化，请刷新后重试。');
+    appendRefundEvent(db, reversed, 'reversed', actor, at);
+    auditRefund(db, actor, '冲销销售退款', reversed);
+    db.database.exec('COMMIT');
+  } catch (error) {
+    db.database.exec('ROLLBACK');
+    throw error;
+  }
+  return publicRefundRecord(db, reversed, true);
+}
+
+export function correctRefundRecord(db: StagingDatabase, id: string, raw: unknown, actor: RefundActor) {
+  const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  if (Object.keys(input).some((key) => !['confirm', 'reason', 'correction'].includes(key))) {
+    throw new SalesRefundError('SALES_REFUND_CORRECTION_PAYLOAD_INVALID', 422, '更正请求只能包含确认意图、原因和更正内容。');
+  }
+  const reason = approvalInput({ confirm: input.confirm, reason: input.reason });
+  const at = new Date().toISOString();
+  let original!: StoredRefundRecord;
+  let correction!: StoredRefundRecord;
+  db.database.exec('BEGIN IMMEDIATE');
+  try {
+    const current = loadRefundRecord(db, id);
+    if (current.correctionRecordId) {
+      correction = loadRefundRecord(db, current.correctionRecordId);
+      original = current;
+      db.database.exec('COMMIT');
+      return { original: publicRefundRecord(db, original, true), correction: publicRefundRecord(db, correction, true) };
+    }
+    if (current.status !== 'confirmed') throw new SalesRefundError('SALES_REFUND_RECORD_NOT_CORRECTABLE', 409, '只有已确认且有效的退款可以更正。');
+    const draft = validateDraftInput(db, input.correction, current.postedOrderId);
+    const adjustments = (db.database.prepare('SELECT status, data_json FROM sales_refund_adjustments WHERE refund_record_id = ? ORDER BY settlement_month')
+      .all(id) as Array<{ status: string; data_json: string }>).map((row) => ({ ...parseObject(row.data_json), status: row.status }) as StoredRefundAdjustment);
+    const correctionAdjustmentMonths = new Set(adjustments.filter((adjustment) => adjustment.action === 'correct').map((adjustment) => adjustment.settlementMonth));
+    const newlyLockedMonths = (current.effectSettlementMonths ?? []).filter((month) => isSettlementMonthLocked(db, month) && !correctionAdjustmentMonths.has(month));
+    if (newlyLockedMonths.length > 0) {
+      const sourceLines = (db.database.prepare("SELECT data_json FROM sales_refund_lines WHERE refund_record_id = ? AND status = 'active' ORDER BY created_at, id")
+        .all(id) as Array<{ data_json: string }>).map((row) => parseObject(row.data_json) as StoredRefundLine);
+      const insert = db.database.prepare(`INSERT INTO sales_refund_adjustments
+        (id, refund_record_id, settlement_month, status, data_json, created_at, updated_at) VALUES (?, ?, ?, 'pending_adjustment', ?, ?, ?)`);
+      for (const settlementMonth of newlyLockedMonths) {
+        const effects = sourceLines.filter((line) => line.settlementMonth === settlementMonth).map((line) => ({ postedSalesLineId: line.postedSalesLineId,
+          salesUnitId: line.salesUnitId, settlementMonth, refundAmountCents: -moneyCents(line.refundAmountCents, '历史月份更正冲销金额'),
+          returnQuantity: -assertNonNegativeQuantity(line.returnQuantity, '历史月份更正冲销数量') }));
+        const adjustmentId = `SRA-${randomUUID()}`;
+        const adjustment: StoredRefundAdjustment = { id: adjustmentId, refundRecordId: id, settlementMonth, status: 'pending_adjustment', action: 'correct', actionReason: reason,
+          correctionDraft: draft, totalRefundAmountCents: checkedCentsSum(effects.map((effect) => -effect.refundAmountCents), '历史月份更正冲销金额') * -1,
+          totalReturnQuantity: effects.reduce((sum, effect) => sum + effect.returnQuantity, 0), effects, requestedAt: at, requestedBy: actor.name, requestedById: actor.id };
+        insert.run(adjustmentId, id, settlementMonth, JSON.stringify(adjustment), at, at);
+      }
+      auditRefund(db, actor, '提交历史月份销售退款更正审批', current);
+      db.database.exec('COMMIT');
+      return { original: publicRefundRecord(db, current, true), correction: null, pendingAdjustment: true };
+    }
+    if (adjustments.some((adjustment) => adjustment.action === 'correct' && adjustment.status === 'pending_adjustment')) {
+      db.database.exec('COMMIT');
+      return { original: publicRefundRecord(db, current, true), correction: null, pendingAdjustment: true };
+    }
+    if (adjustments.some((adjustment) => adjustment.status !== 'approved')) throw new SalesRefundError('SALES_REFUND_ADJUSTMENT_PENDING', 409, '历史月份退款调整尚未审批，不能更正。');
+    for (const adjustment of adjustments) {
+      const versionNo = ((db.database.prepare('SELECT MAX(version_no) AS value FROM sales_adjustment_versions WHERE adjustment_id = ?').get(adjustment.id) as { value: number | null }).value ?? 0) + 1;
+      const versionId = `SAV-${randomUUID()}`;
+      const inverseEffects = adjustment.effects.map((effect) => ({ ...effect, refundAmountCents: -effect.refundAmountCents, returnQuantity: -effect.returnQuantity }));
+      const version = { id: versionId, adjustmentId: adjustment.id, refundRecordId: id, settlementMonth: adjustment.settlementMonth, versionNo,
+        kind: 'refund_correction_reversal', predecessorVersionNo: versionNo - 1, totalRefundAmountCents: -adjustment.totalRefundAmountCents,
+        totalReturnQuantity: -adjustment.totalReturnQuantity, effects: inverseEffects, reversedAt: at, reversedBy: actor.name, reversedById: actor.id, reversalReason: reason };
+      db.database.prepare(`INSERT INTO sales_adjustment_versions
+        (id, adjustment_id, settlement_month, version_no, status, data_json, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`).run(versionId, adjustment.id, adjustment.settlementMonth, versionNo, JSON.stringify(version), at, at);
+    }
+    const correctionId = `SRR-${randomUUID()}`;
+    original = { ...current, status: 'reversed', reversedAt: at, reversedBy: actor.name, reversedById: actor.id, reversalReason: reason,
+      correctionRecordId: correctionId, updatedBy: actor.name, updatedById: actor.id, updatedAt: at };
+    correction = {
+      id: correctionId, postedOrderId: draft.postedOrderId, status: 'draft', refundType: draft.refundType, handler: draft.handler, notes: draft.notes,
+      totalRefundAmountCents: checkedCentsSum(draft.lines.map((line) => line.refundAmountCents), '更正退款金额'),
+      totalReturnQuantity: draft.lines.reduce((sum, line) => sum + line.returnQuantity, 0), correctedFromRefundRecordId: id,
+      createdBy: actor.name, createdById: actor.id, createdAt: at, updatedBy: actor.name, updatedById: actor.id, updatedAt: at
+    };
+    const changed = db.database.prepare("UPDATE sales_refund_records SET status = 'reversed', data_json = ?, updated_at = ? WHERE id = ? AND status = 'confirmed'")
+      .run(JSON.stringify(original), at, id);
+    if (Number(changed.changes) !== 1) throw new SalesRefundError('SALES_REFUND_RECORD_NOT_CORRECTABLE', 409, '退款记录状态已变化，请刷新后重试。');
+    db.database.prepare(`INSERT INTO sales_refund_records
+      (id, posted_order_id, status, data_json, created_at, updated_at) VALUES (?, ?, 'draft', ?, ?, ?)`)
+      .run(correctionId, draft.postedOrderId, JSON.stringify(correction), at, at);
+    replaceDraftLines(db, correctionId, draft, at);
+    appendRefundEvent(db, original, 'reversed', actor, at);
+    appendRefundEvent(db, correction, 'created', actor, at);
+    auditRefund(db, actor, '更正销售退款并冲销原记录', original);
+    auditRefund(db, actor, '创建销售退款更正草稿', correction);
+    db.database.exec('COMMIT');
+  } catch (error) {
+    db.database.exec('ROLLBACK');
+    throw error;
+  }
+  return { original: publicRefundRecord(db, original, true), correction: publicRefundRecord(db, correction, true) };
 }

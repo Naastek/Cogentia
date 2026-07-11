@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { roles, type RoleRecord } from '../data/seed.js';
+import { canonicalPermissions, roles, type RoleRecord } from '../data/seed.js';
 import { loadConfig } from '../config.js';
 import { openStagingDatabase, type StagingDatabase } from './connection.js';
 import { runMigrations } from './migrate.js';
@@ -27,9 +27,9 @@ function seedRolesAndPermissions(db: StagingDatabase, seedRoles: RoleRecord[]) {
 
   for (const role of seedRoles) {
     insertRole.run(role.id, role.label, role.name, json(role.permissions), json(role));
-    for (const permission of role.permissions) {
-      insertPermission.run(permission, null);
-    }
+  }
+  for (const permission of canonicalPermissions) {
+    insertPermission.run(permission, null);
   }
 }
 
@@ -49,50 +49,11 @@ function seedWarehouseMasterData(db: StagingDatabase) {
   }
 }
 
-function permissionSyncRoleIds() {
-  const configured = process.env.SEED_PERMISSION_SYNC_ROLE_IDS?.split(',').map((roleId) => roleId.trim()).filter(Boolean) ?? [];
-  return new Set(configured.length > 0 ? configured : ['system_admin']);
-}
-
-function syncDefaultRolePermissions(db: StagingDatabase, seedRoles: RoleRecord[]) {
-  const insertPermission = db.database.prepare('INSERT OR IGNORE INTO permissions (id, description) VALUES (?, ?)');
-  const updateRole = db.database.prepare(
-    `UPDATE roles
-     SET permissions_json = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
-     WHERE id = ?`
-  );
-
-  const allowedRoleIds = permissionSyncRoleIds();
-  for (const role of seedRoles.filter((candidate) => allowedRoleIds.has(candidate.id))) {
-    const row = db.database.prepare('SELECT permissions_json, data_json FROM roles WHERE id = ?').get(role.id) as
-      | { permissions_json: string; data_json: string }
-      | undefined;
-    if (!row) {
-      continue;
-    }
-
-    const currentPermissions = JSON.parse(row.permissions_json) as string[];
-    const mergedPermissions = Array.from(new Set([...currentPermissions, ...role.permissions])).sort();
-    for (const permission of mergedPermissions) {
-      insertPermission.run(permission, null);
-    }
-
-    if (JSON.stringify([...currentPermissions].sort()) === JSON.stringify(mergedPermissions)) {
-      continue;
-    }
-    const data = JSON.parse(row.data_json) as Record<string, unknown>;
-    updateRole.run(json(mergedPermissions), json({ ...data, permissions: mergedPermissions }), role.id);
-  }
-}
-
 export function seedStagingDatabase(db: StagingDatabase) {
   db.database.exec('BEGIN');
   try {
     seedRolesAndPermissions(db, roles);
     seedWarehouseMasterData(db);
-    if (process.env.ENABLE_SEED_PERMISSION_SYNC === 'true') {
-      syncDefaultRolePermissions(db, roles);
-    }
     setMetadataValue(db, 'staging_seed_initialized', 'true');
     db.database.exec('COMMIT');
   } catch (error) {

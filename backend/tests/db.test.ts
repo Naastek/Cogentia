@@ -177,7 +177,7 @@ describe('SQLite staging persistence', () => {
     db.close();
   });
 
-  it('only syncs seeded role permissions when the explicit seed permission sync switch is enabled', () => {
+  it('never syncs seeded role permissions, even when legacy sync environment variables are present', () => {
     const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-admin-perms-opt-in-'));
     dirs.push(dir);
     const dbPath = join(dir, 'staging.sqlite');
@@ -214,7 +214,7 @@ describe('SQLite staging persistence', () => {
 
     const adminRole = db.database.prepare('SELECT permissions_json FROM roles WHERE id = ?').get('system_admin') as { permissions_json: string };
     const adminPermissions = JSON.parse(adminRole.permissions_json) as string[];
-    expect(adminPermissions).toEqual(expect.arrayContaining(['user.manage', 'role.manage', 'audit.view', 'platformShop.manage']));
+    expect(adminPermissions).toEqual(['system.view']);
     const supplyChainBeforeScopedSync = db.database.prepare('SELECT permissions_json FROM roles WHERE id = ?').get('supply_chain') as { permissions_json: string };
     expect(JSON.parse(supplyChainBeforeScopedSync.permissions_json)).toEqual(['dashboard.view']);
 
@@ -222,7 +222,7 @@ describe('SQLite staging persistence', () => {
     seedStagingDatabase(db);
     const supplyChainRole = db.database.prepare('SELECT permissions_json FROM roles WHERE id = ?').get('supply_chain') as { permissions_json: string };
     const supplyChainPermissions = JSON.parse(supplyChainRole.permissions_json) as string[];
-    expect(supplyChainPermissions).toEqual(expect.arrayContaining(['dashboard.view', 'product.view', 'inventory.view', 'inventory.manage', 'monthClose.view']));
+    expect(supplyChainPermissions).toEqual(['dashboard.view']);
     db.close();
   });
 

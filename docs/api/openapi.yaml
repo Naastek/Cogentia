@@ -9,6 +9,71 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /capabilities:
+    get:
+      summary: Read guarded write capabilities; sales UAT requires futureWriteApis=true
+      security: []
+      responses:
+        '200': { description: Runtime capability state }
+  /sales-data/readiness:
+    get:
+      summary: Read sales import and exception readiness counts
+      x-required-permission: salesData.view
+      responses:
+        '200': { description: Sanitized readiness counts }
+        '403': { description: Read permission or page visibility revoked }
+  /sales-data/reconciliation/recalculate:
+    post:
+      summary: Recalculate a staged sales order
+      x-required-permission: salesData.import
+      responses:
+        '200': { description: Server-owned reconciliation state }
+        '403': { description: Forbidden }
+        '404': { description: FUTURE_MODULE_NOT_ENABLED or order not found }
+  /platform-order-import/{batchId}/confirm:
+    post:
+      summary: Confirm a checked platform order batch
+      x-required-permission: salesData.import
+      responses:
+        '200': { description: Confirmed or idempotently replayed batch }
+        '403': { description: Forbidden }
+        '404': { description: FUTURE_MODULE_NOT_ENABLED or batch not found }
+        '409': { description: Source conflict or stale check }
+  /refund-workbench/orders:
+    get:
+      summary: Search posted sales orders eligible for refund handling
+      x-required-permission: salesData.view
+      responses:
+        '200': { description: Paged and permission-sanitized orders }
+        '403': { description: Forbidden }
+  /sales-refund-records:
+    post:
+      summary: Create a SKU-line refund draft; unmatched orders are rejected
+      x-required-permission: salesRefund.manage
+      responses:
+        '200': { description: Draft refund }
+        '400': { description: Invalid allowlisted payload }
+        '403': { description: Forbidden }
+        '404': { description: FUTURE_MODULE_NOT_ENABLED or posted order not found }
+  /sales-refund-records/{id}/confirm:
+    post:
+      summary: Confirm an open-month refund or derive a locked-month pending adjustment
+      x-required-permission: salesRefund.manage
+      responses:
+        '200': { description: Confirmed refund with derived effect months }
+        '403': { description: Forbidden }
+        '404': { description: FUTURE_MODULE_NOT_ENABLED or refund not found }
+        '409': { description: Invalid state transition }
+        '422': { description: Over-refund or over-return }
+  /sales-refund-adjustments/{id}/approve:
+    post:
+      summary: Approve an immutable locked-month successor adjustment
+      x-required-permission: salesRefund.approve
+      responses:
+        '200': { description: Approved or idempotently replayed successor version }
+        '403': { description: Forbidden }
+        '404': { description: FUTURE_MODULE_NOT_ENABLED or adjustment not found }
+        '422': { description: Payload contains non-allowlisted derived fields }
   /auth/login:
     post:
       summary: Login and receive an in-memory bearer token

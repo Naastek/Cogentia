@@ -110,15 +110,22 @@ function summaryFor(lines: DashboardLine[]): NetSalesSummary {
 }
 
 function refundEffects(db: StagingDatabase) {
+  const adjustmentStatuses = new Map<string, { status: string; action: string }>();
+  const adjustmentRows = db.database.prepare(
+    'SELECT refund_record_id, settlement_month, status, data_json FROM sales_refund_adjustments'
+  ).all() as Array<{ refund_record_id: string; settlement_month: string; status: string; data_json: string }>;
+  for (const row of adjustmentRows) adjustmentStatuses.set(`${row.refund_record_id}\u001f${row.settlement_month}`, { status: row.status, action: text(parseObject(row.data_json).action) });
   const rows = db.database.prepare(
-    `SELECT line.posted_sales_line_id, line.data_json
+    `SELECT record.id AS refund_record_id, line.posted_sales_line_id, line.data_json
      FROM sales_refund_lines AS line
      JOIN sales_refund_records AS record ON record.id = line.refund_record_id
      WHERE record.status = 'confirmed' AND line.status = 'active'`
-  ).all() as Array<{ posted_sales_line_id: string; data_json: string }>;
+  ).all() as Array<{ refund_record_id: string; posted_sales_line_id: string; data_json: string }>;
   const effects = new Map<string, { refundCents: number; returnedQuantity: number }>();
   for (const row of rows) {
     const data = parseObject(row.data_json);
+    const adjustment = adjustmentStatuses.get(`${row.refund_record_id}\u001f${text(data.settlementMonth)}`);
+    if (adjustment && adjustment.action !== 'reverse' && adjustment.action !== 'correct' && adjustment.status !== 'approved') continue;
     const refundCents = safeInteger(data.refundAmountCents) ?? 0;
     const returnedQuantity = finiteQuantity(data.returnQuantity) ?? finiteQuantity(data.returnedQuantity) ?? 0;
     if (refundCents < 0) continue;
