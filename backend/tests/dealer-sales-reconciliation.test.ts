@@ -7,8 +7,14 @@ import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { createDealerPriceVersion } from '../src/workflows/salesData/dealerPrices.js';
 import {
+  checkPlatformOrderImport,
+  confirmPlatformOrderImport,
+  getPlatformOrder
+} from '../src/workflows/salesData/platformOrders.js';
+import {
   listSalesReconciliationHistory,
   reconcileOutboundBatch,
+  reconcilePlatformOrderBatch,
   reconcileSalesOrder,
   type SalesOrderKey
 } from '../src/workflows/salesData/reconciliation.js';
@@ -198,6 +204,50 @@ describe('dealer sales reconciliation', () => {
     expect(db.database.prepare('SELECT COUNT(*) AS count FROM posted_sales_lines').get()).toEqual({ count: 1 });
   });
 
+  it('keeps a pending platform source change separate and preserves the original dealer posting idempotently', () => {
+    const { db } = database();
+    const junePrice = createDealerPriceVersion(db, {
+      shopId: 'SHOP-DEALER', salesUnitId: 'SU-1', priceCents: 1000,
+      effectiveFrom: '2026-06-01', effectiveTo: '2026-07-01', reason: '六月价格'
+    }, actor);
+    createDealerPriceVersion(db, {
+      shopId: 'SHOP-DEALER', salesUnitId: 'SU-1', priceCents: 2000,
+      effectiveFrom: '2026-07-01', reason: '七月价格'
+    }, actor);
+    addPlatform(db, 'ORDER-PENDING-SOURCE', 1000, '2026-06-10');
+    addOutbound(db, { batchId: 'OBI-PENDING-SOURCE', orderNo: 'ORDER-PENDING-SOURCE', salesUnitId: 'SU-1', quantity: 1, sourceAmountCents: 1000 });
+    const initial = reconcileSalesOrder(db, key('ORDER-PENDING-SOURCE'), actor);
+    expect(initial).toMatchObject({ status: 'posted', dealerRevenueCents: 1000, pricingDate: '2026-06-10', version: 2 });
+
+    const checked = checkPlatformOrderImport(db, [{
+      rowNo: 2, '平台订单号': 'ORDER-PENDING-SOURCE', '付款时间': '2026-07-10', '买家实付': '20.00'
+    }], {
+      platform: '线下经销', shopId: 'SHOP-DEALER', settlementMonth: '2026-07', amountField: '买家实付'
+    }, actor, '七月变更.xlsx');
+    const confirmed = confirmPlatformOrderImport(db, checked.batchId, actor);
+    expect(confirmed.rows[0]?.changeType).toBe('source_change');
+    expect(getPlatformOrder(db, key('ORDER-PENDING-SOURCE'), true)).toMatchObject({
+      status: 'source_change_pending', paidDate: '2026-07-10', amountCents: 2000
+    });
+
+    const firstRetry = reconcilePlatformOrderBatch(db, {
+      platform: '线下经销', shopId: 'SHOP-DEALER', orderNos: ['ORDER-PENDING-SOURCE']
+    }, actor);
+    const secondRetry = reconcilePlatformOrderBatch(db, {
+      platform: '线下经销', shopId: 'SHOP-DEALER', orderNos: ['ORDER-PENDING-SOURCE']
+    }, actor);
+
+    expect(firstRetry).toEqual([initial]);
+    expect(secondRetry).toEqual([initial]);
+    expect(db.database.prepare('SELECT version_no, status FROM staged_sales_orders WHERE order_no = ? ORDER BY version_no').all('ORDER-PENDING-SOURCE')).toEqual([
+      { version_no: 1, status: 'ready' }, { version_no: 2, status: 'posted' }
+    ]);
+    const activeLines = db.database.prepare("SELECT data_json FROM posted_sales_lines WHERE status = 'active'").all()
+      .map((row) => JSON.parse((row as { data_json: string }).data_json));
+    expect(activeLines).toHaveLength(1);
+    expect(activeLines[0]).toMatchObject({ unitPriceCents: 1000, priceVersionId: junePrice.id, pricingDate: '2026-06-10', revenueCents: 1000 });
+  });
+
   it('requires the server future-write gate and salesData.import for manual recalculation', async () => {
     const { app, db } = database();
     seedDefaultTestUsers(db);
@@ -210,6 +260,10 @@ describe('dealer sales reconciliation', () => {
       .send(key('ORDER-API')).expect(200);
     expect(response.body.data).toMatchObject({ orderNo: 'ORDER-API', status: 'price_missing' });
     expect(response.body.data).toMatchObject({ platformAmountCents: null, warehouseAmountCents: null, dealerRevenueCents: null, amountMasked: true });
+    const audit = db.database.prepare("SELECT action, data_json FROM audit_logs WHERE action = '重新计算经销商销售订单'").all() as Array<{ action: string; data_json: string }>;
+    expect(audit).toHaveLength(1);
+    expect(JSON.parse(audit[0]!.data_json)).toMatchObject({ shopId: 'SHOP-DEALER', orderNo: 'ORDER-API', status: 'price_missing' });
+    expect(audit[0]!.data_json).not.toMatch(/amount|revenue|unitPrice|cents/i);
 
     const readOnlyToken = await activatedToken(app, 'liuxiaoyang', 'DealerRetrySupply123!');
     await request(app).post('/api/sales-data/reconciliation/recalculate')
@@ -224,5 +278,62 @@ describe('dealer sales reconciliation', () => {
     const gatedToken = await activatedToken(gatedApp, 'wangjiaojiao', 'DealerRetryGate123!');
     await request(gatedApp).post('/api/sales-data/reconciliation/recalculate')
       .set('Authorization', `Bearer ${gatedToken}`).send(key('ORDER-API')).expect(404);
+  });
+
+  it('rejects manual recalculation outside an existing latest dealer price-missing order without staging or audit pollution', async () => {
+    const { app, db } = database();
+    seedDefaultTestUsers(db);
+    const token = await activatedToken(app, 'wangjiaojiao', 'DealerRetryScope123!');
+    const initialStageCount = () => (db.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders').get() as { count: number }).count;
+    const initialAuditCount = () => (db.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action = '重新计算经销商销售订单'").get() as { count: number }).count;
+
+    await request(app).post('/api/sales-data/reconciliation/recalculate')
+      .set('Authorization', `Bearer ${token}`).send(key('DOES-NOT-EXIST')).expect(404);
+    expect(initialStageCount()).toBe(0);
+    expect(initialAuditCount()).toBe(0);
+
+    addPrice(db, 'SU-1', 1000);
+    addOutbound(db, { batchId: 'OBI-POSTED-SCOPE', orderNo: 'ORDER-POSTED-SCOPE', salesUnitId: 'SU-1', quantity: 1, sourceAmountCents: 1000 });
+    expect(reconcileSalesOrder(db, key('ORDER-POSTED-SCOPE'), actor).status).toBe('posted');
+    const postedStageCount = initialStageCount();
+    await request(app).post('/api/sales-data/reconciliation/recalculate')
+      .set('Authorization', `Bearer ${token}`).send(key('ORDER-POSTED-SCOPE')).expect(409);
+    expect(initialStageCount()).toBe(postedStageCount);
+    expect(initialAuditCount()).toBe(0);
+
+    db.database.prepare(
+      `INSERT INTO staged_sales_orders (id, platform, shop_id, order_no, normalized_order_no, source_fingerprint, version_no, status, data_json)
+       VALUES ('SSO-WARNING-SCOPE', '线下经销', 'SHOP-DEALER', 'ORDER-WARNING-SCOPE', 'order-warning-scope', 'warning-only', 1, 'reference_amount_warning', ?)`
+    ).run(JSON.stringify({
+      id: 'SSO-WARNING-SCOPE', platform: '线下经销', shopId: 'SHOP-DEALER', orderNo: 'ORDER-WARNING-SCOPE', version: 1,
+      status: 'reference_amount_warning', sourceFingerprint: 'warning-only', shopTypeSnapshot: 'dealer', platformAmountCents: null,
+      warehouseAmountCents: 0, differenceCents: null, dealerRevenueCents: 1000, packageCount: 1, warehouseCount: 1,
+      packages: ['EXP-WARNING'], warehouses: ['安徽滁州润佳仓'], postedLineCount: 0, settlementMonth: '2026-06',
+      updatedAt: new Date().toISOString(), sourceOutboundLineIds: []
+    }));
+    const warningStageCount = initialStageCount();
+    await request(app).post('/api/sales-data/reconciliation/recalculate')
+      .set('Authorization', `Bearer ${token}`).send(key('ORDER-WARNING-SCOPE')).expect(409);
+    expect(initialStageCount()).toBe(warningStageCount);
+    expect(initialAuditCount()).toBe(0);
+
+    const selfShop = { id: 'SHOP-SELF-SCOPE', channel: '抖音', platform: '抖音', shop: '自营店', shopType: 'self_operated', status: '启用' };
+    db.database.prepare('INSERT INTO platform_shops (id, channel, platform, shop, status, data_json) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(selfShop.id, selfShop.channel, selfShop.platform, selfShop.shop, selfShop.status, JSON.stringify(selfShop));
+    db.database.prepare(
+      `INSERT INTO staged_sales_orders (id, platform, shop_id, order_no, normalized_order_no, source_fingerprint, version_no, status, data_json)
+       VALUES ('SSO-FORGED-SELF', '抖音', 'SHOP-SELF-SCOPE', 'ORDER-SELF-SCOPE', 'order-self-scope', 'forged', 1, 'price_missing', ?)`
+    ).run(JSON.stringify({
+      id: 'SSO-FORGED-SELF', platform: '抖音', shopId: 'SHOP-SELF-SCOPE', orderNo: 'ORDER-SELF-SCOPE', version: 1,
+      status: 'price_missing', sourceFingerprint: 'forged', shopTypeSnapshot: 'self_operated', platformAmountCents: null,
+      warehouseAmountCents: null, differenceCents: null, packageCount: 0, warehouseCount: 0, packages: [], warehouses: [],
+      postedLineCount: 0, settlementMonth: '2026-06', updatedAt: new Date().toISOString(), sourceOutboundLineIds: []
+    }));
+    const selfStageCount = initialStageCount();
+    await request(app).post('/api/sales-data/reconciliation/recalculate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ platform: '抖音', shopId: 'SHOP-SELF-SCOPE', orderNo: 'ORDER-SELF-SCOPE' }).expect(409);
+    expect(initialStageCount()).toBe(selfStageCount);
+    expect(initialAuditCount()).toBe(0);
   });
 });

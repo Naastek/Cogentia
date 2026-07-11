@@ -84,6 +84,7 @@ import {
   reconcileOutboundBatch,
   reconcilePlatformOrderBatch,
   reconcileSalesOrder,
+  SalesReconciliationError,
   sanitizeSalesReconciliationOrder
 } from './workflows/salesData/reconciliation.js';
 
@@ -1523,9 +1524,21 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 400, 'SALES_RECONCILIATION_KEY_REQUIRED', '平台、店铺和平台订单号不能为空。');
       return;
     }
-    const actor = { name: operatorName(response), id: (response.locals.user as AuthenticatedUser | undefined)?.id };
-    const canViewAmounts = hasApiPermission(response, 'quote.field.view');
-    sendData(response, sanitizeSalesReconciliationOrder(reconcileSalesOrder(database, key, actor), canViewAmounts));
+    const actor = {
+      name: operatorName(response),
+      id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+      auditAction: '重新计算经销商销售订单' as const
+    };
+    try {
+      const canViewAmounts = hasApiPermission(response, 'quote.field.view');
+      sendData(response, sanitizeSalesReconciliationOrder(reconcileSalesOrder(database, key, actor), canViewAmounts));
+    } catch (error) {
+      if (error instanceof SalesReconciliationError) {
+        sendError(response, error.statusCode, error.code, error.publicMessage);
+        return;
+      }
+      throw error;
+    }
   });
 
   app.get('/api/platform-order-import/batches', requirePermission('salesData.view'), (_request, response) => {

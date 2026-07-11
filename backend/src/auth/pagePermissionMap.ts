@@ -322,6 +322,8 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '确认平台订单导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '自动对账销售订单', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '确认自营销售入账', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
+  { prefix: '确认经销商销售入账', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
+  { prefix: '重新计算经销商销售订单', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '确认店铺类型', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '新增仓库销售规则', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '更新仓库销售规则', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },

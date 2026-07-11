@@ -30,6 +30,18 @@ export interface SalesOrderKey {
 export interface SalesReconciliationActor {
   id?: string;
   name: string;
+  auditAction?: '重新计算经销商销售订单';
+}
+
+export class SalesReconciliationError extends Error {
+  constructor(
+    public readonly code: string,
+    public readonly statusCode: number,
+    public readonly publicMessage: string
+  ) {
+    super(code);
+    this.name = 'SalesReconciliationError';
+  }
 }
 
 export interface SalesReconciliationOrder extends Record<string, unknown> {
@@ -155,8 +167,9 @@ function platformSources(db: StagingDatabase, key: SalesOrderKey) {
     data_json: string;
   }>;
   const matching = rows.filter((row) => normalizedIdentity(row.order_no) === normalizedIdentity(key.orderNo));
-  const exactIdentities = new Set(matching.map((row) => text(row.order_no)));
-  const latest = matching[0];
+  const activeRows = matching.filter((row) => row.status === 'active');
+  const exactIdentities = new Set(activeRows.map((row) => text(row.order_no)));
+  const latest = activeRows[0];
   if (!latest) return { source: undefined, identityConflict: false };
   const data = parseObject(latest.data_json);
   const amountCents = safeInteger(data.amountCents);
@@ -170,7 +183,7 @@ function platformSources(db: StagingDatabase, key: SalesOrderKey) {
   } satisfies PlatformSource;
   return {
     source,
-    identityConflict: exactIdentities.size > 1 || latest.status !== 'active' || amountCents === undefined || amountCents < 0
+    identityConflict: exactIdentities.size > 1 || activeRows.length > 1 || amountCents === undefined || amountCents < 0
   };
 }
 
@@ -301,6 +314,19 @@ function latestStored(db: StagingDatabase, key: SalesOrderKey) {
   const matching = rows.map((row) => parseObject(row.data_json) as StoredReconciliation)
     .find((row) => normalizedIdentity(row.orderNo) === normalizedIdentity(key.orderNo));
   return matching;
+}
+
+function activePostedSnapshot(db: StagingDatabase, key: SalesOrderKey) {
+  const rows = db.database.prepare(
+    `SELECT staged.data_json
+     FROM posted_sales_lines AS posted
+     JOIN staged_sales_orders AS staged ON staged.id = posted.staged_order_id
+     WHERE posted.status = 'active' AND staged.platform = ? AND staged.shop_id = ?
+       AND (staged.normalized_order_no = ? OR staged.normalized_order_no IS NULL)
+     ORDER BY staged.version_no DESC, staged.created_at DESC, staged.id DESC`
+  ).all(key.platform, key.shopId, normalizedIdentity(key.orderNo)) as Array<{ data_json: string }>;
+  return rows.map((row) => parseObject(row.data_json) as StoredReconciliation)
+    .find((stored) => normalizedIdentity(stored.orderNo) === normalizedIdentity(key.orderNo) && stored.status === 'posted');
 }
 
 function storedForFingerprint(db: StagingDatabase, key: SalesOrderKey, fingerprint: string) {
@@ -480,6 +506,38 @@ function nextVersion(db: StagingDatabase, key: SalesOrderKey) {
   return version + 1;
 }
 
+function insertReconciliationAudit(
+  db: StagingDatabase,
+  actor: SalesReconciliationActor,
+  stored: StoredReconciliation,
+  input: { readyStageId?: string; warningStageId?: string; sourceOutboundLines?: number; packages?: number; warehouses?: number } = {}
+) {
+  const action = actor.auditAction ?? (stored.status === 'posted'
+    ? (stored.shopTypeSnapshot === 'dealer' ? '确认经销商销售入账' : '确认自营销售入账')
+    : '自动对账销售订单');
+  const data = actor.auditAction ? {
+    stagedOrderId: stored.id,
+    platform: stored.platform,
+    shopId: stored.shopId,
+    orderNo: stored.orderNo,
+    status: stored.status,
+    actorId: actor.id
+  } : {
+    stagedOrderId: stored.id,
+    readyStageId: input.readyStageId,
+    warningStageId: input.warningStageId,
+    platform: stored.platform,
+    shopId: stored.shopId,
+    orderNo: stored.orderNo,
+    status: stored.status,
+    sourceOutboundLines: input.sourceOutboundLines,
+    packages: input.packages,
+    warehouses: input.warehouses,
+    actorId: actor.id
+  };
+  insertAuditLog(db, actor.name, action, `销售订单 ${stored.orderNo}`, data);
+}
+
 export function reconcileSalesOrder(
   db: StagingDatabase,
   key: SalesOrderKey,
@@ -490,6 +548,26 @@ export function reconcileSalesOrder(
     const normalizedKey = { platform: text(key.platform), shopId: text(key.shopId), orderNo: text(key.orderNo) };
     const normalizedOrderNo = normalizedIdentity(normalizedKey.orderNo);
     const shop = shopSnapshot(db, normalizedKey.shopId);
+    const latestBeforeReconciliation = latestStored(db, normalizedKey);
+    if (actor.auditAction) {
+      if (!latestBeforeReconciliation) {
+        throw new SalesReconciliationError('DEALER_RECALCULATION_ORDER_NOT_FOUND', 404, '未找到可重新计算的经销商销售订单。');
+      }
+      if (shop?.shopType !== 'dealer') {
+        throw new SalesReconciliationError('DEALER_RECALCULATION_SHOP_REQUIRED', 409, '仅经销商订单可以执行价格重新计算。');
+      }
+      if (latestBeforeReconciliation.status !== 'price_missing') {
+        throw new SalesReconciliationError('DEALER_RECALCULATION_STATE_INVALID', 409, '仅当前状态为经销商价格缺失的订单可以重新计算。');
+      }
+    }
+    const existingActivePosting = activePostedSnapshot(db, normalizedKey);
+    if (existingActivePosting && shop?.shopType === 'dealer') {
+      if (actor.auditAction) {
+        throw new SalesReconciliationError('DEALER_RECALCULATION_STATE_INVALID', 409, '已入账经销商订单不能作为价格缺失订单重新计算。');
+      }
+      db.database.exec('COMMIT');
+      return publicOrder(existingActivePosting);
+    }
     const platformLookup = platformSources(db, normalizedKey);
     const outboundLookup = outboundSources(db, normalizedKey);
     const aggregate = outboundAggregate(outboundLookup.rows);
@@ -510,13 +588,15 @@ export function reconcileSalesOrder(
       })) ?? [],
       missingPrices: dealerLines?.missingPrices ?? []
     } : undefined);
-    const existingLatest = latestStored(db, normalizedKey);
+    const existingLatest = latestBeforeReconciliation;
     if (existingLatest?.sourceFingerprint === fingerprint) {
+      if (actor.auditAction) insertReconciliationAudit(db, actor, existingLatest);
       db.database.exec('COMMIT');
       return publicOrder(existingLatest);
     }
     const existingFingerprint = storedForFingerprint(db, normalizedKey, fingerprint);
     if (existingFingerprint) {
+      if (actor.auditAction) insertReconciliationAudit(db, actor, existingFingerprint);
       db.database.exec('COMMIT');
       return publicOrder(existingFingerprint);
     }
@@ -681,18 +761,12 @@ export function reconcileSalesOrder(
       insertStored(finalStored);
     }
     if (isDealer) updateDealerPriceException(db, finalStored, finalStored.status === 'price_missing' ? dealerLines?.missingPrices ?? [] : [], actor);
-    insertAuditLog(db, actor.name, finalStored.status === 'posted' ? (isDealer ? '确认经销商销售入账' : '确认自营销售入账') : '自动对账销售订单', `销售订单 ${finalStored.orderNo}`, {
-      stagedOrderId: finalStored.id,
+    insertReconciliationAudit(db, actor, finalStored, {
       readyStageId: readyId,
       warningStageId: warningId,
-      platform: finalStored.platform,
-      shopId: finalStored.shopId,
-      orderNo: finalStored.orderNo,
-      status: finalStored.status,
       sourceOutboundLines: outbound.length,
       packages: packages.length,
-      warehouses: warehouses.length,
-      actorId: actor.id
+      warehouses: warehouses.length
     });
     db.database.exec('COMMIT');
     return publicOrder(finalStored);
