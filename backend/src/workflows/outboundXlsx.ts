@@ -363,6 +363,16 @@ function worksheetRows(files: Record<string, Uint8Array>, sheetName: string) {
   });
 }
 
+export function parseXlsxWorksheetRows(
+  buffer: Buffer | Uint8Array,
+  sheetName: string,
+  options: OutboundWorkbookParseOptions = {}
+) {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  assertZipInflatedSize(bytes, options);
+  return worksheetRows(unzipSync(bytes), sheetName);
+}
+
 function templateForHeaders(headers: string[]) {
   const headerSet = new Set(headers);
   return templateConfigs.find((template) => template.requiredHeaders.every((header) => headerSet.has(header)));

@@ -1,4 +1,4 @@
-import { apiGet, apiPost } from '../client';
+import { apiGet, apiPost, apiPostBinary } from '../client';
 import type { ApiResponse } from '../types';
 
 export interface SalesDataReadiness extends Record<string, unknown> {
@@ -68,4 +68,31 @@ export function createDealerPrice(shopId: string, input: CreateDealerPriceInput)
 
 export function archiveDealerPrice(priceId: string, reason: string): Promise<ApiResponse<DealerPriceRecord>> {
   return apiPost(`/dealer-prices/${encodeURIComponent(priceId)}/archive`, { reason });
+}
+
+export interface DealerPriceImportIssue extends Record<string, unknown> {
+  rowNo: number;
+  skuCode: string;
+  effectiveFrom?: string;
+  code: string;
+  message: string;
+}
+
+export interface DealerPriceImportResult extends Record<string, unknown> {
+  batchId: string;
+  shopId: string;
+  status: 'checked' | 'confirmed';
+  canConfirm: boolean;
+  summary: { additions: number; priceChanges: number; deactivations: number; conflicts: number; errors: number };
+  conflicts: DealerPriceImportIssue[];
+  errors: DealerPriceImportIssue[];
+}
+
+export function checkDealerPriceWorkbook(shopId: string, file: File): Promise<ApiResponse<DealerPriceImportResult>> {
+  const path = `/dealer-price-import/check-file?shopId=${encodeURIComponent(shopId)}&sourceFilename=${encodeURIComponent(file.name)}`;
+  return apiPostBinary(path, file, file.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+
+export function confirmDealerPriceWorkbook(batchId: string): Promise<ApiResponse<DealerPriceImportResult>> {
+  return apiPost(`/dealer-price-import/${encodeURIComponent(batchId)}/confirm`, {});
 }

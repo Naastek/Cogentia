@@ -61,9 +61,12 @@ import {
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer } from './workflows/outboundXlsx.js';
 import {
   archiveDealerPriceVersion,
+  checkDealerPriceImport,
+  confirmDealerPriceImport,
   createDealerPriceVersion,
   DealerPriceError,
   listDealerPrices,
+  parseDealerPriceWorkbookBuffer,
   type CreateDealerPriceInput,
   type DealerPriceRecord
 } from './workflows/salesData/dealerPrices.js';
@@ -1703,6 +1706,54 @@ export function createApp(options: CreateAppOptions = {}) {
           name: operatorName(response)
         })
       );
+    } catch (error) {
+      if (!sendDealerPriceError(response, error)) throw error;
+    }
+  });
+
+  app.post(
+    '/api/dealer-price-import/check-file',
+    requirePermission('dealerPrice.manage'),
+    express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }),
+    (request, response) => {
+      if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+      const database = requireDatabase(initialized.database, response);
+      if (!database) return;
+      const shopId = text(request.query.shopId ?? request.header('x-shop-id'));
+      if (!shopId) {
+        sendError(response, 400, 'DEALER_PRICE_SHOP_REQUIRED', '店铺不能为空。');
+        return;
+      }
+      if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
+        sendError(response, 400, 'DEALER_PRICE_IMPORT_FILE_REQUIRED', '请上传 xlsx 文件。');
+        return;
+      }
+      let rows;
+      try {
+        rows = parseDealerPriceWorkbookBuffer(request.body);
+      } catch (error) {
+        const message = error instanceof Error && error.message.startsWith('XLSX ')
+          ? error.message
+          : 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。';
+        sendError(response, 422, 'DEALER_PRICE_IMPORT_XLSX_INVALID', message);
+        return;
+      }
+      try {
+        const checked = checkDealerPriceImport(database, rows, shopId, { name: operatorName(response) });
+        response.status(201);
+        sendData(response, checked);
+      } catch (error) {
+        if (!sendDealerPriceError(response, error)) throw error;
+      }
+    }
+  );
+
+  app.post('/api/dealer-price-import/:batchId/confirm', requirePermission('dealerPrice.manage'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    try {
+      sendData(response, confirmDealerPriceImport(database, request.params.batchId, { name: operatorName(response) }));
     } catch (error) {
       if (!sendDealerPriceError(response, error)) throw error;
     }

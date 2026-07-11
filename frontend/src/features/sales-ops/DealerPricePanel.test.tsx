@@ -120,4 +120,76 @@ describe('DealerPricePanel', () => {
     view.rerender(<DealerPricePanel futureWriteApis shopId="SHOP-SELF" shopType="self_operated" />);
     expect(await screen.findByText('仅经销商店铺维护 SKU 价格')).toBeInTheDocument();
   });
+
+  it('checks a workbook in an import drawer and keeps conflict confirmation disabled', async () => {
+    const calls: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ method, url });
+      if (url.endsWith('/platform-shops/SHOP-DEALER/dealer-prices')) return jsonResponse({ data: [activePrice] });
+      if (url.endsWith('/sales-units')) return jsonResponse({ data: [] });
+      if (url.includes('/dealer-price-import/check-file')) return jsonResponse({ data: {
+        batchId: 'DPI-DIRTY', shopId: 'SHOP-DEALER', status: 'checked', canConfirm: false,
+        summary: { additions: 1, priceChanges: 1, deactivations: 1, conflicts: 2, errors: 1 },
+        conflicts: [{ rowNo: 3, skuCode: 'SKU-003', effectiveFrom: '2026-07-01', code: 'DEALER_PRICE_RANGE_CONFLICT', message: '价格区间与现有版本重叠。' }],
+        errors: [{ rowNo: 4, skuCode: 'SKU-004', code: 'DEALER_PRICE_INVALID_DECIMAL', message: '经销商单价最多保留两位小数。' }]
+      } }, 201);
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<DealerPricePanel futureWriteApis shopId="SHOP-DEALER" shopType="dealer" />);
+    fireEvent.click(await screen.findByRole('button', { name: '导入价格表' }));
+    const drawer = screen.getByRole('dialog', { name: '导入经销商价格表' });
+    const file = new File(['xlsx'], 'dealer-price.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    fireEvent.change(within(drawer).getByLabelText('选择价格表'), { target: { files: [file] } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '检查文件' }));
+
+    expect(await within(drawer).findByText('新增 1')).toBeInTheDocument();
+    expect(within(drawer).getByText('调价 1')).toBeInTheDocument();
+    expect(within(drawer).getByText('停用 1')).toBeInTheDocument();
+    expect(within(drawer).getByText('冲突 2')).toBeInTheDocument();
+    expect(within(drawer).getByText('错误 1')).toBeInTheDocument();
+    expect(within(drawer).getByText('SKU-003')).toBeInTheDocument();
+    expect(within(drawer).getByText('价格区间与现有版本重叠。')).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: '确认导入' })).toBeDisabled();
+    expect(calls).toContainEqual(expect.objectContaining({ method: 'POST', url: expect.stringContaining('/dealer-price-import/check-file?shopId=SHOP-DEALER') }));
+  });
+
+  it('confirms only the latest clean server check and refreshes the price list', async () => {
+    let listCalls = 0;
+    const calls: Array<{ method: string; url: string }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ method, url });
+      if (url.endsWith('/platform-shops/SHOP-DEALER/dealer-prices')) {
+        listCalls += 1;
+        return jsonResponse({ data: listCalls > 1 ? [{ ...activePrice, id: 'DP-2', salesUnitCode: 'SKU-NEW' }] : [activePrice] });
+      }
+      if (url.endsWith('/sales-units')) return jsonResponse({ data: [] });
+      if (url.includes('/dealer-price-import/check-file')) return jsonResponse({ data: {
+        batchId: 'DPI-CLEAN', shopId: 'SHOP-DEALER', status: 'checked', canConfirm: true,
+        summary: { additions: 1, priceChanges: 0, deactivations: 0, conflicts: 0, errors: 0 }, conflicts: [], errors: []
+      } }, 201);
+      if (url.endsWith('/dealer-price-import/DPI-CLEAN/confirm')) return jsonResponse({ data: {
+        batchId: 'DPI-CLEAN', shopId: 'SHOP-DEALER', status: 'confirmed', canConfirm: false,
+        summary: { additions: 1, priceChanges: 0, deactivations: 0, conflicts: 0, errors: 0 }, conflicts: [], errors: []
+      } });
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<DealerPricePanel futureWriteApis shopId="SHOP-DEALER" shopType="dealer" />);
+    fireEvent.click(await screen.findByRole('button', { name: '导入价格表' }));
+    const drawer = screen.getByRole('dialog', { name: '导入经销商价格表' });
+    fireEvent.change(within(drawer).getByLabelText('选择价格表'), { target: { files: [new File(['xlsx'], 'clean.xlsx')] } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '检查文件' }));
+    const confirm = await within(drawer).findByRole('button', { name: '确认导入' });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(calls).toContainEqual({ method: 'POST', url: 'http://127.0.0.1:8787/api/dealer-price-import/DPI-CLEAN/confirm' }));
+    await waitFor(() => expect(listCalls).toBe(2));
+    expect(await screen.findByText('经销商价格表已导入')).toBeInTheDocument();
+  });
 });
