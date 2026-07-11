@@ -44,6 +44,8 @@ export type SalesReconciliationState =
   | 'amount_short'
   | 'amount_over'
   | 'identity_conflict'
+  | 'price_missing'
+  | 'reference_amount_warning'
   | 'ready'
   | 'posted';
 
@@ -57,6 +59,11 @@ export interface SalesReconciliationOrder extends Record<string, unknown> {
   platformAmountCents: number | null;
   warehouseAmountCents: number | null;
   differenceCents: number | null;
+  dealerRevenueCents?: number | null;
+  pricingDate?: string;
+  pricingDateSource?: 'platform_payment_date' | 'earliest_outbound_date';
+  missingPrices?: Array<{ salesUnitId: string; salesUnitCode: string; pricingDate: string }>;
+  shopName?: string;
   amountMasked?: boolean;
   packageCount: number;
   warehouseCount: number;
@@ -69,6 +76,10 @@ export interface SalesReconciliationOrder extends Record<string, unknown> {
 
 export function listSalesReconciliationOrders(): Promise<ApiResponse<SalesReconciliationOrder[]>> {
   return apiGet('/sales-data/reconciliation');
+}
+
+export function recalculateSalesReconciliation(input: Pick<SalesReconciliationOrder, 'platform' | 'shopId' | 'orderNo'>): Promise<ApiResponse<SalesReconciliationOrder>> {
+  return apiPost('/sales-data/reconciliation/recalculate', input);
 }
 
 export interface DealerPriceRecord extends Record<string, unknown> {

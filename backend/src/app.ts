@@ -82,7 +82,9 @@ import {
   listSalesReconciliationHistory,
   listSalesReconciliationOrders,
   reconcileOutboundBatch,
-  reconcilePlatformOrderBatch
+  reconcilePlatformOrderBatch,
+  reconcileSalesOrder,
+  sanitizeSalesReconciliationOrder
 } from './workflows/salesData/reconciliation.js';
 
 interface CreateAppOptions {
@@ -1509,6 +1511,21 @@ export function createApp(options: CreateAppOptions = {}) {
     const canViewAmounts = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
     const rows = listSalesReconciliationHistory(database, canViewAmounts);
     sendData(response, rows, { total: rows.length });
+  });
+
+  app.post('/api/sales-data/reconciliation/recalculate', requirePermission('salesData.import'), (request, response) => {
+    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
+    const database = requireDatabase(initialized.database, response);
+    if (!database) return;
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const key = { platform: text(body.platform), shopId: text(body.shopId), orderNo: text(body.orderNo) };
+    if (!key.platform || !key.shopId || !key.orderNo) {
+      sendError(response, 400, 'SALES_RECONCILIATION_KEY_REQUIRED', '平台、店铺和平台订单号不能为空。');
+      return;
+    }
+    const actor = { name: operatorName(response), id: (response.locals.user as AuthenticatedUser | undefined)?.id };
+    const canViewAmounts = hasApiPermission(response, 'quote.field.view');
+    sendData(response, sanitizeSalesReconciliationOrder(reconcileSalesOrder(database, key, actor), canViewAmounts));
   });
 
   app.get('/api/platform-order-import/batches', requirePermission('salesData.view'), (_request, response) => {

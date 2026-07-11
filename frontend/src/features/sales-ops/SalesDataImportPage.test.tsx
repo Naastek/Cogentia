@@ -172,4 +172,47 @@ describe('SalesDataImportPage', () => {
     expect(screen.getByText('安徽滁州润佳仓、湖南郴州景发仓')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /忽略差异/ })).not.toBeInTheDocument();
   });
+
+  it('shows missing dealer shop, SKU, pricing date and only clears the row from a server recalculation response', async () => {
+    setRuntimePermissions(['salesData.view', 'salesData.import']);
+    const navigations: string[] = [];
+    const onNavigate = (event: Event) => navigations.push((event as CustomEvent<{ href: string }>).detail.href);
+    window.addEventListener('rbos:navigate', onNavigate);
+    let recalculationCalls = 0;
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/sales-data/readiness')) return new Response(JSON.stringify({ data: { platformOrders: 0, stagedOrders: 1, postedOrders: 0, blockingExceptions: 1 } }), { status: 200 });
+      if (url.endsWith('/sales-data/tasks')) return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      const missing = {
+        id: 'SSO-DEALER', platform: '线下经销', shopId: 'SHOP-DEALER', shopName: '华东经销商', orderNo: 'ORDER-MISSING', version: 1,
+        status: 'price_missing', platformAmountCents: null, warehouseAmountCents: 0, differenceCents: null, dealerRevenueCents: 1000,
+        pricingDate: '2026-06-12', pricingDateSource: 'earliest_outbound_date',
+        missingPrices: [{ salesUnitId: 'SU-2', salesUnitCode: 'SKU-002', pricingDate: '2026-06-12' }],
+        packageCount: 1, warehouseCount: 1, packages: ['包裹 · ***0001'], warehouses: ['安徽滁州润佳仓'],
+        postedLineCount: 0, settlementMonth: '2026-06', updatedAt: '2026-07-11T00:00:00Z'
+      };
+      if (url.endsWith('/sales-data/reconciliation') && (init?.method ?? 'GET') === 'GET') {
+        return new Response(JSON.stringify({ data: [missing] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.endsWith('/sales-data/reconciliation/recalculate')) {
+        recalculationCalls += 1;
+        return new Response(JSON.stringify({ data: missing }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as typeof fetch;
+
+    render(<SalesDataImportPage futureWriteApis />);
+
+    expect((await screen.findAllByText('经销商价格缺失')).length).toBeGreaterThan(0);
+    expect(screen.getByText(/华东经销商 · 定价日/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '维护华东经销商的 SKU-002 价格' })).toHaveTextContent('SKU-002');
+    expect(screen.getByText(/定价日 2026-06-12/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '维护华东经销商的 SKU-002 价格' }));
+    expect(navigations).toEqual(['/sales/shops?shopId=SHOP-DEALER&panel=dealer-prices']);
+    fireEvent.click(screen.getByRole('button', { name: '重新计算 ORDER-MISSING' }));
+    await waitFor(() => expect(recalculationCalls).toBe(1));
+    expect(screen.getAllByText('经销商价格缺失').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: '维护华东经销商的 SKU-002 价格' })).toHaveTextContent('SKU-002');
+    window.removeEventListener('rbos:navigate', onNavigate);
+  });
 });

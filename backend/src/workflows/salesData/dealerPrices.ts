@@ -3,6 +3,7 @@ import { insertAuditLog } from '../../audit/requestAuditContext.js';
 import type { StagingDatabase } from '../../db/connection.js';
 import { normalizeXlsxDateCell, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseXlsxWorksheet } from '../outboundXlsx.js';
 import { moneyCents } from './domain.js';
+import { reconcileDealerPriceMissingOrders } from './reconciliation.js';
 
 export type DealerPriceStatus = 'active' | 'archived';
 
@@ -447,10 +448,12 @@ function insertImportedVersion(db: StagingDatabase, shopId: string, operation: D
 
 export function confirmDealerPriceImport(db: StagingDatabase, batchIdValue: unknown, actor: DealerPriceActor): DealerPriceImportResult {
   const batchId = requiredText(batchIdValue, 'DEALER_PRICE_IMPORT_BATCH_REQUIRED', '导入批次不能为空。');
-  return withTransaction(db, () => {
+  let shopId = '';
+  const confirmed = withTransaction(db, () => {
     const batch = db.database.prepare('SELECT status, data_json FROM dealer_price_import_batches WHERE id = ?').get(batchId) as { status: string; data_json: string } | undefined;
     if (!batch) throw new DealerPriceError('DEALER_PRICE_IMPORT_BATCH_NOT_FOUND', 404, '经销商价格导入批次不存在。');
     const stored = JSON.parse(batch.data_json) as StoredDealerPriceImport;
+    shopId = stored.shopId;
     if (batch.status === 'confirmed' || stored.status === 'confirmed') return publicImport(stored);
     if (!stored.canConfirm) throw new DealerPriceError('DEALER_PRICE_IMPORT_NOT_CLEAN', 409, '导入检查存在冲突或错误，不能确认。');
     const current = analyzeDealerPriceImport(db, stored.rows, stored.shopId);
@@ -472,6 +475,8 @@ export function confirmDealerPriceImport(db: StagingDatabase, batchIdValue: unkn
     if (changed.changes !== 1) throw new DealerPriceError('DEALER_PRICE_IMPORT_DIRTY_CONFIRM', 409, '导入批次状态已变化，请刷新后重试。');
     return publicImport(confirmed);
   });
+  reconcileDealerPriceMissingOrders(db, { shopId }, actor);
+  return confirmed;
 }
 
 export function listDealerPrices(db: StagingDatabase, shopId: string): DealerPriceRecord[] {
@@ -504,7 +509,7 @@ export function createDealerPriceVersion(db: StagingDatabase, input: CreateDeale
   assertDealerShop(db, shopId);
   const salesUnit = activeSalesUnit(db, salesUnitId);
 
-  return withTransaction(db, () => {
+  const record = withTransaction(db, () => {
     const conflict = db.database
       .prepare(
         `SELECT id FROM dealer_price_versions
@@ -545,6 +550,8 @@ export function createDealerPriceVersion(db: StagingDatabase, input: CreateDeale
     insertAuditLog(db, actor.name, '新增经销商价格版本', `经销商价格 ${id}`, { priceId: id, shopId, salesUnitId, version, effectiveFrom, effectiveTo });
     return record;
   });
+  reconcileDealerPriceMissingOrders(db, { shopId, salesUnitId }, actor);
+  return record;
 }
 
 export function archiveDealerPriceVersion(db: StagingDatabase, priceId: string, reasonValue: unknown, actor: DealerPriceActor): DealerPriceRecord {

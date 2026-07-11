@@ -127,6 +127,33 @@
   white-space: nowrap;
 }
 
+.sales-data-import-page__dealer-exceptions,
+.sales-data-import-page__dealer-missing-prices {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sales-data-import-page__dealer-exception {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, auto) auto;
+  gap: var(--space-4);
+  align-items: center;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-subtle);
+}
+
+.sales-data-import-page__dealer-exception h3,
+.sales-data-import-page__dealer-exception p {
+  margin: var(--space-2) 0 0;
+}
+
+.sales-data-import-page__dealer-exception p {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
 @media (max-width: 1080px) {
   .sales-data-import-page__kpis,
   .sales-data-import-page__flows {
@@ -164,6 +191,10 @@
 
   .sales-data-import-page__platform-fields,
   .sales-data-import-page__platform-flow .sales-data-import-page__section-header {
+    grid-template-columns: 1fr;
+  }
+
+  .sales-data-import-page__dealer-exception {
     grid-template-columns: 1fr;
   }
 }

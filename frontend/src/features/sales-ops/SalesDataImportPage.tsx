@@ -9,6 +9,7 @@ import {
   getSalesDataReadiness,
   listSalesReconciliationOrders,
   listSalesDataTasks,
+  recalculateSalesReconciliation,
   type PlatformOrderImportResult,
   type SalesDataReadiness,
   type SalesDataTaskHistoryItem,
@@ -48,6 +49,8 @@ function reconciliationStatusLabel(row: SalesReconciliationOrder) {
   if (row.status === 'waiting_outbound') return '等待仓库出库';
   if (row.status === 'amount_short') return `金额少 ${Math.abs(row.differenceCents ?? 0)} 分`;
   if (row.status === 'amount_over') return `金额多 ${Math.abs(row.differenceCents ?? 0)} 分`;
+  if (row.status === 'price_missing') return '经销商价格缺失';
+  if (row.status === 'reference_amount_warning') return '参考金额与经销价不同';
   return '订单身份冲突';
 }
 
@@ -117,6 +120,23 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
   const [platformBusy, setPlatformBusy] = useState(false);
   const [platformMessage, setPlatformMessage] = useState<string | null>(null);
   const [platformError, setPlatformError] = useState<string | null>(null);
+  const [recalculatingOrderNo, setRecalculatingOrderNo] = useState<string | null>(null);
+  const [recalculationError, setRecalculationError] = useState<string | null>(null);
+
+  async function recalculateOrder(order: SalesReconciliationOrder) {
+    setRecalculatingOrderNo(order.orderNo);
+    setRecalculationError(null);
+    try {
+      const response = await recalculateSalesReconciliation(order);
+      setReconciliationOrders((current) => current.map((row) => row.id === order.id || (
+        row.platform === order.platform && row.shopId === order.shopId && row.orderNo === order.orderNo
+      ) ? response.data : row));
+    } catch (recalculationFailure) {
+      setRecalculationError(recalculationFailure instanceof Error ? recalculationFailure.message : '重新计算失败，请稍后重试。');
+    } finally {
+      setRecalculatingOrderNo(null);
+    }
+  }
 
   function invalidatePlatformCheck() {
     if (platformCheck) setPlatformCheckDirty(true);
@@ -352,6 +372,51 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
             rows={reconciliationOrders}
           />
         </section>
+
+        {reconciliationOrders.some((order) => order.status === 'price_missing') ? (
+          <section className="sales-data-import-page__history" aria-label="经销商价格异常">
+            <div className="sales-data-import-page__section-header">
+              <div>
+                <h2>经销商价格异常</h2>
+                <p>任一 SKU 缺少订单定价日价格时，整张订单保持隔离；维护价格后由服务器重新计算。</p>
+              </div>
+            </div>
+            {recalculationError ? <p className="sales-data-import-page__error" role="alert">{recalculationError}</p> : null}
+            <div className="sales-data-import-page__dealer-exceptions">
+              {reconciliationOrders.filter((order) => order.status === 'price_missing').map((order) => (
+                <article className="sales-data-import-page__dealer-exception" key={order.id}>
+                  <div>
+                    <StatusBadge label="经销商价格缺失" size="sm" status="locked" />
+                    <h3>{order.orderNo}</h3>
+                    <p>{order.shopName || order.shopId} · 定价日 {order.pricingDate ?? '待确认'}</p>
+                  </div>
+                  <div className="sales-data-import-page__dealer-missing-prices">
+                    {(order.missingPrices ?? []).map((missing) => (
+                      <button
+                        aria-label={`维护${order.shopName || order.shopId}的 ${missing.salesUnitCode} 价格`}
+                        className="ds-button"
+                        key={`${missing.salesUnitId}-${missing.pricingDate}`}
+                        onClick={() => navigateTo(`/sales/shops?shopId=${encodeURIComponent(order.shopId)}&panel=dealer-prices`)}
+                        type="button"
+                      >
+                        {missing.salesUnitCode} · {missing.pricingDate} · 去维护价格
+                      </button>
+                    ))}
+                  </div>
+                  {canImport ? (
+                    <button
+                      aria-label={`重新计算 ${order.orderNo}`}
+                      className="ds-button ds-button--primary"
+                      disabled={!futureWriteApis || recalculatingOrderNo === order.orderNo}
+                      onClick={() => void recalculateOrder(order)}
+                      type="button"
+                    >重新计算</button>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         <WarehouseSalesRulePanel futureWriteApis={futureWriteApis} />
       </div>
