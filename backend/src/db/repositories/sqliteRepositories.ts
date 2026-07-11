@@ -782,7 +782,7 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
             shopTypeConfirmedAt: previous.shopTypeConfirmedAt,
             shopTypeConfirmedBy: previous.shopTypeConfirmedBy
           }
-        : {})
+        : { shopType: previous?.shopType ?? ('unclassified' as const) })
     };
   }
 
@@ -4214,6 +4214,14 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
             )
             .run(nextShop.id, nextShop.channel, nextShop.platform, nextShop.shop, nextShop.status, json(nextShop));
           audit(db, operator, '新增店铺档案', nextShop.shop, { shopId: nextShop.id, shop: nextShop.shop, platform: nextShop.platform, channel: nextShop.channel });
+          if (nextShop.shopTypeConfirmedAt && (nextShop.shopType === 'self_operated' || nextShop.shopType === 'dealer')) {
+            audit(db, operator, '确认店铺类型', `${nextShop.id} / ${nextShop.shopType}`, {
+              shopId: nextShop.id,
+              before: null,
+              after: nextShop.shopType,
+              confirmedAt: nextShop.shopTypeConfirmedAt
+            });
+          }
           db.database.exec('COMMIT');
           return { status: 'created', shop: nextShop };
         } catch (error) {
@@ -4444,6 +4452,14 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
             .run(nextShop.id, nextShop.channel, nextShop.platform, nextShop.shop, nextShop.status, json(nextShop), shopId);
           const cascadedRecords = cascadePlatformShopUpdate(previous, nextShop);
           audit(db, operator, '编辑店铺档案', `${previous.shopCode} -> ${nextShop.shopCode}`, { before: previous, after: nextShop, cascadedRecords });
+          if (input.shopType === 'self_operated' || input.shopType === 'dealer') {
+            audit(db, operator, '确认店铺类型', `${nextShop.id} / ${nextShop.shopType}`, {
+              shopId: nextShop.id,
+              before: previous.shopType,
+              after: nextShop.shopType,
+              confirmedAt: nextShop.shopTypeConfirmedAt
+            });
+          }
           db.database.exec('COMMIT');
         } catch (error) {
           db.database.exec('ROLLBACK');

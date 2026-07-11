@@ -1747,6 +1747,9 @@ export function createApp(options: CreateAppOptions = {}) {
       sendError(response, 400, 'PLATFORM_SHOP_SETTLEMENT_MISMATCH', '店铺类别与确认后的店铺类型不一致。');
       return;
     }
+    if (hasShopType && !requireFutureWriteApi(response, futureWriteApisEnabled)) {
+      return;
+    }
     if (request.body && typeof request.body === 'object' && 'skuMappings' in request.body && !hasAllFiniteBodyNumbers(request.body, ['skuMappings'])) {
       sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', 'SKU 映射数必须是有效数字；空字段不会按 0 保存。');
       return;
@@ -1909,6 +1912,9 @@ export function createApp(options: CreateAppOptions = {}) {
     }
     if (hasShopType && hasCategory && requestedCategory !== platformShopCategoryForType(requestedShopType)) {
       sendError(response, 400, 'PLATFORM_SHOP_SETTLEMENT_MISMATCH', '店铺类别与确认后的店铺类型不一致。');
+      return;
+    }
+    if (hasShopType && (typeNeedsConfirmation || categoryChangesSettlement) && !requireFutureWriteApi(response, futureWriteApisEnabled)) {
       return;
     }
     if (hasShopType && !typeNeedsConfirmation && !categoryChangesSettlement) {

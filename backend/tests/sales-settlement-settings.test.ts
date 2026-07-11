@@ -208,6 +208,23 @@ describe('sales settlement settings', () => {
       .expect(403);
     expect(createAttempt.body.error.code).toBe('PLATFORM_SHOP_SETTLEMENT_PERMISSION_REQUIRED');
 
+    const profileOnlyCreate = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${platformManager}`)
+      .send({ shopCode: 'SHOP-PROFILE-ONLY', shop: '仅档案权限新店铺', category: '自营' })
+      .expect(201);
+    expect(profileOnlyCreate.body.data).toMatchObject({
+      id: 'SHOP-PROFILE-ONLY',
+      category: '自营',
+      shopType: 'unclassified'
+    });
+    expect(profileOnlyCreate.body.data).not.toHaveProperty('shopTypeConfirmedAt');
+
+    const storedProfileOnly = app.locals.stagingDatabase.database
+      .prepare('SELECT data_json FROM platform_shops WHERE id = ?')
+      .get('SHOP-PROFILE-ONLY') as { data_json: string };
+    expect(JSON.parse(storedProfileOnly.data_json)).toMatchObject({ shopType: 'unclassified' });
+
     const listed = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${platformManager}`).expect(200);
     expect(listed.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'SHOP-GENERIC-BYPASS', category: '自营', shopType: 'self_operated' })]));
   });
@@ -229,6 +246,17 @@ describe('sales settlement settings', () => {
       })
       .expect(201);
     expect(created.body.data).toMatchObject({ id: 'SHOP-ATOMIC-DEALER', category: '渠道', shopType: 'dealer', shopTypeConfirmedBy: '王钧宇' });
+
+    const createTypeAudit = app.locals.stagingDatabase.database
+      .prepare("SELECT action, data_json FROM audit_logs WHERE action = '确认店铺类型' AND target LIKE ? ORDER BY at DESC LIMIT 1")
+      .get('%SHOP-ATOMIC-DEALER%') as { action: string; data_json: string };
+    expect(createTypeAudit.action).toBe('确认店铺类型');
+    expect(JSON.parse(createTypeAudit.data_json)).toMatchObject({
+      shopId: 'SHOP-ATOMIC-DEALER',
+      before: null,
+      after: 'dealer'
+    });
+    expect(createTypeAudit.data_json).not.toContain('frontStoreUrl');
 
     app.locals.stagingDatabase.database.exec(`
       CREATE TRIGGER fail_atomic_shop_type_audit
@@ -284,6 +312,40 @@ describe('sales settlement settings', () => {
       .expect(200);
 
     expect(updated.body.data).toMatchObject({ shop: '经销商档案新名称', shopType: 'dealer', shopTypeConfirmedBy: '王娇娇' });
+  });
+
+  it('keeps generic confirmed settlement writes behind the future-write capability while allowing profile-only writes', async () => {
+    const app = appForTest({ futureWriteApisEnabled: false });
+    insertShop(app, { id: 'SHOP-FUTURE-GATE', category: '自营' });
+    const admin = await tokenFor(app, 'junyu', 'Admin123321');
+
+    const createBlocked = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ shopCode: 'SHOP-FUTURE-CREATE', shop: '未来类型新增', category: '渠道', shopType: 'dealer' })
+      .expect(404);
+    expect(createBlocked.body.error.code).toBe('FUTURE_MODULE_NOT_ENABLED');
+
+    const updateBlocked = await request(app)
+      .patch('/api/platform-shops/SHOP-FUTURE-GATE')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ category: '渠道', shopType: 'dealer' })
+      .expect(404);
+    expect(updateBlocked.body.error.code).toBe('FUTURE_MODULE_NOT_ENABLED');
+
+    const profileUpdated = await request(app)
+      .patch('/api/platform-shops/SHOP-FUTURE-GATE')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ shop: '仅更新店铺档案' })
+      .expect(200);
+    expect(profileUpdated.body.data).toMatchObject({ shop: '仅更新店铺档案', shopType: 'self_operated' });
+
+    const profileCreated = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ shopCode: 'SHOP-FUTURE-PROFILE', shop: '仅新增店铺档案', category: '自营' })
+      .expect(201);
+    expect(profileCreated.body.data).toMatchObject({ shopType: 'unclassified' });
   });
 
   it('creates additive indexed warehouse sales rule storage', () => {

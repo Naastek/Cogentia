@@ -1966,7 +1966,7 @@ describe('backend API foundation', () => {
   });
 
   it('validates platform shop category and defaults legacy rows to self-owned', async () => {
-    const app = appForTest('rbos-api-platform-shop-category-');
+    const app = appForTest('rbos-api-platform-shop-category-', { futureWriteApisEnabled: true });
     const token = await adminToken(app);
     const legacyFixture = {
       id: 'SHOP-LEGACY-CATEGORY',
@@ -2004,7 +2004,7 @@ describe('backend API foundation', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ shop: '渠道经销商 A', category: '渠道', platform: '手工渠道', channel: 'manual' })
       .expect(201);
-    expect(created.body.data).toMatchObject({ shop: '渠道经销商 A', category: '渠道', platform: '手工渠道', channel: 'manual' });
+    expect(created.body.data).toMatchObject({ shop: '渠道经销商 A', category: '渠道', shopType: 'unclassified', platform: '手工渠道', channel: 'manual' });
 
     await request(app)
       .post('/api/platform-shops')
