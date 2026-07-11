@@ -11,7 +11,22 @@ describe('SalesDataImportPage', () => {
     configureApiClient({ baseUrl: 'http://sales-data.test/api' });
     globalThis.fetch = (async (input) => {
       const data = String(input).endsWith('/sales-data/tasks')
-        ? [
+          ? [
+            {
+              batchId: 'POI-HISTORY-01',
+              taskType: 'platform_order',
+              taskLabel: '平台订单',
+              status: 'checked',
+              sourceFilename: '源文件已隐藏',
+              sourceMasked: true,
+              settlementMonth: '2026-06',
+              platform: '抖音',
+              shopId: 'SHOP-1',
+              shopName: '自营旗舰店',
+              rowCount: 22,
+              issueCount: 1,
+              createdAt: '2026-07-11T09:00:00.000Z'
+            },
             {
               batchId: 'OBI-HISTORY-01',
               taskType: 'warehouse_outbound',
@@ -45,6 +60,9 @@ describe('SalesDataImportPage', () => {
     expect(screen.getByRole('heading', { name: '仓库出库' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '任务历史' })).toBeInTheDocument();
     expect(await screen.findByText('六月出库.xlsx')).toBeInTheDocument();
+    expect(screen.getByText('源文件已隐藏')).toBeInTheDocument();
+    expect(screen.getByText('抖音 · 自营旗舰店')).toBeInTheDocument();
+    expect(screen.getByText('22')).toBeInTheDocument();
     expect(screen.getByText('安徽滁州润佳仓')).toBeInTheDocument();
     expect(screen.getByText('18')).toBeInTheDocument();
     await waitFor(() => {
@@ -70,17 +88,26 @@ describe('SalesDataImportPage', () => {
   it('checks a platform workbook with explicit scope and requires the latest clean server check before confirm', async () => {
     setRuntimePermissions(['salesData.view', 'salesData.import']);
     const calls: string[] = [];
+    let platformConfirmed = false;
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
       calls.push(`${init?.method ?? 'GET'} ${url}`);
-      if (url.endsWith('/sales-data/tasks')) return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      if (url.endsWith('/sales-data/tasks')) return new Response(JSON.stringify({ data: platformConfirmed ? [{
+        batchId: 'POI-1', taskType: 'platform_order', taskLabel: '平台订单', status: 'confirmed', sourceFilename: '六月平台订单.xlsx',
+        settlementMonth: '2026-06', platform: '抖音', shopId: 'SHOP-1', shopName: '自营旗舰店', rowCount: 1, issueCount: 0, createdAt: '2026-07-11T00:00:00Z'
+      }] : [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       if (url.endsWith('/sales-data/readiness')) return new Response(JSON.stringify({ data: { platformOrders: 0, stagedOrders: 0, postedOrders: 0, blockingExceptions: 0 } }), { status: 200 });
       if (url.includes('/platform-order-import/check-file')) return new Response(JSON.stringify({ data: {
         batchId: 'POI-1', platform: '抖音', shopId: 'SHOP-1', settlementMonth: '2026-06', amountField: '买家实付', status: 'checked', canConfirm: true,
         rows: [{ rowNo: 2, orderNo: '1234567890123456789012345', paidDate: '2026-06-18', amountCents: 4240, refundReference: { status: '', amountText: '' }, changeType: 'addition', priorVersion: 0 }],
         issues: [], summary: { additions: 1, unchanged: 0, sourceChanges: 0, errors: 0 }, createdAt: '2026-07-11T00:00:00Z', createdBy: '王娇娇'
       } }), { status: 201, headers: { 'Content-Type': 'application/json' } });
-      if (url.endsWith('/platform-order-import/POI-1/confirm')) return new Response(JSON.stringify({ data: { status: 'confirmed', batchId: 'POI-1' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (url.endsWith('/platform-order-import/POI-1/confirm')) {
+        const confirmAttempts = calls.filter((call) => call.includes('/platform-order-import/POI-1/confirm')).length;
+        if (confirmAttempts === 1) return new Response(JSON.stringify({ error: { code: 'PLATFORM_ORDER_IMPORT_STALE_CHECK', message: '来源数据已变化，请重新检查文件后再确认。' } }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+        platformConfirmed = true;
+        return new Response(JSON.stringify({ data: { status: 'confirmed', batchId: 'POI-1' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
       return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }) as typeof fetch;
 
@@ -103,7 +130,15 @@ describe('SalesDataImportPage', () => {
     fireEvent.change(screen.getByLabelText('订单金额字段'), { target: { value: '买家实付' } });
     fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
     fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
+    expect(await screen.findByText('来源数据已变化，请重新检查文件后再确认。')).toBeInTheDocument();
+    expect(screen.getByText('范围或文件已变化，请重新检查文件。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
     expect(await screen.findByText('平台订单批次已确认')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '返回任务历史' }));
+    expect(await screen.findByText('六月平台订单.xlsx')).toBeInTheDocument();
+    expect(screen.getByText('抖音 · 自营旗舰店')).toBeInTheDocument();
     expect(calls.some((call) => call.includes('amountField=%E4%B9%B0%E5%AE%B6%E5%AE%9E%E4%BB%98'))).toBe(true);
   });
 });

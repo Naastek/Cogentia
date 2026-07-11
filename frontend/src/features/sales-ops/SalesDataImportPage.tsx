@@ -29,6 +29,7 @@ function navigateTo(href: string) {
 
 function taskStatusLabel(status: string) {
   if (status === 'confirmed') return '已确认';
+  if (status === 'checked') return '待确认';
   if (status === 'previewed') return '待确认';
   if (status === 'voided') return '已作废';
   return status;
@@ -38,7 +39,12 @@ const taskHistoryColumns: Array<Column<SalesDataTaskHistoryItem>> = [
   { key: 'taskLabel', title: '任务类型', width: 120 },
   { key: 'sourceFilename', title: '源文件' },
   { key: 'settlementMonth', title: '数据月份', width: 120, render: (row) => row.settlementMonth ?? '未设置' },
-  { key: 'warehouseName', title: '仓库', width: 180 },
+  {
+    key: 'source',
+    title: '来源',
+    width: 200,
+    render: (row) => row.taskType === 'platform_order' ? `${row.platform ?? '未知平台'} · ${row.shopName || row.shopId || '未知店铺'}` : row.warehouseName ?? '未知仓库'
+  },
   { key: 'rowCount', title: '有效行', width: 100 },
   {
     key: 'status',
@@ -50,11 +56,11 @@ const taskHistoryColumns: Array<Column<SalesDataTaskHistoryItem>> = [
     key: 'actions',
     title: '操作',
     width: 100,
-    render: (row) => (
+    render: (row) => row.taskType === 'warehouse_outbound' ? (
       <button className="ds-button" onClick={() => navigateTo(`/sales/data-import/outbound?batchId=${encodeURIComponent(row.batchId)}`)} type="button">
         查看
       </button>
-    )
+    ) : '—'
   }
 ];
 
@@ -108,9 +114,21 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
       setPlatformCheck((current) => current ? { ...current, status: 'confirmed' } : current);
       setPlatformMessage('平台订单批次已确认');
     } catch (confirmError) {
+      setPlatformCheckDirty(true);
       setPlatformError(confirmError instanceof Error ? confirmError.message : '平台订单批次确认失败。');
     } finally {
       setPlatformBusy(false);
+    }
+  }
+
+  async function returnToTaskHistory() {
+    try {
+      const response = await listSalesDataTasks();
+      setTasks(response.data);
+    } catch {
+      // Keep the last successfully loaded history if refresh is temporarily unavailable.
+    } finally {
+      setPlatformTaskStarted(false);
     }
   }
 
@@ -218,7 +236,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
                   <h2>平台订单导入</h2>
                   <p>先固定平台、店铺、月份和金额字段，再由服务器检查文件；任何范围或文件变化都必须重新检查。</p>
                 </div>
-                <button className="ds-button" onClick={() => setPlatformTaskStarted(false)} type="button">返回任务历史</button>
+                <button className="ds-button" onClick={() => void returnToTaskHistory()} type="button">返回任务历史</button>
               </div>
               <div className="sales-data-import-page__platform-fields">
                 <label>平台<input aria-label="平台" className="ds-input" disabled={platformBusy} onChange={(event) => { invalidatePlatformCheck(); setPlatform(event.target.value); }} value={platform} /></label>

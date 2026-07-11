@@ -101,4 +101,29 @@ describe('sales data foundation', () => {
       blockingExceptions: 0
     });
   });
+
+  it('counts latest business identities instead of append-only source and posting versions', async () => {
+    const app = appForTest();
+    const db = app.locals.stagingDatabase.database;
+    const insertPlatform = db.prepare('INSERT INTO platform_orders (id, platform, shop_id, order_no, source_version, status, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    insertPlatform.run('PO-V1', '抖音', 'SHOP-1', 'ORDER-1', 1, 'active', '{}');
+    insertPlatform.run('PO-V2', '抖音', 'SHOP-1', 'ORDER-1', 2, 'source_change_pending', '{}');
+    insertPlatform.run('PO-2', '抖音', 'SHOP-1', 'ORDER-2', 1, 'active', '{}');
+
+    const insertStaged = db.prepare('INSERT INTO staged_sales_orders (id, platform, shop_id, order_no, version_no, status, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    insertStaged.run('STAGED-V1', '抖音', 'SHOP-1', 'ORDER-1', 1, 'posted', '{}');
+    insertStaged.run('STAGED-V2', '抖音', 'SHOP-1', 'ORDER-1', 2, 'posted', '{}');
+    db.prepare('INSERT INTO posted_sales_lines (id, staged_order_id, sales_unit_id, settlement_month, version_no, status, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run('POSTED-V1', 'STAGED-V1', 'SU-1', '2026-06', 1, 'active', '{}');
+    db.prepare('INSERT INTO posted_sales_lines (id, staged_order_id, sales_unit_id, settlement_month, version_no, status, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run('POSTED-V2', 'STAGED-V2', 'SU-1', '2026-06', 2, 'active', '{}');
+
+    const insertException = db.prepare('INSERT INTO sales_data_exceptions (id, exception_type, order_key, severity, status, data_json) VALUES (?, ?, ?, ?, ?, ?)');
+    insertException.run('EX-V1', 'amount_short', '抖音\u0000SHOP-1\u0000ORDER-1', 'blocking', 'open', '{}');
+    insertException.run('EX-V2', 'amount_short', '抖音\u0000SHOP-1\u0000ORDER-1', 'blocking', 'open', '{}');
+
+    const response = await requestAsSalesAssistant(app);
+    expect(response.status).toBe(200);
+    expect(response.body.data).toEqual({ platformOrders: 2, stagedOrders: 1, postedOrders: 1, blockingExceptions: 1 });
+  });
 });

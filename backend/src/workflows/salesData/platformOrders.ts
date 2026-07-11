@@ -362,26 +362,49 @@ export function confirmPlatformOrderImport(db: StagingDatabase, batchId: string,
 }
 
 export function listPlatformOrderBatches(db: StagingDatabase) {
-  return (db.database.prepare('SELECT data_json FROM platform_order_import_batches ORDER BY created_at DESC, id DESC').all() as Array<{ data_json: string }>).map((row) => {
-    const stored = JSON.parse(row.data_json) as StoredBatch;
-    return {
-      batchId: stored.batchId,
-      platform: stored.platform,
-      shopId: stored.shopId,
-      settlementMonth: stored.settlementMonth,
-      amountField: stored.amountField,
-      sourceFilename: stored.sourceFilename,
-      status: stored.status,
-      canConfirm: stored.canConfirm,
-      rowCount: stored.rows.length,
-      issueCount: stored.issues.length,
-      summary: stored.summary,
-      createdAt: stored.createdAt,
-      createdBy: stored.createdBy,
-      confirmedAt: stored.confirmedAt,
-      confirmedBy: stored.confirmedBy
-    };
-  });
+  const rows = db.database.prepare(
+    `SELECT batch.id, batch.platform, batch.shop_id, batch.settlement_month, batch.status,
+            json_extract(batch.data_json, '$.amountField') AS amount_field,
+            json_extract(batch.data_json, '$.sourceFilename') AS source_filename,
+            COALESCE(json_extract(batch.data_json, '$.canConfirm'), 0) AS can_confirm,
+            COALESCE(json_array_length(batch.data_json, '$.rows'), 0) AS row_count,
+            COALESCE(json_array_length(batch.data_json, '$.issues'), 0) AS issue_count,
+            COALESCE(json_extract(batch.data_json, '$.summary.additions'), 0) AS additions,
+            COALESCE(json_extract(batch.data_json, '$.summary.unchanged'), 0) AS unchanged,
+            COALESCE(json_extract(batch.data_json, '$.summary.sourceChanges'), 0) AS source_changes,
+            COALESCE(json_extract(batch.data_json, '$.summary.errors'), 0) AS errors,
+            COALESCE(json_extract(batch.data_json, '$.createdAt'), batch.created_at) AS created_at,
+            COALESCE(json_extract(batch.data_json, '$.createdBy'), '') AS created_by,
+            json_extract(batch.data_json, '$.confirmedAt') AS confirmed_at,
+            json_extract(batch.data_json, '$.confirmedBy') AS confirmed_by,
+            shop.shop AS shop_name
+     FROM platform_order_import_batches AS batch
+     LEFT JOIN platform_shops AS shop ON shop.id = batch.shop_id
+     ORDER BY batch.created_at DESC, batch.id DESC`
+  ).all() as Array<{
+    id: string; platform: string; shop_id: string; settlement_month: string; status: 'checked' | 'confirmed';
+    amount_field: string; source_filename: string | null; can_confirm: number; row_count: number; issue_count: number;
+    additions: number; unchanged: number; source_changes: number; errors: number; created_at: string; created_by: string;
+    confirmed_at: string | null; confirmed_by: string | null; shop_name: string | null;
+  }>;
+  return rows.map((row) => ({
+    batchId: row.id,
+    platform: row.platform,
+    shopId: row.shop_id,
+    shopName: row.shop_name ?? '',
+    settlementMonth: row.settlement_month,
+    amountField: row.amount_field,
+    ...(row.source_filename ? { sourceFilename: row.source_filename } : {}),
+    status: row.status,
+    canConfirm: Boolean(row.can_confirm),
+    rowCount: Math.max(0, Math.trunc(row.row_count)),
+    issueCount: Math.max(0, Math.trunc(row.issue_count)),
+    summary: { additions: row.additions, unchanged: row.unchanged, sourceChanges: row.source_changes, errors: row.errors },
+    createdAt: row.created_at,
+    createdBy: row.created_by,
+    ...(row.confirmed_at ? { confirmedAt: row.confirmed_at } : {}),
+    ...(row.confirmed_by ? { confirmedBy: row.confirmed_by } : {})
+  }));
 }
 
 export function getPlatformOrder(

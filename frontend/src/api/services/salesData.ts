@@ -10,16 +10,20 @@ export interface SalesDataReadiness extends Record<string, unknown> {
 
 export interface SalesDataTaskHistoryItem extends Record<string, unknown> {
   batchId: string;
-  taskType: 'warehouse_outbound';
+  taskType: 'warehouse_outbound' | 'platform_order';
   taskLabel: string;
   status: string;
   sourceFilename: string;
+  sourceMasked?: boolean;
   sourceType?: string;
   sourceLabel?: string;
   settlementMonth?: string;
-  warehouseId: string;
-  warehouseName: string;
-  period: { start: string | null; end: string | null };
+  warehouseId?: string;
+  warehouseName?: string;
+  platform?: string;
+  shopId?: string;
+  shopName?: string;
+  period?: { start: string | null; end: string | null };
   rowCount: number;
   issueCount: number;
   createdAt: string;

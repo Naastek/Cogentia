@@ -1460,10 +1460,31 @@ export function createApp(options: CreateAppOptions = {}) {
     }
     const count = (sql: string) => (database.database.prepare(sql).get() as { count: number }).count;
     sendData(response, {
-      platformOrders: count('SELECT COUNT(*) AS count FROM platform_orders'),
-      stagedOrders: count('SELECT COUNT(*) AS count FROM staged_sales_orders'),
-      postedOrders: count('SELECT COUNT(DISTINCT staged_order_id) AS count FROM posted_sales_lines WHERE status = \'active\''),
-      blockingExceptions: count("SELECT COUNT(*) AS count FROM sales_data_exceptions WHERE severity = 'blocking' AND status NOT IN ('resolved', 'archived')")
+      platformOrders: count(`SELECT COUNT(*) AS count FROM (
+        SELECT platform, shop_id, order_no FROM platform_orders AS current
+        WHERE source_version = (
+          SELECT MAX(candidate.source_version) FROM platform_orders AS candidate
+          WHERE candidate.platform = current.platform AND candidate.shop_id = current.shop_id AND candidate.order_no = current.order_no
+        ) AND status NOT IN ('archived', 'superseded')
+        GROUP BY platform, shop_id, order_no
+      )`),
+      stagedOrders: count(`SELECT COUNT(*) AS count FROM (
+        SELECT platform, shop_id, order_no FROM staged_sales_orders
+        WHERE status NOT IN ('archived', 'superseded')
+        GROUP BY platform, shop_id, order_no
+      )`),
+      postedOrders: count(`SELECT COUNT(*) AS count FROM (
+        SELECT staged.platform, staged.shop_id, staged.order_no
+        FROM posted_sales_lines AS posted
+        JOIN staged_sales_orders AS staged ON staged.id = posted.staged_order_id
+        WHERE posted.status = 'active'
+        GROUP BY staged.platform, staged.shop_id, staged.order_no
+      )`),
+      blockingExceptions: count(`SELECT COUNT(*) AS count FROM (
+        SELECT exception_type, order_key FROM sales_data_exceptions
+        WHERE severity = 'blocking' AND status NOT IN ('resolved', 'archived')
+        GROUP BY exception_type, order_key
+      )`)
     });
   });
 
@@ -2641,7 +2662,26 @@ export function createApp(options: CreateAppOptions = {}) {
     if (!database) {
       return;
     }
-    const rows = listOutboundImportTaskHistory(database);
+    const canViewSource = hasApiPermission(response, 'salesData.import');
+    const platformRows = listPlatformOrderBatches(database).map((row) => ({
+      batchId: row.batchId,
+      taskType: 'platform_order' as const,
+      taskLabel: '平台订单',
+      status: row.status,
+      sourceFilename: canViewSource ? row.sourceFilename ?? '未记录源文件' : '源文件已隐藏',
+      ...(!canViewSource ? { sourceMasked: true } : {}),
+      settlementMonth: row.settlementMonth,
+      platform: row.platform,
+      shopId: row.shopId,
+      shopName: row.shopName,
+      rowCount: row.rowCount,
+      issueCount: row.issueCount,
+      createdAt: row.createdAt,
+      ...(row.confirmedAt ? { postedAt: row.confirmedAt } : {})
+    }));
+    const rows = [...listOutboundImportTaskHistory(database), ...platformRows]
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.batchId.localeCompare(left.batchId))
+      .slice(0, 100);
     sendData(response, rows, { total: rows.length });
   });
 

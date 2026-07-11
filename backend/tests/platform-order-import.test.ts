@@ -194,4 +194,34 @@ describe('platform order import', () => {
       .set('Content-Type', 'application/octet-stream').send(file).expect(403);
     await request(app).get('/api/platform-order-import/batches').set('Authorization', `Bearer ${supplyChain}`).expect(403);
   });
+
+  it('includes redacted platform batches in the shared sales-data task history', async () => {
+    const app = appForTest();
+    const admin = await adminToken(app);
+    const checked = checkPlatformOrderImport(app.locals.stagingDatabase, [
+      { 平台订单号: 'HISTORY-ORDER', 付款时间: '2026-06-20', 买家实付: '12.34' }
+    ], input, actor, 'private/platform-orders.xlsx');
+    confirmPlatformOrderImport(app.locals.stagingDatabase, checked.batchId, actor);
+
+    const adminHistory = await request(app).get('/api/sales-data/tasks').set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(adminHistory.body.data).toEqual(expect.arrayContaining([expect.objectContaining({
+      batchId: checked.batchId,
+      taskType: 'platform_order',
+      taskLabel: '平台订单',
+      platform: '抖音',
+      shopId: 'SHOP-SELF',
+      shopName: '自营旗舰店',
+      sourceFilename: 'platform-orders.xlsx',
+      settlementMonth: '2026-06',
+      status: 'confirmed',
+      rowCount: 1,
+      issueCount: 0
+    })]));
+
+    const viewer = await resetToken(app, 'liangpan', 'Supervisor456!');
+    const viewerHistory = await request(app).get('/api/sales-data/tasks').set('Authorization', `Bearer ${viewer}`).expect(200);
+    const platformTask = viewerHistory.body.data.find((task: { batchId: string }) => task.batchId === checked.batchId);
+    expect(platformTask).toMatchObject({ sourceFilename: '源文件已隐藏', sourceMasked: true, rowCount: 1 });
+    expect(JSON.stringify(platformTask)).not.toMatch(/private|platform-orders\.xlsx|HISTORY-ORDER|1234|amountCents|rows/);
+  });
 });
