@@ -29,3 +29,40 @@
   color: var(--color-brand-primary);
   cursor: grabbing;
 }
+
+.ds-table [data-column-dragging='true'] {
+  background: color-mix(in srgb, var(--color-brand-primary-subtle) 78%, var(--table-row-bg, var(--color-surface-card)));
+  box-shadow:
+    inset 2px 0 0 color-mix(in srgb, var(--color-brand-primary) 48%, transparent),
+    inset -2px 0 0 color-mix(in srgb, var(--color-brand-primary) 48%, transparent);
+  opacity: 0.72;
+}
+
+.ds-table-column-drag-preview {
+  position: fixed;
+  top: -10000px;
+  left: -10000px;
+  z-index: var(--z-tooltip);
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--color-brand-primary) 54%, var(--color-border-default));
+  border-radius: var(--radius-md);
+  background: var(--color-surface-card);
+  box-shadow: var(--shadow-lg);
+  color: var(--color-text-primary);
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+.ds-table-column-drag-preview__cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-bottom: 1px solid var(--table-part-border-color);
+  padding: var(--table-cell-padding-y) var(--table-cell-padding-x);
+}
+
+.ds-table-column-drag-preview__cell:last-child {
+  border-bottom: 0;
+}

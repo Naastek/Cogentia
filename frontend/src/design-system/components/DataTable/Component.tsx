@@ -1044,6 +1044,7 @@ export function DataTable<T extends Record<string, unknown>>({
   const draggingColumnKeyRef = useRef<string | null>(null);
   const lastColumnDragTargetRef = useRef<string | null>(null);
   const draggingColumnOrderRef = useRef<string[] | null>(null);
+  const columnDragPreviewRef = useRef<HTMLDivElement | null>(null);
   const [draggingColumnKey, setDraggingColumnKey] = useState<string | null>(null);
   const activeSorts = useMemo(() => (sortMode === 'single' ? sorts ?? (sort ? [sort] : internalSorts) : sorts ?? internalSorts), [internalSorts, sort, sortMode, sorts]);
   const tablePreferences = useTablePreferences({
@@ -1433,10 +1434,44 @@ export function DataTable<T extends Record<string, unknown>>({
   }
 
   function finishColumnDrag() {
+    columnDragPreviewRef.current?.remove();
+    columnDragPreviewRef.current = null;
     draggingColumnKeyRef.current = null;
     lastColumnDragTargetRef.current = null;
     draggingColumnOrderRef.current = null;
     setDraggingColumnKey(null);
+  }
+
+  function setColumnDragPreview(columnKey: string, dataTransfer: DataTransfer | null) {
+    if (!dataTransfer || !tableShellRef.current) {
+      return;
+    }
+    const cells = Array.from(tableShellRef.current.querySelectorAll<HTMLElement>('[data-column-key]')).filter(
+      (cell) => cell.dataset.columnKey === columnKey && (cell.tagName === 'TH' || cell.tagName === 'TD')
+    );
+    if (cells.length === 0) {
+      return;
+    }
+    columnDragPreviewRef.current?.remove();
+    const preview = document.createElement('div');
+    preview.className = 'ds-table-column-drag-preview';
+    preview.style.width = `${cells[0].getBoundingClientRect().width || cells[0].offsetWidth}px`;
+    for (const cell of cells) {
+      const previewCell = document.createElement('div');
+      previewCell.className = 'ds-table-column-drag-preview__cell';
+      previewCell.style.height = `${cell.getBoundingClientRect().height || cell.offsetHeight}px`;
+      previewCell.innerHTML = cell.innerHTML;
+      preview.append(previewCell);
+    }
+    document.body.append(preview);
+    columnDragPreviewRef.current = preview;
+    dataTransfer.setDragImage(preview, Math.min(preview.offsetWidth / 2, 48), 20);
+    requestAnimationFrame(() => {
+      if (columnDragPreviewRef.current === preview) {
+        preview.remove();
+        columnDragPreviewRef.current = null;
+      }
+    });
   }
 
   function toggleFrozenColumn(columnKey: string, currentSide?: FrozenCellPlacement['side']) {
@@ -1795,6 +1830,7 @@ export function DataTable<T extends Record<string, unknown>>({
                         className={frozenCellClassName(frozenPlacement)}
                         data-align={sizing.align}
                         data-column-key={column.key}
+                        data-column-dragging={draggingColumnKey === column.key || undefined}
                         data-frozen={frozenPlacement?.side}
                         key={column.key}
                         style={frozenCellStyle(sizing, frozenPlacement)}
@@ -1825,6 +1861,7 @@ export function DataTable<T extends Record<string, unknown>>({
                                     draggingColumnOrderRef.current = normalizedColumnOrder;
                                     setDraggingColumnKey(column.key);
                                     event.dataTransfer?.setData('text/plain', column.key);
+                                    setColumnDragPreview(column.key, event.dataTransfer);
                                   }}
                                   onDrop={(event) => {
                                     event.preventDefault();
@@ -1963,6 +2000,7 @@ export function DataTable<T extends Record<string, unknown>>({
                             className={frozenCellClassName(frozenPlacement, sizing.align === 'right' ? 'ds-table__number' : undefined)}
                             data-align={sizing.align}
                             data-column-key={column.key}
+                            data-column-dragging={draggingColumnKey === column.key || undefined}
                             data-frozen={frozenPlacement?.side}
                             key={column.key}
                             style={frozenCellStyle(sizing, frozenPlacement)}

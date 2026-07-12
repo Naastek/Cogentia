@@ -46,7 +46,7 @@ export type ResolvedTablePreference = {
 export interface TablePreferenceRepository {
   resolve: (userId: string, tableKey: string) => ResolvedTablePreference;
   savePersonal: (userId: string, tableKey: string, value: unknown) => TablePreferenceValue;
-  saveSystem: (tableKey: string, value: unknown) => TablePreferenceValue;
+  saveSystem: (tableKey: string, value: unknown, userIdToReset?: string) => TablePreferenceValue;
   deletePersonal: (userId: string, tableKey: string) => boolean;
 }
 

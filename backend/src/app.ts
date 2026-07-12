@@ -1326,7 +1326,7 @@ export function createApp(options: CreateAppOptions = {}) {
       return;
     }
     try {
-      repositories.tablePreferences.saveSystem(request.params.tableKey, request.body);
+      repositories.tablePreferences.saveSystem(request.params.tableKey, request.body, user.id);
       sendData(response, repositories.tablePreferences.resolve(user.id, request.params.tableKey));
     } catch (error) {
       if (!sendTablePreferenceError(response, error)) {

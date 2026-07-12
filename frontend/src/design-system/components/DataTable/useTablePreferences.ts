@@ -210,8 +210,11 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     requestGenerationRef.current = generation;
     setPending(true);
     try {
-      await saveSystemTablePreference(tableKey, currentValue());
+      const response = await saveSystemTablePreference(tableKey, currentValue());
       if (requestGenerationRef.current === generation) {
+        if (response.data.value) {
+          applyValue(response.data.value);
+        }
         showToast('success', '系统默认已保存。');
       }
     } catch {

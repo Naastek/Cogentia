@@ -231,6 +231,24 @@ describe('DataTable column ordering', () => {
     });
   });
 
+  it('uses the complete column as the drag preview and marks every cell in that column as dragging', () => {
+    const setDragImage = vi.fn((preview: HTMLElement) => expect(preview.isConnected).toBe(true));
+    const { container } = render(<DataTable columns={columns} rowKey="id" rows={rows} />);
+    const nameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
+
+    fireEvent.dragStart(nameGrip, { dataTransfer: { setData: vi.fn(), setDragImage } });
+
+    expect(setDragImage).toHaveBeenCalledTimes(1);
+    const preview = setDragImage.mock.calls[0]?.[0] as HTMLElement;
+    expect(preview).toHaveClass('ds-table-column-drag-preview');
+    expect(preview.textContent).toContain('名称');
+    expect(preview.textContent).toContain('报价 A');
+    expect(container.querySelectorAll('[data-column-key="name"][data-column-dragging="true"]')).toHaveLength(rows.length + 1);
+
+    fireEvent.dragEnd(nameGrip);
+    expect(container.querySelector('[data-column-dragging="true"]')).not.toBeInTheDocument();
+  });
+
   it('supports pointer reordering while preserving title click sorting', () => {
     const twoRows = [
       { id: '2', name: '报价 B', amount: 120, status: '已失效', action: '查看' },

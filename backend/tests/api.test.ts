@@ -284,7 +284,11 @@ describe('backend API foundation', () => {
     expect(isolated.body.data).toEqual({ tableKey, source: 'system', value: systemValue });
 
     const nextSystemValue = { ...systemValue, sorts: [{ field: 'createdAt', direction: 'desc' }] };
-    await request(app).put(`${tablePath}/system`).set('Authorization', `Bearer ${admin}`).send(nextSystemValue).expect(200);
+    await request(app).put(tablePath).set('Authorization', `Bearer ${admin}`).send(personalValue).expect(200);
+    const updatedSystem = await request(app).put(`${tablePath}/system`).set('Authorization', `Bearer ${admin}`).send(nextSystemValue).expect(200);
+    expect(updatedSystem.body.data).toEqual({ tableKey, source: 'system', value: nextSystemValue });
+    const refreshedAdmin = await request(app).get(tablePath).set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(refreshedAdmin.body.data).toEqual({ tableKey, source: 'system', value: nextSystemValue });
     const stillPersonal = await request(app).get(tablePath).set('Authorization', `Bearer ${productManager}`).expect(200);
     expect(stillPersonal.body.data.value).toEqual(personalValue);
 

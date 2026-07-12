@@ -3146,18 +3146,34 @@ export function createSqliteRepositories(db: StagingDatabase): RepositoryBundle 
           .run(resolvedUserId, resolvedTableKey, json(resolvedValue));
         return resolvedValue;
       },
-      saveSystem(tableKey: string, value: unknown) {
+      saveSystem(tableKey: string, value: unknown, userIdToReset?: string) {
         const resolvedTableKey = validatedTableKey(tableKey);
         const resolvedValue = validatedTablePreferenceValue(value);
-        db.database
-          .prepare(
-            `INSERT INTO table_preferences (scope, user_id, table_key, value_json)
-             VALUES ('system', '', ?, ?)
-             ON CONFLICT(scope, user_id, table_key) DO UPDATE SET
-               value_json = excluded.value_json,
-               updated_at = CURRENT_TIMESTAMP`
-          )
-          .run(resolvedTableKey, json(resolvedValue));
+        const resolvedUserId = userIdToReset === undefined ? undefined : text(userIdToReset);
+        if (userIdToReset !== undefined && !resolvedUserId) {
+          throw new Error('INVALID_USER_ID');
+        }
+        db.database.exec('BEGIN');
+        try {
+          db.database
+            .prepare(
+              `INSERT INTO table_preferences (scope, user_id, table_key, value_json)
+               VALUES ('system', '', ?, ?)
+               ON CONFLICT(scope, user_id, table_key) DO UPDATE SET
+                 value_json = excluded.value_json,
+                 updated_at = CURRENT_TIMESTAMP`
+            )
+            .run(resolvedTableKey, json(resolvedValue));
+          if (resolvedUserId) {
+            db.database
+              .prepare("DELETE FROM table_preferences WHERE scope = 'personal' AND user_id = ? AND table_key = ?")
+              .run(resolvedUserId, resolvedTableKey);
+          }
+          db.database.exec('COMMIT');
+        } catch (error) {
+          db.database.exec('ROLLBACK');
+          throw error;
+        }
         return resolvedValue;
       },
       deletePersonal(userId: string, tableKey: string) {
