@@ -77,7 +77,7 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: '数据开放与集成' })).not.toBeInTheDocument();
   });
 
-  it('hides the platform wordmark and keeps icon navigation available when collapsed', () => {
+  it('keeps the Cogentia logo and icon navigation available when collapsed', () => {
     const { container } = render(
       <Sidebar
         centers={reservedCenters}
@@ -87,9 +87,24 @@ describe('Sidebar', () => {
       />
     );
 
+    expect(screen.getByRole('img', { name: 'Cogentia' })).toHaveClass('ds-sidebar__logo');
     expect(container.querySelector('.ds-sidebar__brand strong')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '展开侧边栏' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('title', '产品中心');
     expect(screen.getByRole('link', { name: '商品中心' })).toHaveAttribute('title', '商品中心');
+  });
+
+  it('uses the Cogentia logo beside the collapse control when expanded', () => {
+    render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员' }}
+      />
+    );
+
+    expect(screen.getByRole('img', { name: 'Cogentia' })).toHaveClass('ds-sidebar__logo');
+    expect(screen.getByRole('button', { name: '折叠侧边栏' })).toBeInTheDocument();
   });
 
   it('keeps product and goods as separate single-entry centers', () => {

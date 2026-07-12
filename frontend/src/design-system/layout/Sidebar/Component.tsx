@@ -32,8 +32,8 @@ import {
 import { createPortal } from 'react-dom';
 import { displayRoleLabel } from '@lib/displayRoleLabel';
 import { hasPermission } from '@lib/permission';
+import cogentiaLogo from '../../../assets/cogentia-logo.png';
 import { withAppBasePath } from '../../../app/basePath';
-import { zhCN } from '../../../i18n/zhCN';
 import { canUseVisiblePage } from './navVisibility';
 import { reservedCenters } from './reservedCenters';
 import { canUseRoleGate } from './roleGate';
@@ -444,7 +444,7 @@ export function Sidebar({
     <>
       <aside className="ds-sidebar" data-collapsed={collapsed} ref={sidebarRef} style={sidebarStyle}>
         <div className="ds-sidebar__brand">
-          {!collapsed ? <strong>{zhCN.companyName}</strong> : null}
+          <img alt="Cogentia" className="ds-sidebar__logo" src={cogentiaLogo} />
           <button aria-label={collapsed ? '展开侧边栏' : '折叠侧边栏'} className="ds-sidebar__collapse" onClick={onToggleCollapsed} type="button">
             {collapsed ? <ChevronsRight aria-hidden /> : <ChevronsLeft aria-hidden />}
           </button>

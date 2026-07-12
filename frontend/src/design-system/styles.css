@@ -2072,11 +2072,12 @@ button:disabled {
   min-height: var(--space-8);
 }
 
-.ds-sidebar__brand strong {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.ds-sidebar__logo {
+  display: block;
+  width: var(--space-8);
+  height: var(--space-8);
+  flex: none;
+  object-fit: contain;
 }
 
 .ds-sidebar__collapse {
@@ -2482,6 +2483,7 @@ button:disabled {
 .ds-app-shell--collapsed .ds-sidebar__brand,
 .ds-sidebar[data-collapsed='true'] .ds-sidebar__brand {
   display: grid;
+  gap: var(--space-2);
   justify-items: center;
 }
 
