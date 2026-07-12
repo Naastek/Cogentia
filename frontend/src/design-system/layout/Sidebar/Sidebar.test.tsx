@@ -103,8 +103,29 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('img', { name: 'Cogentia' })).toHaveClass('ds-sidebar__logo');
+    expect(document.querySelector('.ds-sidebar__logo')).toBeInTheDocument();
+    expect(screen.getByText('Cogentia')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '折叠侧边栏' })).toBeInTheDocument();
+  });
+
+  it('uses the Cogentia icon family across the primary navigation', () => {
+    const { container } = render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员' }}
+      />
+    );
+
+    expect(Array.from(container.querySelectorAll('.ds-nav__icon')).map((icon) => icon.getAttribute('data-sidebar-icon'))).toEqual([
+      'workbench',
+      'product',
+      'goods',
+      'sales',
+      'inventory',
+      'system'
+    ]);
+    expect(container.querySelectorAll('.ds-nav__icon-fill')).toHaveLength(6);
   });
 
   it('keeps product and goods as separate single-entry centers', () => {

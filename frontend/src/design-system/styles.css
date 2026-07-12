@@ -2065,7 +2065,7 @@ button:disabled {
 }
 
 .ds-app-shell--collapsed {
-  --sidebar-width: 64px;
+  --sidebar-width: 72px;
 }
 
 .ds-sidebar {
@@ -2091,11 +2091,28 @@ button:disabled {
 }
 
 .ds-sidebar__brand {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--space-10);
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--space-10);
+}
+
+.ds-sidebar__brand-identity {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-3);
-  min-height: var(--space-8);
+  min-width: 0;
+}
+
+.ds-sidebar__brand-identity strong {
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ds-sidebar__logo {
@@ -2110,8 +2127,8 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--space-8);
-  height: var(--space-8);
+  width: var(--space-10);
+  height: var(--space-10);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   background: var(--color-surface-card);
@@ -2305,10 +2322,16 @@ button:disabled {
 }
 
 .ds-nav__icon {
+  --nav-icon-fill-opacity: 0.16;
   display: inline-flex;
-  width: 18px;
-  height: 18px;
+  width: var(--space-6);
+  height: var(--space-6);
   color: var(--nav-accent);
+}
+
+.ds-nav__icon-fill {
+  fill: currentColor;
+  opacity: var(--nav-icon-fill-opacity);
 }
 
 .ds-nav__copy {
@@ -2433,6 +2456,7 @@ button:disabled {
 
 .ds-nav__item[aria-current='page'] .ds-nav__icon,
 .ds-nav__group:has(.ds-nav__page[aria-current='page']) > .ds-nav__item .ds-nav__icon {
+  --nav-icon-fill-opacity: 0.46;
   color: var(--color-brand-primary);
 }
 
@@ -2509,8 +2533,18 @@ button:disabled {
 .ds-app-shell--collapsed .ds-sidebar__brand,
 .ds-sidebar[data-collapsed='true'] .ds-sidebar__brand {
   display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: var(--space-8) var(--space-10);
   gap: var(--space-2);
+  align-items: center;
   justify-items: center;
+}
+
+.ds-app-shell--collapsed .ds-sidebar__brand-identity,
+.ds-sidebar[data-collapsed='true'] .ds-sidebar__brand-identity {
+  display: grid;
+  place-items: center;
+  width: 100%;
 }
 
 .ds-app-shell--collapsed .ds-sidebar__account,

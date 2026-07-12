@@ -1,5 +1,4 @@
 import {
-  BarChart3,
   Boxes,
   ChevronDown,
   ChevronRight,
@@ -8,14 +7,10 @@ import {
   CircleDollarSign,
   KeyRound,
   LogOut,
-  Package,
   Repeat2,
   Settings,
-  ShieldCheck,
-  ShoppingBag,
   Target,
   Tags,
-  Truck,
   UserCircle
 } from 'lucide-react';
 import {
@@ -37,6 +32,14 @@ import { withAppBasePath } from '../../../app/basePath';
 import { canUseVisiblePage } from './navVisibility';
 import { reservedCenters } from './reservedCenters';
 import { canUseRoleGate } from './roleGate';
+import {
+  GoodsIcon,
+  InventoryFulfillmentIcon,
+  ProductIcon,
+  SalesOperationsIcon,
+  SystemManagementIcon,
+  WorkbenchIcon
+} from './SidebarIcons';
 import type { NavCenter, NavPermissionGate, SidebarProps } from './types';
 
 function canSee(item: NavPermissionGate, explicitPermissions?: string[]) {
@@ -51,22 +54,22 @@ function canSee(item: NavPermissionGate, explicitPermissions?: string[]) {
 }
 
 const centerIcons = {
-  workbench: BarChart3,
-  product: Package,
-  goods: Boxes,
+  workbench: WorkbenchIcon,
+  product: ProductIcon,
+  goods: GoodsIcon,
   sources: Target,
-  sales: ShoppingBag,
-  'sales-operations': ShoppingBag,
-  inventory: Truck,
+  sales: SalesOperationsIcon,
+  'sales-operations': SalesOperationsIcon,
+  inventory: InventoryFulfillmentIcon,
   performance: Tags,
   profit: CircleDollarSign,
   integration: KeyRound,
   'month-close': Settings,
-  system: ShieldCheck
+  system: SystemManagementIcon
 } as const;
 
 const deferredCenterIds = new Set<string>();
-const lightIconProps = { size: 18, strokeWidth: 1.55 } as const;
+const fallbackNavIconProps = { size: 24, strokeWidth: 1.8 } as const;
 const resizeStep = 12;
 const scrollIndicatorDuration = 700;
 
@@ -390,7 +393,7 @@ export function Sidebar({
         <div className="ds-nav__module">
           {firstHref ? (
             <a {...commonItemProps} href={firstHref} onClick={(event) => handleRouteClick(event, firstHref)}>
-              <CenterIcon aria-hidden className="ds-nav__icon" {...lightIconProps} />
+              <CenterIcon aria-hidden className="ds-nav__icon" {...fallbackNavIconProps} />
               {!collapsed ? (
                 <span className="ds-nav__copy">
                   <span className="ds-nav__label">{center.label}</span>
@@ -400,7 +403,7 @@ export function Sidebar({
             </a>
           ) : (
             <button {...commonItemProps} onClick={() => onSelectCenter?.(center.id)} type="button">
-              <CenterIcon aria-hidden className="ds-nav__icon" {...lightIconProps} />
+              <CenterIcon aria-hidden className="ds-nav__icon" {...fallbackNavIconProps} />
               {!collapsed ? (
                 <span className="ds-nav__copy">
                   <span className="ds-nav__label">{center.label}</span>
@@ -444,7 +447,10 @@ export function Sidebar({
     <>
       <aside className="ds-sidebar" data-collapsed={collapsed} ref={sidebarRef} style={sidebarStyle}>
         <div className="ds-sidebar__brand">
-          <img alt="Cogentia" className="ds-sidebar__logo" src={cogentiaLogo} />
+          <div className="ds-sidebar__brand-identity">
+            <img alt={collapsed ? 'Cogentia' : ''} className="ds-sidebar__logo" src={cogentiaLogo} />
+            {!collapsed ? <strong>Cogentia</strong> : null}
+          </div>
           <button aria-label={collapsed ? '展开侧边栏' : '折叠侧边栏'} className="ds-sidebar__collapse" onClick={onToggleCollapsed} type="button">
             {collapsed ? <ChevronsRight aria-hidden /> : <ChevronsLeft aria-hidden />}
           </button>
