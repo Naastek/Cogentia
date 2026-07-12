@@ -1,18 +1,4 @@
-import {
-  Boxes,
-  ChevronDown,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  CircleDollarSign,
-  KeyRound,
-  LogOut,
-  Repeat2,
-  Settings,
-  Target,
-  Tags,
-  UserCircle
-} from 'lucide-react';
+import { Boxes, ChevronDown, ChevronRight } from 'lucide-react';
 import {
   type CSSProperties,
   type FocusEvent,
@@ -34,9 +20,19 @@ import { reservedCenters } from './reservedCenters';
 import { canUseRoleGate } from './roleGate';
 import {
   GoodsIcon,
+  AccountIcon,
+  CollapseSidebarIcon,
+  ExpandSidebarIcon,
+  IntegrationIcon,
   InventoryFulfillmentIcon,
+  LogoutIcon,
+  MonthCloseIcon,
+  PerformanceIcon,
   ProductIcon,
+  ProfitIcon,
   SalesOperationsIcon,
+  SourcesIcon,
+  SwitchAccountIcon,
   SystemManagementIcon,
   WorkbenchIcon
 } from './SidebarIcons';
@@ -57,14 +53,14 @@ const centerIcons = {
   workbench: WorkbenchIcon,
   product: ProductIcon,
   goods: GoodsIcon,
-  sources: Target,
+  sources: SourcesIcon,
   sales: SalesOperationsIcon,
   'sales-operations': SalesOperationsIcon,
   inventory: InventoryFulfillmentIcon,
-  performance: Tags,
-  profit: CircleDollarSign,
-  integration: KeyRound,
-  'month-close': Settings,
+  performance: PerformanceIcon,
+  profit: ProfitIcon,
+  integration: IntegrationIcon,
+  'month-close': MonthCloseIcon,
   system: SystemManagementIcon
 } as const;
 
@@ -190,7 +186,17 @@ export function Sidebar({
   }
 
   function handleResizeKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (collapsed || !onResize || !width) {
+    if (!onResize || !width) {
+      return;
+    }
+
+    if (collapsed) {
+      if (!onToggleCollapsed || !['ArrowRight', 'Home', 'End'].includes(event.key)) {
+        return;
+      }
+      event.preventDefault();
+      onToggleCollapsed();
+      onResize(event.key === 'End' ? maxWidth : event.key === 'Home' ? minWidth : clampWidth(minWidth + resizeStep, minWidth, maxWidth));
       return;
     }
 
@@ -222,19 +228,22 @@ export function Sidebar({
     if (event.button !== 0 || event.isPrimary === false) {
       return;
     }
-    if (collapsed || !onResize || !width) {
+    if (!onResize || !width) {
       return;
     }
 
     event.preventDefault();
     const commitResize = onResize;
+    const originalWidth = width;
     const resizer = event.currentTarget;
     const sidebar = sidebarRef.current;
     const shell = sidebar?.closest<HTMLElement>('.ds-app-shell') ?? null;
     const startX = event.clientX;
-    const startWidth = width;
-    let latestWidth = width;
-    let pendingWidth = width;
+    const collapsedAtStart = collapsed;
+    const startWidth = collapsedAtStart ? minWidth : originalWidth;
+    let latestWidth = startWidth;
+    let pendingWidth = startWidth;
+    let expandedDuringResize = false;
     let stopped = false;
     const previousCursor = document.body.style.cursor;
     const previousUserSelect = document.body.style.userSelect;
@@ -263,9 +272,18 @@ export function Sidebar({
 
     function handlePointerMove(moveEvent: PointerEvent) {
       const nextWidth = startWidth + moveEvent.clientX - startX;
+      if (collapsedAtStart && !expandedDuringResize) {
+        if (moveEvent.clientX <= startX || !onToggleCollapsed) {
+          return;
+        }
+        expandedDuringResize = true;
+        onToggleCollapsed();
+      }
       if (nextWidth < minWidth && onToggleCollapsed) {
         stopResize(false);
-        onToggleCollapsed();
+        if (!collapsedAtStart) {
+          onToggleCollapsed();
+        }
         return;
       }
       latestWidth = clampWidth(nextWidth, minWidth, maxWidth);
@@ -281,7 +299,7 @@ export function Sidebar({
         window.cancelAnimationFrame(resizeFrameRef.current);
         resizeFrameRef.current = null;
       }
-      writePreviewWidth(commitWidth ? latestWidth : startWidth);
+      writePreviewWidth(commitWidth ? latestWidth : collapsedAtStart ? originalWidth : startWidth);
       document.body.style.cursor = previousCursor;
       document.body.style.userSelect = previousUserSelect;
       sidebar?.removeAttribute('data-resizing');
@@ -293,7 +311,10 @@ export function Sidebar({
       if (activeResizeCleanupRef.current === cleanupResize) {
         activeResizeCleanupRef.current = null;
       }
-      if (commitWidth) {
+      if (!commitWidth && collapsedAtStart && expandedDuringResize) {
+        onToggleCollapsed?.();
+      }
+      if (commitWidth && (!collapsedAtStart || expandedDuringResize)) {
         commitResize(latestWidth);
       }
     }
@@ -452,7 +473,7 @@ export function Sidebar({
             {!collapsed ? <strong>Cogentia</strong> : null}
           </div>
           <button aria-label={collapsed ? '展开侧边栏' : '折叠侧边栏'} className="ds-sidebar__collapse" onClick={onToggleCollapsed} type="button">
-            {collapsed ? <ChevronsRight aria-hidden /> : <ChevronsLeft aria-hidden />}
+            {collapsed ? <ExpandSidebarIcon aria-hidden /> : <CollapseSidebarIcon aria-hidden />}
           </button>
         </div>
         <nav aria-label="主导航" className={navScrolling ? 'ds-nav ds-scrollarea ds-nav--scrolling' : 'ds-nav ds-scrollarea'} onScroll={handleNavScroll}>
@@ -474,26 +495,26 @@ export function Sidebar({
               onClick={(event) => handleRouteClick(event, '/account/me')}
               title="个人账户"
             >
-              <UserCircle aria-hidden />
+              <AccountIcon aria-hidden />
             </a>
             {onSwitchAccount ? (
               <button aria-label="快速切换账户" className="ds-sidebar__account-button" onClick={onSwitchAccount} title="切换账户" type="button">
-                <Repeat2 aria-hidden />
+                <SwitchAccountIcon aria-hidden />
               </button>
             ) : null}
             {onLogout ? (
               <button aria-label="退出登录" className="ds-sidebar__account-button" onClick={onLogout} title="退出登录" type="button">
-                <LogOut aria-hidden />
+                <LogoutIcon aria-hidden />
               </button>
             ) : null}
           </div>
         </div>
-        {!collapsed && onResize && width ? (
+        {onResize && width ? (
           <div
             aria-label="调整侧边栏宽度"
             aria-orientation="vertical"
             aria-valuemax={maxWidth}
-            aria-valuemin={minWidth}
+            aria-valuemin={collapsed ? width : minWidth}
             aria-valuenow={width}
             className="ds-sidebar__resizer"
             onKeyDown={handleResizeKeyDown}

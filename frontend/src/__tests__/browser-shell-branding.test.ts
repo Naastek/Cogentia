@@ -8,10 +8,8 @@ function browserTitle() {
   return indexHtml.match(/<title>([^<]+)<\/title>/)?.[1] ?? '';
 }
 
-function faviconSvg() {
-  const encodedSvg = indexHtml.match(/<link rel="icon" href="data:image\/svg\+xml,([^"]+)"/)?.[1] ?? '';
-
-  return decodeURIComponent(encodedSvg);
+function faviconHref() {
+  return indexHtml.match(/<link rel="icon"[^>]+href="([^"]+)"/)?.[1] ?? '';
 }
 
 describe('browser shell branding', () => {
@@ -19,7 +17,7 @@ describe('browser shell branding', () => {
     expect(browserTitle()).toBe('Cogentia');
   });
 
-  it('uses a C glyph for the browser favicon logo', () => {
-    expect(faviconSvg()).toContain('>C<');
+  it('uses the product logo asset for the browser favicon', () => {
+    expect(faviconHref()).toBe('/src/assets/cogentia-logo.png');
   });
 });

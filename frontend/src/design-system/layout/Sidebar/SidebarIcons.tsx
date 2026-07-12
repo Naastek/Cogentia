@@ -14,70 +14,69 @@ const strokeProps = {
   stroke: 'currentColor',
   strokeLinecap: 'round',
   strokeLinejoin: 'round',
-  strokeWidth: 1.8
+  strokeWidth: 1.75
 } as const;
 
 export function WorkbenchIcon(props: SidebarIconProps) {
-  return (
-    <IconFrame data-sidebar-icon="workbench" {...props}>
-      <rect height="18" rx="3" width="18" x="3" y="3" {...strokeProps} />
-      <path d="M3 9h18" {...strokeProps} />
-      <rect className="ds-nav__icon-fill" height="5" rx="1" width="4" x="7" y="13" />
-      <path d="M7 18v-5h4v5m3 0v-7h3v7" {...strokeProps} />
-    </IconFrame>
-  );
+  return <IconFrame {...props}><rect height="17" rx="2.5" width="18" x="3" y="3.5" {...strokeProps} /><path d="M7 16v-3m5 3V9m5 7v-5M6.5 7.5h11" {...strokeProps} /></IconFrame>;
 }
 
 export function ProductIcon(props: SidebarIconProps) {
-  return (
-    <IconFrame data-sidebar-icon="product" {...props}>
-      <path className="ds-nav__icon-fill" d="m12 12 7.5-4.2v8.5L12 20.5Z" />
-      <path d="m4.5 7.8 7.5 4.2 7.5-4.2M12 12v8.5M5 7.5l7-4 7 4v9l-7 4-7-4Z" {...strokeProps} />
-      <path d="m8.5 5.5 7.2 4" {...strokeProps} />
-    </IconFrame>
-  );
+  return <IconFrame {...props}><path d="m4.5 7.8 7.5 4.3 7.5-4.3M12 12.1v8.2M5 7.5l7-4 7 4v9l-7 4-7-4Z" {...strokeProps} /><path d="m8.5 5.5 7 4" {...strokeProps} /></IconFrame>;
 }
 
 export function GoodsIcon(props: SidebarIconProps) {
-  return (
-    <IconFrame data-sidebar-icon="goods" {...props}>
-      <path className="ds-nav__icon-fill" d="m12 12 3.8-2.2v4.4L12 16.4Zm-6.7 4 3.8-2.2v4.4l-3.8 2.2Zm13.4 0 3.8-2.2v4.4l-3.8 2.2Z" />
-      <path d="m8.2 5.1 3.8-2.2 3.8 2.2v4.4L12 11.7 8.2 9.5Zm-6.7 9 3.8-2.2 3.8 2.2v4.4l-3.8 2.2-3.8-2.2Zm13.4 0 3.8-2.2 3.8 2.2v4.4l-3.8 2.2-3.8-2.2Z" {...strokeProps} />
-      <path d="M12 11.7v3.1m-3.1 1.5 3.1-1.7 3.1 1.7" {...strokeProps} />
-    </IconFrame>
-  );
+  return <IconFrame {...props}><rect height="7" rx="1.5" width="7" x="3" y="3" {...strokeProps} /><rect height="7" rx="1.5" width="7" x="14" y="3" {...strokeProps} /><rect height="7" rx="1.5" width="7" x="3" y="14" {...strokeProps} /><rect height="7" rx="1.5" width="7" x="14" y="14" {...strokeProps} /></IconFrame>;
+}
+
+export function SourcesIcon(props: SidebarIconProps) {
+  return <IconFrame {...props}><circle cx="12" cy="12" r="8.5" {...strokeProps} /><circle cx="12" cy="12" r="4.5" {...strokeProps} /><path d="m12 12 6-6m-2.5 0H18v2.5" {...strokeProps} /></IconFrame>;
 }
 
 export function SalesOperationsIcon(props: SidebarIconProps) {
-  return (
-    <IconFrame data-sidebar-icon="sales" {...props}>
-      <path className="ds-nav__icon-fill" d="M4 13h16v5.5A2.5 2.5 0 0 1 17.5 21h-11A2.5 2.5 0 0 1 4 18.5Z" />
-      <path d="M5 8.5h14l1.5 4.5a2.5 2.5 0 0 1-4.25 1.25A2.5 2.5 0 0 1 12 14.2a2.5 2.5 0 0 1-4.25.05A2.5 2.5 0 0 1 3.5 13Zm-1 5V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5.5M7 8.5 8 4h8l1 4.5" {...strokeProps} />
-      <path d="M9.5 18h5" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
-    </IconFrame>
-  );
+  return <IconFrame {...props}><path d="M5 9h14l1.3 4a2.4 2.4 0 0 1-4.1 1.2 2.4 2.4 0 0 1-4.2 0 2.4 2.4 0 0 1-4.2 0A2.4 2.4 0 0 1 3.7 13L5 9Z" {...strokeProps} /><path d="M5 14v5.5h14V14M7 9l1-4.5h8L17 9m-6.5 7.5h3" {...strokeProps} /></IconFrame>;
 }
 
 export function InventoryFulfillmentIcon(props: SidebarIconProps) {
-  return (
-    <IconFrame data-sidebar-icon="inventory" {...props}>
-      <path className="ds-nav__icon-fill" d="M5 3.5h7v6H5Z" />
-      <path d="M5 3.5h7v6H5Zm0 0 3.5 2L12 3.5M8.5 5.5v4" {...strokeProps} />
-      <path d="M4 12.5a6 6 0 0 0 6 6h8" {...strokeProps} />
-      <path d="m16 16.5 2 2-2 2" {...strokeProps} />
-      <circle cx="4" cy="12.5" r="1.5" {...strokeProps} />
-    </IconFrame>
-  );
+  return <IconFrame {...props}><path d="M3.5 6.5h11v10h-11zM14.5 10h3l3 3v3.5h-6z" {...strokeProps} /><circle cx="7" cy="18.5" r="1.5" {...strokeProps} /><circle cx="17.5" cy="18.5" r="1.5" {...strokeProps} /><path d="M5.5 10h6" {...strokeProps} /></IconFrame>;
+}
+
+export function PerformanceIcon(props: SidebarIconProps) {
+  return <IconFrame {...props}><path d="M4 19.5h16M6 16v-4m6 4V5m6 11V9" {...strokeProps} /><path d="m5.5 8.5 5-3 4 2 4-3" {...strokeProps} /></IconFrame>;
+}
+
+export function ProfitIcon(props: SidebarIconProps) {
+  return <IconFrame {...props}><circle cx="12" cy="12" r="9" {...strokeProps} /><path d="M15.5 8.5h-5a2 2 0 0 0 0 4h3a2 2 0 0 1 0 4h-5M12 6.5v2m0 8v2" {...strokeProps} /></IconFrame>;
+}
+
+export function IntegrationIcon(props: SidebarIconProps) {
+  return <IconFrame {...props}><path d="M8.5 8.5 6 6m9.5 9.5L18 18M15.5 8.5 18 6M8.5 15.5 6 18" {...strokeProps} /><circle cx="12" cy="12" r="4.5" {...strokeProps} /><circle cx="5" cy="5" r="1.5" {...strokeProps} /><circle cx="19" cy="5" r="1.5" {...strokeProps} /><circle cx="5" cy="19" r="1.5" {...strokeProps} /><circle cx="19" cy="19" r="1.5" {...strokeProps} /></IconFrame>;
+}
+
+export function MonthCloseIcon(props: SidebarIconProps) {
+  return <IconFrame {...props}><rect height="17" rx="2.5" width="18" x="3" y="4" {...strokeProps} /><path d="M7 2.5v3M17 2.5v3M3 8.5h18m-13.5 5 3 3 6-6" {...strokeProps} /></IconFrame>;
 }
 
 export function SystemManagementIcon(props: SidebarIconProps) {
-  return (
-    <IconFrame data-sidebar-icon="system" {...props}>
-      <path className="ds-nav__icon-fill" d="M12 3.2 19 6v5.4c0 4.5-2.6 7.5-7 9.6Z" />
-      <path d="M12 3.2 5 6v5.4c0 4.5 2.6 7.5 7 9.6 4.4-2.1 7-5.1 7-9.6V6Z" {...strokeProps} />
-      <path d="M8.5 10h7M8.5 14h7" {...strokeProps} />
-      <circle cx="11" cy="10" fill="var(--color-surface-card)" r="1.5" stroke="currentColor" strokeWidth="1.5" />
-      <circle cx="14" cy="14" fill="var(--color-surface-card)" r="1.5" stroke="currentColor" strokeWidth="1.5" />
-    </IconFrame>
-  );
+  return <IconFrame {...props}><path d="M12 3.2 5 6v5.4c0 4.5 2.6 7.5 7 9.6 4.4-2.1 7-5.1 7-9.6V6Z" {...strokeProps} /><path d="M8.5 10h7m-7 4h7" {...strokeProps} /><circle cx="11" cy="10" fill="currentColor" r="1.2" /><circle cx="14" cy="14" fill="currentColor" r="1.2" /></IconFrame>;
+}
+
+export function AccountIcon(props: SidebarIconProps) {
+  return <IconFrame {...props}><circle cx="12" cy="8" r="3.5" {...strokeProps} /><path d="M5.5 20c.6-4 2.8-6 6.5-6s5.9 2 6.5 6" {...strokeProps} /></IconFrame>;
+}
+
+export function SwitchAccountIcon(props: SidebarIconProps) {
+  return <IconFrame {...props}><path d="M7 7h11l-2.5-2.5M17 17H6l2.5 2.5" {...strokeProps} /><path d="m18 7-2.5 2.5M6 17l2.5-2.5" {...strokeProps} /></IconFrame>;
+}
+
+export function LogoutIcon(props: SidebarIconProps) {
+  return <IconFrame {...props}><path d="M10 4H5v16h5m5-4 4-4-4-4m4 4H9" {...strokeProps} /></IconFrame>;
+}
+
+export function CollapseSidebarIcon(props: SidebarIconProps) {
+  return <IconFrame {...props}><rect height="17" rx="2.5" width="18" x="3" y="3.5" {...strokeProps} /><path d="M8.5 4v16M15 9l-3 3 3 3" {...strokeProps} /></IconFrame>;
+}
+
+export function ExpandSidebarIcon(props: SidebarIconProps) {
+  return <IconFrame {...props}><rect height="17" rx="2.5" width="18" x="3" y="3.5" {...strokeProps} /><path d="M8.5 4v16m3.5-11 3 3-3 3" {...strokeProps} /></IconFrame>;
 }

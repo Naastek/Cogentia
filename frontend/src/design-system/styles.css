@@ -2130,7 +2130,7 @@ button:disabled {
   width: var(--space-10);
   height: var(--space-10);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: var(--color-surface-card);
   color: var(--color-text-secondary);
   padding: 0;
@@ -2143,6 +2143,14 @@ button:disabled {
   width: var(--space-4);
   height: var(--space-4);
   flex: none;
+}
+
+.ds-sidebar__collapse:hover,
+.ds-sidebar__collapse:focus-visible {
+  border-color: var(--color-brand-primary-border);
+  background: var(--color-brand-primary-subtle);
+  color: var(--color-brand-primary);
+  outline: none;
 }
 
 .ds-nav {
@@ -2322,16 +2330,10 @@ button:disabled {
 }
 
 .ds-nav__icon {
-  --nav-icon-fill-opacity: 0.16;
   display: inline-flex;
   width: var(--space-6);
   height: var(--space-6);
   color: var(--nav-accent);
-}
-
-.ds-nav__icon-fill {
-  fill: currentColor;
-  opacity: var(--nav-icon-fill-opacity);
 }
 
 .ds-nav__copy {
@@ -2456,7 +2458,6 @@ button:disabled {
 
 .ds-nav__item[aria-current='page'] .ds-nav__icon,
 .ds-nav__group:has(.ds-nav__page[aria-current='page']) > .ds-nav__item .ds-nav__icon {
-  --nav-icon-fill-opacity: 0.46;
   color: var(--color-brand-primary);
 }
 
