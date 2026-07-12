@@ -249,30 +249,63 @@ describe('DataTable column ordering', () => {
     expect(container.querySelector('[data-column-dragging="true"]')).not.toBeInTheDocument();
   });
 
-  it('shows a full-height insertion line between columns and inserts on the indicated side', () => {
+  it('uses the gap between columns as the drop target and shows a full-height insertion line', () => {
     const { container } = render(<DataTable columns={columns} rowKey="id" rows={rows} />);
     const statusGrip = screen.getByRole('button', { name: '移动状态列顺序' });
+    const nameHeader = container.querySelector('th[data-column-key="name"]') as HTMLTableCellElement;
     const amountHeader = container.querySelector('th[data-column-key="amount"]') as HTMLTableCellElement;
+    const statusHeader = container.querySelector('th[data-column-key="status"]') as HTMLTableCellElement;
+    const tableWrap = container.querySelector('.ds-table-wrap') as HTMLDivElement;
+    vi.spyOn(nameHeader, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 100, width: 100 } as DOMRect);
     vi.spyOn(amountHeader, 'getBoundingClientRect').mockReturnValue({ left: 100, width: 100 } as DOMRect);
+    vi.spyOn(statusHeader, 'getBoundingClientRect').mockReturnValue({ left: 200, right: 300, width: 100 } as DOMRect);
 
     fireEvent.dragStart(statusGrip);
-    fireEvent(amountHeader, new MouseEvent('dragover', { bubbles: true, clientX: 120 }));
+    fireEvent(tableWrap, new MouseEvent('dragover', { bubbles: true, clientX: 100 }));
 
     expect(container.querySelectorAll('[data-column-key="amount"][data-column-drop-indicator="before"]')).toHaveLength(rows.length + 1);
     expect(renderedColumnKeys(container).header).toEqual(['name', 'status', 'amount']);
 
-    fireEvent.drop(amountHeader, { clientX: 120 });
+    fireEvent.dragEnter(screen.getByRole('button', { name: '移动状态列顺序' }));
+    expect(container.querySelectorAll('[data-column-key="amount"][data-column-drop-indicator="before"]')).toHaveLength(rows.length + 1);
+
+    fireEvent.pointerCancel(screen.getByRole('button', { name: '移动状态列顺序' }));
+    expect(container.querySelectorAll('[data-column-key="status"][data-column-dragging="true"]')).toHaveLength(rows.length + 1);
+    expect(container.querySelectorAll('[data-column-key="amount"][data-column-drop-indicator="before"]')).toHaveLength(rows.length + 1);
+
+    fireEvent.drop(tableWrap, { clientX: 100 });
     expect(container.querySelector('[data-column-drop-indicator]')).not.toBeInTheDocument();
     expect(renderedColumnKeys(container).header).toEqual(['name', 'status', 'amount']);
+  });
 
-    const movedStatusGrip = screen.getByRole('button', { name: '移动状态列顺序' });
-    const movedAmountHeader = container.querySelector('th[data-column-key="amount"]') as HTMLTableCellElement;
-    vi.spyOn(movedAmountHeader, 'getBoundingClientRect').mockReturnValue({ left: 100, width: 100 } as DOMRect);
-    fireEvent.dragStart(movedStatusGrip);
-    fireEvent(movedAmountHeader, new MouseEvent('dragover', { bubbles: true, clientX: 180 }));
+  it('keeps gap geometry through header bubbling, supports the source-adjacent gap, and cleans up outside pointer release', () => {
+    const { container } = render(<DataTable columns={columns} rowKey="id" rows={rows} />);
+    const tableWrap = container.querySelector('.ds-table-wrap') as HTMLDivElement;
+    const rects = { name: 0, amount: 100, status: 200 };
+    for (const [key, left] of Object.entries(rects)) {
+      const header = container.querySelector(`th[data-column-key="${key}"]`) as HTMLTableCellElement;
+      vi.spyOn(header, 'getBoundingClientRect').mockReturnValue({ left, right: left + 100, width: 100 } as DOMRect);
+    }
 
-    expect(container.querySelectorAll('[data-column-key="amount"][data-column-drop-indicator="after"]')).toHaveLength(rows.length + 1);
-    expect(renderedColumnKeys(container).header).toEqual(['name', 'amount', 'status']);
+    const nameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
+    const statusHeader = container.querySelector('th[data-column-key="status"]') as HTMLTableCellElement;
+    fireEvent.dragStart(nameGrip);
+    fireEvent(statusHeader, new MouseEvent('dragenter', { bubbles: true, clientX: 201 }));
+    expect(container.querySelectorAll('[data-column-key="status"][data-column-drop-indicator="before"]')).toHaveLength(rows.length + 1);
+    fireEvent.dragEnd(nameGrip);
+
+    const statusGrip = screen.getByRole('button', { name: '移动状态列顺序' });
+    fireEvent.dragStart(statusGrip);
+    fireEvent(tableWrap, new MouseEvent('dragover', { bubbles: true, clientX: 200 }));
+    expect(container.querySelectorAll('[data-column-key="name"][data-column-drop-indicator="after"]')).toHaveLength(rows.length + 1);
+    fireEvent.dragEnd(statusGrip);
+
+    fireEvent.pointerDown(screen.getByRole('button', { name: '移动名称列顺序' }), { button: 0, buttons: 1 });
+    fireEvent.pointerEnter(screen.getByRole('button', { name: '移动状态列顺序' }), { buttons: 1 });
+    expect(container.querySelector('[data-column-drop-indicator]')).toBeInTheDocument();
+    fireEvent.pointerUp(document.body);
+    expect(container.querySelector('[data-column-drop-indicator]')).not.toBeInTheDocument();
+    expect(container.querySelector('[data-column-dragging="true"]')).not.toBeInTheDocument();
   });
 
   it('supports pointer reordering while preserving title click sorting', () => {
