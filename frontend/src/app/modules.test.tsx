@@ -175,6 +175,19 @@ describe('AppShell layout contract', () => {
     expect(screen.queryByText('未开始')).not.toBeInTheDocument();
   });
 
+  it('gives the collapsed navigation rail enough width for its icon targets', () => {
+    const { container } = render(
+      <AppShell activeCenter="workbench" activePage="workbench" collapsed navModel={appNavCenters}>
+        <div>content</div>
+      </AppShell>
+    );
+
+    const shell = container.querySelector('.ds-app-shell');
+    expect(shell).toHaveClass('ds-app-shell--collapsed');
+    expect(shell).toHaveStyle({ '--sidebar-width': '72px' });
+    expect(screen.getByRole('button', { name: '展开侧边栏' })).toBeInTheDocument();
+  });
+
   it('uses read-only simulation runtime permissions for fallback sidebar navigation', () => {
     setRuntimeUser({
       id: 'U-SALES-01',

@@ -464,7 +464,7 @@ describe('Sidebar', () => {
         onToggleCollapsed={onToggleCollapsed}
         permissions={adminPermissions}
         user={{ name: '王钧宇', role: '系统管理员' }}
-        width={64}
+        width={72}
       />
     );
 
@@ -498,7 +498,7 @@ describe('Sidebar', () => {
         onToggleCollapsed={onToggleCollapsed}
         permissions={adminPermissions}
         user={{ name: '王钧宇', role: '系统管理员' }}
-        width={64}
+        width={72}
       />
     );
 
@@ -533,7 +533,7 @@ describe('Sidebar', () => {
         onToggleCollapsed={onToggleCollapsed}
         permissions={adminPermissions}
         user={{ name: '王钧宇', role: '系统管理员' }}
-        width={64}
+        width={72}
       />
     );
 
@@ -569,12 +569,12 @@ describe('Sidebar', () => {
         onToggleCollapsed={onToggleCollapsed}
         permissions={adminPermissions}
         user={{ name: '王钧宇', role: '系统管理员' }}
-        width={64}
+        width={72}
       />
     );
 
     const resizer = screen.getByRole('separator', { name: '调整侧边栏宽度' });
-    expect(resizer).toHaveAttribute('aria-valuemin', '64');
+    expect(resizer).toHaveAttribute('aria-valuemin', '72');
     fireEvent.keyDown(resizer, { key: 'ArrowRight' });
 
     expect(onToggleCollapsed).toHaveBeenCalledTimes(1);

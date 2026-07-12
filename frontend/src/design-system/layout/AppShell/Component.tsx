@@ -6,7 +6,7 @@ import type { AppShellProps } from './types';
 const sidebarMinWidth = 248;
 const sidebarDefaultWidth = 248;
 const sidebarMaxWidth = 304;
-const sidebarCollapsedWidth = 64;
+const sidebarCollapsedWidth = 72;
 
 function clampSidebarWidth(width: number) {
   return Math.min(sidebarMaxWidth, Math.max(sidebarMinWidth, width));
