@@ -2092,7 +2092,7 @@ button:disabled {
 
 .ds-sidebar__brand {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--space-10);
+  grid-template-columns: minmax(0, 1fr) calc(var(--space-8) + var(--space-2));
   align-items: center;
   gap: var(--space-3);
   min-height: var(--space-10);
@@ -2127,20 +2127,20 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--space-10);
-  height: var(--space-10);
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface-card);
-  box-shadow: var(--shadow-xs);
-  color: var(--color-text-secondary);
+  width: calc(var(--space-8) + var(--space-2));
+  height: calc(var(--space-8) + var(--space-2));
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-text-tertiary);
   padding: 0;
   transition: background-color var(--motion-duration-fast) var(--motion-easing-standard), border-color var(--motion-duration-fast) var(--motion-easing-standard), box-shadow var(--motion-duration-fast) var(--motion-easing-standard), color var(--motion-duration-fast) var(--motion-easing-standard);
 }
 
 .ds-sidebar__collapse svg {
-  width: var(--space-7);
-  height: var(--space-7);
+  width: var(--space-6);
+  height: var(--space-6);
   flex: none;
 }
 
@@ -2154,10 +2154,9 @@ button:disabled {
 
 .ds-sidebar__collapse:hover,
 .ds-sidebar__collapse:focus-visible {
-  border-color: var(--color-brand-primary-border);
-  background: var(--color-brand-primary-subtle);
-  box-shadow: var(--shadow-sm);
-  color: var(--color-brand-primary);
+  background: var(--color-surface-sunken);
+  box-shadow: none;
+  color: var(--color-text-primary);
 }
 
 .ds-sidebar__collapse:focus-visible {
@@ -2569,7 +2568,7 @@ button:disabled {
 .ds-sidebar[data-collapsed='true'] .ds-sidebar__brand {
   display: grid;
   grid-template-columns: 1fr;
-  grid-template-rows: var(--space-8) var(--space-10);
+  grid-template-rows: var(--space-8) calc(var(--space-8) + var(--space-2));
   gap: var(--space-2);
   align-items: center;
   justify-items: center;

@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Boxes, ChevronDown, ChevronRight, LogOut, PanelLeftClose, PanelLeftOpen, UserRound } from 'lucide-react';
+import { ArrowLeftRight, Boxes, ChevronDown, ChevronRight, LogOut, SidebarClose, SidebarOpen, UserRound } from 'lucide-react';
 import {
   type CSSProperties,
   type FocusEvent,
@@ -468,7 +468,7 @@ export function Sidebar({
             {!collapsed ? <strong>Cogentia</strong> : null}
           </div>
           <button aria-label={collapsed ? '展开侧边栏' : '折叠侧边栏'} className="ds-sidebar__collapse" onClick={onToggleCollapsed} type="button">
-            {collapsed ? <PanelLeftOpen aria-hidden strokeWidth={1.75} /> : <PanelLeftClose aria-hidden strokeWidth={1.75} />}
+            {collapsed ? <SidebarOpen aria-hidden strokeWidth={1.5} /> : <SidebarClose aria-hidden strokeWidth={1.5} />}
           </button>
         </div>
         <nav aria-label="主导航" className={navScrolling ? 'ds-nav ds-scrollarea ds-nav--scrolling' : 'ds-nav ds-scrollarea'} onScroll={handleNavScroll}>
