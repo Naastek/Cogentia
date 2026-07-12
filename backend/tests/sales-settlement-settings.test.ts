@@ -181,7 +181,7 @@ describe('sales settlement settings', () => {
     expect(invalid.body.error.code).toBe('INVALID_PLATFORM_SHOP_TYPE');
   });
 
-  it('blocks platform shop managers without dealer price permission from changing settlement through generic fields', async () => {
+  it('lets platform shop managers change settlement only with an explicit confirmed type', async () => {
     const app = appForTest();
     insertShop(app, { id: 'SHOP-GENERIC-BYPASS', category: '自营' });
     setRolePermissions(app, 'ecommerce_manager', ['dashboard.view', 'salesData.view', 'platformShop.manage']);
@@ -191,42 +191,60 @@ describe('sales settlement settings', () => {
       .patch('/api/platform-shops/SHOP-GENERIC-BYPASS')
       .set('Authorization', `Bearer ${platformManager}`)
       .send({ category: '渠道' })
-      .expect(403);
-    expect(categoryAttempt.body.error.code).toBe('PLATFORM_SHOP_SETTLEMENT_PERMISSION_REQUIRED');
+      .expect(400);
+    expect(categoryAttempt.body.error.code).toBe('INVALID_PLATFORM_SHOP_TYPE');
 
     const typeAttempt = await request(app)
       .patch('/api/platform-shops/SHOP-GENERIC-BYPASS')
       .set('Authorization', `Bearer ${platformManager}`)
       .send({ shopType: 'dealer' })
-      .expect(403);
-    expect(typeAttempt.body.error.code).toBe('PLATFORM_SHOP_SETTLEMENT_PERMISSION_REQUIRED');
+      .expect(200);
+    expect(typeAttempt.body.data).toMatchObject({ shopType: 'dealer', category: '渠道' });
 
     const createAttempt = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${platformManager}`)
       .send({ shopCode: 'SHOP-GENERIC-CREATE', shop: '越权新增经销商', category: '渠道', shopType: 'dealer' })
-      .expect(403);
-    expect(createAttempt.body.error.code).toBe('PLATFORM_SHOP_SETTLEMENT_PERMISSION_REQUIRED');
+      .expect(201);
+    expect(createAttempt.body.data).toMatchObject({ shopType: 'dealer', category: '渠道' });
 
     const profileOnlyCreate = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${platformManager}`)
       .send({ shopCode: 'SHOP-PROFILE-ONLY', shop: '仅档案权限新店铺', category: '自营' })
-      .expect(201);
-    expect(profileOnlyCreate.body.data).toMatchObject({
-      id: 'SHOP-PROFILE-ONLY',
-      category: '自营',
-      shopType: 'unclassified'
-    });
-    expect(profileOnlyCreate.body.data).not.toHaveProperty('shopTypeConfirmedAt');
-
-    const storedProfileOnly = app.locals.stagingDatabase.database
-      .prepare('SELECT data_json FROM platform_shops WHERE id = ?')
-      .get('SHOP-PROFILE-ONLY') as { data_json: string };
-    expect(JSON.parse(storedProfileOnly.data_json)).toMatchObject({ shopType: 'unclassified' });
+      .expect(400);
+    expect(profileOnlyCreate.body.error.code).toBe('PLATFORM_SHOP_TYPE_REQUIRED');
 
     const listed = await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${platformManager}`).expect(200);
-    expect(listed.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'SHOP-GENERIC-BYPASS', category: '自营', shopType: 'self_operated' })]));
+    expect(listed.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'SHOP-GENERIC-BYPASS', category: '渠道', shopType: 'dealer' })]));
+  });
+
+  it('lets platform shop managers confirm an existing type and requires every new shop to declare one', async () => {
+    const app = appForTest({ futureWriteApisEnabled: false });
+    insertShop(app, { id: 'SHOP-PROFILE-TYPE', category: '自营' });
+    setRolePermissions(app, 'ecommerce_manager', ['dashboard.view', 'salesData.view', 'platformShop.manage']);
+    const platformManager = await tokenFor(app, 'chenjunquan', 'Demo123!', 'PlatformType123!');
+
+    const updated = await request(app)
+      .patch('/api/platform-shops/SHOP-PROFILE-TYPE/settlement-type')
+      .set('Authorization', `Bearer ${platformManager}`)
+      .send({ shopType: 'dealer' })
+      .expect(200);
+    expect(updated.body.data).toMatchObject({ id: 'SHOP-PROFILE-TYPE', category: '渠道', shopType: 'dealer' });
+
+    const missingType = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${platformManager}`)
+      .send({ shopCode: 'SHOP-MISSING-TYPE', shop: '未选择类型的新店铺', category: '自营' })
+      .expect(400);
+    expect(missingType.body.error.code).toBe('PLATFORM_SHOP_TYPE_REQUIRED');
+
+    const created = await request(app)
+      .post('/api/platform-shops')
+      .set('Authorization', `Bearer ${platformManager}`)
+      .send({ shopCode: 'SHOP-PROFILE-DEALER', shop: '档案管理员创建经销商', category: '渠道', shopType: 'dealer' })
+      .expect(201);
+    expect(created.body.data).toMatchObject({ id: 'SHOP-PROFILE-DEALER', category: '渠道', shopType: 'dealer' });
   });
 
   it('lets system_admin create and update a confirmed shop type atomically and rolls back when audit fails', async () => {
@@ -314,38 +332,38 @@ describe('sales settlement settings', () => {
     expect(updated.body.data).toMatchObject({ shop: '经销商档案新名称', shopType: 'dealer', shopTypeConfirmedBy: '王娇娇' });
   });
 
-  it('keeps generic confirmed settlement writes behind the future-write capability while allowing profile-only writes', async () => {
+  it('keeps shop type maintenance available when unrelated future sales writes are disabled', async () => {
     const app = appForTest({ futureWriteApisEnabled: false });
     insertShop(app, { id: 'SHOP-FUTURE-GATE', category: '自营' });
     const admin = await tokenFor(app, 'junyu', 'Admin123321');
 
-    const createBlocked = await request(app)
+    const created = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${admin}`)
       .send({ shopCode: 'SHOP-FUTURE-CREATE', shop: '未来类型新增', category: '渠道', shopType: 'dealer' })
-      .expect(404);
-    expect(createBlocked.body.error.code).toBe('FUTURE_MODULE_NOT_ENABLED');
+      .expect(201);
+    expect(created.body.data).toMatchObject({ shopType: 'dealer', category: '渠道' });
 
-    const updateBlocked = await request(app)
+    const updatedType = await request(app)
       .patch('/api/platform-shops/SHOP-FUTURE-GATE')
       .set('Authorization', `Bearer ${admin}`)
       .send({ category: '渠道', shopType: 'dealer' })
-      .expect(404);
-    expect(updateBlocked.body.error.code).toBe('FUTURE_MODULE_NOT_ENABLED');
+      .expect(200);
+    expect(updatedType.body.data).toMatchObject({ shopType: 'dealer', category: '渠道' });
 
     const profileUpdated = await request(app)
       .patch('/api/platform-shops/SHOP-FUTURE-GATE')
       .set('Authorization', `Bearer ${admin}`)
       .send({ shop: '仅更新店铺档案' })
       .expect(200);
-    expect(profileUpdated.body.data).toMatchObject({ shop: '仅更新店铺档案', shopType: 'self_operated' });
+    expect(profileUpdated.body.data).toMatchObject({ shop: '仅更新店铺档案', shopType: 'dealer' });
 
     const profileCreated = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${admin}`)
       .send({ shopCode: 'SHOP-FUTURE-PROFILE', shop: '仅新增店铺档案', category: '自营' })
-      .expect(201);
-    expect(profileCreated.body.data).toMatchObject({ shopType: 'unclassified' });
+      .expect(400);
+    expect(profileCreated.body.error.code).toBe('PLATFORM_SHOP_TYPE_REQUIRED');
   });
 
   it('creates additive indexed warehouse sales rule storage', () => {

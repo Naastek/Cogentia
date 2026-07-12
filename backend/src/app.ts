@@ -2246,10 +2246,7 @@ export function createApp(options: CreateAppOptions = {}) {
     sendData(response, rows, { total: rows.length });
   });
 
-  app.patch('/api/platform-shops/:shopId/settlement-type', requirePermission('dealerPrice.manage'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
+  app.patch('/api/platform-shops/:shopId/settlement-type', requireAnyPermission(['platformShop.manage', 'dealerPrice.manage']), (request, response) => {
     const shopType = text((request.body as Record<string, unknown> | undefined)?.shopType);
     if (!confirmedPlatformShopTypes.has(shopType)) {
       sendInvalidConfirmedPlatformShopType(response);
@@ -2329,27 +2326,24 @@ export function createApp(options: CreateAppOptions = {}) {
     const input = request.body as Record<string, unknown> | undefined;
     const hasShopType = hasOwnBodyField(input, 'shopType');
     const shopType = text(input?.shopType);
-    if (hasShopType && !confirmedPlatformShopTypes.has(shopType)) {
+    if (!hasShopType) {
+      sendError(response, 400, 'PLATFORM_SHOP_TYPE_REQUIRED', '新建店铺必须选择自营店铺或经销商店铺。');
+      return;
+    }
+    if (!confirmedPlatformShopTypes.has(shopType)) {
       sendInvalidConfirmedPlatformShopType(response);
       return;
     }
-    if (hasShopType && !hasApiPermission(response, 'dealerPrice.manage')) {
-      sendError(response, 403, 'PLATFORM_SHOP_SETTLEMENT_PERMISSION_REQUIRED', '修改店铺类型需要经销商价格管理权限。');
+    if (!hasValidPlatformShopCategory(request.body)) {
+      sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '店铺类别必须是自营或渠道。');
       return;
     }
     if (hasShopType && hasOwnBodyField(input, 'category') && text(input?.category) !== platformShopCategoryForType(shopType)) {
       sendError(response, 400, 'PLATFORM_SHOP_SETTLEMENT_MISMATCH', '店铺类别与确认后的店铺类型不一致。');
       return;
     }
-    if (hasShopType && !requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
     if (request.body && typeof request.body === 'object' && 'skuMappings' in request.body && !hasAllFiniteBodyNumbers(request.body, ['skuMappings'])) {
       sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', 'SKU 映射数必须是有效数字；空字段不会按 0 保存。');
-      return;
-    }
-    if (!hasValidPlatformShopCategory(request.body)) {
-      sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '店铺类别必须是自营或渠道。');
       return;
     }
     if (!text((request.body as Record<string, unknown> | undefined)?.shop)) {
@@ -2496,19 +2490,12 @@ export function createApp(options: CreateAppOptions = {}) {
       (requestedCategory === '自营' ? 'self_operated' : 'unclassified') !== currentShop.shopType;
     const typeNeedsConfirmation =
       hasShopType && (requestedShopType !== currentShop.shopType || !currentShop.shopTypeConfirmedAt);
-    if ((categoryChangesSettlement || typeNeedsConfirmation) && !hasApiPermission(response, 'dealerPrice.manage')) {
-      sendError(response, 403, 'PLATFORM_SHOP_SETTLEMENT_PERMISSION_REQUIRED', '修改店铺类型需要经销商价格管理权限。');
-      return;
-    }
     if (categoryChangesSettlement && !hasShopType) {
       sendInvalidConfirmedPlatformShopType(response);
       return;
     }
     if (hasShopType && hasCategory && requestedCategory !== platformShopCategoryForType(requestedShopType)) {
       sendError(response, 400, 'PLATFORM_SHOP_SETTLEMENT_MISMATCH', '店铺类别与确认后的店铺类型不一致。');
-      return;
-    }
-    if (hasShopType && (typeNeedsConfirmation || categoryChangesSettlement) && !requireFutureWriteApi(response, futureWriteApisEnabled)) {
       return;
     }
     if (hasShopType && !typeNeedsConfirmation && !categoryChangesSettlement) {

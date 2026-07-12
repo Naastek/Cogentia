@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import type { RouteDefinition } from '../../app/routes';
@@ -222,7 +222,7 @@ describe('OutboundImportConflictPage', () => {
     expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /检查货品编号/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /匹配到现有店铺/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /创建经销商/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /新建店铺/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /替换文件/ })).not.toBeInTheDocument();
   });
 
@@ -234,7 +234,7 @@ describe('OutboundImportConflictPage', () => {
 
     expect(await screen.findByText('3 项待处理')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '检查货品编号 HSJMD' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /创建经销商/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /新建店铺/ })).not.toBeInTheDocument();
     expect(await screen.findByRole('button', { name: '匹配到现有店铺 润佳旗舰店' })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('正在加载导入批次...')).not.toBeInTheDocument());
   });
@@ -429,8 +429,9 @@ describe('OutboundImportConflictPage', () => {
     });
     render(<OutboundImportConflictPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: '创建经销商 润佳旗舰店' }));
-    fireEvent.click(await screen.findByRole('button', { name: '确认创建' }));
+    fireEvent.click(await screen.findByRole('button', { name: '新建店铺 润佳旗舰店' }));
+    fireEvent.change((await screen.findByRole('dialog', { name: '新建店铺档案' })).querySelector('input[aria-label="店铺编码"]')!, { target: { value: 'SHOP-RJ' } });
+    fireEvent.click(await screen.findByRole('button', { name: '创建店铺' }));
 
     expect(await screen.findByText('店铺类别必须是自营或渠道。')).toBeInTheDocument();
     expect(screen.queryByText('待重新检查')).not.toBeInTheDocument();
@@ -441,10 +442,28 @@ describe('OutboundImportConflictPage', () => {
     const calls = installFetch({ batch: conflictBatch({ unmatchedSkuCodes: [], unmatchedSkuMappings: [], validationErrors: [] }) });
     render(<OutboundImportConflictPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: '创建经销商 润佳旗舰店' }));
-    fireEvent.click(await screen.findByRole('button', { name: '确认创建' }));
+    fireEvent.click(await screen.findByRole('button', { name: '新建店铺 润佳旗舰店' }));
+    const dialog = await screen.findByRole('dialog', { name: '新建店铺档案' });
+    expect(within(dialog).getByLabelText('店铺名称')).toHaveValue('润佳旗舰店');
+    expect(within(dialog).getByRole('combobox', { name: '店铺类型' })).toBeInTheDocument();
+    expect(calls.some((call) => call.url.endsWith('/platform-shops') && call.method === 'POST')).toBe(false);
+    fireEvent.change(within(dialog).getByLabelText('店铺编码'), { target: { value: 'SHOP-RJ' } });
+    fireEvent.change(within(dialog).getByLabelText('店铺名称'), { target: { value: '润佳规范店铺' } });
+    fireEvent.change(within(dialog).getByLabelText('平台'), { target: { value: '手工渠道' } });
+    fireEvent.change(within(dialog).getByLabelText('渠道 Key'), { target: { value: 'manual' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '创建店铺' }));
 
     await waitFor(() => expect(calls.some((call) => call.url.endsWith('/platform-shops') && call.method === 'POST')).toBe(true));
+    expect(calls).toContainEqual({
+      method: 'POST',
+      url: 'http://127.0.0.1:8787/api/platform-shops',
+      body: expect.objectContaining({ shopCode: 'SHOP-RJ', shop: '润佳规范店铺', shopType: 'dealer', category: '渠道', platform: '手工渠道', channel: 'manual' })
+    });
+    expect(calls).toContainEqual({
+      method: 'POST',
+      url: 'http://127.0.0.1:8787/api/platform-shop-aliases',
+      body: { shopId: 'SHOP-RJ', rawShopName: '润佳旗舰店' }
+    });
     expect(await screen.findByText('待重新检查')).toBeInTheDocument();
   });
 

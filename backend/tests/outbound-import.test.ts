@@ -951,7 +951,7 @@ describe('warehouse outbound import stage 1 backend', () => {
     const created = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shop: '馥植官方旗舰店（京东）', category: '渠道', platform: '京东店铺', channel: 'jd' })
+      .send({ shop: '馥植官方旗舰店（京东）', category: '渠道', shopType: 'dealer', platform: '京东店铺', channel: 'jd' })
       .expect(201);
 
     expect(created.body.data).toMatchObject({
@@ -966,7 +966,7 @@ describe('warehouse outbound import stage 1 backend', () => {
     const reused = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shop: '馥植官方旗舰店（京东）', platform: '京东店铺', channel: 'jd' })
+      .send({ shop: '馥植官方旗舰店（京东）', shopType: 'dealer', platform: '京东店铺', channel: 'jd' })
       .expect(200);
     expect(reused.body.data.id).toBe(created.body.data.id);
     expect(
@@ -976,7 +976,7 @@ describe('warehouse outbound import stage 1 backend', () => {
     const secondCreated = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shop: '馥植旗舰店（天猫）', platform: '天猫店铺', channel: 'tmall' })
+      .send({ shop: '馥植旗舰店（天猫）', shopType: 'dealer', platform: '天猫店铺', channel: 'tmall' })
       .expect(201);
     expect(secondCreated.body.data.shopCode).toMatch(/^SHOP-[0-9A-F]{8}$/);
     expect(secondCreated.body.data.shopCode).not.toBe(created.body.data.shopCode);
@@ -1852,7 +1852,7 @@ describe('warehouse outbound import stage 1 backend', () => {
     const createdShop = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shopCode: 'SHOP-ARCHIVE-ALIAS-LIFECYCLE', shop: '归档生命周期店铺', category: '渠道', platform: '抖音', channel: 'douyin_shop', status: '启用' })
+      .send({ shopCode: 'SHOP-ARCHIVE-ALIAS-LIFECYCLE', shop: '归档生命周期店铺', category: '渠道', shopType: 'dealer', platform: '抖音', channel: 'douyin_shop', status: '启用' })
       .expect(201);
     await request(app)
       .post('/api/platform-shop-aliases')

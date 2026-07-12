@@ -5451,8 +5451,8 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
   const shopDeleteTargetCanHardDelete = canHardDeletePlatformShop(shopDeleteTarget);
   const canViewShopList = hasAnyPermission(['sales.view', 'salesData.view', 'dealerPrice.manage', 'platformShop.manage', 'inventory.view', 'inventory.manage']);
   const canManageShopProfiles = usePermission('platformShop.manage');
-  const hasShopSettlementPermission = usePermission('dealerPrice.manage') || getRuntimeUser()?.roleId === 'system_admin';
-  const canManageShopSettlement = hasShopSettlementPermission && futureWriteApis;
+  const canManageDealerPrices = usePermission('dealerPrice.manage');
+  const canManageShopSettlement = canManageShopProfiles || canManageDealerPrices || getRuntimeUser()?.roleId === 'system_admin';
   const canManageInventory = usePermission('inventory.manage');
   const canManageAliases = canManageShopProfiles || canManageInventory;
   const shopOwnerOptionsReady =

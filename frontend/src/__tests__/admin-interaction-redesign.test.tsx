@@ -246,7 +246,7 @@ describe('admin interaction shell', () => {
     expect(requests.some((entry) => entry.method === 'PATCH' && entry.url.endsWith('/platform-shops/SHOP-DOUYIN'))).toBe(false);
   });
 
-  it('keeps shop settlement type writes hidden while the future-write capability is off', async () => {
+  it('keeps shop type editing available when unrelated future sales writes are off', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-shops');
     if (!route) {
       throw new Error('sales-shops route is missing');
@@ -271,7 +271,7 @@ describe('admin interaction shell', () => {
     const row = await screen.findByRole('row', { name: /馥植广荟食品专卖店.*待确认类型.*抖音店铺.*SHOP-DOUYIN/ });
     fireEvent.click(row);
     const menu = screen.getByRole('menu', { name: '馥植广荟食品专卖店 操作选单' });
-    expect(within(menu).queryByRole('menuitem', { name: '设置店铺类型' })).not.toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: '设置店铺类型' })).toBeInTheDocument();
   });
 
   it('defaults shop owner selection to the first enabled ecommerce manager', async () => {

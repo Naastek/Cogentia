@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, ConfirmDialog, DataTable, ErrorState, KpiCard, NoPermissionState, PageHeader, SegmentedControl, Select, showToast, StatusBadge } from '@ds';
+import { AppShell, ConfirmDialog, DataTable, ErrorState, KpiCard, Modal, NoPermissionState, PageHeader, SegmentedControl, Select, showToast, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { getOutboundImportBatch, recheckOutboundImport, type OutboundImportPreview } from '../../api/services/outbound';
@@ -38,6 +38,14 @@ type ResolutionDialog =
   | { kind: 'sku-create'; row: ConflictRow; previewRow: SalesUnitWarehouseCodePreviewRow }
   | { kind: 'shop-existing'; row: ConflictRow; shop: PlatformShopRecord }
   | { kind: 'shop-create'; row: ConflictRow };
+
+type ShopCreateForm = {
+  shopCode: string;
+  shop: string;
+  shopType: 'self_operated' | 'dealer';
+  platform: string;
+  channel: string;
+};
 
 const filterOptions = [
   { label: '全部', value: 'all' },
@@ -100,7 +108,7 @@ function conflictRows(batch: OutboundImportPreview): ConflictRow[] {
     subject: '未匹配店铺',
     context: batch.sourceFilename,
     value: rawShopName,
-    message: '需要匹配现有店铺或创建经销商。',
+    message: '需要匹配现有店铺或新建店铺档案。',
     rawShopName
   }));
   const fieldRows = batch.validationErrors.map((error, index) => ({
@@ -140,6 +148,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
   const [busyRowId, setBusyRowId] = useState<string | null>(null);
   const [rechecking, setRechecking] = useState(false);
   const [dialog, setDialog] = useState<ResolutionDialog | null>(null);
+  const [shopCreateForm, setShopCreateForm] = useState<ShopCreateForm>({ shopCode: '', shop: '', shopType: 'dealer', platform: '手工渠道', channel: 'manual' });
   const [actionError, setActionError] = useState<string | null>(null);
   const rows = useMemo(
     () =>
@@ -312,16 +321,30 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
       } else if (dialog.kind === 'shop-existing') {
         await createPlatformShopAlias({ shopId: dialog.shop.id, rawShopName: dialog.row.rawShopName ?? '' });
       } else {
-        await createPlatformShop({
-          shop: dialog.row.rawShopName,
-          category: '渠道',
-          platform: '手工渠道',
-          channel: 'manual',
+        const shopCode = shopCreateForm.shopCode.trim().toUpperCase();
+        const shop = shopCreateForm.shop.trim();
+        const platform = shopCreateForm.platform.trim();
+        const channel = shopCreateForm.channel.trim();
+        if (!shopCode || !shop || !platform || !channel) {
+          throw new Error('请填写店铺编码、店铺名称、平台和渠道 Key，并确认店铺类型。');
+        }
+        const createdShop = await createPlatformShop({
+          shopCode,
+          shop,
+          shopType: shopCreateForm.shopType,
+          category: shopCreateForm.shopType === 'self_operated' ? '自营' : '渠道',
+          platform,
+          channel,
           status: '启用'
         });
+        const rawShopName = dialog.row.rawShopName?.trim() ?? '';
+        if (rawShopName && rawShopName !== shop) {
+          await createPlatformShopAlias({ shopId: createdShop.data.id, rawShopName });
+        }
       }
       setResolvedRows((current) => new Set(current).add(dialog.row.id));
       setDialog(null);
+      setActionError(null);
       showToast('success', '主数据已更新，请重新检查当前批次。');
     } catch (error) {
       if (dialog.kind === 'sku-existing') {
@@ -334,7 +357,9 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
       const message = error instanceof Error ? error.message : '冲突处理失败，请稍后重试。';
       setActionError(message);
       showToast('error', message);
-      setDialog(null);
+      if (dialog.kind !== 'shop-create') {
+        setDialog(null);
+      }
     } finally {
       setBusyRowId(null);
     }
@@ -438,8 +463,17 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
                 匹配现有店铺
               </button>
               {canCreateShop ? (
-                <button aria-label={`创建经销商 ${row.rawShopName}`} className="ds-button" onClick={() => setDialog({ kind: 'shop-create', row })} type="button">
-                  创建经销商
+                <button
+                  aria-label={`新建店铺 ${row.rawShopName}`}
+                  className="ds-button"
+                  onClick={() => {
+                    setActionError(null);
+                    setShopCreateForm({ shopCode: '', shop: row.rawShopName ?? '', shopType: 'dealer', platform: '手工渠道', channel: 'manual' });
+                    setDialog({ kind: 'shop-create', row });
+                  }}
+                  type="button"
+                >
+                  新建店铺
                 </button>
               ) : null}
             </div>
@@ -476,7 +510,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             {batch.sourceFileRequired ? '历史批次缺少原始文件，请返回导入页重新上传。' : `批次状态为 ${batch.status}，仅供查看。`}
           </div>
         ) : null}
-        {actionError ? <div className="ds-value ds-value--danger" role="status">{actionError}</div> : null}
+        {actionError && dialog?.kind !== 'shop-create' ? <div className="ds-value ds-value--danger" role="status">{actionError}</div> : null}
         <div className="outbound-page__kpis">
           <KpiCard format="quantity" title="待处理冲突" unit="项" value={rows.length} />
           <KpiCard format="quantity" title="货品编号" unit="项" value={rows.filter((row) => row.kind === 'sku').length} />
@@ -537,10 +571,58 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           loading={Boolean(dialog && busyRowId === dialog.row.id)}
           onCancel={() => setDialog(null)}
           onConfirm={() => void confirmResolution()}
-          open={Boolean(dialog)}
+          open={Boolean(dialog && dialog.kind !== 'shop-create')}
           requireTyping={dialog?.kind === 'sku-create' ? dialog.row.productName : undefined}
-          title={dialog?.kind === 'sku-existing' ? '确认绑定现有商品' : dialog?.kind === 'sku-create' ? '确认新建待完善商品' : dialog?.kind === 'shop-existing' ? '确认匹配现有店铺' : '确认创建经销商'}
+          title={dialog?.kind === 'sku-existing' ? '确认绑定现有商品' : dialog?.kind === 'sku-create' ? '确认新建待完善商品' : dialog?.kind === 'shop-existing' ? '确认匹配现有店铺' : '确认新建店铺'}
         />
+        <Modal
+          description="请确认店铺基础资料。店铺类型会决定后续销售入账与价格维护方式，创建后仍可在店铺管理中修改。"
+          onOpenChange={(open) => {
+            if (!open) {
+              setActionError(null);
+              setDialog(null);
+            }
+          }}
+          open={dialog?.kind === 'shop-create'}
+          title="新建店铺档案"
+        >
+          <div className="outbound-conflict-page__shop-form-header">
+            <h2>新建店铺档案</h2>
+            <span className="ds-value ds-value--muted">基础资料确认后再创建，不会直接使用导入原值落库。</span>
+          </div>
+          {actionError ? <div className="ds-value ds-value--danger" role="alert">{actionError}</div> : null}
+          <div className="outbound-conflict-page__shop-form">
+            <label className="outbound-conflict-page__shop-field">
+              <span>店铺编码</span>
+              <input aria-label="店铺编码" className="ds-input" onChange={(event) => setShopCreateForm((current) => ({ ...current, shopCode: event.target.value.toUpperCase() }))} value={shopCreateForm.shopCode} />
+            </label>
+            <label className="outbound-conflict-page__shop-field">
+              <span>店铺名称</span>
+              <input aria-label="店铺名称" className="ds-input" onChange={(event) => setShopCreateForm((current) => ({ ...current, shop: event.target.value }))} value={shopCreateForm.shop} />
+            </label>
+            <label className="outbound-conflict-page__shop-field">
+              <span>店铺类型</span>
+              <Select
+                ariaLabel="店铺类型"
+                onValueChange={(value) => setShopCreateForm((current) => ({ ...current, shopType: value as ShopCreateForm['shopType'] }))}
+                options={[{ label: '自营店铺', value: 'self_operated' }, { label: '经销商店铺', value: 'dealer' }]}
+                value={shopCreateForm.shopType}
+              />
+            </label>
+            <label className="outbound-conflict-page__shop-field">
+              <span>平台</span>
+              <input aria-label="平台" className="ds-input" onChange={(event) => setShopCreateForm((current) => ({ ...current, platform: event.target.value }))} value={shopCreateForm.platform} />
+            </label>
+            <label className="outbound-conflict-page__shop-field">
+              <span>渠道 Key</span>
+              <input aria-label="渠道 Key" className="ds-input" onChange={(event) => setShopCreateForm((current) => ({ ...current, channel: event.target.value }))} value={shopCreateForm.channel} />
+            </label>
+          </div>
+          <div className="ds-modal__footer">
+            <button className="ds-button" onClick={() => { setActionError(null); setDialog(null); }} type="button">取消</button>
+            <button className="ds-button ds-button--primary" disabled={Boolean(dialog && busyRowId === dialog.row.id)} onClick={() => void confirmResolution()} type="button">创建店铺</button>
+          </div>
+        </Modal>
       </div>
     );
   }

@@ -2106,21 +2106,21 @@ describe('backend API foundation', () => {
     const existing = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shop: legacyFixture.shop, category: '自营', platform: legacyFixture.platform, channel: legacyFixture.channel })
+      .send({ shop: legacyFixture.shop, category: '自营', shopType: 'self_operated', platform: legacyFixture.platform, channel: legacyFixture.channel })
       .expect(200);
     expect(existing.body.data).toMatchObject({ id: legacyFixture.id, shop: legacyFixture.shop, category: '自营' });
 
     const created = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shop: '渠道经销商 A', category: '渠道', platform: '手工渠道', channel: 'manual' })
+      .send({ shop: '渠道经销商 A', category: '渠道', shopType: 'dealer', platform: '手工渠道', channel: 'manual' })
       .expect(201);
-    expect(created.body.data).toMatchObject({ shop: '渠道经销商 A', category: '渠道', shopType: 'unclassified', platform: '手工渠道', channel: 'manual' });
+    expect(created.body.data).toMatchObject({ shop: '渠道经销商 A', category: '渠道', shopType: 'dealer', platform: '手工渠道', channel: 'manual' });
 
     await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shop: '非法类别店铺', category: '经销商', platform: '手工渠道', channel: 'manual' })
+      .send({ shop: '非法类别店铺', category: '经销商', shopType: 'dealer', platform: '手工渠道', channel: 'manual' })
       .expect(400)
       .expect((response) => {
         expect(response.body.error.code).toBe('INVALID_PLATFORM_SHOP_PAYLOAD');
@@ -2152,7 +2152,7 @@ describe('backend API foundation', () => {
     await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shopCode: 'SHOP-SALES-OWNER', shop: '销售负责人店铺', owner: 'U-SALES-01', platform: '手工渠道', channel: 'manual' })
+      .send({ shopCode: 'SHOP-SALES-OWNER', shop: '销售负责人店铺', shopType: 'self_operated', owner: 'U-SALES-01', platform: '手工渠道', channel: 'manual' })
       .expect(400)
       .expect((response) => {
         expect(response.body.error).toMatchObject({
@@ -2164,7 +2164,7 @@ describe('backend API foundation', () => {
     const created = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shopCode: 'SHOP-ECOMMERCE-OWNER', shop: '电商负责人店铺', owner: 'U-ECM-01', platform: '手工渠道', channel: 'manual' })
+      .send({ shopCode: 'SHOP-ECOMMERCE-OWNER', shop: '电商负责人店铺', shopType: 'self_operated', owner: 'U-ECM-01', platform: '手工渠道', channel: 'manual' })
       .expect(201);
     expect(created.body.data).toMatchObject({ owner: 'U-ECM-01 / 陈君权' });
 
@@ -2217,12 +2217,12 @@ describe('backend API foundation', () => {
     const created = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shopCode: 'SHOP-DELETE-OK', shop: '可删除店铺', category: '渠道', platform: '手工渠道', channel: 'manual', status: '启用' })
+      .send({ shopCode: 'SHOP-DELETE-OK', shop: '可删除店铺', category: '渠道', shopType: 'dealer', platform: '手工渠道', channel: 'manual', status: '启用' })
       .expect(201);
     const other = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shopCode: 'SHOP-DELETE-OTHER', shop: '保留店铺', category: '渠道', platform: '手工渠道', channel: 'manual', status: '启用' })
+      .send({ shopCode: 'SHOP-DELETE-OTHER', shop: '保留店铺', category: '渠道', shopType: 'dealer', platform: '手工渠道', channel: 'manual', status: '启用' })
       .expect(201);
     await request(app)
       .post('/api/platform-shop-aliases')
@@ -2433,7 +2433,7 @@ describe('backend API foundation', () => {
     await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shopCode: 'SHOP-HISTORY-OLD', shop: '历史旧店铺', category: '渠道', platform: '抖音店铺', channel: 'douyin_shop', status: '启用' })
+      .send({ shopCode: 'SHOP-HISTORY-OLD', shop: '历史旧店铺', category: '渠道', shopType: 'dealer', platform: '抖音店铺', channel: 'douyin_shop', status: '启用' })
       .expect(201);
     db.prepare(`INSERT INTO warehouses (id, name, status, data_json) VALUES (?, ?, ?, ?)`).run(
       'WH-SHOP-HISTORY',
@@ -2454,7 +2454,7 @@ describe('backend API foundation', () => {
     const updated = await request(app)
       .patch('/api/platform-shops/SHOP-HISTORY-OLD')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shopCode: 'SHOP-HISTORY-NEW', shop: '历史新店铺', platform: '抖音店铺', channel: 'douyin_shop', status: '启用' })
+      .send({ shopCode: 'SHOP-HISTORY-NEW', shop: '历史新店铺', shopType: 'dealer', platform: '抖音店铺', channel: 'douyin_shop', status: '启用' })
       .expect(200);
     expect(updated.body.data.previousIdentities).toContainEqual(expect.objectContaining({ id: 'SHOP-HISTORY-OLD', shopCode: 'SHOP-HISTORY-OLD', shop: '历史旧店铺' }));
     expect(db.prepare('SELECT shop_id FROM warehouse_outbound_lines WHERE id = ?').get('WOL-SHOP-HISTORY')).toEqual({ shop_id: 'SHOP-HISTORY-NEW' });
@@ -2527,7 +2527,7 @@ describe('backend API foundation', () => {
     await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${admin}`)
-      .send({ shopCode: 'SHOP-DELETE-DENIED', shop: '权限测试店铺', category: '渠道', platform: '手工渠道', channel: 'manual', status: '启用' })
+      .send({ shopCode: 'SHOP-DELETE-DENIED', shop: '权限测试店铺', category: '渠道', shopType: 'dealer', platform: '手工渠道', channel: 'manual', status: '启用' })
       .expect(201);
 
     await request(app)
@@ -2953,7 +2953,7 @@ describe('backend API foundation', () => {
     const archivedShop = await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shopCode: 'SHOP-QUOTE-ARCHIVED', shop: '归档报价店铺', category: '渠道', platform: '手工渠道', channel: 'manual', status: '启用' })
+      .send({ shopCode: 'SHOP-QUOTE-ARCHIVED', shop: '归档报价店铺', category: '渠道', shopType: 'dealer', platform: '手工渠道', channel: 'manual', status: '启用' })
       .expect(201);
     await request(app).delete(`/api/platform-shops/${archivedShop.body.data.id}`).set('Authorization', `Bearer ${token}`).expect(200);
 
@@ -2980,7 +2980,7 @@ describe('backend API foundation', () => {
     await request(app)
       .post('/api/platform-shops')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shopCode: 'SHOP-QUOTE-ACTIVE', shop: '正常报价店铺', category: '渠道', platform: '手工渠道', channel: 'manual', status: '启用' })
+      .send({ shopCode: 'SHOP-QUOTE-ACTIVE', shop: '正常报价店铺', category: '渠道', shopType: 'dealer', platform: '手工渠道', channel: 'manual', status: '启用' })
       .expect(201);
     const quote = await request(app)
       .post('/api/channel-quotes')

@@ -220,6 +220,37 @@
   white-space: nowrap;
 }
 
+.outbound-conflict-page__shop-form-header {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.outbound-conflict-page__shop-form-header h2 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-xl);
+}
+
+.outbound-conflict-page__shop-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.outbound-conflict-page__shop-field {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+@media (max-width: 720px) {
+  .outbound-conflict-page__shop-form {
+    grid-template-columns: 1fr;
+  }
+}
+
 .outbound-conflict-page__taskbar {
   display: flex;
   align-items: center;
