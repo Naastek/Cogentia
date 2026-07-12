@@ -249,6 +249,32 @@ describe('DataTable column ordering', () => {
     expect(container.querySelector('[data-column-dragging="true"]')).not.toBeInTheDocument();
   });
 
+  it('shows a full-height insertion line between columns and inserts on the indicated side', () => {
+    const { container } = render(<DataTable columns={columns} rowKey="id" rows={rows} />);
+    const statusGrip = screen.getByRole('button', { name: '移动状态列顺序' });
+    const amountHeader = container.querySelector('th[data-column-key="amount"]') as HTMLTableCellElement;
+    vi.spyOn(amountHeader, 'getBoundingClientRect').mockReturnValue({ left: 100, width: 100 } as DOMRect);
+
+    fireEvent.dragStart(statusGrip);
+    fireEvent(amountHeader, new MouseEvent('dragover', { bubbles: true, clientX: 120 }));
+
+    expect(container.querySelectorAll('[data-column-key="amount"][data-column-drop-indicator="before"]')).toHaveLength(rows.length + 1);
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'status', 'amount']);
+
+    fireEvent.drop(amountHeader, { clientX: 120 });
+    expect(container.querySelector('[data-column-drop-indicator]')).not.toBeInTheDocument();
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'status', 'amount']);
+
+    const movedStatusGrip = screen.getByRole('button', { name: '移动状态列顺序' });
+    const movedAmountHeader = container.querySelector('th[data-column-key="amount"]') as HTMLTableCellElement;
+    vi.spyOn(movedAmountHeader, 'getBoundingClientRect').mockReturnValue({ left: 100, width: 100 } as DOMRect);
+    fireEvent.dragStart(movedStatusGrip);
+    fireEvent(movedAmountHeader, new MouseEvent('dragover', { bubbles: true, clientX: 180 }));
+
+    expect(container.querySelectorAll('[data-column-key="amount"][data-column-drop-indicator="after"]')).toHaveLength(rows.length + 1);
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'amount', 'status']);
+  });
+
   it('supports pointer reordering while preserving title click sorting', () => {
     const twoRows = [
       { id: '2', name: '报价 B', amount: 120, status: '已失效', action: '查看' },
@@ -353,24 +379,16 @@ describe('DataTable column ordering', () => {
     const { container } = render(<DataTable columns={twoColumns} onColumnOrderChange={onColumnOrderChange} rowKey="id" rows={rows} />);
 
     const nameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
-    const amountGrip = screen.getByRole('button', { name: '移动金额列顺序' });
-    vi.spyOn(amountGrip, 'getBoundingClientRect').mockReturnValue({ left: 100, width: 100 } as DOMRect);
+    const amountHeader = container.querySelector('th[data-column-key="amount"]') as HTMLTableCellElement;
+    vi.spyOn(amountHeader, 'getBoundingClientRect').mockReturnValue({ left: 100, width: 100 } as DOMRect);
 
     fireEvent.dragStart(nameGrip);
-    fireEvent(amountGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 180 }));
+    fireEvent(amountHeader, new MouseEvent('dragover', { bubbles: true, clientX: 180 }));
     expect(renderedColumnKeys(container).header).toEqual(['amount', 'name']);
 
-    const reorderedNameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
-    const reorderedAmountGrip = screen.getByRole('button', { name: '移动金额列顺序' });
-    vi.spyOn(reorderedAmountGrip, 'getBoundingClientRect').mockReturnValue({ left: 100, width: 100 } as DOMRect);
-    fireEvent(reorderedNameGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 180 }));
-    fireEvent(reorderedAmountGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 180 }));
-    fireEvent(reorderedAmountGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 148 }));
-    fireEvent(reorderedAmountGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 152 }));
-    expect(onColumnOrderChange).toHaveBeenCalledTimes(1);
-    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name']);
-
-    fireEvent(reorderedAmountGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 120 }));
+    const reorderedAmountHeader = container.querySelector('th[data-column-key="amount"]') as HTMLTableCellElement;
+    vi.spyOn(reorderedAmountHeader, 'getBoundingClientRect').mockReturnValue({ left: 100, width: 100 } as DOMRect);
+    fireEvent(reorderedAmountHeader, new MouseEvent('dragover', { bubbles: true, clientX: 120 }));
 
     expect(onColumnOrderChange).toHaveBeenCalledTimes(2);
     expect(onColumnOrderChange).toHaveBeenLastCalledWith(['name', 'amount', 'action']);

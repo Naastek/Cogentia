@@ -38,6 +38,14 @@
   opacity: 0.72;
 }
 
+.ds-table [data-column-drop-indicator='before'] {
+  box-shadow: inset 3px 0 0 var(--color-brand-primary);
+}
+
+.ds-table [data-column-drop-indicator='after'] {
+  box-shadow: inset -3px 0 0 var(--color-brand-primary);
+}
+
 .ds-table-column-drag-preview {
   position: fixed;
   top: -10000px;

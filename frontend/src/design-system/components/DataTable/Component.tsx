@@ -46,7 +46,6 @@ const tableHeaderActionSize = 24;
 const tableHeaderActionGap = 4;
 const tableHeaderTitleActionGap = 8;
 const tableHeaderSortIndicatorWidth = 22;
-const tableColumnReorderThreshold = 4;
 
 function rowKeyValue<T>(row: T, key: keyof T & string) {
   return row[key] as string | number;
@@ -1046,6 +1045,7 @@ export function DataTable<T extends Record<string, unknown>>({
   const draggingColumnOrderRef = useRef<string[] | null>(null);
   const columnDragPreviewRef = useRef<HTMLDivElement | null>(null);
   const [draggingColumnKey, setDraggingColumnKey] = useState<string | null>(null);
+  const [columnDropIndicator, setColumnDropIndicator] = useState<{ key: string; placement: 'before' | 'after' } | null>(null);
   const activeSorts = useMemo(() => (sortMode === 'single' ? sorts ?? (sort ? [sort] : internalSorts) : sorts ?? internalSorts), [internalSorts, sort, sortMode, sorts]);
   const tablePreferences = useTablePreferences({
     columns,
@@ -1397,6 +1397,7 @@ export function DataTable<T extends Record<string, unknown>>({
   function reorderColumnToward(targetKey: string | undefined, clientX?: number, targetRect?: DOMRect) {
     const sourceKey = draggingColumnKeyRef.current;
     if (!sourceKey || !targetKey || sourceKey === targetKey || !reorderableColumnKeys.has(sourceKey) || !reorderableColumnKeys.has(targetKey)) {
+      setColumnDropIndicator(null);
       return;
     }
     const gestureOrder = draggingColumnOrderRef.current ?? normalizedColumnOrder;
@@ -1412,13 +1413,11 @@ export function DataTable<T extends Record<string, unknown>>({
     let placement: 'before' | 'after';
     if (hasTargetGeometry) {
       const midpointDelta = clientX - (targetRect.left + targetRect.width / 2);
-      if (Math.abs(midpointDelta) <= tableColumnReorderThreshold) {
-        return;
-      }
       placement = midpointDelta < 0 ? 'before' : 'after';
     } else {
       placement = sourceIndex < targetIndex ? 'after' : 'before';
     }
+    setColumnDropIndicator({ key: targetKey, placement });
     lastColumnDragTargetRef.current = targetKey;
     const nextOrder = moveColumnRelativeToTarget(gestureOrder, sourceKey, targetKey, placement);
     if (sameColumnOrder(gestureOrder, nextOrder)) {
@@ -1429,7 +1428,7 @@ export function DataTable<T extends Record<string, unknown>>({
   }
 
   function reorderColumnAtPoint(x: number, y: number) {
-    const target = dragTargetAtPoint('data-ds-column-reorder-handle', x, y);
+    const target = dragTargetAtPoint('data-ds-column-drop-target', x, y);
     reorderColumnToward(target?.key, x, target?.rect);
   }
 
@@ -1440,6 +1439,7 @@ export function DataTable<T extends Record<string, unknown>>({
     lastColumnDragTargetRef.current = null;
     draggingColumnOrderRef.current = null;
     setDraggingColumnKey(null);
+    setColumnDropIndicator(null);
   }
 
   function setColumnDragPreview(columnKey: string, dataTransfer: DataTransfer | null) {
@@ -1831,8 +1831,35 @@ export function DataTable<T extends Record<string, unknown>>({
                         data-align={sizing.align}
                         data-column-key={column.key}
                         data-column-dragging={draggingColumnKey === column.key || undefined}
+                        data-column-drop-indicator={columnDropIndicator?.key === column.key ? columnDropIndicator.placement : undefined}
+                        data-ds-column-drop-target={column.key}
                         data-frozen={frozenPlacement?.side}
                         key={column.key}
+                        onDragEnter={(event) => {
+                          event.preventDefault();
+                          reorderColumnToward(column.key, event.clientX, event.currentTarget.getBoundingClientRect());
+                        }}
+                        onDragOver={(event) => {
+                          event.preventDefault();
+                          reorderColumnToward(column.key, event.clientX, event.currentTarget.getBoundingClientRect());
+                        }}
+                        onDrop={(event) => {
+                          event.preventDefault();
+                          if (!draggingColumnKeyRef.current) {
+                            draggingColumnKeyRef.current = event.dataTransfer?.getData('text/plain') || null;
+                            draggingColumnOrderRef.current = normalizedColumnOrder;
+                          }
+                          reorderColumnToward(column.key, event.clientX, event.currentTarget.getBoundingClientRect());
+                          finishColumnDrag();
+                        }}
+                        onPointerEnter={(event) => {
+                          reorderColumnToward(column.key, event.clientX, event.currentTarget.getBoundingClientRect());
+                        }}
+                        onPointerMove={(event) => {
+                          if (event.buttons === 1) {
+                            reorderColumnAtPoint(event.clientX, event.clientY);
+                          }
+                        }}
                         style={frozenCellStyle(sizing, frozenPlacement)}
                       >
                         {hasTableHeaderControls ? (
@@ -1850,11 +1877,6 @@ export function DataTable<T extends Record<string, unknown>>({
                                   onClick={(event) => event.stopPropagation()}
                                   onDrag={(event) => reorderColumnAtPoint(event.clientX, event.clientY)}
                                   onDragEnd={finishColumnDrag}
-                                  onDragEnter={(event) => {
-                                    event.preventDefault();
-                                    reorderColumnToward(column.key, event.clientX, event.currentTarget.getBoundingClientRect());
-                                  }}
-                                  onDragOver={(event) => event.preventDefault()}
                                   onDragStart={(event) => {
                                     draggingColumnKeyRef.current = column.key;
                                     lastColumnDragTargetRef.current = null;
@@ -1862,15 +1884,6 @@ export function DataTable<T extends Record<string, unknown>>({
                                     setDraggingColumnKey(column.key);
                                     event.dataTransfer?.setData('text/plain', column.key);
                                     setColumnDragPreview(column.key, event.dataTransfer);
-                                  }}
-                                  onDrop={(event) => {
-                                    event.preventDefault();
-                                    if (!draggingColumnKeyRef.current) {
-                                      draggingColumnKeyRef.current = event.dataTransfer?.getData('text/plain') || null;
-                                      draggingColumnOrderRef.current = normalizedColumnOrder;
-                                    }
-                                    reorderColumnToward(column.key, event.clientX, event.currentTarget.getBoundingClientRect());
-                                    finishColumnDrag();
                                   }}
                                   onKeyDown={(event) => {
                                     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
@@ -1888,14 +1901,6 @@ export function DataTable<T extends Record<string, unknown>>({
                                     lastColumnDragTargetRef.current = null;
                                     draggingColumnOrderRef.current = normalizedColumnOrder;
                                     setDraggingColumnKey(column.key);
-                                  }}
-                                  onPointerEnter={(event) => {
-                                    reorderColumnToward(column.key, event.clientX, event.currentTarget.getBoundingClientRect());
-                                  }}
-                                  onPointerMove={(event) => {
-                                    if (event.buttons === 1) {
-                                      reorderColumnAtPoint(event.clientX, event.clientY);
-                                    }
                                   }}
                                   onPointerUp={finishColumnDrag}
                                   title={`拖动以移动${column.title}列`}
@@ -2001,6 +2006,7 @@ export function DataTable<T extends Record<string, unknown>>({
                             data-align={sizing.align}
                             data-column-key={column.key}
                             data-column-dragging={draggingColumnKey === column.key || undefined}
+                            data-column-drop-indicator={columnDropIndicator?.key === column.key ? columnDropIndicator.placement : undefined}
                             data-frozen={frozenPlacement?.side}
                             key={column.key}
                             style={frozenCellStyle(sizing, frozenPlacement)}
