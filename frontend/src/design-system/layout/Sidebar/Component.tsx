@@ -1,4 +1,4 @@
-import { Boxes, ChevronDown, ChevronRight } from 'lucide-react';
+import { ArrowLeftRight, Boxes, ChevronDown, ChevronRight, LogOut, PanelLeftClose, PanelLeftOpen, UserRound } from 'lucide-react';
 import {
   type CSSProperties,
   type FocusEvent,
@@ -20,19 +20,14 @@ import { reservedCenters } from './reservedCenters';
 import { canUseRoleGate } from './roleGate';
 import {
   GoodsIcon,
-  AccountIcon,
-  CollapseSidebarIcon,
-  ExpandSidebarIcon,
   IntegrationIcon,
   InventoryFulfillmentIcon,
-  LogoutIcon,
   MonthCloseIcon,
   PerformanceIcon,
   ProductIcon,
   ProfitIcon,
   SalesOperationsIcon,
   SourcesIcon,
-  SwitchAccountIcon,
   SystemManagementIcon,
   WorkbenchIcon
 } from './SidebarIcons';
@@ -473,7 +468,7 @@ export function Sidebar({
             {!collapsed ? <strong>Cogentia</strong> : null}
           </div>
           <button aria-label={collapsed ? '展开侧边栏' : '折叠侧边栏'} className="ds-sidebar__collapse" onClick={onToggleCollapsed} type="button">
-            {collapsed ? <ExpandSidebarIcon aria-hidden /> : <CollapseSidebarIcon aria-hidden />}
+            {collapsed ? <PanelLeftOpen aria-hidden strokeWidth={1.75} /> : <PanelLeftClose aria-hidden strokeWidth={1.75} />}
           </button>
         </div>
         <nav aria-label="主导航" className={navScrolling ? 'ds-nav ds-scrollarea ds-nav--scrolling' : 'ds-nav ds-scrollarea'} onScroll={handleNavScroll}>
@@ -495,16 +490,16 @@ export function Sidebar({
               onClick={(event) => handleRouteClick(event, '/account/me')}
               title="个人账户"
             >
-              <AccountIcon aria-hidden />
+              <UserRound aria-hidden strokeWidth={1.75} />
             </a>
             {onSwitchAccount ? (
               <button aria-label="快速切换账户" className="ds-sidebar__account-button" onClick={onSwitchAccount} title="切换账户" type="button">
-                <SwitchAccountIcon aria-hidden />
+                <ArrowLeftRight aria-hidden strokeWidth={1.75} />
               </button>
             ) : null}
             {onLogout ? (
-              <button aria-label="退出登录" className="ds-sidebar__account-button" onClick={onLogout} title="退出登录" type="button">
-                <LogoutIcon aria-hidden />
+              <button aria-label="退出登录" className="ds-sidebar__account-button ds-sidebar__account-button--logout" onClick={onLogout} title="退出登录" type="button">
+                <LogOut aria-hidden strokeWidth={1.75} />
               </button>
             ) : null}
           </div>

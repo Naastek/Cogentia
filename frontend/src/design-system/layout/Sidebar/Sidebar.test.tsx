@@ -108,7 +108,7 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: '折叠侧边栏' })).toBeInTheDocument();
   });
 
-  it('uses the consistent custom icon family across navigation and account actions', () => {
+  it('uses consistent custom navigation icons and library utility icons', () => {
     const { container } = render(
       <Sidebar
         centers={reservedCenters}
@@ -122,7 +122,8 @@ describe('Sidebar', () => {
     expect(container.querySelectorAll('.ds-nav__icon')).toHaveLength(6);
     expect(container.querySelectorAll('.ds-nav__icon.lucide')).toHaveLength(0);
     expect(container.querySelectorAll('.ds-sidebar__account-actions svg')).toHaveLength(3);
-    expect(container.querySelectorAll('.ds-sidebar__account-actions svg.lucide')).toHaveLength(0);
+    expect(container.querySelectorAll('.ds-sidebar__account-actions svg.lucide')).toHaveLength(3);
+    expect(screen.getByRole('button', { name: '退出登录' })).toHaveClass('ds-sidebar__account-button--logout');
   });
 
   it('keeps product and goods as separate single-entry centers', () => {

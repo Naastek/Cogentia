@@ -60,23 +60,3 @@ export function MonthCloseIcon(props: SidebarIconProps) {
 export function SystemManagementIcon(props: SidebarIconProps) {
   return <IconFrame {...props}><path d="M12 3.2 5 6v5.4c0 4.5 2.6 7.5 7 9.6 4.4-2.1 7-5.1 7-9.6V6Z" {...strokeProps} /><path d="M8.5 10h7m-7 4h7" {...strokeProps} /><circle cx="11" cy="10" fill="currentColor" r="1.2" /><circle cx="14" cy="14" fill="currentColor" r="1.2" /></IconFrame>;
 }
-
-export function AccountIcon(props: SidebarIconProps) {
-  return <IconFrame {...props}><circle cx="12" cy="8" r="3.5" {...strokeProps} /><path d="M5.5 20c.6-4 2.8-6 6.5-6s5.9 2 6.5 6" {...strokeProps} /></IconFrame>;
-}
-
-export function SwitchAccountIcon(props: SidebarIconProps) {
-  return <IconFrame {...props}><path d="M7 7h11l-2.5-2.5M17 17H6l2.5 2.5" {...strokeProps} /><path d="m18 7-2.5 2.5M6 17l2.5-2.5" {...strokeProps} /></IconFrame>;
-}
-
-export function LogoutIcon(props: SidebarIconProps) {
-  return <IconFrame {...props}><path d="M10 4H5v16h5m5-4 4-4-4-4m4 4H9" {...strokeProps} /></IconFrame>;
-}
-
-export function CollapseSidebarIcon(props: SidebarIconProps) {
-  return <IconFrame {...props}><rect height="17" rx="2.5" width="18" x="3" y="3.5" {...strokeProps} /><path d="M8.5 4v16M15 9l-3 3 3 3" {...strokeProps} /></IconFrame>;
-}
-
-export function ExpandSidebarIcon(props: SidebarIconProps) {
-  return <IconFrame {...props}><rect height="17" rx="2.5" width="18" x="3" y="3.5" {...strokeProps} /><path d="M8.5 4v16m3.5-11 3 3-3 3" {...strokeProps} /></IconFrame>;
-}
