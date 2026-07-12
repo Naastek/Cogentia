@@ -828,7 +828,7 @@ button:disabled {
   min-width: 0;
   overflow-x: auto;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto;
 }
 
 .ds-table {

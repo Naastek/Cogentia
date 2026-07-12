@@ -1495,6 +1495,7 @@ describe('design-system foundation', () => {
     expect(cssRule('.ds-table-shell')).toContain('align-self: start');
     expect(cssRule('.ds-table-wrap')).toContain('overflow-x: auto');
     expect(cssRule('.ds-table-wrap')).toContain('overflow-y: auto');
+    expect(cssRule('.ds-table-wrap')).toContain('overscroll-behavior: auto');
     expect(cssRule('.ds-table-wrap')).toContain('max-height: var(--ds-table-max-height, min(62vh, 640px))');
     expect(cssRule('.ds-scrollarea')).toContain('scrollbar-gutter: stable');
     expect(readFileSync('src/design-system/components/DataTable/Component.tsx', 'utf8')).toContain('className="ds-table-wrap ds-scrollarea"');
@@ -1519,7 +1520,7 @@ describe('design-system foundation', () => {
     expect(productSheetRule).toContain('max-width: 100%');
     expect(productSheetRule).toContain('max-height: var(--ds-table-max-height, min(62vh, 640px))');
     expect(productSheetRule).toContain('overflow: auto');
-    expect(productSheetRule).toContain('overscroll-behavior: contain');
+    expect(productSheetRule).toContain('overscroll-behavior: auto');
     expect(readFileSync('src/features/product/ProductDetailPage.tsx', 'utf8')).toContain('className="product-detail__sheet-shell ds-scrollarea"');
 
     const productCss = readFileSync('src/features/product/ProductDetailPage.css', 'utf8');
