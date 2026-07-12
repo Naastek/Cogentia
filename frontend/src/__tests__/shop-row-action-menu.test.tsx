@@ -68,7 +68,8 @@ describe('platform shop row action menu', () => {
     render(<PlatformBrandPage route={route} />);
 
     const shopRow = await screen.findByRole('row', { name: /馥植 Fiteaze.*微信视频号.*SHOP-WEIXIN-VIDEO/ });
-    expect(within(shopRow).getByRole('button', { name: '打开 馥植 Fiteaze 操作选单' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument();
+    expect(within(shopRow).queryByRole('button', { name: /操作选单/ })).not.toBeInTheDocument();
     expect(within(shopRow).queryByLabelText('查看店铺')).not.toBeInTheDocument();
     expect(within(shopRow).queryByLabelText('编辑店铺')).not.toBeInTheDocument();
     expect(within(shopRow).queryByLabelText('删除店铺')).not.toBeInTheDocument();
@@ -168,11 +169,14 @@ describe('platform shop row action menu', () => {
 
     expect(await screen.findAllByText('旧原始店')).not.toHaveLength(0);
     expect(screen.getByRole('combobox', { name: '选择规范店铺' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '删除别名 旧原始店' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('原始店铺名'), { target: { value: '新原始店' } });
     fireEvent.click(screen.getByRole('button', { name: '新增别名' }));
     expect(await screen.findAllByText('新原始店')).not.toHaveLength(0);
 
+    const aliasRow = screen.getAllByRole('row').find((row) => row.getAttribute('data-clickable') === 'true' && within(row).queryAllByText('旧原始店').length > 0);
+    expect(aliasRow).toBeDefined();
+    fireEvent.click(aliasRow!);
     fireEvent.click(screen.getByRole('button', { name: '删除别名 旧原始店' }));
     await waitFor(() => expect(screen.queryByText('旧原始店')).not.toBeInTheDocument());
     expect(calls).toContainEqual({
@@ -254,6 +258,9 @@ describe('platform shop row action menu', () => {
       body: { shopId: 'SHOP-DY-FZGH', rawShopName: '新原始店' }
     });
 
+    const aliasRow = screen.getAllByRole('row').find((row) => row.getAttribute('data-clickable') === 'true' && within(row).queryAllByText('旧原始店').length > 0);
+    expect(aliasRow).toBeDefined();
+    fireEvent.click(aliasRow!);
     fireEvent.click(screen.getByRole('button', { name: '删除别名 旧原始店' }));
     await waitFor(() => expect(screen.queryByText('旧原始店')).not.toBeInTheDocument());
     expect(calls).toContainEqual({

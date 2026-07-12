@@ -281,6 +281,7 @@ describe('ChannelQuotePage', () => {
     expect(screen.getByText('66.7%')).toBeInTheDocument();
     expect(screen.queryByText('undefined')).not.toBeInTheDocument();
 
+    fireEvent.click(screen.getByText('CQ-001').closest('tr')!);
     fireEvent.click(screen.getByRole('button', { name: '详情' }));
 
     const drawer = await screen.findByRole('dialog', { name: '报价 CQ-001' });
@@ -318,6 +319,7 @@ describe('ChannelQuotePage', () => {
     expect(screen.queryByText('低于底价')).not.toBeInTheDocument();
     expect(screen.queryByText('undefined')).not.toBeInTheDocument();
 
+    fireEvent.click(screen.getByText('CQ-001').closest('tr')!);
     fireEvent.click(screen.getByRole('button', { name: '详情' }));
 
     const drawer = await screen.findByRole('dialog', { name: '报价 CQ-001' });

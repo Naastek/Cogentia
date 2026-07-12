@@ -55,6 +55,7 @@ describe('SalesExceptionPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '查询' }));
     await waitFor(() => expect(calls.some((call) => call.includes('platform=%E6%8A%96%E9%9F%B3'))).toBe(true));
 
+    fireEvent.click(screen.getByText('ORDER-1').closest('tr')!);
     fireEvent.click(screen.getByRole('button', { name: '查看 ORDER-1' }));
     const drawer = await screen.findByRole('dialog', { name: '异常详情' });
     expect(within(drawer).getByText('源记录 1 条（标识已隐藏）')).toBeInTheDocument();

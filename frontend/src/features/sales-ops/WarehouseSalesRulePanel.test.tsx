@@ -148,6 +148,7 @@ describe('WarehouseSalesRulePanel', () => {
     }) as typeof fetch;
 
     render(<WarehouseSalesRulePanel futureWriteApis />);
+    fireEvent.click((await screen.findByText('买家实付')).closest('tr')!);
     fireEvent.click(await screen.findByRole('button', { name: '归档' }));
 
     await waitFor(() =>

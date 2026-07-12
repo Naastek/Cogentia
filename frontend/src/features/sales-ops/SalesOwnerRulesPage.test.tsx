@@ -155,18 +155,19 @@ describe('SalesOwnerRulesPage', () => {
       shop: '天猫官方店'
     });
 
+    fireEvent.click(screen.getByText('SU-GIFT-001').closest('tr')!);
     fireEvent.click(screen.getByRole('button', { name: '停用规则 RULE-1' }));
 
     await waitFor(() => {
       expect(requests.find((request) => request.method === 'PATCH')?.body).toEqual({ enabled: false });
     });
-    expect(await screen.findByRole('button', { name: '启用规则 RULE-1' })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '启用规则 RULE-1' }));
+    fireEvent.click(screen.getByText('SU-GIFT-001').closest('tr')!);
+    fireEvent.click(await screen.findByRole('button', { name: '启用规则 RULE-1' }));
 
     await waitFor(() => {
       expect(requests.filter((request) => request.method === 'PATCH').at(-1)?.body).toEqual({ enabled: true });
     });
+    fireEvent.click(screen.getByText('SU-GIFT-001').closest('tr')!);
     expect(await screen.findByRole('button', { name: '停用规则 RULE-1' })).toBeInTheDocument();
   });
 
@@ -262,6 +263,7 @@ describe('SalesOwnerRulesPage', () => {
     render(<SalesOwnerRulesPage />);
 
     expect(await screen.findByText('SU-GIFT-001')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('SU-GIFT-001').closest('tr')!);
     fireEvent.click(screen.getByRole('button', { name: '停用规则 RULE-1' }));
 
     await waitFor(() => {
@@ -269,6 +271,7 @@ describe('SalesOwnerRulesPage', () => {
       expect(patchAlert).toHaveAttribute('data-tone', 'danger');
       expect(patchAlert).toHaveTextContent('后端拒绝更新规则');
     });
+    fireEvent.click(screen.getByText('SU-GIFT-001').closest('tr')!);
     expect(screen.getByRole('button', { name: '停用规则 RULE-1' })).toBeInTheDocument();
   });
 
@@ -289,7 +292,9 @@ describe('SalesOwnerRulesPage', () => {
 
     render(<SalesOwnerRulesPage />);
 
-    expect(await screen.findByRole('button', { name: '启用规则 RULE-EMPTY' })).toBeInTheDocument();
+    await screen.findAllByText('—');
+    fireEvent.click(screen.getAllByRole('row').at(-1)!);
+    expect(screen.getByRole('button', { name: '启用规则 RULE-EMPTY' })).toBeInTheDocument();
     expect(screen.queryByText('undefined')).not.toBeInTheDocument();
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(5);
   });

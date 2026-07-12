@@ -208,9 +208,9 @@ describe('DataTable column ordering', () => {
     );
 
     expect(renderedColumnKeys(container)).toEqual({
-      body: ['status', 'name', 'amount', 'action'],
-      colgroup: ['status', 'name', 'amount', 'action'],
-      header: ['status', 'name', 'amount', 'action']
+      body: ['status', 'name', 'amount'],
+      colgroup: ['status', 'name', 'amount'],
+      header: ['status', 'name', 'amount']
     });
     expect(screen.queryByRole('button', { name: '移动操作列顺序' })).not.toBeInTheDocument();
     expect(container.querySelector('th[data-column-key="status"]')).not.toHaveAttribute('draggable');
@@ -225,9 +225,9 @@ describe('DataTable column ordering', () => {
 
     expect(onColumnOrderChange).toHaveBeenLastCalledWith(['name', 'status', 'amount', 'action']);
     expect(renderedColumnKeys(container)).toEqual({
-      body: ['name', 'status', 'amount', 'action'],
-      colgroup: ['name', 'status', 'amount', 'action'],
-      header: ['name', 'status', 'amount', 'action']
+      body: ['name', 'status', 'amount'],
+      colgroup: ['name', 'status', 'amount'],
+      header: ['name', 'status', 'amount']
     });
   });
 
@@ -250,7 +250,7 @@ describe('DataTable column ordering', () => {
     fireEvent.pointerEnter(nameGrip, { buttons: 1 });
     fireEvent.pointerUp(nameGrip);
 
-    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status', 'action']);
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status']);
     expect(container.querySelector('.ds-table__sort')).toHaveAttribute('data-active', 'true');
 
     const statusGrip = screen.getByRole('button', { name: '移动状态列顺序' });
@@ -258,7 +258,7 @@ describe('DataTable column ordering', () => {
     fireEvent.pointerUp(document.body);
     fireEvent.pointerEnter(nameGrip);
 
-    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status', 'action']);
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status']);
   });
 
   it('moves focused column grips with arrow keys and keeps title sorting keyboard-activatable', () => {
@@ -277,13 +277,13 @@ describe('DataTable column ordering', () => {
     fireEvent.keyDown(nameGrip, { key: 'ArrowRight' });
 
     expect(onColumnOrderChange).toHaveBeenLastCalledWith(['amount', 'name', 'status', 'action']);
-    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status', 'action']);
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status']);
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '移动名称列顺序' }));
 
     const movedNameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
     expect(movedNameGrip).toHaveAttribute('aria-description', '当前第 2 列，共 3 列。使用左右方向键移动。');
     fireEvent.keyDown(movedNameGrip, { key: 'ArrowLeft' });
-    expect(renderedColumnKeys(container).header).toEqual(['name', 'amount', 'status', 'action']);
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'amount', 'status']);
 
     const sortButton = container.querySelector('.ds-table__sort') as HTMLButtonElement;
     sortButton.focus();
@@ -340,7 +340,7 @@ describe('DataTable column ordering', () => {
 
     fireEvent.dragStart(nameGrip);
     fireEvent(amountGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 180 }));
-    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'action']);
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name']);
 
     const reorderedNameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
     const reorderedAmountGrip = screen.getByRole('button', { name: '移动金额列顺序' });
@@ -350,13 +350,13 @@ describe('DataTable column ordering', () => {
     fireEvent(reorderedAmountGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 148 }));
     fireEvent(reorderedAmountGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 152 }));
     expect(onColumnOrderChange).toHaveBeenCalledTimes(1);
-    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'action']);
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name']);
 
     fireEvent(reorderedAmountGrip, new MouseEvent('dragenter', { bubbles: true, clientX: 120 }));
 
     expect(onColumnOrderChange).toHaveBeenCalledTimes(2);
     expect(onColumnOrderChange).toHaveBeenLastCalledWith(['name', 'amount', 'action']);
-    expect(renderedColumnKeys(container).header).toEqual(['name', 'amount', 'action']);
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'amount']);
   });
 
   it('keeps controlled order unchanged until its owner updates the prop', () => {
@@ -369,10 +369,10 @@ describe('DataTable column ordering', () => {
     fireEvent.dragEnter(screen.getByRole('button', { name: '移动金额列顺序' }));
 
     expect(onColumnOrderChange).toHaveBeenLastCalledWith(['name', 'amount', 'status', 'action']);
-    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status', 'action']);
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status']);
 
     rerender(<DataTable columns={columns} columnOrder={['name', 'amount', 'status', 'action']} onColumnOrderChange={onColumnOrderChange} rowKey="id" rows={rows} />);
-    expect(renderedColumnKeys(container).header).toEqual(['name', 'amount', 'status', 'action']);
+    expect(renderedColumnKeys(container).header).toEqual(['name', 'amount', 'status']);
   });
 
   it('exports columns in the normalized displayed order', () => {
@@ -441,7 +441,7 @@ describe('DataTable account-backed preferences', () => {
       <DataTable columns={columns} defaultColumnOrder={['name', 'amount', 'status', 'action']} preferenceKey="quotes-table" rowKey="id" rows={rows} />
     );
 
-    await waitFor(() => expect(headerKeys(container)).toEqual(['status', 'name', 'amount', 'action']));
+    await waitFor(() => expect(headerKeys(container)).toEqual(['status', 'name', 'amount']));
     expect(rowTexts(container)[0]).toContain('报价 B');
   });
 
@@ -518,7 +518,7 @@ describe('DataTable account-backed preferences', () => {
     fireEvent.click(screen.getByRole('button', { name: '恢复系统默认' }));
 
     await waitFor(() => expect(calls.some(([, init]) => init?.method === 'DELETE')).toBe(true));
-    await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status', 'action']));
+    await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status']));
     expect(rowTexts(container)[0]).toContain('报价 B');
   });
 
@@ -540,7 +540,7 @@ describe('DataTable account-backed preferences', () => {
 
     await waitFor(() => expect(calls).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: '恢复系统默认' }));
-    await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status', 'action']));
+    await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status']));
 
     await act(async () => {
       pendingLoad.resolve(
@@ -556,7 +556,7 @@ describe('DataTable account-backed preferences', () => {
     });
     await waitFor(() => expect(calls).toHaveLength(2));
 
-    expect(headerKeys(container)).toEqual(['amount', 'name', 'status', 'action']);
+    expect(headerKeys(container)).toEqual(['amount', 'name', 'status']);
     expect(rowTexts(container)[0]).toContain('报价 B');
   });
 
@@ -639,7 +639,7 @@ describe('DataTable account-backed preferences', () => {
     );
 
     await waitFor(() => expect(screen.getByRole('button', { name: '本表排序个性化保存' })).toBeInTheDocument());
-    expect(headerKeys(container)).toEqual(['amount', 'name', 'status', 'action']);
+    expect(headerKeys(container)).toEqual(['amount', 'name', 'status']);
     expect(rowTexts(container)[0]).toContain('报价 B');
   });
 
@@ -675,7 +675,7 @@ describe('DataTable account-backed preferences', () => {
     await waitFor(() => expect(headerKeys(container)[0]).toBe('status'));
     fireEvent.click(screen.getByRole('button', { name: '恢复系统默认' }));
 
-    await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status', 'action']));
+    await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status']));
   });
 
   it('derives a stable default key from route and row key', async () => {
@@ -703,11 +703,11 @@ describe('DataTable account-backed preferences', () => {
     );
     const initialColumns = columns.filter((column) => column.key !== 'amount');
     const { container, rerender } = render(<DataTable columns={initialColumns} rowKey="id" rows={rows} />);
-    await waitFor(() => expect(headerKeys(container)).toEqual(['status', 'name', 'action']));
+    await waitFor(() => expect(headerKeys(container)).toEqual(['status', 'name']));
 
     rerender(<DataTable columns={columns} rowKey="id" rows={rows} />);
 
-    expect(headerKeys(container)).toEqual(['status', 'name', 'amount', 'action']);
+    expect(headerKeys(container)).toEqual(['status', 'name', 'amount']);
     await Promise.resolve();
     expect(calls).toHaveLength(1);
   });
@@ -752,7 +752,7 @@ describe('DataTable account-backed preferences', () => {
     rerender(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
 
     await waitFor(() => expect(calls).toHaveLength(2));
-    await waitFor(() => expect(headerKeys(container)).toEqual(['name', 'amount', 'status', 'action']));
+    await waitFor(() => expect(headerKeys(container)).toEqual(['name', 'amount', 'status']));
     expect(rowTexts(container)[0]).toContain('报价 A');
   });
 
@@ -778,7 +778,7 @@ describe('DataTable account-backed preferences', () => {
 
     await waitFor(() => expect(calls).toHaveLength(2));
     await waitFor(() => expect(toasts).toContainEqual(expect.objectContaining({ tone: 'error' })));
-    expect(headerKeys(container)).toEqual(['name', 'amount', 'status', 'action']);
+    expect(headerKeys(container)).toEqual(['name', 'amount', 'status']);
     expect(rowTexts(container)[0]).toContain('报价 A');
     unsubscribe();
   });

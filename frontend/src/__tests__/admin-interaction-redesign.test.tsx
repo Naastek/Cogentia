@@ -124,7 +124,7 @@ describe('admin interaction shell', () => {
     const shopHeaders = within(shopListSection.querySelector('table') as HTMLTableElement)
       .getAllByRole('columnheader')
       .map((header) => (header.textContent?.replace(/\s+/g, '') ?? '').replace(/[↑↓]\d*$/, ''));
-    expect(shopHeaders.slice(0, 5)).toEqual(['店铺', '店铺类型', '平台', '编码', '负责人']);
+    expect(shopHeaders.slice(0, 6)).toEqual(['店铺', '店铺别名', '店铺类型', '平台', '编码', '负责人']);
     expect(shopList.getByRole('columnheader', { name: '店铺类型' })).toBeInTheDocument();
     expect(shopList.getAllByText('自营店铺').length).toBeGreaterThan(0);
     expect(shopList.getByText('待确认类型')).toBeInTheDocument();
@@ -138,7 +138,7 @@ describe('admin interaction shell', () => {
     expect(shopList.getByText('SHOP-XIAOHONGSHU')).toBeInTheDocument();
 
     const weixinRow = shopList.getByRole('row', { name: /馥植 Fiteaze.*微信视频号.*SHOP-WEIXIN-VIDEO/ });
-    expect(within(weixinRow).getByRole('button', { name: '打开 馥植 Fiteaze 操作选单' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument();
     fireEvent.click(weixinRow);
     fireEvent.click(screen.getByRole('menuitem', { name: '查看店铺' }));
     expect(screen.getAllByText(/SHOP-/).length).toBeGreaterThan(0);
@@ -1459,7 +1459,7 @@ describe('admin interaction shell', () => {
 
     let roleARow = await screen.findByRole('row', { name: /同名角色.*RA.*1/ });
     expect(screen.getByRole('row', { name: /同名角色.*RB.*1/ })).toBeInTheDocument();
-    fireEvent.click(within(roleARow).getByRole('button', { name: '打开 同名角色 操作选单' }));
+    fireEvent.click(roleARow);
     fireEvent.click(await screen.findByRole('menuitem', { name: '查看角色' }));
     let dialog = await screen.findByRole('dialog', { name: '角色详情' });
     expect(within(dialog).getByText('角色甲用户')).toBeInTheDocument();
@@ -1467,7 +1467,7 @@ describe('admin interaction shell', () => {
     fireEvent.click(within(dialog).getByText('关闭', { selector: 'button' }));
 
     roleARow = screen.getByRole('row', { name: /同名角色.*RA.*1/ });
-    fireEvent.click(within(roleARow).getByRole('button', { name: '打开 同名角色 操作选单' }));
+    fireEvent.click(roleARow);
     fireEvent.click(await screen.findByRole('menuitem', { name: '编辑角色' }));
     dialog = await screen.findByRole('dialog', { name: '编辑角色' });
     fireEvent.change(within(dialog).getByLabelText('角色名称'), { target: { value: '角色甲已改名' } });
@@ -1475,7 +1475,7 @@ describe('admin interaction shell', () => {
 
     await screen.findByRole('row', { name: /角色甲已改名.*RA.*1/ });
     const roleBRow = screen.getByRole('row', { name: /同名角色.*RB.*1/ });
-    fireEvent.click(within(roleBRow).getByRole('button', { name: '打开 同名角色 操作选单' }));
+    fireEvent.click(roleBRow);
     fireEvent.click(await screen.findByRole('menuitem', { name: '查看角色' }));
     dialog = await screen.findByRole('dialog', { name: '角色详情' });
     expect(within(dialog).getByText('角色乙用户')).toBeInTheDocument();
@@ -1536,8 +1536,7 @@ describe('admin interaction shell', () => {
 
     const roleRow = await screen.findByRole('row', { name: /运营主管.*OPS/ });
     expect(screen.getByRole('button', { name: '新增角色' })).toBeInTheDocument();
-    const actionTrigger = within(roleRow).getByRole('button', { name: '打开 运营主管 操作选单' });
-    expect(actionTrigger).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument();
     expect(within(roleRow).queryByRole('button', { name: '权限配置' })).not.toBeInTheDocument();
 
     fireEvent.click(roleRow);
@@ -1547,7 +1546,7 @@ describe('admin interaction shell', () => {
     await waitFor(() => expect(screen.queryByRole('menu', { name: '运营主管 操作选单' })).not.toBeInTheDocument());
     expect(roleRow).toHaveFocus();
 
-    fireEvent.click(actionTrigger);
+    fireEvent.click(roleRow);
     actionMenu = await screen.findByRole('menu', { name: '运营主管 操作选单' });
     const viewItem = within(actionMenu).getByRole('menuitem', { name: '查看角色' });
     const permissionItem = within(actionMenu).getByRole('menuitem', { name: '权限配置' });
@@ -1561,9 +1560,9 @@ describe('admin interaction shell', () => {
     expect(viewItem).toHaveFocus();
     fireEvent.keyDown(actionMenu, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('menu', { name: '运营主管 操作选单' })).not.toBeInTheDocument());
-    expect(actionTrigger).toHaveFocus();
+    expect(roleRow).toHaveFocus();
 
-    fireEvent.click(actionTrigger);
+    fireEvent.click(roleRow);
     actionMenu = await screen.findByRole('menu', { name: '运营主管 操作选单' });
     fireEvent.click(within(actionMenu).getByRole('menuitem', { name: '权限配置' }));
     const permissionsDialog = await screen.findByRole('dialog', { name: '权限配置' });
@@ -1829,7 +1828,7 @@ describe('admin interaction shell', () => {
     render(<App />);
 
     const roleRow = await screen.findByRole('row', { name: /运营主管.*OPS/ });
-    fireEvent.click(within(roleRow).getByRole('button', { name: '打开 运营主管 操作选单' }));
+    fireEvent.click(roleRow);
     fireEvent.click(await screen.findByRole('menuitem', { name: '页面可见性' }));
     let dialog = await screen.findByRole('dialog', { name: '页面可见性' });
     expect(within(dialog).getByText(/隐藏页面将同时收回该页面对应的数据权限/)).toBeInTheDocument();

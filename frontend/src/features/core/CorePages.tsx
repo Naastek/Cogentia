@@ -5350,10 +5350,6 @@ function ShopEditorContent({
           {section === 'sync' ? (
             <div className="core-page__catalog-form">
               <label className="core-page__write-field">
-                <span>SKU 映射数</span>
-                <input className="ds-input" inputMode="numeric" value={form.skuMappings} onChange={(event) => onFormChange((current) => ({ ...current, skuMappings: event.target.value }))} />
-              </label>
-              <label className="core-page__write-field">
                 <span>数据导入设置</span>
                 <input className="ds-input" value={form.importTemplate} onChange={(event) => onFormChange((current) => ({ ...current, importTemplate: event.target.value }))} />
               </label>
@@ -5462,7 +5458,11 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
   const shopOwnerOptionsReady =
     canManageShopProfiles && shopOwnerOptionsState.status === 'ready' && shopOwnerOptions.length > 0;
   const selectableShops: CoreRow[] = sortedRows(
-    filteredShops.map((row) => ({ ...row, __selected: String(row.id) === selectedShopId })),
+    filteredShops.map((row) => ({
+      ...row,
+      aliases: shopAliases.filter((alias) => alias.shopId === String(row.id) && alias.status !== '已归档' && alias.status !== 'archived').map((alias) => alias.rawShopName).join('、'),
+      __selected: String(row.id) === selectedShopId
+    })),
     shopSort
   );
   const activeShopOptions = shopsState
@@ -5850,7 +5850,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
   }
 
   return (
-    <PageFrame description="统一管理各店铺档案、销售导入路径、SKU 映射、渠道报价归属和销售报表口径。" route={route}>
+    <PageFrame description="统一管理各店铺档案、别名、销售导入路径、渠道报价归属和销售报表口径。" route={route}>
       {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
       {canManageShopProfiles ? <ShopOwnerOptionsNotice state={shopOwnerOptionsState} /> : null}
       <Section title="店铺管理总览">
@@ -5866,9 +5866,9 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
             <span className="ds-value ds-value--muted">用于销售导入和渠道报价归属。</span>
           </div>
           <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">SKU 映射</span>
-            <strong>{shopsState.reduce((sum, row) => sum + Number(row.skuMappings ?? 0), 0)}</strong>
-            <span className="ds-value ds-value--muted">平台编码对齐系统 SKU。</span>
+            <span className="ds-value ds-value--muted">店铺别名</span>
+            <strong>{shopAliases.filter((alias) => alias.status !== '已归档' && alias.status !== 'archived').length}</strong>
+            <span className="ds-value ds-value--muted">同一店铺编码可维护多个导入原始名。</span>
           </div>
         </div>
       </Section>
@@ -5882,11 +5882,11 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
           <DataTable<CoreRow>
             columns={[
               { key: 'shop', title: '店铺', sortable: true, width: 180 },
+              { key: 'aliases', title: '店铺别名', sortable: true, width: 240 },
               { key: 'shopTypeLabel', title: '店铺类型', sortable: true, width: 120 },
               { key: 'platform', title: '平台', sortable: true, width: 132 },
               { key: 'shopCode', title: '编码', sortable: true, width: 164 },
               { key: 'owner', title: '负责人', sortable: true },
-              { key: 'skuMappings', title: 'SKU 映射数', sortable: true, type: 'quantity' },
               statusColumn,
               createdAtColumn,
               {

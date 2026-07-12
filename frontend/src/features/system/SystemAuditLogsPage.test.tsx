@@ -112,7 +112,8 @@ describe('SystemAuditLogsPage', () => {
     expect(screen.getByText('正常')).toBeInTheDocument();
     expect(screen.getByText('恢复')).toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole('button', { name: '展开' })[0]);
+    fireEvent.click(screen.getByRole('row', { name: /junyu.*正常/ }));
+    fireEvent.click(screen.getByRole('button', { name: '展开' }));
     expect(screen.getByText('本次登录修改的页面')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '产品列表 x 2' })).toBeInTheDocument();
 

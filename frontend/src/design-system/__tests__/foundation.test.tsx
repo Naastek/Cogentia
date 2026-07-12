@@ -339,7 +339,7 @@ describe('design-system foundation', () => {
     expect(screen.getByText('暂无数据')).toBeInTheDocument();
   });
 
-  it('makes clickable DataTable rows keyboard activatable without hijacking interactive cells', () => {
+  it('makes clickable DataTable rows keyboard activatable while hiding operation columns', () => {
     const onRowClick = vi.fn();
     const onSelect = vi.fn();
     const columns = [
@@ -367,7 +367,9 @@ describe('design-system foundation', () => {
       />
     );
 
-    const row = screen.getByRole('row', { name: /报价 A.*查看/ });
+    const row = screen.getByRole('row', { name: /报价 A/ });
+    expect(screen.queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '查看' })).not.toBeInTheDocument();
     expect(row).toHaveAttribute('aria-description', '按 Enter 或空格打开 报价 A 操作选单');
     expect(row).toHaveAttribute('aria-haspopup', 'menu');
     expect(row).toHaveAttribute('tabindex', '0');
@@ -375,7 +377,6 @@ describe('design-system foundation', () => {
     expect(onRowClick).toHaveBeenCalledTimes(1);
     expect(onRowClick.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ id: '1' }));
 
-    fireEvent.keyDown(screen.getByRole('button', { name: '查看' }), { key: 'Enter' });
     fireEvent.keyDown(screen.getByRole('checkbox', { name: '选择 1' }), { key: ' ' });
     expect(onRowClick).toHaveBeenCalledTimes(1);
   });
@@ -720,7 +721,7 @@ describe('design-system foundation', () => {
     expect(productNameHeader).not.toHaveAttribute('data-frozen');
   });
 
-  it('lets users unfreeze right-frozen DataTable columns from column header pins', () => {
+  it('keeps operation columns out of the table and freezes the last data column instead', () => {
     const columns = [
       { key: 'name' as const, title: '名称', width: 120 },
       { key: 'amount' as const, title: '金额', width: 120 },
@@ -738,11 +739,13 @@ describe('design-system foundation', () => {
     );
 
     const actionHeader = Array.from(container.querySelectorAll('thead th')).find((header) => header.textContent === '操作');
-    expect(actionHeader).toHaveAttribute('data-frozen', 'right');
+    const amountHeader = Array.from(container.querySelectorAll('thead th')).find((header) => header.textContent?.includes('金额'));
+    expect(actionHeader).toBeUndefined();
+    expect(amountHeader).toHaveAttribute('data-frozen', 'right');
 
-    fireEvent.click(screen.getByRole('button', { name: '取消冻结操作列' }));
+    fireEvent.click(screen.getByRole('button', { name: '取消冻结金额列' }));
 
-    expect(actionHeader).not.toHaveAttribute('data-frozen');
+    expect(amountHeader).not.toHaveAttribute('data-frozen');
   });
 
   it('renders user reference table cells by name with the user code available on hover', () => {

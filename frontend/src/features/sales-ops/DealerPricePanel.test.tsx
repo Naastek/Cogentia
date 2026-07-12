@@ -54,7 +54,8 @@ describe('DealerPricePanel', () => {
     expect(within(region).getByText('V1')).toBeInTheDocument();
     expect(within(region).getByText('经销商协议价')).toBeInTheDocument();
     expect(within(region).getByRole('button', { name: '新增价格版本' })).toBeInTheDocument();
-    expect(within(region).getByRole('button', { name: '归档' })).toBeInTheDocument();
+    fireEvent.click(within(region).getByText('SKU-001').closest('tr')!);
+    expect(screen.getByRole('button', { name: '归档' })).toBeInTheDocument();
   });
 
   it('creates and archives versions through the dealer price APIs', async () => {
@@ -90,7 +91,8 @@ describe('DealerPricePanel', () => {
 
     const originalRow = screen.getByText('SKU-001').closest('tr');
     expect(originalRow).not.toBeNull();
-    fireEvent.click(within(originalRow as HTMLElement).getByRole('button', { name: '归档' }));
+    fireEvent.click(originalRow as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: '归档' }));
     await waitFor(() => expect(calls).toContainEqual({
       method: 'POST',
       url: 'http://127.0.0.1:8787/api/dealer-prices/DP-1/archive',

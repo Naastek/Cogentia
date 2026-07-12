@@ -40,6 +40,8 @@ type FrozenColumnSelection = {
   side: FrozenCellPlacement['side'];
 };
 
+type RowActionMenuState<T> = { row: T; left: number; top: number; trigger: HTMLTableRowElement };
+
 const tableHeaderActionSize = 24;
 const tableHeaderActionGap = 4;
 const tableHeaderTitleActionGap = 8;
@@ -1019,6 +1021,7 @@ export function DataTable<T extends Record<string, unknown>>({
   const [filterPriority, setFilterPriority] = useState<string[]>([]);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const normalizedColumnOrder = useMemo(() => normalizeColumnOrder(columns, columnOrder ?? internalColumnOrder), [columnOrder, columns, internalColumnOrder]);
+  const actionColumn = useMemo(() => columns.find(isOperationColumn), [columns]);
   const orderedColumns = useMemo(() => {
     const columnsByKey = new Map(columns.map((column) => [column.key, column]));
     return normalizedColumnOrder.flatMap((key) => {
@@ -1026,12 +1029,15 @@ export function DataTable<T extends Record<string, unknown>>({
       return column ? [column] : [];
     });
   }, [columns, normalizedColumnOrder]);
+  const displayColumns = useMemo(() => orderedColumns.filter((column) => !isOperationColumn(column)), [orderedColumns]);
   const reorderableColumnKeys = useMemo(() => new Set(orderedColumns.filter(isColumnReorderable).map((column) => column.key)), [orderedColumns]);
-  const [customFrozenColumns, setCustomFrozenColumns] = useState<FrozenColumnSelection[]>(() => defaultFrozenColumns(orderedColumns, frozenLeft, frozenRight));
+  const [customFrozenColumns, setCustomFrozenColumns] = useState<FrozenColumnSelection[]>(() => defaultFrozenColumns(displayColumns, frozenLeft, frozenRight));
+  const [rowActionMenu, setRowActionMenu] = useState<RowActionMenuState<T> | null>(null);
   const tableShellRef = useRef<HTMLDivElement | null>(null);
   const filterLayerRef = useRef<HTMLDivElement | null>(null);
   const quickSearchRef = useRef<HTMLDivElement | null>(null);
   const quickSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const rowActionMenuRef = useRef<HTMLDivElement | null>(null);
   const filterButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const draggingSortFieldRef = useRef<string | null>(null);
   const draggingFilterKeyRef = useRef<string | null>(null);
@@ -1056,32 +1062,32 @@ export function DataTable<T extends Record<string, unknown>>({
   const activeFilterValue = filterValue ?? internalFilterValue;
   const controlFilterValue = filterMode === 'apply' ? draftFilterValue : activeFilterValue;
   const hasQuickSearchValue = !isEmptyFilterValue(controlFilterValue.keyword);
-  const resolvedFilters = useMemo(() => resolveFilters(orderedColumns, rows, filters), [filters, orderedColumns, rows]);
+  const resolvedFilters = useMemo(() => resolveFilters(displayColumns, rows, filters), [displayColumns, filters, rows]);
   const explicitFilterKeys = useMemo(() => new Set(filters.map((filter) => filter.key)), [filters]);
   const filtersForInternalRows = useMemo(
     () => orderByPriority(manualFiltering ? resolvedFilters.filter((filter) => !explicitFilterKeys.has(filter.key)) : resolvedFilters, filterPriority, (filter) => filter.key),
     [explicitFilterKeys, filterPriority, manualFiltering, resolvedFilters]
   );
-  const freezePinsEnabled = Boolean(toolbar?.columnToggle && orderedColumns.length > 0);
+  const freezePinsEnabled = Boolean(toolbar?.columnToggle && displayColumns.length > 0);
   const reorderableColumnCount = reorderableColumnKeys.size;
   const columnReorderingEnabled = reorderableColumnCount > 1;
   const filteredRows = useMemo(
-    () => filterRows(rows, orderedColumns, filtersForInternalRows, activeFilterValue, manualFiltering ? undefined : filterPredicate),
-    [activeFilterValue, filterPredicate, filtersForInternalRows, manualFiltering, orderedColumns, rows]
+    () => filterRows(rows, displayColumns, filtersForInternalRows, activeFilterValue, manualFiltering ? undefined : filterPredicate),
+    [activeFilterValue, displayColumns, filterPredicate, filtersForInternalRows, manualFiltering, rows]
   );
   const visibleRows = useMemo(() => sortRows(filteredRows, activeSorts), [activeSorts, filteredRows]);
   const columnSizings = useMemo(
-    () => orderedColumns.map((column) => columnSizing(column, rows, headerActionCountForColumn(resolvedFilters, column, freezePinsEnabled))),
-    [freezePinsEnabled, orderedColumns, resolvedFilters, rows]
+    () => displayColumns.map((column) => columnSizing(column, rows, headerActionCountForColumn(resolvedFilters, column, freezePinsEnabled))),
+    [displayColumns, freezePinsEnabled, resolvedFilters, rows]
   );
-  const defaultFrozenColumnSignature = useMemo(() => frozenColumnSelectionSignature(defaultFrozenColumns(orderedColumns, frozenLeft, frozenRight)), [frozenLeft, frozenRight, orderedColumns]);
+  const defaultFrozenColumnSignature = useMemo(() => frozenColumnSelectionSignature(defaultFrozenColumns(displayColumns, frozenLeft, frozenRight)), [displayColumns, frozenLeft, frozenRight]);
   const defaultFrozenColumnSelection = useMemo(() => JSON.parse(defaultFrozenColumnSignature) as FrozenColumnSelection[], [defaultFrozenColumnSignature]);
   const activeFrozenColumnSides = useMemo(() => (freezePinsEnabled ? new Map(customFrozenColumns.map((selection) => [selection.key, selection.side])) : undefined), [customFrozenColumns, freezePinsEnabled]);
-  const frozenPlacements = useMemo(() => frozenCellPlacements(orderedColumns, columnSizings, frozenLeft, frozenRight, activeFrozenColumnSides), [activeFrozenColumnSides, columnSizings, frozenLeft, frozenRight, orderedColumns]);
+  const frozenPlacements = useMemo(() => frozenCellPlacements(displayColumns, columnSizings, frozenLeft, frozenRight, activeFrozenColumnSides), [activeFrozenColumnSides, columnSizings, displayColumns, frozenLeft, frozenRight]);
   const tableMinWidth = columnSizings.reduce((sum, sizing) => sum + sizing.minWidth, selection ? 48 : 0);
   const tableStyle = { '--ds-table-min-width': `${tableMinWidth}px` } as CSSProperties;
   const hasFilters = quickSearch || resolvedFilters.length > 0;
-  const hasTableHeaderControls = resolvedFilters.length > 0 || orderedColumns.some((column) => column.sortable) || freezePinsEnabled || columnReorderingEnabled;
+  const hasTableHeaderControls = resolvedFilters.length > 0 || displayColumns.some((column) => column.sortable) || freezePinsEnabled || columnReorderingEnabled;
   const activeFilterChips = useMemo(() => orderByPriority(activeFilterEntries(activeFilterValue), filterPriority, ([key]) => key), [activeFilterValue, filterPriority]);
   const sortChips = useMemo(
     () =>
@@ -1096,19 +1102,30 @@ export function DataTable<T extends Record<string, unknown>>({
   const exportConfig = toolbar?.export;
   const canExport = Boolean(exportConfig && hasPermission(exportConfig.permission));
 
+  function openBuiltInActionMenu(row: T, event: MouseEvent<HTMLTableRowElement> | KeyboardEvent<HTMLTableRowElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const left = 'clientX' in event && event.clientX > 0 ? event.clientX : rect.right - 12;
+    const top = 'clientY' in event && event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
+    setRowActionMenu({ row, trigger: event.currentTarget, left: Math.min(Math.max(left, 12), Math.max(12, window.innerWidth - 240)), top: Math.min(Math.max(top + 8, 12), Math.max(12, window.innerHeight - 180)) });
+  }
+
   function handleRowClick(row: T, event: MouseEvent<HTMLTableRowElement>) {
-    if (!onRowClick || isInteractiveRowClickTarget(event.target)) {
+    if (isInteractiveRowClickTarget(event.target)) {
       return;
     }
-    onRowClick(row, event);
+    if (onRowClick && rowActivationHasPopup === 'menu') return onRowClick(row, event);
+    if (actionColumn) return openBuiltInActionMenu(row, event);
+    onRowClick?.(row, event);
   }
 
   function handleRowKeyDown(row: T, event: KeyboardEvent<HTMLTableRowElement>) {
-    if (!onRowClick || (event.key !== 'Enter' && event.key !== ' ') || isInteractiveRowClickTarget(event.target)) {
+    if ((event.key !== 'Enter' && event.key !== ' ') || isInteractiveRowClickTarget(event.target)) {
       return;
     }
     event.preventDefault();
-    onRowClick(row, event);
+    if (onRowClick && rowActivationHasPopup === 'menu') return onRowClick(row, event);
+    if (actionColumn) return openBuiltInActionMenu(row, event);
+    onRowClick?.(row, event);
   }
 
   useEffect(() => {
@@ -1135,6 +1152,42 @@ export function DataTable<T extends Record<string, unknown>>({
   useEffect(() => {
     setCustomFrozenColumns(defaultFrozenColumnSelection);
   }, [defaultFrozenColumnSelection]);
+
+  useEffect(() => {
+    if (!rowActionMenu) return undefined;
+    const activeMenu = rowActionMenu;
+    const frame = window.requestAnimationFrame(() => rowActionMenuRef.current?.querySelector<HTMLElement>('button:not(:disabled), a[href]')?.focus());
+    const close = (event: globalThis.KeyboardEvent | PointerEvent) => {
+      if (event instanceof globalThis.KeyboardEvent && event.key !== 'Escape') return;
+      if (event.type === 'pointerdown' && event.target instanceof Element && event.target.closest('.ds-table-row-action-menu')) return;
+      setRowActionMenu(null);
+      if (event instanceof globalThis.KeyboardEvent) activeMenu.trigger.focus();
+    };
+    document.addEventListener('keydown', close);
+    document.addEventListener('pointerdown', close);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', close);
+      document.removeEventListener('pointerdown', close);
+    };
+  }, [rowActionMenu]);
+
+  function handleBuiltInMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]'));
+    const index = items.indexOf(document.activeElement as HTMLElement);
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setRowActionMenu(null);
+      rowActionMenu?.trigger.focus();
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      const fallback = event.key === 'ArrowUp' || event.key === 'End' ? items.length - 1 : 0;
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : index >= 0 ? (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length : fallback;
+      items[next]?.focus();
+    }
+  }
 
   useEffect(() => {
     if (!draggingColumnKey) {
@@ -1721,14 +1774,14 @@ export function DataTable<T extends Record<string, unknown>>({
             <table className={fit === 'content' ? 'ds-table ds-table--fit-content' : 'ds-table'} style={tableStyle}>
               <colgroup>
                 {selection ? <col style={{ width: 48 }} /> : null}
-                {orderedColumns.map((column, index) => (
+                {displayColumns.map((column, index) => (
                   <col data-column-key={column.key} key={column.key} style={{ width: columnSizings[index].preferredWidth }} />
                 ))}
               </colgroup>
               <thead>
                 <tr>
                   {selection ? <th aria-label="选择" data-align="center" /> : null}
-                  {orderedColumns.map((column, index) => {
+                  {displayColumns.map((column, index) => {
                     const sizing = columnSizings[index];
                     const frozenPlacement = frozenPlacements[index];
                     const sortIndex = activeSorts.findIndex((item) => item.field === column.key);
@@ -1873,20 +1926,21 @@ export function DataTable<T extends Record<string, unknown>>({
                   const key = rowKeyValue(row, rowKey);
                   const selected = selectedKeys.includes(key) || Boolean(row.__selected);
                   const status = rowStatus?.(row);
-                  const activationDescription = onRowClick ? rowActivationDescription?.(row) : undefined;
+                  const rowIsActionable = Boolean(onRowClick || actionColumn);
+                  const activationDescription = rowIsActionable ? rowActivationDescription?.(row) ?? (actionColumn ? '按 Enter 或空格打开操作选单' : undefined) : undefined;
                   return (
                     <tr
                       aria-description={activationDescription}
-                      aria-haspopup={onRowClick && rowActivationHasPopup ? rowActivationHasPopup : undefined}
+                      aria-haspopup={rowIsActionable ? rowActivationHasPopup : undefined}
                       className={status ? 'ds-table__row-status' : undefined}
-                      data-clickable={onRowClick ? true : undefined}
+                      data-clickable={rowIsActionable ? true : undefined}
                       data-status={status}
                       data-selected={selected || undefined}
                       key={String(key)}
-                      onClick={onRowClick ? (event) => handleRowClick(row, event) : undefined}
-                      onKeyDown={onRowClick ? (event) => handleRowKeyDown(row, event) : undefined}
+                      onClick={rowIsActionable ? (event) => handleRowClick(row, event) : undefined}
+                      onKeyDown={rowIsActionable ? (event) => handleRowKeyDown(row, event) : undefined}
                       style={{ '--row-enter-delay': `calc(var(--motion-stagger-step) * ${Math.min(rowIndex, 6)})` } as CSSProperties}
-                      tabIndex={onRowClick ? 0 : undefined}
+                      tabIndex={rowIsActionable ? 0 : undefined}
                     >
                       {selection ? (
                         <td>
@@ -1901,7 +1955,7 @@ export function DataTable<T extends Record<string, unknown>>({
                           />
                         </td>
                       ) : null}
-                      {orderedColumns.map((column, index) => {
+                      {displayColumns.map((column, index) => {
                         const sizing = columnSizings[index];
                         const frozenPlacement = frozenPlacements[index];
                         return (
@@ -1942,6 +1996,31 @@ export function DataTable<T extends Record<string, unknown>>({
               }}
             >
               <DataTableFilterControl filter={openFilter} onChange={(next) => updateFilterItem(openFilter.key, next)} value={controlFilterValue[openFilter.key]} />
+            </div>,
+            document.body
+          )
+        : null}
+      {rowActionMenu && actionColumn && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              aria-label="行操作选单"
+              aria-orientation="vertical"
+              className="ds-table-row-action-menu"
+              onClickCapture={() => setRowActionMenu(null)}
+              onKeyDown={handleBuiltInMenuKeyDown}
+              ref={rowActionMenuRef}
+              role="toolbar"
+              style={{ left: rowActionMenu.left, top: rowActionMenu.top }}
+            >
+              {onRowClick ? (
+                <button
+                  onClick={() => onRowClick(rowActionMenu.row, { currentTarget: rowActionMenu.trigger, target: rowActionMenu.trigger } as unknown as MouseEvent<HTMLTableRowElement>)}
+                  type="button"
+                >
+                  查看详情
+                </button>
+              ) : null}
+              {renderCell(actionColumn, rowActionMenu.row)}
             </div>,
             document.body
           )
