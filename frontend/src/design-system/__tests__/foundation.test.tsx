@@ -204,9 +204,13 @@ describe('design-system foundation', () => {
   it('wires complete motion coverage through shared duration and easing tokens', () => {
     const styles = readFileSync('src/design-system/styles.css', 'utf8');
     const tokens = readFileSync('src/design-system/tokens/tokens.css', 'utf8');
-    const presenceHook = readFileSync('src/design-system/components/useMotionPresence.ts', 'utf8');
+    const overlayMotion = readFileSync('src/design-system/overlays/motion.ts', 'utf8');
+    const presenceHook = readFileSync('src/design-system/overlays/usePresence.ts', 'utf8');
+    const modalSource = readFileSync('src/design-system/overlays/Modal.tsx', 'utf8');
+    const drawerSource = readFileSync('src/design-system/overlays/Drawer.tsx', 'utf8');
     const rootTokens = cssRule(':root', 'src/design-system/tokens/tokens.css');
     const reducedTokens = cssRule(":root[data-reduce-motion='true']", 'src/design-system/tokens/tokens.css');
+    const prefersReducedMotion = cssAtRule('@media (prefers-reduced-motion: reduce)');
 
     [
       '--motion-duration-instant',
@@ -221,7 +225,9 @@ describe('design-system foundation', () => {
       '--motion-easing-exit',
       '--motion-distance-xs',
       '--motion-distance-sm',
-      '--motion-stagger-step'
+      '--motion-distance-route',
+      '--motion-distance-toast',
+      '--motion-scale-overlay-enter'
     ].forEach((token) => expect(rootTokens).toContain(token));
 
     [
@@ -235,24 +241,35 @@ describe('design-system foundation', () => {
     ].forEach((token) => expect(reducedTokens).toContain(`${token}: 0ms`));
 
     expect(tokens).toContain('--motion-easing-entrance');
+    expect(rootTokens).toContain('--motion-duration-fast: 120ms');
+    expect(rootTokens).toContain('--motion-duration-base: 160ms');
+    expect(rootTokens).toContain('--motion-duration-route: 220ms');
+    expect(rootTokens).toContain('--motion-duration-overlay: 200ms');
+    expect(rootTokens).toContain('--motion-duration-feedback: 200ms');
+    expect(rootTokens).toContain('--motion-duration-skeleton: 1200ms');
+    expect(reducedTokens).toContain('--motion-distance-route: 0px');
+    expect(reducedTokens).toContain('--motion-distance-toast: 0px');
+    expect(reducedTokens).toContain('--motion-scale-overlay-enter: 1');
+    expect(prefersReducedMotion).toContain('--motion-distance-route: 0px');
+    expect(prefersReducedMotion).toContain('--motion-distance-toast: 0px');
+    expect(prefersReducedMotion).toContain('--motion-scale-overlay-enter: 1');
+    expect(tokens).not.toContain('--motion-stagger-step');
 
     [
       '@keyframes ds-route-enter',
-      '@keyframes ds-item-enter',
       '@keyframes ds-overlay-backdrop-enter',
       '@keyframes ds-overlay-surface-enter',
       '@keyframes ds-overlay-backdrop-exit',
       '@keyframes ds-overlay-surface-exit',
       '@keyframes ds-feedback-enter',
       '@keyframes ds-progress-indeterminate',
-      '@keyframes ds-chart-enter',
       '@keyframes ds-skeleton',
       '@media (prefers-reduced-motion: reduce)'
     ].forEach((hook) => expect(styles).toContain(hook));
 
     expect(cssRule('.ds-app-content > *')).toContain('animation: ds-route-enter var(--motion-duration-route) var(--motion-easing-entrance)');
-    expect(cssRule('.ds-table tbody tr')).toContain('animation: ds-item-enter var(--motion-duration-base) var(--motion-easing-entrance)');
-    expect(cssRule('.ds-table tbody tr')).toContain('animation-fill-mode: backwards');
+    expect(cssRule('.ds-table tbody tr')).not.toContain('animation:');
+    expect(styles).not.toContain('--row-enter-delay');
     expect(cssRule('.ds-modal-backdrop,\n.ds-dialog-backdrop')).toContain('animation: ds-overlay-backdrop-enter var(--motion-duration-overlay) var(--motion-easing-standard)');
     expect(cssRule('.ds-modal,\n.ds-dialog')).toContain('animation: ds-overlay-surface-enter var(--motion-duration-overlay) var(--motion-easing-entrance)');
     expect(cssRule(".ds-modal-backdrop[data-state='closing'],\n.ds-dialog-backdrop[data-state='closing']")).toContain('animation: ds-overlay-backdrop-exit var(--motion-duration-overlay) var(--motion-easing-exit)');
@@ -262,12 +279,13 @@ describe('design-system foundation', () => {
     expect(cssRule('.ds-progress--indeterminate::after')).toContain('animation: ds-progress-indeterminate var(--motion-duration-skeleton) linear infinite');
     expect(styles).toContain(":root[data-reduce-motion='true'] .ds-skeleton::after");
     expect(styles).toContain('.ds-progress--indeterminate::after {\n    animation: none;');
-    expect(cssRule('.ds-feedback,\n.ds-toast,\n.auth-error')).toContain('animation: ds-feedback-enter var(--motion-duration-feedback) var(--motion-easing-entrance)');
-    expect(cssRule('.ds-kpi-card,\n.core-page__panel,\n.ds-preview__section')).toContain('animation: ds-chart-enter var(--motion-duration-route) var(--motion-easing-entrance)');
-    expect(cssRule('.ds-kpi-card,\n.core-page__panel,\n.ds-preview__section')).toContain('animation-fill-mode: backwards');
-    expect(cssRule('.bc-waterfall')).toContain('animation: ds-chart-enter var(--motion-duration-route) var(--motion-easing-entrance)');
-    expect(cssRule('.profit-dashboard__panel', 'src/features/profit/ProfitDashboardPage.css')).toContain('animation: ds-chart-enter var(--motion-duration-route) var(--motion-easing-entrance)');
-    expect(presenceHook).toContain("--motion-duration-overlay");
+    expect(cssRule('.ds-feedback,\n.auth-error')).toContain('animation: ds-feedback-enter var(--motion-duration-feedback) var(--motion-easing-entrance)');
+    expect(cssRule('.ds-toast')).not.toContain('ds-feedback-enter');
+    expect(cssAtRule('@keyframes ds-toast-slide-enter')).toContain('calc(var(--motion-distance-toast) * -1)');
+    expect(styles).not.toContain('ds-chart-enter');
+    expect(overlayMotion).toContain('export const MOTION_OVERLAY_MS = 200');
+    [presenceHook, modalSource, drawerSource].forEach((source) => expect(source).toContain('MOTION_OVERLAY_MS'));
+    expect(cssRule('.ds-overlay-surface')).toContain('var(--motion-duration-overlay)');
 
     [
       'src/design-system/styles.css',
@@ -276,21 +294,20 @@ describe('design-system foundation', () => {
       'src/features/profit/ProfitDashboardPage.css'
     ].forEach((filePath) => {
       const css = readFileSync(filePath, 'utf8');
-      expect(css).not.toMatch(/\b(?:140|150)ms\s+ease\b/);
+      expect(css).not.toMatch(/\b(?:120|150)ms\s+ease\b/);
       expect(css).not.toContain('var(--duration-fast)');
       expect(css).not.toContain('var(--ease-standard)');
     });
   });
 
-  it('keeps transform animations separate from modal centering and sticky table layout', () => {
+  it('keeps page and overlay transforms compact without table or chart entry animations', () => {
     const modalBackdropRule = cssRule('.ds-modal-backdrop,\n.ds-dialog-backdrop');
     const modalRule = cssRule('.ds-modal');
     const routeEnterKeyframes = cssAtRule('@keyframes ds-route-enter');
     const overlayEnterKeyframes = cssAtRule('@keyframes ds-overlay-surface-enter');
     const overlayExitKeyframes = cssAtRule('@keyframes ds-overlay-surface-exit');
-    const tableEnterKeyframes = cssAtRule('@keyframes ds-item-enter');
-    const chartEnterKeyframes = cssAtRule('@keyframes ds-chart-enter');
     const tableFilterLayerRule = cssRule('.ds-table-filter-layer');
+    const overlaySurfaceRule = cssRule('.ds-overlay-surface--modal');
     const waterfallChartRule = cssRule('.bc-waterfall__chart');
 
     expect(modalBackdropRule).toContain('display: grid');
@@ -299,11 +316,13 @@ describe('design-system foundation', () => {
     expect(modalRule).not.toContain('top: 50%');
     expect(modalRule).not.toContain('left: 50%');
     expect(modalRule).not.toContain('translate(-50%, -50%)');
-    expect(routeEnterKeyframes).not.toContain('transform:');
-    expect(overlayEnterKeyframes).not.toContain('--motion-surface-rest-transform');
-    expect(overlayExitKeyframes).not.toContain('--motion-surface-rest-transform');
-    expect(tableEnterKeyframes).not.toContain('transform:');
-    expect(chartEnterKeyframes).not.toContain('transform:');
+    expect(routeEnterKeyframes).toContain('transform: translateY(var(--motion-distance-route))');
+    expect(overlayEnterKeyframes).toContain('transform: scale(var(--motion-scale-overlay-enter))');
+    expect(overlayExitKeyframes).toContain('transform: scale(var(--motion-scale-overlay-enter))');
+    expect(overlaySurfaceRule).toContain('transform: translate(-50%, -50%) scale(var(--motion-scale-overlay-enter))');
+    expect(overlaySurfaceRule).not.toContain('var(--space-4)');
+    expect(cssAtRule('@keyframes ds-item-enter')).toBe('');
+    expect(cssAtRule('@keyframes ds-chart-enter')).toBe('');
     expect(tableFilterLayerRule).toContain('z-index: var(--z-tooltip)');
     expect(waterfallChartRule).toContain('overflow-x: auto');
   });

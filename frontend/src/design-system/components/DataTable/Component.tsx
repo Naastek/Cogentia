@@ -2042,7 +2042,7 @@ export function DataTable<T extends Record<string, unknown>>({
                 </tr>
               </thead>
               <tbody>
-                {visibleRows.map((row, rowIndex) => {
+                {visibleRows.map((row) => {
                   const key = rowKeyValue(row, rowKey);
                   const selected = selectedKeys.includes(key) || Boolean(row.__selected);
                   const status = rowStatus?.(row);
@@ -2059,7 +2059,6 @@ export function DataTable<T extends Record<string, unknown>>({
                       key={String(key)}
                       onClick={rowIsActionable ? (event) => handleRowClick(row, event) : undefined}
                       onKeyDown={rowIsActionable ? (event) => handleRowKeyDown(row, event) : undefined}
-                      style={{ '--row-enter-delay': `calc(var(--motion-stagger-step) * ${Math.min(rowIndex, 6)})` } as CSSProperties}
                       tabIndex={rowIsActionable ? 0 : undefined}
                     >
                       {selection ? (

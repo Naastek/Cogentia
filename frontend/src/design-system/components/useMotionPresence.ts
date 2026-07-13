@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
+import { MOTION_OVERLAY_MS } from '../overlays/motion';
 
-const fallbackOverlayExitMs = 220;
+const fallbackOverlayExitMs = MOTION_OVERLAY_MS;
 
 function parseCssDurationMs(value: string) {
   const duration = value.trim();

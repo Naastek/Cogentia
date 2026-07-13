@@ -10,4 +10,5 @@ export * from './Toast';
 export * from './ToastStore';
 export * from './Tooltip';
 export * from './usePresence';
+export * from './motion';
 export * from './useReducedMotion';

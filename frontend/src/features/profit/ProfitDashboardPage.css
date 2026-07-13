@@ -23,8 +23,6 @@
   border-radius: var(--radius-md);
   background: var(--color-surface-card);
   padding: var(--space-5);
-  animation: ds-chart-enter var(--motion-duration-route) var(--motion-easing-entrance);
-  animation-fill-mode: backwards;
 }
 
 .profit-dashboard__section-header {

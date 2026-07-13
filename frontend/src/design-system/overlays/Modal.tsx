@@ -2,6 +2,7 @@ import { useEffect, useId, type ReactNode } from 'react';
 import { FocusTrap } from './FocusTrap';
 import { overlayManager } from './OverlayManager';
 import { Portal } from './Portal';
+import { MOTION_OVERLAY_MS } from './motion';
 import { useOverlayStack } from './useOverlayStack';
 import { usePresence } from './usePresence';
 
@@ -23,8 +24,8 @@ export function Modal({
   title,
   description,
   children,
-  enterDuration = 150,
-  exitDuration = 150,
+  enterDuration = MOTION_OVERLAY_MS,
+  exitDuration = MOTION_OVERLAY_MS,
   closeOnBackdrop = true,
   closeOnEscape = true
 }: ModalProps) {

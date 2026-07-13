@@ -202,11 +202,11 @@
   --chart-waterfall-connector: #C4CAD6;
 
   --motion-duration-instant: 0ms;
-  --motion-duration-fast: 140ms;
-  --motion-duration-base: 200ms;
-  --motion-duration-route: 260ms;
-  --motion-duration-overlay: 220ms;
-  --motion-duration-feedback: 240ms;
+  --motion-duration-fast: 120ms;
+  --motion-duration-base: 160ms;
+  --motion-duration-route: 220ms;
+  --motion-duration-overlay: 200ms;
+  --motion-duration-feedback: 200ms;
   --motion-duration-skeleton: 1200ms;
   --motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
   --motion-easing-entrance: cubic-bezier(0.16, 1, 0.3, 1);
@@ -214,7 +214,9 @@
   --motion-distance-xs: 4px;
   --motion-distance-sm: 8px;
   --motion-distance-md: 14px;
-  --motion-stagger-step: 24ms;
+  --motion-distance-route: 6px;
+  --motion-distance-toast: 12px;
+  --motion-scale-overlay-enter: 0.96;
 }
 
 :root[data-theme='dark'] {
@@ -272,7 +274,9 @@
   --motion-distance-xs: 0px;
   --motion-distance-sm: 0px;
   --motion-distance-md: 0px;
-  --motion-stagger-step: 0ms;
+  --motion-distance-route: 0px;
+  --motion-distance-toast: 0px;
+  --motion-scale-overlay-enter: 1;
 }
 
 :root[data-density='compact'] {

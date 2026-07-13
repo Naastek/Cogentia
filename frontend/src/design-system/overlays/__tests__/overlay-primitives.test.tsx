@@ -3,9 +3,16 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { Drawer } from '../Drawer';
 import { Modal } from '../Modal';
+import { MOTION_OVERLAY_MS } from '../motion';
 import { useReducedMotion } from '../useReducedMotion';
 
 describe('overlay primitives', () => {
+  const beforeOverlayCompletesMs = MOTION_OVERLAY_MS - 1;
+
+  it('uses a 200ms shared overlay lifecycle constant', () => {
+    expect(MOTION_OVERLAY_MS).toBe(200);
+  });
+
   it('uses defined design tokens for overlay styling hooks', () => {
     const styles = readFileSync(`${process.cwd()}/src/design-system/styles.css`, 'utf8');
     const tokens = readFileSync(`${process.cwd()}/src/design-system/tokens/tokens.css`, 'utf8');
@@ -48,7 +55,7 @@ describe('overlay primitives', () => {
     expect(dialog).toHaveAttribute('data-state', 'opening');
 
     act(() => {
-      vi.advanceTimersByTime(150);
+      vi.advanceTimersByTime(MOTION_OVERLAY_MS);
     });
     expect(screen.getByRole('dialog', { name: 'Overlay title' })).toHaveAttribute('data-state', 'open');
 
@@ -56,7 +63,7 @@ describe('overlay primitives', () => {
     expect(screen.getByRole('dialog', { name: 'Overlay title' })).toHaveAttribute('data-state', 'closing');
 
     act(() => {
-      vi.advanceTimersByTime(149);
+      vi.advanceTimersByTime(beforeOverlayCompletesMs);
     });
     expect(screen.getByRole('dialog', { name: 'Overlay title' })).toBeInTheDocument();
 
@@ -93,7 +100,7 @@ describe('overlay primitives', () => {
     fireEvent.click(trigger);
 
     act(() => {
-      vi.advanceTimersByTime(150);
+      vi.advanceTimersByTime(MOTION_OVERLAY_MS);
     });
 
     const dialog = screen.getByRole('dialog', { name: 'Escapable modal' });
@@ -103,7 +110,7 @@ describe('overlay primitives', () => {
     expect(screen.getByRole('dialog', { name: 'Escapable modal' })).toHaveAttribute('data-state', 'closing');
 
     act(() => {
-      vi.advanceTimersByTime(150);
+      vi.advanceTimersByTime(MOTION_OVERLAY_MS);
     });
 
     expect(screen.queryByRole('dialog', { name: 'Escapable modal' })).not.toBeInTheDocument();
@@ -214,14 +221,14 @@ describe('overlay primitives', () => {
     fireEvent.click(screen.getByRole('button', { name: 'close modal' }));
     expect(document.body.style.overflow).toBe('hidden');
     act(() => {
-      vi.advanceTimersByTime(150);
+      vi.advanceTimersByTime(MOTION_OVERLAY_MS);
     });
     expect(document.body.style.overflow).toBe('hidden');
 
     fireEvent.click(screen.getByRole('button', { name: 'close drawer' }));
     expect(document.body.style.overflow).toBe('hidden');
     act(() => {
-      vi.advanceTimersByTime(150);
+      vi.advanceTimersByTime(MOTION_OVERLAY_MS);
     });
     expect(document.body.style.overflow).toBe('');
 
@@ -259,7 +266,7 @@ describe('overlay primitives', () => {
     expect(document.body.style.overflow).toBe('hidden');
 
     act(() => {
-      vi.advanceTimersByTime(149);
+      vi.advanceTimersByTime(beforeOverlayCompletesMs);
     });
     expect(document.body.style.overflow).toBe('hidden');
 

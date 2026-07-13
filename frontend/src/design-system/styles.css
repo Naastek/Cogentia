@@ -58,20 +58,12 @@ button:disabled {
 @keyframes ds-route-enter {
   from {
     opacity: 0;
+    transform: translateY(var(--motion-distance-route));
   }
 
   to {
     opacity: 1;
-  }
-}
-
-@keyframes ds-item-enter {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -88,12 +80,12 @@ button:disabled {
 @keyframes ds-overlay-surface-enter {
   from {
     opacity: 0;
-    transform: translateY(var(--motion-distance-sm)) scale(0.98);
+    transform: scale(var(--motion-scale-overlay-enter));
   }
 
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: scale(1);
   }
 }
 
@@ -115,7 +107,7 @@ button:disabled {
 
   to {
     opacity: 0;
-    transform: translateY(var(--motion-distance-xs)) scale(0.98);
+    transform: scale(var(--motion-scale-overlay-enter));
   }
 }
 
@@ -134,7 +126,7 @@ button:disabled {
 @keyframes ds-toast-slide-enter {
   from {
     opacity: 0;
-    transform: translate(-50%, -16px);
+    transform: translate(-50%, calc(var(--motion-distance-toast) * -1));
   }
 
   to {
@@ -151,7 +143,7 @@ button:disabled {
 
   to {
     opacity: 0;
-    transform: translate(-50%, -16px);
+    transform: translate(-50%, calc(var(--motion-distance-toast) * -1));
   }
 }
 
@@ -162,16 +154,6 @@ button:disabled {
 
   to {
     transform: translateX(100%);
-  }
-}
-
-@keyframes ds-chart-enter {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
   }
 }
 
@@ -187,7 +169,9 @@ button:disabled {
     --motion-distance-xs: 0px;
     --motion-distance-sm: 0px;
     --motion-distance-md: 0px;
-    --motion-stagger-step: 0ms;
+    --motion-distance-route: 0px;
+    --motion-distance-toast: 0px;
+    --motion-scale-overlay-enter: 1;
   }
 
   *,
@@ -432,13 +416,6 @@ button:disabled {
   background: var(--color-surface-card);
   box-shadow: var(--shadow-xs);
   overflow-wrap: anywhere;
-}
-
-.ds-kpi-card,
-.core-page__panel,
-.ds-preview__section {
-  animation: ds-chart-enter var(--motion-duration-route) var(--motion-easing-entrance);
-  animation-fill-mode: backwards;
 }
 
 .ds-kpi-card {
@@ -1201,9 +1178,6 @@ button:disabled {
 .ds-table tbody tr {
   --table-row-bg: var(--color-surface-card);
   background: var(--table-row-bg);
-  animation: ds-item-enter var(--motion-duration-base) var(--motion-easing-entrance);
-  animation-delay: var(--row-enter-delay, var(--motion-duration-instant));
-  animation-fill-mode: backwards;
   transition:
     background var(--motion-duration-fast) var(--motion-easing-standard),
     box-shadow var(--motion-duration-fast) var(--motion-easing-standard);
@@ -1857,8 +1831,8 @@ button:disabled {
   background: var(--color-overlay-backdrop);
   opacity: 0;
   transition:
-    opacity var(--motion-duration-base) var(--motion-easing-standard),
-    visibility var(--motion-duration-base) var(--motion-easing-standard);
+    opacity var(--motion-duration-overlay) var(--motion-easing-standard),
+    visibility var(--motion-duration-overlay) var(--motion-easing-standard);
 }
 
 .ds-overlay-backdrop[data-state='opening'],
@@ -1880,8 +1854,8 @@ button:disabled {
   overflow: auto;
   opacity: 0;
   transition:
-    opacity var(--motion-duration-base) var(--motion-easing-standard),
-    transform var(--motion-duration-base) var(--motion-easing-standard);
+    opacity var(--motion-duration-overlay) var(--motion-easing-standard),
+    transform var(--motion-duration-overlay) var(--motion-easing-standard);
 }
 
 .ds-overlay-surface:focus-visible {
@@ -1896,7 +1870,7 @@ button:disabled {
   max-height: calc(100vh - var(--space-10));
   border-radius: var(--radius-lg);
   padding: var(--space-6);
-  transform: translate(-50%, calc(-50% + var(--space-4))) scale(0.98);
+  transform: translate(-50%, -50%) scale(var(--motion-scale-overlay-enter));
 }
 
 .ds-overlay-surface--drawer {
@@ -1922,7 +1896,7 @@ button:disabled {
 }
 
 .ds-overlay-surface--modal[data-state='closing'] {
-  transform: translate(-50%, calc(-50% + var(--space-4))) scale(0.98);
+  transform: translate(-50%, -50%) scale(var(--motion-scale-overlay-enter));
 }
 
 .ds-overlay-surface--drawer[data-state='opening'],
@@ -2793,7 +2767,6 @@ button:disabled {
 }
 
 .ds-feedback,
-.ds-toast,
 .auth-error {
   animation: ds-feedback-enter var(--motion-duration-feedback) var(--motion-easing-entrance);
   animation-fill-mode: backwards;
@@ -3033,8 +3006,6 @@ button:disabled {
   border-radius: var(--radius-md);
   background: var(--color-surface-card);
   padding: var(--space-5);
-  animation: ds-chart-enter var(--motion-duration-route) var(--motion-easing-entrance);
-  animation-fill-mode: backwards;
 }
 
 .bc-waterfall__note {
