@@ -181,17 +181,7 @@ export function Sidebar({
   }
 
   function handleResizeKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (!onResize || !width) {
-      return;
-    }
-
-    if (collapsed) {
-      if (!onToggleCollapsed || !['ArrowRight', 'Home', 'End'].includes(event.key)) {
-        return;
-      }
-      event.preventDefault();
-      onToggleCollapsed();
-      onResize(event.key === 'End' ? maxWidth : event.key === 'Home' ? minWidth : clampWidth(minWidth + resizeStep, minWidth, maxWidth));
+    if (!onResize || !width || collapsed) {
       return;
     }
 
@@ -223,7 +213,7 @@ export function Sidebar({
     if (event.button !== 0 || event.isPrimary === false) {
       return;
     }
-    if (!onResize || !width) {
+    if (!onResize || !width || collapsed) {
       return;
     }
 
@@ -234,11 +224,9 @@ export function Sidebar({
     const sidebar = sidebarRef.current;
     const shell = sidebar?.closest<HTMLElement>('.ds-app-shell') ?? null;
     const startX = event.clientX;
-    const collapsedAtStart = collapsed;
-    const startWidth = collapsedAtStart ? minWidth : originalWidth;
+    const startWidth = originalWidth;
     let latestWidth = startWidth;
     let pendingWidth = startWidth;
-    let expandedDuringResize = false;
     let stopped = false;
     const previousCursor = document.body.style.cursor;
     const previousUserSelect = document.body.style.userSelect;
@@ -267,18 +255,9 @@ export function Sidebar({
 
     function handlePointerMove(moveEvent: PointerEvent) {
       const nextWidth = startWidth + moveEvent.clientX - startX;
-      if (collapsedAtStart && !expandedDuringResize) {
-        if (moveEvent.clientX <= startX || !onToggleCollapsed) {
-          return;
-        }
-        expandedDuringResize = true;
-        onToggleCollapsed();
-      }
       if (nextWidth < minWidth && onToggleCollapsed) {
         stopResize(false);
-        if (!collapsedAtStart) {
-          onToggleCollapsed();
-        }
+        onToggleCollapsed();
         return;
       }
       latestWidth = clampWidth(nextWidth, minWidth, maxWidth);
@@ -294,7 +273,7 @@ export function Sidebar({
         window.cancelAnimationFrame(resizeFrameRef.current);
         resizeFrameRef.current = null;
       }
-      writePreviewWidth(commitWidth ? latestWidth : collapsedAtStart ? originalWidth : startWidth);
+      writePreviewWidth(commitWidth ? latestWidth : startWidth);
       document.body.style.cursor = previousCursor;
       document.body.style.userSelect = previousUserSelect;
       sidebar?.removeAttribute('data-resizing');
@@ -306,10 +285,7 @@ export function Sidebar({
       if (activeResizeCleanupRef.current === cleanupResize) {
         activeResizeCleanupRef.current = null;
       }
-      if (!commitWidth && collapsedAtStart && expandedDuringResize) {
-        onToggleCollapsed?.();
-      }
-      if (commitWidth && (!collapsedAtStart || expandedDuringResize)) {
+      if (commitWidth) {
         commitResize(latestWidth);
       }
     }
@@ -504,12 +480,12 @@ export function Sidebar({
             ) : null}
           </div>
         </div>
-        {onResize && width ? (
+        {!collapsed && onResize && width ? (
           <div
             aria-label="调整侧边栏宽度"
             aria-orientation="vertical"
             aria-valuemax={maxWidth}
-            aria-valuemin={collapsed ? width : minWidth}
+            aria-valuemin={minWidth}
             aria-valuenow={width}
             className="ds-sidebar__resizer"
             onKeyDown={handleResizeKeyDown}

@@ -1461,8 +1461,15 @@ export function DataTable<T extends Record<string, unknown>>({
     commitColumnOrder(nextOrder);
   }
 
-  function reorderColumnAtGap(x: number) {
-    if (!tableShellRef.current || !Number.isFinite(x) || x === 0) {
+  function hasColumnDragCoordinates(x: number, y: number) {
+    return Number.isFinite(x) && Number.isFinite(y);
+  }
+
+  function reorderColumnAtGap(x: number, y: number) {
+    // Native HTML5 drag events may report a synthetic (0, 0) while the
+    // pointer has left the document. It is not a real drop position, unlike
+    // a legitimate left-edge coordinate such as (0, 24).
+    if (!tableShellRef.current || !hasColumnDragCoordinates(x, y) || (x === 0 && y === 0)) {
       return;
     }
     const headers = Array.from(tableShellRef.current.querySelectorAll<HTMLElement>('th[data-ds-column-drop-target]')).filter((header) =>
@@ -1873,11 +1880,11 @@ export function DataTable<T extends Record<string, unknown>>({
             className="ds-table-wrap ds-scrollarea"
             onDragEnterCapture={(event) => {
               event.preventDefault();
-              reorderColumnAtGap(event.clientX);
+              reorderColumnAtGap(event.clientX, event.clientY);
             }}
             onDragOverCapture={(event) => {
               event.preventDefault();
-              reorderColumnAtGap(event.clientX);
+              reorderColumnAtGap(event.clientX, event.clientY);
             }}
             onDrop={(event) => {
               event.preventDefault();
@@ -1885,12 +1892,12 @@ export function DataTable<T extends Record<string, unknown>>({
                 draggingColumnKeyRef.current = event.dataTransfer?.getData('text/plain') || null;
                 draggingColumnOrderRef.current = normalizedColumnOrder;
               }
-              reorderColumnAtGap(event.clientX);
+              reorderColumnAtGap(event.clientX, event.clientY);
               finishColumnDrag();
             }}
             onPointerMove={(event) => {
               if (event.buttons === 1 && draggingColumnKeyRef.current) {
-                reorderColumnAtGap(event.clientX);
+                reorderColumnAtGap(event.clientX, event.clientY);
               }
             }}
           >
@@ -1923,8 +1930,8 @@ export function DataTable<T extends Record<string, unknown>>({
                         data-ds-column-drop-target={column.key}
                         data-frozen={frozenPlacement?.side}
                         key={column.key}
-                        onDragEnter={(event) => !Number.isFinite(event.clientX) || event.clientX === 0 ? reorderColumnToward(column.key) : reorderColumnAtGap(event.clientX)}
-                        onPointerEnter={(event) => !Number.isFinite(event.clientX) || event.clientX === 0 ? reorderColumnToward(column.key) : reorderColumnAtGap(event.clientX)}
+                        onDragEnter={(event) => hasColumnDragCoordinates(event.clientX, event.clientY) ? reorderColumnAtGap(event.clientX, event.clientY) : reorderColumnToward(column.key)}
+                        onPointerEnter={(event) => hasColumnDragCoordinates(event.clientX, event.clientY) ? reorderColumnAtGap(event.clientX, event.clientY) : reorderColumnToward(column.key)}
                         style={frozenCellStyle(sizing, frozenPlacement)}
                       >
                         {hasTableHeaderControls ? (
@@ -1940,7 +1947,7 @@ export function DataTable<T extends Record<string, unknown>>({
                                   data-ds-column-reorder-handle={column.key}
                                   draggable
                                   onClick={(event) => event.stopPropagation()}
-                                  onDrag={(event) => reorderColumnAtGap(event.clientX)}
+                                  onDrag={(event) => reorderColumnAtGap(event.clientX, event.clientY)}
                                   onDragEnd={finishColumnDrag}
                                   onDragStart={(event) => {
                                     nativeColumnDragRef.current = true;

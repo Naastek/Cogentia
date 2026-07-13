@@ -29,6 +29,24 @@ function installFetch(handler: FetchHandler) {
   return calls;
 }
 
+function fireDragEnterWithoutCoordinates(target: Element) {
+  const event = new Event('dragenter', { bubbles: true, cancelable: true }) as DragEvent;
+  Object.defineProperties(event, {
+    clientX: { value: Number.NaN },
+    clientY: { value: Number.NaN }
+  });
+  fireEvent(target, event);
+}
+
+function firePointerEnterWithoutCoordinates(target: Element) {
+  const event = new Event('pointerover', { bubbles: true, cancelable: true }) as PointerEvent;
+  Object.defineProperties(event, {
+    clientX: { value: Number.NaN },
+    clientY: { value: Number.NaN }
+  });
+  fireEvent(target, event);
+}
+
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
   let reject!: (reason?: unknown) => void;
@@ -220,7 +238,7 @@ describe('DataTable column ordering', () => {
     expect(nameGrip).toHaveAttribute('draggable', 'true');
 
     fireEvent.dragStart(nameGrip);
-    fireEvent.dragEnter(statusGrip);
+    fireDragEnterWithoutCoordinates(statusGrip);
     fireEvent.drop(statusGrip);
 
     expect(onColumnOrderChange).toHaveBeenLastCalledWith(['name', 'status', 'amount', 'action']);
@@ -278,6 +296,65 @@ describe('DataTable column ordering', () => {
     expect(renderedColumnKeys(container).header).toEqual(['name', 'status', 'amount']);
   });
 
+  it('accepts the real left edge gap but ignores synthetic HTML5 drag coordinates', () => {
+    const onColumnOrderChange = vi.fn();
+    const { container } = render(<DataTable columns={columns} onColumnOrderChange={onColumnOrderChange} rowKey="id" rows={rows} />);
+    const tableWrap = container.querySelector('.ds-table-wrap') as HTMLDivElement;
+    for (const [key, left] of Object.entries({ name: 0, amount: 100, status: 200 })) {
+      const header = container.querySelector(`th[data-column-key="${key}"]`) as HTMLTableCellElement;
+      vi.spyOn(header, 'getBoundingClientRect').mockReturnValue({ left, right: left + 100, width: 100 } as DOMRect);
+    }
+
+    const statusGrip = screen.getByRole('button', { name: '移动状态列顺序' });
+    fireEvent.dragStart(statusGrip);
+    fireEvent(tableWrap, new MouseEvent('dragover', { bubbles: true, clientX: 0, clientY: 24 }));
+
+    expect(onColumnOrderChange).toHaveBeenLastCalledWith(['status', 'name', 'amount', 'action']);
+    expect(renderedColumnKeys(container).header).toEqual(['status', 'name', 'amount']);
+
+    fireEvent.dragEnd(statusGrip);
+    onColumnOrderChange.mockClear();
+    fireEvent.dragStart(screen.getByRole('button', { name: '移动名称列顺序' }));
+    fireEvent(tableWrap, new MouseEvent('dragover', { bubbles: true, clientX: 0, clientY: 0 }));
+
+    expect(onColumnOrderChange).not.toHaveBeenCalled();
+    expect(renderedColumnKeys(container).header).toEqual(['status', 'name', 'amount']);
+  });
+
+  it('uses the last column right edge as an after gap', () => {
+    const onColumnOrderChange = vi.fn();
+    const { container } = render(<DataTable columns={columns} onColumnOrderChange={onColumnOrderChange} rowKey="id" rows={rows} />);
+    const tableWrap = container.querySelector('.ds-table-wrap') as HTMLDivElement;
+    for (const [key, left] of Object.entries({ name: 0, amount: 100, status: 200 })) {
+      const header = container.querySelector(`th[data-column-key="${key}"]`) as HTMLTableCellElement;
+      vi.spyOn(header, 'getBoundingClientRect').mockReturnValue({ left, right: left + 100, width: 100 } as DOMRect);
+    }
+
+    fireEvent.dragStart(screen.getByRole('button', { name: '移动名称列顺序' }));
+    fireEvent(tableWrap, new MouseEvent('dragover', { bubbles: true, clientX: 300, clientY: 24 }));
+
+    expect(onColumnOrderChange).toHaveBeenLastCalledWith(['amount', 'status', 'name', 'action']);
+    expect(container.querySelectorAll('[data-column-key="status"][data-column-drop-indicator="after"]')).toHaveLength(rows.length + 1);
+    expect(renderedColumnKeys(container).header).toEqual(['amount', 'status', 'name']);
+  });
+
+  it('does not apply a target-relative fallback after a gap reorder when a later dragenter has synthetic coordinates', () => {
+    const onColumnOrderChange = vi.fn();
+    const { container } = render(<DataTable columns={columns} onColumnOrderChange={onColumnOrderChange} rowKey="id" rows={rows} />);
+    const tableWrap = container.querySelector('.ds-table-wrap') as HTMLDivElement;
+    for (const [key, left] of Object.entries({ name: 0, amount: 100, status: 200 })) {
+      const header = container.querySelector(`th[data-column-key="${key}"]`) as HTMLTableCellElement;
+      vi.spyOn(header, 'getBoundingClientRect').mockReturnValue({ left, right: left + 100, width: 100 } as DOMRect);
+    }
+
+    fireEvent.dragStart(screen.getByRole('button', { name: '移动状态列顺序' }));
+    fireEvent(tableWrap, new MouseEvent('dragover', { bubbles: true, clientX: 0, clientY: 24 }));
+    fireEvent(container.querySelector('th[data-column-key="name"]') as HTMLTableCellElement, new MouseEvent('dragenter', { bubbles: true, clientX: 0, clientY: 0 }));
+
+    expect(onColumnOrderChange.mock.calls).toEqual([[['status', 'name', 'amount', 'action']]]);
+    expect(renderedColumnKeys(container).header).toEqual(['status', 'name', 'amount']);
+  });
+
   it('keeps gap geometry through header bubbling, supports the source-adjacent gap, and cleans up outside pointer release', () => {
     const { container } = render(<DataTable columns={columns} rowKey="id" rows={rows} />);
     const tableWrap = container.querySelector('.ds-table-wrap') as HTMLDivElement;
@@ -301,7 +378,7 @@ describe('DataTable column ordering', () => {
     fireEvent.dragEnd(statusGrip);
 
     fireEvent.pointerDown(screen.getByRole('button', { name: '移动名称列顺序' }), { button: 0, buttons: 1 });
-    fireEvent.pointerEnter(screen.getByRole('button', { name: '移动状态列顺序' }), { buttons: 1 });
+    firePointerEnterWithoutCoordinates(screen.getByRole('button', { name: '移动状态列顺序' }));
     expect(container.querySelector('[data-column-drop-indicator]')).toBeInTheDocument();
     fireEvent.pointerUp(document.body);
     expect(container.querySelector('[data-column-drop-indicator]')).not.toBeInTheDocument();
@@ -324,7 +401,7 @@ describe('DataTable column ordering', () => {
     const amountGrip = screen.getByRole('button', { name: '移动金额列顺序' });
     const nameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
     fireEvent.pointerDown(amountGrip, { button: 0, buttons: 1 });
-    fireEvent.pointerEnter(nameGrip, { buttons: 1 });
+    firePointerEnterWithoutCoordinates(nameGrip);
     fireEvent.pointerUp(nameGrip);
 
     expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status']);
@@ -380,11 +457,11 @@ describe('DataTable column ordering', () => {
     const nameGrip = screen.getByRole('button', { name: '移动名称列顺序' });
     const amountGrip = screen.getByRole('button', { name: '移动金额列顺序' });
     fireEvent.dragStart(nameGrip);
-    fireEvent.dragEnter(amountGrip);
-    fireEvent.dragEnter(amountGrip);
-    fireEvent.dragEnter(amountGrip);
-    fireEvent.dragEnter(nameGrip);
-    fireEvent.dragEnter(amountGrip);
+    fireDragEnterWithoutCoordinates(amountGrip);
+    fireDragEnterWithoutCoordinates(amountGrip);
+    fireDragEnterWithoutCoordinates(amountGrip);
+    fireDragEnterWithoutCoordinates(nameGrip);
+    fireDragEnterWithoutCoordinates(amountGrip);
 
     expect(onColumnOrderChange).toHaveBeenCalledTimes(1);
     expect(onColumnOrderChange).toHaveBeenLastCalledWith(['amount', 'name', 'status', 'action']);
@@ -392,11 +469,11 @@ describe('DataTable column ordering', () => {
     fireEvent.dragEnd(nameGrip);
     onColumnOrderChange.mockClear();
     fireEvent.pointerDown(nameGrip, { button: 0, buttons: 1 });
-    fireEvent.pointerEnter(amountGrip, { buttons: 1 });
-    fireEvent.pointerEnter(amountGrip, { buttons: 1 });
-    fireEvent.pointerEnter(amountGrip, { buttons: 1 });
-    fireEvent.pointerEnter(nameGrip, { buttons: 1 });
-    fireEvent.pointerEnter(amountGrip, { buttons: 1 });
+    firePointerEnterWithoutCoordinates(amountGrip);
+    firePointerEnterWithoutCoordinates(amountGrip);
+    firePointerEnterWithoutCoordinates(amountGrip);
+    firePointerEnterWithoutCoordinates(nameGrip);
+    firePointerEnterWithoutCoordinates(amountGrip);
 
     expect(onColumnOrderChange).toHaveBeenCalledTimes(1);
     expect(onColumnOrderChange).toHaveBeenLastCalledWith(['amount', 'name', 'status', 'action']);
@@ -435,7 +512,7 @@ describe('DataTable column ordering', () => {
     );
 
     fireEvent.dragStart(screen.getByRole('button', { name: '移动名称列顺序' }));
-    fireEvent.dragEnter(screen.getByRole('button', { name: '移动金额列顺序' }));
+    fireDragEnterWithoutCoordinates(screen.getByRole('button', { name: '移动金额列顺序' }));
 
     expect(onColumnOrderChange).toHaveBeenLastCalledWith(['name', 'amount', 'status', 'action']);
     expect(renderedColumnKeys(container).header).toEqual(['amount', 'name', 'status']);
@@ -534,7 +611,7 @@ describe('DataTable account-backed preferences', () => {
     await waitFor(() => expect(calls).toHaveLength(1));
 
     fireEvent.dragStart(screen.getByRole('button', { name: '移动状态列顺序' }));
-    fireEvent.dragEnter(screen.getByRole('button', { name: '移动名称列顺序' }));
+    fireDragEnterWithoutCoordinates(screen.getByRole('button', { name: '移动名称列顺序' }));
     fireEvent.click(screen.getByRole('button', { name: '名称' }));
     fireEvent.click(screen.getByRole('button', { name: '金额' }));
     fireEvent.click(screen.getByRole('button', { name: '本表排序个性化保存' }));
@@ -641,7 +718,7 @@ describe('DataTable account-backed preferences', () => {
 
     await waitFor(() => expect(calls).toHaveLength(1));
     fireEvent.dragStart(screen.getByRole('button', { name: '移动状态列顺序' }));
-    fireEvent.dragEnter(screen.getByRole('button', { name: '移动名称列顺序' }));
+    fireDragEnterWithoutCoordinates(screen.getByRole('button', { name: '移动名称列顺序' }));
     expect(headerKeys(container)[0]).toBe('status');
     fireEvent.click(screen.getByRole('button', { name: '本表排序个性化保存' }));
     await waitFor(() => expect(calls).toHaveLength(2));

@@ -2680,13 +2680,14 @@ button:disabled {
 
 .ds-sidebar__resizer {
   position: absolute;
-  z-index: var(--z-raised);
+  z-index: calc(var(--z-raised) + 2);
   top: 0;
   right: -5px;
   bottom: 0;
   width: 10px;
   cursor: col-resize;
   outline: none;
+  pointer-events: auto;
   touch-action: none;
 }
 

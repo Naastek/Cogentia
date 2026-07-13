@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { Sidebar } from './Component';
 import { reservedCenters } from './reservedCenters';
 import type { NavCenter, SidebarProps } from './types';
@@ -106,6 +107,48 @@ describe('Sidebar', () => {
     expect(document.querySelector('.ds-sidebar__logo')).toBeInTheDocument();
     expect(screen.getByText('Cogentia')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '折叠侧边栏' })).toBeInTheDocument();
+  });
+
+  it('reserves the resize hit layer for the expanded sidebar and keeps both collapse controls clickable', () => {
+    const onToggleCollapsed = vi.fn();
+    const { rerender } = render(
+      <Sidebar
+        centers={reservedCenters}
+        collapsed
+        onResize={vi.fn()}
+        onToggleCollapsed={onToggleCollapsed}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员' }}
+        width={72}
+      />
+    );
+    const styles = readFileSync('src/design-system/styles.css', 'utf8');
+    const collapseRule = styles.match(/\.ds-sidebar\[data-collapsed='true'\] \.ds-sidebar__collapse\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? '';
+    const resizerRule = styles.match(/\.ds-sidebar__resizer\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? '';
+
+    expect(collapseRule).toContain('z-index: calc(var(--z-raised) + 1)');
+    expect(resizerRule).toContain('z-index: calc(var(--z-raised) + 2)');
+    expect(resizerRule).toContain('top: 0');
+    expect(resizerRule).toContain('bottom: 0');
+    expect(resizerRule).toContain('pointer-events: auto');
+    expect(screen.queryByRole('separator', { name: '调整侧边栏宽度' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '展开侧边栏' }));
+    expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <Sidebar
+        centers={reservedCenters}
+        onResize={vi.fn()}
+        onToggleCollapsed={onToggleCollapsed}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员' }}
+        width={248}
+      />
+    );
+
+    expect(screen.getByRole('separator', { name: '调整侧边栏宽度' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '折叠侧边栏' }));
+    expect(onToggleCollapsed).toHaveBeenCalledTimes(2);
   });
 
   it('uses consistent custom navigation icons and library utility icons', () => {
@@ -448,137 +491,6 @@ describe('Sidebar', () => {
 
     expect(onResize).toHaveBeenCalledWith(248);
     expect(onToggleCollapsed).not.toHaveBeenCalled();
-  });
-
-  it('expands a collapsed sidebar when the resize edge is dragged to the right', () => {
-    const onResize = vi.fn();
-    const onToggleCollapsed = vi.fn();
-
-    render(
-      <Sidebar
-        centers={reservedCenters}
-        collapsed
-        maxWidth={304}
-        minWidth={248}
-        onResize={onResize}
-        onToggleCollapsed={onToggleCollapsed}
-        permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
-        width={72}
-      />
-    );
-
-    const resizer = screen.getByRole('separator', { name: '调整侧边栏宽度' });
-    const dispatchPointer = (type: string, clientX: number) => {
-      const event = new Event(type, { bubbles: true, cancelable: true }) as PointerEvent;
-      Object.defineProperty(event, 'button', { value: 0 });
-      Object.defineProperty(event, 'clientX', { value: clientX });
-      Object.defineProperty(event, 'isPrimary', { value: true });
-      Object.defineProperty(event, 'pointerId', { value: 12 });
-      resizer.dispatchEvent(event);
-    };
-
-    dispatchPointer('pointerdown', 72);
-    dispatchPointer('pointermove', 88);
-    dispatchPointer('pointerup', 88);
-
-    expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
-    expect(onResize).toHaveBeenCalledWith(264);
-  });
-
-  it('restores the collapsed state when an expanding resize is cancelled', () => {
-    const onResize = vi.fn();
-    const onToggleCollapsed = vi.fn();
-
-    render(
-      <Sidebar
-        centers={reservedCenters}
-        collapsed
-        onResize={onResize}
-        onToggleCollapsed={onToggleCollapsed}
-        permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
-        width={72}
-      />
-    );
-
-    const resizer = screen.getByRole('separator', { name: '调整侧边栏宽度' });
-    const dispatchPointer = (type: string, clientX: number) => {
-      const event = new Event(type, { bubbles: true, cancelable: true }) as PointerEvent;
-      Object.defineProperty(event, 'button', { value: 0 });
-      Object.defineProperty(event, 'clientX', { value: clientX });
-      Object.defineProperty(event, 'isPrimary', { value: true });
-      Object.defineProperty(event, 'pointerId', { value: 13 });
-      resizer.dispatchEvent(event);
-    };
-
-    dispatchPointer('pointerdown', 72);
-    dispatchPointer('pointermove', 88);
-    dispatchPointer('pointercancel', 88);
-
-    expect(onToggleCollapsed).toHaveBeenCalledTimes(2);
-    expect(onResize).not.toHaveBeenCalled();
-  });
-
-  it('returns to collapsed when an expanding drag crosses back below the minimum', () => {
-    const onResize = vi.fn();
-    const onToggleCollapsed = vi.fn();
-
-    render(
-      <Sidebar
-        centers={reservedCenters}
-        collapsed
-        minWidth={248}
-        onResize={onResize}
-        onToggleCollapsed={onToggleCollapsed}
-        permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
-        width={72}
-      />
-    );
-
-    const resizer = screen.getByRole('separator', { name: '调整侧边栏宽度' });
-    const dispatchPointer = (type: string, clientX: number) => {
-      const event = new Event(type, { bubbles: true, cancelable: true }) as PointerEvent;
-      Object.defineProperty(event, 'button', { value: 0 });
-      Object.defineProperty(event, 'clientX', { value: clientX });
-      Object.defineProperty(event, 'isPrimary', { value: true });
-      Object.defineProperty(event, 'pointerId', { value: 14 });
-      resizer.dispatchEvent(event);
-    };
-
-    dispatchPointer('pointerdown', 72);
-    dispatchPointer('pointermove', 88);
-    dispatchPointer('pointermove', 64);
-
-    expect(onToggleCollapsed).toHaveBeenCalledTimes(2);
-    expect(onResize).not.toHaveBeenCalled();
-  });
-
-  it('expands a collapsed sidebar from the keyboard with a valid width range', () => {
-    const onResize = vi.fn();
-    const onToggleCollapsed = vi.fn();
-
-    render(
-      <Sidebar
-        centers={reservedCenters}
-        collapsed
-        maxWidth={304}
-        minWidth={248}
-        onResize={onResize}
-        onToggleCollapsed={onToggleCollapsed}
-        permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
-        width={72}
-      />
-    );
-
-    const resizer = screen.getByRole('separator', { name: '调整侧边栏宽度' });
-    expect(resizer).toHaveAttribute('aria-valuemin', '72');
-    fireEvent.keyDown(resizer, { key: 'ArrowRight' });
-
-    expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
-    expect(onResize).toHaveBeenCalledWith(260);
   });
 
   it('collapses once and stops resizing when a drag crosses below the minimum width', () => {
