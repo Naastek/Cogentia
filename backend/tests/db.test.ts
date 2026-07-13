@@ -128,6 +128,35 @@ describe('SQLite staging persistence', () => {
             await Promise.all([first.close(), second.close()]);
         }
     });
+    it('keeps data_json native JSONB and legacy named JSON payload columns as TEXT', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'rbos-json-column-contract-'));
+        dirs.push(dir);
+        const database = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
+        try {
+            await runMigrations(database);
+            const columns = (await database.query<{
+                table_name: string;
+                column_name: string;
+                data_type: string;
+            }>(`SELECT table_name, column_name, data_type
+                  FROM information_schema.columns
+                 WHERE table_schema = current_schema()
+                   AND column_name LIKE '%\\_json' ESCAPE '\\'
+                 ORDER BY table_name, column_name`)).rows;
+            expect(columns.length).toBeGreaterThan(0);
+            for (const column of columns) {
+                expect(column.data_type, `${column.table_name}.${column.column_name}`).toBe(column.column_name === 'data_json' ? 'jsonb' : 'text');
+            }
+            expect(columns).toEqual(expect.arrayContaining([
+                expect.objectContaining({ table_name: 'roles', column_name: 'permissions_json', data_type: 'text' }),
+                expect.objectContaining({ table_name: 'sales_import_batches', column_name: 'validation_json', data_type: 'text' }),
+                expect.objectContaining({ table_name: 'table_preferences', column_name: 'value_json', data_type: 'text' })
+            ]));
+        }
+        finally {
+            await database.close();
+        }
+    });
     it('handles an idle pool client error without terminating later database work', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-idle-pool-error-'));
         dirs.push(dir);

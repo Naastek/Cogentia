@@ -46,7 +46,12 @@ Normal `staging-up.sh` is intentionally blocked while any legacy SQLite data vol
      --source /absolute/path/to/staging-cutover.sqlite --confirm
    ```
 
-8. Save the printed per-table SQLite/PostgreSQL comparison. Every row must show `OK`; independently spot-check users, roles, product counts, JSON fields, audit-log ordering, and sensitive-field authorization.
+8. Save the printed per-table SQLite/PostgreSQL comparison. Every row must show `OK`; independently spot-check users, roles, product counts, JSON fields, audit-log ordering, and sensitive-field authorization. For the authenticated product-read smoke, select an enabled subject with the maintained helper below, then log in as that account and call `GET /api/products`. Do not replace the helper with an ad-hoc JSONB operator against `roles.permissions_json`: that legacy-compatible column is `TEXT`, and the helper deliberately casts it at the operator boundary.
+
+   ```bash
+   PGHOST=127.0.0.1 PGPORT=5432 PGUSER='…' PGPASSWORD='…' PGDATABASE='…' \
+     node backend/scripts/select-cutover-smoke-user.mjs --permission product.view
+   ```
 9. Let Compose inject the backend's discrete `PG*` parameters from that same resolved env, remove `DB_PATH` and any stale `DATABASE_URL` from the deployment environment, and set `COGENTIA_SQLITE_CUTOVER_DONE=true` only now that the import and independent row checks succeeded. Start the PostgreSQL backend and verify health, login/RBAC, product reads, one reversible staging write, audit records, and settlement-month lock behavior. The preflight warning will continue to identify the retained SQLite rollback volume until it is deliberately removed after the retention window.
 10. Re-enable traffic. Immediately create and verify a PostgreSQL archive:
 

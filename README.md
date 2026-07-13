@@ -173,6 +173,7 @@ COGENTIA_DEPLOY_ENV=/path/to/deploy.env scripts/compose.sh --env-file /path/to/d
 两个脚本均按部署约定解析 `COGENTIA_DEPLOY_ENV`/`.env`，并将同一个 env 文件交给 Compose。容器内的 `pg_dump`/`pg_restore` 始终使用初始化 Compose PostgreSQL 服务的 `POSTGRES_USER` 和 `POSTGRES_DB`；如果同时设置的 `PGUSER`/`PGDATABASE` 与之不同，脚本会明确拒绝，不会静默备份或恢复到另一个目标。后端容器使用离散 `PG*` 参数连接数据库，`POSTGRES_PASSWORD` 即使包含 `/`、`#`、`?`、`%` 等 URL 保留字符也无需手工编码。
 
 从旧 SQLite 生产库一次性切换 PostgreSQL 的完整停写、核数与回滚步骤见 [docs/postgres-cutover.md](docs/postgres-cutover.md)。
+切换后的权限冒烟请使用 `backend/scripts/select-cutover-smoke-user.mjs` 选取具备 `product.view` 的启用账号；该脚本已按实际 schema 将 `roles.permissions_json` 作为 TEXT 解析，不要在现场冒烟中对该列直接使用 JSONB 算子。
 
 ## 更新部署
 

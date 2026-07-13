@@ -3,9 +3,12 @@ import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { hashPassword } from '../src/auth/password.js';
+import { createApp } from '../src/app.js';
 import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
+import request from './helpers/request.js';
 
 describe('SQLite to PostgreSQL cutover', () => {
   const dirs: string[] = [];
@@ -129,6 +132,87 @@ describe('SQLite to PostgreSQL cutover', () => {
     expect(indexes.rows.map((row) => row.indexname)).not.toContain('idx_products_product_code_unique');
     expect(Number((await db.query<{ count: string }>('SELECT COUNT(*)::bigint AS count FROM products')).rows[0].count)).toBe(2);
     await db.close();
+  });
+
+  it('imports legacy auth and product rows, selects a read-only token subject, then serves the authenticated product API', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cogentia-cutover-auth-smoke-'));
+    dirs.push(dir);
+    const sourcePath = join(dir, 'auth-smoke.sqlite');
+    const password = 'CutoverSmoke123!';
+    const passwordHash = hashPassword(password);
+    const createFixture = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+      import { DatabaseSync } from ${JSON.stringify(`node:${'sqlite'}`)};
+      const source = new DatabaseSync(${JSON.stringify(sourcePath)});
+      source.exec(\`
+        CREATE TABLE roles (
+          id TEXT PRIMARY KEY,
+          label TEXT NOT NULL,
+          name TEXT NOT NULL,
+          permissions_json TEXT NOT NULL,
+          data_json TEXT NOT NULL
+        );
+        CREATE TABLE users (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL,
+          name TEXT NOT NULL,
+          role_id TEXT NOT NULL,
+          password_hash TEXT,
+          status TEXT NOT NULL,
+          data_json TEXT NOT NULL
+        );
+        CREATE TABLE products (
+          product_id TEXT PRIMARY KEY,
+          product_code TEXT NOT NULL,
+          product_name TEXT NOT NULL,
+          status TEXT NOT NULL,
+          data_json TEXT NOT NULL
+        );
+      \`);
+      source.prepare('INSERT INTO roles VALUES (?, ?, ?, ?, ?)').run(
+        'cutover_reader', '切换只读角色', '切换只读用户',
+        JSON.stringify(['product.view']),
+        JSON.stringify({ id: 'cutover_reader', label: '切换只读角色', code: 'CUTOVER_READER', permissions: ['product.view'], status: '启用' })
+      );
+      source.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+        'U-CUTOVER-READER', 'cutover-reader@example.com', '切换只读用户', 'cutover_reader', ${JSON.stringify(passwordHash)}, '启用',
+        JSON.stringify({ id: 'U-CUTOVER-READER', loginAccount: 'cutover-reader', email: 'cutover-reader@example.com', name: '切换只读用户', roleId: 'cutover_reader', role: '切换只读角色', roleLabel: '切换只读角色', roleCode: 'CUTOVER_READER', status: '启用', tokenVersion: 0, passwordSet: true, passwordResetRequired: false })
+      );
+      source.prepare('INSERT INTO products VALUES (?, ?, ?, ?, ?)').run(
+        'P-CUTOVER-SMOKE', 'CUTOVER-SMOKE-001', '切换冒烟产品', '启用',
+        JSON.stringify({ productId: 'P-CUTOVER-SMOKE', productCode: 'CUTOVER-SMOKE-001', productName: '切换冒烟产品', status: '启用' })
+      );
+      source.close();
+    `], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '--disable-warning=ExperimentalWarning' } });
+    expect(createFixture.status, createFixture.stderr).toBe(0);
+
+    const databaseUrl = await testDatabaseUrl(`cutover-auth-smoke-${dir}`);
+    const db = openStagingDatabase(databaseUrl);
+    await runMigrations(db);
+    const migration = spawnSync(process.execPath, [resolve(__dirname, '../../scripts/migrate-sqlite-to-postgres.mjs'), '--source', sourcePath, '--confirm'], {
+      cwd: resolve(__dirname, '../..'),
+      env: { ...process.env, ...discretePostgresEnv(databaseUrl), NODE_OPTIONS: '--disable-warning=ExperimentalWarning' },
+      encoding: 'utf8'
+    });
+    expect(migration.status, migration.stderr).toBe(0);
+    expect(migration.stdout).toContain('Migration committed: 3 rows.');
+
+    const selector = spawnSync(process.execPath, [resolve(__dirname, '../scripts/select-cutover-smoke-user.mjs')], {
+      cwd: resolve(__dirname, '..'),
+      env: { ...process.env, DATABASE_URL: databaseUrl },
+      encoding: 'utf8'
+    });
+    expect(selector.status, selector.stderr).toBe(0);
+    expect(JSON.parse(selector.stdout)).toEqual({ userId: 'U-CUTOVER-READER', roleId: 'cutover_reader', tokenVersion: 0 });
+
+    await db.close();
+    const app = await createApp({ databaseUrl });
+    try {
+      const login = await request(app).post('/api/auth/login').send({ loginAccount: 'cutover-reader', password }).expect(200);
+      const products = await request(app).get('/api/products').set('Authorization', `Bearer ${login.body.data.token}`).expect(200);
+      expect(products.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ productId: 'P-CUTOVER-SMOKE', productCode: 'CUTOVER-SMOKE-001' })]));
+    } finally {
+      await app.locals.stagingDatabase.close();
+    }
   });
 
   it('preserves unsafe bare integer literals as raw JSON text and reports their precision risk', async () => {
