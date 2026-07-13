@@ -82,5 +82,5 @@
 - 不连接真实平台、支付、OA、ERP 或第三方 API。
 - 报价单 / OA 深度审批流程不在当前阶段实现。
 - SQLite 用于预发试用持久化，不作为生产账套。
-- `node:sqlite` 当前会输出 Node 实验性能力警告。
+- legacy SQLite API 当前会输出 Node 实验性能力警告。
 - 依赖安全状态以本次 `scripts/check-all.sh` 的实际输出为准，不沿用历史漏洞数字。

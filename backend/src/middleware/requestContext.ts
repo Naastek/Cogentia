@@ -29,10 +29,11 @@ function renewAuthTokenBeforeHeaders(response: Response, createToken: () => stri
 
 export function requestContext(users: UserRepository, authSecret: string, revokedTokenIds = new Set<string>(), authTokenTtlSeconds = loadConfig().authTokenTtlSeconds) {
   return (request: Request, response: Response, next: NextFunction) => {
-    runWithAuditContext({ ip: request.ip, userAgent: request.get('user-agent') }, () => {
+    void runWithAuditContext({ ip: request.ip, userAgent: request.get('user-agent') }, async () => {
+      try {
       const claims = verifyAuthToken(readBearerToken(request.header('authorization')), authSecret);
-      const user = claims && !revokedTokenIds.has(claims.jti) ? users.getUserById(claims.sub) : undefined;
-      const actorUser = claims?.actorSub ? users.getUserById(claims.actorSub) : undefined;
+      const user = claims && !revokedTokenIds.has(claims.jti) ? await users.getUserById(claims.sub) : undefined;
+      const actorUser = claims?.actorSub ? await users.getUserById(claims.actorSub) : undefined;
       const authenticatedActor =
         actorUser && actorUser.status === '启用' && actorUser.roleStatus === '启用' && actorUser.tokenVersion === claims?.actorTokenVersion
           ? actorUser
@@ -68,6 +69,9 @@ export function requestContext(users: UserRepository, authSecret: string, revoke
         return;
       }
       next();
+      } catch (error) {
+        next(error);
+      }
     });
   };
 }

@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { hashPassword } from '../auth/password.js';
 import { loadConfig } from '../config.js';
-import { openStagingDatabase, type StagingDatabase } from './connection.js';
+import { openStagingDatabase, queryOne, type StagingDatabase } from './connection.js';
 import { runMigrations } from './migrate.js';
 import { seedStagingDatabase } from './seed.js';
 
@@ -26,6 +26,18 @@ function json(value: unknown) {
   return JSON.stringify(value);
 }
 
+function jsonRecord(value: unknown): Record<string, unknown> {
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+    } catch {
+      return {};
+    }
+  }
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
 function requiredString(value: string | undefined, label: string) {
   const trimmed = value?.trim();
   if (!trimmed) {
@@ -34,31 +46,31 @@ function requiredString(value: string | undefined, label: string) {
   return trimmed;
 }
 
-function countUsers(db: StagingDatabase) {
-  return (db.database.prepare('SELECT COUNT(*) AS count FROM users').get() as { count: number }).count;
-}
-
-export function bootstrapInitialAdmin(db: StagingDatabase, input: BootstrapAdminInput): BootstrapAdminResult {
+export async function bootstrapInitialAdmin(db: StagingDatabase, input: BootstrapAdminInput): Promise<BootstrapAdminResult> {
   const id = input.id?.trim() || 'U-BOOTSTRAP-ADMIN';
   const loginAccount = requiredString(input.loginAccount, 'loginAccount');
   const name = requiredString(input.name, 'name');
   const initialPassword = requiredString(input.initialPassword, 'initialPassword');
   const roleId = requiredString(input.roleId, 'roleId');
 
-  db.database.exec('BEGIN');
-  try {
-    if (countUsers(db) > 0) {
+  return db.transaction(async (transaction) => {
+    // Lock the bootstrap namespace so two empty-database bootstraps cannot both create an administrator.
+    await transaction.query("SELECT pg_advisory_xact_lock(hashtext('cogentia-bootstrap-admin'))");
+    const userCount = Number((await queryOne<{ count: string }>(transaction, 'SELECT COUNT(*)::bigint AS count FROM users'))?.count ?? 0);
+    if (userCount > 0) {
       throw new Error('Database already contains users; refusing to bootstrap another initial admin');
     }
 
-    const role = db.database.prepare('SELECT id, label, data_json FROM roles WHERE id = ?').get(roleId) as
-      | { id: string; label: string; data_json: string }
-      | undefined;
+    const role = await queryOne<{ id: string; label: string; data_json: unknown }>(
+      transaction,
+      'SELECT id, label, data_json FROM roles WHERE id = $1 FOR UPDATE',
+      [roleId]
+    );
     if (!role) {
       throw new Error(`Role ${roleId} does not exist`);
     }
 
-    const roleData = JSON.parse(role.data_json) as { code?: unknown };
+    const roleData = jsonRecord(role.data_json);
     const roleCode = typeof roleData.code === 'string' ? roleData.code : role.id;
     const userData = {
       id,
@@ -74,19 +86,14 @@ export function bootstrapInitialAdmin(db: StagingDatabase, input: BootstrapAdmin
       status: '启用'
     };
 
-    db.database
-      .prepare(
-        `INSERT INTO users (id, email, name, role_id, password_hash, status, data_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, '启用', ?, CURRENT_TIMESTAMP)`
-      )
-      .run(id, loginAccount, name, role.id, hashPassword(initialPassword), json(userData));
+    await transaction.query(
+      `INSERT INTO users (id, email, name, role_id, password_hash, status, data_json, updated_at)
+       VALUES ($1, $2, $3, $4, $5, '启用', $6::jsonb, CURRENT_TIMESTAMP)`,
+      [id, loginAccount, name, role.id, hashPassword(initialPassword), json(userData)]
+    );
 
-    db.database.exec('COMMIT');
     return { id, loginAccount, name, roleId: role.id, passwordResetRequired: true };
-  } catch (error) {
-    db.database.exec('ROLLBACK');
-    throw error;
-  }
+  });
 }
 
 function cliInput(): BootstrapAdminInput {
@@ -110,13 +117,13 @@ function cliInput(): BootstrapAdminInput {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const database = openStagingDatabase(loadConfig().dbPath);
+  const database = openStagingDatabase(loadConfig().databaseUrl);
   try {
-    runMigrations(database);
-    seedStagingDatabase(database);
-    const user = bootstrapInitialAdmin(database, cliInput());
+    await runMigrations(database);
+    await seedStagingDatabase(database);
+    const user = await bootstrapInitialAdmin(database, cliInput());
     console.info(`Initial admin ${user.loginAccount} created with role ${user.roleId}. Password reset is required on first login.`);
   } finally {
-    database.close();
+    await database.close();
   }
 }

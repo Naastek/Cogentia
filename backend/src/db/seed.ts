@@ -1,35 +1,20 @@
 import { pathToFileURL } from 'node:url';
 import { canonicalPermissions, roles, type RoleRecord } from '../data/seed.js';
 import { loadConfig } from '../config.js';
-import { openStagingDatabase, type StagingDatabase } from './connection.js';
+import { openStagingDatabase, type PostgresExecutor, type StagingDatabase } from './connection.js';
 import { runMigrations } from './migrate.js';
 
-function json(value: unknown) {
-  return JSON.stringify(value);
-}
-
-function setMetadataValue(db: StagingDatabase, key: string, value: string) {
-  db.database
-    .prepare(
-      `INSERT INTO app_metadata (key, value, updated_at)
-       VALUES (?, ?, CURRENT_TIMESTAMP)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
-    )
-    .run(key, value);
-}
-
-function seedRolesAndPermissions(db: StagingDatabase, seedRoles: RoleRecord[]) {
-  const insertRole = db.database.prepare(
-    `INSERT OR IGNORE INTO roles (id, label, name, permissions_json, data_json, updated_at)
-     VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
-  );
-  const insertPermission = db.database.prepare('INSERT OR IGNORE INTO permissions (id, description) VALUES (?, ?)');
-
+async function seedRolesAndPermissions(db: PostgresExecutor, seedRoles: RoleRecord[]) {
   for (const role of seedRoles) {
-    insertRole.run(role.id, role.label, role.name, json(role.permissions), json(role));
+    await db.query(
+      `INSERT INTO roles (id, label, name, permissions_json, data_json, updated_at)
+       VALUES ($1, $2, $3, $4, $5::jsonb, CURRENT_TIMESTAMP)
+       ON CONFLICT DO NOTHING`,
+      [role.id, role.label, role.name, JSON.stringify(role.permissions), JSON.stringify(role)]
+    );
   }
   for (const permission of canonicalPermissions) {
-    insertPermission.run(permission, null);
+    await db.query('INSERT INTO permissions (id, description) VALUES ($1, $2) ON CONFLICT DO NOTHING', [permission, null]);
   }
 }
 
@@ -38,34 +23,40 @@ const seedWarehouses = [
   { id: 'WH-HN-CZ', name: '湖南郴州景发', status: '启用', region: '湖南郴州', type: '履约仓' }
 ] as const;
 
-function seedWarehouseMasterData(db: StagingDatabase) {
-  const insertWarehouse = db.database.prepare(
-    `INSERT OR IGNORE INTO warehouses (id, name, status, data_json, updated_at)
-     VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)`
-  );
-
+async function seedWarehouseMasterData(db: PostgresExecutor) {
   for (const warehouse of seedWarehouses) {
-    insertWarehouse.run(warehouse.id, warehouse.name, warehouse.status, json(warehouse));
+    await db.query(
+      `INSERT INTO warehouses (id, name, status, data_json, updated_at)
+       VALUES ($1, $2, $3, $4::jsonb, CURRENT_TIMESTAMP)
+       ON CONFLICT DO NOTHING`,
+      [warehouse.id, warehouse.name, warehouse.status, JSON.stringify(warehouse)]
+    );
   }
 }
 
-export function seedStagingDatabase(db: StagingDatabase) {
-  db.database.exec('BEGIN');
-  try {
-    seedRolesAndPermissions(db, roles);
-    seedWarehouseMasterData(db);
-    setMetadataValue(db, 'staging_seed_initialized', 'true');
-    db.database.exec('COMMIT');
-  } catch (error) {
-    db.database.exec('ROLLBACK');
-    throw error;
-  }
+export async function seedStagingDatabase(db: StagingDatabase) {
+  await db.transaction(async (transaction) => {
+    // Serialize startup seeders so the empty-table decision and inserts remain one atomic decision.
+    await transaction.query("SELECT pg_advisory_xact_lock(hashtext('cogentia-foundation-seed'))");
+    // Canonical foundation rows are additive on every startup. ON CONFLICT keeps
+    // imported/customized rows untouched while allowing newly introduced entries
+    // to reach databases whose initialization marker is already present.
+    await seedRolesAndPermissions(transaction, roles);
+    await seedWarehouseMasterData(transaction);
+    await transaction.query(
+      `INSERT INTO app_metadata (key, value, updated_at) VALUES ('staging_seed_initialized', 'true', CURRENT_TIMESTAMP)
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP`
+    );
+  });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const database = openStagingDatabase(loadConfig().dbPath);
-  runMigrations(database);
-  seedStagingDatabase(database);
-  database.close();
-  console.info(`SQLite seed completed at ${database.path}`);
+  const database = openStagingDatabase(loadConfig().databaseUrl);
+  try {
+    await runMigrations(database);
+    await seedStagingDatabase(database);
+    console.info('PostgreSQL seed completed.');
+  } finally {
+    await database.close();
+  }
 }

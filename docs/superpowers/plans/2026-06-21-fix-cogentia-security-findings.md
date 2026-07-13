@@ -6,7 +6,7 @@
 
 **Architecture:** Enforce security invariants at backend boundaries first: authorization, masking, validation, transactions, and lock checks. Keep frontend changes as defensive UX/state consistency improvements, not primary security boundaries. Prefer focused regression tests that fail on the current behavior before implementation.
 
-**Tech Stack:** Express 4, TypeScript, Vitest, Supertest, React 19, Vite, SQLite `node:sqlite`, Docker/Nginx.
+**Tech Stack:** Express 4, TypeScript, Vitest, Supertest, React 19, Vite, SQLite legacy SQLite API, Docker/Nginx.
 
 ---
 

@@ -1,17 +1,10 @@
-import { resolve } from 'node:path';
-
 export interface BackendConfig {
   port: number;
   corsOrigin: string;
   environment: string;
-  dbPath: string;
+  databaseUrl: string;
   authSecret: string;
   authTokenTtlSeconds: number;
-}
-
-function defaultDbPath() {
-  const cwd = process.cwd();
-  return resolve(cwd, cwd.endsWith('backend') ? 'data/staging.sqlite' : 'backend/data/staging.sqlite');
 }
 
 /**
@@ -38,6 +31,75 @@ const placeholderAuthSecrets = new Set([
   'changeme',
   'TODO-set-strong-random-secret-before-use'
 ]);
+
+const placeholderDatabaseUrls = new Set([
+  'postgresql://user:password@localhost:5432/database',
+  'postgresql://cogentia:change-me@postgres:5432/cogentia',
+  'replace-with-production-database-url'
+]);
+
+function isPlaceholderDatabaseUrl(databaseUrl: string) {
+  return placeholderDatabaseUrls.has(databaseUrl);
+}
+
+const placeholderDatabasePasswords = new Set(['change-me', 'changeme', 'replace-with-strong-postgres-password']);
+
+function isPlaceholderDatabasePassword(password: string) {
+  return placeholderDatabasePasswords.has(password) || password.includes('replace-with-strong-postgres-password');
+}
+
+function resolveDiscreteDatabaseUrl(environment: string) {
+  const production = environment === 'production';
+  const host = process.env.PGHOST?.trim() || (production ? '' : '127.0.0.1');
+  const port = process.env.PGPORT?.trim() || '5432';
+  const user = process.env.PGUSER?.trim() || (production ? '' : 'cogentia');
+  const password = process.env.PGPASSWORD ?? (production ? '' : 'cogentia');
+  const database = process.env.PGDATABASE?.trim() || (production ? '' : 'cogentia');
+  if (!host || !user || !password || !database) {
+    throw new Error('PGHOST, PGUSER, PGPASSWORD, and PGDATABASE are required when DATABASE_URL is not set in production.');
+  }
+  if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
+    throw new Error('PGPORT must be a valid PostgreSQL port.');
+  }
+  if (production && isPlaceholderDatabasePassword(password)) {
+    throw new Error('PGPASSWORD must be a non-placeholder PostgreSQL password in production.');
+  }
+  const encodedHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${encodedHost}:${port}/${encodeURIComponent(database)}`;
+}
+
+function resolveDatabaseUrl(environment: string) {
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  if (databaseUrl) {
+    if (!databaseUrl.startsWith('postgres://') && !databaseUrl.startsWith('postgresql://')) {
+      throw new Error('DATABASE_URL must use the postgres:// or postgresql:// scheme.');
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(databaseUrl);
+      if (!parsed.hostname || !parsed.username || !parsed.pathname || parsed.pathname === '/') {
+        throw new Error('incomplete PostgreSQL URL');
+      }
+    }
+    catch {
+      throw new Error('DATABASE_URL must be a valid PostgreSQL connection string.');
+    }
+    if (environment === 'production') {
+      let password: string;
+      try {
+        password = decodeURIComponent(parsed.password);
+      }
+      catch {
+        throw new Error('DATABASE_URL must be a valid PostgreSQL connection string.');
+      }
+      if (!password || isPlaceholderDatabaseUrl(databaseUrl) || isPlaceholderDatabasePassword(password)) {
+        throw new Error('DATABASE_URL must be a non-placeholder PostgreSQL connection string in production.');
+      }
+    }
+    return databaseUrl;
+  }
+  return resolveDiscreteDatabaseUrl(environment);
+}
 
 function resolveAuthSecret(environment: string) {
   const secret = process.env.AUTH_SECRET;
@@ -66,7 +128,7 @@ export function loadConfig(): BackendConfig {
     port: positiveIntEnv(process.env.PORT, 8787),
     corsOrigin: process.env.CORS_ORIGIN ?? 'http://127.0.0.1:5173',
     environment,
-    dbPath: process.env.DB_PATH ?? defaultDbPath(),
+    databaseUrl: resolveDatabaseUrl(environment),
     authSecret: resolveAuthSecret(environment),
     authTokenTtlSeconds: positiveIntEnv(process.env.AUTH_TOKEN_TTL_SECONDS, 90 * 60)
   };

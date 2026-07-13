@@ -6,7 +6,7 @@
 
 **Architecture:** Add an append-only sales-data domain alongside the existing outbound, shop, quote, sales-order, and month-close models. Platform orders and confirmed outbound facts feed a stable staged order aggregate; self-operated shops reconcile exactly against platform order cents, while dealer shops use versioned shop+SKU prices. Posted sales lines retain immutable price/source snapshots, refunds append events against specific sales lines, and locked months receive successor adjustment versions without modifying the original locked snapshot.
 
-**Tech Stack:** Node.js 24, TypeScript 5.8, Express 4, `node:sqlite`, Vitest, Supertest, React 19, Vite 7, Testing Library, existing Cogentia design-system components.
+**Tech Stack:** Node.js 24, TypeScript 5.8, Express 4, legacy SQLite API, Vitest, Supertest, React 19, Vite 7, Testing Library, existing Cogentia design-system components.
 
 ## Global Constraints
 

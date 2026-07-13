@@ -23,4 +23,4 @@ Current implementation notes:
 - Services call the configured backend API.
 - No real third-party APIs are connected.
 - No secrets are required.
-- Backend implementation is provided by the Express + SQLite service.
+- Backend implementation is provided by the Express + PostgreSQL service.

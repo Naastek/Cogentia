@@ -1,28 +1,24 @@
 #!/usr/bin/env node
-import { existsSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import pg from 'pg';
 
+const { Client } = pg;
 const targetRoleIds = ['ecommerce_manager', 'supply_chain'];
 const requiredPermissions = ['salesUnit.view', 'salesUnit.edit'];
+const databaseUrl = process.env.DATABASE_URL;
+const discreteKeys = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'];
+const missingDiscreteKeys = discreteKeys.filter((key) => !process.env[key]);
 
-function usage() {
-  console.error('Usage: node scripts/grant-salesunit-ops-roles.mjs [sqlite-db-path]');
-  console.error('Or set DB_PATH when running inside the backend container.');
+if (!databaseUrl && missingDiscreteKeys.length > 0) {
+  console.error(`Set DATABASE_URL or complete PostgreSQL connection variables; missing: ${missingDiscreteKeys.join(', ')}.`);
+  process.exit(2);
 }
 
-function parseJsonArray(value, label) {
-  const parsed = JSON.parse(value);
-  if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== 'string')) {
-    throw new Error(`${label} must be a JSON string array.`);
+function jsonValue(value, label, array) {
+  const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+  if (!parsed || typeof parsed !== 'object' || (array ? !Array.isArray(parsed) : Array.isArray(parsed))) {
+    throw new Error(`${label} has an invalid JSON shape.`);
   }
-  return parsed;
-}
-
-function parseJsonObject(value, label) {
-  const parsed = JSON.parse(value);
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error(`${label} must be a JSON object.`);
-  }
+  if (array && parsed.some((item) => typeof item !== 'string')) throw new Error(`${label} must contain only strings.`);
   return parsed;
 }
 
@@ -30,99 +26,57 @@ function unionPermissions(current) {
   return Array.from(new Set([...current, ...requiredPermissions]));
 }
 
-function permissionsChanged(before, after) {
-  return JSON.stringify(before) !== JSON.stringify(after);
-}
-
-function dataPermissionsChanged(roleData, afterPermissions) {
-  return JSON.stringify(roleData.permissions) !== JSON.stringify(afterPermissions);
-}
-
-function snapshotOtherRoles(db) {
-  const rows = db
-    .prepare(
-      `SELECT id, permissions_json, data_json
-       FROM roles
-       WHERE id NOT IN (${targetRoleIds.map(() => '?').join(', ')})
-       ORDER BY id`
-    )
-    .all(...targetRoleIds);
+async function snapshotOtherRoles(client) {
+  const rows = (await client.query(
+    `SELECT id, permissions_json, data_json FROM roles WHERE id <> ALL($1::text[]) ORDER BY id`,
+    [targetRoleIds]
+  )).rows;
   return JSON.stringify(rows);
 }
 
-function printRoleChange(roleId, before, after, updated) {
-  console.log(`${roleId}: ${updated ? 'updated' : 'already granted'}`);
-  console.log(`  before: ${JSON.stringify(before)}`);
-  console.log(`  after:  ${JSON.stringify(after)}`);
-}
-
-const dbPath = process.argv[2] || process.env.DB_PATH;
-if (!dbPath) {
-  usage();
-  process.exit(2);
-}
-if (!existsSync(dbPath)) {
-  console.error(`SQLite DB not found: ${dbPath}`);
-  process.exit(1);
-}
-
-const db = new DatabaseSync(dbPath);
-
+// DATABASE_URL is the explicit override; otherwise use the same discrete PG* contract as the Compose backend service.
+const client = new Client(databaseUrl
+  ? { connectionString: databaseUrl }
+  : {
+      host: process.env.PGHOST,
+      port: Number(process.env.PGPORT),
+      user: process.env.PGUSER,
+      password: process.env.PGPASSWORD,
+      database: process.env.PGDATABASE
+    });
+await client.connect();
 try {
-  const beforeOtherRoles = snapshotOtherRoles(db);
-  db.exec('BEGIN');
-  try {
-    for (const permission of requiredPermissions) {
-      db.prepare('INSERT OR IGNORE INTO permissions (id, description) VALUES (?, ?)').run(permission, null);
-    }
-
-    const selectRole = db.prepare('SELECT id, permissions_json, data_json FROM roles WHERE id = ?');
-    const updateRole = db.prepare(
-      `UPDATE roles
-       SET permissions_json = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    );
-
-    let updateCount = 0;
-    for (const roleId of targetRoleIds) {
-      const row = selectRole.get(roleId);
-      if (!row) {
-        throw new Error(`Target role not found: ${roleId}`);
-      }
-
-      const beforePermissions = parseJsonArray(row.permissions_json, `${roleId}.permissions_json`);
-      const afterPermissions = unionPermissions(beforePermissions);
-      const roleData = parseJsonObject(row.data_json, `${roleId}.data_json`);
-      const updated = permissionsChanged(beforePermissions, afterPermissions) || dataPermissionsChanged(roleData, afterPermissions);
-
-      printRoleChange(roleId, beforePermissions, afterPermissions, updated);
-
-      if (updated) {
-        updateRole.run(JSON.stringify(afterPermissions), JSON.stringify({ ...roleData, permissions: afterPermissions }), roleId);
-        updateCount += 1;
-      }
-    }
-
-    const duringOtherRoles = snapshotOtherRoles(db);
-    if (duringOtherRoles !== beforeOtherRoles) {
-      throw new Error('Non-target role permissions changed; rolling back.');
-    }
-
-    db.exec('COMMIT');
-    const afterOtherRoles = snapshotOtherRoles(db);
-    if (afterOtherRoles !== beforeOtherRoles) {
-      throw new Error('Non-target role permissions changed after commit.');
-    }
-    console.log('other roles unchanged: ok');
-    if (updateCount === 0) {
-      console.log('already granted; no updates needed');
-    } else {
-      console.log(`updated target roles: ${updateCount}`);
-    }
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
+  await client.query('BEGIN');
+  // Lock the two target role rows so concurrent role administration cannot be overwritten.
+  await client.query('SELECT id FROM roles WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE', [targetRoleIds]);
+  const beforeOtherRoles = await snapshotOtherRoles(client);
+  for (const permission of requiredPermissions) {
+    await client.query('INSERT INTO permissions (id, description) VALUES ($1, NULL) ON CONFLICT (id) DO NOTHING', [permission]);
   }
+  let updateCount = 0;
+  for (const roleId of targetRoleIds) {
+    const row = (await client.query('SELECT id, permissions_json, data_json FROM roles WHERE id = $1', [roleId])).rows[0];
+    if (!row) throw new Error(`Target role not found: ${roleId}`);
+    const before = jsonValue(row.permissions_json, `${roleId}.permissions_json`, true);
+    const after = unionPermissions(before);
+    const roleData = jsonValue(row.data_json, `${roleId}.data_json`, false);
+    const updated = JSON.stringify(before) !== JSON.stringify(after) || JSON.stringify(roleData.permissions) !== JSON.stringify(after);
+    console.log(`${roleId}: ${updated ? 'updated' : 'already granted'}`);
+    if (updated) {
+      await client.query(
+        'UPDATE roles SET permissions_json = $1, data_json = $2::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
+        [JSON.stringify(after), JSON.stringify({ ...roleData, permissions: after }), roleId]
+      );
+      updateCount += 1;
+    }
+  }
+  if (await snapshotOtherRoles(client) !== beforeOtherRoles) throw new Error('Non-target roles changed; rolling back.');
+  console.log('other roles unchanged: ok');
+  await client.query('COMMIT');
+  console.log(updateCount === 0 ? 'already granted; no updates needed' : `updated target roles: ${updateCount}`);
+} catch (error) {
+  await client.query('ROLLBACK').catch(() => undefined);
+  throw error;
 } finally {
-  db.close();
+  await client.end();
 }

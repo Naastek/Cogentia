@@ -6,7 +6,7 @@
 
 **Architecture:** 后端先建立角色状态、授权上限、权限依赖和能力端点；前端消费这些真实边界，统一导航、只读操作、DTO 和错误语义。未开放模块保持只读并由能力端点门控，不在前端复制部署配置。
 
-**Tech Stack:** React 19、TypeScript、Vitest、Express、node:sqlite、Pencil `.pen`、Codex in-app Browser。
+**Tech Stack:** React 19、TypeScript、Vitest、Express、legacy SQLite API、Pencil `.pen`、Codex in-app Browser。
 
 ## Global Constraints
 

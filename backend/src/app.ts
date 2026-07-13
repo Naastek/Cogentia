@@ -1,1580 +1,1299 @@
 import cors, { type CorsOptions } from 'cors';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import express from 'express';
 import { verifyPassword } from './auth/password.js';
-import {
-  effectivePermissionsForPages,
-  mappedPagesForPermission,
-  metadataForPermission,
-  missingPermissionDependencies,
-  permissionDependencies,
-  resolveAuditActionPage,
-  withEffectivePermissions
-} from './auth/pagePermissionMap.js';
+import { effectivePermissionsForPages, mappedPagesForPermission, metadataForPermission, missingPermissionDependencies, permissionDependencies, resolveAuditActionPage, withEffectivePermissions } from './auth/pagePermissionMap.js';
 import { signAuthToken, verifyAuthToken } from './auth/token.js';
 import { updateAuditContext } from './audit/requestAuditContext.js';
 import { loadConfig, type BackendConfig } from './config.js';
 import { openStagingDatabase, type StagingDatabase } from './db/connection.js';
 import { runMigrations } from './db/migrate.js';
-import { createSqliteRepositories } from './db/repositories/sqliteRepositories.js';
+import { isUniqueViolation, SettlementMonthLockedError } from './db/postgresErrors.js';
+import { createPostgresRepositories } from './db/repositories/postgresRepositories.js';
 import { seedStagingDatabase } from './db/seed.js';
 import type { AuthenticatedUser, PlatformShopType, ProductCatalogKind, RepositoryBundle } from './db/types.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestContext } from './middleware/requestContext.js';
 import { requireAnyPermission, requirePermission } from './middleware/rbac.js';
 import { sendData, sendError } from './types.js';
-import {
-  confirmSalesImport,
-  createCorrection,
-  createMonthCloseBatch,
-  createPerformanceAttribution,
-  getMonthCloseBatch,
-  lockMonthClose,
-  previewCommission,
-  previewSalesImport,
-  isSettlementMonthLocked,
-  snapshotCommission,
-  WorkflowError
-} from './workflows/trialWorkflows.js';
-import {
-  createManualSalesOrders,
-  createOwnerAssignmentRule,
-  listOwnerAssignmentRules,
-  listSalesDashboardSummary,
-  listSalesOrders,
-  listSalesRefunds,
-  SalesOperationError,
-  updateOwnerAssignmentRule
-} from './workflows/salesOperations.js';
-import {
-  confirmOutboundImport,
-  getOutboundImportBatch,
-  listOutboundImportTaskHistory,
-  listOutboundDashboardFilters,
-  listOutboundDashboardProduct,
-  listOutboundDashboardShopSku,
-  listOutboundDashboardSku,
-  previewOutboundImport,
-  readOnlyOutboundImportBatch,
-  recheckOutboundImport
-} from './workflows/outboundImport.js';
+import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
+import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
+import { confirmOutboundImport, getOutboundImportBatch, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, previewOutboundImport, readOnlyOutboundImportBatch, recheckOutboundImport } from './workflows/outboundImport.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer } from './workflows/outboundXlsx.js';
-import {
-  archiveDealerPriceVersion,
-  checkDealerPriceImport,
-  confirmDealerPriceImport,
-  createDealerPriceVersion,
-  DealerPriceError,
-  listDealerPrices,
-  parseDealerPriceWorkbookBuffer,
-  type CreateDealerPriceInput,
-  type DealerPriceRecord
-} from './workflows/salesData/dealerPrices.js';
-import {
-  checkPlatformOrderImport,
-  confirmPlatformOrderImport,
-  getPlatformOrder,
-  listPlatformOrderBatches,
-  parsePlatformOrderWorkbookBuffer,
-  PlatformOrderImportError
-} from './workflows/salesData/platformOrders.js';
-import {
-  listSalesReconciliationHistory,
-  listSalesReconciliationOrders,
-  reaggregateAffectedOrders,
-  reconcileSalesOrder,
-  SalesReconciliationError,
-  sanitizeSalesReconciliationOrder
-} from './workflows/salesData/reconciliation.js';
-import {
-  getSalesException,
-  listSalesExceptions,
-  recalculateSalesException,
-  SalesExceptionError
-} from './workflows/salesData/exceptions.js';
-import {
-  getNetSalesDataQuality,
-  getNetSalesSummary,
-  listNetSalesDimensions,
-  listNetSalesTrend
-} from './workflows/salesData/dashboard.js';
-import {
-  confirmRefundRecord,
-  correctRefundRecord,
-  approveRefundAdjustment,
-  createRefundDraft,
-  getRefundWorkbenchOrder,
-  listRefundWorkbenchOrders,
-  reverseRefundRecord,
-  SalesRefundError,
-  submitRefundDraft,
-  updateRefundDraft
-} from './workflows/salesData/refunds.js';
-
+import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
+import { checkPlatformOrderImport, confirmPlatformOrderImport, getPlatformOrder, listPlatformOrderBatches, parsePlatformOrderWorkbookBuffer, PlatformOrderImportError } from './workflows/salesData/platformOrders.js';
+import { listSalesReconciliationHistory, listSalesReconciliationOrders, reaggregateAffectedOrders, reconcileSalesOrder, SalesReconciliationError, sanitizeSalesReconciliationOrder } from './workflows/salesData/reconciliation.js';
+import { getSalesException, listSalesExceptions, recalculateSalesException, SalesExceptionError } from './workflows/salesData/exceptions.js';
+import { getNetSalesDataQuality, getNetSalesSummary, listNetSalesDimensions, listNetSalesTrend } from './workflows/salesData/dashboard.js';
+import { confirmRefundRecord, correctRefundRecord, approveRefundAdjustment, createRefundDraft, getRefundWorkbenchOrder, listRefundWorkbenchOrders, reverseRefundRecord, SalesRefundError, submitRefundDraft, updateRefundDraft } from './workflows/salesData/refunds.js';
 interface CreateAppOptions {
-  repositories?: RepositoryBundle;
-  database?: StagingDatabase;
-  dbPath?: string;
-  futureWriteApisEnabled?: boolean;
-  commissionPreviewTtlMs?: number;
-  commissionPreviewCacheMaxEntries?: number;
-  commissionPreviewCacheMaxEntriesPerSession?: number;
+    repositories?: RepositoryBundle;
+    database?: StagingDatabase;
+    databaseUrl?: string;
+    futureWriteApisEnabled?: boolean;
+    commissionPreviewTtlMs?: number;
+    commissionPreviewCacheMaxEntries?: number;
+    commissionPreviewCacheMaxEntriesPerSession?: number;
 }
-
-type CommissionPreview = ReturnType<typeof previewCommission>;
+type CommissionPreview = Awaited<ReturnType<typeof previewCommission>>;
 type CommissionPreviewCacheEntry = {
-  preview: CommissionPreview;
-  userId: string;
-  sessionJti: string;
-  expiresAt: number;
+    preview: CommissionPreview;
+    userId: string;
+    sessionJti: string;
+    expiresAt: number;
 };
-
 const defaultCommissionPreviewTtlMs = 15 * 60 * 1000;
 const defaultCommissionPreviewCacheMaxEntries = 500;
 const defaultCommissionPreviewCacheMaxEntriesPerSession = 5;
-
+function asyncHandler(handler: RequestHandler): RequestHandler {
+    return (request: Request, response: Response, next: NextFunction) => {
+        Promise.resolve(handler(request, response, next)).catch(next);
+    };
+}
+function installAsyncRouteErrorHandling(app: express.Express) {
+    type RoutePath = string | RegExp | Array<string | RegExp>;
+    type RouteRegistrar = (path: RoutePath, ...handlers: RequestHandler[]) => express.Express;
+    type RouteMethod = 'get' | 'post' | 'put' | 'patch' | 'delete';
+    const routes = app as unknown as Record<RouteMethod, RouteRegistrar>;
+    for (const method of ['get', 'post', 'put', 'patch', 'delete'] as const) {
+        const register = routes[method].bind(app);
+        routes[method] = (path, ...handlers) => register(path, ...handlers.map(asyncHandler));
+    }
+}
 function corsOrigin(config: BackendConfig): CorsOptions['origin'] {
-  const configuredOrigins = config.corsOrigin
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-  const localViteOrigin = /^http:\/\/(127\.0\.0\.1|localhost):517\d$/;
-
-  return (origin, callback) => {
-    if (!origin) {
-      callback(null, true);
-      return;
-    }
-    if (configuredOrigins.includes(origin) || (config.environment === 'development' && localViteOrigin.test(origin))) {
-      callback(null, true);
-      return;
-    }
-    callback(null, false);
-  };
+    const configuredOrigins = config.corsOrigin
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean);
+    const localViteOrigin = /^http:\/\/(127\.0\.0\.1|localhost):517\d$/;
+    return (origin, callback) => {
+        if (!origin) {
+            callback(null, true);
+            return;
+        }
+        if (configuredOrigins.includes(origin) || (config.environment === 'development' && localViteOrigin.test(origin))) {
+            callback(null, true);
+            return;
+        }
+        callback(null, false);
+    };
 }
-
-function createDefaultRepositories(dbPath: string) {
-  const database = openStagingDatabase(dbPath);
-  runMigrations(database);
-  seedStagingDatabase(database);
-  return {
-    database,
-    repositories: createSqliteRepositories(database)
-  };
+async function createDefaultRepositories(databaseUrl: string) {
+    const database = openStagingDatabase(databaseUrl);
+    await runMigrations(database);
+    await seedStagingDatabase(database);
+    return {
+        database,
+        repositories: createPostgresRepositories(database)
+    };
 }
-
 function switchOperator(response: Response): AuthenticatedUser | undefined {
-  return (response.locals.actorUser as AuthenticatedUser | undefined) ?? response.locals.user;
+    return (response.locals.actorUser as AuthenticatedUser | undefined) ?? response.locals.user;
 }
-
 function isImpersonatedUser(response: Response, user: AuthenticatedUser | undefined = response.locals.user) {
-  const actor = response.locals.actorUser as AuthenticatedUser | undefined;
-  return Boolean(actor && user && actor.id !== user.id);
+    const actor = response.locals.actorUser as AuthenticatedUser | undefined;
+    return Boolean(actor && user && actor.id !== user.id);
 }
-
-function canSwitchAccount(
-  response: Response,
-  user: AuthenticatedUser | undefined = response.locals.user,
-  actor: AuthenticatedUser | undefined = response.locals.actorUser as AuthenticatedUser | undefined
-) {
-  if (actor && user && actor.id !== user.id) {
-    return false;
-  }
-  const operator = actor ?? switchOperator(response) ?? user;
-  return Boolean(
-    operator &&
-      operator.status === '启用' &&
-      operator.roleStatus === '启用' &&
-      !operator.passwordResetRequired &&
-      effectivePermissionsForPages(operator.permissions, operator.visiblePages).includes('user.manage')
-  );
-}
-
-type ImpersonationSummary = {
-  active: true;
-  readOnly: true;
-  actorId: string;
-  actorName: string;
-};
-
-function impersonationSummary(actor: AuthenticatedUser | undefined, target: AuthenticatedUser | undefined): ImpersonationSummary | undefined {
-  if (!actor || !target || actor.id === target.id) {
-    return undefined;
-  }
-  return {
-    active: true,
-    readOnly: true,
-    actorId: actor.id,
-    actorName: actor.name
-  };
-}
-
-function currentImpersonationSummary(response: Response, user: AuthenticatedUser | undefined = response.locals.user) {
-  const actor = response.locals.actorUser as AuthenticatedUser | undefined;
-  return actor && user && actor.id !== user.id ? impersonationSummary(actor, user) : undefined;
-}
-
-function sanitizeUser(user: AuthenticatedUser, options: { canSwitchAccount?: boolean; impersonation?: ImpersonationSummary } = {}) {
-  const effectiveUser = withEffectivePermissions(user);
-  return {
-    id: effectiveUser.id,
-    loginAccount: effectiveUser.loginAccount,
-    email: effectiveUser.email,
-    name: effectiveUser.name,
-    roleId: effectiveUser.roleId,
-    roleLabel: effectiveUser.roleLabel,
-    roleStatus: effectiveUser.roleStatus,
-    status: effectiveUser.status,
-    permissions: effectiveUser.permissions,
-    visiblePages: effectiveUser.visiblePages ?? null,
-    passwordSet: effectiveUser.passwordSet,
-    passwordResetRequired: effectiveUser.passwordResetRequired,
-    canSwitchAccount: Boolean(options.canSwitchAccount),
-    ...(options.impersonation ? { impersonation: options.impersonation } : {})
-  };
-}
-
-function sendCurrentUser(_request: Request, response: Response) {
-  if (!response.locals.user) {
-    sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
-    return;
-  }
-
-  sendData(response, sanitizeUser(response.locals.user, { canSwitchAccount: canSwitchAccount(response), impersonation: currentImpersonationSummary(response) }));
-}
-
-function signSessionToken(user: AuthenticatedUser, config: BackendConfig, actor?: AuthenticatedUser) {
-  const actorClaims =
-    actor && actor.id !== user.id
-      ? {
-        actorSub: actor.id,
-        actorRoleId: actor.roleId,
-        actorTokenVersion: actor.tokenVersion,
-        impersonation: true as const
-      }
-      : {};
-  return signAuthToken(
-    {
-      sub: user.id,
-      roleId: user.roleId,
-      tokenVersion: user.tokenVersion,
-      ...actorClaims
-    },
-    config.authSecret,
-    config.authTokenTtlSeconds
-  );
-}
-
-function operatorName(response: Response) {
-  const user = response.locals.user as AuthenticatedUser | undefined;
-  const actor = response.locals.actorUser as AuthenticatedUser | undefined;
-  if (actor && user && actor.id !== user.id) {
-    return `${actor.name}（代 ${user.name}）`;
-  }
-  return user?.name ?? '系统';
-}
-
-function hasForbiddenUserPasswordWrite(input: unknown) {
-  if (!input || typeof input !== 'object') {
-    return false;
-  }
-  const payload = input as Record<string, unknown>;
-  return (
-    Object.prototype.hasOwnProperty.call(payload, 'password') ||
-    Object.prototype.hasOwnProperty.call(payload, 'passwordHash') ||
-    Object.prototype.hasOwnProperty.call(payload, 'passwordSet') ||
-    Object.prototype.hasOwnProperty.call(payload, 'passwordResetRequired')
-  );
-}
-
-function hasApiPermission(response: Response, permission: string) {
-  return Boolean(response.locals.user?.permissions.includes(permission));
-}
-
-type ManageableRole = ReturnType<RepositoryBundle['users']['listRoles']>[number];
-
-const reservedRolePermissions = new Set(['user.manage', 'role.manage', 'audit.view']);
-
-function isReservedRolePermission(permission: string) {
-  return reservedRolePermissions.has(permission) || permission.endsWith('.field.view');
-}
-
-function findManageableRole(roles: ManageableRole[], value: unknown) {
-  if (typeof value !== 'string' || !value.trim()) {
-    return undefined;
-  }
-  const normalized = value.trim();
-  return roles.find((role) => role.id === normalized) ?? roles.find((role) => role.label === normalized || role.role === normalized);
-}
-
-function findManageableRoleById(roles: ManageableRole[], value: unknown) {
-  return typeof value === 'string' ? roles.find((role) => role.id === value) : undefined;
-}
-
-function roleFromUserInput(roles: ManageableRole[], input: Record<string, unknown>) {
-  if (Object.prototype.hasOwnProperty.call(input, 'roleId')) {
-    if (typeof input.roleId !== 'string' || !input.roleId.trim()) {
-      return undefined;
+function canSwitchAccount(response: Response, user: AuthenticatedUser | undefined = response.locals.user, actor: AuthenticatedUser | undefined = response.locals.actorUser as AuthenticatedUser | undefined) {
+    if (actor && user && actor.id !== user.id) {
+        return false;
     }
-    return findManageableRoleById(roles, input.roleId.trim());
-  }
-  return findManageableRole(roles, input.role);
+    const operator = actor ?? switchOperator(response) ?? user;
+    return Boolean(operator &&
+        operator.status === '启用' &&
+        operator.roleStatus === '启用' &&
+        !operator.passwordResetRequired &&
+        effectivePermissionsForPages(operator.permissions, operator.visiblePages).includes('user.manage'));
 }
-
-function hasExplicitUserRole(input: Record<string, unknown>) {
-  return [input.roleId, input.role].some((value) => typeof value === 'string' && Boolean(value.trim()));
-}
-
-function permissionsFromRoleInput(input: Record<string, unknown>, previous?: ManageableRole) {
-  return Array.isArray(input.permissions) ? Array.from(new Set(input.permissions.map(String))) : [...(previous?.permissions ?? ['dashboard.view'])];
-}
-
-function assignedPermissionsForActor(_roles: ManageableRole[], actor: AuthenticatedUser) {
-  return actor.permissions;
-}
-
-function permissionsWithinActorCeiling(actor: AuthenticatedUser, actorPermissions: readonly string[], permissions: readonly string[]) {
-  if (actor.roleId === 'system_admin') {
-    return true;
-  }
-  const actorPermissionSet = new Set(actorPermissions);
-  return !permissions.some(isReservedRolePermission) && permissions.every((permission) => actorPermissionSet.has(permission));
-}
-
-function roleWithinActorCeiling(actor: AuthenticatedUser, actorPermissions: readonly string[], role: ManageableRole) {
-  return actor.roleId === 'system_admin' || (role.id !== 'system_admin' && permissionsWithinActorCeiling(actor, actorPermissions, role.permissions));
-}
-
-function sendRoleDependencyError(response: Response, permissions: readonly string[]) {
-  const violations = missingPermissionDependencies(permissions);
-  if (violations.length === 0) {
-    return false;
-  }
-  sendError(response, 400, 'PERMISSION_DEPENDENCY_MISSING', '写权限必须同时包含对应的查看权限。', violations);
-  return true;
-}
-
-type SnapshotVersion = {
-  snapshot?: Record<string, unknown>;
+type ImpersonationSummary = {
+    active: true;
+    readOnly: true;
+    actorId: string;
+    actorName: string;
 };
-
-function sanitizeSnapshotVersions<T extends SnapshotVersion>(rows: T[], allowed: boolean) {
-  if (allowed) {
-    return rows;
-  }
-  return rows.map((row) => ({ ...row, snapshot: {} }));
+function impersonationSummary(actor: AuthenticatedUser | undefined, target: AuthenticatedUser | undefined): ImpersonationSummary | undefined {
+    if (!actor || !target || actor.id === target.id) {
+        return undefined;
+    }
+    return {
+        active: true,
+        readOnly: true,
+        actorId: actor.id,
+        actorName: actor.name
+    };
 }
-
-function sanitizeProductDetail<
-  T extends {
+function currentImpersonationSummary(response: Response, user: AuthenticatedUser | undefined = response.locals.user) {
+    const actor = response.locals.actorUser as AuthenticatedUser | undefined;
+    return actor && user && actor.id !== user.id ? impersonationSummary(actor, user) : undefined;
+}
+function sanitizeUser(user: AuthenticatedUser, options: {
+    canSwitchAccount?: boolean;
+    impersonation?: ImpersonationSummary;
+} = {}) {
+    const effectiveUser = withEffectivePermissions(user);
+    return {
+        id: effectiveUser.id,
+        loginAccount: effectiveUser.loginAccount,
+        email: effectiveUser.email,
+        name: effectiveUser.name,
+        roleId: effectiveUser.roleId,
+        roleLabel: effectiveUser.roleLabel,
+        roleStatus: effectiveUser.roleStatus,
+        status: effectiveUser.status,
+        permissions: effectiveUser.permissions,
+        visiblePages: effectiveUser.visiblePages ?? null,
+        passwordSet: effectiveUser.passwordSet,
+        passwordResetRequired: effectiveUser.passwordResetRequired,
+        canSwitchAccount: Boolean(options.canSwitchAccount),
+        ...(options.impersonation ? { impersonation: options.impersonation } : {})
+    };
+}
+function sendCurrentUser(_request: Request, response: Response) {
+    if (!response.locals.user) {
+        sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
+        return;
+    }
+    sendData(response, sanitizeUser(response.locals.user, { canSwitchAccount: canSwitchAccount(response), impersonation: currentImpersonationSummary(response) }));
+}
+function signSessionToken(user: AuthenticatedUser, config: BackendConfig, actor?: AuthenticatedUser) {
+    const actorClaims = actor && actor.id !== user.id
+        ? {
+            actorSub: actor.id,
+            actorRoleId: actor.roleId,
+            actorTokenVersion: actor.tokenVersion,
+            impersonation: true as const
+        }
+        : {};
+    return signAuthToken({
+        sub: user.id,
+        roleId: user.roleId,
+        tokenVersion: user.tokenVersion,
+        ...actorClaims
+    }, config.authSecret, config.authTokenTtlSeconds);
+}
+function operatorName(response: Response) {
+    const user = response.locals.user as AuthenticatedUser | undefined;
+    const actor = response.locals.actorUser as AuthenticatedUser | undefined;
+    if (actor && user && actor.id !== user.id) {
+        return `${actor.name}（代 ${user.name}）`;
+    }
+    return user?.name ?? '系统';
+}
+function hasForbiddenUserPasswordWrite(input: unknown) {
+    if (!input || typeof input !== 'object') {
+        return false;
+    }
+    const payload = input as Record<string, unknown>;
+    return (Object.prototype.hasOwnProperty.call(payload, 'password') ||
+        Object.prototype.hasOwnProperty.call(payload, 'passwordHash') ||
+        Object.prototype.hasOwnProperty.call(payload, 'passwordSet') ||
+        Object.prototype.hasOwnProperty.call(payload, 'passwordResetRequired'));
+}
+function hasApiPermission(response: Response, permission: string) {
+    return Boolean(response.locals.user?.permissions.includes(permission));
+}
+type ManageableRole = Awaited<ReturnType<RepositoryBundle['users']['listRoles']>>[number];
+const reservedRolePermissions = new Set(['user.manage', 'role.manage', 'audit.view']);
+function isReservedRolePermission(permission: string) {
+    return reservedRolePermissions.has(permission) || permission.endsWith('.field.view');
+}
+function findManageableRole(roles: ManageableRole[], value: unknown) {
+    if (typeof value !== 'string' || !value.trim()) {
+        return undefined;
+    }
+    const normalized = value.trim();
+    return roles.find((role) => role.id === normalized) ?? roles.find((role) => role.label === normalized || role.role === normalized);
+}
+function findManageableRoleById(roles: ManageableRole[], value: unknown) {
+    return typeof value === 'string' ? roles.find((role) => role.id === value) : undefined;
+}
+function roleFromUserInput(roles: ManageableRole[], input: Record<string, unknown>) {
+    if (Object.prototype.hasOwnProperty.call(input, 'roleId')) {
+        if (typeof input.roleId !== 'string' || !input.roleId.trim()) {
+            return undefined;
+        }
+        return findManageableRoleById(roles, input.roleId.trim());
+    }
+    return findManageableRole(roles, input.role);
+}
+function hasExplicitUserRole(input: Record<string, unknown>) {
+    return [input.roleId, input.role].some((value) => typeof value === 'string' && Boolean(value.trim()));
+}
+function permissionsFromRoleInput(input: Record<string, unknown>, previous?: ManageableRole) {
+    return Array.isArray(input.permissions) ? Array.from(new Set(input.permissions.map(String))) : [...(previous?.permissions ?? ['dashboard.view'])];
+}
+function assignedPermissionsForActor(_roles: ManageableRole[], actor: AuthenticatedUser) {
+    return actor.permissions;
+}
+function permissionsWithinActorCeiling(actor: AuthenticatedUser, actorPermissions: readonly string[], permissions: readonly string[]) {
+    if (actor.roleId === 'system_admin') {
+        return true;
+    }
+    const actorPermissionSet = new Set(actorPermissions);
+    return !permissions.some(isReservedRolePermission) && permissions.every((permission) => actorPermissionSet.has(permission));
+}
+function roleWithinActorCeiling(actor: AuthenticatedUser, actorPermissions: readonly string[], role: ManageableRole) {
+    return actor.roleId === 'system_admin' || (role.id !== 'system_admin' && permissionsWithinActorCeiling(actor, actorPermissions, role.permissions));
+}
+function sendRoleDependencyError(response: Response, permissions: readonly string[]) {
+    const violations = missingPermissionDependencies(permissions);
+    if (violations.length === 0) {
+        return false;
+    }
+    sendError(response, 400, 'PERMISSION_DEPENDENCY_MISSING', '写权限必须同时包含对应的查看权限。', violations);
+    return true;
+}
+type SnapshotVersion = {
+    snapshot?: Record<string, unknown>;
+};
+function sanitizeSnapshotVersions<T extends SnapshotVersion>(rows: T[], allowed: boolean) {
+    if (allowed) {
+        return rows;
+    }
+    return rows.map((row) => ({ ...row, snapshot: {} }));
+}
+function sanitizeProductDetail<T extends {
     costVersions?: SnapshotVersion[];
     priceVersions?: SnapshotVersion[];
     inventoryByWarehouse?: Array<Record<string, unknown>>;
     relatedSalesUnits?: Array<Record<string, unknown>>;
-  }
->(
-  product: T,
-  canViewProductFields: boolean,
-  canViewInventory: boolean,
-  canViewSalesUnits: boolean
-) {
-  return {
-    ...product,
-    costVersions: canViewProductFields ? (product.costVersions ?? []) : sanitizeSnapshotVersions(product.costVersions ?? [], false),
-    priceVersions: canViewProductFields ? (product.priceVersions ?? []) : sanitizeSnapshotVersions(product.priceVersions ?? [], false),
-    inventoryByWarehouse: canViewInventory ? sanitizeInventoryRows(product.inventoryByWarehouse ?? [], canViewProductFields) : [],
-    relatedSalesUnits: canViewSalesUnits ? sanitizeSalesUnitRows(product.relatedSalesUnits ?? [], canViewProductFields) : []
-  };
+}>(product: T, canViewProductFields: boolean, canViewInventory: boolean, canViewSalesUnits: boolean) {
+    return {
+        ...product,
+        costVersions: canViewProductFields ? (product.costVersions ?? []) : sanitizeSnapshotVersions(product.costVersions ?? [], false),
+        priceVersions: canViewProductFields ? (product.priceVersions ?? []) : sanitizeSnapshotVersions(product.priceVersions ?? [], false),
+        inventoryByWarehouse: canViewInventory ? sanitizeInventoryRows(product.inventoryByWarehouse ?? [], canViewProductFields) : [],
+        relatedSalesUnits: canViewSalesUnits ? sanitizeSalesUnitRows(product.relatedSalesUnits ?? [], canViewProductFields) : []
+    };
 }
-
 function finiteBodyNumber(value: unknown) {
-  if (typeof value === 'number') {
-    return Number.isFinite(value);
-  }
-  if (typeof value === 'string' && value.trim()) {
-    return Number.isFinite(Number(value));
-  }
-  return false;
+    if (typeof value === 'number') {
+        return Number.isFinite(value);
+    }
+    if (typeof value === 'string' && value.trim()) {
+        return Number.isFinite(Number(value));
+    }
+    return false;
 }
-
 function hasFiniteBodyNumber(body: unknown, keys: string[]) {
-  if (!body || typeof body !== 'object') {
-    return false;
-  }
-  const record = body as Record<string, unknown>;
-  return keys.some((key) => finiteBodyNumber(record[key]));
+    if (!body || typeof body !== 'object') {
+        return false;
+    }
+    const record = body as Record<string, unknown>;
+    return keys.some((key) => finiteBodyNumber(record[key]));
 }
-
 function hasAllFiniteBodyNumbers(body: unknown, keys: string[]) {
-  if (!body || typeof body !== 'object') {
-    return false;
-  }
-  const record = body as Record<string, unknown>;
-  return keys.every((key) => finiteBodyNumber(record[key]));
+    if (!body || typeof body !== 'object') {
+        return false;
+    }
+    const record = body as Record<string, unknown>;
+    return keys.every((key) => finiteBodyNumber(record[key]));
 }
-
 const platformShopCategories = new Set(['自营', '渠道']);
 const confirmedPlatformShopTypes = new Set(['self_operated', 'dealer']);
-
 function hasValidPlatformShopCategory(body: unknown) {
-  if (!body || typeof body !== 'object' || !('category' in body)) {
-    return true;
-  }
-  return platformShopCategories.has(text((body as Record<string, unknown>).category));
-}
-
-function hasOwnBodyField(body: unknown, field: string) {
-  return Boolean(body && typeof body === 'object' && Object.prototype.hasOwnProperty.call(body, field));
-}
-
-function platformShopCategoryForType(shopType: string) {
-  return shopType === 'self_operated' ? '自营' : '渠道';
-}
-
-function sendInvalidConfirmedPlatformShopType(response: Response) {
-  sendError(response, 400, 'INVALID_PLATFORM_SHOP_TYPE', '确认后的店铺类型只能是自营店铺或经销商店铺；待确认类型仅用于兼容历史数据。');
-}
-
-function bodyNumberValue(value: unknown) {
-  if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : undefined;
-  }
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : undefined;
-  }
-  return undefined;
-}
-
-function isBlankBodyNumber(value: unknown) {
-  return value === undefined || value === null || (typeof value === 'string' && !value.trim());
-}
-
-function hasMalformedBodyNumbers(body: unknown, keys: string[]) {
-  if (!body || typeof body !== 'object') {
-    return false;
-  }
-  const record = body as Record<string, unknown>;
-  return keys.some((key) => key in record && !isBlankBodyNumber(record[key]) && bodyNumberValue(record[key]) === undefined);
-}
-
-function hasInvalidBodyNumberRange(body: unknown, keys: string[], options: { min?: number; max?: number; inclusiveMin?: boolean } = {}) {
-  if (!body || typeof body !== 'object') {
-    return false;
-  }
-  const record = body as Record<string, unknown>;
-  return keys.some((key) => {
-    if (!(key in record)) {
-      return false;
-    }
-    const value = bodyNumberValue(record[key]);
-    if (value === undefined) {
-      return false;
-    }
-    if (options.min !== undefined) {
-      const belowMin = options.inclusiveMin === false ? value <= options.min : value < options.min;
-      if (belowMin) {
+    if (!body || typeof body !== 'object' || !('category' in body)) {
         return true;
-      }
     }
-    if (options.max !== undefined && value > options.max) {
-      return true;
-    }
-    return false;
-  });
+    return platformShopCategories.has(text((body as Record<string, unknown>).category));
 }
-
+function hasOwnBodyField(body: unknown, field: string) {
+    return Boolean(body && typeof body === 'object' && Object.prototype.hasOwnProperty.call(body, field));
+}
+function platformShopCategoryForType(shopType: string) {
+    return shopType === 'self_operated' ? '自营' : '渠道';
+}
+function sendInvalidConfirmedPlatformShopType(response: Response) {
+    sendError(response, 400, 'INVALID_PLATFORM_SHOP_TYPE', '确认后的店铺类型只能是自营店铺或经销商店铺；待确认类型仅用于兼容历史数据。');
+}
+function bodyNumberValue(value: unknown) {
+    if (typeof value === 'number') {
+        return Number.isFinite(value) ? value : undefined;
+    }
+    if (typeof value === 'string' && value.trim()) {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : undefined;
+    }
+    return undefined;
+}
+function isBlankBodyNumber(value: unknown) {
+    return value === undefined || value === null || (typeof value === 'string' && !value.trim());
+}
+function hasMalformedBodyNumbers(body: unknown, keys: string[]) {
+    if (!body || typeof body !== 'object') {
+        return false;
+    }
+    const record = body as Record<string, unknown>;
+    return keys.some((key) => key in record && !isBlankBodyNumber(record[key]) && bodyNumberValue(record[key]) === undefined);
+}
+function hasInvalidBodyNumberRange(body: unknown, keys: string[], options: {
+    min?: number;
+    max?: number;
+    inclusiveMin?: boolean;
+} = {}) {
+    if (!body || typeof body !== 'object') {
+        return false;
+    }
+    const record = body as Record<string, unknown>;
+    return keys.some((key) => {
+        if (!(key in record)) {
+            return false;
+        }
+        const value = bodyNumberValue(record[key]);
+        if (value === undefined) {
+            return false;
+        }
+        if (options.min !== undefined) {
+            const belowMin = options.inclusiveMin === false ? value <= options.min : value < options.min;
+            if (belowMin) {
+                return true;
+            }
+        }
+        if (options.max !== undefined && value > options.max) {
+            return true;
+        }
+        return false;
+    });
+}
 const costVersionNumberKeys = [
-  'estimatedBomCost',
-  'factoryCost',
-  'offlineCost',
-  'onlineCost',
-  'teamCost',
-  'materialCost',
-  'minimumUnitCost',
-  'innerMaterialCost',
-  'processingCost',
-  'innerPackagingCost',
-  'otherCost',
-  'otherMaterialCost',
-  'lossCost',
-  'packagingCost',
-  'quantitySpec',
-  'innerBoxCost',
-  'shippingBoxCost',
-  'otherPackagingCost',
-  'expressCost'
+    'estimatedBomCost',
+    'factoryCost',
+    'offlineCost',
+    'onlineCost',
+    'teamCost',
+    'materialCost',
+    'minimumUnitCost',
+    'innerMaterialCost',
+    'processingCost',
+    'innerPackagingCost',
+    'otherCost',
+    'otherMaterialCost',
+    'lossCost',
+    'packagingCost',
+    'quantitySpec',
+    'innerBoxCost',
+    'shippingBoxCost',
+    'otherPackagingCost',
+    'expressCost'
 ];
-
 const priceVersionNumberKeys = [
-  'msrp',
-  'expectedDealRate',
-  'expectedDealPrice',
-  'standardPrice',
-  'supplyPrice',
-  'channelGuidancePrice',
-  'floorPrice',
-  'internalReferencePrice',
-  'onlineMsrpProfitRate',
-  'onlineDealProfitRate',
-  'ownProfitRate',
-  'channelProfitRate'
+    'msrp',
+    'expectedDealRate',
+    'expectedDealPrice',
+    'standardPrice',
+    'supplyPrice',
+    'channelGuidancePrice',
+    'floorPrice',
+    'internalReferencePrice',
+    'onlineMsrpProfitRate',
+    'onlineDealProfitRate',
+    'ownProfitRate',
+    'channelProfitRate'
 ];
-
 const quoteFieldKeys = [
-  'quotePrice',
-  'floorPrice',
-  'vsFloorPct',
-  'quotedGrossProfit',
-  'quotedGrossProfitRate',
-  'commissionRate',
-  'rate',
-  'commissionAmount',
-  'fixedFee',
-  'commissionEstimate',
-  'estimatedProductCost',
-  'estimatedFulfillmentCost',
-  'estimatedProfit',
-  'estimatedProfitRate',
-  'belowFloor',
-  'status'
+    'quotePrice',
+    'floorPrice',
+    'vsFloorPct',
+    'quotedGrossProfit',
+    'quotedGrossProfitRate',
+    'commissionRate',
+    'rate',
+    'commissionAmount',
+    'fixedFee',
+    'commissionEstimate',
+    'estimatedProductCost',
+    'estimatedFulfillmentCost',
+    'estimatedProfit',
+    'estimatedProfitRate',
+    'belowFloor',
+    'status'
 ];
 const quoteRequiredNumberKeys = ['quotePrice', 'floorPrice'];
 const inventorySensitiveFieldKeys = ['currentCost', 'remainingValue'];
-
 function sanitizeQuoteRows<T extends Record<string, unknown>>(rows: T[], allowed: boolean) {
-  if (allowed) {
-    return rows;
-  }
-  return rows.map((row) => {
-    const sanitized = { ...row };
-    quoteFieldKeys.forEach((key) => {
-      delete sanitized[key];
+    if (allowed) {
+        return rows;
+    }
+    return rows.map((row) => {
+        const sanitized = { ...row };
+        quoteFieldKeys.forEach((key) => {
+            delete sanitized[key];
+        });
+        return sanitized;
     });
-    return sanitized;
-  });
 }
-
 function sanitizeInventoryRows<T extends Record<string, unknown>>(rows: T[], allowed: boolean) {
-  if (allowed) {
-    return rows;
-  }
-  return rows.map((row) => {
-    const sanitized = { ...row };
-    inventorySensitiveFieldKeys.forEach((key) => {
-      delete sanitized[key];
+    if (allowed) {
+        return rows;
+    }
+    return rows.map((row) => {
+        const sanitized = { ...row };
+        inventorySensitiveFieldKeys.forEach((key) => {
+            delete sanitized[key];
+        });
+        return sanitized;
     });
-    return sanitized;
-  });
 }
-
 const profitFieldKeys = new Set([
-  'netSales',
-  'netSales30d',
-  'salesAmount',
-  'refunds',
-  'grossProfit',
-  'grossProfit30d',
-  'grossProfitRate',
-  'grossProfitTrend',
-  'avgContributionMargin',
-  'totalExpense',
-  'expenseAmount',
-  'expenseRatio',
-  'refundRatio',
-  'expense',
-  'amount',
-  'contribution',
-  'contributionProfit',
-  'contributionMargin',
-  'productGrossProfit',
-  'fulfillmentProfit',
-  'channelProfit',
-  'channelContributionProfit',
-  'roi',
-  'refundAmount',
-  'estimatedCommission',
-  'commission',
-  'expressCost',
-  'platformCommission',
-  'influencerCommission',
-  'adSpend',
-  'salesCommission',
-  'otherChannelExpenses',
-  'attributionAmount',
-  'ratio',
-  'baseAmount',
-  'appliedRate',
-  'commissionAmount',
-  'threshold',
-  'rate'
+    'netSales',
+    'netSales30d',
+    'salesAmount',
+    'refunds',
+    'grossProfit',
+    'grossProfit30d',
+    'grossProfitRate',
+    'grossProfitTrend',
+    'avgContributionMargin',
+    'totalExpense',
+    'expenseAmount',
+    'expenseRatio',
+    'refundRatio',
+    'expense',
+    'amount',
+    'contribution',
+    'contributionProfit',
+    'contributionMargin',
+    'productGrossProfit',
+    'fulfillmentProfit',
+    'channelProfit',
+    'channelContributionProfit',
+    'roi',
+    'refundAmount',
+    'estimatedCommission',
+    'commission',
+    'expressCost',
+    'platformCommission',
+    'influencerCommission',
+    'adSpend',
+    'salesCommission',
+    'otherChannelExpenses',
+    'attributionAmount',
+    'ratio',
+    'baseAmount',
+    'appliedRate',
+    'commissionAmount',
+    'threshold',
+    'rate'
 ]);
-
 const salesUnitSensitiveFieldKeys = new Set([
-  ...profitFieldKeys,
-  ...costVersionNumberKeys,
-  ...priceVersionNumberKeys,
-  ...inventorySensitiveFieldKeys
+    ...profitFieldKeys,
+    ...costVersionNumberKeys,
+    ...priceVersionNumberKeys,
+    ...inventorySensitiveFieldKeys
 ]);
-
 function sanitizeSalesUnitValue(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sanitizeSalesUnitValue);
-  }
-  if (!value || typeof value !== 'object') {
-    return value;
-  }
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>).map(([key, item]) => [
-      key,
-      salesUnitSensitiveFieldKeys.has(key) ? null : sanitizeSalesUnitValue(item)
-    ])
-  );
+    if (Array.isArray(value)) {
+        return value.map(sanitizeSalesUnitValue);
+    }
+    if (!value || typeof value !== 'object') {
+        return value;
+    }
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+        key,
+        salesUnitSensitiveFieldKeys.has(key) ? null : sanitizeSalesUnitValue(item)
+    ]));
 }
-
 function sanitizeSalesUnitRecord<T extends Record<string, unknown>>(row: T, allowed: boolean): T {
-  return allowed ? row : (sanitizeSalesUnitValue(row) as T);
+    return allowed ? row : (sanitizeSalesUnitValue(row) as T);
 }
-
 function sanitizeSalesUnitRows<T extends Record<string, unknown>>(rows: T[], allowed: boolean) {
-  return allowed ? rows : rows.map((row) => sanitizeSalesUnitRecord(row, false));
+    return allowed ? rows : rows.map((row) => sanitizeSalesUnitRecord(row, false));
 }
-
 function sanitizeProfitValue(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sanitizeProfitValue);
-  }
-  if (!value || typeof value !== 'object') {
-    return value;
-  }
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>).map(([key, item]) => {
-      if (profitFieldKeys.has(key)) {
-        return [key, null];
-      }
-      return [key, sanitizeProfitValue(item)];
-    })
-  );
+    if (Array.isArray(value)) {
+        return value.map(sanitizeProfitValue);
+    }
+    if (!value || typeof value !== 'object') {
+        return value;
+    }
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => {
+        if (profitFieldKeys.has(key)) {
+            return [key, null];
+        }
+        return [key, sanitizeProfitValue(item)];
+    }));
 }
-
 function sanitizeProfitRecord<T extends Record<string, unknown>>(row: T, allowed: boolean): T {
-  return allowed ? row : (sanitizeProfitValue(row) as T);
+    return allowed ? row : (sanitizeProfitValue(row) as T);
 }
-
 function sanitizeProfitRows<T extends Record<string, unknown>>(rows: T[], allowed: boolean) {
-  return allowed ? rows : rows.map((row) => sanitizeProfitRecord(row, false));
+    return allowed ? rows : rows.map((row) => sanitizeProfitRecord(row, false));
 }
-
 const auditAlwaysRedactedKeys = new Set(['password', 'passwordHash', 'initialPassword', 'currentPassword', 'newPassword']);
 const auditOmittedKeys = new Set(['raw']);
 const auditProductKeys = new Set([...costVersionNumberKeys, ...priceVersionNumberKeys, ...inventorySensitiveFieldKeys]);
 const auditQuoteKeys = new Set(quoteFieldKeys);
 const auditProfitKeys = profitFieldKeys;
-
 function canViewAuditValue(response: Response, key: string) {
-  if (auditAlwaysRedactedKeys.has(key)) {
-    return false;
-  }
-  if (auditProductKeys.has(key)) {
-    return hasApiPermission(response, 'product.field.view');
-  }
-  if (auditQuoteKeys.has(key)) {
-    return hasApiPermission(response, 'quote.field.view');
-  }
-  if (auditProfitKeys.has(key)) {
-    return hasApiPermission(response, 'profit.field.view');
-  }
-  if (key === 'permissions') {
-    return hasApiPermission(response, 'role.manage');
-  }
-  return true;
-}
-
-function redactAuditValue(value: unknown) {
-  return typeof value === 'number' ? null : '[redacted]';
-}
-
-function sanitizeAuditPayload(value: unknown, response: Response): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => sanitizeAuditPayload(item, response));
-  }
-  if (!value || typeof value !== 'object') {
-    return value;
-  }
-  const sanitized: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    if (auditOmittedKeys.has(key)) {
-      continue;
+    if (auditAlwaysRedactedKeys.has(key)) {
+        return false;
     }
-    sanitized[key] = canViewAuditValue(response, key) ? sanitizeAuditPayload(item, response) : redactAuditValue(item);
-  }
-  return sanitized;
+    if (auditProductKeys.has(key)) {
+        return hasApiPermission(response, 'product.field.view');
+    }
+    if (auditQuoteKeys.has(key)) {
+        return hasApiPermission(response, 'quote.field.view');
+    }
+    if (auditProfitKeys.has(key)) {
+        return hasApiPermission(response, 'profit.field.view');
+    }
+    if (key === 'permissions') {
+        return hasApiPermission(response, 'role.manage');
+    }
+    return true;
 }
-
+function redactAuditValue(value: unknown) {
+    return typeof value === 'number' ? null : '[redacted]';
+}
+function sanitizeAuditPayload(value: unknown, response: Response): unknown {
+    if (Array.isArray(value)) {
+        return value.map((item) => sanitizeAuditPayload(item, response));
+    }
+    if (!value || typeof value !== 'object') {
+        return value;
+    }
+    const sanitized: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+        if (auditOmittedKeys.has(key)) {
+            continue;
+        }
+        sanitized[key] = canViewAuditValue(response, key) ? sanitizeAuditPayload(item, response) : redactAuditValue(item);
+    }
+    return sanitized;
+}
 const productCatalogKinds = new Set(['brands', 'categories', 'specifications', 'lifecycleStages']);
-
 function productCatalogKind(value: string) {
-  return productCatalogKinds.has(value) ? (value as ProductCatalogKind) : undefined;
+    return productCatalogKinds.has(value) ? (value as ProductCatalogKind) : undefined;
 }
-
 function text(value: unknown, fallback = '') {
-  const normalized = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
-  return normalized || fallback;
+    const normalized = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+    return normalized || fallback;
 }
-
 function boundedQueryInt(value: unknown, fallback: number, max: number, min = 0) {
-  const parsed = typeof value === 'string' && value.trim() ? Number(value) : NaN;
-  if (!Number.isInteger(parsed) || parsed < min) {
-    return fallback;
-  }
-  return Math.min(parsed, max);
+    const parsed = typeof value === 'string' && value.trim() ? Number(value) : NaN;
+    if (!Number.isInteger(parsed) || parsed < min) {
+        return fallback;
+    }
+    return Math.min(parsed, max);
 }
-
 function queryText(value: unknown) {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
-
 const minutePrecisionDateTimePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:$|Z$|[+-]\d{2}:?\d{2}$)/;
-
 function normalizedAuditTimeFilter(value: unknown, boundary: 'from' | 'to') {
-  const raw = queryText(value);
-  if (!raw) {
-    return undefined;
-  }
-  const timestamp = Date.parse(raw);
-  if (Number.isNaN(timestamp)) {
-    return null;
-  }
-  const inclusiveTimestamp = boundary === 'to' && minutePrecisionDateTimePattern.test(raw) ? timestamp + 59_999 : timestamp;
-  return new Date(inclusiveTimestamp).toISOString();
+    const raw = queryText(value);
+    if (!raw) {
+        return undefined;
+    }
+    const timestamp = Date.parse(raw);
+    if (Number.isNaN(timestamp)) {
+        return null;
+    }
+    const inclusiveTimestamp = boundary === 'to' && minutePrecisionDateTimePattern.test(raw) ? timestamp + 59999 : timestamp;
+    return new Date(inclusiveTimestamp).toISOString();
 }
-
 function requestAuditPayload(request: Request, extra: Record<string, unknown> = {}) {
-  return {
-    ip: request.ip,
-    userAgent: request.get('user-agent') ?? '',
-    ...extra
-  };
+    return {
+        ip: request.ip,
+        userAgent: request.get('user-agent') ?? '',
+        ...extra
+    };
 }
-
 function sessionJtiFromToken(token: string, config: BackendConfig) {
-  return verifyAuthToken(token, config.authSecret)?.jti ?? null;
+    return verifyAuthToken(token, config.authSecret)?.jti ?? null;
 }
-
 type ProductImportSource = {
-  sheet: string;
-  row: number;
-  field?: string;
+    sheet: string;
+    row: number;
+    field?: string;
 };
-
 type ProductImportErrorDetail = ProductImportSource & {
-  reason: string;
-  permission?: string;
+    reason: string;
+    permission?: string;
 };
-
 type ProductImportOperation = {
-  kind?: unknown;
-  optionId?: unknown;
-  productId?: unknown;
-  productCode?: unknown;
-  input?: unknown;
-  source?: unknown;
+    kind?: unknown;
+    optionId?: unknown;
+    productId?: unknown;
+    productCode?: unknown;
+    input?: unknown;
+    source?: unknown;
 };
-
 class ProductImportValidationError extends Error {
-  readonly details: ProductImportErrorDetail[];
-
-  constructor(details: ProductImportErrorDetail[]) {
-    super('PRODUCT_IMPORT_VALIDATION_FAILED');
-    this.details = details;
-  }
+    readonly details: ProductImportErrorDetail[];
+    constructor(details: ProductImportErrorDetail[]) {
+        super('PRODUCT_IMPORT_VALIDATION_FAILED');
+        this.details = details;
+    }
 }
-
 function plainBodyRecord(value: unknown) {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
-
 function importOperations(value: unknown): ProductImportOperation[] {
-  return Array.isArray(value) ? (value.filter((item) => item && typeof item === 'object') as ProductImportOperation[]) : [];
+    return Array.isArray(value) ? (value.filter((item) => item && typeof item === 'object') as ProductImportOperation[]) : [];
 }
-
 function importInput(operation: ProductImportOperation) {
-  const input = plainBodyRecord(operation.input);
-  if (!input) {
-    throw new ProductImportValidationError([
-      {
-        ...importSource(operation.source),
-        reason: '导入行缺少结构化 input 数据。'
-      }
-    ]);
-  }
-  return input;
+    const input = plainBodyRecord(operation.input);
+    if (!input) {
+        throw new ProductImportValidationError([
+            {
+                ...importSource(operation.source),
+                reason: '导入行缺少结构化 input 数据。'
+            }
+        ]);
+    }
+    return input;
 }
-
 function importSource(value: unknown, fallback: Partial<ProductImportSource> = {}): ProductImportSource {
-  const source = plainBodyRecord(value);
-  const rawRow = source?.row;
-  const row = typeof rawRow === 'number' && Number.isFinite(rawRow) ? rawRow : typeof rawRow === 'string' && rawRow.trim() ? Number(rawRow) : NaN;
-  const detail: ProductImportSource = {
-    sheet: text(source?.sheet, fallback.sheet ?? '产品资料'),
-    row: Number.isFinite(row) ? row : fallback.row ?? 0
-  };
-  const field = text(source?.field, fallback.field);
-  return field ? { ...detail, field } : detail;
+    const source = plainBodyRecord(value);
+    const rawRow = source?.row;
+    const row = typeof rawRow === 'number' && Number.isFinite(rawRow) ? rawRow : typeof rawRow === 'string' && rawRow.trim() ? Number(rawRow) : NaN;
+    const detail: ProductImportSource = {
+        sheet: text(source?.sheet, fallback.sheet ?? '产品资料'),
+        row: Number.isFinite(row) ? row : fallback.row ?? 0
+    };
+    const field = text(source?.field, fallback.field);
+    return field ? { ...detail, field } : detail;
 }
-
 function productImportPlan(body: unknown) {
-  const payload = plainBodyRecord(body);
-  const productPlan = plainBodyRecord(payload?.productPlan) ?? {};
-  const financialPlan = plainBodyRecord(payload?.financialPlan) ?? {};
-  return {
-    catalogOptionsToCreate: importOperations(productPlan.catalogOptionsToCreate),
-    catalogOptionsToUpdate: importOperations(productPlan.catalogOptionsToUpdate),
-    productsToCreate: importOperations(productPlan.productsToCreate),
-    productsToUpdate: importOperations(productPlan.productsToUpdate),
-    costVersionsToCreate: importOperations(financialPlan.costVersionsToCreate),
-    priceVersionsToCreate: importOperations(financialPlan.priceVersionsToCreate),
-    skippedProductRows: Number(productPlan.skippedRows ?? 0) || 0,
-    skippedFinancialRows: Number(financialPlan.skippedRows ?? 0) || 0
-  };
+    const payload = plainBodyRecord(body);
+    const productPlan = plainBodyRecord(payload?.productPlan) ?? {};
+    const financialPlan = plainBodyRecord(payload?.financialPlan) ?? {};
+    return {
+        catalogOptionsToCreate: importOperations(productPlan.catalogOptionsToCreate),
+        catalogOptionsToUpdate: importOperations(productPlan.catalogOptionsToUpdate),
+        productsToCreate: importOperations(productPlan.productsToCreate),
+        productsToUpdate: importOperations(productPlan.productsToUpdate),
+        costVersionsToCreate: importOperations(financialPlan.costVersionsToCreate),
+        priceVersionsToCreate: importOperations(financialPlan.priceVersionsToCreate),
+        skippedProductRows: Number(productPlan.skippedRows ?? 0) || 0,
+        skippedFinancialRows: Number(financialPlan.skippedRows ?? 0) || 0
+    };
 }
-
 function importPlanRowCount(plan: ReturnType<typeof productImportPlan>) {
-  return plan.productsToCreate.length + plan.productsToUpdate.length + plan.costVersionsToCreate.length + plan.priceVersionsToCreate.length;
+    return plan.productsToCreate.length + plan.productsToUpdate.length + plan.costVersionsToCreate.length + plan.priceVersionsToCreate.length;
 }
-
 function importPermissions(plan: ReturnType<typeof productImportPlan>) {
-  const permissions = new Set<string>();
-  if (plan.catalogOptionsToCreate.length > 0 || plan.catalogOptionsToUpdate.length > 0 || plan.productsToUpdate.length > 0) {
-    permissions.add('product.edit');
-  }
-  if (plan.productsToCreate.length > 0) {
-    permissions.add('product.create');
-  }
-  if (plan.costVersionsToCreate.length > 0) {
-    permissions.add('cost.edit');
-  }
-  if (plan.priceVersionsToCreate.length > 0) {
-    permissions.add('price.edit');
-  }
-  return Array.from(permissions);
+    const permissions = new Set<string>();
+    if (plan.catalogOptionsToCreate.length > 0 || plan.catalogOptionsToUpdate.length > 0 || plan.productsToUpdate.length > 0) {
+        permissions.add('product.edit');
+    }
+    if (plan.productsToCreate.length > 0) {
+        permissions.add('product.create');
+    }
+    if (plan.costVersionsToCreate.length > 0) {
+        permissions.add('cost.edit');
+    }
+    if (plan.priceVersionsToCreate.length > 0) {
+        permissions.add('price.edit');
+    }
+    return Array.from(permissions);
 }
-
 function operationSheetForPermission(permission: string) {
-  if (permission === 'cost.edit') {
-    return '成本体系';
-  }
-  if (permission === 'price.edit') {
-    return '价格体系';
-  }
-  return '产品资料';
+    if (permission === 'cost.edit') {
+        return '成本体系';
+    }
+    if (permission === 'price.edit') {
+        return '价格体系';
+    }
+    return '产品资料';
 }
-
 function importPermissionDetails(response: Response, permissions: string[]) {
-  return permissions
-    .filter((permission) => !hasApiPermission(response, permission))
-    .map((permission) => ({
-      sheet: operationSheetForPermission(permission),
-      field: '权限',
-      permission,
-      reason: `当前账号缺少导入所需权限：${permission}`
+    return permissions
+        .filter((permission) => !hasApiPermission(response, permission))
+        .map((permission) => ({
+        sheet: operationSheetForPermission(permission),
+        field: '权限',
+        permission,
+        reason: `当前账号缺少导入所需权限：${permission}`
     }));
 }
-
-function collectNumberValidationDetails(
-  operations: ProductImportOperation[],
-  keys: string[],
-  options: { sheet: string; label: string; rangeMessage: string; ratioKeys?: string[] }
-) {
-  const details: ProductImportErrorDetail[] = [];
-  for (const operation of operations) {
-    const input = importInput(operation);
-    const source = importSource(operation.source, { sheet: options.sheet });
-    const malformedKey = keys.find((key) => key in input && !isBlankBodyNumber(input[key]) && bodyNumberValue(input[key]) === undefined);
-    if (malformedKey) {
-      details.push({ ...source, field: source.field ?? malformedKey, reason: `${options.label}数字必须是有效数字；空字段不会按 0 保存。` });
-      continue;
+function collectNumberValidationDetails(operations: ProductImportOperation[], keys: string[], options: {
+    sheet: string;
+    label: string;
+    rangeMessage: string;
+    ratioKeys?: string[];
+}) {
+    const details: ProductImportErrorDetail[] = [];
+    for (const operation of operations) {
+        const input = importInput(operation);
+        const source = importSource(operation.source, { sheet: options.sheet });
+        const malformedKey = keys.find((key) => key in input && !isBlankBodyNumber(input[key]) && bodyNumberValue(input[key]) === undefined);
+        if (malformedKey) {
+            details.push({ ...source, field: source.field ?? malformedKey, reason: `${options.label}数字必须是有效数字；空字段不会按 0 保存。` });
+            continue;
+        }
+        if (!hasFiniteBodyNumber(input, keys)) {
+            details.push({ ...source, reason: `请至少填写一个有效的${options.label}数字；空字段不会按 0 保存。` });
+            continue;
+        }
+        if (hasInvalidBodyNumberRange(input, keys, { min: 0 })) {
+            details.push({ ...source, reason: options.rangeMessage });
+            continue;
+        }
+        if (options.ratioKeys?.length && hasInvalidBodyNumberRange(input, options.ratioKeys, { min: 0, max: 1 })) {
+            details.push({ ...source, reason: options.rangeMessage });
+        }
     }
-    if (!hasFiniteBodyNumber(input, keys)) {
-      details.push({ ...source, reason: `请至少填写一个有效的${options.label}数字；空字段不会按 0 保存。` });
-      continue;
-    }
-    if (hasInvalidBodyNumberRange(input, keys, { min: 0 })) {
-      details.push({ ...source, reason: options.rangeMessage });
-      continue;
-    }
-    if (options.ratioKeys?.length && hasInvalidBodyNumberRange(input, options.ratioKeys, { min: 0, max: 1 })) {
-      details.push({ ...source, reason: options.rangeMessage });
-    }
-  }
-  return details;
+    return details;
 }
-
 function importCatalogKind(operation: ProductImportOperation) {
-  return typeof operation.kind === 'string' ? productCatalogKind(operation.kind) : undefined;
+    return typeof operation.kind === 'string' ? productCatalogKind(operation.kind) : undefined;
 }
-
 function importOperationProductCode(operation: ProductImportOperation, input?: Record<string, unknown>) {
-  return typeof operation.productCode === 'string' && operation.productCode.trim()
-    ? operation.productCode.trim().toUpperCase()
-    : typeof input?.productCode === 'string'
-      ? input.productCode.trim().toUpperCase()
-      : '';
+    return typeof operation.productCode === 'string' && operation.productCode.trim()
+        ? operation.productCode.trim().toUpperCase()
+        : typeof input?.productCode === 'string'
+            ? input.productCode.trim().toUpperCase()
+            : '';
 }
-
 function importFailureFromRepositoryError(error: unknown, operation: ProductImportOperation, fallbackSheet: string): ProductImportErrorDetail {
-  const source = importSource(operation.source, { sheet: fallbackSheet });
-  if (error instanceof Error) {
-    const reasons: Record<string, string> = {
-      PRODUCT_CODE_REQUIRED: '产品编码为必填项。',
-      PRODUCT_NAME_REQUIRED: '产品名称为必填项。',
-      INVALID_PRODUCT_CODE: '产品编码只能包含大写字母、数字和连字符，且不能以连字符开头或结尾。',
-      DUPLICATE_PRODUCT_CODE: '产品编码已存在，请更换后再导入。',
-      INVALID_NUMERIC_VALUE: '数字必须是有效数字且不能小于 0；空字段不会按 0 保存。'
-    };
-    return { ...source, reason: reasons[error.message] ?? error.message };
-  }
-  return { ...source, reason: '导入行写入失败。' };
+    const source = importSource(operation.source, { sheet: fallbackSheet });
+    if (error instanceof Error) {
+        const reasons: Record<string, string> = {
+            PRODUCT_CODE_REQUIRED: '产品编码为必填项。',
+            PRODUCT_NAME_REQUIRED: '产品名称为必填项。',
+            INVALID_PRODUCT_CODE: '产品编码只能包含大写字母、数字和连字符，且不能以连字符开头或结尾。',
+            DUPLICATE_PRODUCT_CODE: '产品编码已存在，请更换后再导入。',
+            INVALID_NUMERIC_VALUE: '数字必须是有效数字且不能小于 0；空字段不会按 0 保存。'
+        };
+        return { ...source, reason: reasons[error.message] ?? error.message };
+    }
+    return { ...source, reason: '导入行写入失败。' };
 }
-
-function findCatalogOptionByCode(repositories: RepositoryBundle, kind: ProductCatalogKind, code: string) {
-  const dictionaries = repositories.productCatalog.listOptions();
-  return dictionaries[kind].find((option) => option.code.toUpperCase() === code.toUpperCase());
+async function findCatalogOptionByCode(repositories: RepositoryBundle, kind: ProductCatalogKind, code: string) {
+    const dictionaries = await repositories.productCatalog.listOptions();
+    return dictionaries[kind].find((option) => option.code.toUpperCase() === code.toUpperCase());
 }
-
 type ProductCodeLookupValue = {
-  productId: string;
-  ambiguous: boolean;
+    productId: string;
+    ambiguous: boolean;
 };
-
 function productCodeLookupKey(productCode: string) {
-  return productCode.toUpperCase();
+    return productCode.toUpperCase();
 }
-
-function markProductCodeLookup(lookup: Map<string, ProductCodeLookupValue>, product: { productCode: string; productId: string }) {
-  const key = productCodeLookupKey(product.productCode);
-  const existing = lookup.get(key);
-  if (!existing) {
-    lookup.set(key, { productId: product.productId, ambiguous: false });
-    return;
-  }
-  lookup.set(key, { productId: existing.productId, ambiguous: existing.ambiguous || existing.productId !== product.productId });
+function markProductCodeLookup(lookup: Map<string, ProductCodeLookupValue>, product: {
+    productCode: string;
+    productId: string;
+}) {
+    const key = productCodeLookupKey(product.productCode);
+    const existing = lookup.get(key);
+    if (!existing) {
+        lookup.set(key, { productId: product.productId, ambiguous: false });
+        return;
+    }
+    lookup.set(key, { productId: existing.productId, ambiguous: existing.ambiguous || existing.productId !== product.productId });
 }
-
-function productCodeLookup(products: Array<{ productCode: string; productId: string }>) {
-  const lookup = new Map<string, ProductCodeLookupValue>();
-  for (const product of products) {
-    markProductCodeLookup(lookup, product);
-  }
-  return lookup;
+function productCodeLookup(products: Array<{
+    productCode: string;
+    productId: string;
+}>) {
+    const lookup = new Map<string, ProductCodeLookupValue>();
+    for (const product of products) {
+        markProductCodeLookup(lookup, product);
+    }
+    return lookup;
 }
-
-function financialImportProductId(
-  operation: ProductImportOperation,
-  input: Record<string, unknown>,
-  lookup: Map<string, ProductCodeLookupValue>,
-  sheet: string
-) {
-  const explicitProductId = text(operation.productId);
-  if (explicitProductId) {
-    return explicitProductId;
-  }
-  const productCode = importOperationProductCode(operation, input);
-  const resolved = lookup.get(productCodeLookupKey(productCode));
-  if (resolved?.ambiguous) {
-    throw new ProductImportValidationError([
-      { ...importSource(operation.source, { sheet }), field: '产品编码', reason: '产品编码存在重复，无法唯一定位。' }
-    ]);
-  }
-  return text(resolved?.productId ?? '');
+function financialImportProductId(operation: ProductImportOperation, input: Record<string, unknown>, lookup: Map<string, ProductCodeLookupValue>, sheet: string) {
+    const explicitProductId = text(operation.productId);
+    if (explicitProductId) {
+        return explicitProductId;
+    }
+    const productCode = importOperationProductCode(operation, input);
+    const resolved = lookup.get(productCodeLookupKey(productCode));
+    if (resolved?.ambiguous) {
+        throw new ProductImportValidationError([
+            { ...importSource(operation.source, { sheet }), field: '产品编码', reason: '产品编码存在重复，无法唯一定位。' }
+        ]);
+    }
+    return text(resolved?.productId ?? '');
 }
-
 function requireDatabase(database: StagingDatabase | undefined, response: Response) {
-  if (!database) {
-    sendError(response, 500, 'DATABASE_UNAVAILABLE', '当前应用实例未挂载预发数据库。');
-    return undefined;
-  }
-  return database;
+    if (!database) {
+        sendError(response, 500, 'DATABASE_UNAVAILABLE', '当前应用实例未挂载预发数据库。');
+        return undefined;
+    }
+    return database;
 }
-
 function bodyText(body: unknown, key: string) {
-  if (!body || typeof body !== 'object') {
-    return '';
-  }
-  const value = (body as Record<string, unknown>)[key];
-  return typeof value === 'string' && value.trim() ? value.trim() : '';
+    if (!body || typeof body !== 'object') {
+        return '';
+    }
+    const value = (body as Record<string, unknown>)[key];
+    return typeof value === 'string' && value.trim() ? value.trim() : '';
 }
-
 function isValidSettlementMonth(value: string) {
-  if (!/^\d{4}-\d{2}$/.test(value)) {
-    return false;
-  }
-  const monthNumber = Number(value.slice(5, 7));
-  return monthNumber >= 1 && monthNumber <= 12;
+    if (!/^\d{4}-\d{2}$/.test(value)) {
+        return false;
+    }
+    const monthNumber = Number(value.slice(5, 7));
+    return monthNumber >= 1 && monthNumber <= 12;
 }
-
 function dateScopedSettlementMonthFromBody(body: unknown, response: Response, dateKey: string) {
-  const explicitMonth = bodyText(body, 'settlementMonth');
-  const date = bodyText(body, dateKey);
-  const derivedMonth = date.length >= 7 ? date.slice(0, 7) : new Date().toISOString().slice(0, 7);
-  if (explicitMonth && !isValidSettlementMonth(explicitMonth)) {
-    sendError(response, 400, 'INVALID_SETTLEMENT_MONTH', '结算月份必须是有效的 YYYY-MM。');
-    return undefined;
-  }
-  if (explicitMonth && isValidSettlementMonth(derivedMonth) && explicitMonth !== derivedMonth) {
-    sendError(response, 400, 'SETTLEMENT_MONTH_MISMATCH', '显式结算月份必须与业务日期所属月份一致。');
-    return undefined;
-  }
-  return derivedMonth;
+    const explicitMonth = bodyText(body, 'settlementMonth');
+    const date = bodyText(body, dateKey);
+    const derivedMonth = date.length >= 7 ? date.slice(0, 7) : new Date().toISOString().slice(0, 7);
+    if (explicitMonth && !isValidSettlementMonth(explicitMonth)) {
+        sendError(response, 400, 'INVALID_SETTLEMENT_MONTH', '结算月份必须是有效的 YYYY-MM。');
+        return undefined;
+    }
+    if (explicitMonth && isValidSettlementMonth(derivedMonth) && explicitMonth !== derivedMonth) {
+        sendError(response, 400, 'SETTLEMENT_MONTH_MISMATCH', '显式结算月份必须与业务日期所属月份一致。');
+        return undefined;
+    }
+    return derivedMonth;
 }
-
-function rejectLockedSettlementMonth(database: StagingDatabase | undefined, response: Response, settlementMonth: string) {
-  if (!isValidSettlementMonth(settlementMonth)) {
-    sendError(response, 400, 'INVALID_SETTLEMENT_MONTH', '结算月份必须是有效的 YYYY-MM。');
-    return true;
-  }
-  if (database && isSettlementMonthLocked(database, settlementMonth)) {
+function sendSettlementMonthLockedError(response: Response, error: unknown, fallbackMonth = '') {
+    if (!(error instanceof SettlementMonthLockedError) && (!(error instanceof Error) || error.message !== 'SETTLEMENT_MONTH_LOCKED')) {
+        return false;
+    }
+    const settlementMonth = error instanceof SettlementMonthLockedError ? error.settlementMonth : fallbackMonth;
     sendError(response, 409, 'SETTLEMENT_MONTH_LOCKED', `结算月份 ${settlementMonth} 已锁账，不能继续写入。`);
     return true;
-  }
-  return false;
 }
-
-function dataJsonRecord(row: { data_json: string } | undefined) {
-  return row ? (JSON.parse(row.data_json) as Record<string, unknown>) : undefined;
-}
-
-function normalizePlatformShopCode(value: unknown, fallback = '') {
-  return text(value, fallback)
-    .toUpperCase()
-    .replace(/[^A-Z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
-function platformShopNextIdFromPatch(previous: Record<string, unknown>, input: unknown) {
-  const body = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
-  const previousId = bodyText(previous, 'id');
-  const previousShopCode = bodyText(previous, 'shopCode');
-  return normalizePlatformShopCode(body.shopCode ?? body.id, previousShopCode || previousId);
-}
-
-function quoteMonthsAffectedByPlatformShopCascade(database: StagingDatabase | undefined, shopId: string) {
-  if (!database) {
-    return [];
-  }
-  const previous = dataJsonRecord(database.database.prepare('SELECT data_json FROM platform_shops WHERE id = ?').get(shopId) as { data_json: string } | undefined);
-  if (!previous) {
-    return [];
-  }
-  const months = new Set<string>();
-  for (const tableName of ['channel_quotes', 'quote_history'] as const) {
-    const rows = database.database.prepare(`SELECT data_json FROM ${tableName}`).all() as Array<{ data_json: string }>;
-    for (const jsonRow of rows) {
-      const row = dataJsonRecord(jsonRow);
-      if (!row) {
-        continue;
-      }
-      const previousShopCode = bodyText(previous, 'shopCode');
-      const rowShopCode = bodyText(row, 'shopCode');
-      const matchesByCode = Boolean(previousShopCode) && rowShopCode === previousShopCode;
-      const matchesByLegacyName = !row.shopCode && row.shop === previous.shop && row.channel === previous.channel;
-      if (!matchesByCode && !matchesByLegacyName) {
-        continue;
-      }
-      const settlementMonth = bodyText(row, 'settlementMonth') || bodyText(row, 'settlement_month');
-      if (isValidSettlementMonth(settlementMonth)) {
-        months.add(settlementMonth);
-      }
-    }
-  }
-  return Array.from(months);
-}
-
-function outboundMonthsAffectedByPlatformShopCascade(database: StagingDatabase | undefined, shopId: string, input: unknown) {
-  if (!database) {
-    return [];
-  }
-  const previous = dataJsonRecord(database.database.prepare('SELECT data_json FROM platform_shops WHERE id = ?').get(shopId) as { data_json: string } | undefined);
-  if (!previous) {
-    return [];
-  }
-  const previousId = bodyText(previous, 'id');
-  const nextId = platformShopNextIdFromPatch(previous, input);
-  if (!previousId || nextId === previousId) {
-    return [];
-  }
-  const rows = database.database
-    .prepare(
-      `SELECT DISTINCT substr(outbound_date, 1, 7) AS settlementMonth
-       FROM warehouse_outbound_lines
-       WHERE shop_id = ?
-       ORDER BY settlementMonth`
-    )
-    .all(previousId) as Array<{ settlementMonth: string | null }>;
-  return rows.map((row) => text(row.settlementMonth)).filter(isValidSettlementMonth);
-}
-
-function settlementMonthsAffectedByPlatformShopCascade(database: StagingDatabase | undefined, shopId: string, input: unknown) {
-  return Array.from(
-    new Set([
-      ...quoteMonthsAffectedByPlatformShopCascade(database, shopId),
-      ...outboundMonthsAffectedByPlatformShopCascade(database, shopId, input)
-    ])
-  );
-}
-
 function futureWriteApisEnabledAtStartup() {
-  return process.env.ENABLE_FUTURE_WRITE_APIS === 'true';
+    return process.env.ENABLE_FUTURE_WRITE_APIS === 'true';
 }
-
 function requireFutureWriteApi(response: Response, enabled: boolean) {
-  if (!enabled) {
-    sendError(response, 404, 'FUTURE_MODULE_NOT_ENABLED', '该阶段写接口尚未正式开放。');
-    return false;
-  }
-  return true;
+    if (!enabled) {
+        sendError(response, 404, 'FUTURE_MODULE_NOT_ENABLED', '该阶段写接口尚未正式开放。');
+        return false;
+    }
+    return true;
 }
-
 function sendWorkflowError(response: Response, error: unknown) {
-  if (error instanceof WorkflowError) {
-    sendError(response, error.statusCode, error.code, error.publicMessage);
-    return true;
-  }
-  if (error instanceof SalesOperationError) {
-    sendError(response, error.statusCode, error.code, error.publicMessage);
-    return true;
-  }
-  return false;
+    if (error instanceof WorkflowError) {
+        sendError(response, error.statusCode, error.code, error.publicMessage);
+        return true;
+    }
+    if (error instanceof SalesOperationError) {
+        sendError(response, error.statusCode, error.code, error.publicMessage);
+        return true;
+    }
+    return false;
 }
-
 function sendWarehouseSalesRuleError(response: Response, error: unknown) {
-  if (!(error instanceof Error)) {
-    return false;
-  }
-  const errors: Record<string, { status: number; message: string }> = {
-    WAREHOUSE_NOT_FOUND: { status: 404, message: '仓库不存在或已归档。' },
-    INVALID_WAREHOUSE_SALES_TEMPLATE: { status: 400, message: '导入模板不在仓库销售规则允许范围内。' },
-    INVALID_WAREHOUSE_SALES_AMOUNT_FIELD: { status: 400, message: '销售额字段不在所选模板的允许字段中。' },
-    INVALID_WAREHOUSE_SALES_AMOUNT_GRANULARITY: { status: 400, message: '金额粒度必须是 SKU 行金额或包裹金额。' },
-    INVALID_WAREHOUSE_SALES_EFFECTIVE_FROM: { status: 400, message: '生效日期必须是有效的 YYYY-MM-DD。' },
-    INVALID_WAREHOUSE_SALES_STATUS: { status: 400, message: '规则状态必须是 active 或 archived。' },
-    WAREHOUSE_SALES_RULE_IDENTITY_IMMUTABLE: { status: 400, message: '仓库和导入模板属于规则身份，不能通过版本更新修改。' },
-    WAREHOUSE_SALES_RULE_STALE_VERSION: { status: 409, message: '该规则已有后续版本，请刷新后再操作。' }
-  };
-  const mapped = errors[error.message];
-  if (!mapped) {
-    return false;
-  }
-  sendError(response, mapped.status, error.message, mapped.message);
-  return true;
+    if (!(error instanceof Error)) {
+        return false;
+    }
+    const errors: Record<string, {
+        status: number;
+        message: string;
+    }> = {
+        WAREHOUSE_NOT_FOUND: { status: 404, message: '仓库不存在或已归档。' },
+        INVALID_WAREHOUSE_SALES_TEMPLATE: { status: 400, message: '导入模板不在仓库销售规则允许范围内。' },
+        INVALID_WAREHOUSE_SALES_AMOUNT_FIELD: { status: 400, message: '销售额字段不在所选模板的允许字段中。' },
+        INVALID_WAREHOUSE_SALES_AMOUNT_GRANULARITY: { status: 400, message: '金额粒度必须是 SKU 行金额或包裹金额。' },
+        INVALID_WAREHOUSE_SALES_EFFECTIVE_FROM: { status: 400, message: '生效日期必须是有效的 YYYY-MM-DD。' },
+        INVALID_WAREHOUSE_SALES_STATUS: { status: 400, message: '规则状态必须是 active 或 archived。' },
+        WAREHOUSE_SALES_RULE_IDENTITY_IMMUTABLE: { status: 400, message: '仓库和导入模板属于规则身份，不能通过版本更新修改。' },
+        WAREHOUSE_SALES_RULE_STALE_VERSION: { status: 409, message: '该规则已有后续版本，请刷新后再操作。' }
+    };
+    const mapped = errors[error.message];
+    if (!mapped) {
+        return false;
+    }
+    sendError(response, mapped.status, error.message, mapped.message);
+    return true;
 }
-
 function sendDealerPriceError(response: Response, error: unknown) {
-  if (!(error instanceof DealerPriceError)) return false;
-  sendError(response, error.statusCode, error.code, error.publicMessage);
-  return true;
+    if (!(error instanceof DealerPriceError))
+        return false;
+    sendError(response, error.statusCode, error.code, error.publicMessage);
+    return true;
 }
-
 function sendPlatformOrderImportError(response: Response, error: unknown) {
-  if (!(error instanceof PlatformOrderImportError)) return false;
-  sendError(response, error.statusCode, error.code, error.publicMessage);
-  return true;
+    if (!(error instanceof PlatformOrderImportError))
+        return false;
+    sendError(response, error.statusCode, error.code, error.publicMessage);
+    return true;
 }
-
 function sanitizeDealerPrice(record: DealerPriceRecord, allowed: boolean) {
-  return allowed ? record : { ...record, priceCents: null, priceMasked: true };
+    return allowed ? record : { ...record, priceCents: null, priceMasked: true };
 }
-
 function sendTablePreferenceError(response: Response, error: unknown) {
-  if (!(error instanceof Error)) {
+    if (!(error instanceof Error)) {
+        return false;
+    }
+    if (error.message === 'INVALID_TABLE_KEY') {
+        sendError(response, 400, 'INVALID_TABLE_KEY', '表格标识格式无效。');
+        return true;
+    }
+    if (error.message === 'INVALID_TABLE_PREFERENCE') {
+        sendError(response, 400, 'INVALID_TABLE_PREFERENCE', '列顺序或排序规则格式无效。');
+        return true;
+    }
     return false;
-  }
-  if (error.message === 'INVALID_TABLE_KEY') {
-    sendError(response, 400, 'INVALID_TABLE_KEY', '表格标识格式无效。');
-    return true;
-  }
-  if (error.message === 'INVALID_TABLE_PREFERENCE') {
-    sendError(response, 400, 'INVALID_TABLE_PREFERENCE', '列顺序或排序规则格式无效。');
-    return true;
-  }
-  return false;
 }
-
-export function createApp(options: CreateAppOptions = {}) {
-  const config = loadConfig();
-  const initialized = options.repositories
-    ? { database: options.database, repositories: options.repositories }
-    : createDefaultRepositories(options.dbPath ?? options.database?.path ?? config.dbPath);
-  const repositories = initialized.repositories;
-  const app = express();
-  const revokedTokenIds = new Set<string>();
-  const failedLoginAttempts = new Map<string, { count: number; lockedUntil?: number }>();
-  const maxFailedLoginAttempts = 5;
-  const loginLockMs = 3 * 60 * 1000;
-  const futureWriteApisEnabled = options.futureWriteApisEnabled ?? futureWriteApisEnabledAtStartup();
-  const commissionPreviewTtlMs =
-    typeof options.commissionPreviewTtlMs === 'number' && Number.isFinite(options.commissionPreviewTtlMs) && options.commissionPreviewTtlMs > 0
-      ? Math.floor(options.commissionPreviewTtlMs)
-      : defaultCommissionPreviewTtlMs;
-  const commissionPreviewCacheMaxEntries =
-    typeof options.commissionPreviewCacheMaxEntries === 'number' &&
-    Number.isInteger(options.commissionPreviewCacheMaxEntries) &&
-    options.commissionPreviewCacheMaxEntries > 0
-      ? options.commissionPreviewCacheMaxEntries
-      : defaultCommissionPreviewCacheMaxEntries;
-  const commissionPreviewCacheMaxEntriesPerSession =
-    typeof options.commissionPreviewCacheMaxEntriesPerSession === 'number' &&
-    Number.isInteger(options.commissionPreviewCacheMaxEntriesPerSession) &&
-    options.commissionPreviewCacheMaxEntriesPerSession > 0
-      ? options.commissionPreviewCacheMaxEntriesPerSession
-      : defaultCommissionPreviewCacheMaxEntriesPerSession;
-  const commissionPreviews = new Map<string, CommissionPreviewCacheEntry>();
-  const pruneExpiredCommissionPreviews = (now = Date.now()) => {
-    for (const [previewId, entry] of commissionPreviews) {
-      if (entry.expiresAt <= now) {
-        commissionPreviews.delete(previewId);
-      }
-    }
-  };
-  const cacheCommissionPreview = (preview: CommissionPreview, response: Response) => {
-    const userId = (response.locals.user as AuthenticatedUser | undefined)?.id;
-    const sessionJti = response.locals.authClaims?.jti as string | undefined;
-    if (!userId || !sessionJti) {
-      return false;
-    }
-    const now = Date.now();
-    pruneExpiredCommissionPreviews(now);
-    const sameSessionPreviewIds = Array.from(commissionPreviews.entries())
-      .filter(([, entry]) => entry.userId === userId && entry.sessionJti === sessionJti)
-      .map(([previewId]) => previewId);
-    const sessionEntriesToEvict = Math.max(0, sameSessionPreviewIds.length - commissionPreviewCacheMaxEntriesPerSession + 1);
-    for (const previewId of sameSessionPreviewIds.slice(0, sessionEntriesToEvict)) {
-      commissionPreviews.delete(previewId);
-    }
-    while (commissionPreviews.size >= commissionPreviewCacheMaxEntries) {
-      const oldestPreviewId = commissionPreviews.keys().next().value as string | undefined;
-      if (!oldestPreviewId) {
-        break;
-      }
-      commissionPreviews.delete(oldestPreviewId);
-    }
-    commissionPreviews.set(preview.previewId, {
-      preview,
-      userId,
-      sessionJti,
-      expiresAt: now + commissionPreviewTtlMs
+export async function createApp(options: CreateAppOptions = {}) {
+    const config = loadConfig();
+    const initialized = options.repositories
+        ? { database: options.database, repositories: options.repositories }
+        : await createDefaultRepositories(options.databaseUrl ?? options.database?.databaseUrl ?? config.databaseUrl);
+    const repositories = initialized.repositories;
+    const app = express();
+    installAsyncRouteErrorHandling(app);
+    const revokedTokenIds = new Set<string>();
+    const failedLoginAttempts = new Map<string, {
+        count: number;
+        lockedUntil?: number;
+    }>();
+    const inFlightLoginAttempts = new Map<string, number>();
+    const maxFailedLoginAttempts = 5;
+    const loginLockMs = 3 * 60 * 1000;
+    const futureWriteApisEnabled = options.futureWriteApisEnabled ?? futureWriteApisEnabledAtStartup();
+    const commissionPreviewTtlMs = typeof options.commissionPreviewTtlMs === 'number' && Number.isFinite(options.commissionPreviewTtlMs) && options.commissionPreviewTtlMs > 0
+        ? Math.floor(options.commissionPreviewTtlMs)
+        : defaultCommissionPreviewTtlMs;
+    const commissionPreviewCacheMaxEntries = typeof options.commissionPreviewCacheMaxEntries === 'number' &&
+        Number.isInteger(options.commissionPreviewCacheMaxEntries) &&
+        options.commissionPreviewCacheMaxEntries > 0
+        ? options.commissionPreviewCacheMaxEntries
+        : defaultCommissionPreviewCacheMaxEntries;
+    const commissionPreviewCacheMaxEntriesPerSession = typeof options.commissionPreviewCacheMaxEntriesPerSession === 'number' &&
+        Number.isInteger(options.commissionPreviewCacheMaxEntriesPerSession) &&
+        options.commissionPreviewCacheMaxEntriesPerSession > 0
+        ? options.commissionPreviewCacheMaxEntriesPerSession
+        : defaultCommissionPreviewCacheMaxEntriesPerSession;
+    const commissionPreviews = new Map<string, CommissionPreviewCacheEntry>();
+    const pruneExpiredCommissionPreviews = (now = Date.now()) => {
+        for (const [previewId, entry] of commissionPreviews) {
+            if (entry.expiresAt <= now) {
+                commissionPreviews.delete(previewId);
+            }
+        }
+    };
+    const cacheCommissionPreview = (preview: CommissionPreview, response: Response) => {
+        const userId = (response.locals.user as AuthenticatedUser | undefined)?.id;
+        const sessionJti = response.locals.authClaims?.jti as string | undefined;
+        if (!userId || !sessionJti) {
+            return false;
+        }
+        const now = Date.now();
+        pruneExpiredCommissionPreviews(now);
+        const sameSessionPreviewIds = Array.from(commissionPreviews.entries())
+            .filter(([, entry]) => entry.userId === userId && entry.sessionJti === sessionJti)
+            .map(([previewId]) => previewId);
+        const sessionEntriesToEvict = Math.max(0, sameSessionPreviewIds.length - commissionPreviewCacheMaxEntriesPerSession + 1);
+        for (const previewId of sameSessionPreviewIds.slice(0, sessionEntriesToEvict)) {
+            commissionPreviews.delete(previewId);
+        }
+        while (commissionPreviews.size >= commissionPreviewCacheMaxEntries) {
+            const oldestPreviewId = commissionPreviews.keys().next().value as string | undefined;
+            if (!oldestPreviewId) {
+                break;
+            }
+            commissionPreviews.delete(oldestPreviewId);
+        }
+        commissionPreviews.set(preview.previewId, {
+            preview,
+            userId,
+            sessionJti,
+            expiresAt: now + commissionPreviewTtlMs
+        });
+        return true;
+    };
+    app.locals.stagingDatabase = initialized.database;
+    app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
+    app.use(cors({ origin: corsOrigin(config), exposedHeaders: ['x-renewed-auth-token'] }));
+    app.use(express.json({ limit: '1mb' }));
+    app.use(requestContext(repositories.users, config.authSecret, revokedTokenIds));
+    app.use((request, response, next) => {
+        const isWriteMethod = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method);
+        const isAllowedImpersonationControl = request.path === '/api/auth/logout' || request.path === '/api/auth/switch-user' || request.path === '/api/auth/exit-switch';
+        const actor = response.locals.actorUser as AuthenticatedUser | undefined;
+        const user = response.locals.user as AuthenticatedUser | undefined;
+        const switchedSession = response.locals.authClaims?.impersonation === true || Boolean(actor && user && actor.id !== user.id);
+        if (isWriteMethod && switchedSession && !isAllowedImpersonationControl) {
+            sendError(response, 403, 'IMPERSONATION_READ_ONLY', '模拟观察模式为只读，不能执行写入操作。');
+            return;
+        }
+        next();
     });
-    return true;
-  };
-  app.locals.stagingDatabase = initialized.database;
-
-  app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
-  app.use(cors({ origin: corsOrigin(config), exposedHeaders: ['x-renewed-auth-token'] }));
-  app.use(express.json({ limit: '1mb' }));
-  app.use(requestContext(repositories.users, config.authSecret, revokedTokenIds));
-  app.use((request, response, next) => {
-    const isWriteMethod = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method);
-    const isAllowedImpersonationControl =
-      request.path === '/api/auth/logout' || request.path === '/api/auth/switch-user' || request.path === '/api/auth/exit-switch';
-    const actor = response.locals.actorUser as AuthenticatedUser | undefined;
-    const user = response.locals.user as AuthenticatedUser | undefined;
-    const switchedSession = response.locals.authClaims?.impersonation === true || Boolean(actor && user && actor.id !== user.id);
-    if (isWriteMethod && switchedSession && !isAllowedImpersonationControl) {
-      sendError(response, 403, 'IMPERSONATION_READ_ONLY', '模拟观察模式为只读，不能执行写入操作。');
-      return;
-    }
-    next();
-  });
-  app.use((request, _response, next) => {
-    if (config.environment !== 'test') {
-      console.info(`${request.method} ${request.path}`);
-    }
-    next();
-  });
-
-  app.get('/health', (_request, response) => {
-    sendData(response, { status: 'ok', environment: config.environment });
-  });
-
-  app.get('/api/capabilities', (_request, response) => {
-    sendData(response, { futureWriteApis: futureWriteApisEnabled });
-  });
-
-  app.get('/api/table-preferences/:tableKey', (request, response) => {
-    const user = response.locals.user as AuthenticatedUser | undefined;
-    if (!user) {
-      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
-      return;
-    }
-    try {
-      sendData(response, repositories.tablePreferences.resolve(user.id, request.params.tableKey));
-    } catch (error) {
-      if (!sendTablePreferenceError(response, error)) {
-        throw error;
-      }
-    }
-  });
-
-  app.put('/api/table-preferences/:tableKey/system', (request, response) => {
-    const user = response.locals.user as AuthenticatedUser | undefined;
-    if (!user) {
-      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
-      return;
-    }
-    if (user.roleId !== 'system_admin') {
-      sendError(response, 403, 'FORBIDDEN', '只有系统管理员可以设置系统默认。');
-      return;
-    }
-    try {
-      repositories.tablePreferences.saveSystem(request.params.tableKey, request.body, user.id);
-      sendData(response, repositories.tablePreferences.resolve(user.id, request.params.tableKey));
-    } catch (error) {
-      if (!sendTablePreferenceError(response, error)) {
-        throw error;
-      }
-    }
-  });
-
-  app.put('/api/table-preferences/:tableKey', (request, response) => {
-    const user = response.locals.user as AuthenticatedUser | undefined;
-    if (!user) {
-      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
-      return;
-    }
-    try {
-      repositories.tablePreferences.savePersonal(user.id, request.params.tableKey, request.body);
-      sendData(response, repositories.tablePreferences.resolve(user.id, request.params.tableKey));
-    } catch (error) {
-      if (!sendTablePreferenceError(response, error)) {
-        throw error;
-      }
-    }
-  });
-
-  app.delete('/api/table-preferences/:tableKey', (request, response) => {
-    const user = response.locals.user as AuthenticatedUser | undefined;
-    if (!user) {
-      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
-      return;
-    }
-    try {
-      repositories.tablePreferences.deletePersonal(user.id, request.params.tableKey);
-      sendData(response, repositories.tablePreferences.resolve(user.id, request.params.tableKey));
-    } catch (error) {
-      if (!sendTablePreferenceError(response, error)) {
-        throw error;
-      }
-    }
-  });
-
-  app.post('/api/auth/login', (request, response) => {
-    const { loginAccount, email, password } = request.body as { loginAccount?: unknown; email?: unknown; password?: unknown };
-    const account = typeof loginAccount === 'string' ? loginAccount : typeof email === 'string' ? email : '';
-    if (typeof password !== 'string' || !account.trim() || !password) {
-      sendError(response, 400, 'INVALID_LOGIN_PAYLOAD', '请输入登录账号和密码。');
-      return;
-    }
-
-    const normalizedAccount = account.trim().toLowerCase();
-    const attempt = failedLoginAttempts.get(normalizedAccount);
-    if (attempt?.lockedUntil && attempt.lockedUntil <= Date.now()) {
-      failedLoginAttempts.delete(normalizedAccount);
-    } else if (attempt && attempt.count >= maxFailedLoginAttempts) {
-      repositories.audit.record(account.trim() || '匿名', 'auth.login.failed', account.trim(), requestAuditPayload(request, { reason: 'LOGIN_RATE_LIMITED' }));
-      sendError(response, 429, 'LOGIN_RATE_LIMITED', '登录失败次数过多，请稍后再试。');
-      return;
-    }
-
-    const user = repositories.users.getUserByLoginAccount(account.trim());
-    if (!user || user.roleStatus !== '启用' || !verifyPassword(password, user.passwordHash)) {
-      const previous = failedLoginAttempts.get(normalizedAccount);
-      const nextCount = (previous?.count ?? 0) + 1;
-      failedLoginAttempts.set(normalizedAccount, {
-        count: nextCount,
-        lockedUntil: nextCount >= maxFailedLoginAttempts ? Date.now() + loginLockMs : previous?.lockedUntil
-      });
-      repositories.audit.record(account.trim() || '匿名', 'auth.login.failed', account.trim(), requestAuditPayload(request, { reason: 'INVALID_CREDENTIALS' }));
-      sendError(response, 401, 'INVALID_CREDENTIALS', '登录账号或密码不正确。');
-      return;
-    }
-
-    failedLoginAttempts.delete(normalizedAccount);
-    const token = signSessionToken(user, config);
-    updateAuditContext({ sessionJti: sessionJtiFromToken(token, config) });
-    repositories.audit.record(user.name, 'auth.login', user.loginAccount, requestAuditPayload(request, { userId: user.id, loginAccount: user.loginAccount }));
-    sendData(response, { token, user: sanitizeUser(user, { canSwitchAccount: canSwitchAccount(response, user) }) });
-  });
-
-  app.get('/api/auth/me', sendCurrentUser);
-
-  app.post('/api/auth/switch-user', (request, response) => {
-    const currentUser = response.locals.user as AuthenticatedUser | undefined;
-    const operator = switchOperator(response);
-    if (!currentUser || !operator) {
-      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再切换账户。');
-      return;
-    }
-    if (response.locals.authClaims?.impersonation === true || isImpersonatedUser(response, currentUser)) {
-      sendError(response, 409, 'IMPERSONATION_EXIT_REQUIRED', '请先退出当前模拟观察，再切换到其他账户。');
-      return;
-    }
-    if (operator.passwordResetRequired || !operator.permissions.includes('user.manage')) {
-      sendError(response, 403, 'FORBIDDEN', '当前账号没有切换账户权限。');
-      return;
-    }
-
-    const { userId } = request.body as { userId?: unknown };
-    if (typeof userId !== 'string' || !userId.trim()) {
-      sendError(response, 400, 'INVALID_SWITCH_PAYLOAD', '请选择要切换的用户。');
-      return;
-    }
-
-    const targetUser = repositories.users.getUserById(userId.trim());
-    if (!targetUser) {
-      sendError(response, 404, 'NOT_FOUND', '目标用户不存在。');
-      return;
-    }
-    if (targetUser.status !== '启用') {
-      sendError(response, 409, 'TARGET_ACCOUNT_DISABLED', '目标用户已停用，不能切换。');
-      return;
-    }
-    if (targetUser.roleStatus !== '启用') {
-      sendError(response, 409, 'TARGET_ROLE_DISABLED', '目标用户的角色已停用，不能切换。');
-      return;
-    }
-    if (!targetUser.passwordSet || targetUser.passwordResetRequired) {
-      sendError(response, 409, 'TARGET_PASSWORD_RESET_REQUIRED', '目标用户需要先使用初始密码完成个人密码设置。');
-      return;
-    }
-    const effectiveTarget = withEffectivePermissions(targetUser);
-    const operatorPermissions = new Set(operator.permissions);
-    if (effectiveTarget.permissions.some((permission) => !operatorPermissions.has(permission))) {
-      sendError(response, 403, 'SWITCH_TARGET_PERMISSION_ESCALATION', '目标账户的权限超出当前操作者，不能切换。');
-      return;
-    }
-
-    const token = signSessionToken(effectiveTarget, config, operator);
-    updateAuditContext({ sessionJti: sessionJtiFromToken(token, config) });
-    repositories.audit.record(
-      operator.name,
-      'auth.switch-user',
-      targetUser.loginAccount,
-      requestAuditPayload(request, {
-        actorId: operator.id,
-        actorName: operator.name,
-        targetUserId: targetUser.id,
-        targetUserName: targetUser.name,
-        impersonation: true,
-        previousSessionJti: response.locals.authClaims?.jti
-      })
-    );
-    sendData(response, {
-      token,
-      user: sanitizeUser(effectiveTarget, {
-        canSwitchAccount: canSwitchAccount(response, effectiveTarget, operator),
-        impersonation: impersonationSummary(operator, effectiveTarget)
-      })
+    app.use((request, _response, next) => {
+        if (config.environment !== 'test') {
+            console.info(`${request.method} ${request.path}`);
+        }
+        next();
     });
-  });
-
-  app.post('/api/auth/exit-switch', (request, response) => {
-    const currentUser = response.locals.user as AuthenticatedUser | undefined;
-    const actor = response.locals.actorUser as AuthenticatedUser | undefined;
-    if (!currentUser) {
-      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再退出模拟观察。');
-      return;
-    }
-    if (!actor || actor.id === currentUser.id) {
-      sendError(response, 400, 'NOT_IN_SWITCH', '当前会话不在模拟观察模式。');
-      return;
-    }
-    const token = signSessionToken(actor, config);
-    updateAuditContext({ sessionJti: sessionJtiFromToken(token, config) });
-    repositories.audit.record(
-      actor.name,
-      'auth.exit-switch',
-      currentUser.loginAccount,
-      requestAuditPayload(request, {
-        actorId: actor.id,
-        actorName: actor.name,
-        targetUserId: currentUser.id,
-        targetUserName: currentUser.name,
-        restoredSession: true,
-        previousSessionJti: response.locals.authClaims?.jti
-      })
-    );
-    sendData(response, { token, user: sanitizeUser(actor, { canSwitchAccount: canSwitchAccount(response, actor) }) });
-  });
-
-  app.post('/api/auth/password', (request, response) => {
-    const currentUser = response.locals.user;
-    if (!currentUser) {
-      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再修改密码。');
-      return;
-    }
-
-    const { currentPassword, newPassword } = request.body as { currentPassword?: unknown; newPassword?: unknown };
-    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword || newPassword.trim().length < 8) {
-      sendError(response, 400, 'INVALID_PASSWORD_PAYLOAD', '请输入当前密码和至少 8 位的新密码。');
-      return;
-    }
-
-    const result = repositories.users.changePassword(currentUser.id, currentPassword, newPassword, operatorName(response));
-    if (result.status === 'not_found') {
-      sendError(response, 404, 'NOT_FOUND', '用户不存在。');
-      return;
-    }
-    if (result.status === 'invalid_current_password') {
-      sendError(response, 401, 'INVALID_CURRENT_PASSWORD', '当前密码不正确。');
-      return;
-    }
-    if (result.status === 'ok') {
-      const token = signSessionToken(result.user, config, switchOperator(response));
-      sendData(response, {
-        token,
-        user: sanitizeUser(result.user, {
-          canSwitchAccount: canSwitchAccount(response, result.user),
-          impersonation: currentImpersonationSummary(response, result.user)
-        })
-      });
-    }
-  });
-
-  app.post('/api/auth/logout', (request, response) => {
-    const user = response.locals.user as AuthenticatedUser | undefined;
-    const actor = response.locals.actorUser as AuthenticatedUser | undefined;
-    if (response.locals.authClaims?.jti && user) {
-      const operator = actor && actor.id !== user.id ? actor : user;
-      repositories.audit.record(
-        operator.name,
-        'auth.logout',
-        user.loginAccount,
-        requestAuditPayload(request, {
-          userId: user.id,
-          actorId: actor && actor.id !== user.id ? actor.id : undefined,
-          impersonation: Boolean(actor && actor.id !== user.id)
-        })
-      );
-    }
-    if (response.locals.authClaims?.jti) {
-      revokedTokenIds.add(response.locals.authClaims.jti);
-    }
-    sendData(response, { message: '已退出登录，前端已清除本地登录凭证。' });
-  });
-
-  app.get('/api/products', requirePermission('product.view'), (_request, response) => {
-    const rows = repositories.products.listProducts();
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/sales-data/readiness', requirePermission('salesData.view'), (_request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    const count = (sql: string) => (database.database.prepare(sql).get() as { count: number }).count;
-    sendData(response, {
-      platformOrders: count(`SELECT COUNT(*) AS count FROM (
+    app.get('/health', (_request, response) => {
+        sendData(response, { status: 'ok', environment: config.environment });
+    });
+    app.get('/api/capabilities', (_request, response) => {
+        sendData(response, { futureWriteApis: futureWriteApisEnabled });
+    });
+    app.get('/api/table-preferences/:tableKey', async (request, response) => {
+        const user = response.locals.user as AuthenticatedUser | undefined;
+        if (!user) {
+            sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
+            return;
+        }
+        try {
+            sendData(response, await repositories.tablePreferences.resolve(user.id, request.params.tableKey));
+        }
+        catch (error) {
+            if (!sendTablePreferenceError(response, error)) {
+                throw error;
+            }
+        }
+    });
+    app.put('/api/table-preferences/:tableKey/system', async (request, response) => {
+        const user = response.locals.user as AuthenticatedUser | undefined;
+        if (!user) {
+            sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
+            return;
+        }
+        if (user.roleId !== 'system_admin') {
+            sendError(response, 403, 'FORBIDDEN', '只有系统管理员可以设置系统默认。');
+            return;
+        }
+        try {
+            await repositories.tablePreferences.saveSystem(request.params.tableKey, request.body, user.id);
+            sendData(response, await repositories.tablePreferences.resolve(user.id, request.params.tableKey));
+        }
+        catch (error) {
+            if (!sendTablePreferenceError(response, error)) {
+                throw error;
+            }
+        }
+    });
+    app.put('/api/table-preferences/:tableKey', async (request, response) => {
+        const user = response.locals.user as AuthenticatedUser | undefined;
+        if (!user) {
+            sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
+            return;
+        }
+        try {
+            await repositories.tablePreferences.savePersonal(user.id, request.params.tableKey, request.body);
+            sendData(response, await repositories.tablePreferences.resolve(user.id, request.params.tableKey));
+        }
+        catch (error) {
+            if (!sendTablePreferenceError(response, error)) {
+                throw error;
+            }
+        }
+    });
+    app.delete('/api/table-preferences/:tableKey', async (request, response) => {
+        const user = response.locals.user as AuthenticatedUser | undefined;
+        if (!user) {
+            sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
+            return;
+        }
+        try {
+            await repositories.tablePreferences.deletePersonal(user.id, request.params.tableKey);
+            sendData(response, await repositories.tablePreferences.resolve(user.id, request.params.tableKey));
+        }
+        catch (error) {
+            if (!sendTablePreferenceError(response, error)) {
+                throw error;
+            }
+        }
+    });
+    app.post('/api/auth/login', async (request, response) => {
+        const { loginAccount, email, password } = request.body as {
+            loginAccount?: unknown;
+            email?: unknown;
+            password?: unknown;
+        };
+        const account = typeof loginAccount === 'string' ? loginAccount : typeof email === 'string' ? email : '';
+        if (typeof password !== 'string' || !account.trim() || !password) {
+            sendError(response, 400, 'INVALID_LOGIN_PAYLOAD', '请输入登录账号和密码。');
+            return;
+        }
+        const normalizedAccount = account.trim().toLowerCase();
+        const attempt = failedLoginAttempts.get(normalizedAccount);
+        if (attempt?.lockedUntil && attempt.lockedUntil <= Date.now()) {
+            failedLoginAttempts.delete(normalizedAccount);
+        }
+        const activeAttempt = failedLoginAttempts.get(normalizedAccount);
+        const inFlightAttempts = inFlightLoginAttempts.get(normalizedAccount) ?? 0;
+        if ((activeAttempt?.count ?? 0) + inFlightAttempts >= maxFailedLoginAttempts) {
+            await repositories.audit.record(account.trim() || '匿名', 'auth.login.failed', account.trim(), requestAuditPayload(request, { reason: 'LOGIN_RATE_LIMITED' }));
+            sendError(response, 429, 'LOGIN_RATE_LIMITED', '登录失败次数过多，请稍后再试。');
+            return;
+        }
+        // Reserve a verification slot synchronously so concurrent requests cannot all pass the pre-await rate-limit check.
+        inFlightLoginAttempts.set(normalizedAccount, inFlightAttempts + 1);
+        try {
+            const user = await repositories.users.getUserByLoginAccount(account.trim());
+            if (!user || user.roleStatus !== '启用' || !verifyPassword(password, user.passwordHash)) {
+                const previous = failedLoginAttempts.get(normalizedAccount);
+                const nextCount = (previous?.count ?? 0) + 1;
+                failedLoginAttempts.set(normalizedAccount, {
+                    count: nextCount,
+                    lockedUntil: nextCount >= maxFailedLoginAttempts ? Date.now() + loginLockMs : previous?.lockedUntil
+                });
+                await repositories.audit.record(account.trim() || '匿名', 'auth.login.failed', account.trim(), requestAuditPayload(request, { reason: 'INVALID_CREDENTIALS' }));
+                sendError(response, 401, 'INVALID_CREDENTIALS', '登录账号或密码不正确。');
+                return;
+            }
+            failedLoginAttempts.delete(normalizedAccount);
+            const token = signSessionToken(user, config);
+            updateAuditContext({ sessionJti: sessionJtiFromToken(token, config) });
+            await repositories.audit.record(user.name, 'auth.login', user.loginAccount, requestAuditPayload(request, { userId: user.id, loginAccount: user.loginAccount }));
+            sendData(response, { token, user: sanitizeUser(user, { canSwitchAccount: canSwitchAccount(response, user) }) });
+        }
+        finally {
+            const remaining = (inFlightLoginAttempts.get(normalizedAccount) ?? 1) - 1;
+            if (remaining > 0) {
+                inFlightLoginAttempts.set(normalizedAccount, remaining);
+            }
+            else {
+                inFlightLoginAttempts.delete(normalizedAccount);
+            }
+        }
+    });
+    app.get('/api/auth/me', sendCurrentUser);
+    app.post('/api/auth/switch-user', async (request, response) => {
+        const currentUser = response.locals.user as AuthenticatedUser | undefined;
+        const operator = switchOperator(response);
+        if (!currentUser || !operator) {
+            sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再切换账户。');
+            return;
+        }
+        if (response.locals.authClaims?.impersonation === true || isImpersonatedUser(response, currentUser)) {
+            sendError(response, 409, 'IMPERSONATION_EXIT_REQUIRED', '请先退出当前模拟观察，再切换到其他账户。');
+            return;
+        }
+        if (operator.passwordResetRequired || !operator.permissions.includes('user.manage')) {
+            sendError(response, 403, 'FORBIDDEN', '当前账号没有切换账户权限。');
+            return;
+        }
+        const { userId } = request.body as {
+            userId?: unknown;
+        };
+        if (typeof userId !== 'string' || !userId.trim()) {
+            sendError(response, 400, 'INVALID_SWITCH_PAYLOAD', '请选择要切换的用户。');
+            return;
+        }
+        const targetUser = await repositories.users.getUserById(userId.trim());
+        if (!targetUser) {
+            sendError(response, 404, 'NOT_FOUND', '目标用户不存在。');
+            return;
+        }
+        if (targetUser.status !== '启用') {
+            sendError(response, 409, 'TARGET_ACCOUNT_DISABLED', '目标用户已停用，不能切换。');
+            return;
+        }
+        if (targetUser.roleStatus !== '启用') {
+            sendError(response, 409, 'TARGET_ROLE_DISABLED', '目标用户的角色已停用，不能切换。');
+            return;
+        }
+        if (!targetUser.passwordSet || targetUser.passwordResetRequired) {
+            sendError(response, 409, 'TARGET_PASSWORD_RESET_REQUIRED', '目标用户需要先使用初始密码完成个人密码设置。');
+            return;
+        }
+        const effectiveTarget = withEffectivePermissions(targetUser);
+        const operatorPermissions = new Set(operator.permissions);
+        if (effectiveTarget.permissions.some((permission) => !operatorPermissions.has(permission))) {
+            sendError(response, 403, 'SWITCH_TARGET_PERMISSION_ESCALATION', '目标账户的权限超出当前操作者，不能切换。');
+            return;
+        }
+        const token = signSessionToken(effectiveTarget, config, operator);
+        updateAuditContext({ sessionJti: sessionJtiFromToken(token, config) });
+        await repositories.audit.record(operator.name, 'auth.switch-user', targetUser.loginAccount, requestAuditPayload(request, {
+            actorId: operator.id,
+            actorName: operator.name,
+            targetUserId: targetUser.id,
+            targetUserName: targetUser.name,
+            impersonation: true,
+            previousSessionJti: response.locals.authClaims?.jti
+        }));
+        sendData(response, {
+            token,
+            user: sanitizeUser(effectiveTarget, {
+                canSwitchAccount: canSwitchAccount(response, effectiveTarget, operator),
+                impersonation: impersonationSummary(operator, effectiveTarget)
+            })
+        });
+    });
+    app.post('/api/auth/exit-switch', async (request, response) => {
+        const currentUser = response.locals.user as AuthenticatedUser | undefined;
+        const actor = response.locals.actorUser as AuthenticatedUser | undefined;
+        if (!currentUser) {
+            sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再退出模拟观察。');
+            return;
+        }
+        if (!actor || actor.id === currentUser.id) {
+            sendError(response, 400, 'NOT_IN_SWITCH', '当前会话不在模拟观察模式。');
+            return;
+        }
+        const token = signSessionToken(actor, config);
+        updateAuditContext({ sessionJti: sessionJtiFromToken(token, config) });
+        await repositories.audit.record(actor.name, 'auth.exit-switch', currentUser.loginAccount, requestAuditPayload(request, {
+            actorId: actor.id,
+            actorName: actor.name,
+            targetUserId: currentUser.id,
+            targetUserName: currentUser.name,
+            restoredSession: true,
+            previousSessionJti: response.locals.authClaims?.jti
+        }));
+        sendData(response, { token, user: sanitizeUser(actor, { canSwitchAccount: canSwitchAccount(response, actor) }) });
+    });
+    app.post('/api/auth/password', async (request, response) => {
+        const currentUser = response.locals.user;
+        if (!currentUser) {
+            sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再修改密码。');
+            return;
+        }
+        const { currentPassword, newPassword } = request.body as {
+            currentPassword?: unknown;
+            newPassword?: unknown;
+        };
+        if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword || newPassword.trim().length < 8) {
+            sendError(response, 400, 'INVALID_PASSWORD_PAYLOAD', '请输入当前密码和至少 8 位的新密码。');
+            return;
+        }
+        const result = await repositories.users.changePassword(currentUser.id, currentPassword, newPassword, operatorName(response));
+        if (result.status === 'not_found') {
+            sendError(response, 404, 'NOT_FOUND', '用户不存在。');
+            return;
+        }
+        if (result.status === 'invalid_current_password') {
+            sendError(response, 401, 'INVALID_CURRENT_PASSWORD', '当前密码不正确。');
+            return;
+        }
+        if (result.status === 'ok') {
+            const token = signSessionToken(result.user, config, switchOperator(response));
+            sendData(response, {
+                token,
+                user: sanitizeUser(result.user, {
+                    canSwitchAccount: canSwitchAccount(response, result.user),
+                    impersonation: currentImpersonationSummary(response, result.user)
+                })
+            });
+        }
+    });
+    app.post('/api/auth/logout', async (request, response) => {
+        const user = response.locals.user as AuthenticatedUser | undefined;
+        const actor = response.locals.actorUser as AuthenticatedUser | undefined;
+        if (response.locals.authClaims?.jti && user) {
+            const operator = actor && actor.id !== user.id ? actor : user;
+            await repositories.audit.record(operator.name, 'auth.logout', user.loginAccount, requestAuditPayload(request, {
+                userId: user.id,
+                actorId: actor && actor.id !== user.id ? actor.id : undefined,
+                impersonation: Boolean(actor && actor.id !== user.id)
+            }));
+        }
+        if (response.locals.authClaims?.jti) {
+            revokedTokenIds.add(response.locals.authClaims.jti);
+        }
+        sendData(response, { message: '已退出登录，前端已清除本地登录凭证。' });
+    });
+    app.get('/api/products', requirePermission('product.view'), async (_request, response) => {
+        const rows = await repositories.products.listProducts();
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/sales-data/readiness', requirePermission('salesData.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        const count = async (sql: string) => Number((await database.database.prepare(sql).get() as {
+            count: number;
+        }).count);
+        sendData(response, {
+            platformOrders: await count(`SELECT COUNT(*) AS count FROM (
         SELECT platform, shop_id, COALESCE(normalized_order_no, order_no) AS order_identity FROM platform_orders AS current
         WHERE source_version = (
           SELECT MAX(candidate.source_version) FROM platform_orders AS candidate
@@ -1583,2077 +1302,2006 @@ export function createApp(options: CreateAppOptions = {}) {
         ) AND status NOT IN ('archived', 'superseded')
         GROUP BY platform, shop_id, order_identity
       )`),
-      stagedOrders: count(`SELECT COUNT(*) AS count FROM (
+            stagedOrders: await count(`SELECT COUNT(*) AS count FROM (
         SELECT platform, shop_id, COALESCE(normalized_order_no, order_no) AS order_identity FROM staged_sales_orders
         WHERE status NOT IN ('archived', 'superseded')
         GROUP BY platform, shop_id, order_identity
       )`),
-      postedOrders: count(`SELECT COUNT(*) AS count FROM (
+            postedOrders: await count(`SELECT COUNT(*) AS count FROM (
         SELECT staged.platform, staged.shop_id, COALESCE(staged.normalized_order_no, staged.order_no) AS order_identity
         FROM posted_sales_lines AS posted
         JOIN staged_sales_orders AS staged ON staged.id = posted.staged_order_id
         WHERE posted.status = 'active'
         GROUP BY staged.platform, staged.shop_id, order_identity
       )`),
-      blockingExceptions: count(`SELECT COUNT(*) AS count FROM (
+            blockingExceptions: await count(`SELECT COUNT(*) AS count FROM (
         SELECT exception_type, order_key FROM sales_data_exceptions
         WHERE severity = 'blocking' AND status NOT IN ('resolved', 'archived')
         GROUP BY exception_type, order_key
       )`)
-    });
-  });
-
-  app.get('/api/refund-workbench/orders', requirePermission('salesData.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    const canViewAmounts = hasApiPermission(response, 'salesRefund.manage') || hasApiPermission(response, 'quote.field.view');
-    const result = listRefundWorkbenchOrders(database, request.query, canViewAmounts);
-    sendData(response, result.rows, { total: result.total, page: result.page, pageSize: result.pageSize });
-  });
-
-  app.get('/api/refund-workbench/orders/:orderId', requirePermission('salesData.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    try {
-      const canViewAmounts = hasApiPermission(response, 'salesRefund.manage') || hasApiPermission(response, 'quote.field.view');
-      sendData(response, getRefundWorkbenchOrder(database, request.params.orderId, canViewAmounts));
-    } catch (error) {
-      if (error instanceof SalesRefundError) {
-        sendError(response, error.statusCode, error.code, error.publicMessage);
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.post('/api/sales-refund-records', requirePermission('salesRefund.manage'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    try {
-      sendData(response, createRefundDraft(database, request.body, {
-        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
-        name: operatorName(response)
-      }));
-    } catch (error) {
-      if (error instanceof SalesRefundError) {
-        sendError(response, error.statusCode, error.code, error.publicMessage);
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.patch('/api/sales-refund-records/:id', requirePermission('salesRefund.manage'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    try {
-      sendData(response, updateRefundDraft(database, request.params.id, request.body, {
-        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
-        name: operatorName(response)
-      }));
-    } catch (error) {
-      if (error instanceof SalesRefundError) {
-        sendError(response, error.statusCode, error.code, error.publicMessage);
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.post('/api/sales-refund-records/:id/submit', requirePermission('salesRefund.manage'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    try {
-      sendData(response, submitRefundDraft(database, request.params.id, {
-        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
-        name: operatorName(response)
-      }));
-    } catch (error) {
-      if (error instanceof SalesRefundError) {
-        sendError(response, error.statusCode, error.code, error.publicMessage);
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.post('/api/sales-refund-records/:id/confirm', requirePermission('salesRefund.manage'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    try {
-      sendData(response, confirmRefundRecord(database, request.params.id, request.body, {
-        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
-        name: operatorName(response)
-      }));
-    } catch (error) {
-      if (error instanceof SalesRefundError) {
-        sendError(response, error.statusCode, error.code, error.publicMessage);
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.post('/api/sales-refund-adjustments/:id/approve', requirePermission('salesRefund.approve'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    try {
-      sendData(response, approveRefundAdjustment(database, request.params.id, request.body, {
-        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
-        name: operatorName(response)
-      }));
-    } catch (error) {
-      if (error instanceof SalesRefundError) {
-        sendError(response, error.statusCode, error.code, error.publicMessage);
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.post('/api/sales-refund-records/:id/reverse', requirePermission('salesRefund.manage'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    try {
-      sendData(response, reverseRefundRecord(database, request.params.id, request.body, {
-        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
-        name: operatorName(response)
-      }));
-    } catch (error) {
-      if (error instanceof SalesRefundError) {
-        sendError(response, error.statusCode, error.code, error.publicMessage);
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.post('/api/sales-refund-records/:id/correct', requirePermission('salesRefund.manage'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    try {
-      sendData(response, correctRefundRecord(database, request.params.id, request.body, {
-        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
-        name: operatorName(response)
-      }));
-    } catch (error) {
-      if (error instanceof SalesRefundError) {
-        sendError(response, error.statusCode, error.code, error.publicMessage);
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.get('/api/sales-exceptions', requirePermission('salesData.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    const canViewAmounts = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
-    const result = listSalesExceptions(database, request.query, canViewAmounts);
-    response.json({
-      data: result.rows,
-      meta: { requestId: response.locals.requestId, total: result.total, page: result.page, pageSize: result.pageSize },
-      summary: result.summary
-    });
-  });
-
-  app.get('/api/sales-exceptions/:id', requirePermission('salesData.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    try {
-      const canViewAmounts = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
-      sendData(response, getSalesException(database, request.params.id, canViewAmounts));
-    } catch (error) {
-      if (error instanceof SalesExceptionError) {
-        sendError(response, error.statusCode, error.code, error.publicMessage);
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.post('/api/sales-exceptions/:id/recalculate', requirePermission('salesData.import'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    try {
-      const actor = {
-        name: operatorName(response),
-        id: (response.locals.user as AuthenticatedUser | undefined)?.id,
-        auditAction: '重新计算销售异常' as const
-      };
-      const canViewAmounts = hasApiPermission(response, 'quote.field.view');
-      sendData(response, recalculateSalesException(database, request.params.id, actor, canViewAmounts));
-    } catch (error) {
-      if (error instanceof SalesExceptionError || error instanceof SalesReconciliationError) {
-        sendError(response, error.statusCode, error.code, error.publicMessage);
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.get('/api/sales-data/reconciliation', requirePermission('salesData.view'), (_request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    const canViewAmounts = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
-    const rows = listSalesReconciliationOrders(database, canViewAmounts);
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/sales-data/reconciliation/history', requirePermission('salesData.view'), (_request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    const canViewAmounts = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
-    const rows = listSalesReconciliationHistory(database, canViewAmounts);
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.post('/api/sales-data/reconciliation/recalculate', requirePermission('salesData.import'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    const body = (request.body ?? {}) as Record<string, unknown>;
-    const key = { platform: text(body.platform), shopId: text(body.shopId), orderNo: text(body.orderNo) };
-    if (!key.platform || !key.shopId || !key.orderNo) {
-      sendError(response, 400, 'SALES_RECONCILIATION_KEY_REQUIRED', '平台、店铺和平台订单号不能为空。');
-      return;
-    }
-    const actor = {
-      name: operatorName(response),
-      id: (response.locals.user as AuthenticatedUser | undefined)?.id,
-      auditAction: '重新计算经销商销售订单' as const
-    };
-    try {
-      const canViewAmounts = hasApiPermission(response, 'quote.field.view');
-      sendData(response, sanitizeSalesReconciliationOrder(reconcileSalesOrder(database, key, actor), canViewAmounts));
-    } catch (error) {
-      if (error instanceof SalesReconciliationError) {
-        sendError(response, error.statusCode, error.code, error.publicMessage);
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.get('/api/platform-order-import/batches', requirePermission('salesData.view'), (_request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    const canViewSource = hasApiPermission(response, 'salesData.import');
-    const rows = listPlatformOrderBatches(database).map((row) => canViewSource ? row : { ...row, sourceFilename: undefined, sourceMasked: true });
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/platform-order-import/order', requirePermission('salesData.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    const platform = text(request.query.platform);
-    const shopId = text(request.query.shopId);
-    const orderNo = text(request.query.orderNo);
-    if (!platform || !shopId || !orderNo) {
-      sendError(response, 400, 'PLATFORM_ORDER_KEY_REQUIRED', '平台、店铺和平台订单号不能为空。');
-      return;
-    }
-    const canViewSensitive = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
-    const order = getPlatformOrder(database, { platform, shopId, orderNo }, canViewSensitive);
-    if (!order) {
-      sendError(response, 404, 'PLATFORM_ORDER_NOT_FOUND', '平台订单不存在。');
-      return;
-    }
-    sendData(response, order);
-  });
-
-  app.post(
-    '/api/platform-order-import/check-file',
-    requirePermission('salesData.import'),
-    express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }),
-    (request, response) => {
-      if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-      const database = requireDatabase(initialized.database, response);
-      if (!database) return;
-      if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
-        sendError(response, 400, 'PLATFORM_ORDER_IMPORT_FILE_REQUIRED', '请上传 xlsx 文件。');
-        return;
-      }
-      let rows;
-      try {
-        rows = parsePlatformOrderWorkbookBuffer(request.body);
-      } catch (error) {
-        const message = error instanceof Error && error.message.startsWith('XLSX ')
-          ? error.message
-          : 'XLSX 文件读取失败，请确认文件包含“平台订单”工作表。';
-        sendError(response, 422, 'PLATFORM_ORDER_IMPORT_XLSX_INVALID', message);
-        return;
-      }
-      try {
-        const checked = checkPlatformOrderImport(database, rows, {
-          platform: request.query.platform ?? request.header('x-platform'),
-          shopId: request.query.shopId ?? request.header('x-shop-id'),
-          settlementMonth: request.query.settlementMonth ?? request.header('x-settlement-month'),
-          amountField: request.query.amountField ?? request.header('x-amount-field')
-        }, { name: operatorName(response) }, request.query.sourceFilename ?? request.header('x-source-filename'));
-        response.status(201);
-        sendData(response, checked);
-      } catch (error) {
-        if (!sendPlatformOrderImportError(response, error)) throw error;
-      }
-    }
-  );
-
-  app.post('/api/platform-order-import/:batchId/confirm', requirePermission('salesData.import'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    try {
-      const actor = { name: operatorName(response), id: (response.locals.user as AuthenticatedUser | undefined)?.id };
-      const confirmed = confirmPlatformOrderImport(database, request.params.batchId, actor);
-      reaggregateAffectedOrders(database, {
-        type: 'platform_orders',
-        platform: confirmed.platform,
-        shopId: confirmed.shopId,
-        orderNos: confirmed.rows.map((row) => row.orderNo)
-      }, actor);
-      sendData(response, confirmed);
-    } catch (error) {
-      if (!sendPlatformOrderImportError(response, error)) throw error;
-    }
-  });
-
-  app.post('/api/products/import-workbook', (request, response) => {
-    const user = response.locals.user as AuthenticatedUser | undefined;
-    if (!user) {
-      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再导入产品资料。');
-      return;
-    }
-    if (user.passwordResetRequired) {
-      sendError(response, 403, 'PASSWORD_RESET_REQUIRED', '请先修改初始密码后再访问业务接口。');
-      return;
-    }
-
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-
-    let plan: ReturnType<typeof productImportPlan>;
-    try {
-      plan = productImportPlan(request.body);
-      if (importPlanRowCount(plan) > 1000) {
-        sendError(response, 400, 'PRODUCT_IMPORT_TOO_LARGE', '单次产品导入最多支持 1000 行。');
-        return;
-      }
-      const missingPermissions = importPermissionDetails(response, importPermissions(plan));
-      if (missingPermissions.length > 0) {
-        sendError(response, 403, 'PRODUCT_IMPORT_PERMISSION_DENIED', '导入包含当前账号无权限维护的 sheet。', missingPermissions);
-        return;
-      }
-
-      const validationDetails = [
-        ...collectNumberValidationDetails(plan.costVersionsToCreate, costVersionNumberKeys, {
-          sheet: '成本体系',
-          label: '成本',
-          rangeMessage: '成本数字不能小于 0。'
-        }),
-        ...collectNumberValidationDetails(plan.priceVersionsToCreate, priceVersionNumberKeys, {
-          sheet: '价格体系',
-          label: '价格',
-          rangeMessage: '价格数字不能小于 0，折扣比例必须在 0 到 1 之间。',
-          ratioKeys: ['expectedDealRate']
-        })
-      ];
-      if (validationDetails.length > 0) {
-        sendError(response, 400, 'PRODUCT_IMPORT_VALIDATION_FAILED', '产品导入校验失败，已全部回滚。', validationDetails);
-        return;
-      }
-    } catch (error) {
-      if (error instanceof ProductImportValidationError) {
-        sendError(response, 400, 'PRODUCT_IMPORT_VALIDATION_FAILED', '产品导入校验失败，已全部回滚。', error.details);
-        return;
-      }
-      throw error;
-    }
-
-    const counts = {
-      catalogOptionsCreated: 0,
-      catalogOptionsUpdated: 0,
-      productsCreated: 0,
-      productsUpdated: 0,
-      costVersionsCreated: 0,
-      priceVersionsCreated: 0,
-      skippedProductRows: plan.skippedProductRows,
-      skippedFinancialRows: plan.skippedFinancialRows
-    };
-    const productIdsByCode = productCodeLookup(repositories.products.listProducts());
-
-    database.database.exec('BEGIN');
-    try {
-      for (const operation of plan.catalogOptionsToUpdate) {
-        const kind = importCatalogKind(operation);
-        const optionId = text(operation.optionId);
-        if (!kind || !optionId) {
-          throw new ProductImportValidationError([{ ...importSource(operation.source), reason: '目录项更新缺少合法 kind 或 optionId。' }]);
-        }
-        const option = repositories.productCatalog.updateOption(kind, optionId, importInput(operation), operatorName(response));
-        if (!option) {
-          throw new ProductImportValidationError([{ ...importSource(operation.source), reason: '目录项不存在，无法更新。' }]);
-        }
-        counts.catalogOptionsUpdated += 1;
-      }
-      for (const operation of plan.catalogOptionsToCreate) {
-        const kind = importCatalogKind(operation);
-        if (!kind) {
-          throw new ProductImportValidationError([{ ...importSource(operation.source), reason: '目录类型不合法。' }]);
-        }
-        const input = importInput(operation);
-        const existing = findCatalogOptionByCode(repositories, kind, text(input.code));
-        repositories.productCatalog.createOption(kind, input, operatorName(response));
-        if (existing) {
-          counts.catalogOptionsUpdated += 1;
-        } else {
-          counts.catalogOptionsCreated += 1;
-        }
-      }
-      for (const operation of plan.productsToCreate) {
-        try {
-          const product = repositories.products.createProduct(importInput(operation), operatorName(response));
-          markProductCodeLookup(productIdsByCode, product);
-          counts.productsCreated += 1;
-        } catch (error) {
-          throw new ProductImportValidationError([importFailureFromRepositoryError(error, operation, '产品资料')]);
-        }
-      }
-      for (const operation of plan.productsToUpdate) {
-        try {
-          const productId = text(operation.productId);
-          const product = productId ? repositories.products.updateProduct(productId, importInput(operation), operatorName(response)) : undefined;
-          if (!product) {
-            throw new Error('产品不存在，无法更新。');
-          }
-          markProductCodeLookup(productIdsByCode, product);
-          counts.productsUpdated += 1;
-        } catch (error) {
-          throw new ProductImportValidationError([importFailureFromRepositoryError(error, operation, '产品资料')]);
-        }
-      }
-      for (const operation of plan.costVersionsToCreate) {
-        const input = importInput(operation);
-        const productId = financialImportProductId(operation, input, productIdsByCode, '成本体系');
-        if (!productId) {
-          throw new ProductImportValidationError([{ ...importSource(operation.source, { sheet: '成本体系' }), reason: '产品编码未匹配到可维护产品。' }]);
-        }
-        try {
-          const version = repositories.products.addCostVersion(productId, input, operatorName(response));
-          if (!version) {
-            throw new Error('产品不存在，无法新增成本版本。');
-          }
-          counts.costVersionsCreated += 1;
-        } catch (error) {
-          throw new ProductImportValidationError([importFailureFromRepositoryError(error, operation, '成本体系')]);
-        }
-      }
-      for (const operation of plan.priceVersionsToCreate) {
-        const input = importInput(operation);
-        const productId = financialImportProductId(operation, input, productIdsByCode, '价格体系');
-        if (!productId) {
-          throw new ProductImportValidationError([{ ...importSource(operation.source, { sheet: '价格体系' }), reason: '产品编码未匹配到可维护产品。' }]);
-        }
-        try {
-          const version = repositories.products.addPriceVersion(productId, input, operatorName(response));
-          if (!version) {
-            throw new Error('产品不存在，无法新增价格版本。');
-          }
-          counts.priceVersionsCreated += 1;
-        } catch (error) {
-          throw new ProductImportValidationError([importFailureFromRepositoryError(error, operation, '价格体系')]);
-        }
-      }
-      database.database.exec('COMMIT');
-    } catch (error) {
-      if (database.database.isTransaction) {
-        database.database.exec('ROLLBACK');
-      }
-      if (error instanceof ProductImportValidationError) {
-        sendError(response, 400, 'PRODUCT_IMPORT_VALIDATION_FAILED', '产品导入校验失败，已全部回滚。', error.details);
-        return;
-      }
-      throw error;
-    }
-
-    response.status(201);
-    sendData(response, { counts });
-  });
-
-  app.get('/api/product-catalog/options', requirePermission('product.view'), (_request, response) => {
-    sendData(response, repositories.productCatalog.listOptions());
-  });
-
-  app.post('/api/product-catalog/:kind', requirePermission('product.edit'), (request, response) => {
-    const kind = productCatalogKind(request.params.kind);
-    if (!kind) {
-      sendError(response, 400, 'INVALID_CATALOG_KIND', '目录类型必须是 brands、categories、specifications 或 lifecycleStages。');
-      return;
-    }
-    const option = repositories.productCatalog.createOption(kind, request.body as Record<string, unknown>, operatorName(response));
-    response.status(201);
-    sendData(response, option);
-  });
-
-  app.patch('/api/product-catalog/:kind/:optionId', requirePermission('product.edit'), (request, response) => {
-    const kind = productCatalogKind(request.params.kind);
-    if (!kind) {
-      sendError(response, 400, 'INVALID_CATALOG_KIND', '目录类型必须是 brands、categories、specifications 或 lifecycleStages。');
-      return;
-    }
-    const option = repositories.productCatalog.updateOption(kind, request.params.optionId, request.body as Record<string, unknown>, operatorName(response));
-    if (!option) {
-      sendError(response, 404, 'NOT_FOUND', '目录项不存在。');
-      return;
-    }
-    sendData(response, option);
-  });
-
-  app.delete('/api/product-catalog/:kind/:optionId', requirePermission('product.edit'), (request, response) => {
-    const kind = productCatalogKind(request.params.kind);
-    if (!kind) {
-      sendError(response, 400, 'INVALID_CATALOG_KIND', '目录类型必须是 brands、categories、specifications 或 lifecycleStages。');
-      return;
-    }
-    const option = repositories.productCatalog.deleteOption(kind, request.params.optionId, operatorName(response));
-    if (!option) {
-      sendError(response, 404, 'NOT_FOUND', '目录项不存在。');
-      return;
-    }
-    sendData(response, option);
-  });
-
-  app.get('/api/platform-shops', requireAnyPermission(['sales.view', 'salesData.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), (_request, response) => {
-    const rows = repositories.platformShops.listShops();
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/platform-shops/:shopId/dealer-prices', requirePermission('salesData.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    const shop = repositories.platformShops.listShops().find((row) => row.id === request.params.shopId);
-    if (!shop) {
-      sendError(response, 404, 'DEALER_PRICE_SHOP_NOT_FOUND', '店铺不存在。');
-      return;
-    }
-    const canViewPrice = hasApiPermission(response, 'dealerPrice.manage') || hasApiPermission(response, 'quote.field.view');
-    const rows = listDealerPrices(database, request.params.shopId).map((row) => sanitizeDealerPrice(row, canViewPrice));
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.post('/api/platform-shops/:shopId/dealer-prices', requirePermission('dealerPrice.manage'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    try {
-      const record = createDealerPriceVersion(
-        database,
-        { ...(request.body as Record<string, unknown>), shopId: request.params.shopId } as CreateDealerPriceInput,
-        { name: operatorName(response) }
-      );
-      response.status(201);
-      sendData(response, record);
-    } catch (error) {
-      if (!sendDealerPriceError(response, error)) throw error;
-    }
-  });
-
-  app.post('/api/dealer-prices/:priceId/archive', requirePermission('dealerPrice.manage'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    try {
-      sendData(
-        response,
-        archiveDealerPriceVersion(database, request.params.priceId, (request.body as Record<string, unknown> | undefined)?.reason, {
-          name: operatorName(response)
-        })
-      );
-    } catch (error) {
-      if (!sendDealerPriceError(response, error)) throw error;
-    }
-  });
-
-  app.post(
-    '/api/dealer-price-import/check-file',
-    requirePermission('dealerPrice.manage'),
-    express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }),
-    (request, response) => {
-      if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-      const database = requireDatabase(initialized.database, response);
-      if (!database) return;
-      const shopId = text(request.query.shopId ?? request.header('x-shop-id'));
-      if (!shopId) {
-        sendError(response, 400, 'DEALER_PRICE_SHOP_REQUIRED', '店铺不能为空。');
-        return;
-      }
-      if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
-        sendError(response, 400, 'DEALER_PRICE_IMPORT_FILE_REQUIRED', '请上传 xlsx 文件。');
-        return;
-      }
-      let rows;
-      try {
-        rows = parseDealerPriceWorkbookBuffer(request.body);
-      } catch (error) {
-        const message = error instanceof Error && error.message.startsWith('XLSX ')
-          ? error.message
-          : 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。';
-        sendError(response, 422, 'DEALER_PRICE_IMPORT_XLSX_INVALID', message);
-        return;
-      }
-      try {
-        const checked = checkDealerPriceImport(
-          database,
-          rows,
-          shopId,
-          { name: operatorName(response) },
-          request.query.sourceFilename ?? request.header('x-source-filename')
-        );
-        response.status(201);
-        sendData(response, checked);
-      } catch (error) {
-        if (!sendDealerPriceError(response, error)) throw error;
-      }
-    }
-  );
-
-  app.post('/api/dealer-price-import/:batchId/confirm', requirePermission('dealerPrice.manage'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) return;
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    try {
-      sendData(response, confirmDealerPriceImport(database, request.params.batchId, { name: operatorName(response) }));
-    } catch (error) {
-      if (!sendDealerPriceError(response, error)) throw error;
-    }
-  });
-
-  app.get('/api/platform-shops/owner-options', requirePermission('platformShop.manage'), (_request, response) => {
-    const rows = repositories.users
-      .listUsers()
-      .filter((user) => user.status === '启用' && user.roleStatus === '启用' && user.roleId === 'ecommerce_manager')
-      .map((user) => ({ id: user.id, name: user.name, role: user.roleLabel, status: user.status }));
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.patch('/api/platform-shops/:shopId/settlement-type', requireAnyPermission(['platformShop.manage', 'dealerPrice.manage']), (request, response) => {
-    const shopType = text((request.body as Record<string, unknown> | undefined)?.shopType);
-    if (!confirmedPlatformShopTypes.has(shopType)) {
-      sendInvalidConfirmedPlatformShopType(response);
-      return;
-    }
-    const shop = repositories.platformShops.updateShopSettlementType(request.params.shopId, shopType as PlatformShopType, operatorName(response));
-    if (!shop) {
-      sendError(response, 404, 'NOT_FOUND', '店铺不存在。');
-      return;
-    }
-    sendData(response, shop);
-  });
-
-  app.get('/api/warehouse-sales-rules', requirePermission('salesData.view'), (_request, response) => {
-    const rows = repositories.warehouseSalesRules.listRules();
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.post('/api/warehouse-sales-rules', requirePermission('dealerPrice.manage'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
-    try {
-      const rule = repositories.warehouseSalesRules.createRule(request.body as Record<string, unknown>, operatorName(response));
-      response.status(201);
-      sendData(response, rule);
-    } catch (error) {
-      if (!sendWarehouseSalesRuleError(response, error)) {
-        throw error;
-      }
-    }
-  });
-
-  app.patch('/api/warehouse-sales-rules', requirePermission('dealerPrice.manage'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
-    const input = request.body as Record<string, unknown>;
-    const ruleId = text(input?.ruleId ?? input?.id);
-    if (!ruleId) {
-      sendError(response, 400, 'WAREHOUSE_SALES_RULE_ID_REQUIRED', '更新仓库销售规则时必须提供 ruleId。');
-      return;
-    }
-    try {
-      const rule = repositories.warehouseSalesRules.updateRule(ruleId, input, operatorName(response));
-      if (!rule) {
-        sendError(response, 404, 'WAREHOUSE_SALES_RULE_NOT_FOUND', '仓库销售规则不存在。');
-        return;
-      }
-      sendData(response, rule);
-    } catch (error) {
-      if (!sendWarehouseSalesRuleError(response, error)) {
-        throw error;
-      }
-    }
-  });
-
-  app.patch('/api/warehouse-sales-rules/:ruleId', requirePermission('dealerPrice.manage'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
-    try {
-      const rule = repositories.warehouseSalesRules.updateRule(request.params.ruleId, request.body as Record<string, unknown>, operatorName(response));
-      if (!rule) {
-        sendError(response, 404, 'WAREHOUSE_SALES_RULE_NOT_FOUND', '仓库销售规则不存在。');
-        return;
-      }
-      sendData(response, rule);
-    } catch (error) {
-      if (!sendWarehouseSalesRuleError(response, error)) {
-        throw error;
-      }
-    }
-  });
-
-  app.post('/api/platform-shops', requirePermission('platformShop.manage'), (request, response) => {
-    const input = request.body as Record<string, unknown> | undefined;
-    const hasShopType = hasOwnBodyField(input, 'shopType');
-    const shopType = text(input?.shopType);
-    if (!hasShopType) {
-      sendError(response, 400, 'PLATFORM_SHOP_TYPE_REQUIRED', '新建店铺必须选择自营店铺或经销商店铺。');
-      return;
-    }
-    if (!confirmedPlatformShopTypes.has(shopType)) {
-      sendInvalidConfirmedPlatformShopType(response);
-      return;
-    }
-    if (!hasValidPlatformShopCategory(request.body)) {
-      sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '店铺类别必须是自营或渠道。');
-      return;
-    }
-    if (hasShopType && hasOwnBodyField(input, 'category') && text(input?.category) !== platformShopCategoryForType(shopType)) {
-      sendError(response, 400, 'PLATFORM_SHOP_SETTLEMENT_MISMATCH', '店铺类别与确认后的店铺类型不一致。');
-      return;
-    }
-    if (request.body && typeof request.body === 'object' && 'skuMappings' in request.body && !hasAllFiniteBodyNumbers(request.body, ['skuMappings'])) {
-      sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', 'SKU 映射数必须是有效数字；空字段不会按 0 保存。');
-      return;
-    }
-    if (!text((request.body as Record<string, unknown> | undefined)?.shop)) {
-      sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '店铺名称不能为空。');
-      return;
-    }
-    try {
-      const result = repositories.platformShops.createShop(request.body as Record<string, unknown>, operatorName(response));
-      if (result.status === 'duplicate') {
-        sendError(response, 409, 'PLATFORM_SHOP_DUPLICATE_NAME', '已存在多个同名店铺，请先整理店铺档案后再匹配。', {
-          shops: result.conflicts.map((shop) => ({ id: shop.id, shopCode: shop.shopCode, shop: shop.shop, platform: shop.platform, channel: shop.channel }))
         });
-        return;
-      }
-      response.status(result.status === 'created' ? 201 : 200);
-      sendData(response, result.shop);
-    } catch (error) {
-      if (error instanceof Error && error.message === 'INVALID_PLATFORM_SHOP_OWNER') {
-        sendError(response, 400, 'INVALID_PLATFORM_SHOP_OWNER', '店铺负责人必须是启用的电商经理。');
-        return;
-      }
-      if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
-        sendError(response, 409, 'PLATFORM_SHOP_DUPLICATE', '店铺编码已存在，请更换后再保存。');
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.get('/api/platform-shop-aliases', requireAnyPermission(['sales.view', 'salesData.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), (_request, response) => {
-    const rows = repositories.platformShops.listShopAliases();
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.post('/api/platform-shop-aliases', requireAnyPermission(['platformShop.manage', 'inventory.manage']), (request, response) => {
-    const result = repositories.platformShops.createShopAlias(request.body as { shopId?: unknown; rawShopName?: unknown }, operatorName(response));
-    if (result.status === 'raw_shop_name_required') {
-      sendError(response, 400, 'INVALID_SHOP_ALIAS_PAYLOAD', '原始店铺名不能为空。');
-      return;
-    }
-    if (result.status === 'shop_not_found') {
-      sendError(response, 404, 'SHOP_ALIAS_TARGET_NOT_FOUND', '规范店铺不存在。');
-      return;
-    }
-    if (result.status === 'shop_archived') {
-      sendError(response, 409, 'SHOP_ALIAS_TARGET_ARCHIVED', '规范店铺已归档，不能新增别名。');
-      return;
-    }
-    if (result.status === 'duplicate') {
-      sendError(response, 409, 'SHOP_ALIAS_DUPLICATE', '原始店铺名已存在别名映射。', {
-        id: result.conflict.id,
-        shopId: result.conflict.shopId,
-        shopCode: result.conflict.shopCode,
-        shop: result.conflict.shop,
-        rawShopName: result.conflict.rawShopName,
-        normalizedRawShopName: result.conflict.normalizedRawShopName,
-        status: result.conflict.status
-      });
-      return;
-    }
-    if (result.status === 'archived_conflict') {
-      sendError(response, 409, 'SHOP_ALIAS_ARCHIVED_CONFLICT', '原始店铺名曾绑定到其他店铺且已归档，请先到店铺别名管理处理后再新增。', {
-        id: result.conflict.id,
-        shopId: result.conflict.shopId,
-        shopCode: result.conflict.shopCode,
-        shop: result.conflict.shop,
-        rawShopName: result.conflict.rawShopName,
-        normalizedRawShopName: result.conflict.normalizedRawShopName,
-        status: result.conflict.status
-      });
-      return;
-    }
-    if (result.status === 'created') {
-      response.status(201);
-      sendData(response, result.alias);
-    }
-  });
-
-  app.delete('/api/platform-shop-aliases/:id', requireAnyPermission(['platformShop.manage', 'inventory.manage']), (request, response) => {
-    const alias = repositories.platformShops.deleteShopAlias(request.params.id, operatorName(response));
-    if (!alias) {
-      sendError(response, 404, 'NOT_FOUND', '店铺别名不存在。');
-      return;
-    }
-    sendData(response, alias);
-  });
-
-  app.delete('/api/platform-shops/:shopId', requirePermission('platformShop.manage'), (request, response) => {
-    const result = repositories.platformShops.deleteShop(request.params.shopId, operatorName(response), { hard: request.query.hard === 'true' });
-    if (result.status === 'not_found') {
-      sendError(response, 404, 'NOT_FOUND', '店铺不存在。');
-      return;
-    }
-    if (result.status === 'requires_archive') {
-      sendError(response, 409, 'PLATFORM_SHOP_ARCHIVE_REQUIRED', `店铺 ${result.shop.shop} 仍处于启用状态，请先归档后再执行永久删除。`, result.referenceCounts);
-      return;
-    }
-    if (result.status === 'referenced') {
-      const counts = result.referenceCounts;
-      const totalReferences =
-        counts.warehouseOutboundLines +
-        counts.previewedWarehouseOutboundImportBatches +
-        counts.salesOrders +
-        counts.channelQuotes +
-        counts.quoteHistory +
-        counts.ownerAssignmentRules;
-      sendError(
-        response,
-        409,
-        'PLATFORM_SHOP_HAS_REFERENCES',
-        `店铺 ${result.shop.shop} 已被业务数据引用 ${totalReferences} 条：出库明细 ${counts.warehouseOutboundLines} 条（启用中 ${counts.activeWarehouseOutboundLines} 条）、未确认的出库导入批次 ${counts.previewedWarehouseOutboundImportBatches} 个、销售订单 ${counts.salesOrders} 条、渠道报价 ${counts.channelQuotes} 条、报价历史 ${counts.quoteHistory} 条、负责人规则 ${counts.ownerAssignmentRules} 条。建议保持归档状态，而不是彻底删除。`,
-        counts
-      );
-      return;
-    }
-    sendData(response, result.shop, {
-      deletedAliases: result.deletedAliases,
-      referenceCounts: result.referenceCounts
     });
-  });
-
-  app.patch('/api/platform-shops/:shopId', requirePermission('platformShop.manage'), (request, response) => {
-    const input = { ...(request.body as Record<string, unknown> | undefined) };
-    if (!hasValidPlatformShopCategory(input)) {
-      sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '店铺类别必须是自营或渠道。');
-      return;
-    }
-    const currentShop = repositories.platformShops.listShops().find((shop) => shop.id === request.params.shopId);
-    if (!currentShop) {
-      sendError(response, 404, 'NOT_FOUND', '店铺不存在。');
-      return;
-    }
-    const hasShopType = hasOwnBodyField(input, 'shopType');
-    const requestedShopType = text(input.shopType);
-    if (hasShopType && !confirmedPlatformShopTypes.has(requestedShopType)) {
-      sendInvalidConfirmedPlatformShopType(response);
-      return;
-    }
-    const hasCategory = hasOwnBodyField(input, 'category');
-    const requestedCategory = text(input.category, currentShop.category);
-    const categoryChangesSettlement =
-      hasCategory &&
-      requestedCategory !== currentShop.category &&
-      (requestedCategory === '自营' ? 'self_operated' : 'unclassified') !== currentShop.shopType;
-    const typeNeedsConfirmation =
-      hasShopType && (requestedShopType !== currentShop.shopType || !currentShop.shopTypeConfirmedAt);
-    if (categoryChangesSettlement && !hasShopType) {
-      sendInvalidConfirmedPlatformShopType(response);
-      return;
-    }
-    if (hasShopType && hasCategory && requestedCategory !== platformShopCategoryForType(requestedShopType)) {
-      sendError(response, 400, 'PLATFORM_SHOP_SETTLEMENT_MISMATCH', '店铺类别与确认后的店铺类型不一致。');
-      return;
-    }
-    if (hasShopType && !typeNeedsConfirmation && !categoryChangesSettlement) {
-      delete input.shopType;
-    }
-    if (request.body && typeof request.body === 'object' && 'skuMappings' in request.body && !hasAllFiniteBodyNumbers(request.body, ['skuMappings'])) {
-      sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', 'SKU 映射数必须是有效数字；空字段不会按 0 保存。');
-      return;
-    }
-    for (const settlementMonth of settlementMonthsAffectedByPlatformShopCascade(initialized.database, request.params.shopId, input)) {
-      if (rejectLockedSettlementMonth(initialized.database, response, settlementMonth)) {
-        return;
-      }
-    }
-    let shop;
-    try {
-      shop = repositories.platformShops.updateShop(request.params.shopId, input, operatorName(response));
-    } catch (error) {
-      if (error instanceof Error && error.message === 'INVALID_PLATFORM_SHOP_OWNER') {
-        sendError(response, 400, 'INVALID_PLATFORM_SHOP_OWNER', '店铺负责人必须是启用的电商经理。');
-        return;
-      }
-      throw error;
-    }
-    if (!shop) {
-      sendError(response, 404, 'NOT_FOUND', '店铺不存在。');
-      return;
-    }
-    sendData(response, shop);
-  });
-
-  app.post('/api/products', requirePermission('product.create'), (request, response) => {
-    const product = repositories.products.createProduct(request.body as Record<string, unknown>, operatorName(response));
-    response.status(201);
-    sendData(response, product);
-  });
-
-  app.get('/api/products-readiness', requirePermission('product.view'), (_request, response) => {
-    const rows = repositories.products.listProductReadiness();
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/products/:productId', requirePermission('product.view'), (request, response) => {
-    const product = repositories.products.findProduct(request.params.productId);
-    if (!product) {
-      sendError(response, 404, 'NOT_FOUND', '产品不存在');
-      return;
-    }
-    sendData(
-      response,
-      sanitizeProductDetail(
-        product,
-        hasApiPermission(response, 'product.field.view'),
-        hasApiPermission(response, 'inventory.view'),
-        hasApiPermission(response, 'salesUnit.view')
-      )
-    );
-  });
-
-  app.patch('/api/products/:productId', requirePermission('product.edit'), (request, response) => {
-    const product = repositories.products.updateProduct(request.params.productId, request.body as Record<string, unknown>, operatorName(response));
-    if (!product) {
-      sendError(response, 404, 'NOT_FOUND', '产品不存在。');
-      return;
-    }
-    sendData(response, product);
-  });
-
-  app.put('/api/products/:productId/relations', requirePermission('product.edit'), (request, response) => {
-    const relatedProductIds = Array.isArray(request.body?.relatedProductIds) ? request.body.relatedProductIds.map(String) : [];
-    const result = repositories.products.replaceProductRelations(request.params.productId, relatedProductIds, operatorName(response));
-    if (result.status !== 'ok') {
-      if (result.status === 'not_found') {
-        sendError(response, 404, 'NOT_FOUND', '产品不存在。');
-        return;
-      }
-      if (result.status === 'invalid_self_relation') {
-        sendError(response, 400, 'INVALID_PRODUCT_RELATION', '产品不能关联自身。');
-        return;
-      }
-      sendError(response, 400, 'INVALID_PRODUCT_RELATION', '关联产品不存在。');
-      return;
-    }
-    sendData(response, result.relations);
-  });
-
-  app.delete('/api/products/:productId', requirePermission('product.edit'), (request, response) => {
-    const product = repositories.products.deleteProduct(request.params.productId, operatorName(response));
-    if (!product) {
-      sendError(response, 404, 'NOT_FOUND', '产品不存在。');
-      return;
-    }
-    sendData(response, product);
-  });
-
-  app.get('/api/products/:productId/cost-versions', requirePermission('product.view'), (request, response) => {
-    const product = repositories.products.findProduct(request.params.productId);
-    if (!product) {
-      sendError(response, 404, 'NOT_FOUND', '产品不存在');
-      return;
-    }
-    const rows = sanitizeSnapshotVersions(repositories.products.listCostVersions(request.params.productId), hasApiPermission(response, 'product.field.view'));
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.post('/api/products/:productId/cost-versions', requirePermission('cost.edit'), (request, response) => {
-    const product = repositories.products.findProduct(request.params.productId);
-    if (!product) {
-      sendError(response, 404, 'NOT_FOUND', '产品不存在，无法新增成本版本。');
-      return;
-    }
-    if (hasMalformedBodyNumbers(request.body, costVersionNumberKeys)) {
-      sendError(response, 400, 'INVALID_COST_VERSION_PAYLOAD', '成本数字必须是有效数字；空字段不会按 0 保存。');
-      return;
-    }
-    if (!hasFiniteBodyNumber(request.body, costVersionNumberKeys)) {
-      sendError(response, 400, 'INVALID_COST_VERSION_PAYLOAD', '请至少填写一个有效的成本数字；空字段不会按 0 保存。');
-      return;
-    }
-    if (hasInvalidBodyNumberRange(request.body, costVersionNumberKeys, { min: 0 })) {
-      sendError(response, 400, 'INVALID_COST_VERSION_PAYLOAD', '成本数字不能小于 0。');
-      return;
-    }
-    const version = repositories.products.addCostVersion(request.params.productId, request.body as Record<string, unknown>, operatorName(response));
-    if (!version) {
-      sendError(response, 404, 'NOT_FOUND', '产品不存在，无法新增成本版本。');
-      return;
-    }
-    response.status(201);
-    sendData(response, sanitizeSnapshotVersions([version], hasApiPermission(response, 'product.field.view'))[0]);
-  });
-
-  app.get('/api/products/:productId/price-versions', requirePermission('product.view'), (request, response) => {
-    const product = repositories.products.findProduct(request.params.productId);
-    if (!product) {
-      sendError(response, 404, 'NOT_FOUND', '产品不存在');
-      return;
-    }
-    const rows = sanitizeSnapshotVersions(repositories.products.listPriceVersions(request.params.productId), hasApiPermission(response, 'product.field.view'));
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.post('/api/products/:productId/price-versions', requirePermission('price.edit'), (request, response) => {
-    const product = repositories.products.findProduct(request.params.productId);
-    if (!product) {
-      sendError(response, 404, 'NOT_FOUND', '产品不存在，无法新增价格版本。');
-      return;
-    }
-    if (hasMalformedBodyNumbers(request.body, priceVersionNumberKeys)) {
-      sendError(response, 400, 'INVALID_PRICE_VERSION_PAYLOAD', '价格数字必须是有效数字；空字段不会按 0 保存。');
-      return;
-    }
-    if (!hasFiniteBodyNumber(request.body, priceVersionNumberKeys)) {
-      sendError(response, 400, 'INVALID_PRICE_VERSION_PAYLOAD', '请至少填写一个有效的价格数字；空字段不会按 0 保存。');
-      return;
-    }
-    if (
-      hasInvalidBodyNumberRange(request.body, priceVersionNumberKeys, { min: 0 }) ||
-      hasInvalidBodyNumberRange(request.body, ['expectedDealRate'], { min: 0, max: 1 })
-    ) {
-      sendError(response, 400, 'INVALID_PRICE_VERSION_PAYLOAD', '价格数字不能小于 0，折扣比例必须在 0 到 1 之间。');
-      return;
-    }
-    const version = repositories.products.addPriceVersion(request.params.productId, request.body as Record<string, unknown>, operatorName(response));
-    if (!version) {
-      sendError(response, 404, 'NOT_FOUND', '产品不存在，无法新增价格版本。');
-      return;
-    }
-    response.status(201);
-    sendData(response, sanitizeSnapshotVersions([version], hasApiPermission(response, 'product.field.view'))[0]);
-  });
-
-  app.get('/api/sales-units', requirePermission('salesUnit.view'), (request, response) => {
-    const productId = typeof request.query.productId === 'string' ? request.query.productId : undefined;
-    const rows = sanitizeSalesUnitRows(repositories.products.listSalesUnits(productId), hasApiPermission(response, 'product.field.view'));
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get(
-    '/api/sales-units/warehouse-codes',
-    requireAnyPermission(['salesData.view', 'salesUnit.view', 'inventory.view', 'inventory.manage']),
-    (_request, response) => {
-      const rows = repositories.salesUnitWarehouseCodes.listMappings();
-      sendData(response, rows, { total: rows.length });
-    }
-  );
-
-  app.get(
-    '/api/sales-units/warehouse-codes/export',
-    requirePermission('salesUnit.view'),
-    (_request, response) => {
-      const rows = repositories.salesUnitWarehouseCodes.listExportRows();
-      sendData(response, rows, { total: rows.length });
-    }
-  );
-
-  app.post('/api/sales-units/warehouse-codes/preview', requirePermission('salesUnit.edit'), (request, response) => {
-    const preview = repositories.salesUnitWarehouseCodes.previewImport(request.body as Record<string, unknown>);
-    sendData(response, preview);
-  });
-
-  app.post('/api/sales-units/warehouse-codes/confirm', requirePermission('salesUnit.edit'), (request, response) => {
-    const result = repositories.salesUnitWarehouseCodes.confirmImport(request.body as Record<string, unknown>, operatorName(response));
-    sendData(response, result);
-  });
-
-  app.post('/api/sales-units', requirePermission('salesUnit.edit'), (request, response) => {
-    const row = repositories.products.createSalesUnit(request.body as Record<string, unknown>, operatorName(response));
-    response.status(201);
-    sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
-  });
-
-  app.patch('/api/sales-units/:salesUnitId', requirePermission('salesUnit.edit'), (request, response) => {
-    const row = repositories.products.updateSalesUnit(request.params.salesUnitId, request.body as Record<string, unknown>, operatorName(response));
-    if (!row) {
-      sendError(response, 404, 'NOT_FOUND', '销售单元不存在。');
-      return;
-    }
-    sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
-  });
-
-  app.delete('/api/sales-units/:salesUnitId', requirePermission('salesUnit.edit'), (request, response) => {
-    const row = repositories.products.deleteSalesUnit(request.params.salesUnitId, operatorName(response));
-    if (!row) {
-      sendError(response, 404, 'NOT_FOUND', '销售单元不存在。');
-      return;
-    }
-    sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
-  });
-
-  app.get('/api/inventory/warehouses', requireAnyPermission(['salesData.view', 'inventory.view', 'inventory.manage']), (request, response) => {
-    const includeArchived = request.query.includeArchived === 'true';
-    const rows = repositories.inventory.listWarehouses({ includeArchived });
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.post('/api/inventory/warehouses', requirePermission('inventory.manage'), (request, response) => {
-    const warehouse = repositories.inventory.createWarehouse(request.body as Record<string, unknown>, operatorName(response));
-    response.status(201);
-    sendData(response, warehouse);
-  });
-
-  app.patch('/api/inventory/warehouses/:warehouseId', requirePermission('inventory.manage'), (request, response) => {
-    const warehouse = repositories.inventory.updateWarehouse(request.params.warehouseId, request.body as Record<string, unknown>, operatorName(response));
-    if (!warehouse) {
-      sendError(response, 404, 'WAREHOUSE_NOT_FOUND', '仓库不存在。');
-      return;
-    }
-    sendData(response, warehouse);
-  });
-
-  app.delete('/api/inventory/warehouses/:warehouseId', requirePermission('inventory.manage'), (request, response) => {
-    const warehouse = repositories.inventory.archiveWarehouse(request.params.warehouseId, operatorName(response));
-    if (!warehouse) {
-      sendError(response, 404, 'WAREHOUSE_NOT_FOUND', '仓库不存在。');
-      return;
-    }
-    sendData(response, warehouse);
-  });
-
-  app.get('/api/inventory/warehouses/:warehouseId/products', requirePermission('inventory.view'), (request, response) => {
-    const rows = repositories.inventory.listWarehouseProducts(request.params.warehouseId);
-    if (!rows) {
-      sendError(response, 404, 'WAREHOUSE_NOT_FOUND', '仓库不存在。');
-      return;
-    }
-    const sanitizedRows = sanitizeInventoryRows(rows, hasApiPermission(response, 'product.field.view'));
-    sendData(response, sanitizedRows, { total: sanitizedRows.length });
-  });
-
-  app.get('/api/inventory/snapshots', requirePermission('inventory.view'), (request, response) => {
-    const cutoffDate = typeof request.query.cutoffDate === 'string' ? request.query.cutoffDate : undefined;
-    const warehouseId = typeof request.query.warehouseId === 'string' ? request.query.warehouseId : undefined;
-    const rows = sanitizeInventoryRows(
-      repositories.inventory.listSnapshots({ cutoffDate, warehouseId }),
-      hasApiPermission(response, 'product.field.view')
-    );
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.post('/api/inventory/snapshots/preview', requirePermission('inventory.manage'), (request, response) => {
-    const preview = repositories.inventory.previewSnapshots(request.body as Record<string, unknown>);
-    const rows = Array.isArray(preview.rows)
-      ? sanitizeInventoryRows(preview.rows as Array<Record<string, unknown>>, hasApiPermission(response, 'product.field.view'))
-      : preview.rows;
-    sendData(response, { ...preview, rows });
-  });
-
-  app.post('/api/inventory/snapshots/confirm', requirePermission('inventory.manage'), (request, response) => {
-    const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'cutoffDate');
-    if (!settlementMonth || rejectLockedSettlementMonth(initialized.database, response, settlementMonth)) {
-      return;
-    }
-    const rows = sanitizeInventoryRows(
-      repositories.inventory.confirmSnapshots(request.body as Record<string, unknown>, operatorName(response)),
-      hasApiPermission(response, 'product.field.view')
-    );
-    response.status(201);
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/channel-quotes', requirePermission('quote.view'), (_request, response) => {
-    const rows = sanitizeQuoteRows(repositories.channelQuotes.listQuotes(), hasApiPermission(response, 'quote.field.view'));
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.post('/api/channel-quotes', requirePermission('quote.create'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
-    const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'effectiveFrom');
-    if (!settlementMonth) {
-      return;
-    }
-    if (hasMalformedBodyNumbers(request.body, [...quoteRequiredNumberKeys, 'commissionRate', 'fixedFee', 'commissionEstimate'])) {
-      sendError(response, 400, 'INVALID_QUOTE_PAYLOAD', '报价、底价和佣金字段必须是有效数字；空字段不会按 0 保存。');
-      return;
-    }
-    if (!hasAllFiniteBodyNumbers(request.body, quoteRequiredNumberKeys)) {
-      sendError(response, 400, 'INVALID_QUOTE_PAYLOAD', '报价金额和底价必须是有效数字；空字段不会按 0 保存。');
-      return;
-    }
-    if (
-      hasInvalidBodyNumberRange(request.body, quoteRequiredNumberKeys, { min: 0, inclusiveMin: false }) ||
-      hasInvalidBodyNumberRange(request.body, ['commissionRate', 'fixedFee', 'commissionEstimate'], { min: 0 }) ||
-      hasInvalidBodyNumberRange(request.body, ['commissionRate'], { min: 0, max: 1 })
-    ) {
-      sendError(response, 400, 'INVALID_QUOTE_PAYLOAD', '报价、底价和佣金字段必须是有效的非负数字，报价和底价必须大于 0。');
-      return;
-    }
-    if (rejectLockedSettlementMonth(initialized.database, response, settlementMonth)) {
-      return;
-    }
-    const quote = repositories.channelQuotes.createQuote({ ...(request.body as Record<string, unknown>), settlementMonth }, operatorName(response));
-    response.status(201);
-    sendData(response, sanitizeQuoteRows([quote], hasApiPermission(response, 'quote.field.view'))[0]);
-  });
-
-  app.get('/api/channel-quotes/history', requirePermission('quote.view'), (_request, response) => {
-    const rows = sanitizeQuoteRows(repositories.channelQuotes.listQuoteHistory(), hasApiPermission(response, 'quote.field.view'));
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/channel-quotes/influencer-commissions', requirePermission('quote.view'), (_request, response) => {
-    const rows = sanitizeQuoteRows(repositories.channelQuotes.listInfluencerCommissions(), hasApiPermission(response, 'quote.field.view'));
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/profit-dashboard/summary', requirePermission('profit.view'), (_request, response) => {
-    sendData(response, sanitizeProfitRecord(repositories.profit.getSummary(), hasApiPermission(response, 'profit.field.view')));
-  });
-
-  app.get('/api/profit-dashboard/channel-contribution', requirePermission('profit.view'), (_request, response) => {
-    const rows = sanitizeProfitRows(repositories.profit.listChannelContribution(), hasApiPermission(response, 'profit.field.view'));
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/profit-dashboard/influencers', requirePermission('profit.view'), (_request, response) => {
-    const rows = sanitizeProfitRows(repositories.profit.listInfluencers(), hasApiPermission(response, 'profit.field.view'));
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/profit-dashboard/sales-units', requirePermission('profit.view'), (_request, response) => {
-    const rows = sanitizeProfitRows(repositories.profit.listSalesUnits(), hasApiPermission(response, 'profit.field.view'));
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/profit-dashboard/expense-ledger', requirePermission('profit.view'), (_request, response) => {
-    const rows = sanitizeProfitRows(repositories.profit.listExpenseLedger(), hasApiPermission(response, 'profit.field.view'));
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.post('/api/profit-dashboard/expense-ledger', requirePermission('profit.expense.edit'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
-    const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'expenseDate');
-    if (!settlementMonth) {
-      return;
-    }
-    if (!hasAllFiniteBodyNumbers(request.body, ['amount'])) {
-      sendError(response, 400, 'INVALID_EXPENSE_PAYLOAD', '费用金额必须是有效数字；空字段不会按 0 保存。');
-      return;
-    }
-    if (hasInvalidBodyNumberRange(request.body, ['amount'], { min: 0, inclusiveMin: false })) {
-      sendError(response, 400, 'INVALID_EXPENSE_PAYLOAD', '费用金额必须大于 0。');
-      return;
-    }
-    if (rejectLockedSettlementMonth(initialized.database, response, settlementMonth)) {
-      return;
-    }
-    const row = repositories.profit.addExpenseLedger({ ...(request.body as Record<string, unknown>), settlementMonth }, operatorName(response));
-    response.status(201);
-    sendData(response, sanitizeProfitRecord(row, hasApiPermission(response, 'profit.field.view')));
-  });
-
-  app.post('/api/sales-import/preview', requirePermission('sales.import'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    let batch: ReturnType<typeof previewSalesImport>;
-    try {
-      batch = previewSalesImport(database, request.body as Record<string, unknown>, operatorName(response));
-    } catch (error) {
-      if (sendWorkflowError(response, error)) {
-        return;
-      }
-      throw error;
-    }
-    response.status(201);
-    sendData(response, batch);
-  });
-
-  app.post('/api/sales-import/confirm', requirePermission('sales.import'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    let batch: ReturnType<typeof confirmSalesImport>;
-    try {
-      batch = confirmSalesImport(database, request.body as Record<string, unknown>, operatorName(response));
-    } catch (error) {
-      if (sendWorkflowError(response, error)) {
-        return;
-      }
-      throw error;
-    }
-    if (!batch) {
-      sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
-      return;
-    }
-    sendData(response, batch);
-  });
-
-  app.post('/api/outbound-import/preview', requirePermission('salesData.import'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    try {
-      const batch = previewOutboundImport(database, request.body as Record<string, unknown>, operatorName(response));
-      response.status(201);
-      sendData(response, batch);
-    } catch (error) {
-      if (sendWorkflowError(response, error)) {
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.post(
-    '/api/outbound-import/preview-file',
-    requirePermission('salesData.import'),
-    express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }),
-    (request, response) => {
-      const database = requireDatabase(initialized.database, response);
-      if (!database) {
-        return;
-      }
-      const sourceFilename = text(request.query.sourceFilename ?? request.header('x-source-filename'));
-      if (!sourceFilename) {
-        sendError(response, 400, 'OUTBOUND_IMPORT_FILENAME_REQUIRED', 'source_filename 不能为空。');
-        return;
-      }
-      if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
-        sendError(response, 400, 'OUTBOUND_IMPORT_FILE_REQUIRED', '请上传 xlsx 文件。');
-        return;
-      }
-      let parsed: ReturnType<typeof parseOutboundWorkbookBuffer>;
-      try {
-        parsed = parseOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS);
-      } catch (error) {
-        const message =
-          error instanceof Error && error.message.startsWith('XLSX ')
-            ? error.message
-            : 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。';
-        sendError(response, 422, 'OUTBOUND_IMPORT_XLSX_INVALID', message);
-        return;
-      }
-      try {
-        const batch = previewOutboundImport(
-          database,
-          {
-            sourceFilename,
-            templateType: parsed.templateType,
-            warehouseId: text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id')),
-            settlementMonth: text(request.query.settlementMonth ?? request.query.settlement_month ?? request.header('x-settlement-month')),
-            sourceType: text(request.query.sourceType ?? request.query.source_type ?? request.header('x-source-type')),
-            rows: parsed.rows
-          },
-          operatorName(response)
-        );
+    app.get('/api/refund-workbench/orders', requirePermission('salesData.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        const canViewAmounts = hasApiPermission(response, 'salesRefund.manage') || hasApiPermission(response, 'quote.field.view');
+        const result = await listRefundWorkbenchOrders(database, request.query, canViewAmounts);
+        sendData(response, result.rows, { total: result.total, page: result.page, pageSize: result.pageSize });
+    });
+    app.get('/api/refund-workbench/orders/:orderId', requirePermission('salesData.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            const canViewAmounts = hasApiPermission(response, 'salesRefund.manage') || hasApiPermission(response, 'quote.field.view');
+            sendData(response, await getRefundWorkbenchOrder(database, request.params.orderId, canViewAmounts));
+        }
+        catch (error) {
+            if (error instanceof SalesRefundError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/sales-refund-records', requirePermission('salesRefund.manage'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            sendData(response, await createRefundDraft(database, request.body, {
+                id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+                name: operatorName(response)
+            }));
+        }
+        catch (error) {
+            if (error instanceof SalesRefundError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.patch('/api/sales-refund-records/:id', requirePermission('salesRefund.manage'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            sendData(response, await updateRefundDraft(database, request.params.id, request.body, {
+                id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+                name: operatorName(response)
+            }));
+        }
+        catch (error) {
+            if (error instanceof SalesRefundError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/sales-refund-records/:id/submit', requirePermission('salesRefund.manage'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            sendData(response, await submitRefundDraft(database, request.params.id, {
+                id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+                name: operatorName(response)
+            }));
+        }
+        catch (error) {
+            if (error instanceof SalesRefundError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/sales-refund-records/:id/confirm', requirePermission('salesRefund.manage'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            sendData(response, await confirmRefundRecord(database, request.params.id, request.body, {
+                id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+                name: operatorName(response)
+            }));
+        }
+        catch (error) {
+            if (error instanceof SalesRefundError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/sales-refund-adjustments/:id/approve', requirePermission('salesRefund.approve'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            sendData(response, await approveRefundAdjustment(database, request.params.id, request.body, {
+                id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+                name: operatorName(response)
+            }));
+        }
+        catch (error) {
+            if (error instanceof SalesRefundError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/sales-refund-records/:id/reverse', requirePermission('salesRefund.manage'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            sendData(response, await reverseRefundRecord(database, request.params.id, request.body, {
+                id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+                name: operatorName(response)
+            }));
+        }
+        catch (error) {
+            if (error instanceof SalesRefundError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/sales-refund-records/:id/correct', requirePermission('salesRefund.manage'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            sendData(response, await correctRefundRecord(database, request.params.id, request.body, {
+                id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+                name: operatorName(response)
+            }));
+        }
+        catch (error) {
+            if (error instanceof SalesRefundError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.get('/api/sales-exceptions', requirePermission('salesData.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        const canViewAmounts = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
+        const result = await listSalesExceptions(database, request.query, canViewAmounts);
+        response.json({
+            data: result.rows,
+            meta: { requestId: response.locals.requestId, total: result.total, page: result.page, pageSize: result.pageSize },
+            summary: result.summary
+        });
+    });
+    app.get('/api/sales-exceptions/:id', requirePermission('salesData.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            const canViewAmounts = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
+            sendData(response, await getSalesException(database, request.params.id, canViewAmounts));
+        }
+        catch (error) {
+            if (error instanceof SalesExceptionError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/sales-exceptions/:id/recalculate', requirePermission('salesData.import'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            const actor = {
+                name: operatorName(response),
+                id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+                auditAction: '重新计算销售异常' as const
+            };
+            const canViewAmounts = hasApiPermission(response, 'quote.field.view');
+            sendData(response, await recalculateSalesException(database, request.params.id, actor, canViewAmounts));
+        }
+        catch (error) {
+            if (error instanceof SalesExceptionError || error instanceof SalesReconciliationError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.get('/api/sales-data/reconciliation', requirePermission('salesData.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        const canViewAmounts = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
+        const rows = await listSalesReconciliationOrders(database, canViewAmounts);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/sales-data/reconciliation/history', requirePermission('salesData.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        const canViewAmounts = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
+        const rows = await listSalesReconciliationHistory(database, canViewAmounts);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/sales-data/reconciliation/recalculate', requirePermission('salesData.import'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        const body = (request.body ?? {}) as Record<string, unknown>;
+        const key = { platform: text(body.platform), shopId: text(body.shopId), orderNo: text(body.orderNo) };
+        if (!key.platform || !key.shopId || !key.orderNo) {
+            sendError(response, 400, 'SALES_RECONCILIATION_KEY_REQUIRED', '平台、店铺和平台订单号不能为空。');
+            return;
+        }
+        const actor = {
+            name: operatorName(response),
+            id: (response.locals.user as AuthenticatedUser | undefined)?.id,
+            auditAction: '重新计算经销商销售订单' as const
+        };
+        try {
+            const canViewAmounts = hasApiPermission(response, 'quote.field.view');
+            sendData(response, sanitizeSalesReconciliationOrder(await reconcileSalesOrder(database, key, actor), canViewAmounts));
+        }
+        catch (error) {
+            if (error instanceof SalesReconciliationError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.get('/api/platform-order-import/batches', requirePermission('salesData.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        const canViewSource = hasApiPermission(response, 'salesData.import');
+        const rows = (await listPlatformOrderBatches(database)).map((row) => canViewSource ? row : { ...row, sourceFilename: undefined, sourceMasked: true });
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/platform-order-import/order', requirePermission('salesData.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        const platform = text(request.query.platform);
+        const shopId = text(request.query.shopId);
+        const orderNo = text(request.query.orderNo);
+        if (!platform || !shopId || !orderNo) {
+            sendError(response, 400, 'PLATFORM_ORDER_KEY_REQUIRED', '平台、店铺和平台订单号不能为空。');
+            return;
+        }
+        const canViewSensitive = hasApiPermission(response, 'salesData.import') && hasApiPermission(response, 'quote.field.view');
+        const order = await getPlatformOrder(database, { platform, shopId, orderNo }, canViewSensitive);
+        if (!order) {
+            sendError(response, 404, 'PLATFORM_ORDER_NOT_FOUND', '平台订单不存在。');
+            return;
+        }
+        sendData(response, order);
+    });
+    app.post('/api/platform-order-import/check-file', requirePermission('salesData.import'), express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
+            sendError(response, 400, 'PLATFORM_ORDER_IMPORT_FILE_REQUIRED', '请上传 xlsx 文件。');
+            return;
+        }
+        let rows;
+        try {
+            rows = parsePlatformOrderWorkbookBuffer(request.body);
+        }
+        catch (error) {
+            const message = error instanceof Error && error.message.startsWith('XLSX ')
+                ? error.message
+                : 'XLSX 文件读取失败，请确认文件包含“平台订单”工作表。';
+            sendError(response, 422, 'PLATFORM_ORDER_IMPORT_XLSX_INVALID', message);
+            return;
+        }
+        try {
+            const checked = await checkPlatformOrderImport(database, rows, {
+                platform: request.query.platform ?? request.header('x-platform'),
+                shopId: request.query.shopId ?? request.header('x-shop-id'),
+                settlementMonth: request.query.settlementMonth ?? request.header('x-settlement-month'),
+                amountField: request.query.amountField ?? request.header('x-amount-field')
+            }, { name: operatorName(response) }, request.query.sourceFilename ?? request.header('x-source-filename'));
+            response.status(201);
+            sendData(response, checked);
+        }
+        catch (error) {
+            if (!sendPlatformOrderImportError(response, error))
+                throw error;
+        }
+    });
+    app.post('/api/platform-order-import/:batchId/confirm', requirePermission('salesData.import'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            const actor = { name: operatorName(response), id: (response.locals.user as AuthenticatedUser | undefined)?.id };
+            const confirmed = await confirmPlatformOrderImport(database, request.params.batchId, actor);
+            await reaggregateAffectedOrders(database, {
+                type: 'platform_orders',
+                platform: confirmed.platform,
+                shopId: confirmed.shopId,
+                orderNos: confirmed.rows.map((row) => row.orderNo)
+            }, actor);
+            sendData(response, confirmed);
+        }
+        catch (error) {
+            if (!sendPlatformOrderImportError(response, error))
+                throw error;
+        }
+    });
+    app.post('/api/products/import-workbook', async (request, response) => {
+        const user = response.locals.user as AuthenticatedUser | undefined;
+        if (!user) {
+            sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再导入产品资料。');
+            return;
+        }
+        if (user.passwordResetRequired) {
+            sendError(response, 403, 'PASSWORD_RESET_REQUIRED', '请先修改初始密码后再访问业务接口。');
+            return;
+        }
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        let plan: Awaited<ReturnType<typeof productImportPlan>>;
+        try {
+            plan = productImportPlan(request.body);
+            if (importPlanRowCount(plan) > 1000) {
+                sendError(response, 400, 'PRODUCT_IMPORT_TOO_LARGE', '单次产品导入最多支持 1000 行。');
+                return;
+            }
+            const missingPermissions = importPermissionDetails(response, importPermissions(plan));
+            if (missingPermissions.length > 0) {
+                sendError(response, 403, 'PRODUCT_IMPORT_PERMISSION_DENIED', '导入包含当前账号无权限维护的 sheet。', missingPermissions);
+                return;
+            }
+            const validationDetails = [
+                ...collectNumberValidationDetails(plan.costVersionsToCreate, costVersionNumberKeys, {
+                    sheet: '成本体系',
+                    label: '成本',
+                    rangeMessage: '成本数字不能小于 0。'
+                }),
+                ...collectNumberValidationDetails(plan.priceVersionsToCreate, priceVersionNumberKeys, {
+                    sheet: '价格体系',
+                    label: '价格',
+                    rangeMessage: '价格数字不能小于 0，折扣比例必须在 0 到 1 之间。',
+                    ratioKeys: ['expectedDealRate']
+                })
+            ];
+            if (validationDetails.length > 0) {
+                sendError(response, 400, 'PRODUCT_IMPORT_VALIDATION_FAILED', '产品导入校验失败，已全部回滚。', validationDetails);
+                return;
+            }
+        }
+        catch (error) {
+            if (error instanceof ProductImportValidationError) {
+                sendError(response, 400, 'PRODUCT_IMPORT_VALIDATION_FAILED', '产品导入校验失败，已全部回滚。', error.details);
+                return;
+            }
+            throw error;
+        }
+        const counts = {
+            catalogOptionsCreated: 0,
+            catalogOptionsUpdated: 0,
+            productsCreated: 0,
+            productsUpdated: 0,
+            costVersionsCreated: 0,
+            priceVersionsCreated: 0,
+            skippedProductRows: plan.skippedProductRows,
+            skippedFinancialRows: plan.skippedFinancialRows
+        };
+        const productIdsByCode = productCodeLookup(await repositories.products.listProducts());
+        try {
+            await database.transaction(async () => {
+            // One import-scoped advisory lock serializes cross-sheet lookup/create/update decisions.
+            await database.query("SELECT pg_advisory_xact_lock(hashtextextended('product-import', 0))");
+            for (const operation of plan.catalogOptionsToUpdate) {
+                const kind = importCatalogKind(operation);
+                const optionId = text(operation.optionId);
+                if (!kind || !optionId) {
+                    throw new ProductImportValidationError([{ ...importSource(operation.source), reason: '目录项更新缺少合法 kind 或 optionId。' }]);
+                }
+                const option = await repositories.productCatalog.updateOption(kind, optionId, importInput(operation), operatorName(response));
+                if (!option) {
+                    throw new ProductImportValidationError([{ ...importSource(operation.source), reason: '目录项不存在，无法更新。' }]);
+                }
+                counts.catalogOptionsUpdated += 1;
+            }
+            for (const operation of plan.catalogOptionsToCreate) {
+                const kind = importCatalogKind(operation);
+                if (!kind) {
+                    throw new ProductImportValidationError([{ ...importSource(operation.source), reason: '目录类型不合法。' }]);
+                }
+                const input = importInput(operation);
+                const existing = await findCatalogOptionByCode(repositories, kind, text(input.code));
+                await repositories.productCatalog.createOption(kind, input, operatorName(response));
+                if (existing) {
+                    counts.catalogOptionsUpdated += 1;
+                }
+                else {
+                    counts.catalogOptionsCreated += 1;
+                }
+            }
+            for (const operation of plan.productsToCreate) {
+                try {
+                    const product = await repositories.products.createProduct(importInput(operation), operatorName(response));
+                    markProductCodeLookup(productIdsByCode, product);
+                    counts.productsCreated += 1;
+                }
+                catch (error) {
+                    throw new ProductImportValidationError([importFailureFromRepositoryError(error, operation, '产品资料')]);
+                }
+            }
+            for (const operation of plan.productsToUpdate) {
+                try {
+                    const productId = text(operation.productId);
+                    const product = productId ? await repositories.products.updateProduct(productId, importInput(operation), operatorName(response)) : undefined;
+                    if (!product) {
+                        throw new Error('产品不存在，无法更新。');
+                    }
+                    markProductCodeLookup(productIdsByCode, product);
+                    counts.productsUpdated += 1;
+                }
+                catch (error) {
+                    throw new ProductImportValidationError([importFailureFromRepositoryError(error, operation, '产品资料')]);
+                }
+            }
+            for (const operation of plan.costVersionsToCreate) {
+                const input = importInput(operation);
+                const productId = financialImportProductId(operation, input, productIdsByCode, '成本体系');
+                if (!productId) {
+                    throw new ProductImportValidationError([{ ...importSource(operation.source, { sheet: '成本体系' }), reason: '产品编码未匹配到可维护产品。' }]);
+                }
+                try {
+                    const version = await repositories.products.addCostVersion(productId, input, operatorName(response));
+                    if (!version) {
+                        throw new Error('产品不存在，无法新增成本版本。');
+                    }
+                    counts.costVersionsCreated += 1;
+                }
+                catch (error) {
+                    throw new ProductImportValidationError([importFailureFromRepositoryError(error, operation, '成本体系')]);
+                }
+            }
+            for (const operation of plan.priceVersionsToCreate) {
+                const input = importInput(operation);
+                const productId = financialImportProductId(operation, input, productIdsByCode, '价格体系');
+                if (!productId) {
+                    throw new ProductImportValidationError([{ ...importSource(operation.source, { sheet: '价格体系' }), reason: '产品编码未匹配到可维护产品。' }]);
+                }
+                try {
+                    const version = await repositories.products.addPriceVersion(productId, input, operatorName(response));
+                    if (!version) {
+                        throw new Error('产品不存在，无法新增价格版本。');
+                    }
+                    counts.priceVersionsCreated += 1;
+                }
+                catch (error) {
+                    throw new ProductImportValidationError([importFailureFromRepositoryError(error, operation, '价格体系')]);
+                }
+            }
+            });
+        }
+        catch (error) {
+            if (error instanceof ProductImportValidationError) {
+                sendError(response, 400, 'PRODUCT_IMPORT_VALIDATION_FAILED', '产品导入校验失败，已全部回滚。', error.details);
+                return;
+            }
+            throw error;
+        }
+        response.status(201);
+        sendData(response, { counts });
+    });
+    app.get('/api/product-catalog/options', requirePermission('product.view'), async (_request, response) => {
+        sendData(response, await repositories.productCatalog.listOptions());
+    });
+    app.post('/api/product-catalog/:kind', requirePermission('product.edit'), async (request, response) => {
+        const kind = productCatalogKind(request.params.kind);
+        if (!kind) {
+            sendError(response, 400, 'INVALID_CATALOG_KIND', '目录类型必须是 brands、categories、specifications 或 lifecycleStages。');
+            return;
+        }
+        const option = await repositories.productCatalog.createOption(kind, request.body as Record<string, unknown>, operatorName(response));
+        response.status(201);
+        sendData(response, option);
+    });
+    app.patch('/api/product-catalog/:kind/:optionId', requirePermission('product.edit'), async (request, response) => {
+        const kind = productCatalogKind(request.params.kind);
+        if (!kind) {
+            sendError(response, 400, 'INVALID_CATALOG_KIND', '目录类型必须是 brands、categories、specifications 或 lifecycleStages。');
+            return;
+        }
+        const option = await repositories.productCatalog.updateOption(kind, request.params.optionId, request.body as Record<string, unknown>, operatorName(response));
+        if (!option) {
+            sendError(response, 404, 'NOT_FOUND', '目录项不存在。');
+            return;
+        }
+        sendData(response, option);
+    });
+    app.delete('/api/product-catalog/:kind/:optionId', requirePermission('product.edit'), async (request, response) => {
+        const kind = productCatalogKind(request.params.kind);
+        if (!kind) {
+            sendError(response, 400, 'INVALID_CATALOG_KIND', '目录类型必须是 brands、categories、specifications 或 lifecycleStages。');
+            return;
+        }
+        const option = await repositories.productCatalog.deleteOption(kind, request.params.optionId, operatorName(response));
+        if (!option) {
+            sendError(response, 404, 'NOT_FOUND', '目录项不存在。');
+            return;
+        }
+        sendData(response, option);
+    });
+    app.get('/api/platform-shops', requireAnyPermission(['sales.view', 'salesData.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), async (_request, response) => {
+        const rows = await repositories.platformShops.listShops();
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/platform-shops/:shopId/dealer-prices', requirePermission('salesData.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        const shop = await (await repositories.platformShops.listShops()).find((row) => row.id === request.params.shopId);
+        if (!shop) {
+            sendError(response, 404, 'DEALER_PRICE_SHOP_NOT_FOUND', '店铺不存在。');
+            return;
+        }
+        const canViewPrice = hasApiPermission(response, 'dealerPrice.manage') || hasApiPermission(response, 'quote.field.view');
+        const rows = (await listDealerPrices(database, request.params.shopId)).map((row) => sanitizeDealerPrice(row, canViewPrice));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/platform-shops/:shopId/dealer-prices', requirePermission('dealerPrice.manage'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            const record = await createDealerPriceVersion(database, { ...(request.body as Record<string, unknown>), shopId: request.params.shopId } as CreateDealerPriceInput, { name: operatorName(response) });
+            response.status(201);
+            sendData(response, record);
+        }
+        catch (error) {
+            if (!sendDealerPriceError(response, error))
+                throw error;
+        }
+    });
+    app.post('/api/dealer-prices/:priceId/archive', requirePermission('dealerPrice.manage'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            sendData(response, await archiveDealerPriceVersion(database, request.params.priceId, (request.body as Record<string, unknown> | undefined)?.reason, {
+                name: operatorName(response)
+            }));
+        }
+        catch (error) {
+            if (!sendDealerPriceError(response, error))
+                throw error;
+        }
+    });
+    app.post('/api/dealer-price-import/check-file', requirePermission('dealerPrice.manage'), express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        const shopId = text(request.query.shopId ?? request.header('x-shop-id'));
+        if (!shopId) {
+            sendError(response, 400, 'DEALER_PRICE_SHOP_REQUIRED', '店铺不能为空。');
+            return;
+        }
+        if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
+            sendError(response, 400, 'DEALER_PRICE_IMPORT_FILE_REQUIRED', '请上传 xlsx 文件。');
+            return;
+        }
+        let rows;
+        try {
+            rows = parseDealerPriceWorkbookBuffer(request.body);
+        }
+        catch (error) {
+            const message = error instanceof Error && error.message.startsWith('XLSX ')
+                ? error.message
+                : 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。';
+            sendError(response, 422, 'DEALER_PRICE_IMPORT_XLSX_INVALID', message);
+            return;
+        }
+        try {
+            const checked = await checkDealerPriceImport(database, rows, shopId, { name: operatorName(response) }, request.query.sourceFilename ?? request.header('x-source-filename'));
+            response.status(201);
+            sendData(response, checked);
+        }
+        catch (error) {
+            if (!sendDealerPriceError(response, error))
+                throw error;
+        }
+    });
+    app.post('/api/dealer-price-import/:batchId/confirm', requirePermission('dealerPrice.manage'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            sendData(response, await confirmDealerPriceImport(database, request.params.batchId, { name: operatorName(response) }));
+        }
+        catch (error) {
+            if (!sendDealerPriceError(response, error))
+                throw error;
+        }
+    });
+    app.get('/api/platform-shops/owner-options', requirePermission('platformShop.manage'), async (_request, response) => {
+        const rows = await (await (await repositories.users
+            .listUsers()).filter((user) => user.status === '启用' && user.roleStatus === '启用' && user.roleId === 'ecommerce_manager')).map((user) => ({ id: user.id, name: user.name, role: user.roleLabel, status: user.status }));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.patch('/api/platform-shops/:shopId/settlement-type', requireAnyPermission(['platformShop.manage', 'dealerPrice.manage']), async (request, response) => {
+        const shopType = text((request.body as Record<string, unknown> | undefined)?.shopType);
+        if (!confirmedPlatformShopTypes.has(shopType)) {
+            sendInvalidConfirmedPlatformShopType(response);
+            return;
+        }
+        const shop = await repositories.platformShops.updateShopSettlementType(request.params.shopId, shopType as PlatformShopType, operatorName(response));
+        if (!shop) {
+            sendError(response, 404, 'NOT_FOUND', '店铺不存在。');
+            return;
+        }
+        sendData(response, shop);
+    });
+    app.get('/api/warehouse-sales-rules', requirePermission('salesData.view'), async (_request, response) => {
+        const rows = await repositories.warehouseSalesRules.listRules();
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/warehouse-sales-rules', requirePermission('dealerPrice.manage'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+            return;
+        }
+        try {
+            const rule = await repositories.warehouseSalesRules.createRule(request.body as Record<string, unknown>, operatorName(response));
+            response.status(201);
+            sendData(response, rule);
+        }
+        catch (error) {
+            if (!sendWarehouseSalesRuleError(response, error)) {
+                throw error;
+            }
+        }
+    });
+    app.patch('/api/warehouse-sales-rules', requirePermission('dealerPrice.manage'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+            return;
+        }
+        const input = request.body as Record<string, unknown>;
+        const ruleId = text(input?.ruleId ?? input?.id);
+        if (!ruleId) {
+            sendError(response, 400, 'WAREHOUSE_SALES_RULE_ID_REQUIRED', '更新仓库销售规则时必须提供 ruleId。');
+            return;
+        }
+        try {
+            const rule = await repositories.warehouseSalesRules.updateRule(ruleId, input, operatorName(response));
+            if (!rule) {
+                sendError(response, 404, 'WAREHOUSE_SALES_RULE_NOT_FOUND', '仓库销售规则不存在。');
+                return;
+            }
+            sendData(response, rule);
+        }
+        catch (error) {
+            if (!sendWarehouseSalesRuleError(response, error)) {
+                throw error;
+            }
+        }
+    });
+    app.patch('/api/warehouse-sales-rules/:ruleId', requirePermission('dealerPrice.manage'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+            return;
+        }
+        try {
+            const rule = await repositories.warehouseSalesRules.updateRule(request.params.ruleId, request.body as Record<string, unknown>, operatorName(response));
+            if (!rule) {
+                sendError(response, 404, 'WAREHOUSE_SALES_RULE_NOT_FOUND', '仓库销售规则不存在。');
+                return;
+            }
+            sendData(response, rule);
+        }
+        catch (error) {
+            if (!sendWarehouseSalesRuleError(response, error)) {
+                throw error;
+            }
+        }
+    });
+    app.post('/api/platform-shops', requirePermission('platformShop.manage'), async (request, response) => {
+        const input = request.body as Record<string, unknown> | undefined;
+        const hasShopType = hasOwnBodyField(input, 'shopType');
+        const shopType = text(input?.shopType);
+        if (!hasShopType) {
+            sendError(response, 400, 'PLATFORM_SHOP_TYPE_REQUIRED', '新建店铺必须选择自营店铺或经销商店铺。');
+            return;
+        }
+        if (!confirmedPlatformShopTypes.has(shopType)) {
+            sendInvalidConfirmedPlatformShopType(response);
+            return;
+        }
+        if (!hasValidPlatformShopCategory(request.body)) {
+            sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '店铺类别必须是自营或渠道。');
+            return;
+        }
+        if (hasShopType && hasOwnBodyField(input, 'category') && text(input?.category) !== platformShopCategoryForType(shopType)) {
+            sendError(response, 400, 'PLATFORM_SHOP_SETTLEMENT_MISMATCH', '店铺类别与确认后的店铺类型不一致。');
+            return;
+        }
+        if (request.body && typeof request.body === 'object' && 'skuMappings' in request.body && !hasAllFiniteBodyNumbers(request.body, ['skuMappings'])) {
+            sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', 'SKU 映射数必须是有效数字；空字段不会按 0 保存。');
+            return;
+        }
+        if (!text((request.body as Record<string, unknown> | undefined)?.shop)) {
+            sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '店铺名称不能为空。');
+            return;
+        }
+        try {
+            const result = await repositories.platformShops.createShop(request.body as Record<string, unknown>, operatorName(response));
+            if (result.status === 'duplicate') {
+                sendError(response, 409, 'PLATFORM_SHOP_DUPLICATE_NAME', '已存在多个同名店铺，请先整理店铺档案后再匹配。', {
+                    shops: result.conflicts.map((shop) => ({ id: shop.id, shopCode: shop.shopCode, shop: shop.shop, platform: shop.platform, channel: shop.channel }))
+                });
+                return;
+            }
+            response.status(result.status === 'created' ? 201 : 200);
+            sendData(response, result.shop);
+        }
+        catch (error) {
+            if (error instanceof Error && error.message === 'INVALID_PLATFORM_SHOP_OWNER') {
+                sendError(response, 400, 'INVALID_PLATFORM_SHOP_OWNER', '店铺负责人必须是启用的电商经理。');
+                return;
+            }
+            if (error instanceof Error && error.message === 'PLATFORM_SHOP_DUPLICATE_NAME') {
+                sendError(response, 409, 'PLATFORM_SHOP_DUPLICATE_NAME', '已存在同名启用店铺，请刷新店铺档案后重试。');
+                return;
+            }
+            if (isUniqueViolation(error)) {
+                sendError(response, 409, 'PLATFORM_SHOP_DUPLICATE', '店铺编码已存在，请更换后再保存。');
+                return;
+            }
+            throw error;
+        }
+    });
+    app.get('/api/platform-shop-aliases', requireAnyPermission(['sales.view', 'salesData.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), async (_request, response) => {
+        const rows = await repositories.platformShops.listShopAliases();
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/platform-shop-aliases', requireAnyPermission(['platformShop.manage', 'inventory.manage']), async (request, response) => {
+        const result = await repositories.platformShops.createShopAlias(request.body as {
+            shopId?: unknown;
+            rawShopName?: unknown;
+        }, operatorName(response));
+        if (result.status === 'raw_shop_name_required') {
+            sendError(response, 400, 'INVALID_SHOP_ALIAS_PAYLOAD', '原始店铺名不能为空。');
+            return;
+        }
+        if (result.status === 'shop_not_found') {
+            sendError(response, 404, 'SHOP_ALIAS_TARGET_NOT_FOUND', '规范店铺不存在。');
+            return;
+        }
+        if (result.status === 'shop_archived') {
+            sendError(response, 409, 'SHOP_ALIAS_TARGET_ARCHIVED', '规范店铺已归档，不能新增别名。');
+            return;
+        }
+        if (result.status === 'duplicate') {
+            sendError(response, 409, 'SHOP_ALIAS_DUPLICATE', '原始店铺名已存在别名映射。', {
+                id: result.conflict.id,
+                shopId: result.conflict.shopId,
+                shopCode: result.conflict.shopCode,
+                shop: result.conflict.shop,
+                rawShopName: result.conflict.rawShopName,
+                normalizedRawShopName: result.conflict.normalizedRawShopName,
+                status: result.conflict.status
+            });
+            return;
+        }
+        if (result.status === 'archived_conflict') {
+            sendError(response, 409, 'SHOP_ALIAS_ARCHIVED_CONFLICT', '原始店铺名曾绑定到其他店铺且已归档，请先到店铺别名管理处理后再新增。', {
+                id: result.conflict.id,
+                shopId: result.conflict.shopId,
+                shopCode: result.conflict.shopCode,
+                shop: result.conflict.shop,
+                rawShopName: result.conflict.rawShopName,
+                normalizedRawShopName: result.conflict.normalizedRawShopName,
+                status: result.conflict.status
+            });
+            return;
+        }
+        if (result.status === 'created') {
+            response.status(201);
+            sendData(response, result.alias);
+        }
+    });
+    app.delete('/api/platform-shop-aliases/:id', requireAnyPermission(['platformShop.manage', 'inventory.manage']), async (request, response) => {
+        const alias = await repositories.platformShops.deleteShopAlias(request.params.id, operatorName(response));
+        if (!alias) {
+            sendError(response, 404, 'NOT_FOUND', '店铺别名不存在。');
+            return;
+        }
+        sendData(response, alias);
+    });
+    app.delete('/api/platform-shops/:shopId', requirePermission('platformShop.manage'), async (request, response) => {
+        const result = await repositories.platformShops.deleteShop(request.params.shopId, operatorName(response), { hard: request.query.hard === 'true' });
+        if (result.status === 'not_found') {
+            sendError(response, 404, 'NOT_FOUND', '店铺不存在。');
+            return;
+        }
+        if (result.status === 'requires_archive') {
+            sendError(response, 409, 'PLATFORM_SHOP_ARCHIVE_REQUIRED', `店铺 ${result.shop.shop} 仍处于启用状态，请先归档后再执行永久删除。`, result.referenceCounts);
+            return;
+        }
+        if (result.status === 'referenced') {
+            const counts = result.referenceCounts;
+            const totalReferences = counts.warehouseOutboundLines +
+                counts.previewedWarehouseOutboundImportBatches +
+                counts.salesOrders +
+                counts.channelQuotes +
+                counts.quoteHistory +
+                counts.ownerAssignmentRules;
+            sendError(response, 409, 'PLATFORM_SHOP_HAS_REFERENCES', `店铺 ${result.shop.shop} 已被业务数据引用 ${totalReferences} 条：出库明细 ${counts.warehouseOutboundLines} 条（启用中 ${counts.activeWarehouseOutboundLines} 条）、未确认的出库导入批次 ${counts.previewedWarehouseOutboundImportBatches} 个、销售订单 ${counts.salesOrders} 条、渠道报价 ${counts.channelQuotes} 条、报价历史 ${counts.quoteHistory} 条、负责人规则 ${counts.ownerAssignmentRules} 条。建议保持归档状态，而不是彻底删除。`, counts);
+            return;
+        }
+        sendData(response, result.shop, {
+            deletedAliases: result.deletedAliases,
+            referenceCounts: result.referenceCounts
+        });
+    });
+    app.patch('/api/platform-shops/:shopId', requirePermission('platformShop.manage'), async (request, response) => {
+        const input = { ...(request.body as Record<string, unknown> | undefined) };
+        if (!hasValidPlatformShopCategory(input)) {
+            sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '店铺类别必须是自营或渠道。');
+            return;
+        }
+        const currentShop = await (await repositories.platformShops.listShops()).find((shop) => shop.id === request.params.shopId);
+        if (!currentShop) {
+            sendError(response, 404, 'NOT_FOUND', '店铺不存在。');
+            return;
+        }
+        const hasShopType = hasOwnBodyField(input, 'shopType');
+        const requestedShopType = text(input.shopType);
+        if (hasShopType && !confirmedPlatformShopTypes.has(requestedShopType)) {
+            sendInvalidConfirmedPlatformShopType(response);
+            return;
+        }
+        const hasCategory = hasOwnBodyField(input, 'category');
+        const requestedCategory = text(input.category, currentShop.category);
+        const categoryChangesSettlement = hasCategory &&
+            requestedCategory !== currentShop.category &&
+            (requestedCategory === '自营' ? 'self_operated' : 'unclassified') !== currentShop.shopType;
+        const typeNeedsConfirmation = hasShopType && (requestedShopType !== currentShop.shopType || !currentShop.shopTypeConfirmedAt);
+        if (categoryChangesSettlement && !hasShopType) {
+            sendInvalidConfirmedPlatformShopType(response);
+            return;
+        }
+        if (hasShopType && hasCategory && requestedCategory !== platformShopCategoryForType(requestedShopType)) {
+            sendError(response, 400, 'PLATFORM_SHOP_SETTLEMENT_MISMATCH', '店铺类别与确认后的店铺类型不一致。');
+            return;
+        }
+        if (hasShopType && !typeNeedsConfirmation && !categoryChangesSettlement) {
+            delete input.shopType;
+        }
+        if (request.body && typeof request.body === 'object' && 'skuMappings' in request.body && !hasAllFiniteBodyNumbers(request.body, ['skuMappings'])) {
+            sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', 'SKU 映射数必须是有效数字；空字段不会按 0 保存。');
+            return;
+        }
+        let shop;
+        try {
+            shop = await repositories.platformShops.updateShop(request.params.shopId, input, operatorName(response));
+        }
+        catch (error) {
+            if (error instanceof Error && error.message === 'INVALID_PLATFORM_SHOP_OWNER') {
+                sendError(response, 400, 'INVALID_PLATFORM_SHOP_OWNER', '店铺负责人必须是启用的电商经理。');
+                return;
+            }
+            if (error instanceof Error && error.message === 'PLATFORM_SHOP_DUPLICATE_NAME') {
+                sendError(response, 409, 'PLATFORM_SHOP_DUPLICATE_NAME', '已存在同名启用店铺，请刷新店铺档案后重试。');
+                return;
+            }
+            if (sendSettlementMonthLockedError(response, error)) {
+                return;
+            }
+            if (isUniqueViolation(error, ['idx_platform_shops_active_name_unique'])) {
+                sendError(response, 409, 'PLATFORM_SHOP_DUPLICATE_NAME', '已存在同名启用店铺，请刷新店铺档案后重试。');
+                return;
+            }
+            throw error;
+        }
+        if (!shop) {
+            sendError(response, 404, 'NOT_FOUND', '店铺不存在。');
+            return;
+        }
+        sendData(response, shop);
+    });
+    app.post('/api/products', requirePermission('product.create'), async (request, response) => {
+        const product = await repositories.products.createProduct(request.body as Record<string, unknown>, operatorName(response));
+        response.status(201);
+        sendData(response, product);
+    });
+    app.get('/api/products-readiness', requirePermission('product.view'), async (_request, response) => {
+        const rows = await repositories.products.listProductReadiness();
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/products/:productId', requirePermission('product.view'), async (request, response) => {
+        const product = await repositories.products.findProduct(request.params.productId);
+        if (!product) {
+            sendError(response, 404, 'NOT_FOUND', '产品不存在');
+            return;
+        }
+        sendData(response, sanitizeProductDetail(product, hasApiPermission(response, 'product.field.view'), hasApiPermission(response, 'inventory.view'), hasApiPermission(response, 'salesUnit.view')));
+    });
+    app.patch('/api/products/:productId', requirePermission('product.edit'), async (request, response) => {
+        const product = await repositories.products.updateProduct(request.params.productId, request.body as Record<string, unknown>, operatorName(response));
+        if (!product) {
+            sendError(response, 404, 'NOT_FOUND', '产品不存在。');
+            return;
+        }
+        sendData(response, product);
+    });
+    app.put('/api/products/:productId/relations', requirePermission('product.edit'), async (request, response) => {
+        const relatedProductIds = Array.isArray(request.body?.relatedProductIds) ? request.body.relatedProductIds.map(String) : [];
+        const result = await repositories.products.replaceProductRelations(request.params.productId, relatedProductIds, operatorName(response));
+        if (result.status !== 'ok') {
+            if (result.status === 'not_found') {
+                sendError(response, 404, 'NOT_FOUND', '产品不存在。');
+                return;
+            }
+            if (result.status === 'invalid_self_relation') {
+                sendError(response, 400, 'INVALID_PRODUCT_RELATION', '产品不能关联自身。');
+                return;
+            }
+            sendError(response, 400, 'INVALID_PRODUCT_RELATION', '关联产品不存在。');
+            return;
+        }
+        sendData(response, result.relations);
+    });
+    app.delete('/api/products/:productId', requirePermission('product.edit'), async (request, response) => {
+        const product = await repositories.products.deleteProduct(request.params.productId, operatorName(response));
+        if (!product) {
+            sendError(response, 404, 'NOT_FOUND', '产品不存在。');
+            return;
+        }
+        sendData(response, product);
+    });
+    app.get('/api/products/:productId/cost-versions', requirePermission('product.view'), async (request, response) => {
+        const product = await repositories.products.findProduct(request.params.productId);
+        if (!product) {
+            sendError(response, 404, 'NOT_FOUND', '产品不存在');
+            return;
+        }
+        const rows = sanitizeSnapshotVersions(await repositories.products.listCostVersions(request.params.productId), hasApiPermission(response, 'product.field.view'));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/products/:productId/cost-versions', requirePermission('cost.edit'), async (request, response) => {
+        const product = await repositories.products.findProduct(request.params.productId);
+        if (!product) {
+            sendError(response, 404, 'NOT_FOUND', '产品不存在，无法新增成本版本。');
+            return;
+        }
+        if (hasMalformedBodyNumbers(request.body, costVersionNumberKeys)) {
+            sendError(response, 400, 'INVALID_COST_VERSION_PAYLOAD', '成本数字必须是有效数字；空字段不会按 0 保存。');
+            return;
+        }
+        if (!hasFiniteBodyNumber(request.body, costVersionNumberKeys)) {
+            sendError(response, 400, 'INVALID_COST_VERSION_PAYLOAD', '请至少填写一个有效的成本数字；空字段不会按 0 保存。');
+            return;
+        }
+        if (hasInvalidBodyNumberRange(request.body, costVersionNumberKeys, { min: 0 })) {
+            sendError(response, 400, 'INVALID_COST_VERSION_PAYLOAD', '成本数字不能小于 0。');
+            return;
+        }
+        const version = await repositories.products.addCostVersion(request.params.productId, request.body as Record<string, unknown>, operatorName(response));
+        if (!version) {
+            sendError(response, 404, 'NOT_FOUND', '产品不存在，无法新增成本版本。');
+            return;
+        }
+        response.status(201);
+        sendData(response, sanitizeSnapshotVersions([version], hasApiPermission(response, 'product.field.view'))[0]);
+    });
+    app.get('/api/products/:productId/price-versions', requirePermission('product.view'), async (request, response) => {
+        const product = await repositories.products.findProduct(request.params.productId);
+        if (!product) {
+            sendError(response, 404, 'NOT_FOUND', '产品不存在');
+            return;
+        }
+        const rows = sanitizeSnapshotVersions(await repositories.products.listPriceVersions(request.params.productId), hasApiPermission(response, 'product.field.view'));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/products/:productId/price-versions', requirePermission('price.edit'), async (request, response) => {
+        const product = await repositories.products.findProduct(request.params.productId);
+        if (!product) {
+            sendError(response, 404, 'NOT_FOUND', '产品不存在，无法新增价格版本。');
+            return;
+        }
+        if (hasMalformedBodyNumbers(request.body, priceVersionNumberKeys)) {
+            sendError(response, 400, 'INVALID_PRICE_VERSION_PAYLOAD', '价格数字必须是有效数字；空字段不会按 0 保存。');
+            return;
+        }
+        if (!hasFiniteBodyNumber(request.body, priceVersionNumberKeys)) {
+            sendError(response, 400, 'INVALID_PRICE_VERSION_PAYLOAD', '请至少填写一个有效的价格数字；空字段不会按 0 保存。');
+            return;
+        }
+        if (hasInvalidBodyNumberRange(request.body, priceVersionNumberKeys, { min: 0 }) ||
+            hasInvalidBodyNumberRange(request.body, ['expectedDealRate'], { min: 0, max: 1 })) {
+            sendError(response, 400, 'INVALID_PRICE_VERSION_PAYLOAD', '价格数字不能小于 0，折扣比例必须在 0 到 1 之间。');
+            return;
+        }
+        const version = await repositories.products.addPriceVersion(request.params.productId, request.body as Record<string, unknown>, operatorName(response));
+        if (!version) {
+            sendError(response, 404, 'NOT_FOUND', '产品不存在，无法新增价格版本。');
+            return;
+        }
+        response.status(201);
+        sendData(response, sanitizeSnapshotVersions([version], hasApiPermission(response, 'product.field.view'))[0]);
+    });
+    app.get('/api/sales-units', requirePermission('salesUnit.view'), async (request, response) => {
+        const productId = typeof request.query.productId === 'string' ? request.query.productId : undefined;
+        const rows = sanitizeSalesUnitRows(await repositories.products.listSalesUnits(productId), hasApiPermission(response, 'product.field.view'));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/sales-units/warehouse-codes', requireAnyPermission(['salesData.view', 'salesUnit.view', 'inventory.view', 'inventory.manage']), async (_request, response) => {
+        const rows = await repositories.salesUnitWarehouseCodes.listMappings();
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/sales-units/warehouse-codes/export', requirePermission('salesUnit.view'), async (_request, response) => {
+        const rows = await repositories.salesUnitWarehouseCodes.listExportRows();
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/sales-units/warehouse-codes/preview', requirePermission('salesUnit.edit'), async (request, response) => {
+        const preview = await repositories.salesUnitWarehouseCodes.previewImport(request.body as Record<string, unknown>);
+        sendData(response, preview);
+    });
+    app.post('/api/sales-units/warehouse-codes/confirm', requirePermission('salesUnit.edit'), async (request, response) => {
+        const result = await repositories.salesUnitWarehouseCodes.confirmImport(request.body as Record<string, unknown>, operatorName(response));
+        sendData(response, result);
+    });
+    app.post('/api/sales-units', requirePermission('salesUnit.edit'), async (request, response) => {
+        const row = await repositories.products.createSalesUnit(request.body as Record<string, unknown>, operatorName(response));
+        response.status(201);
+        sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
+    });
+    app.patch('/api/sales-units/:salesUnitId', requirePermission('salesUnit.edit'), async (request, response) => {
+        const row = await repositories.products.updateSalesUnit(request.params.salesUnitId, request.body as Record<string, unknown>, operatorName(response));
+        if (!row) {
+            sendError(response, 404, 'NOT_FOUND', '销售单元不存在。');
+            return;
+        }
+        sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
+    });
+    app.delete('/api/sales-units/:salesUnitId', requirePermission('salesUnit.edit'), async (request, response) => {
+        const row = await repositories.products.deleteSalesUnit(request.params.salesUnitId, operatorName(response));
+        if (!row) {
+            sendError(response, 404, 'NOT_FOUND', '销售单元不存在。');
+            return;
+        }
+        sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
+    });
+    app.get('/api/inventory/warehouses', requireAnyPermission(['salesData.view', 'inventory.view', 'inventory.manage']), async (request, response) => {
+        const includeArchived = request.query.includeArchived === 'true';
+        const rows = await repositories.inventory.listWarehouses({ includeArchived });
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/inventory/warehouses', requirePermission('inventory.manage'), async (request, response) => {
+        let warehouse;
+        try {
+            warehouse = await repositories.inventory.createWarehouse(request.body as Record<string, unknown>, operatorName(response));
+        }
+        catch (error) {
+            if (error instanceof Error && error.message === 'WAREHOUSE_NAME_DUPLICATE') {
+                sendError(response, 409, 'WAREHOUSE_NAME_DUPLICATE', '仓库名称已存在，请更换后再保存。');
+                return;
+            }
+            if (error instanceof Error && error.message === 'WAREHOUSE_CODE_DUPLICATE') {
+                sendError(response, 409, 'WAREHOUSE_CODE_DUPLICATE', '仓库编码已存在，请更换后再保存。');
+                return;
+            }
+            throw error;
+        }
+        response.status(201);
+        sendData(response, warehouse);
+    });
+    app.patch('/api/inventory/warehouses/:warehouseId', requirePermission('inventory.manage'), async (request, response) => {
+        const warehouse = await repositories.inventory.updateWarehouse(request.params.warehouseId, request.body as Record<string, unknown>, operatorName(response));
+        if (!warehouse) {
+            sendError(response, 404, 'WAREHOUSE_NOT_FOUND', '仓库不存在。');
+            return;
+        }
+        sendData(response, warehouse);
+    });
+    app.delete('/api/inventory/warehouses/:warehouseId', requirePermission('inventory.manage'), async (request, response) => {
+        const warehouse = await repositories.inventory.archiveWarehouse(request.params.warehouseId, operatorName(response));
+        if (!warehouse) {
+            sendError(response, 404, 'WAREHOUSE_NOT_FOUND', '仓库不存在。');
+            return;
+        }
+        sendData(response, warehouse);
+    });
+    app.get('/api/inventory/warehouses/:warehouseId/products', requirePermission('inventory.view'), async (request, response) => {
+        const rows = await repositories.inventory.listWarehouseProducts(request.params.warehouseId);
+        if (!rows) {
+            sendError(response, 404, 'WAREHOUSE_NOT_FOUND', '仓库不存在。');
+            return;
+        }
+        const sanitizedRows = sanitizeInventoryRows(rows, hasApiPermission(response, 'product.field.view'));
+        sendData(response, sanitizedRows, { total: sanitizedRows.length });
+    });
+    app.get('/api/inventory/snapshots', requirePermission('inventory.view'), async (request, response) => {
+        const cutoffDate = typeof request.query.cutoffDate === 'string' ? request.query.cutoffDate : undefined;
+        const warehouseId = typeof request.query.warehouseId === 'string' ? request.query.warehouseId : undefined;
+        const rows = sanitizeInventoryRows(await repositories.inventory.listSnapshots({ cutoffDate, warehouseId }), hasApiPermission(response, 'product.field.view'));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/inventory/snapshots/preview', requirePermission('inventory.manage'), async (request, response) => {
+        const preview = await repositories.inventory.previewSnapshots(request.body as Record<string, unknown>);
+        const rows = Array.isArray(preview.rows)
+            ? sanitizeInventoryRows(preview.rows as Array<Record<string, unknown>>, hasApiPermission(response, 'product.field.view'))
+            : preview.rows;
+        sendData(response, { ...preview, rows });
+    });
+    app.post('/api/inventory/snapshots/confirm', requirePermission('inventory.manage'), async (request, response) => {
+        const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'cutoffDate');
+        if (!settlementMonth) {
+            return;
+        }
+        let confirmedRows;
+        try {
+            confirmedRows = await repositories.inventory.confirmSnapshots(request.body as Record<string, unknown>, operatorName(response));
+        }
+        catch (error) {
+            if (sendSettlementMonthLockedError(response, error, settlementMonth)) return;
+            throw error;
+        }
+        const rows = sanitizeInventoryRows(confirmedRows, hasApiPermission(response, 'product.field.view'));
+        response.status(201);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/channel-quotes', requirePermission('quote.view'), async (_request, response) => {
+        const rows = sanitizeQuoteRows(await repositories.channelQuotes.listQuotes(), hasApiPermission(response, 'quote.field.view'));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/channel-quotes', requirePermission('quote.create'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+            return;
+        }
+        const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'effectiveFrom');
+        if (!settlementMonth) {
+            return;
+        }
+        if (hasMalformedBodyNumbers(request.body, [...quoteRequiredNumberKeys, 'commissionRate', 'fixedFee', 'commissionEstimate'])) {
+            sendError(response, 400, 'INVALID_QUOTE_PAYLOAD', '报价、底价和佣金字段必须是有效数字；空字段不会按 0 保存。');
+            return;
+        }
+        if (!hasAllFiniteBodyNumbers(request.body, quoteRequiredNumberKeys)) {
+            sendError(response, 400, 'INVALID_QUOTE_PAYLOAD', '报价金额和底价必须是有效数字；空字段不会按 0 保存。');
+            return;
+        }
+        if (hasInvalidBodyNumberRange(request.body, quoteRequiredNumberKeys, { min: 0, inclusiveMin: false }) ||
+            hasInvalidBodyNumberRange(request.body, ['commissionRate', 'fixedFee', 'commissionEstimate'], { min: 0 }) ||
+            hasInvalidBodyNumberRange(request.body, ['commissionRate'], { min: 0, max: 1 })) {
+            sendError(response, 400, 'INVALID_QUOTE_PAYLOAD', '报价、底价和佣金字段必须是有效的非负数字，报价和底价必须大于 0。');
+            return;
+        }
+        let quote;
+        try {
+            quote = await repositories.channelQuotes.createQuote({ ...(request.body as Record<string, unknown>), settlementMonth }, operatorName(response));
+        }
+        catch (error) {
+            if (sendSettlementMonthLockedError(response, error, settlementMonth)) return;
+            throw error;
+        }
+        response.status(201);
+        sendData(response, sanitizeQuoteRows([quote], hasApiPermission(response, 'quote.field.view'))[0]);
+    });
+    app.get('/api/channel-quotes/history', requirePermission('quote.view'), async (_request, response) => {
+        const rows = sanitizeQuoteRows(await repositories.channelQuotes.listQuoteHistory(), hasApiPermission(response, 'quote.field.view'));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/channel-quotes/influencer-commissions', requirePermission('quote.view'), async (_request, response) => {
+        const rows = sanitizeQuoteRows(await repositories.channelQuotes.listInfluencerCommissions(), hasApiPermission(response, 'quote.field.view'));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/profit-dashboard/summary', requirePermission('profit.view'), async (_request, response) => {
+        sendData(response, sanitizeProfitRecord(await repositories.profit.getSummary(), hasApiPermission(response, 'profit.field.view')));
+    });
+    app.get('/api/profit-dashboard/channel-contribution', requirePermission('profit.view'), async (_request, response) => {
+        const rows = sanitizeProfitRows(await repositories.profit.listChannelContribution(), hasApiPermission(response, 'profit.field.view'));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/profit-dashboard/influencers', requirePermission('profit.view'), async (_request, response) => {
+        const rows = sanitizeProfitRows(await repositories.profit.listInfluencers(), hasApiPermission(response, 'profit.field.view'));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/profit-dashboard/sales-units', requirePermission('profit.view'), async (_request, response) => {
+        const rows = sanitizeProfitRows(await repositories.profit.listSalesUnits(), hasApiPermission(response, 'profit.field.view'));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/profit-dashboard/expense-ledger', requirePermission('profit.view'), async (_request, response) => {
+        const rows = sanitizeProfitRows(await repositories.profit.listExpenseLedger(), hasApiPermission(response, 'profit.field.view'));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/profit-dashboard/expense-ledger', requirePermission('profit.expense.edit'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+            return;
+        }
+        const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'expenseDate');
+        if (!settlementMonth) {
+            return;
+        }
+        if (!hasAllFiniteBodyNumbers(request.body, ['amount'])) {
+            sendError(response, 400, 'INVALID_EXPENSE_PAYLOAD', '费用金额必须是有效数字；空字段不会按 0 保存。');
+            return;
+        }
+        if (hasInvalidBodyNumberRange(request.body, ['amount'], { min: 0, inclusiveMin: false })) {
+            sendError(response, 400, 'INVALID_EXPENSE_PAYLOAD', '费用金额必须大于 0。');
+            return;
+        }
+        let row;
+        try {
+            row = await repositories.profit.addExpenseLedger({ ...(request.body as Record<string, unknown>), settlementMonth }, operatorName(response));
+        }
+        catch (error) {
+            if (sendSettlementMonthLockedError(response, error, settlementMonth)) return;
+            throw error;
+        }
+        response.status(201);
+        sendData(response, sanitizeProfitRecord(row, hasApiPermission(response, 'profit.field.view')));
+    });
+    app.post('/api/sales-import/preview', requirePermission('sales.import'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+            return;
+        }
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        let batch: Awaited<ReturnType<typeof previewSalesImport>>;
+        try {
+            batch = await previewSalesImport(database, request.body as Record<string, unknown>, operatorName(response));
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) {
+                return;
+            }
+            throw error;
+        }
         response.status(201);
         sendData(response, batch);
-      } catch (error) {
-        if (sendWorkflowError(response, error)) {
-          return;
+    });
+    app.post('/api/sales-import/confirm', requirePermission('sales.import'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+            return;
         }
-        throw error;
-      }
-    }
-  );
-
-  app.get('/api/sales-data/tasks', requirePermission('salesData.view'), (_request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    const canViewSource = hasApiPermission(response, 'salesData.import');
-    const platformRows = listPlatformOrderBatches(database).map((row) => ({
-      batchId: row.batchId,
-      taskType: 'platform_order' as const,
-      taskLabel: '平台订单',
-      status: row.status,
-      sourceFilename: canViewSource ? row.sourceFilename ?? '未记录源文件' : '源文件已隐藏',
-      ...(!canViewSource ? { sourceMasked: true } : {}),
-      settlementMonth: row.settlementMonth,
-      platform: row.platform,
-      shopId: row.shopId,
-      shopName: row.shopName,
-      rowCount: row.rowCount,
-      issueCount: row.issueCount,
-      createdAt: row.createdAt,
-      ...(row.confirmedAt ? { postedAt: row.confirmedAt } : {})
-    }));
-    const rows = [...listOutboundImportTaskHistory(database), ...platformRows]
-      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.batchId.localeCompare(left.batchId))
-      .slice(0, 100);
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/outbound-import/batches/:batchId', requirePermission('salesData.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    try {
-      const batch = getOutboundImportBatch(database, request.params.batchId);
-      if (!batch) {
-        sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
-        return;
-      }
-      sendData(response, hasApiPermission(response, 'salesData.import') ? batch : readOnlyOutboundImportBatch(batch));
-    } catch (error) {
-      if (sendWorkflowError(response, error)) {
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.post('/api/outbound-import/batches/:batchId/recheck', requirePermission('salesData.import'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    try {
-      const batch = recheckOutboundImport(database, request.params.batchId, operatorName(response));
-      if (!batch) {
-        sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
-        return;
-      }
-      sendData(response, batch);
-    } catch (error) {
-      if (sendWorkflowError(response, error)) {
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.post('/api/outbound-import/confirm', requirePermission('salesData.import'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    try {
-      const batch = confirmOutboundImport(database, request.body as Record<string, unknown>, operatorName(response));
-      if (!batch) {
-        sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
-        return;
-      }
-      if (futureWriteApisEnabled) {
-        reaggregateAffectedOrders(database, {
-          type: 'outbound_batch',
-          batchId: text((request.body as Record<string, unknown>).batchId ?? (request.body as Record<string, unknown>).batch_id)
-        }, {
-          name: operatorName(response),
-          id: (response.locals.user as AuthenticatedUser | undefined)?.id
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        let batch: Awaited<ReturnType<typeof confirmSalesImport>>;
+        try {
+            batch = await confirmSalesImport(database, request.body as Record<string, unknown>, operatorName(response));
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) {
+                return;
+            }
+            throw error;
+        }
+        if (!batch) {
+            sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
+            return;
+        }
+        sendData(response, batch);
+    });
+    app.post('/api/outbound-import/preview', requirePermission('salesData.import'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        try {
+            const batch = await previewOutboundImport(database, request.body as Record<string, unknown>, operatorName(response));
+            response.status(201);
+            sendData(response, batch);
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) {
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/outbound-import/preview-file', requirePermission('salesData.import'), express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        const sourceFilename = text(request.query.sourceFilename ?? request.header('x-source-filename'));
+        if (!sourceFilename) {
+            sendError(response, 400, 'OUTBOUND_IMPORT_FILENAME_REQUIRED', 'source_filename 不能为空。');
+            return;
+        }
+        if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
+            sendError(response, 400, 'OUTBOUND_IMPORT_FILE_REQUIRED', '请上传 xlsx 文件。');
+            return;
+        }
+        let parsed: Awaited<ReturnType<typeof parseOutboundWorkbookBuffer>>;
+        try {
+            parsed = parseOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS);
+        }
+        catch (error) {
+            const message = error instanceof Error && error.message.startsWith('XLSX ')
+                ? error.message
+                : 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。';
+            sendError(response, 422, 'OUTBOUND_IMPORT_XLSX_INVALID', message);
+            return;
+        }
+        try {
+            const batch = await previewOutboundImport(database, {
+                sourceFilename,
+                templateType: parsed.templateType,
+                warehouseId: text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id')),
+                settlementMonth: text(request.query.settlementMonth ?? request.query.settlement_month ?? request.header('x-settlement-month')),
+                sourceType: text(request.query.sourceType ?? request.query.source_type ?? request.header('x-source-type')),
+                rows: parsed.rows
+            }, operatorName(response));
+            response.status(201);
+            sendData(response, batch);
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) {
+                return;
+            }
+            throw error;
+        }
+    });
+    app.get('/api/sales-data/tasks', requirePermission('salesData.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        const canViewSource = hasApiPermission(response, 'salesData.import');
+        const platformRows = (await listPlatformOrderBatches(database)).map((row) => ({
+            batchId: row.batchId,
+            taskType: 'platform_order' as const,
+            taskLabel: '平台订单',
+            status: row.status,
+            sourceFilename: canViewSource ? row.sourceFilename ?? '未记录源文件' : '源文件已隐藏',
+            ...(!canViewSource ? { sourceMasked: true } : {}),
+            settlementMonth: row.settlementMonth,
+            platform: row.platform,
+            shopId: row.shopId,
+            shopName: row.shopName,
+            rowCount: row.rowCount,
+            issueCount: row.issueCount,
+            createdAt: row.createdAt,
+            ...(row.confirmedAt ? { postedAt: row.confirmedAt } : {})
+        }));
+        const rows = [...await listOutboundImportTaskHistory(database), ...platformRows]
+            .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.batchId.localeCompare(left.batchId))
+            .slice(0, 100);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/outbound-import/batches/:batchId', requirePermission('salesData.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        try {
+            const batch = await getOutboundImportBatch(database, request.params.batchId);
+            if (!batch) {
+                sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
+                return;
+            }
+            sendData(response, hasApiPermission(response, 'salesData.import') ? batch : readOnlyOutboundImportBatch(batch));
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) {
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/outbound-import/batches/:batchId/recheck', requirePermission('salesData.import'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        try {
+            const batch = await recheckOutboundImport(database, request.params.batchId, operatorName(response));
+            if (!batch) {
+                sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
+                return;
+            }
+            sendData(response, batch);
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) {
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/outbound-import/confirm', requirePermission('salesData.import'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        try {
+            const batch = await confirmOutboundImport(database, request.body as Record<string, unknown>, operatorName(response));
+            if (!batch) {
+                sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
+                return;
+            }
+            if (futureWriteApisEnabled) {
+                await reaggregateAffectedOrders(database, {
+                    type: 'outbound_batch',
+                    batchId: text((request.body as Record<string, unknown>).batchId ?? (request.body as Record<string, unknown>).batch_id)
+                }, {
+                    name: operatorName(response),
+                    id: (response.locals.user as AuthenticatedUser | undefined)?.id
+                });
+            }
+            sendData(response, batch);
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) {
+                return;
+            }
+            throw error;
+        }
+    });
+    app.get('/api/outbound-dashboard/shop-sku', requirePermission('inventory.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        const rows = await listOutboundDashboardShopSku(database, request.query as Record<string, unknown>);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/outbound-dashboard/sku', requirePermission('inventory.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        const rows = await listOutboundDashboardSku(database, request.query as Record<string, unknown>);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/outbound-dashboard/product', requirePermission('inventory.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        const rows = await listOutboundDashboardProduct(database, request.query as Record<string, unknown>);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/outbound-dashboard/filters', requirePermission('inventory.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        sendData(response, await listOutboundDashboardFilters(database));
+    });
+    app.get('/api/sales-dashboard/summary', requirePermission('sales.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        const rows = await listSalesDashboardSummary(database, request.query as Record<string, unknown>);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/sales-dashboard-v2/summary', requirePermission('sales.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        sendData(response, await getNetSalesSummary(database, request.query as Record<string, unknown>));
+    });
+    app.get('/api/sales-dashboard-v2/trend', requirePermission('sales.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        const rows = await listNetSalesTrend(database, request.query as Record<string, unknown>);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/sales-dashboard-v2/dimensions', requirePermission('sales.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        const result = await listNetSalesDimensions(database, request.query as Record<string, unknown>, hasApiPermission(response, 'quote.field.view'));
+        sendData(response, result.rows, {
+            total: result.total,
+            page: result.page,
+            pageSize: result.pageSize
         });
-      }
-      sendData(response, batch);
-    } catch (error) {
-      if (sendWorkflowError(response, error)) {
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.get('/api/outbound-dashboard/shop-sku', requirePermission('inventory.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    const rows = listOutboundDashboardShopSku(database, request.query as Record<string, unknown>);
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/outbound-dashboard/sku', requirePermission('inventory.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    const rows = listOutboundDashboardSku(database, request.query as Record<string, unknown>);
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/outbound-dashboard/product', requirePermission('inventory.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    const rows = listOutboundDashboardProduct(database, request.query as Record<string, unknown>);
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/outbound-dashboard/filters', requirePermission('inventory.view'), (_request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    sendData(response, listOutboundDashboardFilters(database));
-  });
-
-  app.get('/api/sales-dashboard/summary', requirePermission('sales.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    const rows = listSalesDashboardSummary(database, request.query as Record<string, unknown>);
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/sales-dashboard-v2/summary', requirePermission('sales.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    sendData(response, getNetSalesSummary(database, request.query as Record<string, unknown>));
-  });
-
-  app.get('/api/sales-dashboard-v2/trend', requirePermission('sales.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    const rows = listNetSalesTrend(database, request.query as Record<string, unknown>);
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.get('/api/sales-dashboard-v2/dimensions', requirePermission('sales.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    const result = listNetSalesDimensions(
-      database,
-      request.query as Record<string, unknown>,
-      hasApiPermission(response, 'quote.field.view')
-    );
-    sendData(response, result.rows, {
-      total: result.total,
-      page: result.page,
-      pageSize: result.pageSize
     });
-  });
-
-  app.get('/api/sales-dashboard-v2/data-quality', requirePermission('sales.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) return;
-    sendData(response, getNetSalesDataQuality(database, request.query as Record<string, unknown>));
-  });
-
-  app.get('/api/sales-orders', requirePermission('sales.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    const result = listSalesOrders(database, request.query as Record<string, unknown>);
-    sendData(response, result.rows, { total: result.total, page: result.page, pageSize: result.pageSize });
-  });
-
-  app.post('/api/sales-orders', requirePermission('sales.import'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    try {
-      const orders = createManualSalesOrders(database, request.body as Record<string, unknown>, operatorName(response));
-      response.status(201);
-      sendData(response, orders);
-    } catch (error) {
-      if (sendWorkflowError(response, error)) {
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.get('/api/sales-refunds', requirePermission('sales.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    sendData(response, listSalesRefunds(database, request.query as Record<string, unknown>));
-  });
-
-  app.get('/api/sales-owner-rules', requirePermission('sales.rule.manage'), (_request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    const rows = listOwnerAssignmentRules(database);
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.post('/api/sales-owner-rules', requirePermission('sales.rule.manage'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    try {
-      const rule = createOwnerAssignmentRule(database, request.body as Record<string, unknown>, operatorName(response));
-      response.status(201);
-      sendData(response, rule);
-    } catch (error) {
-      if (sendWorkflowError(response, error)) {
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.patch('/api/sales-owner-rules/:ruleId', requirePermission('sales.rule.manage'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    try {
-      const rule = updateOwnerAssignmentRule(database, request.params.ruleId, request.body as Record<string, unknown>, operatorName(response));
-      if (!rule) {
-        sendError(response, 404, 'NOT_FOUND', '销售负责人规则不存在。');
-        return;
-      }
-      sendData(response, rule);
-    } catch (error) {
-      if (sendWorkflowError(response, error)) {
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.post('/api/corrections', requirePermission('sales.import'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    let row: ReturnType<typeof createCorrection>;
-    try {
-      row = createCorrection(database, request.body as Record<string, unknown>, operatorName(response));
-    } catch (error) {
-      if (sendWorkflowError(response, error)) {
-        return;
-      }
-      throw error;
-    }
-    response.status(201);
-    sendData(response, row);
-  });
-
-  app.post('/api/month-close', requirePermission('monthClose.lock'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    const batch = createMonthCloseBatch(database, request.body as Record<string, unknown>, operatorName(response));
-    response.status(201);
-    sendData(response, batch);
-  });
-
-  app.get('/api/month-close/:settlementMonth', requirePermission('monthClose.view'), (request, response) => {
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    const batch = getMonthCloseBatch(database, request.params.settlementMonth);
-    if (!batch) {
-      sendError(response, 404, 'NOT_FOUND', '月结批次不存在。');
-      return;
-    }
-    sendData(response, batch);
-  });
-
-  app.post('/api/month-close/:settlementMonth/lock', requirePermission('monthClose.lock'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    sendData(response, lockMonthClose(database, request.params.settlementMonth, operatorName(response)));
-  });
-
-  app.post('/api/performance-attributions', requirePermission('performance.edit'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    let row: ReturnType<typeof createPerformanceAttribution>;
-    try {
-      row = createPerformanceAttribution(database, request.body as Record<string, unknown>, operatorName(response));
-    } catch (error) {
-      if (sendWorkflowError(response, error)) {
-        return;
-      }
-      throw error;
-    }
-    response.status(201);
-    sendData(response, sanitizeProfitRecord(row, hasApiPermission(response, 'profit.field.view')));
-  });
-
-  app.post('/api/commission/preview', requirePermission('commission.preview'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
-    try {
-      const preview = previewCommission(request.body as Record<string, unknown>);
-      if (!cacheCommissionPreview(preview, response)) {
-        sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再执行提成试算。');
-        return;
-      }
-      sendData(response, sanitizeProfitRecord(preview, hasApiPermission(response, 'profit.field.view')));
-    } catch (error) {
-      if (sendWorkflowError(response, error)) {
-        return;
-      }
-      throw error;
-    }
-  });
-
-  app.post('/api/commission/snapshot', requirePermission('commission.preview'), (request, response) => {
-    if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
-      return;
-    }
-    const database = requireDatabase(initialized.database, response);
-    if (!database) {
-      return;
-    }
-    let row: ReturnType<typeof snapshotCommission>;
-    try {
-      const input = request.body as Record<string, unknown>;
-      const previewId = bodyText(input, 'previewId');
-      const userId = (response.locals.user as AuthenticatedUser | undefined)?.id;
-      const sessionJti = response.locals.authClaims?.jti as string | undefined;
-      pruneExpiredCommissionPreviews();
-      const previewEntry = commissionPreviews.get(previewId);
-      if (!previewEntry || !userId || !sessionJti || previewEntry.userId !== userId || previewEntry.sessionJti !== sessionJti) {
-        sendError(response, 400, 'INVALID_COMMISSION_PREVIEW', '提成试算不存在或已失效，请重新试算。');
-        return;
-      }
-      row = snapshotCommission(database, { ...input, preview: previewEntry.preview }, operatorName(response));
-      commissionPreviews.delete(previewId);
-    } catch (error) {
-      if (sendWorkflowError(response, error)) {
-        return;
-      }
-      throw error;
-    }
-    response.status(201);
-    sendData(response, sanitizeProfitRecord(row, hasApiPermission(response, 'profit.field.view')));
-  });
-
-  app.get('/api/users/me', sendCurrentUser);
-
-  app.get('/api/users', requirePermission('system.view'), (_request, response) => {
-    const users = repositories.users.listUsers().map((user) => withEffectivePermissions(user));
-    sendData(response, users, { total: users.length });
-  });
-
-  app.post('/api/users', requirePermission('user.manage'), (request, response) => {
-    if (hasForbiddenUserPasswordWrite(request.body)) {
-      sendError(response, 400, 'PASSWORD_UPDATE_NOT_ALLOWED', '管理员只能设置一次性初始密码，不能直接写入用户正式密码。');
-      return;
-    }
-    const input = request.body as Record<string, unknown>;
-    if (!hasExplicitUserRole(input)) {
-      sendError(response, 400, 'USER_ROLE_REQUIRED', '新建用户必须显式选择有效角色。');
-      return;
-    }
-    const operator = switchOperator(response);
-    const roles = repositories.users.listRoles();
-    const requestedRole = roleFromUserInput(roles, input);
-    if (!requestedRole) {
-      sendError(response, 400, 'INVALID_USER_ROLE', '用户角色不存在，请选择有效角色。');
-      return;
-    }
-    if (requestedRole.status !== '启用') {
-      sendError(response, 409, 'TARGET_ROLE_DISABLED', '目标角色已停用，不能分配给用户。');
-      return;
-    }
-    if (!operator || !roleWithinActorCeiling(operator, assignedPermissionsForActor(roles, operator), requestedRole)) {
-      sendError(response, 403, 'USER_ROLE_ASSIGNMENT_FORBIDDEN', '不能分配超出当前操作者授权上限的角色。');
-      return;
-    }
-    const user = repositories.users.createUser(input, operatorName(response));
-    response.status(201);
-    sendData(response, user);
-  });
-
-  app.patch('/api/users/:userId', requirePermission('user.manage'), (request, response) => {
-    if (hasForbiddenUserPasswordWrite(request.body)) {
-      sendError(response, 400, 'PASSWORD_UPDATE_NOT_ALLOWED', '管理员只能设置一次性初始密码，不能直接写入用户正式密码。');
-      return;
-    }
-    const input = request.body as Record<string, unknown>;
-    const operator = switchOperator(response);
-    const roles = repositories.users.listRoles();
-    const existingUser = repositories.users.listUsers().find((user) => user.id === request.params.userId);
-    if (!existingUser) {
-      sendError(response, 404, 'NOT_FOUND', '用户不存在。');
-      return;
-    }
-    const currentRole = findManageableRoleById(roles, existingUser.roleId);
-    const actorPermissions = operator ? assignedPermissionsForActor(roles, operator) : [];
-    if (!operator || (currentRole && !roleWithinActorCeiling(operator, actorPermissions, currentRole))) {
-      sendError(response, 403, 'USER_ROLE_ASSIGNMENT_FORBIDDEN', '不能管理超出当前操作者授权上限的用户。');
-      return;
-    }
-    if (hasExplicitUserRole(input)) {
-      const requestedRole = roleFromUserInput(roles, input);
-      if (!requestedRole) {
-        sendError(response, 400, 'INVALID_USER_ROLE', '用户角色不存在，请选择有效角色。');
-        return;
-      }
-      if (requestedRole.status !== '启用') {
-        sendError(response, 409, 'TARGET_ROLE_DISABLED', '目标角色已停用，不能分配给用户。');
-        return;
-      }
-      if (!roleWithinActorCeiling(operator, actorPermissions, requestedRole)) {
-        sendError(response, 403, 'USER_ROLE_ASSIGNMENT_FORBIDDEN', '不能分配超出当前操作者授权上限的角色。');
-        return;
-      }
-    } else if (Object.prototype.hasOwnProperty.call(input, 'role') || Object.prototype.hasOwnProperty.call(input, 'roleId')) {
-      sendError(response, 400, 'INVALID_USER_ROLE', '用户角色不存在，请选择有效角色。');
-      return;
-    }
-    const user = repositories.users.updateUser(request.params.userId, input, operatorName(response));
-    if (!user) {
-      sendError(response, 404, 'NOT_FOUND', '用户不存在。');
-      return;
-    }
-    sendData(response, user);
-  });
-
-  app.delete('/api/users/:userId', requirePermission('user.manage'), (request, response) => {
-    const operator = switchOperator(response);
-    const roles = repositories.users.listRoles();
-    const existingUser = repositories.users.listUsers().find((user) => user.id === request.params.userId);
-    const currentRole = existingUser ? findManageableRoleById(roles, existingUser.roleId) : undefined;
-    if (existingUser && (!operator || (currentRole && !roleWithinActorCeiling(operator, assignedPermissionsForActor(roles, operator), currentRole)))) {
-      sendError(response, 403, 'USER_ROLE_ASSIGNMENT_FORBIDDEN', '不能管理超出当前操作者授权上限的用户。');
-      return;
-    }
-    const user = repositories.users.deleteUser(request.params.userId, operatorName(response));
-    if (!user) {
-      sendError(response, 404, 'NOT_FOUND', '用户不存在。');
-      return;
-    }
-    sendData(response, user);
-  });
-
-  app.get('/api/roles', requirePermission('system.view'), (_request, response) => {
-    const roles = repositories.users.listRoles();
-    sendData(response, roles, { total: roles.length });
-  });
-
-  app.post('/api/roles', requirePermission('role.manage'), (request, response) => {
-    const input = request.body as Record<string, unknown>;
-    const permissions = permissionsFromRoleInput(input);
-    if (sendRoleDependencyError(response, permissions)) {
-      return;
-    }
-    const operator = switchOperator(response);
-    const roles = repositories.users.listRoles();
-    if (!operator || !permissionsWithinActorCeiling(operator, assignedPermissionsForActor(roles, operator), permissions)) {
-      sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能授予当前操作者未拥有或无权维护的权限。');
-      return;
-    }
-    const role = repositories.users.createRole(input, operatorName(response));
-    response.status(201);
-    sendData(response, role);
-  });
-
-  app.patch('/api/roles/:roleId', requirePermission('role.manage'), (request, response) => {
-    const input = request.body as Record<string, unknown>;
-    const operator = switchOperator(response);
-    const roles = repositories.users.listRoles();
-    const existingRole = findManageableRoleById(roles, request.params.roleId);
-    if (!existingRole) {
-      sendError(response, 404, 'NOT_FOUND', '角色不存在。');
-      return;
-    }
-    if (operator?.roleId === existingRole.id && Object.prototype.hasOwnProperty.call(input, 'permissions')) {
-      sendError(response, 403, 'SELF_ROLE_PERMISSION_UPDATE_FORBIDDEN', '不能修改当前操作者自身角色的权限。');
-      return;
-    }
-    if (operator?.roleId === existingRole.id && Object.prototype.hasOwnProperty.call(input, 'visiblePages')) {
-      sendError(response, 403, 'SELF_ROLE_VISIBILITY_UPDATE_FORBIDDEN', '不能修改当前操作者自身角色的页面可见性，请由另一名系统管理员处理。');
-      return;
-    }
-    if (
-      operator?.roleId === existingRole.id &&
-      Object.prototype.hasOwnProperty.call(input, 'status') &&
-      String(input.status) !== String(existingRole.status ?? '启用')
-    ) {
-      sendError(response, 403, 'SELF_ROLE_STATUS_UPDATE_FORBIDDEN', '不能修改当前操作者自身角色的启停状态，请由另一名系统管理员处理。');
-      return;
-    }
-    if (existingRole.id === 'system_admin') {
-      sendError(response, 403, 'SYSTEM_ROLE_IMMUTABLE', '内置系统管理员角色不可修改；请创建受限管理员角色承接日常授权。');
-      return;
-    }
-    const actorPermissions = operator ? assignedPermissionsForActor(roles, operator) : [];
-    if (!operator || !roleWithinActorCeiling(operator, actorPermissions, existingRole)) {
-      sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能维护超出当前操作者授权上限的角色。');
-      return;
-    }
-    const permissions = permissionsFromRoleInput(input, existingRole);
-    if (sendRoleDependencyError(response, permissions)) {
-      return;
-    }
-    if (!permissionsWithinActorCeiling(operator, actorPermissions, permissions)) {
-      sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能授予当前操作者未拥有或无权维护的权限。');
-      return;
-    }
-    const role = repositories.users.updateRole(request.params.roleId, input, operatorName(response));
-    if (!role) {
-      sendError(response, 404, 'NOT_FOUND', '角色不存在。');
-      return;
-    }
-    sendData(response, role);
-  });
-
-  app.delete('/api/roles/:roleId', requirePermission('role.manage'), (request, response) => {
-    const operator = switchOperator(response);
-    const roles = repositories.users.listRoles();
-    const existingRole = findManageableRoleById(roles, request.params.roleId);
-    if (existingRole?.id === 'system_admin') {
-      sendError(response, 403, 'SYSTEM_ROLE_IMMUTABLE', '内置系统管理员角色不可删除。');
-      return;
-    }
-    if (existingRole && (!operator || !roleWithinActorCeiling(operator, assignedPermissionsForActor(roles, operator), existingRole))) {
-      sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能管理超出当前操作者授权上限的角色。');
-      return;
-    }
-    const role = repositories.users.deleteRole(request.params.roleId, operatorName(response));
-    if (!role) {
-      sendError(response, 404, 'NOT_FOUND', '角色不存在。');
-      return;
-    }
-    if (role.deleteBlocked === 'assigned_users') {
-      sendError(response, 409, 'ROLE_HAS_ASSIGNED_USERS', `仍有 ${Number(role.assignedUsers ?? 0)} 个用户绑定该角色，请先将全部关联用户迁移到其他角色。`);
-      return;
-    }
-    sendData(response, role);
-  });
-
-  app.get('/api/permissions', requirePermission('system.view'), (_request, response) => {
-    const permissions = repositories.users.listPermissions();
-    const permissionPageMap = Object.fromEntries(permissions.map((permission) => [permission, [...mappedPagesForPermission(permission)]]));
-    const dependencies = Object.fromEntries(permissions.map((permission) => [permission, [...(permissionDependencies[permission as keyof typeof permissionDependencies] ?? [])]]));
-    sendData(
-      response,
-      permissions.map((permission) => ({
-        id: permission,
-        pages: permissionPageMap[permission],
-        dependencies: dependencies[permission],
-        ...metadataForPermission(permission)
-      })),
-      { total: permissions.length, permissionPageMap }
-    );
-  });
-
-  app.get('/api/audit-logs', requirePermission('audit.view'), (request, response) => {
-    const limit = boundedQueryInt(request.query.limit, 200, 500, 1);
-    const offset = boundedQueryInt(request.query.offset, 0, Number.MAX_SAFE_INTEGER);
-    const from = normalizedAuditTimeFilter(request.query.from, 'from');
-    const to = normalizedAuditTimeFilter(request.query.to, 'to');
-    if (from === null || to === null) {
-      sendError(response, 400, 'INVALID_AUDIT_TIME_FILTER', '审计日志时间筛选必须是有效日期时间。');
-      return;
-    }
-    const result = repositories.audit.listAuditLogs({
-      limit,
-      offset,
-      from,
-      to,
-      operator: queryText(request.query.operator),
-      actionPrefix: queryText(request.query.action)
+    app.get('/api/sales-dashboard-v2/data-quality', requirePermission('sales.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        sendData(response, await getNetSalesDataQuality(database, request.query as Record<string, unknown>));
     });
-    const rows = result.rows.map((row) => ({
-      ...row,
-      page: resolveAuditActionPage(row.action),
-      payload: sanitizeAuditPayload(row.payload, response)
-    }));
-    sendData(response, rows, { total: result.total, pageSize: limit, page: Math.floor(offset / limit) + 1 });
-  });
-
-  app.get('/api/login-records', requirePermission('audit.view'), (request, response) => {
-    const limit = boundedQueryInt(request.query.limit, 200, 500, 1);
-    const offset = boundedQueryInt(request.query.offset, 0, Number.MAX_SAFE_INTEGER);
-    const result = repositories.audit.listLoginRecords({ limit, offset });
-    sendData(response, result.rows, { total: result.total, pageSize: limit, page: Math.floor(offset / limit) + 1 });
-  });
-
-  app.get('/api/login-records/:jti/actions', requirePermission('audit.view'), (request, response) => {
-    const sessionJti = request.params.jti.trim();
-    if (!sessionJti) {
-      sendError(response, 400, 'INVALID_SESSION_JTI', '会话标识不能为空。');
-      return;
-    }
-    const rows = repositories.audit.listSessionActions(sessionJti).map((row) => ({
-      ...row,
-      page: resolveAuditActionPage(row.action),
-      payload: sanitizeAuditPayload(row.payload, response)
-    }));
-    sendData(response, rows, { total: rows.length });
-  });
-
-  app.use(notFound);
-  app.use(errorHandler);
-
-  return app;
+    app.get('/api/sales-orders', requirePermission('sales.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        const result = await listSalesOrders(database, request.query as Record<string, unknown>);
+        sendData(response, result.rows, { total: result.total, page: result.page, pageSize: result.pageSize });
+    });
+    app.post('/api/sales-orders', requirePermission('sales.import'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+            return;
+        }
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        try {
+            const orders = await createManualSalesOrders(database, request.body as Record<string, unknown>, operatorName(response));
+            response.status(201);
+            sendData(response, orders);
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) {
+                return;
+            }
+            throw error;
+        }
+    });
+    app.get('/api/sales-refunds', requirePermission('sales.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        sendData(response, await listSalesRefunds(database, request.query as Record<string, unknown>));
+    });
+    app.get('/api/sales-owner-rules', requirePermission('sales.rule.manage'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        const rows = await listOwnerAssignmentRules(database);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/sales-owner-rules', requirePermission('sales.rule.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        try {
+            const rule = await createOwnerAssignmentRule(database, request.body as Record<string, unknown>, operatorName(response));
+            response.status(201);
+            sendData(response, rule);
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) {
+                return;
+            }
+            throw error;
+        }
+    });
+    app.patch('/api/sales-owner-rules/:ruleId', requirePermission('sales.rule.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        try {
+            const rule = await updateOwnerAssignmentRule(database, request.params.ruleId, request.body as Record<string, unknown>, operatorName(response));
+            if (!rule) {
+                sendError(response, 404, 'NOT_FOUND', '销售负责人规则不存在。');
+                return;
+            }
+            sendData(response, rule);
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) {
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/corrections', requirePermission('sales.import'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+            return;
+        }
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        let row: Awaited<ReturnType<typeof createCorrection>>;
+        try {
+            row = await createCorrection(database, request.body as Record<string, unknown>, operatorName(response));
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) {
+                return;
+            }
+            throw error;
+        }
+        response.status(201);
+        sendData(response, row);
+    });
+    app.post('/api/month-close', requirePermission('monthClose.lock'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+            return;
+        }
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        const batch = await createMonthCloseBatch(database, request.body as Record<string, unknown>, operatorName(response));
+        response.status(201);
+        sendData(response, batch);
+    });
+    app.get('/api/month-close/:settlementMonth', requirePermission('monthClose.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        const batch = await getMonthCloseBatch(database, request.params.settlementMonth);
+        if (!batch) {
+            sendError(response, 404, 'NOT_FOUND', '月结批次不存在。');
+            return;
+        }
+        sendData(response, batch);
+    });
+    app.post('/api/month-close/:settlementMonth/lock', requirePermission('monthClose.lock'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+            return;
+        }
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        sendData(response, await lockMonthClose(database, request.params.settlementMonth, operatorName(response)));
+    });
+    app.post('/api/performance-attributions', requirePermission('performance.edit'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+            return;
+        }
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        let row: Awaited<ReturnType<typeof createPerformanceAttribution>>;
+        try {
+            row = await createPerformanceAttribution(database, request.body as Record<string, unknown>, operatorName(response));
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) {
+                return;
+            }
+            throw error;
+        }
+        response.status(201);
+        sendData(response, sanitizeProfitRecord(row, hasApiPermission(response, 'profit.field.view')));
+    });
+    app.post('/api/commission/preview', requirePermission('commission.preview'), (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+            return;
+        }
+        try {
+            const preview = previewCommission(request.body as Record<string, unknown>);
+            if (!cacheCommissionPreview(preview, response)) {
+                sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再执行提成试算。');
+                return;
+            }
+            sendData(response, sanitizeProfitRecord(preview, hasApiPermission(response, 'profit.field.view')));
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) {
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/commission/snapshot', requirePermission('commission.preview'), async (request, response) => {
+        if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
+            return;
+        }
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        let row: Awaited<ReturnType<typeof snapshotCommission>>;
+        try {
+            const input = request.body as Record<string, unknown>;
+            const previewId = bodyText(input, 'previewId');
+            const userId = (response.locals.user as AuthenticatedUser | undefined)?.id;
+            const sessionJti = response.locals.authClaims?.jti as string | undefined;
+            pruneExpiredCommissionPreviews();
+            const previewEntry = commissionPreviews.get(previewId);
+            if (!previewEntry || !userId || !sessionJti || previewEntry.userId !== userId || previewEntry.sessionJti !== sessionJti) {
+                sendError(response, 400, 'INVALID_COMMISSION_PREVIEW', '提成试算不存在或已失效，请重新试算。');
+                return;
+            }
+            row = await snapshotCommission(database, { ...input, preview: previewEntry.preview }, operatorName(response));
+            commissionPreviews.delete(previewId);
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) {
+                return;
+            }
+            throw error;
+        }
+        response.status(201);
+        sendData(response, sanitizeProfitRecord(row, hasApiPermission(response, 'profit.field.view')));
+    });
+    app.get('/api/users/me', sendCurrentUser);
+    app.get('/api/users', requirePermission('system.view'), async (_request, response) => {
+        const users = await (await repositories.users.listUsers()).map((user) => withEffectivePermissions(user));
+        sendData(response, users, { total: users.length });
+    });
+    app.post('/api/users', requirePermission('user.manage'), async (request, response) => {
+        if (hasForbiddenUserPasswordWrite(request.body)) {
+            sendError(response, 400, 'PASSWORD_UPDATE_NOT_ALLOWED', '管理员只能设置一次性初始密码，不能直接写入用户正式密码。');
+            return;
+        }
+        const input = request.body as Record<string, unknown>;
+        if (!hasExplicitUserRole(input)) {
+            sendError(response, 400, 'USER_ROLE_REQUIRED', '新建用户必须显式选择有效角色。');
+            return;
+        }
+        const operator = switchOperator(response);
+        const roles = await repositories.users.listRoles();
+        const requestedRole = roleFromUserInput(roles, input);
+        if (!requestedRole) {
+            sendError(response, 400, 'INVALID_USER_ROLE', '用户角色不存在，请选择有效角色。');
+            return;
+        }
+        if (requestedRole.status !== '启用') {
+            sendError(response, 409, 'TARGET_ROLE_DISABLED', '目标角色已停用，不能分配给用户。');
+            return;
+        }
+        if (!operator || !roleWithinActorCeiling(operator, assignedPermissionsForActor(roles, operator), requestedRole)) {
+            sendError(response, 403, 'USER_ROLE_ASSIGNMENT_FORBIDDEN', '不能分配超出当前操作者授权上限的角色。');
+            return;
+        }
+        const user = await repositories.users.createUser(input, operatorName(response));
+        response.status(201);
+        sendData(response, user);
+    });
+    app.patch('/api/users/:userId', requirePermission('user.manage'), async (request, response) => {
+        if (hasForbiddenUserPasswordWrite(request.body)) {
+            sendError(response, 400, 'PASSWORD_UPDATE_NOT_ALLOWED', '管理员只能设置一次性初始密码，不能直接写入用户正式密码。');
+            return;
+        }
+        const input = request.body as Record<string, unknown>;
+        const operator = switchOperator(response);
+        const roles = await repositories.users.listRoles();
+        const existingUser = await (await repositories.users.listUsers()).find((user) => user.id === request.params.userId);
+        if (!existingUser) {
+            sendError(response, 404, 'NOT_FOUND', '用户不存在。');
+            return;
+        }
+        const currentRole = findManageableRoleById(roles, existingUser.roleId);
+        const actorPermissions = operator ? assignedPermissionsForActor(roles, operator) : [];
+        if (!operator || (currentRole && !roleWithinActorCeiling(operator, actorPermissions, currentRole))) {
+            sendError(response, 403, 'USER_ROLE_ASSIGNMENT_FORBIDDEN', '不能管理超出当前操作者授权上限的用户。');
+            return;
+        }
+        if (hasExplicitUserRole(input)) {
+            const requestedRole = roleFromUserInput(roles, input);
+            if (!requestedRole) {
+                sendError(response, 400, 'INVALID_USER_ROLE', '用户角色不存在，请选择有效角色。');
+                return;
+            }
+            if (requestedRole.status !== '启用') {
+                sendError(response, 409, 'TARGET_ROLE_DISABLED', '目标角色已停用，不能分配给用户。');
+                return;
+            }
+            if (!roleWithinActorCeiling(operator, actorPermissions, requestedRole)) {
+                sendError(response, 403, 'USER_ROLE_ASSIGNMENT_FORBIDDEN', '不能分配超出当前操作者授权上限的角色。');
+                return;
+            }
+        }
+        else if (Object.prototype.hasOwnProperty.call(input, 'role') || Object.prototype.hasOwnProperty.call(input, 'roleId')) {
+            sendError(response, 400, 'INVALID_USER_ROLE', '用户角色不存在，请选择有效角色。');
+            return;
+        }
+        const user = await repositories.users.updateUser(request.params.userId, input, operatorName(response));
+        if (!user) {
+            sendError(response, 404, 'NOT_FOUND', '用户不存在。');
+            return;
+        }
+        sendData(response, user);
+    });
+    app.delete('/api/users/:userId', requirePermission('user.manage'), async (request, response) => {
+        const operator = switchOperator(response);
+        const roles = await repositories.users.listRoles();
+        const existingUser = await (await repositories.users.listUsers()).find((user) => user.id === request.params.userId);
+        const currentRole = existingUser ? findManageableRoleById(roles, existingUser.roleId) : undefined;
+        if (existingUser && (!operator || (currentRole && !roleWithinActorCeiling(operator, assignedPermissionsForActor(roles, operator), currentRole)))) {
+            sendError(response, 403, 'USER_ROLE_ASSIGNMENT_FORBIDDEN', '不能管理超出当前操作者授权上限的用户。');
+            return;
+        }
+        const user = await repositories.users.deleteUser(request.params.userId, operatorName(response));
+        if (!user) {
+            sendError(response, 404, 'NOT_FOUND', '用户不存在。');
+            return;
+        }
+        sendData(response, user);
+    });
+    app.get('/api/roles', requirePermission('system.view'), async (_request, response) => {
+        const roles = await repositories.users.listRoles();
+        sendData(response, roles, { total: roles.length });
+    });
+    app.post('/api/roles', requirePermission('role.manage'), async (request, response) => {
+        const input = request.body as Record<string, unknown>;
+        const permissions = permissionsFromRoleInput(input);
+        if (sendRoleDependencyError(response, permissions)) {
+            return;
+        }
+        const operator = switchOperator(response);
+        const roles = await repositories.users.listRoles();
+        if (!operator || !permissionsWithinActorCeiling(operator, assignedPermissionsForActor(roles, operator), permissions)) {
+            sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能授予当前操作者未拥有或无权维护的权限。');
+            return;
+        }
+        const role = await repositories.users.createRole(input, operatorName(response));
+        response.status(201);
+        sendData(response, role);
+    });
+    app.patch('/api/roles/:roleId', requirePermission('role.manage'), async (request, response) => {
+        const input = request.body as Record<string, unknown>;
+        const operator = switchOperator(response);
+        const roles = await repositories.users.listRoles();
+        const existingRole = findManageableRoleById(roles, request.params.roleId);
+        if (!existingRole) {
+            sendError(response, 404, 'NOT_FOUND', '角色不存在。');
+            return;
+        }
+        if (operator?.roleId === existingRole.id && Object.prototype.hasOwnProperty.call(input, 'permissions')) {
+            sendError(response, 403, 'SELF_ROLE_PERMISSION_UPDATE_FORBIDDEN', '不能修改当前操作者自身角色的权限。');
+            return;
+        }
+        if (operator?.roleId === existingRole.id && Object.prototype.hasOwnProperty.call(input, 'visiblePages')) {
+            sendError(response, 403, 'SELF_ROLE_VISIBILITY_UPDATE_FORBIDDEN', '不能修改当前操作者自身角色的页面可见性，请由另一名系统管理员处理。');
+            return;
+        }
+        if (operator?.roleId === existingRole.id &&
+            Object.prototype.hasOwnProperty.call(input, 'status') &&
+            String(input.status) !== String(existingRole.status ?? '启用')) {
+            sendError(response, 403, 'SELF_ROLE_STATUS_UPDATE_FORBIDDEN', '不能修改当前操作者自身角色的启停状态，请由另一名系统管理员处理。');
+            return;
+        }
+        if (existingRole.id === 'system_admin') {
+            sendError(response, 403, 'SYSTEM_ROLE_IMMUTABLE', '内置系统管理员角色不可修改；请创建受限管理员角色承接日常授权。');
+            return;
+        }
+        const actorPermissions = operator ? assignedPermissionsForActor(roles, operator) : [];
+        if (!operator || !roleWithinActorCeiling(operator, actorPermissions, existingRole)) {
+            sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能维护超出当前操作者授权上限的角色。');
+            return;
+        }
+        const permissions = permissionsFromRoleInput(input, existingRole);
+        if (sendRoleDependencyError(response, permissions)) {
+            return;
+        }
+        if (!permissionsWithinActorCeiling(operator, actorPermissions, permissions)) {
+            sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能授予当前操作者未拥有或无权维护的权限。');
+            return;
+        }
+        const role = await repositories.users.updateRole(request.params.roleId, input, operatorName(response));
+        if (!role) {
+            sendError(response, 404, 'NOT_FOUND', '角色不存在。');
+            return;
+        }
+        sendData(response, role);
+    });
+    app.delete('/api/roles/:roleId', requirePermission('role.manage'), async (request, response) => {
+        const operator = switchOperator(response);
+        const roles = await repositories.users.listRoles();
+        const existingRole = findManageableRoleById(roles, request.params.roleId);
+        if (existingRole?.id === 'system_admin') {
+            sendError(response, 403, 'SYSTEM_ROLE_IMMUTABLE', '内置系统管理员角色不可删除。');
+            return;
+        }
+        if (existingRole && (!operator || !roleWithinActorCeiling(operator, assignedPermissionsForActor(roles, operator), existingRole))) {
+            sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能管理超出当前操作者授权上限的角色。');
+            return;
+        }
+        const role = await repositories.users.deleteRole(request.params.roleId, operatorName(response));
+        if (!role) {
+            sendError(response, 404, 'NOT_FOUND', '角色不存在。');
+            return;
+        }
+        if (role.deleteBlocked === 'assigned_users') {
+            sendError(response, 409, 'ROLE_HAS_ASSIGNED_USERS', `仍有 ${Number(role.assignedUsers ?? 0)} 个用户绑定该角色，请先将全部关联用户迁移到其他角色。`);
+            return;
+        }
+        sendData(response, role);
+    });
+    app.get('/api/permissions', requirePermission('system.view'), async (_request, response) => {
+        const permissions = await repositories.users.listPermissions();
+        const permissionPageMap = Object.fromEntries(permissions.map((permission) => [permission, [...mappedPagesForPermission(permission)]]));
+        const dependencies = Object.fromEntries(permissions.map((permission) => [permission, [...(permissionDependencies[permission as keyof typeof permissionDependencies] ?? [])]]));
+        sendData(response, permissions.map((permission) => ({
+            id: permission,
+            pages: permissionPageMap[permission],
+            dependencies: dependencies[permission],
+            ...metadataForPermission(permission)
+        })), { total: permissions.length, permissionPageMap });
+    });
+    app.get('/api/audit-logs', requirePermission('audit.view'), async (request, response) => {
+        const limit = boundedQueryInt(request.query.limit, 200, 500, 1);
+        const offset = boundedQueryInt(request.query.offset, 0, Number.MAX_SAFE_INTEGER);
+        const from = normalizedAuditTimeFilter(request.query.from, 'from');
+        const to = normalizedAuditTimeFilter(request.query.to, 'to');
+        if (from === null || to === null) {
+            sendError(response, 400, 'INVALID_AUDIT_TIME_FILTER', '审计日志时间筛选必须是有效日期时间。');
+            return;
+        }
+        const result = await repositories.audit.listAuditLogs({
+            limit,
+            offset,
+            from,
+            to,
+            operator: queryText(request.query.operator),
+            actionPrefix: queryText(request.query.action)
+        });
+        const rows = result.rows.map((row) => ({
+            ...row,
+            page: resolveAuditActionPage(row.action),
+            payload: sanitizeAuditPayload(row.payload, response)
+        }));
+        sendData(response, rows, { total: result.total, pageSize: limit, page: Math.floor(offset / limit) + 1 });
+    });
+    app.get('/api/login-records', requirePermission('audit.view'), async (request, response) => {
+        const limit = boundedQueryInt(request.query.limit, 200, 500, 1);
+        const offset = boundedQueryInt(request.query.offset, 0, Number.MAX_SAFE_INTEGER);
+        const result = await repositories.audit.listLoginRecords({ limit, offset });
+        sendData(response, result.rows, { total: result.total, pageSize: limit, page: Math.floor(offset / limit) + 1 });
+    });
+    app.get('/api/login-records/:jti/actions', requirePermission('audit.view'), async (request, response) => {
+        const sessionJti = request.params.jti.trim();
+        if (!sessionJti) {
+            sendError(response, 400, 'INVALID_SESSION_JTI', '会话标识不能为空。');
+            return;
+        }
+        const rows = await (await repositories.audit.listSessionActions(sessionJti)).map((row) => ({
+            ...row,
+            page: resolveAuditActionPage(row.action),
+            payload: sanitizeAuditPayload(row.payload, response)
+        }));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.use(notFound);
+    app.use(errorHandler);
+    return app;
 }

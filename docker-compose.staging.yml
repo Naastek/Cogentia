@@ -1,4 +1,24 @@
 services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cogentia}
+      POSTGRES_DB: ${POSTGRES_DB:-cogentia}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before starting staging}
+    ports:
+      - target: 5432
+        published: "${POSTGRES_PORT:-5432}"
+        host_ip: "${POSTGRES_BIND:-127.0.0.1}"
+        protocol: tcp
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
   backend:
     build:
       context: ./backend
@@ -6,15 +26,20 @@ services:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${PORT:-8787}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
-      DB_PATH: ${DB_PATH:-/data/staging.sqlite}
+      PGHOST: postgres
+      PGPORT: 5432
+      PGUSER: ${POSTGRES_USER:-cogentia}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before starting staging}
+      PGDATABASE: ${POSTGRES_DB:-cogentia}
       AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env before starting staging}
       AUTH_TOKEN_TTL_SECONDS: ${AUTH_TOKEN_TTL_SECONDS:-5400}
       ENABLE_FUTURE_WRITE_APIS: ${ENABLE_FUTURE_WRITE_APIS:-false}
       ENABLE_SEED_PERMISSION_SYNC: ${ENABLE_SEED_PERMISSION_SYNC:-false}
       SEED_PERMISSION_SYNC_ROLE_IDS: ${SEED_PERMISSION_SYNC_ROLE_IDS:-system_admin}
       ENABLE_LEGACY_DATA_REPAIR: ${ENABLE_LEGACY_DATA_REPAIR:-false}
-    volumes:
-      - sqlite-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
@@ -40,4 +65,6 @@ services:
     restart: unless-stopped
 
 volumes:
+  postgres-data:
+  # 仅供一次性迁移期读取，切换完成并经过回滚保留期后删除。
   sqlite-data:

@@ -6,8 +6,8 @@
 
 - 公司内部**正式使用**的简体中文业务系统（公司名“凝识”/Cogentia），1.0 进行中。
 - 前端：Vite + React 19 + TypeScript（`frontend/`）。Token 仅存内存，路由与 RBAC 仅作展示门控，**真正的权限在后端**。
-- 后端：Express 4 + Node 内置 `node:sqlite`（`DatabaseSync`，同步 API）+ TypeScript（`backend/`）。
-- 持久化：SQLite（WAL 模式）。承载**真实生产数据**，必须按正式系统做备份与数据保护（见第 6 节）。
+- 后端：Express 4 + PostgreSQL 17 + `pg` 连接池 + TypeScript（`backend/`）。
+- 持久化：PostgreSQL。承载**真实生产数据**，必须按正式系统做备份与数据保护（见第 6 节）。
 - 部署：单机 Docker Compose（`docker-compose.staging.yml`，文件名沿用 staging 仅为部署环境命名），前端 Nginx 提供静态文件并反代 `/api`。
 
 **模块开放状态：**
@@ -40,8 +40,8 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 
 - 路由与权限：`backend/src/app.ts`。每个业务路由都过 `requirePermission('<perm>')`（`backend/src/middleware/rbac.ts`），其中还会拦截 `passwordResetRequired` 用户。
 - 鉴权：自定义 HMAC-SHA256 令牌（`backend/src/auth/token.ts`），claims 含 `tokenVersion`（改密码后递增使旧 token 失效）与 `jti`（登出吊销，内存集合）。口令用 scrypt（`backend/src/auth/password.ts`）。
-- 数据层：`backend/src/db/repositories/sqliteRepositories.ts`（全部参数化 SQL，业务数据存 `data_json`）。
-- 事务：`node:sqlite` 是同步的，单请求处理期间不会与其它请求交错；多语句写操作用 `BEGIN/COMMIT/ROLLBACK` 包裹。
+- 数据层：`backend/src/db/repositories/postgresRepositories.ts`（全部参数化 SQL，业务数据的 `data_json` 为 JSONB）。
+- 事务：多语句写入必须绑定同一 `pg` client；读改写按业务键使用 `FOR UPDATE`、事务 advisory lock 或 SERIALIZABLE 重试，禁止事务外 check-then-write。
 - 月结锁：`backend/src/workflows/trialWorkflows.ts` 的 `isSettlementMonthLocked` / `assertSettlementMonthOpen`，以及 `app.ts` 的 `rejectLockedSettlementMonth`。
 - 敏感字段脱敏：`app.ts` 中 `sanitizeQuoteRows` / `sanitizeProfitRecord` / `sanitizeProductDetail` / `sanitizeAuditPayload`，按查看者权限在响应（含写入响应、审计日志读取）层做。
 - 页面-权限抑制：`backend/src/auth/pagePermissionMap.ts` 是权威映射；每请求按角色 `visiblePages` 计算生效权限，`role.manage` 永不抑制，未映射权限不会被页面可见性收回。新增页面或权限时必须同步更新该映射。
@@ -50,16 +50,16 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 ## 4. 硬约束（不可违反）
 
 1. **迁移不得破坏数据**：`migrate.ts` 只能新增表/列/索引；默认路径下不得 `DROP`、`DELETE`、`UPDATE` 或重写用户数据。任何一次性修复脚本必须显式开关（如 `ENABLE_LEGACY_DATA_REPAIR`）且默认关闭，并在执行前要求备份。
-2. **种子只补缺失基础数据**：`seed.ts` 只能用 `INSERT OR IGNORE` 或在“表为空/全新库”判定下补齐角色、权限、字典等基础数据，**不得覆盖或污染已有业务数据**；新增种子逻辑必须保留 `staging_seed_initialized` / 计数判定。
+2. **种子只补缺失基础数据**：`seed.ts` 只能用 `ON CONFLICT DO NOTHING` 或在“表为空/全新库”判定下补齐角色、权限、字典等基础数据，**不得覆盖或污染已有业务数据**；新增种子逻辑必须保留 `staging_seed_initialized` / 计数判定。
 3. **财务写入必须后端校验 + 事务**：财务、成本、报价、利润、提成、费用、月结相关写入，金额/数量/比例必须在后端校验（有效数字、非负、范围），且多表写入用事务包裹。前端校验只是体验，不构成边界。
 4. **锁账期不可写**：月结锁定后，对该 `settlementMonth` 的报价、费用、校正、业绩归因、提成快照等写入必须返回 409（`SETTLEMENT_MONTH_LOCKED`）。新增任何按月归属的写接口，必须接入锁检查。
 5. **敏感字段不外泄**：成本、价格、利润、提成、佣金、密钥等敏感字段不得出现在普通 API 响应、写入响应、导出文件、审计日志读取结果中——除非查看者具备对应 `*.field.view` / 管理权限。新增敏感字段时，必须同步更新 `app.ts` 的脱敏键集合。**明文密码、口令哈希、令牌一律不得写入审计日志或任何响应。**
 6. **Token 不得持久化**：前端只允许将令牌保存在内存（见 `frontend/src/api/client.ts` 的 `memoryAuthToken`）。**禁止** `localStorage` / `sessionStorage` / cookie 持久化令牌（已有回归测试守护）。
 7. **生产/预发拒绝弱密钥**：`AUTH_SECRET` 在 production 下必须非占位、≥32 字符（`backend/src/config.ts` 的 `resolveAuthSecret`，以及 `scripts/require-staging-env.sh` 预检；两处占位名单需保持一致）。不得在生产放行默认/占位密钥。
-8. **SQLite 在线备份**：备份必须走 `sqlite3 .backup`（见 `scripts/backup-sqlite.sh` 与 README），WAL 模式下**不得只复制主 `.sqlite` 文件**，否则会丢失未 checkpoint 的写入。恢复前先停服。
+8. **PostgreSQL 逻辑备份**：备份必须使用 `pg_dump -Fc`，并在落盘后用 `pg_restore --list` 校验档案（见 `scripts/backup-postgres.sh`）。恢复前必须停服并使用 `scripts/restore-postgres.sh` 的显式确认流程。
 9. **校验全绿**：每次改动后必须跑第 2 节的 typecheck/test/build/lint（前后端各一遍），并保持 `npm audit` 0 漏洞。
 10. **Critical/High/Medium 修复必须带回归测试**：安全/数据一致性类修复，必须新增能复现问题、并在修复后转绿的最小测试。
-11. **依赖与运行时升级需同步验证**：升级 Node（Dockerfile `node:24-slim`）、Docker 基镜像或依赖时，必须同时重跑前后端构建/测试并验证容器启动；`node:sqlite` 需要 Node 22.5+/24，降级会导致运行时崩溃。
+11. **依赖与运行时升级需同步验证**：升级 Node（Dockerfile `node:24-slim`）、PostgreSQL/Docker 基镜像或依赖时，必须同时重跑前后端构建/测试并验证容器与数据库健康检查。
 12. **不弱化边界换测试通过**：禁止为了让测试过而放宽校验、脱敏或权限；测试必须围绕真实边界。
 13. **不破坏用户数据/不重置库**：禁止 `git reset --hard`、`git checkout --`、`rm` 用户数据、`DROP`/`DELETE` 未确认数据，除非用户明确要求。
 
@@ -75,7 +75,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 
 产品中心承载真实数据，必须按正式系统运维：
 
-- **备份是硬性要求**：用 `scripts/backup-sqlite.sh`（已带 `PRAGMA integrity_check` 校验）按计划备份；用 `scripts/restore-sqlite.sh` 演练恢复。WAL 模式严禁只复制主 `.sqlite` 文件。建议配置定时任务 + 异地留存 + 保留策略。
+- **备份是硬性要求**：用 `scripts/backup-postgres.sh` 生成并校验 custom-format 档案；定期用 `scripts/restore-postgres.sh` 在隔离环境演练恢复。配置定时任务、异地留存与保留策略。
 - **`ENABLE_LEGACY_DATA_REPAIR` 严禁对真实数据开启**：它会盲替换 `data_json`、删除用户/角色、重建产品编码，可能损坏真实产品数据。仅限一次性迁移、且执行前必须完整备份。生产环境不得设置该变量。
 - **数据库完整性约束**：`products.product_code` 与 `(product_catalog_options.kind, code)` 的唯一性由迁移中的 `applyIntegrityConstraints` 守护（仅在数据无重复时建立唯一索引，发现重复只告警不阻断启动）。新增主数据维度时应同步加唯一约束。
 - **限流/吊销持久化**：正式使用建议把登录失败限流与令牌吊销改为持久化 + IP 维度，避免重启失效与单账号锁定。

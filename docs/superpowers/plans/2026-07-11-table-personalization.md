@@ -6,7 +6,7 @@
 
 **Architecture:** The backend owns validation, authorization, precedence, and durable records in a new additive table. The shared React table normalizes column order and delegates persistence to a focused preference service/controller while keeping ordinary tables usable during network failures. Existing relational `created_at` values are projected into list DTOs and rendered consistently.
 
-**Tech Stack:** React 19, TypeScript, Vitest, Express 4, `node:sqlite`, SQLite, Vite.
+**Tech Stack:** React 19, TypeScript, Vitest, Express 4, legacy SQLite API, SQLite, Vite.
 
 ## Global Constraints
 

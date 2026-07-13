@@ -6,7 +6,7 @@
 
 **Architecture:** Persist lossless workbook source rows for new outbound-import batches, expose allowlisted batch-read and recheck endpoints, and keep final confirmation as the only inventory write. Add a static conflict sub-route that reuses the outbound-import page key, resolves SKU/shop master-data conflicts through existing permission-protected endpoints, and returns to the import confirmation flow after a server recheck. Audit all user-visible business copy semantically while preserving internal `preview` protocol names and genuine visual/forecast previews.
 
-**Tech Stack:** Node.js 24, TypeScript, Express 4, `node:sqlite`, Vitest, Supertest, React 19, Vite, Testing Library, existing Cogentia design-system components.
+**Tech Stack:** Node.js 24, TypeScript, Express 4, legacy SQLite API, Vitest, Supertest, React 19, Vite, Testing Library, existing Cogentia design-system components.
 
 ## Global Constraints
 

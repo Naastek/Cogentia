@@ -22,6 +22,8 @@ const domainValidationErrors: Record<string, { status: number; message: string }
   PRODUCT_NAME_REQUIRED: { status: 400, message: '产品名称为必填项。' },
   INVALID_PRODUCT_CODE: { status: 400, message: '产品编码只能包含大写字母、数字和连字符，且不能以连字符开头或结尾。' },
   DUPLICATE_PRODUCT_CODE: { status: 409, message: '产品编码已存在，请更换后再保存。' },
+  DUPLICATE_PRODUCT_CATALOG_OPTION: { status: 409, message: '目录项 ID 或同类型目录编码已存在，请更换后再保存。' },
+  PRODUCT_RELATION_CONFLICT: { status: 409, message: '产品关联已被其他操作更新，请刷新后重试。' },
   SALES_UNIT_NAME_REQUIRED: { status: 400, message: '商品名称为必填项。' },
   INVALID_SALES_UNIT_PRODUCT: { status: 400, message: '关联产品不存在；如暂不关联产品，请留空。' },
   DUPLICATE_SALES_UNIT_COMPONENT: { status: 400, message: '同一商品组合中不能重复添加同一个产品。' },

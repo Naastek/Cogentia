@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { loadConfig } from '../config.js';
-import { openStagingDatabase, type StagingDatabase } from './connection.js';
+import { openStagingDatabase, queryOne, queryRows, type PostgresExecutor, type StagingDatabase } from './connection.js';
 
 const migrations = [
   `CREATE TABLE IF NOT EXISTS roles (
@@ -8,7 +8,7 @@ const migrations = [
     label TEXT NOT NULL,
     name TEXT NOT NULL,
     permissions_json TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -24,7 +24,7 @@ const migrations = [
     role_id TEXT NOT NULL,
     password_hash TEXT,
     status TEXT NOT NULL DEFAULT '启用',
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (role_id) REFERENCES roles(id)
@@ -34,7 +34,7 @@ const migrations = [
     product_code TEXT NOT NULL,
     product_name TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -44,7 +44,7 @@ const migrations = [
     name TEXT NOT NULL,
     code TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -55,7 +55,7 @@ const migrations = [
     status TEXT NOT NULL,
     effective_from TEXT NOT NULL,
     effective_to TEXT,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (product_id) REFERENCES products(product_id)
   )`,
@@ -66,7 +66,7 @@ const migrations = [
     status TEXT NOT NULL,
     effective_from TEXT NOT NULL,
     effective_to TEXT,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (product_id) REFERENCES products(product_id)
   )`,
@@ -75,7 +75,7 @@ const migrations = [
     product_id TEXT NOT NULL,
     sales_unit_code TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (product_id) REFERENCES products(product_id)
@@ -85,7 +85,7 @@ const migrations = [
     product_id TEXT,
     sales_unit_code TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -93,8 +93,8 @@ const migrations = [
     id TEXT PRIMARY KEY,
     sales_unit_id TEXT NOT NULL,
     product_id TEXT NOT NULL,
-    quantity REAL NOT NULL DEFAULT 1,
-    data_json TEXT NOT NULL,
+    quantity DOUBLE PRECISION NOT NULL DEFAULT 1,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (sales_unit_id) REFERENCES sales_units(id),
     FOREIGN KEY (product_id) REFERENCES products(product_id)
@@ -104,7 +104,7 @@ const migrations = [
     relation_key TEXT NOT NULL UNIQUE,
     product_id TEXT NOT NULL,
     related_product_id TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (product_id) REFERENCES products(product_id),
     FOREIGN KEY (related_product_id) REFERENCES products(product_id)
@@ -113,7 +113,7 @@ const migrations = [
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -124,7 +124,7 @@ const migrations = [
     warehouse_id TEXT NOT NULL,
     sales_unit_id TEXT,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
@@ -137,7 +137,7 @@ const migrations = [
     product_code TEXT NOT NULL,
     product_name TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
@@ -149,7 +149,7 @@ const migrations = [
     channel_label TEXT NOT NULL,
     sales_unit_code TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -159,7 +159,7 @@ const migrations = [
     platform TEXT NOT NULL,
     shop TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -168,14 +168,14 @@ const migrations = [
     quote_id TEXT NOT NULL,
     quote_version TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
   `CREATE TABLE IF NOT EXISTS influencer_commissions (
     id TEXT PRIMARY KEY,
     commission_mode TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -183,9 +183,9 @@ const migrations = [
     id TEXT PRIMARY KEY,
     expense_date TEXT,
     category TEXT NOT NULL,
-    amount REAL,
+    amount DOUBLE PRECISION,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
   `CREATE TABLE IF NOT EXISTS month_close_snapshots (
@@ -193,16 +193,16 @@ const migrations = [
     settlement_month TEXT NOT NULL,
     locked INTEGER NOT NULL DEFAULT 0,
     snapshot_type TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
   `CREATE TABLE IF NOT EXISTS performance_attributions (
     id TEXT PRIMARY KEY,
     owner TEXT NOT NULL,
-    attribution_ratio REAL,
-    attribution_amount REAL,
+    attribution_ratio DOUBLE PRECISION,
+    attribution_amount DOUBLE PRECISION,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
   `CREATE TABLE IF NOT EXISTS sales_import_batches (
@@ -211,7 +211,7 @@ const migrations = [
     rows_json TEXT NOT NULL,
     mapping_json TEXT NOT NULL,
     validation_json TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     posted_at TEXT
   )`,
@@ -229,7 +229,7 @@ const migrations = [
     row_count INTEGER NOT NULL DEFAULT 0,
     validation_json TEXT NOT NULL,
     operator TEXT,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     posted_at TEXT,
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
@@ -248,7 +248,7 @@ const migrations = [
     raw_shop_name TEXT,
     source_sku_code TEXT,
     source_product_name TEXT,
-    quantity REAL NOT NULL,
+    quantity DOUBLE PRECISION NOT NULL,
     outbound_date TEXT NOT NULL,
     paid_date TEXT,
     order_no TEXT,
@@ -257,7 +257,7 @@ const migrations = [
     status TEXT NOT NULL DEFAULT 'active',
     superseded_by_batch_id TEXT,
     superseded_at TEXT,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
   )`,
@@ -267,7 +267,7 @@ const migrations = [
     raw_shop_name TEXT NOT NULL,
     normalized_raw_shop_name TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -284,7 +284,7 @@ const migrations = [
     status TEXT NOT NULL,
     source TEXT NOT NULL,
     import_batch_id TEXT,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -297,7 +297,7 @@ const migrations = [
     priority INTEGER NOT NULL DEFAULT 0,
     owner_user TEXT NOT NULL,
     enabled INTEGER NOT NULL DEFAULT 1,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -305,10 +305,10 @@ const migrations = [
     id TEXT PRIMARY KEY,
     order_no TEXT NOT NULL,
     settlement_month TEXT NOT NULL,
-    partial_refund_amount REAL NOT NULL DEFAULT 0,
+    partial_refund_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
     reason TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
   `CREATE TABLE IF NOT EXISTS month_close_batches (
@@ -317,7 +317,7 @@ const migrations = [
     locked INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL,
     diff_json TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     locked_at TEXT
   )`,
@@ -326,14 +326,14 @@ const migrations = [
     plan_name TEXT NOT NULL,
     status TEXT NOT NULL,
     tiers_json TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
   `CREATE TABLE IF NOT EXISTS commission_settlement_snapshots (
     id TEXT PRIMARY KEY,
     settlement_month TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
   `CREATE TABLE IF NOT EXISTS platform_order_import_batches (
@@ -342,7 +342,7 @@ const migrations = [
     shop_id TEXT NOT NULL,
     settlement_month TEXT,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -354,7 +354,7 @@ const migrations = [
     normalized_order_no TEXT,
     source_version INTEGER NOT NULL DEFAULT 1,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -367,7 +367,7 @@ const migrations = [
     source_fingerprint TEXT,
     version_no INTEGER NOT NULL DEFAULT 1,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -378,7 +378,7 @@ const migrations = [
     settlement_month TEXT NOT NULL,
     version_no INTEGER NOT NULL DEFAULT 1,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -388,7 +388,7 @@ const migrations = [
     order_key TEXT NOT NULL,
     severity TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -400,7 +400,7 @@ const migrations = [
     effective_to TEXT,
     version_no INTEGER NOT NULL DEFAULT 1,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -408,7 +408,7 @@ const migrations = [
     id TEXT PRIMARY KEY,
     shop_id TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -421,7 +421,7 @@ const migrations = [
     effective_from TEXT NOT NULL,
     version_no INTEGER NOT NULL DEFAULT 1,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
@@ -430,7 +430,7 @@ const migrations = [
     id TEXT PRIMARY KEY,
     posted_order_id TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -439,7 +439,7 @@ const migrations = [
     refund_record_id TEXT NOT NULL,
     posted_sales_line_id TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -448,7 +448,7 @@ const migrations = [
     refund_record_id TEXT NOT NULL,
     event_type TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -457,7 +457,7 @@ const migrations = [
     refund_record_id TEXT NOT NULL,
     settlement_month TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -467,7 +467,7 @@ const migrations = [
     settlement_month TEXT NOT NULL,
     version_no INTEGER NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -477,7 +477,7 @@ const migrations = [
     settlement_month TEXT NOT NULL,
     source_fingerprint TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -488,7 +488,7 @@ const migrations = [
     owner TEXT NOT NULL,
     scopes_json TEXT NOT NULL,
     status TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -498,7 +498,7 @@ const migrations = [
     operator TEXT NOT NULL,
     action TEXT NOT NULL,
     target TEXT NOT NULL,
-    data_json TEXT NOT NULL,
+    data_json JSONB NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
   `CREATE TABLE IF NOT EXISTS app_metadata (
@@ -649,55 +649,57 @@ const jsonDataTables = [
   'audit_logs'
 ] as const;
 
-function canonicalizeUserIds(db: StagingDatabase) {
+async function canonicalizeUserIds(db: PostgresExecutor) {
   for (const [fromPrefix, toPrefix] of canonicalUserIdReplacements) {
-    const rows = db.database.prepare('SELECT id FROM users WHERE id LIKE ?').all(`${fromPrefix}%`) as Array<{ id: string }>;
+    const rows = await queryRows<{ id: string }>(db, 'SELECT id FROM users WHERE id LIKE $1', [`${fromPrefix}%`]);
     for (const row of rows) {
       const nextId = row.id.replace(fromPrefix, toPrefix);
-      db.database
-        .prepare(
-          `UPDATE users
-           SET id = ?,
-               data_json = json_set(replace(data_json, ?, ?), '$.id', ?),
-               updated_at = CURRENT_TIMESTAMP
-           WHERE id = ?
-             AND NOT EXISTS (SELECT 1 FROM users WHERE id = ?)`
-        )
-        .run(nextId, row.id, nextId, nextId, row.id, nextId);
-      db.database.prepare('DELETE FROM users WHERE id = ? AND EXISTS (SELECT 1 FROM users WHERE id = ?)').run(row.id, nextId);
+      await db.query(
+        `UPDATE users
+         SET id = $1,
+             data_json = jsonb_set(replace(data_json::text, $2, $3)::jsonb, '{id}', to_jsonb($1::text)),
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $4
+           AND NOT EXISTS (SELECT 1 FROM users WHERE id = $5)`,
+        [nextId, row.id, nextId, row.id, nextId]
+      );
+      await db.query('DELETE FROM users WHERE id = $1 AND EXISTS (SELECT 1 FROM users WHERE id = $2)', [row.id, nextId]);
     }
 
     for (const tableName of jsonDataTables) {
-      db.database
-        .prepare(`UPDATE ${tableName} SET data_json = replace(data_json, ?, ?) WHERE data_json LIKE ?`)
-        .run(fromPrefix, toPrefix, `%${fromPrefix}%`);
+      await db.query(`UPDATE ${tableName} SET data_json = replace(data_json::text, $1, $2)::jsonb WHERE data_json::text LIKE $3`, [
+        fromPrefix,
+        toPrefix,
+        `%${fromPrefix}%`
+      ]);
     }
   }
 }
 
-function runLegacyDataRepair(db: StagingDatabase) {
-  canonicalizeUserIds(db);
+async function runLegacyDataRepair(db: PostgresExecutor) {
+  await canonicalizeUserIds(db);
   for (const account of seedAccountLogins) {
-    db.database
-      .prepare(
-        `UPDATE users
-         SET email = ?,
-             data_json = json_set(data_json, '$.loginAccount', ?, '$.email', ?, '$.legacyEmail', ?, '$.passwordResetRequired', ?),
-             updated_at = CURRENT_TIMESTAMP
-         WHERE id = ? AND email = ?`
-      )
-      .run(account.loginAccount, account.loginAccount, account.loginAccount, account.legacyEmail, account.passwordResetRequired, account.id, account.legacyEmail);
+    await db.query(
+      `UPDATE users
+       SET email = $1,
+           data_json = data_json || jsonb_build_object(
+             'loginAccount', $2::text, 'email', $3::text, 'legacyEmail', $4::text, 'passwordResetRequired', $5::boolean
+           ),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $6 AND email = $7`,
+      [account.loginAccount, account.loginAccount, account.loginAccount, account.legacyEmail, Boolean(account.passwordResetRequired), account.id, account.legacyEmail]
+    );
   }
-  db.database.exec(
+  await db.query(
     `UPDATE users
      SET role_id = 'system_admin',
-         data_json = json_set(data_json, '$.roleId', 'system_admin', '$.role', '系统管理员', '$.roleLabel', '系统管理员'),
+         data_json = data_json || '{"roleId":"system_admin","role":"系统管理员","roleLabel":"系统管理员"}'::jsonb,
          updated_at = CURRENT_TIMESTAMP
      WHERE role_id = 'retail_director'
        AND EXISTS (SELECT 1 FROM roles WHERE id = 'system_admin')`
   );
-  db.database.exec("DELETE FROM users WHERE id IN ('U-DIRECTOR-01', 'U-VIEWER-01', 'U-NEW-11')");
-  db.database.exec("DELETE FROM roles WHERE id IN ('retail_director', 'executive_viewer')");
+  await db.query("DELETE FROM users WHERE id IN ('U-DIRECTOR-01', 'U-VIEWER-01', 'U-NEW-11')");
+  await db.query("DELETE FROM roles WHERE id IN ('retail_director', 'executive_viewer')");
 }
 
 /**
@@ -710,72 +712,142 @@ function runLegacyDataRepair(db: StagingDatabase) {
  * blocking startup. Product codes and per-kind catalog codes are generated by
  * the repositories and are unique in practice; this is the DB-level safety net.
  */
-function applyIntegrityConstraints(db: StagingDatabase) {
+export async function applyIntegrityConstraints(db: PostgresExecutor) {
   const warn = (message: string) => {
     if (process.env.NODE_ENV !== 'test') {
       console.warn(message);
     }
   };
 
-  const duplicateProductCode = db.database
-    .prepare('SELECT product_code FROM products GROUP BY product_code HAVING COUNT(*) > 1 LIMIT 1')
-    .get() as { product_code: string } | undefined;
+  const duplicateProductCode = await queryOne<{ product_code: string }>(db, 'SELECT product_code FROM products GROUP BY product_code HAVING COUNT(*) > 1 LIMIT 1');
   if (duplicateProductCode) {
     warn(`[migrate] 检测到重复 product_code（如 ${duplicateProductCode.product_code}），暂不建立唯一索引；请先去重。`);
-    db.database.exec('CREATE INDEX IF NOT EXISTS idx_products_product_code ON products(product_code)');
+    await db.query('CREATE INDEX IF NOT EXISTS idx_products_product_code ON products(product_code)');
   } else {
-    db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_products_product_code_unique ON products(product_code)');
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_products_product_code_unique ON products(product_code)');
   }
 
-  const duplicateCatalogCode = db.database
-    .prepare('SELECT kind, upper(code) AS code FROM product_catalog_options GROUP BY kind, upper(code) HAVING COUNT(*) > 1 LIMIT 1')
-    .get() as { kind: string; code: string } | undefined;
+  const normalizedLoginExpression = "lower(COALESCE(NULLIF(data_json ->> 'loginAccount', ''), email))";
+  const duplicateNormalizedLogin = await queryOne<{ login: string }>(
+    db,
+    `SELECT ${normalizedLoginExpression} AS login FROM users WHERE ${normalizedLoginExpression} <> '' GROUP BY ${normalizedLoginExpression} HAVING COUNT(*) > 1 LIMIT 1`
+  );
+  if (duplicateNormalizedLogin) {
+    warn(`[migrate] 检测到重复登录账号（如 ${duplicateNormalizedLogin.login}），暂不建立唯一索引；请先清理登录歧义。`);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_users_normalized_login ON users((${normalizedLoginExpression})) WHERE ${normalizedLoginExpression} <> ''`);
+  } else {
+    await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_normalized_login_unique ON users((${normalizedLoginExpression})) WHERE ${normalizedLoginExpression} <> ''`);
+  }
+  const duplicateUserEmail = await queryOne<{ email: string }>(db, "SELECT lower(email) AS email FROM users WHERE email <> '' GROUP BY lower(email) HAVING COUNT(*) > 1 LIMIT 1");
+  if (duplicateUserEmail) {
+    warn(`[migrate] 检测到重复用户 email（如 ${duplicateUserEmail.email}），暂不建立唯一索引；请先清理登录歧义。`);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_users_email ON users(lower(email)) WHERE email <> ''");
+  } else {
+    await db.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users(lower(email)) WHERE email <> ''");
+  }
+
+  const duplicateCatalogCode = await queryOne<{ kind: string; code: string }>(
+    db,
+    'SELECT kind, upper(code) AS code FROM product_catalog_options GROUP BY kind, upper(code) HAVING COUNT(*) > 1 LIMIT 1'
+  );
   if (duplicateCatalogCode) {
     warn(`[migrate] 检测到重复产品目录编码（${duplicateCatalogCode.kind}/${duplicateCatalogCode.code}），暂不建立唯一索引；请先去重。`);
-    db.database.exec('CREATE INDEX IF NOT EXISTS idx_product_catalog_options_code ON product_catalog_options(kind, upper(code))');
+    await db.query('CREATE INDEX IF NOT EXISTS idx_product_catalog_options_code ON product_catalog_options(kind, upper(code))');
   } else {
-    db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_product_catalog_options_code_unique ON product_catalog_options(kind, upper(code))');
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_product_catalog_options_code_unique ON product_catalog_options(kind, upper(code))');
   }
-  const duplicateCatalogName = db.database
-    .prepare('SELECT kind, name FROM product_catalog_options GROUP BY kind, name HAVING COUNT(*) > 1 LIMIT 1')
-    .get() as { kind: string; name: string } | undefined;
+  const duplicateCatalogName = await queryOne<{ kind: string; name: string }>(
+    db,
+    'SELECT kind, name FROM product_catalog_options GROUP BY kind, name HAVING COUNT(*) > 1 LIMIT 1'
+  );
   if (duplicateCatalogName) {
     warn(
       `[migrate] 检测到重复产品目录名称（${duplicateCatalogName.kind}/${duplicateCatalogName.name}），稳定 optionId 回填将跳过歧义项；请在产品中心手工确认。`
     );
   }
-  db.database.exec('CREATE INDEX IF NOT EXISTS idx_product_catalog_options_name ON product_catalog_options(kind, name)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_product_catalog_options_name ON product_catalog_options(kind, name)');
 
-  const duplicateWarehouseName = db.database
-    .prepare('SELECT name FROM warehouses GROUP BY name HAVING COUNT(*) > 1 LIMIT 1')
-    .get() as { name: string } | undefined;
-  if (duplicateWarehouseName) {
-    warn(`[migrate] 检测到重复仓库名称（如 ${duplicateWarehouseName.name}），暂不建立唯一索引；请先去重。`);
-    db.database.exec('CREATE INDEX IF NOT EXISTS idx_warehouses_name ON warehouses(name)');
+  const duplicateCostVersion = await queryOne<{ product_id: string; version_no: string }>(
+    db,
+    'SELECT product_id, version_no FROM product_cost_versions GROUP BY product_id, version_no HAVING COUNT(*) > 1 LIMIT 1'
+  );
+  if (duplicateCostVersion) {
+    warn(`[migrate] 检测到重复成本版本（${duplicateCostVersion.product_id}/${duplicateCostVersion.version_no}），暂不建立唯一索引；请先去重。`);
+    await db.query('CREATE INDEX IF NOT EXISTS idx_product_cost_versions_product_version ON product_cost_versions(product_id, version_no)');
   } else {
-    db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_warehouses_name_unique ON warehouses(name)');
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_product_cost_versions_product_version_unique ON product_cost_versions(product_id, version_no)');
   }
 
-  const duplicateSalesOrder = db.database
-    .prepare(
+  const duplicatePriceVersion = await queryOne<{ product_id: string; version_no: string }>(
+    db,
+    'SELECT product_id, version_no FROM product_price_versions GROUP BY product_id, version_no HAVING COUNT(*) > 1 LIMIT 1'
+  );
+  if (duplicatePriceVersion) {
+    warn(`[migrate] 检测到重复价格版本（${duplicatePriceVersion.product_id}/${duplicatePriceVersion.version_no}），暂不建立唯一索引；请先去重。`);
+    await db.query('CREATE INDEX IF NOT EXISTS idx_product_price_versions_product_version ON product_price_versions(product_id, version_no)');
+  } else {
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_product_price_versions_product_version_unique ON product_price_versions(product_id, version_no)');
+  }
+
+  const duplicateSalesUnitCode = await queryOne<{ sales_unit_code: string }>(
+    db,
+    `SELECT normalized.sales_unit_code
+     FROM (
+       SELECT upper(sales_unit_code) AS sales_unit_code FROM sales_units
+       UNION ALL
+       SELECT upper(sales_unit_code) AS sales_unit_code FROM sales_units_optional
+     ) normalized
+     GROUP BY normalized.sales_unit_code
+     HAVING COUNT(*) > 1
+     LIMIT 1`
+  );
+  if (duplicateSalesUnitCode) {
+    warn(`[migrate] 检测到重复销售单元编码（如 ${duplicateSalesUnitCode.sales_unit_code}），暂不建立唯一索引；请先去重。`);
+    await db.query('CREATE INDEX IF NOT EXISTS idx_sales_units_sales_unit_code ON sales_units(upper(sales_unit_code))');
+    await db.query('CREATE INDEX IF NOT EXISTS idx_sales_units_optional_sales_unit_code ON sales_units_optional(upper(sales_unit_code))');
+  } else {
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_units_sales_unit_code_unique ON sales_units(upper(sales_unit_code))');
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_units_optional_sales_unit_code_unique ON sales_units_optional(upper(sales_unit_code))');
+  }
+
+  const duplicateActiveShopName = await queryOne<{ shop: string }>(
+    db,
+    "SELECT shop FROM platform_shops WHERE status NOT IN ('archived', '已归档') GROUP BY shop HAVING COUNT(*) > 1 LIMIT 1"
+  );
+  if (duplicateActiveShopName) {
+    warn(`[migrate] 检测到重复启用店铺名称（如 ${duplicateActiveShopName.shop}），暂不建立唯一索引；请先整理店铺档案。`);
+    await db.query("CREATE INDEX IF NOT EXISTS idx_platform_shops_active_name ON platform_shops(shop) WHERE status NOT IN ('archived', '已归档')");
+  } else {
+    await db.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_platform_shops_active_name_unique ON platform_shops(shop) WHERE status NOT IN ('archived', '已归档')");
+  }
+
+  const duplicateWarehouseName = await queryOne<{ name: string }>(db, 'SELECT name FROM warehouses GROUP BY name HAVING COUNT(*) > 1 LIMIT 1');
+  if (duplicateWarehouseName) {
+    warn(`[migrate] 检测到重复仓库名称（如 ${duplicateWarehouseName.name}），暂不建立唯一索引；请先去重。`);
+    await db.query('CREATE INDEX IF NOT EXISTS idx_warehouses_name ON warehouses(name)');
+  } else {
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_warehouses_name_unique ON warehouses(name)');
+  }
+
+  const duplicateSalesOrder = await queryOne<{ order_no: string; platform: string; shop: string }>(
+    db,
       `SELECT order_no, platform, shop
        FROM sales_orders
        GROUP BY order_no, platform, shop
        HAVING COUNT(*) > 1
        LIMIT 1`
-    )
-    .get() as { order_no: string; platform: string; shop: string } | undefined;
+  );
   if (duplicateSalesOrder) {
     warn(
       `[migrate] 检测到重复销售订单（${duplicateSalesOrder.order_no}/${duplicateSalesOrder.platform}/${duplicateSalesOrder.shop}），暂不建立唯一索引；请先去重。`
     );
-    db.database.exec('CREATE INDEX IF NOT EXISTS idx_sales_orders_order_scope ON sales_orders(order_no, platform, shop)');
+    await db.query('CREATE INDEX IF NOT EXISTS idx_sales_orders_order_scope ON sales_orders(order_no, platform, shop)');
   } else {
-    db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_orders_order_scope_unique ON sales_orders(order_no, platform, shop)');
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_orders_order_scope_unique ON sales_orders(order_no, platform, shop)');
   }
 
-  const duplicateWarehouseShippingCodes = db.database
-    .prepare(
+  const duplicateWarehouseShippingCodes = await queryRows<{ id: string; shipping_code: string; duplicate_rank: number }>(
+    db,
       `SELECT id, shipping_code, ROW_NUMBER() OVER (PARTITION BY shipping_code ORDER BY id) AS duplicate_rank
        FROM sales_unit_warehouse_codes
        WHERE shipping_code IN (
@@ -785,125 +857,79 @@ function applyIntegrityConstraints(db: StagingDatabase) {
          HAVING COUNT(*) > 1
        )
        ORDER BY shipping_code, id`
-    )
-    .all() as Array<{ id: string; shipping_code: string; duplicate_rank: number }>;
+  );
   if (duplicateWarehouseShippingCodes.length > 0) {
     const duplicateWarehouseShippingCode = duplicateWarehouseShippingCodes[0];
     warn(
       `[migrate] 检测到重复仓库编码（如 ${duplicateWarehouseShippingCode.shipping_code}），暂不建立唯一索引；请先去重。`
     );
-    db.database.exec('CREATE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_shipping_code ON sales_unit_warehouse_codes(shipping_code)');
-    db.database.exec(`CREATE TRIGGER IF NOT EXISTS trg_sales_unit_warehouse_codes_shipping_code_insert_guard
-      BEFORE INSERT ON sales_unit_warehouse_codes
-      WHEN EXISTS (
-        SELECT 1
-        FROM sales_unit_warehouse_codes existing
-        WHERE existing.shipping_code = NEW.shipping_code
-          AND existing.id != NEW.id
-      )
-      BEGIN
-        SELECT RAISE(ABORT, 'SALES_UNIT_WAREHOUSE_CODE_DUPLICATE');
-      END`);
-    db.database.exec(`CREATE TRIGGER IF NOT EXISTS trg_sales_unit_warehouse_codes_shipping_code_update_guard
-      BEFORE UPDATE OF shipping_code ON sales_unit_warehouse_codes
-      WHEN EXISTS (
-        SELECT 1
-        FROM sales_unit_warehouse_codes existing
-        WHERE existing.shipping_code = NEW.shipping_code
-          AND existing.id != NEW.id
-      )
-      BEGIN
-        SELECT RAISE(ABORT, 'SALES_UNIT_WAREHOUSE_CODE_DUPLICATE');
-      END`);
+    await db.query('CREATE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_shipping_code ON sales_unit_warehouse_codes(shipping_code)');
   } else {
-    db.database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_shipping_code_unique ON sales_unit_warehouse_codes(shipping_code)');
+    await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_shipping_code_unique ON sales_unit_warehouse_codes(shipping_code)');
   }
 }
 
-function ensureAuditLogColumns(db: StagingDatabase) {
-  const columns = db.database.prepare('PRAGMA table_info(audit_logs)').all() as Array<{ name: string }>;
-  const columnNames = new Set(columns.map((column) => column.name));
-  if (!columnNames.has('session_jti')) {
-    db.database.exec('ALTER TABLE audit_logs ADD COLUMN session_jti TEXT');
-  }
-  db.database.exec('CREATE INDEX IF NOT EXISTS idx_audit_logs_session_jti ON audit_logs(session_jti)');
-  db.database.exec('CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action)');
+async function ensureAdditiveSchema(db: PostgresExecutor) {
+  await db.query('ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS session_jti TEXT');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_audit_logs_session_jti ON audit_logs(session_jti)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action)');
+  await db.query('ALTER TABLE warehouse_outbound_import_batches ADD COLUMN IF NOT EXISTS source_type TEXT');
+  await db.query('ALTER TABLE warehouse_outbound_import_batches ADD COLUMN IF NOT EXISTS source_label TEXT');
+  await db.query('ALTER TABLE warehouse_outbound_import_batches ADD COLUMN IF NOT EXISTS settlement_month TEXT');
+  await db.query('ALTER TABLE warehouse_outbound_lines ADD COLUMN IF NOT EXISTS normalized_order_no TEXT');
+  await db.query('ALTER TABLE platform_orders ADD COLUMN IF NOT EXISTS normalized_order_no TEXT');
+  await db.query('ALTER TABLE staged_sales_orders ADD COLUMN IF NOT EXISTS normalized_order_no TEXT');
+  await db.query('ALTER TABLE staged_sales_orders ADD COLUMN IF NOT EXISTS source_fingerprint TEXT');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_platform_orders_normalized_identity ON platform_orders(platform, shop_id, normalized_order_no, status)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_normalized_identity ON warehouse_outbound_lines(shop_id, normalized_order_no, status)');
+  await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_sales_orders_normalized_version_unique
+    ON staged_sales_orders(platform, shop_id, normalized_order_no, version_no) WHERE normalized_order_no IS NOT NULL`);
+  await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_sales_orders_fingerprint_status_unique
+    ON staged_sales_orders(platform, shop_id, normalized_order_no, source_fingerprint, status)
+    WHERE normalized_order_no IS NOT NULL AND source_fingerprint IS NOT NULL`);
 }
 
-function ensureWarehouseOutboundImportSummaryColumns(db: StagingDatabase) {
-  const columns = db.database.prepare('PRAGMA table_info(warehouse_outbound_import_batches)').all() as Array<{ name: string }>;
-  const columnNames = new Set(columns.map((column) => column.name));
-  const summaryColumns = [
-    ['source_type', 'TEXT'],
-    ['source_label', 'TEXT'],
-    ['settlement_month', 'TEXT']
-  ] as const;
-  for (const [column, type] of summaryColumns) {
-    if (!columnNames.has(column)) {
-      db.database.exec(`ALTER TABLE warehouse_outbound_import_batches ADD COLUMN ${column} ${type}`);
-    }
-  }
-}
-
-function ensureSalesReconciliationIdentityColumns(db: StagingDatabase) {
-  const requiredColumns = [
-    ['warehouse_outbound_lines', 'normalized_order_no', 'TEXT'],
-    ['platform_orders', 'normalized_order_no', 'TEXT'],
-    ['staged_sales_orders', 'normalized_order_no', 'TEXT'],
-    ['staged_sales_orders', 'source_fingerprint', 'TEXT']
-  ] as const;
-  for (const [table, column, type] of requiredColumns) {
-    const columns = db.database.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
-    if (!columns.some((existing) => existing.name === column)) {
-      db.database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
-    }
-  }
-  db.database.exec(
-    'CREATE INDEX IF NOT EXISTS idx_platform_orders_normalized_identity ON platform_orders(platform, shop_id, normalized_order_no, status)'
-  );
-  db.database.exec(
-    'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_normalized_identity ON warehouse_outbound_lines(shop_id, normalized_order_no, status)'
-  );
-  db.database.exec(
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_sales_orders_normalized_version_unique
-     ON staged_sales_orders(platform, shop_id, normalized_order_no, version_no)
-     WHERE normalized_order_no IS NOT NULL`
-  );
-  db.database.exec(
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_sales_orders_fingerprint_status_unique
-     ON staged_sales_orders(platform, shop_id, normalized_order_no, source_fingerprint, status)
-     WHERE normalized_order_no IS NOT NULL AND source_fingerprint IS NOT NULL`
-  );
-}
-
-export function runMigrations(db: StagingDatabase) {
+export async function runMigrations(db: StagingDatabase) {
   if (process.env.ENABLE_LEGACY_DATA_REPAIR === 'true' && process.env.NODE_ENV === 'production') {
     const message = 'ENABLE_LEGACY_DATA_REPAIR cannot run in production.';
     console.warn(`[migrate] ${message}`);
     throw new Error(message);
   }
-  db.database.exec('BEGIN');
+  const client = await db.pool.connect();
+  let locked = false;
   try {
+    // A session-level database lock serializes schema bootstrap across concurrently starting backend instances.
+    await client.query("SELECT pg_advisory_lock(hashtextextended('cogentia:migrations', 0))");
+    locked = true;
+    await client.query('BEGIN');
+    try {
     for (const migration of migrations) {
-      db.database.exec(migration);
+      await client.query(migration);
     }
     if (process.env.ENABLE_LEGACY_DATA_REPAIR === 'true') {
-      runLegacyDataRepair(db);
+      await runLegacyDataRepair(client);
     }
-    ensureAuditLogColumns(db);
-    ensureWarehouseOutboundImportSummaryColumns(db);
-    ensureSalesReconciliationIdentityColumns(db);
-    applyIntegrityConstraints(db);
-    db.database.exec('COMMIT');
-  } catch (error) {
-    db.database.exec('ROLLBACK');
-    throw error;
+      await ensureAdditiveSchema(client);
+      await applyIntegrityConstraints(client);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    }
+  } finally {
+    if (locked) {
+      await client.query("SELECT pg_advisory_unlock(hashtextextended('cogentia:migrations', 0))").catch(() => undefined);
+    }
+    client.release();
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const database = openStagingDatabase(loadConfig().dbPath);
-  runMigrations(database);
-  database.close();
-  console.info(`SQLite migrations completed at ${database.path}`);
+  const database = openStagingDatabase(loadConfig().databaseUrl);
+  try {
+    await runMigrations(database);
+    console.info('PostgreSQL migrations completed.');
+  } finally {
+    await database.close();
+  }
 }

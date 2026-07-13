@@ -6,7 +6,7 @@
 
 **Architecture:** Use repeatable local audit scripts before making fixes. Keep browser/API checks on a temporary SQLite database to avoid exposing real business data in screenshots; keep real data inspection backup-first and dry-run only. Consolidate explorer findings, implement only confirmed low-risk fixes, and list uncertain cleanup as candidates.
 
-**Tech Stack:** Vite, React 19, TypeScript, Express 4, Node `node:sqlite`, Vitest, Playwright via temporary `npx --package playwright`.
+**Tech Stack:** Vite, React 19, TypeScript, Express 4, Node legacy SQLite API, Vitest, Playwright via temporary `npx --package playwright`.
 
 ## Global Constraints
 
