@@ -4905,7 +4905,7 @@ describe('app routing', () => {
     expect(screen.queryByRole('button', { name: '产品资料' })).not.toBeInTheDocument();
 
     fireEvent.click(await screen.findByText('鹰嘴豆奶'));
-    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '查看产品' }));
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('产品详情')).toBeInTheDocument();
@@ -5046,7 +5046,7 @@ describe('app routing', () => {
     render(<App />);
 
     fireEvent.click((await screen.findByText('鹰嘴豆奶')).closest('tr')!);
-    fireEvent.click(await screen.findByLabelText('编辑产品'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '编辑产品' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('产品备注'), { target: { value: '售卖型试喝装备注' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '成本版本' }));

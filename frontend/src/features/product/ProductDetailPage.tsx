@@ -1,4 +1,4 @@
-import { Fragment, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Calculator, Check, FileDown, FileUp, Lock, Pin, PinOff, Plus, Settings, Unlock } from 'lucide-react';
 import readExcelFile from 'read-excel-file/browser';
@@ -31,7 +31,7 @@ import {
   StatusBadge,
   VersionTimeline
 } from '@ds';
-import type { Column, SortState, VersionNode } from '@ds/components';
+import type { Column, DataTableRowActivationEvent, SortState, VersionNode } from '@ds/components';
 import { usePermission } from '@lib/permission';
 import { useUnsavedChangesWarning } from '@lib/navigation/useUnsavedChangesWarning';
 import { appNavCenters } from '../../app/routes';
@@ -2569,7 +2569,14 @@ export function ProductListPage() {
   const canBulkImportProducts = canCreateProduct && canEditProduct;
   const canMaintainProduct = canEditProduct || canManageCost || canManagePrice;
   const productImportInputRef = useRef<HTMLInputElement | null>(null);
+  const productActionMenuRef = useRef<HTMLDivElement | null>(null);
   const [selectedProductId, setSelectedProductId] = useState('');
+  const [productActionMenu, setProductActionMenu] = useState<{
+    profile: ProductProfileForm & { productId: string };
+    trigger: HTMLTableRowElement;
+    left: number;
+    top: number;
+  } | null>(null);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
   const [inlineMessage, setInlineMessage] = useState<string | null>(null);
@@ -4106,6 +4113,79 @@ function formulaCellId(productId: string, key: string) {
     return productProfileRows.find((profile) => profile.productId === String(row.productId)) ?? selectedProductProfile;
   }
 
+  function openProductActionMenu(row: ProductTableRow, event: DataTableRowActivationEvent) {
+    const profile = profileFromRow(row);
+    const rect = event.currentTarget.getBoundingClientRect();
+    const pointerX = 'clientX' in event && event.clientX > 0 ? event.clientX : rect.right - 12;
+    const pointerY = 'clientY' in event && event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
+    const menuWidth = 200;
+    const menuHeight = 152;
+    selectProduct(profile.productId);
+    setProductActionMenu({
+      profile,
+      trigger: event.currentTarget,
+      left: Math.min(Math.max(pointerX, 12), Math.max(12, window.innerWidth - menuWidth - 12)),
+      top: Math.min(Math.max(pointerY + 8, 12), Math.max(12, window.innerHeight - menuHeight - 12))
+    });
+  }
+
+  function runProductActionMenuAction(action: (profile: ProductProfileForm & { productId: string }) => void) {
+    const profile = productActionMenu?.profile;
+    setProductActionMenu(null);
+    if (profile) {
+      action(profile);
+    }
+  }
+
+  function handleProductActionMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const menuItems = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
+    const currentIndex = menuItems.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      const trigger = productActionMenu?.trigger;
+      setProductActionMenu(null);
+      trigger?.focus();
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      const fallbackIndex = event.key === 'ArrowUp' || event.key === 'End' ? menuItems.length - 1 : 0;
+      const nextIndex =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? menuItems.length - 1
+            : currentIndex >= 0
+              ? (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + menuItems.length) % menuItems.length
+              : fallbackIndex;
+      menuItems[nextIndex]?.focus();
+    }
+  }
+
+  useEffect(() => {
+    if (!productActionMenu) return undefined;
+    const activeMenu = productActionMenu;
+    const frame = window.requestAnimationFrame(() => productActionMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus());
+    const close = (event: globalThis.KeyboardEvent | PointerEvent) => {
+      if (event instanceof globalThis.KeyboardEvent && event.key !== 'Escape') return;
+      if (event.type === 'pointerdown' && event.target instanceof Element && event.target.closest('.product-detail__row-action-menu')) return;
+      setProductActionMenu(null);
+      if (event instanceof globalThis.KeyboardEvent) activeMenu.trigger.focus();
+    };
+    const closeForViewportChange = () => setProductActionMenu(null);
+    document.addEventListener('keydown', close);
+    document.addEventListener('pointerdown', close);
+    window.addEventListener('resize', closeForViewportChange);
+    window.addEventListener('scroll', closeForViewportChange, true);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', close);
+      document.removeEventListener('pointerdown', close);
+      window.removeEventListener('resize', closeForViewportChange);
+      window.removeEventListener('scroll', closeForViewportChange, true);
+    };
+  }, [productActionMenu]);
+
   const refreshCatalogOptions = useCallback(() => {
     return listProductCatalogOptions()
       .then((response) => {
@@ -4804,14 +4884,13 @@ function formulaCellId(productId: string, key: string) {
             ]}
             filterValue={productFilters}
             manualFiltering
-            onRowClick={(row) => {
-              selectProduct(String(row.productId));
-              setCreateDrawer('product-view');
-            }}
+            onRowClick={openProductActionMenu}
             onFilterChange={setProductFilters}
             onSortChange={setProductSort}
             preferenceKey="products.main"
             quickSearch
+            rowActivationDescription={(row) => `按 Enter 或空格打开 ${String(row.productName)} 操作选单`}
+            rowActivationHasPopup="menu"
             rowKey="productId"
             rowStatus={(row) => (row.lifecycleStage === '清货' ? 'warning' : 'active')}
             rows={filteredRows}
@@ -5671,6 +5750,36 @@ function formulaCellId(productId: string, key: string) {
         risk="danger"
         title={skuDeleteTarget?.status === '已归档' && Boolean(skuDeleteTarget.canHardDelete) ? '彻底删除商品' : '归档商品'}
       />
+      {productActionMenu && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              aria-label={`${productActionMenu.profile.productName} 操作选单`}
+              aria-orientation="vertical"
+              className="product-detail__row-action-menu"
+              onKeyDown={handleProductActionMenuKeyDown}
+              ref={productActionMenuRef}
+              role="menu"
+              style={{ left: productActionMenu.left, top: productActionMenu.top }}
+            >
+              <button role="menuitem" type="button" onClick={() => runProductActionMenuAction(openViewProductDrawer)}>
+                查看产品
+              </button>
+              <button disabled={!canMaintainProduct} role="menuitem" type="button" onClick={() => runProductActionMenuAction(openEditProductDrawer)}>
+                编辑产品
+              </button>
+              <button
+                className="product-detail__row-action-menu-danger"
+                disabled={!canEditProduct}
+                role="menuitem"
+                type="button"
+                onClick={() => runProductActionMenuAction(setProductDeleteTarget)}
+              >
+                {productActionMenu.profile.status === '已归档' && productActionMenu.profile.canHardDelete ? '彻底删除产品' : '归档产品'}
+              </button>
+            </div>,
+            document.body
+          )
+        : null}
     </ProductShell>
   );
 }
