@@ -889,7 +889,7 @@ describe('app routing', () => {
 
     expect(await screen.findByText('未找到商品 SU-MISSING-99')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('row').at(-1)!);
-    fireEvent.click(screen.getByRole('button', { name: '查看商品' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-BACKEND-01 操作选单' })).getByRole('menuitem', { name: '查看商品' }));
 
     await waitFor(() => expect(screen.queryByText('未找到商品 SU-MISSING-99')).not.toBeInTheDocument());
     expect(screen.getByRole('dialog', { name: '商品详情' })).toBeInTheDocument();
@@ -1392,7 +1392,12 @@ describe('app routing', () => {
     expect(await screen.findByText('SU-TAB-01')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('SU-TAB-01'));
-    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    const actionMenu = screen.getByRole('menu', { name: 'SU-TAB-01 操作选单' });
+    expect(within(actionMenu).getByRole('menuitem', { name: '查看商品' })).toBeInTheDocument();
+    fireEvent.scroll(window);
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'SU-TAB-01 操作选单' })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByText('SU-TAB-01'));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-TAB-01 操作选单' })).getByRole('menuitem', { name: '编辑商品' }));
     const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
     expect(screen.queryByRole('dialog', { name: '商品详情' })).not.toBeInTheDocument();
     expect(within(editDialog).queryByText('关联产品')).not.toBeInTheDocument();
@@ -1473,6 +1478,14 @@ describe('app routing', () => {
     expect(columnKeys).not.toContain('action');
     expect(rowTexts()[0]).toContain('较早商品');
     expect(within(table).getByText('2026-07-11 00:05')).toBeInTheDocument();
+
+    fireEvent.click(within(table).getByText('较早商品').closest('tr')!);
+    const readOnlyMenu = screen.getByRole('menu', { name: 'Z-OLDER 操作选单' });
+    expect(within(readOnlyMenu).getByRole('menuitem', { name: '编辑商品' })).toBeDisabled();
+    fireEvent.click(within(readOnlyMenu).getByRole('menuitem', { name: '查看商品' }));
+    const readOnlyDetail = screen.getByRole('dialog', { name: '商品详情' });
+    expect(within(readOnlyDetail).queryByRole('button', { name: '编辑商品' })).not.toBeInTheDocument();
+    fireEvent.click(within(readOnlyDetail).getAllByRole('button', { name: '关闭' }).at(-1)!);
 
     await act(async () => {
       preferenceResponse.resolve(
@@ -2324,7 +2337,7 @@ describe('app routing', () => {
 
     expect(await screen.findByText('SU-API-01')).toBeInTheDocument();
     fireEvent.click(screen.getByText('SU-API-01').closest('tr')!);
-    fireEvent.click(screen.getByRole('button', { name: '编辑商品' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-API-01 操作选单' })).getByRole('menuitem', { name: '编辑商品' }));
     const editDialog = screen.getByRole('dialog');
     expect(within(editDialog).queryByRole('combobox', { name: '组合产品' })).not.toBeInTheDocument();
     const primaryCheckbox = within(editDialog).getByRole('checkbox', { name: /组合产品.*P-COMBO-01/i });
@@ -2426,7 +2439,7 @@ describe('app routing', () => {
     expect(within(row).getByText('停用')).toBeInTheDocument();
 
     fireEvent.click(row);
-    fireEvent.click(screen.getByRole('button', { name: '编辑商品' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-LEGACY-DISABLED 操作选单' })).getByRole('menuitem', { name: '编辑商品' }));
     const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
     expect(
       Array.from(editDialog.querySelectorAll('.core-page__write-grid > .core-page__write-field > span'))
@@ -2504,7 +2517,7 @@ describe('app routing', () => {
     expect(within(row).getByText('启用')).toBeInTheDocument();
 
     fireEvent.click(row);
-    fireEvent.click(screen.getByRole('button', { name: '编辑商品' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-PENDING-GOODS 操作选单' })).getByRole('menuitem', { name: '编辑商品' }));
     const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
     const salesStatusSelect = within(editDialog).getByLabelText('销售状态');
     expect(salesStatusSelect).toHaveValue('启用');
@@ -2572,7 +2585,7 @@ describe('app routing', () => {
     expect(within(row).getByText('停用')).toBeInTheDocument();
 
     fireEvent.click(row);
-    fireEvent.click(screen.getByRole('button', { name: '编辑商品' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-PAUSED-GOODS 操作选单' })).getByRole('menuitem', { name: '编辑商品' }));
     const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
     const salesStatusSelect = within(editDialog).getByLabelText('销售状态');
     expect(salesStatusSelect).toHaveValue('停用');
@@ -2627,7 +2640,7 @@ describe('app routing', () => {
     expect(within(row).getByText('已归档')).toBeInTheDocument();
 
     fireEvent.click(row);
-    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-ARCHIVED-LEGACY 操作选单' })).getByRole('menuitem', { name: '查看商品' }));
     const detailDialog = await screen.findByRole('dialog', { name: '商品详情' });
     expect(within(detailDialog).getAllByText('已归档').length).toBeGreaterThan(0);
     expect(within(detailDialog).getAllByTestId('status-badge').some((badge) => badge.getAttribute('data-status') === 'archived')).toBe(true);

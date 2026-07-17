@@ -18,7 +18,6 @@ import {
   LoadingSkeleton,
   Modal,
   NoPermissionState,
-  OperationButton,
   PageHeader,
   Select,
   showToast,
@@ -1406,6 +1405,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   const canExportWarehouseCodes = canViewSku;
   const warehouseCodeImportInputRef = useRef<HTMLInputElement>(null);
   const warehouseCodeImportButtonRef = useRef<HTMLButtonElement>(null);
+  const skuActionMenuRef = useRef<HTMLDivElement>(null);
   const [skuRows, setSkuRows] = useState<CoreRow[]>([]);
   const [skuRowsLoaded, setSkuRowsLoaded] = useState(false);
   const [selectedSkuId, setSelectedSkuId] = useState(initialSalesUnitId ?? '');
@@ -1416,6 +1416,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   const [skuViewDrawerOpen, setSkuViewDrawerOpen] = useState(false);
   const [skuDetailTab, setSkuDetailTab] = useState<GoodsDetailTab>('overview');
   const [skuDeleteTarget, setSkuDeleteTarget] = useState<CoreRow | null>(null);
+  const [skuActionMenu, setSkuActionMenu] = useState<{
+    row: CoreRow;
+    trigger: HTMLElement;
+    left: number;
+    top: number;
+  } | null>(null);
   const [skuForm, setSkuForm] = useState({
     salesUnitId: '',
     name: '',
@@ -1622,46 +1628,87 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     { key: 'componentsSummary', title: '组成产品', width: 260 },
     { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
     { key: 'owner', sortable: true, title: '负责人', width: 180 },
-    createdAtColumn,
-    {
-      key: 'action',
-      reorderable: false,
-      title: '操作',
-      render: (row) => (
-        <div className="core-page__row-actions">
-          {!canEditSku ? (
-            <OperationButton
-              ariaLabel="查看商品"
-              kind="view"
-              onClick={(event) => {
-                event.stopPropagation();
-                openViewSkuDrawer(row);
-              }}
-            />
-          ) : null}
-          <OperationButton
-            ariaLabel="编辑商品"
-            disabled={!canEditSku}
-            kind="edit"
-            onClick={(event) => {
-              event.stopPropagation();
-              openEditSkuDrawer(row);
-            }}
-          />
-          <OperationButton
-            ariaLabel="删除商品"
-            disabled={!canEditSku}
-            kind="delete"
-            onClick={(event) => {
-              event.stopPropagation();
-              setSkuDeleteTarget(row);
-            }}
-          />
-        </div>
-      ),
-      width: 260
-    }
+    createdAtColumn
   ];
+
+  function openSkuActionMenu(row: CoreRow, event: ReactKeyboardEvent<HTMLElement> | ReactMouseEvent<HTMLElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 200;
+    const menuHeight = 152;
+    const pointerX = 'clientX' in event && event.clientX > 0 ? event.clientX : rect.right - 16;
+    const pointerY = 'clientY' in event && event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
+    setSelectedSkuId(String(row.salesUnitId));
+    setSkuActionMenu({
+      row,
+      trigger: event.currentTarget,
+      left: Math.min(Math.max(pointerX, 12), Math.max(12, window.innerWidth - menuWidth - 12)),
+      top: Math.min(Math.max(pointerY + 8, 12), Math.max(12, window.innerHeight - menuHeight - 12))
+    });
+  }
+
+  function closeSkuActionMenu(options?: { restoreFocus?: boolean }) {
+    const trigger = skuActionMenu?.trigger;
+    setSkuActionMenu(null);
+    if (options?.restoreFocus) {
+      trigger?.focus();
+    }
+  }
+
+  function runSkuMenuAction(action: (row: CoreRow) => void) {
+    const row = skuActionMenu?.row;
+    setSkuActionMenu(null);
+    if (row) {
+      action(row);
+    }
+  }
+
+  function handleSkuActionMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const menuItems = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
+    const currentIndex = menuItems.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSkuActionMenu({ restoreFocus: true });
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      const fallbackIndex = event.key === 'ArrowUp' || event.key === 'End' ? menuItems.length - 1 : 0;
+      const nextIndex =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? menuItems.length - 1
+            : currentIndex >= 0
+              ? (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + menuItems.length) % menuItems.length
+              : fallbackIndex;
+      menuItems[nextIndex]?.focus();
+    }
+  }
+
+  useEffect(() => {
+    if (!skuActionMenu) return undefined;
+    const activeMenu = skuActionMenu;
+    const frame = window.requestAnimationFrame(() => skuActionMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus());
+    const close = (event: globalThis.KeyboardEvent | PointerEvent) => {
+      if (event instanceof globalThis.KeyboardEvent && event.key !== 'Escape') return;
+      if (event.type === 'pointerdown' && event.target instanceof Element && event.target.closest('.core-page__row-action-menu')) return;
+      setSkuActionMenu(null);
+      if (event instanceof globalThis.KeyboardEvent) activeMenu.trigger.focus();
+    };
+    const closeForViewportChange = () => setSkuActionMenu(null);
+    document.addEventListener('keydown', close);
+    document.addEventListener('pointerdown', close);
+    window.addEventListener('resize', closeForViewportChange);
+    window.addEventListener('scroll', closeForViewportChange, true);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', close);
+      document.removeEventListener('pointerdown', close);
+      window.removeEventListener('resize', closeForViewportChange);
+      window.removeEventListener('scroll', closeForViewportChange, true);
+    };
+  }, [skuActionMenu]);
 
   function openCreateSkuDrawer() {
     setSkuForm({
@@ -1690,6 +1737,9 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   }
 
   function openEditSkuDrawer(row?: CoreRow) {
+    if (!canEditSku) {
+      return;
+    }
     const targetSku = row ?? selectedSku;
     if (!targetSku) {
       return;
@@ -1919,7 +1969,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         : null;
 
   return (
-    <PageFrame description="商品中心集中维护商品编码、组成产品、包装条码和渠道发布；点击行进入编辑。" route={route}>
+    <PageFrame description="商品中心集中维护商品编码、组成产品、包装条码和渠道发布；点击行打开操作选单。" route={route}>
       {skuMessage ? <span className="ds-value ds-value--muted">{skuMessage}</span> : null}
       <Section
         action={
@@ -1962,10 +2012,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           frozenLeft={1}
           manualFiltering
           onFilterChange={setFilters}
-          onRowClick={(row) => (canEditSku ? openEditSkuDrawer(row) : openViewSkuDrawer(row))}
+          onRowClick={openSkuActionMenu}
           onSortChange={setSort}
           preferenceKey="sales-units.main"
           quickSearch
+          rowActivationDescription={(row) => `按 Enter 或空格打开 ${String(row.salesUnitId)} 操作选单`}
+          rowActivationHasPopup="menu"
           rowKey="salesUnitId"
           rowStatus={salesUnitRowStatus}
           rows={filteredSkuRows}
@@ -1973,10 +2025,40 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'sales_units', permission: 'export.excel' } }}
         />
       </Section>
+      {skuActionMenu && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              aria-label={`${String(skuActionMenu.row.salesUnitId)} 操作选单`}
+              aria-orientation="vertical"
+              className="core-page__row-action-menu"
+              onKeyDown={handleSkuActionMenuKeyDown}
+              ref={skuActionMenuRef}
+              role="menu"
+              style={{ left: skuActionMenu.left, top: skuActionMenu.top }}
+            >
+              <button role="menuitem" type="button" onClick={() => runSkuMenuAction(openViewSkuDrawer)}>
+                查看商品
+              </button>
+              <button disabled={!canEditSku} role="menuitem" type="button" onClick={() => runSkuMenuAction(openEditSkuDrawer)}>
+                编辑商品
+              </button>
+              <button
+                className="core-page__row-action-menu-danger"
+                disabled={!canEditSku}
+                role="menuitem"
+                type="button"
+                onClick={() => runSkuMenuAction(setSkuDeleteTarget)}
+              >
+                归档商品
+              </button>
+            </div>,
+            document.body
+          )
+        : null}
       <DetailDrawer
         footerActions={[
           { key: 'close', label: '关闭', onClick: () => setSkuViewDrawerOpen(false) },
-          { key: 'edit', label: '编辑商品', onClick: () => openEditSkuDrawer(selectedSku), variant: 'primary' }
+          ...(canEditSku ? [{ key: 'edit', label: '编辑商品', onClick: () => openEditSkuDrawer(selectedSku), variant: 'primary' as const }] : [])
         ]}
         onClose={() => setSkuViewDrawerOpen(false)}
         open={skuViewDrawerOpen && Boolean(selectedSku)}
