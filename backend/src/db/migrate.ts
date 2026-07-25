@@ -163,6 +163,60 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS integration_connectors (
+    id TEXT PRIMARY KEY,
+    platform_code TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    auth_mode TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json JSONB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS integration_credentials (
+    id TEXT PRIMARY KEY,
+    connector_id TEXT NOT NULL,
+    credential_kind TEXT NOT NULL,
+    encrypted_payload TEXT NOT NULL,
+    key_version TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (connector_id) REFERENCES integration_connectors(id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS integration_capability_snapshots (
+    id TEXT PRIMARY KEY,
+    connector_id TEXT NOT NULL,
+    platform_code TEXT NOT NULL,
+    capability TEXT NOT NULL,
+    state TEXT NOT NULL,
+    data_json JSONB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (connector_id) REFERENCES integration_connectors(id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS integration_sync_jobs (
+    id TEXT PRIMARY KEY,
+    connector_id TEXT NOT NULL,
+    job_type TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json JSONB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    started_at TEXT,
+    completed_at TEXT,
+    FOREIGN KEY (connector_id) REFERENCES integration_connectors(id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS integration_sync_cursors (
+    id TEXT PRIMARY KEY,
+    connector_id TEXT NOT NULL,
+    resource_type TEXT NOT NULL,
+    cursor_value TEXT,
+    data_through_at TEXT,
+    status TEXT NOT NULL,
+    data_json JSONB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (connector_id) REFERENCES integration_connectors(id)
+  )`,
   `CREATE TABLE IF NOT EXISTS quote_history (
     id TEXT PRIMARY KEY,
     quote_id TEXT NOT NULL,
@@ -887,6 +941,11 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
   await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_sales_orders_fingerprint_status_unique
     ON staged_sales_orders(platform, shop_id, normalized_order_no, source_fingerprint, status)
     WHERE normalized_order_no IS NOT NULL AND source_fingerprint IS NOT NULL`);
+  await db.query('CREATE INDEX IF NOT EXISTS idx_integration_connectors_platform_status ON integration_connectors(platform_code, status)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_integration_capability_connector ON integration_capability_snapshots(connector_id, capability, created_at)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_integration_sync_jobs_connector ON integration_sync_jobs(connector_id, created_at)');
+  await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_integration_sync_cursors_resource_unique ON integration_sync_cursors(connector_id, resource_type)');
+  await db.query('CREATE INDEX IF NOT EXISTS idx_integration_credentials_connector_status ON integration_credentials(connector_id, status, created_at)');
 }
 
 export async function runMigrations(db: StagingDatabase) {

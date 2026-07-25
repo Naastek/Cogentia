@@ -106,6 +106,8 @@ pg_host="$(read_effective_env_value PGHOST)"
 pg_user="$(read_effective_env_value PGUSER)"
 pg_password="$(read_effective_env_value PGPASSWORD)"
 pg_database="$(read_effective_env_value PGDATABASE)"
+integration_writes="$(read_effective_env_value ENABLE_INTEGRATION_WRITES)"
+integration_credentials_key="$(read_effective_env_value INTEGRATION_CREDENTIALS_KEY)"
 
 # Keep this placeholder list in sync with placeholderAuthSecrets in backend/src/config.ts.
 case "$auth_secret" in
@@ -118,6 +120,27 @@ esac
 if [ "${#auth_secret}" -lt 32 ]; then
   echo "AUTH_SECRET must be replaced with a non-placeholder random string of at least 32 characters." >&2
   exit 1
+fi
+
+if [ "$(printf '%s' "$integration_writes" | tr '[:upper:]' '[:lower:]')" = "true" ]; then
+  if [ -z "$integration_credentials_key" ]; then
+    echo "INTEGRATION_CREDENTIALS_KEY is required when ENABLE_INTEGRATION_WRITES=true." >&2
+    exit 1
+  fi
+  if ! INTEGRATION_KEY_TO_CHECK="$integration_credentials_key" node -e '
+    const value = process.env.INTEGRATION_KEY_TO_CHECK || "";
+    const isHex = /^[a-f0-9]{64}$/i.test(value);
+    const isBase64Url = /^[A-Za-z0-9_-]{43}$/.test(value);
+    const decoded = isHex
+      ? Buffer.from(value, "hex")
+      : isBase64Url
+        ? Buffer.from(value, "base64url")
+        : Buffer.alloc(0);
+    process.exit(decoded.length === 32 && new Set(decoded).size >= 4 ? 0 : 1);
+  '; then
+    echo "INTEGRATION_CREDENTIALS_KEY must be a non-repeating random 32-byte hex or base64url value." >&2
+    exit 1
+  fi
 fi
 
 # Keep the whole-URL examples and decoded password predicate in sync with backend/src/config.ts.

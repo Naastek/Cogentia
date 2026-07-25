@@ -11,10 +11,141 @@ security:
 paths:
   /capabilities:
     get:
-      summary: Read guarded write capabilities; sales UAT requires futureWriteApis=true
+      summary: Read guarded write capabilities for future business modules and platform integrations
       security: []
       responses:
         '200': { description: Runtime capability state }
+  /integration/platforms:
+    get:
+      summary: List the seven supported commerce platforms and their verified capability states
+      x-required-permission: integration.view
+      responses:
+        '200':
+          description: Platform capability catalog with current connection health
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Missing integration.view permission
+  /integration/connectors:
+    get:
+      summary: List non-secret platform connection records
+      x-required-permission: integration.view
+      responses:
+        '200':
+          description: Platform connections without credentials or tokens
+        '403':
+          description: Missing integration.view permission
+    post:
+      summary: Create a non-secret platform connection draft
+      x-required-permission: integration.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [platform, displayName, authMode]
+              properties:
+                platform:
+                  type: string
+                  enum: [taobao, tmall, jd, douyin, weixin_shop, pinduoduo, xiaohongshu]
+                displayName:
+                  type: string
+                  minLength: 2
+                  maxLength: 80
+                authMode:
+                  type: string
+                  enum: [official_oauth, self_developed]
+      responses:
+        '201':
+          description: Connection draft created; credentials are submitted through a later dedicated authorization flow
+        '400':
+          description: Invalid platform, mode, name, or secret-like field
+        '403':
+          description: Missing integration.manage permission
+        '404':
+          description: INTEGRATION_WRITES_NOT_ENABLED
+  /integration/connectors/{connectorId}/authorization:
+    get:
+      summary: Read a non-secret manual authorization checklist and platform credential field definitions
+      x-required-permission: integration.view
+      parameters:
+        - name: connectorId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Authorization steps, permission groups, and fixed masked credential status
+        '404':
+          description: Connector not found
+  /integration/connectors/{connectorId}/credentials:
+    post:
+      summary: Encrypt and replace platform application credentials without echoing any submitted value
+      x-required-permission: integration.credentials.manage
+      parameters:
+        - name: connectorId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fields]
+              properties:
+                fields:
+                  type: object
+                  additionalProperties:
+                    type: string
+      responses:
+        '200':
+          description: Fixed masked configuration status only; submitted values are never returned
+        '400':
+          description: Missing, unexpected, or invalid platform credential fields
+        '403':
+          description: Missing integration.credentials.manage permission
+        '404':
+          description: Connector not found or integration writes disabled
+  /integration/connectors/{connectorId}/authorization/steps:
+    post:
+      summary: Record or revoke a manual platform-backend setup confirmation
+      x-required-permission: integration.manage
+      parameters:
+        - name: connectorId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [step, completed]
+              properties:
+                step:
+                  type: string
+                  enum: [application_created, permissions_requested, callback_configured]
+                completed:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated authorization checklist; adapter-owned shop authorization cannot be manually completed
+        '400':
+          description: Invalid or adapter-owned step
+        '403':
+          description: Missing integration.manage permission
+        '404':
+          description: Connector not found or integration writes disabled
   /sales-data/readiness:
     get:
       summary: Read sales import and exception readiness counts

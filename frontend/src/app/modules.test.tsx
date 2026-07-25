@@ -103,7 +103,16 @@ describe('Cogentia module registry', () => {
     expect(matchRoute('/integration/import-templates')).toEqual(
       expect.objectContaining({ id: 'integration-import-templates', centerId: 'integration', pageId: 'integration-import-templates', permission: 'api.view' })
     );
-    expect(routeDefinitions.find((route) => route.id === 'integration-connectors')).toBeUndefined();
+    expect(routeDefinitions.find((route) => route.id === 'integration-connectors')).toEqual(
+      expect.objectContaining({
+        path: '/integration/connectors',
+        centerId: 'integration',
+        pageId: 'integration-connectors',
+        permission: 'integration.view',
+        type: 'settings',
+        releaseStatus: 'released'
+      })
+    );
     expect(matchRoute('/products/P-RTD-CP')).toEqual(
       expect.objectContaining({ id: 'product-detail', centerId: 'product', pageId: 'product-detail', type: 'object-detail' })
     );
@@ -141,7 +150,9 @@ describe('Cogentia module registry', () => {
   it('matches old routes as client-side replace redirects', () => {
     expect(legacyRedirects).toContainEqual({ from: '/dashboard', to: '/workbench', replace: true });
     expect(matchRoute('/channel-quotes')).toEqual({ from: '/channel-quotes', to: '/sales/quotes', replace: true });
-    expect(matchRoute('/integration/connectors')).toEqual({ from: '/integration/connectors', to: '/sales/shops', replace: true });
+    expect(matchRoute('/integration/connectors')).toEqual(
+      expect.objectContaining({ id: 'integration-connectors', centerId: 'integration', permission: 'integration.view' })
+    );
     expect(matchRoute('/settings/platform-brands')).toEqual({ from: '/settings/platform-brands', to: '/sales/shops', replace: true });
     expect(matchRoute('/sales-import')).toBeNull();
     expect(matchRoute('/sales/import')).toBeNull();

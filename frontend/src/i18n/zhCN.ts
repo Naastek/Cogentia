@@ -46,7 +46,7 @@ export const zhCN = {
     dataIntegration: '数据开放与集成',
     apiKeys: 'API 密钥',
     importTemplates: '数据导入设置',
-    connectors: '外部系统映射',
+    connectors: '平台连接中心',
     exportLogs: '导出记录',
     systemAdmin: '系统管理',
     roles: '角色管理',

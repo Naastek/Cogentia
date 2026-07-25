@@ -71,6 +71,7 @@ const allReadPermissions = [
   'profit.field.view',
   'performance.view',
   'monthClose.view',
+  'integration.view',
   'api.view'
 ];
 
@@ -94,10 +95,11 @@ const writePermissions = [
   'sales.rule.manage',
   'monthClose.lock',
   'performance.edit',
-  'commission.preview'
+  'commission.preview',
+  'integration.manage'
 ];
 const adminPermissions = [...allReadPermissions, ...writePermissions, 'export.excel', 'system.view'];
-const systemAdminPermissions = ['user.manage', 'role.manage', 'audit.view', 'platformShop.manage'];
+const systemAdminPermissions = ['user.manage', 'role.manage', 'audit.view', 'platformShop.manage', 'integration.credentials.manage'];
 
 // Permission discovery is intentionally independent from role assignment. New
 // permissions must be visible in role management without mutating any existing
@@ -108,7 +110,7 @@ export const canonicalPermissions = Array.from(
 
 export const roles: RoleRecord[] = [
   { id: 'product_manager', label: '产品经理', code: 'PM', name: '蔡燕', permissions: ['dashboard.view', 'product.view', 'product.field.view', 'salesUnit.view', 'quote.view', 'quote.field.view', 'product.create', 'product.edit', 'cost.edit', 'price.edit', 'salesUnit.edit'] },
-  { id: 'ecommerce_manager', label: '电商经理', code: 'ECM', name: '陈君权', permissions: ['dashboard.view', 'sales.view', 'sales.rule.manage', 'quote.view', 'quote.field.view', 'quote.create', 'quote.edit', 'profit.view', 'performance.view', 'salesUnit.view', 'salesUnit.edit'] },
+  { id: 'ecommerce_manager', label: '电商经理', code: 'ECM', name: '陈君权', permissions: ['dashboard.view', 'sales.view', 'sales.rule.manage', 'quote.view', 'quote.field.view', 'quote.create', 'quote.edit', 'profit.view', 'performance.view', 'salesUnit.view', 'salesUnit.edit', 'integration.view', 'integration.manage'] },
   { id: 'sales', label: '销售', code: 'SALES', name: '陈秉宏', permissions: ['dashboard.view', 'sales.view', 'customer.view', 'quote.view'] },
   { id: 'sales_assistant', label: '销售助理', code: 'SA', name: '王娇娇', permissions: ['dashboard.view', 'sales.view', 'salesData.view', 'salesData.import', 'dealerPrice.manage', 'salesRefund.manage', 'salesRefund.approve', 'salesException.manage', 'quote.view', 'salesUnit.view'] },
   { id: 'marketing_manager', label: '市场经理', code: 'MKT', name: '黄诗敏', permissions: ['dashboard.view', 'quote.view', 'profit.view', 'performance.view', 'api.view'] },

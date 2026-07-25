@@ -179,7 +179,21 @@ describe('login records and audit logs', () => {
         await db.prepare(`INSERT INTO users (id, email, name, role_id, status, password_hash, data_json)
        VALUES (?, ?, ?, ?, ?, ?, ?)`).run('U-AUDIT-READER', 'audit-reader', '审计查看员', 'audit_reader', '启用', hashPassword('AuditReader123!'), JSON.stringify({ id: 'U-AUDIT-READER', loginAccount: 'audit-reader', name: '审计查看员', roleId: 'audit_reader', status: '启用', tokenVersion: 0 }));
         await db.prepare(`INSERT INTO audit_logs (id, at, operator, action, target, data_json, session_jti)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`).run('AUDIT-SENSITIVE', new Date().toISOString(), '王钧宇', '编辑产品', '产品 P-SENSITIVE', JSON.stringify({ estimatedBomCost: 88, productName: '敏感产品' }), claims?.jti);
+       VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+            'AUDIT-SENSITIVE',
+            new Date().toISOString(),
+            '王钧宇',
+            '编辑产品',
+            '产品 P-SENSITIVE',
+            JSON.stringify({
+                estimatedBomCost: 88,
+                productName: '敏感产品',
+                appSecret: 'never-return-app-secret',
+                verification_token: 'never-return-verification-token',
+                nested: { clientSecret: 'never-return-client-secret' }
+            }),
+            claims?.jti
+        );
         const assistant = await activateSeedUser(app, 'wangjiaojiao', 'AssistantAudit123!');
         await request(app).get('/api/login-records').set('Authorization', `Bearer ${assistant.token}`).expect(403);
         const reader = await login(app, 'audit-reader', 'AuditReader123!');
@@ -189,6 +203,10 @@ describe('login records and audit logs', () => {
         }) => row.id === 'AUDIT-SENSITIVE');
         expect(sensitive.payload.estimatedBomCost).toBeNull();
         expect(sensitive.payload.productName).toBe('敏感产品');
+        expect(sensitive.payload.appSecret).toBe('[redacted]');
+        expect(sensitive.payload.verification_token).toBe('[redacted]');
+        expect(sensitive.payload.nested.clientSecret).toBe('[redacted]');
+        expect(JSON.stringify(sensitive)).not.toContain('never-return');
     });
     it('filters and paginates audit logs', async () => {
         const app = await freshApp();

@@ -26,7 +26,10 @@ export default tseslint.config(
       }
     },
     rules: {
-      '@typescript-eslint/no-floating-promises': ['error', { checkThenables: true }]
+      '@typescript-eslint/no-floating-promises': ['error', { checkThenables: true }],
+      // ESLint 10 added this to the base recommendation. Keep the repository's
+      // established lint contract during the security-only toolchain upgrade.
+      'preserve-caught-error': 'off'
     }
   }
 );

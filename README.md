@@ -49,7 +49,9 @@ npm run db:bootstrap-admin -- \
 - 产品中心、商品/SKU、产品目录字典、生命周期目录、成本/价格版本。
 - 销售报表、业绩提成、费用、利润、导入、月结等经营数据。
 
-`ENABLE_SEED_PERMISSION_SYNC=true` 只会为 `SEED_PERMISSION_SYNC_ROLE_IDS` 明确列出的内置角色补齐 seed 中缺失的权限，默认仅 `system_admin`；它不移除自定义权限，也不写用户或业务表。每次一次性同步都必须先用 `pg_dump -Fc` 备份，并在启动完成后重新关闭开关。业务数据应来自数据库迁移、后台维护或受控导入。
+启动 seed 只补齐缺失的角色和权限目录，不会覆盖既有角色授权；历史 `ENABLE_SEED_PERMISSION_SYNC` / `SEED_PERMISSION_SYNC_ROLE_IDS` 配置不会触发角色权限改写。业务数据应来自数据库迁移、后台维护或受控导入。
+
+既有数据库启用平台连接中心时，不依赖 seed 覆盖角色。完成并验证 `pg_dump -Fc` 备份后，显式运行 `CONFIRM_INTEGRATION_PERMISSION_GRANT=YES bash scripts/grant-integration-roles.sh`；包装脚本会解析部署 env，并在后端容器内执行维护命令。它只为 `ecommerce_manager` 补齐查看/配置权限、为 `system_admin` 补齐查看/配置/凭据管理权限，并写入审计日志。
 
 ## 检查
 
@@ -72,7 +74,7 @@ bash scripts/check-all.sh
 ## 运行时安全开关
 
 - `ENABLE_FUTURE_WRITE_APIS=false`：默认关闭尚未正式开放的未来阶段写接口。财务、月结、业绩、提成等模块正式开放前，不得在预发/生产打开。
-- `ENABLE_SEED_PERMISSION_SYNC=false`：默认不自动扩写既有角色权限；确需补齐时必须先备份，再用 `SEED_PERMISSION_SYNC_ROLE_IDS=role_a,role_b` 显式限定角色，完成一次启动后立即关闭。
+- `ENABLE_INTEGRATION_WRITES=false`：默认关闭平台连接写入。开放人工授权工作台时必须同时配置独立的 `INTEGRATION_CREDENTIALS_KEY`（32 字节 hex 或 base64url）；该密钥不得与 `AUTH_SECRET` 共用。
 - `ENABLE_LEGACY_DATA_REPAIR=false`：历史数据修复默认关闭，生产环境禁止开启；一次性修复必须先备份并单独验证。
 
 ## 预发部署

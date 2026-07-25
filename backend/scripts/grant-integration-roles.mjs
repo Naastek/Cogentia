@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+
+const { Client } = pg;
+const permissionGrants = new Map([
+  ['ecommerce_manager', ['integration.view', 'integration.manage']],
+  ['system_admin', ['integration.view', 'integration.manage', 'integration.credentials.manage']]
+]);
+const targetRoleIds = Array.from(permissionGrants.keys()).sort();
+const databaseUrl = process.env.DATABASE_URL;
+const discreteKeys = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'];
+const missingDiscreteKeys = discreteKeys.filter((key) => !process.env[key]);
+
+if (process.env.CONFIRM_INTEGRATION_PERMISSION_GRANT !== 'YES') {
+  console.error('Set CONFIRM_INTEGRATION_PERMISSION_GRANT=YES after a verified PostgreSQL backup.');
+  process.exit(2);
+}
+if (!databaseUrl && missingDiscreteKeys.length > 0) {
+  console.error(`Set DATABASE_URL or complete PostgreSQL connection variables; missing: ${missingDiscreteKeys.join(', ')}.`);
+  process.exit(2);
+}
+
+function jsonValue(value, label, array) {
+  const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+  if (!parsed || typeof parsed !== 'object' || (array ? !Array.isArray(parsed) : Array.isArray(parsed))) {
+    throw new Error(`${label} has an invalid JSON shape.`);
+  }
+  if (array && parsed.some((item) => typeof item !== 'string')) throw new Error(`${label} must contain only strings.`);
+  return parsed;
+}
+
+async function snapshotOtherRoles(client) {
+  const rows = (await client.query(
+    'SELECT id, permissions_json, data_json FROM roles WHERE id <> ALL($1::text[]) ORDER BY id',
+    [targetRoleIds]
+  )).rows;
+  return JSON.stringify(rows);
+}
+
+const client = new Client(databaseUrl
+  ? { connectionString: databaseUrl }
+  : {
+      host: process.env.PGHOST,
+      port: Number(process.env.PGPORT),
+      user: process.env.PGUSER,
+      password: process.env.PGPASSWORD,
+      database: process.env.PGDATABASE
+    });
+
+await client.connect();
+try {
+  await client.query('BEGIN');
+  await client.query('SELECT id FROM roles WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE', [targetRoleIds]);
+  const beforeOtherRoles = await snapshotOtherRoles(client);
+  const allPermissions = Array.from(new Set(Array.from(permissionGrants.values()).flat())).sort();
+  for (const permission of allPermissions) {
+    await client.query(
+      'INSERT INTO permissions (id, description) VALUES ($1, NULL) ON CONFLICT (id) DO NOTHING',
+      [permission]
+    );
+  }
+  let updateCount = 0;
+  for (const roleId of targetRoleIds) {
+    const row = (await client.query(
+      'SELECT id, label, permissions_json, data_json FROM roles WHERE id = $1',
+      [roleId]
+    )).rows[0];
+    if (!row) throw new Error(`Target role not found: ${roleId}`);
+    const before = jsonValue(row.permissions_json, `${roleId}.permissions_json`, true);
+    const scopedPermissions = permissionGrants.get(roleId);
+    const addedPermissions = scopedPermissions.filter((permission) => !before.includes(permission));
+    const after = Array.from(new Set([...before, ...scopedPermissions]));
+    const roleData = jsonValue(row.data_json, `${roleId}.data_json`, false);
+    const updated = JSON.stringify(before) !== JSON.stringify(after)
+      || JSON.stringify(roleData.permissions) !== JSON.stringify(after);
+    console.log(`${roleId}: ${updated ? 'updated' : 'already granted'}`);
+    if (!updated) continue;
+    await client.query(
+      'UPDATE roles SET permissions_json = $1, data_json = $2::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
+      [JSON.stringify(after), JSON.stringify({ ...roleData, permissions: after }), roleId]
+    );
+    await client.query(
+      `INSERT INTO audit_logs (id, at, operator, action, target, data_json, session_jti)
+       VALUES ($1, CURRENT_TIMESTAMP, $2, $3, $4, $5::jsonb, NULL)`,
+      [
+        `AUDIT-${randomUUID()}`,
+        'system-maintenance',
+        '授予平台连接权限',
+        row.label,
+        JSON.stringify({ roleId, addedPermissions })
+      ]
+    );
+    updateCount += 1;
+  }
+  if (await snapshotOtherRoles(client) !== beforeOtherRoles) {
+    throw new Error('Non-target roles changed; rolling back.');
+  }
+  await client.query('COMMIT');
+  console.log('other roles unchanged: ok');
+  console.log(updateCount === 0 ? 'already granted; no updates needed' : `updated target roles: ${updateCount}`);
+} catch (error) {
+  await client.query('ROLLBACK').catch(() => undefined);
+  throw error;
+} finally {
+  await client.end();
+}

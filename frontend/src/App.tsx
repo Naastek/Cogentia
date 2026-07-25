@@ -43,6 +43,7 @@ import { SalesDataImportPage } from './features/sales-ops/SalesDataImportPage';
 import { SalesExceptionPage } from './features/sales-ops/SalesExceptionPage';
 import { SalesOwnerRulesPage } from './features/sales-ops/SalesOwnerRulesPage';
 import { RefundWorkbenchPage } from './features/sales-ops/RefundWorkbenchPage';
+import { PlatformConnectorsPage } from './features/integration/PlatformConnectorsPage';
 import { SystemAuditLogsPage } from './features/system/SystemAuditLogsPage';
 import { zhCN } from './i18n/zhCN';
 import { resolveRuntimePermissions, setRuntimeUser } from './lib/permission';
@@ -372,8 +373,9 @@ export function App() {
   const [switchLoading, setSwitchLoading] = useState(false);
   const [switchError, setSwitchError] = useState<string | undefined>();
   const [switchingUserId, setSwitchingUserId] = useState<string | undefined>();
-  const [capabilities, setCapabilities] = useState<{ futureWriteApis: boolean; status: 'idle' | 'loading' | 'ready' | 'error' }>({
+  const [capabilities, setCapabilities] = useState<{ futureWriteApis: boolean; integrationWrites: boolean; status: 'idle' | 'loading' | 'ready' | 'error' }>({
     futureWriteApis: false,
+    integrationWrites: false,
     status: 'idle'
   });
   const [capabilityReloadToken, setCapabilityReloadToken] = useState(0);
@@ -399,6 +401,7 @@ export function App() {
     route?.id === 'sales-exceptions' ||
     route?.id === 'sales-refunds' ||
     route?.id === 'sales-shops' ||
+    route?.id === 'integration-connectors' ||
     route?.id === 'sales-quotes' ||
     route?.id === 'profit-dashboard' ||
     route?.id === 'month-close' ||
@@ -409,21 +412,29 @@ export function App() {
 
   useEffect(() => {
     if (session.status !== 'authenticated' || !requiresFutureWriteCapability) {
-      setCapabilities((current) => (current.status !== 'idle' || current.futureWriteApis ? { futureWriteApis: false, status: 'idle' } : current));
+      setCapabilities((current) => (
+        current.status !== 'idle' || current.futureWriteApis || current.integrationWrites
+          ? { futureWriteApis: false, integrationWrites: false, status: 'idle' }
+          : current
+      ));
       return undefined;
     }
 
     let cancelled = false;
-    setCapabilities({ futureWriteApis: false, status: 'loading' });
+    setCapabilities({ futureWriteApis: false, integrationWrites: false, status: 'loading' });
     getCapabilities()
       .then((response) => {
         if (!cancelled) {
-          setCapabilities({ futureWriteApis: response.data.futureWriteApis === true, status: 'ready' });
+          setCapabilities({
+            futureWriteApis: response.data.futureWriteApis === true,
+            integrationWrites: response.data.integrationWrites === true,
+            status: 'ready'
+          });
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setCapabilities({ futureWriteApis: false, status: 'error' });
+          setCapabilities({ futureWriteApis: false, integrationWrites: false, status: 'error' });
         }
       });
 
@@ -769,6 +780,10 @@ export function App() {
 
   if (route?.id === 'sales-shops') {
     return renderAuthenticatedPage(<PlatformBrandPage futureWriteApis={capabilities.status === 'ready' && capabilities.futureWriteApis} route={route} />);
+  }
+
+  if (route?.id === 'integration-connectors') {
+    return renderAuthenticatedPage(<PlatformConnectorsPage integrationWrites={capabilities.status === 'ready' && capabilities.integrationWrites} route={route} />);
   }
 
   if (route?.id === 'integration-api-keys') {

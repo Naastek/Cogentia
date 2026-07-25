@@ -69,6 +69,18 @@ describe('page permission suppression map', () => {
     it('owns manual exception recalculation under the sales exception page', () => {
         expect(resolveAuditActionPage('重新计算销售异常').pageKey).toBe('sales.sales-exceptions');
     });
+    it('owns platform connection and maintenance audit actions under their real pages', () => {
+        for (const action of ['创建平台连接草稿', '保存平台授权凭证', '更新平台人工授权步骤']) {
+            expect(resolveAuditActionPage(action)).toEqual({
+                pageKey: 'integration.integration-connectors',
+                fallbackLabel: '平台连接中心'
+            });
+        }
+        expect(resolveAuditActionPage('授予平台连接权限')).toEqual({
+            pageKey: 'system.system-roles',
+            fallbackLabel: '角色权限'
+        });
+    });
     it('registers every dependency against known permissions and reports missing views', () => {
         const seededPermissions = new Set(listPermissions());
         for (const [permission, dependencies] of Object.entries(permissionDependencies)) {

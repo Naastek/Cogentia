@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 export interface BackendConfig {
   port: number;
   corsOrigin: string;
@@ -5,6 +7,8 @@ export interface BackendConfig {
   databaseUrl: string;
   authSecret: string;
   authTokenTtlSeconds: number;
+  integrationWritesEnabled: boolean;
+  integrationCredentialsKey: Buffer;
 }
 
 /**
@@ -122,14 +126,39 @@ function resolveAuthSecret(environment: string) {
   return 'dev-only-staging-auth-secret-change-before-production';
 }
 
+function resolveIntegrationCredentialsKey(environment: string, authSecret: string, integrationWritesEnabled: boolean) {
+  const configured = process.env.INTEGRATION_CREDENTIALS_KEY?.trim();
+  if (configured) {
+    const isHex = /^[a-f0-9]{64}$/i.test(configured);
+    const isBase64Url = /^[A-Za-z0-9_-]{43}$/.test(configured);
+    const decoded = isHex
+      ? Buffer.from(configured, 'hex')
+      : isBase64Url
+        ? Buffer.from(configured, 'base64url')
+        : Buffer.alloc(0);
+    if (decoded.length !== 32 || new Set(decoded).size < 4) {
+      throw new Error('INTEGRATION_CREDENTIALS_KEY must be a non-repeating random 32-byte hex or base64url value.');
+    }
+    return decoded;
+  }
+  if (environment === 'production' && integrationWritesEnabled) {
+    throw new Error('INTEGRATION_CREDENTIALS_KEY is required when integration writes are enabled in production.');
+  }
+  return createHash('sha256').update(`cogentia-integration-credentials-dev:${authSecret}`).digest();
+}
+
 export function loadConfig(): BackendConfig {
   const environment = process.env.NODE_ENV ?? 'development';
+  const authSecret = resolveAuthSecret(environment);
+  const integrationWritesEnabled = process.env.ENABLE_INTEGRATION_WRITES === 'true';
   return {
     port: positiveIntEnv(process.env.PORT, 8787),
     corsOrigin: process.env.CORS_ORIGIN ?? 'http://127.0.0.1:5173',
     environment,
     databaseUrl: resolveDatabaseUrl(environment),
-    authSecret: resolveAuthSecret(environment),
-    authTokenTtlSeconds: positiveIntEnv(process.env.AUTH_TOKEN_TTL_SECONDS, 90 * 60)
+    authSecret,
+    authTokenTtlSeconds: positiveIntEnv(process.env.AUTH_TOKEN_TTL_SECONDS, 90 * 60),
+    integrationWritesEnabled,
+    integrationCredentialsKey: resolveIntegrationCredentialsKey(environment, authSecret, integrationWritesEnabled)
   };
 }

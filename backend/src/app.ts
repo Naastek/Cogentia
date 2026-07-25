@@ -26,11 +26,22 @@ import { listSalesReconciliationHistory, listSalesReconciliationOrders, reaggreg
 import { getSalesException, listSalesExceptions, recalculateSalesException, SalesExceptionError } from './workflows/salesData/exceptions.js';
 import { getNetSalesDataQuality, getNetSalesSummary, listNetSalesDimensions, listNetSalesTrend } from './workflows/salesData/dashboard.js';
 import { confirmRefundRecord, correctRefundRecord, approveRefundAdjustment, createRefundDraft, getRefundWorkbenchOrder, listRefundWorkbenchOrders, reverseRefundRecord, SalesRefundError, submitRefundDraft, updateRefundDraft } from './workflows/salesData/refunds.js';
+import {
+    createIntegrationConnector,
+    getConnectorAuthorization,
+    IntegrationConnectorError,
+    listIntegrationConnectors,
+    listIntegrationPlatforms,
+    saveConnectorCredentials,
+    updateConnectorAuthorizationStep
+} from './workflows/integrations/platformConnectors.js';
 interface CreateAppOptions {
     repositories?: RepositoryBundle;
     database?: StagingDatabase;
     databaseUrl?: string;
     futureWriteApisEnabled?: boolean;
+    integrationWritesEnabled?: boolean;
+    integrationCredentialsKey?: Uint8Array;
     commissionPreviewTtlMs?: number;
     commissionPreviewCacheMaxEntries?: number;
     commissionPreviewCacheMaxEntriesPerSession?: number;
@@ -519,13 +530,32 @@ function sanitizeProfitRecord<T extends Record<string, unknown>>(row: T, allowed
 function sanitizeProfitRows<T extends Record<string, unknown>>(rows: T[], allowed: boolean) {
     return allowed ? rows : rows.map((row) => sanitizeProfitRecord(row, false));
 }
-const auditAlwaysRedactedKeys = new Set(['password', 'passwordHash', 'initialPassword', 'currentPassword', 'newPassword']);
+const auditAlwaysRedactedKeys = new Set([
+    'password',
+    'passwordhash',
+    'initialpassword',
+    'currentpassword',
+    'newpassword',
+    'appsecret',
+    'clientsecret',
+    'verificationtoken',
+    'encodingaeskey',
+    'privatekey',
+    'accesstoken',
+    'refreshtoken'
+]);
 const auditOmittedKeys = new Set(['raw']);
 const auditProductKeys = new Set([...costVersionNumberKeys, ...priceVersionNumberKeys, ...inventorySensitiveFieldKeys]);
 const auditQuoteKeys = new Set(quoteFieldKeys);
 const auditProfitKeys = profitFieldKeys;
 function canViewAuditValue(response: Response, key: string) {
-    if (auditAlwaysRedactedKeys.has(key)) {
+    const normalizedKey = key.replace(/[^a-z0-9]/gi, '').toLowerCase();
+    if (
+        auditAlwaysRedactedKeys.has(normalizedKey)
+        || normalizedKey.endsWith('secret')
+        || normalizedKey.endsWith('token')
+        || normalizedKey.endsWith('privatekey')
+    ) {
         return false;
     }
     if (auditProductKeys.has(key)) {
@@ -861,6 +891,13 @@ function requireFutureWriteApi(response: Response, enabled: boolean) {
     }
     return true;
 }
+function requireIntegrationWriteApi(response: Response, enabled: boolean) {
+    if (!enabled) {
+        sendError(response, 404, 'INTEGRATION_WRITES_NOT_ENABLED', '当前环境未开放平台连接写入。');
+        return false;
+    }
+    return true;
+}
 function sendWorkflowError(response: Response, error: unknown) {
     if (error instanceof WorkflowError) {
         sendError(response, error.statusCode, error.code, error.publicMessage);
@@ -942,6 +979,8 @@ export async function createApp(options: CreateAppOptions = {}) {
     const maxFailedLoginAttempts = 5;
     const loginLockMs = 3 * 60 * 1000;
     const futureWriteApisEnabled = options.futureWriteApisEnabled ?? futureWriteApisEnabledAtStartup();
+    const integrationWritesEnabled = options.integrationWritesEnabled ?? config.integrationWritesEnabled;
+    const integrationCredentialsKey = options.integrationCredentialsKey ?? config.integrationCredentialsKey;
     const commissionPreviewTtlMs = typeof options.commissionPreviewTtlMs === 'number' && Number.isFinite(options.commissionPreviewTtlMs) && options.commissionPreviewTtlMs > 0
         ? Math.floor(options.commissionPreviewTtlMs)
         : defaultCommissionPreviewTtlMs;
@@ -1020,7 +1059,10 @@ export async function createApp(options: CreateAppOptions = {}) {
         sendData(response, { status: 'ok', environment: config.environment });
     });
     app.get('/api/capabilities', (_request, response) => {
-        sendData(response, { futureWriteApis: futureWriteApisEnabled });
+        sendData(response, {
+            futureWriteApis: futureWriteApisEnabled,
+            integrationWrites: integrationWritesEnabled
+        });
     });
     app.get('/api/table-preferences/:tableKey', async (request, response) => {
         const user = response.locals.user as AuthenticatedUser | undefined;
@@ -1279,6 +1321,99 @@ export async function createApp(options: CreateAppOptions = {}) {
             revokedTokenIds.add(response.locals.authClaims.jti);
         }
         sendData(response, { message: '已退出登录，前端已清除本地登录凭证。' });
+    });
+    app.get('/api/integration/platforms', requirePermission('integration.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        const rows = await listIntegrationPlatforms(database);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/integration/connectors', requirePermission('integration.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        const rows = await listIntegrationConnectors(database);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/integration/connectors', requirePermission('integration.manage'), async (request, response) => {
+        if (!requireIntegrationWriteApi(response, integrationWritesEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            const connector = await createIntegrationConnector(database, request.body as Record<string, unknown>, operatorName(response));
+            response.status(201);
+            sendData(response, connector);
+        }
+        catch (error) {
+            if (error instanceof IntegrationConnectorError) {
+                sendError(response, error.status, error.code, error.message);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.get('/api/integration/connectors/:connectorId/authorization', requirePermission('integration.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            sendData(response, await getConnectorAuthorization(database, request.params.connectorId));
+        }
+        catch (error) {
+            if (error instanceof IntegrationConnectorError) {
+                sendError(response, error.status, error.code, error.message);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/integration/connectors/:connectorId/credentials', requirePermission('integration.credentials.manage'), async (request, response) => {
+        if (!requireIntegrationWriteApi(response, integrationWritesEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            sendData(response, await saveConnectorCredentials(
+                database,
+                request.params.connectorId,
+                (request.body ?? {}) as Record<string, unknown>,
+                operatorName(response),
+                integrationCredentialsKey
+            ));
+        }
+        catch (error) {
+            if (error instanceof IntegrationConnectorError) {
+                sendError(response, error.status, error.code, error.message);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/integration/connectors/:connectorId/authorization/steps', requirePermission('integration.manage'), async (request, response) => {
+        if (!requireIntegrationWriteApi(response, integrationWritesEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            sendData(response, await updateConnectorAuthorizationStep(
+                database,
+                request.params.connectorId,
+                (request.body ?? {}) as Record<string, unknown>,
+                operatorName(response)
+            ));
+        }
+        catch (error) {
+            if (error instanceof IntegrationConnectorError) {
+                sendError(response, error.status, error.code, error.message);
+                return;
+            }
+            throw error;
+        }
     });
     app.get('/api/products', requirePermission('product.view'), async (_request, response) => {
         const rows = await repositories.products.listProducts();

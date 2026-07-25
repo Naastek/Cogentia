@@ -77,4 +77,30 @@ describe('backend config safety', () => {
         expect(config.authTokenTtlSeconds).toBe(90 * 60);
         expect(Number.isFinite(config.authTokenTtlSeconds)).toBe(true);
     });
+    it('requires a dedicated credential encryption key when integration writes are enabled in production', () => {
+        process.env.NODE_ENV = 'production';
+        process.env.AUTH_SECRET = 'a-production-secret-that-is-longer-than-32-characters';
+        process.env.DATABASE_URL = 'postgresql://custom:strong-password@db:5432/custom';
+        process.env.ENABLE_INTEGRATION_WRITES = 'true';
+        delete process.env.INTEGRATION_CREDENTIALS_KEY;
+        expect(() => loadConfig()).toThrow(/INTEGRATION_CREDENTIALS_KEY/);
+    });
+    it('accepts a non-repeating 32-byte hex credential encryption key for integration writes', () => {
+        process.env.NODE_ENV = 'production';
+        process.env.AUTH_SECRET = 'a-production-secret-that-is-longer-than-32-characters';
+        process.env.DATABASE_URL = 'postgresql://custom:strong-password@db:5432/custom';
+        process.env.ENABLE_INTEGRATION_WRITES = 'true';
+        process.env.INTEGRATION_CREDENTIALS_KEY = Array.from({ length: 32 }, (_, index) => index.toString(16).padStart(2, '0')).join('');
+        const config = loadConfig();
+        expect(config.integrationWritesEnabled).toBe(true);
+        expect(config.integrationCredentialsKey).toHaveLength(32);
+    });
+    it('rejects predictable integration credential encryption keys', () => {
+        process.env.NODE_ENV = 'production';
+        process.env.AUTH_SECRET = 'a-production-secret-that-is-longer-than-32-characters';
+        process.env.DATABASE_URL = 'postgresql://custom:strong-password@db:5432/custom';
+        process.env.ENABLE_INTEGRATION_WRITES = 'true';
+        process.env.INTEGRATION_CREDENTIALS_KEY = '00'.repeat(32);
+        expect(() => loadConfig()).toThrow(/non-repeating random 32-byte/);
+    });
 });

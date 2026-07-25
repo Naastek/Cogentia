@@ -18,7 +18,13 @@ export default tseslint.config(
       'react-refresh': reactRefresh
     },
     rules: {
-      ...reactHooks.configs.recommended.rules,
+      // Preserve the pre-upgrade React Hooks lint contract. Plugin 7 adds
+      // React Compiler rules that require a separate repository-wide refactor.
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
+      // ESLint 10 added this to the base recommendation; defer the unrelated
+      // whole-repository cleanup from this dependency security upgrade.
+      'no-useless-assignment': 'off',
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }]
     }
   }

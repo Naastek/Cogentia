@@ -1,5 +1,8 @@
 export const pagePermissionMap = {
   'api.view': ['integration.api-keys', 'integration.integration-import-templates', 'integration.integration-export-logs'],
+  'integration.view': ['integration.integration-connectors'],
+  'integration.manage': ['integration.integration-connectors'],
+  'integration.credentials.manage': ['integration.integration-connectors'],
   'audit.view': ['system.system-audit-logs'],
   'commission.preview': ['workbench.performance'],
   'cost.edit': ['product.products'],
@@ -239,6 +242,18 @@ export const permissionMetadata = {
     label: '集成配置查看',
     description: '查看 API 密钥、导入模板和导出记录。'
   },
+  'integration.view': {
+    label: '平台连接查看',
+    description: '查看电商平台连接状态、数据能力和同步健康。'
+  },
+  'integration.manage': {
+    label: '平台连接管理',
+    description: '创建平台连接、发起授权并管理同步任务。'
+  },
+  'integration.credentials.manage': {
+    label: '平台凭证管理',
+    description: '填写或替换电商平台应用密钥；凭证内容不会回显。'
+  },
   'customer.view': {
     label: '客户来源查看(预留)',
     description: '查看客户来源、归因和业务来源相关预留能力。'
@@ -276,7 +291,9 @@ export const permissionDependencies = {
   'performance.edit': ['performance.view'],
   'commission.preview': ['performance.view'],
   'user.manage': ['system.view'],
-  'role.manage': ['system.view']
+  'role.manage': ['system.view'],
+  'integration.manage': ['integration.view'],
+  'integration.credentials.manage': ['integration.view', 'integration.manage']
 } as const satisfies Record<string, readonly string[]>;
 
 export function missingPermissionDependencies(permissions: readonly string[]): PermissionDependencyViolation[] {
@@ -363,6 +380,10 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '编辑角色', pageKey: 'system.system-roles', fallbackLabel: '角色权限' },
   { prefix: '删除角色', pageKey: 'system.system-roles', fallbackLabel: '角色权限' },
   { prefix: '拒绝删除角色', pageKey: 'system.system-roles', fallbackLabel: '角色权限' },
+  { prefix: '授予平台连接权限', pageKey: 'system.system-roles', fallbackLabel: '角色权限' },
+  { prefix: '创建平台连接草稿', pageKey: 'integration.integration-connectors', fallbackLabel: '平台连接中心' },
+  { prefix: '保存平台授权凭证', pageKey: 'integration.integration-connectors', fallbackLabel: '平台连接中心' },
+  { prefix: '更新平台人工授权步骤', pageKey: 'integration.integration-connectors', fallbackLabel: '平台连接中心' },
   { prefix: '预览销售导入', fallbackLabel: '销售入账(未开放页面)' },
   { prefix: '检查销售导入文件', fallbackLabel: '销售入账(未开放页面)' },
   { prefix: '保存销售导入记录', fallbackLabel: '销售入账(未开放页面)' },

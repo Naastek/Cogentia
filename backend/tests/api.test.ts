@@ -2903,8 +2903,8 @@ describe('backend API foundation', () => {
         const enabledApp = await appForTest('rbos-capabilities-enabled-', { futureWriteApisEnabled: true });
         const disabled = await request(disabledApp).get('/api/capabilities').expect(200);
         const enabled = await request(enabledApp).get('/api/capabilities').expect(200);
-        expect(disabled.body.data).toEqual({ futureWriteApis: false });
-        expect(enabled.body.data).toEqual({ futureWriteApis: true });
+        expect(disabled.body.data).toEqual({ futureWriteApis: false, integrationWrites: false });
+        expect(enabled.body.data).toEqual({ futureWriteApis: true, integrationWrites: false });
         expect(JSON.stringify(enabled.body)).not.toMatch(/AUTH_SECRET|ENABLE_FUTURE_WRITE_APIS|process\.env/);
     });
     it('fails closed for every capability-controlled write when future writes are disabled', async () => {

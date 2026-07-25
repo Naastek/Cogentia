@@ -89,7 +89,6 @@ export const cogentiaModules: CogentiaModule[] = [
       { from: '/sales-dashboard', to: '/sales/dashboard', replace: true },
       { from: '/sales-owner-rules', to: '/sales/owner-rules', replace: true },
       { from: '/channel-quotes', to: '/sales/quotes', replace: true },
-      { from: '/integration/connectors', to: '/sales/shops', replace: true },
       { from: '/settings/platform-brands', to: '/sales/shops', replace: true },
       { from: '/inventory/outbound/import', to: '/sales/data-import/outbound', replace: true },
       { from: '/inventory/outbound/import/conflicts', to: '/sales/data-import/outbound/conflicts', replace: true }
@@ -115,8 +114,9 @@ export const cogentiaModules: CogentiaModule[] = [
   },
   {
     center: center('integration'),
-    permissions: ['api.view', 'system.view'],
+    permissions: ['integration.view', 'integration.manage', 'integration.credentials.manage', 'api.view', 'system.view'],
     pages: [
+      { id: 'integration-connectors', path: '/integration/connectors', title: zhCN.nav.connectors, centerId: 'integration', pageId: 'integration-connectors', type: 'settings', permission: 'integration.view', releaseStatus: 'released' },
       { id: 'integration-api-keys', path: '/integration/api-keys', title: zhCN.nav.apiKeys, centerId: 'integration', pageId: 'api-keys', type: 'settings', permission: 'api.view', releaseStatus: 'preview' },
       { id: 'integration-import-templates', path: '/integration/import-templates', title: zhCN.nav.importTemplates, centerId: 'integration', pageId: 'integration-import-templates', type: 'settings', permission: 'api.view', releaseStatus: 'preview' },
       { id: 'integration-export-logs', path: '/integration/export-logs', title: zhCN.nav.exportLogs, centerId: 'integration', pageId: 'integration-export-logs', type: 'list', permission: 'api.view', releaseStatus: 'reserved' }
