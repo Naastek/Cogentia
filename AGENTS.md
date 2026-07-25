@@ -2,6 +2,11 @@
 
 适用于本仓库（凝识零售业务操作系统）的所有自动化代理与贡献者。详细背景见 [CLAUDE.md](CLAUDE.md)；本文件是不可违反的硬约束清单。
 
+## 文档与事实来源
+- 当前架构见 [docs/architecture.md](docs/architecture.md)；UI 分层见 [UI_SYSTEM_CONTRACT.md](UI_SYSTEM_CONTRACT.md)。
+- `frontend/src/app/routes.ts` 是前端声明式路径、路由元数据和发布状态的权威来源；页面可见性/访问还必须结合角色 `visiblePages`、路由角色门和 `backend/src/auth/pagePermissionMap.ts` 的有效权限投影。`backend/src/app.ts` 与后端测试是运行时 HTTP 契约和最终授权边界。
+- `docs/reports/`、`docs/superpowers/` 与 `.superpowers/` 是历史证据，可能包含旧 SQLite、旧路由或阶段性计划；不得把它们当作当前运行指令。
+
 ## 数据安全
 - 迁移（`backend/src/db/migrate.ts`）默认路径只许新增表/列/索引，**不得 DROP/DELETE/重写用户数据**；一次性修复必须显式开关 + 默认关闭 + 先备份。
 - 种子（`backend/src/db/seed.ts`）只许补齐缺失基础数据（`ON CONFLICT DO NOTHING` 或空表判定），**不得覆盖/污染已有业务数据**。
@@ -14,10 +19,17 @@
 - 月结锁定后，对该结算月的写入必须返回 409；新增按月写接口必须接入锁检查。
 - 权限在后端 `requirePermission` 强制；读写权限分离，敏感字段按 `*.field.view` 脱敏。
 
+## 架构边界
+- Cogentia 是模块化单体，不拆成多 App；跨页面复用优先进入 `business-components`、`design-system` 或 `lib`。
+- Design System 不得依赖 `features`、`app` 或 `api`；需要应用行为时在 Design System 定义小接口，由 `app` 注入生产 Adapter。
+- Feature 不得深层导入其他 Feature；Business Component 不得依赖 Feature 实现。
+- Repository/Workflow 不得依赖 Express；Repository 不得反向依赖 `app.ts` 或 middleware。
+- 不得新增文件依赖循环或修改 `scripts/verify-architecture.mjs` 来放行具体违规；确需例外必须说明理由、范围和退出计划。
+
 ## 敏感信息
 - 成本/价格/利润/提成/佣金/密钥不得出现在普通响应、写入响应、导出文件、审计日志读取结果中（除非具备对应查看权限）。
 - 明文密码、口令哈希、令牌不得进入审计日志或任何响应。
-- 前端令牌**只存内存**，禁止 `localStorage`/`sessionStorage`/cookie 持久化。
+- 前端令牌**只存当前文档或 SharedWorker 的易失内存**；`sessionStorage` 只允许保存不含令牌的标签页标识，禁止用 `localStorage`/`sessionStorage`/cookie 持久化令牌。
 
 ## 配置与部署
 - 生产/预发必须拒绝默认、弱、占位 `AUTH_SECRET`（≥32 字符）；`config.ts` 与 `scripts/require-staging-env.sh` 占位名单保持一致。
@@ -25,17 +37,19 @@
 - 升级 Node/Docker/PostgreSQL/依赖必须同步重跑前后端 build+test 并验证容器与数据库健康检查。
 
 ## 流程
-- 每次改动后必须跑：后端与前端各自的 `typecheck` + `test` + `build` + `lint`，并保持 `npm audit` 0 漏洞。
+- 每次改动后必须跑 `bash scripts/check-all.sh`；它包含架构扫描、后端与前端各自的 `typecheck` + `test` + `build` + `lint`，并要求 `npm audit` 0 漏洞。
 - Critical/High/Medium 修复必须附最小回归测试。
 - 禁止为通过测试而弱化安全/校验/脱敏边界。
 - 危险/对外/不可逆操作，先确认再执行。
+- 只更新活文档；历史报告和计划默认保留原始时间语境，除非明确要求勘误。
 
 ## 校验命令
 ```bash
-# backend
-cd backend && npm run typecheck && npm test && npm run build && npm run lint && npm audit
-# frontend
-cd frontend && npm run typecheck && npm test && npm run build && npm run lint && npm audit
-# 编排
-docker compose -f docker-compose.staging.yml config
+# 架构 + frontend + backend
+bash scripts/check-all.sh
+
+# 编排结构（仅用于本地校验，不是部署密钥）
+POSTGRES_PASSWORD=verification-only-password \
+AUTH_SECRET=verification-only-auth-secret-32-characters-minimum \
+docker compose -f docker-compose.staging.yml config --quiet
 ```

@@ -1,6 +1,6 @@
 # Cogentia UI System Contract
 
-> Status: Phase 0 baseline for UI System 2.0.
+> Status: Current living contract after the UI System 2.0 convergence.
 > Audience: Codex agents, frontend engineers, reviewers.
 > Authority: This file governs how new UI is planned and extended. It complements the frozen design baseline in `docs/design/*` and the IA plan in `docs/ux-v2/*`; it does not replace backend security, RBAC, masking, audit, or month-close lock rules.
 
@@ -43,7 +43,7 @@ The authenticated application must converge on a thin shell plus a module regist
 - Old routes use client-side replace redirects. Do not claim HTTP 301 unless server config is separately changed.
 - Unknown route renders NotFound. Direct URL without permission renders NoPermissionState.
 
-Target public shape:
+Current public shape (simplified; source of truth is `frontend/src/app/routes.ts`):
 
 ```ts
 type PagePatternType = 'list' | 'object-detail' | 'analytics' | 'workflow' | 'settings';
@@ -54,13 +54,18 @@ type LegacyRedirect = {
   replace: true;
 };
 
-type PageDefinition = {
+type RouteDefinition = {
   id: string;
   path: string;
   title: string;
+  centerId: string;
+  pageId: string;
   type: PagePatternType;
+  releaseStatus: 'released' | 'preview' | 'reserved';
   permission?: string;
-  component: React.LazyExoticComponent<React.ComponentType>;
+  anyPermissions?: string[];
+  allowedRoleIds?: string[];
+  visibilityPageKey?: string;
 };
 
 type CogentiaModule = {
@@ -93,7 +98,7 @@ Page-level anti-patterns:
 
 ## 5. Overlay And Motion Contract
 
-Overlay behavior must be centralized before Phase 3 feature migrations depend on it.
+Overlay behavior is centralized infrastructure; feature screens must consume it rather than recreate it.
 
 Required infrastructure:
 
@@ -145,43 +150,42 @@ These rules are non-negotiable because they protect business meaning:
 
 ## 7. Deprecated Patterns
 
-Deprecated patterns must not be introduced in new work. Existing instances should be removed during the migration Phase that touches the owning area.
+Deprecated patterns must not be introduced in new work. Existing instances should be removed when a
+change touches the owning area and focused regression coverage can be added.
 
-| Deprecated pattern | Replacement | Migration owner |
+| Deprecated pattern | Replacement | Removal timing |
 |---|---|---|
-| Page-local modal/drawer/popover/dropdown/tooltip CSS and event listeners | Overlay infrastructure + Modal/Drawer/Popover/DropdownMenu/Tooltip | Phase 3 |
-| `open ? <Dialog/> : null` without closing state | `Presence` + `data-state` exit animation | Phase 3 |
-| Page-local segmented controls or mode switches | `SegmentedControl` primitive | Phase 2 |
-| Page-local table markup for business data | `DataTable` | Phase 4/5 |
-| Page-local money/percent/date/quantity formatting | value primitives | Phase 5/6 |
-| Page-local status colors or custom badges | `StatusBadge` + status map | Phase 5/6 |
-| Undeclared motion variables like `--duration-fast` / `--ease-standard` | `--motion-duration-*` / `--motion-easing-*` | Phase 2 |
-| Route-specific `replaceState` and `scrollIntoView` navigation | URL state helpers + router/module registry | Phase 1/4 |
-| UI hiding sensitive columns entirely | stable table shape + masked values | Phase 5/6 |
+| Page-local modal/drawer/popover/dropdown/tooltip CSS and event listeners | Overlay infrastructure + Modal/Drawer/Popover/DropdownMenu/Tooltip | When the owning screen changes |
+| `open ? <Dialog/> : null` without closing state | `Presence` + `data-state` exit animation | When the owning overlay changes |
+| Page-local segmented controls or mode switches | `SegmentedControl` primitive | When the owning form changes |
+| Page-local table markup for business data | `DataTable` | When the owning list changes |
+| Page-local money/percent/date/quantity formatting | value primitives | When the owning value display changes |
+| Page-local status colors or custom badges | `StatusBadge` + status map | When the owning status changes |
+| Undeclared motion variables like `--duration-fast` / `--ease-standard` | `--motion-duration-*` / `--motion-easing-*` | Immediately when encountered |
+| Route-specific `replaceState` and `scrollIntoView` navigation | URL state helpers + router/module registry | When the owning route changes |
+| UI hiding sensitive columns entirely | stable table shape + masked values | When the owning table changes |
 
-## 8. Migration Baseline
+## 8. Current Implementation Map
 
-### Components to build or harden first
+The original migration phases are complete enough that this file now describes ownership, not a
+future build order.
 
-1. Motion/token guard: normalize motion variable names and reduced-motion behavior.
-2. Primitives: Button, Input, Select, FormField, Checkbox, Switch, SegmentedControl, Panel, Chip.
-3. Overlay base: Portal, Presence, FocusTrap, OverlayManager, Modal, Drawer, Popover, DropdownMenu, Tooltip, Toast.
-4. Data and URL state: Tabs `syncUrl`, URL state helpers, DataTable density/column visibility/pagination, drawer deep links.
-5. Page Patterns: ListPage, ObjectDetailPage, AnalyticsPage, WorkflowPage, SettingsPage.
-6. Business components: PermissionMask, MonthCloseGuard, ImportWizard, PermissionMatrix, AttributionEditor, CommissionRuleEditor, ProfitWaterfall.
+- `frontend/src/design-system/primitives`: controls and value primitives.
+- `frontend/src/design-system/overlays`: portal, focus, dialog, drawer, popover, dropdown and toast behavior.
+- `frontend/src/design-system/components`: shared blocks including DataTable and its preference seam.
+- `frontend/src/design-system/patterns`: approved page skeletons.
+- `frontend/src/business-components`: reusable business modules such as ImportWizard,
+  DealerPricePanel and SalesUnitFormControls.
+- `frontend/src/features`: business screens grouped by center.
+- `frontend/src/app`: route registry, application composition and production Adapters.
 
-### Feature migration order
-
-1. Global shell, IA, module registry, redirects, NotFound/NoPermission.
-2. Workbench, Sales Import, Month Close.
-3. Product and Sales Unit.
-4. Channel Quotes, Profit, Performance.
-5. Inventory, System, Integration.
-6. Governance cleanup and visual consistency regression.
+When Design System needs application behavior, define the smallest interface at the Design System
+seam and inject an Adapter from `app`. It must not import API services or application composition.
+Current examples are `AppNavigationAdapter` and `TablePreferenceAdapter`.
 
 ### Files with high conflict risk
 
-Only the main integrator should edit these during a Phase:
+Only the top-level integrator should edit these during one multi-worker change set:
 
 - `frontend/src/App.tsx`
 - `frontend/src/app/routes.ts`
@@ -195,60 +199,67 @@ Only the main integrator should edit these during a Phase:
 - `frontend/src/features/core/CorePages.tsx`
 - `frontend/src/features/product/ProductDetailPage.tsx`
 
-Parallel worker agents may edit disjoint feature directories only after the main integrator has created file boundaries.
+Parallel workers may edit disjoint feature directories only after the top-level integrator has
+identified shared files and merge points.
 
 ## 9. Multi-Agent Execution Rules
 
-Parallel work is allowed only when write sets are disjoint.
+The repository-level orchestration rules in `AGENTS.md` are authoritative. Parallel work is optional
+and only justified for independent workstreams whose write sets are disjoint.
 
-Recommended pattern per Phase:
+Recommended pattern per multi-worker change:
 
 1. Main agent owns branch, shared exports, global styles, route registry, and final integration.
 2. Explorer agents are read-only and can run in parallel before implementation.
 3. Worker agents receive a narrow write scope and must state changed files in their final report.
 4. Workers must not revert or overwrite other changes.
 5. After worker completion, main agent reviews diffs before running tests.
-6. Claude workers are reviewers or summarizers only; they must not write code.
+6. Material, risky or multi-file changes receive a fresh independent review when practical.
 
-Do not run concurrent workers against the same large file. Split large files first, then parallelize the new slices.
+Do not run concurrent workers against the same large file. Workers must not spawn nested workers.
+Model/provider names are not part of this UI contract.
 
 ## 10. Review, Commit, And Deployment Gates
 
-Every implementation Phase must finish with:
+Every implementation change must finish with:
 
 ```bash
 bash scripts/check-all.sh
-docker compose -f docker-compose.staging.yml config
+POSTGRES_PASSWORD=verification-only-password \
+AUTH_SECRET=verification-only-auth-secret-32-characters-minimum \
+docker compose -f docker-compose.staging.yml config --quiet
 ```
 
 Additional gates:
 
 - Dependency, Docker, or runtime changes require `bash scripts/staging-build.sh`.
 - `npm audit` must remain 0 vulnerabilities.
-- Routine diffs get Claude Opus review.
-- Shell, routing, overlay, permission, sensitive-data, month-close, or deployment changes get Claude Fable review.
-- Claude prompts must include: `Handle this directly in this session; do NOT dispatch to Codex CLI.`
+- Architecture scan must report zero unplanned exceptions and zero dependency cycles.
+- Material shell, routing, overlay, permission, sensitive-data, month-close or deployment changes
+  require independent review under `AGENTS.md`.
 - Review findings must be addressed before commit unless explicitly documented as non-issues.
 
 Commit and deployment:
 
-- Each Phase uses its own branch: `codex/ui-system-pN-<name>`.
 - Do not deploy unreviewed commits.
-- Pre-staging deployment is Git based: push branch, merge reviewed code, then server checkout runs `git pull --ff-only` and `bash scripts/staging-up.sh`.
-- Server deployment must use SQLite online backup (`sqlite3 .backup`) before updating services.
+- Pre-staging deployment is Git based: push reviewed code, fast-forward the existing deployment
+  branch, then fast-forward the server checkout and run `bash scripts/staging-up.sh`.
+- Backend, database or live data-flow changes require a verified PostgreSQL custom-format backup
+  (`scripts/backup-postgres.sh`) before restart. Pure frontend changes do not create a database backup.
 - Do not write server addresses, secrets, ports, Nginx snippets, or private server notes into this repository.
 
 ## 11. Acceptance Checklist
 
-A Phase is not done unless all applicable items are true:
+A change is not done unless all applicable items are true:
 
 - New UI belongs to a declared layer.
 - New pages use an approved Page Pattern.
 - No new page-local overlay, dropdown, tooltip, table, value formatter, or status badge is introduced.
 - Motion uses declared `--motion-*` tokens and respects reduced motion.
-- Keyboard access exists for overlays, menus, tabs, dialogs, and high-frequency workflows touched by the Phase.
+- Keyboard access exists for overlays, menus, tabs, dialogs, and high-frequency workflows touched by the change.
 - Sensitive values remain masked unless matching permissions exist.
 - Month-close locked writes are disabled in UI, with backend 409 still untouched.
 - Tests cover newly introduced shared behavior.
+- `scripts/verify-architecture.mjs` accepts the dependency graph with no unplanned exception.
 - `scripts/check-all.sh` and Compose config pass.
-- Claude review is complete or the CLI failure is reported.
+- Required independent review is complete or its blocker is reported.

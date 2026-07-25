@@ -2,30 +2,57 @@
 
 “凝识”为公司名。凝识零售业务操作系统是公司内部正式使用的 Simplified Chinese 业务系统。前端为 Vite/React，后端为 Express + PostgreSQL，含真实登录/RBAC、持久化与审计。
 
-模块开放状态（1.0 进行中）：
+模块开放状态（1.0 进行中，权威状态见 `frontend/src/app/routes.ts`）：
 
-- **产品中心（已正式使用）**：产品档案、产品目录字典、成本/价格版本、销售单元、产品关联等。此模块数据为真实生产数据，需按正式系统对待（备份、权限、数据一致性均生效）。
-- **财务/经营模块（开发中，暂未正式开放）**：利润看板、月结结算、销售导入入账、业绩归因、提成等仍在完成 1.0，未对外正式开放；其后端校验、锁账与脱敏边界已就位，但端到端业务尚未跑通（见“当前边界”）。
+- **已发布**：工作台、产品、商品、销售运营读取与工作流、库存履约、平台连接配置、账户/用户/角色/审计。产品、商品、成本、价格等包含真实业务数据。
+- **预览/保留**：利润、业绩、月结、API Key、导入模板等。部分后端读取和试算已经可用，但未来阶段写接口仍由能力开关关闭，不能按“页面存在”判断正式开放。
+
+当前模块分层、依赖方向和运行边界见 [docs/architecture.md](docs/architecture.md)；强制安全规则见 [AGENTS.md](AGENTS.md)。
 
 ## 本地开发
+
+先复制并编辑本地配置：
+
+```bash
+cp .env.example .env
+# 编辑 .env，至少替换 POSTGRES_PASSWORD 和 AUTH_SECRET
+```
+
+路径 A：直接用 Compose 启动完整环境。
+
+```bash
+bash scripts/staging-up.sh
+```
+
+路径 B：需要宿主机前后端热更新时，不先执行路径 A；如果完整 Compose 环境已在运行，
+先停止它，再只启动 PostgreSQL，并为后端显式提供同一数据库的 `PG*` 参数和开发用
+`AUTH_SECRET`：
+
+```bash
+bash scripts/staging-down.sh
+COGENTIA_DEPLOY_ENV=.env scripts/compose.sh --env-file .env \
+  -f docker-compose.staging.yml up -d postgres
+
+cd backend
+npm ci
+PGHOST=127.0.0.1 \
+PGPORT=5432 \
+PGUSER=cogentia \
+PGPASSWORD='<与 .env 的 POSTGRES_PASSWORD 相同>' \
+PGDATABASE=cogentia \
+AUTH_SECRET='<本地开发密钥，至少 32 字符>' \
+npm run dev
+```
 
 ```bash
 cd frontend
 npm ci
-npm run dev
-```
-
-```bash
-cd backend
-npm ci
-npm run dev
-```
-
-前端默认连接本地后端。如需调整 API 地址：
-
-```bash
 VITE_API_BASE_URL=http://127.0.0.1:8787/api npm run dev
 ```
+
+前端默认监听 `127.0.0.1:5173`，后端默认监听 `127.0.0.1:8787`。端口或
+API 地址被占用时，以 package script 和当前环境变量为准，不要假设 Compose 的
+`STAGING_HTTP_PORT` 等于 Vite 开发端口。
 
 首次管理员账号不再由 seed 自动创建。空库需要手动初始化首个管理员，且只允许在 `users` 为空时运行：
 
@@ -42,14 +69,22 @@ npm run db:bootstrap-admin -- \
 
 ## 数据初始化边界
 
-`backend/src/db/seed.ts` 只初始化角色与权限，且采用幂等写入。以下数据均视为数据库业务数据，不允许由 seed 自动创建、补默认值或覆盖：
+`backend/src/db/seed.ts` 采用事务与 `ON CONFLICT DO NOTHING`，幂等补齐：
+
+- 内置角色与权限目录。
+- 两条基础履约仓库主数据（仅在对应 ID 缺失时插入，不覆盖已有仓库）。
+- `staging_seed_initialized` 元数据标志。
+
+除上述基础行外，以下数据均视为数据库业务数据，不允许由 seed 自动创建、补默认值或覆盖：
 
 - 员工账号、登录账号、初始密码。
 - 平台店铺、店铺映射、渠道配置。
-- 产品中心、商品/SKU、产品目录字典、生命周期目录、成本/价格版本。
+- 产品中心、商品/SKU、产品目录字典、生命周期目录、成本/价格版本及新增仓库业务记录。
 - 销售报表、业绩提成、费用、利润、导入、月结等经营数据。
 
-启动 seed 只补齐缺失的角色和权限目录，不会覆盖既有角色授权；历史 `ENABLE_SEED_PERMISSION_SYNC` / `SEED_PERMISSION_SYNC_ROLE_IDS` 配置不会触发角色权限改写。业务数据应来自数据库迁移、后台维护或受控导入。
+启动 seed 不会覆盖既有角色授权或仓库字段；历史 `ENABLE_SEED_PERMISSION_SYNC` /
+`SEED_PERMISSION_SYNC_ROLE_IDS` 配置不会触发角色权限改写。业务数据应来自数据库迁移、
+后台维护或受控导入。
 
 既有数据库启用平台连接中心时，不依赖 seed 覆盖角色。完成并验证 `pg_dump -Fc` 备份后，显式运行 `CONFIRM_INTEGRATION_PERMISSION_GRANT=YES bash scripts/grant-integration-roles.sh`；包装脚本会解析部署 env，并在后端容器内执行维护命令。它只为 `ecommerce_manager` 补齐查看/配置权限、为 `system_admin` 补齐查看/配置/凭据管理权限，并写入审计日志。
 
@@ -59,7 +94,10 @@ npm run db:bootstrap-admin -- \
 bash scripts/check-all.sh
 ```
 
-该脚本会先运行架构边界检查及其正反向回归测试，再安装前后端依赖并运行 typecheck、test、build、lint、npm audit。架构检查用于阻止前后端互相导入、Design System 反向依赖业务 feature、跨 feature 深层导入，以及 repository/workflow 泄漏 HTTP 层依赖。
+该脚本会先运行架构边界检查及其正反向回归测试，再安装前后端依赖并运行
+typecheck、test、build、lint、npm audit。架构检查用于阻止前后端互相导入、
+Design System 反向依赖业务层、跨 Feature 深层导入、Repository/Workflow 泄漏
+HTTP 层依赖和文件循环依赖。详细规则见 [docs/architecture.md](docs/architecture.md)。
 
 ## 数据删除与归档规则
 
@@ -188,24 +226,51 @@ bash scripts/staging-up.sh
 
 如果部署目录不是 Git 仓库，先迁移为私有 remote 的 checkout，再恢复服务器本地 `.env`。不要继续用 rsync/scp 覆盖部署目录，否则无法可靠确认线上运行的 commit。
 
-## 路由
+## 当前主要路由
 
-- `/`、`/dashboard`
-- `/products/:productId`
-- `/channel-quotes`
-- `/profit-dashboard`
-- `/sales-import`
-- `/inventory`
-- `/month-close`
+已发布：
+
+- `/workbench`
+- `/products`、`/products/:productId`
+- `/sales-units`、`/sales-units/:salesUnitId`
+- `/sales/dashboard`
+- `/sales/data-import`、`/sales/data-import/outbound`
+- `/sales/exceptions`、`/sales/refunds`
+- `/sales/shops`、`/sales/owner-rules`、`/sales/quotes`
+- `/inventory`、`/inventory/outbound/dashboard`
+- `/integration/connectors`
+- `/account/me`
+- `/system/users`、`/system/roles`、`/system/audit-logs`
+
+预览：
+
+- `/profit`
 - `/performance`
-- `/system/users-roles`
-- `/data-integration/api-keys`
-- `/dev/design-system`
+- `/month-close`、`/month-close/:settlementMonth`
+- `/integration/api-keys`
+- `/integration/import-templates`
+
+`/`、`/dashboard`、`/channel-quotes`、`/profit-dashboard`、
+`/data-integration/api-keys` 等旧地址由前端执行 replace 重定向。完整路由、权限和
+`released` / `preview` / `reserved` 状态以
+[`frontend/src/app/routes.ts`](frontend/src/app/routes.ts) 为准。
 
 ## 当前边界
 
-- 不连接真实第三方 API。
-- 不保存真实密钥；`.env` 不应提交。
+- 平台连接中心尚未运行真实第三方同步 Adapter；当前支持能力目录、非密钥草稿、加密凭据保存和人工授权步骤。
+- 连接凭据只通过独立权限和 `INTEGRATION_CREDENTIALS_KEY` 加密保存，绝不回显；`.env` 不应提交。
 - 产品中心已作为正式系统使用，产品/成本/价格等为真实数据，必须按 [CLAUDE.md](CLAUDE.md) 的“正式使用须知”执行备份与数据保护。
-- 财务/经营模块尚未完成 1.0、暂未正式开放；相关写接口默认由 `ENABLE_FUTURE_WRITE_APIS=false` 封口。在该模块正式开放前，必须先完成其端到端落账与对账（见 [CLAUDE.md](CLAUDE.md)“财务模块正式开放前必做”）。
+- 利润、业绩和月结仍是预览能力；相关未来写接口默认由 `ENABLE_FUTURE_WRITE_APIS=false` 封口。正式开放前必须完成口径确认、端到端 UAT、恢复演练和发布决策（见 [CLAUDE.md](CLAUDE.md)“财务写能力正式开放前必做”）。
 - 报价单 / OA 深度审批流程仍不在本阶段实现。
+
+## 文档导航
+
+- [AGENTS.md](AGENTS.md)：强制工程与数据安全契约。
+- [CLAUDE.md](CLAUDE.md)：长期背景、已知边界和开放前清单。
+- [docs/architecture.md](docs/architecture.md)：当前模块、依赖方向和 Adapter seam。
+- [UI_SYSTEM_CONTRACT.md](UI_SYSTEM_CONTRACT.md)：UI 分层、交互和验收规则。
+- [docs/api/README.md](docs/api/README.md)：API envelope 与契约维护说明。
+- [docs/postgres-cutover.md](docs/postgres-cutover.md)：仅用于旧 SQLite → PostgreSQL 切换。
+
+`docs/reports/`、`docs/superpowers/` 和 `.superpowers/` 保存历史报告与计划，可能出现
+旧 SQLite、旧路由或阶段性结论；阅读时以文件日期为上下文，不应覆盖上述活文档。
