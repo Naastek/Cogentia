@@ -1,13 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  deleteTablePreference,
-  getTablePreference,
-  saveSystemTablePreference,
-  saveTablePreference,
-  type TablePreferenceValue
-} from '../../../api/services/tablePreferences';
 import { getRuntimeUser } from '@lib/permission';
 import { showToast } from '../../overlays';
+import { useTablePreferenceAdapter, type TablePreferenceValue } from './TablePreferenceAdapter';
 import { normalizeColumnOrder, type Column, type SortState } from './types';
 
 const validTableKeyPattern = /^(?=.{1,200}$)(?=.*[A-Za-z0-9])[A-Za-z0-9._:/,|=-]+$/;
@@ -75,6 +69,7 @@ interface UseTablePreferencesOptions<T> {
 }
 
 export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
+  const adapter = useTablePreferenceAdapter();
   const runtimeUser = getRuntimeUser();
   const routePathname = window.location.pathname;
   const tableKey = useMemo(
@@ -97,7 +92,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
   const requestGenerationRef = useRef(0);
   const preferenceContextRef = useRef<string | null>(null);
   const runtimeUserId = runtimeUser?.id;
-  const enabled = options.enabled !== false;
+  const enabled = Boolean(adapter && options.enabled !== false);
   const canWrite = Boolean(enabled && runtimeUser && !runtimeUser.impersonation?.readOnly);
   const canSetSystem = Boolean(canWrite && runtimeUser?.roleId === 'system_admin');
 
@@ -134,13 +129,13 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     if (enabled && contextChanged) {
       applyValue(codeDefaults);
     }
-    if (!enabled || !runtimeUserId) {
+    if (!adapter || !enabled || !runtimeUserId) {
       return undefined;
     }
-    void getTablePreference(tableKey)
-      .then((response) => {
+    void adapter.load(tableKey)
+      .then((value) => {
         if (requestGenerationRef.current === generation) {
-          applyValue(response.data.value ?? codeDefaults);
+          applyValue(value ?? codeDefaults);
         }
       })
       .catch(() => {
@@ -152,17 +147,17 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     return () => {
       requestGenerationRef.current += 1;
     };
-  }, [enabled, runtimeUserId, tableKey]);
+  }, [adapter, enabled, runtimeUserId, tableKey]);
 
   async function savePersonal() {
-    if (!canWrite || pending) {
+    if (!adapter || !canWrite || pending) {
       return;
     }
     const generation = requestGenerationRef.current + 1;
     requestGenerationRef.current = generation;
     setPending(true);
     try {
-      await saveTablePreference(tableKey, currentValue());
+      await adapter.save(tableKey, currentValue(), 'personal');
       if (requestGenerationRef.current === generation) {
         showToast('success', '本表排序个性化设置已保存。');
       }
@@ -178,17 +173,17 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
   }
 
   async function restoreSystem() {
-    if (!canWrite || pending) {
+    if (!adapter || !canWrite || pending) {
       return;
     }
     const generation = requestGenerationRef.current + 1;
     requestGenerationRef.current = generation;
     setPending(true);
     try {
-      const response = await deleteTablePreference(tableKey);
+      const value = await adapter.reset(tableKey);
       if (requestGenerationRef.current === generation) {
         const codeDefaults = defaultsRef.current?.tableKey === tableKey ? defaultsRef.current.value : { columnOrder: [], sorts: [] };
-        applyValue(response.data.value ?? codeDefaults);
+        applyValue(value ?? codeDefaults);
         showToast('success', '已恢复系统默认。');
       }
     } catch {
@@ -203,17 +198,17 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
   }
 
   async function saveSystem() {
-    if (!canSetSystem || pending) {
+    if (!adapter || !canSetSystem || pending) {
       return;
     }
     const generation = requestGenerationRef.current + 1;
     requestGenerationRef.current = generation;
     setPending(true);
     try {
-      const response = await saveSystemTablePreference(tableKey, currentValue());
+      const value = await adapter.save(tableKey, currentValue(), 'system');
       if (requestGenerationRef.current === generation) {
-        if (response.data.value) {
-          applyValue(response.data.value);
+        if (value) {
+          applyValue(value);
         }
         showToast('success', '系统默认已保存。');
       }

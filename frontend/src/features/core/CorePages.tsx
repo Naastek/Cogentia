@@ -102,9 +102,7 @@ import { getApiErrorMessage } from '../../api/errorGuidance';
 import { navPageKey, roleManagementPageKey } from '@ds/layout/Sidebar';
 import { displayRoleLabel } from '@lib/displayRoleLabel';
 import { normalizeProductCodeInput } from '@lib/productCodeValidation';
-import { normalizedQuantityValue, ownerSubmitValue, skuOwnerOptions } from '../product/SalesUnitFormControlHelpers';
-import { OwnerSelect, QuantityStepper } from '../product/SalesUnitFormControls';
-import { DealerPricePanel } from '../sales-ops/DealerPricePanel';
+import { DealerPricePanel, normalizedQuantityValue, OwnerSelect, ownerSubmitValue, QuantityStepper, skuOwnerOptions } from '@bc';
 import './CorePages.css';
 
 export type CoreRow = Record<string, string | number | boolean | string[] | null>;

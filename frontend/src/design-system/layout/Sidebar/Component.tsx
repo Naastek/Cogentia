@@ -14,7 +14,6 @@ import { createPortal } from 'react-dom';
 import { displayRoleLabel } from '@lib/displayRoleLabel';
 import { hasPermission } from '@lib/permission';
 import cogentiaLogo from '../../../assets/cogentia-logo.png';
-import { withAppBasePath } from '../../../app/basePath';
 import { canUseVisiblePage } from './navVisibility';
 import { reservedCenters } from './reservedCenters';
 import { canUseRoleGate } from './roleGate';
@@ -80,6 +79,7 @@ export function Sidebar({
   maxWidth = 304,
   onLogout,
   onResize,
+  resolveHref = (path) => path,
   onToggleCollapsed,
   onSelectCenter,
   onNavigate,
@@ -462,7 +462,7 @@ export function Sidebar({
             <a
               aria-label="个人账户"
               className="ds-sidebar__account-button"
-              href={withAppBasePath('/account/me')}
+              href={resolveHref('/account/me')}
               onClick={(event) => handleRouteClick(event, '/account/me')}
               title="个人账户"
             >

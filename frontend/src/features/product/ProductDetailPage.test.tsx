@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render as testingLibraryRender, screen, waitFor, within, type RenderOptions } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactElement } from 'react';
+import { tablePreferenceAdapter } from '../../app/tablePreferenceAdapter';
 import { configureApiClient } from '../../api/client';
+import { TablePreferenceProvider } from '../../design-system';
 import { ProductDetailPage, ProductListPage } from './ProductDetailPage';
 import { setRuntimePermissions, setRuntimeUser } from '../../lib/permission';
 import { productCostExportHeaders, productExportHeaders, productPriceExportHeaders } from './productBulkMaintenance';
@@ -24,6 +27,17 @@ vi.mock('write-excel-file/browser', () => ({
 }));
 
 const originalFetch = globalThis.fetch;
+
+function render(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
+  return testingLibraryRender(ui, {
+    ...options,
+    wrapper: ({ children }) => (
+      <TablePreferenceProvider adapter={tablePreferenceAdapter}>
+        {children}
+      </TablePreferenceProvider>
+    )
+  });
+}
 
 function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -383,7 +397,7 @@ describe('ProductListPage price display modes', () => {
   it('keeps sales unit composition rows in separate product choice and quantity columns', () => {
     const componentRowRule = cssRule('.product-detail__component-row');
     const componentChoiceRule = cssRule('.product-detail__component-choice');
-    const quantityStepperRule = cssRule('.ds-quantity-stepper', 'src/features/product/SalesUnitFormControls.css');
+    const quantityStepperRule = cssRule('.ds-quantity-stepper', 'src/business-components/SalesUnitFormControls/styles.css');
 
     expect(componentRowRule).toContain('grid-template-columns: minmax(0, 1fr) minmax(120px, max-content)');
     expect(componentChoiceRule).toContain('display: inline-flex');

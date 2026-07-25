@@ -1634,7 +1634,7 @@ describe('design-system foundation', () => {
 
     const coreComponentRowRule = cssRule('.core-page__component-row', 'src/features/core/CorePages.css');
     const coreComponentChoiceRule = cssRule('.core-page__component-choice', 'src/features/core/CorePages.css');
-    const quantityStepperRule = cssRule('.ds-quantity-stepper', 'src/features/product/SalesUnitFormControls.css');
+    const quantityStepperRule = cssRule('.ds-quantity-stepper', 'src/business-components/SalesUnitFormControls/styles.css');
     expect(coreComponentRowRule).toContain('grid-template-columns: minmax(220px, 360px) max-content');
     expect(coreComponentRowRule).toContain('justify-content: start');
     expect(coreComponentRowRule).toContain('gap: var(--space-2)');

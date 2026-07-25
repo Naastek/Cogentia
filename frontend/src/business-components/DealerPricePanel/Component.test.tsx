@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { setRuntimeUser } from '../../lib/permission';
-import { DealerPricePanel } from './DealerPricePanel';
+import { DealerPricePanel } from './Component';
 
 const originalFetch = globalThis.fetch;
 

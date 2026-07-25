@@ -100,8 +100,8 @@ import {
   ownerText,
   skuOwnerOptions,
   type OwnerSelectOption
-} from './SalesUnitFormControlHelpers';
-import { OwnerSelect, QuantityStepper } from './SalesUnitFormControls';
+} from '@bc/SalesUnitFormControls';
+import { OwnerSelect, QuantityStepper } from '@bc/SalesUnitFormControls';
 import './ProductDetailPage.css';
 
 const productImportOperationLimit = 1000;

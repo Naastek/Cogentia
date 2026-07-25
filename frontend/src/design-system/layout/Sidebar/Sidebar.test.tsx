@@ -344,6 +344,7 @@ describe('Sidebar', () => {
       <Sidebar
         centers={reservedCenters}
         permissions={['system.view']}
+        resolveHref={(path) => `/cogentia${path}`}
         user={{ name: '王钧宇', role: '系统管理员' }}
       />
     );
@@ -352,7 +353,7 @@ describe('Sidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: '展开系统管理页面' }));
     const nav = screen.getByRole('navigation', { name: '主导航' });
     expect(within(nav).queryByRole('link', { name: '个人账户' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '个人账户' })).toHaveAttribute('href', '/account/me');
+    expect(screen.getByRole('link', { name: '个人账户' })).toHaveAttribute('href', '/cogentia/account/me');
   });
 
   it('keeps legacy store visibility keys compatible after moving the page to sales', () => {

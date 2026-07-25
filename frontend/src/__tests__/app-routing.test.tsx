@@ -3,8 +3,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { vi } from 'vitest';
 import { App } from '../App';
 import { appNavCenters, matchRoute, routeDefinitions } from '../app/routes';
+import { tablePreferenceAdapter } from '../app/tablePreferenceAdapter';
 import { clearApiAuthToken, getStoredAuthToken, setApiAuthToken } from '../api/services/auth';
 import { configureApiClient } from '../api/client';
+import { TablePreferenceProvider } from '../design-system/components/DataTable';
 import { InventoryFulfillmentPage, MonthClosePage, PlatformBrandPage, SkuChannelPage } from '../features/core/CorePages';
 import { setRuntimePermissions, setRuntimeUser } from '../lib/permission';
 
@@ -647,7 +649,11 @@ describe('app routing', () => {
       return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
     }) as typeof fetch;
 
-    render(<PlatformBrandPage route={route} />);
+    render(
+      <TablePreferenceProvider adapter={tablePreferenceAdapter}>
+        <PlatformBrandPage route={route} />
+      </TablePreferenceProvider>
+    );
 
     await screen.findByText('较早店铺');
     const createdAtHeader = document.querySelector('th[data-column-key="createdAt"]') as HTMLTableCellElement;
@@ -1466,7 +1472,11 @@ describe('app routing', () => {
       return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
     }) as typeof fetch;
 
-    render(<SkuChannelPage route={route} />);
+    render(
+      <TablePreferenceProvider adapter={tablePreferenceAdapter}>
+        <SkuChannelPage route={route} />
+      </TablePreferenceProvider>
+    );
 
     await screen.findByText('较早商品');
     const createdAtHeader = document.querySelector('th[data-column-key="createdAt"]') as HTMLTableCellElement;

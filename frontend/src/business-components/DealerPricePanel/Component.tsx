@@ -12,7 +12,7 @@ import {
   type DealerPriceRecord
 } from '../../api/services/salesData';
 import { listSalesUnits, type ProductTableRow } from '../../api/services/products';
-import './DealerPricePanel.css';
+import './styles.css';
 
 type PriceForm = {
   salesUnitId: string;

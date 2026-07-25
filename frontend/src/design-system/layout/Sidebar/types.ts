@@ -36,6 +36,7 @@ export interface SidebarProps {
   maxWidth?: number;
   onLogout?: () => void;
   onResize?: (width: number) => void;
+  resolveHref?: (path: string) => string;
   onToggleCollapsed?: () => void;
   onSelectCenter?: (id: string) => void;
   onNavigate?: (href: string) => void;

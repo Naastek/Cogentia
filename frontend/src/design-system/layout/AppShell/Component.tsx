@@ -1,6 +1,7 @@
 import { type CSSProperties, useState } from 'react';
 import { getRuntimeUser, resolveRuntimePermissions } from '@lib/permission';
 import { Sidebar } from '../Sidebar';
+import { useAppNavigationAdapter } from './AppNavigation';
 import type { AppShellProps } from './types';
 
 const sidebarMinWidth = 248;
@@ -13,6 +14,7 @@ function clampSidebarWidth(width: number) {
 }
 
 export function AppShell({ children, activeCenter, activePage, navModel, user, permissions, onLogout, onNavigate, onSwitchAccount, collapsed = false }: AppShellProps) {
+  const navigationAdapter = useAppNavigationAdapter();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(collapsed);
   const [sidebarWidth, setSidebarWidth] = useState(sidebarDefaultWidth);
   const runtimeUser = getRuntimeUser();
@@ -38,6 +40,7 @@ export function AppShell({ children, activeCenter, activePage, navModel, user, p
         onLogout={effectiveLogout}
         onNavigate={effectiveNavigate}
         onResize={(width) => setSidebarWidth(clampSidebarWidth(width))}
+        resolveHref={navigationAdapter.resolveHref}
         onSwitchAccount={effectiveSwitchAccount}
         onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
         permissions={effectivePermissions}

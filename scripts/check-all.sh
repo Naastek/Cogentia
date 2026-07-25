@@ -8,6 +8,11 @@ if [ -d "frontend" ]; then
   echo "== Frontend install/check =="
   cd frontend
   if [ -f package-lock.json ]; then npm ci; else npm install; fi
+  cd ..
+  echo "== Architecture verification =="
+  node --test scripts/verify-architecture.test.mjs
+  node scripts/verify-architecture.mjs
+  cd frontend
   npm run typecheck
   npm run test
   npm run build

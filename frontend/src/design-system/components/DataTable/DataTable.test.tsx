@@ -1,17 +1,30 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render as testingLibraryRender, screen, waitFor, type RenderOptions } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
-import { useState } from 'react';
+import { useState, type ReactElement } from 'react';
 import { configureApiClient } from '../../../api/client';
+import { tablePreferenceAdapter } from '../../../app/tablePreferenceAdapter';
 import { setRuntimeUser, type RuntimeUser } from '../../../lib/permission';
 import { subscribeToast, type ToastInput } from '../../overlays';
 import { DataTable } from './Component';
 import { normalizeColumnOrder, type Column, type DataTableFilterDef, type DataTableFilterValue } from './types';
 import { deriveTablePreferenceKey } from './useTablePreferences';
+import { TablePreferenceProvider } from './TablePreferenceProvider';
 
 type FetchCall = Parameters<typeof fetch>;
 type FetchHandler = (input: FetchCall[0], init?: FetchCall[1]) => Response | Promise<Response>;
 
 const originalFetch = globalThis.fetch;
+
+function render(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
+  return testingLibraryRender(ui, {
+    ...options,
+    wrapper: ({ children }) => (
+      <TablePreferenceProvider adapter={tablePreferenceAdapter}>
+        {children}
+      </TablePreferenceProvider>
+    )
+  });
+}
 
 function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), {

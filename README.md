@@ -59,7 +59,7 @@ npm run db:bootstrap-admin -- \
 bash scripts/check-all.sh
 ```
 
-该脚本会安装前后端依赖并运行 typecheck、test、build、lint、npm audit。
+该脚本会先运行架构边界检查及其正反向回归测试，再安装前后端依赖并运行 typecheck、test、build、lint、npm audit。架构检查用于阻止前后端互相导入、Design System 反向依赖业务 feature、跨 feature 深层导入，以及 repository/workflow 泄漏 HTTP 层依赖。
 
 ## 数据删除与归档规则
 

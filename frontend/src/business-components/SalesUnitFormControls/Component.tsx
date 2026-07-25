@@ -4,8 +4,8 @@ import {
   ownerOptionsWithCurrentValue,
   ownerSelectValue,
   type OwnerSelectOption
-} from './SalesUnitFormControlHelpers';
-import './SalesUnitFormControls.css';
+} from './helpers';
+import './styles.css';
 
 export function OwnerSelect({
   ariaLabel = '负责人',

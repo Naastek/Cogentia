@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { render, screen } from '@testing-library/react';
-import { AppShell } from '../design-system/layout/AppShell';
+import { AppNavigationProvider, AppShell } from '../design-system/layout/AppShell';
 import { setRuntimeUser } from '../lib/permission';
 import {
   appNavCenters,
@@ -219,6 +219,18 @@ describe('AppShell layout contract', () => {
     expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/dashboard');
     expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '负责人规则' })).not.toBeInTheDocument();
+  });
+
+  it('resolves shell-owned account links through the application navigation adapter', () => {
+    render(
+      <AppNavigationProvider adapter={{ resolveHref: (path) => `/cogentia${path}` }}>
+        <AppShell activeCenter="workbench" activePage="workbench" navModel={appNavCenters}>
+          <div>content</div>
+        </AppShell>
+      </AppNavigationProvider>
+    );
+
+    expect(screen.getByRole('link', { name: '个人账户' })).toHaveAttribute('href', '/cogentia/account/me');
   });
 
   it('does not expose retired system administration utility pages', () => {

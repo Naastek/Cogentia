@@ -1,8 +1,8 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { AuthenticatedShell } from './app/AuthenticatedShell';
-import { stripAppBasePath, toAppHistoryPath } from './app/basePath';
+import { stripAppBasePath, toAppHistoryPath, withAppBasePath } from './app/basePath';
 import { appNavCenters, isLegacyRedirect, matchRoute, type RouteDefinition } from './app/routes';
-import { AppShell, DetailDrawer, EmptyState, ErrorState, LoadingSkeleton, NoPermissionState, PageHeader } from './design-system';
+import { AppNavigationProvider, AppShell, DetailDrawer, EmptyState, ErrorState, LoadingSkeleton, NoPermissionState, PageHeader, TablePreferenceProvider } from './design-system';
 import { canUseRoleGate, canUseVisiblePage } from './design-system/layout/Sidebar';
 import {
   changePassword as changePasswordRequest,
@@ -47,6 +47,11 @@ import { PlatformConnectorsPage } from './features/integration/PlatformConnector
 import { SystemAuditLogsPage } from './features/system/SystemAuditLogsPage';
 import { zhCN } from './i18n/zhCN';
 import { resolveRuntimePermissions, setRuntimeUser } from './lib/permission';
+import { tablePreferenceAdapter } from './app/tablePreferenceAdapter';
+
+const appNavigationAdapter = {
+  resolveHref: (path: string) => withAppBasePath(path) ?? path
+};
 
 function currentPath() {
   return stripAppBasePath(window.location.pathname);
@@ -360,7 +365,7 @@ function GuardedNoPermission({ route, user }: { route: RouteDefinition; user: Cu
   );
 }
 
-export function App() {
+function AppContent() {
   const [session, setSession] = useState<SessionState>(() =>
     getStoredAuthToken() || typeof SharedWorker !== 'undefined'
       ? { status: 'loading' }
@@ -799,4 +804,14 @@ export function App() {
   }
 
   return renderAuthenticatedPage(<NotFoundPage user={session.user} />);
+}
+
+export function App() {
+  return (
+    <AppNavigationProvider adapter={appNavigationAdapter}>
+      <TablePreferenceProvider adapter={tablePreferenceAdapter}>
+        <AppContent />
+      </TablePreferenceProvider>
+    </AppNavigationProvider>
+  );
 }
