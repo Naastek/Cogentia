@@ -70,7 +70,7 @@ describe('PlatformConnectorsPage', () => {
             { key: 'application_created', label: '创建平台应用', description: '在平台后台创建应用。', status: 'pending', completionMode: 'manual' },
             { key: 'credentials_saved', label: '保存应用凭证', description: '填写应用标识和密钥。', status: 'pending', completionMode: 'system' },
             { key: 'permissions_requested', label: '申请数据权限', description: '申请订单、商品和退款权限。', status: 'pending', completionMode: 'manual' },
-            { key: 'callback_configured', label: '配置回调', description: '在平台后台配置回调。', status: 'pending', completionMode: 'manual' },
+            { key: 'callback_configured', label: '配置回调', description: '待平台适配器和回调地址开放后由系统验证，当前不可人工完成。', status: 'pending', completionMode: 'adapter' },
             { key: 'shop_authorized', label: '授权店铺', description: '适配器上线后发起店铺授权。', status: 'pending', completionMode: 'adapter' }
           ]
         });
@@ -98,21 +98,28 @@ describe('PlatformConnectorsPage', () => {
     expect(screen.getByText('微信视频号')).toBeInTheDocument();
     expect(screen.getByText('仅回调')).toBeInTheDocument();
     expect(screen.getByText('千牛客服需要单独申请权限。')).toBeInTheDocument();
+    const setup = screen.getByRole('region', { name: '平台接入步骤' });
+    expect(within(setup).getAllByRole('listitem')).toHaveLength(5);
+    expect(within(setup).getByText('申请数据权限')).toBeInTheDocument();
+    expect(within(setup).getByText('配置平台回调')).toBeInTheDocument();
+    expect(within(setup).getByText(/当前不可人工完成/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '连接新平台' }));
     expect(screen.getByRole('dialog', { name: '新建平台连接' })).toBeInTheDocument();
     expect(screen.getByLabelText('连接名称')).toBeInTheDocument();
   });
 
-  it('keeps write actions hidden from integration viewers', async () => {
+  it('keeps write actions visible but explains why they are unavailable to integration viewers', async () => {
     setRuntimePermissions(['integration.view']);
     render(<PlatformConnectorsPage integrationWrites route={route} />);
 
     await screen.findByText('淘宝');
-    expect(screen.queryByRole('button', { name: '连接新平台' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '连接新平台' })).toBeDisabled();
+    expect(screen.getByText(/当前账号只有查看权限/)).toBeInTheDocument();
     const taobaoRow = screen.getByText('淘宝').closest('tr');
     fireEvent.click(within(taobaoRow!).getByRole('button', { name: '查看' }));
-    expect(screen.getByRole('button', { name: '查看授权清单' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '查看授权步骤' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '凭证设置' })).toBeDisabled();
   });
 
   it('creates a draft without sending secret fields', async () => {
@@ -145,10 +152,12 @@ describe('PlatformConnectorsPage', () => {
     const taobaoRow = screen.getByText('淘宝').closest('tr');
     expect(taobaoRow).not.toBeNull();
     fireEvent.click(within(taobaoRow!).getByRole('button', { name: '查看' }));
-    fireEvent.click(screen.getByRole('button', { name: '配置授权' }));
+    fireEvent.click(screen.getByRole('button', { name: '授权步骤' }));
 
-    expect(await screen.findByRole('dialog', { name: '淘宝人工授权' })).toBeInTheDocument();
-    expect(screen.getByText('创建平台应用')).toBeInTheDocument();
+    const authorizationDialog = await screen.findByRole('dialog', { name: '淘宝授权步骤' });
+    expect(within(authorizationDialog).getByText('创建平台应用')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '配置应用凭证' }));
+    expect(screen.getByRole('dialog', { name: '淘宝凭证设置' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('App Key'), { target: { value: 'taobao-app-key' } });
     fireEvent.change(screen.getByLabelText('App Secret'), { target: { value: 'taobao-secret-value' } });
     fireEvent.click(screen.getByRole('button', { name: '安全保存凭证' }));
@@ -172,7 +181,7 @@ describe('PlatformConnectorsPage', () => {
     const taobaoRow = screen.getByText('淘宝').closest('tr');
     expect(taobaoRow).not.toBeNull();
     fireEvent.click(within(taobaoRow!).getByRole('button', { name: '查看' }));
-    fireEvent.click(screen.getByRole('button', { name: '配置授权' }));
+    fireEvent.click(screen.getByRole('button', { name: '授权步骤' }));
 
     expect(await screen.findByText('需要“平台凭证管理”权限才能填写或替换密钥。')).toBeInTheDocument();
     expect(screen.queryByLabelText('App Secret')).not.toBeInTheDocument();
@@ -209,15 +218,32 @@ describe('PlatformConnectorsPage', () => {
     render(<PlatformConnectorsPage integrationWrites route={route} />);
     await screen.findByText('淘宝');
     fireEvent.click(within(screen.getByText('淘宝').closest('tr')!).getByRole('button', { name: '查看' }));
-    fireEvent.click(within(screen.getByText('连接 A').closest('.platform-connectors__connector-row')!).getByRole('button', { name: '配置授权' }));
+    fireEvent.click(within(screen.getByText('连接 A').closest('.platform-connectors__connector-row')!).getByRole('button', { name: '凭证设置' }));
     expect(await screen.findByLabelText('App Secret')).toBeInTheDocument();
-    const authorizationDialog = screen.getByRole('dialog', { name: '淘宝人工授权' });
+    const authorizationDialog = screen.getByRole('dialog', { name: '淘宝凭证设置' });
     fireEvent.click(within(authorizationDialog).getAllByRole('button', { name: '关闭' }).at(-1)!);
 
     fireEvent.click(within(screen.getByText('淘宝').closest('tr')!).getByRole('button', { name: '查看' }));
-    fireEvent.click(within(screen.getByText('连接 B').closest('.platform-connectors__connector-row')!).getByRole('button', { name: '配置授权' }));
+    fireEvent.click(within(screen.getByText('连接 B').closest('.platform-connectors__connector-row')!).getByRole('button', { name: '凭证设置' }));
     expect(await screen.findByText('连接 B 授权加载失败')).toBeInTheDocument();
     expect(screen.queryByLabelText('App Secret')).not.toBeInTheDocument();
     expect(screen.queryByText('连接 A')).not.toBeInTheDocument();
+  });
+
+  it('offers a standalone credential settings entry and explains disabled environment writes', async () => {
+    const { rerender } = render(<PlatformConnectorsPage integrationWrites route={route} />);
+    await screen.findByText('淘宝');
+    fireEvent.click(within(screen.getByText('淘宝').closest('tr')!).getByRole('button', { name: '查看' }));
+    fireEvent.click(screen.getByRole('button', { name: '凭证设置' }));
+
+    expect(await screen.findByRole('dialog', { name: '淘宝凭证设置' })).toBeInTheDocument();
+    expect(screen.getByText('尚未配置；保存后可随时重新填写并替换。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '返回授权步骤' })).toBeInTheDocument();
+
+    fireEvent.click(within(screen.getByRole('dialog', { name: '淘宝凭证设置' })).getAllByRole('button', { name: '关闭' }).at(-1)!);
+    rerender(<PlatformConnectorsPage integrationWrites={false} route={route} />);
+
+    expect(screen.getByRole('button', { name: '连接新平台' })).toBeDisabled();
+    expect(screen.getByText(/当前环境尚未开放平台连接写入/)).toBeInTheDocument();
   });
 });

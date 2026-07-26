@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Circle, Clock3, KeyRound, Link2, RefreshCw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Circle, Clock3, KeyRound, Link2, LockKeyhole, RefreshCw, Settings2, ShieldAlert } from 'lucide-react';
 import {
   AppShell,
   DataTable,
@@ -48,6 +48,14 @@ const capabilityLabels: Array<{ key: keyof IntegrationPlatformDto['capabilities'
   { key: 'refunds', label: '退款' },
   { key: 'customerService', label: '客服' }
 ];
+
+const setupSteps = [
+  { title: '创建平台应用', description: '前往对应开放平台创建应用，取得应用标识和密钥。' },
+  { title: '保存应用凭证', description: '在 Cogentia 加密凭证库中保存应用标识和密钥。' },
+  { title: '申请数据权限', description: '回到平台后台申请订单、商品、退款及可用的客服权限。' },
+  { title: '配置平台回调', description: '待平台适配器和回调地址开放后再配置，当前不可人工完成。' },
+  { title: '授权店铺', description: '由店铺管理员完成授权，等待平台适配器验证结果。' }
+] as const;
 
 function statusLabel(status: ConnectorStatus) {
   if (status === 'active') return '已授权';
@@ -141,7 +149,7 @@ export function PlatformConnectorsPage({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [authorization, setAuthorization] = useState<ConnectorAuthorizationDto | null>(null);
-  const [authorizationOpen, setAuthorizationOpen] = useState(false);
+  const [authorizationView, setAuthorizationView] = useState<'steps' | 'credentials' | null>(null);
   const [authorizationLoading, setAuthorizationLoading] = useState(false);
   const [authorizationError, setAuthorizationError] = useState<string | null>(null);
   const [authorizationMessage, setAuthorizationMessage] = useState<string | null>(null);
@@ -220,12 +228,12 @@ export function PlatformConnectorsPage({
     }
   }
 
-  async function loadAuthorization(connector: IntegrationConnectorDto) {
+  async function loadAuthorization(connector: IntegrationConnectorDto, view: 'steps' | 'credentials' = 'steps') {
     const requestId = authorizationRequestRef.current + 1;
     authorizationRequestRef.current = requestId;
     authorizationMutationRef.current += 1;
     activeAuthorizationConnectorRef.current = connector.id;
-    setAuthorizationOpen(true);
+    setAuthorizationView(view);
     setSelectedPlatform(null);
     setAuthorization(null);
     setAuthorizationLoading(true);
@@ -263,7 +271,21 @@ export function PlatformConnectorsPage({
     setCredentialValues({});
     setAuthorizationError(null);
     setAuthorizationMessage(null);
-    setAuthorizationOpen(false);
+    setAuthorizationView(null);
+  }
+
+  function openCredentialSettings() {
+    setCredentialValues({});
+    setAuthorizationError(null);
+    setAuthorizationMessage(null);
+    setAuthorizationView('credentials');
+  }
+
+  function openAuthorizationSteps() {
+    setCredentialValues({});
+    setAuthorizationError(null);
+    setAuthorizationMessage(null);
+    setAuthorizationView('steps');
   }
 
   async function saveCredentials() {
@@ -414,15 +436,54 @@ export function PlatformConnectorsPage({
       <div className="platform-connectors">
         <PageHeader
           description="连接并授权电商平台，确认数据覆盖与同步状态。"
-          primaryAction={canManage && integrationWrites ? {
+          primaryAction={{
             key: 'connect',
             label: '连接新平台',
             icon: <Link2 size={16} />,
-            onClick: openCreate
-          } : undefined}
+            onClick: openCreate,
+            disabled: !canManage || !integrationWrites
+          }}
           title={route.title}
         />
         <p className="platform-connectors__description">连接并授权电商平台，确认数据正常同步，统一汇集销售、商品、退款和客服问题。</p>
+
+        <section aria-label="平台接入步骤" className="platform-connectors__setup">
+          <div className="platform-connectors__setup-heading">
+            <div>
+              <span>配置路径</span>
+              <strong>平台后台与 Cogentia 按步骤对应</strong>
+            </div>
+            <Settings2 aria-hidden size={19} />
+          </div>
+          <ol>
+            {setupSteps.map((step, index) => (
+              <li key={step.title}>
+                <span>{index + 1}</span>
+                <div>
+                  <strong>{step.title}</strong>
+                  <p>{step.description}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        {!canManage ? (
+          <div className="platform-connectors__notice platform-connectors__notice--warning" role="status">
+            <LockKeyhole size={17} />
+            <span>当前账号只有查看权限。创建连接需要“平台连接管理”权限，填写或替换密钥还需要“平台凭证管理”权限。</span>
+          </div>
+        ) : !integrationWrites ? (
+          <div className="platform-connectors__notice platform-connectors__notice--warning" role="status">
+            <LockKeyhole size={17} />
+            <span>当前环境尚未开放平台连接写入。管理员启用安全凭证库后，才可创建连接或替换凭证。</span>
+          </div>
+        ) : !canManageCredentials ? (
+          <div className="platform-connectors__notice platform-connectors__notice--warning" role="status">
+            <LockKeyhole size={17} />
+            <span>当前账号可以管理连接和授权步骤，但填写或替换密钥仍需“平台凭证管理”权限。</span>
+          </div>
+        ) : null}
 
         {message ? (
           <div className="platform-connectors__notice platform-connectors__notice--success" role="status">
@@ -567,10 +628,18 @@ export function PlatformConnectorsPage({
                     <StatusBadge label={statusLabel(connector.status)} size="sm" status={statusTone(connector.status)} />
                     <button
                       className="ds-button ds-button--ghost"
-                      onClick={() => void loadAuthorization(connector)}
+                      onClick={() => void loadAuthorization(connector, 'steps')}
                       type="button"
                     >
-                      {canManage ? '配置授权' : '查看授权清单'}
+                      {canManage ? '授权步骤' : '查看授权步骤'}
+                    </button>
+                    <button
+                      className="ds-button ds-button--ghost"
+                      disabled={!canManageCredentials || !integrationWrites}
+                      onClick={() => void loadAuthorization(connector, 'credentials')}
+                      type="button"
+                    >
+                      凭证设置
                     </button>
                   </div>
                 </div>
@@ -581,11 +650,24 @@ export function PlatformConnectorsPage({
       </DetailDrawer>
 
       <DetailDrawer
-        footerActions={[{ key: 'close', label: '关闭', onClick: closeAuthorization }]}
+        footerActions={[
+          ...(authorization && authorizationView === 'credentials'
+            ? [{ key: 'steps', label: '返回授权步骤', onClick: openAuthorizationSteps }]
+            : authorization && authorizationView === 'steps' && canManageCredentials
+              ? [{ key: 'credentials', label: '打开凭证设置', onClick: openCredentialSettings }]
+              : []),
+          { key: 'close', label: '关闭', onClick: closeAuthorization }
+        ]}
         onClose={closeAuthorization}
-        open={authorizationOpen}
+        open={authorizationView !== null}
         subtitle={authorization ? `${authorization.platform.portalName} · ${authorization.connector.displayName}` : undefined}
-        title={authorization ? `${authorization.platform.label}人工授权` : '人工授权'}
+        title={authorization
+          ? authorizationView === 'credentials'
+            ? `${authorization.platform.label}凭证设置`
+            : `${authorization.platform.label}授权步骤`
+          : authorizationView === 'credentials'
+            ? '凭证设置'
+            : '授权步骤'}
         width="lg"
       >
         {authorizationLoading ? (
@@ -600,7 +682,9 @@ export function PlatformConnectorsPage({
           <div className="platform-connectors__authorization">
             <div className="platform-connectors__security-note">
               <ShieldAlert size={17} />
-              <span>应用密钥仅在本次填写时可见，提交后加密保存；响应、列表和审计日志都不会回显原值。</span>
+              <span>{authorizationView === 'credentials'
+                ? '应用密钥仅在本次填写时可见，提交后加密保存；响应、列表和审计日志都不会回显原值。'
+                : '按顺序完成平台后台与 Cogentia 配置；人工确认只记录进度，真实授权状态仍由平台适配器验证。'}</span>
             </div>
 
             {authorizationMessage ? (
@@ -611,6 +695,7 @@ export function PlatformConnectorsPage({
             ) : null}
             {authorizationError ? <p className="platform-connectors__form-error" role="alert">{authorizationError}</p> : null}
 
+            {authorizationView === 'steps' ? (
             <section aria-labelledby="authorization-progress-title">
               <div className="platform-connectors__section-heading">
                 <div>
@@ -629,7 +714,20 @@ export function PlatformConnectorsPage({
                     <div>
                       <strong>{step.label}</strong>
                       <p>{step.description}</p>
-                      {step.completionMode === 'manual' && canManage && integrationWrites ? (
+                      {step.key === 'credentials_saved' ? (
+                        canManageCredentials ? (
+                          <button
+                            className="ds-button ds-button--ghost"
+                            disabled={!integrationWrites}
+                            onClick={openCredentialSettings}
+                            type="button"
+                          >
+                            {authorization.credential.configured ? '更改应用凭证' : '配置应用凭证'}
+                          </button>
+                        ) : (
+                          <span className="platform-connectors__step-note">需要“平台凭证管理”权限</span>
+                        )
+                      ) : step.completionMode === 'manual' && canManage && integrationWrites ? (
                         <button
                           className="ds-button ds-button--ghost"
                           disabled={authorizationSaving}
@@ -646,12 +744,16 @@ export function PlatformConnectorsPage({
                 ))}
               </div>
             </section>
+            ) : null}
 
+            {authorizationView === 'credentials' ? (
             <section aria-labelledby="credential-title">
               <div className="platform-connectors__section-heading">
                 <div>
                   <h3 id="credential-title">应用凭证</h3>
-                  <p>{authorization.credential.configured ? `已配置 ${authorization.credential.maskedValue}` : '尚未配置'}</p>
+                  <p>{authorization.credential.configured
+                    ? `已配置 ${authorization.credential.maskedValue} · ${formatSyncTime(authorization.credential.updatedAt)} 更新`
+                    : '尚未配置；保存后可随时重新填写并替换。'}</p>
                 </div>
                 <KeyRound size={20} />
               </div>
@@ -679,7 +781,11 @@ export function PlatformConnectorsPage({
                     onClick={() => void saveCredentials()}
                     type="button"
                   >
-                    {authorizationSaving ? '安全保存中' : '安全保存凭证'}
+                    {authorizationSaving
+                      ? '安全保存中'
+                      : authorization.credential.configured
+                        ? '安全替换凭证'
+                        : '安全保存凭证'}
                   </button>
                 </div>
               ) : (
@@ -689,7 +795,36 @@ export function PlatformConnectorsPage({
                 </div>
               )}
             </section>
+            ) : authorizationView === 'steps' ? (
+              <section aria-labelledby="credential-summary-title">
+                <div className="platform-connectors__section-heading">
+                  <div>
+                    <h3 id="credential-summary-title">凭证设置</h3>
+                    <p>{authorization.credential.configured
+                      ? `已加密保存 ${authorization.credential.maskedValue}，可通过独立入口安全替换。`
+                      : '尚未保存应用标识和密钥。'}</p>
+                  </div>
+                  <KeyRound size={20} />
+                </div>
+                {canManageCredentials ? (
+                  <button
+                    className="ds-button ds-button--primary platform-connectors__credential-entry"
+                    disabled={!integrationWrites}
+                    onClick={openCredentialSettings}
+                    type="button"
+                  >
+                    {authorization.credential.configured ? '更改凭证设置' : '打开凭证设置'}
+                  </button>
+                ) : (
+                  <div className="platform-connectors__credential-restricted">
+                    <KeyRound size={18} />
+                    <span>需要“平台凭证管理”权限才能填写或替换密钥。</span>
+                  </div>
+                )}
+              </section>
+            ) : null}
 
+            {authorizationView === 'steps' ? (
             <section aria-labelledby="permission-title">
               <div className="platform-connectors__section-heading">
                 <div>
@@ -709,6 +844,7 @@ export function PlatformConnectorsPage({
                 ))}
               </div>
             </section>
+            ) : null}
           </div>
         ) : null}
       </DetailDrawer>

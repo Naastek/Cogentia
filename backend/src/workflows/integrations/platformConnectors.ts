@@ -150,8 +150,7 @@ const connectorDraftFields = new Set(['platform', 'displayName', 'authMode']);
 const forbiddenSecretKeys = /secret|token|password|credential|private.?key/i;
 const manualAuthorizationSteps = new Set<AuthorizationStepKey>([
   'application_created',
-  'permissions_requested',
-  'callback_configured'
+  'permissions_requested'
 ]);
 const fixedMaskedValue = '••••••••';
 
@@ -445,7 +444,7 @@ function authorizationSteps(
     { key: 'application_created', label: '创建平台应用', description: '在平台开放后台创建或选择应用，并确认应用主体。', completionMode: 'manual', complete: completed.has('application_created') },
     { key: 'credentials_saved', label: '安全保存应用凭证', description: '把应用标识和密钥保存到 Cogentia 加密凭证库。', completionMode: 'system', complete: credentialConfigured },
     { key: 'permissions_requested', label: '申请数据权限', description: '在平台后台申请订单、商品、退款及可用的客服权限。', completionMode: 'manual', complete: completed.has('permissions_requested') },
-    { key: 'callback_configured', label: '配置平台回调', description: '在平台后台填写 Cogentia 回调地址；适配器开放后系统会自动验签。', completionMode: 'manual', complete: completed.has('callback_configured') },
+    { key: 'callback_configured', label: '配置平台回调', description: '待平台适配器和回调地址开放后由系统验证，当前不可人工完成。', completionMode: 'adapter', complete: false },
     { key: 'shop_authorized', label: '授权店铺', description: '由平台适配器验证真实授权结果，不能手工标记为已授权。', completionMode: 'adapter', complete: shopAuthorized }
   ];
   return definitions.map(({ complete, ...step }) => ({

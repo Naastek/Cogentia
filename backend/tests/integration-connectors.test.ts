@@ -175,6 +175,11 @@ describe('platform integration connectors', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ platform: 'douyin', displayName: '抖音官方应用', authMode: 'official_oauth' })
       .expect(201);
+    await app.locals.stagingDatabase.database.prepare(
+      `UPDATE integration_connectors
+       SET data_json = jsonb_set(data_json, '{completedAuthorizationSteps}', '["callback_configured"]'::jsonb)
+       WHERE id = ?`
+    ).run(created.body.data.id);
 
     const response = await request(app)
       .get(`/api/integration/connectors/${created.body.data.id}/authorization`)
@@ -188,7 +193,7 @@ describe('platform integration connectors', () => {
         { key: 'application_created', status: 'pending', completionMode: 'manual' },
         { key: 'credentials_saved', status: 'pending', completionMode: 'system' },
         { key: 'permissions_requested', status: 'pending', completionMode: 'manual' },
-        { key: 'callback_configured', status: 'pending', completionMode: 'manual' },
+        { key: 'callback_configured', status: 'pending', completionMode: 'adapter' },
         { key: 'shop_authorized', status: 'pending', completionMode: 'adapter' }
       ]
     });
@@ -287,6 +292,12 @@ describe('platform integration connectors', () => {
       .send({ step: 'application_created', completed: true })
       .expect(200);
     expect(step.body.data.steps[0]).toMatchObject({ key: 'application_created', status: 'completed' });
+
+    await request(app)
+      .post(`/api/integration/connectors/${created.body.data.id}/authorization/steps`)
+      .set('Authorization', `Bearer ${manager}`)
+      .send({ step: 'callback_configured', completed: true })
+      .expect(400);
   });
 
   it('serializes concurrent manual-step updates without losing either confirmation', async () => {
