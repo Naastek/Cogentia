@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { act, fireEvent, render as testingLibraryRender, screen, waitFor, type RenderOptions } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
 import { useState, type ReactElement } from 'react';
@@ -970,5 +971,48 @@ describe('DataTable account-backed preferences', () => {
     expect(await screen.findByRole('button', { name: '本表排序个性化保存' })).toBeInTheDocument();
     expect(screen.getByText('暂无报价')).toBeInTheDocument();
     expect(screen.getByText('创建后会显示在这里。')).toBeInTheDocument();
+  });
+
+  it('stretches nested business action groups across the built-in row action menu', () => {
+    const style = document.createElement('style');
+    style.textContent = [
+      readFileSync('src/design-system/styles.css', 'utf8'),
+      readFileSync('src/features/core/CorePages.css', 'utf8')
+    ].join('\n');
+    document.head.append(style);
+
+    try {
+      const warehouseRows = [{ id: 'WH-01', name: '华东仓', action: '' }];
+      const warehouseColumns: Array<Column<(typeof warehouseRows)[number]>> = [
+        { key: 'name', title: '仓库' },
+        {
+          key: 'action',
+          title: '操作',
+          render: () => (
+            <div className="core-page__row-actions">
+              <button className="ds-button" type="button">查看产品</button>
+              <button className="ds-button" type="button">编辑</button>
+              <button className="ds-button ds-button--danger" type="button">归档</button>
+            </div>
+          )
+        }
+      ];
+
+      render(<DataTable columns={warehouseColumns} onRowClick={() => undefined} rowKey="id" rows={warehouseRows} />);
+      fireEvent.click(screen.getByText('华东仓').closest('tr') as HTMLTableRowElement);
+
+      const menu = screen.getByRole('toolbar', { name: '行操作选单' });
+      const actionGroup = menu.querySelector<HTMLElement>('.core-page__row-actions');
+      const actionButtons = actionGroup?.querySelectorAll<HTMLButtonElement>('button');
+
+      expect(actionGroup).not.toBeNull();
+      expect(actionGroup?.parentElement).toHaveClass('ds-table-row-action-menu__content');
+      expect(getComputedStyle(actionGroup?.parentElement as HTMLElement).display).toBe('grid');
+      expect(getComputedStyle(actionGroup as HTMLElement).display).toBe('contents');
+      expect(actionButtons).toHaveLength(3);
+      expect(Array.from(actionButtons ?? [], (button) => getComputedStyle(button).width)).toEqual(['100%', '100%', '100%']);
+    } finally {
+      style.remove();
+    }
   });
 });

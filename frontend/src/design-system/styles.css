@@ -1080,9 +1080,11 @@ button:disabled {
   padding: var(--space-1);
 }
 
-.ds-table-row-action-menu > div {
+.ds-table-row-action-menu__content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
+  width: 100%;
 }
 
 .ds-table-row-action-menu button,
@@ -1131,6 +1133,12 @@ button:disabled {
   background: transparent;
   color: var(--color-text-disabled);
   cursor: not-allowed;
+}
+
+.ds-table-row-action-menu .ds-table-row-action-menu__content button,
+.ds-table-row-action-menu .ds-table-row-action-menu__content a {
+  min-height: var(--space-9);
+  padding: var(--space-2) var(--space-3);
 }
 
 .ds-table-filter-field {

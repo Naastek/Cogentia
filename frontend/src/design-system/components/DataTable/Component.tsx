@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { cloneElement, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { GripVertical, ListFilter, Pin, PinOff, Search, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import writeExcelFile from 'write-excel-file/browser';
@@ -203,6 +203,18 @@ function renderCell<T extends Record<string, unknown>>(column: Column<T>, row: T
     return <UserReferenceCell displayName={userReference.displayName} userCode={userReference.userCode} />;
   }
   return value === null || value === undefined || value === '' ? <span className="ds-value ds-value--empty">—</span> : String(value);
+}
+
+function renderRowActionMenuContent(content: ReactNode) {
+  if (!isValidElement<{ style?: CSSProperties }>(content) || typeof content.type !== 'string') {
+    return content;
+  }
+  return cloneElement(content, {
+    style: {
+      ...content.props.style,
+      display: 'contents'
+    }
+  });
 }
 
 function nextSort(currentField: string, activeField?: string, activeDirection?: 'asc' | 'desc') {
@@ -2141,7 +2153,9 @@ export function DataTable<T extends Record<string, unknown>>({
                   查看详情
                 </button>
               ) : null}
-              {renderCell(actionColumn, rowActionMenu.row)}
+              <div className="ds-table-row-action-menu__content">
+                {renderRowActionMenuContent(renderCell(actionColumn, rowActionMenu.row))}
+              </div>
             </div>,
             document.body
           )
