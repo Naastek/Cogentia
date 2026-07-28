@@ -110,7 +110,7 @@ describe('Cogentia module registry', () => {
         pageId: 'integration-connectors',
         permission: 'integration.view',
         type: 'settings',
-        releaseStatus: 'released'
+        releaseStatus: 'reserved'
       })
     );
     expect(matchRoute('/products/P-RTD-CP')).toEqual(
@@ -145,6 +145,7 @@ describe('Cogentia module registry', () => {
     expect(matchRoute('/profit')).toEqual(expect.objectContaining({ id: 'profit-dashboard', releaseStatus: 'preview' }));
     expect(matchRoute('/month-close')).toEqual(expect.objectContaining({ id: 'month-close', releaseStatus: 'preview' }));
     expect(matchRoute('/workbench/alerts')).toEqual(expect.objectContaining({ id: 'workbench-alerts', releaseStatus: 'reserved' }));
+    expect(matchRoute('/integration/connectors')).toEqual(expect.objectContaining({ id: 'integration-connectors', releaseStatus: 'reserved' }));
   });
 
   it('matches old routes as client-side replace redirects', () => {

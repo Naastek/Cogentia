@@ -86,7 +86,7 @@ export const reservedCenters: NavCenter[] = [
     developmentStage: '3.0',
     developmentOrder: 8,
     pages: [
-      { id: 'integration-connectors', label: zhCN.nav.connectors, href: '/integration/connectors', permission: 'integration.view', releaseStatus: 'released' },
+      { id: 'integration-connectors', label: zhCN.nav.connectors, href: '/integration/connectors', permission: 'integration.view', releaseStatus: 'reserved' },
       { id: 'api-keys', label: zhCN.nav.apiKeys, href: '/integration/api-keys', permission: 'api.view', releaseStatus: 'preview' },
       { id: 'integration-import-templates', label: zhCN.nav.importTemplates, href: '/integration/import-templates', permission: 'api.view', releaseStatus: 'preview' },
       { id: 'integration-export-logs', label: zhCN.nav.exportLogs, href: '/integration/export-logs', permission: 'api.view', releaseStatus: 'reserved' }

@@ -1234,6 +1234,36 @@ describe('app routing', () => {
     expect(screen.queryByText('当前角色不能进入该路由')).not.toBeInTheDocument();
   });
 
+  it('keeps the paused platform connector route read-only and points users to outbound data', async () => {
+    window.history.pushState({}, '', '/integration/connectors');
+    setApiAuthToken('integration-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-ECOMMERCE-01',
+            loginAccount: 'ecommerce01',
+            name: '电商经理',
+            roleId: 'ecommerce_manager',
+            roleLabel: '电商经理',
+            permissions: ['dashboard.view', 'integration.view', 'salesData.view'],
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '平台连接中心暂未开放' })).toBeInTheDocument();
+    expect(screen.getByText(/销售额和销量统一以已确认的仓库出库数据为准/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '前往出库数据导入' })).toBeInTheDocument();
+    expect(screen.queryByText('选择平台')).not.toBeInTheDocument();
+  });
+
   it('loads and persists goods center sales units through the API', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-units');
     if (!route) {

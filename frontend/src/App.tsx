@@ -43,7 +43,6 @@ import { SalesDataImportPage } from './features/sales-ops/SalesDataImportPage';
 import { SalesExceptionPage } from './features/sales-ops/SalesExceptionPage';
 import { SalesOwnerRulesPage } from './features/sales-ops/SalesOwnerRulesPage';
 import { RefundWorkbenchPage } from './features/sales-ops/RefundWorkbenchPage';
-import { PlatformConnectorsPage } from './features/integration/PlatformConnectorsPage';
 import { SystemAuditLogsPage } from './features/system/SystemAuditLogsPage';
 import { zhCN } from './i18n/zhCN';
 import { resolveRuntimePermissions, setRuntimeUser } from './lib/permission';
@@ -293,6 +292,26 @@ function PlaceholderPage({ route }: { route: RouteDefinition }) {
   );
 }
 
+function PausedIntegrationPage({ route }: { route: RouteDefinition }) {
+  function navigateToOutboundImport() {
+    window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/sales/data-import' } }));
+  }
+
+  return (
+    <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters}>
+      <PageHeader
+        description="平台数据开放接入暂不作为当前业务流程使用，已保存的配置草稿和加密凭据会继续保留。"
+        title="平台连接中心暂未开放"
+      />
+      <EmptyState
+        action={{ label: '前往出库数据导入', onClick: navigateToOutboundImport }}
+        description="当前销售额和销量统一以已确认的仓库出库数据为准；后续重新开放平台接入时，可继续使用已保存的配置。"
+        title="请使用出库数据完成销售分析"
+      />
+    </AppShell>
+  );
+}
+
 function FutureWriteUnavailablePage({ route }: { route: RouteDefinition }) {
   return (
     <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters}>
@@ -406,7 +425,6 @@ function AppContent() {
     route?.id === 'sales-exceptions' ||
     route?.id === 'sales-refunds' ||
     route?.id === 'sales-shops' ||
-    route?.id === 'integration-connectors' ||
     route?.id === 'sales-quotes' ||
     route?.id === 'profit-dashboard' ||
     route?.id === 'month-close' ||
@@ -788,7 +806,7 @@ function AppContent() {
   }
 
   if (route?.id === 'integration-connectors') {
-    return renderAuthenticatedPage(<PlatformConnectorsPage integrationWrites={capabilities.status === 'ready' && capabilities.integrationWrites} route={route} />);
+    return renderAuthenticatedPage(<PausedIntegrationPage route={route} />);
   }
 
   if (route?.id === 'integration-api-keys') {
