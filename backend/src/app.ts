@@ -33,6 +33,7 @@ import {
     listIntegrationConnectors,
     listIntegrationPlatforms,
     saveConnectorCredentials,
+    saveConnectorSetupDraft,
     updateConnectorAuthorizationStep
 } from './workflows/integrations/platformConnectors.js';
 interface CreateAppOptions {
@@ -1383,6 +1384,28 @@ export async function createApp(options: CreateAppOptions = {}) {
                 (request.body ?? {}) as Record<string, unknown>,
                 operatorName(response),
                 integrationCredentialsKey
+            ));
+        }
+        catch (error) {
+            if (error instanceof IntegrationConnectorError) {
+                sendError(response, error.status, error.code, error.message);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/integration/connectors/:connectorId/setup-draft', requirePermission('integration.manage'), async (request, response) => {
+        if (!requireIntegrationWriteApi(response, integrationWritesEnabled))
+            return;
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        try {
+            sendData(response, await saveConnectorSetupDraft(
+                database,
+                request.params.connectorId,
+                (request.body ?? {}) as Record<string, unknown>,
+                operatorName(response)
             ));
         }
         catch (error) {

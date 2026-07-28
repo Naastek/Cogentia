@@ -382,6 +382,7 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '拒绝删除角色', pageKey: 'system.system-roles', fallbackLabel: '角色权限' },
   { prefix: '授予平台连接权限', pageKey: 'system.system-roles', fallbackLabel: '角色权限' },
   { prefix: '创建平台连接草稿', pageKey: 'integration.integration-connectors', fallbackLabel: '平台连接中心' },
+  { prefix: '保存平台接入草稿', pageKey: 'integration.integration-connectors', fallbackLabel: '平台连接中心' },
   { prefix: '保存平台授权凭证', pageKey: 'integration.integration-connectors', fallbackLabel: '平台连接中心' },
   { prefix: '更新平台人工授权步骤', pageKey: 'integration.integration-connectors', fallbackLabel: '平台连接中心' },
   { prefix: '预览销售导入', fallbackLabel: '销售入账(未开放页面)' },

@@ -2,20 +2,36 @@ import { randomUUID } from 'node:crypto';
 import { insertAuditLog } from '../../audit/requestAuditContext.js';
 import { queryRows, type StagingDatabase } from '../../db/connection.js';
 import { encryptCredentialPayload } from './credentialVault.js';
+import {
+  platformSetupProfiles,
+  type AuthMode,
+  type AuthorizationStepKey,
+  type PlatformCode,
+  type PlatformSetupProfile
+} from './platformRequirements.js';
 
-export type PlatformCode =
-  | 'taobao'
-  | 'tmall'
-  | 'jd'
-  | 'douyin'
-  | 'weixin_shop'
-  | 'pinduoduo'
-  | 'xiaohongshu';
+export type {
+  AuthMode,
+  AuthorizationStepKey,
+  CredentialFieldDefinition,
+  PermissionGroupDefinition,
+  PlatformCode,
+  PlatformSetupProfile
+} from './platformRequirements.js';
 
-export type CapabilityState = 'supported' | 'conditional' | 'webhook_only' | 'file_fallback' | 'unavailable';
+export type CapabilityState = 'supported' | 'conditional' | 'webhook_only' | 'file_fallback' | 'unverified' | 'unavailable';
 export type ConnectorStatus = 'draft' | 'authorizing' | 'active' | 'expiring' | 'reauth_required' | 'degraded' | 'paused';
 export type ConnectorHealth = 'not_started' | 'healthy' | 'delayed' | 'failed';
-export type AuthMode = 'official_oauth' | 'self_developed' | 'service_provider' | 'file_fallback';
+export type SetupDraftStepStatus = 'not_started' | 'in_progress' | 'waiting_review' | 'blocked';
+
+export interface ConnectorSetupDraft {
+  version: 1;
+  currentStep: AuthorizationStepKey;
+  checkedItemIds: string[];
+  stepStatuses: Record<AuthorizationStepKey, SetupDraftStepStatus>;
+  revision: number;
+  lastSavedAt: string | null;
+}
 
 export interface PlatformCapabilities {
   orders: CapabilityState;
@@ -35,6 +51,7 @@ export interface PlatformCatalogItem {
   lastSuccessfulSyncAt: string | null;
   capabilities: PlatformCapabilities;
   customerServiceNote: string;
+  setupProfile: PlatformSetupProfile;
 }
 
 export interface IntegrationConnector {
@@ -48,36 +65,14 @@ export interface IntegrationConnector {
   authorizedAt: string | null;
   lastSuccessfulSyncAt: string | null;
   credentialConfigured: boolean;
+  setupProgress: {
+    currentStep: AuthorizationStepKey;
+    checkedItemCount: number;
+    totalChecklistItemCount: number;
+    lastSavedAt: string | null;
+  };
   createdAt: string;
   updatedAt: string;
-}
-
-export type AuthorizationStepKey =
-  | 'application_created'
-  | 'credentials_saved'
-  | 'permissions_requested'
-  | 'callback_configured'
-  | 'shop_authorized';
-
-export interface CredentialFieldDefinition {
-  key: string;
-  label: string;
-  secret: boolean;
-  placeholder: string;
-  help: string;
-}
-
-export interface PermissionGroupDefinition {
-  key: string;
-  label: string;
-  requirement: 'required' | 'conditional';
-  note: string;
-}
-
-interface PlatformAuthorizationDefinition {
-  portalName: string;
-  credentialFields: CredentialFieldDefinition[];
-  permissionGroups: PermissionGroupDefinition[];
 }
 
 interface ConnectorRow {
@@ -103,128 +98,104 @@ export const platformCatalog: ReadonlyArray<Omit<PlatformCatalogItem, 'connectio
     code: 'taobao',
     label: '淘宝',
     capabilities: { ...supportedTradeCapabilities, customerService: 'conditional' },
-    customerServiceNote: '千牛客服或服务工单需要单独申请权限，不保证完整历史会话。'
+    customerServiceNote: '千牛客服或服务工单需单独验权；基础应用不保证完整历史会话。',
+    setupProfile: platformSetupProfiles.taobao
   },
   {
     code: 'tmall',
     label: '天猫',
     capabilities: { ...supportedTradeCapabilities, customerService: 'conditional' },
-    customerServiceNote: '与淘宝共用阿里开放平台适配器，客服能力仍需单独验权。'
+    customerServiceNote: '与淘宝共用开放平台能力，但客服、敏感字段和出塔范围仍需单独验权。',
+    setupProfile: platformSetupProfiles.tmall
   },
   {
     code: 'jd',
     label: '京东',
-    capabilities: { ...supportedTradeCapabilities, customerService: 'conditional' },
-    customerServiceNote: '咚咚和客服工单按应用权限开放，连接后逐项检测。'
+    capabilities: {
+      orders: 'conditional',
+      products: 'conditional',
+      sku: 'conditional',
+      refunds: 'conditional',
+      customerService: 'unverified'
+    },
+    customerServiceNote: '当前公开 JOS 页面未确认每个商家数据 API 与普通咚咚会话；以登录后的能力目录、支持回复和真实验读为准。',
+    setupProfile: platformSetupProfiles.jd
   },
   {
     code: 'douyin',
     label: '抖音店铺',
     capabilities: { ...supportedTradeCapabilities, customerService: 'conditional' },
-    customerServiceNote: '飞鸽工具、工单和日志能力分开授权，完整会话不是基础权限。'
+    customerServiceNote: '飞鸽工具、工单和日志能力分开授权；完整会话不是基础权限。',
+    setupProfile: platformSetupProfiles.douyin
   },
   {
     code: 'weixin_shop',
-    label: '微信视频号',
-    capabilities: { ...supportedTradeCapabilities, customerService: 'webhook_only' },
-    customerServiceNote: '自研客服切换后从回调开始采集，历史工作台会话不可回溯。'
+    label: '微信小店',
+    capabilities: { ...supportedTradeCapabilities, customerService: 'unverified' },
+    customerServiceNote: '官方目录确认客诉工单，但未确认普通客服聊天记录接口；两者不会混为同一能力。',
+    setupProfile: platformSetupProfiles.weixin_shop
   },
   {
     code: 'pinduoduo',
     label: '拼多多',
-    capabilities: { ...supportedTradeCapabilities, customerService: 'file_fallback' },
-    customerServiceNote: '未确认公开完整客服会话接口，保留合规服务商或问题摘要导入。'
+    capabilities: {
+      orders: 'conditional',
+      products: 'conditional',
+      sku: 'conditional',
+      refunds: 'conditional',
+      customerService: 'unverified'
+    },
+    customerServiceNote: '未确认公开完整客服会话接口，实际能力以应用控制台和接口探测为准。',
+    setupProfile: platformSetupProfiles.pinduoduo
   },
   {
     code: 'xiaohongshu',
     label: '小红书',
-    capabilities: { ...supportedTradeCapabilities, customerService: 'conditional' },
-    customerServiceNote: '标准电商权限不默认包含完整客服会话，需要额外授权或服务商。'
+    capabilities: { ...supportedTradeCapabilities, refunds: 'unverified', customerService: 'unverified' },
+    customerServiceNote: '公开 ARK 文档未确认普通客服会话或完整售后接口，未验读前保持关闭。',
+    setupProfile: platformSetupProfiles.xiaohongshu
   }
 ];
 
 const platformCodes = new Set<PlatformCode>(platformCatalog.map((platform) => platform.code));
 const authModes = new Set<AuthMode>(['official_oauth', 'self_developed', 'service_provider', 'file_fallback']);
 const supportedManualAuthModes = new Set<AuthMode>(['official_oauth', 'self_developed']);
+const platformCreateAuthModes: Record<PlatformCode, ReadonlySet<AuthMode>> = {
+  taobao: new Set(['official_oauth']),
+  tmall: new Set(['self_developed']),
+  jd: new Set(['official_oauth']),
+  douyin: new Set(['self_developed']),
+  weixin_shop: new Set(['self_developed']),
+  pinduoduo: new Set(['official_oauth']),
+  xiaohongshu: new Set(['self_developed'])
+};
+const platformReadableAuthModes: Record<PlatformCode, ReadonlySet<AuthMode>> = {
+  // Earlier versions accepted both implemented labels for every platform.
+  // Keep those persisted drafts readable and resumable; only new creation is
+  // constrained to the platform-specific mode above.
+  taobao: supportedManualAuthModes,
+  tmall: supportedManualAuthModes,
+  jd: supportedManualAuthModes,
+  douyin: supportedManualAuthModes,
+  weixin_shop: supportedManualAuthModes,
+  pinduoduo: supportedManualAuthModes,
+  xiaohongshu: supportedManualAuthModes
+};
 const connectorDraftFields = new Set(['platform', 'displayName', 'authMode']);
 const forbiddenSecretKeys = /secret|token|password|credential|private.?key/i;
 const manualAuthorizationSteps = new Set<AuthorizationStepKey>([
+  'eligibility_confirmed',
   'application_created',
   'permissions_requested'
 ]);
+const setupDraftStepStatuses = new Set<SetupDraftStepStatus>([
+  'not_started',
+  'in_progress',
+  'waiting_review',
+  'blocked'
+]);
+const setupDraftFields = new Set(['currentStep', 'checkedItemIds', 'stepStatuses', 'revision']);
 const fixedMaskedValue = '••••••••';
-
-const commonPermissionGroups: PermissionGroupDefinition[] = [
-  { key: 'trade', label: '订单与交易', requirement: 'required', note: '用于订单、支付状态和每日销售变化同步。' },
-  { key: 'product', label: '商品与 SKU', requirement: 'required', note: '用于商品、规格、上下架和库存标识同步。' },
-  { key: 'refund', label: '退款与售后', requirement: 'required', note: '用于退款单、退货退款和售后状态同步。' },
-  { key: 'customer_service', label: '客服与客户疑问', requirement: 'conditional', note: '需平台额外开放、回调或合规服务商支持；不会把条件能力显示为已完成。' }
-];
-
-function field(key: string, label: string, secret: boolean, help: string): CredentialFieldDefinition {
-  return { key, label, secret, placeholder: `请输入 ${label}`, help };
-}
-
-const platformAuthorizationDefinitions: Record<PlatformCode, PlatformAuthorizationDefinition> = {
-  taobao: {
-    portalName: '淘宝开放平台',
-    credentialFields: [
-      field('appKey', 'App Key', false, '在淘宝开放平台应用详情中获取。'),
-      field('appSecret', 'App Secret', true, '仅通过安全接口保存，保存后不再回显。')
-    ],
-    permissionGroups: commonPermissionGroups
-  },
-  tmall: {
-    portalName: '淘宝开放平台',
-    credentialFields: [
-      field('appKey', 'App Key', false, '天猫店铺与淘宝共用阿里开放平台应用配置。'),
-      field('appSecret', 'App Secret', true, '仅通过安全接口保存，保存后不再回显。')
-    ],
-    permissionGroups: commonPermissionGroups
-  },
-  jd: {
-    portalName: '京东开放平台',
-    credentialFields: [
-      field('appKey', 'App Key', false, '在京东开放平台应用管理中获取。'),
-      field('appSecret', 'App Secret', true, '仅通过安全接口保存，保存后不再回显。')
-    ],
-    permissionGroups: commonPermissionGroups
-  },
-  douyin: {
-    portalName: '抖店开放平台',
-    credentialFields: [
-      field('appId', 'App ID', false, '在抖店开放平台应用详情中获取。'),
-      field('appSecret', 'App Secret', true, '仅通过安全接口保存，保存后不再回显。')
-    ],
-    permissionGroups: commonPermissionGroups
-  },
-  weixin_shop: {
-    portalName: '微信视频号小店开放平台',
-    credentialFields: [
-      field('appId', 'App ID', false, '填写已获视频号小店能力的应用标识。'),
-      field('appSecret', 'App Secret', true, '仅通过安全接口保存，保存后不再回显。'),
-      field('verificationToken', '回调 Token', true, '用于验证平台回调请求。'),
-      field('encodingAesKey', 'EncodingAESKey', true, '用于解密平台加密回调。')
-    ],
-    permissionGroups: commonPermissionGroups
-  },
-  pinduoduo: {
-    portalName: '拼多多开放平台',
-    credentialFields: [
-      field('clientId', 'Client ID', false, '在拼多多开放平台应用详情中获取。'),
-      field('clientSecret', 'Client Secret', true, '仅通过安全接口保存，保存后不再回显。')
-    ],
-    permissionGroups: commonPermissionGroups
-  },
-  xiaohongshu: {
-    portalName: '小红书开放平台',
-    credentialFields: [
-      field('appKey', 'App Key', false, '在小红书开放平台应用详情中获取。'),
-      field('appSecret', 'App Secret', true, '仅通过安全接口保存，保存后不再回显。')
-    ],
-    permissionGroups: commonPermissionGroups
-  }
-};
 
 function authorizationDefinition(platform: PlatformCode, authMode: AuthMode) {
   if (!supportedManualAuthModes.has(authMode)) {
@@ -234,7 +205,14 @@ function authorizationDefinition(platform: PlatformCode, authMode: AuthMode) {
       '当前版本仅支持官方 OAuth / 店铺授权和商家自研应用；服务商与文件补充需要单独配置真实契约。'
     );
   }
-  return platformAuthorizationDefinitions[platform];
+  if (!platformReadableAuthModes[platform].has(authMode)) {
+    throw new IntegrationConnectorError(
+      'INTEGRATION_AUTH_MODE_PLATFORM_MISMATCH',
+      409,
+      '此接入方式不适用于当前平台；请按平台配置指引新建连接。'
+    );
+  }
+  return platformSetupProfiles[platform];
 }
 
 export class IntegrationConnectorError extends Error {
@@ -260,8 +238,74 @@ function optionalText(value: unknown) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
+function stepKeys(profile: PlatformSetupProfile) {
+  return profile.steps.map((step) => step.key);
+}
+
+function checklistIds(profile: PlatformSetupProfile) {
+  return new Set(profile.steps.flatMap((step) => step.checklist.map((item) => item.id)));
+}
+
+function defaultSetupDraft(profile: PlatformSetupProfile): ConnectorSetupDraft {
+  const stepStatuses = Object.fromEntries(
+    stepKeys(profile).map((step) => [step, 'not_started'])
+  ) as Record<AuthorizationStepKey, SetupDraftStepStatus>;
+  return {
+    version: 1,
+    currentStep: profile.steps[0].key,
+    checkedItemIds: [],
+    stepStatuses,
+    revision: 0,
+    lastSavedAt: null
+  };
+}
+
+/** Read legacy connector JSON safely without making the old record unusable. */
+function normalizeSetupDraft(profile: PlatformSetupProfile, data: Record<string, unknown>): ConnectorSetupDraft {
+  const fallback = defaultSetupDraft(profile);
+  const raw = data.setupDraft;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fallback;
+  const source = raw as Record<string, unknown>;
+  const keys = new Set(stepKeys(profile));
+  const allowedChecklistIds = checklistIds(profile);
+  const statuses = { ...fallback.stepStatuses };
+  if (source.stepStatuses && typeof source.stepStatuses === 'object' && !Array.isArray(source.stepStatuses)) {
+    for (const [key, value] of Object.entries(source.stepStatuses as Record<string, unknown>)) {
+      if (keys.has(key as AuthorizationStepKey) && typeof value === 'string' && setupDraftStepStatuses.has(value as SetupDraftStepStatus)) {
+        statuses[key as AuthorizationStepKey] = value as SetupDraftStepStatus;
+      }
+    }
+  }
+  const checkedItemIds = Array.isArray(source.checkedItemIds)
+    ? [...new Set(source.checkedItemIds.filter((value): value is string => typeof value === 'string' && allowedChecklistIds.has(value)))].slice(0, 128)
+    : [];
+  const currentStep = typeof source.currentStep === 'string' && keys.has(source.currentStep as AuthorizationStepKey)
+    ? source.currentStep as AuthorizationStepKey
+    : fallback.currentStep;
+  return {
+    version: 1,
+    currentStep,
+    checkedItemIds,
+    stepStatuses: statuses,
+    revision: Number.isSafeInteger(source.revision) && Number(source.revision) >= 0 ? Number(source.revision) : 0,
+    lastSavedAt: optionalText(source.lastSavedAt)
+  };
+}
+
+function setupProgress(profile: PlatformSetupProfile, data: Record<string, unknown>) {
+  const draft = normalizeSetupDraft(profile, data);
+  return {
+    currentStep: draft.currentStep,
+    checkedItemCount: draft.checkedItemIds.length,
+    totalChecklistItemCount: profile.steps.reduce((count, step) => count + step.checklist.length, 0),
+    lastSavedAt: draft.lastSavedAt
+  };
+}
+
 function connectorFromRow(row: ConnectorRow): IntegrationConnector {
   const data = parseData(row.data_json);
+  const profile = platformSetupProfiles[row.platform_code];
+  const credentialSchemaCurrent = data.credentialSchemaVersion === profile.credentialSchemaVersion;
   return {
     id: row.id,
     platform: row.platform_code,
@@ -272,7 +316,8 @@ function connectorFromRow(row: ConnectorRow): IntegrationConnector {
     shopCount: typeof data.shopCount === 'number' && data.shopCount >= 0 ? data.shopCount : 0,
     authorizedAt: optionalText(data.authorizedAt),
     lastSuccessfulSyncAt: optionalText(data.lastSuccessfulSyncAt),
-    credentialConfigured: data.credentialConfigured === true,
+    credentialConfigured: data.credentialConfigured === true && credentialSchemaCurrent,
+    setupProgress: setupProgress(profile, data),
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -356,9 +401,17 @@ export async function createIntegrationConnector(
       '当前版本仅支持官方 OAuth / 店铺授权和商家自研应用。'
     );
   }
-
+  if (!platformCreateAuthModes[platform].has(authMode)) {
+    throw new IntegrationConnectorError(
+      'INTEGRATION_AUTH_MODE_PLATFORM_MISMATCH',
+      400,
+      '所选接入方式与当前平台的配置指引不一致。'
+    );
+  }
+  const profile = authorizationDefinition(platform, authMode);
   const id = `CONN-${randomUUID()}`;
   const now = new Date().toISOString();
+  const setupDraft = defaultSetupDraft(profile);
   const data: IntegrationConnector = {
     id,
     platform,
@@ -370,6 +423,7 @@ export async function createIntegrationConnector(
     authorizedAt: null,
     lastSuccessfulSyncAt: null,
     credentialConfigured: false,
+    setupProgress: setupProgress(profile, { setupDraft }),
     createdAt: now,
     updatedAt: now
   };
@@ -379,7 +433,7 @@ export async function createIntegrationConnector(
       `INSERT INTO integration_connectors
        (id, platform_code, display_name, auth_mode, status, data_json, created_at, updated_at)
        VALUES ($1, $2, $3, $4, 'draft', $5, $6, $6)`,
-      [id, platform, displayName, authMode, JSON.stringify(data), now]
+      [id, platform, displayName, authMode, JSON.stringify({ ...data, setupDraft }), now]
     );
     const capabilities = platformCatalog.find((item) => item.code === platform)!.capabilities;
     for (const [capability, state] of Object.entries(capabilities)) {
@@ -425,32 +479,33 @@ async function requireConnector(db: StagingDatabase, connectorId: string) {
 }
 
 function authorizationSteps(
+  profile: PlatformSetupProfile,
   data: Record<string, unknown>,
   credentialConfigured: boolean,
   shopAuthorized: boolean
 ) {
+  const setupDraft = normalizeSetupDraft(profile, data);
   const completed = new Set(
     Array.isArray(data.completedAuthorizationSteps)
       ? data.completedAuthorizationSteps.filter((value): value is AuthorizationStepKey => typeof value === 'string')
       : []
   );
-  const definitions: Array<{
-    key: AuthorizationStepKey;
-    label: string;
-    description: string;
-    completionMode: 'manual' | 'system' | 'adapter';
-    complete: boolean;
-  }> = [
-    { key: 'application_created', label: '创建平台应用', description: '在平台开放后台创建或选择应用，并确认应用主体。', completionMode: 'manual', complete: completed.has('application_created') },
-    { key: 'credentials_saved', label: '安全保存应用凭证', description: '把应用标识和密钥保存到 Cogentia 加密凭证库。', completionMode: 'system', complete: credentialConfigured },
-    { key: 'permissions_requested', label: '申请数据权限', description: '在平台后台申请订单、商品、退款及可用的客服权限。', completionMode: 'manual', complete: completed.has('permissions_requested') },
-    { key: 'callback_configured', label: '配置平台回调', description: '待平台适配器和回调地址开放后由系统验证，当前不可人工完成。', completionMode: 'adapter', complete: false },
-    { key: 'shop_authorized', label: '授权店铺', description: '由平台适配器验证真实授权结果，不能手工标记为已授权。', completionMode: 'adapter', complete: shopAuthorized }
-  ];
-  return definitions.map(({ complete, ...step }) => ({
-    ...step,
-    status: complete ? 'completed' as const : 'pending' as const
-  }));
+  return profile.steps.map((step) => {
+    const complete =
+      step.key === 'credentials_saved'
+        ? credentialConfigured
+        : step.key === 'shop_authorized'
+          ? shopAuthorized
+          : step.completionMode === 'manual'
+            && completed.has(step.key)
+            && step.checklist
+              .filter((item) => item.required)
+              .every((item) => setupDraft.checkedItemIds.includes(item.id));
+    return {
+      ...step,
+      status: complete ? 'completed' as const : 'pending' as const
+    };
+  });
 }
 
 export async function getConnectorAuthorization(db: StagingDatabase, connectorId: string) {
@@ -466,6 +521,8 @@ export async function getConnectorAuthorization(db: StagingDatabase, connectorId
   );
   const latest = latestCredentials[0];
   const definition = authorizationDefinition(connector.platform, connector.authMode);
+  const credentialSchemaCurrent =
+    Boolean(latest) && data.credentialSchemaVersion === definition.credentialSchemaVersion;
   return {
     connector,
     platform: {
@@ -473,14 +530,18 @@ export async function getConnectorAuthorization(db: StagingDatabase, connectorId
       label: platformCatalog.find((item) => item.code === connector.platform)!.label,
       portalName: definition.portalName
     },
+    setupProfile: definition,
     credentialFields: definition.credentialFields,
     permissionGroups: definition.permissionGroups,
     credential: {
-      configured: Boolean(latest),
+      configured: credentialSchemaCurrent,
+      legacyConfigured: Boolean(latest) && !credentialSchemaCurrent,
       maskedValue: latest ? fixedMaskedValue : null,
-      updatedAt: latest?.created_at ?? null
+      updatedAt: latest?.created_at ?? null,
+      schemaVersion: definition.credentialSchemaVersion
     },
-    steps: authorizationSteps(data, Boolean(latest), connector.status === 'active')
+    setupDraft: normalizeSetupDraft(definition, data),
+    steps: authorizationSteps(definition, data, credentialSchemaCurrent, connector.status === 'active')
   };
 }
 
@@ -494,18 +555,38 @@ function validateCredentialFields(platform: PlatformCode, authMode: AuthMode, in
     throw new IntegrationConnectorError('INTEGRATION_CREDENTIAL_FIELDS_INVALID', 400, '请填写完整的平台应用凭证。');
   }
   const definition = authorizationDefinition(platform, authMode);
-  const expectedKeys = definition.credentialFields.map((item) => item.key).sort();
+  const expectedKeys = definition.credentialFields.map((item) => item.key);
+  const requiredKeys = definition.credentialFields.filter((item) => item.required).map((item) => item.key);
   const actualKeys = Object.keys(submitted).sort();
-  if (expectedKeys.length !== actualKeys.length || expectedKeys.some((key, index) => key !== actualKeys[index])) {
+  if (
+    actualKeys.some((key) => !expectedKeys.includes(key))
+    || requiredKeys.some((key) => !actualKeys.includes(key))
+  ) {
     throw new IntegrationConnectorError('INTEGRATION_CREDENTIAL_FIELDS_INVALID', 400, '请填写当前平台要求的全部凭证字段。');
   }
   const fields: Record<string, string> = {};
-  for (const key of expectedKeys) {
+  for (const key of actualKeys) {
     const value = (submitted as Record<string, unknown>)[key];
     if (typeof value !== 'string' || value.trim().length < 2 || value.length > 512) {
       throw new IntegrationConnectorError('INTEGRATION_CREDENTIAL_FIELDS_INVALID', 400, '平台应用凭证格式无效。');
     }
-    fields[key] = value.trim();
+    const trimmedValue = value.trim();
+    const fieldDefinition = definition.credentialFields.find((item) => item.key === key);
+    if (fieldDefinition?.validation && !new RegExp(fieldDefinition.validation.pattern).test(value)) {
+      throw new IntegrationConnectorError(
+        'INTEGRATION_CREDENTIAL_FIELDS_INVALID',
+        400,
+        fieldDefinition.validation.message
+      );
+    }
+    fields[key] = trimmedValue;
+  }
+  if (platform === 'jd' && Boolean(fields.appKey) !== Boolean(fields.appSecret)) {
+    throw new IntegrationConnectorError(
+      'INTEGRATION_CREDENTIAL_FIELDS_INVALID',
+      400,
+      '京东 App Key 与 App Secret 仅在平台实际签发时成对填写。'
+    );
   }
   return fields;
 }
@@ -518,6 +599,7 @@ export async function saveConnectorCredentials(
   encryptionKey: Uint8Array
 ) {
   const { connector } = await requireConnector(db, connectorId);
+  const definition = authorizationDefinition(connector.platform, connector.authMode);
   const fields = validateCredentialFields(connector.platform, connector.authMode, input);
   const encrypted = encryptCredentialPayload(fields, encryptionKey, connectorId);
   const id = `CRED-${randomUUID()}`;
@@ -545,7 +627,14 @@ export async function saveConnectorCredentials(
            data_json = data_json || $1::jsonb,
            updated_at = $2
        WHERE id = $3`,
-      [JSON.stringify({ credentialConfigured: true }), now, connectorId]
+      [
+        JSON.stringify({
+          credentialConfigured: true,
+          credentialSchemaVersion: definition.credentialSchemaVersion
+        }),
+        now,
+        connectorId
+      ]
     );
     await insertAuditLog(db, operator, '保存平台授权凭证', connector.displayName, {
       connectorId,
@@ -560,6 +649,132 @@ export async function saveConnectorCredentials(
     updatedAt: now,
     keyVersion: encrypted.keyVersion
   };
+}
+
+function validateSetupDraftInput(profile: PlatformSetupProfile, input: Record<string, unknown>) {
+  const fields = Object.keys(input);
+  const unexpected = fields.filter((field) => !setupDraftFields.has(field));
+  if (unexpected.length > 0) {
+    throw new IntegrationConnectorError(
+      unexpected.some((field) => forbiddenSecretKeys.test(field))
+        ? 'INTEGRATION_SECRET_ENDPOINT_REQUIRED'
+        : 'INTEGRATION_SETUP_DRAFT_INVALID',
+      400,
+      unexpected.some((field) => forbiddenSecretKeys.test(field))
+        ? '接入草稿不接收密钥、令牌或其他敏感字段。'
+        : '接入草稿包含不支持的字段。'
+    );
+  }
+  if (fields.length !== setupDraftFields.size || [...setupDraftFields].some((field) => !(field in input))) {
+    throw new IntegrationConnectorError('INTEGRATION_SETUP_DRAFT_INVALID', 400, '请提交完整的接入草稿进度。');
+  }
+  const keys = new Set(stepKeys(profile));
+  const currentStep = input.currentStep;
+  if (typeof currentStep !== 'string' || !keys.has(currentStep as AuthorizationStepKey)) {
+    throw new IntegrationConnectorError('INTEGRATION_SETUP_DRAFT_INVALID', 400, '当前接入步骤无效。');
+  }
+  if (!Array.isArray(input.checkedItemIds) || input.checkedItemIds.length > 128 || input.checkedItemIds.some((value) => typeof value !== 'string')) {
+    throw new IntegrationConnectorError('INTEGRATION_SETUP_DRAFT_INVALID', 400, '草稿检查项格式无效。');
+  }
+  const allowedChecklistIds = checklistIds(profile);
+  const checkedItemIds = input.checkedItemIds as string[];
+  if (new Set(checkedItemIds).size !== checkedItemIds.length || checkedItemIds.some((value) => !allowedChecklistIds.has(value))) {
+    throw new IntegrationConnectorError('INTEGRATION_SETUP_DRAFT_INVALID', 400, '草稿检查项不属于当前平台接入流程。');
+  }
+  const rawStatuses = input.stepStatuses;
+  if (!rawStatuses || typeof rawStatuses !== 'object' || Array.isArray(rawStatuses)) {
+    throw new IntegrationConnectorError('INTEGRATION_SETUP_DRAFT_INVALID', 400, '草稿步骤状态格式无效。');
+  }
+  const statusEntries = Object.entries(rawStatuses as Record<string, unknown>);
+  if (statusEntries.length !== keys.size || statusEntries.some(([key, value]) => !keys.has(key as AuthorizationStepKey) || typeof value !== 'string' || !setupDraftStepStatuses.has(value as SetupDraftStepStatus))) {
+    throw new IntegrationConnectorError('INTEGRATION_SETUP_DRAFT_INVALID', 400, '草稿步骤状态不属于当前平台接入流程。');
+  }
+  if (!Number.isSafeInteger(input.revision) || (input.revision as number) < 0) {
+    throw new IntegrationConnectorError('INTEGRATION_SETUP_DRAFT_INVALID', 400, '草稿版本号无效。');
+  }
+  return {
+    currentStep: currentStep as AuthorizationStepKey,
+    checkedItemIds,
+    stepStatuses: Object.fromEntries(statusEntries) as Record<AuthorizationStepKey, SetupDraftStepStatus>,
+    revision: input.revision as number
+  };
+}
+
+/**
+ * Persist only non-sensitive onboarding progress.  A revision check prevents a
+ * later browser tab from silently replacing a colleague's more recent draft.
+ */
+export async function saveConnectorSetupDraft(
+  db: StagingDatabase,
+  connectorId: string,
+  input: Record<string, unknown>,
+  operator: string
+) {
+  const now = new Date().toISOString();
+  await db.transaction(async (transaction) => {
+    const locked = await transaction.query<ConnectorRow>(
+      `SELECT id, platform_code, display_name, auth_mode, status, data_json, created_at, updated_at
+       FROM integration_connectors
+       WHERE id = $1
+       FOR UPDATE`,
+      [connectorId]
+    );
+    const row = locked.rows[0];
+    if (!row) {
+      throw new IntegrationConnectorError('INTEGRATION_CONNECTOR_NOT_FOUND', 404, '平台连接不存在。');
+    }
+    const profile = authorizationDefinition(row.platform_code, row.auth_mode);
+    const draftInput = validateSetupDraftInput(profile, input);
+    const data = parseData(row.data_json);
+    const current = normalizeSetupDraft(profile, data);
+    if (draftInput.revision !== current.revision) {
+      throw new IntegrationConnectorError('INTEGRATION_SETUP_DRAFT_STALE', 409, '这份接入草稿已被其他窗口更新，请刷新后继续。');
+    }
+    const completed = new Set(
+      Array.isArray(data.completedAuthorizationSteps)
+        ? data.completedAuthorizationSteps.filter((value): value is AuthorizationStepKey => typeof value === 'string')
+        : []
+    );
+    const inconsistentCompletedStep = profile.steps.find((step) =>
+      step.completionMode === 'manual'
+      && completed.has(step.key)
+      && step.checklist
+        .filter((item) => item.required)
+        .every((item) => current.checkedItemIds.includes(item.id))
+      && step.checklist
+        .filter((item) => item.required)
+        .some((item) => !draftInput.checkedItemIds.includes(item.id))
+    );
+    if (inconsistentCompletedStep) {
+      throw new IntegrationConnectorError(
+        'INTEGRATION_SETUP_DRAFT_COMPLETED_STEP_INCONSISTENT',
+        400,
+        `“${inconsistentCompletedStep.label}”已完成人工确认；请先撤销人工确认，再修改必需检查项。`
+      );
+    }
+    const setupDraft: ConnectorSetupDraft = {
+      version: 1,
+      currentStep: draftInput.currentStep,
+      checkedItemIds: draftInput.checkedItemIds,
+      stepStatuses: draftInput.stepStatuses,
+      revision: current.revision + 1,
+      lastSavedAt: now
+    };
+    await transaction.query(
+      `UPDATE integration_connectors
+       SET data_json = data_json || $1::jsonb, updated_at = $2
+       WHERE id = $3`,
+      [JSON.stringify({ setupDraft }), now, connectorId]
+    );
+    await insertAuditLog(db, operator, '保存平台接入草稿', row.display_name, {
+      connectorId,
+      platform: row.platform_code,
+      currentStep: setupDraft.currentStep,
+      checkedItemCount: setupDraft.checkedItemIds.length,
+      stepStatuses: setupDraft.stepStatuses
+    });
+  });
+  return getConnectorAuthorization(db, connectorId);
 }
 
 export async function updateConnectorAuthorizationStep(
@@ -591,6 +806,20 @@ export async function updateConnectorAuthorizationStep(
     }
     const connector = connectorFromRow(row);
     const data = parseData(row.data_json);
+    const profile = authorizationDefinition(connector.platform, connector.authMode);
+    const setupDraft = normalizeSetupDraft(profile, data);
+    if (input.completed) {
+      const requiredChecklistIds = profile.steps.find((item) => item.key === step)!.checklist
+        .filter((item) => item.required)
+        .map((item) => item.id);
+      if (requiredChecklistIds.some((item) => !setupDraft.checkedItemIds.includes(item))) {
+        throw new IntegrationConnectorError(
+          'INTEGRATION_AUTHORIZATION_STEP_CHECKLIST_INCOMPLETE',
+          400,
+          '请先完成此步骤要求的检查项，再标记为已完成。'
+        );
+      }
+    }
     const completed = new Set(
       Array.isArray(data.completedAuthorizationSteps)
         ? data.completedAuthorizationSteps.filter((value): value is string => typeof value === 'string')

@@ -1,5 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Circle, Clock3, KeyRound, Link2, LockKeyhole, RefreshCw, Settings2, ShieldAlert } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock3,
+  Database,
+  ExternalLink,
+  FileCheck2,
+  KeyRound,
+  Link2,
+  LockKeyhole,
+  RefreshCw,
+  Route,
+  Settings2,
+  ShieldAlert,
+  ShieldCheck
+} from 'lucide-react';
 import {
   AppShell,
   DataTable,
@@ -8,38 +23,41 @@ import {
   LoadingSkeleton,
   PageHeader,
   Select,
-  StatusBadge
+  StatusBadge,
+  Tabs
 } from '@ds';
 import type { Column } from '@ds/components';
 import type { RouteDefinition } from '../../app/routes';
 import { appNavCenters } from '../../app/routes';
+import { ApiError } from '../../api/client';
 import {
   createIntegrationConnector,
   getConnectorAuthorization,
   listIntegrationConnectors,
   listIntegrationPlatforms,
   saveConnectorCredentials,
+  saveConnectorSetupDraft,
   updateConnectorAuthorizationStep,
-  type AuthMode,
+  type AuthorizationStepKey,
   type ConnectorAuthorizationDto,
   type CapabilityState,
   type ConnectorStatus,
   type IntegrationConnectorDto,
   type IntegrationPlatformDto,
-  type PlatformCode
+  type PlatformDataDomain,
+  type PlatformRequirementItem,
+  type PlatformSetupProfile,
+  type PlatformCode,
+  type SetupDraftStepStatus
 } from '../../api/services/integrationConnectors';
 import { getRuntimePermissions, usePermission } from '../../lib/permission';
 import './PlatformConnectorsPage.css';
 
 type PlatformRow = IntegrationPlatformDto & Record<string, unknown> & {
   coverage: string;
+  connectionPath: string;
   actions: string;
 };
-
-const authModeOptions = [
-  { label: '官方 OAuth / 店铺授权', value: 'official_oauth' },
-  { label: '商家自研应用', value: 'self_developed' }
-];
 
 const capabilityLabels: Array<{ key: keyof IntegrationPlatformDto['capabilities']; label: string }> = [
   { key: 'orders', label: '订单' },
@@ -50,11 +68,11 @@ const capabilityLabels: Array<{ key: keyof IntegrationPlatformDto['capabilities'
 ];
 
 const setupSteps = [
-  { title: '创建平台应用', description: '前往对应开放平台创建应用，取得应用标识和密钥。' },
-  { title: '保存应用凭证', description: '在 Cogentia 加密凭证库中保存应用标识和密钥。' },
-  { title: '申请数据权限', description: '回到平台后台申请订单、商品、退款及可用的客服权限。' },
-  { title: '配置平台回调', description: '待平台适配器和回调地址开放后再配置，当前不可人工完成。' },
-  { title: '授权店铺', description: '由店铺管理员完成授权，等待平台适配器验证结果。' }
+  { title: '选择官方接入路径', description: '先按平台确认商家自研、逐店授权或沙箱联调等真实路径。' },
+  { title: '创建应用并保存凭证', description: '按平台审核应用；身份字段只进入 Cogentia 加密凭证库。' },
+  { title: '申请最小只读权限', description: '订单、商品、售后等数据域逐项申请，不默认索取写权限。' },
+  { title: '等待回调与店铺验权', description: 'Cogentia 生成真实入口后，才配置回调并验证每家店铺。' },
+  { title: '验读、回补与监控', description: '记录真实历史边界；数据验收后再启用分析和异常告警。' }
 ] as const;
 
 function statusLabel(status: ConnectorStatus) {
@@ -76,11 +94,19 @@ function statusTone(status: ConnectorStatus) {
   return 'disabled' as const;
 }
 
+function authModeLabel(mode: IntegrationConnectorDto['authMode']) {
+  if (mode === 'official_oauth') return '官方店铺授权';
+  if (mode === 'self_developed') return '商家自研应用';
+  if (mode === 'service_provider') return '服务商应用';
+  return '文件补充';
+}
+
 function capabilityLabel(state: CapabilityState) {
-  if (state === 'supported') return '支持';
-  if (state === 'conditional') return '条件支持';
+  if (state === 'supported') return '文档支持';
+  if (state === 'conditional') return '条件开放';
   if (state === 'webhook_only') return '仅回调';
   if (state === 'file_fallback') return '文件补充';
+  if (state === 'unverified') return '官方未确认';
   return '不可用';
 }
 
@@ -89,7 +115,189 @@ function capabilityTone(state: CapabilityState) {
   if (state === 'conditional') return 'conditional';
   if (state === 'webhook_only') return 'webhook';
   if (state === 'file_fallback') return 'fallback';
+  if (state === 'unverified') return 'unverified';
   return 'unavailable';
+}
+
+function aggregateCapabilityCoverage(states: CapabilityState[]) {
+  if (states.length > 0 && states.every((state) => state === 'supported')) {
+    return { className: '', stateLabel: '全部确认' };
+  }
+  if (states.some((state) => state === 'supported' || state === 'conditional' || state === 'webhook_only' || state === 'file_fallback')) {
+    return { className: 'platform-connectors__coverage-partial', stateLabel: '部分确认' };
+  }
+  return { className: 'platform-connectors__coverage-unverified', stateLabel: '待确认' };
+}
+
+function requirementLabel(requirement: PlatformRequirementItem['requirement']) {
+  if (requirement === 'required') return '必需';
+  if (requirement === 'conditional') return '条件项';
+  return '可选';
+}
+
+function domainRequirementLabel(requirement: PlatformDataDomain['requirement']) {
+  if (requirement === 'required') return '核心';
+  if (requirement === 'recommended') return '建议';
+  return '可选';
+}
+
+function availabilityLabel(availability: PlatformDataDomain['availability']) {
+  if (availability === 'documented') return '官方文档已确认';
+  if (availability === 'conditional') return '条件开放';
+  return '官方未确认';
+}
+
+function completionModeLabel(mode: ConnectorAuthorizationDto['steps'][number]['completionMode']) {
+  if (mode === 'manual') return '平台后台确认';
+  if (mode === 'system') return 'Cogentia 安全保存';
+  return 'Cogentia 真实验权';
+}
+
+function setupDraftStatusLabel(status: SetupDraftStepStatus) {
+  if (status === 'in_progress') return '进行中';
+  if (status === 'waiting_review') return '等待平台审核';
+  if (status === 'blocked') return '暂时受阻';
+  return '未开始';
+}
+
+function defaultSetupDraft(steps: ConnectorAuthorizationDto['steps']): ConnectorAuthorizationDto['setupDraft'] {
+  return {
+    version: 1,
+    currentStep: steps[0]?.key ?? 'eligibility_confirmed',
+    checkedItemIds: [],
+    stepStatuses: {},
+    revision: 0,
+    lastSavedAt: null
+  };
+}
+
+function normalizeAuthorization(authorization: ConnectorAuthorizationDto): ConnectorAuthorizationDto {
+  const steps = authorization.steps.map((step) => ({
+    ...step,
+    actionUrl: step.actionUrl ?? null,
+    actionLabel: step.actionLabel ?? null,
+    loginRequired: step.loginRequired ?? false,
+    checklist: step.checklist ?? []
+  }));
+  return {
+    ...authorization,
+    steps,
+    setupDraft: authorization.setupDraft ?? defaultSetupDraft(steps)
+  };
+}
+
+function OfficialLink({ href, label }: { href: string; label: string }) {
+  return (
+    <a
+      aria-label={`${label}（新窗口打开）`}
+      className="platform-connectors__official-link"
+      href={href}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      <span>{label}</span>
+      <ExternalLink aria-hidden size={14} />
+    </a>
+  );
+}
+
+function RequirementList({
+  items,
+  title
+}: {
+  items: PlatformRequirementItem[];
+  title: string;
+}) {
+  return (
+    <div className="platform-connectors__requirement-group">
+      <strong>{title}</strong>
+      <div className="platform-connectors__requirement-list">
+        {items.map((item) => (
+          <article key={`${item.label}-${item.detail}`}>
+            <div>
+              <FileCheck2 aria-hidden size={16} />
+              <strong>{item.label}</strong>
+              <span>{requirementLabel(item.requirement)}</span>
+            </div>
+            <p>{item.detail}</p>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DataDomainGrid({ domains }: { domains: PlatformDataDomain[] }) {
+  return (
+    <div className="platform-connectors__domain-grid">
+      {domains.map((domainItem) => (
+        <article className={`platform-connectors__domain platform-connectors__domain--${domainItem.availability}`} key={domainItem.key}>
+          <header>
+            <div>
+              <Database aria-hidden size={17} />
+              <strong>{domainItem.label}</strong>
+            </div>
+            <div className="platform-connectors__domain-badges">
+              <span>{domainRequirementLabel(domainItem.requirement)}</span>
+              <span>{availabilityLabel(domainItem.availability)}</span>
+            </div>
+          </header>
+          <dl>
+            <div><dt>采集方式</dt><dd>{domainItem.delivery}</dd></div>
+            <div><dt>读取范围</dt><dd>{domainItem.scope}</dd></div>
+            <div><dt>历史边界</dt><dd>{domainItem.history}</dd></div>
+            <div><dt>分析用途</dt><dd>{domainItem.analytics}</dd></div>
+          </dl>
+          <p className="platform-connectors__domain-readiness">
+            <Clock3 aria-hidden size={14} />
+            {domainItem.availability === 'unverified'
+              ? '官方能力与接口尚未确认，当前不会启用。'
+              : '待 Cogentia 适配器验读通过后才会标记为分析就绪。'}
+          </p>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function OfficialDocuments({ profile }: { profile: PlatformSetupProfile }) {
+  return (
+    <div className="platform-connectors__document-list">
+      {profile.officialDocuments.map((document) => (
+        <article key={document.url}>
+          <div>
+            <strong>{document.title}</strong>
+            <p>{document.note}</p>
+          </div>
+          <OfficialLink href={document.url} label="查看官方说明" />
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function ProfileOverview({ profile }: { profile: PlatformSetupProfile }) {
+  return (
+    <section className="platform-connectors__profile-overview" aria-label="官方接入路径">
+      <div className="platform-connectors__profile-heading">
+        <div>
+          <span>推荐官方路径</span>
+          <h3>{profile.applicationPath.title}</h3>
+        </div>
+        <Route aria-hidden size={20} />
+      </div>
+      <p>{profile.applicationPath.summary}</p>
+      <dl>
+        <div><dt>平台入口</dt><dd>{profile.applicationPath.location}</dd></div>
+        <div><dt>授权模型</dt><dd>{profile.authorization.model}</dd></div>
+        <div><dt>令牌处理</dt><dd>{profile.authorization.tokenHandling}</dd></div>
+      </dl>
+      <div className="platform-connectors__profile-warning">
+        <ShieldAlert aria-hidden size={16} />
+        <span>{profile.authorization.warning}</span>
+      </div>
+    </section>
+  );
 }
 
 function formatSyncTime(value: string | null) {
@@ -145,7 +353,6 @@ export function PlatformConnectorsPage({
   const [selectedPlatform, setSelectedPlatform] = useState<IntegrationPlatformDto | null>(null);
   const [platform, setPlatform] = useState<PlatformCode>('taobao');
   const [displayName, setDisplayName] = useState('');
-  const [authMode, setAuthMode] = useState<AuthMode>('official_oauth');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [authorization, setAuthorization] = useState<ConnectorAuthorizationDto | null>(null);
@@ -155,9 +362,17 @@ export function PlatformConnectorsPage({
   const [authorizationMessage, setAuthorizationMessage] = useState<string | null>(null);
   const [credentialValues, setCredentialValues] = useState<Record<string, string>>({});
   const [authorizationSaving, setAuthorizationSaving] = useState(false);
+  const [setupDraftSaveState, setSetupDraftSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'conflict'>('idle');
+  const [authorizationClosePending, setAuthorizationClosePending] = useState(false);
+  const [selectedSetupStep, setSelectedSetupStep] = useState<AuthorizationStepKey>('eligibility_confirmed');
   const authorizationRequestRef = useRef(0);
   const authorizationMutationRef = useRef(0);
   const activeAuthorizationConnectorRef = useRef<string | null>(null);
+  const setupDraftDesiredRef = useRef<ConnectorAuthorizationDto['setupDraft'] | null>(null);
+  const setupDraftSaveGenerationRef = useRef(0);
+  const setupDraftSavingRef = useRef<number | null>(null);
+  const setupDraftRevisionRef = useRef(0);
+  const authorizationClosePendingRef = useRef(false);
 
   async function load() {
     setLoading(true);
@@ -188,9 +403,20 @@ export function PlatformConnectorsPage({
     failed: platforms.filter((item) => item.health === 'failed').length,
     shops: platforms.reduce((sum, item) => sum + item.shopCount, 0)
   }), [platforms]);
+  const capabilityCoverage = useMemo(
+    () => capabilityLabels.map((capability) => ({
+      ...capability,
+      ...aggregateCapabilityCoverage(platforms.map((item) => item.capabilities[capability.key]))
+    })),
+    [platforms]
+  );
   const platformOptions = useMemo(
     () => platforms.map((item) => ({ label: item.label, value: item.code })),
     [platforms]
+  );
+  const createPlatform = useMemo(
+    () => platforms.find((item) => item.code === platform) ?? null,
+    [platform, platforms]
   );
 
   const alerts = platforms.filter((item) =>
@@ -199,10 +425,18 @@ export function PlatformConnectorsPage({
 
   function openCreate() {
     setPlatform('taobao');
-    setDisplayName('');
-    setAuthMode('official_oauth');
+    setDisplayName('淘宝接入草稿');
     setFormError(null);
     setCreateOpen(true);
+  }
+
+  function changeCreatePlatform(value: PlatformCode) {
+    const nextLabel = platforms.find((item) => item.code === value)?.label ?? value;
+    setPlatform(value);
+    setDisplayName((current) => {
+      const isGeneratedName = !current.trim() || platforms.some((item) => current === `${item.label}接入草稿`);
+      return isGeneratedName ? `${nextLabel}接入草稿` : current;
+    });
   }
 
   async function saveDraft() {
@@ -213,14 +447,15 @@ export function PlatformConnectorsPage({
     setSaving(true);
     setFormError(null);
     try {
-      await createIntegrationConnector({
+      const response = await createIntegrationConnector({
         platform,
         displayName: displayName.trim(),
-        authMode
+        authMode: createPlatform?.setupProfile.recommendedAuthMode ?? 'official_oauth'
       });
       setCreateOpen(false);
-      setMessage('连接草稿已保存。下一步需要配置官方应用并完成店铺授权。');
+      setMessage('连接草稿已保存，已为你打开可继续的配置工作台。');
       await load();
+      await loadAuthorization(response.data, 'steps');
     } catch (failure) {
       setFormError(failure instanceof Error ? failure.message : '连接草稿保存失败。');
     } finally {
@@ -232,6 +467,10 @@ export function PlatformConnectorsPage({
     const requestId = authorizationRequestRef.current + 1;
     authorizationRequestRef.current = requestId;
     authorizationMutationRef.current += 1;
+    setupDraftSaveGenerationRef.current += 1;
+    setupDraftSavingRef.current = null;
+    setupDraftDesiredRef.current = null;
+    setupDraftRevisionRef.current = 0;
     activeAuthorizationConnectorRef.current = connector.id;
     setAuthorizationView(view);
     setSelectedPlatform(null);
@@ -246,7 +485,12 @@ export function PlatformConnectorsPage({
         authorizationRequestRef.current === requestId
         && activeAuthorizationConnectorRef.current === connector.id
       ) {
-        setAuthorization(response.data);
+        const normalized = normalizeAuthorization(response.data);
+        setupDraftDesiredRef.current = normalized.setupDraft;
+        setupDraftRevisionRef.current = normalized.setupDraft.revision;
+        setSelectedSetupStep(normalized.setupDraft.currentStep);
+        setSetupDraftSaveState(normalized.setupDraft.lastSavedAt ? 'saved' : 'idle');
+        setAuthorization(normalized);
       }
     } catch (failure) {
       if (
@@ -263,15 +507,35 @@ export function PlatformConnectorsPage({
     }
   }
 
-  function closeAuthorization() {
+  function finishCloseAuthorization() {
     authorizationRequestRef.current += 1;
     authorizationMutationRef.current += 1;
+    setupDraftSaveGenerationRef.current += 1;
     activeAuthorizationConnectorRef.current = null;
+    authorizationClosePendingRef.current = false;
+    setAuthorizationClosePending(false);
     setAuthorization(null);
     setCredentialValues({});
+    setupDraftDesiredRef.current = null;
+    setupDraftSavingRef.current = null;
+    setupDraftRevisionRef.current = 0;
+    setSetupDraftSaveState('idle');
     setAuthorizationError(null);
     setAuthorizationMessage(null);
     setAuthorizationView(null);
+  }
+
+  function closeAuthorization() {
+    if (setupDraftSavingRef.current !== null || setupDraftSaveState === 'saving') {
+      authorizationClosePendingRef.current = true;
+      setAuthorizationClosePending(true);
+      return;
+    }
+    if (setupDraftSaveState === 'error' || setupDraftSaveState === 'conflict') {
+      setAuthorizationError('草稿尚未保存，请先重试保存；为避免丢失进度，当前不会关闭配置工作台。');
+      return;
+    }
+    finishCloseAuthorization();
   }
 
   function openCredentialSettings() {
@@ -288,27 +552,206 @@ export function PlatformConnectorsPage({
     setAuthorizationView('steps');
   }
 
+  function sameSetupDraftContent(
+    left: ConnectorAuthorizationDto['setupDraft'],
+    right: ConnectorAuthorizationDto['setupDraft']
+  ) {
+    return left.currentStep === right.currentStep
+      && left.checkedItemIds.length === right.checkedItemIds.length
+      && left.checkedItemIds.every((item) => right.checkedItemIds.includes(item))
+      && Object.entries(left.stepStatuses).every(([key, status]) => right.stepStatuses[key as AuthorizationStepKey] === status)
+      && Object.entries(right.stepStatuses).every(([key, status]) => left.stepStatuses[key as AuthorizationStepKey] === status);
+  }
+
+  function applyOptimisticSetupDraft(nextDraft: ConnectorAuthorizationDto['setupDraft']) {
+    setupDraftDesiredRef.current = nextDraft;
+    setAuthorization((current) => current ? { ...current, setupDraft: nextDraft } : current);
+  }
+
+  async function drainSetupDraftSave() {
+    if (setupDraftSavingRef.current !== null || !authorization) return;
+    const connectorId = authorization.connector.id;
+    const saveGeneration = setupDraftSaveGenerationRef.current;
+    setupDraftSavingRef.current = saveGeneration;
+    setSetupDraftSaveState('saving');
+    setAuthorizationError(null);
+    try {
+      while (
+        setupDraftDesiredRef.current
+        && activeAuthorizationConnectorRef.current === connectorId
+        && setupDraftSaveGenerationRef.current === saveGeneration
+      ) {
+        const desired = setupDraftDesiredRef.current;
+        const response = await saveConnectorSetupDraft(connectorId, {
+          currentStep: desired.currentStep,
+          checkedItemIds: desired.checkedItemIds,
+          stepStatuses: desired.stepStatuses,
+          revision: setupDraftRevisionRef.current
+        });
+        if (
+          activeAuthorizationConnectorRef.current !== connectorId
+          || setupDraftSaveGenerationRef.current !== saveGeneration
+          || setupDraftSavingRef.current !== saveGeneration
+        ) return;
+        const normalized = normalizeAuthorization(response.data);
+        setupDraftRevisionRef.current = normalized.setupDraft.revision;
+        const latestDesired = setupDraftDesiredRef.current;
+        if (!latestDesired || sameSetupDraftContent(latestDesired, desired)) {
+          setupDraftDesiredRef.current = normalized.setupDraft;
+          setAuthorization((current) =>
+            current?.connector.id === connectorId
+              ? { ...current, setupDraft: normalized.setupDraft }
+              : current
+          );
+          setSetupDraftSaveState('saved');
+          if (authorizationClosePendingRef.current) {
+            finishCloseAuthorization();
+          }
+          break;
+        }
+        setAuthorization((current) =>
+          current?.connector.id === connectorId
+            ? { ...current, setupDraft: latestDesired }
+            : current
+        );
+      }
+    } catch (failure) {
+      if (
+        activeAuthorizationConnectorRef.current !== connectorId
+        || setupDraftSaveGenerationRef.current !== saveGeneration
+        || setupDraftSavingRef.current !== saveGeneration
+      ) return;
+      const detail = failure instanceof Error ? failure.message : '草稿保存失败。';
+      const isConflict = failure instanceof ApiError
+        ? failure.code === 'INTEGRATION_SETUP_DRAFT_STALE' || failure.status === 409
+        : /STALE|409|冲突|其他窗口|已被.*更新/i.test(detail);
+      authorizationClosePendingRef.current = false;
+      setAuthorizationClosePending(false);
+      setSetupDraftSaveState(isConflict ? 'conflict' : 'error');
+      setAuthorizationError(detail);
+    } finally {
+      if (setupDraftSavingRef.current === saveGeneration) {
+        setupDraftSavingRef.current = null;
+      }
+    }
+  }
+
+  function queueSetupDraftSave(nextDraft: ConnectorAuthorizationDto['setupDraft']) {
+    applyOptimisticSetupDraft(nextDraft);
+    void drainSetupDraftSave();
+  }
+
+  function changeSelectedSetupStep(step: AuthorizationStepKey) {
+    setSelectedSetupStep(step);
+    if (!authorization || !canManage || !integrationWrites) return;
+    const draft = setupDraftDesiredRef.current ?? authorization.setupDraft;
+    queueSetupDraftSave({ ...draft, currentStep: step });
+  }
+
+  function toggleChecklistItem(itemId: string) {
+    if (!authorization || !canManage || !integrationWrites) return;
+    const draft = setupDraftDesiredRef.current ?? authorization.setupDraft;
+    const checkedItemIds = draft.checkedItemIds.includes(itemId)
+      ? draft.checkedItemIds.filter((item) => item !== itemId)
+      : [...draft.checkedItemIds, itemId];
+    queueSetupDraftSave({ ...draft, checkedItemIds });
+  }
+
+  function changeStepDraftStatus(step: AuthorizationStepKey, status: SetupDraftStepStatus) {
+    if (!authorization || !canManage || !integrationWrites) return;
+    const draft = setupDraftDesiredRef.current ?? authorization.setupDraft;
+    queueSetupDraftSave({
+      ...draft,
+      stepStatuses: { ...draft.stepStatuses, [step]: status }
+    });
+  }
+
+  async function retrySetupDraftSave() {
+    if (!authorization) return;
+    const connectorId = authorization.connector.id;
+    const saveGeneration = setupDraftSaveGenerationRef.current;
+    if (setupDraftSaveState === 'conflict') {
+      setSetupDraftSaveState('saving');
+      try {
+        const response = await getConnectorAuthorization(connectorId);
+        if (
+          activeAuthorizationConnectorRef.current !== connectorId
+          || setupDraftSaveGenerationRef.current !== saveGeneration
+        ) return;
+        const normalized = normalizeAuthorization(response.data);
+        setupDraftRevisionRef.current = normalized.setupDraft.revision;
+        setupDraftDesiredRef.current = normalized.setupDraft;
+        setAuthorization(normalized);
+        setSelectedSetupStep(normalized.setupDraft.currentStep);
+        setAuthorizationError(null);
+        setAuthorizationMessage('已刷新为服务器上的最新草稿，请重新确认刚才尚未保存的修改。');
+        setSetupDraftSaveState(normalized.setupDraft.lastSavedAt ? 'saved' : 'idle');
+      } catch (failure) {
+        if (
+          activeAuthorizationConnectorRef.current !== connectorId
+          || setupDraftSaveGenerationRef.current !== saveGeneration
+        ) return;
+        setSetupDraftSaveState('error');
+        setAuthorizationError(failure instanceof Error ? failure.message : '无法刷新草稿版本，请稍后重试。');
+      }
+      return;
+    }
+    const pendingDraft = setupDraftDesiredRef.current ?? authorization.setupDraft;
+    setSetupDraftSaveState('saving');
+    setupDraftDesiredRef.current = pendingDraft;
+    void drainSetupDraftSave();
+  }
+
+  function applyAuthorizationMutationResponse(nextAuthorization: ConnectorAuthorizationDto) {
+    const normalized = normalizeAuthorization(nextAuthorization);
+    const pendingSetupDraft = setupDraftSavingRef.current !== null
+      ? setupDraftDesiredRef.current
+      : null;
+    if (pendingSetupDraft) {
+      setAuthorization({ ...normalized, setupDraft: pendingSetupDraft });
+      return;
+    }
+    setupDraftDesiredRef.current = normalized.setupDraft;
+    setupDraftRevisionRef.current = normalized.setupDraft.revision;
+    setAuthorization(normalized);
+  }
+
   async function saveCredentials() {
     if (!authorization) return;
     const connectorId = authorization.connector.id;
     if (activeAuthorizationConnectorRef.current !== connectorId) return;
     const mutationId = authorizationMutationRef.current + 1;
     authorizationMutationRef.current = mutationId;
-    const missing = authorization.credentialFields.some((item) => !credentialValues[item.key]?.trim());
+    const missing = authorization.credentialFields.some(
+      (item) => item.required && !credentialValues[item.key]?.trim()
+    );
     if (missing) {
       setAuthorizationError('请填写当前平台要求的全部凭证字段。');
       return;
     }
+    const invalid = authorization.credentialFields.find((item) => {
+      const value = credentialValues[item.key];
+      return Boolean(value && item.validation && !new RegExp(item.validation.pattern).test(value));
+    });
+    if (invalid?.validation) {
+      setAuthorizationError(invalid.validation.message);
+      return;
+    }
+    const submittedFields = Object.fromEntries(
+      Object.entries(credentialValues)
+        .map(([key, value]) => [key, value.trim()] as const)
+        .filter(([, value]) => value.length > 0)
+    );
     setAuthorizationSaving(true);
     setAuthorizationError(null);
     try {
-      await saveConnectorCredentials(connectorId, credentialValues);
+      await saveConnectorCredentials(connectorId, submittedFields);
       const refreshed = await getConnectorAuthorization(connectorId);
       if (
         activeAuthorizationConnectorRef.current !== connectorId
         || authorizationMutationRef.current !== mutationId
       ) return;
-      setAuthorization(refreshed.data);
+      applyAuthorizationMutationResponse(refreshed.data);
       setCredentialValues({});
       setAuthorizationMessage('平台应用凭证已加密保存，原值不会再次显示。');
       await load();
@@ -347,7 +790,7 @@ export function PlatformConnectorsPage({
         activeAuthorizationConnectorRef.current !== connectorId
         || authorizationMutationRef.current !== mutationId
       ) return;
-      setAuthorization(response.data);
+      applyAuthorizationMutationResponse(response.data);
       setAuthorizationMessage(step.status === 'completed' ? '已撤销人工确认。' : '已记录人工确认；真实平台授权仍由适配器验证。');
     } catch (failure) {
       if (
@@ -366,13 +809,24 @@ export function PlatformConnectorsPage({
     }
   }
 
-  const rows: PlatformRow[] = platforms.map((item) => ({ ...item, coverage: '', actions: '' }));
+  const focusedSetupStep = authorization?.steps.find((step) => step.key === selectedSetupStep) ?? authorization?.steps[0] ?? null;
+  const focusedStepIndex = focusedSetupStep ? authorization?.steps.findIndex((step) => step.key === focusedSetupStep.key) ?? -1 : -1;
+  const focusedRequiredItemsComplete = focusedSetupStep
+    ? focusedSetupStep.checklist.filter((item) => item.required).every((item) => authorization?.setupDraft.checkedItemIds.includes(item.id))
+    : false;
+
+  const rows: PlatformRow[] = platforms.map((item) => ({
+    ...item,
+    coverage: '',
+    connectionPath: item.setupProfile.applicationPath.title,
+    actions: ''
+  }));
 
   const columns: Array<Column<PlatformRow>> = [
     {
       key: 'label',
       title: '平台',
-      width: 132,
+      width: 120,
       render: (row) => (
         <div className="platform-connectors__platform-name">
           <strong>{row.label}</strong>
@@ -380,19 +834,24 @@ export function PlatformConnectorsPage({
       )
     },
     {
-      key: 'shopCount',
-      title: '店铺数量',
-      width: 96,
-      render: (row) => row.shopCount > 0 ? `${row.shopCount} 个店铺` : '—'
+      key: 'connectionPath',
+      title: '推荐接入路径',
+      minWidth: 210,
+      render: (row) => (
+        <div className="platform-connectors__path">
+          <strong>{row.setupProfile.applicationPath.title}</strong>
+          <span>{row.setupProfile.authorization.perShop ? '逐店授权' : '应用主体校验'}</span>
+        </div>
+      )
     },
     {
       key: 'status',
-      title: '授权状态',
+      title: '连接状态',
       width: 128,
       render: (row) => (
         <div className="platform-connectors__status">
           <StatusBadge label={statusLabel(row.status)} size="sm" status={statusTone(row.status)} />
-          <span>{row.connectionCount > 0 ? `${row.connectionCount} 个连接` : '尚未配置'}</span>
+          <span>{row.connectionCount > 0 ? `${row.connectionCount} 个连接 · ${row.shopCount} 家店铺` : '尚未配置'}</span>
         </div>
       )
     },
@@ -409,7 +868,7 @@ export function PlatformConnectorsPage({
     },
     {
       key: 'coverage',
-      title: '接入能力（订单 / 商品 / SKU / 退款 / 客服）',
+      title: '官方数据能力（不等于已连通）',
       minWidth: 530,
       render: (row) => <CapabilityCoverage platform={row} />
     },
@@ -419,7 +878,12 @@ export function PlatformConnectorsPage({
       width: 82,
       reorderable: false,
       render: (row) => (
-        <button className="ds-button ds-button--ghost" onClick={() => setSelectedPlatform(row)} type="button">
+        <button
+          aria-label={`查看${row.label}配置`}
+          className="ds-button ds-button--ghost"
+          onClick={() => setSelectedPlatform(row)}
+          type="button"
+        >
           查看
         </button>
       )
@@ -435,7 +899,7 @@ export function PlatformConnectorsPage({
     >
       <div className="platform-connectors">
         <PageHeader
-          description="连接并授权电商平台，确认数据覆盖与同步状态。"
+          description="按各平台官方要求完成应用、权限、店铺和数据验收，再启用自动分析与监控。"
           primaryAction={{
             key: 'connect',
             label: '连接新平台',
@@ -445,13 +909,13 @@ export function PlatformConnectorsPage({
           }}
           title={route.title}
         />
-        <p className="platform-connectors__description">连接并授权电商平台，确认数据正常同步，统一汇集销售、商品、退款和客服问题。</p>
+        <p className="platform-connectors__description">平台文档声明的能力、用户已完成的后台操作、Cogentia 已真实验读的数据会分开显示，避免把“已保存密钥”误认为“已接入数据”。</p>
 
         <section aria-label="平台接入步骤" className="platform-connectors__setup">
           <div className="platform-connectors__setup-heading">
             <div>
-              <span>配置路径</span>
-              <strong>平台后台与 Cogentia 按步骤对应</strong>
+              <span>统一验收路径</span>
+              <strong>每个平台要求不同，但都要经过“申请 → 验权 → 验数 → 监控”</strong>
             </div>
             <Settings2 aria-hidden size={19} />
           </div>
@@ -469,24 +933,24 @@ export function PlatformConnectorsPage({
         </section>
 
         {!canManage ? (
-          <div className="platform-connectors__notice platform-connectors__notice--warning" role="status">
+          <div aria-live="polite" className="platform-connectors__notice platform-connectors__notice--warning" role="status">
             <LockKeyhole size={17} />
             <span>当前账号只有查看权限。创建连接需要“平台连接管理”权限，填写或替换密钥还需要“平台凭证管理”权限。</span>
           </div>
         ) : !integrationWrites ? (
-          <div className="platform-connectors__notice platform-connectors__notice--warning" role="status">
+          <div aria-live="polite" className="platform-connectors__notice platform-connectors__notice--warning" role="status">
             <LockKeyhole size={17} />
             <span>当前环境尚未开放平台连接写入。管理员启用安全凭证库后，才可创建连接或替换凭证。</span>
           </div>
         ) : !canManageCredentials ? (
-          <div className="platform-connectors__notice platform-connectors__notice--warning" role="status">
+          <div aria-live="polite" className="platform-connectors__notice platform-connectors__notice--warning" role="status">
             <LockKeyhole size={17} />
             <span>当前账号可以管理连接和授权步骤，但填写或替换密钥仍需“平台凭证管理”权限。</span>
           </div>
         ) : null}
 
         {message ? (
-          <div className="platform-connectors__notice platform-connectors__notice--success" role="status">
+          <div aria-live="polite" className="platform-connectors__notice platform-connectors__notice--success" role="status">
             <CheckCircle2 size={17} />
             <span>{message}</span>
           </div>
@@ -506,26 +970,30 @@ export function PlatformConnectorsPage({
           <ErrorState description={error} errorCode="INTEGRATION_CONNECTORS_LOAD_FAILED" onRetry={() => void load()} title="平台连接状态加载失败" />
         ) : (
           <>
-            <section aria-label="同步健康概览" className="platform-connectors__summary">
+            <section aria-label="接入与同步状态概览" className="platform-connectors__summary">
               <div className="platform-connectors__summary-group">
-                <div><strong>{summary.connected}</strong><span>已连接平台</span></div>
-                <div><strong className="platform-connectors__value--success">{summary.healthy}</strong><span>正常同步</span></div>
-                <div><strong>{summary.delayed}</strong><span>同步延迟</span></div>
+                <div><strong>{summary.connected}</strong><span>已建连接平台</span></div>
+                <div><strong className="platform-connectors__value--success">{summary.healthy}</strong><span>同步健康</span></div>
+                <div><strong>{summary.delayed}</strong><span>数据延迟</span></div>
                 <div><strong className={summary.authorizationIssues ? 'platform-connectors__value--danger' : ''}>{summary.authorizationIssues}</strong><span>授权异常</span></div>
                 <div><strong className={summary.failed ? 'platform-connectors__value--danger' : ''}>{summary.failed}</strong><span>同步失败</span></div>
               </div>
               <div className="platform-connectors__summary-latest">
                 <RefreshCw size={17} />
                 <div>
-                  <span>已绑定店铺</span>
+                  <span>服务端已验证店铺</span>
                   <strong>{summary.shops} 家</strong>
                 </div>
               </div>
               <div className="platform-connectors__summary-coverage">
-                <span>可接入数据能力</span>
+                <span>各平台官方能力确认度</span>
                 <div>
-                  {['订单', '商品', 'SKU', '退款'].map((label) => <span key={label}><i />{label}</span>)}
-                  <span><i className="platform-connectors__coverage-partial" />客服</span>
+                  {capabilityCoverage.map((item) => (
+                    <span key={item.key}>
+                      <i className={item.className} />
+                      <span>{item.label}<small>{item.stateLabel}</small></span>
+                    </span>
+                  ))}
                 </div>
               </div>
             </section>
@@ -550,7 +1018,7 @@ export function PlatformConnectorsPage({
           { key: 'cancel', label: '取消', onClick: () => setCreateOpen(false) },
           {
             key: 'save',
-            label: saving ? '保存中' : '保存连接草稿',
+            label: saving ? '保存中' : '保存草稿并开始配置',
             onClick: () => void saveDraft(),
             variant: 'primary',
             disabled: saving || !integrationWrites
@@ -558,7 +1026,7 @@ export function PlatformConnectorsPage({
         ]}
         onClose={() => setCreateOpen(false)}
         open={createOpen}
-        subtitle="本步骤不接收 App Secret 或访问令牌"
+        subtitle="先确定官方接入路径；本步骤不接收任何密钥或令牌"
         title="新建平台连接"
         width="md"
       >
@@ -567,11 +1035,32 @@ export function PlatformConnectorsPage({
             <span>平台</span>
             <Select
               ariaLabel="平台"
-              onValueChange={(value) => setPlatform(value as PlatformCode)}
+              onValueChange={(value) => changeCreatePlatform(value as PlatformCode)}
               options={platformOptions}
               value={platform}
             />
           </label>
+          {createPlatform ? <ProfileOverview profile={createPlatform.setupProfile} /> : null}
+          {createPlatform ? (
+            <RequirementList
+              items={createPlatform.setupProfile.applicationPath.eligibility}
+              title="创建连接前先确认"
+            />
+          ) : null}
+          {createPlatform?.setupProfile.applicationPath.alternateRoutes.length ? (
+            <div className="platform-connectors__alternate-routes">
+              {createPlatform.setupProfile.applicationPath.alternateRoutes.map((routeItem) => (
+                <article key={routeItem.title}>
+                  <div>
+                    <AlertTriangle aria-hidden size={16} />
+                    <strong>{routeItem.title}</strong>
+                  </div>
+                  <p>{routeItem.detail}</p>
+                  <span>{routeItem.availability === 'separate_product' ? '请使用对应平台路径' : '当前尚未开放'}</span>
+                </article>
+              ))}
+            </div>
+          ) : null}
           <label>
             <span>连接名称</span>
             <input
@@ -583,20 +1072,11 @@ export function PlatformConnectorsPage({
               value={displayName}
             />
           </label>
-          <label>
-            <span>接入方式</span>
-            <Select
-              ariaLabel="接入方式"
-              onValueChange={(value) => setAuthMode(value as AuthMode)}
-              options={authModeOptions}
-              value={authMode}
-            />
-          </label>
           <div className="platform-connectors__security-note">
             <Clock3 size={17} />
-            <span>保存后进入授权步骤。密钥会通过独立安全接口提交，列表和操作日志永不回显。</span>
+            <span>保存后进入该平台专属配置引导。应用凭证通过独立加密接口提交；店铺访问令牌由未来适配器回调交换，不提供手工粘贴入口。</span>
           </div>
-          {formError ? <p className="platform-connectors__form-error">{formError}</p> : null}
+          {formError ? <p className="platform-connectors__form-error" role="alert">{formError}</p> : null}
         </div>
       </DetailDrawer>
 
@@ -604,7 +1084,18 @@ export function PlatformConnectorsPage({
         footerActions={[
           { key: 'close', label: '关闭', onClick: () => setSelectedPlatform(null) },
           ...(canManage && integrationWrites && selectedPlatform?.status === 'unconfigured'
-            ? [{ key: 'connect', label: '创建连接草稿', onClick: () => { setSelectedPlatform(null); setPlatform(selectedPlatform.code); setDisplayName(`${selectedPlatform.label}官方应用`); setCreateOpen(true); }, variant: 'primary' as const }]
+            ? [{
+                key: 'connect',
+                label: '创建连接草稿',
+                onClick: () => {
+                  setSelectedPlatform(null);
+                  setPlatform(selectedPlatform.code);
+                  setDisplayName(`${selectedPlatform.label}官方连接`);
+                  setFormError(null);
+                  setCreateOpen(true);
+                },
+                variant: 'primary' as const
+              }]
             : [])
         ]}
         onClose={() => setSelectedPlatform(null)}
@@ -615,15 +1106,43 @@ export function PlatformConnectorsPage({
       >
         {selectedPlatform ? (
           <div className="platform-connectors__detail">
-            <h3>数据能力</h3>
-            <CapabilityCoverage platform={selectedPlatform} />
-            <h3>客服数据说明</h3>
-            <p>{selectedPlatform.customerServiceNote}</p>
-            <h3>连接记录</h3>
+            <ProfileOverview profile={selectedPlatform.setupProfile} />
+            <RequirementList
+              items={selectedPlatform.setupProfile.applicationPath.eligibility}
+              title="准入与准备材料"
+            />
+            {selectedPlatform.setupProfile.applicationPath.alternateRoutes.length ? (
+              <div className="platform-connectors__alternate-routes">
+                {selectedPlatform.setupProfile.applicationPath.alternateRoutes.map((routeItem) => (
+                  <article key={routeItem.title}>
+                    <div>
+                      <AlertTriangle aria-hidden size={16} />
+                      <strong>{routeItem.title}</strong>
+                    </div>
+                    <p>{routeItem.detail}</p>
+                    <span>{routeItem.availability === 'separate_product' ? '独立路径' : 'Cogentia 当前未开放'}</span>
+                  </article>
+                ))}
+              </div>
+            ) : null}
+            <section className="platform-connectors__detail-section" aria-labelledby="platform-connections-title">
+              <div className="platform-connectors__section-heading">
+                <div>
+                  <h3 id="platform-connections-title">连接记录</h3>
+                  <p>密钥保存、店铺授权、数据验读和分析就绪分别判断。</p>
+                </div>
+                <Link2 aria-hidden size={19} />
+              </div>
             {connectors.filter((connector) => connector.platform === selectedPlatform.code).length > 0 ? (
               connectors.filter((connector) => connector.platform === selectedPlatform.code).map((connector) => (
                 <div className="platform-connectors__connector-row" key={connector.id}>
-                  <div><strong>{connector.displayName}</strong><span>{connector.authMode}</span></div>
+                  <div>
+                    <strong>{connector.displayName}</strong>
+                    <span>{selectedPlatform.setupProfile.applicationPath.title}</span>
+                    <small>{connector.setupProgress?.lastSavedAt
+                      ? `上次自动保存 ${formatSyncTime(connector.setupProgress.lastSavedAt)} · ${connector.setupProgress.checkedItemCount}/${connector.setupProgress.totalChecklistItemCount} 项已核对`
+                      : '尚未保存配置进度'}</small>
+                  </div>
                   <div className="platform-connectors__connector-actions">
                     <StatusBadge label={statusLabel(connector.status)} size="sm" status={statusTone(connector.status)} />
                     <button
@@ -631,7 +1150,7 @@ export function PlatformConnectorsPage({
                       onClick={() => void loadAuthorization(connector, 'steps')}
                       type="button"
                     >
-                      {canManage ? '授权步骤' : '查看授权步骤'}
+                      {canManage ? '继续配置' : '查看配置'}
                     </button>
                     <button
                       className="ds-button ds-button--ghost"
@@ -645,18 +1164,49 @@ export function PlatformConnectorsPage({
                 </div>
               ))
             ) : <p>尚未创建连接。创建草稿后再配置官方应用与店铺授权。</p>}
+            </section>
+            <section className="platform-connectors__detail-section" aria-labelledby="platform-data-domains-title">
+              <div className="platform-connectors__section-heading">
+                <div>
+                  <h3 id="platform-data-domains-title">数据域与分析准备度</h3>
+                  <p>“官方文档已确认”只表示可申请；真实适配器验读前不会显示为已同步。</p>
+                </div>
+                <Database aria-hidden size={19} />
+              </div>
+              <DataDomainGrid domains={selectedPlatform.setupProfile.dataDomains} />
+            </section>
+            <section className="platform-connectors__detail-section" aria-labelledby="platform-security-title">
+              <div className="platform-connectors__section-heading">
+                <div>
+                  <h3 id="platform-security-title">安全与合规要求</h3>
+                  <p>{selectedPlatform.customerServiceNote}</p>
+                </div>
+                <ShieldCheck aria-hidden size={19} />
+              </div>
+              <RequirementList items={selectedPlatform.setupProfile.securityRequirements} title="平台专属要求" />
+            </section>
+            <section className="platform-connectors__detail-section" aria-labelledby="platform-documents-title">
+              <div className="platform-connectors__section-heading">
+                <div>
+                  <h3 id="platform-documents-title">官方配置说明</h3>
+                  <p>以下入口由平台官方维护，最终权限名称以登录后的应用控制台为准。</p>
+                </div>
+                <ExternalLink aria-hidden size={19} />
+              </div>
+              <OfficialDocuments profile={selectedPlatform.setupProfile} />
+            </section>
           </div>
         ) : null}
       </DetailDrawer>
 
       <DetailDrawer
         footerActions={[
-          ...(authorization && authorizationView === 'credentials'
-            ? [{ key: 'steps', label: '返回授权步骤', onClick: openAuthorizationSteps }]
-            : authorization && authorizationView === 'steps' && canManageCredentials
-              ? [{ key: 'credentials', label: '打开凭证设置', onClick: openCredentialSettings }]
-              : []),
-          { key: 'close', label: '关闭', onClick: closeAuthorization }
+          {
+            key: 'close',
+            label: authorizationClosePending ? '保存后关闭' : '关闭',
+            onClick: closeAuthorization,
+            disabled: authorizationClosePending
+          }
         ]}
         onClose={closeAuthorization}
         open={authorizationView !== null}
@@ -664,11 +1214,11 @@ export function PlatformConnectorsPage({
         title={authorization
           ? authorizationView === 'credentials'
             ? `${authorization.platform.label}凭证设置`
-            : `${authorization.platform.label}授权步骤`
+            : `${authorization.platform.label}配置工作台`
           : authorizationView === 'credentials'
             ? '凭证设置'
-            : '授权步骤'}
-        width="lg"
+            : '配置工作台'}
+        width="xl"
       >
         {authorizationLoading ? (
           <LoadingSkeleton rows={6} variant="detail" />
@@ -680,80 +1230,195 @@ export function PlatformConnectorsPage({
           />
         ) : authorization ? (
           <div className="platform-connectors__authorization">
+            <Tabs
+              active={authorizationView ?? 'steps'}
+              items={[
+                { key: 'steps', label: '配置引导' },
+                { key: 'credentials', label: '凭证设置' }
+              ]}
+              onChange={(key) => {
+                if (key === 'credentials') openCredentialSettings();
+                else openAuthorizationSteps();
+              }}
+            />
             <div className="platform-connectors__security-note">
               <ShieldAlert size={17} />
               <span>{authorizationView === 'credentials'
                 ? '应用密钥仅在本次填写时可见，提交后加密保存；响应、列表和审计日志都不会回显原值。'
-                : '按顺序完成平台后台与 Cogentia 配置；人工确认只记录进度，真实授权状态仍由平台适配器验证。'}</span>
+                : '按平台官方路径逐步完成配置；人工确认只记录后台操作进度，店铺授权、数据同步和分析就绪必须由服务端真实验权。'}</span>
             </div>
+            {authorization.setupProfile
+              && authorization.connector.authMode !== authorization.setupProfile.recommendedAuthMode ? (
+              <div className="platform-connectors__notice platform-connectors__notice--warning" role="status">
+                <AlertTriangle size={17} />
+                <span>
+                  这是旧版连接，原接入标签为“{authModeLabel(authorization.connector.authMode)}”，当前平台指引推荐“{authModeLabel(authorization.setupProfile.recommendedAuthMode)}”。
+                  草稿仍可继续查看和补齐；正式保存新凭证或授权前，请先确认实际模式，若不一致请新建连接。
+                </span>
+              </div>
+            ) : null}
 
             {authorizationMessage ? (
-              <div className="platform-connectors__notice platform-connectors__notice--success" role="status">
+              <div aria-live="polite" className="platform-connectors__notice platform-connectors__notice--success" role="status">
                 <CheckCircle2 size={17} />
                 <span>{authorizationMessage}</span>
               </div>
             ) : null}
             {authorizationError ? <p className="platform-connectors__form-error" role="alert">{authorizationError}</p> : null}
 
-            {authorizationView === 'steps' ? (
-            <section aria-labelledby="authorization-progress-title">
-              <div className="platform-connectors__section-heading">
-                <div>
-                  <h3 id="authorization-progress-title">人工授权清单</h3>
-                  <p>人工确认只记录操作进度，不会伪装成平台已授权。</p>
-                </div>
-                <span>{authorization.steps.filter((step) => step.status === 'completed').length} / {authorization.steps.length}</span>
-              </div>
-              <div className="platform-connectors__steps">
-                {authorization.steps.map((step, index) => (
-                  <article className={`platform-connectors__step platform-connectors__step--${step.status}`} key={step.key}>
-                    <div className="platform-connectors__step-index">
-                      {step.status === 'completed' ? <CheckCircle2 size={19} /> : <Circle size={19} />}
-                      {index < authorization.steps.length - 1 ? <i /> : null}
-                    </div>
+            {authorizationView === 'steps' && focusedSetupStep ? (
+              <>
+                <ProfileOverview profile={authorization.setupProfile} />
+                <section aria-labelledby="authorization-progress-title" className="platform-connectors__setup-workbench">
+                  <div className="platform-connectors__section-heading">
                     <div>
-                      <strong>{step.label}</strong>
-                      <p>{step.description}</p>
-                      {step.key === 'credentials_saved' ? (
-                        canManageCredentials ? (
-                          <button
-                            className="ds-button ds-button--ghost"
-                            disabled={!integrationWrites}
-                            onClick={openCredentialSettings}
-                            type="button"
-                          >
-                            {authorization.credential.configured ? '更改应用凭证' : '配置应用凭证'}
-                          </button>
-                        ) : (
-                          <span className="platform-connectors__step-note">需要“平台凭证管理”权限</span>
-                        )
-                      ) : step.completionMode === 'manual' && canManage && integrationWrites ? (
+                      <h3 id="authorization-progress-title">逐步配置与验收</h3>
+                      <p>系统会将进度保存到服务端；返回后会从上次步骤继续。</p>
+                    </div>
+                    <span>{authorization.steps.filter((step) => step.status === 'completed').length} / {authorization.steps.length}</span>
+                  </div>
+                  <div aria-live="polite" className={`platform-connectors__autosave platform-connectors__autosave--${setupDraftSaveState}`} role="status">
+                    {setupDraftSaveState === 'saving' ? <RefreshCw aria-hidden size={15} /> : setupDraftSaveState === 'saved' ? <CheckCircle2 aria-hidden size={15} /> : <Clock3 aria-hidden size={15} />}
+                    <span>{setupDraftSaveState === 'saving'
+                      ? authorizationClosePending
+                        ? '正在保存最后修改，完成后将自动关闭…'
+                        : '正在自动保存草稿…'
+                      : setupDraftSaveState === 'saved'
+                        ? `已自动保存 · ${formatSyncTime(authorization.setupDraft.lastSavedAt)}`
+                        : setupDraftSaveState === 'conflict'
+                          ? '草稿已被其他窗口更新，请刷新后重试。'
+                          : setupDraftSaveState === 'error'
+                            ? '草稿未保存，请重试。'
+                            : '配置进度会自动保存。'}</span>
+                    {(setupDraftSaveState === 'error' || setupDraftSaveState === 'conflict') ? (
+                      <button className="ds-button ds-button--ghost" onClick={() => void retrySetupDraftSave()} type="button">重试保存</button>
+                    ) : null}
+                  </div>
+                  <div className="platform-connectors__setup-layout">
+                    <ol aria-label="配置步骤" className="platform-connectors__step-rail">
+                      {authorization.steps.map((step, index) => {
+                        const status = authorization.setupDraft.stepStatuses[step.key] ?? 'not_started';
+                        return (
+                          <li key={step.key}>
+                            <button
+                              aria-current={step.key === focusedSetupStep.key ? 'step' : undefined}
+                              className={`platform-connectors__step-rail-button ${step.key === focusedSetupStep.key ? 'is-current' : ''}`}
+                              onClick={() => changeSelectedSetupStep(step.key)}
+                              type="button"
+                            >
+                              <span>{step.status === 'completed' ? <CheckCircle2 aria-hidden size={17} /> : index + 1}</span>
+                              <strong>{step.label}</strong>
+                              <small>{step.status === 'completed' ? '已完成' : setupDraftStatusLabel(status)}</small>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                    <article className="platform-connectors__focused-step">
+                      <div className="platform-connectors__step-heading">
+                        <div>
+                          <span>第 {focusedStepIndex + 1} 步</span>
+                          <h4>{focusedSetupStep.label}</h4>
+                        </div>
+                        <span>{completionModeLabel(focusedSetupStep.completionMode)}</span>
+                      </div>
+                      <p>{focusedSetupStep.description}</p>
+                      <section className="platform-connectors__official-action-card" aria-label="平台配置入口">
+                        <div>
+                          <span>在哪个网站完成</span>
+                          <strong>{authorization.platform.portalName}</strong>
+                        </div>
+                        {focusedSetupStep.loginRequired ? <span className="platform-connectors__login-required">需要登录平台账号</span> : null}
+                        <p>{focusedSetupStep.location}</p>
+                        {focusedSetupStep.actionUrl ? <OfficialLink href={focusedSetupStep.actionUrl} label={focusedSetupStep.actionLabel ?? '打开官方配置入口'} /> : null}
+                        {focusedSetupStep.documentUrl ? <OfficialLink href={focusedSetupStep.documentUrl} label="查看官方说明" /> : null}
+                        <small>平台控制台入口和字段可能随账号类型变化，请以登录后的当前页面为准。</small>
+                      </section>
+                      <dl className="platform-connectors__step-meta">
+                        <div><dt>完成条件</dt><dd>{focusedSetupStep.validation}</dd></div>
+                      </dl>
+                      {focusedSetupStep.checklist.length ? (
+                        <fieldset className="platform-connectors__checklist">
+                          <legend>完成前核对</legend>
+                          {focusedSetupStep.checklist.map((item) => (
+                            <label key={item.id}>
+                              <input
+                                checked={authorization.setupDraft.checkedItemIds.includes(item.id)}
+                                disabled={!canManage || !integrationWrites || focusedSetupStep.status === 'completed'}
+                                onChange={() => toggleChecklistItem(item.id)}
+                                type="checkbox"
+                              />
+                              <span>{item.label}{item.required ? '（必需）' : '（可选）'}</span>
+                            </label>
+                          ))}
+                          {focusedSetupStep.status === 'completed' ? (
+                            <small>如需修改检查项，请先撤销此步骤的人工确认。</small>
+                          ) : null}
+                        </fieldset>
+                      ) : null}
+                      <label className="platform-connectors__step-status-select">
+                        <span>当前进度</span>
+                        <Select
+                          ariaLabel="当前进度"
+                          disabled={!canManage || !integrationWrites}
+                          onValueChange={(value) => changeStepDraftStatus(focusedSetupStep.key, value as SetupDraftStepStatus)}
+                          options={[
+                            { label: '未开始', value: 'not_started' },
+                            { label: '进行中', value: 'in_progress' },
+                            { label: '等待平台审核', value: 'waiting_review' },
+                            { label: '暂时受阻', value: 'blocked' }
+                          ]}
+                          value={authorization.setupDraft.stepStatuses[focusedSetupStep.key] ?? 'not_started'}
+                        />
+                      </label>
+                      {focusedSetupStep.blocker && focusedSetupStep.status !== 'completed' ? (
+                        <span className="platform-connectors__step-blocker"><Clock3 aria-hidden size={14} />{focusedSetupStep.blocker}</span>
+                      ) : null}
+                      <div className="platform-connectors__focused-step-actions">
                         <button
                           className="ds-button ds-button--ghost"
-                          disabled={authorizationSaving}
-                          onClick={() => void toggleManualStep(step)}
+                          disabled={focusedStepIndex <= 0}
+                          onClick={() => focusedStepIndex > 0 && changeSelectedSetupStep(authorization.steps[focusedStepIndex - 1].key)}
                           type="button"
-                        >
-                          {step.status === 'completed' ? '撤销人工确认' : '标记平台后台已完成'}
-                        </button>
-                      ) : step.completionMode === 'adapter' ? (
-                        <span className="platform-connectors__step-note">等待平台适配器真实验权</span>
-                      ) : null}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </section>
+                        >上一步</button>
+                        {focusedSetupStep.key === 'credentials_saved' && canManageCredentials ? (
+                          <button className="ds-button ds-button--ghost" disabled={!integrationWrites} onClick={openCredentialSettings} type="button">配置应用凭证</button>
+                        ) : null}
+                        {focusedSetupStep.completionMode === 'manual' && canManage && integrationWrites ? (
+                          <button
+                            className="ds-button ds-button--primary"
+                            disabled={authorizationSaving
+                              || setupDraftSaveState === 'saving'
+                              || setupDraftSaveState === 'error'
+                              || setupDraftSaveState === 'conflict'
+                              || (!focusedRequiredItemsComplete && focusedSetupStep.status !== 'completed')}
+                            onClick={() => void toggleManualStep(focusedSetupStep)}
+                            type="button"
+                          >{focusedSetupStep.status === 'completed' ? '撤销人工确认' : '标记平台后台已完成'}</button>
+                        ) : focusedSetupStep.completionMode === 'adapter' ? <span className="platform-connectors__step-note">需等 Cogentia 生成回调地址或完成真实验权后才可继续。</span> : null}
+                        <button
+                          className="ds-button ds-button--ghost"
+                          disabled={focusedStepIndex >= authorization.steps.length - 1}
+                          onClick={() => focusedStepIndex < authorization.steps.length - 1 && changeSelectedSetupStep(authorization.steps[focusedStepIndex + 1].key)}
+                          type="button"
+                        >下一步</button>
+                      </div>
+                    </article>
+                  </div>
+                </section>
+              </>
             ) : null}
 
             {authorizationView === 'credentials' ? (
             <section aria-labelledby="credential-title">
               <div className="platform-connectors__section-heading">
                 <div>
-                  <h3 id="credential-title">应用凭证</h3>
-                  <p>{authorization.credential.configured
-                    ? `已配置 ${authorization.credential.maskedValue} · ${formatSyncTime(authorization.credential.updatedAt)} 更新`
-                    : '尚未配置；保存后可随时重新填写并替换。'}</p>
+                  <h3 id="credential-title">应用身份凭证</h3>
+                  <p>{authorization.credential.legacyConfigured
+                    ? '检测到旧版凭证格式；请按当前官方字段重新填写，替换后才会恢复“凭证已配置”状态。'
+                    : authorization.credential.configured
+                      ? `已配置 ${authorization.credential.maskedValue} · ${formatSyncTime(authorization.credential.updatedAt)} 更新`
+                      : '尚未配置；保存后可随时重新填写并替换。'}</p>
                 </div>
                 <KeyRound size={20} />
               </div>
@@ -761,14 +1426,16 @@ export function PlatformConnectorsPage({
                 <div className="platform-connectors__credential-form">
                   {authorization.credentialFields.map((item) => (
                     <label key={item.key}>
-                      <span>{item.label}</span>
+                      <span>{item.label}{item.required ? '' : '（选填）'}</span>
                       <input
                         aria-label={item.label}
                         autoComplete={item.secret ? 'new-password' : 'off'}
                         className="ds-input"
                         maxLength={512}
                         onChange={(event) => setCredentialValues((current) => ({ ...current, [item.key]: event.target.value }))}
-                        placeholder={authorization.credential.configured ? '重新填写以替换现有配置' : item.placeholder}
+                        placeholder={authorization.credential.configured || authorization.credential.legacyConfigured
+                          ? '重新填写以替换现有配置'
+                          : item.placeholder}
                         type={item.secret ? 'password' : 'text'}
                         value={credentialValues[item.key] ?? ''}
                       />
@@ -785,7 +1452,9 @@ export function PlatformConnectorsPage({
                       ? '安全保存中'
                       : authorization.credential.configured
                         ? '安全替换凭证'
-                        : '安全保存凭证'}
+                        : authorization.credential.legacyConfigured
+                          ? '按当前规则替换凭证'
+                          : '安全保存凭证'}
                   </button>
                 </div>
               ) : (
@@ -800,9 +1469,11 @@ export function PlatformConnectorsPage({
                 <div className="platform-connectors__section-heading">
                   <div>
                     <h3 id="credential-summary-title">凭证设置</h3>
-                    <p>{authorization.credential.configured
-                      ? `已加密保存 ${authorization.credential.maskedValue}，可通过独立入口安全替换。`
-                      : '尚未保存应用标识和密钥。'}</p>
+                    <p>{authorization.credential.legacyConfigured
+                      ? '检测到旧版凭证格式，需通过独立入口按当前平台规则重新填写。'
+                      : authorization.credential.configured
+                        ? `已加密保存 ${authorization.credential.maskedValue}，可通过独立入口安全替换。`
+                        : '尚未保存应用标识和密钥。'}</p>
                   </div>
                   <KeyRound size={20} />
                 </div>
@@ -813,7 +1484,11 @@ export function PlatformConnectorsPage({
                     onClick={openCredentialSettings}
                     type="button"
                   >
-                    {authorization.credential.configured ? '更改凭证设置' : '打开凭证设置'}
+                    {authorization.credential.configured
+                      ? '更改凭证设置'
+                      : authorization.credential.legacyConfigured
+                        ? '替换旧版凭证'
+                        : '打开凭证设置'}
                   </button>
                 ) : (
                   <div className="platform-connectors__credential-restricted">
@@ -828,9 +1503,10 @@ export function PlatformConnectorsPage({
             <section aria-labelledby="permission-title">
               <div className="platform-connectors__section-heading">
                 <div>
-                  <h3 id="permission-title">需在平台后台申请的数据范围</h3>
-                  <p>最终可用范围以平台审批和适配器验权结果为准。</p>
+                  <h3 id="permission-title">申请最小只读权限</h3>
+                  <p>只申请自动分析所需的读取范围；最终可用性以平台审批和逐接口验读为准。</p>
                 </div>
+                <ShieldCheck aria-hidden size={19} />
               </div>
               <div className="platform-connectors__permission-grid">
                 {authorization.permissionGroups.map((permission) => (
@@ -844,6 +1520,45 @@ export function PlatformConnectorsPage({
                 ))}
               </div>
             </section>
+            ) : null}
+
+            {authorizationView === 'steps' ? (
+              <section aria-labelledby="authorization-domain-title">
+                <div className="platform-connectors__section-heading">
+                  <div>
+                    <h3 id="authorization-domain-title">数据域与分析准备度</h3>
+                    <p>每个数据域独立验权、回补和监控；保存应用密钥不会自动点亮这些状态。</p>
+                  </div>
+                  <Database aria-hidden size={19} />
+                </div>
+                <DataDomainGrid domains={authorization.setupProfile.dataDomains} />
+              </section>
+            ) : null}
+
+            {authorizationView === 'steps' ? (
+              <section aria-labelledby="authorization-security-title">
+                <div className="platform-connectors__section-heading">
+                  <div>
+                    <h3 id="authorization-security-title">安全与合规检查</h3>
+                    <p>回调、白名单、敏感字段和部署要求按平台分别执行。</p>
+                  </div>
+                  <ShieldCheck aria-hidden size={19} />
+                </div>
+                <RequirementList items={authorization.setupProfile.securityRequirements} title="本平台必须核对" />
+              </section>
+            ) : null}
+
+            {authorizationView === 'steps' ? (
+              <section aria-labelledby="authorization-documents-title">
+                <div className="platform-connectors__section-heading">
+                  <div>
+                    <h3 id="authorization-documents-title">官方文档与控制台入口</h3>
+                    <p>文档用于确定流程；最终权限名称和申请结果以当前应用控制台为准。</p>
+                  </div>
+                  <ExternalLink aria-hidden size={19} />
+                </div>
+                <OfficialDocuments profile={authorization.setupProfile} />
+              </section>
             ) : null}
           </div>
         ) : null}

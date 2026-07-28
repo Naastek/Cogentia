@@ -70,7 +70,7 @@ describe('page permission suppression map', () => {
         expect(resolveAuditActionPage('重新计算销售异常').pageKey).toBe('sales.sales-exceptions');
     });
     it('owns platform connection and maintenance audit actions under their real pages', () => {
-        for (const action of ['创建平台连接草稿', '保存平台授权凭证', '更新平台人工授权步骤']) {
+        for (const action of ['创建平台连接草稿', '保存平台接入草稿', '保存平台授权凭证', '更新平台人工授权步骤']) {
             expect(resolveAuditActionPage(action)).toEqual({
                 pageKey: 'integration.integration-connectors',
                 fallbackLabel: '平台连接中心'

@@ -10,7 +10,7 @@ export type PlatformCode =
   | 'pinduoduo'
   | 'xiaohongshu';
 
-export type CapabilityState = 'supported' | 'conditional' | 'webhook_only' | 'file_fallback' | 'unavailable';
+export type CapabilityState = 'supported' | 'conditional' | 'webhook_only' | 'file_fallback' | 'unverified' | 'unavailable';
 export type ConnectorStatus = 'unconfigured' | 'draft' | 'authorizing' | 'active' | 'expiring' | 'reauth_required' | 'degraded' | 'paused';
 export type ConnectorHealth = 'not_started' | 'healthy' | 'delayed' | 'failed';
 export type AuthMode = 'official_oauth' | 'self_developed' | 'service_provider' | 'file_fallback';
@@ -23,6 +23,106 @@ export interface PlatformCapabilities {
   customerService: CapabilityState;
 }
 
+export interface PlatformRequirementItem {
+  label: string;
+  detail: string;
+  requirement: 'required' | 'conditional' | 'optional';
+}
+
+export interface PlatformOfficialDocument {
+  title: string;
+  url: string;
+  note: string;
+}
+
+export interface PlatformDataDomain {
+  key: string;
+  label: string;
+  requirement: 'required' | 'recommended' | 'optional';
+  availability: 'documented' | 'conditional' | 'unverified';
+  delivery: string;
+  scope: string;
+  history: string;
+  analytics: string;
+  sensitive: boolean;
+}
+
+export type SetupDraftStepStatus = 'not_started' | 'in_progress' | 'waiting_review' | 'blocked';
+
+export interface PlatformGuideChecklistItem {
+  id: string;
+  label: string;
+  required: boolean;
+}
+
+export interface ConnectorSetupDraftDto {
+  version: 1;
+  currentStep: AuthorizationStepKey;
+  checkedItemIds: string[];
+  stepStatuses: Partial<Record<AuthorizationStepKey, SetupDraftStepStatus>>;
+  revision: number;
+  lastSavedAt: string | null;
+}
+
+export interface PlatformSetupProfile {
+  profileVersion: number;
+  credentialSchemaVersion: string;
+  recommendedAuthMode: Extract<AuthMode, 'official_oauth' | 'self_developed'>;
+  portalName: string;
+  applicationPath: {
+    title: string;
+    summary: string;
+    location: string;
+    eligibility: PlatformRequirementItem[];
+    alternateRoutes: Array<{
+      title: string;
+      detail: string;
+      availability: 'separate_product' | 'not_available';
+    }>;
+  };
+  authorization: {
+    model: string;
+    perShop: boolean;
+    tokenHandling: string;
+    warning: string;
+  };
+  credentialFields: Array<{
+    key: string;
+    label: string;
+    secret: boolean;
+    required: boolean;
+    placeholder: string;
+    help: string;
+    validation?: {
+      pattern: string;
+      message: string;
+    };
+  }>;
+  permissionGroups: Array<{
+    key: string;
+    label: string;
+    requirement: 'required' | 'conditional';
+    note: string;
+  }>;
+  securityRequirements: PlatformRequirementItem[];
+  dataDomains: PlatformDataDomain[];
+  officialDocuments: PlatformOfficialDocument[];
+  steps: Array<{
+    key: AuthorizationStepKey;
+    label: string;
+    description: string;
+    completionMode: 'manual' | 'system' | 'adapter';
+    location: string;
+    validation: string;
+    documentUrl: string | null;
+    blocker: string | null;
+    actionUrl: string | null;
+    actionLabel: string | null;
+    loginRequired: boolean;
+    checklist: PlatformGuideChecklistItem[];
+  }>;
+}
+
 export interface IntegrationPlatformDto {
   code: PlatformCode;
   label: string;
@@ -33,6 +133,7 @@ export interface IntegrationPlatformDto {
   lastSuccessfulSyncAt: string | null;
   capabilities: PlatformCapabilities;
   customerServiceNote: string;
+  setupProfile: PlatformSetupProfile;
 }
 
 export interface IntegrationConnectorDto {
@@ -46,16 +147,25 @@ export interface IntegrationConnectorDto {
   authorizedAt: string | null;
   lastSuccessfulSyncAt: string | null;
   credentialConfigured: boolean;
+  setupProgress?: {
+    currentStep: AuthorizationStepKey;
+    checkedItemCount: number;
+    totalChecklistItemCount: number;
+    lastSavedAt: string | null;
+  };
   createdAt: string;
   updatedAt: string;
 }
 
 export type AuthorizationStepKey =
+  | 'eligibility_confirmed'
   | 'application_created'
   | 'credentials_saved'
   | 'permissions_requested'
   | 'callback_configured'
-  | 'shop_authorized';
+  | 'shop_authorized'
+  | 'data_validated'
+  | 'sync_enabled';
 
 export interface ConnectorAuthorizationDto {
   connector: IntegrationConnectorDto;
@@ -64,12 +174,18 @@ export interface ConnectorAuthorizationDto {
     label: string;
     portalName: string;
   };
+  setupProfile: PlatformSetupProfile;
   credentialFields: Array<{
     key: string;
     label: string;
     secret: boolean;
+    required: boolean;
     placeholder: string;
     help: string;
+    validation?: {
+      pattern: string;
+      message: string;
+    };
   }>;
   permissionGroups: Array<{
     key: string;
@@ -79,8 +195,10 @@ export interface ConnectorAuthorizationDto {
   }>;
   credential: {
     configured: boolean;
+    legacyConfigured: boolean;
     maskedValue: string | null;
     updatedAt: string | null;
+    schemaVersion: string;
   };
   steps: Array<{
     key: AuthorizationStepKey;
@@ -88,7 +206,16 @@ export interface ConnectorAuthorizationDto {
     description: string;
     status: 'pending' | 'completed';
     completionMode: 'manual' | 'system' | 'adapter';
+    location: string;
+    validation: string;
+    documentUrl: string | null;
+    blocker: string | null;
+    actionUrl: string | null;
+    actionLabel: string | null;
+    loginRequired: boolean;
+    checklist: PlatformGuideChecklistItem[];
   }>;
+  setupDraft: ConnectorSetupDraftDto;
 }
 
 export interface CreateIntegrationConnectorInput extends Record<string, unknown> {
@@ -126,4 +253,11 @@ export function updateConnectorAuthorizationStep(
   completed: boolean
 ): Promise<ApiResponse<ConnectorAuthorizationDto>> {
   return apiPost(`/integration/connectors/${encodeURIComponent(connectorId)}/authorization/steps`, { step, completed });
+}
+
+export function saveConnectorSetupDraft(
+  connectorId: string,
+  draft: Pick<ConnectorSetupDraftDto, 'currentStep' | 'checkedItemIds' | 'stepStatuses' | 'revision'>
+): Promise<ApiResponse<ConnectorAuthorizationDto>> {
+  return apiPost(`/integration/connectors/${encodeURIComponent(connectorId)}/setup-draft`, draft);
 }
