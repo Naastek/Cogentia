@@ -1620,6 +1620,13 @@ describe('design-system foundation', () => {
     expect(cssRule('.ds-table-toolbar')).toContain('padding: var(--space-2) var(--space-4)');
     expect(cssRule('.ds-table-toolbar')).toContain('min-height: var(--space-8)');
     expect(cssRule(".ds-table__row-status[data-status='archived']")).toContain('--row-status-color: var(--color-status-archived-dot)');
+    const rowActionRule = cssRule('.ds-table-row-action-menu button,\n.ds-table-row-action-menu a');
+    expect(rowActionRule).toContain('appearance: none');
+    expect(rowActionRule).toContain('border: 0');
+    expect(rowActionRule).toContain('background: transparent');
+    expect(rowActionRule).toContain('padding: var(--space-2) var(--space-3)');
+    expect(rowActionRule).toContain('text-align: left');
+    expect(cssRule('.ds-table-row-action-menu .ds-button--danger')).toContain('color: var(--color-status-danger-fg)');
     expect(cssRule(':root', 'src/design-system/tokens/tokens.css')).toContain('--table-density-standard-cell-padding-x: 10px');
 
     const productTablePanelRule = cssRule('.product-detail__panel:has(.ds-data-table)', 'src/features/product/ProductDetailPage.css');

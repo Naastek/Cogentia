@@ -1087,11 +1087,50 @@ button:disabled {
 
 .ds-table-row-action-menu button,
 .ds-table-row-action-menu a {
+  appearance: none;
   display: flex;
   align-items: center;
   justify-content: flex-start;
   width: 100%;
   min-height: var(--space-9);
+  gap: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  font: inherit;
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  transform: none;
+}
+
+.ds-table-row-action-menu button:hover:not(:disabled),
+.ds-table-row-action-menu button:focus-visible:not(:disabled),
+.ds-table-row-action-menu a:hover,
+.ds-table-row-action-menu a:focus-visible {
+  border-color: transparent;
+  background: var(--color-surface-sunken);
+  box-shadow: none;
+  outline: none;
+  transform: none;
+}
+
+.ds-table-row-action-menu .ds-button--danger {
+  color: var(--color-status-danger-fg);
+}
+
+.ds-table-row-action-menu .ds-button--danger:hover:not(:disabled),
+.ds-table-row-action-menu .ds-button--danger:focus-visible:not(:disabled) {
+  background: var(--color-status-danger-bg);
+  box-shadow: none;
+}
+
+.ds-table-row-action-menu button:disabled {
+  background: transparent;
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
 }
 
 .ds-table-filter-field {
