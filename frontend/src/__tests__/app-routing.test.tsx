@@ -219,7 +219,7 @@ describe('app routing', () => {
     expect(matchRoute('/sales/owner-rules')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-owner-rules' }));
   });
 
-  it('keeps the sales-owned outbound conflict workflow addressable without adding a sidebar page', () => {
+  it('keeps sales data workflows while exposing outbound import as a dedicated inventory workflow', () => {
     expect(matchRoute('/sales/data-import')).toEqual(expect.objectContaining({
       id: 'sales-data-import', centerId: 'sales', permission: 'salesData.view'
     }));
@@ -236,25 +236,38 @@ describe('app routing', () => {
       expect.objectContaining({ id: 'sales-exceptions', permission: 'salesData.view' }),
       expect.objectContaining({ id: 'sales-refunds', permission: 'salesData.view' })
     ]));
-    expect(matchRoute('/sales/data-import/outbound/conflicts')).toEqual(
+    expect(matchRoute('/inventory/outbound/import')).toEqual(
       expect.objectContaining({
-        id: 'sales-data-outbound-conflicts',
-        permission: 'salesData.view',
-        releaseStatus: 'released',
-        visibilityPageKey: 'sales.sales-data-import'
+        id: 'outbound-import',
+        centerId: 'inventory',
+        pageId: 'outbound-import',
+        permission: 'inventory.manage',
+        releaseStatus: 'released'
       })
     );
-    expect(matchRoute('/inventory/outbound/import/conflicts')).toEqual({
-      from: '/inventory/outbound/import/conflicts',
-      to: '/sales/data-import/outbound/conflicts',
+    expect(matchRoute('/inventory/outbound/import/conflicts')).toEqual(
+      expect.objectContaining({
+        id: 'outbound-import-conflicts',
+        permission: 'inventory.manage',
+        releaseStatus: 'released',
+        visibilityPageKey: 'inventory.outbound-import'
+      })
+    );
+    expect(matchRoute('/sales/data-import/outbound/conflicts')).toEqual({
+      from: '/sales/data-import/outbound/conflicts',
+      to: '/inventory/outbound/import/conflicts',
       replace: true
     });
-    expect(appNavCenters.flatMap((center) => center.pages ?? []).some((page) => page.id === 'sales-data-outbound-conflicts')).toBe(false);
-    expect(appNavCenters.find((center) => center.id === 'inventory')?.pages?.some((page) => /import/.test(page.id))).toBe(false);
+    expect(appNavCenters.flatMap((center) => center.pages ?? []).some((page) => page.id === 'outbound-import-conflicts')).toBe(false);
+    expect(appNavCenters.find((center) => center.id === 'inventory')?.pages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'outbound-import', href: '/inventory/outbound/import', permission: 'inventory.manage' })
+      ])
+    );
   });
 
   it('renders the outbound import conflict route through App', async () => {
-    window.history.pushState({}, '', '/sales/data-import/outbound/conflicts?batchId=OBI-ROUTING-01');
+    window.history.pushState({}, '', '/inventory/outbound/import/conflicts?batchId=OBI-ROUTING-01');
     setApiAuthToken('sales-data-token');
     const requests: Array<{ method: string; url: string }> = [];
     globalThis.fetch = (async (input, init) => {
@@ -266,9 +279,9 @@ describe('app routing', () => {
             id: 'U-SA-01',
             loginAccount: 'wangjiaojiao',
             name: '王娇娇',
-            roleId: 'sales_assistant',
-            roleLabel: '销售助理',
-            permissions: ['salesData.view', 'salesData.import'],
+            roleId: 'supply_chain',
+            roleLabel: '供应链经理',
+            permissions: ['inventory.view', 'inventory.manage'],
             passwordSet: true,
             passwordResetRequired: false
           }

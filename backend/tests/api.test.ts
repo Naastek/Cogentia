@@ -3705,7 +3705,7 @@ describe('backend API foundation', () => {
         const blocked = await request(app).get('/api/sales-orders').set('Authorization', `Bearer ${user.token}`).expect(403);
         expect(blocked.body.error.code).toBe('FORBIDDEN');
     });
-    it('keeps salesData.view supporting reads for the sales-owned outbound import page', async () => {
+    it('keeps salesData.view supporting reads for the dedicated outbound import page', async () => {
         const app = await appForTest();
         const admin = await adminToken(app);
         const user = await createSettledUserWithRole(app, admin, {

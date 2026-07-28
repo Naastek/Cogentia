@@ -376,6 +376,7 @@ describe('OutboundImportPage', () => {
     render(<OutboundImportPage route={route} />);
 
     expect(await screen.findByText('只读任务历史')).toBeInTheDocument();
+    expect(screen.getByText(/上传、重新检查和确认操作需要出库导入操作权限/)).toBeInTheDocument();
     expect(screen.getByText(/六月出库\.xlsx/)).toBeInTheDocument();
     expect(screen.getByText('已恢复只读任务历史；当前角色不能重新检查或确认导入。')).toBeInTheDocument();
     expect(screen.queryByText('当前角色不能上传或确认仓库出库导入')).not.toBeInTheDocument();

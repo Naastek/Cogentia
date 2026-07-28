@@ -17,7 +17,7 @@ export const pagePermissionMap = {
     'inventory.inventory',
     'sales.sales-shops'
   ],
-  'inventory.manage': ['inventory.inventory', 'sales.sales-shops'],
+  'inventory.manage': ['inventory.inventory', 'inventory.outbound-import', 'sales.sales-shops'],
   'inventory.view': [
     'product.products',
     'inventory.inventory',
@@ -52,8 +52,8 @@ export const pagePermissionMap = {
   'role.manage': ['system.system-roles'],
   'sales.rule.manage': ['sales.sales-owner-rules'],
   'sales.import': [],
-  'salesData.view': ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-refunds'],
-  'salesData.import': ['sales.sales-data-import', 'sales.sales-exceptions'],
+  'salesData.view': ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-refunds', 'inventory.outbound-import'],
+  'salesData.import': ['sales.sales-data-import', 'sales.sales-exceptions', 'inventory.outbound-import'],
   'dealerPrice.manage': ['sales.sales-data-import', 'sales.sales-shops'],
   'salesRefund.manage': ['sales.sales-refunds'],
   'salesRefund.approve': ['sales.sales-refunds'],
@@ -120,7 +120,7 @@ export const permissionMetadata = {
   },
   'inventory.manage': {
     label: '库存管理',
-    description: '管理库存快照和店铺库存操作。'
+    description: '管理库存快照、仓库出库导入和店铺库存操作。'
   },
   'platformShop.manage': {
     label: '平台店铺管理',
@@ -332,10 +332,10 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '彻底删除销售单元', pageKey: 'goods.sales-units', fallbackLabel: '商品管理' },
   { prefix: '停用或恢复销售单元', pageKey: 'goods.sales-units', fallbackLabel: '商品管理' },
   { prefix: '确认销售单元仓库编码导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
-  { prefix: '预览仓库出库导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
-  { prefix: '检查仓库出库文件', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
-  { prefix: '重新检查仓库出库文件', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
-  { prefix: '确认仓库出库导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
+  { prefix: '预览仓库出库导入', pageKey: 'inventory.outbound-import', fallbackLabel: '出库导入' },
+  { prefix: '检查仓库出库文件', pageKey: 'inventory.outbound-import', fallbackLabel: '出库导入' },
+  { prefix: '重新检查仓库出库文件', pageKey: 'inventory.outbound-import', fallbackLabel: '出库导入' },
+  { prefix: '确认仓库出库导入', pageKey: 'inventory.outbound-import', fallbackLabel: '出库导入' },
   { prefix: '确认平台订单导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '自动对账销售订单', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '确认自营销售入账', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },

@@ -296,22 +296,6 @@ describe('warehouse outbound import stage 1 backend', () => {
         const response = await request(app).post('/api/auth/login').send({ loginAccount, password: nextPassword }).expect(200);
         return response.body.data.token as string;
     }
-    async function expectSalesWriteRejected(app: TestApp, token: string, batchId: string) {
-        await request(app)
-            .post('/api/outbound-import/preview')
-            .set('Authorization', `Bearer ${token}`)
-            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows) })
-            .expect(403);
-        await request(app)
-            .post(`/api/outbound-import/batches/${batchId}/recheck`)
-            .set('Authorization', `Bearer ${token}`)
-            .expect(403);
-        await request(app)
-            .post('/api/outbound-import/confirm')
-            .set('Authorization', `Bearer ${token}`)
-            .send({ batchId })
-            .expect(403);
-    }
     function matchedRows(rows: StandardOutboundImportRow[]) {
         return rows.filter((row) => row.skuCode === 'SKU-COMBO' && row.shopName === '测试旗舰店');
     }
@@ -590,12 +574,12 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(preview.body.data.rows).toBeUndefined();
         expectNoSensitiveOutboundData(preview.body);
     });
-    it('enforces the sales-data permission model for outbound writes and supporting reads', async () => {
+    it('allows sales-data importers and inventory managers to run the dedicated outbound import workflow', async () => {
         const app = await appForTest();
         const salesAssistant = await activatedTokenFor(app, 'wangjiaojiao', 'SalesOutbound123!');
         const supplyChain = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyOutbound123!');
         const systemAdmin = await adminToken(app);
-        for (const token of [salesAssistant, systemAdmin]) {
+        for (const token of [salesAssistant, supplyChain, systemAdmin]) {
             await request(app).get('/api/inventory/warehouses').set('Authorization', `Bearer ${token}`).expect(200);
             await request(app).get('/api/sales-units/warehouse-codes').set('Authorization', `Bearer ${token}`).expect(200);
             await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${token}`).expect(200);
@@ -630,13 +614,77 @@ describe('warehouse outbound import stage 1 backend', () => {
             .set('Authorization', `Bearer ${systemAdmin}`)
             .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows) })
             .expect(201);
-        await expectSalesWriteRejected(app, supplyChain, adminPreview.body.data.batchId as string);
         await request(app)
             .post('/api/outbound-import/preview-file?sourceFilename=6.01-6.30%E9%83%B4%E5%B7%9E%E8%B1%86%E5%A5%B6.xlsx')
             .set('Authorization', `Bearer ${supplyChain}`)
             .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
             .send(readFileSync(jingfaFixture))
-            .expect(403);
+            .expect(201);
+        const supplyPreview = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${supplyChain}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows) })
+            .expect(201);
+        await request(app)
+            .get(`/api/outbound-import/batches/${supplyPreview.body.data.batchId as string}`)
+            .set('Authorization', `Bearer ${supplyChain}`)
+            .expect(200);
+        await request(app)
+            .post(`/api/outbound-import/batches/${supplyPreview.body.data.batchId as string}/recheck`)
+            .set('Authorization', `Bearer ${supplyChain}`)
+            .expect(200);
+        await request(app)
+            .post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${supplyChain}`)
+            .send({ batchId: supplyPreview.body.data.batchId })
+            .expect(200);
+        expect(adminPreview.body.data.batchId).not.toBe(supplyPreview.body.data.batchId);
+    });
+    it('redacts invalid sales amounts from outbound batch responses without sensitive amount permission', async () => {
+        const app = await appForTest();
+        const supplyChain = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyAmountRedaction123!');
+        const db = app.locals.stagingDatabase.database;
+        await db.prepare(`INSERT INTO warehouse_sales_rules
+       (id, warehouse_id, template_type, amount_field, amount_granularity, effective_from, version_no, status, data_json)
+       VALUES ('WSR-AMOUNT-REDACTION', 'WH-RUNJIA', 'runjia_chuzhou', '货品成交总价', 'line', '2026-01-01', 1, 'active', ?)`).run(json({
+            id: 'WSR-AMOUNT-REDACTION',
+            warehouseId: 'WH-RUNJIA',
+            templateType: 'runjia_chuzhou',
+            amountField: '货品成交总价',
+            amountGranularity: 'line',
+            effectiveFrom: '2026-01-01',
+            version: 1,
+            status: 'active'
+        }));
+        const sensitiveAmount = 'SENSITIVE-OUTBOUND-AMOUNT';
+        const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({
+            ...row,
+            salesAmount: sensitiveAmount
+        }));
+        const preview = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${supplyChain}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+            .expect(201);
+        const batchId = preview.body.data.batchId as string;
+        const batch = await request(app)
+            .get(`/api/outbound-import/batches/${batchId}`)
+            .set('Authorization', `Bearer ${supplyChain}`)
+            .expect(200);
+        const rechecked = await request(app)
+            .post(`/api/outbound-import/batches/${batchId}/recheck`)
+            .set('Authorization', `Bearer ${supplyChain}`)
+            .expect(200);
+        for (const response of [preview, batch, rechecked]) {
+            expect(response.body.data.validationErrors).toEqual(expect.arrayContaining([
+                expect.objectContaining({
+                    field: 'salesAmount',
+                    code: 'WAREHOUSE_SALES_AMOUNT_INVALID'
+                })
+            ]));
+            expect(response.body.data.validationErrors[0]).not.toHaveProperty('value');
+            expect(JSON.stringify(response.body.data)).not.toContain(sensitiveAmount);
+        }
     });
     it('returns authoritative read-only task history without source rows, signatures, or sensitive row fields', async () => {
         const app = await appForTest();
@@ -692,7 +740,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         await request(app)
             .get(`/api/outbound-import/batches/${preview.body.data.batchId as string}`)
             .set('Authorization', `Bearer ${supplyChain}`)
-            .expect(403);
+            .expect(200);
     });
     it('previews uploaded xlsx workbooks with explicit page-selected import context', async () => {
         const app = await appForTest();
@@ -1298,7 +1346,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             count: number;
         }).count).toBe(0);
     });
-    it('separates sales-data outbound writes from inventory dashboard reads', async () => {
+    it('allows inventory operators to import outbound data while keeping dashboard reads inventory-owned', async () => {
         const app = await appForTest();
         const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'OutboundSupplyChain123!');
         const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'OutboundSalesAssistant123!');
@@ -1319,7 +1367,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             .post('/api/outbound-import/preview')
             .set('Authorization', `Bearer ${supplyChainToken}`)
             .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
-            .expect(403);
+            .expect(201);
         await request(app)
             .post('/api/outbound-import/confirm')
             .set('Authorization', `Bearer ${financeToken}`)

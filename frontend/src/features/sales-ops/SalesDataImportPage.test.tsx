@@ -78,13 +78,18 @@ describe('SalesDataImportPage', () => {
     expect(screen.queryByText('暂无任务历史')).not.toBeInTheDocument();
   });
 
-  it('exposes start actions only with salesData.import', async () => {
+  it('links sales-data importers to the dedicated outbound import entry', async () => {
     setRuntimePermissions(['salesData.view', 'salesData.import']);
+    const navigations: string[] = [];
+    const onNavigate = (event: Event) => navigations.push((event as CustomEvent<{ href: string }>).detail.href);
+    window.addEventListener('rbos:navigate', onNavigate);
 
     render(<SalesDataImportPage />);
 
     expect(await screen.findByRole('button', { name: '开始平台订单导入' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: '开始仓库出库导入' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: '前往独立出库导入' }));
+    expect(navigations).toEqual(['/inventory/outbound/import']);
+    window.removeEventListener('rbos:navigate', onNavigate);
   });
 
   it('checks a platform workbook with explicit scope and requires the latest clean server check before confirm', async () => {

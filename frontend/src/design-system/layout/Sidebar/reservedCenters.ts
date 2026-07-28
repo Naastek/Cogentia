@@ -62,11 +62,12 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'inventory',
     label: zhCN.nav.inventory,
-    description: '查看出库销量和管理履约库存',
+    description: '导入仓库出库数据，查看出库销量和管理履约库存',
     developmentStage: '1.0',
     developmentOrder: 5,
     pages: [
       { id: 'inventory', label: zhCN.nav.inventory, href: '/inventory', permission: 'inventory.view', releaseStatus: 'released' },
+      { id: 'outbound-import', label: zhCN.nav.outboundImport, href: '/inventory/outbound/import', permission: 'inventory.manage', anyPermissions: ['salesData.view'], releaseStatus: 'released' },
       { id: 'outbound-dashboard', label: zhCN.nav.outboundDashboard, href: '/inventory/outbound/dashboard', permission: 'inventory.view', releaseStatus: 'released' }
     ]
   },

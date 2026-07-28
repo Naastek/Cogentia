@@ -18,7 +18,7 @@ import { requireAnyPermission, requirePermission } from './middleware/rbac.js';
 import { sendData, sendError } from './types.js';
 import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
-import { confirmOutboundImport, getOutboundImportBatch, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, previewOutboundImport, readOnlyOutboundImportBatch, recheckOutboundImport } from './workflows/outboundImport.js';
+import { confirmOutboundImport, getOutboundImportBatch, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, previewOutboundImport, readOnlyOutboundImportBatch, recheckOutboundImport, sanitizeOutboundImportBatch } from './workflows/outboundImport.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer } from './workflows/outboundXlsx.js';
 import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
 import { checkPlatformOrderImport, confirmPlatformOrderImport, getPlatformOrder, listPlatformOrderBatches, parsePlatformOrderWorkbookBuffer, PlatformOrderImportError } from './workflows/salesData/platformOrders.js';
@@ -2787,7 +2787,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         sendData(response, batch);
     });
-    app.post('/api/outbound-import/preview', requirePermission('salesData.import'), async (request, response) => {
+    app.post('/api/outbound-import/preview', requireAnyPermission(['salesData.import', 'inventory.manage']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -2795,7 +2795,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         try {
             const batch = await previewOutboundImport(database, request.body as Record<string, unknown>, operatorName(response));
             response.status(201);
-            sendData(response, batch);
+            sendData(response, sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')));
         }
         catch (error) {
             if (sendWorkflowError(response, error)) {
@@ -2804,7 +2804,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    app.post('/api/outbound-import/preview-file', requirePermission('salesData.import'), express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }), async (request, response) => {
+    app.post('/api/outbound-import/preview-file', requireAnyPermission(['salesData.import', 'inventory.manage']), express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -2839,7 +2839,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 rows: parsed.rows
             }, operatorName(response));
             response.status(201);
-            sendData(response, batch);
+            sendData(response, sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')));
         }
         catch (error) {
             if (sendWorkflowError(response, error)) {
@@ -2875,7 +2875,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             .slice(0, 100);
         sendData(response, rows, { total: rows.length });
     });
-    app.get('/api/outbound-import/batches/:batchId', requirePermission('salesData.view'), async (request, response) => {
+    app.get('/api/outbound-import/batches/:batchId', requireAnyPermission(['salesData.view', 'inventory.manage']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -2886,7 +2886,10 @@ export async function createApp(options: CreateAppOptions = {}) {
                 sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
                 return;
             }
-            sendData(response, hasApiPermission(response, 'salesData.import') ? batch : readOnlyOutboundImportBatch(batch));
+            const visibleBatch = hasApiPermission(response, 'salesData.import') || hasApiPermission(response, 'inventory.manage')
+                ? batch
+                : readOnlyOutboundImportBatch(batch);
+            sendData(response, sanitizeOutboundImportBatch(visibleBatch, hasApiPermission(response, 'quote.field.view')));
         }
         catch (error) {
             if (sendWorkflowError(response, error)) {
@@ -2895,7 +2898,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    app.post('/api/outbound-import/batches/:batchId/recheck', requirePermission('salesData.import'), async (request, response) => {
+    app.post('/api/outbound-import/batches/:batchId/recheck', requireAnyPermission(['salesData.import', 'inventory.manage']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -2906,7 +2909,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
                 return;
             }
-            sendData(response, batch);
+            sendData(response, sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')));
         }
         catch (error) {
             if (sendWorkflowError(response, error)) {
@@ -2915,7 +2918,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    app.post('/api/outbound-import/confirm', requirePermission('salesData.import'), async (request, response) => {
+    app.post('/api/outbound-import/confirm', requireAnyPermission(['salesData.import', 'inventory.manage']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -2935,7 +2938,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                     id: (response.locals.user as AuthenticatedUser | undefined)?.id
                 });
             }
-            sendData(response, batch);
+            sendData(response, sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')));
         }
         catch (error) {
             if (sendWorkflowError(response, error)) {

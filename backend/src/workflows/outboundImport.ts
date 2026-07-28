@@ -104,6 +104,8 @@ export type OutboundImportBatchPublic = {
     sourceFileRequired: boolean;
     insertedRows?: number;
     supersededRows?: number;
+    postedAt?: string;
+    postedBy?: string;
     outboundDates?: string[];
     affectedOrders?: Array<{
         shopId: string;
@@ -821,6 +823,9 @@ function publicBatchSummary(storedData: Record<string, unknown>) {
     delete fallback.raw;
     return fallback;
 }
+function outboundImportBatchSummary(storedData: Record<string, unknown>): OutboundImportBatchPublic {
+    return publicBatchSummary(storedData) as unknown as OutboundImportBatchPublic;
+}
 function stringValues(value: unknown) {
     return Array.isArray(value) ? value.map((item) => text(item)).filter(Boolean) : [];
 }
@@ -1042,6 +1047,22 @@ export function readOnlyOutboundImportBatch(batch: OutboundImportBatchPublic): O
         recheckable: false
     };
 }
+export function sanitizeOutboundImportBatch(batch: OutboundImportBatchPublic, canViewSensitiveAmounts: boolean): OutboundImportBatchPublic {
+    if (canViewSensitiveAmounts) {
+        return batch;
+    }
+    return {
+        ...batch,
+        validationErrors: batch.validationErrors.map((error) => {
+            if (error.field !== 'salesAmount') {
+                return error;
+            }
+            const sanitized = { ...error };
+            delete sanitized.value;
+            return sanitized;
+        })
+    };
+}
 export async function listOutboundImportTaskHistory(db: StagingDatabase, limit = 100): Promise<OutboundImportTaskHistoryItem[]> {
     const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 200);
     const rows = await db.database
@@ -1174,7 +1195,7 @@ export async function recheckOutboundImport(db: StagingDatabase, id: string, ope
         });
     });
 }
-export async function confirmOutboundImport(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
+export async function confirmOutboundImport(db: StagingDatabase, input: Record<string, unknown>, operator: string): Promise<OutboundImportBatchPublic | undefined> {
     const id = text(input.batchId ?? input.batch_id);
     if (!id) {
         fail(400, 'OUTBOUND_IMPORT_BATCH_REQUIRED', 'batchId 不能为空。');
@@ -1198,7 +1219,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
     const storedData = jsonValue<Record<string, unknown>>(stored.data_json);
     if (stored.status === 'confirmed') {
         return {
-            ...publicBatchSummary(storedData),
+            ...outboundImportBatchSummary(storedData),
             status: 'confirmed',
             confirmable: false,
             recheckable: false,
@@ -1223,8 +1244,8 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
     let rows: MatchedOutboundRow[] = [];
     let outboundDates: string[] = [];
     let overwriteImpact: OverwriteImpact = { totalRows: 0, totalQuantity: 0, scopes: [] };
-    let previewSummary = publicBatchSummary(storedData);
-    let replaySummary: Record<string, unknown> | undefined;
+    let previewSummary = outboundImportBatchSummary(storedData);
+    let replaySummary: OutboundImportBatchPublic | undefined;
     await withTransaction(db, async () => {
         // Batch row lock serializes confirmation; warehouse lock serializes replacement/supersession scopes.
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`outbound-import:${id}`]);
@@ -1238,7 +1259,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
         }
         if (lockedBatch.status === 'confirmed') {
             replaySummary = {
-                ...publicBatchSummary(jsonValue<Record<string, unknown>>(lockedBatch.data_json)),
+                ...outboundImportBatchSummary(jsonValue<Record<string, unknown>>(lockedBatch.data_json)),
                 status: 'confirmed',
                 confirmable: false,
                 recheckable: false,
@@ -1257,7 +1278,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             fail(422, 'OUTBOUND_IMPORT_UNMATCHED', '导入批次存在未匹配或校验错误，不能确认。');
         }
         sourceDataRows = dataRowsFromSourceRows(sourceRowsFromInput({ rows: lockedData.sourceRows })).rows;
-        previewSummary = publicBatchSummary(lockedData);
+        previewSummary = outboundImportBatchSummary(lockedData);
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-outbound:${stored.warehouse_id}`]);
         const current = await validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth), stored.template_type as OutboundTemplateType);
         if (!confirmable(current.validation)) {

@@ -36,5 +36,9 @@ export function canUseVisiblePage(route: VisiblePageRoute, visiblePages: Visible
   if (visiblePages == null) {
     return true;
   }
-  return visiblePages.some((page) => (page === 'inventory.sales-shops' ? 'sales.sales-shops' : page) === effectivePageKey);
+  return visiblePages.some((page) => {
+    const normalizedPage = page === 'inventory.sales-shops' ? 'sales.sales-shops' : page;
+    return normalizedPage === effectivePageKey ||
+      (effectivePageKey === 'inventory.outbound-import' && normalizedPage === 'sales.sales-data-import');
+  });
 }

@@ -2,7 +2,7 @@ import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Eye, FileUp, RefreshCw } from 'lucide-react';
 import { AppShell, DataTable, DatePicker, DetailDrawer, EmptyState, KpiCard, NoPermissionState, PageHeader, Select, SegmentedControl, showToast, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
-import { getRuntimePermissions, usePermission } from '@lib/permission';
+import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import {
   confirmOutboundImport,
@@ -337,12 +337,10 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
 }
 
 function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDefinition; restoreBatchId: string }) {
-  const importPermission = route?.centerId === 'sales' ? 'salesData.import' : 'inventory.manage';
-  const viewPermission = route?.centerId === 'sales' ? 'salesData.view' : 'inventory.view';
-  const importRoot = route?.centerId === 'sales' ? '/sales/data-import/outbound' : '/inventory/outbound/import';
-  const canImport = usePermission(importPermission);
-  const hasViewPermission = usePermission(viewPermission);
-  const canView = canImport || hasViewPermission;
+  const viewPermission = route?.permission ?? 'inventory.manage';
+  const importRoot = '/inventory/outbound/import';
+  const canImport = hasAnyPermission(['inventory.manage', 'salesData.import']);
+  const canView = canImport || hasAnyPermission(['inventory.view', 'salesData.view']);
   const permissions = getRuntimePermissions();
   const inputRef = useRef<HTMLInputElement>(null);
   const [sourceType, setSourceType] = useState<OutboundSourceType>('manual_order');
@@ -545,7 +543,7 @@ function OutboundImportPageForBatch({ route, restoreBatchId }: { route?: RouteDe
   const content = canView ? (
     <div className="outbound-page">
       <PageHeader
-        description={canImport ? '先选择数据月份和仓库，确认月份起止时间后再上传仓库导出的 xlsx 原档开始导入。' : '查看仓库出库销售数据任务历史；上传、重新检查和确认操作需要销售数据导入权限。'}
+        description={canImport ? '先选择数据月份和仓库，确认月份起止时间后再上传仓库导出的 xlsx 原档开始导入。' : '查看仓库出库销售数据任务历史；上传、重新检查和确认操作需要出库导入操作权限。'}
         status={canImport ? undefined : '历史只读'}
         title={route?.title ?? '仓库出库导入'}
       />

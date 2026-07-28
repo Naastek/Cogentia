@@ -40,9 +40,11 @@ describe('page permission suppression map', () => {
         expect(pagePermissionMap['salesData.view']).toEqual([
             'sales.sales-data-import',
             'sales.sales-exceptions',
-            'sales.sales-refunds'
+            'sales.sales-refunds',
+            'inventory.outbound-import'
         ]);
-        expect(pagePermissionMap['salesData.import']).toEqual(['sales.sales-data-import', 'sales.sales-exceptions']);
+        expect(pagePermissionMap['salesData.import']).toEqual(['sales.sales-data-import', 'sales.sales-exceptions', 'inventory.outbound-import']);
+        expect(pagePermissionMap['inventory.manage']).toContain('inventory.outbound-import');
         expect(pagePermissionMap['dealerPrice.manage']).toContain('sales.sales-data-import');
         expect(pagePermissionMap['salesRefund.manage']).toEqual(['sales.sales-refunds']);
         expect(pagePermissionMap['salesRefund.approve']).toEqual(['sales.sales-refunds']);
@@ -56,9 +58,9 @@ describe('page permission suppression map', () => {
             'salesException.manage'
         ]));
     });
-    it('owns outbound import audit activity under the sales data import page while preserving legacy labels', () => {
+    it('owns outbound import audit activity under the dedicated inventory page while preserving task labels', () => {
         for (const action of ['预览仓库出库导入', '检查仓库出库文件', '重新检查仓库出库文件', '确认仓库出库导入']) {
-            expect(resolveAuditActionPage(action)).toEqual({ pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' });
+            expect(resolveAuditActionPage(action)).toEqual({ pageKey: 'inventory.outbound-import', fallbackLabel: '出库导入' });
         }
         expect(auditActionDisplayLabel('预览仓库出库导入')).toBe('检查仓库出库文件');
         expect(resolveAuditActionPage('导入经销商价格')).toEqual({ pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' });

@@ -759,11 +759,11 @@ function AppContent() {
     return renderAuthenticatedPage(<InventoryFulfillmentPage route={route} />);
   }
 
-  if (route?.id === 'sales-data-outbound') {
+  if (route?.id === 'outbound-import') {
     return renderAuthenticatedPage(<OutboundImportPage route={route} />);
   }
 
-  if (route?.id === 'sales-data-outbound-conflicts') {
+  if (route?.id === 'outbound-import-conflicts') {
     return renderAuthenticatedPage(<OutboundImportConflictPage route={route} />);
   }
 

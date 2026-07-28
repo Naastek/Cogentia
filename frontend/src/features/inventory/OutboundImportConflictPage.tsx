@@ -9,7 +9,7 @@ import {
   type SalesUnitWarehouseCodePreviewRow
 } from '../../api/services/products';
 import { createPlatformShop, createPlatformShopAlias, listPlatformShops, type PlatformShopRecord } from '../../api/services/platformShops';
-import { getRuntimePermissions, usePermission } from '../../lib/permission';
+import { getRuntimePermissions, hasAnyPermission, usePermission } from '../../lib/permission';
 import './OutboundPages.css';
 
 type ConflictKind = 'sku' | 'shop' | 'field';
@@ -128,12 +128,10 @@ function batchIdFromLocation() {
 }
 
 function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteDefinition; batchId: string }) {
-  const importPermission = route?.centerId === 'sales' ? 'salesData.import' : 'inventory.manage';
-  const viewPermission = route?.centerId === 'sales' ? 'salesData.view' : 'inventory.view';
-  const importRoot = route?.centerId === 'sales' ? '/sales/data-import/outbound' : '/inventory/outbound/import';
-  const canManage = usePermission(importPermission);
-  const hasViewPermission = usePermission(viewPermission);
-  const canView = canManage || hasViewPermission;
+  const viewPermission = route?.permission ?? 'inventory.manage';
+  const importRoot = '/inventory/outbound/import';
+  const canManage = hasAnyPermission(['inventory.manage', 'salesData.import']);
+  const canView = canManage || hasAnyPermission(['inventory.view', 'salesData.view']);
   const canResolveSku = usePermission('salesUnit.edit');
   const canCreateShop = usePermission('platformShop.manage');
   const permissions = getRuntimePermissions();
