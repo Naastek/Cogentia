@@ -6,7 +6,12 @@ function classNames(...values: Array<string | false | null | undefined>) {
 
 export function SegmentedControl({ options, value, onValueChange, disabled = false, loading = false, className, ariaLabel }: SegmentedControlProps) {
   return (
-    <div aria-busy={loading || undefined} aria-label={ariaLabel} className={classNames('ds-field', className)} role="group">
+    <div
+      aria-busy={loading || undefined}
+      aria-label={ariaLabel}
+      className={classNames('ds-field', 'ds-segmented-control', className)}
+      role="group"
+    >
       {options.map((option) => {
         const selected = option.value === value;
         const optionDisabled = disabled || loading || option.disabled;
@@ -14,7 +19,7 @@ export function SegmentedControl({ options, value, onValueChange, disabled = fal
         return (
           <button
             aria-pressed={selected}
-            className={classNames('ds-button', selected && 'ds-button--primary')}
+            className="ds-segmented-control__item"
             disabled={optionDisabled}
             key={option.value}
             onClick={() => {

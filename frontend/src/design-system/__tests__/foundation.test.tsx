@@ -474,7 +474,8 @@ describe('design-system foundation', () => {
     const scrollRule = cssRule('.ds-combobox__scroll');
     const sharedScrollRule = cssRule('.ds-scrollarea');
     const optionRule = cssRule('.ds-combobox__option');
-    const optionStateRule = cssRule(".ds-combobox__option:hover,\n.ds-combobox__option[aria-selected='true']");
+    const optionActiveRule = cssRule(".ds-combobox__option:hover,\n.ds-combobox__option[data-active='true']");
+    const optionSelectedRule = cssRule(".ds-combobox__option[data-selected='true']");
     const scrollbarTrackRule = cssRule('.ds-combobox__scroll::-webkit-scrollbar-track');
     const normalizedScrollRule = scrollRule.replace(/\s+/g, ' ');
 
@@ -497,8 +498,52 @@ describe('design-system foundation', () => {
     expect(readFileSync('src/design-system/components/Combobox/Component.tsx', 'utf8')).toContain('className="ds-combobox__scroll ds-scrollarea"');
     expect(sharedScrollRule).toContain('scrollbar-color: color-mix(in srgb, var(--color-text-tertiary) 36%, transparent) transparent');
     expect(optionRule).toContain('background-color: transparent');
-    expect(optionStateRule).toContain('background-color: var(--color-surface-hover)');
+    expect(optionActiveRule).toContain('background-color: var(--color-option-hover-bg)');
+    expect(optionSelectedRule).toContain('background-color: var(--color-option-current-bg)');
+    expect(optionSelectedRule).toContain('box-shadow: inset 3px 0 0 var(--color-option-current-rail)');
+    expect(readFileSync('src/design-system/components/Combobox/Component.tsx', 'utf8')).toContain(
+      'data-selected={option.value === value || undefined}'
+    );
     expect(scrollbarTrackRule).toContain('background-color: var(--color-surface-overlay)');
+  });
+
+  it('uses dedicated professional-workstation hierarchy and selection states', () => {
+    const lightTokenRule = cssRule(':root', 'src/design-system/tokens/tokens.css');
+    const darkTokenRule = cssRule(":root[data-theme='dark']", 'src/design-system/tokens/tokens.css');
+    const currentNavRule = cssRule(".ds-nav__item[aria-current='page'],\n.ds-nav__page[aria-current='page']");
+    const tabsRule = cssRule('.ds-tabs');
+    const tabRule = cssRule('.ds-tab');
+    const currentTabRule = cssRule(".ds-tab[aria-selected='true']");
+    const currentSegmentRule = cssRule(".ds-segmented-control__item[aria-pressed='true']");
+    const activeOptionRule = cssRule(".ds-select__option:hover,\n.ds-select__option[data-active='true']");
+    const currentOptionRule = cssRule(".ds-select__option[aria-selected='true']");
+    const currentRowRule = cssRule(".ds-table tbody tr[data-selected='true']");
+    const mobileRule = cssAtRule('@media (max-width: 640px)');
+
+    expect(lightTokenRule).toContain('--color-workspace-bg: #F3F5F8');
+    expect(lightTokenRule).toContain('--color-nav-current-bg: #E1E8F0');
+    expect(lightTokenRule).toContain('--color-option-current-bg: #E1E8F0');
+    expect(darkTokenRule).toContain('--color-nav-current-rail: #D8B15D');
+    expect(darkTokenRule).toContain('--color-segmented-current-bg: #D8B15D');
+    expect(cssRule('.ds-app-shell')).toContain('background: var(--color-workspace-bg)');
+    expect(cssRule('.ds-sidebar')).toContain('background: var(--color-sidebar-bg)');
+    expect(currentNavRule).toContain('background: var(--color-nav-current-bg)');
+    expect(currentNavRule).toContain('box-shadow: inset 3px 0 0 var(--nav-accent)');
+    expect(tabsRule).toContain('min-width: 0');
+    expect(tabsRule).toContain('max-width: 100%');
+    expect(tabsRule).toContain('overflow-x: auto');
+    expect(tabRule).toContain('flex: 0 0 auto');
+    expect(currentTabRule).toContain('border-bottom-color: var(--color-tab-indicator)');
+    expect(currentTabRule).toContain('background: var(--color-tab-current-bg)');
+    expect(currentSegmentRule).toContain('background: var(--color-segmented-current-bg)');
+    expect(activeOptionRule).toContain('background: var(--color-option-hover-bg)');
+    expect(currentOptionRule).toContain('background: var(--color-option-current-bg)');
+    expect(currentOptionRule).toContain('box-shadow: inset 3px 0 0 var(--color-option-current-rail)');
+    expect(currentRowRule).toContain('--table-row-bg: var(--color-row-selected-bg)');
+    expect(currentRowRule).toContain('box-shadow: inset 3px 0 0 var(--color-row-selected-rail)');
+    expect(mobileRule).toContain('.ds-segmented-control');
+    expect(mobileRule).toContain('display: inline-flex');
+    expect(mobileRule).toContain('overflow-x: auto');
   });
 
   it('keeps component-list add buttons from stretching under combobox overlays', () => {
@@ -660,7 +705,8 @@ describe('design-system foundation', () => {
       const combobox = screen.getByRole('combobox', { name: '无滚动 API 组合框' });
       fireEvent.focus(combobox);
       expect(() => fireEvent.keyDown(combobox, { key: 'ArrowDown' })).not.toThrow();
-      expect(screen.getByRole('option', { name: '测试产品 0' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('option', { name: '测试产品 0' })).toHaveAttribute('data-active', 'true');
+      expect(screen.getByRole('option', { name: '测试产品 0' })).toHaveAttribute('aria-selected', 'false');
     } finally {
       if (originalScrollIntoView) {
         Element.prototype.scrollIntoView = originalScrollIntoView;
@@ -1588,7 +1634,9 @@ describe('design-system foundation', () => {
     expect(cssRule('.ds-table tbody tr')).toContain('--table-row-bg: var(--color-surface-card)');
     expect(cssRule('.ds-table tbody tr:nth-child(even)')).toContain('--table-row-bg: var(--table-part-row-stripe-bg)');
     expect(cssRule('.ds-table tbody tr:hover')).not.toContain('--table-row-bg: var(--table-part-row-hover-bg)');
-    expect(cssRule(".ds-table tbody tr[data-clickable='true']:hover")).toContain('--table-row-bg: var(--table-part-row-hover-bg)');
+    expect(cssRule(".ds-table tbody tr[data-clickable='true']:hover:not([data-selected='true'])")).toContain(
+      '--table-row-bg: var(--table-part-row-hover-bg)'
+    );
     expect(cssRule('.ds-table .ds-table__cell--frozen')).toContain('background: var(--table-row-bg, var(--color-surface-card))');
 
     const productSheetRule = cssRule('.product-detail__sheet-shell', 'src/features/product/ProductDetailPage.css');

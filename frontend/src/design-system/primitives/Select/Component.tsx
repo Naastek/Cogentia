@@ -293,6 +293,7 @@ export function Select({
                 aria-disabled={option.disabled || undefined}
                 aria-selected={selected}
                 className="ds-select__option"
+                data-active={index === activeIndex || undefined}
                 disabled={option.disabled}
                 id={`${listId}-${index}`}
                 key={option.value}

@@ -22,6 +22,30 @@
   --color-overlay-backdrop: rgba(26, 36, 51, 0.42);
   --color-scroll-edge-shadow: color-mix(in srgb, var(--color-text-primary) 16%, transparent);
 
+  --color-workspace-bg: #F3F5F8;
+  --color-sidebar-bg: #FAFBFC;
+  --color-nav-current-bg: #E1E8F0;
+  --color-nav-current-fg: #142B44;
+  --color-nav-current-rail: #5E7692;
+  --color-nav-hover-bg: #EFF2F6;
+  --color-nav-group-active-bg: #F1F4F8;
+  --color-tab-current-bg: #EEF2F6;
+  --color-tab-current-fg: #19324D;
+  --color-tab-indicator: #5D7590;
+  --color-tab-hover-bg: #F3F5F8;
+  --color-segmented-bg: #E9EDF2;
+  --color-segmented-border: #CDD5DF;
+  --color-segmented-current-bg: #253A50;
+  --color-segmented-current-fg: #FFFFFF;
+  --color-segmented-current-border: #253A50;
+  --color-segmented-hover-bg: #DDE3EA;
+  --color-option-current-bg: #E1E8F0;
+  --color-option-current-fg: #142B44;
+  --color-option-current-rail: #6C8198;
+  --color-option-hover-bg: #F0F3F7;
+  --color-row-selected-bg: #E8EEF5;
+  --color-row-selected-rail: #607894;
+
   --color-text-primary: #020617;
   --color-text-secondary: #475569;
   --color-text-tertiary: #64748B;
@@ -242,6 +266,30 @@
   --color-surface-header: #202B3D;
   --color-overlay-backdrop: rgba(0, 0, 0, 0.56);
   --color-scroll-edge-shadow: rgba(255, 255, 255, 0.14);
+
+  --color-workspace-bg: #0F1624;
+  --color-sidebar-bg: #151F30;
+  --color-nav-current-bg: #25354A;
+  --color-nav-current-fg: #F1F5F9;
+  --color-nav-current-rail: #D8B15D;
+  --color-nav-hover-bg: #202D41;
+  --color-nav-group-active-bg: #1C283A;
+  --color-tab-current-bg: #202D41;
+  --color-tab-current-fg: #F8FAFC;
+  --color-tab-indicator: #D8B15D;
+  --color-tab-hover-bg: #1D293B;
+  --color-segmented-bg: #111A28;
+  --color-segmented-border: #334155;
+  --color-segmented-current-bg: #D8B15D;
+  --color-segmented-current-fg: #10131A;
+  --color-segmented-current-border: #F0CA72;
+  --color-segmented-hover-bg: #25354A;
+  --color-option-current-bg: #29384C;
+  --color-option-current-fg: #F8FAFC;
+  --color-option-current-rail: #D8B15D;
+  --color-option-hover-bg: #22304A;
+  --color-row-selected-bg: #253246;
+  --color-row-selected-rail: #D8B15D;
 
   --color-text-primary: #F8FAFC;
   --color-text-secondary: #CBD5E1;

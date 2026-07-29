@@ -172,8 +172,10 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
         <ul className="ds-combobox__scroll ds-scrollarea" id={listId} role="listbox">
           {visibleOptions.map((option, index) => (
             <li
-              aria-selected={index === activeIndex || option.value === value}
+              aria-selected={option.value === value}
               className="ds-combobox__option"
+              data-active={index === activeIndex || undefined}
+              data-selected={option.value === value || undefined}
               id={`${listId}-${index}`}
               key={option.value}
               onMouseDown={(event) => {

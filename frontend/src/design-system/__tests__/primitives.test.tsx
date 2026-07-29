@@ -63,7 +63,11 @@ describe('design-system primitives', () => {
     fireEvent.click(select);
 
     expect(screen.getByRole('listbox', { name: '渠道' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('option', { name: '分销' }));
+    const distributionOption = screen.getByRole('option', { name: '分销' });
+    fireEvent.mouseEnter(distributionOption);
+    expect(distributionOption).toHaveAttribute('data-active', 'true');
+    expect(distributionOption).toHaveAttribute('aria-selected', 'false');
+    fireEvent.click(distributionOption);
 
     expect(onValueChange).toHaveBeenCalledWith('distribution');
   });
@@ -176,6 +180,9 @@ describe('design-system primitives', () => {
     expect(screen.getByText('按角色切换视图')).toBeInTheDocument();
     expect(screen.getByText('更多').closest('button')).toHaveClass('ds-button', 'ds-button--ghost');
     expect(screen.getByText('权限面板').closest('.ds-panel')).toHaveClass('qa-panel');
+    expect(screen.getByRole('group', { name: '视图模式' })).toHaveClass('ds-segmented-control');
+    expect(screen.getByRole('button', { name: '按角色' })).toHaveClass('ds-segmented-control__item');
+    expect(screen.getByRole('button', { name: '按角色' })).not.toHaveClass('ds-button--primary');
     expect(screen.getByRole('button', { name: '按角色' })).toHaveAttribute('aria-pressed', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: '按部门' }));
