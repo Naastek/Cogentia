@@ -535,7 +535,10 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         const salesUnitCode = text(row.salesUnitCode);
         const salesUnitId = text(row.salesUnitId ?? row.id);
         const salesUnitName = text(row.name);
-        const singleCount = async (sql: string) => Number(salesUnitCode ? (await db.database.prepare(sql).get(salesUnitCode) as {
+        const codeCount = async (sql: string) => Number(salesUnitCode ? (await db.database.prepare(sql).get(salesUnitCode) as {
+            count: number;
+        } | undefined)?.count ?? 0 : 0);
+        const idCount = async (sql: string) => Number(salesUnitId ? (await db.database.prepare(sql).get(salesUnitId) as {
             count: number;
         } | undefined)?.count ?? 0 : 0);
         const warehouseCodeCount = salesUnitId || salesUnitName
@@ -554,10 +557,14 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             } | undefined)?.count ?? 0)
             : 0;
         return {
-            channelQuotes: await singleCount('SELECT COUNT(*) AS count FROM channel_quotes WHERE sales_unit_code = ?'),
-            quoteHistory: await singleCount("SELECT COUNT(*) AS count FROM quote_history WHERE data_json ->> 'salesUnitCode' = ?"),
-            salesOrders: await singleCount('SELECT COUNT(*) AS count FROM sales_orders WHERE sales_unit_code = ?'),
-            warehouseCodes: warehouseCodeCount
+            channelQuotes: await codeCount('SELECT COUNT(*) AS count FROM channel_quotes WHERE sales_unit_code = ?'),
+            quoteHistory: await codeCount("SELECT COUNT(*) AS count FROM quote_history WHERE data_json ->> 'salesUnitCode' = ?"),
+            salesOrders: await codeCount('SELECT COUNT(*) AS count FROM sales_orders WHERE sales_unit_code = ?'),
+            ownerAssignmentRules: await codeCount('SELECT COUNT(*) AS count FROM owner_assignment_rules WHERE sales_unit_code = ?'),
+            warehouseCodes: warehouseCodeCount,
+            warehouseOutboundLines: await idCount('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE sales_unit_id = ?'),
+            postedSalesLines: await idCount('SELECT COUNT(*) AS count FROM posted_sales_lines WHERE sales_unit_id = ?'),
+            dealerPriceVersions: await idCount('SELECT COUNT(*) AS count FROM dealer_price_versions WHERE sales_unit_id = ?')
         };
     }
     async function listPlatformShopRows() {
@@ -1707,14 +1714,14 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             : db.database.prepare(`SELECT data_json::jsonb || jsonb_build_object('createdAt', to_char(created_at::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'updatedAt', updated_at) AS data_json FROM ${table} ORDER BY sales_unit_code`);
         return listJson<Record<string, unknown>>(await (productId ? statement.all(productId) : statement.all()) as JsonRow[]);
     }
-    async function findSalesUnitStorage(salesUnitId: string, forUpdate = false) {
+    async function findSalesUnitStorage(salesUnitId: string, forUpdate = false, allowCodeMatch = true) {
         for (const table of ['sales_units', 'sales_units_optional'] as SalesUnitTable[]) {
             const stored = await db.database
                 .prepare(`SELECT data_json::jsonb || jsonb_build_object('createdAt', to_char(created_at::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'updatedAt', updated_at) AS data_json,
                   created_at AS "createdAt"
            FROM ${table}
-           WHERE id = ? OR sales_unit_code = ?${forUpdate ? ' FOR UPDATE' : ''}`)
-                .get(salesUnitId, salesUnitId) as (JsonRow & {
+           WHERE id = ?${allowCodeMatch ? ' OR sales_unit_code = ?' : ''}${forUpdate ? ' FOR UPDATE' : ''}`)
+                .get(...(allowCodeMatch ? [salesUnitId, salesUnitId] : [salesUnitId])) as (JsonRow & {
                 createdAt: string;
             }) | undefined;
             const row = parseJson<Record<string, unknown>>(stored);
@@ -3475,8 +3482,8 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 });
                 return await normalizeSalesUnitRecord((await findSalesUnitStorage(salesUnitId))?.row ?? row);
             },
-            async updateSalesUnit(salesUnitId: string, input: Record<string, unknown>, operator: string) {
-                const stored = await findSalesUnitStorage(salesUnitId);
+            async updateSalesUnit(salesUnitId: string, input: Record<string, unknown>, operator: string, allowCodeMatch = true) {
+                const stored = await findSalesUnitStorage(salesUnitId, false, allowCodeMatch);
                 if (!stored) {
                     return undefined;
                 }
@@ -3487,7 +3494,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 const nextRow = await withTransaction(async () => {
                     // Unit lock comes first; every merged field, storage-table choice, and code check is derived from the locked current record.
                     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`sales-unit:${storedId}`]);
-                    const lockedStored = await findSalesUnitStorage(storedId, true);
+                    const lockedStored = await findSalesUnitStorage(storedId, true, false);
                     if (!lockedStored) return undefined;
                     const { row, table } = lockedStored;
                     const salesUnitCode = text(input.salesUnitCode, String(row.salesUnitCode ?? salesUnitId));
@@ -3536,10 +3543,10 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     return mergedRow;
                 });
                 if (!nextRow) return undefined;
-                return await normalizeSalesUnitRecord((await findSalesUnitStorage(storedId))?.row ?? nextRow);
+                return await normalizeSalesUnitRecord((await findSalesUnitStorage(storedId, false, false))?.row ?? nextRow);
             },
-            async deleteSalesUnit(salesUnitId: string, operator: string) {
-                const stored = await findSalesUnitStorage(salesUnitId);
+            async deleteSalesUnit(salesUnitId: string, operator: string, allowCodeMatch = true) {
+                const stored = await findSalesUnitStorage(salesUnitId, false, allowCodeMatch);
                 if (!stored) {
                     return undefined;
                 }
@@ -3547,7 +3554,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 return withTransaction(async () => {
                     // Sales-unit advisory lock plus locked reread keeps archive/delete eligibility current.
                     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`sales-unit:${storedId}`]);
-                    const lockedStored = await findSalesUnitStorage(storedId, true);
+                    const lockedStored = await findSalesUnitStorage(storedId, true, false);
                     if (!lockedStored) return undefined;
                     const { row, table } = lockedStored;
                     const referenceCounts = await salesUnitReferenceCounts(row);

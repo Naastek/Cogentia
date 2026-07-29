@@ -1726,11 +1726,18 @@ describe('design-system foundation', () => {
   });
 
   it('keeps DataTable chrome compact around the table body', () => {
+    const mobileStyles = cssAtRule('@media (max-width: 640px)');
+
     expect(cssRule('.ds-data-table')).toContain('gap: var(--space-2)');
     expect(cssRule('.ds-table-control-bar')).toContain('padding: var(--space-2) var(--space-3)');
     expect(cssRule('.ds-table-control-bar')).toContain('min-height: var(--space-8)');
     expect(cssRule('.ds-table-toolbar')).toContain('padding: var(--space-2) var(--space-4)');
     expect(cssRule('.ds-table-toolbar')).toContain('min-height: var(--space-8)');
+    expect(mobileStyles).toContain('.ds-table-toolbar');
+    expect(mobileStyles).toContain('flex-direction: column');
+    expect(mobileStyles).toContain('.ds-table-toolbar__actions');
+    expect(mobileStyles).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
+    expect(mobileStyles).toContain('white-space: normal');
     expect(cssRule(".ds-table__row-status[data-status='archived']")).toContain('--row-status-color: var(--color-status-archived-dot)');
     const rowActionRule = cssRule('.ds-table-row-action-menu button,\n.ds-table-row-action-menu a');
     expect(rowActionRule).toContain('appearance: none');

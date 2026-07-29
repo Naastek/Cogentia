@@ -116,7 +116,7 @@ function DataQuality({ quality }: { quality: NetSalesDataQuality }) {
     <section className="sales-dashboard__quality" aria-label="数据完整性">
       <article className="sales-dashboard__quality-card sales-dashboard__quality-card--warning">
         <span>待补价订单</span>
-        <strong>{quality.missingPriceOrders} 单 / {quality.missingPriceSkus} 个 SKU</strong>
+        <strong>{quality.missingPriceOrders} 单 / {quality.missingPriceSkus} 个货品</strong>
       </article>
       <article className="sales-dashboard__quality-card sales-dashboard__quality-card--danger">
         <span>阻断异常订单</span>
@@ -152,8 +152,8 @@ function Filters({ filters, onChange }: { filters: DashboardFilters; onChange: (
           value={filters.shopType}
         />
       </label>
-      {input('SKU', 'sku', 'SKU 编码')}
-      {input('商品组合', 'combination', '组合编码')}
+      {input('货品', 'sku', '货品编码')}
+      {input('组合货品', 'combination', '组合编码')}
       {input('仓库', 'warehouse', '仓库名称或 ID')}
       {input('开始日期', 'dateFrom', '', 'date')}
       {input('结束日期', 'dateTo', '', 'date')}
@@ -180,7 +180,7 @@ function DimensionControls({
     <div className="sales-dashboard__dimension-controls">
       <Select ariaLabel="分析维度" onValueChange={(value) => onDimension(value as SalesDashboardDimension)} options={[
         { label: '平台', value: 'platform' }, { label: '店铺', value: 'shop' }, { label: '店铺类型', value: 'shopType' },
-        { label: 'SKU / 销售单元', value: 'sku' }, { label: '商品组合', value: 'combination' }, { label: '仓库', value: 'warehouse' }
+        { label: '货品', value: 'sku' }, { label: '组合货品', value: 'combination' }, { label: '仓库', value: 'warehouse' }
       ]} value={dimension} />
       <Select ariaLabel="排序指标" onValueChange={(value) => onSortBy(value as SalesDashboardSort)} options={[
         { label: '净销售额', value: 'netSalesCents' }, { label: '净销量', value: 'netQuantity' },
@@ -195,7 +195,7 @@ function DimensionControls({
 
 function DimensionTable({ rows, loading }: { rows: NetSalesDimensionRow[]; loading: boolean }) {
   const columns: Column<NetSalesDimensionRow>[] = [
-    { key: 'label', title: '维度项', width: 220, render: (row) => <span className="sales-dashboard__dimension-label"><strong>{row.label}</strong>{row.combination ? <StatusBadge label="商品组合" status="active" size="sm" /> : null}</span> },
+    { key: 'label', title: '维度项', width: 220, render: (row) => <span className="sales-dashboard__dimension-label"><strong>{row.label}</strong>{row.combination ? <StatusBadge label="组合货品" status="active" size="sm" /> : null}</span> },
     { key: 'grossSalesCents', title: '原销售额', width: 124, render: (row) => <MoneyText value={cents(row.grossSalesCents)} /> },
     { key: 'grossQuantity', title: '原始销量', type: 'quantity', width: 104 },
     { key: 'confirmedRefundCents', title: '退款金额', width: 124, render: (row) => <MoneyText value={cents(row.confirmedRefundCents)} /> },

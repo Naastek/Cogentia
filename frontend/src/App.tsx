@@ -742,7 +742,7 @@ function AppContent() {
     return renderAuthenticatedPage(<ProductListPage />);
   }
 
-  if (route?.id === 'sales-units') {
+  if (route?.id === 'goods') {
     return renderAuthenticatedPage(<SkuChannelPage route={route} />);
   }
 

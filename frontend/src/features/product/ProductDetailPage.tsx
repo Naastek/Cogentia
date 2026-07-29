@@ -1,4 +1,4 @@
-import { Fragment, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type ComponentProps, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calculator, Check, FileDown, FileUp, Lock, Pin, PinOff, Plus, Settings, Unlock } from 'lucide-react';
 import readExcelFile from 'read-excel-file/browser';
 import writeExcelFile from 'write-excel-file/browser';
@@ -117,7 +117,7 @@ const productTabs: Array<{ key: ProductTabKey; label: string; count?: number }> 
   { key: 'overview', label: '概览' },
   { key: 'cost', label: '测算成本' },
   { key: 'price', label: '价格体系' },
-  { key: 'sales-units', label: '关联商品' },
+  { key: 'sales-units', label: '关联货品' },
   { key: 'inventory', label: '库存' },
   { key: 'sales-trend', label: '销售趋势' },
   { key: 'audit-log', label: '操作记录' }
@@ -1208,7 +1208,7 @@ function SalesUnitComponentsEditor({
 
   return (
     <div className="product-detail__write-field product-detail__write-field--wide">
-      <span>组成产品</span>
+      <span>组成货品</span>
       <div className="product-detail__component-list">
         {products.map((product) => {
           const component = componentForProduct(product.productId);
@@ -1235,7 +1235,7 @@ function SalesUnitComponentsEditor({
             </div>
           );
         })}
-        {products.length === 0 ? <span className="product-detail__subtle">暂无可选择产品</span> : null}
+        {products.length === 0 ? <span className="product-detail__subtle">暂无可选择货品</span> : null}
       </div>
     </div>
   );
@@ -1246,7 +1246,7 @@ function selectedSalesUnitComponents(components: SalesUnitComponentForm[], produ
 }
 
 function salesUnitComponentsRequiredMessage(components: SalesUnitComponentForm[], products: SalesUnitProductOption[]) {
-  return selectedSalesUnitComponents(components, products).length === 0 ? '至少选择一个组成产品。' : null;
+  return selectedSalesUnitComponents(components, products).length === 0 ? '至少选择一个组成货品。' : null;
 }
 
 type ProductWriteCostForm = {
@@ -1412,10 +1412,14 @@ function ProductWritePanel({
   const [costFormDirty, setCostFormDirty] = useState(false);
   const [priceForm, setPriceForm] = useState<ProductWritePriceForm>(() => productWritePriceFormFromDetail(detail));
   const [priceFormDirty, setPriceFormDirty] = useState(false);
+  const [productWriteSaving, setProductWriteSaving] = useState(false);
+  const [costWriteSaving, setCostWriteSaving] = useState(false);
+  const [priceWriteSaving, setPriceWriteSaving] = useState(false);
+  const writeOperationInFlightRef = useRef(new Set<'product' | 'cost' | 'price'>());
   const handledMaintenanceRequestIdRef = useRef<number | null>(null);
   const [salesUnitForm, setSalesUnitForm] = useState({
-    salesUnitCode: `${detail.product.productCode}-SKU`,
-    name: `${detail.product.productName} SKU`,
+    salesUnitCode: '',
+    name: '',
     owner: '',
     listingStatus: '停用',
     status: '停用',
@@ -1489,8 +1493,8 @@ function ProductWritePanel({
     }
     if (type === 'sku') {
       setSalesUnitForm({
-        salesUnitCode: `${detail.product.productCode}-SKU`,
-        name: `${detail.product.productName} SKU`,
+        salesUnitCode: '',
+        name: '',
         owner: skuOwnerOptions(catalogOptions)[0]?.id ?? '',
         listingStatus: '停用',
         status: '停用',
@@ -1522,8 +1526,8 @@ function ProductWritePanel({
     }
     if (!salesUnitFormDirty) {
       setSalesUnitForm({
-        salesUnitCode: `${detail.product.productCode}-SKU`,
-        name: `${detail.product.productName} SKU`,
+        salesUnitCode: '',
+        name: '',
         owner: skuOwnerOptions(catalogOptions)[0]?.id ?? '',
         listingStatus: '停用',
         status: '停用',
@@ -1639,17 +1643,34 @@ function ProductWritePanel({
     }
   }
 
-  async function runWrite(label: string, action: () => Promise<unknown>) {
-    setMessage('正在保存...');
+  async function runWrite(type: 'product' | 'cost' | 'price', label: string, action: () => Promise<unknown>) {
+    if (writeOperationInFlightRef.current.has(type)) {
+      return false;
+    }
+    writeOperationInFlightRef.current.add(type);
+    const setSaving = type === 'product' ? setProductWriteSaving : type === 'cost' ? setCostWriteSaving : setPriceWriteSaving;
+    const pendingMessage = `正在保存${label}...`;
+    const operation = beginAppOperation(pendingMessage, {
+      dedupeKey: `product-write-${type}:${detail.product.productId}`
+    });
+    setSaving(true);
+    setMessage(pendingMessage);
     try {
       await action();
-      setMessage(`${label}已保存`);
+      const message = `${label}已保存`;
+      setMessage(message);
       setMaintenanceDrawer(null);
       onSaved();
+      operation.update({ message, tone: 'success' });
       return true;
-    } catch {
-      setMessage(`${label}保存失败，请检查登录状态和权限。`);
+    } catch (error) {
+      const message = getApiErrorMessage(error, `${label}保存失败，请检查登录状态和权限。`);
+      setMessage(message);
+      operation.update({ message, tone: 'error' });
       return false;
+    } finally {
+      writeOperationInFlightRef.current.delete(type);
+      setSaving(false);
     }
   }
 
@@ -1663,7 +1684,7 @@ function ProductWritePanel({
       setMessage('保存失败：成本字段必须是有效数字，空字段不会按 0 保存。');
       return;
     }
-    const saved = await runWrite('成本版本', () =>
+    const saved = await runWrite('cost', '成本版本', () =>
       addProductCostVersion(detail.product.productId, {
         effectiveFrom: costForm.effectiveFrom,
         estimatedBomCost,
@@ -1689,7 +1710,7 @@ function ProductWritePanel({
       setMessage('保存失败：价格字段必须是有效数字，空字段不会按 0 保存。');
       return;
     }
-    const saved = await runWrite('价格版本', () =>
+    const saved = await runWrite('price', '价格版本', () =>
       addProductPriceVersion(detail.product.productId, {
         effectiveFrom: priceForm.effectiveFrom,
         msrp,
@@ -1710,18 +1731,18 @@ function ProductWritePanel({
       return;
     }
     if (!salesUnitForm.name.trim()) {
-      setMessage('商品名称为必填项。');
+      setMessage('货品名称为必填项。');
       return;
     }
     const components = selectedSalesUnitComponents(salesUnitForm.components, salesUnitProducts);
-    const componentRequiredMessage = components.length === 0 ? '至少选择一个组成产品。' : null;
+    const componentRequiredMessage = components.length === 0 ? '至少选择一个组成货品。' : null;
     if (componentRequiredMessage) {
       setMessage(componentRequiredMessage);
       return;
     }
-    const operation = beginAppOperation('正在新增商品...', { dedupeKey: `product-write-sales-unit-create:${detail.product.productId}` });
+    const operation = beginAppOperation('正在新增货品...', { dedupeKey: `product-write-sales-unit-create:${detail.product.productId}` });
     setSalesUnitSaving(true);
-    setMessage('正在新增商品...');
+    setMessage('正在新增货品...');
     try {
       await createSalesUnit({
         ...salesUnitFormInput(salesUnitForm, skuOwnerOptions(catalogOptions)),
@@ -1731,11 +1752,11 @@ function ProductWritePanel({
       setSalesUnitFormDirty(false);
       setMaintenanceDrawer(null);
       onSaved();
-      const message = '商品已保存';
+      const message = '货品已新增';
       setMessage(message);
       operation.update({ message, tone: 'success' });
     } catch (error) {
-      const message = getApiErrorMessage(error, '新增商品失败，请检查登录状态和权限。');
+      const message = getApiErrorMessage(error, '新增货品失败，请检查登录状态和权限。');
       setMessage(message);
       operation.update({ message, tone: 'error' });
     } finally {
@@ -1751,18 +1772,18 @@ function ProductWritePanel({
     <>
       {renderPanel ? (
         <section className="product-detail__panel">
-          <PanelHeader description="把不同维护动作收拢为独立窗口；先选择要维护的对象，再进入对应表单。" title="产品资料维护" />
+          <PanelHeader description="这是历史核算记录的兼容维护入口；货品编码是当前渠道、仓库和平台共用的唯一标识。" title="核算资料" />
           <div className="product-detail__action-grid">
             {canEditProduct ? (
               <button className="product-detail__action-card" onClick={openProductMaintenanceDrawer} type="button">
-                <strong>产品资料</strong>
-                <span>维护编码、名称、规格、分类和状态。</span>
+                <strong>核算资料</strong>
+                <span>维护兼容核算编码、名称、规格、分类和状态。</span>
               </button>
             ) : null}
             {canManageCost ? (
               <button className="product-detail__action-card" onClick={() => openMaintenanceDrawer('cost')} type="button">
                 <strong>成本版本</strong>
-                <span>新增产品测算成本和明细成本版本。</span>
+                <span>新增货品测算成本和明细成本版本。</span>
               </button>
             ) : null}
             {canManagePrice ? (
@@ -1772,9 +1793,9 @@ function ProductWritePanel({
               </button>
             ) : null}
             {canManageSalesUnit ? (
-              <button aria-label="关联商品" className="product-detail__action-card" onClick={() => openMaintenanceDrawer('sku')} type="button">
-                <strong>关联商品</strong>
-                <span>为当前产品创建新的销售商品。</span>
+              <button aria-label="关联货品" className="product-detail__action-card" onClick={() => openMaintenanceDrawer('sku')} type="button">
+                <strong>关联货品</strong>
+                <span>为当前核算资料创建货品，并维护组成货品。</span>
               </button>
             ) : null}
           </div>
@@ -1783,37 +1804,43 @@ function ProductWritePanel({
       ) : null}
       <DetailDrawer
         footerActions={[
-          { key: 'cancel', label: '取消', onClick: () => setMaintenanceDrawer(null) },
+          { key: 'cancel', label: '取消', disabled: productWriteSaving, onClick: () => setMaintenanceDrawer(null) },
           ...(canEditProduct
             ? [
                 {
                   key: 'save-product',
-                  label: '保存产品资料',
+                  label: '保存核算资料',
                   onClick: () =>
-                    runWrite('产品资料', () =>
+                    void runWrite('product', '核算资料', () =>
                       updateProduct(detail.product.productId, {
                         ...productForm,
                         productOwner: ownerSubmitValue(catalogOptions.owners, productForm.productOwner)
                       })
                     ),
-                  variant: 'primary' as const
+                  variant: 'primary' as const,
+                  loading: productWriteSaving,
+                  loadingLabel: '正在保存核算资料'
                 }
               ]
             : [])
         ]}
-        onClose={() => setMaintenanceDrawer(null)}
+        onClose={() => {
+          if (!productWriteSaving) {
+            setMaintenanceDrawer(null);
+          }
+        }}
         open={maintenanceDrawer === 'product'}
         subtitle={detail.product.productCode}
-        title="产品资料"
+        title="核算资料"
         width="lg"
       >
         <div className="product-detail__write-grid">
             <label className="product-detail__write-field">
-              <span>产品名称</span>
+              <span>货品名称</span>
               <input className="ds-input" value={productForm.productName} onChange={(event) => updateProductField('productName', event.target.value)} />
             </label>
             <label className="product-detail__write-field">
-              <span>产品编码</span>
+              <span>核算编码（兼容）</span>
               <input className="ds-input" readOnly value={productForm.productCode} />
             </label>
             <label className="product-detail__write-field">
@@ -1849,7 +1876,7 @@ function ProductWritePanel({
               />
             </label>
             <label className="product-detail__write-field product-detail__write-field--wide">
-              <span>产品备注</span>
+              <span>核算备注</span>
               <textarea className="ds-input" value={productForm.productNote} onChange={(event) => updateProductField('productNote', event.target.value)} />
             </label>
             <div className="product-detail__write-actions">
@@ -1908,15 +1935,21 @@ function ProductWritePanel({
       />
       <DetailDrawer
         footerActions={[
-          { key: 'cancel', label: '取消', onClick: () => setMaintenanceDrawer(null) },
+          { key: 'cancel', label: '取消', disabled: costWriteSaving, onClick: () => setMaintenanceDrawer(null) },
           {
             key: 'create-cost',
             label: '新增成本版本',
+            loading: costWriteSaving,
+            loadingLabel: '正在新增成本版本',
             onClick: () => void saveWriteCostVersion(),
             variant: 'primary'
           }
         ]}
-        onClose={() => setMaintenanceDrawer(null)}
+        onClose={() => {
+          if (!costWriteSaving) {
+            setMaintenanceDrawer(null);
+          }
+        }}
         open={maintenanceDrawer === 'cost'}
         subtitle={detail.product.productName}
         title="新增成本版本"
@@ -1951,15 +1984,21 @@ function ProductWritePanel({
       </DetailDrawer>
       <DetailDrawer
         footerActions={[
-          { key: 'cancel', label: '取消', onClick: () => setMaintenanceDrawer(null) },
+          { key: 'cancel', label: '取消', disabled: priceWriteSaving, onClick: () => setMaintenanceDrawer(null) },
           {
             key: 'create-price',
             label: '新增价格版本',
+            loading: priceWriteSaving,
+            loadingLabel: '正在新增价格版本',
             onClick: () => void saveWritePriceVersion(),
             variant: 'primary'
           }
         ]}
-        onClose={() => setMaintenanceDrawer(null)}
+        onClose={() => {
+          if (!priceWriteSaving) {
+            setMaintenanceDrawer(null);
+          }
+        }}
         open={maintenanceDrawer === 'price'}
         subtitle={detail.product.productName}
         title="新增价格版本"
@@ -1997,9 +2036,9 @@ function ProductWritePanel({
           { key: 'cancel', label: '取消', disabled: salesUnitSaving, onClick: () => setMaintenanceDrawer(null) },
           {
             key: 'create-sku',
-            label: '新增商品',
+            label: '新增货品',
             loading: salesUnitSaving,
-            loadingLabel: '正在新增商品',
+            loadingLabel: '正在新增货品',
             onClick: () => void saveWriteSalesUnit(),
             variant: 'primary'
           }
@@ -2011,16 +2050,16 @@ function ProductWritePanel({
         }}
         open={maintenanceDrawer === 'sku'}
         subtitle={detail.product.productName}
-        title="新增商品"
+        title="新增货品"
         width="md"
       >
         <div className="product-detail__write-grid">
             <label className="product-detail__write-field">
-              <span>商品名称</span>
+              <span>货品名称</span>
               <input className="ds-input" value={salesUnitForm.name} onChange={(event) => { setSalesUnitFormDirty(true); setSalesUnitForm((form) => ({ ...form, name: event.target.value })); }} />
             </label>
             <label className="product-detail__write-field">
-              <span>商品编码</span>
+              <span>货品编码</span>
               <input className="ds-input" value={salesUnitForm.salesUnitCode} onChange={(event) => { setSalesUnitFormDirty(true); setSalesUnitForm((form) => ({ ...form, salesUnitCode: event.target.value })); }} />
             </label>
             <label className="product-detail__write-field">
@@ -2405,14 +2444,14 @@ function productFinancialFormFromDetail(detail?: ProductDetail): ProductFinancia
     packagingCost: numberInputValue(snapshotNumber(costVersion, 'packagingCost')),
     processingCost: numberInputValue(snapshotNumber(costVersion, 'processingCost')),
     lossCost: numberInputValue(snapshotNumber(costVersion, 'lossCost')),
-    costChangeReason: costVersion?.changeReason ?? '产品中心维护成本版本',
+    costChangeReason: costVersion?.changeReason ?? '核算资料兼容入口维护成本版本',
     priceEffectiveFrom: priceVersion?.effectiveFrom ?? todayInputValue(),
     msrp: numberInputValue(snapshotNumber(priceVersion, 'msrp')),
     standardPrice: numberInputValue(snapshotNumber(priceVersion, 'standardPrice')),
     channelGuidancePrice: numberInputValue(snapshotNumber(priceVersion, 'channelGuidancePrice')),
     floorPrice: numberInputValue(snapshotNumber(priceVersion, 'floorPrice')),
     internalReferencePrice: numberInputValue(snapshotNumber(priceVersion, 'internalReferencePrice')),
-    priceChangeReason: priceVersion?.changeReason ?? '产品中心维护价格版本'
+    priceChangeReason: priceVersion?.changeReason ?? '核算资料兼容入口维护价格版本'
   };
 }
 
@@ -2556,9 +2595,20 @@ function ProductDetailStateLayout({ children, productId }: { children: ReactNode
       <div className="product-detail">
         <PageHeader
           code={productId}
-          description="读取产品基础资料、成本、价格与关联商品。"
+          description="读取产品基础资料、成本、价格与关联货品。"
           title="产品详情"
         />
+        {children}
+      </div>
+    </ProductShell>
+  );
+}
+
+function ProductListStateLayout({ children, header }: { children: ReactNode; header: ComponentProps<typeof PageHeader> }) {
+  return (
+    <ProductShell activePage="products">
+      <div className="product-detail product-detail--product-list">
+        <PageHeader {...header} />
         {children}
       </div>
     </ProductShell>
@@ -2570,8 +2620,8 @@ function ProductStatePage({ productId }: { productId: string }) {
     return (
       <ProductDetailStateLayout productId={productId}>
         <LoadingState
-          description="正在读取产品资料、成本、价格和关联商品。"
-          label="产品详情加载中"
+          description="正在读取核算资料、成本、价格和关联货品。"
+          label="核算资料详情加载中"
           skeleton={{ rows: 8, variant: 'table' }}
         />
       </ProductDetailStateLayout>
@@ -2581,7 +2631,7 @@ function ProductStatePage({ productId }: { productId: string }) {
   if (productId === 'P-ERR') {
     return (
       <ProductDetailStateLayout productId={productId}>
-        <ErrorState description="产品数据加载失败" errorCode="PRODUCT_500" onRetry={() => undefined} />
+        <ErrorState description="核算资料加载失败" errorCode="PRODUCT_500" onRetry={() => undefined} />
       </ProductDetailStateLayout>
     );
   }
@@ -2589,7 +2639,7 @@ function ProductStatePage({ productId }: { productId: string }) {
   if (productId === 'P-NOPERM') {
     return (
       <ProductDetailStateLayout productId={productId}>
-        <NoPermissionState description="当前角色不能进入产品详情页面" requiredPermission="product.view" />
+        <NoPermissionState description="当前角色不能进入核算资料详情页面" requiredPermission="product.view" />
       </ProductDetailStateLayout>
     );
   }
@@ -2597,7 +2647,7 @@ function ProductStatePage({ productId }: { productId: string }) {
   if (productId === 'P-EMPTY') {
     return (
       <ProductDetailStateLayout productId={productId}>
-        <EmptyState description="当前产品 ID 没有可展示的产品明细" title="暂无产品明细" />
+        <EmptyState description="当前核算资料 ID 没有可展示的明细" title="暂无核算资料明细" />
       </ProductDetailStateLayout>
     );
   }
@@ -2808,7 +2858,7 @@ export function ProductListPage() {
   const hasUnsavedNewProductChanges = Boolean(createDrawer === 'product' && productProfileFormHasChanges(newProductForm, newProductFormBaseline));
   useUnsavedChangesWarning(
     hasUnsavedCostWorkbenchChanges || hasUnsavedPriceWorkbenchChanges || hasUnsavedProductDrawerChanges || hasUnsavedNewProductChanges,
-    '当前产品中心有未保存改动，离开后这些内容将丢失。'
+    '当前核算资料有未保存改动，离开后这些内容将丢失。'
   );
 
   function productDetailFor(productId: string): ProductDetail | undefined {
@@ -4138,10 +4188,10 @@ function formulaCellId(productId: string, key: string) {
   ];
   const profileColumns: Column<ProductTableRow>[] = [
     { key: 'brandName', sortable: true, title: '品牌', width: 'auto' },
-    { frozen: 'left', key: 'productName', sortable: true, title: '产品名称', width: 'auto' },
+    { frozen: 'left', key: 'productName', sortable: true, title: '货品名称', width: 'auto' },
     { key: 'category', sortable: true, title: '分类', width: 'auto' },
     { key: 'specification', sortable: true, title: '规格', width: 'auto' },
-    { key: 'productCode', sortable: true, title: '产品编码', width: 'auto' },
+    { key: 'productCode', sortable: true, title: '核算编码（兼容）', width: 'auto' },
     { key: 'productNote', sortable: true, title: '备注', width: 'auto' },
     { key: 'productOwner', sortable: true, title: '负责人', width: 'auto' }
   ];
@@ -4179,7 +4229,7 @@ function formulaCellId(productId: string, key: string) {
       return (
         <div className="product-detail__row-actions">
           <OperationButton
-            ariaLabel="查看产品"
+            ariaLabel="查看核算资料"
             kind="view"
             onClick={(event) => {
               event.stopPropagation();
@@ -4187,7 +4237,7 @@ function formulaCellId(productId: string, key: string) {
             }}
           />
           <OperationButton
-            ariaLabel="编辑产品"
+            ariaLabel="编辑核算资料"
             disabled={!canMaintainProduct}
             kind="edit"
             onClick={(event) => {
@@ -4196,7 +4246,7 @@ function formulaCellId(productId: string, key: string) {
             }}
           />
           <OperationButton
-            ariaLabel={profile.status === '已归档' && profile.canHardDelete ? '彻底删除产品' : '归档产品'}
+            ariaLabel={profile.status === '已归档' && profile.canHardDelete ? '彻底删除核算资料' : '归档核算资料'}
             disabled={!canEditProduct}
             kind="delete"
             onClick={(event) => {
@@ -4288,12 +4338,77 @@ function formulaCellId(productId: string, key: string) {
           return;
         }
         setListLoading(false);
-        setListError(getApiErrorMessage(error, '产品中心加载失败，请稍后重试。'));
+        setListError(getApiErrorMessage(error, '核算资料加载失败，请稍后重试。'));
       });
     return () => {
       active = false;
     };
   }, []);
+
+  const productListStateHeader: ComponentProps<typeof PageHeader> = {
+    description: '这是历史核算资料的兼容入口，用于维护成本、库存和历史记录；当前渠道、仓库和平台统一以货品编码识别货品。',
+    title: '货品基础与核算资料（兼容）'
+  };
+  const productListHeader: ComponentProps<typeof PageHeader> = {
+    ...productListStateHeader,
+    primaryAction: canCreateProduct
+      ? {
+          key: 'create-product',
+          icon: <Plus aria-hidden className="ds-operation-button__icon" />,
+          label: '新增核算资料',
+          onClick: openCreateProductDrawer,
+          variant: 'primary'
+        }
+      : undefined,
+    secondaryActions: [
+      {
+        key: 'open-cost-workbench',
+        icon: <Calculator aria-hidden className="ds-operation-button__icon" />,
+        label: '测算成本',
+        onClick: openCostWorkbench
+      },
+      {
+        key: 'open-price-workbench',
+        icon: <Calculator aria-hidden className="ds-operation-button__icon" />,
+        label: '价格体系',
+        onClick: openPriceWorkbench
+      },
+      ...(canEditProduct
+        ? [
+            {
+              key: 'manage-product-catalog',
+              icon: <CatalogManagementIcon />,
+              label: catalogManagementButtonLabel,
+              onClick: () => openCatalogManager()
+            }
+          ]
+        : [])
+    ]
+  };
+
+  if (!canViewPage) {
+    return <ProductListStateLayout header={productListStateHeader}><NoPermissionState requiredPermission="product.view" /></ProductListStateLayout>;
+  }
+
+  if (listLoading) {
+    return (
+      <ProductListStateLayout header={productListStateHeader}>
+        <LoadingState
+          description="正在读取货品基础与核算资料。"
+          label="货品基础与核算资料（兼容）加载中"
+          skeleton={{ rows: 8, variant: 'table' }}
+        />
+      </ProductListStateLayout>
+    );
+  }
+
+  if (listError) {
+    return (
+      <ProductListStateLayout header={productListStateHeader}>
+        <ErrorState description={listError} errorCode="PRODUCT_LIST_API_ERROR" onRetry={() => void retryProductList()} />
+      </ProductListStateLayout>
+    );
+  }
 
   function updateNewProductField(key: keyof typeof newProductForm, value: string) {
     if (key === 'productCode') {
@@ -4448,6 +4563,18 @@ function formulaCellId(productId: string, key: string) {
     );
   }
 
+  async function retryProductList() {
+    setListError(null);
+    setListLoading(true);
+    try {
+      await reloadProductList();
+    } catch (error) {
+      setListError(getApiErrorMessage(error, '核算资料加载失败，请稍后重试。'));
+    } finally {
+      setListLoading(false);
+    }
+  }
+
   const suggestedNewProductCodePrefix = generateProductCodePrefixFromCatalog(
     catalogOptions,
     newProductForm.brandName,
@@ -4479,7 +4606,7 @@ function formulaCellId(productId: string, key: string) {
     }
     if (!newProductForm.productName.trim()) {
       setProductEditSection('profile');
-      setInlineMessage('产品名称为必填项。');
+      setInlineMessage('货品名称为必填项。');
       return;
     }
 
@@ -4496,7 +4623,7 @@ function formulaCellId(productId: string, key: string) {
       await reloadProductList(response.data.productId);
       setSelectedInlineSkuId('');
       setCreateDrawer(null);
-      setInlineMessage(`${response.data.productName} 已新增，可继续补充产品资料、成本和价格体系`);
+      setInlineMessage(`${response.data.productName} 已新增，可继续补充核算资料、成本和价格体系`);
     } catch (error) {
       setInlineMessage(productCodeApiErrorMessage(error) ?? '新增产品失败，请检查登录状态和权限。');
     } finally {
@@ -4572,7 +4699,7 @@ function formulaCellId(productId: string, key: string) {
           productOwner: ownerSubmitValue(catalogOptions.owners, productEditForm.productOwner)
         });
         savedProductName = response.data.productName;
-        savedParts.push('产品资料');
+        savedParts.push('核算资料');
       }
       if (canManageCost && costInput) {
         await addProductCostVersion(selectedProductId, costInput);
@@ -4708,7 +4835,7 @@ function formulaCellId(productId: string, key: string) {
     if (productDeleting) {
       return;
     }
-    const pendingMessage = profile.status === '已归档' && profile.canHardDelete ? '正在彻底删除产品...' : '正在归档产品...';
+    const pendingMessage = profile.status === '已归档' && profile.canHardDelete ? '正在彻底删除核算资料...' : '正在归档核算资料...';
     const operation = beginAppOperation(pendingMessage, { dedupeKey: `product-delete:${profile.productId}` });
     setProductDeleting(true);
     setInlineMessage(pendingMessage);
@@ -4725,13 +4852,13 @@ function formulaCellId(productId: string, key: string) {
         const message =
           response.data?.canHardDelete
             ? `${profile.productName} 已归档。当前无业务引用，可再次确认后彻底删除。`
-            : `${profile.productName} 已归档。存在业务引用，已保留历史成本、价格和关联商品。`;
+            : `${profile.productName} 已归档。存在业务引用，已保留历史成本、价格和关联货品。`;
         setInlineMessage(message);
         operation.update({ message, tone: 'success' });
       }
     } catch (error) {
       setProductDeleteTarget(null);
-      const message = getApiErrorMessage(error, '归档或删除产品失败，请检查登录状态、权限或关联数据。');
+      const message = getApiErrorMessage(error, '归档或删除核算资料失败，请检查登录状态、权限或关联数据。');
       setInlineMessage(message);
       operation.update({ message, tone: 'error' });
     } finally {
@@ -4741,7 +4868,7 @@ function formulaCellId(productId: string, key: string) {
 
   function openCreateInlineSkuDrawer() {
     setInlineSkuForm({
-      name: `${selectedProductProfile.productName} SKU`,
+      name: '',
       componentsSummary: selectedProductProfile.productName,
       components: defaultSalesUnitComponents(selectedProductProfile),
       owner: defaultSkuOwner,
@@ -4774,7 +4901,7 @@ function formulaCellId(productId: string, key: string) {
       return;
     }
     if (!inlineSkuForm.name.trim()) {
-      setInlineMessage('商品名称为必填项。');
+      setInlineMessage('货品名称为必填项。');
       return;
     }
     const components = selectedSalesUnitComponents(inlineSkuForm.components, productProfileRows);
@@ -4783,7 +4910,7 @@ function formulaCellId(productId: string, key: string) {
       setInlineMessage(componentRequiredMessage);
       return;
     }
-    const pendingMessage = '正在新增商品...';
+    const pendingMessage = '正在新增货品...';
     const operation = beginAppOperation(pendingMessage, { dedupeKey: `product-list-sales-unit-create:${selectedProductId}` });
     setInlineSkuSaving(true);
     setInlineMessage(pendingMessage);
@@ -4798,11 +4925,11 @@ function formulaCellId(productId: string, key: string) {
       setSelectedInlineSkuId(String(response.data.salesUnitId ?? response.data.salesUnitCode ?? ''));
       setInlineSkuFilters({});
       setCreateDrawer(null);
-      const message = `${String(response.data.salesUnitId ?? response.data.salesUnitCode ?? 'SKU')} 已新增`;
+      const message = `${String(response.data.salesUnitId ?? response.data.salesUnitCode ?? '货品')} 已新增`;
       setInlineMessage(message);
       operation.update({ message, tone: 'success' });
     } catch (error) {
-      const message = getApiErrorMessage(error, '新增商品失败，请检查登录状态和权限。');
+      const message = getApiErrorMessage(error, '新增货品失败，请检查登录状态和权限。');
       setInlineMessage(message);
       operation.update({ message, tone: 'error' });
     } finally {
@@ -4818,7 +4945,7 @@ function formulaCellId(productId: string, key: string) {
       return;
     }
     if (!inlineSkuForm.name.trim()) {
-      setInlineMessage('商品名称为必填项。');
+      setInlineMessage('货品名称为必填项。');
       return;
     }
     const components = selectedSalesUnitComponents(inlineSkuForm.components, productProfileRows);
@@ -4828,7 +4955,7 @@ function formulaCellId(productId: string, key: string) {
       return;
     }
     const rowId = String(selectedInlineSku.salesUnitId);
-    const pendingMessage = '正在保存商品...';
+    const pendingMessage = '正在保存货品...';
     const operation = beginAppOperation(pendingMessage, { dedupeKey: `product-list-sales-unit-save:${rowId}` });
     setInlineSkuSaving(true);
     setInlineMessage(pendingMessage);
@@ -4844,7 +4971,7 @@ function formulaCellId(productId: string, key: string) {
       setInlineMessage(message);
       operation.update({ message, tone: 'success' });
     } catch (error) {
-      const message = getApiErrorMessage(error, '保存商品失败，请检查登录状态和权限。');
+      const message = getApiErrorMessage(error, '保存货品失败，请检查登录状态和权限。');
       setInlineMessage(message);
       operation.update({ message, tone: 'error' });
     } finally {
@@ -4857,7 +4984,7 @@ function formulaCellId(productId: string, key: string) {
       return;
     }
     const salesUnitId = String(row.salesUnitId ?? '');
-    const pendingMessage = row.status === '已归档' && Boolean(row.canHardDelete) ? '正在彻底删除商品...' : '正在归档商品...';
+    const pendingMessage = row.status === '已归档' && Boolean(row.canHardDelete) ? '正在彻底删除货品...' : '正在归档货品...';
     const operation = beginAppOperation(pendingMessage, { dedupeKey: `sales-unit-delete:${salesUnitId}` });
     setSkuDeleting(true);
     setInlineMessage(pendingMessage);
@@ -4871,7 +4998,7 @@ function formulaCellId(productId: string, key: string) {
       operation.update({ message, tone: 'success' });
     } catch (error) {
       setSkuDeleteTarget(null);
-      const message = getApiErrorMessage(error, '归档或删除商品失败，请检查登录状态和权限。');
+      const message = getApiErrorMessage(error, '归档或删除货品失败，请检查登录状态和权限。');
       setInlineMessage(message);
       operation.update({ message, tone: 'error' });
     } finally {
@@ -4879,78 +5006,8 @@ function formulaCellId(productId: string, key: string) {
     }
   }
 
-  if (!canViewPage) {
-    return (
-      <ProductShell activePage="products">
-        <NoPermissionState requiredPermission="product.view" />
-      </ProductShell>
-    );
-  }
-
-  if (listLoading) {
-    return (
-      <ProductShell activePage="products">
-        <div className="product-detail">
-          <LoadingState
-            description="正在读取产品目录和权限范围。"
-            label="产品中心加载中"
-            skeleton={{ rows: 8, variant: 'table' }}
-          />
-        </div>
-      </ProductShell>
-    );
-  }
-
-  if (listError) {
-    return (
-      <ProductShell activePage="products">
-        <ErrorState description={listError} errorCode="PRODUCT_LIST_API_ERROR" onRetry={() => void reloadProductList()} />
-      </ProductShell>
-    );
-  }
-
   return (
-    <ProductShell activePage="products">
-      <div className="product-detail product-detail--product-list">
-        <PageHeader
-          description="以产品基础资料为主，维护编码、品牌、分类、成本、规格和价格体系；销售表现进入销售报表查看。"
-          primaryAction={
-            canCreateProduct
-              ? {
-                  key: 'create-product',
-                  icon: <Plus aria-hidden className="ds-operation-button__icon" />,
-                  label: '新增产品',
-                  onClick: openCreateProductDrawer,
-                  variant: 'primary'
-                }
-              : undefined
-          }
-          secondaryActions={[
-            {
-              key: 'open-cost-workbench',
-              icon: <Calculator aria-hidden className="ds-operation-button__icon" />,
-              label: '测算成本',
-              onClick: openCostWorkbench
-            },
-            {
-              key: 'open-price-workbench',
-              icon: <Calculator aria-hidden className="ds-operation-button__icon" />,
-              label: '价格体系',
-              onClick: openPriceWorkbench
-            },
-            ...(canEditProduct
-              ? [
-                  {
-                    key: 'manage-product-catalog',
-                    icon: <CatalogManagementIcon />,
-                    label: catalogManagementButtonLabel,
-                    onClick: () => openCatalogManager()
-                  }
-                ]
-              : [])
-          ]}
-          title="产品中心"
-        />
+    <ProductListStateLayout header={productListHeader}>
         <input
           ref={productImportInputRef}
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -4996,14 +5053,14 @@ function formulaCellId(productId: string, key: string) {
                 ) : null}
               </div>
             }
-            description="主体按品牌、产品名称、分类、规格、产品编码、备注、负责人、测算成本和标准售价呈现；点击行打开产品详情，不在页面下方堆叠明细。"
-            title="产品列表"
+            description="主体按品牌、货品名称、分类、规格、核算编码（兼容）、备注、负责人、测算成本和标准售价呈现；点击行打开核算资料详情，不在页面下方堆叠明细。"
+            title="核算资料"
           />
           <DataTable
             columns={columns}
             density="standard"
             fit="content"
-            emptyState={{ title: '暂无产品', description: '当前筛选条件下没有匹配的产品。' }}
+            emptyState={{ title: '暂无核算资料', description: '当前筛选条件下没有匹配的核算资料。' }}
             filters={[
               {
                 key: 'brandName',
@@ -5032,13 +5089,12 @@ function formulaCellId(productId: string, key: string) {
             rows={filteredRows}
             sort={productSort}
             toolbar={{
-              accessory: <PriceDisplayModeSwitch label="产品列表价格口径" value={priceDisplayMode} onChange={setPriceDisplayMode} />,
+              accessory: <PriceDisplayModeSwitch label="核算资料价格口径" value={priceDisplayMode} onChange={setPriceDisplayMode} />,
               columnToggle: true,
               densityToggle: true
             }}
           />
         </section>
-      </div>
       <DetailDrawer
         footerActions={
           costWorkbenchEditing
@@ -5217,21 +5273,21 @@ function formulaCellId(productId: string, key: string) {
       <DetailDrawer
         footerActions={[
           { key: 'close', label: '关闭', onClick: () => setCreateDrawer(null) },
-          { key: 'create', label: '新增商品', onClick: openCreateInlineSkuDrawer, variant: 'primary' }
+          { key: 'create', label: '新增货品', onClick: openCreateInlineSkuDrawer, variant: 'primary' }
         ]}
         onClose={() => setCreateDrawer(null)}
         open={createDrawer === 'product-sku-list'}
         subtitle={selectedProductProfile.productCode}
-        title="产品关联商品"
+        title="核算资料关联货品"
         width="lg"
       >
         <div className="product-detail__drawer-body">
           <DataTable
             columns={[
-              { key: 'salesUnitId', sortable: true, title: '商品编码', width: 140 },
-              { key: 'name', sortable: true, title: '商品名称', width: 220 },
+              { key: 'salesUnitId', sortable: true, title: '货品编码', width: 140 },
+              { key: 'name', sortable: true, title: '货品名称', width: 220 },
               { key: 'owner', sortable: true, title: '负责人', width: 180 },
-              { key: 'componentsSummary', sortable: true, title: '组成产品', width: 240 },
+              { key: 'componentsSummary', sortable: true, title: '组成货品', width: 240 },
               { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
               {
                 key: 'action',
@@ -5259,7 +5315,7 @@ function formulaCellId(productId: string, key: string) {
               }
             ]}
             density="compact"
-            emptyState={{ title: '暂无关联商品', description: '当前筛选没有命中该产品的商品。' }}
+            emptyState={{ title: '暂无关联货品', description: '当前筛选没有命中该核算资料的货品。' }}
             filters={[
               {
                 key: 'salesDisplayStatus',
@@ -5292,17 +5348,17 @@ function formulaCellId(productId: string, key: string) {
           { key: 'cancel', label: '取消', disabled: newProductSaving, onClick: () => setCreateDrawer(null) },
           {
             key: 'create',
-            label: '新增产品',
+            label: '新增核算资料',
             loading: newProductSaving,
-            loadingLabel: '正在保存',
+            loadingLabel: '正在保存核算资料',
             onClick: addProduct,
             variant: 'primary'
           }
         ]}
         onClose={() => setCreateDrawer(null)}
         open={createDrawer === 'product'}
-        subtitle="手工输入产品编码，创建后继续维护成本和价格体系"
-        title="新增产品"
+        subtitle="手工输入核算编码（兼容），创建后继续维护成本和价格体系"
+        title="新增核算资料"
         layout="workspace"
         width="xl"
       >
@@ -5333,19 +5389,19 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>基础资料</strong>
-                    <span>产品编码手工录入，可按品牌、分类、产品名称、规格生成建议编码一键填入；目录字段支持选择已有项或直接键入新值。</span>
+                    <span>核算编码（兼容）可手工录入；目录字段支持选择已有项或直接键入新值。货品编码请在货品中心维护。</span>
                   </div>
                   <CatalogManagementButton onClick={() => openCatalogManager()} />
                 </div>
                 <div className="product-detail__compact-grid product-detail__compact-grid--editor">
-                  <Field label="产品名称">
-                    <input aria-label="产品名称" className="ds-input" value={newProductForm.productName} onChange={(event) => updateNewProductField('productName', event.target.value)} />
+                  <Field label="货品名称">
+                    <input aria-label="货品名称" className="ds-input" value={newProductForm.productName} onChange={(event) => updateNewProductField('productName', event.target.value)} />
                   </Field>
-                  <Field label="产品编码">
+                  <Field label="核算编码（兼容）">
                     <input
                       aria-describedby={newProductCodeError ? 'new-product-code-error' : undefined}
                       aria-invalid={Boolean(newProductCodeError)}
-                      aria-label="产品编码"
+                      aria-label="核算编码（兼容）"
                       className="ds-input"
                       value={newProductForm.productCode}
                       onChange={(event) => updateNewProductField('productCode', event.target.value)}
@@ -5380,8 +5436,8 @@ function formulaCellId(productId: string, key: string) {
                   <Field label="生命周期">
                     <Combobox ariaLabel="生命周期" options={catalogComboboxOptions(lifecycleStageOptions(catalogOptions, [newProductForm.lifecycleStage]))} value={newProductForm.lifecycleStage} onChange={(value) => updateNewProductField('lifecycleStage', value)} />
                   </Field>
-                  <Field label="产品备注" className="product-detail__field--wide">
-                    <textarea aria-label="产品备注" className="ds-input" value={newProductForm.productNote} onChange={(event) => updateNewProductField('productNote', event.target.value)} />
+                  <Field label="核算备注" className="product-detail__field--wide">
+                    <textarea aria-label="核算备注" className="ds-input" value={newProductForm.productNote} onChange={(event) => updateNewProductField('productNote', event.target.value)} />
                   </Field>
                 </div>
               </section>
@@ -5391,7 +5447,7 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>成本版本</strong>
-                    <span>创建产品后从产品详情维护成本版本。</span>
+                    <span>创建核算资料后从详情维护成本版本。</span>
                   </div>
                   <span className="ds-chip">创建后维护</span>
                 </div>
@@ -5402,7 +5458,7 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>价格体系</strong>
-                    <span>创建产品后从产品详情维护价格版本。</span>
+                    <span>创建核算资料后从详情维护价格版本。</span>
                   </div>
                   <span className="ds-chip">创建后维护</span>
                 </div>
@@ -5425,11 +5481,11 @@ function formulaCellId(productId: string, key: string) {
       <DetailDrawer
         footerActions={[
           { key: 'close', label: '关闭', onClick: () => setCreateDrawer(null) },
-          { key: 'sku', label: '查看关联商品', onClick: () => setCreateDrawer('product-sku-list') },
-          { key: 'edit', label: '编辑产品', onClick: () => openEditProductDrawer(selectedProductProfile, productEditSection), variant: 'primary' },
+          { key: 'sku', label: '查看关联货品', onClick: () => setCreateDrawer('product-sku-list') },
+          { key: 'edit', label: '编辑核算资料', onClick: () => openEditProductDrawer(selectedProductProfile, productEditSection), variant: 'primary' },
           {
             key: 'delete',
-            label: '删除产品',
+            label: '删除核算资料',
             onClick: () => {
               setProductDeleteTarget(selectedProductProfile);
               setCreateDrawer(null);
@@ -5440,7 +5496,7 @@ function formulaCellId(productId: string, key: string) {
         onClose={() => setCreateDrawer(null)}
         open={createDrawer === 'product-view'}
         subtitle={selectedProductProfile.productCode}
-        title="产品详情"
+        title="核算资料详情"
         layout="workspace"
         width="xl"
       >
@@ -5478,13 +5534,13 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>基础资料</strong>
-                    <span>产品编码创建后只读；目录字段来自参数管理，也保留录入值。</span>
+                    <span>核算编码（兼容）创建后只读；目录字段来自参数管理，也保留录入值。</span>
                   </div>
                   <StatusBadge status={selectedProductProfile.lifecycleStage} size="sm" />
                 </div>
                 <div className="product-detail__compact-grid">
-                  <Field label="产品编码">{selectedProductProfile.productCode}</Field>
-                  <Field label="产品名称">{selectedProductProfile.productName}</Field>
+                  <Field label="核算编码（兼容）">{selectedProductProfile.productCode}</Field>
+                  <Field label="货品名称">{selectedProductProfile.productName}</Field>
                   <Field label="品牌">{selectedProductProfile.brandName}</Field>
                   <Field label="分类">{selectedProductProfile.category}</Field>
                   <Field label="规格">{selectedProductProfile.specification}</Field>
@@ -5599,7 +5655,7 @@ function formulaCellId(productId: string, key: string) {
         onClose={() => setCreateDrawer(null)}
         open={createDrawer === 'product-edit'}
         subtitle={selectedProductProfile.productCode}
-        title="编辑产品"
+        title="编辑核算资料"
         layout="workspace"
         width="xl"
       >
@@ -5637,16 +5693,16 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>基础资料</strong>
-                    <span>产品编码创建后只读；目录字段支持选择已有项或直接键入新值。</span>
+                    <span>核算编码（兼容）创建后只读；目录字段支持选择已有项或直接键入新值。</span>
                   </div>
                   <CatalogManagementButton onClick={() => openCatalogManager()} />
                 </div>
                 <div className="product-detail__compact-grid product-detail__compact-grid--editor">
-                  <Field label="产品名称">
-                    <input aria-label="产品名称" className="ds-input" disabled={!canEditProduct} value={productEditForm.productName} onChange={(event) => updateEditProductField('productName', event.target.value)} />
+                  <Field label="货品名称">
+                    <input aria-label="货品名称" className="ds-input" disabled={!canEditProduct} value={productEditForm.productName} onChange={(event) => updateEditProductField('productName', event.target.value)} />
                   </Field>
-                  <Field label="产品编码">
-                    <input aria-label="产品编码" className="ds-input" readOnly value={productEditForm.productCode} onChange={(event) => updateEditProductField('productCode', event.target.value)} />
+                  <Field label="核算编码（兼容）">
+                    <input aria-label="核算编码（兼容）" className="ds-input" readOnly value={productEditForm.productCode} onChange={(event) => updateEditProductField('productCode', event.target.value)} />
                   </Field>
                   <Field label="品牌">
                     <Combobox ariaLabel="品牌" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.brands)} value={productEditForm.brandName} onChange={(value) => updateEditProductField('brandName', value)} />
@@ -5823,9 +5879,9 @@ function formulaCellId(productId: string, key: string) {
           { key: 'cancel', label: '取消', disabled: inlineSkuSaving, onClick: () => setCreateDrawer(null) },
           {
             key: 'save',
-            label: createDrawer === 'sku-edit' ? '保存商品' : '新增商品',
+            label: createDrawer === 'sku-edit' ? '保存货品' : '新增货品',
             loading: inlineSkuSaving,
-            loadingLabel: createDrawer === 'sku-edit' ? '正在保存商品' : '正在新增商品',
+            loadingLabel: createDrawer === 'sku-edit' ? '正在保存货品' : '正在新增货品',
             onClick: createDrawer === 'sku-edit' ? saveInlineSku : addInlineSku,
             variant: 'primary'
           }
@@ -5837,16 +5893,16 @@ function formulaCellId(productId: string, key: string) {
         }}
         open={createDrawer === 'sku-create' || createDrawer === 'sku-edit'}
         subtitle={createDrawer === 'sku-edit' ? String(selectedInlineSku?.salesUnitId ?? '') : selectedProductProfile.productName}
-        title={createDrawer === 'sku-edit' ? '编辑商品' : '新增商品'}
+        title={createDrawer === 'sku-edit' ? '编辑货品' : '新增货品'}
         width="lg"
       >
         <div className="product-detail__write-grid">
           <label className="product-detail__write-field">
-            <span>商品名称</span>
+            <span>货品名称</span>
             <input className="ds-input" value={inlineSkuForm.name} onChange={(event) => setInlineSkuForm((form) => ({ ...form, name: event.target.value }))} />
           </label>
           <label className="product-detail__write-field">
-            <span>商品编码</span>
+            <span>货品编码</span>
             <input
               className="ds-input"
               readOnly
@@ -5916,10 +5972,10 @@ function formulaCellId(productId: string, key: string) {
       />
       <ConfirmDialog
         cancelDisabled={skuDeleting}
-        confirmText={skuDeleteTarget?.status === '已归档' && Boolean(skuDeleteTarget.canHardDelete) ? '彻底删除商品' : '归档商品'}
+        confirmText={skuDeleteTarget?.status === '已归档' && Boolean(skuDeleteTarget.canHardDelete) ? '彻底删除货品' : '归档货品'}
         description={
           skuDeleteTarget?.status === '已归档' && Boolean(skuDeleteTarget.canHardDelete)
-            ? `确认彻底删除 ${String(skuDeleteTarget.salesUnitId ?? '')}。仅已归档且无外部引用的商品允许执行此操作。`
+            ? `确认彻底删除 ${String(skuDeleteTarget.salesUnitId ?? '')}。仅已归档且无外部引用的货品允许执行此操作。`
             : `归档后 ${String(skuDeleteTarget?.salesUnitId ?? '')} 会继续保留历史引用，不会物理删除。`
         }
         loading={skuDeleting}
@@ -5931,7 +5987,7 @@ function formulaCellId(productId: string, key: string) {
         }}
         open={Boolean(skuDeleteTarget)}
         risk="danger"
-        title={skuDeleteTarget?.status === '已归档' && Boolean(skuDeleteTarget.canHardDelete) ? '彻底删除商品' : '归档商品'}
+        title={skuDeleteTarget?.status === '已归档' && Boolean(skuDeleteTarget.canHardDelete) ? '彻底删除货品' : '归档货品'}
       />
       {productActionMenu ? (
         <DropdownMenu
@@ -5948,10 +6004,10 @@ function formulaCellId(productId: string, key: string) {
           placement="bottom-end"
         >
           <button role="menuitem" type="button" onClick={() => runProductActionMenuAction(openViewProductDrawer)}>
-            查看产品
+            查看核算资料
           </button>
           <button disabled={!canMaintainProduct} role="menuitem" type="button" onClick={() => runProductActionMenuAction(openEditProductDrawer)}>
-            编辑产品
+            编辑核算资料
           </button>
           <button
             className="product-detail__row-action-menu-danger"
@@ -5960,11 +6016,11 @@ function formulaCellId(productId: string, key: string) {
             type="button"
             onClick={() => runProductActionMenuAction(setProductDeleteTarget)}
           >
-            {productActionMenu.profile.status === '已归档' && productActionMenu.profile.canHardDelete ? '彻底删除产品' : '归档产品'}
+            {productActionMenu.profile.status === '已归档' && productActionMenu.profile.canHardDelete ? '彻底删除核算资料' : '归档核算资料'}
           </button>
         </DropdownMenu>
       ) : null}
-    </ProductShell>
+    </ProductListStateLayout>
   );
 }
 
@@ -6007,10 +6063,10 @@ function OverviewTab({
 
   return (
     <div className="product-detail__panel">
-      <PanelHeader description="产品是库存和成本的基础对象；销售和出库通过 SKU 再拆解到产品。" title="产品基础信息" />
+      <PanelHeader description="这份兼容核算资料继续支持成本、库存和历史记录；当前渠道、仓库和平台统一以货品编码识别货品。" title="核算资料" />
       <div className="product-detail__grid">
         <Field label="产品 ID">{detail.product.productId}</Field>
-        <Field label="内部编码">{detail.product.productCode}</Field>
+        <Field label="核算编码（兼容）">{detail.product.productCode}</Field>
         <Field label="品牌">{detail.product.brandName}</Field>
         <Field label="规格">{detail.product.specification}</Field>
         <Field label="分类">{detail.product.category}</Field>
@@ -6025,7 +6081,7 @@ function OverviewTab({
         <Field label="是否可售">{boolStatus(detail.product.isSellable)}</Field>
         <Field label="库存管理">{boolStatus(detail.product.isStockManaged)}</Field>
         <Field label="成本必填">{boolStatus(detail.product.isCostRequired)}</Field>
-        <Field label="产品备注">{detail.product.productNote || '—'}</Field>
+        <Field label="核算备注">{detail.product.productNote || '—'}</Field>
       </div>
 
       <div className="product-detail__card">
@@ -6395,13 +6451,13 @@ function SalesUnitsTab({
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'salesUnitId', direction: 'asc' });
   if (!canView) {
-    return <NoPermissionState description="当前账号无权查看该产品的关联商品。" requiredPermission="salesUnit.view" />;
+    return <NoPermissionState description="当前账号无权查看该核算资料的关联货品。" requiredPermission="salesUnit.view" />;
   }
   const baseColumns: Column<ProductTableRow>[] = [
-    { key: 'salesUnitId', sortable: true, title: '商品编码', width: 140 },
-    { key: 'name', sortable: true, title: '商品名称', width: 220 },
+    { key: 'salesUnitId', sortable: true, title: '货品编码', width: 140 },
+    { key: 'name', sortable: true, title: '货品名称', width: 220 },
     { key: 'owner', sortable: true, title: '负责人', width: 180 },
-    { key: 'componentsSummary', sortable: true, title: '组成产品', width: 240 },
+    { key: 'componentsSummary', sortable: true, title: '组成货品', width: 240 },
     { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 }
   ];
   const operationsColumns: Column<ProductTableRow>[] = [
@@ -6440,11 +6496,11 @@ function SalesUnitsTab({
 
   return (
     <div className="product-detail__panel">
-      <PanelHeader description="单品也必须通过商品编码销售或出库；组合关系版本化。" title="关联商品" />
+      <PanelHeader description="所有渠道、仓库和平台都使用同一货品编码；组合关系按组成货品版本化。" title="关联货品" />
       <DataTable
         columns={columns}
         density="standard"
-        emptyState={{ title: '暂无关联商品', description: '当前筛选下没有匹配的商品。' }}
+        emptyState={{ title: '暂无关联货品', description: '当前筛选下没有匹配的货品。' }}
         filters={[
           { key: 'salesDisplayStatus', label: '销售状态', options: filterOptions.salesDisplayStatuses, type: 'select' }
         ]}
@@ -6474,8 +6530,8 @@ function InventoryTab({ canView, rows }: { canView: boolean; rows: ProductInvent
   const columns: Column<ProductInventoryByWarehouseRecord>[] = [
     { key: 'warehouseName', sortable: true, title: '仓库', width: 160 },
     { key: 'cutoffDate', sortable: true, title: '快照日期', type: 'date', width: 120 },
-    { key: 'productCode', sortable: true, title: '产品编码', width: 140 },
-    { key: 'productName', sortable: true, title: '产品', width: 180 },
+    { key: 'productCode', sortable: true, title: '核算编码（兼容）', width: 140 },
+    { key: 'productName', sortable: true, title: '货品名称', width: 180 },
     { key: 'pieceQuantity', sortable: true, title: '散件数', type: 'quantity', width: 120 },
     { key: 'boxQuantity', sortable: true, title: '箱数', type: 'quantity', width: 120 },
     { key: 'expiryDate', sortable: true, title: '有效期', type: 'date', width: 120 },
@@ -6619,7 +6675,7 @@ function AuditTab({ detail }: { detail: ProductDetail }) {
   }
   return (
     <div className="product-detail__panel">
-      <PanelHeader description="关键产品资料、成本、价格和导出操作会保留记录，便于追溯。" title="操作记录" />
+      <PanelHeader description="关键核算资料、成本、价格和导出操作会保留记录，便于追溯。" title="操作记录" />
       <AuditLogTimeline entries={detail.auditLog} />
     </div>
   );
@@ -6707,7 +6763,7 @@ function SalesUnitDrawerContent({
   async function saveSalesUnit() {
     const salesUnitId = String(row.salesUnitId);
     setSaving(true);
-    setMessage('正在保存商品...');
+    setMessage('正在保存货品...');
     try {
       const components = selectedSalesUnitComponents(form.components, products);
       const componentRequiredMessage = salesUnitComponentsRequiredMessage(form.components, products);
@@ -6719,10 +6775,10 @@ function SalesUnitDrawerContent({
         ...salesUnitFormInput(form, drawerOwnerOptions, { includeSalesStatus: salesStatusDirty }),
         components
       });
-      setMessage(`${salesUnitId} 的商品内容已保存`);
+      setMessage(`${salesUnitId} 的货品内容已保存`);
       onSaved(salesUnitId);
     } catch {
-      setMessage('保存商品失败，请检查登录状态和权限。');
+      setMessage('保存货品失败，请检查登录状态和权限。');
     } finally {
       setSaving(false);
     }
@@ -6734,24 +6790,24 @@ function SalesUnitDrawerContent({
         <div className="product-detail__panel-header">
           <div className="product-detail__panel-title">
             <div className="ds-heading-with-help">
-              <h2>编辑商品资料</h2>
-              <InfoTooltip content="商品编码是渠道销售和编码匹配的入口，可在这里维护名称、组成产品和销售状态。" label="编辑商品资料说明" />
+              <h2>编辑货品资料</h2>
+              <InfoTooltip content="货品编码是渠道销售、仓库和平台匹配的统一入口，可在这里维护名称、组成货品和销售状态。" label="编辑货品资料说明" />
             </div>
           </div>
           {canEdit ? (
-            <Button loading={saving} loadingLabel="正在保存" onClick={() => void saveSalesUnit()} variant="primary">
-              保存商品
+            <Button loading={saving} loadingLabel="正在保存货品" onClick={() => void saveSalesUnit()} variant="primary">
+              保存货品
             </Button>
           ) : null}
         </div>
         {message ? <FeedbackNotice tone={productFeedbackTone(message)}>{message}</FeedbackNotice> : null}
         <div className="product-detail__write-grid">
           <label className="product-detail__write-field">
-            <span>商品名称</span>
+            <span>货品名称</span>
             <input className="ds-input" value={form.name} onChange={(event) => updateField('name', event.target.value)} />
           </label>
           <label className="product-detail__write-field">
-            <span>商品编码</span>
+            <span>货品编码</span>
             <input className="ds-input" readOnly value={String(row.salesUnitId)} />
           </label>
           <SalesUnitComponentsEditor
@@ -7000,8 +7056,8 @@ export function ProductDetailPage({ productId }: { productId: string }) {
     return (
       <ProductDetailStateLayout productId={productId}>
         <LoadingState
-          description="正在读取产品资料、版本记录和销售表现。"
-          label="产品详情加载中"
+          description="正在读取核算资料、版本记录和销售表现。"
+          label="核算资料详情加载中"
           skeleton={{ rows: 8, variant: 'table' }}
         />
       </ProductDetailStateLayout>
@@ -7127,14 +7183,14 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   const secondaryActions = [
     {
       key: 'back-to-products',
-      label: '返回产品列表',
+      label: '返回核算资料',
       onClick: navigateToProductList
     },
     canManageLifecycle
       ? {
           key: 'lifecycle',
           label: '生命周期变更',
-          onClick: () => requestMaintenance('product', '生命周期可在产品资料窗口中调整。')
+          onClick: () => requestMaintenance('product', '生命周期可在核算资料窗口中调整。')
         }
       : null,
     canExport
@@ -7142,7 +7198,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
           key: 'export',
           label: '导出',
           loading: pageExporting,
-          loadingLabel: '正在导出产品资料',
+          loadingLabel: '正在导出核算资料',
           onClick: () => void exportProductWorkbook(detail)
         }
       : null
@@ -7255,7 +7311,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
         onClose={() => setDrawer(null)}
         onSalesUnitSaved={(salesUnitId) => {
           setDrawer(null);
-          setPageMessage(`${salesUnitId} 的商品内容已保存`);
+          setPageMessage(`${salesUnitId} 的货品内容已保存`);
           setReloadToken((value) => value + 1);
         }}
       />

@@ -974,6 +974,65 @@ describe('core write workflows', () => {
             await app.locals.stagingDatabase.close();
         });
     });
+    it('does not permanently delete archived sales units with outbound, posted-sales, dealer-price, or owner-rule references', async () => {
+        const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-sales-unit-history-reference-delete-')), 'staging.sqlite');
+        const app = await createTestApp(dbPath);
+        const token = (await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)).body.data.token as string;
+        const database = app.locals.stagingDatabase.database;
+        await database
+            .prepare(`INSERT INTO warehouses (id, name, status, data_json)
+             VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`)
+            .run('WH-SALES-UNIT-HISTORY-REF', '销售单元历史引用仓', '启用', JSON.stringify({ id: 'WH-SALES-UNIT-HISTORY-REF', name: '销售单元历史引用仓', status: '启用' }));
+        const product = await request(app)
+            .post('/api/products')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ productCode: 'SKU-HISTORY-REF-01', productName: '销售单元历史引用产品', status: '启用' })
+            .expect(201);
+        const productId = product.body.data.productId as string;
+        const createSalesUnit = async (suffix: string) => {
+            const salesUnit = await request(app)
+                .post('/api/sales-units')
+                .set('Authorization', `Bearer ${token}`)
+                .send({ productId, salesUnitCode: `SU-HISTORY-REF-${suffix}`, name: `销售单元历史引用 ${suffix}` })
+                .expect(201);
+            return {
+                salesUnitId: salesUnit.body.data.salesUnitId as string,
+                salesUnitCode: salesUnit.body.data.salesUnitCode as string
+            };
+        };
+        const outbound = await createSalesUnit('OUTBOUND');
+        const posted = await createSalesUnit('POSTED');
+        const dealerPrice = await createSalesUnit('DEALER');
+        const ownerRule = await createSalesUnit('OWNER');
+        await database.prepare(`INSERT INTO warehouse_outbound_lines
+          (id, batch_id, warehouse_id, sales_unit_id, raw_shop_name, source_sku_code, source_product_name, quantity, outbound_date, status, data_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            .run('WOL-SALES-UNIT-HISTORY-REF', 'OBI-SALES-UNIT-HISTORY-REF', 'WH-SALES-UNIT-HISTORY-REF', outbound.salesUnitId, '历史店铺', outbound.salesUnitCode, '销售单元历史引用 OUTBOUND', 1, '2026-06-01', 'active', JSON.stringify({ salesUnitId: outbound.salesUnitId }));
+        await database.prepare(`INSERT INTO posted_sales_lines
+          (id, staged_order_id, sales_unit_id, settlement_month, version_no, status, data_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`)
+            .run('PSL-SALES-UNIT-HISTORY-REF', 'SSO-SALES-UNIT-HISTORY-REF', posted.salesUnitId, '2026-06', 1, 'active', JSON.stringify({ salesUnitId: posted.salesUnitId }));
+        await database.prepare(`INSERT INTO dealer_price_versions
+          (id, shop_id, sales_unit_id, effective_from, version_no, status, data_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`)
+            .run('DPV-SALES-UNIT-HISTORY-REF', 'SHOP-SALES-UNIT-HISTORY-REF', dealerPrice.salesUnitId, '2026-06-01', 1, 'active', JSON.stringify({ salesUnitId: dealerPrice.salesUnitId }));
+        await database.prepare(`INSERT INTO owner_assignment_rules
+          (id, sales_unit_code, owner_user, data_json)
+          VALUES (?, ?, ?, ?)`)
+            .run('OAR-SALES-UNIT-HISTORY-REF', ownerRule.salesUnitCode, 'U-SA-01 / 王娇娇', JSON.stringify({ salesUnitCode: ownerRule.salesUnitCode }));
+        for (const salesUnit of [outbound, posted, dealerPrice, ownerRule]) {
+            await request(app).delete(`/api/sales-units/${salesUnit.salesUnitId}`).set('Authorization', `Bearer ${token}`).expect(200);
+            const protectedDelete = await request(app).delete(`/api/sales-units/${salesUnit.salesUnitId}`).set('Authorization', `Bearer ${token}`).expect(200);
+            expect(protectedDelete.body.data).toMatchObject({
+                salesUnitId: salesUnit.salesUnitId,
+                status: '已归档',
+                deleteMode: 'archived',
+                canHardDelete: false,
+                hasReferences: true
+            });
+        }
+        await app.locals.stagingDatabase.close();
+    });
     it('requires, preserves, and uniquely validates user-supplied product codes', async () => {
         const dbPath = join(mkdtempSync(join(tmpdir(), 'rbos-code-')), 'staging.sqlite');
         const app = await createTestApp(dbPath);

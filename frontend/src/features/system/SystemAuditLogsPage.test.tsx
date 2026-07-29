@@ -89,10 +89,10 @@ describe('SystemAuditLogsPage', () => {
               id: 'AUDIT-1',
               at: '2026-07-09T08:00:00.000Z',
               operator: '王钧宇',
-              action: '创建产品',
-              target: '产品 P-1',
+              action: '创建货品',
+              target: '货品 P-1',
               sessionJti: 'jti-1',
-              page: { pageKey: 'product.products', fallbackLabel: '产品中心' },
+              page: { pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
               payload: { productId: 'P-1' }
             }
           ],
@@ -114,7 +114,7 @@ describe('SystemAuditLogsPage', () => {
               sessionTypeLabel: '正常登录',
               isFailed: false,
               isImpersonated: false,
-              pageSummaries: [{ pageKey: 'product.products', fallbackLabel: '产品中心', count: 2 }]
+              pageSummaries: [{ pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）', count: 2 }]
             },
             {
               id: 'LOGIN-2',
@@ -141,11 +141,11 @@ describe('SystemAuditLogsPage', () => {
               id: 'AUDIT-2',
               at: '2026-07-09T08:01:00.000Z',
               operator: '王钧宇',
-              action: '编辑产品',
-              target: '产品 P-1',
+              action: '编辑货品',
+              target: '货品 P-1',
               sessionJti: 'jti-1',
-              page: { pageKey: 'product.products', fallbackLabel: '产品中心' },
-              payload: { productName: '测试产品' }
+              page: { pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+              payload: { goodsName: '测试货品' }
             }
           ],
           meta: { total: 1 }
@@ -164,14 +164,14 @@ describe('SystemAuditLogsPage', () => {
     fireEvent.click(screen.getByRole('row', { name: /junyu.*正常/ }));
     fireEvent.click(screen.getByRole('button', { name: '展开' }));
     expect(screen.getByText('本次登录修改的页面')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '产品列表 x 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '货品核算资料（兼容） x 2' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '产品列表 x 2' }));
-    expect(await screen.findByText('创建产品')).toBeInTheDocument();
-    expect(screen.getByText('产品 P-1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '货品核算资料（兼容） x 2' }));
+    expect(await screen.findByText('创建货品')).toBeInTheDocument();
+    expect(screen.getByText('货品 P-1')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: '操作明细' }));
-    await waitFor(() => expect(screen.getByText('编辑产品')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('编辑货品')).toBeInTheDocument());
   });
 
   it('normalizes audit datetime filters and resets audit pagination when filters change', async () => {
@@ -204,10 +204,10 @@ describe('SystemAuditLogsPage', () => {
               id: 'AUDIT-1',
               at: '2026-07-09T08:01:00.000Z',
               operator: '王钧宇',
-              action: '编辑产品',
-              target: '产品 P-1',
+              action: '编辑货品',
+              target: '货品 P-1',
               sessionJti: 'jti-1',
-              page: { pageKey: 'product.products', fallbackLabel: '产品中心' },
+              page: { pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
               payload: {}
             }
           ],
@@ -219,7 +219,7 @@ describe('SystemAuditLogsPage', () => {
 
     render(<SystemAuditLogsPage route={route} />);
     fireEvent.click(screen.getByRole('tab', { name: '操作明细' }));
-    await screen.findByText('编辑产品');
+    await screen.findByText('编辑货品');
 
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     await waitFor(() => {

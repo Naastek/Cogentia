@@ -105,10 +105,10 @@ describe('CoreDashboardPage', () => {
 
     render(<DashboardPage route={dashboardRoute} />);
 
-    const productCountCard = (await screen.findByText('产品总数')).closest('.ds-kpi-card');
-    const completenessCard = screen.getByText('产品资料完整度').closest('.ds-kpi-card');
+    const productCountCard = (await screen.findByText('核算资料总数')).closest('.ds-kpi-card');
+    const completenessCard = screen.getByText('核算资料完整度').closest('.ds-kpi-card');
     const versionGapCard = screen.getByText('缺失成本 / 价格').closest('.ds-kpi-card');
-    const unlinkedCard = screen.getByText('未关联商品').closest('.ds-kpi-card');
+    const unlinkedCard = screen.getByText('待补组成资料货品').closest('.ds-kpi-card');
     expect(productCountCard).not.toBeNull();
     expect(completenessCard).not.toBeNull();
     expect(versionGapCard).not.toBeNull();
@@ -124,7 +124,7 @@ describe('CoreDashboardPage', () => {
     expect(screen.getAllByText('黑豆豆奶').length).toBeGreaterThan(0);
     expect(screen.getByText('缺失成本版本')).toBeInTheDocument();
     expect(screen.getAllByText('待关联组合装').length).toBeGreaterThan(0);
-    expect(screen.getByText('未关联产品')).toBeInTheDocument();
+    expect(screen.getByText('待补组成资料')).toBeInTheDocument();
 
     expect(screen.getByRole('heading', { name: '最近变更' })).toBeInTheDocument();
     expect(screen.getByText('鹰嘴豆奶 10 袋装')).toBeInTheDocument();
@@ -157,7 +157,7 @@ describe('CoreDashboardPage', () => {
 
     const visibilityNotice = (await screen.findByText('数据权限受限')).closest('[role="status"]') as HTMLElement;
     expect(within(visibilityNotice).getByText(/product\.view.*salesUnit\.view/)).toBeInTheDocument();
-    expect(screen.queryByText('产品域数据加载失败')).not.toBeInTheDocument();
+    expect(screen.queryByText('核算资料加载失败')).not.toBeInTheDocument();
     expect(fetchStub).not.toHaveBeenCalled();
   });
 
@@ -182,7 +182,7 @@ describe('CoreDashboardPage', () => {
     render(<DashboardPage route={dashboardRoute} />);
 
     expect(await screen.findByText('版本准备度暂不可用')).toBeInTheDocument();
-    const productCountCard = screen.getByText('产品总数').closest('.ds-kpi-card');
+    const productCountCard = screen.getByText('核算资料总数').closest('.ds-kpi-card');
     expect(within(productCountCard as HTMLElement).getByText('1 个')).toBeInTheDocument();
     expect(screen.getAllByText('UTC 产品').length).toBeGreaterThan(0);
   });

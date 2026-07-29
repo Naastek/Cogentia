@@ -98,7 +98,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
     { key: 'orderNo', title: '平台订单号', minWidth: 180 },
     { key: 'platform', title: '平台', width: 100 },
     { key: 'shopName', title: '店铺', width: 150, render: (row) => row.shopName || row.shopId || '—' },
-    { key: 'skuCodes', title: 'SKU', width: 160, render: (row) => row.skuCodes.join('、') || '—' },
+    { key: 'skuCodes', title: '货品编码', width: 160, render: (row) => row.skuCodes.join('、') || '—' },
     { key: 'warehouses', title: '仓库', width: 160, render: (row) => row.warehouses.join('、') || '—' },
     { key: 'settlementMonth', title: '月份', width: 100 },
     { key: 'actions', title: '操作', width: 110, render: (row) => <button className="ds-button" aria-label={`查看 ${row.orderNo}`} onClick={() => void openDetail(row)} type="button">查看</button> }
@@ -129,7 +129,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
           <label>平台<input aria-label="平台条件" value={draft.platform ?? ''} onChange={(event) => setDraftField('platform', event.target.value)} /></label>
           <label>店铺<input aria-label="店铺筛选" value={draft.shopId ?? ''} onChange={(event) => setDraftField('shopId', event.target.value)} /></label>
           <label>订单<input aria-label="订单筛选" value={draft.orderNo ?? ''} onChange={(event) => setDraftField('orderNo', event.target.value)} /></label>
-          <label>SKU<input aria-label="SKU 筛选" value={draft.sku ?? ''} onChange={(event) => setDraftField('sku', event.target.value)} /></label>
+          <label>货品编码<input aria-label="货品编码筛选" value={draft.sku ?? ''} onChange={(event) => setDraftField('sku', event.target.value)} /></label>
           <label>仓库<input aria-label="仓库筛选" value={draft.warehouse ?? ''} onChange={(event) => setDraftField('warehouse', event.target.value)} /></label>
           <label>月份<input aria-label="月份筛选" type="month" value={draft.month ?? ''} onChange={(event) => setDraftField('month', event.target.value)} /></label>
           <button className="ds-button ds-button--primary" onClick={applyFilters} type="button">查询</button>
@@ -162,7 +162,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
           {selected ? <div className="sales-exception-page__detail">
             <StatusBadge label={selected.severity === 'blocking' ? '阻断异常' : '提示异常'} status={selected.severity === 'blocking' ? 'danger' : 'warning'} />
             <h3>{selected.title}</h3>
-            <dl><dt>店铺</dt><dd>{selected.shopName || selected.shopId || '—'}</dd><dt>平台订单号</dt><dd>{selected.orderNo}</dd><dt>SKU</dt><dd>{selected.skuCodes.join('、') || '—'}</dd><dt>仓库</dt><dd>{selected.warehouses.join('、') || '—'}</dd><dt>结算月份</dt><dd>{selected.settlementMonth || '—'}</dd><dt>来源</dt><dd>{sourceLabel(selected)}</dd></dl>
+            <dl><dt>店铺</dt><dd>{selected.shopName || selected.shopId || '—'}</dd><dt>平台订单号</dt><dd>{selected.orderNo}</dd><dt>货品编码</dt><dd>{selected.skuCodes.join('、') || '—'}</dd><dt>仓库</dt><dd>{selected.warehouses.join('、') || '—'}</dd><dt>结算月份</dt><dd>{selected.settlementMonth || '—'}</dd><dt>来源</dt><dd>{sourceLabel(selected)}</dd></dl>
             <FeedbackNotice tone="warning">异常只能通过维护来源数据并重新计算解决，不提供人工“标记已解决”。</FeedbackNotice>
           </div> : null}
         </DetailDrawer>

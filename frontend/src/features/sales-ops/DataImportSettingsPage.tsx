@@ -9,7 +9,7 @@ type SettingRow = Record<string, string>;
 
 const fieldRuleRows: SettingRow[] = [
   { id: 'order-no', field: '订单号', aliases: 'order_no', required: '是', status: '启用' },
-  { id: 'sales-unit', field: '商品/销售单元编码', aliases: 'platform_sku / item_code / outer_id / sku_id', required: '否', status: '启用' },
+  { id: 'sales-unit', field: '货品编码（源文件可能标为 SKU）', aliases: 'platform_sku / item_code / outer_id / sku_id', required: '否', status: '启用' },
   { id: 'amount', field: '销售金额', aliases: 'amount / salesAmount / 销售金额', required: '是', status: '启用' },
   { id: 'quantity', field: '数量', aliases: 'quantity / qty / 数量', required: '否', status: '启用' },
   { id: 'shop', field: '店铺名称', aliases: '上传页填写，覆盖文件 shop 列', required: '是（上传页填写）', status: '启用' },
@@ -32,7 +32,7 @@ const fieldRuleColumns: Array<Column<SettingRow>> = [
 
 const sourceColumns: Array<Column<SettingRow>> = [
   { key: 'source', title: '数据来源', sortable: true },
-  { key: 'codeAlias', title: '商品/销售单元编码字段', sortable: true },
+  { key: 'codeAlias', title: '货品编码字段（源文件可能标为 SKU）', sortable: true },
   { key: 'status', title: '状态', type: 'status', sortable: true, width: 112 }
 ];
 

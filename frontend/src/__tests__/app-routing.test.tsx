@@ -146,14 +146,78 @@ describe('app routing', () => {
     document.documentElement.removeAttribute('data-reduce-motion');
   });
 
-  it('keeps product and goods routes in separate centers', () => {
+  it('exposes one canonical goods center while preserving legacy product and sales-unit paths', () => {
     expect(routeDefinitions.find((route) => route.id === 'products')).toEqual(
-      expect.objectContaining({ path: '/products', centerId: 'product', title: '产品列表' })
+      expect.objectContaining({ path: '/products', centerId: 'product', title: '核算资料列表' })
     );
-    expect(routeDefinitions.find((route) => route.id === 'sales-units')).toEqual(
-      expect.objectContaining({ path: '/sales-units', centerId: 'goods', title: '商品列表' })
+    expect(routeDefinitions.find((route) => route.id === 'goods')).toEqual(
+      expect.objectContaining({ path: '/goods', centerId: 'goods', pageId: 'sales-units', title: '货品列表' })
     );
-    expect(matchRoute('/sales-units')).toEqual(expect.objectContaining({ centerId: 'goods', pageId: 'sales-units' }));
+    expect(appNavCenters.filter((center) => center.id === 'goods')).toHaveLength(1);
+    expect(appNavCenters.find((center) => center.id === 'product')).toBeUndefined();
+    expect(matchRoute('/sales-units')).toEqual({ from: '/sales-units', to: '/goods', replace: true });
+  });
+
+  it('loads the goods list without requesting product records for a sales-unit-only user', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'goods');
+    if (!route) {
+      throw new Error('goods route is missing');
+    }
+    setRuntimePermissions(['salesUnit.view']);
+    const requests: string[] = [];
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      requests.push(url);
+      if (url.endsWith('/goods')) {
+        return jsonResponse({ data: [{ salesUnitId: 'HP-001', name: '权限兼容货品', status: '启用' }] });
+      }
+      return jsonResponse({ error: { code: 'FORBIDDEN' } }, 403);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage route={route} />);
+
+    expect(await screen.findByText('权限兼容货品')).toBeInTheDocument();
+    expect(requests.some((url) => url.endsWith('/products'))).toBe(false);
+    expect(screen.queryByRole('button', { name: '货品基础与核算资料（兼容）' })).not.toBeInTheDocument();
+  });
+
+  it('uses shared loading and retryable error states while the goods list is unavailable', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'goods');
+    if (!route) {
+      throw new Error('goods route is missing');
+    }
+    setRuntimePermissions(['salesUnit.view']);
+    const firstGoodsResponse = deferred<Response>();
+    let goodsRequestCount = 0;
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/goods')) {
+        goodsRequestCount += 1;
+        return goodsRequestCount === 1
+          ? firstGoodsResponse.promise
+          : jsonResponse({ data: [{ salesUnitId: 'HP-RETRY-01', name: '重试后的货品', status: '启用' }] });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({ data: { brands: [], categories: [], specifications: [], lifecycleStages: [], owners: [], salesUnitOwners: [] } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage route={route} />);
+
+    expect(screen.getByRole('heading', { level: 1, name: '货品列表' })).toBeInTheDocument();
+    expect(screen.getByLabelText('货品列表加载中')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+
+    await act(async () => {
+      firstGoodsResponse.resolve(jsonResponse({ error: { code: 'GOODS_DOWN', message: 'goods down' } }, 500));
+    });
+    expect(await screen.findByText('货品列表加载失败')).toBeInTheDocument();
+    expect(screen.getByText('GOODS_LIST_LOAD_FAILED')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByText('重试后的货品')).toBeInTheDocument();
+    expect(goodsRequestCount).toBe(2);
   });
 
   it('does not expose the retired permission matrix route', () => {
@@ -541,7 +605,7 @@ describe('app routing', () => {
 
     render(<App />);
 
-    const detail = await screen.findByRole('dialog', { name: '商品详情' });
+    const detail = await screen.findByRole('dialog', { name: '货品详情' });
     expect(within(detail).getByText('可见商品')).toBeInTheDocument();
     expect(screen.queryByText('当前角色不能进入该路由')).not.toBeInTheDocument();
   });
@@ -761,7 +825,7 @@ describe('app routing', () => {
               salesUnitCode: 'SU-BACKEND-01',
               name: '后端商品',
               productCode: 'P-COMBO-01',
-              productName: '组合产品',
+              productName: '组合货品',
               componentsSummary: '后端组成',
               externalCodes: 'DY-BE',
               owner: 'U-ECM-01 / 陈君权',
@@ -781,9 +845,9 @@ describe('app routing', () => {
 
     render(<App />);
 
-    const detail = await screen.findByRole('dialog', { name: '商品详情' });
+    const detail = await screen.findByRole('dialog', { name: '货品详情' });
     expect(within(detail).getByText('后端商品')).toBeInTheDocument();
-    expect(within(detail).getByText('商品编码：SU-BACKEND-01')).toBeInTheDocument();
+    expect(within(detail).getByText('货品编码：SU-BACKEND-01')).toBeInTheDocument();
   });
 
   it('closes goods detail drawers when navigating from a deep link back to the list route', async () => {
@@ -812,7 +876,7 @@ describe('app routing', () => {
               salesUnitCode: 'SU-BACKEND-01',
               name: '后端商品',
               productCode: 'P-COMBO-01',
-              productName: '组合产品',
+              productName: '组合货品',
               componentsSummary: '后端组成',
               externalCodes: 'DY-BE',
               owner: 'U-ECM-01 / 陈君权',
@@ -832,14 +896,14 @@ describe('app routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('dialog', { name: '商品详情' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: '货品详情' })).toBeInTheDocument();
 
     act(() => {
-      window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/sales-units' } }));
+      window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/goods' } }));
     });
 
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '商品详情' })).not.toBeInTheDocument());
-    expect(window.location.pathname).toBe('/sales-units');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '货品详情' })).not.toBeInTheDocument());
+    expect(window.location.pathname).toBe('/goods');
   });
 
   it('clears missing goods deep-link errors when returning to the list route', async () => {
@@ -870,14 +934,14 @@ describe('app routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('未找到商品 SU-MISSING-99')).toBeInTheDocument();
+    expect(await screen.findByText('未找到货品 SU-MISSING-99')).toBeInTheDocument();
 
     act(() => {
-      window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/sales-units' } }));
+      window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/goods' } }));
     });
 
-    await waitFor(() => expect(screen.queryByText('未找到商品 SU-MISSING-99')).not.toBeInTheDocument());
-    expect(window.location.pathname).toBe('/sales-units');
+    await waitFor(() => expect(screen.queryByText('未找到货品 SU-MISSING-99')).not.toBeInTheDocument());
+    expect(window.location.pathname).toBe('/goods');
   });
 
   it('clears missing goods deep-link errors after opening a valid SKU', async () => {
@@ -896,7 +960,7 @@ describe('app routing', () => {
               salesUnitCode: 'SU-BACKEND-01',
               name: '后端商品',
               productCode: 'P-COMBO-01',
-              productName: '组合产品',
+              productName: '组合货品',
               componentsSummary: '后端组成',
               externalCodes: 'DY-BE',
               owner: 'U-ECM-01 / 陈君权',
@@ -916,12 +980,12 @@ describe('app routing', () => {
 
     render(<SkuChannelPage initialSalesUnitId="SU-MISSING-99" route={route} />);
 
-    expect(await screen.findByText('未找到商品 SU-MISSING-99')).toBeInTheDocument();
+    expect(await screen.findByText('未找到货品 SU-MISSING-99')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('row').at(-1)!);
-    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-BACKEND-01 操作选单' })).getByRole('menuitem', { name: '查看商品' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-BACKEND-01 操作选单' })).getByRole('menuitem', { name: '查看货品' }));
 
-    await waitFor(() => expect(screen.queryByText('未找到商品 SU-MISSING-99')).not.toBeInTheDocument());
-    expect(screen.getByRole('dialog', { name: '商品详情' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('未找到货品 SU-MISSING-99')).not.toBeInTheDocument());
+    expect(screen.getByRole('dialog', { name: '货品详情' })).toBeInTheDocument();
   });
 
   it('pre-fills month-close workspace deep links from the path month and resets on the list route', async () => {
@@ -1288,17 +1352,18 @@ describe('app routing', () => {
   });
 
   it('loads and persists goods center sales units through the API', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    const route = routeDefinitions.find((item) => item.id === 'goods');
     if (!route) {
-      throw new Error('sales-units route is missing');
+      throw new Error('goods route is missing');
     }
-    setRuntimePermissions(['salesUnit.edit', 'export.excel']);
+    setRuntimePermissions(['salesUnit.edit', 'product.view', 'export.excel']);
     const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    const createGoodsResponse = deferred<Response>();
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.endsWith('/sales-units') && method === 'GET') {
+      if (url.endsWith('/goods') && method === 'GET') {
         return jsonResponse({
           data: [
             {
@@ -1308,7 +1373,7 @@ describe('app routing', () => {
               name: '后端商品',
               productId: 'P-COMBO-01',
               productCode: 'P-COMBO-01',
-              productName: '组合产品',
+              productName: '组合货品',
               componentsSummary: '后端组成',
               externalCodes: 'DY-BE/TM-BE',
               warehouseCodeCount: 0,
@@ -1325,7 +1390,7 @@ describe('app routing', () => {
             {
               productId: 'P-COMBO-01',
               productCode: 'P-COMBO-01',
-              productName: '组合产品',
+              productName: '组合货品',
               status: '启用'
             },
             {
@@ -1352,57 +1417,38 @@ describe('app routing', () => {
           }
         });
       }
-      if (url.endsWith('/sales-units') && method === 'POST') {
-        return jsonResponse({
-          data: {
-            id: 'SU-CREATED-01',
-            salesUnitId: 'SU-CREATED-01',
-            salesUnitCode: 'SU-TAB-01',
-            name: '组合装商品',
-            productId: '',
-            productCode: '',
-            productName: '',
-            components: [
-              { productId: 'P-COMBO-01', productCode: 'P-COMBO-01', productName: '组合产品', quantity: 2 },
-              { productId: 'P-COMBO-02', productCode: 'P-COMBO-02', productName: '加赠产品', quantity: 1 }
-            ],
-            componentsSummary: '组合产品 × 2 + 加赠产品 × 1',
-            externalCodes: '',
-            owner: '',
-            listingStatus: '停用',
-            status: '停用'
-          }
-        }, 201);
+      if (url.endsWith('/goods') && method === 'POST') {
+        return createGoodsResponse.promise;
       }
       return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
     }) as typeof fetch;
 
     render(<SkuChannelPage route={route} />);
 
-    expect(screen.getByRole('heading', { level: 1, name: '商品列表' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: '商品列表' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: '货品列表' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '货品列表' })).toBeInTheDocument();
     expect(screen.queryByText('商品总数')).not.toBeInTheDocument();
     expect(screen.queryByText('仓库SKU编码')).not.toBeInTheDocument();
-    expect(screen.queryByText('关联产品')).not.toBeInTheDocument();
+    expect(screen.queryByText('组成货品')).not.toBeInTheDocument();
     expect(screen.queryByText('已上架商品')).not.toBeInTheDocument();
     expect(screen.queryByText('渠道报价关系')).not.toBeInTheDocument();
     expect(screen.queryByText('报价状态')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /清单/ })).not.toBeInTheDocument();
     expect(await screen.findByText('SU-API-01')).toBeInTheDocument();
-    expect(visibleColumnHeaderLabels().slice(0, 5)).toEqual(['商品编码', '商品名称', '组成产品', '销售状态', '负责人']);
+    expect(visibleColumnHeaderLabels().slice(0, 5)).toEqual(['货品编码', '货品名称', '组成货品', '销售状态', '负责人']);
 
-    fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
+    fireEvent.click(screen.getByRole('button', { name: '新增货品' }));
     const createDialog = screen.getByRole('dialog');
     expect(within(createDialog).getByLabelText('销售状态')).toHaveValue('停用');
     expect(within(createDialog).queryByLabelText('渠道发布状态')).not.toBeInTheDocument();
     expect(within(createDialog).queryByLabelText('资料状态')).not.toBeInTheDocument();
-    fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '组合装商品' } });
+    fireEvent.change(within(createDialog).getByLabelText('货品名称'), { target: { value: '组合装商品' } });
     expect(
       Array.from(createDialog.querySelectorAll('.core-page__write-grid > .core-page__write-field > span'))
         .map((label) => label.textContent)
         .slice(0, 2)
-    ).toEqual(['商品名称', '商品编码']);
-    expect(within(createDialog).getByLabelText('商品编码')).toBeInTheDocument();
+    ).toEqual(['货品名称', '货品编码']);
+    expect(within(createDialog).getByLabelText('货品编码')).toBeInTheDocument();
     const createOwnerSelect = within(createDialog).getByRole('combobox', { name: '负责人' });
     expect(createOwnerSelect).toHaveTextContent('U-ECM-01 / 陈君权');
     fireEvent.click(createOwnerSelect);
@@ -1410,12 +1456,12 @@ describe('app routing', () => {
     expect(screen.getByRole('option', { name: 'U-SCM-01 / 刘晓阳' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'U-PM-01 / 蔡燕' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' }));
-    fireEvent.change(within(createDialog).getByLabelText('商品编码'), { target: { value: 'SU-TAB-01' } });
+    fireEvent.change(within(createDialog).getByLabelText('货品编码'), { target: { value: 'SU-TAB-01' } });
     addCompositionRow(createDialog, 'P-COMBO-01', '2');
     addCompositionRow(createDialog, 'P-COMBO-02', '1');
-    expect(within(createDialog).getByRole('checkbox', { name: /组合产品.*P-COMBO-01/i })).toBeChecked();
+    expect(within(createDialog).getByRole('checkbox', { name: /组合货品.*P-COMBO-01/i })).toBeChecked();
     expect(within(createDialog).getByRole('checkbox', { name: /加赠产品.*P-COMBO-02/i })).toBeChecked();
-    const componentRow = within(createDialog).getByRole('checkbox', { name: /组合产品.*P-COMBO-01/i }).closest('.core-page__component-row');
+    const componentRow = within(createDialog).getByRole('checkbox', { name: /组合货品.*P-COMBO-01/i }).closest('.core-page__component-row');
     expect(componentRow).toHaveClass('core-page__component-row');
     expect(cssRule('.core-page__component-row')).toContain('grid-template-columns: minmax(220px, 360px) max-content');
     expect(cssRule('.core-page__component-row')).toContain('justify-content: start');
@@ -1426,52 +1472,81 @@ describe('app routing', () => {
     expect(within(componentRow as HTMLElement).queryByRole('button', { name: '减少件数' })).not.toBeInTheDocument();
     expect(within(componentRow as HTMLElement).queryByRole('button', { name: '增加件数' })).not.toBeInTheDocument();
     expect(within(createDialog).queryByLabelText('仓库SKU编码')).not.toBeInTheDocument();
-    fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
+    fireEvent.click(within(createDialog).getByRole('button', { name: '新增货品' }));
 
     await waitFor(() =>
       expect(requests).toContainEqual(
         expect.objectContaining({
           method: 'POST',
-          url: 'http://127.0.0.1:8787/api/sales-units',
+          url: 'http://127.0.0.1:8787/api/goods',
           body: expect.objectContaining({
-            salesUnitCode: 'SU-TAB-01',
-            productId: 'P-COMBO-01',
-            productCode: 'P-COMBO-01',
+            goodsCode: 'SU-TAB-01',
+            goodsName: '组合装商品',
             listingStatus: '停用',
-            status: '停用',
+            goodsStatus: '停用',
             owner: 'U-ECM-01',
-            components: [
-              { productId: 'P-COMBO-01', quantity: 2 },
-              { productId: 'P-COMBO-02', quantity: 1 }
+            goodsComponents: [
+              { legacyProductId: 'P-COMBO-01', goodsCode: 'P-COMBO-01', goodsName: '组合货品', quantity: 2 },
+              { legacyProductId: 'P-COMBO-02', goodsCode: 'P-COMBO-02', goodsName: '加赠产品', quantity: 1 }
             ]
           })
         })
       )
     );
+    expect(within(createDialog).getByRole('button', { name: '新增货品' })).toBeDisabled();
+    expect(within(createDialog).getByRole('button', { name: '新增货品' })).toHaveAttribute('aria-busy', 'true');
+    expect(within(createDialog).getByRole('button', { name: '取消' })).toBeDisabled();
+    fireEvent.click(within(createDialog).getByRole('button', { name: '新增货品' }));
+    expect(requests.filter((request) => request.method === 'POST' && request.url.endsWith('/goods'))).toHaveLength(1);
+
+    await act(async () => {
+      createGoodsResponse.resolve(
+        jsonResponse({
+          data: {
+            id: 'SU-CREATED-01',
+            salesUnitId: 'SU-CREATED-01',
+            salesUnitCode: 'SU-TAB-01',
+            name: '组合装商品',
+            productId: '',
+            productCode: '',
+            productName: '',
+            components: [
+              { productId: 'P-COMBO-01', productCode: 'P-COMBO-01', productName: '组合货品', quantity: 2 },
+              { productId: 'P-COMBO-02', productCode: 'P-COMBO-02', productName: '加赠产品', quantity: 1 }
+            ],
+            componentsSummary: '组合货品 × 2 + 加赠产品 × 1',
+            externalCodes: '',
+            owner: '',
+            listingStatus: '停用',
+            status: '停用'
+          }
+        }, 201)
+      );
+    });
     expect(await screen.findByText('SU-TAB-01')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('SU-TAB-01'));
     const actionMenu = screen.getByRole('menu', { name: 'SU-TAB-01 操作选单' });
-    expect(within(actionMenu).getByRole('menuitem', { name: '查看商品' })).toBeInTheDocument();
+    expect(within(actionMenu).getByRole('menuitem', { name: '查看货品' })).toBeInTheDocument();
     fireEvent.scroll(window);
     await waitFor(() => expect(screen.queryByRole('menu', { name: 'SU-TAB-01 操作选单' })).not.toBeInTheDocument());
     fireEvent.click(screen.getByText('SU-TAB-01'));
-    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-TAB-01 操作选单' })).getByRole('menuitem', { name: '编辑商品' }));
-    const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
-    expect(screen.queryByRole('dialog', { name: '商品详情' })).not.toBeInTheDocument();
-    expect(within(editDialog).queryByText('关联产品')).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-TAB-01 操作选单' })).getByRole('menuitem', { name: '编辑货品' }));
+    const editDialog = screen.getByRole('dialog', { name: '编辑货品' });
+    expect(screen.queryByRole('dialog', { name: '货品详情' })).not.toBeInTheDocument();
+    expect(within(editDialog).getByText('组成货品')).toBeInTheDocument();
     expect(within(editDialog).queryByText('仓库SKU编码')).not.toBeInTheDocument();
-    expect(within(editDialog).getByRole('checkbox', { name: /组合产品.*P-COMBO-01/i })).toBeChecked();
+    expect(within(editDialog).getByRole('checkbox', { name: /组合货品.*P-COMBO-01/i })).toBeChecked();
     expect(within(editDialog).getByRole('checkbox', { name: /加赠产品.*P-COMBO-02/i })).toBeChecked();
   });
 
   it('shows goods creation time before actions, defaults oldest-first, and lets a personal preference override it', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    const route = routeDefinitions.find((item) => item.id === 'goods');
     if (!route) {
-      throw new Error('sales-units route is missing');
+      throw new Error('goods route is missing');
     }
     const preferenceResponse = deferred<Response>();
-    window.history.pushState({}, '', '/sales-units');
+    window.history.pushState({}, '', '/goods');
     setRuntimeUser({
       id: 'U-ECM-01',
       label: '电商经理',
@@ -1482,7 +1557,7 @@ describe('app routing', () => {
     });
     globalThis.fetch = (async (input) => {
       const url = String(input);
-      if (url.endsWith('/sales-units')) {
+      if (url.endsWith('/goods')) {
         return jsonResponse({
           data: [
             {
@@ -1544,10 +1619,10 @@ describe('app routing', () => {
 
     fireEvent.click(within(table).getByText('较早商品').closest('tr')!);
     const readOnlyMenu = screen.getByRole('menu', { name: 'Z-OLDER 操作选单' });
-    expect(within(readOnlyMenu).getByRole('menuitem', { name: '编辑商品' })).toBeDisabled();
-    fireEvent.click(within(readOnlyMenu).getByRole('menuitem', { name: '查看商品' }));
-    const readOnlyDetail = screen.getByRole('dialog', { name: '商品详情' });
-    expect(within(readOnlyDetail).queryByRole('button', { name: '编辑商品' })).not.toBeInTheDocument();
+    expect(within(readOnlyMenu).getByRole('menuitem', { name: '编辑货品' })).toBeDisabled();
+    fireEvent.click(within(readOnlyMenu).getByRole('menuitem', { name: '查看货品' }));
+    const readOnlyDetail = screen.getByRole('dialog', { name: '货品详情' });
+    expect(within(readOnlyDetail).queryByRole('button', { name: '编辑货品' })).not.toBeInTheDocument();
     fireEvent.click(within(readOnlyDetail).getAllByRole('button', { name: '关闭' }).at(-1)!);
 
     await act(async () => {
@@ -1565,9 +1640,9 @@ describe('app routing', () => {
   });
 
   it('exports the warehouse-code workbook with sales-unit view permission only', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    const route = routeDefinitions.find((item) => item.id === 'goods');
     if (!route) {
-      throw new Error('sales-units route is missing');
+      throw new Error('goods route is missing');
     }
     setRuntimePermissions(['salesUnit.view']);
     const requests: Array<{ method: string; url: string }> = [];
@@ -1575,7 +1650,7 @@ describe('app routing', () => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       requests.push({ method, url });
-      if (url.endsWith('/sales-units') && method === 'GET') {
+      if (url.endsWith('/goods') && method === 'GET') {
         return jsonResponse({ data: [] });
       }
       if (url.endsWith('/products') && method === 'GET') {
@@ -1603,8 +1678,8 @@ describe('app routing', () => {
 
     render(<SkuChannelPage route={route} />);
 
-    await screen.findByRole('heading', { level: 1, name: '商品列表' });
-    const exportButton = screen.getByRole('button', { name: '导出/下载模板' });
+    await screen.findByRole('heading', { level: 1, name: '货品列表' });
+    const exportButton = screen.getByRole('button', { name: '导出历史映射' });
     expect(exportButton).toBeEnabled();
     fireEvent.click(exportButton);
 
@@ -1616,9 +1691,9 @@ describe('app routing', () => {
   });
 
   it('does not export the warehouse-code workbook without sales-unit view permission', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    const route = routeDefinitions.find((item) => item.id === 'goods');
     if (!route) {
-      throw new Error('sales-units route is missing');
+      throw new Error('goods route is missing');
     }
     setRuntimePermissions(['export.excel']);
     const requests: Array<{ method: string; url: string }> = [];
@@ -1626,7 +1701,7 @@ describe('app routing', () => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       requests.push({ method, url });
-      if (url.endsWith('/sales-units') && method === 'GET') {
+      if (url.endsWith('/goods') && method === 'GET') {
         return jsonResponse({ data: [] });
       }
       if (url.endsWith('/products') && method === 'GET') {
@@ -1649,8 +1724,8 @@ describe('app routing', () => {
 
     render(<SkuChannelPage route={route} />);
 
-    await screen.findByRole('heading', { level: 1, name: '商品列表' });
-    const exportButton = screen.getByRole('button', { name: '导出/下载模板' });
+    await screen.findByRole('heading', { level: 1, name: '货品列表' });
+    const exportButton = screen.getByRole('button', { name: '导出历史映射' });
     expect(exportButton).toBeDisabled();
     fireEvent.click(exportButton);
 
@@ -1662,9 +1737,9 @@ describe('app routing', () => {
   });
 
   it('exports the warehouse-code template with fixed headers and backend rows', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    const route = routeDefinitions.find((item) => item.id === 'goods');
     if (!route) {
-      throw new Error('sales-units route is missing');
+      throw new Error('goods route is missing');
     }
     setRuntimePermissions(['salesUnit.view']);
     const requests: Array<{ method: string; url: string }> = [];
@@ -1672,7 +1747,7 @@ describe('app routing', () => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       requests.push({ method, url });
-      if (url.endsWith('/sales-units') && method === 'GET') {
+      if (url.endsWith('/goods') && method === 'GET') {
         return jsonResponse({ data: [] });
       }
       if (url.endsWith('/products') && method === 'GET') {
@@ -1700,8 +1775,8 @@ describe('app routing', () => {
 
     render(<SkuChannelPage route={route} />);
 
-    await screen.findByRole('heading', { level: 1, name: '商品列表' });
-    fireEvent.click(screen.getByRole('button', { name: '导出/下载模板' }));
+    await screen.findByRole('heading', { level: 1, name: '货品列表' });
+    fireEvent.click(screen.getByRole('button', { name: '导出历史映射' }));
 
     await waitFor(() => expect(writeExcelFileMocks.writeExcelFile).toHaveBeenCalled());
     expect(requests).toContainEqual({
@@ -1730,9 +1805,9 @@ describe('app routing', () => {
   });
 
   it('does not preview warehouse-code imports with sales-unit view permission only', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    const route = routeDefinitions.find((item) => item.id === 'goods');
     if (!route) {
-      throw new Error('sales-units route is missing');
+      throw new Error('goods route is missing');
     }
     setRuntimePermissions(['salesUnit.view']);
     readSheetMock.mockResolvedValueOnce({
@@ -1744,7 +1819,7 @@ describe('app routing', () => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       requests.push({ method, url });
-      if (url.endsWith('/sales-units') && method === 'GET') {
+      if (url.endsWith('/goods') && method === 'GET') {
         return jsonResponse({ data: [] });
       }
       if (url.endsWith('/products') && method === 'GET') {
@@ -1767,9 +1842,9 @@ describe('app routing', () => {
 
     render(<SkuChannelPage route={route} />);
 
-    await screen.findByRole('heading', { level: 1, name: '商品列表' });
-    expect(screen.getByRole('button', { name: '开始导入' })).toBeDisabled();
-    const input = screen.getByLabelText('导入仓库编码');
+    await screen.findByRole('heading', { level: 1, name: '货品列表' });
+    expect(screen.getByRole('button', { name: '导入历史映射' })).toBeDisabled();
+    const input = screen.getByLabelText('导入历史仓库编码');
     const workbookFile = new File(['xlsx'], 'warehouse-codes.xlsx', {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     });
@@ -1783,9 +1858,9 @@ describe('app routing', () => {
   });
 
   it('skips blank parsed rows when previewing warehouse-code imports', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    const route = routeDefinitions.find((item) => item.id === 'goods');
     if (!route) {
-      throw new Error('sales-units route is missing');
+      throw new Error('goods route is missing');
     }
     setRuntimePermissions(['salesUnit.view', 'salesUnit.edit']);
     readSheetMock.mockResolvedValueOnce({
@@ -1802,7 +1877,7 @@ describe('app routing', () => {
       const method = init?.method ?? 'GET';
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       requests.push({ method, url, body });
-      if (url.endsWith('/sales-units') && method === 'GET') {
+      if (url.endsWith('/goods') && method === 'GET') {
         return jsonResponse({ data: [] });
       }
       if (url.endsWith('/products') && method === 'GET') {
@@ -1854,8 +1929,8 @@ describe('app routing', () => {
 
     render(<SkuChannelPage route={route} />);
 
-    await screen.findByRole('heading', { level: 1, name: '商品列表' });
-    const input = screen.getByLabelText('导入仓库编码');
+    await screen.findByRole('heading', { level: 1, name: '货品列表' });
+    const input = screen.getByLabelText('导入历史仓库编码');
     const workbookFile = new File(['xlsx'], 'warehouse-codes.xlsx', {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     });
@@ -1872,9 +1947,9 @@ describe('app routing', () => {
   });
 
   it('previews warehouse-code imports and confirms only selected editable rows', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    const route = routeDefinitions.find((item) => item.id === 'goods');
     if (!route) {
-      throw new Error('sales-units route is missing');
+      throw new Error('goods route is missing');
     }
     setRuntimePermissions(['salesUnit.view', 'salesUnit.edit']);
     readSheetMock.mockResolvedValueOnce({
@@ -1892,7 +1967,7 @@ describe('app routing', () => {
       const method = init?.method ?? 'GET';
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       requests.push({ method, url, body });
-      if (url.endsWith('/sales-units') && method === 'GET') {
+      if (url.endsWith('/goods') && method === 'GET') {
         return jsonResponse({
           data: confirmedWarehouseCodes
             ? [
@@ -1974,7 +2049,7 @@ describe('app routing', () => {
                 productName: '',
                 shippingCode: 'WH-BAD',
                 warehouseName: '',
-                errors: ['缺列：商品名称、所在仓库']
+                errors: ['缺列：货品名称、所在仓库']
               }
             ]
           }
@@ -1989,8 +2064,8 @@ describe('app routing', () => {
 
     render(<SkuChannelPage route={route} />);
 
-    await screen.findByRole('heading', { level: 1, name: '商品列表' });
-    const input = screen.getByLabelText('导入仓库编码');
+    await screen.findByRole('heading', { level: 1, name: '货品列表' });
+    const input = screen.getByLabelText('导入历史仓库编码');
     const workbookFile = new File(['xlsx'], 'warehouse-codes.xlsx', {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     });
@@ -2028,7 +2103,7 @@ describe('app routing', () => {
     expect(within(previewDialog).getByText('广州仓')).toBeInTheDocument();
     expect(within(previewDialog).getAllByText('北京仓').length).toBeGreaterThan(0);
     expect(within(previewDialog).getByText('未匹配到现有商品，确认后将创建无产品关联商品并绑定仓库编码')).toBeInTheDocument();
-    expect(within(previewDialog).getByText('缺列：商品名称、所在仓库')).toBeInTheDocument();
+    expect(within(previewDialog).getByText('缺列：货品名称、所在仓库')).toBeInTheDocument();
 
     const createCheckbox = within(previewDialog).getByRole('checkbox', { name: '选择第 2 行' });
     expect(createCheckbox).toBeChecked();
@@ -2083,18 +2158,18 @@ describe('app routing', () => {
   });
 
   it('normalizes manually typed product codes before creating goods center sales units', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    const route = routeDefinitions.find((item) => item.id === 'goods');
     if (!route) {
-      throw new Error('sales-units route is missing');
+      throw new Error('goods route is missing');
     }
-    setRuntimePermissions(['salesUnit.edit']);
+    setRuntimePermissions(['salesUnit.edit', 'product.view']);
     const requests: Array<{ method: string; url: string; body?: unknown }> = [];
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       requests.push({ method, url, body });
-      if (url.endsWith('/sales-units') && method === 'GET') {
+      if (url.endsWith('/goods') && method === 'GET') {
         return jsonResponse({ data: [] });
       }
       if (url.endsWith('/products') && method === 'GET') {
@@ -2103,13 +2178,13 @@ describe('app routing', () => {
             {
               productId: 'P-COMBO-01',
               productCode: ' p-combo-01 ',
-              productName: '组合产品',
+              productName: '组合货品',
               status: '启用'
             }
           ]
         });
       }
-      if (url.endsWith('/sales-units') && method === 'POST') {
+      if (url.endsWith('/goods') && method === 'POST') {
         return jsonResponse({
           data: {
             id: 'SU-NORMALIZED-01',
@@ -2118,7 +2193,7 @@ describe('app routing', () => {
             name: '规范化关联商品',
             productId: 'P-COMBO-01',
             productCode: 'P-COMBO-01',
-            productName: '组合产品',
+            productName: '组合货品',
             componentsSummary: '',
             externalCodes: '',
             owner: '',
@@ -2132,24 +2207,25 @@ describe('app routing', () => {
 
     render(<SkuChannelPage route={route} />);
 
-    await screen.findByRole('heading', { level: 1, name: '商品列表' });
-    fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
+    await screen.findByRole('heading', { level: 1, name: '货品列表' });
+    fireEvent.click(screen.getByRole('button', { name: '新增货品' }));
     const createDialog = screen.getByRole('dialog');
-    fireEvent.change(within(createDialog).getByLabelText('商品编码'), { target: { value: 'SU-NORMALIZED-01' } });
-    fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '规范化关联商品' } });
+    fireEvent.change(within(createDialog).getByLabelText('货品编码'), { target: { value: 'SU-NORMALIZED-01' } });
+    fireEvent.change(within(createDialog).getByLabelText('货品名称'), { target: { value: '规范化关联商品' } });
     addCompositionRow(createDialog, '  p-combo-01  ');
-    fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
+    fireEvent.click(within(createDialog).getByRole('button', { name: '新增货品' }));
 
     await waitFor(() =>
       expect(requests).toContainEqual(
         expect.objectContaining({
           method: 'POST',
-          url: 'http://127.0.0.1:8787/api/sales-units',
+          url: 'http://127.0.0.1:8787/api/goods',
           body: expect.objectContaining({
-            salesUnitCode: 'SU-NORMALIZED-01',
-            productId: 'P-COMBO-01',
-            productCode: 'P-COMBO-01',
-            components: [{ productId: 'P-COMBO-01', quantity: 1 }]
+            goodsCode: 'SU-NORMALIZED-01',
+            goodsName: '规范化关联商品',
+            goodsComponents: [
+              { legacyProductId: 'P-COMBO-01', goodsCode: 'P-COMBO-01', goodsName: '组合货品', quantity: 1 }
+            ]
           })
         })
       )
@@ -2158,17 +2234,17 @@ describe('app routing', () => {
   });
 
   it('allows empty composition and prevents arbitrary product-code entry when creating goods center sales units', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    const route = routeDefinitions.find((item) => item.id === 'goods');
     if (!route) {
-      throw new Error('sales-units route is missing');
+      throw new Error('goods route is missing');
     }
-    setRuntimePermissions(['salesUnit.edit']);
+    setRuntimePermissions(['salesUnit.edit', 'product.view']);
     const requests: Array<{ method: string; url: string; body?: unknown }> = [];
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.endsWith('/sales-units') && method === 'GET') {
+      if (url.endsWith('/goods') && method === 'GET') {
         return jsonResponse({ data: [] });
       }
       if (url.endsWith('/products') && method === 'GET') {
@@ -2177,13 +2253,13 @@ describe('app routing', () => {
             {
               productId: 'P-COMBO-01',
               productCode: 'P-COMBO-01',
-              productName: '组合产品',
+              productName: '组合货品',
               status: '启用'
             }
           ]
         });
       }
-      if (url.endsWith('/sales-units') && method === 'POST') {
+      if (url.endsWith('/goods') && method === 'POST') {
         return jsonResponse({
           data: {
             id: 'SU-UNKNOWN-01',
@@ -2207,26 +2283,25 @@ describe('app routing', () => {
 
     render(<SkuChannelPage route={route} />);
 
-    await screen.findByRole('heading', { level: 1, name: '商品列表' });
-    fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
+    await screen.findByRole('heading', { level: 1, name: '货品列表' });
+    fireEvent.click(screen.getByRole('button', { name: '新增货品' }));
     const createDialog = screen.getByRole('dialog');
-    fireEvent.change(within(createDialog).getByLabelText('商品编码'), { target: { value: 'SU-UNKNOWN-01' } });
-    fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '未选组成商品' } });
-    expect(within(createDialog).getByRole('checkbox', { name: /组合产品.*P-COMBO-01/i })).toBeInTheDocument();
+    fireEvent.change(within(createDialog).getByLabelText('货品编码'), { target: { value: 'SU-UNKNOWN-01' } });
+    fireEvent.change(within(createDialog).getByLabelText('货品名称'), { target: { value: '未选组成商品' } });
+    expect(within(createDialog).getByRole('checkbox', { name: /组合货品.*P-COMBO-01/i })).toBeInTheDocument();
     expect(within(createDialog).queryByRole('checkbox', { name: /MISSING-CODE-01/i })).not.toBeInTheDocument();
-    expect(within(createDialog).queryByRole('combobox', { name: '组合产品' })).not.toBeInTheDocument();
-    fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
+    expect(within(createDialog).queryByRole('combobox', { name: '组合货品' })).not.toBeInTheDocument();
+    fireEvent.click(within(createDialog).getByRole('button', { name: '新增货品' }));
 
     await waitFor(() =>
       expect(requests).toContainEqual(
         expect.objectContaining({
           method: 'POST',
-          url: 'http://127.0.0.1:8787/api/sales-units',
+          url: 'http://127.0.0.1:8787/api/goods',
           body: expect.objectContaining({
-            salesUnitCode: 'SU-UNKNOWN-01',
-            productId: '',
-            productCode: '',
-            components: []
+            goodsCode: 'SU-UNKNOWN-01',
+            goodsName: '未选组成商品',
+            goodsComponents: []
           })
         })
       )
@@ -2234,17 +2309,17 @@ describe('app routing', () => {
   });
 
   it('does not offer product codes that only exist on another sales unit as composition choices', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    const route = routeDefinitions.find((item) => item.id === 'goods');
     if (!route) {
-      throw new Error('sales-units route is missing');
+      throw new Error('goods route is missing');
     }
-    setRuntimePermissions(['salesUnit.edit']);
+    setRuntimePermissions(['salesUnit.edit', 'product.view']);
     const requests: Array<{ method: string; url: string; body?: unknown }> = [];
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.endsWith('/sales-units') && method === 'GET') {
+      if (url.endsWith('/goods') && method === 'GET') {
         return jsonResponse({
           data: [
             {
@@ -2270,13 +2345,13 @@ describe('app routing', () => {
             {
               productId: 'P-COMBO-01',
               productCode: 'P-COMBO-01',
-              productName: '组合产品',
+              productName: '组合货品',
               status: '启用'
             }
           ]
         });
       }
-      if (url.endsWith('/sales-units') && method === 'POST') {
+      if (url.endsWith('/goods') && method === 'POST') {
         return jsonResponse({
           data: {
             id: 'SU-ORPHAN-COPY',
@@ -2285,9 +2360,9 @@ describe('app routing', () => {
             name: '复用已有产品商品',
             productId: 'P-COMBO-01',
             productCode: 'P-COMBO-01',
-            productName: '组合产品',
-            components: [{ productId: 'P-COMBO-01', productCode: 'P-COMBO-01', productName: '组合产品', quantity: 1 }],
-            componentsSummary: '组合产品 × 1',
+            productName: '组合货品',
+            components: [{ productId: 'P-COMBO-01', productCode: 'P-COMBO-01', productName: '组合货品', quantity: 1 }],
+            componentsSummary: '组合货品 × 1',
             externalCodes: '',
             owner: '',
             listingStatus: '暂停销售',
@@ -2301,24 +2376,30 @@ describe('app routing', () => {
     render(<SkuChannelPage route={route} />);
 
     expect(await screen.findByText('SU-ORPHAN-ROW')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '新增商品' }));
+    fireEvent.click(screen.getByRole('button', { name: '新增货品' }));
     const createDialog = screen.getByRole('dialog');
-    fireEvent.change(within(createDialog).getByLabelText('商品编码'), { target: { value: 'SU-ORPHAN-COPY' } });
-    fireEvent.change(within(createDialog).getByLabelText('商品名称'), { target: { value: '复用已有产品商品' } });
+    fireEvent.change(within(createDialog).getByLabelText('货品编码'), { target: { value: 'SU-ORPHAN-COPY' } });
+    fireEvent.change(within(createDialog).getByLabelText('货品名称'), { target: { value: '复用已有产品商品' } });
     expect(within(createDialog).queryByRole('checkbox', { name: /ORPHAN-CODE-01/i })).not.toBeInTheDocument();
     addCompositionRow(createDialog, ' P-COMBO-01 ');
-    fireEvent.click(within(createDialog).getByRole('button', { name: '新增商品' }));
+    fireEvent.click(within(createDialog).getByRole('button', { name: '新增货品' }));
 
     await waitFor(() =>
       expect(requests).toContainEqual(
         expect.objectContaining({
           method: 'POST',
-          url: 'http://127.0.0.1:8787/api/sales-units',
+          url: 'http://127.0.0.1:8787/api/goods',
           body: expect.objectContaining({
-            salesUnitCode: 'SU-ORPHAN-COPY',
-            productId: 'P-COMBO-01',
-            productCode: 'P-COMBO-01',
-            components: [{ productId: 'P-COMBO-01', quantity: 1 }]
+            goodsCode: 'SU-ORPHAN-COPY',
+            goodsName: '复用已有产品商品',
+            goodsComponents: [
+              {
+                legacyProductId: 'P-COMBO-01',
+                goodsCode: 'P-COMBO-01',
+                goodsName: '组合货品',
+                quantity: 1
+              }
+            ]
           })
         })
       )
@@ -2326,17 +2407,17 @@ describe('app routing', () => {
   });
 
   it('updates goods center sales-unit composition through the product checklist', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'sales-units');
+    const route = routeDefinitions.find((item) => item.id === 'goods');
     if (!route) {
-      throw new Error('sales-units route is missing');
+      throw new Error('goods route is missing');
     }
-    setRuntimePermissions(['salesUnit.edit']);
+    setRuntimePermissions(['salesUnit.edit', 'product.view']);
     const requests: Array<{ method: string; url: string; body?: unknown }> = [];
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.endsWith('/sales-units') && method === 'GET') {
+      if (url.endsWith('/goods') && method === 'GET') {
         return jsonResponse({
           data: [
             {
@@ -2346,7 +2427,7 @@ describe('app routing', () => {
               name: '后端商品',
               productId: 'P-COMBO-01',
               productCode: 'P-COMBO-01',
-              productName: '组合产品',
+              productName: '组合货品',
               componentsSummary: '后端组成',
               externalCodes: 'DY-BE',
               owner: 'U-ECM-01 / 陈君权',
@@ -2362,7 +2443,7 @@ describe('app routing', () => {
             {
               productId: 'P-COMBO-01',
               productCode: 'P-COMBO-01',
-              productName: '组合产品',
+              productName: '组合货品',
               status: '启用'
             },
             {
@@ -2374,7 +2455,7 @@ describe('app routing', () => {
           ]
         });
       }
-      if (url.endsWith('/sales-units/SU-BACKEND-01') && method === 'PATCH') {
+      if (url.endsWith('/goods/SU-BACKEND-01') && method === 'PATCH') {
         return jsonResponse({
           data: {
             id: 'SU-BACKEND-01',
@@ -2400,24 +2481,31 @@ describe('app routing', () => {
 
     expect(await screen.findByText('SU-API-01')).toBeInTheDocument();
     fireEvent.click(screen.getByText('SU-API-01').closest('tr')!);
-    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-API-01 操作选单' })).getByRole('menuitem', { name: '编辑商品' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-API-01 操作选单' })).getByRole('menuitem', { name: '编辑货品' }));
     const editDialog = screen.getByRole('dialog');
-    expect(within(editDialog).queryByRole('combobox', { name: '组合产品' })).not.toBeInTheDocument();
-    const primaryCheckbox = within(editDialog).getByRole('checkbox', { name: /组合产品.*P-COMBO-01/i });
+    expect(within(editDialog).queryByRole('combobox', { name: '组合货品' })).not.toBeInTheDocument();
+    const primaryCheckbox = within(editDialog).getByRole('checkbox', { name: /组合货品.*P-COMBO-01/i });
     expect(primaryCheckbox).toBeChecked();
     fireEvent.click(primaryCheckbox);
     addCompositionRow(editDialog, 'P-COMBO-02', '3');
-    fireEvent.click(within(editDialog).getByRole('button', { name: '保存商品' }));
+    fireEvent.click(within(editDialog).getByRole('button', { name: '保存货品' }));
 
     await waitFor(() =>
       expect(requests).toContainEqual(
         expect.objectContaining({
           method: 'PATCH',
-          url: 'http://127.0.0.1:8787/api/sales-units/SU-BACKEND-01',
+          url: 'http://127.0.0.1:8787/api/goods/SU-BACKEND-01',
           body: expect.objectContaining({
-            productId: 'P-COMBO-02',
-            productCode: 'P-COMBO-02',
-            components: [{ productId: 'P-COMBO-02', quantity: 3 }]
+            goodsCode: 'SU-API-01',
+            goodsName: '后端商品',
+            goodsComponents: [
+              {
+                legacyProductId: 'P-COMBO-02',
+                goodsCode: 'P-COMBO-02',
+                goodsName: '加赠产品',
+                quantity: 3
+              }
+            ]
           })
         })
       )
@@ -2502,13 +2590,13 @@ describe('app routing', () => {
     expect(within(row).getByText('停用')).toBeInTheDocument();
 
     fireEvent.click(row);
-    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-LEGACY-DISABLED 操作选单' })).getByRole('menuitem', { name: '编辑商品' }));
-    const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-LEGACY-DISABLED 操作选单' })).getByRole('menuitem', { name: '编辑货品' }));
+    const editDialog = screen.getByRole('dialog', { name: '编辑货品' });
     expect(
       Array.from(editDialog.querySelectorAll('.core-page__write-grid > .core-page__write-field > span'))
         .map((label) => label.textContent)
         .slice(0, 2)
-    ).toEqual(['商品名称', '商品编码']);
+    ).toEqual(['货品名称', '货品编码']);
     expect(within(editDialog).getByLabelText('销售状态')).toHaveValue('停用');
     const editOwnerSelect = within(editDialog).getByRole('combobox', { name: '负责人' });
     expect(editOwnerSelect).toHaveTextContent('存量手填负责人');
@@ -2516,8 +2604,8 @@ describe('app routing', () => {
     expect(screen.getByRole('option', { name: '存量手填负责人' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('option', { name: '存量手填负责人' }));
-    fireEvent.change(within(editDialog).getByLabelText('商品名称'), { target: { value: '存量停用商品已改名' } });
-    fireEvent.click(within(editDialog).getByRole('button', { name: '保存商品' }));
+    fireEvent.change(within(editDialog).getByLabelText('货品名称'), { target: { value: '存量停用商品已改名' } });
+    fireEvent.click(within(editDialog).getByRole('button', { name: '保存货品' }));
 
     await waitFor(() => expect(requests.some((request) => request.method === 'PATCH')).toBe(true));
     const patchRequest = requests.find((request) => request.method === 'PATCH');
@@ -2580,8 +2668,8 @@ describe('app routing', () => {
     expect(within(row).getByText('启用')).toBeInTheDocument();
 
     fireEvent.click(row);
-    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-PENDING-GOODS 操作选单' })).getByRole('menuitem', { name: '编辑商品' }));
-    const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-PENDING-GOODS 操作选单' })).getByRole('menuitem', { name: '编辑货品' }));
+    const editDialog = screen.getByRole('dialog', { name: '编辑货品' });
     const salesStatusSelect = within(editDialog).getByLabelText('销售状态');
     expect(salesStatusSelect).toHaveValue('启用');
     fireEvent.click(salesStatusSelect);
@@ -2648,8 +2736,8 @@ describe('app routing', () => {
     expect(within(row).getByText('停用')).toBeInTheDocument();
 
     fireEvent.click(row);
-    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-PAUSED-GOODS 操作选单' })).getByRole('menuitem', { name: '编辑商品' }));
-    const editDialog = screen.getByRole('dialog', { name: '编辑商品' });
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-PAUSED-GOODS 操作选单' })).getByRole('menuitem', { name: '编辑货品' }));
+    const editDialog = screen.getByRole('dialog', { name: '编辑货品' });
     const salesStatusSelect = within(editDialog).getByLabelText('销售状态');
     expect(salesStatusSelect).toHaveValue('停用');
     fireEvent.click(salesStatusSelect);
@@ -2703,8 +2791,8 @@ describe('app routing', () => {
     expect(within(row).getByText('已归档')).toBeInTheDocument();
 
     fireEvent.click(row);
-    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-ARCHIVED-LEGACY 操作选单' })).getByRole('menuitem', { name: '查看商品' }));
-    const detailDialog = await screen.findByRole('dialog', { name: '商品详情' });
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-ARCHIVED-LEGACY 操作选单' })).getByRole('menuitem', { name: '查看货品' }));
+    const detailDialog = await screen.findByRole('dialog', { name: '货品详情' });
     expect(within(detailDialog).getAllByText('已归档').length).toBeGreaterThan(0);
     expect(within(detailDialog).getAllByTestId('status-badge').some((badge) => badge.getAttribute('data-status') === 'archived')).toBe(true);
   });
@@ -4196,16 +4284,16 @@ describe('app routing', () => {
       throw new Error('product list table is missing');
     }
     const productHeaders = Array.from(productTable.querySelectorAll('thead th')).map((header) => (header.textContent?.replace(/\s+/g, '') ?? '').replace(/[↑↓]\d*$/, ''));
-    expect(productHeaders.slice(0, 9)).toEqual(['品牌', '产品名称', '分类', '规格', '产品编码', '备注', '负责人', '线上测算成本', '线上建议零售价']);
+    expect(productHeaders.slice(0, 9)).toEqual(['品牌', '货品名称', '分类', '规格', '核算编码（兼容）', '备注', '负责人', '线上测算成本', '线上建议零售价']);
     expect(productHeaders).not.toContain('底价');
-    const productNameHeader = Array.from(productTable.querySelectorAll('thead th')).find((header) => header.textContent?.includes('产品名称'));
+    const productNameHeader = Array.from(productTable.querySelectorAll('thead th')).find((header) => header.textContent?.includes('货品名称'));
     const brandHeader = Array.from(productTable.querySelectorAll('thead th')).find((header) => header.textContent?.includes('品牌'));
     expect(productNameHeader).toHaveAttribute('data-frozen', 'left');
     expect(productNameHeader).toHaveAttribute('data-align', 'center');
     expect(brandHeader).not.toHaveAttribute('data-frozen');
     expect(brandHeader).toHaveAttribute('data-align', 'center');
     expect(within(productTable as HTMLElement).getByText('鹰嘴豆奶').closest('td')).toHaveAttribute('data-align', 'center');
-    expect(within(productTable as HTMLElement).getByRole('button', { name: '取消冻结产品名称列' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(productTable as HTMLElement).getByRole('button', { name: '取消冻结货品名称列' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(productTable as HTMLElement).getByRole('button', { name: '冻结品牌列' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByRole('button', { name: '设置冻结列' })).not.toBeInTheDocument();
     expect(within(productTable as HTMLElement).getByText('原始备注')).toBeInTheDocument();
@@ -4975,16 +5063,16 @@ describe('app routing', () => {
 
     render(<App />);
 
-    await screen.findAllByRole('heading', { name: '产品中心' });
-    expect(screen.getByText('产品列表')).toBeInTheDocument();
+    await screen.findAllByRole('heading', { name: '货品基础与核算资料（兼容）' });
+    expect(await screen.findByText('核算资料')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /清单/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '产品资料' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '核算资料' })).not.toBeInTheDocument();
 
     fireEvent.click(await screen.findByText('鹰嘴豆奶'));
-    fireEvent.click(screen.getByRole('menuitem', { name: '查看产品' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '查看核算资料' }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('产品详情')).toBeInTheDocument();
+    expect(within(dialog).getByText('核算资料详情')).toBeInTheDocument();
     expect(within(dialog).getAllByText('BR-RTD-CP-BOX-001').length).toBeGreaterThan(0);
     expect(within(dialog).getByRole('button', { name: '基础资料' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(dialog).getByRole('button', { name: '成本版本' })).toBeInTheDocument();
@@ -4996,9 +5084,9 @@ describe('app routing', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '价格体系' }));
     expect(within(dialog).getByRole('button', { name: '价格体系' })).toHaveAttribute('aria-pressed', 'true');
 
-    fireEvent.click(within(dialog).getByRole('button', { name: '编辑产品' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '编辑核算资料' }));
     const editDialog = await screen.findByRole('dialog');
-    expect(within(editDialog).getByText('编辑产品')).toBeInTheDocument();
+    expect(within(editDialog).getByText('编辑核算资料')).toBeInTheDocument();
     expect(within(editDialog).getByRole('button', { name: '价格体系' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(editDialog).getByText('待维护项')).toBeInTheDocument();
     expect(within(editDialog).getByText('成本未维护、价格体系未维护')).toBeInTheDocument();
@@ -5122,7 +5210,7 @@ describe('app routing', () => {
     render(<App />);
 
     fireEvent.click((await screen.findByText('鹰嘴豆奶')).closest('tr')!);
-    fireEvent.click(await screen.findByRole('menuitem', { name: '编辑产品' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '编辑核算资料' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('产品备注'), { target: { value: '售卖型试喝装备注' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '成本版本' }));

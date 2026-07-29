@@ -58,7 +58,7 @@ describe('WarehouseSalesRulePanel', () => {
     const region = await screen.findByRole('region', { name: '仓库销售额字段规则' });
     expect(within(region).getByText('安徽滁州润佳仓')).toBeInTheDocument();
     expect(within(region).getByText('货品成交总价')).toBeInTheDocument();
-    expect(within(region).getByText('SKU 行金额')).toBeInTheDocument();
+    expect(within(region).getByText('货品行金额')).toBeInTheDocument();
     expect(within(region).getByText('湖南郴州景发仓')).toBeInTheDocument();
     expect(within(region).getByText('买家实付')).toBeInTheDocument();
     expect(within(region).getByText('包裹金额')).toBeInTheDocument();

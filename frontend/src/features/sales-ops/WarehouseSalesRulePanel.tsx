@@ -41,7 +41,7 @@ function initialForm(): RuleForm {
 }
 
 function granularityLabel(value: WarehouseSalesAmountGranularity) {
-  return value === 'package' ? '包裹金额' : 'SKU 行金额';
+  return value === 'package' ? '包裹金额' : '货品行金额';
 }
 
 function templateLabel(value: string) {
@@ -174,7 +174,7 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
       <div className="data-import-settings-page__section-header">
         <div>
           <h2>仓库销售额字段规则</h2>
-          <p className="ds-value ds-value--muted">按仓库和导入模板选择允许的金额列；包裹金额按订单与快递单去重，不自动分摊到 SKU。</p>
+          <p className="ds-value ds-value--muted">按仓库和导入模板选择允许的金额列；包裹金额按订单与快递单去重，不自动分摊到货品。</p>
         </div>
         {canManage && futureWriteApis ? (
           <Button disabled={editing || saving} onClick={() => setEditing(true)} variant="primary">新增仓库规则</Button>
@@ -218,7 +218,7 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
             <Select
               ariaLabel="金额粒度"
               onValueChange={(amountGranularity) => setForm((current) => ({ ...current, amountGranularity: amountGranularity as WarehouseSalesAmountGranularity }))}
-              options={[{ label: 'SKU 行金额', value: 'line' }, { label: '包裹金额', value: 'package' }]}
+              options={[{ label: '货品行金额', value: 'line' }, { label: '包裹金额', value: 'package' }]}
               value={form.amountGranularity}
             />
           </label>

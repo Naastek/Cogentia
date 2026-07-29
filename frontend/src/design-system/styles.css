@@ -3389,6 +3389,23 @@ button:disabled {
 }
 
 @media (max-width: 640px) {
+  .ds-table-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .ds-table-toolbar__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .ds-table-toolbar__actions .ds-button {
+    min-width: 0;
+    justify-content: center;
+    white-space: normal;
+  }
+
   .ds-filter-bar__controls,
   .ds-filter-bar__chips {
     display: grid;

@@ -68,8 +68,8 @@ describe('Sidebar', () => {
     expect(container.querySelectorAll('.ds-nav__stage-title')).toHaveLength(0);
     expect(Array.from(container.querySelectorAll('.ds-nav__label')).map((element) => element.textContent?.trim())).toEqual([
       '工作台',
-      '产品中心',
-      '商品中心',
+      '货品基础与核算资料（兼容）',
+      '货品中心',
       '销售运营中心',
       '库存与履约中心',
       '系统管理'
@@ -91,8 +91,8 @@ describe('Sidebar', () => {
     expect(screen.getByRole('img', { name: 'Cogentia' })).toHaveClass('ds-sidebar__logo');
     expect(container.querySelector('.ds-sidebar__brand strong')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '展开侧边栏' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('title', '产品中心');
-    expect(screen.getByRole('link', { name: '商品中心' })).toHaveAttribute('title', '商品中心');
+    expect(screen.getByRole('link', { name: '货品基础与核算资料（兼容）' })).toHaveAttribute('title', '货品基础与核算资料（兼容）');
+    expect(screen.getByRole('link', { name: '货品中心' })).toHaveAttribute('title', '货品中心');
   });
 
   it('uses the Cogentia logo beside the collapse control when expanded', () => {
@@ -178,8 +178,8 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('href', '/products');
-    expect(screen.getByRole('link', { name: '商品中心' })).toHaveAttribute('href', '/sales-units');
+    expect(screen.getByRole('link', { name: '货品基础与核算资料（兼容）' })).toHaveAttribute('href', '/products');
+    expect(screen.getByRole('link', { name: '货品中心' })).toHaveAttribute('href', '/goods');
     expect(screen.queryByRole('link', { name: /清单/ })).not.toBeInTheDocument();
     expect(container.querySelector('[data-center="product"] .ds-nav__pages')).not.toBeInTheDocument();
     expect(container.querySelector('[data-center="goods"] .ds-nav__pages')).not.toBeInTheDocument();
@@ -307,7 +307,8 @@ describe('Sidebar', () => {
 
     expect(screen.getByRole('link', { name: '工作台' })).toHaveAttribute('href', '/workbench');
     expect(screen.queryByRole('link', { name: '预警中心' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('href', '/products');
+    expect(screen.getByRole('link', { name: '货品基础与核算资料（兼容）' })).toHaveAttribute('href', '/products');
+    expect(screen.getByRole('link', { name: '货品中心' })).toHaveAttribute('href', '/goods');
   });
 
   it('filters pages by visiblePages and hides centers with no visible pages', () => {
@@ -322,7 +323,7 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: '工作台' })).toHaveAttribute('href', '/workbench');
     expect(screen.queryByRole('button', { name: '展开工作台页面' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '预警中心' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '产品中心' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '货品中心' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '系统管理' })).not.toBeInTheDocument();
   });
 
@@ -389,7 +390,7 @@ describe('Sidebar', () => {
       />
     );
 
-    const productLink = screen.getByRole('link', { name: '产品中心' });
+    const productLink = screen.getByRole('link', { name: '货品中心' });
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
 
     fireEvent.mouseEnter(productLink);
@@ -441,8 +442,8 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '产品中心' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '商品中心' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '货品中心' })).toBeInTheDocument();
 
     rerender(
       <Sidebar
@@ -452,8 +453,8 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.queryByRole('link', { name: '产品中心' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '商品中心' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '货品基础与核算资料（兼容）' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '货品中心' })).toBeInTheDocument();
   });
 
   it('exposes keyboard resizing for the expanded sidebar', () => {

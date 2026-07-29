@@ -1118,6 +1118,106 @@ describe('warehouse outbound import stage 1 backend', () => {
         }).count).toBe(0);
         expect(await db.prepare('SELECT status FROM warehouse_outbound_import_batches WHERE id = ?').get(preview.body.data.batchId)).toEqual({ status: 'previewed' });
     });
+    it('matches an active good directly by its shared warehouse and platform code without a mapping row', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const db = app.locals.stagingDatabase.database;
+        await db.prepare('DELETE FROM sales_unit_warehouse_codes WHERE id = ?').run('CODE-A-COMBO');
+        const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({
+            ...row,
+            skuCode: 'SU-COMBO'
+        }));
+        const preview = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+            .expect(201);
+        expect(preview.body.data).toMatchObject({
+            confirmable: true,
+            unmatchedSkuCodes: []
+        });
+        await request(app)
+            .post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ batchId: preview.body.data.batchId })
+            .expect(200);
+        expect(await db.prepare('SELECT DISTINCT sales_unit_id FROM warehouse_outbound_lines').all()).toEqual([{ sales_unit_id: 'SU-COMBO' }]);
+    });
+    it('fails closed when legacy storage contains more than one active good with the same code', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const db = app.locals.stagingDatabase.database;
+        await db.prepare(`INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json)
+           VALUES (?, ?, ?, ?, ?)`).run(
+            'SU-DUPLICATE-CODE',
+            null,
+            'SU-COMBO',
+            '启用',
+            json({
+                id: 'SU-DUPLICATE-CODE',
+                salesUnitId: 'SU-DUPLICATE-CODE',
+                salesUnitCode: 'SU-COMBO',
+                name: '历史重复编码货品',
+                status: '启用'
+            })
+        );
+        const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({
+            ...row,
+            skuCode: 'SU-COMBO'
+        }));
+        const preview = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+            .expect(201);
+        expect(preview.body.data).toMatchObject({
+            confirmable: false,
+            unmatchedSkuCodes: ['SU-COMBO']
+        });
+        await request(app)
+            .post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ batchId: preview.body.data.batchId })
+            .expect(422);
+        expect(await db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get()).toEqual({ count: 0 });
+    });
+    it('prefers the formal good whose code matches a legacy mapping over an auto-created placeholder', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const db = app.locals.stagingDatabase.database;
+        await db.prepare(`UPDATE sales_units
+           SET sales_unit_code = ?,
+               data_json = jsonb_set(data_json::jsonb, '{salesUnitCode}', to_jsonb(?::text))
+           WHERE id = ?`).run('SKU-COMBO', 'SKU-COMBO', 'SU-COMBO');
+        await db.prepare(`INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json)
+           VALUES (?, ?, ?, ?, ?)`).run(
+            'SU-LEGACY-PLACEHOLDER',
+            null,
+            'SU-LEGACY-PLACEHOLDER',
+            '启用',
+            json({
+                id: 'SU-LEGACY-PLACEHOLDER',
+                salesUnitId: 'SU-LEGACY-PLACEHOLDER',
+                salesUnitCode: 'SU-LEGACY-PLACEHOLDER',
+                name: '历史自动创建占位货品',
+                status: '启用'
+            })
+        );
+        await db.prepare('UPDATE sales_unit_warehouse_codes SET sales_unit_id = ? WHERE id = ?').run('SU-LEGACY-PLACEHOLDER', 'CODE-A-COMBO');
+        const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows);
+        const preview = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+            .expect(201);
+        expect(preview.body.data.confirmable).toBe(true);
+        await request(app)
+            .post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ batchId: preview.body.data.batchId })
+            .expect(200);
+        expect(await db.prepare('SELECT DISTINCT sales_unit_id FROM warehouse_outbound_lines').all()).toEqual([{ sales_unit_id: 'SU-COMBO' }]);
+    });
     it('blocks platform shop hard deletion while confirmable previewed outbound import batches still reference it', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
@@ -1168,7 +1268,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(hardDeleted.body.meta.referenceCounts).toMatchObject({ previewedWarehouseOutboundImportBatches: 0 });
         expect(await db.prepare('SELECT id FROM platform_shops WHERE id = ?').get('SHOP-TEST')).toBeUndefined();
     });
-    it('does not make outbound history count as sales unit delete references or block hard delete', async () => {
+    it('keeps a good archived instead of hard deleting it while outbound history still references it', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
         await confirmMatchedOutbound(app, token);
@@ -1184,14 +1284,19 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(archived.body.data).toMatchObject({
             salesUnitId: 'SU-COMBO',
             deleteMode: 'archived',
-            canHardDelete: true,
-            hasReferences: false
+            canHardDelete: false,
+            hasReferences: true
         });
-        const hardDeleted = await request(app).delete('/api/sales-units/SU-COMBO').set('Authorization', `Bearer ${token}`).expect(200);
-        expect(hardDeleted.body.data).toMatchObject({ salesUnitId: 'SU-COMBO', deleteMode: 'hard_deleted', canHardDelete: true });
+        const stillArchived = await request(app).delete('/api/sales-units/SU-COMBO').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(stillArchived.body.data).toMatchObject({
+            salesUnitId: 'SU-COMBO',
+            deleteMode: 'archived',
+            canHardDelete: false,
+            hasReferences: true
+        });
         expect((await db.prepare('SELECT COUNT(*) AS count FROM sales_units WHERE id = ?').get('SU-COMBO') as {
             count: number;
-        }).count).toBe(0);
+        }).count).toBe(1);
         expect((await db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE sales_unit_id = ?').get('SU-COMBO') as {
             count: number;
         }).count).toBe(1);
@@ -1856,7 +1961,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         const productRows = await request(app).get('/api/outbound-dashboard/product').set('Authorization', `Bearer ${token}`).expect(200);
         expect(productRows.body.data).toEqual([]);
     });
-    it('fails closed for unbound optional units, archived optional units, and archived mappings', async () => {
+    it('matches active optional goods by shared code and fails closed for archived goods or mappings', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
         const db = app.locals.stagingDatabase.database;
@@ -1868,7 +1973,23 @@ describe('warehouse outbound import stage 1 backend', () => {
        VALUES (?, ?, ?, ?, ?, ?, ?)`);
         await insertCode.run('CODE-OPTIONAL-ARCHIVED-UNIT', 'SKU-OPTIONAL-ARCHIVED-UNIT', '归档备选单元', 'WH-RUNJIA', 'SU-OPTIONAL-ARCHIVED', '启用', json({ shippingCode: 'SKU-OPTIONAL-ARCHIVED-UNIT' }));
         await insertCode.run('CODE-OPTIONAL-ARCHIVED-MAPPING', 'SKU-OPTIONAL-ARCHIVED-MAPPING', '未绑定备选单元', 'WH-RUNJIA', 'SU-OPTIONAL-FAIL-CLOSED', '已归档', json({ shippingCode: 'SKU-OPTIONAL-ARCHIVED-MAPPING' }));
-        for (const skuCode of ['SU-OPTIONAL-FAIL-CLOSED', 'SKU-OPTIONAL-ARCHIVED-UNIT', 'SKU-OPTIONAL-ARCHIVED-MAPPING']) {
+        const activeOptionalRows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({
+            ...row,
+            skuCode: 'SU-OPTIONAL-FAIL-CLOSED'
+        }));
+        const activeOptionalPreview = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: activeOptionalRows })
+            .expect(201);
+        expect(activeOptionalPreview.body.data.confirmable).toBe(true);
+        expect(activeOptionalPreview.body.data.unmatchedSkuCodes).toEqual([]);
+        await request(app)
+            .post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ batchId: activeOptionalPreview.body.data.batchId })
+            .expect(200);
+        for (const skuCode of ['SKU-OPTIONAL-ARCHIVED-UNIT', 'SKU-OPTIONAL-ARCHIVED-MAPPING']) {
             const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({ ...row, skuCode }));
             const preview = await request(app)
                 .post('/api/outbound-import/preview')
@@ -1888,7 +2009,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         }
         expect((await db.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines').get() as {
             count: number;
-        }).count).toBe(0);
+        }).count).toBe(1);
     });
     it('matches outbound preview after warehouse-code confirm creates an optional sales unit', async () => {
         const app = await appForTest();

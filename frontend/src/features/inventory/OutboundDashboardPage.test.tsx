@@ -127,7 +127,7 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     expect(await screen.findByRole('heading', { name: '出库销售数据' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '各商品销量' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '各组成货品销量' })).toBeInTheDocument();
     expect(await screen.findByText('山药米饮')).toBeInTheDocument();
     expect(screen.getByText('YM-001')).toBeInTheDocument();
     expect(screen.getByText('2026-06-01')).toBeInTheDocument();
@@ -156,10 +156,10 @@ describe('OutboundDashboardPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '每周' }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'week' })).toBe(true));
-    expect(screen.getByText('2026-06-01 至 2026-06-07')).toBeInTheDocument();
+    expect(await screen.findByText('2026-06-01 至 2026-06-07')).toBeInTheDocument();
   });
 
-  it('renders SKU and shop-by-SKU variants against their own endpoints', async () => {
+  it('renders goods and shop-by-goods variants against their own endpoints', async () => {
     const calls = installOutboundDashboardFetch();
 
     window.history.pushState({}, '', '/inventory/outbound/dashboard?tab=sku');
@@ -167,14 +167,14 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     expect(await screen.findByRole('heading', { name: '出库销售数据' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '各 SKU 销量' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '各货品销量' })).toBeInTheDocument();
     expect(await screen.findByText('SKU-YM-BOX')).toBeInTheDocument();
     expect(screen.getByText('山药米饮箱装')).toBeInTheDocument();
     expect(hasRequest(calls, '/outbound-dashboard/sku', {})).toBe(true);
 
-    fireEvent.click(screen.getByRole('tab', { name: '店铺 × SKU' }));
+    fireEvent.click(screen.getByRole('tab', { name: '店铺 × 货品' }));
 
-    expect(await screen.findByRole('heading', { name: '各店铺 × SKU 销量' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '各店铺 × 货品销量' })).toBeInTheDocument();
     expect(await screen.findByText('馥植抖音店')).toBeInTheDocument();
     expect(screen.getByText('店铺数')).toBeInTheDocument();
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/shop-sku', {})).toBe(true));

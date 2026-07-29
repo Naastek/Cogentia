@@ -24,7 +24,9 @@ describe('Cogentia module registry', () => {
       'system'
     ]);
 
-    expect(appNavCenters).toHaveLength(8);
+    // The legacy product compatibility surface remains routable, but is not a
+    // top-level navigation center now that goods is the canonical master.
+    expect(appNavCenters).toHaveLength(7);
     expect(appNavCenters.map((center) => center.id)).not.toContain('dashboard');
     expect(appNavCenters.map((center) => center.id)).not.toContain('channel');
     expect(appNavCenters.map((center) => center.id)).not.toContain('sources');
@@ -95,7 +97,7 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-product')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'month-close')?.releaseStatus).toBe('preview');
     expect(routeDefinitions.find((route) => route.id === 'workbench-alerts')?.releaseStatus).toBe('reserved');
-    expect(cogentiaModules.find((module) => module.center.id === 'goods')?.pages).toHaveLength(1);
+    expect(cogentiaModules.find((module) => module.center.id === 'goods')?.pages).toHaveLength(2);
     expect(routeDefinitions.find((route) => route.id === 'sales-unit-external-codes')).toBeUndefined();
     expect(matchRoute('/sales-units/external-codes')).toBeNull();
     expect(routeDefinitions.find((route) => route.id === 'system-business-rules')).toBeUndefined();

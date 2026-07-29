@@ -57,7 +57,7 @@ describe('RefundWorkbenchPage', () => {
     render(<RefundWorkbenchPage futureWriteApis />);
     expect(await screen.findByRole('heading', { name: '退款处理' })).toBeInTheDocument();
     expect(screen.getByText('TM-001')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('订单或 SKU 搜索'), { target: { value: 'SKU-A' } });
+    fireEvent.change(screen.getByLabelText('订单或货品搜索'), { target: { value: 'SKU-A' } });
     fireEvent.click(screen.getByRole('button', { name: '查询订单' }));
     await waitFor(() => expect(calls.some((call) => call.includes('keyword=SKU-A'))).toBe(true));
 

@@ -1573,9 +1573,10 @@ describe('admin interaction shell', () => {
     expect(within(permissionsDialog).getByLabelText('系统信息查看 · 运营主管')).toBeChecked();
     expect(within(permissionsDialog).getByLabelText('角色与权限管理 · 运营主管')).not.toBeChecked();
     expect(within(permissionsDialog).getByLabelText('利润敏感字段查看 · 运营主管')).not.toBeChecked();
-    fireEvent.click(within(permissionsDialog).getByRole('button', { name: '产品中心·产品列表' }));
+    expect(within(permissionsDialog).getByText('无页面入口(全局能力)')).toBeInTheDocument();
+    fireEvent.click(within(permissionsDialog).getByRole('button', { name: '系统管理·用户列表' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '权限配置' })).not.toBeInTheDocument());
-    expect(window.location.pathname).toBe('/products');
+    expect(window.location.pathname).toBe('/system/users');
   });
 
   it('auto-adds permission dependencies and explains high-risk permissions before saving', async () => {
@@ -1835,13 +1836,13 @@ describe('admin interaction shell', () => {
     const roleManagementCheckbox = within(dialog).getByLabelText(/角色管理/) as HTMLInputElement;
     expect(roleManagementCheckbox).toBeChecked();
     expect(roleManagementCheckbox).toBeDisabled();
-    expect(within(dialog).getByText('当前勾选不会收回此角色已分配权限。')).toBeInTheDocument();
+    expect(within(dialog).getByText('将收回权限')).toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByLabelText('产品中心'));
+    fireEvent.click(within(dialog).getByLabelText('货品中心'));
     expect(within(dialog).getByText('成本版本编辑')).toBeInTheDocument();
     expect(within(dialog).getByText('cost.edit')).toBeInTheDocument();
     expect(within(dialog).getByText('维护产品成本版本和成本生效信息。')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: '产品中心·产品列表' })).toBeInTheDocument();
+    expect(within(dialog).getByText('无页面入口(全局能力)')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByLabelText('工作台'));
     expect(within(dialog).getByLabelText('公司总览')).not.toBeChecked();
     expect(within(dialog).getByLabelText('预警中心')).not.toBeChecked();
@@ -1855,12 +1856,12 @@ describe('admin interaction shell', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: '页面可见性' }));
     dialog = await screen.findByRole('dialog', { name: '页面可见性' });
     fireEvent.click(within(dialog).getByRole('button', { name: '清空' }));
-    fireEvent.click(within(dialog).getByLabelText('产品中心'));
+    fireEvent.click(within(dialog).getByLabelText('货品中心'));
     fireEvent.click(within(dialog).getByRole('button', { name: '保存页面可见性' }));
 
     await waitFor(() =>
       expect(patches).toContainEqual({
-        visiblePages: ['product.products', 'system.system-roles']
+        visiblePages: ['goods.sales-units', 'system.system-roles']
       })
     );
   });

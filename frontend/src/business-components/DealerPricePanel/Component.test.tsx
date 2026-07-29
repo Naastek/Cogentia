@@ -37,7 +37,7 @@ describe('DealerPricePanel', () => {
     globalThis.fetch = originalFetch;
   });
 
-  it('shows SKU, name, exact price, effective range, status, version, reason, and actions', async () => {
+  it('shows goods code, name, exact price, effective range, status, version, reason, and actions', async () => {
     globalThis.fetch = (async (input) => {
       const url = String(input);
       if (url.endsWith('/platform-shops/SHOP-DEALER/dealer-prices')) return jsonResponse({ data: [activePrice] });
@@ -47,7 +47,7 @@ describe('DealerPricePanel', () => {
 
     render(<DealerPricePanel futureWriteApis shopId="SHOP-DEALER" shopType="dealer" />);
 
-    const region = await screen.findByRole('region', { name: '经销商 SKU 价格' });
+    const region = await screen.findByRole('region', { name: '经销商货品价格' });
     expect(within(region).getByText('SKU-001')).toBeInTheDocument();
     expect(within(region).getByText('山药米饮组合装')).toBeInTheDocument();
     expect(within(region).getByText('¥42.40')).toBeInTheDocument();
@@ -78,7 +78,7 @@ describe('DealerPricePanel', () => {
 
     render(<DealerPricePanel futureWriteApis shopId="SHOP-DEALER" shopType="dealer" />);
     fireEvent.click(await screen.findByRole('button', { name: '新增价格版本' }));
-    fireEvent.click(screen.getByRole('combobox', { name: '商品' }));
+    fireEvent.click(screen.getByRole('combobox', { name: '货品' }));
     fireEvent.click(screen.getByRole('option', { name: 'SKU-002 / 鹰嘴豆奶组合装' }));
     fireEvent.change(screen.getByLabelText('价格（元）'), { target: { value: '44.90' } });
     fireEvent.change(screen.getByLabelText('生效日期'), { target: { value: '2026-07-01' } });
@@ -129,8 +129,8 @@ describe('DealerPricePanel', () => {
 
     render(<DealerPricePanel futureWriteApis shopId="SHOP-DEALER" shopType="dealer" />);
 
-    const region = await screen.findByRole('region', { name: '经销商 SKU 价格' });
-    expect(within(region).getByText('已脱敏')).toBeInTheDocument();
+    const region = await screen.findByRole('region', { name: '经销商货品价格' });
+    expect(await within(region).findByText('已脱敏')).toBeInTheDocument();
     expect(within(region).queryByText('¥42.40')).not.toBeInTheDocument();
     expect(within(region).queryByRole('button', { name: '新增价格版本' })).not.toBeInTheDocument();
     expect(within(region).queryByRole('button', { name: '归档' })).not.toBeInTheDocument();
@@ -143,7 +143,7 @@ describe('DealerPricePanel', () => {
     expect(screen.queryByRole('button', { name: '新增价格版本' })).not.toBeInTheDocument();
 
     view.rerender(<DealerPricePanel futureWriteApis shopId="SHOP-SELF" shopType="self_operated" />);
-    expect(await screen.findByText('仅经销商店铺维护 SKU 价格')).toBeInTheDocument();
+    expect(await screen.findByText('仅经销商店铺维护货品价格')).toBeInTheDocument();
   });
 
   it('checks a workbook in an import drawer and keeps conflict confirmation disabled', async () => {

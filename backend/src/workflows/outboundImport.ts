@@ -440,37 +440,59 @@ async function preloadOutboundRowLookups(db: StagingDatabase, sourceRows: Standa
     const skuCodes = uniqueSorted(sourceRows.map((row) => text(row.skuCode)));
     const salesUnitIdsBySkuCode = new Map<string, string>();
     if (skuCodes.length > 0) {
+        const normalizedSkuCodes = skuCodes.map((skuCode) => skuCode.toLocaleUpperCase());
         const rows = await db.database
             .prepare(`WITH active_units AS (
-         SELECT id
+         SELECT id, sales_unit_code
          FROM sales_units
          WHERE status <> 'archived' AND status <> '已归档'
          UNION ALL
-         SELECT id
+         SELECT id, sales_unit_code
          FROM sales_units_optional
          WHERE status <> 'archived' AND status <> '已归档'
+       ),
+       candidates AS (
+         SELECT unit.id AS sales_unit_id,
+                unit.sales_unit_code AS lookup_code,
+                'direct' AS match_kind,
+                unit.id AS candidate_order
+         FROM active_units unit
+         WHERE upper(unit.sales_unit_code) IN (${placeholders(normalizedSkuCodes)})
+         UNION ALL
+         SELECT codes.sales_unit_id,
+                codes.shipping_code AS lookup_code,
+                'legacy_mapping' AS match_kind,
+                codes.id AS candidate_order
+         FROM sales_unit_warehouse_codes codes
+         JOIN active_units unit ON unit.id = codes.sales_unit_id
+         WHERE upper(codes.shipping_code) IN (${placeholders(normalizedSkuCodes)})
+           AND (codes.warehouse_id = ? OR codes.warehouse_id IS NULL OR codes.warehouse_id = '')
+           AND codes.status <> 'archived'
+           AND codes.status <> '已归档'
        )
-       SELECT codes.sales_unit_id
-            , codes.shipping_code
-       FROM sales_unit_warehouse_codes codes
-       JOIN active_units unit ON unit.id = codes.sales_unit_id
-       WHERE codes.shipping_code IN (${placeholders(skuCodes)})
-         AND (codes.warehouse_id = ? OR codes.warehouse_id IS NULL OR codes.warehouse_id = '')
-         AND codes.status <> 'archived'
-         AND codes.status <> '已归档'
-       ORDER BY codes.shipping_code, codes.id`)
-            .all(...skuCodes, warehouseId) as Array<{
-            shipping_code: string;
+       SELECT sales_unit_id, lookup_code, match_kind
+       FROM candidates
+       ORDER BY upper(lookup_code), match_kind, candidate_order`)
+            .all(...normalizedSkuCodes, ...normalizedSkuCodes, warehouseId) as Array<{
             sales_unit_id: string | null;
+            lookup_code: string;
+            match_kind: 'direct' | 'legacy_mapping';
         }>;
-        const candidatesBySkuCode = new Map<string, string[]>();
+        const directCandidatesBySkuCode = new Map<string, string[]>();
+        const legacyCandidatesBySkuCode = new Map<string, string[]>();
         for (const row of rows) {
-            const candidates = candidatesBySkuCode.get(row.shipping_code) ?? [];
+            const lookupKey = text(row.lookup_code).toLocaleUpperCase();
+            const target = row.match_kind === 'direct' ? directCandidatesBySkuCode : legacyCandidatesBySkuCode;
+            const candidates = target.get(lookupKey) ?? [];
             candidates.push(text(row.sales_unit_id));
-            candidatesBySkuCode.set(row.shipping_code, candidates);
+            target.set(lookupKey, candidates);
         }
         for (const skuCode of skuCodes) {
-            const matches = uniqueSorted(candidatesBySkuCode.get(skuCode) ?? []);
+            const lookupKey = skuCode.toLocaleUpperCase();
+            const directMatches = uniqueSorted(directCandidatesBySkuCode.get(lookupKey) ?? []);
+            const matches = directMatches.length > 0
+                ? directMatches
+                : uniqueSorted(legacyCandidatesBySkuCode.get(lookupKey) ?? []);
             if (matches.length === 1) {
                 salesUnitIdsBySkuCode.set(skuCode, matches[0]);
             }

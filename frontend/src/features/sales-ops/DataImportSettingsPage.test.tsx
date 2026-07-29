@@ -25,7 +25,7 @@ describe('DataImportSettingsPage', () => {
     expect(screen.getByText(/说明销售数据导入使用的数据来源和字段规范/)).toBeInTheDocument();
     expect(screen.getAllByText('只读说明').length).toBeGreaterThan(0);
     expect(screen.getByRole('heading', { name: '字段规范' })).toBeInTheDocument();
-    expect(screen.getByText('商品/销售单元编码')).toBeInTheDocument();
+    expect(screen.getByText('货品编码（源文件可能标为 SKU）')).toBeInTheDocument();
     expect(screen.getByText('platform_sku / item_code / outer_id / sku_id')).toBeInTheDocument();
     expect(screen.getByText('店铺名称')).toBeInTheDocument();
     expect(screen.getByText('是（上传页填写）')).toBeInTheDocument();
