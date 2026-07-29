@@ -1353,26 +1353,6 @@ button:disabled {
   white-space: nowrap;
 }
 
-.ds-table__row-status {
-  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--row-status-color) 72%, transparent);
-}
-
-.ds-table__row-status[data-status='active'] {
-  --row-status-color: var(--color-status-active-dot);
-}
-
-.ds-table__row-status[data-status='warning'] {
-  --row-status-color: var(--color-status-warning-dot);
-}
-
-.ds-table__row-status[data-status='danger'] {
-  --row-status-color: var(--color-status-danger-dot);
-}
-
-.ds-table__row-status[data-status='archived'] {
-  --row-status-color: var(--color-status-archived-dot);
-}
-
 .ds-table-empty {
   padding: var(--space-4);
 }

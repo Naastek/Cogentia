@@ -1938,6 +1938,7 @@ describe('design-system foundation', () => {
 
   it('keeps DataTable chrome spacious and card-aligned around the table body', () => {
     const mobileStyles = cssAtRule('@media (max-width: 640px)');
+    const tableStyles = readFileSync('src/design-system/styles.css', 'utf8');
 
     expect(cssRule('.ds-data-table')).toContain('gap: var(--space-3)');
     expect(cssRule('.ds-table-control-bar')).toContain('padding: var(--space-3) var(--space-4)');
@@ -1949,7 +1950,8 @@ describe('design-system foundation', () => {
     expect(mobileStyles).toContain('.ds-table-toolbar__actions');
     expect(mobileStyles).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
     expect(mobileStyles).toContain('white-space: normal');
-    expect(cssRule(".ds-table__row-status[data-status='archived']")).toContain('--row-status-color: var(--color-status-archived-dot)');
+    expect(tableStyles).not.toContain('--row-status-color');
+    expect(tableStyles).not.toContain('.ds-table__row-status {');
     const rowActionRule = cssRule('.ds-table-row-action-menu button,\n.ds-table-row-action-menu a');
     expect(rowActionRule).toContain('appearance: none');
     expect(rowActionRule).toContain('border: 0');
