@@ -39,6 +39,8 @@ export function canUseVisiblePage(route: VisiblePageRoute, visiblePages: Visible
   return visiblePages.some((page) => {
     const normalizedPage = page === 'inventory.sales-shops' ? 'sales.sales-shops' : page;
     return normalizedPage === effectivePageKey ||
-      (effectivePageKey === 'inventory.outbound-import' && normalizedPage === 'sales.sales-data-import');
+      (effectivePageKey === 'inventory.outbound-import' && normalizedPage === 'sales.sales-data-import') ||
+      (effectivePageKey === 'inventory.outbound-dashboard' &&
+        (normalizedPage === 'inventory.outbound-import' || normalizedPage === 'sales.sales-data-import'));
   });
 }

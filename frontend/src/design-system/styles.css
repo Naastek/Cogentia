@@ -1658,7 +1658,7 @@ button:disabled {
 .ds-dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: var(--z-modal-backdrop);
+  z-index: calc(var(--z-modal-backdrop) + var(--overlay-stack-offset, 0));
   display: grid;
   place-items: center;
   overflow: auto;
@@ -1689,7 +1689,7 @@ button:disabled {
 
 .ds-modal {
   position: relative;
-  z-index: var(--z-modal);
+  z-index: calc(var(--z-modal) + var(--overlay-stack-offset, 0));
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(var(--modal-max-width), 100%);

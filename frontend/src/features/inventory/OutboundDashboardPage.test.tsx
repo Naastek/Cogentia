@@ -40,6 +40,8 @@ function installOutboundDashboardFetch() {
       return jsonResponse({
         data: [
           {
+            periodStart: '2026-06-01',
+            periodEnd: '2026-06-07',
             shopId: parsed.searchParams.get('shopId') || 'SHOP-DY',
             shop: '馥植抖音店',
             salesUnitId: 'SU-YM',
@@ -53,11 +55,15 @@ function installOutboundDashboardFetch() {
     }
 
     if (parsed.pathname.endsWith('/outbound-dashboard/sku')) {
-      return jsonResponse({ data: [{ salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 12 }], meta: { total: 1 } });
+      return jsonResponse({ data: [{ periodStart: '2026-06-01', periodEnd: '2026-06-07', salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 12 }], meta: { total: 1 } });
     }
 
     if (parsed.pathname.endsWith('/outbound-dashboard/product')) {
-      return jsonResponse({ data: [{ productId: 'P-YM', productCode: 'YM-001', productName: '山药米饮', quantity: 12 }], meta: { total: 1 } });
+      return jsonResponse({ data: [{ periodStart: '2026-06-01', periodEnd: '2026-06-07', productId: 'P-YM', productCode: 'YM-001', productName: '山药米饮', quantity: 12 }], meta: { total: 1 } });
+    }
+
+    if (parsed.pathname.endsWith('/inventory/warehouses')) {
+      return jsonResponse({ data: [{ id: 'WH-RJ', name: '安徽滁州润佳仓', code: 'WH-RJ', region: '华东', type: '第三方仓', status: '启用' }] });
     }
 
     throw new Error(`Unexpected outbound dashboard fetch: ${url}`);
@@ -96,26 +102,29 @@ describe('OutboundDashboardPage', () => {
     globalThis.fetch = originalFetch;
   });
 
-  it('gates outbound dashboard behind inventory.view without calling APIs', () => {
+  it('gates outbound sales data behind its allowed read permissions without calling APIs', () => {
     const calls = installOutboundDashboardFetch();
     setRuntimePermissions([]);
 
     render(<OutboundDashboardPage />);
 
-    expect(screen.getByText('当前角色不能进入出库看板')).toBeInTheDocument();
+    expect(screen.getByText('当前角色不能查看出库销售数据')).toBeInTheDocument();
     expect(calls).toHaveLength(0);
   });
 
-  it('renders shop SKU dashboard from backend data and reloads when filters change', async () => {
+  it('defaults to each-product daily sales and reloads when filters or granularity change', async () => {
     const calls = installOutboundDashboardFetch();
 
     render(<OutboundDashboardPage />);
 
-    expect(await screen.findByRole('heading', { name: '店铺 x SKU 销量' })).toBeInTheDocument();
-    expect(await screen.findByText('馥植抖音店')).toBeInTheDocument();
-    expect(screen.getByText('SKU-YM-BOX')).toBeInTheDocument();
-    expect(screen.getByText('山药米饮箱装')).toBeInTheDocument();
-    expect(screen.getAllByText('出库数量').length).toBeGreaterThanOrEqual(1);
+    expect(await screen.findByRole('heading', { name: '出库销售数据' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '各商品销量' })).toBeInTheDocument();
+    expect(await screen.findByText('山药米饮')).toBeInTheDocument();
+    expect(screen.getByText('YM-001')).toBeInTheDocument();
+    expect(screen.getByText('2026-06-01')).toBeInTheDocument();
+    expect(screen.getByText('统计周期')).toBeInTheDocument();
+    expect(screen.queryByText('店铺数')).not.toBeInTheDocument();
+    expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'day' })).toBe(true);
 
     chooseSelectOption('仓库', '安徽滁州润佳仓');
     chooseSelectOption('店铺', '馥植抖音店');
@@ -125,34 +134,41 @@ describe('OutboundDashboardPage', () => {
 
     await waitFor(() => {
       expect(
-        hasRequest(calls, '/outbound-dashboard/shop-sku', {
+        hasRequest(calls, '/outbound-dashboard/product', {
           warehouseId: 'WH-RJ',
           shopId: 'SHOP-DY',
           productId: 'P-YM',
           dateFrom: '2026-06-01',
-          dateTo: '2026-06-30'
+          dateTo: '2026-06-30',
+          granularity: 'day'
         })
       ).toBe(true);
     });
+
+    fireEvent.click(screen.getByRole('button', { name: '每周' }));
+    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'week' })).toBe(true));
+    expect(screen.getByText('2026-06-01 至 2026-06-07')).toBeInTheDocument();
   });
 
-  it('renders SKU and product dashboard variants against their own endpoints', async () => {
+  it('renders SKU and shop-by-SKU variants against their own endpoints', async () => {
     const calls = installOutboundDashboardFetch();
 
     window.history.pushState({}, '', '/inventory/outbound/dashboard?tab=sku');
 
     render(<OutboundDashboardPage />);
 
-    expect(await screen.findByRole('heading', { name: 'SKU 销量' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '出库销售数据' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '各 SKU 销量' })).toBeInTheDocument();
     expect(await screen.findByText('SKU-YM-BOX')).toBeInTheDocument();
     expect(screen.getByText('山药米饮箱装')).toBeInTheDocument();
     expect(hasRequest(calls, '/outbound-dashboard/sku', {})).toBe(true);
 
-    fireEvent.click(screen.getByRole('tab', { name: '产品出库' }));
+    fireEvent.click(screen.getByRole('tab', { name: '店铺 × SKU' }));
 
-    expect(await screen.findByRole('heading', { name: '产品出库数量' })).toBeInTheDocument();
-    expect(await screen.findByText('山药米饮')).toBeInTheDocument();
-    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/product', {})).toBe(true));
+    expect(await screen.findByRole('heading', { name: '各店铺 × SKU 销量' })).toBeInTheDocument();
+    expect(await screen.findByText('馥植抖音店')).toBeInTheDocument();
+    expect(screen.getByText('店铺数')).toBeInTheDocument();
+    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/shop-sku', {})).toBe(true));
     expect(window.location.pathname).toBe('/inventory/outbound/dashboard');
   });
 
@@ -161,10 +177,33 @@ describe('OutboundDashboardPage', () => {
 
     render(<OutboundDashboardPage />);
 
-    expect(await screen.findByText('馥植抖音店')).toBeInTheDocument();
+    expect(await screen.findByText('山药米饮')).toBeInTheDocument();
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/filters', {})).toBe(true));
     expect(calls.some((request) => new URL(request.url).pathname.endsWith('/platform-shops'))).toBe(false);
     expect(calls.some((request) => new URL(request.url).pathname.endsWith('/products'))).toBe(false);
     expect(calls.some((request) => new URL(request.url).pathname.endsWith('/inventory/warehouses'))).toBe(false);
+  });
+
+  it('opens outbound import as a modal workspace and keeps read-only viewers on the dashboard', async () => {
+    const calls = installOutboundDashboardFetch();
+    setRuntimePermissions(['inventory.manage']);
+    const view = render(<OutboundDashboardPage />);
+
+    expect(await screen.findByRole('heading', { name: '出库销售数据' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '导入出库数据' }));
+
+    expect(await screen.findByRole('dialog', { name: '导入出库数据' })).toBeInTheDocument();
+    expect(screen.getByLabelText('出库导入说明')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '仓库出库导入' })).not.toBeInTheDocument();
+    expect(calls.some((request) => new URL(request.url).pathname.endsWith('/inventory/warehouses'))).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '导入出库数据' })).not.toBeInTheDocument());
+
+    view.unmount();
+    setRuntimePermissions(['salesData.view']);
+    render(<OutboundDashboardPage />);
+    expect(await screen.findByRole('heading', { name: '出库销售数据' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '导入出库数据' })).not.toBeInTheDocument();
   });
 });

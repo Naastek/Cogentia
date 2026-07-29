@@ -67,8 +67,7 @@ export const reservedCenters: NavCenter[] = [
     developmentOrder: 5,
     pages: [
       { id: 'inventory', label: zhCN.nav.inventory, href: '/inventory', permission: 'inventory.view', releaseStatus: 'released' },
-      { id: 'outbound-import', label: zhCN.nav.outboundImport, href: '/inventory/outbound/import', permission: 'inventory.manage', anyPermissions: ['salesData.view'], releaseStatus: 'released' },
-      { id: 'outbound-dashboard', label: zhCN.nav.outboundDashboard, href: '/inventory/outbound/dashboard', permission: 'inventory.view', releaseStatus: 'released' }
+      { id: 'outbound-dashboard', label: zhCN.nav.outboundDashboard, href: '/inventory/outbound/dashboard', permission: 'inventory.view', anyPermissions: ['inventory.manage', 'salesData.view'], releaseStatus: 'released' }
     ]
   },
   {

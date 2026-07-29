@@ -80,12 +80,15 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   outboundDates?: string[];
 }
 
+export type OutboundDashboardGranularity = 'total' | 'day' | 'week' | 'biweek' | 'month';
+
 export interface OutboundDashboardFilters {
   dateFrom?: string;
   dateTo?: string;
   warehouseId?: string;
   shopId?: string;
   productId?: string;
+  granularity?: OutboundDashboardGranularity;
 }
 
 export interface OutboundDashboardFilterOption extends Record<string, unknown> {
@@ -101,6 +104,8 @@ export interface OutboundDashboardFilterOptions extends Record<string, unknown> 
 
 export interface OutboundShopSkuRow extends Record<string, unknown> {
   id?: string;
+  periodStart?: string;
+  periodEnd?: string;
   shopId: string | null;
   shop: string;
   salesUnitId: string | null;
@@ -112,6 +117,8 @@ export interface OutboundShopSkuRow extends Record<string, unknown> {
 
 export interface OutboundSkuRow extends Record<string, unknown> {
   id?: string;
+  periodStart?: string;
+  periodEnd?: string;
   salesUnitId: string | null;
   salesUnitCode: string;
   salesUnitName?: string;
@@ -121,6 +128,8 @@ export interface OutboundSkuRow extends Record<string, unknown> {
 
 export interface OutboundProductRow extends Record<string, unknown> {
   id?: string;
+  periodStart?: string;
+  periodEnd?: string;
   productId: string;
   productCode: string;
   productName: string;
@@ -144,6 +153,9 @@ function queryString(filters: OutboundDashboardFilters) {
   }
   if (filters.productId) {
     params.set('productId', filters.productId);
+  }
+  if (filters.granularity) {
+    params.set('granularity', filters.granularity);
   }
   const query = params.toString();
   return query ? `?${query}` : '';

@@ -68,30 +68,28 @@ describe('Cogentia module registry', () => {
     );
     expect(routeDefinitions.find((route) => route.id === 'sales-import')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard')).toEqual(
-      expect.objectContaining({ path: '/inventory/outbound/dashboard', centerId: 'inventory', pageId: 'outbound-dashboard', permission: 'inventory.view', type: 'analytics' })
-    );
-    expect(routeDefinitions.find((route) => route.id === 'outbound-import')).toEqual(
       expect.objectContaining({
-        path: '/inventory/outbound/import',
+        path: '/inventory/outbound/dashboard',
         centerId: 'inventory',
-        pageId: 'outbound-import',
-        permission: 'inventory.manage',
-        type: 'workflow',
-        releaseStatus: 'released'
+        pageId: 'outbound-dashboard',
+        permission: 'inventory.view',
+        anyPermissions: ['inventory.manage', 'salesData.view'],
+        type: 'analytics'
       })
     );
+    expect(routeDefinitions.find((route) => route.id === 'outbound-import')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-import-conflicts')).toEqual(
       expect.objectContaining({
         path: '/inventory/outbound/import/conflicts',
         centerId: 'inventory',
-        pageId: 'outbound-import',
-        visibilityPageKey: 'inventory.outbound-import',
+        pageId: 'outbound-dashboard',
+        visibilityPageKey: 'inventory.outbound-dashboard',
         permission: 'inventory.manage',
         type: 'workflow',
         releaseStatus: 'released'
       })
     );
-    expect(appNavCenters.find((center) => center.id === 'inventory')?.pages?.some((page) => page.id === 'outbound-import')).toBe(true);
+    expect(appNavCenters.find((center) => center.id === 'inventory')?.pages?.some((page) => page.id === 'outbound-import')).toBe(false);
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-shop-sku')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-sku')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-product')).toBeUndefined();
@@ -167,7 +165,7 @@ describe('Cogentia module registry', () => {
     expect(matchRoute('/settings/platform-brands')).toEqual({ from: '/settings/platform-brands', to: '/sales/shops', replace: true });
     expect(matchRoute('/sales-import')).toBeNull();
     expect(matchRoute('/sales/import')).toBeNull();
-    expect(matchRoute('/sales/data-import/outbound')).toEqual({ from: '/sales/data-import/outbound', to: '/inventory/outbound/import', replace: true });
+    expect(matchRoute('/sales/data-import/outbound')).toEqual({ from: '/sales/data-import/outbound', to: '/inventory/outbound/dashboard?import=1', replace: true });
     expect(matchRoute('/sales/data-import/outbound/conflicts')).toEqual({ from: '/sales/data-import/outbound/conflicts', to: '/inventory/outbound/import/conflicts', replace: true });
     expect(matchRoute('/inventory/outbound/shop-sku')).toEqual({ from: '/inventory/outbound/shop-sku', to: '/inventory/outbound/dashboard?tab=shop-sku', replace: true });
     expect(matchRoute('/inventory/outbound/sku')).toEqual({ from: '/inventory/outbound/sku', to: '/inventory/outbound/dashboard?tab=sku', replace: true });

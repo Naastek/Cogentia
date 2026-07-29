@@ -1346,7 +1346,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             count: number;
         }).count).toBe(0);
     });
-    it('allows inventory operators to import outbound data while keeping dashboard reads inventory-owned', async () => {
+    it('allows outbound import operators to read the quantity-only backing dashboard', async () => {
         const app = await appForTest();
         const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'OutboundSupplyChain123!');
         const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'OutboundSalesAssistant123!');
@@ -1381,6 +1381,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         for (const path of ['/api/outbound-dashboard/product', '/api/outbound-dashboard/sku', '/api/outbound-dashboard/shop-sku', '/api/outbound-dashboard/filters']) {
             await request(app).get(path).set('Authorization', `Bearer ${salesToken}`).expect(403);
             await request(app).get(path).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+            await request(app).get(path).set('Authorization', `Bearer ${salesAssistantToken}`).expect(200);
         }
         const filters = await request(app).get('/api/outbound-dashboard/filters').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
         expect(filters.body.data).toEqual({
@@ -2002,6 +2003,66 @@ describe('warehouse outbound import stage 1 backend', () => {
         const filteredProductRows = await request(app).get('/api/outbound-dashboard/product?productId=PROD-A').set('Authorization', `Bearer ${token}`).expect(200);
         expect(filteredProductRows.body.data).toEqual([expect.objectContaining({ productId: 'PROD-A', quantity: 6 })]);
         expect(filteredProductRows.body.data).not.toEqual(expect.arrayContaining([expect.objectContaining({ productId: 'PROD-B' })]));
+    });
+    it('groups outbound quantities by server-owned day, Monday week, continuous biweek, and product periods without changing total results', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const rows: StandardOutboundImportRow[] = [
+            { rowNo: 1, shopName: '测试旗舰店', skuCode: 'SKU-COMBO', productName: '组合装测试品', quantity: 2, orderNo: 'PERIOD-1', expressNo: 'PERIOD-EXP-1', shippedAt: '2025-12-29' },
+            { rowNo: 2, shopName: '测试旗舰店', skuCode: 'SKU-COMBO', productName: '组合装测试品', quantity: 3, orderNo: 'PERIOD-2', expressNo: 'PERIOD-EXP-2', shippedAt: '2026-01-04' },
+            { rowNo: 3, shopName: '测试旗舰店', skuCode: 'SKU-COMBO', productName: '组合装测试品', quantity: 4, orderNo: 'PERIOD-3', expressNo: 'PERIOD-EXP-3', shippedAt: '2026-01-05' }
+        ];
+        const preview = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ sourceFilename: '12.29-1.05润佳出库.xlsx', rows })
+            .expect(201);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: preview.body.data.batchId }).expect(200);
+
+        const total = await request(app).get('/api/outbound-dashboard/sku').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(total.body.data).toEqual([expect.objectContaining({ salesUnitCode: 'SU-COMBO', quantity: 9 })]);
+        expect(total.body.data[0]).not.toHaveProperty('periodStart');
+
+        const day = await request(app).get('/api/outbound-dashboard/sku?granularity=day').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(day.body.data).toEqual([
+            expect.objectContaining({ periodStart: '2025-12-29', periodEnd: '2025-12-29', quantity: 2 }),
+            expect.objectContaining({ periodStart: '2026-01-04', periodEnd: '2026-01-04', quantity: 3 }),
+            expect.objectContaining({ periodStart: '2026-01-05', periodEnd: '2026-01-05', quantity: 4 })
+        ]);
+
+        const week = await request(app).get('/api/outbound-dashboard/shop-sku?granularity=week').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(week.body.data).toEqual([
+            expect.objectContaining({ periodStart: '2025-12-29', periodEnd: '2026-01-04', quantity: 5 }),
+            expect.objectContaining({ periodStart: '2026-01-05', periodEnd: '2026-01-11', quantity: 4 })
+        ]);
+        const clippedWeek = await request(app)
+            .get('/api/outbound-dashboard/shop-sku?granularity=week&dateFrom=2025-12-30&dateTo=2026-01-04')
+            .set('Authorization', `Bearer ${token}`).expect(200);
+        expect(clippedWeek.body.data).toEqual([
+            expect.objectContaining({ periodStart: '2025-12-30', periodEnd: '2026-01-04', quantity: 3 })
+        ]);
+
+        const biweek = await request(app).get('/api/outbound-dashboard/product?granularity=biweek').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(biweek.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ productId: 'PROD-A', periodStart: '2025-12-22', periodEnd: '2026-01-04', quantity: 10 }),
+            expect.objectContaining({ productId: 'PROD-B', periodStart: '2025-12-22', periodEnd: '2026-01-04', quantity: 5 }),
+            expect.objectContaining({ productId: 'PROD-A', periodStart: '2026-01-05', periodEnd: '2026-01-18', quantity: 8 }),
+            expect.objectContaining({ productId: 'PROD-B', periodStart: '2026-01-05', periodEnd: '2026-01-18', quantity: 4 })
+        ]));
+
+        const month = await request(app).get('/api/outbound-dashboard/product?granularity=month').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(month.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ productId: 'PROD-A', periodStart: '2025-12-01', periodEnd: '2025-12-31', quantity: 4 }),
+            expect.objectContaining({ productId: 'PROD-A', periodStart: '2026-01-01', periodEnd: '2026-01-31', quantity: 14 })
+        ]));
+        const clippedBiweek = await request(app)
+            .get('/api/outbound-dashboard/product?granularity=biweek&dateFrom=2025-12-30&dateTo=2026-01-05')
+            .set('Authorization', `Bearer ${token}`).expect(200);
+        expect(clippedBiweek.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ productId: 'PROD-A', periodStart: '2025-12-30', periodEnd: '2026-01-04', quantity: 6 }),
+            expect.objectContaining({ productId: 'PROD-A', periodStart: '2026-01-05', periodEnd: '2026-01-05', quantity: 8 })
+        ]));
     });
     it('is idempotent for repeated same-warehouse same-day confirmations and audits overwritten lines', async () => {
         const app = await appForTest();

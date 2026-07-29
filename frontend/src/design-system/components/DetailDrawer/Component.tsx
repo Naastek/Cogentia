@@ -1,11 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { StatusBadge } from '../../primitives';
+import { FocusTrap, overlayManager, Portal, usePresence } from '../../overlays';
+import { useOverlayStack } from '../../overlays/useOverlayStack';
 import { ErrorState } from '../ErrorState';
 import { LoadingSkeleton } from '../LoadingSkeleton';
 import { NoPermissionState } from '../NoPermissionState';
 import { getOperationButtonKind, OperationButton } from '../OperationButton';
-import { useMotionPresence } from '../useMotionPresence';
 import type { DetailDrawerProps } from './types';
 
 export function DetailDrawer({
@@ -22,20 +23,17 @@ export function DetailDrawer({
   onClose,
   children
 }: DetailDrawerProps) {
-  const { motionState, present } = useMotionPresence(open);
-  const surfaceRef = useRef<HTMLElement>(null);
+  const { mounted, state } = usePresence(open);
+  const stackStyle = useOverlayStack(mounted);
 
   useEffect(() => {
-    if (motionState !== 'closing') {
+    if (!mounted) {
       return;
     }
-    const activeElement = document.activeElement;
-    if (activeElement instanceof HTMLElement && surfaceRef.current?.contains(activeElement)) {
-      activeElement.blur();
-    }
-  }, [motionState]);
+    return overlayManager.acquireScrollLock();
+  }, [mounted]);
 
-  if (!present) {
+  if (!mounted || state === null) {
     return null;
   }
 
@@ -53,37 +51,42 @@ export function DetailDrawer({
   }
 
   return (
-    <div className="ds-modal-backdrop ds-scrollarea" data-state={motionState} role="presentation">
-      <section
-        aria-hidden={motionState === 'closing' ? true : undefined}
-        aria-label={title}
-        aria-modal={motionState === 'closing' ? undefined : true}
-        className={`ds-modal ds-modal--${width}${layout === 'workspace' ? ' ds-modal--workspace' : ''}`}
-        data-state={motionState}
-        ref={surfaceRef}
-        role="dialog"
-      >
-        <header className="ds-modal__header">
-          <div>
-            <strong>{title}</strong>
-            {subtitle ? <div className="ds-value ds-value--muted">{subtitle}</div> : null}
-          </div>
-          <div className="ds-field">
-            {status ? <StatusBadge status={status} size="sm" /> : null}
-            <button aria-label="关闭" className="ds-button ds-button--ghost" onClick={onClose} type="button">
-              <X aria-hidden />
-            </button>
-          </div>
-        </header>
-        <main className={`ds-modal__content ds-scrollarea${layout === 'workspace' ? ' ds-modal__content--workspace' : ''}`}>
-          {loading ? <LoadingSkeleton rows={6} variant="detail" /> : error ? <ErrorState description={error.message} /> : noPermission ? <NoPermissionState /> : children}
-        </main>
-        {footerActions.length > 0 ? (
-          <footer className="ds-modal__footer">
-            {footerActions.map((action) => renderFooterAction(action))}
-          </footer>
-        ) : null}
-      </section>
-    </div>
+    <Portal>
+      <div className="ds-modal-backdrop ds-scrollarea" data-overlay-backdrop="true" data-state={state} role="presentation" style={stackStyle}>
+        <FocusTrap
+          active={state !== 'closing'}
+          aria-label={title}
+          aria-hidden={state === 'closing' ? true : undefined}
+          aria-modal={state === 'closing' ? undefined : true}
+          className={`ds-modal ds-modal--${width}${layout === 'workspace' ? ' ds-modal--workspace' : ''}`}
+          data-overlay-surface="detail-drawer"
+          data-state={state}
+          onEscapeKeyDown={onClose}
+          role="dialog"
+          style={stackStyle}
+        >
+          <header className="ds-modal__header">
+            <div>
+              <strong>{title}</strong>
+              {subtitle ? <div className="ds-value ds-value--muted">{subtitle}</div> : null}
+            </div>
+            <div className="ds-field">
+              {status ? <StatusBadge status={status} size="sm" /> : null}
+              <button aria-label="关闭" className="ds-button ds-button--ghost" onClick={onClose} type="button">
+                <X aria-hidden />
+              </button>
+            </div>
+          </header>
+          <main className={`ds-modal__content ds-scrollarea${layout === 'workspace' ? ' ds-modal__content--workspace' : ''}`}>
+            {loading ? <LoadingSkeleton rows={6} variant="detail" /> : error ? <ErrorState description={error.message} /> : noPermission ? <NoPermissionState /> : children}
+          </main>
+          {footerActions.length > 0 ? (
+            <footer className="ds-modal__footer">
+              {footerActions.map((action) => renderFooterAction(action))}
+            </footer>
+          ) : null}
+        </FocusTrap>
+      </div>
+    </Portal>
   );
 }

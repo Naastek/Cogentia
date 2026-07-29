@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import {
   MoneyText,
   PercentText,
@@ -1413,9 +1414,10 @@ describe('design-system foundation', () => {
     );
 
     const dialog = screen.getByRole('dialog');
-    const backdrop = container.querySelector('.ds-modal-backdrop') as HTMLElement;
+    const backdrop = document.body.querySelector('.ds-modal-backdrop') as HTMLElement;
 
     expect(dialog).toHaveClass('ds-modal');
+    expect(container.querySelector('.ds-modal-backdrop')).toBeNull();
     expect(backdrop).toContainElement(dialog);
     expect(dialog).not.toHaveClass('ds-drawer');
     expect(container.querySelector('.ds-drawer')).not.toBeInTheDocument();
@@ -1427,6 +1429,61 @@ describe('design-system foundation', () => {
 
     fireEvent.click(within(dialog).getByLabelText('关闭'));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('ports DetailDrawer through the shared overlay lifecycle with focus, Escape, and scroll locking', () => {
+    vi.useFakeTimers();
+
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)} type="button">打开详情</button>
+          <DetailDrawer onClose={() => setOpen(false)} open={open} title="可访问详情">
+            <button type="button">详情操作</button>
+          </DetailDrawer>
+        </>
+      );
+    }
+
+    const { container } = render(<Harness />);
+    const trigger = screen.getByRole('button', { name: '打开详情' });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole('dialog', { name: '可访问详情' });
+    expect(container.querySelector('.ds-modal-backdrop')).toBeNull();
+    expect(document.body.querySelector('.ds-modal-backdrop')).toContainElement(dialog);
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(screen.getByRole('button', { name: '关闭' })).toHaveFocus();
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(dialog).toHaveAttribute('data-state', 'closing');
+    expect(dialog).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByRole('dialog', { name: '可访问详情' })).not.toBeInTheDocument();
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(trigger).toHaveFocus();
+
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(screen.queryByRole('dialog', { name: '可访问详情' })).not.toBeInTheDocument();
+    expect(document.body.style.overflow).toBe('');
+    vi.useRealTimers();
+  });
+
+  it('assigns stacked DetailDrawers a shared overlay stack offset', () => {
+    render(
+      <>
+        <DetailDrawer onClose={() => undefined} open title="底层详情">底层</DetailDrawer>
+        <DetailDrawer onClose={() => undefined} open title="顶层详情">顶层</DetailDrawer>
+      </>
+    );
+
+    const backdrops = Array.from(document.body.querySelectorAll<HTMLElement>('[data-overlay-backdrop="true"]'));
+    expect(backdrops).toHaveLength(2);
+    expect(backdrops[0].style.getPropertyValue('--overlay-stack-offset')).toBe('0');
+    expect(backdrops[1].style.getPropertyValue('--overlay-stack-offset')).toBe('40');
   });
 
   it('renders ConfirmDialog with accessible labelling, focus, and escape cancel', () => {

@@ -2947,7 +2947,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    app.get('/api/outbound-dashboard/shop-sku', requirePermission('inventory.view'), async (request, response) => {
+    app.get('/api/outbound-dashboard/shop-sku', requireAnyPermission(['inventory.view', 'inventory.manage', 'salesData.view']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -2955,7 +2955,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         const rows = await listOutboundDashboardShopSku(database, request.query as Record<string, unknown>);
         sendData(response, rows, { total: rows.length });
     });
-    app.get('/api/outbound-dashboard/sku', requirePermission('inventory.view'), async (request, response) => {
+    app.get('/api/outbound-dashboard/sku', requireAnyPermission(['inventory.view', 'inventory.manage', 'salesData.view']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -2963,7 +2963,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         const rows = await listOutboundDashboardSku(database, request.query as Record<string, unknown>);
         sendData(response, rows, { total: rows.length });
     });
-    app.get('/api/outbound-dashboard/product', requirePermission('inventory.view'), async (request, response) => {
+    app.get('/api/outbound-dashboard/product', requireAnyPermission(['inventory.view', 'inventory.manage', 'salesData.view']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -2971,7 +2971,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         const rows = await listOutboundDashboardProduct(database, request.query as Record<string, unknown>);
         sendData(response, rows, { total: rows.length });
     });
-    app.get('/api/outbound-dashboard/filters', requirePermission('inventory.view'), async (_request, response) => {
+    app.get('/api/outbound-dashboard/filters', requireAnyPermission(['inventory.view', 'inventory.manage', 'salesData.view']), async (_request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;

@@ -213,11 +213,11 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '出库销量看板' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: '出库销售数据' })).toHaveAttribute('aria-current', 'page');
 
     fireEvent.click(screen.getByRole('button', { name: '折叠库存与履约中心页面' }));
 
-    expect(screen.queryByRole('link', { name: '出库销量看板' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '出库销售数据' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '展开库存与履约中心页面' })).toHaveAttribute('aria-expanded', 'false');
   });
 
@@ -257,7 +257,7 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: 'API 密钥' })).not.toBeInTheDocument();
   });
 
-  it('gives inventory operators a dedicated outbound import entry while keeping sales data in sales operations', () => {
+  it('gives inventory operators one outbound sales-data page with import inside the page', () => {
     const { rerender } = render(
       <Sidebar
         centers={reservedCenters}
@@ -269,8 +269,8 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: '库存与履约中心' })).toHaveAttribute('href', '/inventory');
     expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/shops');
     fireEvent.click(screen.getByRole('button', { name: '展开库存与履约中心页面' }));
-    expect(screen.getByRole('link', { name: '出库导入' })).toHaveAttribute('href', '/inventory/outbound/import');
-    expect(screen.getByRole('link', { name: '出库销量看板' })).toHaveAttribute('href', '/inventory/outbound/dashboard');
+    expect(screen.queryByRole('link', { name: '出库导入' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '出库销售数据' })).toHaveAttribute('href', '/inventory/outbound/dashboard');
     expect(screen.queryByRole('link', { name: '店铺管理' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '店铺 x SKU 销量' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'SKU 销量' })).not.toBeInTheDocument();
@@ -368,7 +368,7 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/shops');
   });
 
-  it('keeps sales-data page visibility compatible with the dedicated outbound import entry', () => {
+  it('keeps legacy sales-data visibility compatible with the unified outbound dashboard', () => {
     render(
       <Sidebar
         centers={reservedCenters}
@@ -377,7 +377,7 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '库存与履约中心' })).toHaveAttribute('href', '/inventory/outbound/import');
+    expect(screen.getByRole('link', { name: '库存与履约中心' })).toHaveAttribute('href', '/inventory/outbound/dashboard');
   });
 
   it('portals nav tooltips outside the scroll container', () => {

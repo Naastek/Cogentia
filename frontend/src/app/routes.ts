@@ -88,20 +88,20 @@ export const cogentiaModules: CogentiaModule[] = [
       { from: '/sales-owner-rules', to: '/sales/owner-rules', replace: true },
       { from: '/channel-quotes', to: '/sales/quotes', replace: true },
       { from: '/settings/platform-brands', to: '/sales/shops', replace: true },
-      { from: '/sales/data-import/outbound', to: '/inventory/outbound/import', replace: true },
+      { from: '/sales/data-import/outbound', to: '/inventory/outbound/dashboard?import=1', replace: true },
       { from: '/sales/data-import/outbound/conflicts', to: '/inventory/outbound/import/conflicts', replace: true }
     ]
   },
   {
     center: center('inventory'),
-    permissions: ['inventory.view', 'inventory.manage'],
+    permissions: ['inventory.view', 'inventory.manage', 'salesData.view'],
     pages: [
       { id: 'inventory', path: '/inventory', title: zhCN.nav.inventory, centerId: 'inventory', pageId: 'inventory', type: 'list', permission: 'inventory.view', releaseStatus: 'released' },
-      { id: 'outbound-import', path: '/inventory/outbound/import', title: zhCN.nav.outboundImport, centerId: 'inventory', pageId: 'outbound-import', type: 'workflow', permission: 'inventory.manage', anyPermissions: ['salesData.view'], releaseStatus: 'released' },
-      { id: 'outbound-import-conflicts', path: '/inventory/outbound/import/conflicts', title: '处理导入冲突', centerId: 'inventory', pageId: 'outbound-import', visibilityPageKey: 'inventory.outbound-import', type: 'workflow', permission: 'inventory.manage', anyPermissions: ['salesData.view'], releaseStatus: 'released' },
-      { id: 'outbound-dashboard', path: '/inventory/outbound/dashboard', title: zhCN.nav.outboundDashboard, centerId: 'inventory', pageId: 'outbound-dashboard', type: 'analytics', permission: 'inventory.view', releaseStatus: 'released' }
+      { id: 'outbound-import-conflicts', path: '/inventory/outbound/import/conflicts', title: '处理导入冲突', centerId: 'inventory', pageId: 'outbound-dashboard', visibilityPageKey: 'inventory.outbound-dashboard', type: 'workflow', permission: 'inventory.manage', anyPermissions: ['salesData.view'], releaseStatus: 'released' },
+      { id: 'outbound-dashboard', path: '/inventory/outbound/dashboard', title: zhCN.nav.outboundDashboard, centerId: 'inventory', pageId: 'outbound-dashboard', type: 'analytics', permission: 'inventory.view', anyPermissions: ['inventory.manage', 'salesData.view'], releaseStatus: 'released' }
     ],
     legacyRedirects: [
+      { from: '/inventory/outbound/import', to: '/inventory/outbound/dashboard?import=1', replace: true },
       { from: '/inventory/outbound/shop-sku', to: '/inventory/outbound/dashboard?tab=shop-sku', replace: true },
       { from: '/inventory/outbound/sku', to: '/inventory/outbound/dashboard?tab=sku', replace: true },
       { from: '/inventory/outbound/product', to: '/inventory/outbound/dashboard?tab=product', replace: true }

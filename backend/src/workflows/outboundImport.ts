@@ -151,6 +151,12 @@ type OutboundDashboardFilters = {
     shopId?: string;
     productId?: string;
     includeGifts?: boolean;
+    granularity?: OutboundDashboardGranularity;
+};
+type OutboundDashboardGranularity = 'total' | 'day' | 'week' | 'biweek' | 'month';
+type OutboundDashboardPeriod = {
+    periodStart?: string;
+    periodEnd?: string;
 };
 type SqlFilter = {
     whereSql: string;
@@ -1391,13 +1397,18 @@ function dateFilterValue(query: Record<string, unknown>, camel: string, snake: s
     return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
 }
 function filtersFromQuery(query: Record<string, unknown>): OutboundDashboardFilters {
+    const requestedGranularity = text(query.granularity).toLowerCase();
+    const granularity: OutboundDashboardGranularity = ['day', 'week', 'biweek', 'month'].includes(requestedGranularity)
+        ? requestedGranularity as Exclude<OutboundDashboardGranularity, 'total'>
+        : 'total';
     return {
         dateFrom: dateFilterValue(query, 'dateFrom', 'date_from') || dateFilterValue(query, 'startDate', 'start_date'),
         dateTo: dateFilterValue(query, 'dateTo', 'date_to') || dateFilterValue(query, 'endDate', 'end_date'),
         warehouseId: text(query.warehouseId ?? query.warehouse_id),
         shopId: text(query.shopId ?? query.shop_id),
         productId: text(query.productId ?? query.product_id ?? query.product),
-        includeGifts: query.includeGifts !== false && query.includeGifts !== 'false'
+        includeGifts: query.includeGifts !== false && query.includeGifts !== 'false',
+        granularity
     };
 }
 function lineFilters(filters: OutboundDashboardFilters): SqlFilter {
@@ -1461,6 +1472,55 @@ const salesUnitLookupSql = `(
   SELECT id, sales_unit_code, data_json
   FROM sales_units_optional
 )`;
+function isoDate(value: Date) {
+    return value.toISOString().slice(0, 10);
+}
+function utcDate(value: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return undefined;
+    }
+    const result = new Date(`${value}T00:00:00.000Z`);
+    return Number.isNaN(result.getTime()) || isoDate(result) !== value ? undefined : result;
+}
+function addUtcDays(value: Date, days: number) {
+    const result = new Date(value.getTime());
+    result.setUTCDate(result.getUTCDate() + days);
+    return result;
+}
+function outboundDashboardPeriod(outboundDate: string, granularity: Exclude<OutboundDashboardGranularity, 'total'>): Required<OutboundDashboardPeriod> | undefined {
+    const date = utcDate(outboundDate);
+    if (!date) {
+        return undefined;
+    }
+    if (granularity === 'day') {
+        return { periodStart: outboundDate, periodEnd: outboundDate };
+    }
+    if (granularity === 'month') {
+        const start = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+        return { periodStart: isoDate(start), periodEnd: isoDate(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0))) };
+    }
+    const weekStart = addUtcDays(date, -((date.getUTCDay() + 6) % 7));
+    if (granularity === 'week') {
+        return { periodStart: isoDate(weekStart), periodEnd: isoDate(addUtcDays(weekStart, 6)) };
+    }
+    // 1970-01-05 was a Monday. This keeps every biweekly bucket stable and continuous across years.
+    const biweekAnchor = Date.UTC(1970, 0, 5);
+    const weekStartDays = Math.floor((weekStart.getTime() - biweekAnchor) / 86_400_000);
+    const start = addUtcDays(weekStart, -((Math.floor(weekStartDays / 7) % 2 + 2) % 2) * 7);
+    return { periodStart: isoDate(start), periodEnd: isoDate(addUtcDays(start, 13)) };
+}
+function clippedOutboundDashboardPeriod(period: Required<OutboundDashboardPeriod>, filters: OutboundDashboardFilters): Required<OutboundDashboardPeriod> {
+    return {
+        periodStart: filters.dateFrom && filters.dateFrom > period.periodStart ? filters.dateFrom : period.periodStart,
+        periodEnd: filters.dateTo && filters.dateTo < period.periodEnd ? filters.dateTo : period.periodEnd
+    };
+}
+function outboundDashboardPeriodStartSql(dateSql: string, granularity: Exclude<OutboundDashboardGranularity, 'total'>) {
+    if (granularity === 'day') return dateSql;
+    if (granularity === 'week') return `TO_CHAR(date_trunc('week', ${dateSql}::date), 'YYYY-MM-DD')`;
+    if (granularity === 'month') return `TO_CHAR(date_trunc('month', ${dateSql}::date), 'YYYY-MM-DD')`;
+    return `TO_CHAR(DATE '1970-01-05' + FLOOR((${dateSql}::date - DATE '1970-01-05') / 14.0)::integer * 14, 'YYYY-MM-DD')`;
+}
 async function productRecord(db: StagingDatabase, productId: string | null) {
     return parseJson<Record<string, unknown>>(productId ? (await db.database.prepare('SELECT data_json FROM products WHERE product_id = ?').get(productId) as JsonRow | undefined) : undefined);
 }
@@ -1476,8 +1536,58 @@ function groupedOptions(value: string | null | undefined) {
     })
         .filter((option) => option.id));
 }
+async function listOutboundDashboardShopSkuByPeriod(db: StagingDatabase, filters: OutboundDashboardFilters & {
+    granularity: Exclude<OutboundDashboardGranularity, 'total'>;
+}) {
+    const sqlFilter = lineFilters(filters);
+    const periodSql = outboundDashboardPeriodStartSql('line.outbound_date', filters.granularity);
+    const rows = await db.database.prepare(`SELECT
+         ${periodSql} AS period_start,
+         line.shop_id,
+         shop.shop AS shop_name,
+         line.sales_unit_id,
+         unit.sales_unit_code,
+         unit.data_json AS unit_data_json,
+         string_agg(DISTINCT line.warehouse_id || chr(31) || COALESCE(warehouse.name, line.warehouse_id), ',') AS warehouses,
+         SUM(line.quantity) AS quantity
+       FROM warehouse_outbound_lines line
+       LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
+       LEFT JOIN platform_shops shop ON shop.id = line.shop_id
+       LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
+       ${sqlFilter.whereSql}
+       GROUP BY ${periodSql}, line.shop_id, shop.shop, line.sales_unit_id, unit.sales_unit_code, unit.data_json
+       ORDER BY period_start, line.shop_id, line.sales_unit_id`).all(...sqlFilter.params) as Array<{
+        period_start: string;
+        shop_id: string | null;
+        shop_name: string | null;
+        sales_unit_id: string | null;
+        sales_unit_code: string | null;
+        unit_data_json: string | null;
+        warehouses: string | null;
+        quantity: number;
+    }>;
+    return Promise.all(rows.map(async (row) => {
+        const naturalPeriod = outboundDashboardPeriod(row.period_start, filters.granularity);
+        if (!naturalPeriod) return undefined;
+        const salesUnitCode = row.sales_unit_code || text(parseJson<Record<string, unknown>>(row.unit_data_json ? { data_json: row.unit_data_json } : undefined)?.salesUnitCode);
+        return {
+            ...clippedOutboundDashboardPeriod(naturalPeriod, filters),
+            shopId: row.shop_id,
+            shop: row.shop_name ? row.shop_name : text((await shopRecord(db, row.shop_id))?.shop),
+            salesUnitId: row.sales_unit_id,
+            salesUnitCode,
+            salesUnitName: text(parseJson<Record<string, unknown>>(row.unit_data_json ? { data_json: row.unit_data_json } : undefined)?.name, salesUnitCode),
+            warehouses: groupedOptions(row.warehouses),
+            quantity: Number(row.quantity)
+        };
+    })).then((result) => result.filter((row): row is NonNullable<typeof row> => Boolean(row)));
+}
 export async function listOutboundDashboardShopSku(db: StagingDatabase, query: Record<string, unknown>) {
-    const sqlFilter = lineFilters(filtersFromQuery(query));
+    const filters = filtersFromQuery(query);
+    if (filters.granularity !== 'total') {
+        return listOutboundDashboardShopSkuByPeriod(db, filters as OutboundDashboardFilters & { granularity: Exclude<OutboundDashboardGranularity, 'total'> });
+    }
+    const sqlFilter = lineFilters(filters);
     const rows = await db.database
         .prepare(`SELECT
          line.shop_id,
@@ -1519,8 +1629,51 @@ export async function listOutboundDashboardShopSku(db: StagingDatabase, query: R
         };
     }));
 }
+async function listOutboundDashboardSkuByPeriod(db: StagingDatabase, filters: OutboundDashboardFilters & {
+    granularity: Exclude<OutboundDashboardGranularity, 'total'>;
+}) {
+    const sqlFilter = lineFilters(filters);
+    const periodSql = outboundDashboardPeriodStartSql('line.outbound_date', filters.granularity);
+    const rows = await db.database.prepare(`SELECT
+         ${periodSql} AS period_start,
+         line.sales_unit_id,
+         unit.sales_unit_code,
+         unit.data_json AS unit_data_json,
+         string_agg(DISTINCT line.warehouse_id || chr(31) || COALESCE(warehouse.name, line.warehouse_id), ',') AS warehouses,
+         SUM(line.quantity) AS quantity
+       FROM warehouse_outbound_lines line
+       LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
+       LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
+       ${sqlFilter.whereSql}
+       GROUP BY ${periodSql}, line.sales_unit_id, unit.sales_unit_code, unit.data_json
+       ORDER BY period_start, line.sales_unit_id`).all(...sqlFilter.params) as Array<{
+        period_start: string;
+        sales_unit_id: string | null;
+        sales_unit_code: string | null;
+        unit_data_json: string | null;
+        warehouses: string | null;
+        quantity: number;
+    }>;
+    return rows.flatMap((row) => {
+        const naturalPeriod = outboundDashboardPeriod(row.period_start, filters.granularity);
+        if (!naturalPeriod) return [];
+        const salesUnitCode = row.sales_unit_code || text(parseJson<Record<string, unknown>>(row.unit_data_json ? { data_json: row.unit_data_json } : undefined)?.salesUnitCode);
+        return [{
+            ...clippedOutboundDashboardPeriod(naturalPeriod, filters),
+            salesUnitId: row.sales_unit_id,
+            salesUnitCode,
+            salesUnitName: text(parseJson<Record<string, unknown>>(row.unit_data_json ? { data_json: row.unit_data_json } : undefined)?.name, salesUnitCode),
+            warehouses: groupedOptions(row.warehouses),
+            quantity: Number(row.quantity)
+        }];
+    });
+}
 export async function listOutboundDashboardSku(db: StagingDatabase, query: Record<string, unknown>) {
-    const sqlFilter = lineFilters(filtersFromQuery(query));
+    const filters = filtersFromQuery(query);
+    if (filters.granularity !== 'total') {
+        return listOutboundDashboardSkuByPeriod(db, filters as OutboundDashboardFilters & { granularity: Exclude<OutboundDashboardGranularity, 'total'> });
+    }
+    const sqlFilter = lineFilters(filters);
     const rows = await db.database
         .prepare(`SELECT
          line.sales_unit_id,
@@ -1554,8 +1707,64 @@ export async function listOutboundDashboardSku(db: StagingDatabase, query: Recor
         };
     }));
 }
+async function listOutboundDashboardProductByPeriod(db: StagingDatabase, filters: OutboundDashboardFilters & {
+    granularity: Exclude<OutboundDashboardGranularity, 'total'>;
+}) {
+    const sqlFilter = lineFiltersWithoutProduct(filters);
+    const productWhere = filters.productId ? 'AND expanded.product_id = ?' : '';
+    const params = filters.productId ? [...sqlFilter.params, filters.productId] : sqlFilter.params;
+    const periodSql = outboundDashboardPeriodStartSql('expanded.outbound_date', filters.granularity);
+    const rows = await db.database.prepare(`WITH expanded AS (
+         SELECT
+           line.outbound_date,
+           line.warehouse_id,
+           line.quantity,
+           COALESCE(component.product_id, unit.product_id) AS product_id,
+           COALESCE(component.quantity, 1) AS component_quantity
+         FROM warehouse_outbound_lines line
+         JOIN sales_units unit ON unit.id = line.sales_unit_id
+         LEFT JOIN sales_unit_components component ON component.sales_unit_id = line.sales_unit_id
+         ${sqlFilter.whereSql}
+       )
+       SELECT
+         ${periodSql} AS period_start,
+         expanded.product_id,
+         product.product_code,
+         product.product_name,
+         string_agg(DISTINCT expanded.warehouse_id || chr(31) || COALESCE(warehouse.name, expanded.warehouse_id), ',') AS warehouses,
+         SUM(expanded.quantity * expanded.component_quantity) AS quantity
+       FROM expanded
+       LEFT JOIN products product ON product.product_id = expanded.product_id
+       LEFT JOIN warehouses warehouse ON warehouse.id = expanded.warehouse_id
+       WHERE expanded.product_id IS NOT NULL AND expanded.product_id <> ''
+         ${productWhere}
+       GROUP BY ${periodSql}, expanded.product_id, product.product_code, product.product_name
+       ORDER BY period_start, expanded.product_id`).all(...params) as Array<{
+        period_start: string;
+        product_id: string;
+        product_code: string | null;
+        product_name: string | null;
+        warehouses: string | null;
+        quantity: number;
+    }>;
+    return rows.flatMap((row) => {
+        const naturalPeriod = outboundDashboardPeriod(row.period_start, filters.granularity);
+        if (!naturalPeriod) return [];
+        return [{
+            ...clippedOutboundDashboardPeriod(naturalPeriod, filters),
+            productId: row.product_id,
+            productCode: row.product_code ?? row.product_id,
+            productName: row.product_name ?? row.product_id,
+            warehouses: groupedOptions(row.warehouses),
+            quantity: Number(row.quantity)
+        }];
+    });
+}
 export async function listOutboundDashboardProduct(db: StagingDatabase, query: Record<string, unknown>) {
     const filters = filtersFromQuery(query);
+    if (filters.granularity !== 'total') {
+        return listOutboundDashboardProductByPeriod(db, filters as OutboundDashboardFilters & { granularity: Exclude<OutboundDashboardGranularity, 'total'> });
+    }
     const sqlFilter = lineFiltersWithoutProduct(filters);
     const productWhere = filters.productId ? 'AND expanded.product_id = ?' : '';
     const params = filters.productId ? [...sqlFilter.params, filters.productId] : sqlFilter.params;

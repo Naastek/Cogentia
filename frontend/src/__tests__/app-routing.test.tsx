@@ -190,7 +190,8 @@ describe('app routing', () => {
         centerId: 'inventory',
         pageId: 'outbound-dashboard',
         permission: 'inventory.view',
-        title: '出库销量看板'
+        anyPermissions: ['inventory.manage', 'salesData.view'],
+        title: '出库销售数据'
       })
     );
     expect(routeDefinitions.find((route) => route.id === 'sales-owner-rules')).toEqual(
@@ -219,7 +220,7 @@ describe('app routing', () => {
     expect(matchRoute('/sales/owner-rules')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-owner-rules' }));
   });
 
-  it('keeps sales data workflows while exposing outbound import as a dedicated inventory workflow', () => {
+  it('keeps sales data workflows while moving outbound import into the inventory sales-data dashboard', () => {
     expect(matchRoute('/sales/data-import')).toEqual(expect.objectContaining({
       id: 'sales-data-import', centerId: 'sales', permission: 'salesData.view'
     }));
@@ -236,23 +237,26 @@ describe('app routing', () => {
       expect.objectContaining({ id: 'sales-exceptions', permission: 'salesData.view' }),
       expect.objectContaining({ id: 'sales-refunds', permission: 'salesData.view' })
     ]));
-    expect(matchRoute('/inventory/outbound/import')).toEqual(
-      expect.objectContaining({
-        id: 'outbound-import',
-        centerId: 'inventory',
-        pageId: 'outbound-import',
-        permission: 'inventory.manage',
-        releaseStatus: 'released'
-      })
-    );
+    expect(routeDefinitions.find((route) => route.id === 'outbound-import')).toBeUndefined();
+    expect(matchRoute('/inventory/outbound/import')).toEqual({
+      from: '/inventory/outbound/import',
+      to: '/inventory/outbound/dashboard?import=1',
+      replace: true
+    });
     expect(matchRoute('/inventory/outbound/import/conflicts')).toEqual(
       expect.objectContaining({
         id: 'outbound-import-conflicts',
+        pageId: 'outbound-dashboard',
         permission: 'inventory.manage',
         releaseStatus: 'released',
-        visibilityPageKey: 'inventory.outbound-import'
+        visibilityPageKey: 'inventory.outbound-dashboard'
       })
     );
+    expect(matchRoute('/sales/data-import/outbound')).toEqual({
+      from: '/sales/data-import/outbound',
+      to: '/inventory/outbound/dashboard?import=1',
+      replace: true
+    });
     expect(matchRoute('/sales/data-import/outbound/conflicts')).toEqual({
       from: '/sales/data-import/outbound/conflicts',
       to: '/inventory/outbound/import/conflicts',
@@ -261,9 +265,15 @@ describe('app routing', () => {
     expect(appNavCenters.flatMap((center) => center.pages ?? []).some((page) => page.id === 'outbound-import-conflicts')).toBe(false);
     expect(appNavCenters.find((center) => center.id === 'inventory')?.pages).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: 'outbound-import', href: '/inventory/outbound/import', permission: 'inventory.manage' })
+        expect.objectContaining({
+          id: 'outbound-dashboard',
+          href: '/inventory/outbound/dashboard',
+          permission: 'inventory.view',
+          anyPermissions: ['inventory.manage', 'salesData.view']
+        })
       ])
     );
+    expect(appNavCenters.flatMap((center) => center.pages ?? []).some((page) => page.id === 'outbound-import')).toBe(false);
   });
 
   it('renders the outbound import conflict route through App', async () => {
