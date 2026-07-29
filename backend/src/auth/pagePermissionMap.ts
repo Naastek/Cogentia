@@ -83,20 +83,20 @@ export type PermissionMetadata = {
 
 export const permissionMetadata = {
   'product.view': {
-    label: '产品查看',
-    description: '查看产品列表、详情与目录字典。'
+    label: '货品核算资料查看',
+    description: '查看货品的基础、核算、成本、价格与目录兼容资料。'
   },
   'product.create': {
-    label: '产品新增',
-    description: '新增产品资料并创建基础商品档案。'
+    label: '货品核算资料新增',
+    description: '新增货品基础与核算兼容资料。'
   },
   'product.edit': {
-    label: '产品编辑',
-    description: '编辑产品资料、组合关系和基础属性。'
+    label: '货品核算资料编辑',
+    description: '编辑货品基础、核算、组成关系和兼容属性。'
   },
   'product.field.view': {
-    label: '产品敏感字段查看',
-    description: '查看产品成本、价格等敏感字段；缺少时相应字段显示为脱敏。'
+    label: '货品敏感字段查看',
+    description: '查看货品成本、价格等敏感字段；缺少时相应字段显示为脱敏。'
   },
   'cost.edit': {
     label: '成本版本编辑',
@@ -107,12 +107,12 @@ export const permissionMetadata = {
     description: '维护产品价格版本和价格生效信息。'
   },
   'salesUnit.view': {
-    label: '商品(销售单元)查看',
-    description: '查看商品销售单元列表、详情和关联产品。'
+    label: '货品查看',
+    description: '查看货品列表、详情和组成货品。'
   },
   'salesUnit.edit': {
-    label: '商品(销售单元)编辑',
-    description: '编辑商品销售单元、仓库编码和出库导入关联信息。'
+    label: '货品编辑',
+    description: '编辑货品编码、组成、销售状态和历史兼容信息。'
   },
   'inventory.view': {
     label: '库存查看',
@@ -314,23 +314,23 @@ export interface AuditActionPageMapping {
 }
 
 export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
-  { prefix: '创建产品', pageKey: 'product.products', fallbackLabel: '产品中心' },
-  { prefix: '编辑产品', pageKey: 'product.products', fallbackLabel: '产品中心' },
-  { prefix: '归档产品', pageKey: 'product.products', fallbackLabel: '产品中心' },
-  { prefix: '彻底删除产品', pageKey: 'product.products', fallbackLabel: '产品中心' },
-  { prefix: '新增成本版本', pageKey: 'product.products', fallbackLabel: '产品中心' },
-  { prefix: '新增价格版本', pageKey: 'product.products', fallbackLabel: '产品中心' },
-  { prefix: '维护产品关联', pageKey: 'product.products', fallbackLabel: '产品中心' },
-  { prefix: '回填产品目录项稳定 ID', pageKey: 'product.products', fallbackLabel: '产品中心' },
-  { prefix: '创建产品目录项', pageKey: 'product.products', fallbackLabel: '产品中心' },
-  { prefix: '更新产品目录项', pageKey: 'product.products', fallbackLabel: '产品中心' },
-  { prefix: '编辑产品目录项', pageKey: 'product.products', fallbackLabel: '产品中心' },
-  { prefix: '删除产品目录项', pageKey: 'product.products', fallbackLabel: '产品中心' },
-  { prefix: '创建销售单元', pageKey: 'goods.sales-units', fallbackLabel: '商品管理' },
-  { prefix: '编辑销售单元', pageKey: 'goods.sales-units', fallbackLabel: '商品管理' },
-  { prefix: '归档销售单元', pageKey: 'goods.sales-units', fallbackLabel: '商品管理' },
-  { prefix: '彻底删除销售单元', pageKey: 'goods.sales-units', fallbackLabel: '商品管理' },
-  { prefix: '停用或恢复销售单元', pageKey: 'goods.sales-units', fallbackLabel: '商品管理' },
+  { prefix: '创建产品', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+  { prefix: '编辑产品', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+  { prefix: '归档产品', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+  { prefix: '彻底删除产品', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+  { prefix: '新增成本版本', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+  { prefix: '新增价格版本', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+  { prefix: '维护产品关联', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+  { prefix: '回填产品目录项稳定 ID', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+  { prefix: '创建产品目录项', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+  { prefix: '更新产品目录项', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+  { prefix: '编辑产品目录项', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+  { prefix: '删除产品目录项', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+  { prefix: '创建销售单元', pageKey: 'goods.sales-units', fallbackLabel: '货品中心' },
+  { prefix: '编辑销售单元', pageKey: 'goods.sales-units', fallbackLabel: '货品中心' },
+  { prefix: '归档销售单元', pageKey: 'goods.sales-units', fallbackLabel: '货品中心' },
+  { prefix: '彻底删除销售单元', pageKey: 'goods.sales-units', fallbackLabel: '货品中心' },
+  { prefix: '停用或恢复销售单元', pageKey: 'goods.sales-units', fallbackLabel: '货品中心' },
   { prefix: '确认销售单元仓库编码导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '预览仓库出库导入', pageKey: 'inventory.outbound-dashboard', fallbackLabel: '出库销售数据' },
   { prefix: '检查仓库出库文件', pageKey: 'inventory.outbound-dashboard', fallbackLabel: '出库销售数据' },

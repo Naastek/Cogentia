@@ -182,7 +182,7 @@ describe('ChannelQuotePage', () => {
     const quoteRow = quoteId.closest('tr');
     expect(quoteRow).not.toBeNull();
     expect(within(quoteRow as HTMLTableRowElement).getByText('已生效')).toBeInTheDocument();
-    expect(screen.queryByText('预估商品成本')).not.toBeInTheDocument();
+    expect(screen.queryByText('预估货品成本')).not.toBeInTheDocument();
     expect(screen.queryByText('预估履约成本')).not.toBeInTheDocument();
     expect(screen.queryByText('预估利润')).not.toBeInTheDocument();
     expect(screen.queryByText('预估利润率')).not.toBeInTheDocument();
@@ -271,7 +271,7 @@ describe('ChannelQuotePage', () => {
 
     render(<ChannelQuotePage />);
 
-    expect(await screen.findByText('预估商品成本')).toBeInTheDocument();
+    expect(await screen.findByText('预估货品成本')).toBeInTheDocument();
     expect(screen.getByText('预估履约成本')).toBeInTheDocument();
     expect(screen.getByText('预估利润')).toBeInTheDocument();
     expect(screen.getByText('预估利润率')).toBeInTheDocument();
@@ -285,7 +285,7 @@ describe('ChannelQuotePage', () => {
     fireEvent.click(screen.getByRole('button', { name: '详情' }));
 
     const drawer = await screen.findByRole('dialog', { name: '报价 CQ-001' });
-    expect(within(drawer).getByText('预估商品成本')).toBeInTheDocument();
+    expect(within(drawer).getByText('预估货品成本')).toBeInTheDocument();
     expect(within(drawer).getByText('预估履约成本')).toBeInTheDocument();
     expect(within(drawer).getByText('预估利润')).toBeInTheDocument();
     expect(within(drawer).getByText('预估利润率')).toBeInTheDocument();
@@ -311,7 +311,7 @@ describe('ChannelQuotePage', () => {
     render(<ChannelQuotePage />);
 
     expect(await screen.findByText('CQ-001')).toBeInTheDocument();
-    expect(screen.queryByText('预估商品成本')).not.toBeInTheDocument();
+    expect(screen.queryByText('预估货品成本')).not.toBeInTheDocument();
     expect(screen.queryByText('预估履约成本')).not.toBeInTheDocument();
     expect(screen.queryByText('预估利润')).not.toBeInTheDocument();
     expect(screen.queryByText('预估利润率')).not.toBeInTheDocument();
@@ -326,7 +326,7 @@ describe('ChannelQuotePage', () => {
     const drawerHeader = drawer.querySelector('.ds-modal__header');
     expect(drawerHeader).not.toBeNull();
     expect(within(drawerHeader as HTMLElement).getByText('已生效')).toBeInTheDocument();
-    expect(within(drawer).queryByText('预估商品成本')).not.toBeInTheDocument();
+    expect(within(drawer).queryByText('预估货品成本')).not.toBeInTheDocument();
     expect(within(drawer).queryByText('预估履约成本')).not.toBeInTheDocument();
     expect(within(drawer).queryByText('预估利润')).not.toBeInTheDocument();
     expect(within(drawer).queryByText('预估利润率')).not.toBeInTheDocument();
@@ -396,7 +396,7 @@ describe('ChannelQuotePage', () => {
     render(<ChannelQuotePage futureWriteApis />);
 
     expect(await screen.findByText('IC-REAL-01')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('combobox', { name: 'SKU 编码' }));
+    fireEvent.click(screen.getByRole('combobox', { name: '货品编码' }));
     expect(screen.getByRole('option', { name: 'SU-MASTER-01 / 商品主数据候选' })).toBeInTheDocument();
     expect(requests.some((request) => request.url.endsWith('/sales-units'))).toBe(true);
   });

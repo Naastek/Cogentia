@@ -163,10 +163,10 @@ async function exportProfitDashboardWorkbook(resource: ProfitDashboardResource) 
   );
   appendSheetTable(
     rows,
-    'SKU 贡献',
+    '货品贡献',
     [
-      { key: 'salesUnitCode', label: 'SKU 编码' },
-      { key: 'salesUnitName', label: 'SKU 名称' },
+      { key: 'salesUnitCode', label: '货品编码' },
+      { key: 'salesUnitName', label: '货品名称' },
       { key: 'quantity', label: '销量' },
       { key: 'netSales', label: '净销售额' },
       { key: 'productGrossProfit', label: '产品毛利' },
@@ -454,8 +454,8 @@ function InfluencerTable({ rows, canViewSensitive }: { rows: InfluencerProfitRow
 
 function SalesUnitTable({ rows, canViewSensitive }: { rows: SalesUnitProfitRow[]; canViewSensitive: boolean }) {
   const columns: Column<SalesUnitProfitRow>[] = [
-    { key: 'salesUnitCode', title: 'SKU 编码', width: 112 },
-    { key: 'salesUnitName', title: 'SKU 名称', width: 220 },
+    { key: 'salesUnitCode', title: '货品编码', width: 112 },
+    { key: 'salesUnitName', title: '货品名称', width: 220 },
     { key: 'quantity', title: '销量', type: 'quantity', width: 104 },
     { key: 'netSales', sensitive: !canViewSensitive, title: '净销售额', type: 'money', width: 124 },
     { key: 'productGrossProfit', sensitive: !canViewSensitive, title: '产品毛利', type: 'money', width: 132 },
@@ -697,7 +697,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
         </section>
 
         <section className="profit-dashboard__panel">
-          <SectionHeader description="按 SKU 维度展示销量、产品毛利、履约后利润与渠道贡献利润。" title="SKU 贡献" />
+          <SectionHeader description="按货品维度展示销量、产品毛利、履约后利润与渠道贡献利润。" title="货品贡献" />
           <SalesUnitTable canViewSensitive={canViewSensitive} rows={profitData.salesUnits} />
         </section>
 

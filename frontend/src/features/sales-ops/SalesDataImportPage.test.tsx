@@ -178,7 +178,7 @@ describe('SalesDataImportPage', () => {
     expect(screen.queryByRole('button', { name: /忽略差异/ })).not.toBeInTheDocument();
   });
 
-  it('shows missing dealer shop, SKU, pricing date and only clears the row from a server recalculation response', async () => {
+  it('shows missing dealer shop, goods code, pricing date and only clears the row from a server recalculation response', async () => {
     setRuntimePermissions(['salesData.view', 'salesData.import']);
     const navigations: string[] = [];
     const onNavigate = (event: Event) => navigations.push((event as CustomEvent<{ href: string }>).detail.href);
@@ -252,7 +252,7 @@ describe('SalesDataImportPage', () => {
 
     render(<SalesDataImportPage />);
 
-    expect(await screen.findByText('组合商品金额归属待处理')).toBeInTheDocument();
+    expect(await screen.findByText('组合货品金额归属待处理')).toBeInTheDocument();
     expect(screen.getByText('已入账 · 历史来源调整待审核').closest('[data-status]')).toHaveAttribute('data-status', 'warning');
     expect(screen.getByText('历史来源调整待审核').closest('[data-status]')).toHaveAttribute('data-status', 'warning');
   });

@@ -47,7 +47,7 @@ const mappingTabOptions = [
 const skuMappingColumns: Array<Column<SalesUnitWarehouseCodeMappingRecord>> = [
   { key: 'shippingCode', title: '发货编码', width: 180 },
   { key: 'warehouseName', title: '所属仓库', width: 180 },
-  { key: 'salesUnitName', title: '匹配到的销售单元/产品名' },
+  { key: 'salesUnitName', title: '匹配到的货品名称' },
   {
     key: 'mappingStatus',
     title: '状态',

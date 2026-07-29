@@ -273,7 +273,7 @@ export function SalesOwnerRulesPage() {
   const columns: Array<Column<SalesOwnerRuleRow>> = [
     { key: 'platform', title: '平台', width: 120, sortable: true, render: (row) => safeText(row.platform) },
     { key: 'shop', title: '店铺', width: 160, sortable: true, render: (row) => safeText(row.shop) },
-    { key: 'salesUnitCode', title: '销售单元', width: 160, sortable: true, render: (row) => safeText(row.salesUnitCode) },
+    { key: 'salesUnitCode', title: '货品编码', width: 160, sortable: true, render: (row) => safeText(row.salesUnitCode) },
     { key: 'keyword', title: '关键词', width: 180, sortable: true, render: (row) => safeText(row.keyword) },
     { key: 'priority', title: '优先级', align: 'right', width: 104, sortable: true, render: (row) => row.priority },
     { key: 'ownerUser', title: '负责人', width: 180, sortable: true, render: (row) => safeText(row.ownerUser) },
@@ -333,7 +333,7 @@ export function SalesOwnerRulesPage() {
     <SalesOwnerRulesShell>
       <div className="sales-owner-rules">
         <PageHeader
-          description="配置平台、店铺、销售单元和关键词到销售负责人的归属规则；后端权限 sales.rule.manage 是写入边界。"
+          description="配置平台、店铺、货品和关键词到销售负责人的归属规则；后端权限 sales.rule.manage 是写入边界。"
           meta={
             <div className="sales-owner-rules__meta-row">
               <span className="ds-chip">全部 {rules.length}</span>
@@ -376,7 +376,7 @@ export function SalesOwnerRulesPage() {
               <input className="ds-input" onChange={(event) => updateFormField('shop', event.target.value)} value={form.shop} />
             </label>
             <label className="sales-owner-rules__field">
-              <span>销售单元编码</span>
+              <span>货品编码</span>
               <input className="ds-input" onChange={(event) => updateFormField('salesUnitCode', event.target.value)} value={form.salesUnitCode} />
             </label>
             <label className="sales-owner-rules__field">

@@ -66,8 +66,12 @@ export const cogentiaModules: CogentiaModule[] = [
   },
   {
     center: center('goods'),
-    permissions: ['salesUnit.view'],
-    pages: [{ id: 'sales-units', path: '/sales-units', title: zhCN.nav.goodsList, centerId: 'goods', pageId: 'sales-units', type: 'list', permission: 'salesUnit.view', releaseStatus: 'released' }]
+    permissions: ['salesUnit.view', 'product.view'],
+    pages: [
+      { id: 'goods', path: '/goods', title: zhCN.nav.goodsList, centerId: 'goods', pageId: 'sales-units', visibilityPageKey: 'goods.sales-units', type: 'list', permission: 'salesUnit.view', anyPermissions: ['product.view'], releaseStatus: 'released' },
+      { id: 'sales-units', path: '/sales-units', title: zhCN.nav.goodsList, centerId: 'goods', pageId: 'sales-units', visibilityPageKey: 'goods.sales-units', type: 'list', permission: 'salesUnit.view', releaseStatus: 'reserved' }
+    ],
+    legacyRedirects: [{ from: '/sales-units', to: '/goods', replace: true }]
   },
   {
     center: center('sales'),
@@ -145,7 +149,7 @@ export const cogentiaModules: CogentiaModule[] = [
 export const routeDefinitions: RouteDefinition[] = cogentiaModules.flatMap((module) => module.pages);
 export const legacyRedirects: LegacyRedirect[] = cogentiaModules.flatMap((module) => module.legacyRedirects ?? []);
 
-export const appNavCenters: NavCenter[] = cogentiaModules.map((module) => ({
+export const appNavCenters: NavCenter[] = cogentiaModules.filter((module) => module.center.id !== 'product').map((module) => ({
   ...module.center,
   pages: module.center.pages?.map((page) => ({
     ...page,

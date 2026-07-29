@@ -7,7 +7,7 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'workbench',
     label: zhCN.nav.workbench,
-    description: '查看真实产品与商品资料的运营准备度',
+    description: '查看真实货品及兼容核算资料的运营准备度',
     developmentStage: '1.0',
     developmentOrder: 1,
     permission: 'dashboard.view',
@@ -35,11 +35,12 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'goods',
     label: zhCN.nav.goods,
-    description: '维护商品编码、组成产品、包装和发布状态',
+    description: '维护统一货品编码、组成货品、包装和销售状态',
     developmentStage: '1.0',
     developmentOrder: 3,
     permission: 'salesUnit.view',
-    pages: [{ id: 'sales-units', label: zhCN.nav.goodsList, href: '/sales-units', permission: 'salesUnit.view', releaseStatus: 'released' }]
+    anyPermissions: ['product.view'],
+    pages: [{ id: 'sales-units', label: zhCN.nav.goodsList, href: '/goods', permission: 'salesUnit.view', anyPermissions: ['product.view'], releaseStatus: 'released' }]
   },
   {
     id: 'sales',

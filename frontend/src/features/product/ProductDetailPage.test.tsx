@@ -418,7 +418,7 @@ describe('ProductListPage price display modes', () => {
   it('defaults the product list to online pricing and switches to offline pricing', async () => {
     render(<ProductListPage />);
 
-    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '线上版' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('columnheader', { name: '线上测算成本' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: '线上建议零售价' })).toBeInTheDocument();
@@ -448,18 +448,18 @@ describe('ProductListPage price display modes', () => {
     fireEvent.click(productCell.closest('tr') as HTMLElement);
 
     const actionMenu = await screen.findByRole('menu', { name: '价格口径测试产品 操作选单' });
-    expect(within(actionMenu).getByRole('menuitem', { name: '查看产品' })).toBeInTheDocument();
-    expect(within(actionMenu).getByRole('menuitem', { name: '编辑产品' })).toBeEnabled();
-    expect(within(actionMenu).getByRole('menuitem', { name: '归档产品' })).toBeInTheDocument();
+    expect(within(actionMenu).getByRole('menuitem', { name: '查看核算资料' })).toBeInTheDocument();
+    expect(within(actionMenu).getByRole('menuitem', { name: '编辑核算资料' })).toBeEnabled();
+    expect(within(actionMenu).getByRole('menuitem', { name: '归档核算资料' })).toBeInTheDocument();
 
     fireEvent.scroll(window);
     await waitFor(() => expect(screen.queryByRole('menu', { name: '价格口径测试产品 操作选单' })).not.toBeInTheDocument());
 
     fireEvent.click(productCell.closest('tr') as HTMLElement);
     const reopenedMenu = await screen.findByRole('menu', { name: '价格口径测试产品 操作选单' });
-    fireEvent.click(within(reopenedMenu).getByRole('menuitem', { name: '编辑产品' }));
+    fireEvent.click(within(reopenedMenu).getByRole('menuitem', { name: '编辑核算资料' }));
 
-    expect(await screen.findByRole('dialog', { name: '编辑产品' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: '编辑核算资料' })).toBeInTheDocument();
     expect(screen.queryByRole('menu', { name: '价格口径测试产品 操作选单' })).not.toBeInTheDocument();
   });
 
@@ -523,7 +523,7 @@ describe('ProductListPage price display modes', () => {
   it('switches online and offline columns inside the price system drawer', async () => {
     render(<ProductListPage />);
 
-    await screen.findByRole('heading', { name: '产品中心' });
+    await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' });
     const openPriceWorkbenchButton = screen.getAllByRole('button', { name: '价格体系' })[0];
     expect(openPriceWorkbenchButton).toBeDefined();
     fireEvent.click(openPriceWorkbenchButton as HTMLElement);
@@ -550,31 +550,31 @@ describe('ProductListPage price display modes', () => {
     const state = installProductFetch();
     render(<ProductListPage />);
 
-    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '新增产品' }));
-    const drawer = await screen.findByRole('dialog', { name: '新增产品' });
+    fireEvent.click(screen.getByRole('button', { name: '新增核算资料' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增核算资料' });
 
     expect(within(drawer).getByRole('button', { name: '基础资料' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(drawer).getByRole('button', { name: '成本版本' })).toBeInTheDocument();
     expect(within(drawer).getByRole('button', { name: '价格体系' })).toBeInTheDocument();
     expect(within(drawer).getByRole('button', { name: '毛利预览' })).toBeInTheDocument();
-    expect(within(drawer).getByLabelText('产品编码')).toHaveValue('');
-    expect(within(drawer).getByLabelText('产品名称')).toHaveValue('');
+    expect(within(drawer).getByLabelText('核算编码（兼容）')).toHaveValue('');
+    expect(within(drawer).getByLabelText('货品名称')).toHaveValue('');
     expect(within(drawer).getByLabelText('品牌')).toHaveValue('');
     expect(within(drawer).getByLabelText('分类')).toHaveValue('');
     expect(within(drawer).queryByLabelText('产品')).not.toBeInTheDocument();
     expect(within(drawer).getByLabelText('规格')).toHaveValue('');
     expect(within(drawer).getByLabelText('生命周期')).toHaveValue('');
 
-    fireEvent.change(within(drawer).getByLabelText('产品编码'), { target: { value: 'MANUAL-CODE-01' } });
-    fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '手工编码新品' } });
+    fireEvent.change(within(drawer).getByLabelText('核算编码（兼容）'), { target: { value: 'MANUAL-CODE-01' } });
+    fireEvent.change(within(drawer).getByLabelText('货品名称'), { target: { value: '手工编码新品' } });
     fireEvent.change(within(drawer).getByLabelText('品牌'), { target: { value: '测试品牌' } });
     fireEvent.change(within(drawer).getByLabelText('分类'), { target: { value: '新输入分类' } });
     fireEvent.change(within(drawer).getByLabelText('规格'), { target: { value: '新输入规格' } });
     fireEvent.change(within(drawer).getByLabelText('生命周期'), { target: { value: '试销中' } });
-    fireEvent.change(within(drawer).getByLabelText('产品备注'), { target: { value: '字典外新值应保存回显' } });
-    fireEvent.click(within(drawer).getByRole('button', { name: '新增产品' }));
+    fireEvent.change(within(drawer).getByLabelText('核算备注'), { target: { value: '字典外新值应保存回显' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '新增核算资料' }));
 
     await waitFor(() =>
       expect(state.requests).toContainEqual(
@@ -594,8 +594,8 @@ describe('ProductListPage price display modes', () => {
     expect(await screen.findByText('MANUAL-CODE-01')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('MANUAL-CODE-01'));
-    fireEvent.click(screen.getByRole('menuitem', { name: '查看产品' }));
-    const detailDrawer = await screen.findByRole('dialog', { name: '产品详情' });
+    fireEvent.click(screen.getByRole('menuitem', { name: '查看核算资料' }));
+    const detailDrawer = await screen.findByRole('dialog', { name: '核算资料详情' });
     expect(within(detailDrawer).getByText('新输入分类')).toBeInTheDocument();
     expect(within(detailDrawer).getByText('新输入规格')).toBeInTheDocument();
   });
@@ -604,14 +604,14 @@ describe('ProductListPage price display modes', () => {
     installProductFetch();
     render(<ProductListPage />);
 
-    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '新增产品' }));
-    const drawer = await screen.findByRole('dialog', { name: '新增产品' });
+    fireEvent.click(screen.getByRole('button', { name: '新增核算资料' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增核算资料' });
 
     expect(within(drawer).queryByRole('button', { name: /建议编码/ })).not.toBeInTheDocument();
 
-    fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '测试产品' } });
+    fireEvent.change(within(drawer).getByLabelText('货品名称'), { target: { value: '测试产品' } });
     fireEvent.change(within(drawer).getByLabelText('品牌'), { target: { value: '测试品牌' } });
     fireEvent.change(within(drawer).getByLabelText('分类'), { target: { value: '测试品类' } });
     fireEvent.change(within(drawer).getByLabelText('规格'), { target: { value: '标准规格' } });
@@ -619,7 +619,7 @@ describe('ProductListPage price display modes', () => {
     const suggestion = await within(drawer).findByRole('button', { name: '建议编码：TB-TC-CSCP-STD-001（点击填入）' });
     fireEvent.click(suggestion);
 
-    expect(within(drawer).getByLabelText('产品编码')).toHaveValue('TB-TC-CSCP-STD-001');
+    expect(within(drawer).getByLabelText('核算编码（兼容）')).toHaveValue('TB-TC-CSCP-STD-001');
     expect(within(drawer).queryByRole('button', { name: /建议编码/ })).not.toBeInTheDocument();
   });
 
@@ -627,17 +627,17 @@ describe('ProductListPage price display modes', () => {
     const state = installProductFetch();
     render(<ProductListPage />);
 
-    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '新增产品' }));
-    const drawer = await screen.findByRole('dialog', { name: '新增产品' });
+    fireEvent.click(screen.getByRole('button', { name: '新增核算资料' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增核算资料' });
 
-    fireEvent.change(within(drawer).getByLabelText('产品编码'), { target: { value: 'BAD/CODE-01' } });
-    fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '非法编码新品' } });
+    fireEvent.change(within(drawer).getByLabelText('核算编码（兼容）'), { target: { value: 'BAD/CODE-01' } });
+    fireEvent.change(within(drawer).getByLabelText('货品名称'), { target: { value: '非法编码新品' } });
     fireEvent.change(within(drawer).getByLabelText('品牌'), { target: { value: '测试品牌' } });
     fireEvent.change(within(drawer).getByLabelText('分类'), { target: { value: '测试品类' } });
     fireEvent.change(within(drawer).getByLabelText('规格'), { target: { value: '标准规格' } });
-    fireEvent.click(within(drawer).getByRole('button', { name: '新增产品' }));
+    fireEvent.click(within(drawer).getByRole('button', { name: '新增核算资料' }));
 
     expect(await within(drawer).findByText('产品编码需为 1-64 位大写字母、数字或连字符，不能以连字符开头或结尾。')).toBeInTheDocument();
     expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/products'))).toBe(false);
@@ -647,17 +647,17 @@ describe('ProductListPage price display modes', () => {
     installProductFetch();
     render(<ProductListPage />);
 
-    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '新增产品' }));
-    const drawer = await screen.findByRole('dialog', { name: '新增产品' });
+    fireEvent.click(screen.getByRole('button', { name: '新增核算资料' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增核算资料' });
 
-    fireEvent.change(within(drawer).getByLabelText('产品编码'), { target: { value: 'DUPLICATE-CODE-01' } });
-    fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '重复编码新品' } });
+    fireEvent.change(within(drawer).getByLabelText('核算编码（兼容）'), { target: { value: 'DUPLICATE-CODE-01' } });
+    fireEvent.change(within(drawer).getByLabelText('货品名称'), { target: { value: '重复编码新品' } });
     fireEvent.change(within(drawer).getByLabelText('品牌'), { target: { value: '测试品牌' } });
     fireEvent.change(within(drawer).getByLabelText('分类'), { target: { value: '测试品类' } });
     fireEvent.change(within(drawer).getByLabelText('规格'), { target: { value: '标准规格' } });
-    fireEvent.click(within(drawer).getByRole('button', { name: '新增产品' }));
+    fireEvent.click(within(drawer).getByRole('button', { name: '新增核算资料' }));
 
     expect(await screen.findByText('后端提示：产品编码已存在，请更换后再保存。')).toBeInTheDocument();
   });
@@ -689,7 +689,7 @@ describe('ProductListPage price display modes', () => {
     ]);
     render(<ProductListPage />);
 
-    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
@@ -732,7 +732,7 @@ describe('ProductListPage price display modes', () => {
     ]);
     render(<ProductListPage />);
 
-    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
@@ -774,7 +774,7 @@ describe('ProductListPage price display modes', () => {
     ]);
     render(<ProductListPage />);
 
-    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
@@ -860,7 +860,7 @@ describe('ProductListPage price display modes', () => {
     ]);
     render(<ProductListPage />);
 
-    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
@@ -895,7 +895,7 @@ describe('ProductListPage price display modes', () => {
     ]);
     render(<ProductListPage />);
 
-    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
@@ -918,7 +918,7 @@ describe('ProductListPage price display modes', () => {
     ]);
     render(<ProductListPage />);
 
-    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
@@ -932,15 +932,15 @@ describe('ProductListPage price display modes', () => {
   it('does not warn about unsaved changes in the create product drawer until the user edits it', async () => {
     render(<ProductListPage />);
 
-    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '新增产品' }));
-    const drawer = await screen.findByRole('dialog', { name: '新增产品' });
+    fireEvent.click(screen.getByRole('button', { name: '新增核算资料' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增核算资料' });
     await waitFor(() => expect(within(drawer).getByLabelText('品牌')).toHaveValue(''));
 
     expect(dispatchBeforeUnload().defaultPrevented).toBe(false);
 
-    fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '实际编辑新品' } });
+    fireEvent.change(within(drawer).getByLabelText('货品名称'), { target: { value: '实际编辑新品' } });
 
     await waitFor(() => expect(dispatchBeforeUnload().defaultPrevented).toBe(true));
   });
@@ -952,11 +952,11 @@ describe('ProductListPage price display modes', () => {
     });
     render(<ProductListPage />);
 
-    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '新增产品' }));
-    const drawer = await screen.findByRole('dialog', { name: '新增产品' });
-    fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '刷新前输入新品' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增核算资料' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增核算资料' });
+    fireEvent.change(within(drawer).getByLabelText('货品名称'), { target: { value: '刷新前输入新品' } });
     expect(dispatchBeforeUnload().defaultPrevented).toBe(true);
 
     await act(async () => {
@@ -964,7 +964,7 @@ describe('ProductListPage price display modes', () => {
       await delayedCatalog.promise;
     });
 
-    expect(within(drawer).getByLabelText('产品名称')).toHaveValue('刷新前输入新品');
+    expect(within(drawer).getByLabelText('货品名称')).toHaveValue('刷新前输入新品');
     expect(dispatchBeforeUnload().defaultPrevented).toBe(true);
   });
 
@@ -981,10 +981,10 @@ describe('ProductListPage price display modes', () => {
     render(<ProductDetailPage productId={product.productId} />);
 
     expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '关联商品' }));
-    const drawer = await screen.findByRole('dialog', { name: '新增商品' });
+    fireEvent.click(screen.getByRole('button', { name: '关联货品' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增货品' });
 
-    fireEvent.change(within(drawer).getByLabelText('商品名称'), { target: { value: '双产品组合商品' } });
+    fireEvent.change(within(drawer).getByLabelText('货品名称'), { target: { value: '双产品组合商品' } });
     const primaryProduct = within(drawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i });
     expect(primaryProduct).toBeChecked();
     const primaryRow = primaryProduct.closest('.product-detail__component-row') as HTMLElement;
@@ -996,8 +996,8 @@ describe('ProductListPage price display modes', () => {
     fireEvent.click(secondaryProduct);
     const secondaryRow = secondaryProduct.closest('.product-detail__component-row') as HTMLElement;
     fireEvent.change(within(secondaryRow).getByRole('spinbutton', { name: '件数' }), { target: { value: '3' } });
-    await waitFor(() => expect(within(drawer).getByLabelText('商品名称')).toHaveValue('双产品组合商品'));
-    fireEvent.click(within(drawer).getByRole('button', { name: '新增商品' }));
+    await waitFor(() => expect(within(drawer).getByLabelText('货品名称')).toHaveValue('双产品组合商品'));
+    fireEvent.click(within(drawer).getByRole('button', { name: '新增货品' }));
 
     await waitFor(() =>
       expect(state.requests).toContainEqual(
@@ -1028,14 +1028,14 @@ describe('ProductListPage price display modes', () => {
     render(<ProductDetailPage productId={product.productId} />);
 
     expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '关联商品' }));
-    const drawer = await screen.findByRole('dialog', { name: '新增商品' });
+    fireEvent.click(screen.getByRole('button', { name: '关联货品' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增货品' });
 
-    fireEvent.change(within(drawer).getByLabelText('商品名称'), { target: { value: '错误组合商品' } });
+    fireEvent.change(within(drawer).getByLabelText('货品名称'), { target: { value: '错误组合商品' } });
     fireEvent.click(within(drawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i }));
-    fireEvent.click(within(drawer).getByRole('button', { name: '新增商品' }));
+    fireEvent.click(within(drawer).getByRole('button', { name: '新增货品' }));
 
-    expect(await screen.findByText('至少选择一个组成产品。')).toBeInTheDocument();
+    expect(await screen.findByText('至少选择一个组成货品。')).toBeInTheDocument();
     expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/sales-units'))).toBe(false);
   });
 
@@ -1058,7 +1058,7 @@ describe('ProductListPage price display modes', () => {
     render(<ProductDetailPage productId={product.productId} />);
 
     expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: /关联商品/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /关联货品/ }));
 
     const archivedCell = await screen.findByText('已归档商品');
     const archivedRow = archivedCell.closest('tr') as HTMLElement;
@@ -1091,7 +1091,7 @@ describe('ProductListPage price display modes', () => {
     render(<ProductDetailPage productId={product.productId} />);
 
     expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: /关联商品/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /关联货品/ }));
 
     const disabledCell = await screen.findByText('存量停用商品');
     const disabledRow = disabledCell.closest('tr');
@@ -1104,8 +1104,8 @@ describe('ProductListPage price display modes', () => {
     expect(within(detailDrawer).getAllByTestId('status-badge').some((badge) => badge.textContent?.includes('停用'))).toBe(true);
     expect(within(detailDrawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i })).toBeChecked();
 
-    fireEvent.change(within(detailDrawer).getByLabelText('商品名称'), { target: { value: '存量停用商品已改名' } });
-    fireEvent.click(within(detailDrawer).getByRole('button', { name: '保存商品' }));
+    fireEvent.change(within(detailDrawer).getByLabelText('货品名称'), { target: { value: '存量停用商品已改名' } });
+    fireEvent.click(within(detailDrawer).getByRole('button', { name: '保存货品' }));
 
     await waitFor(() =>
       expect(state.requests).toContainEqual(
@@ -1143,7 +1143,7 @@ describe('ProductListPage price display modes', () => {
     render(<ProductDetailPage productId={product.productId} />);
 
     expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: /关联商品/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /关联货品/ }));
 
     const pausedCell = await screen.findByText('存量暂停商品');
     const pausedRow = pausedCell.closest('tr');
@@ -1178,11 +1178,11 @@ describe('ProductListPage price display modes', () => {
 
     const productCell = await screen.findByText('价格口径测试产品');
     fireEvent.click(productCell.closest('tr') as HTMLElement);
-    fireEvent.click(screen.getByRole('menuitem', { name: '查看产品' }));
-    const productDrawer = await screen.findByRole('dialog', { name: '产品详情' });
-    fireEvent.click(within(productDrawer).getByRole('button', { name: '查看关联商品' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '查看核算资料' }));
+    const productDrawer = await screen.findByRole('dialog', { name: '核算资料详情' });
+    fireEvent.click(within(productDrawer).getByRole('button', { name: '查看关联货品' }));
 
-    const skuListDrawer = await screen.findByRole('dialog', { name: '产品关联商品' });
+    const skuListDrawer = await screen.findByRole('dialog', { name: '核算资料关联货品' });
     const disabledCell = await within(skuListDrawer).findByText('行内存量停用商品');
     const disabledRow = disabledCell.closest('tr') as HTMLElement;
     expect(disabledRow).toHaveAttribute('data-status', 'warning');
@@ -1190,11 +1190,11 @@ describe('ProductListPage price display modes', () => {
 
     fireEvent.click(disabledRow);
     fireEvent.click(screen.getByRole('button', { name: '编辑' }));
-    const editDrawer = await screen.findByRole('dialog', { name: '编辑商品' });
+    const editDrawer = await screen.findByRole('dialog', { name: '编辑货品' });
     expect(within(editDrawer).getByLabelText('销售状态')).toHaveValue('停用');
     expect(within(editDrawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i })).toBeChecked();
-    fireEvent.change(within(editDrawer).getByLabelText('商品名称'), { target: { value: '行内存量停用商品已改名' } });
-    fireEvent.click(within(editDrawer).getByRole('button', { name: '保存商品' }));
+    fireEvent.change(within(editDrawer).getByLabelText('货品名称'), { target: { value: '行内存量停用商品已改名' } });
+    fireEvent.click(within(editDrawer).getByRole('button', { name: '保存货品' }));
 
     await waitFor(() =>
       expect(state.requests).toContainEqual(
@@ -1233,18 +1233,18 @@ describe('ProductListPage price display modes', () => {
 
     const productCell = await screen.findByText('价格口径测试产品');
     fireEvent.click(productCell.closest('tr') as HTMLElement);
-    fireEvent.click(screen.getByRole('menuitem', { name: '查看产品' }));
-    const productDrawer = await screen.findByRole('dialog', { name: '产品详情' });
-    fireEvent.click(within(productDrawer).getByRole('button', { name: '查看关联商品' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '查看核算资料' }));
+    const productDrawer = await screen.findByRole('dialog', { name: '核算资料详情' });
+    fireEvent.click(within(productDrawer).getByRole('button', { name: '查看关联货品' }));
 
-    const skuListDrawer = await screen.findByRole('dialog', { name: '产品关联商品' });
+    const skuListDrawer = await screen.findByRole('dialog', { name: '核算资料关联货品' });
     const pendingCell = await within(skuListDrawer).findByText('待发布商品');
     const pendingRow = pendingCell.closest('tr') as HTMLElement;
     expect(within(pendingRow).getByText('启用')).toBeInTheDocument();
 
     fireEvent.click(pendingRow);
     fireEvent.click(screen.getByRole('button', { name: '编辑' }));
-    const editDrawer = await screen.findByRole('dialog', { name: '编辑商品' });
+    const editDrawer = await screen.findByRole('dialog', { name: '编辑货品' });
     const salesStatusSelect = within(editDrawer).getByLabelText('销售状态');
     expect(salesStatusSelect).toHaveValue('启用');
     openSelect(salesStatusSelect);
@@ -1263,23 +1263,23 @@ describe('ProductListPage price display modes', () => {
     expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '编辑资料' }));
-    let drawer = await screen.findByRole('dialog', { name: '产品资料' });
+    let drawer = await screen.findByRole('dialog', { name: '核算资料' });
     await waitFor(() => expect(state.requests.filter((request) => request.url.endsWith('/product-catalog/options'))).toHaveLength(3));
-    const productCodeInput = within(drawer).getByLabelText('产品编码');
+    const productCodeInput = within(drawer).getByLabelText('核算编码（兼容）');
 
     expect(productCodeInput).toHaveValue('TB-TC-PRICE-001');
     expect(productCodeInput).toHaveAttribute('readonly');
-    expect(within(drawer).getByRole('button', { name: '保存产品资料' })).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: '保存核算资料' })).toBeInTheDocument();
     expect(within(drawer).queryByRole('button', { name: '新建产品' })).not.toBeInTheDocument();
 
     fireEvent.click(within(drawer).getByRole('button', { name: '取消' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '产品资料' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '核算资料' })).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: '编辑资料' }));
-    drawer = await screen.findByRole('dialog', { name: '产品资料' });
+    drawer = await screen.findByRole('dialog', { name: '核算资料' });
     await waitFor(() => expect(state.requests.filter((request) => request.url.endsWith('/product-catalog/options')).length).toBeGreaterThanOrEqual(5));
 
-    fireEvent.change(within(drawer).getByLabelText('产品名称'), { target: { value: '保存后产品名' } });
-    fireEvent.click(within(drawer).getByRole('button', { name: '保存产品资料' }));
+    fireEvent.change(within(drawer).getByLabelText('货品名称'), { target: { value: '保存后产品名' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '保存核算资料' }));
 
     await waitFor(() =>
       expect(state.requests).toContainEqual(
@@ -1294,7 +1294,7 @@ describe('ProductListPage price display modes', () => {
       )
     );
     expect(await screen.findByRole('heading', { name: '保存后产品名' })).toBeInTheDocument();
-    expect(screen.queryByRole('dialog', { name: '产品资料' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '核算资料' })).not.toBeInTheDocument();
   });
 
   it('shows an inventory permission state instead of hiding inventory by role', async () => {
@@ -1396,11 +1396,14 @@ describe('ProductListPage price display modes', () => {
   it('exports the price system through a real workbook download', async () => {
     window.history.pushState({}, '', `/products/${product.productId}?tab=price`);
     setRuntimePermissions(['product.view', 'product.field.view', 'export.excel']);
-    installProductFetch();
+    const state = installProductFetch();
 
     render(<ProductDetailPage productId={product.productId} />);
 
     expect((await screen.findAllByText('标准售价')).length).toBeGreaterThan(0);
+    await waitFor(() =>
+      expect(state.requests.some((request) => request.url.endsWith('/product-catalog/options'))).toBe(true)
+    );
     expect(screen.getAllByText('渠道指导价').length).toBeGreaterThan(0);
     expect(screen.getAllByText('最低允许价').length).toBeGreaterThan(0);
     expect(screen.queryByText('集采价格')).not.toBeInTheDocument();

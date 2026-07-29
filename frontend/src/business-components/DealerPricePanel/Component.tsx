@@ -76,7 +76,7 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
         setSalesUnits(salesUnitResponse.data.filter((row) => row.status === '启用' || row.status === 'active'));
       })
       .catch((loadError) => {
-        if (mounted) setError(loadError instanceof Error ? loadError.message : '经销商 SKU 价格加载失败。');
+        if (mounted) setError(loadError instanceof Error ? loadError.message : '经销商货品价格加载失败。');
       })
       .finally(() => {
         if (mounted) setLoading(false);
@@ -100,8 +100,8 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
   );
 
   const columns: Array<Column<(typeof rows)[number]>> = [
-    { key: 'salesUnitCode', title: 'SKU', sortable: true, width: 120 },
-    { key: 'salesUnitName', title: '商品名称', sortable: true },
+    { key: 'salesUnitCode', title: '货品编码', sortable: true, width: 120 },
+    { key: 'salesUnitName', title: '货品名称', sortable: true },
     { key: 'priceLabel', title: '价格', sortable: true, width: 110 },
     { key: 'effectiveRange', title: '生效区间', width: 190 },
     {
@@ -127,7 +127,7 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
   async function savePrice() {
     const priceCents = exactCents(form.priceDecimal);
     if (!form.salesUnitId || priceCents === null || !form.effectiveFrom || !form.reason.trim()) {
-      setMessage('请填写商品、精确到分且大于 0 的价格、生效日期和价格原因。');
+      setMessage('请填写货品、精确到分且大于 0 的价格、生效日期和价格原因。');
       return;
     }
     setSaving(true);
@@ -204,17 +204,17 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
 
   if (shopType !== 'dealer') {
     return (
-      <section aria-label="经销商 SKU 价格" className="dealer-price-panel">
-        <EmptyState title="仅经销商店铺维护 SKU 价格" description="自营店铺销售额按仓库销售额字段规则计算。" />
+      <section aria-label="经销商货品价格" className="dealer-price-panel">
+        <EmptyState title="仅经销商店铺维护货品价格" description="自营店铺销售额按仓库销售额字段规则计算。" />
       </section>
     );
   }
 
   return (
-    <section aria-label="经销商 SKU 价格" className="dealer-price-panel">
+    <section aria-label="经销商货品价格" className="dealer-price-panel">
       <div className="dealer-price-panel__header">
         <div>
-          <h2>经销商 SKU 价格</h2>
+          <h2>经销商货品价格</h2>
           <p className="ds-value ds-value--muted">价格按左闭右开生效区间匹配；历史版本只归档、不删除。</p>
         </div>
         {canManage && futureWriteApis ? (
@@ -239,15 +239,15 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
       {editing ? (
         <div className="dealer-price-panel__form">
           <label>
-            <span>商品</span>
+            <span>货品</span>
             <Select
-              ariaLabel="商品"
+              ariaLabel="货品"
               onValueChange={(salesUnitId) => setForm((current) => ({ ...current, salesUnitId }))}
               options={salesUnits.map((row) => {
                 const unit = displaySalesUnit(row);
                 return { label: `${unit.code} / ${unit.name}`, value: unit.id };
               })}
-              placeholder="请选择商品"
+              placeholder="请选择货品"
               value={form.salesUnitId}
             />
           </label>
@@ -291,7 +291,7 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
                 {[...importResult.conflicts, ...importResult.errors].length > 0 ? (
                   <div className="dealer-price-panel__issues">
                     <table>
-                      <thead><tr><th>行</th><th>SKU</th><th>生效日期</th><th>问题</th></tr></thead>
+                      <thead><tr><th>行</th><th>货品编码</th><th>生效日期</th><th>问题</th></tr></thead>
                       <tbody>{[...importResult.conflicts, ...importResult.errors].map((issue) => (
                         <tr key={`${issue.rowNo}-${issue.code}-${issue.skuCode}`}><td>{issue.rowNo}</td><td>{issue.skuCode || '—'}</td><td>{issue.effectiveFrom ?? '—'}</td><td>{issue.message}</td></tr>
                       ))}</tbody>
@@ -312,7 +312,7 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
       {loading ? <LoadingSkeleton rows={3} variant="table" /> : error ? (
         <ErrorState description={error} errorCode="DEALER_PRICES_LOAD_FAILED" />
       ) : (
-        <DataTable columns={columns} density="compact" emptyState={{ title: '尚未配置经销商 SKU 价格', description: '新增价格版本后，系统会按订单付款日期匹配店铺与商品价格。' }} preferenceKey="sales-ops.dealer-prices" rowKey="id" rows={rows} toolbar={{ densityToggle: true }} />
+        <DataTable columns={columns} density="compact" emptyState={{ title: '尚未配置经销商货品价格', description: '新增价格版本后，系统会按订单付款日期匹配店铺与货品价格。' }} preferenceKey="sales-ops.dealer-prices" rowKey="id" rows={rows} toolbar={{ densityToggle: true }} />
       )}
     </section>
   );

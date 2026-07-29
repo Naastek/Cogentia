@@ -118,7 +118,7 @@ describe('login records and audit logs', () => {
         const records = await request(app).get('/api/login-records?limit=1&offset=0').set('Authorization', `Bearer ${admin.token}`).expect(200);
         expect(records.body.meta.total).toBeGreaterThanOrEqual(1);
         expect(records.body.data[0].sessionJti).toBe(claims?.jti);
-        expect(records.body.data[0].pageSummaries).toContainEqual({ pageKey: 'product.products', fallbackLabel: '产品中心', count: 2 });
+        expect(records.body.data[0].pageSummaries).toContainEqual({ pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）', count: 2 });
         const actions = await request(app).get(`/api/login-records/${claims?.jti}/actions`).set('Authorization', `Bearer ${admin.token}`).expect(200);
         expect(actions.body.meta.total).toBe(2);
         expect(actions.body.data.every((row: {
@@ -160,13 +160,13 @@ describe('login records and audit logs', () => {
             action: 'auth.exit-switch',
             sessionType: 'exit-switch',
             sessionTypeLabel: '退出切换(恢复会话)',
-            pageSummaries: [{ pageKey: 'product.products', fallbackLabel: '产品中心', count: 1 }]
+            pageSummaries: [{ pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）', count: 1 }]
         }));
         const actions = await request(app).get(`/api/login-records/${restoredClaims?.jti}/actions`).set('Authorization', `Bearer ${restored.body.data.token}`).expect(200);
         expect(actions.body.meta.total).toBe(1);
         expect(actions.body.data[0]).toEqual(expect.objectContaining({
             action: '创建产品',
-            page: { pageKey: 'product.products', fallbackLabel: '产品中心' }
+            page: { pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' }
         }));
     });
     it('enforces audit.view and sanitizes session action payloads', async () => {

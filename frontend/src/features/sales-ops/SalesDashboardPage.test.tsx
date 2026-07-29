@@ -88,7 +88,7 @@ describe('SalesDashboardPage v2', () => {
     expect(kpis.textContent).toMatch(/净销售额.*225\.00.*净销量.*5/s);
     expect(kpis.textContent).toMatch(/原销售额.*265\.00.*原始销量.*6.*退款金额.*40\.00.*退货数量.*1/s);
     expect(screen.getByText('待补价订单')).toBeInTheDocument();
-    expect(screen.getByText('1 单 / 2 个 SKU')).toBeInTheDocument();
+    expect(screen.getByText('1 单 / 2 个货品')).toBeInTheDocument();
     expect(screen.getByText('阻断异常订单')).toBeInTheDocument();
     expect(screen.getByText('3 单')).toBeInTheDocument();
     expect(screen.getByText('未计入正式净销量：9 件')).toBeInTheDocument();
@@ -105,12 +105,12 @@ describe('SalesDashboardPage v2', () => {
     fireEvent.change(screen.getByLabelText('平台'), { target: { value: '抖音' } });
     fireEvent.change(screen.getByLabelText('店铺'), { target: { value: 'SHOP-SELF' } });
     chooseSelectOption('店铺类型', '自营店铺');
-    fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'SKU-A' } });
-    fireEvent.change(screen.getByLabelText('商品组合'), { target: { value: 'SU-SKU-COMBO' } });
+    fireEvent.change(screen.getByLabelText('货品'), { target: { value: 'SKU-A' } });
+    fireEvent.change(screen.getByLabelText('组合货品'), { target: { value: 'SU-SKU-COMBO' } });
     fireEvent.change(screen.getByLabelText('仓库'), { target: { value: 'WH-A' } });
     fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: '2026-06-01' } });
     fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2026-06-30' } });
-    chooseSelectOption('分析维度', 'SKU / 销售单元');
+    chooseSelectOption('分析维度', '货品');
     chooseSelectOption('排序指标', '净销量');
     chooseSelectOption('排序方向', '升序');
 

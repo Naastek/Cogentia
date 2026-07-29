@@ -324,6 +324,23 @@ export function listSalesUnits(productId?: string): Promise<ApiResponse<ProductT
   return apiGet(`/sales-units${query}`);
 }
 
+/** Canonical unified goods master-data API. Legacy sales-unit calls remain for transition-only screens. */
+export function listGoods(): Promise<ApiResponse<ProductTableRow[]>> {
+  return apiGet('/goods');
+}
+
+export function createGoods(input: Record<string, unknown>): Promise<ApiResponse<ProductTableRow>> {
+  return apiPost('/goods', input);
+}
+
+export function updateGoods(goodsId: string, input: Record<string, unknown>): Promise<ApiResponse<ProductTableRow>> {
+  return apiPatch(`/goods/${encodeURIComponent(goodsId)}`, input);
+}
+
+export function deleteGoods(goodsId: string): Promise<ApiResponse<ProductTableRow | null>> {
+  return apiDelete(`/goods/${encodeURIComponent(goodsId)}`);
+}
+
 export async function createProduct(input: Record<string, unknown>): Promise<ApiResponse<NormalizedProductRecord>> {
   const response = await apiPost<ProductRecord>('/products', input);
   return { ...response, data: normalizeProductRecord(response.data) };

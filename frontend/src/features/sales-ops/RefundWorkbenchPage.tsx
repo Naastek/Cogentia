@@ -147,7 +147,7 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
   }
 
   function draftInput(): SaveSalesRefundDraftInput {
-    if (!detail || selectedLineIds.size === 0) throw new Error('请至少选择一条 SKU 明细。');
+    if (!detail || selectedLineIds.size === 0) throw new Error('请至少选择一条货品明细。');
     if (!handler.trim()) throw new Error('请填写经办人。');
     const lines = detail.lines.filter((line) => selectedLineIds.has(line.id)).map((line) => ({
       postedSalesLineId: line.id,
@@ -282,7 +282,7 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
         <PageHeader title={route?.title ?? '退款处理'} description="搜索已正式入账订单，按具体销售明细保存退款草稿并提交待核实；退款不会自动修改库存。" meta={<StatusBadge label="已入账订单" size="sm" status="active" />} />
 
         <section aria-label="退款订单筛选" className="refund-workbench-page__filters">
-          <label>搜索<input aria-label="订单或 SKU 搜索" value={draftFilters.keyword ?? ''} onChange={(event) => setDraftFilters((current) => ({ ...current, keyword: event.target.value }))} placeholder="订单号、快递单、店铺或 SKU" /></label>
+          <label>搜索<input aria-label="订单或货品搜索" value={draftFilters.keyword ?? ''} onChange={(event) => setDraftFilters((current) => ({ ...current, keyword: event.target.value }))} placeholder="订单号、快递单、店铺或货品编码" /></label>
           <label>平台<input aria-label="退款平台筛选" value={draftFilters.platform ?? ''} onChange={(event) => setDraftFilters((current) => ({ ...current, platform: event.target.value }))} /></label>
           <label>店铺<input aria-label="退款店铺筛选" value={draftFilters.shopId ?? ''} onChange={(event) => setDraftFilters((current) => ({ ...current, shopId: event.target.value }))} /></label>
           <label>月份<input aria-label="退款月份筛选" type="month" value={draftFilters.month ?? ''} onChange={(event) => setDraftFilters((current) => ({ ...current, month: event.target.value }))} /></label>
@@ -294,7 +294,7 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
         {loading ? <LoadingSkeleton rows={8} variant="table" /> : (
           <div className="refund-workbench-page__table-wrap">
             <table className="refund-workbench-page__table">
-              <thead><tr><th>平台订单号</th><th>平台 / 店铺</th><th>订单日期</th><th>结算月份</th><th>SKU</th><th>快递单</th><th>原销售额</th><th>退款进度</th><th>操作</th></tr></thead>
+              <thead><tr><th>平台订单号</th><th>平台 / 店铺</th><th>订单日期</th><th>结算月份</th><th>货品编码</th><th>快递单</th><th>原销售额</th><th>退款进度</th><th>操作</th></tr></thead>
               <tbody>{pageRows.map((row) => <tr key={row.id}><td><strong>{row.orderNo}</strong></td><td>{row.platform}<small>{row.shopName || row.shopId}</small></td><td>{row.orderDate || '—'}</td><td>{row.settlementMonth}</td><td>{row.skuCodes.join('、')}</td><td>{row.expressNos.join('、') || '—'}</td><td>{money(row.originalAmountCents)}</td><td><StatusBadge label={statusLabels[row.refundStatus]} size="sm" status={statusTone(row.refundStatus)} /></td><td><button aria-label={`处理 ${row.orderNo}`} className="ds-button" onClick={() => void openDetail(row)} type="button">查看 / 处理</button></td></tr>)}</tbody>
             </table>
             {pageRows.length === 0 ? <p className="refund-workbench-page__empty">当前筛选范围内没有已入账订单。</p> : null}

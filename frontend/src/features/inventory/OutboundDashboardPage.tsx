@@ -59,9 +59,9 @@ const defaultResource: ResourceState = {
 };
 
 const dashboardTabs = [
-  { key: 'product', label: '商品销量' },
-  { key: 'sku', label: 'SKU 销量' },
-  { key: 'shop-sku', label: '店铺 × SKU' }
+  { key: 'product', label: '组成货品销量' },
+  { key: 'sku', label: '货品销量' },
+  { key: 'shop-sku', label: '店铺 × 货品' }
 ];
 
 const granularityOptions = [
@@ -115,12 +115,12 @@ function rowId(row: DashboardRow, index: number) {
 
 function titleForKind(kind: OutboundDashboardKind) {
   if (kind === 'sku') {
-    return '各 SKU 销量';
+    return '各货品销量';
   }
   if (kind === 'product') {
-    return '各商品销量';
+    return '各组成货品销量';
   }
-  return '各店铺 × SKU 销量';
+  return '各店铺 × 货品销量';
 }
 
 function endpointForKind(kind: OutboundDashboardKind, filters: OutboundDashboardFilters) {
@@ -163,24 +163,24 @@ function columnsForKind(kind: OutboundDashboardKind, granularity: OutboundDashbo
   if (kind === 'product') {
     return [
       ...periodColumn,
-      { key: 'productCode', title: '产品编码', width: 160, render: (row) => textValue((row as OutboundProductRow).productCode) },
-      { key: 'productName', title: '商品', render: (row) => textValue((row as OutboundProductRow).productName) },
+      { key: 'productCode', title: '组成货品编码', width: 160, render: (row) => textValue((row as OutboundProductRow).productCode) },
+      { key: 'productName', title: '组成货品', render: (row) => textValue((row as OutboundProductRow).productName) },
       { key: 'quantity', title: '销量', type: 'quantity', sortable: true, width: 132 }
     ];
   }
   if (kind === 'sku') {
     return [
       ...periodColumn,
-      { key: 'salesUnitCode', title: 'SKU', render: (row) => textValue((row as OutboundSkuRow).salesUnitCode), sortable: true },
-      { key: 'salesUnitName', title: '销售单元', render: (row) => textValue((row as OutboundSkuRow).salesUnitName) },
+      { key: 'salesUnitCode', title: '货品编码', render: (row) => textValue((row as OutboundSkuRow).salesUnitCode), sortable: true },
+      { key: 'salesUnitName', title: '货品名称', render: (row) => textValue((row as OutboundSkuRow).salesUnitName) },
       { key: 'quantity', title: '销量', type: 'quantity', sortable: true, width: 132 }
     ];
   }
   return [
     ...periodColumn,
     { key: 'shop', title: '店铺', render: (row) => textValue((row as OutboundShopSkuRow).shop), sortable: true },
-    { key: 'salesUnitCode', title: 'SKU', render: (row) => textValue((row as OutboundShopSkuRow).salesUnitCode), sortable: true },
-    { key: 'salesUnitName', title: '销售单元', render: (row) => textValue((row as OutboundShopSkuRow).salesUnitName) },
+    { key: 'salesUnitCode', title: '货品编码', render: (row) => textValue((row as OutboundShopSkuRow).salesUnitCode), sortable: true },
+    { key: 'salesUnitName', title: '货品名称', render: (row) => textValue((row as OutboundShopSkuRow).salesUnitName) },
     { key: 'quantity', title: '销量', type: 'quantity', sortable: true, width: 132 }
   ];
 }
@@ -424,7 +424,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     return (
       <DashboardShell>
         <div className="outbound-page">
-          <PageHeader description="按发货日期、仓库、店铺和商品查看已确认的出库销量。" title={route?.title ?? '出库销售数据'} />
+          <PageHeader description="按发货日期、仓库、店铺和货品查看已确认的出库销量。" title={route?.title ?? '出库销售数据'} />
           <LoadingSkeleton rows={2} variant="detail" />
           <LoadingSkeleton rows={8} variant="table" />
         </div>
@@ -454,7 +454,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           <div className="outbound-page__section-header">
             <div>
               <h2>统计范围</h2>
-              <p>切换日、周、双周或月后，后台会按同一口径重新聚合每个商品的销量。</p>
+              <p>切换日、周、双周或月后，后台会按同一口径重新聚合每个货品的销量。</p>
             </div>
             <SegmentedControl
               ariaLabel="统计周期"
@@ -467,7 +467,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         </section>
         <div className="outbound-page__kpis">
           <KpiCard title="出库销量" value={totalQuantity} format="quantity" unit="件" />
-          <KpiCard title={activeKind === 'product' ? '商品数' : 'SKU 数'} value={distinctPrimary} format="quantity" />
+          <KpiCard title={activeKind === 'product' ? '组成货品数' : '货品数'} value={distinctPrimary} format="quantity" />
           <KpiCard title={activeKind === 'shop-sku' ? '店铺数' : '统计周期'} value={activeKind === 'shop-sku' ? distinctShops : distinctPeriods} format="quantity" />
           <KpiCard title="周期记录" value={rows.length} format="quantity" />
         </div>
@@ -493,7 +493,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         <DetailDrawer
           onClose={closeImport}
           open={importOpen}
-          subtitle="确认成功后会自动回到商品视图，并刷新导入日期范围。"
+          subtitle="确认成功后会自动回到货品视图，并刷新导入日期范围。"
           title="导入出库数据"
           width="xl"
         >

@@ -52,7 +52,7 @@ function reconciliationStatusLabel(row: SalesReconciliationOrder) {
   if (row.status === 'amount_short') return `金额少 ${Math.abs(row.differenceCents ?? 0)} 分`;
   if (row.status === 'amount_over') return `金额多 ${Math.abs(row.differenceCents ?? 0)} 分`;
   if (row.status === 'price_missing') return '经销商价格缺失';
-  if (row.status === 'amount_attribution_pending') return '组合商品金额归属待处理';
+  if (row.status === 'amount_attribution_pending') return '组合货品金额归属待处理';
   if (row.status === 'reference_amount_warning') return '参考金额与经销价不同';
   return '订单身份冲突';
 }
@@ -383,7 +383,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
             <div className="sales-data-import-page__section-header">
               <div>
                 <h2>经销商价格异常</h2>
-                <p>任一 SKU 缺少订单定价日价格时，整张订单保持隔离；维护价格后由服务器重新计算。</p>
+                <p>任一货品缺少订单定价日价格时，整张订单保持隔离；维护价格后由服务器重新计算。</p>
               </div>
             </div>
             {recalculationError ? <p className="sales-data-import-page__error" role="alert">{recalculationError}</p> : null}

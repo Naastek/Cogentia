@@ -329,6 +329,8 @@ describe('backend API foundation', () => {
         const product = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${token}`).expect(200);
         const costVersions = await request(app).get(`/api/products/${fixture.productId}/cost-versions`).set('Authorization', `Bearer ${token}`).expect(200);
         const salesUnits = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
+        const goods = await request(app).get('/api/goods').set('Authorization', `Bearer ${token}`).expect(200);
+        const good = await request(app).get('/api/goods/SU-API-001').set('Authorization', `Bearer ${token}`).expect(200);
         const readiness = await request(app).get('/api/products-readiness').set('Authorization', `Bearer ${token}`).expect(200);
         expect(products.body.meta.total).toBe(1);
         const productListRow = products.body.data.find((row: {
@@ -350,11 +352,169 @@ describe('backend API foundation', () => {
         expect(salesUnits.body.data.find((row: {
             salesUnitCode: string;
         }) => row.salesUnitCode === 'SU-API-001')?.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2} /);
+        expect(goods.body.meta.total).toBe(salesUnits.body.meta.total);
+        expect(goods.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({
+                goodsCode: 'SU-API-001',
+                goodsName: '接口测试销售单元',
+                legacySalesUnitCode: 'SU-API-001'
+            })
+        ]));
+        expect(good.body.data).toMatchObject({
+            goodsCode: 'SU-API-001',
+            goodsName: '接口测试销售单元',
+            legacySalesUnitCode: 'SU-API-001'
+        });
         expect(readiness.body.data).toEqual([
             expect.objectContaining({ productId: fixture.productId, costVersionCount: 1, priceVersionCount: 1, updatedAt: expect.any(String) })
         ]);
         const salesAssistant = await activatedTokenFor(app, 'wangjiaojiao', 'SalesAssistantReadiness123!');
         await request(app).get('/api/products-readiness').set('Authorization', `Bearer ${salesAssistant}`).expect(403);
+    });
+    it('creates and maintains goods through the canonical goods API while preserving legacy aliases', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const fixture = await createProductFixture(app, token);
+        await request(app)
+            .post('/api/goods')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ goodsName: '缺少编码的货品' })
+            .expect(400)
+            .expect((response) => {
+            expect(response.body.error).toMatchObject({
+                code: 'GOODS_CODE_REQUIRED',
+                message: '货品编码为必填项。'
+            });
+        });
+        const created = await request(app)
+            .post('/api/goods')
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+            goodsCode: 'GOOD-API-001',
+            goodsName: '统一货品接口测试',
+            goodsStatus: '停用',
+            goodsComponents: [{ legacyProductId: fixture.productId, quantity: 2 }]
+        })
+            .expect(201);
+        expect(created.body.data).toMatchObject({
+            goodsCode: 'GOOD-API-001',
+            goodsName: '统一货品接口测试',
+            goodsStatus: '停用',
+            goodsComponents: [
+                {
+                    legacyProductId: fixture.productId,
+                    quantity: 2
+                }
+            ],
+            legacySalesUnitCode: 'GOOD-API-001'
+        });
+        const goodsId = created.body.data.goodsId as string;
+        const updated = await request(app)
+            .patch(`/api/goods/${goodsId}`)
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+            goodsName: '统一货品接口测试（已更新）',
+            goodsStatus: '启用',
+            goodsComponents: [{ legacyProductId: fixture.productId, quantity: 3 }]
+        })
+            .expect(200);
+        expect(updated.body.data).toMatchObject({
+            goodsId,
+            goodsCode: 'GOOD-API-001',
+            goodsName: '统一货品接口测试（已更新）',
+            goodsStatus: '启用',
+            goodsComponents: [
+                {
+                    legacyProductId: fixture.productId,
+                    quantity: 3
+                }
+            ],
+            legacySalesUnitId: goodsId
+        });
+        const foundByCode = await request(app)
+            .get('/api/goods/good-api-001')
+            .set('Authorization', `Bearer ${token}`)
+            .expect(200);
+        expect(foundByCode.body.data).toMatchObject({
+            goodsId,
+            goodsCode: 'GOOD-API-001',
+            goodsName: '统一货品接口测试（已更新）'
+        });
+        const archived = await request(app)
+            .delete(`/api/goods/${goodsId}`)
+            .set('Authorization', `Bearer ${token}`)
+            .expect(200);
+        expect(archived.body.data).toMatchObject({
+            goodsId,
+            goodsStatus: '已归档',
+            deleteMode: 'archived',
+            canHardDelete: true
+        });
+        const hardDeleted = await request(app)
+            .delete(`/api/goods/${goodsId}`)
+            .set('Authorization', `Bearer ${token}`)
+            .expect(200);
+        expect(hardDeleted.body.data).toMatchObject({
+            goodsId,
+            goodsCode: 'GOOD-API-001',
+            deleteMode: 'hard_deleted',
+            canHardDelete: true
+        });
+        await request(app)
+            .get(`/api/goods/${goodsId}`)
+            .set('Authorization', `Bearer ${token}`)
+            .expect(404);
+    });
+    it('fails closed for ambiguous goods reads and uses only internal goods IDs for canonical writes', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const first = await request(app)
+            .post('/api/goods')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ goodsCode: 'GOODS-IDENTITY-COLLISION', goodsName: '编码匹配货品' })
+            .expect(201);
+        await request(app)
+            .post('/api/sales-units')
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+            salesUnitId: 'GOODS-IDENTITY-COLLISION',
+            salesUnitCode: 'GOODS-OTHER-CODE',
+            name: 'ID 匹配货品'
+        })
+            .expect(201);
+        await request(app)
+            .get('/api/goods/GOODS-IDENTITY-COLLISION')
+            .set('Authorization', `Bearer ${token}`)
+            .expect(409)
+            .expect((response) => {
+            expect(response.body.error.code).toBe('AMBIGUOUS_GOODS_IDENTITY');
+        });
+        const updated = await request(app)
+            .patch('/api/goods/GOODS-IDENTITY-COLLISION')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ goodsName: '仅更新 ID 匹配货品' })
+            .expect(200);
+        expect(updated.body.data).toMatchObject({
+            goodsId: 'GOODS-IDENTITY-COLLISION',
+            goodsCode: 'GOODS-OTHER-CODE',
+            goodsName: '仅更新 ID 匹配货品'
+        });
+        const rows = await request(app)
+            .get('/api/goods')
+            .set('Authorization', `Bearer ${token}`)
+            .expect(200);
+        expect(rows.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({
+                goodsId: first.body.data.goodsId,
+                goodsCode: 'GOODS-IDENTITY-COLLISION',
+                goodsName: '编码匹配货品'
+            }),
+            expect.objectContaining({
+                goodsId: 'GOODS-IDENTITY-COLLISION',
+                goodsCode: 'GOODS-OTHER-CODE',
+                goodsName: '仅更新 ID 匹配货品'
+            })
+        ]));
     });
     it('imports product workbooks as one transaction and returns precise row locations for failures', async () => {
         const app = await appForTest();

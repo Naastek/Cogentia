@@ -8,6 +8,7 @@ import {
   listSalesUnitWarehouseCodeMappings,
   deleteSalesUnit,
   listProductCatalogOptions,
+  listGoods,
   listProducts,
   importProductWorkbookPlan,
   updateSalesUnit,
@@ -131,6 +132,15 @@ describe('API services', () => {
 
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/products', expect.objectContaining({ method: 'GET' })]);
     expect(products.data[0]?.productCode).toBe('TB-TC-TS-001');
+  });
+
+  it('calls the canonical goods endpoint through the normalized API envelope', async () => {
+    const calls = installFetch(() => jsonResponse({ data: [{ salesUnitId: 'HP-001', name: '测试货品' }], meta: { total: 1 } }));
+
+    const goods = await listGoods();
+
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/goods', expect.objectContaining({ method: 'GET' })]);
+    expect(goods.data[0]?.salesUnitId).toBe('HP-001');
   });
 
   it('derives product inventory totals from real warehouse rows without inventing month-close or trend data', () => {

@@ -511,6 +511,65 @@ function sanitizeSalesUnitRecord<T extends Record<string, unknown>>(row: T, allo
 function sanitizeSalesUnitRows<T extends Record<string, unknown>>(rows: T[], allowed: boolean) {
     return allowed ? rows : rows.map((row) => sanitizeSalesUnitRecord(row, false));
 }
+function canonicalGoodsRecord(row: Record<string, unknown>) {
+    const goodsCode = text(row.salesUnitCode ?? row.goodsCode ?? row.salesUnitId ?? row.id);
+    const goodsId = text(row.salesUnitId ?? row.goodsId ?? row.id ?? goodsCode);
+    const components = Array.isArray(row.components) ? row.components : [];
+    return {
+        ...row,
+        goodsId,
+        goodsCode,
+        goodsName: text(row.name ?? row.goodsName, goodsCode),
+        goodsStatus: text(row.status),
+        goodsComponents: components.map((component) => {
+            const record = component && typeof component === 'object' ? component as Record<string, unknown> : {};
+            return {
+                legacyProductId: text(record.productId),
+                goodsCode: text(record.productCode ?? record.productId),
+                goodsName: text(record.productName ?? record.productCode ?? record.productId),
+                quantity: record.quantity
+            };
+        }),
+        legacySalesUnitId: goodsId,
+        legacySalesUnitCode: goodsCode
+    };
+}
+function canonicalGoodsInput(input: unknown) {
+    const record = input && typeof input === 'object' ? input as Record<string, unknown> : {};
+    const result = { ...record };
+    if ('goodsCode' in record || 'salesUnitCode' in record) {
+        result.salesUnitCode = text(record.goodsCode ?? record.salesUnitCode);
+    }
+    if ('goodsName' in record || 'name' in record) {
+        result.name = text(record.goodsName ?? record.name);
+    }
+    if ('goodsStatus' in record || 'status' in record) {
+        result.status = text(record.goodsStatus ?? record.status);
+    }
+    if ('goodsComponents' in record) {
+        result.components = Array.isArray(record.goodsComponents)
+            ? record.goodsComponents.map((component) => {
+                const item = component && typeof component === 'object' ? component as Record<string, unknown> : {};
+                return {
+                    productId: text(item.legacyProductId ?? item.productId),
+                    quantity: item.quantity
+                };
+            })
+            : record.goodsComponents;
+    }
+    return result;
+}
+function resolveCanonicalGoods(rows: Array<ReturnType<typeof canonicalGoodsRecord>>, identity: string, allowCode: boolean) {
+    const normalizedIdentity = identity.toLocaleUpperCase();
+    const matches = rows.filter((candidate) => (
+        candidate.goodsId.toLocaleUpperCase() === normalizedIdentity ||
+        (allowCode && candidate.goodsCode.toLocaleUpperCase() === normalizedIdentity)
+    ));
+    return {
+        row: matches.length === 1 ? matches[0] : undefined,
+        ambiguous: matches.length > 1
+    };
+}
 function sanitizeProfitValue(value: unknown): unknown {
     if (Array.isArray(value)) {
         return value.map(sanitizeProfitValue);
@@ -2535,6 +2594,85 @@ export async function createApp(options: CreateAppOptions = {}) {
         const rows = sanitizeSalesUnitRows(await repositories.products.listSalesUnits(productId), hasApiPermission(response, 'product.field.view'));
         sendData(response, rows, { total: rows.length });
     });
+    app.get('/api/goods', requireAnyPermission(['product.view', 'salesUnit.view']), async (_request, response) => {
+        const rows = sanitizeSalesUnitRows(
+            (await repositories.products.listSalesUnits()).map(canonicalGoodsRecord),
+            hasApiPermission(response, 'product.field.view')
+        );
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/goods/:goodsId', requireAnyPermission(['product.view', 'salesUnit.view']), async (request, response) => {
+        const resolved = resolveCanonicalGoods(
+            (await repositories.products.listSalesUnits()).map(canonicalGoodsRecord),
+            request.params.goodsId,
+            true
+        );
+        if (resolved.ambiguous) {
+            sendError(response, 409, 'AMBIGUOUS_GOODS_IDENTITY', '货品 ID 与货品编码存在冲突，请使用货品中心确认后再操作。');
+            return;
+        }
+        if (!resolved.row) {
+            sendError(response, 404, 'NOT_FOUND', '货品不存在。');
+            return;
+        }
+        sendData(response, sanitizeSalesUnitRecord(resolved.row, hasApiPermission(response, 'product.field.view')));
+    });
+    app.post('/api/goods', requirePermission('salesUnit.edit'), async (request, response) => {
+        const input = canonicalGoodsInput(request.body);
+        if (!text(input.salesUnitCode)) {
+            sendError(response, 400, 'GOODS_CODE_REQUIRED', '货品编码为必填项。');
+            return;
+        }
+        if (!text(input.name)) {
+            sendError(response, 400, 'GOODS_NAME_REQUIRED', '货品名称为必填项。');
+            return;
+        }
+        const row = canonicalGoodsRecord(await repositories.products.createSalesUnit(input, operatorName(response)));
+        response.status(201);
+        sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
+    });
+    app.patch('/api/goods/:goodsId', requirePermission('salesUnit.edit'), async (request, response) => {
+        const resolved = resolveCanonicalGoods(
+            (await repositories.products.listSalesUnits()).map(canonicalGoodsRecord),
+            request.params.goodsId,
+            false
+        );
+        if (resolved.ambiguous) {
+            sendError(response, 409, 'AMBIGUOUS_GOODS_IDENTITY', '货品 ID 存在冲突，请使用货品中心确认后再操作。');
+            return;
+        }
+        if (!resolved.row) {
+            sendError(response, 404, 'NOT_FOUND', '货品不存在。');
+            return;
+        }
+        const updated = await repositories.products.updateSalesUnit(resolved.row.goodsId, canonicalGoodsInput(request.body), operatorName(response), false);
+        if (!updated) {
+            sendError(response, 404, 'NOT_FOUND', '货品不存在。');
+            return;
+        }
+        sendData(response, sanitizeSalesUnitRecord(canonicalGoodsRecord(updated), hasApiPermission(response, 'product.field.view')));
+    });
+    app.delete('/api/goods/:goodsId', requirePermission('salesUnit.edit'), async (request, response) => {
+        const resolved = resolveCanonicalGoods(
+            (await repositories.products.listSalesUnits()).map(canonicalGoodsRecord),
+            request.params.goodsId,
+            false
+        );
+        if (resolved.ambiguous) {
+            sendError(response, 409, 'AMBIGUOUS_GOODS_IDENTITY', '货品 ID 存在冲突，请使用货品中心确认后再操作。');
+            return;
+        }
+        if (!resolved.row) {
+            sendError(response, 404, 'NOT_FOUND', '货品不存在。');
+            return;
+        }
+        const deleted = await repositories.products.deleteSalesUnit(resolved.row.goodsId, operatorName(response), false);
+        if (!deleted) {
+            sendError(response, 404, 'NOT_FOUND', '货品不存在。');
+            return;
+        }
+        sendData(response, sanitizeSalesUnitRecord(canonicalGoodsRecord(deleted), hasApiPermission(response, 'product.field.view')));
+    });
     app.get('/api/sales-units/warehouse-codes', requireAnyPermission(['salesData.view', 'salesUnit.view', 'inventory.view', 'inventory.manage']), async (_request, response) => {
         const rows = await repositories.salesUnitWarehouseCodes.listMappings();
         sendData(response, rows, { total: rows.length });
@@ -2559,7 +2697,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.patch('/api/sales-units/:salesUnitId', requirePermission('salesUnit.edit'), async (request, response) => {
         const row = await repositories.products.updateSalesUnit(request.params.salesUnitId, request.body as Record<string, unknown>, operatorName(response));
         if (!row) {
-            sendError(response, 404, 'NOT_FOUND', '销售单元不存在。');
+            sendError(response, 404, 'NOT_FOUND', '货品不存在。');
             return;
         }
         sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
@@ -2567,7 +2705,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.delete('/api/sales-units/:salesUnitId', requirePermission('salesUnit.edit'), async (request, response) => {
         const row = await repositories.products.deleteSalesUnit(request.params.salesUnitId, operatorName(response));
         if (!row) {
-            sendError(response, 404, 'NOT_FOUND', '销售单元不存在。');
+            sendError(response, 404, 'NOT_FOUND', '货品不存在。');
             return;
         }
         sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));

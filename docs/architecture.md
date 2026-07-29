@@ -92,6 +92,29 @@ HTTP composition (app.ts)
 `app.ts` 与 `postgresRepositories.ts` 仍是较大的组合热点。后续拆分应围绕稳定业务接口
 逐步下沉到 Workflow/Repository，而不是把 Express request/response 或数据库细节扩散到更多文件。
 
+## 货品领域兼容层
+
+当前业务模型只有一个主数据对象：**货品**。
+
+- 货品编码是仓库、平台、销售、出库、库存、成本、价格和报价共同使用的全局唯一编码；
+  不存在平台或渠道专属 SKU。
+- 产品经理是货品资料的负责人角色，不构成独立 Product 实体。
+- 组合货品仍是货品，组成关系表达为“组成货品 × 数量”。
+- `/api/goods` 是应用层维护和读取货品身份的规范兼容 API；新业务链路应优先依赖该接口
+  或同一货品领域边界。
+- 仓库和平台传入的编码应先直接解析为货品编码。旧仓库编码映射只在直接解析失败时用于
+  历史兼容，不是新身份的事实来源。
+
+数据库当前仍保留 `products`、`product_cost_versions`、`product_price_versions`、
+`sales_units`、`sales_units_optional`、`sales_unit_components` 和
+`sales_unit_warehouse_codes`，旧 `/api/products`、`/api/sales-units` 接口也继续存在。
+这些是成本、组成关系、权限、历史引用和渐进迁移的兼容存储，不表示业务上仍有产品、
+商品、销售单元或渠道 SKU 多套身份。
+
+本阶段不执行破坏性数据迁移：不删除旧表，不批量改写既有主数据，不重写历史订单、库存、
+报价、成本和导入记录。后续若增加稳定 `goods_id` 或回填兼容关系，必须使用加法式 schema，
+并把数据回填放在默认关闭、备份优先、可核数和可审计的一次性流程中。
+
 ## 数据、鉴权与能力开关
 
 - Token 仅存在当前文档或 SharedWorker 的易失内存；同标签页刷新可通过易失 Worker

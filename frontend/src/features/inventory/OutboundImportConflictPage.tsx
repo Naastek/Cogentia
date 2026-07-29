@@ -54,7 +54,7 @@ const filterOptions = [
   { label: '字段校验', value: 'field' }
 ];
 
-const CREATE_PENDING_SALES_UNIT_WARNING = '未匹配到现有商品，确认后将创建待完善销售单元并绑定仓库编码';
+const CREATE_PENDING_SALES_UNIT_WARNING = '未匹配到现有货品，确认后将建立待完善货品（历史兼容记录）并绑定仓库编码';
 
 function hasBlockingWarehouseCodeWarnings(row: SalesUnitWarehouseCodePreviewRow) {
   const warnings = row.warnings ?? [];
@@ -97,7 +97,7 @@ function conflictRows(batch: OutboundImportPreview): ConflictRow[] {
     subject: mapping.skuCode,
     context: batch.warehouse.name,
     value: mapping.productName,
-    message: '需要绑定现有商品或新建待完善商品。',
+    message: '需要绑定现有货品或建立待完善货品。',
     skuCode: mapping.skuCode,
     productName: mapping.productName
   }));
@@ -256,13 +256,13 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           ...current,
           [row.id]: {
             status: 'blocked',
-            message: warnings.length > 0 ? `需要人工复核：${warnings.join('；')}` : '当前操作会修改已有仓库编码，请前往商品维护人工复核。'
+            message: warnings.length > 0 ? `需要人工复核：${warnings.join('；')}` : '当前操作会修改已有仓库编码，请前往货品中心人工复核。'
           }
         }));
         return;
       }
       if (previewRow.next?.createSalesUnit === true && previewRow.next?.unmatchedSalesUnit !== true) {
-        setSkuResolutions((current) => ({ ...current, [row.id]: { status: 'create', message: '未找到可绑定商品', previewRow } }));
+        setSkuResolutions((current) => ({ ...current, [row.id]: { status: 'create', message: '未找到可绑定货品', previewRow } }));
         return;
       }
       if (previewRow.next?.salesUnitId && previewRow.next?.unmatchedSalesUnit !== true) {
@@ -270,7 +270,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           ...current,
           [row.id]: {
             status: 'existing',
-            message: previewRow.next?.formalSalesUnit === true ? '发现唯一同名正式商品' : '发现同名待完善销售单元',
+            message: previewRow.next?.formalSalesUnit === true ? '发现唯一同名正式货品' : '发现同名待完善货品（历史兼容）',
             previewRow
           }
         }));
@@ -313,7 +313,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           signedRow.next?.createSalesUnit !== true ||
           signedRow.next?.unmatchedSalesUnit === true
         ) {
-          throw new Error(signedRow?.errors[0] ?? signedRow?.warnings?.[0] ?? '商品状态已变化，请重新检查。');
+          throw new Error(signedRow?.errors[0] ?? signedRow?.warnings?.[0] ?? '货品状态已变化，请重新检查。');
         }
         await confirmSalesUnitWarehouseCodes([signedRow]);
       } else if (dialog.kind === 'shop-existing') {
@@ -412,25 +412,25 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
         }
         if (row.kind === 'sku') {
           if (!canResolveSku) {
-            return <span className="ds-value ds-value--muted">缺少商品维护权限</span>;
+            return <span className="ds-value ds-value--muted">缺少货品维护权限</span>;
           }
           const resolution = skuResolutions[row.id];
           if (resolution?.status === 'existing') {
             return (
-              <button aria-label={`绑定现有商品 ${row.skuCode}`} className="ds-button" onClick={() => setDialog({ kind: 'sku-existing', row, previewRow: resolution.previewRow })} type="button">
-                绑定现有商品
+              <button aria-label={`绑定现有货品 ${row.skuCode}`} className="ds-button" onClick={() => setDialog({ kind: 'sku-existing', row, previewRow: resolution.previewRow })} type="button">
+                绑定现有货品
               </button>
             );
           }
           if (resolution?.status === 'create') {
             return (
-              <button aria-label={`新建待完善商品 ${row.skuCode}`} className="ds-button" onClick={() => setDialog({ kind: 'sku-create', row, previewRow: resolution.previewRow })} type="button">
-                新建待完善商品
+              <button aria-label={`建立待完善货品 ${row.skuCode}`} className="ds-button" onClick={() => setDialog({ kind: 'sku-create', row, previewRow: resolution.previewRow })} type="button">
+                建立待完善货品
               </button>
             );
           }
           if (resolution?.status === 'blocked') {
-            return <button aria-label={`前往商品维护 ${row.skuCode ?? row.subject}`} className="ds-button" onClick={navigateToProductMaintenance} type="button">前往商品维护</button>;
+            return <button aria-label={`前往货品中心 ${row.skuCode ?? row.subject}`} className="ds-button" onClick={navigateToProductMaintenance} type="button">前往货品中心</button>;
           }
           return (
             <button aria-label={`检查货品编号 ${row.skuCode}`} className="ds-button" disabled={busyRowId === row.id} onClick={() => void checkSku(row)} type="button">
@@ -557,9 +557,9 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           confirmText={dialog?.kind === 'sku-existing' ? '确认绑定' : dialog?.kind === 'sku-create' ? '确认新建' : dialog?.kind === 'shop-existing' ? '确认匹配' : '确认创建'}
           description={
             dialog?.kind === 'sku-existing'
-              ? `将 ${dialog.row.skuCode} 绑定到${dialog.previewRow.next?.formalSalesUnit === true ? '正式' : '待完善'}商品“${dialog.row.productName}”（销售单元 ${dialog.previewRow.next?.salesUnitId}）。`
+              ? `将 ${dialog.row.skuCode} 绑定到${dialog.previewRow.next?.formalSalesUnit === true ? '正式' : '待完善'}货品“${dialog.row.productName}”（历史记录 ${dialog.previewRow.next?.salesUnitId}）。`
               : dialog?.kind === 'sku-create'
-                ? `将以“${dialog.row.productName}”新建待完善销售单元并绑定 ${dialog.row.skuCode}。`
+                ? `将以“${dialog.row.productName}”建立待完善货品（历史兼容记录）并绑定 ${dialog.row.skuCode}。`
                 : dialog?.kind === 'shop-existing'
                   ? `将原始店铺名“${dialog.row.rawShopName}”匹配到“${dialog.shop.shop}”。`
                   : dialog?.kind === 'shop-create'
@@ -571,7 +571,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           onConfirm={() => void confirmResolution()}
           open={Boolean(dialog && dialog.kind !== 'shop-create')}
           requireTyping={dialog?.kind === 'sku-create' ? dialog.row.productName : undefined}
-          title={dialog?.kind === 'sku-existing' ? '确认绑定现有商品' : dialog?.kind === 'sku-create' ? '确认新建待完善商品' : dialog?.kind === 'shop-existing' ? '确认匹配现有店铺' : '确认新建店铺'}
+          title={dialog?.kind === 'sku-existing' ? '确认绑定现有货品' : dialog?.kind === 'sku-create' ? '确认建立待完善货品' : dialog?.kind === 'shop-existing' ? '确认匹配现有店铺' : '确认新建店铺'}
         />
         <Modal
           description="请确认店铺基础资料。店铺类型会决定后续销售入账与价格维护方式，创建后仍可在店铺管理中修改。"

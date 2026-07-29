@@ -68,8 +68,8 @@ export interface ProductRepository {
     addCostVersion: (productId: string, input: Record<string, unknown>, operator: string) => Promise<VersionRecord | undefined>;
     addPriceVersion: (productId: string, input: Record<string, unknown>, operator: string) => Promise<VersionRecord | undefined>;
     createSalesUnit: (input: Record<string, unknown>, operator: string) => Promise<Record<string, unknown>>;
-    updateSalesUnit: (salesUnitId: string, input: Record<string, unknown>, operator: string) => Promise<Record<string, unknown> | undefined>;
-    deleteSalesUnit: (salesUnitId: string, operator: string) => Promise<Record<string, unknown> | undefined>;
+    updateSalesUnit: (salesUnitId: string, input: Record<string, unknown>, operator: string, allowCodeMatch?: boolean) => Promise<Record<string, unknown> | undefined>;
+    deleteSalesUnit: (salesUnitId: string, operator: string, allowCodeMatch?: boolean) => Promise<Record<string, unknown> | undefined>;
     updateSalesUnitStatus: (salesUnitId: string, status: string, operator: string) => Promise<Record<string, unknown> | undefined>;
 }
 export type ProductCatalogKind = 'brands' | 'categories' | 'specifications' | 'lifecycleStages';
