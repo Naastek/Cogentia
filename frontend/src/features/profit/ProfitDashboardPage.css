@@ -49,20 +49,11 @@
   font-size: var(--font-size-sm);
 }
 
-.profit-dashboard__lock,
 .profit-dashboard__inline {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-}
-
-.profit-dashboard__lock {
-  border: 1px solid var(--color-status-locked-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-status-locked-bg);
-  color: var(--color-status-locked-fg);
-  padding: var(--space-3) var(--space-4);
 }
 
 .profit-dashboard__grid {

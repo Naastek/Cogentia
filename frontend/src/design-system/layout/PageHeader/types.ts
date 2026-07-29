@@ -13,6 +13,8 @@ export interface HeaderAction {
   onClick: () => void;
   variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
   disabled?: boolean;
+  loading?: boolean;
+  loadingLabel?: string;
 }
 
 export interface PageHeaderProps {

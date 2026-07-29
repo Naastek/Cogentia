@@ -5,7 +5,7 @@ import {
   EmptyState,
   ErrorState,
   KpiCard,
-  LoadingSkeleton,
+  LoadingState,
   MoneyText,
   NoPermissionState,
   PageHeader,
@@ -14,6 +14,7 @@ import {
 } from '@ds';
 import type { Column } from '@ds/components';
 import { usePermission } from '@lib/permission';
+import { getApiErrorMessage } from '../../api/errorGuidance';
 import { appNavCenters } from '../../app/routes';
 import {
   getSalesDashboardV2DataQuality,
@@ -260,13 +261,13 @@ export function SalesDashboardPage() {
       });
     }).catch((error: unknown) => {
       if (!active) return;
-      setResource({ ...emptyResource, loading: false, loaded: true, error: error instanceof Error ? error.message : '销售看板加载失败' });
+      setResource({ ...emptyResource, loading: false, loaded: true, error: getApiErrorMessage(error, '销售看板加载失败，请稍后重试。') });
     });
     return () => { active = false; };
   }, [canView, dimension, filters, page, previewState, reloadToken, sortBy, sortDirection]);
 
   if (!canView) return <SalesDashboardShell><NoPermissionState description="当前角色不能进入销售看板" requiredPermission="sales.view" /></SalesDashboardShell>;
-  if (previewState === 'loading') return <SalesDashboardShell><LoadingSkeleton rows={8} variant="table" /></SalesDashboardShell>;
+  if (previewState === 'loading') return <SalesDashboardShell><LoadingState label="正在加载销售看板" skeleton={{ rows: 8, variant: 'table' }} /></SalesDashboardShell>;
   if (previewState === 'error') return <SalesDashboardShell><ErrorState description="销售看板数据加载失败" errorCode="SALES_DASHBOARD_V2_PREVIEW" onRetry={() => undefined} /></SalesDashboardShell>;
   if (previewState === 'empty') return <SalesDashboardShell><EmptyState description="当前筛选下没有正式销售数据。" title="暂无销售看板数据" /></SalesDashboardShell>;
 
@@ -285,7 +286,7 @@ export function SalesDashboardPage() {
           title="销售看板"
         />
         <Filters filters={filters} onChange={updateFilter} />
-        {!resource.loaded && resource.loading ? <LoadingSkeleton rows={4} variant="kpi" /> : null}
+        {!resource.loaded && resource.loading ? <LoadingState label="正在加载销售看板数据" skeleton={{ rows: 4, variant: 'kpi' }} /> : null}
         {resource.error ? <ErrorState description={resource.error} errorCode="SALES_DASHBOARD_V2_API_ERROR" onRetry={() => setReloadToken((value) => value + 1)} /> : null}
         {resource.loaded && !resource.error ? (
           <>

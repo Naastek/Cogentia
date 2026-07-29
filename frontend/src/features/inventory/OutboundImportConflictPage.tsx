@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, ConfirmDialog, DataTable, ErrorState, KpiCard, Modal, NoPermissionState, PageHeader, SegmentedControl, Select, showToast, StatusBadge } from '@ds';
+import { AppShell, Button, ConfirmDialog, DataTable, ErrorState, FeedbackNotice, KpiCard, LoadingState, Modal, NoPermissionState, PageHeader, SegmentedControl, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds/components';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
+import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
+import { getApiErrorMessage } from '../../api/errorGuidance';
 import { getOutboundImportBatch, recheckOutboundImport, type OutboundImportPreview } from '../../api/services/outbound';
 import {
   confirmSalesUnitWarehouseCodes,
@@ -187,8 +189,9 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
         if (!mounted) {
           return;
         }
-        const message = error instanceof Error ? error.message : '导入批次加载失败，请稍后重试。';
+        const message = getApiErrorMessage(error, '导入批次加载失败，请稍后重试。');
         setLoadError({ title: message === '导入批次不存在。' ? '导入批次不存在' : '导入批次加载失败', message });
+        notifyApiError(error, message, { dedupeKey: `outbound-conflict-load-${batchId}` });
       })
       .finally(() => {
         if (mounted) {
@@ -223,13 +226,15 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
       })
       .catch((error) => {
         if (mounted) {
-          setActionError(error instanceof Error ? error.message : '店铺列表加载失败。');
+          const message = getApiErrorMessage(error, '店铺列表加载失败，请稍后重试。');
+          setActionError(message);
+          notifyApiError(error, message, { dedupeKey: `outbound-conflict-shops-${batch?.batchId ?? batchId}` });
         }
       });
     return () => {
       mounted = false;
     };
-  }, [batch, canManage, confirmed]);
+  }, [batch, batchId, canManage, confirmed]);
 
   async function checkSku(row: ConflictRow) {
     if (!batch || !row.skuCode || !row.productName) {
@@ -281,8 +286,9 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
         [row.id]: { status: 'blocked', message: '当前匹配不唯一或目标不可用，不能自动选择。' }
       }));
     } catch (error) {
-      const message = error instanceof Error ? error.message : '货品编号匹配检查失败。';
+      const message = getApiErrorMessage(error, '货品编号匹配检查失败，请稍后重试。');
       setSkuResolutions((current) => ({ ...current, [row.id]: { status: 'blocked', message } }));
+      notifyApiError(error, message, { dedupeKey: `outbound-conflict-sku-${row.id}` });
     } finally {
       setBusyRowId(null);
     }
@@ -292,17 +298,19 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
     if (!dialog) {
       return;
     }
+    if (dialog.kind === 'sku-create' && (!batch || !dialog.row.skuCode || !dialog.row.productName)) {
+      setActionError('商品信息已失效，请重新检查后再确认。');
+      return;
+    }
     setBusyRowId(dialog.row.id);
     setActionError(null);
+    const operation = beginAppOperation('正在更新导入冲突的主数据', { dedupeKey: `outbound-conflict-resolve-${dialog.row.id}` });
     try {
       if (dialog.kind === 'sku-existing') {
         await confirmSalesUnitWarehouseCodes([dialog.previewRow]);
       } else if (dialog.kind === 'sku-create') {
-        if (!batch || !dialog.row.skuCode || !dialog.row.productName) {
-          return;
-        }
         const response = await previewSalesUnitWarehouseCodes([
-          { rowNo: 1, productName: dialog.row.productName, shippingCode: dialog.row.skuCode, warehouseName: batch.warehouse.name }
+          { rowNo: 1, productName: dialog.row.productName, shippingCode: dialog.row.skuCode, warehouseName: batch!.warehouse.name }
         ]);
         const signedRow = response.data.rows[0];
         if (
@@ -343,7 +351,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
       setResolvedRows((current) => new Set(current).add(dialog.row.id));
       setDialog(null);
       setActionError(null);
-      showToast('success', '主数据已更新，请重新检查当前批次。');
+      operation.update({ message: '主数据已更新，请重新检查当前批次。', tone: 'success' });
     } catch (error) {
       if (dialog.kind === 'sku-existing') {
         setSkuResolutions((current) => {
@@ -352,9 +360,10 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           return next;
         });
       }
-      const message = error instanceof Error ? error.message : '冲突处理失败，请稍后重试。';
+      const message = getApiErrorMessage(error, '冲突处理失败，请稍后重试。');
       setActionError(message);
-      showToast('error', message);
+      operation.dismiss();
+      notifyApiError(error, message, { dedupeKey: `outbound-conflict-resolve-${dialog.row.id}` });
       if (dialog.kind !== 'shop-create') {
         setDialog(null);
       }
@@ -377,20 +386,23 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
     }
     setRechecking(true);
     setActionError(null);
+    const operation = beginAppOperation('正在重新检查出库导入批次', { dedupeKey: `outbound-conflict-recheck-${batch.batchId}` });
     try {
       const response = await recheckOutboundImport(batch.batchId);
       if (response.data.confirmable) {
+        operation.update({ message: '重新检查完成，正在返回导入任务。', tone: 'success' });
         navigateToImport(`${importRoot}?batchId=${encodeURIComponent(response.data.batchId)}`);
         return;
       }
       setBatch(response.data);
       setResolvedRows(new Set());
       setSkuResolutions({});
-      showToast('success', '重新检查完成，冲突列表已刷新。');
+      operation.update({ message: '重新检查完成，冲突列表已刷新。', tone: 'success' });
     } catch (error) {
-      const message = error instanceof Error ? error.message : '重新检查失败，请稍后重试。';
+      const message = getApiErrorMessage(error, '重新检查失败，请稍后重试。');
       setActionError(message);
-      showToast('error', message);
+      operation.dismiss();
+      notifyApiError(error, message, { dedupeKey: `outbound-conflict-recheck-${batch.batchId}` });
     } finally {
       setRechecking(false);
     }
@@ -417,25 +429,19 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           const resolution = skuResolutions[row.id];
           if (resolution?.status === 'existing') {
             return (
-              <button aria-label={`绑定现有商品 ${row.skuCode}`} className="ds-button" onClick={() => setDialog({ kind: 'sku-existing', row, previewRow: resolution.previewRow })} type="button">
-                绑定现有商品
-              </button>
+              <Button aria-label={`绑定现有商品 ${row.skuCode}`} onClick={() => setDialog({ kind: 'sku-existing', row, previewRow: resolution.previewRow })}>绑定现有商品</Button>
             );
           }
           if (resolution?.status === 'create') {
             return (
-              <button aria-label={`新建待完善商品 ${row.skuCode}`} className="ds-button" onClick={() => setDialog({ kind: 'sku-create', row, previewRow: resolution.previewRow })} type="button">
-                新建待完善商品
-              </button>
+              <Button aria-label={`新建待完善商品 ${row.skuCode}`} onClick={() => setDialog({ kind: 'sku-create', row, previewRow: resolution.previewRow })}>新建待完善商品</Button>
             );
           }
           if (resolution?.status === 'blocked') {
-            return <button aria-label={`前往商品维护 ${row.skuCode ?? row.subject}`} className="ds-button" onClick={navigateToProductMaintenance} type="button">前往商品维护</button>;
+            return <Button aria-label={`前往商品维护 ${row.skuCode ?? row.subject}`} onClick={navigateToProductMaintenance}>前往商品维护</Button>;
           }
           return (
-            <button aria-label={`检查货品编号 ${row.skuCode}`} className="ds-button" disabled={busyRowId === row.id} onClick={() => void checkSku(row)} type="button">
-              {busyRowId === row.id ? '检查中' : '检查匹配'}
-            </button>
+            <Button aria-label={`检查货品编号 ${row.skuCode}`} loading={busyRowId === row.id} loadingLabel="正在检查" onClick={() => void checkSku(row)}>检查匹配</Button>
           );
         }
         if (row.kind === 'shop') {
@@ -451,56 +457,88 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
                 placeholder="选择规范店铺"
                 value={selectedShopId}
               />
-              <button
+              <Button
                 aria-label={`匹配到现有店铺 ${row.rawShopName}`}
-                className="ds-button"
                 disabled={!selectedShop}
                 onClick={() => selectedShop && setDialog({ kind: 'shop-existing', row, shop: selectedShop })}
-                type="button"
               >
                 匹配现有店铺
-              </button>
+              </Button>
               {canCreateShop ? (
-                <button
+                <Button
                   aria-label={`新建店铺 ${row.rawShopName}`}
-                  className="ds-button"
                   onClick={() => {
                     setActionError(null);
                     setShopCreateForm({ shopCode: '', shop: row.rawShopName ?? '', shopType: 'dealer', platform: '手工渠道', channel: 'manual' });
                     setDialog({ kind: 'shop-create', row });
                   }}
-                  type="button"
                 >
                   新建店铺
-                </button>
+                </Button>
               ) : null}
             </div>
           );
         }
-        return <button aria-label={`替换文件 ${row.subject.replace(' /', '')}`} className="ds-button" onClick={() => navigateToImport(importRoot)} type="button">替换文件</button>;
+        return <Button aria-label={`替换文件 ${row.subject.replace(' /', '')}`} onClick={() => navigateToImport(importRoot)}>替换文件</Button>;
       }
     }
   ];
 
+  const pageHeader = (
+    <PageHeader
+      code={batch?.batchId}
+      description="冲突处理只维护主数据；正式出库写入仍只会发生在最终确认导入时。"
+      status={
+        batch
+          ? confirmed
+            ? '历史只读'
+            : batch.status === 'voided'
+              ? '已作废'
+              : writable
+                ? '待确认'
+                : batch.sourceFileRequired
+                  ? '需重新上传'
+                  : '历史只读'
+          : undefined
+      }
+      subtitle={batch?.sourceFilename}
+      title={route?.title ?? '处理导入冲突'}
+    />
+  );
+
   let content;
   if (!canView) {
-    content = <NoPermissionState description="当前角色不能查看出库导入任务" requiredPermission={viewPermission} />;
+    content = (
+      <div className="outbound-page outbound-conflict-page">
+        {pageHeader}
+        <NoPermissionState description="当前角色不能查看出库导入任务" requiredPermission={viewPermission} />
+      </div>
+    );
   } else if (!batchId) {
-    content = <ErrorState description="请从出库导入任务进入冲突处理。" errorCode="BATCH_ID_REQUIRED" title="缺少导入批次" />;
+    content = (
+      <div className="outbound-page outbound-conflict-page">
+        {pageHeader}
+        <ErrorState description="请从出库导入任务进入冲突处理。" errorCode="BATCH_ID_REQUIRED" title="缺少导入批次" />
+      </div>
+    );
   } else if (loadError) {
-    content = <ErrorState description={loadError.message} errorCode="OUTBOUND_BATCH_LOAD_FAILED" title={loadError.title} />;
+    content = (
+      <div className="outbound-page outbound-conflict-page">
+        {pageHeader}
+        <ErrorState description={loadError.message} errorCode="OUTBOUND_BATCH_LOAD_FAILED" title={loadError.title} />
+      </div>
+    );
   } else if (loading || !batch) {
-    content = <div className="ds-value ds-value--muted" role="status">正在加载导入批次...</div>;
+    content = (
+      <div className="outbound-page outbound-conflict-page">
+        {pageHeader}
+        <LoadingState label="正在加载导入批次" description="正在读取批次状态、冲突项和可处理权限。" skeleton={{ rows: 6, variant: 'table' }} />
+      </div>
+    );
   } else {
     content = (
       <div className="outbound-page outbound-conflict-page">
-        <PageHeader
-          code={batch.batchId}
-          description="冲突处理只维护主数据；正式出库写入仍只会发生在最终确认导入时。"
-          status={confirmed ? '历史只读' : batch.status === 'voided' ? '已作废' : writable ? '待确认' : batch.sourceFileRequired ? '需重新上传' : '历史只读'}
-          subtitle={batch.sourceFilename}
-          title={route?.title ?? '处理导入冲突'}
-        />
+        {pageHeader}
         {confirmed ? <div className="outbound-page__fail-closed">批次已确认，仅供查看</div> : null}
         {!confirmed && batch.status === 'voided' ? <div className="outbound-page__fail-closed">批次已作废，仅供查看</div> : null}
         {!confirmed && batch.status !== 'voided' && !writable ? (
@@ -508,7 +546,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             {batch.sourceFileRequired ? '历史批次缺少原始文件，请返回导入页重新上传。' : `批次状态为 ${batch.status}，仅供查看。`}
           </div>
         ) : null}
-        {actionError && dialog?.kind !== 'shop-create' ? <div className="ds-value ds-value--danger" role="status">{actionError}</div> : null}
+        {actionError && dialog?.kind !== 'shop-create' ? <FeedbackNotice tone="warning" title="需要处理">{actionError}</FeedbackNotice> : null}
         <div className="outbound-page__kpis">
           <KpiCard format="quantity" title="待处理冲突" unit="项" value={rows.length} />
           <KpiCard format="quantity" title="货品编号" unit="项" value={rows.filter((row) => row.kind === 'sku').length} />
@@ -543,13 +581,9 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             已处理 {resolvedRows.size} 项 / 剩余 {Math.max(rows.length - resolvedRows.size, 0)} 项
           </span>
           <div className="outbound-conflict-page__taskbar-actions">
-            <button className="ds-button" onClick={() => navigateToImport(importRoot)} type="button">
-              返回导入设置
-            </button>
+            <Button onClick={() => navigateToImport(importRoot)}>返回导入设置</Button>
             {writable ? (
-              <button className="ds-button ds-button--primary" disabled={rechecking} onClick={() => void runRecheck()} type="button">
-                {rechecking ? '检查中' : '重新检查'}
-              </button>
+              <Button loading={rechecking} loadingLabel="正在检查" onClick={() => void runRecheck()} variant="primary">重新检查</Button>
             ) : null}
           </div>
         </div>
@@ -588,7 +622,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             <h2>新建店铺档案</h2>
             <span className="ds-value ds-value--muted">基础资料确认后再创建，不会直接使用导入原值落库。</span>
           </div>
-          {actionError ? <div className="ds-value ds-value--danger" role="alert">{actionError}</div> : null}
+          {actionError ? <FeedbackNotice tone="error" title="无法创建店铺">{actionError}</FeedbackNotice> : null}
           <div className="outbound-conflict-page__shop-form">
             <label className="outbound-conflict-page__shop-field">
               <span>店铺编码</span>
@@ -617,8 +651,8 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             </label>
           </div>
           <div className="ds-modal__footer">
-            <button className="ds-button" onClick={() => { setActionError(null); setDialog(null); }} type="button">取消</button>
-            <button className="ds-button ds-button--primary" disabled={Boolean(dialog && busyRowId === dialog.row.id)} onClick={() => void confirmResolution()} type="button">创建店铺</button>
+            <Button onClick={() => { setActionError(null); setDialog(null); }}>取消</Button>
+            <Button loading={Boolean(dialog && busyRowId === dialog.row.id)} loadingLabel="正在创建" onClick={() => void confirmResolution()} variant="primary">创建店铺</Button>
           </div>
         </Modal>
       </div>

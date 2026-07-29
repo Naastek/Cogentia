@@ -6,7 +6,7 @@ import { hasPermission } from '@lib/permission';
 import { DatePicker, DateText, MoneyText, MultiSelect, PercentText, QuantityText, Select, StatusBadge, type DateRangeValue } from '../../primitives';
 import { EmptyState } from '../EmptyState';
 import { ErrorState } from '../ErrorState';
-import { LoadingSkeleton } from '../LoadingSkeleton';
+import { LoadingState } from '../LoadingState';
 import { NoPermissionState } from '../NoPermissionState';
 import { displayStatus } from '../../tokens/status-map';
 import { isColumnReorderable, normalizeColumnOrder, type Column, type DataTableFilterDef, type DataTableFilterValue, type DataTableProps, type SortState } from './types';
@@ -1587,7 +1587,7 @@ export function DataTable<T extends Record<string, unknown>>({
   if (loading) {
     return (
       <div className="ds-table-shell">
-        <LoadingSkeleton rows={8} variant="table" />
+        <LoadingState label="正在加载表格数据" skeleton={{ rows: 8, variant: 'table' }} />
       </div>
     );
   }

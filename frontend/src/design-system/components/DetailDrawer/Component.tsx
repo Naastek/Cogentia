@@ -1,10 +1,10 @@
 import { useEffect } from 'react';
 import { X } from 'lucide-react';
-import { StatusBadge } from '../../primitives';
+import { Button, StatusBadge } from '../../primitives';
 import { FocusTrap, overlayManager, Portal, usePresence } from '../../overlays';
 import { useOverlayStack } from '../../overlays/useOverlayStack';
 import { ErrorState } from '../ErrorState';
-import { LoadingSkeleton } from '../LoadingSkeleton';
+import { LoadingState } from '../LoadingState';
 import { NoPermissionState } from '../NoPermissionState';
 import { getOperationButtonKind, OperationButton } from '../OperationButton';
 import type { DetailDrawerProps } from './types';
@@ -25,6 +25,7 @@ export function DetailDrawer({
 }: DetailDrawerProps) {
   const { mounted, state } = usePresence(open);
   const stackStyle = useOverlayStack(mounted);
+  const actionPending = footerActions.some((action) => action.loading);
 
   useEffect(() => {
     if (!mounted) {
@@ -39,14 +40,20 @@ export function DetailDrawer({
 
   function renderFooterAction(action: NonNullable<DetailDrawerProps['footerActions']>[number]) {
     const kind = getOperationButtonKind(action.label);
-    if (kind) {
+    if (kind && !action.loading) {
       return <OperationButton ariaLabel={action.label} disabled={action.disabled} kind={kind} key={action.key} onClick={action.onClick} variant={action.variant} />;
     }
-    const variantClass = action.variant && action.variant !== 'secondary' ? ` ds-button--${action.variant}` : '';
     return (
-      <button className={`ds-button${variantClass}`} disabled={action.disabled} key={action.key} onClick={action.onClick} type="button">
+      <Button
+        disabled={action.disabled}
+        key={action.key}
+        loading={action.loading}
+        loadingLabel={action.loadingLabel ?? '处理中'}
+        onClick={action.onClick}
+        variant={action.variant}
+      >
         {action.label}
-      </button>
+      </Button>
     );
   }
 
@@ -61,7 +68,11 @@ export function DetailDrawer({
           className={`ds-modal ds-modal--${width}${layout === 'workspace' ? ' ds-modal--workspace' : ''}`}
           data-overlay-surface="detail-drawer"
           data-state={state}
-          onEscapeKeyDown={onClose}
+          onEscapeKeyDown={() => {
+            if (!actionPending) {
+              onClose();
+            }
+          }}
           role="dialog"
           style={stackStyle}
         >
@@ -72,13 +83,15 @@ export function DetailDrawer({
             </div>
             <div className="ds-field">
               {status ? <StatusBadge status={status} size="sm" /> : null}
-              <button aria-label="关闭" className="ds-button ds-button--ghost" onClick={onClose} type="button">
+              <button aria-label="关闭" className="ds-button ds-button--ghost" disabled={actionPending} onClick={onClose} type="button">
                 <X aria-hidden />
               </button>
             </div>
           </header>
           <main className={`ds-modal__content ds-scrollarea${layout === 'workspace' ? ' ds-modal__content--workspace' : ''}`}>
-            {loading ? <LoadingSkeleton rows={6} variant="detail" /> : error ? <ErrorState description={error.message} /> : noPermission ? <NoPermissionState /> : children}
+            {loading ? (
+              <LoadingState label={`正在加载${title}`} skeleton={{ rows: 6, variant: 'detail' }} />
+            ) : error ? <ErrorState description={error.message} /> : noPermission ? <NoPermissionState /> : children}
           </main>
           {footerActions.length > 0 ? (
             <footer className="ds-modal__footer">

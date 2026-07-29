@@ -12,6 +12,9 @@ if [ -d "frontend" ]; then
   echo "== Architecture verification =="
   node --test scripts/verify-architecture.test.mjs
   node scripts/verify-architecture.mjs
+  echo "== UI system contract verification =="
+  node --test scripts/verify-ui-contract.test.mjs
+  node scripts/verify-ui-contract.mjs
   cd frontend
   npm run typecheck
   npm run test

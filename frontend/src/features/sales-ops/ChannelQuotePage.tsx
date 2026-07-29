@@ -3,14 +3,16 @@ import writeExcelFile from 'write-excel-file/browser';
 import {
   AppShell,
   AuditLogTimeline,
+  Button,
   DataTable,
   DatePicker,
   DateText,
   DetailDrawer,
   EmptyState,
   ErrorState,
+  FeedbackNotice,
   InfoTooltip,
-  LoadingSkeleton,
+  LoadingState,
   MoneyText,
   NoPermissionState,
   OperationButton,
@@ -18,6 +20,7 @@ import {
   PercentText,
   Select,
   StatusBadge,
+  useReducedMotion,
   VersionTimeline
 } from '@ds';
 import type { Column, SortState } from '@ds/components';
@@ -36,6 +39,7 @@ import {
 } from '../../api/services/channelQuotes';
 import { listSalesUnits, type ProductTableRow } from '../../api/services/products';
 import { futureWritesReadOnlyMessage } from '../../api/services/capabilities';
+import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { appNavCenters } from '../../app/routes';
 import './ChannelQuotePage.css';
@@ -277,7 +281,8 @@ function QuoteWritePanel({
   const ownerOptions = Array.from(new Set(quotes.map((quote) => quote.ownerUser).filter(Boolean)));
   const defaultSalesUnit = salesUnitOptions[0];
   const defaultChannel = channelOptions[0] ?? { label: '抖音店铺', value: 'douyin_shop' };
-  const [message, setMessage] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     channel: defaultChannel.value,
     channelLabel: defaultChannel.label,
@@ -305,6 +310,7 @@ function QuoteWritePanel({
 
   function updateField(key: keyof typeof form, value: string) {
     setForm((valueMap) => ({ ...valueMap, [key]: value }));
+    setFormError(null);
   }
 
   function selectPlatform(platform: string) {
@@ -329,20 +335,24 @@ function QuoteWritePanel({
 
   async function saveQuote() {
     if (quotePrice === null || floorPrice === null) {
-      setMessage('报价金额和底价必须是有效数字，空字段不会按 0 保存。');
+      setFormError('报价金额和底价必须是有效数字，空字段不会按 0 保存。');
       return;
     }
-    setMessage('正在写入渠道报价...');
+    const operation = beginAppOperation('正在保存渠道报价…', { dedupeKey: 'channel-quote-save' });
+    setSaving(true);
     try {
       await createChannelQuote({
         ...form,
         quotePrice,
         floorPrice
       });
-      setMessage('渠道报价已保存，旧报价会保留为历史记录。');
+      operation.update({ message: '渠道报价已保存，旧报价会保留为历史记录。', tone: 'success' });
       onSaved();
     } catch (error) {
-      setMessage(getApiErrorMessage(error, '渠道报价保存失败，请稍后重试。'));
+      operation.dismiss();
+      notifyApiError(error, '渠道报价保存失败，请稍后重试。', { dedupeKey: 'channel-quote-save' });
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -410,16 +420,11 @@ function QuoteWritePanel({
         </label>
       </div>
       {belowFloor ? (
-        <div className="channel-quotes__warning" role="note">
-          <StatusBadge status="低于底价" size="sm" />
-          <span>当前报价低于最低允许价，保存后会保留高风险标记。</span>
-        </div>
+        <FeedbackNotice tone="warning" title="当前报价低于最低允许价">保存后会保留高风险标记。</FeedbackNotice>
       ) : null}
+      {formError ? <FeedbackNotice tone="warning">{formError}</FeedbackNotice> : null}
       <div className="channel-quotes__inline">
-        <button className="ds-button ds-button--primary" onClick={saveQuote} type="button">
-          保存渠道报价
-        </button>
-        {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
+        <Button loading={saving} loadingLabel="正在保存" onClick={() => void saveQuote()} variant="primary">保存渠道报价</Button>
       </div>
     </section>
   );
@@ -579,12 +584,11 @@ function ChannelQuoteStatePage({ state }: { state: string | null }) {
     return (
       <ChannelQuoteShell>
         <div className="channel-quotes">
-          <span className="ds-chip">渠道报价加载中</span>
-          <LoadingSkeleton rows={2} variant="detail" />
+          <LoadingState label="正在加载渠道报价" skeleton={{ rows: 2, variant: 'detail' }} />
           <div className="channel-quotes__kpis">
-            <LoadingSkeleton rows={6} variant="kpi" />
+            <LoadingState label="正在加载报价概览" skeleton={{ rows: 6, variant: 'kpi' }} />
           </div>
-          <LoadingSkeleton rows={8} variant="table" />
+          <LoadingState label="正在加载报价列表" skeleton={{ rows: 8, variant: 'table' }} />
         </div>
       </ChannelQuoteShell>
     );
@@ -1118,6 +1122,7 @@ function QuoteDrawer({
 export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?: boolean }) {
   const state = queryState();
   const canViewPage = usePermission('quote.view');
+  const reducedMotion = useReducedMotion();
   const canViewSensitive = usePermission('quote.field.view');
   const canCreate = usePermission('quote.create');
   const canViewSalesUnits = usePermission('salesUnit.view');
@@ -1173,7 +1178,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
         setResource({
           data: buildChannelQuoteResource([], [], []),
           loading: false,
-          error: error instanceof Error ? error.message : '渠道报价接口请求失败'
+          error: getApiErrorMessage(error, '渠道报价接口请求失败，请稍后重试。')
         });
         setSalesUnits([]);
       });
@@ -1216,7 +1221,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
   const lockDescription = '历史报价只读，新报价会作为新版本生效。';
 
   function scrollToCreateQuote() {
-    createPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    createPanelRef.current?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
   }
 
   function exportQuoteData() {
@@ -1239,12 +1244,11 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
     return (
       <ChannelQuoteShell>
         <div className="channel-quotes">
-          <span className="ds-chip">渠道报价加载中</span>
-          <LoadingSkeleton rows={2} variant="detail" />
+          <LoadingState label="正在加载渠道报价" skeleton={{ rows: 2, variant: 'detail' }} />
           <div className="channel-quotes__kpis">
-            <LoadingSkeleton rows={6} variant="kpi" />
+            <LoadingState label="正在加载报价概览" skeleton={{ rows: 6, variant: 'kpi' }} />
           </div>
-          <LoadingSkeleton rows={8} variant="table" />
+          <LoadingState label="正在加载报价列表" skeleton={{ rows: 8, variant: 'table' }} />
         </div>
       </ChannelQuoteShell>
     );
@@ -1299,17 +1303,11 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
         />
 
         {!futureWriteApis ? (
-          <div className="channel-quotes__lock" role="status">
-            <StatusBadge label="只读" status="历史只读" size="sm" />
-            <span>{futureWritesReadOnlyMessage}</span>
-          </div>
+          <FeedbackNotice tone="info" title="当前为只读模式">{futureWritesReadOnlyMessage}</FeedbackNotice>
         ) : null}
 
         {futureWriteApis && canCreate && !canViewSalesUnits ? (
-          <div className="channel-quotes__lock" role="status">
-            <StatusBadge label="只读" status="历史只读" size="sm" />
-            <span>新增报价需要 salesUnit.view 权限，以便从商品主数据选择真实 SKU。</span>
-          </div>
+          <FeedbackNotice tone="warning" title="缺少关联数据权限">新增报价需要 salesUnit.view 权限，以便从商品主数据选择真实 SKU。</FeedbackNotice>
         ) : null}
 
         <div className="channel-quotes__panel">
@@ -1317,16 +1315,10 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
           <SkuVersionSummary canViewSensitive={canViewSensitive} rows={currentQuotes} />
           <SkuVersionCoverage history={quoteData.quoteHistory} quotes={quoteData.quotes} />
           {belowFloorQuotes.length > 0 ? (
-            <div className="channel-quotes__warning" role="note">
-              <StatusBadge status="低于底价" size="sm" />
-              <span>{belowFloorQuotes.length} 条报价低于产品最低允许价，已在当前报价表中用高风险状态标记。</span>
-            </div>
+            <FeedbackNotice tone="warning" title="存在低于底价报价">{belowFloorQuotes.length} 条报价低于产品最低允许价，已在当前报价表中用高风险状态标记。</FeedbackNotice>
           ) : null}
           {locked ? (
-            <div className="channel-quotes__lock">
-              <StatusBadge status="历史只读" size="sm" />
-              <span>{lockDescription}</span>
-            </div>
+            <FeedbackNotice tone="warning" title="历史报价已锁定">{selectedQuoteLockReason ?? lockDescription}</FeedbackNotice>
           ) : null}
           <CurrentQuoteTable
             canViewSensitive={canViewSensitive}

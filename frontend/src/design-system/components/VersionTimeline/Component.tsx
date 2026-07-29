@@ -1,7 +1,7 @@
 import { DateText, StatusBadge } from '../../primitives';
 import { EmptyState } from '../EmptyState';
 import { ErrorState } from '../ErrorState';
-import { LoadingSkeleton } from '../LoadingSkeleton';
+import { LoadingState } from '../LoadingState';
 import { NoPermissionState } from '../NoPermissionState';
 import type { VersionNode, VersionTimelineProps } from './types';
 
@@ -19,7 +19,7 @@ function orderVersions(versions: VersionNode[], currentId: string) {
 
 export function VersionTimeline({ versions, currentId, loading, error, noPermission, comparable, onSelect, onCompare }: VersionTimelineProps) {
   if (loading) {
-    return <LoadingSkeleton rows={4} variant="detail" />;
+    return <LoadingState label="正在加载版本时间线" skeleton={{ rows: 4, variant: 'detail' }} />;
   }
   if (error) {
     return <ErrorState description={error.message} />;

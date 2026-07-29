@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement } from 'react';
+import { cloneElement, isValidElement, useId } from 'react';
 import type { FormFieldProps } from './types';
 
 function classNames(...values: Array<string | false | null | undefined>) {
@@ -10,18 +10,24 @@ function joinIds(...values: Array<string | undefined>) {
 }
 
 export function FormField({ label, hint, error, htmlFor, required = false, className, children }: FormFieldProps) {
-  const hintId = htmlFor && hint ? `${htmlFor}-hint` : undefined;
-  const errorId = htmlFor && error ? `${htmlFor}-error` : undefined;
+  const generatedId = useId();
   const childProps = isValidElement<Record<string, unknown>>(children) ? children.props : undefined;
+  const controlId = htmlFor ?? (childProps?.id as string | undefined) ?? generatedId;
+  const hintId = hint ? `${controlId}-hint` : undefined;
+  const errorId = error ? `${controlId}-error` : undefined;
 
   const control =
     isValidElement<Record<string, unknown>>(children)
       ? cloneElement(children, {
+          id: childProps?.id ?? controlId,
           'aria-describedby': joinIds(
             childProps?.['aria-describedby'] as string | undefined,
             hintId,
             errorId
           ),
+          'aria-errormessage': error
+            ? joinIds(childProps?.['aria-errormessage'] as string | undefined, errorId)
+            : childProps?.['aria-errormessage'],
           'aria-invalid': childProps?.['aria-invalid'] ?? (error ? true : undefined)
         })
       : children;
@@ -29,7 +35,7 @@ export function FormField({ label, hint, error, htmlFor, required = false, class
   return (
     <div className={classNames('ds-field', className)}>
       {label ? (
-        <label htmlFor={htmlFor}>
+        <label htmlFor={controlId}>
           {label}
           {required ? ' *' : null}
         </label>
@@ -41,7 +47,7 @@ export function FormField({ label, hint, error, htmlFor, required = false, class
         </span>
       ) : null}
       {error ? (
-        <span className="ds-value ds-value--warning" id={errorId}>
+        <span className="ds-value ds-value--danger" id={errorId} role="alert">
           {error}
         </span>
       ) : null}

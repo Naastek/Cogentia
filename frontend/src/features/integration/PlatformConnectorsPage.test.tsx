@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getNotifications, resetNotificationsForTests } from '../../design-system';
 import { setRuntimePermissions } from '../../lib/permission';
 import type { RouteDefinition } from '../../app/routes';
 import { PlatformConnectorsPage } from './PlatformConnectorsPage';
@@ -301,6 +302,10 @@ describe('PlatformConnectorsPage', () => {
     });
   });
 
+  afterEach(() => {
+    resetNotificationsForTests();
+  });
+
   it('shows platform health and opens a connection draft flow for managers', async () => {
     render(<PlatformConnectorsPage integrationWrites route={route} />);
 
@@ -362,6 +367,12 @@ describe('PlatformConnectorsPage', () => {
       });
     });
     expect(await screen.findByRole('dialog', { name: '淘宝配置工作台' })).toBeInTheDocument();
+    expect(getNotifications()).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        message: '连接草稿已保存，已打开可继续的配置工作台。',
+        tone: 'success'
+      })
+    ]));
   });
 
   it('autosaves checklist progress to the dedicated draft endpoint and resumes the server-selected step', async () => {
@@ -372,6 +383,7 @@ describe('PlatformConnectorsPage', () => {
 
     const dialog = await screen.findByRole('dialog', { name: '淘宝配置工作台' });
     expect(within(dialog).getByText(/已自动保存/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/已自动保存/).closest('.ds-feedback-notice')).not.toBeNull();
     expect(within(dialog).getAllByText('确认接入资格与应用类型')).toHaveLength(2);
     expect(screen.getByLabelText('已确认店铺主体和应用类型（必需）')).not.toBeChecked();
     fireEvent.click(screen.getByLabelText('已确认店铺主体和应用类型（必需）'));
@@ -580,6 +592,84 @@ describe('PlatformConnectorsPage', () => {
 
     expect(screen.getByText(/已配置 ••••••••/)).toBeInTheDocument();
     expect(vi.mocked(globalThis.fetch).mock.calls.filter(([input]) => String(input).includes('/CONN-RACE/setup-draft'))).toHaveLength(1);
+  });
+
+  it('dismisses a pending credential-save notification when the user switches connectors', async () => {
+    let resolveCredentialSave!: (response: Response) => void;
+    const delayedCredentialSave = new Promise<Response>((resolve) => {
+      resolveCredentialSave = resolve;
+    });
+    const connectors = [
+      { id: 'CONN-A', platform: 'taobao', displayName: '连接 A', authMode: 'official_oauth', status: 'draft', health: 'not_started', shopCount: 0, authorizedAt: null, lastSuccessfulSyncAt: null, createdAt: '2026-07-25T08:00:00.000Z', updatedAt: '2026-07-25T08:00:00.000Z' },
+      { id: 'CONN-B', platform: 'taobao', displayName: '连接 B', authMode: 'official_oauth', status: 'draft', health: 'not_started', shopCount: 0, authorizedAt: null, lastSuccessfulSyncAt: null, createdAt: '2026-07-25T08:01:00.000Z', updatedAt: '2026-07-25T08:01:00.000Z' }
+    ];
+    const authorizationFor = (connector: typeof connectors[number]) => ({
+      connector,
+      platform: { code: 'taobao', label: '淘宝', portalName: '淘宝开放平台' },
+      setupProfile: taobaoSetupProfile,
+      credentialFields: taobaoSetupProfile.credentialFields,
+      permissionGroups: taobaoSetupProfile.permissionGroups,
+      credential: { configured: false, legacyConfigured: false, maskedValue: null, updatedAt: null, schemaVersion: taobaoSetupProfile.credentialSchemaVersion },
+      steps: taobaoSetupProfile.steps.map((step) => ({
+        ...step,
+        status: 'pending',
+        actionUrl: 'https://open.taobao.com/',
+        actionLabel: '打开开放平台',
+        loginRequired: true,
+        checklist: step.key === 'eligibility_confirmed'
+          ? [{ id: 'eligibility-confirmed', label: '已确认店铺主体和应用类型', required: true }]
+          : []
+      })),
+      setupDraft: {
+        version: 1,
+        currentStep: 'eligibility_confirmed',
+        checkedItemIds: [],
+        stepStatuses: { eligibility_confirmed: 'in_progress' },
+        revision: 1,
+        lastSavedAt: '2026-07-25T10:00:00.000Z'
+      }
+    });
+
+    vi.mocked(globalThis.fetch).mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/integration/platforms')) return jsonResponse(platforms);
+      if (url.endsWith('/integration/connectors')) return jsonResponse(connectors);
+      if (url.includes('/CONN-A/credentials') && init?.method === 'POST') return delayedCredentialSave;
+      if (url.includes('/CONN-A/authorization')) return jsonResponse(authorizationFor(connectors[0]));
+      if (url.includes('/CONN-B/authorization')) return jsonResponse(authorizationFor(connectors[1]));
+      return jsonResponse({}, 404);
+    });
+
+    render(<PlatformConnectorsPage integrationWrites route={route} />);
+    await screen.findByText('淘宝');
+    fireEvent.click(within(screen.getByText('淘宝').closest('tr')!).getByRole('button', { name: '查看淘宝配置' }));
+    fireEvent.click(within(screen.getByText('连接 A').closest('.platform-connectors__connector-row')!).getByRole('button', { name: '凭证设置' }));
+    expect(await screen.findByRole('dialog', { name: '淘宝凭证设置' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('App Key'), { target: { value: 'taobao-app-key' } });
+    fireEvent.change(screen.getByLabelText('App Secret'), { target: { value: 'taobao-secret-value' } });
+    fireEvent.click(screen.getByRole('button', { name: '安全保存凭证' }));
+
+    await waitFor(() => {
+      expect(getNotifications().some((notice) => notice.open && notice.message === '正在加密保存平台应用凭证…')).toBe(true);
+    });
+
+    fireEvent.click(within(screen.getByRole('dialog', { name: '淘宝凭证设置' })).getAllByRole('button', { name: '关闭' }).at(-1)!);
+    fireEvent.click(within(screen.getByText('淘宝').closest('tr')!).getByRole('button', { name: '查看淘宝配置' }));
+    fireEvent.click(within(screen.getByText('连接 B').closest('.platform-connectors__connector-row')!).getByRole('button', { name: '凭证设置' }));
+
+    await waitFor(() => {
+      expect(vi.mocked(globalThis.fetch).mock.calls.some(([input]) => String(input).includes('/CONN-B/authorization'))).toBe(true);
+    });
+    expect(getNotifications().some((notice) => notice.open && notice.message === '正在加密保存平台应用凭证…')).toBe(false);
+    expect(screen.getByRole('button', { name: '安全保存凭证' })).toBeEnabled();
+
+    const delayedResponse = await jsonResponse({ configured: true, maskedValue: '••••••••', updatedAt: '2026-07-25T10:02:00.000Z', keyVersion: 'v1' });
+    await act(async () => {
+      resolveCredentialSave(delayedResponse);
+    });
+    await waitFor(() => {
+      expect(getNotifications().some((notice) => notice.open && notice.message === '平台应用凭证已加密保存，原值不会再次显示。')).toBe(false);
+    });
   });
 
   it('keeps manual completion unavailable until all required checklist items are checked', async () => {

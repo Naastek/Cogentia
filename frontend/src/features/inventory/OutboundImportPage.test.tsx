@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import type { RouteDefinition } from '../../app/routes';
+import { getNotifications, resetNotificationsForTests } from '../../design-system';
 import { setRuntimePermissions } from '../../lib/permission';
 import { OutboundImportPage, OutboundImportWorkspace } from './OutboundImportPage';
 
@@ -285,12 +286,14 @@ describe('OutboundImportPage', () => {
     setRuntimePermissions(['inventory.manage']);
     readSheetMock.mockReset();
     readSheetMock.mockResolvedValue(outboundSheetRows());
+    resetNotificationsForTests();
     window.history.pushState({}, '', '/');
   });
 
   afterEach(() => {
     setRuntimePermissions([]);
     globalThis.fetch = originalFetch;
+    resetNotificationsForTests();
   });
 
   it('gates outbound import behind inventory.manage', () => {
@@ -412,7 +415,7 @@ describe('OutboundImportPage', () => {
 
     expect(await screen.findByText('只读任务历史')).toBeInTheDocument();
     expect(screen.getByText(/上传、重新检查和确认操作需要出库导入操作权限/)).toBeInTheDocument();
-    expect(screen.getByText(/六月出库\.xlsx/)).toBeInTheDocument();
+    expect(screen.getAllByText(/六月出库\.xlsx/).length).toBeGreaterThan(0);
     expect(screen.getByText('已恢复只读任务历史；当前角色不能重新检查或确认导入。')).toBeInTheDocument();
     expect(screen.queryByText('当前角色不能上传或确认仓库出库导入')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '检查文件' })).not.toBeInTheDocument();
@@ -644,6 +647,7 @@ describe('OutboundImportPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
 
     expect(await screen.findByText('重新检查失败，旧检查结果已失效。')).toBeInTheDocument();
+    expect(getNotifications()).toEqual(expect.arrayContaining([expect.objectContaining({ dedupeKey: 'outbound-import-preview', tone: 'error' })]));
     await waitFor(() => expect(screen.queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument());
     expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(2);
     expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/outbound-import/confirm')).toBe(false);
@@ -708,6 +712,7 @@ describe('OutboundImportPage', () => {
       })
     );
     expect(await screen.findByText('出库导入完成：新增 8 行，覆盖 4 行。')).toBeInTheDocument();
+    expect(getNotifications()).toEqual(expect.arrayContaining([expect.objectContaining({ dedupeKey: 'outbound-import-confirm', tone: 'success' })]));
   });
 
 });

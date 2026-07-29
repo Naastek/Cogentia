@@ -1,5 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { AppShell, DataTable, ErrorState, FormField, LoadingSkeleton, NoPermissionState, OperationButton, PageHeader, StatusBadge } from '@ds';
+import { AppShell, Button, DataTable, ErrorState, FormField, LoadingState, NoPermissionState, OperationButton, PageHeader, StatusBadge, useReducedMotion } from '@ds';
+import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
+import { getApiErrorMessage } from '../../api/errorGuidance';
 import type { Column, SortState } from '@ds/components';
 import { usePermission } from '@lib/permission';
 import { apiGet, apiPatch, apiPost } from '../../api/client';
@@ -43,11 +45,6 @@ type RuleFormState = {
   priority: string;
   salesUnitCode: string;
   shop: string;
-};
-
-type Feedback = {
-  text: string;
-  tone: 'danger' | 'success';
 };
 
 function emptyForm(): RuleFormState {
@@ -163,11 +160,11 @@ function validateRuleForm(form: RuleFormState): RuleFormErrors {
 
 export function SalesOwnerRulesPage() {
   const canManageRules = usePermission(requiredPermission);
+  const reducedMotion = useReducedMotion();
   const createPanelRef = useRef<HTMLElement | null>(null);
   const [rules, setRules] = useState<SalesOwnerRule[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [form, setForm] = useState<RuleFormState>(() => emptyForm());
   const [formErrors, setFormErrors] = useState<RuleFormErrors>({});
   const priorityInputRef = useRef<HTMLInputElement | null>(null);
@@ -199,7 +196,7 @@ export function SalesOwnerRulesPage() {
           return;
         }
         setRules([]);
-        setError(loadError instanceof Error ? loadError.message : '销售负责人规则加载失败');
+        setError(getApiErrorMessage(loadError, '销售负责人规则加载失败，请稍后重试。'));
         setLoading(false);
       });
 
@@ -223,7 +220,6 @@ export function SalesOwnerRulesPage() {
     event.preventDefault();
     const validationErrors = validateRuleForm(form);
     if (Object.keys(validationErrors).length > 0) {
-      setFeedback(null);
       setFormErrors(validationErrors);
       if (validationErrors.priority) {
         priorityInputRef.current?.focus();
@@ -234,21 +230,22 @@ export function SalesOwnerRulesPage() {
     }
     const input = buildInput(form);
     if (!input) {
-      setFeedback({ text: '规则内容校验失败，请检查输入。', tone: 'danger' });
+      notifyApiError(new Error('规则内容校验失败，请检查输入。'), '规则内容校验失败，请检查输入。', { dedupeKey: 'sales-owner-rule-validation' });
       return;
     }
 
+    const operation = beginAppOperation('正在新增销售负责人规则…', { dedupeKey: 'sales-owner-rule-create' });
     setSaving(true);
-    setFeedback(null);
     setFormErrors({});
     try {
       const response = await createSalesOwnerRule(input);
       const created = normalizeRule(response.data);
       setRules((current) => [created, ...current.filter((rule) => rule.id !== created.id)]);
       setForm(emptyForm());
-      setFeedback({ text: '销售负责人规则已新增。', tone: 'success' });
+      operation.update({ message: '销售负责人规则已新增。', tone: 'success' });
     } catch (createError) {
-      setFeedback({ text: createError instanceof Error ? createError.message : '新增规则失败', tone: 'danger' });
+      operation.dismiss();
+      notifyApiError(createError, '新增规则失败', { dedupeKey: 'sales-owner-rule-create' });
     } finally {
       setSaving(false);
     }
@@ -256,15 +253,16 @@ export function SalesOwnerRulesPage() {
 
   async function toggleRule(row: SalesOwnerRule) {
     const nextEnabled = !row.enabled;
+    const operation = beginAppOperation(`正在${nextEnabled ? '启用' : '停用'}销售负责人规则…`, { dedupeKey: `sales-owner-rule-toggle-${row.id}` });
     setTogglingId(row.id);
-    setFeedback(null);
     try {
       const response = await updateSalesOwnerRule(row.id, { enabled: nextEnabled });
       const updated = normalizeRule(response.data);
       setRules((current) => current.map((rule) => (rule.id === row.id ? updated : rule)));
-      setFeedback({ text: `规则 ${safeText(row.id)} 已${nextEnabled ? '启用' : '停用'}。`, tone: 'success' });
+      operation.update({ message: `规则 ${safeText(row.id)} 已${nextEnabled ? '启用' : '停用'}。`, tone: 'success' });
     } catch (toggleError) {
-      setFeedback({ text: toggleError instanceof Error ? toggleError.message : '更新规则状态失败', tone: 'danger' });
+      operation.dismiss();
+      notifyApiError(toggleError, '更新规则状态失败', { dedupeKey: `sales-owner-rule-toggle-${row.id}` });
     } finally {
       setTogglingId(null);
     }
@@ -294,7 +292,9 @@ export function SalesOwnerRulesPage() {
           ariaLabel={`${row.enabled ? '停用' : '启用'}规则 ${safeText(row.id)}`}
           disabled={togglingId === row.id}
           kind={row.enabled ? 'disable' : 'enable'}
-          label={togglingId === row.id ? '处理中' : row.enabled ? '停用' : '启用'}
+          label={row.enabled ? '停用' : '启用'}
+          loading={togglingId === row.id}
+          loadingLabel="处理中"
           onClick={() => void toggleRule(row)}
         />
       )
@@ -313,9 +313,8 @@ export function SalesOwnerRulesPage() {
     return (
       <SalesOwnerRulesShell>
         <div className="sales-owner-rules">
-          <span className="ds-chip">销售负责人规则加载中</span>
-          <LoadingSkeleton rows={2} variant="detail" />
-          <LoadingSkeleton rows={8} variant="table" />
+          <LoadingState label="正在加载销售负责人规则" skeleton={{ rows: 2, variant: 'detail' }} />
+          <LoadingState label="正在加载规则列表" skeleton={{ rows: 8, variant: 'table' }} />
         </div>
       </SalesOwnerRulesShell>
     );
@@ -350,19 +349,13 @@ export function SalesOwnerRulesPage() {
             {
               key: 'create-anchor',
               label: '填写新规则',
-              onClick: () => createPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+              onClick: () => createPanelRef.current?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' }),
               variant: 'primary'
             }
           ]}
           status={enabledCount > 0 ? '启用' : '待维护'}
           title="销售负责人规则"
         />
-
-        {feedback ? (
-          <div className="sales-owner-rules__message" data-tone={feedback.tone} role={feedback.tone === 'danger' ? 'alert' : 'status'}>
-            {feedback.text}
-          </div>
-        ) : null}
 
         <section className="sales-owner-rules__panel" ref={createPanelRef}>
           <PanelHeader description="规则越具体、优先级越高，越适合放在前面。保存后立即使用后端创建接口。" title="新增规则" />
@@ -410,9 +403,7 @@ export function SalesOwnerRulesPage() {
               <span>默认启用</span>
             </label>
             <div className="sales-owner-rules__form-actions">
-              <button className="ds-button ds-button--primary" disabled={saving} type="submit">
-                {saving ? '保存中' : '新增规则'}
-              </button>
+              <Button loading={saving} loadingLabel="正在保存" type="submit" variant="primary">新增规则</Button>
             </div>
           </form>
         </section>

@@ -21,6 +21,14 @@ function jsonResponse(payload: unknown) {
   return new Response(JSON.stringify(payload), { headers: { 'Content-Type': 'application/json' }, status: 200 });
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((next) => {
+    resolve = next;
+  });
+  return { promise, resolve };
+}
+
 describe('SystemAuditLogsPage', () => {
   beforeEach(() => {
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
@@ -28,6 +36,47 @@ describe('SystemAuditLogsPage', () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+  });
+
+  it('announces page and drawer loading with the shared loading state', async () => {
+    const loginRequest = deferred<Response>();
+    const actionRequest = deferred<Response>();
+    globalThis.fetch = ((input) => {
+      const url = String(input);
+      if (url.includes('/login-records/jti-1/actions')) {
+        return actionRequest.promise;
+      }
+      if (url.includes('/login-records')) {
+        return loginRequest.promise;
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }) as typeof fetch;
+
+    render(<SystemAuditLogsPage route={route} />);
+    expect(await screen.findByText('正在加载登录记录')).toBeInTheDocument();
+
+    loginRequest.resolve(jsonResponse({
+      data: [{
+        id: 'LOGIN-1',
+        at: '2026-07-09T07:59:00.000Z',
+        operator: '王钧宇',
+        action: 'auth.login',
+        account: 'junyu',
+        sessionJti: 'jti-1',
+        isFailed: false,
+        isImpersonated: false,
+        pageSummaries: []
+      }],
+      meta: { total: 1 }
+    }));
+    await screen.findByText('junyu');
+
+    fireEvent.click(screen.getByRole('row', { name: /junyu.*正常/ }));
+    fireEvent.click(screen.getByRole('button', { name: '查看明细' }));
+    expect(await screen.findByText('正在加载junyu 的操作明细')).toBeInTheDocument();
+
+    actionRequest.resolve(jsonResponse({ data: [], meta: { total: 0 } }));
+    await screen.findByText('暂无会话写操作');
   });
 
   it('renders login records, page chips, action details and the full audit view', async () => {

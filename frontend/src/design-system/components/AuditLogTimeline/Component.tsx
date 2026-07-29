@@ -1,7 +1,7 @@
 import { DateText } from '../../primitives';
 import { EmptyState } from '../EmptyState';
 import { ErrorState } from '../ErrorState';
-import { LoadingSkeleton } from '../LoadingSkeleton';
+import { LoadingState } from '../LoadingState';
 import type { AuditLogTimelineProps } from './types';
 
 const auditSourceLabels: Record<NonNullable<AuditLogTimelineProps['entries'][number]['source']>, string> = {
@@ -12,7 +12,7 @@ const auditSourceLabels: Record<NonNullable<AuditLogTimelineProps['entries'][num
 
 export function AuditLogTimeline({ entries, loading, error, hasMore = false, onLoadMore }: AuditLogTimelineProps) {
   if (loading) {
-    return <LoadingSkeleton rows={5} variant="detail" />;
+    return <LoadingState label="正在加载审计记录" skeleton={{ rows: 5, variant: 'detail' }} />;
   }
   if (error) {
     return <ErrorState description={error.message} />;

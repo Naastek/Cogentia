@@ -112,6 +112,15 @@ describe('OutboundDashboardPage', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('renders a labeled shared loading state before dashboard data is available', () => {
+    window.history.pushState({}, '', '/inventory/outbound/dashboard?state=loading');
+
+    render(<OutboundDashboardPage />);
+
+    expect(screen.getByText('正在加载出库销售数据').closest('[role="status"]')).toHaveTextContent('正在加载出库销售数据');
+    expect(screen.getByLabelText('正在加载出库销售数据')).toHaveAttribute('aria-busy', 'true');
+  });
+
   it('defaults to each-product daily sales and reloads when filters or granularity change', async () => {
     const calls = installOutboundDashboardFetch();
 

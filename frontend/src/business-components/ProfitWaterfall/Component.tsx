@@ -1,5 +1,5 @@
 import { MoneyText, PercentText } from '@ds/primitives';
-import { EmptyState, ErrorState, LoadingSkeleton } from '@ds/components';
+import { EmptyState, ErrorState, LoadingState } from '@ds/components';
 import type { ProfitWaterfallProps, WaterfallStep } from './types';
 
 function percentOfBase(step: WaterfallStep, base: number) {
@@ -19,10 +19,10 @@ export function ProfitWaterfall({
   onStepClick
 }: ProfitWaterfallProps) {
   if (loading) {
-    return <LoadingSkeleton rows={1} variant="chart" />;
+    return <LoadingState description="正在汇总收入、成本与费用归因。" label="正在加载利润瀑布" skeleton={{ rows: 1, variant: 'chart' }} />;
   }
   if (error) {
-    return <ErrorState description={error.message} />;
+    return <ErrorState description={error} />;
   }
   if (steps.length === 0) {
     return <EmptyState title="暂无利润链路数据" />;

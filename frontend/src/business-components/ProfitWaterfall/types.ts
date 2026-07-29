@@ -11,7 +11,8 @@ export interface ProfitWaterfallProps {
   mode?: 'amount' | 'percent';
   caliperNote?: string;
   loading?: boolean;
-  error?: { message: string } | null;
+  /** A user-safe message normalized by the application layer. */
+  error?: string | null;
   sensitive?: boolean;
   onStepClick?: (step: WaterfallStep) => void;
 }

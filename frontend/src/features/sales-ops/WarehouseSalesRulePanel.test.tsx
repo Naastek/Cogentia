@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { setRuntimeUser } from '../../lib/permission';
 import { businessDateInShanghai } from '../../lib/businessDate';
+import { getNotifications, resetNotificationsForTests } from '../../design-system';
 import { WarehouseSalesRulePanel } from './WarehouseSalesRulePanel';
 
 const originalFetch = globalThis.fetch;
@@ -22,6 +23,7 @@ describe('WarehouseSalesRulePanel', () => {
       roleId: 'sales_assistant',
       source: 'real'
     });
+    resetNotificationsForTests();
   });
 
   afterEach(() => {
@@ -123,7 +125,7 @@ describe('WarehouseSalesRulePanel', () => {
         })
       })
     );
-    expect(await screen.findByText('仓库销售额字段规则已保存')).toBeInTheDocument();
+    await waitFor(() => expect(getNotifications().some((item) => item.message === '仓库销售额字段规则已保存。' && item.tone === 'success')).toBe(true));
   });
 
   it('archives a rule by creating a successor version', async () => {
@@ -158,7 +160,7 @@ describe('WarehouseSalesRulePanel', () => {
         body: expect.objectContaining({ ruleId: 'WSR-HN-1', status: 'archived' })
       })
     );
-    expect(await screen.findByText('仓库销售额字段规则已归档')).toBeInTheDocument();
+    await waitFor(() => expect(getNotifications().some((item) => item.message === '仓库销售额字段规则已归档。' && item.tone === 'success')).toBe(true));
   });
 
   it('keeps the control read-only without the write permission or future-write capability', async () => {

@@ -400,7 +400,7 @@ describe('admin interaction shell', () => {
     render(<PlatformBrandPage route={route} />);
 
     expect(screen.getByRole('button', { name: '新增店铺' })).toBeDisabled();
-    expect(screen.getByRole('status')).toHaveTextContent('店铺负责人候选加载中，加载完成前不能新增或保存店铺。');
+    expect(screen.getByText('店铺负责人候选加载中，加载完成前不能新增或保存店铺。').closest('[role="status"]')).toBeInTheDocument();
 
     resolveOwnerOptions?.(
       jsonResponse({ data: [{ id: 'U-ECM-01', name: '陈君权', role: '电商经理', roleId: 'ecommerce_manager', status: '启用' }] })
@@ -1464,7 +1464,7 @@ describe('admin interaction shell', () => {
     let dialog = await screen.findByRole('dialog', { name: '角色详情' });
     expect(within(dialog).getByText('角色甲用户')).toBeInTheDocument();
     expect(within(dialog).queryByText('角色乙用户')).not.toBeInTheDocument();
-    fireEvent.click(within(dialog).getByText('关闭', { selector: 'button' }));
+    fireEvent.click(within(dialog).getByText('关闭').closest('button') as HTMLButtonElement);
 
     roleARow = screen.getByRole('row', { name: /同名角色.*RA.*1/ });
     fireEvent.click(roleARow);

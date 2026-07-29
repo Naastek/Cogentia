@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AppShell, DataTable, DatePicker, DateText, DetailDrawer, ErrorState, LoadingSkeleton, PageHeader, StatusBadge, Tabs } from '@ds';
+import { AppShell, DataTable, DatePicker, DateText, DetailDrawer, ErrorState, LoadingState, PageHeader, StatusBadge, Tabs } from '@ds';
 import type { Column } from '@ds/components';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import {
@@ -281,7 +281,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
       {view === 'login-records' ? (
         <section className="core-page__panel audit-page__section">
           {loginError ? <ErrorState description={loginError} onRetry={() => setLoginReloadToken((value) => value + 1)} title="无法加载登录记录" /> : null}
-          {loginLoading ? <LoadingSkeleton rows={5} variant="table" /> : null}
+          {loginLoading ? <LoadingState label="正在加载登录记录" description="正在读取登录、账号切换和会话写操作摘要。" skeleton={{ rows: 5, variant: 'table' }} /> : null}
           {!loginLoading && !loginError ? (
             <>
               <DataTable<LoginRecordDto>
@@ -361,7 +361,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
             </label>
           </div>
           {auditError ? <ErrorState description={auditError} onRetry={() => setAuditReloadToken((value) => value + 1)} title="无法加载审计日志" /> : null}
-          {auditLoading ? <LoadingSkeleton rows={5} variant="table" /> : null}
+          {auditLoading ? <LoadingState label="正在加载审计日志" description="正在按当前筛选条件读取写操作记录。" skeleton={{ rows: 5, variant: 'table' }} /> : null}
           {!auditLoading && !auditError ? (
             <>
               <DataTable<AuditLogDto>
@@ -382,11 +382,11 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
         footerActions={[{ key: 'close', label: '关闭', onClick: () => setActionDrawer(null) }]}
         onClose={() => setActionDrawer(null)}
         open={Boolean(actionDrawer)}
+        loading={actionDrawer?.loading}
         subtitle={actionDrawer?.page ? pageLabel(actionDrawer.page) : '全部写操作'}
         title={actionDrawer?.title ?? '操作明细'}
         width="lg"
       >
-        {actionDrawer?.loading ? <LoadingSkeleton rows={5} variant="table" /> : null}
         {actionDrawer?.error ? <ErrorState description={actionDrawer.error} onRetry={actionDrawer.retry} title="无法加载操作明细" /> : null}
         {actionDrawer && !actionDrawer.loading && !actionDrawer.error ? (
           <DataTable<AuditLogDto> columns={drawerColumns} emptyState={{ title: '暂无会话写操作' }} preferenceKey="system-audit.action-drawer" rowKey="id" rows={actionDrawer.rows} />

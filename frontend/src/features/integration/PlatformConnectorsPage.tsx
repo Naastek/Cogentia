@@ -8,7 +8,6 @@ import {
   FileCheck2,
   KeyRound,
   Link2,
-  LockKeyhole,
   RefreshCw,
   Route,
   Settings2,
@@ -17,10 +16,13 @@ import {
 } from 'lucide-react';
 import {
   AppShell,
+  Button,
   DataTable,
   DetailDrawer,
   ErrorState,
-  LoadingSkeleton,
+  FeedbackNotice,
+  FormField,
+  LoadingState,
   PageHeader,
   Select,
   StatusBadge,
@@ -30,6 +32,8 @@ import type { Column } from '@ds/components';
 import type { RouteDefinition } from '../../app/routes';
 import { appNavCenters } from '../../app/routes';
 import { ApiError } from '../../api/client';
+import { getApiErrorMessage } from '../../api/errorGuidance';
+import { beginAppOperation } from '../../app/feedbackAdapter';
 import {
   createIntegrationConnector,
   getConnectorAuthorization,
@@ -57,6 +61,14 @@ type PlatformRow = IntegrationPlatformDto & Record<string, unknown> & {
   coverage: string;
   connectionPath: string;
   actions: string;
+};
+
+type TrackedAppOperation = {
+  connectorId?: string;
+  handle: ReturnType<typeof beginAppOperation>;
+  id: string;
+  scope: 'authorization' | 'create';
+  token: number;
 };
 
 const capabilityLabels: Array<{ key: keyof IntegrationPlatformDto['capabilities']; label: string }> = [
@@ -348,7 +360,6 @@ export function PlatformConnectorsPage({
   const [connectors, setConnectors] = useState<IntegrationConnectorDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedPlatform, setSelectedPlatform] = useState<IntegrationPlatformDto | null>(null);
   const [platform, setPlatform] = useState<PlatformCode>('taobao');
@@ -359,7 +370,8 @@ export function PlatformConnectorsPage({
   const [authorizationView, setAuthorizationView] = useState<'steps' | 'credentials' | null>(null);
   const [authorizationLoading, setAuthorizationLoading] = useState(false);
   const [authorizationError, setAuthorizationError] = useState<string | null>(null);
-  const [authorizationMessage, setAuthorizationMessage] = useState<string | null>(null);
+  const [credentialFieldError, setCredentialFieldError] = useState<{ key: string; message: string } | null>(null);
+  const [setupDraftError, setSetupDraftError] = useState<string | null>(null);
   const [credentialValues, setCredentialValues] = useState<Record<string, string>>({});
   const [authorizationSaving, setAuthorizationSaving] = useState(false);
   const [setupDraftSaveState, setSetupDraftSaveState] = useState<'idle' | 'saving' | 'saved' | 'error' | 'conflict'>('idle');
@@ -373,6 +385,76 @@ export function PlatformConnectorsPage({
   const setupDraftSavingRef = useRef<number | null>(null);
   const setupDraftRevisionRef = useRef(0);
   const authorizationClosePendingRef = useRef(false);
+  const createRequestRef = useRef(0);
+  const mountedRef = useRef(false);
+  const pendingOperationsRef = useRef(new Map<string, TrackedAppOperation>());
+  const operationSequenceRef = useRef(0);
+
+  function beginTrackedOperation(
+    message: string,
+    options: Parameters<typeof beginAppOperation>[1],
+    scope: TrackedAppOperation['scope'],
+    connectorId?: string
+  ) {
+    const handle = beginAppOperation(message, options);
+    const operation: TrackedAppOperation = {
+      connectorId,
+      handle,
+      id: handle.id,
+      scope,
+      token: operationSequenceRef.current + 1
+    };
+    operationSequenceRef.current = operation.token;
+    pendingOperationsRef.current.set(operation.id, operation);
+    return operation;
+  }
+
+  function isCurrentOperation(operation: TrackedAppOperation) {
+    return pendingOperationsRef.current.get(operation.id)?.token === operation.token;
+  }
+
+  function completeTrackedOperation(
+    operation: TrackedAppOperation,
+    update: Parameters<TrackedAppOperation['handle']['update']>[0]
+  ) {
+    if (!isCurrentOperation(operation)) return;
+    pendingOperationsRef.current.delete(operation.id);
+    operation.handle.update(update);
+  }
+
+  function dismissTrackedOperation(operation: TrackedAppOperation) {
+    if (!isCurrentOperation(operation)) return;
+    pendingOperationsRef.current.delete(operation.id);
+    operation.handle.dismiss();
+  }
+
+  function dismissTrackedOperations(predicate: (operation: TrackedAppOperation) => boolean) {
+    for (const operation of pendingOperationsRef.current.values()) {
+      if (!predicate(operation)) continue;
+      pendingOperationsRef.current.delete(operation.id);
+      operation.handle.dismiss();
+    }
+  }
+
+  function invalidateCreateDraftSave() {
+    createRequestRef.current += 1;
+    dismissTrackedOperations((operation) => operation.scope === 'create');
+  }
+
+  function closeCreate() {
+    invalidateCreateDraftSave();
+    setSaving(false);
+    setCreateOpen(false);
+  }
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      createRequestRef.current += 1;
+      dismissTrackedOperations(() => true);
+    };
+  }, []);
 
   async function load() {
     setLoading(true);
@@ -385,7 +467,7 @@ export function PlatformConnectorsPage({
       setPlatforms(platformResponse.data);
       setConnectors(connectorResponse.data);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '平台连接状态加载失败。');
+      setError(getApiErrorMessage(failure, '平台连接状态加载失败，请稍后重试。'));
     } finally {
       setLoading(false);
     }
@@ -424,8 +506,18 @@ export function PlatformConnectorsPage({
   );
 
   function openCreate() {
+    invalidateCreateDraftSave();
     setPlatform('taobao');
     setDisplayName('淘宝接入草稿');
+    setFormError(null);
+    setCreateOpen(true);
+  }
+
+  function openCreateForPlatform(nextPlatform: IntegrationPlatformDto) {
+    invalidateCreateDraftSave();
+    setSelectedPlatform(null);
+    setPlatform(nextPlatform.code);
+    setDisplayName(`${nextPlatform.label}官方连接`);
     setFormError(null);
     setCreateOpen(true);
   }
@@ -440,30 +532,54 @@ export function PlatformConnectorsPage({
   }
 
   async function saveDraft() {
+    if (saving) return;
     if (displayName.trim().length < 2) {
       setFormError('连接名称至少需要 2 个字符。');
       return;
     }
+    const requestId = createRequestRef.current + 1;
+    createRequestRef.current = requestId;
     setSaving(true);
     setFormError(null);
+    const operation = beginTrackedOperation(
+      '正在保存平台连接草稿…',
+      { dedupeKey: 'integration-connector-create' },
+      'create'
+    );
     try {
       const response = await createIntegrationConnector({
         platform,
         displayName: displayName.trim(),
         authMode: createPlatform?.setupProfile.recommendedAuthMode ?? 'official_oauth'
       });
+      if (!mountedRef.current || createRequestRef.current !== requestId) {
+        dismissTrackedOperation(operation);
+        return;
+      }
       setCreateOpen(false);
-      setMessage('连接草稿已保存，已为你打开可继续的配置工作台。');
+      completeTrackedOperation(operation, { message: '连接草稿已保存，已打开可继续的配置工作台。', tone: 'success' });
       await load();
+      if (!mountedRef.current || createRequestRef.current !== requestId) return;
       await loadAuthorization(response.data, 'steps');
     } catch (failure) {
-      setFormError(failure instanceof Error ? failure.message : '连接草稿保存失败。');
+      if (!mountedRef.current || createRequestRef.current !== requestId) {
+        dismissTrackedOperation(operation);
+        return;
+      }
+      completeTrackedOperation(operation, {
+        durationMs: 6000,
+        message: getApiErrorMessage(failure, '连接草稿保存失败，请稍后重试。'),
+        tone: 'error'
+      });
     } finally {
-      setSaving(false);
+      if (mountedRef.current && createRequestRef.current === requestId) {
+        setSaving(false);
+      }
     }
   }
 
   async function loadAuthorization(connector: IntegrationConnectorDto, view: 'steps' | 'credentials' = 'steps') {
+    dismissTrackedOperations((operation) => operation.scope === 'authorization');
     const requestId = authorizationRequestRef.current + 1;
     authorizationRequestRef.current = requestId;
     authorizationMutationRef.current += 1;
@@ -477,8 +593,10 @@ export function PlatformConnectorsPage({
     setAuthorization(null);
     setAuthorizationLoading(true);
     setAuthorizationError(null);
-    setAuthorizationMessage(null);
+    setCredentialFieldError(null);
+    setSetupDraftError(null);
     setCredentialValues({});
+    setAuthorizationSaving(false);
     try {
       const response = await getConnectorAuthorization(connector.id);
       if (
@@ -498,7 +616,7 @@ export function PlatformConnectorsPage({
         && activeAuthorizationConnectorRef.current === connector.id
       ) {
         setAuthorization(null);
-        setAuthorizationError(failure instanceof Error ? failure.message : '授权配置加载失败。');
+        setAuthorizationError(getApiErrorMessage(failure, '授权配置加载失败，请稍后重试。'));
       }
     } finally {
       if (authorizationRequestRef.current === requestId) {
@@ -508,6 +626,7 @@ export function PlatformConnectorsPage({
   }
 
   function finishCloseAuthorization() {
+    dismissTrackedOperations((operation) => operation.scope === 'authorization');
     authorizationRequestRef.current += 1;
     authorizationMutationRef.current += 1;
     setupDraftSaveGenerationRef.current += 1;
@@ -521,7 +640,9 @@ export function PlatformConnectorsPage({
     setupDraftRevisionRef.current = 0;
     setSetupDraftSaveState('idle');
     setAuthorizationError(null);
-    setAuthorizationMessage(null);
+    setCredentialFieldError(null);
+    setSetupDraftError(null);
+    setAuthorizationSaving(false);
     setAuthorizationView(null);
   }
 
@@ -532,7 +653,7 @@ export function PlatformConnectorsPage({
       return;
     }
     if (setupDraftSaveState === 'error' || setupDraftSaveState === 'conflict') {
-      setAuthorizationError('草稿尚未保存，请先重试保存；为避免丢失进度，当前不会关闭配置工作台。');
+      setSetupDraftError('草稿尚未保存，请先重试保存；为避免丢失进度，当前不会关闭配置工作台。');
       return;
     }
     finishCloseAuthorization();
@@ -541,14 +662,16 @@ export function PlatformConnectorsPage({
   function openCredentialSettings() {
     setCredentialValues({});
     setAuthorizationError(null);
-    setAuthorizationMessage(null);
+    setCredentialFieldError(null);
+    setSetupDraftError(null);
     setAuthorizationView('credentials');
   }
 
   function openAuthorizationSteps() {
     setCredentialValues({});
     setAuthorizationError(null);
-    setAuthorizationMessage(null);
+    setCredentialFieldError(null);
+    setSetupDraftError(null);
     setAuthorizationView('steps');
   }
 
@@ -574,7 +697,7 @@ export function PlatformConnectorsPage({
     const saveGeneration = setupDraftSaveGenerationRef.current;
     setupDraftSavingRef.current = saveGeneration;
     setSetupDraftSaveState('saving');
-    setAuthorizationError(null);
+    setSetupDraftError(null);
     try {
       while (
         setupDraftDesiredRef.current
@@ -604,6 +727,7 @@ export function PlatformConnectorsPage({
               : current
           );
           setSetupDraftSaveState('saved');
+          setSetupDraftError(null);
           if (authorizationClosePendingRef.current) {
             finishCloseAuthorization();
           }
@@ -628,7 +752,7 @@ export function PlatformConnectorsPage({
       authorizationClosePendingRef.current = false;
       setAuthorizationClosePending(false);
       setSetupDraftSaveState(isConflict ? 'conflict' : 'error');
-      setAuthorizationError(detail);
+      setSetupDraftError(getApiErrorMessage(failure, '草稿保存失败，请稍后重试。'));
     } finally {
       if (setupDraftSavingRef.current === saveGeneration) {
         setupDraftSavingRef.current = null;
@@ -683,8 +807,9 @@ export function PlatformConnectorsPage({
         setupDraftDesiredRef.current = normalized.setupDraft;
         setAuthorization(normalized);
         setSelectedSetupStep(normalized.setupDraft.currentStep);
-        setAuthorizationError(null);
-        setAuthorizationMessage('已刷新为服务器上的最新草稿，请重新确认刚才尚未保存的修改。');
+        setSetupDraftError(null);
+        beginAppOperation('正在刷新草稿版本…', { dedupeKey: 'integration-draft-refresh' })
+          .update({ message: '已刷新为服务器上的最新草稿，请重新确认尚未保存的修改。', tone: 'info' });
         setSetupDraftSaveState(normalized.setupDraft.lastSavedAt ? 'saved' : 'idle');
       } catch (failure) {
         if (
@@ -692,7 +817,7 @@ export function PlatformConnectorsPage({
           || setupDraftSaveGenerationRef.current !== saveGeneration
         ) return;
         setSetupDraftSaveState('error');
-        setAuthorizationError(failure instanceof Error ? failure.message : '无法刷新草稿版本，请稍后重试。');
+        setSetupDraftError(getApiErrorMessage(failure, '无法刷新草稿版本，请稍后重试。'));
       }
       return;
     }
@@ -725,8 +850,11 @@ export function PlatformConnectorsPage({
     const missing = authorization.credentialFields.some(
       (item) => item.required && !credentialValues[item.key]?.trim()
     );
-    if (missing) {
-      setAuthorizationError('请填写当前平台要求的全部凭证字段。');
+    const missingField = authorization.credentialFields.find(
+      (item) => item.required && !credentialValues[item.key]?.trim()
+    );
+    if (missing && missingField) {
+      setCredentialFieldError({ key: missingField.key, message: '请填写此必填凭证字段。' });
       return;
     }
     const invalid = authorization.credentialFields.find((item) => {
@@ -734,7 +862,7 @@ export function PlatformConnectorsPage({
       return Boolean(value && item.validation && !new RegExp(item.validation.pattern).test(value));
     });
     if (invalid?.validation) {
-      setAuthorizationError(invalid.validation.message);
+      setCredentialFieldError({ key: invalid.key, message: invalid.validation.message });
       return;
     }
     const submittedFields = Object.fromEntries(
@@ -743,24 +871,39 @@ export function PlatformConnectorsPage({
         .filter(([, value]) => value.length > 0)
     );
     setAuthorizationSaving(true);
-    setAuthorizationError(null);
+    setCredentialFieldError(null);
+    const operation = beginTrackedOperation(
+      '正在加密保存平台应用凭证…',
+      { dedupeKey: `integration-credentials-${connectorId}` },
+      'authorization',
+      connectorId
+    );
     try {
       await saveConnectorCredentials(connectorId, submittedFields);
       const refreshed = await getConnectorAuthorization(connectorId);
       if (
         activeAuthorizationConnectorRef.current !== connectorId
         || authorizationMutationRef.current !== mutationId
-      ) return;
+      ) {
+        dismissTrackedOperation(operation);
+        return;
+      }
       applyAuthorizationMutationResponse(refreshed.data);
       setCredentialValues({});
-      setAuthorizationMessage('平台应用凭证已加密保存，原值不会再次显示。');
+      completeTrackedOperation(operation, { message: '平台应用凭证已加密保存，原值不会再次显示。', tone: 'success' });
       await load();
     } catch (failure) {
       if (
         activeAuthorizationConnectorRef.current === connectorId
         && authorizationMutationRef.current === mutationId
       ) {
-        setAuthorizationError(failure instanceof Error ? failure.message : '平台应用凭证保存失败。');
+        completeTrackedOperation(operation, {
+          durationMs: 6000,
+          message: getApiErrorMessage(failure, '平台应用凭证保存失败，请稍后重试。'),
+          tone: 'error'
+        });
+      } else {
+        dismissTrackedOperation(operation);
       }
     } finally {
       if (
@@ -779,7 +922,12 @@ export function PlatformConnectorsPage({
     const mutationId = authorizationMutationRef.current + 1;
     authorizationMutationRef.current = mutationId;
     setAuthorizationSaving(true);
-    setAuthorizationError(null);
+    const operation = beginTrackedOperation(
+      step.status === 'completed' ? '正在撤销人工确认…' : '正在记录人工确认…',
+      { dedupeKey: `integration-authorization-step-${connectorId}-${step.key}` },
+      'authorization',
+      connectorId
+    );
     try {
       const response = await updateConnectorAuthorizationStep(
         connectorId,
@@ -789,15 +937,27 @@ export function PlatformConnectorsPage({
       if (
         activeAuthorizationConnectorRef.current !== connectorId
         || authorizationMutationRef.current !== mutationId
-      ) return;
+      ) {
+        dismissTrackedOperation(operation);
+        return;
+      }
       applyAuthorizationMutationResponse(response.data);
-      setAuthorizationMessage(step.status === 'completed' ? '已撤销人工确认。' : '已记录人工确认；真实平台授权仍由适配器验证。');
+      completeTrackedOperation(operation, {
+        message: step.status === 'completed' ? '已撤销人工确认。' : '已记录人工确认；真实平台授权仍由适配器验证。',
+        tone: 'success'
+      });
     } catch (failure) {
       if (
         activeAuthorizationConnectorRef.current === connectorId
         && authorizationMutationRef.current === mutationId
       ) {
-        setAuthorizationError(failure instanceof Error ? failure.message : '授权步骤更新失败。');
+        completeTrackedOperation(operation, {
+          durationMs: 6000,
+          message: getApiErrorMessage(failure, '授权步骤更新失败，请稍后重试。'),
+          tone: 'error'
+        });
+      } else {
+        dismissTrackedOperation(operation);
       }
     } finally {
       if (
@@ -933,39 +1093,36 @@ export function PlatformConnectorsPage({
         </section>
 
         {!canManage ? (
-          <div aria-live="polite" className="platform-connectors__notice platform-connectors__notice--warning" role="status">
-            <LockKeyhole size={17} />
-            <span>当前账号只有查看权限。创建连接需要“平台连接管理”权限，填写或替换密钥还需要“平台凭证管理”权限。</span>
-          </div>
+          <FeedbackNotice title="只读访问" tone="warning">
+            当前账号只有查看权限。创建连接需要“平台连接管理”权限，填写或替换密钥还需要“平台凭证管理”权限。
+          </FeedbackNotice>
         ) : !integrationWrites ? (
-          <div aria-live="polite" className="platform-connectors__notice platform-connectors__notice--warning" role="status">
-            <LockKeyhole size={17} />
-            <span>当前环境尚未开放平台连接写入。管理员启用安全凭证库后，才可创建连接或替换凭证。</span>
-          </div>
+          <FeedbackNotice title="当前环境为只读" tone="warning">
+            当前环境尚未开放平台连接写入。管理员启用安全凭证库后，才可创建连接或替换凭证。
+          </FeedbackNotice>
         ) : !canManageCredentials ? (
-          <div aria-live="polite" className="platform-connectors__notice platform-connectors__notice--warning" role="status">
-            <LockKeyhole size={17} />
-            <span>当前账号可以管理连接和授权步骤，但填写或替换密钥仍需“平台凭证管理”权限。</span>
-          </div>
-        ) : null}
-
-        {message ? (
-          <div aria-live="polite" className="platform-connectors__notice platform-connectors__notice--success" role="status">
-            <CheckCircle2 size={17} />
-            <span>{message}</span>
-          </div>
+          <FeedbackNotice title="凭证权限受限" tone="warning">
+            当前账号可以管理连接和授权步骤，但填写或替换密钥仍需“平台凭证管理”权限。
+          </FeedbackNotice>
         ) : null}
 
         {alerts.map((item) => (
-          <div className={`platform-connectors__notice platform-connectors__notice--${item.health === 'failed' || item.status === 'reauth_required' ? 'danger' : 'warning'}`} key={item.code}>
-            {item.health === 'failed' ? <ShieldAlert size={17} /> : <AlertTriangle size={17} />}
-            <span>{item.label}：{item.health === 'failed' ? '最近同步失败' : statusLabel(item.status)}</span>
-            <button className="ds-button ds-button--ghost" onClick={() => setSelectedPlatform(item)} type="button">去处理</button>
-          </div>
+          <FeedbackNotice
+            action={{ label: '去处理', onClick: () => setSelectedPlatform(item) }}
+            key={item.code}
+            title={item.label}
+            tone={item.health === 'failed' || item.status === 'reauth_required' ? 'error' : 'warning'}
+          >
+            {item.health === 'failed' ? '最近同步失败' : statusLabel(item.status)}
+          </FeedbackNotice>
         ))}
 
         {loading ? (
-          <LoadingSkeleton rows={5} variant="table" />
+          <LoadingState
+            description="正在读取平台目录、连接状态与同步健康度。"
+            label="正在加载平台连接状态"
+            skeleton={{ rows: 5, variant: 'table' }}
+          />
         ) : error ? (
           <ErrorState description={error} errorCode="INTEGRATION_CONNECTORS_LOAD_FAILED" onRetry={() => void load()} title="平台连接状态加载失败" />
         ) : (
@@ -1015,16 +1172,18 @@ export function PlatformConnectorsPage({
 
       <DetailDrawer
         footerActions={[
-          { key: 'cancel', label: '取消', onClick: () => setCreateOpen(false) },
+          { key: 'cancel', label: '取消', onClick: closeCreate },
           {
             key: 'save',
-            label: saving ? '保存中' : '保存草稿并开始配置',
+            label: '保存草稿并开始配置',
+            loading: saving,
+            loadingLabel: '正在保存',
             onClick: () => void saveDraft(),
             variant: 'primary',
-            disabled: saving || !integrationWrites
+            disabled: !integrationWrites
           }
         ]}
-        onClose={() => setCreateOpen(false)}
+        onClose={closeCreate}
         open={createOpen}
         subtitle="先确定官方接入路径；本步骤不接收任何密钥或令牌"
         title="新建平台连接"
@@ -1061,8 +1220,7 @@ export function PlatformConnectorsPage({
               ))}
             </div>
           ) : null}
-          <label>
-            <span>连接名称</span>
+          <FormField error={formError ?? undefined} label="连接名称" required>
             <input
               aria-label="连接名称"
               className="ds-input"
@@ -1071,12 +1229,10 @@ export function PlatformConnectorsPage({
               placeholder="例如：阿里官方应用"
               value={displayName}
             />
-          </label>
-          <div className="platform-connectors__security-note">
-            <Clock3 size={17} />
-            <span>保存后进入该平台专属配置引导。应用凭证通过独立加密接口提交；店铺访问令牌由未来适配器回调交换，不提供手工粘贴入口。</span>
-          </div>
-          {formError ? <p className="platform-connectors__form-error" role="alert">{formError}</p> : null}
+          </FormField>
+          <FeedbackNotice tone="info">
+            保存后进入该平台专属配置引导。应用凭证通过独立加密接口提交；店铺访问令牌由未来适配器回调交换，不提供手工粘贴入口。
+          </FeedbackNotice>
         </div>
       </DetailDrawer>
 
@@ -1087,13 +1243,7 @@ export function PlatformConnectorsPage({
             ? [{
                 key: 'connect',
                 label: '创建连接草稿',
-                onClick: () => {
-                  setSelectedPlatform(null);
-                  setPlatform(selectedPlatform.code);
-                  setDisplayName(`${selectedPlatform.label}官方连接`);
-                  setFormError(null);
-                  setCreateOpen(true);
-                },
+                onClick: () => openCreateForPlatform(selectedPlatform),
                 variant: 'primary' as const
               }]
             : [])
@@ -1203,9 +1353,11 @@ export function PlatformConnectorsPage({
         footerActions={[
           {
             key: 'close',
-            label: authorizationClosePending ? '保存后关闭' : '关闭',
+            label: '关闭',
+            loading: authorizationClosePending,
+            loadingLabel: '保存后关闭',
             onClick: closeAuthorization,
-            disabled: authorizationClosePending
+            disabled: false
           }
         ]}
         onClose={closeAuthorization}
@@ -1221,7 +1373,11 @@ export function PlatformConnectorsPage({
         width="xl"
       >
         {authorizationLoading ? (
-          <LoadingSkeleton rows={6} variant="detail" />
+          <LoadingState
+            description="正在读取平台要求、凭证状态与已保存的配置进度。"
+            label="正在加载授权配置"
+            skeleton={{ rows: 6, variant: 'detail' }}
+          />
         ) : authorizationError && !authorization ? (
           <ErrorState
             description={authorizationError}
@@ -1241,30 +1397,18 @@ export function PlatformConnectorsPage({
                 else openAuthorizationSteps();
               }}
             />
-            <div className="platform-connectors__security-note">
-              <ShieldAlert size={17} />
-              <span>{authorizationView === 'credentials'
+            <FeedbackNotice tone="info">
+              {authorizationView === 'credentials'
                 ? '应用密钥仅在本次填写时可见，提交后加密保存；响应、列表和审计日志都不会回显原值。'
-                : '按平台官方路径逐步完成配置；人工确认只记录后台操作进度，店铺授权、数据同步和分析就绪必须由服务端真实验权。'}</span>
-            </div>
+                : '按平台官方路径逐步完成配置；人工确认只记录后台操作进度，店铺授权、数据同步和分析就绪必须由服务端真实验权。'}
+            </FeedbackNotice>
             {authorization.setupProfile
               && authorization.connector.authMode !== authorization.setupProfile.recommendedAuthMode ? (
-              <div className="platform-connectors__notice platform-connectors__notice--warning" role="status">
-                <AlertTriangle size={17} />
-                <span>
-                  这是旧版连接，原接入标签为“{authModeLabel(authorization.connector.authMode)}”，当前平台指引推荐“{authModeLabel(authorization.setupProfile.recommendedAuthMode)}”。
-                  草稿仍可继续查看和补齐；正式保存新凭证或授权前，请先确认实际模式，若不一致请新建连接。
-                </span>
-              </div>
+              <FeedbackNotice title="接入路径已更新" tone="warning">
+                这是旧版连接，原接入标签为“{authModeLabel(authorization.connector.authMode)}”，当前平台指引推荐“{authModeLabel(authorization.setupProfile.recommendedAuthMode)}”。
+                草稿仍可继续查看和补齐；正式保存新凭证或授权前，请先确认实际模式，若不一致请新建连接。
+              </FeedbackNotice>
             ) : null}
-
-            {authorizationMessage ? (
-              <div aria-live="polite" className="platform-connectors__notice platform-connectors__notice--success" role="status">
-                <CheckCircle2 size={17} />
-                <span>{authorizationMessage}</span>
-              </div>
-            ) : null}
-            {authorizationError ? <p className="platform-connectors__form-error" role="alert">{authorizationError}</p> : null}
 
             {authorizationView === 'steps' && focusedSetupStep ? (
               <>
@@ -1277,9 +1421,19 @@ export function PlatformConnectorsPage({
                     </div>
                     <span>{authorization.steps.filter((step) => step.status === 'completed').length} / {authorization.steps.length}</span>
                   </div>
-                  <div aria-live="polite" className={`platform-connectors__autosave platform-connectors__autosave--${setupDraftSaveState}`} role="status">
-                    {setupDraftSaveState === 'saving' ? <RefreshCw aria-hidden size={15} /> : setupDraftSaveState === 'saved' ? <CheckCircle2 aria-hidden size={15} /> : <Clock3 aria-hidden size={15} />}
-                    <span>{setupDraftSaveState === 'saving'
+                  <FeedbackNotice
+                    action={(setupDraftSaveState === 'error' || setupDraftSaveState === 'conflict')
+                      ? { label: '重试保存', onClick: () => void retrySetupDraftSave() }
+                      : undefined}
+                    tone={setupDraftSaveState === 'saving'
+                      ? 'loading'
+                      : setupDraftSaveState === 'saved'
+                        ? 'success'
+                        : setupDraftSaveState === 'error' || setupDraftSaveState === 'conflict'
+                          ? 'warning'
+                          : 'info'}
+                  >
+                    {setupDraftSaveState === 'saving'
                       ? authorizationClosePending
                         ? '正在保存最后修改，完成后将自动关闭…'
                         : '正在自动保存草稿…'
@@ -1288,12 +1442,10 @@ export function PlatformConnectorsPage({
                         : setupDraftSaveState === 'conflict'
                           ? '草稿已被其他窗口更新，请刷新后重试。'
                           : setupDraftSaveState === 'error'
-                            ? '草稿未保存，请重试。'
-                            : '配置进度会自动保存。'}</span>
-                    {(setupDraftSaveState === 'error' || setupDraftSaveState === 'conflict') ? (
-                      <button className="ds-button ds-button--ghost" onClick={() => void retrySetupDraftSave()} type="button">重试保存</button>
-                    ) : null}
-                  </div>
+                          ? '草稿未保存，请重试。'
+                            : '配置进度会自动保存。'}
+                    {setupDraftError ? ` ${setupDraftError}` : null}
+                  </FeedbackNotice>
                   <div className="platform-connectors__setup-layout">
                     <ol aria-label="配置步骤" className="platform-connectors__step-rail">
                       {authorization.steps.map((step, index) => {
@@ -1425,8 +1577,13 @@ export function PlatformConnectorsPage({
               {canManageCredentials ? (
                 <div className="platform-connectors__credential-form">
                   {authorization.credentialFields.map((item) => (
-                    <label key={item.key}>
-                      <span>{item.label}{item.required ? '' : '（选填）'}</span>
+                    <FormField
+                      error={credentialFieldError?.key === item.key ? credentialFieldError.message : undefined}
+                      hint={item.help}
+                      key={item.key}
+                      label={`${item.label}${item.required ? '' : '（选填）'}`}
+                      required={item.required}
+                    >
                       <input
                         aria-label={item.label}
                         autoComplete={item.secret ? 'new-password' : 'off'}
@@ -1439,23 +1596,21 @@ export function PlatformConnectorsPage({
                         type={item.secret ? 'password' : 'text'}
                         value={credentialValues[item.key] ?? ''}
                       />
-                      <small>{item.help}</small>
-                    </label>
+                    </FormField>
                   ))}
-                  <button
-                    className="ds-button ds-button--primary"
-                    disabled={authorizationSaving || !integrationWrites}
+                  <Button
+                    disabled={!integrationWrites}
+                    loading={authorizationSaving}
+                    loadingLabel="正在安全保存"
                     onClick={() => void saveCredentials()}
-                    type="button"
+                    variant="primary"
                   >
-                    {authorizationSaving
-                      ? '安全保存中'
-                      : authorization.credential.configured
-                        ? '安全替换凭证'
-                        : authorization.credential.legacyConfigured
-                          ? '按当前规则替换凭证'
-                          : '安全保存凭证'}
-                  </button>
+                    {authorization.credential.configured
+                      ? '安全替换凭证'
+                      : authorization.credential.legacyConfigured
+                        ? '按当前规则替换凭证'
+                        : '安全保存凭证'}
+                  </Button>
                 </div>
               ) : (
                 <div className="platform-connectors__credential-restricted">

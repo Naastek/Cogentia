@@ -1,7 +1,7 @@
 import { MoneyText, PercentText, QuantityText } from '../../primitives';
 import { EmptyState } from '../EmptyState';
 import { ErrorState } from '../ErrorState';
-import { LoadingSkeleton } from '../LoadingSkeleton';
+import { LoadingState } from '../LoadingState';
 import type { ChangeDiffPanelProps } from './types';
 
 function displayValue(value: number | string | null, type: ChangeDiffPanelProps['valueType']) {
@@ -19,7 +19,7 @@ function displayValue(value: number | string | null, type: ChangeDiffPanelProps[
 
 export function ChangeDiffPanel({ rows, valueType = 'text', onlyChanged = false, loading, error }: ChangeDiffPanelProps) {
   if (loading) {
-    return <LoadingSkeleton rows={5} variant="detail" />;
+    return <LoadingState label="正在加载变更对比" skeleton={{ rows: 5, variant: 'detail' }} />;
   }
   if (error) {
     return <ErrorState description={error.message} />;

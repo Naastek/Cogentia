@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { getNotifications, resetNotificationsForTests } from '@ds';
 import { configureApiClient } from '../../api/client';
 import { setRuntimeUser } from '../../lib/permission';
 import { DealerPricePanel } from './Component';
@@ -32,6 +33,7 @@ describe('DealerPricePanel', () => {
 
   afterEach(() => {
     setRuntimeUser(undefined);
+    resetNotificationsForTests();
     globalThis.fetch = originalFetch;
   });
 
@@ -93,11 +95,32 @@ describe('DealerPricePanel', () => {
     expect(originalRow).not.toBeNull();
     fireEvent.click(originalRow as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: '归档' }));
+    const archiveDialog = screen.getByRole('dialog', { name: '归档经销商价格版本' });
+    fireEvent.click(within(archiveDialog).getByRole('button', { name: '归档价格版本' }));
     await waitFor(() => expect(calls).toContainEqual({
       method: 'POST',
       url: 'http://127.0.0.1:8787/api/dealer-prices/DP-1/archive',
       body: { reason: '手工归档' }
     }));
+  });
+
+  it('keeps incomplete price-version fields visible and associated with validation errors', async () => {
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/platform-shops/SHOP-DEALER/dealer-prices')) return jsonResponse({ data: [activePrice] });
+      if (url.endsWith('/sales-units')) return jsonResponse({ data: [] });
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<DealerPricePanel futureWriteApis shopId="SHOP-DEALER" shopType="dealer" />);
+    fireEvent.click(await screen.findByRole('button', { name: '新增价格版本' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存价格版本' }));
+
+    expect(screen.getByText('请修正价格版本信息')).toBeInTheDocument();
+    expect(screen.getByText('请选择商品。')).toBeInTheDocument();
+    expect(screen.getByLabelText('价格（元）')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('生效日期')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('价格原因')).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('keeps masked and read-only users free of price values and write actions', async () => {
@@ -189,9 +212,13 @@ describe('DealerPricePanel', () => {
     const confirm = await within(drawer).findByRole('button', { name: '确认导入' });
     expect(confirm).toBeEnabled();
     fireEvent.click(confirm);
+    const confirmDialog = screen.getByRole('dialog', { name: '确认导入经销商价格表' });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '确认导入' }));
 
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', url: 'http://127.0.0.1:8787/api/dealer-price-import/DPI-CLEAN/confirm' }));
     await waitFor(() => expect(listCalls).toBe(2));
-    expect(await screen.findByText('经销商价格表已导入')).toBeInTheDocument();
+    await waitFor(() => expect(getNotifications()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ message: '经销商价格表已导入', tone: 'success' })
+    ])));
   });
 });

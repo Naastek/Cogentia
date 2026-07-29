@@ -1,3 +1,5 @@
+import { LoaderCircle } from 'lucide-react';
+import type { MouseEvent } from 'react';
 import type { ButtonProps } from './types';
 
 function classNames(...values: Array<string | false | null | undefined>) {
@@ -13,23 +15,43 @@ export function Button({
   className,
   children,
   disabled,
+  onClick,
   type = 'button',
   ...buttonProps
 }: ButtonProps) {
   const variantClass = variant === 'secondary' ? undefined : `ds-button--${variant}`;
 
+  function handleClick(event: MouseEvent<HTMLButtonElement>) {
+    if (loading) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    onClick?.(event);
+  }
+
   return (
     <button
+      aria-label={loading && typeof children === 'string' ? children : undefined}
       aria-busy={loading || undefined}
       className={classNames('ds-button', variantClass, className)}
       disabled={disabled || loading}
+      onClick={handleClick}
       type={type}
       {...buttonProps}
     >
-      {leadingIcon ? <span aria-hidden="true">{leadingIcon}</span> : null}
-      <span>{children}</span>
-      {loading ? <span aria-hidden="true">{loadingLabel}</span> : null}
-      {trailingIcon ? <span aria-hidden="true">{trailingIcon}</span> : null}
+      {loading ? (
+        <>
+          <LoaderCircle aria-hidden className="ds-button__spinner" />
+          <span>{loadingLabel}</span>
+        </>
+      ) : (
+        <>
+          {leadingIcon ? <span aria-hidden="true">{leadingIcon}</span> : null}
+          <span>{children}</span>
+          {trailingIcon ? <span aria-hidden="true">{trailingIcon}</span> : null}
+        </>
+      )}
     </button>
   );
 }

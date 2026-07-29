@@ -1,5 +1,5 @@
-import type { ButtonHTMLAttributes } from 'react';
 import { Ban, CheckCircle2, Eye, FileSearch, PencilLine, Trash2, type LucideIcon } from 'lucide-react';
+import { Button, type ButtonProps } from '../../primitives';
 
 export type OperationButtonKind = 'view' | 'detail' | 'edit' | 'delete' | 'disable' | 'enable';
 export type OperationButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
@@ -19,7 +19,7 @@ const operationButtonMeta: Record<OperationButtonKind, OperationButtonMeta> = {
   enable: { icon: CheckCircle2, label: '启用' }
 };
 
-export interface OperationButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+export interface OperationButtonProps extends Omit<ButtonProps, 'children' | 'leadingIcon' | 'variant'> {
   kind: OperationButtonKind;
   label?: string;
   ariaLabel?: string;
@@ -38,18 +38,18 @@ export function OperationButton({
   const meta = operationButtonMeta[kind];
   const Icon = meta.icon;
   const visibleLabel = label ?? meta.label;
-  const resolvedVariant = variant === 'ghost' ? 'secondary' : variant ?? meta.variant ?? 'secondary';
-  const variantClass = resolvedVariant === 'secondary' ? '' : ` ds-button--${resolvedVariant}`;
+  const resolvedVariant = variant ?? meta.variant ?? 'secondary';
 
   return (
-    <button
+    <Button
       aria-label={ariaLabel}
-      className={`ds-button ds-operation-button${variantClass}${className ? ` ${className}` : ''}`}
+      className={`ds-operation-button${className ? ` ${className}` : ''}`}
+      leadingIcon={<Icon aria-hidden className="ds-operation-button__icon" />}
       type={type}
+      variant={resolvedVariant}
       {...buttonProps}
     >
-      <Icon aria-hidden className="ds-operation-button__icon" />
-      <span>{visibleLabel}</span>
-    </button>
+      {visibleLabel}
+    </Button>
   );
 }

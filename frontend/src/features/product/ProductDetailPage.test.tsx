@@ -181,6 +181,7 @@ function installProductFetch(
     importWorkbookResponse?: Response | Promise<Response>;
     inventoryByWarehouse?: Array<Record<string, unknown>>;
     priceVersions?: Array<typeof priceVersion>;
+    salesUnitCreateResponse?: Response | Promise<Response>;
     tablePreferenceResponse?: Response | Promise<Response>;
   } = {}
 ): ProductTestFetchState {
@@ -320,6 +321,9 @@ function installProductFetch(
       return jsonResponse({ data: updated });
     }
     if (url.endsWith('/sales-units') && method === 'POST') {
+      if (options.salesUnitCreateResponse) {
+        return options.salesUnitCreateResponse;
+      }
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
       const created = {
         salesUnitId: String(body.salesUnitCode ?? 'SU-CREATED-001'),
@@ -1020,6 +1024,32 @@ describe('ProductListPage price display modes', () => {
     );
     const createRequest = state.requests.find((request) => request.method === 'POST' && request.url.endsWith('/sales-units'));
     expect(createRequest?.body).not.toHaveProperty('externalCodes');
+  });
+
+  it('locks the product-detail sales-unit drawer while a create request is pending', async () => {
+    const delayedCreate = deferred<Response>();
+    const state = installProductFetch({ salesUnitCreateResponse: delayedCreate.promise });
+    setRuntimePermissions(['product.view', 'product.field.view', 'salesUnit.view', 'salesUnit.edit']);
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '关联商品' }));
+    const drawer = await screen.findByRole('dialog', { name: '新增商品' });
+
+    fireEvent.click(within(drawer).getByRole('button', { name: '新增商品' }));
+    fireEvent.click(within(drawer).getByRole('button', { name: '新增商品' }));
+
+    await waitFor(() => expect(state.requests.filter((request) => request.method === 'POST' && request.url.endsWith('/sales-units'))).toHaveLength(1));
+    expect(within(drawer).getByRole('button', { name: '新增商品' })).toBeDisabled();
+    expect(within(drawer).getByRole('button', { name: '取消' })).toBeDisabled();
+    expect(within(drawer).getByRole('button', { name: '关闭' })).toBeDisabled();
+
+    await act(async () => {
+      delayedCreate.resolve(jsonResponse({ data: { salesUnitId: 'SU-PENDING-001', salesUnitCode: 'SU-PENDING-001' } }, 201));
+      await delayedCreate.promise;
+    });
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '新增商品' })).not.toBeInTheDocument());
   });
 
   it('requires at least one checked product composition before creating a sales unit', async () => {

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import type { RouteDefinition } from '../../app/routes';
+import { getNotifications, resetNotificationsForTests } from '../../design-system/overlays/NotificationStore';
 import { setRuntimePermissions } from '../../lib/permission';
 import { OutboundImportConflictPage } from './OutboundImportConflictPage';
 
@@ -112,12 +113,14 @@ function installFetch(options: FetchOptions = {}) {
 
 describe('OutboundImportConflictPage', () => {
   beforeEach(() => {
+    resetNotificationsForTests();
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
     setRuntimePermissions(['inventory.manage', 'platformShop.manage', 'salesUnit.edit']);
     window.history.pushState({}, '', '/inventory/outbound/import/conflicts?batchId=OBI-123');
   });
 
   afterEach(() => {
+    resetNotificationsForTests();
     setRuntimePermissions([]);
     globalThis.fetch = originalFetch;
     window.history.pushState({}, '', '/');
@@ -512,6 +515,8 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '重新检查' }));
 
     await waitFor(() => expect(href).toBe('/inventory/outbound/import?batchId=OBI-123'));
+    expect(getNotifications().filter((notification) => notification.open && notification.tone === 'loading')).toEqual([]);
+    expect(getNotifications().some((notification) => notification.open && notification.tone === 'success' && notification.message === '重新检查完成，正在返回导入任务。')).toBe(true);
     expect(calls.some((call) => call.url.endsWith('/outbound-import/confirm'))).toBe(false);
     window.removeEventListener('rbos:navigate', listener);
   });
@@ -589,7 +594,7 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '新建待完善商品 HSJMD' }));
     fireEvent.change(await screen.findByLabelText('输入 花生酱抹刀'), { target: { value: '花生酱抹刀' } });
     fireEvent.click(screen.getByRole('button', { name: '确认新建' }));
-    expect(await screen.findByText('商品状态已变化')).toBeInTheDocument();
+    expect(await screen.findByText('冲突处理失败，请稍后重试。')).toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);
   });
 
@@ -621,6 +626,8 @@ describe('OutboundImportConflictPage', () => {
     expect(await screen.findByRole('dialog', { name: '确认绑定现有商品' })).toHaveTextContent('正式商品“花生酱抹刀”（销售单元 SU-F）');
     fireEvent.click(await screen.findByRole('button', { name: '确认绑定' }));
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm', body: { rows: [signedRow] } }));
+    expect(getNotifications().filter((notification) => notification.open && notification.tone === 'loading')).toEqual([]);
+    expect(getNotifications().some((notification) => notification.open && notification.tone === 'success' && notification.message === '主数据已更新，请重新检查当前批次。')).toBe(true);
   });
 
   it('blocks a real unmatched sales-unit preview and preserves a failed alias for retry', async () => {

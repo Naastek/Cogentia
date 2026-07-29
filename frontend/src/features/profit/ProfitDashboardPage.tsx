@@ -1,17 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import writeExcelFile from 'write-excel-file/browser';
 import { ProfitWaterfall } from '@bc';
 import {
   AppShell,
+  Button,
   DataTable,
   DatePicker,
   DetailDrawer,
   EmptyState,
   ErrorState,
+  FeedbackNotice,
   InfoTooltip,
   KpiCard,
-  LoadingSkeleton,
+  LoadingState,
   MoneyText,
+  type NotificationHandle,
   NoPermissionState,
   PageHeader,
   PercentText,
@@ -37,6 +40,7 @@ import {
   type SalesUnitProfitRow
 } from '../../api/services/profitDashboard';
 import { getApiErrorMessage } from '../../api/errorGuidance';
+import { beginAppOperation } from '../../app/feedbackAdapter';
 import { futureWritesReadOnlyMessage } from '../../api/services/capabilities';
 import { appNavCenters } from '../../app/routes';
 import './ProfitDashboardPage.css';
@@ -201,7 +205,8 @@ async function exportProfitDashboardWorkbook(resource: ProfitDashboardResource) 
 }
 
 function ExpenseWritePanel({ canEdit, onSaved }: { canEdit: boolean; onSaved: () => void }) {
-  const [message, setMessage] = useState<string | null>(null);
+  const [validationMessage, setValidationMessage] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(() => {
     const now = new Date();
     const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -231,16 +236,31 @@ function ExpenseWritePanel({ canEdit, onSaved }: { canEdit: boolean; onSaved: ()
   async function saveExpense() {
     const amount = parseExpenseAmount(form.amount);
     if (amount === null) {
-      setMessage('费用金额必须是有效数字，空字段不会按 0 保存。');
+      setValidationMessage('费用金额必须是有效数字，空字段不会按 0 保存。');
       return;
     }
-    setMessage('正在写入费用台账...');
+    setValidationMessage(null);
+    setSaving(true);
+    const operation = beginAppOperation('正在写入费用台账…', {
+      dedupeKey: 'profit-dashboard.expense-save',
+      title: '新增费用记录'
+    });
     try {
       await addExpenseLedger({ ...form, amount });
-      setMessage('费用记录已保存，状态为待复核。');
+      operation.update({
+        durationMs: 3600,
+        message: '费用记录已保存，状态为待复核。',
+        tone: 'success'
+      });
       onSaved();
     } catch (error) {
-      setMessage(getApiErrorMessage(error, '费用记录保存失败，请稍后重试。'));
+      operation.update({
+        durationMs: null,
+        message: getApiErrorMessage(error, '费用记录保存失败，请稍后重试。'),
+        tone: 'error'
+      });
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -284,10 +304,10 @@ function ExpenseWritePanel({ canEdit, onSaved }: { canEdit: boolean; onSaved: ()
         </label>
       </div>
       <div className="profit-dashboard__inline">
-        <button className="ds-button ds-button--primary" onClick={saveExpense} type="button">
+        <Button loading={saving} loadingLabel="正在保存" onClick={() => void saveExpense()} variant="primary">
           新增费用记录
-        </button>
-        {message ? <span className="ds-value ds-value--muted">{message}</span> : null}
+        </Button>
+        {validationMessage ? <FeedbackNotice tone="warning">{validationMessage}</FeedbackNotice> : null}
       </div>
     </div>
   );
@@ -316,11 +336,9 @@ function ProfitDashboardStatePage({ state }: { state: string | null }) {
       <ProfitDashboardShell>
         <div className="profit-dashboard">
           <span className="ds-chip">利润看板加载中</span>
-          <LoadingSkeleton rows={2} variant="detail" />
-          <div className="profit-dashboard__kpis">
-            <LoadingSkeleton rows={8} variant="kpi" />
-          </div>
-          <LoadingSkeleton rows={8} variant="table" />
+          <LoadingState description="正在获取汇总、渠道、SKU 与费用台账。" label="正在加载利润看板" skeleton={{ rows: 2, variant: 'detail' }} />
+          <LoadingState className="profit-dashboard__kpis" label="正在加载利润指标" skeleton={{ rows: 8, variant: 'kpi' }} />
+          <LoadingState label="正在加载利润明细" skeleton={{ rows: 8, variant: 'table' }} />
         </div>
       </ProfitDashboardShell>
     );
@@ -556,6 +574,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
   const [filters, setFilters] = useState<FilterValue>({});
   const [selectedChannel, setSelectedChannel] = useState<ChannelContributionRow | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const refreshFeedbackRef = useRef<NotificationHandle | null>(null);
   const [resource, setResource] = useState<{ data: ProfitDashboardResource; loading: boolean; error: string | null }>(() => ({
     data: buildProfitDashboardResource(emptyProfitSummary, [], [], [], []),
     loading: true,
@@ -565,6 +584,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
 
   useEffect(() => {
     let active = true;
+    const requestFeedback = refreshFeedbackRef.current;
     setResource((value) => ({ ...value, loading: true, error: null }));
     Promise.all([getProfitDashboardSummary(), listChannelContribution(), listInfluencerProfitability(), listSalesUnitProfitability(), listExpenseLedger()])
       .then(([summaryResponse, channelResponse, influencerResponse, salesUnitResponse, expenseResponse]) => {
@@ -576,6 +596,14 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
           loading: false,
           error: null
         });
+        requestFeedback?.update({
+          durationMs: 2800,
+          message: '利润看板已刷新。',
+          tone: 'success'
+        });
+        if (refreshFeedbackRef.current === requestFeedback) {
+          refreshFeedbackRef.current = null;
+        }
       })
       .catch((error: unknown) => {
         if (!active) {
@@ -584,12 +612,24 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
         setResource({
           data: buildProfitDashboardResource(emptyProfitSummary, [], [], [], []),
           loading: false,
-          error: error instanceof Error ? error.message : '利润看板接口请求失败'
+          error: getApiErrorMessage(error, '利润看板接口请求失败，请稍后重试。')
         });
+        requestFeedback?.update({
+          durationMs: null,
+          message: getApiErrorMessage(error, '利润看板刷新失败，请稍后重试。'),
+          tone: 'error'
+        });
+        if (refreshFeedbackRef.current === requestFeedback) {
+          refreshFeedbackRef.current = null;
+        }
       });
 
     return () => {
       active = false;
+      if (requestFeedback && refreshFeedbackRef.current === requestFeedback) {
+        requestFeedback.dismiss();
+        refreshFeedbackRef.current = null;
+      }
     };
   }, [reloadToken]);
 
@@ -598,6 +638,17 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
     [filters, profitData.channelContribution]
   );
   const reportingMonth = profitData.expenseLedger[0]?.settlementMonth ?? profitData.channelContribution[0]?.settlementMonth;
+
+  function refreshProfitDashboard() {
+    if (resource.loading || refreshFeedbackRef.current) {
+      return;
+    }
+    refreshFeedbackRef.current = beginAppOperation('正在刷新利润看板…', {
+      dedupeKey: 'profit-dashboard.refresh',
+      title: '刷新数据'
+    });
+    setReloadToken((value) => value + 1);
+  }
 
   if (statePage) {
     return statePage;
@@ -616,11 +667,9 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
       <ProfitDashboardShell>
         <div className="profit-dashboard">
           <span className="ds-chip">利润看板加载中</span>
-          <LoadingSkeleton rows={2} variant="detail" />
-          <div className="profit-dashboard__kpis">
-            <LoadingSkeleton rows={8} variant="kpi" />
-          </div>
-          <LoadingSkeleton rows={8} variant="table" />
+          <LoadingState description="正在获取汇总、渠道、SKU 与费用台账。" label="正在加载利润看板" skeleton={{ rows: 2, variant: 'detail' }} />
+          <LoadingState className="profit-dashboard__kpis" label="正在加载利润指标" skeleton={{ rows: 8, variant: 'kpi' }} />
+          <LoadingState label="正在加载利润明细" skeleton={{ rows: 8, variant: 'table' }} />
         </div>
       </ProfitDashboardShell>
     );
@@ -641,32 +690,32 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
           description="经营口径数据来自后端接口；老板视角的销售和产品运转先在工作台查看。"
           locked={Boolean(profitData.monthClose?.locked)}
           primaryAction={canExport ? { key: 'export', label: '导出数据', onClick: () => void exportProfitDashboardWorkbook(profitData) } : undefined}
-          secondaryActions={[{ key: 'refresh', label: '刷新数据', onClick: () => setReloadToken((value) => value + 1) }]}
+          secondaryActions={[{
+            key: 'refresh',
+            label: '刷新数据',
+            loading: resource.loading,
+            loadingLabel: '正在刷新',
+            onClick: refreshProfitDashboard
+          }]}
           title="成本与利润"
         />
 
         {profitData.monthClose ? (
-          <div className="profit-dashboard__lock">
-            <StatusBadge status={profitData.monthClose.status} size="sm" />
-            <span>{profitData.monthClose.reason}</span>
-          </div>
+          <FeedbackNotice title={profitData.monthClose.status} tone={profitData.monthClose.locked ? 'warning' : 'info'}>
+            {profitData.monthClose.reason}
+          </FeedbackNotice>
         ) : (
-          <div className="profit-dashboard__lock" role="status">
-            <StatusBadge label="未接入" status="停用" size="sm" />
-            <span>利润看板尚未接入真实月结状态；写入是否允许由后端接口校验。</span>
-          </div>
+          <FeedbackNotice title="月结状态未接入" tone="info">
+            利润看板尚未接入真实月结状态；写入是否允许由后端接口校验。
+          </FeedbackNotice>
         )}
 
-        <div className="profit-dashboard__lock" role="note">
-          <StatusBadge label="试算口径" status="待复核" size="sm" />
-          <span>当前利润预览由 active quote 与费用台账 / 归因数据派生；尚未接入 sales_orders，退款口径不完整，不可作为正式经营利润。</span>
-        </div>
+        <FeedbackNotice title="试算口径" tone="warning">
+          当前利润预览由 active quote 与费用台账 / 归因数据派生；尚未接入 sales_orders，退款口径不完整，不可作为正式经营利润。
+        </FeedbackNotice>
 
         {!futureWriteApis ? (
-          <div className="profit-dashboard__lock" role="status">
-            <StatusBadge label="只读" status="历史只读" size="sm" />
-            <span>{futureWritesReadOnlyMessage}</span>
-          </div>
+          <FeedbackNotice title="当前只读" tone="info">{futureWritesReadOnlyMessage}</FeedbackNotice>
         ) : null}
 
         <SummaryKpis canViewSensitive={canViewSensitive} summary={profitData.summary} />

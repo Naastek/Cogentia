@@ -1,5 +1,5 @@
 import { LockKeyhole } from 'lucide-react';
-import { StatusBadge } from '../../primitives';
+import { Button, StatusBadge } from '../../primitives';
 import { InfoTooltip } from '../../components/InfoTooltip';
 import { getOperationButtonKind, OperationButton } from '../../components/OperationButton';
 import { Tabs } from '../../components/Tabs';
@@ -8,14 +8,29 @@ import type { HeaderAction, PageHeaderProps } from './types';
 function ActionButton({ action }: { action: HeaderAction }) {
   const kind = getOperationButtonKind(action.label);
   if (kind) {
-    return <OperationButton ariaLabel={action.label} disabled={action.disabled} kind={kind} onClick={action.onClick} variant={action.variant} />;
+    return (
+      <OperationButton
+        ariaLabel={action.label}
+        disabled={action.disabled}
+        kind={kind}
+        loading={action.loading}
+        loadingLabel={action.loadingLabel}
+        onClick={action.onClick}
+        variant={action.variant}
+      />
+    );
   }
-  const variantClass = action.variant && action.variant !== 'secondary' ? ` ds-button--${action.variant}` : '';
   return (
-    <button className={`ds-button${variantClass}`} disabled={action.disabled} onClick={action.onClick} type="button">
-      {action.icon}
-      <span>{action.label}</span>
-    </button>
+    <Button
+      disabled={action.disabled}
+      leadingIcon={action.icon}
+      loading={action.loading}
+      loadingLabel={action.loadingLabel}
+      onClick={action.onClick}
+      variant={action.variant}
+    >
+      {action.label}
+    </Button>
   );
 }
 

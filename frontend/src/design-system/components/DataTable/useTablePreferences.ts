@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getRuntimeUser } from '@lib/permission';
-import { showToast } from '../../overlays';
+import { notification } from '../../overlays';
 import { useTablePreferenceAdapter, type TablePreferenceValue } from './TablePreferenceAdapter';
 import { normalizeColumnOrder, type Column, type SortState } from './types';
 
@@ -141,7 +141,7 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
       .catch(() => {
         if (requestGenerationRef.current === generation) {
           applyValue(codeDefaults);
-          showToast('error', '表格个性化设置加载失败，已使用当前默认设置。');
+          notification.error('表格个性化设置加载失败，已使用当前默认设置。');
         }
       });
     return () => {
@@ -159,11 +159,11 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
     try {
       await adapter.save(tableKey, currentValue(), 'personal');
       if (requestGenerationRef.current === generation) {
-        showToast('success', '本表排序个性化设置已保存。');
+        notification.success('本表排序个性化设置已保存。');
       }
     } catch {
       if (requestGenerationRef.current === generation) {
-        showToast('error', '表格个性化设置保存失败，请稍后重试。');
+        notification.error('表格个性化设置保存失败，请稍后重试。');
       }
     } finally {
       if (requestGenerationRef.current === generation) {
@@ -184,11 +184,11 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
       if (requestGenerationRef.current === generation) {
         const codeDefaults = defaultsRef.current?.tableKey === tableKey ? defaultsRef.current.value : { columnOrder: [], sorts: [] };
         applyValue(value ?? codeDefaults);
-        showToast('success', '已恢复系统默认。');
+        notification.success('已恢复系统默认。');
       }
     } catch {
       if (requestGenerationRef.current === generation) {
-        showToast('error', '恢复系统默认失败，请稍后重试。');
+        notification.error('恢复系统默认失败，请稍后重试。');
       }
     } finally {
       if (requestGenerationRef.current === generation) {
@@ -210,11 +210,11 @@ export function useTablePreferences<T>(options: UseTablePreferencesOptions<T>) {
         if (value) {
           applyValue(value);
         }
-        showToast('success', '系统默认已保存。');
+        notification.success('系统默认已保存。');
       }
     } catch {
       if (requestGenerationRef.current === generation) {
-        showToast('error', '系统默认保存失败，请稍后重试。');
+        notification.error('系统默认保存失败，请稍后重试。');
       }
     } finally {
       if (requestGenerationRef.current === generation) {

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { setRuntimePermissions } from '../../lib/permission';
+import { getNotifications, resetNotificationsForTests } from '../../design-system';
 import { RefundWorkbenchPage } from './RefundWorkbenchPage';
 
 const originalFetch = globalThis.fetch;
@@ -26,10 +27,17 @@ function detail(refundRecords: unknown[] = []) {
   };
 }
 
+async function openOrderDetail() {
+  fireEvent.click(await screen.findByRole('row', { name: /TM-001/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '处理 TM-001' }));
+  return screen.findByRole('dialog', { name: '订单退款详情' });
+}
+
 describe('RefundWorkbenchPage', () => {
   beforeEach(() => {
     configureApiClient({ baseUrl: 'http://refund.test/api' });
     setRuntimePermissions(['salesData.view', 'salesRefund.manage']);
+    resetNotificationsForTests();
   });
 
   afterEach(() => {
@@ -53,8 +61,7 @@ describe('RefundWorkbenchPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '查询订单' }));
     await waitFor(() => expect(calls.some((call) => call.includes('keyword=SKU-A'))).toBe(true));
 
-    fireEvent.click(screen.getByRole('button', { name: '处理 TM-001' }));
-    const drawer = await screen.findByRole('dialog', { name: '订单退款详情' });
+    const drawer = await openOrderDetail();
     expect(within(drawer).getByText('SKU-A')).toBeInTheDocument();
     expect(within(drawer).getByText('剩余可退 ¥158.70')).toBeInTheDocument();
     expect(within(drawer).getAllByRole('checkbox')).toHaveLength(2);
@@ -77,8 +84,7 @@ describe('RefundWorkbenchPage', () => {
     }) as typeof fetch;
 
     render(<RefundWorkbenchPage futureWriteApis />);
-    fireEvent.click(await screen.findByRole('button', { name: '处理 TM-001' }));
-    const drawer = await screen.findByRole('dialog', { name: '订单退款详情' });
+    const drawer = await openOrderDetail();
     fireEvent.click(within(drawer).getByRole('button', { name: '选择整单' }));
     fireEvent.change(within(drawer).getByLabelText('SKU-A 实际退款金额'), { target: { value: '59.40' } });
     fireEvent.change(within(drawer).getByLabelText('SKU-A 退货数量'), { target: { value: '1' } });
@@ -106,8 +112,7 @@ describe('RefundWorkbenchPage', () => {
       return new Response(JSON.stringify({ data: [order], meta: { total: 1, page: 1, pageSize: 20 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }) as typeof fetch;
     render(<RefundWorkbenchPage futureWriteApis={false} />);
-    fireEvent.click(await screen.findByRole('button', { name: '处理 TM-001' }));
-    const drawer = await screen.findByRole('dialog', { name: '订单退款详情' });
+    const drawer = await openOrderDetail();
     expect(within(drawer).getByText('待核实')).toBeInTheDocument();
     expect(within(drawer).queryByRole('button', { name: '确认退款' })).not.toBeInTheDocument();
     expect(within(drawer).queryByRole('button', { name: '保存草稿' })).not.toBeInTheDocument();
@@ -137,8 +142,7 @@ describe('RefundWorkbenchPage', () => {
     }) as typeof fetch;
 
     render(<RefundWorkbenchPage futureWriteApis />);
-    fireEvent.click(await screen.findByRole('button', { name: '处理 TM-001' }));
-    const drawer = await screen.findByRole('dialog', { name: '订单退款详情' });
+    const drawer = await openOrderDetail();
     const skuALine = within(drawer).getByText('SKU-A').closest('article')!;
     expect(within(skuALine).getByText('原销售 ¥118.80')).toBeInTheDocument();
     expect(within(skuALine).getByText('已确认 ¥0.00')).toBeInTheDocument();
@@ -152,7 +156,7 @@ describe('RefundWorkbenchPage', () => {
     await waitFor(() => expect(requests).toContainEqual(expect.objectContaining({
       method: 'POST', url: 'http://refund.test/api/sales-refund-records/PENDING-1/confirm', body: { confirm: true }
     })));
-    await waitFor(() => expect(within(drawer).getByText('退款已确认并计入原销售月份。')).toBeInTheDocument());
+    await waitFor(() => expect(getNotifications().some((item) => item.message === '退款已确认并计入原销售月份。' && item.tone === 'success')).toBe(true));
   });
 
   it('shows derived locked-month adjustment totals and effects in the drawer', async () => {
@@ -168,10 +172,41 @@ describe('RefundWorkbenchPage', () => {
       return new Response(JSON.stringify({ data: [order], meta: { total: 1, page: 1, pageSize: 20 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }) as typeof fetch;
     render(<RefundWorkbenchPage futureWriteApis />);
-    fireEvent.click(await screen.findByRole('button', { name: '处理 TM-001' }));
-    const drawer = await screen.findByRole('dialog', { name: '订单退款详情' });
+    const drawer = await openOrderDetail();
     expect(within(drawer).getByText(/2026-06 历史月份调整/)).toBeInTheDocument();
     expect(within(drawer).getAllByText(/¥30.00/).length).toBeGreaterThan(0);
     expect(within(drawer).getAllByText(/退货 1/).length).toBeGreaterThan(0);
+  });
+
+  it('uses a required in-app prompt for a refund reversal instead of a browser prompt', async () => {
+    const confirmed = {
+      id: 'REFUND-REVERSE', postedOrderId: 'ORDER-1', status: 'confirmed', refundType: 'refund_only', handler: '王娇娇', notes: '',
+      totalRefundAmountCents: 3000, totalReturnQuantity: 0, createdBy: '王娇娇', createdAt: '2026-07-11', updatedAt: '2026-07-11', lines: []
+    };
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      requests.push({ body: init?.body ? JSON.parse(String(init.body)) : undefined, method, url });
+      if (url.endsWith('/sales-refund-records/REFUND-REVERSE/reverse')) {
+        return new Response(JSON.stringify({ data: { ...confirmed, status: 'reversed' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.endsWith('/refund-workbench/orders/ORDER-1')) return new Response(JSON.stringify({ data: detail([confirmed]) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ data: [order], meta: { total: 1, page: 1, pageSize: 20 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as typeof fetch;
+
+    render(<RefundWorkbenchPage futureWriteApis />);
+    const drawer = await openOrderDetail();
+    fireEvent.click(within(drawer).getByRole('button', { name: '冲销退款' }));
+    const prompt = await screen.findByRole('dialog', { name: '冲销退款' });
+    expect(within(prompt).getByLabelText('冲销原因')).toBeRequired();
+    fireEvent.click(within(prompt).getByRole('button', { name: '确认冲销' }));
+    expect(within(prompt).getByRole('alert')).toHaveTextContent('此项为必填项。');
+    expect(requests.some((request) => request.url.endsWith('/reverse'))).toBe(false);
+    fireEvent.change(screen.getByRole('textbox', { name: '冲销原因' }), { target: { value: '重复登记' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认冲销' }));
+    await waitFor(() => expect(requests).toContainEqual(expect.objectContaining({
+      body: { confirm: true, reason: '重复登记' }, method: 'POST', url: 'http://refund.test/api/sales-refund-records/REFUND-REVERSE/reverse'
+    })));
   });
 });

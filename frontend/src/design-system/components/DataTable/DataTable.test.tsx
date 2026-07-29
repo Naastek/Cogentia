@@ -5,7 +5,7 @@ import { useState, type ReactElement } from 'react';
 import { configureApiClient } from '../../../api/client';
 import { tablePreferenceAdapter } from '../../../app/tablePreferenceAdapter';
 import { setRuntimeUser, type RuntimeUser } from '../../../lib/permission';
-import { subscribeToast, type ToastInput } from '../../overlays';
+import { getNotifications, resetNotificationsForTests } from '../../overlays';
 import { DataTable } from './Component';
 import { normalizeColumnOrder, type Column, type DataTableFilterDef, type DataTableFilterValue } from './types';
 import { deriveTablePreferenceKey } from './useTablePreferences';
@@ -85,11 +85,13 @@ function runtimeUser(overrides: Partial<RuntimeUser> = {}): RuntimeUser {
 
 beforeEach(() => {
   configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
+  resetNotificationsForTests();
   setRuntimeUser(undefined);
   window.history.replaceState({}, '', '/');
 });
 
 afterEach(() => {
+  resetNotificationsForTests();
   setRuntimeUser(undefined);
   globalThis.fetch = originalFetch;
 });
@@ -773,15 +775,12 @@ describe('DataTable account-backed preferences', () => {
   it('keeps rows usable and emits a toast when preference loading fails', async () => {
     setRuntimeUser(runtimeUser());
     installFetch(() => jsonResponse({ error: { code: 'BROKEN', message: '失败' } }, 500));
-    const toasts: ToastInput[] = [];
-    const unsubscribe = subscribeToast((toast) => toasts.push(toast));
     const { container } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
 
-    await waitFor(() => expect(toasts).toContainEqual(expect.objectContaining({ tone: 'error' })));
+    await waitFor(() => expect(getNotifications()).toContainEqual(expect.objectContaining({ tone: 'error' })));
     expect(screen.getByText('报价 A')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '金额' }));
     expect(rowTexts(container)[0]).toContain('报价 A');
-    unsubscribe();
   });
 
   it('preserves code column and sort defaults when the server resolves no preference', async () => {
@@ -918,8 +917,6 @@ describe('DataTable account-backed preferences', () => {
 
   it('resets to keyed code defaults when an in-place key switch load fails', async () => {
     setRuntimeUser(runtimeUser());
-    const toasts: ToastInput[] = [];
-    const unsubscribe = subscribeToast((toast) => toasts.push(toast));
     const calls = installFetch((input) =>
       String(input).includes('first-table')
         ? jsonResponse({
@@ -937,10 +934,9 @@ describe('DataTable account-backed preferences', () => {
     rerender(<DataTable columns={columns} preferenceKey="second-table" rowKey="id" rows={rows} />);
 
     await waitFor(() => expect(calls).toHaveLength(2));
-    await waitFor(() => expect(toasts).toContainEqual(expect.objectContaining({ tone: 'error' })));
+    await waitFor(() => expect(getNotifications()).toContainEqual(expect.objectContaining({ tone: 'error' })));
     expect(headerKeys(container)).toEqual(['name', 'amount', 'status']);
     expect(rowTexts(container)[0]).toContain('报价 A');
-    unsubscribe();
   });
 
   it('skips preference requests and controls for no-permission tables', async () => {

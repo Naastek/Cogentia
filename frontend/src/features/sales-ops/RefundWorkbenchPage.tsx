@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, ConfirmDialog, DetailDrawer, ErrorState, LoadingSkeleton, PageHeader, Select, StatusBadge } from '@ds';
+import { AppShell, ConfirmDialog, DataTable, DetailDrawer, ErrorState, FeedbackNotice, LoadingState, PageHeader, PromptDialog, Select, StatusBadge } from '@ds';
+import type { Column } from '@ds/components';
+import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
+import { getApiErrorMessage } from '../../api/errorGuidance';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import {
   createSalesRefundDraft,
@@ -48,6 +51,11 @@ function statusTone(status: RefundWorkbenchOrder['refundStatus']) {
 }
 
 type LineDraft = { refundAmount: string; returnQuantity: string };
+type RefundTableRow = RefundWorkbenchOrder & { actions: string };
+type ReasonPrompt =
+  | { kind: 'correction'; recordId: string; input: SaveSalesRefundDraftInput; reason: string }
+  | { kind: 'approve-adjustment'; adjustmentId: string; reason: string }
+  | { kind: 'reverse'; recordId: string; reason: string };
 
 export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?: RouteDefinition; futureWriteApis?: boolean }) {
   const canManage = usePermission('salesRefund.manage');
@@ -69,8 +77,8 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
   const [savedDraftId, setSavedDraftId] = useState<string | null>(null);
   const [correctingRecordId, setCorrectingRecordId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<SalesRefundRecord | null>(null);
+  const [reasonPrompt, setReasonPrompt] = useState<ReasonPrompt | null>(null);
 
   async function load(nextFilters: RefundWorkbenchFilters = filters) {
     setLoading(true);
@@ -80,7 +88,7 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
       setRows(response.data);
       setMeta({ total: response.meta?.total ?? response.data.length, page: response.meta?.page ?? 1, pageSize: response.meta?.pageSize ?? 20 });
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '退款订单加载失败。');
+      setError(getApiErrorMessage(failure, '退款订单加载失败，请稍后重试。'));
     } finally {
       setLoading(false);
     }
@@ -101,7 +109,6 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
     setEditingDraftId(null);
     setSavedDraftId(null);
     setCorrectingRecordId(null);
-    setMessage(null);
   }
 
   async function refreshDetail(orderId: string) {
@@ -118,7 +125,7 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
     try {
       await refreshDetail(row.id);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '订单退款详情加载失败。');
+      setError(getApiErrorMessage(failure, '订单退款详情加载失败，请稍后重试。'));
       setDetail(null);
     } finally {
       setDetailLoading(false);
@@ -158,14 +165,11 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
     return { postedOrderId: detail.id, refundType, handler: handler.trim(), notes: notes.trim(), lines };
   }
 
-  async function saveDraft() {
-    if (!detail) return;
+  async function persistDraft(input: SaveSalesRefundDraftInput, correctionReason?: string) {
+    if (!detail) return false;
+    const operation = beginAppOperation(correctionReason ? '正在保存退款更正草稿…' : '正在保存退款草稿…', { dedupeKey: 'sales-refund-save' });
     setSaving(true);
-    setMessage(null);
     try {
-      const input = draftInput();
-      const correctionReason = correctingRecordId ? window.prompt('请输入更正原因：')?.trim() : undefined;
-      if (correctingRecordId && !correctionReason) return;
       const response = correctingRecordId
         ? await correctSalesRefundRecord(correctingRecordId, correctionReason!, input)
         : editingDraftId ? await updateSalesRefundDraft(editingDraftId, input) : await createSalesRefundDraft(input);
@@ -173,30 +177,50 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
       setSavedDraftId(saved?.id ?? null);
       setEditingDraftId(saved?.id ?? null);
       setCorrectingRecordId(null);
-      setMessage('correction' in response.data ? saved ? '原退款已追加冲销，更正草稿已创建。' : '锁账月份更正已提交审批；审批后才会冲销原退款并创建更正草稿。' : '退款草稿已保存。');
+      const successMessage = 'correction' in response.data
+        ? saved ? '原退款已追加冲销，更正草稿已创建。' : '锁账月份更正已提交审批；审批后才会冲销原退款并创建更正草稿。'
+        : '退款草稿已保存。';
+      operation.update({ message: successMessage, tone: 'success' });
       await refreshDetail(detail.id);
       await load(filters);
+      return true;
     } catch (failure) {
-      setMessage(failure instanceof Error ? failure.message : '退款草稿保存失败。');
+      operation.dismiss();
+      notifyApiError(failure, '退款草稿保存失败。', { dedupeKey: 'sales-refund-save' });
+      return false;
     } finally {
       setSaving(false);
+    }
+  }
+
+  function saveDraft() {
+    try {
+      const input = draftInput();
+      if (correctingRecordId) {
+        setReasonPrompt({ kind: 'correction', input, reason: '', recordId: correctingRecordId });
+        return;
+      }
+      void persistDraft(input);
+    } catch (failure) {
+      notifyApiError(failure, '退款草稿校验失败。', { dedupeKey: 'sales-refund-validation' });
     }
   }
 
   async function submitDraft() {
     const id = savedDraftId ?? editingDraftId;
     if (!detail || !id) return;
+    const operation = beginAppOperation('正在提交退款记录…', { dedupeKey: 'sales-refund-submit' });
     setSaving(true);
-    setMessage(null);
     try {
       await submitSalesRefundDraft(id);
-      setMessage('退款记录已提交待核实。');
+      operation.update({ message: '退款记录已提交待核实。', tone: 'success' });
       setSavedDraftId(null);
       setEditingDraftId(null);
       await refreshDetail(detail.id);
       await load(filters);
     } catch (failure) {
-      setMessage(failure instanceof Error ? failure.message : '退款记录提交失败。');
+      operation.dismiss();
+      notifyApiError(failure, '退款记录提交失败。', { dedupeKey: 'sales-refund-submit' });
     } finally {
       setSaving(false);
     }
@@ -204,49 +228,54 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
 
   async function confirmPendingRefund() {
     if (!detail || !confirmTarget) return;
+    const operation = beginAppOperation('正在确认退款…', { dedupeKey: 'sales-refund-confirm' });
     setSaving(true);
-    setMessage(null);
     try {
       await confirmSalesRefundRecord(confirmTarget.id);
       setConfirmTarget(null);
-      setMessage('退款已确认并计入原销售月份。');
+      operation.update({ message: '退款已确认并计入原销售月份。', tone: 'success' });
       await refreshDetail(detail.id);
       await load(filters);
     } catch (failure) {
-      setMessage(failure instanceof Error ? failure.message : '退款确认失败。');
+      operation.dismiss();
+      notifyApiError(failure, '退款确认失败。', { dedupeKey: 'sales-refund-confirm' });
     } finally {
       setSaving(false);
     }
   }
 
-  async function approveAdjustment(adjustmentId: string) {
-    if (!detail) return;
-    const reason = window.prompt('请输入历史月份退款调整审批原因：')?.trim();
-    if (!reason) return;
+  async function approveAdjustment(adjustmentId: string, reason: string) {
+    if (!detail) return false;
+    const operation = beginAppOperation('正在审批历史月份退款调整…', { dedupeKey: `sales-refund-approve-${adjustmentId}` });
     setSaving(true);
     try {
       await approveSalesRefundAdjustment(adjustmentId, reason);
-      setMessage('历史月份退款调整已审批，后续版本已追加。');
+      operation.update({ message: '历史月份退款调整已审批，后续版本已追加。', tone: 'success' });
       await refreshDetail(detail.id);
+      return true;
     } catch (failure) {
-      setMessage(failure instanceof Error ? failure.message : '历史月份退款调整审批失败。');
+      operation.dismiss();
+      notifyApiError(failure, '历史月份退款调整审批失败。', { dedupeKey: `sales-refund-approve-${adjustmentId}` });
+      return false;
     } finally {
       setSaving(false);
     }
   }
 
-  async function reverseRefund(recordId: string) {
-    if (!detail) return;
-    const reason = window.prompt('请输入退款冲销原因：')?.trim();
-    if (!reason) return;
+  async function reverseRefund(recordId: string, reason: string) {
+    if (!detail) return false;
+    const operation = beginAppOperation('正在冲销退款…', { dedupeKey: `sales-refund-reverse-${recordId}` });
     setSaving(true);
     try {
       await reverseSalesRefundRecord(recordId, reason);
-      setMessage('退款已冲销，并保留原记录及追加式逆向版本。');
+      operation.update({ message: '退款已冲销，并保留原记录及追加式逆向版本。', tone: 'success' });
       await refreshDetail(detail.id);
       await load(filters);
+      return true;
     } catch (failure) {
-      setMessage(failure instanceof Error ? failure.message : '退款冲销失败。');
+      operation.dismiss();
+      notifyApiError(failure, '退款冲销失败。', { dedupeKey: `sales-refund-reverse-${recordId}` });
+      return false;
     } finally {
       setSaving(false);
     }
@@ -263,7 +292,6 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
       refundAmount: typeof line.refundAmountCents === 'number' ? (line.refundAmountCents / 100).toFixed(2) : '',
       returnQuantity: String(line.returnQuantity)
     }])));
-    setMessage('正在编辑已保存草稿。');
   }
 
   function startCorrection(record: SalesRefundRecord) {
@@ -271,10 +299,34 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
     setEditingDraftId(null);
     setSavedDraftId(null);
     setCorrectingRecordId(record.id);
-    setMessage('请修改退款明细后保存；保存时会冲销原退款并创建关联更正草稿。');
   }
 
-  const pageRows = useMemo(() => rows, [rows]);
+  function confirmReasonPrompt(reason: string) {
+    if (!reasonPrompt || saving) return;
+    const prompt = reasonPrompt;
+    if (prompt.kind === 'correction') {
+      void persistDraft(prompt.input, reason).then((completed) => completed && setReasonPrompt(null));
+      return;
+    }
+    if (prompt.kind === 'approve-adjustment') {
+      void approveAdjustment(prompt.adjustmentId, reason).then((completed) => completed && setReasonPrompt(null));
+      return;
+    }
+    void reverseRefund(prompt.recordId, reason).then((completed) => completed && setReasonPrompt(null));
+  }
+
+  const pageRows = useMemo<RefundTableRow[]>(() => rows.map((row) => ({ ...row, actions: '' })), [rows]);
+  const orderColumns: Array<Column<RefundTableRow>> = [
+    { key: 'orderNo', title: '平台订单号', minWidth: 150, render: (row) => <strong>{row.orderNo}</strong> },
+    { key: 'platform', title: '平台 / 店铺', minWidth: 160, render: (row) => <span>{row.platform}<small>{row.shopName || row.shopId}</small></span> },
+    { key: 'orderDate', title: '订单日期', width: 120, render: (row) => row.orderDate || '—' },
+    { key: 'settlementMonth', title: '结算月份', width: 110 },
+    { key: 'skuCodes', title: 'SKU', minWidth: 160, render: (row) => row.skuCodes.join('、') },
+    { key: 'expressNos', title: '快递单', minWidth: 140, render: (row) => row.expressNos.join('、') || '—' },
+    { key: 'originalAmountCents', title: '原销售额', width: 116, align: 'right', render: (row) => money(row.originalAmountCents) },
+    { key: 'refundStatus', title: '退款进度', width: 110, render: (row) => <StatusBadge label={statusLabels[row.refundStatus]} size="sm" status={statusTone(row.refundStatus)} /> },
+    { key: 'actions', reorderable: false, title: '操作', width: 120, render: (row) => <button aria-label={`处理 ${row.orderNo}`} className="ds-button" onClick={() => void openDetail(row)} type="button">查看 / 处理</button> }
+  ];
 
   return (
     <AppShell activeCenter={route?.centerId ?? 'sales'} activePage={route?.pageId ?? 'sales-refunds'} navModel={appNavCenters} permissions={getRuntimePermissions()}>
@@ -291,15 +343,7 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
         </section>
 
         {error ? <ErrorState description={error} onRetry={() => void load(filters)} title="退款工作台暂时不可用" /> : null}
-        {loading ? <LoadingSkeleton rows={8} variant="table" /> : (
-          <div className="refund-workbench-page__table-wrap">
-            <table className="refund-workbench-page__table">
-              <thead><tr><th>平台订单号</th><th>平台 / 店铺</th><th>订单日期</th><th>结算月份</th><th>SKU</th><th>快递单</th><th>原销售额</th><th>退款进度</th><th>操作</th></tr></thead>
-              <tbody>{pageRows.map((row) => <tr key={row.id}><td><strong>{row.orderNo}</strong></td><td>{row.platform}<small>{row.shopName || row.shopId}</small></td><td>{row.orderDate || '—'}</td><td>{row.settlementMonth}</td><td>{row.skuCodes.join('、')}</td><td>{row.expressNos.join('、') || '—'}</td><td>{money(row.originalAmountCents)}</td><td><StatusBadge label={statusLabels[row.refundStatus]} size="sm" status={statusTone(row.refundStatus)} /></td><td><button aria-label={`处理 ${row.orderNo}`} className="ds-button" onClick={() => void openDetail(row)} type="button">查看 / 处理</button></td></tr>)}</tbody>
-            </table>
-            {pageRows.length === 0 ? <p className="refund-workbench-page__empty">当前筛选范围内没有已入账订单。</p> : null}
-          </div>
-        )}
+        {loading ? <LoadingState label="正在加载退款订单" skeleton={{ rows: 8, variant: 'table' }} /> : <DataTable columns={orderColumns} density="compact" emptyState={{ title: '当前筛选范围内没有已入账订单。' }} preferenceKey="sales-ops.refund-workbench.orders" rowKey="id" rows={pageRows} />}
         {meta.total > meta.pageSize ? <nav aria-label="退款订单分页" className="refund-workbench-page__pagination"><button className="ds-button" disabled={meta.page <= 1} onClick={() => setFilters((current) => ({ ...current, page: Math.max(1, meta.page - 1) }))} type="button">上一页</button><span>第 {meta.page} 页</span><button className="ds-button" disabled={meta.page * meta.pageSize >= meta.total} onClick={() => setFilters((current) => ({ ...current, page: meta.page + 1 }))} type="button">下一页</button></nav> : null}
 
         <DetailDrawer
@@ -311,8 +355,8 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
           width="xl"
           onClose={() => { setDetail(null); resetDraft(); }}
           footerActions={detail && canManage && futureWriteApis ? [
-            { key: 'save', label: saving ? '保存中…' : correctingRecordId ? '保存更正草稿' : editingDraftId ? '更新草稿' : '保存草稿', onClick: () => void saveDraft(), disabled: saving, variant: 'secondary' },
-            ...((savedDraftId ?? editingDraftId) ? [{ key: 'submit', label: '提交待核实', onClick: () => void submitDraft(), disabled: saving, variant: 'primary' as const }] : [])
+            { key: 'save', label: correctingRecordId ? '保存更正草稿' : editingDraftId ? '更新草稿' : '保存草稿', loading: saving, loadingLabel: '正在保存', onClick: saveDraft, disabled: saving, variant: 'secondary' },
+            ...((savedDraftId ?? editingDraftId) ? [{ key: 'submit', label: '提交待核实', loading: saving, loadingLabel: '正在提交', onClick: () => void submitDraft(), disabled: saving, variant: 'primary' as const }] : [])
           ] : []}
         >
           {detail ? <div className="refund-workbench-page__drawer">
@@ -335,8 +379,8 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
               <div className="refund-workbench-page__form"><label>退款类型<Select ariaLabel="退款类型" value={refundType} onValueChange={(value) => setRefundType(value as SalesRefundType)} options={[{ label: '仅退款', value: 'refund_only' }, { label: '退货退款', value: 'return_refund' }]} /></label><label>经办人<input aria-label="经办人" value={handler} onChange={(event) => setHandler(event.target.value)} /></label><label className="refund-workbench-page__notes">退款备注<textarea aria-label="退款备注" value={notes} onChange={(event) => setNotes(event.target.value)} /></label></div>
             </section> : <p className="refund-workbench-page__read-only">当前账号仅可查看退款记录。</p>}
             {canManage && !futureWriteApis ? <p className="refund-workbench-page__read-only">退款写入能力尚未开放，当前仅可查看。</p> : null}
-            {message ? <p className="refund-workbench-page__message" role="status">{message}</p> : null}
-            <section aria-label="退款记录" className="refund-workbench-page__history"><h3>退款记录</h3>{detail.refundRecords.length === 0 ? <p>暂无退款记录。</p> : detail.refundRecords.map((record) => <article key={record.id}><div><StatusBadge label={statusLabels[record.status]} size="sm" status={statusTone(record.status)} /><strong>{record.refundType === 'refund_only' ? '仅退款' : '退货退款'}</strong><span>{money(record.totalRefundAmountCents)}</span></div><p>{record.handler} · {record.notes || '无备注'}</p><p>登记：{record.createdBy} · {record.createdAt}{record.confirmedAt ? `；确认：${record.confirmedBy ?? '—'} · ${record.confirmedAt}` : ''}{record.reversedAt ? `；冲销：${record.reversedBy ?? '—'} · ${record.reversedAt}` : ''}</p>{record.adjustments?.map((adjustment) => <div key={adjustment.id} className="refund-workbench-page__remaining"><strong>{adjustment.settlementMonth} 历史月份调整</strong> · {adjustment.status === 'approved' ? `已审批，后续版本 ${adjustment.versionNo ?? '—'}` : '待审批'} · {money(adjustment.totalRefundAmountCents)} · 退货 {adjustment.totalReturnQuantity ?? 0}<br />{adjustment.effects.map((effect) => <span key={`${effect.postedSalesLineId}-${effect.settlementMonth}`}>{effect.salesUnitId}：{money(effect.refundAmountCents)} / 退货 {effect.returnQuantity}<br /></span>)}登记：{adjustment.requestedBy} · {adjustment.requestedAt}{adjustment.approvedAt ? `；审批：${adjustment.approvedBy ?? '—'} · ${adjustment.approvedAt}` : ''}{adjustment.status === 'pending_adjustment' && canApprove && futureWriteApis ? <button className="ds-button ds-button--primary" disabled={saving} onClick={() => void approveAdjustment(adjustment.id)} type="button">审批历史调整</button> : null}</div>)}<div className="refund-workbench-page__history-actions">{record.status === 'draft' && canManage && futureWriteApis ? <button className="ds-button" onClick={() => editDraft(record)} type="button">编辑草稿</button> : null}{record.status === 'pending' && canManage && futureWriteApis ? <button className="ds-button ds-button--primary" onClick={() => setConfirmTarget(record)} type="button">确认退款</button> : null}{record.status === 'confirmed' && canManage && futureWriteApis ? <><button className="ds-button" disabled={saving || record.adjustments?.some((adjustment) => adjustment.status !== 'approved')} onClick={() => void reverseRefund(record.id)} type="button">冲销退款</button><button className="ds-button" disabled={saving || record.adjustments?.some((adjustment) => adjustment.status !== 'approved')} onClick={() => startCorrection(record)} type="button">更正退款</button></> : null}</div></article>)}</section>
+            {correctingRecordId ? <FeedbackNotice title="正在更正已确认退款" tone="warning">修改退款明细后保存，并填写更正原因。系统会保留原退款及关联版本。</FeedbackNotice> : null}
+            <section aria-label="退款记录" className="refund-workbench-page__history"><h3>退款记录</h3>{detail.refundRecords.length === 0 ? <p>暂无退款记录。</p> : detail.refundRecords.map((record) => <article key={record.id}><div><StatusBadge label={statusLabels[record.status]} size="sm" status={statusTone(record.status)} /><strong>{record.refundType === 'refund_only' ? '仅退款' : '退货退款'}</strong><span>{money(record.totalRefundAmountCents)}</span></div><p>{record.handler} · {record.notes || '无备注'}</p><p>登记：{record.createdBy} · {record.createdAt}{record.confirmedAt ? `；确认：${record.confirmedBy ?? '—'} · ${record.confirmedAt}` : ''}{record.reversedAt ? `；冲销：${record.reversedBy ?? '—'} · ${record.reversedAt}` : ''}</p>{record.adjustments?.map((adjustment) => <div key={adjustment.id} className="refund-workbench-page__remaining"><strong>{adjustment.settlementMonth} 历史月份调整</strong> · {adjustment.status === 'approved' ? `已审批，后续版本 ${adjustment.versionNo ?? '—'}` : '待审批'} · {money(adjustment.totalRefundAmountCents)} · 退货 {adjustment.totalReturnQuantity ?? 0}<br />{adjustment.effects.map((effect) => <span key={`${effect.postedSalesLineId}-${effect.settlementMonth}`}>{effect.salesUnitId}：{money(effect.refundAmountCents)} / 退货 {effect.returnQuantity}<br /></span>)}登记：{adjustment.requestedBy} · {adjustment.requestedAt}{adjustment.approvedAt ? `；审批：${adjustment.approvedBy ?? '—'} · ${adjustment.approvedAt}` : ''}{adjustment.status === 'pending_adjustment' && canApprove && futureWriteApis ? <button className="ds-button ds-button--primary" disabled={saving} onClick={() => setReasonPrompt({ kind: 'approve-adjustment', adjustmentId: adjustment.id, reason: '' })} type="button">审批历史调整</button> : null}</div>)}<div className="refund-workbench-page__history-actions">{record.status === 'draft' && canManage && futureWriteApis ? <button className="ds-button" onClick={() => editDraft(record)} type="button">编辑草稿</button> : null}{record.status === 'pending' && canManage && futureWriteApis ? <button className="ds-button ds-button--primary" onClick={() => setConfirmTarget(record)} type="button">确认退款</button> : null}{record.status === 'confirmed' && canManage && futureWriteApis ? <><button className="ds-button" disabled={saving || record.adjustments?.some((adjustment) => adjustment.status !== 'approved')} onClick={() => setReasonPrompt({ kind: 'reverse', recordId: record.id, reason: '' })} type="button">冲销退款</button><button className="ds-button" disabled={saving || record.adjustments?.some((adjustment) => adjustment.status !== 'approved')} onClick={() => startCorrection(record)} type="button">更正退款</button></> : null}</div></article>)}</section>
           </div> : null}
         </DetailDrawer>
         <ConfirmDialog
@@ -348,6 +392,21 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
           cancelDisabled={saving}
           onCancel={() => setConfirmTarget(null)}
           onConfirm={() => void confirmPendingRefund()}
+        />
+        <PromptDialog
+          cancelDisabled={saving}
+          confirmText={reasonPrompt?.kind === 'reverse' ? '确认冲销' : reasonPrompt?.kind === 'approve-adjustment' ? '确认审批' : '保存更正草稿'}
+          description={reasonPrompt?.kind === 'correction' ? '更正会保留原退款及关联版本，请说明更正原因。' : reasonPrompt?.kind === 'approve-adjustment' ? '审批后会为锁账月份追加后续版本，请说明审批依据。' : '冲销会保留原记录并追加逆向版本，请说明冲销原因。'}
+          label={reasonPrompt?.kind === 'approve-adjustment' ? '审批原因' : reasonPrompt?.kind === 'reverse' ? '冲销原因' : '更正原因'}
+          loading={saving}
+          onCancel={() => !saving && setReasonPrompt(null)}
+          onConfirm={confirmReasonPrompt}
+          onValueChange={(reason) => setReasonPrompt((current) => current ? { ...current, reason } : current)}
+          open={Boolean(reasonPrompt)}
+          required
+          risk={reasonPrompt?.kind === 'reverse' ? 'danger' : 'normal'}
+          title={reasonPrompt?.kind === 'reverse' ? '冲销退款' : reasonPrompt?.kind === 'approve-adjustment' ? '审批历史月份调整' : '填写退款更正原因'}
+          value={reasonPrompt?.reason ?? ''}
         />
       </div>
     </AppShell>

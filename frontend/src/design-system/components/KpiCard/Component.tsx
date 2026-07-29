@@ -23,16 +23,21 @@ function renderValue(props: KpiCardProps) {
 }
 
 export function KpiCard(props: KpiCardProps) {
-  const className = `ds-kpi-card ds-kpi-card--${props.status ?? 'normal'}${props.onClick ? ' ds-kpi-card--clickable' : ''}`;
+  const status = props.error ? 'danger' : (props.status ?? 'normal');
+  const className = `ds-kpi-card ds-kpi-card--${status}${props.onClick ? ' ds-kpi-card--clickable' : ''}`;
   const Wrapper = props.onClick ? 'button' : 'div';
 
   return (
     <Wrapper className={className} onClick={props.onClick} title={props.caliperHint}>
       <div className="ds-kpi-card__title">{props.title}</div>
       {props.loading ? (
-        <LoadingSkeleton rows={1} variant="kpi" />
+        <LoadingSkeleton label={`正在加载${props.title}`} rows={1} variant="kpi" />
       ) : props.noPermission ? (
         <NoPermissionState description="无权限查看该指标" />
+      ) : props.error ? (
+        <div className="ds-kpi-card__error ds-value ds-value--danger" role="alert">
+          {props.error.message}
+        </div>
       ) : (
         <div className="ds-kpi-card__value">{renderValue(props)}</div>
       )}

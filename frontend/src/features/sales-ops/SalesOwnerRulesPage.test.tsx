@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { setRuntimePermissions } from '../../lib/permission';
+import { getNotifications, resetNotificationsForTests } from '../../design-system';
 import { SalesOwnerRulesPage } from './SalesOwnerRulesPage';
 
 const originalFetch = globalThis.fetch;
@@ -89,6 +90,7 @@ function installRulesFetch(
 describe('SalesOwnerRulesPage', () => {
   beforeEach(() => {
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
+    resetNotificationsForTests();
   });
 
   afterEach(() => {
@@ -193,7 +195,7 @@ describe('SalesOwnerRulesPage', () => {
         shop: ''
       });
     });
-    expect(screen.getByText('销售负责人规则已新增。')).toBeInTheDocument();
+    expect(getNotifications().some((item) => item.message === '销售负责人规则已新增。' && item.tone === 'success')).toBe(true);
   });
 
   it('marks validation and create failures as danger feedback', async () => {
@@ -205,8 +207,7 @@ describe('SalesOwnerRulesPage', () => {
     expect(await screen.findByRole('heading', { name: '销售负责人规则' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '新增规则' }));
 
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('负责人为必填项。')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('负责人为必填项。');
     expect(screen.getByLabelText('负责人')).toHaveFocus();
     expect(requests.filter((request) => request.method === 'POST')).toHaveLength(0);
 
@@ -219,9 +220,7 @@ describe('SalesOwnerRulesPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '新增规则' }));
 
     await waitFor(() => {
-      const createAlert = screen.getByRole('alert');
-      expect(createAlert).toHaveAttribute('data-tone', 'danger');
-      expect(createAlert).toHaveTextContent('后端拒绝创建规则');
+      expect(getNotifications().some((item) => item.message === '后端拒绝创建规则' && item.tone === 'error')).toBe(true);
     });
   });
 
@@ -236,8 +235,7 @@ describe('SalesOwnerRulesPage', () => {
     fireEvent.change(screen.getByLabelText('负责人'), { target: { value: 'U-SALES-02 / 许岚' } });
     fireEvent.click(screen.getByRole('button', { name: '新增规则' }));
 
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('优先级必须是非负整数。')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('优先级必须是非负整数。');
     expect(screen.getByLabelText('优先级')).toHaveFocus();
     expect(requests.filter((request) => request.method === 'POST')).toHaveLength(0);
   });
@@ -267,9 +265,7 @@ describe('SalesOwnerRulesPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '停用规则 RULE-1' }));
 
     await waitFor(() => {
-      const patchAlert = screen.getByRole('alert');
-      expect(patchAlert).toHaveAttribute('data-tone', 'danger');
-      expect(patchAlert).toHaveTextContent('后端拒绝更新规则');
+      expect(getNotifications().some((item) => item.message === '后端拒绝更新规则' && item.tone === 'error')).toBe(true);
     });
     fireEvent.click(screen.getByText('SU-GIFT-001').closest('tr')!);
     expect(screen.getByRole('button', { name: '停用规则 RULE-1' })).toBeInTheDocument();

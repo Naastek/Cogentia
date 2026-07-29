@@ -38,9 +38,14 @@
   padding: 16px;
 }
 
-.dealer-price-panel__form label {
+.dealer-price-panel__form .ds-field {
+  align-items: stretch;
   display: grid;
   gap: 6px;
+}
+
+.dealer-price-panel__form > .ds-feedback-notice {
+  grid-column: 1 / -1;
 }
 
 .dealer-price-panel__reason {
@@ -55,23 +60,10 @@
   justify-content: flex-end;
 }
 
-.dealer-price-panel__import-backdrop {
-  background: rgb(15 23 42 / 35%);
-  display: flex;
-  inset: 0;
-  justify-content: flex-end;
-  position: fixed;
-  z-index: 1000;
-}
-
-.dealer-price-panel__import-drawer {
-  background: var(--ds-color-surface, #fff);
-  box-shadow: -12px 0 32px rgb(15 23 42 / 18%);
+.dealer-price-panel__import-modal {
   display: grid;
   gap: 20px;
   max-width: 100%;
-  overflow: auto;
-  padding: 24px;
   width: 640px;
 }
 
@@ -103,22 +95,6 @@
   border: 1px solid var(--ds-color-border, #d9dde5);
   border-radius: 999px;
   padding: 6px 10px;
-}
-
-.dealer-price-panel__issues {
-  overflow: auto;
-}
-
-.dealer-price-panel__issues table {
-  border-collapse: collapse;
-  width: 100%;
-}
-
-.dealer-price-panel__issues th,
-.dealer-price-panel__issues td {
-  border-bottom: 1px solid var(--ds-color-border, #d9dde5);
-  padding: 8px;
-  text-align: left;
 }
 
 .dealer-price-panel__import-actions {

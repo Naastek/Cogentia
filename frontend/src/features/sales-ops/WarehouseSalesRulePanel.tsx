@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { DataTable, ErrorState, LoadingSkeleton, Select, StatusBadge } from '@ds';
+import { Button, DataTable, ErrorState, FeedbackNotice, LoadingState, Select, StatusBadge } from '@ds';
+import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import type { Column } from '@ds/components';
 import { usePermission } from '@lib/permission';
 import { businessDateInShanghai } from '../../lib/businessDate';
@@ -55,7 +56,7 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [validationMessage, setValidationMessage] = useState<string | null>(null);
   const [form, setForm] = useState<RuleForm>(initialForm);
 
   useEffect(() => {
@@ -113,7 +114,7 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
             width: 96,
             render: (row) =>
               row.status === 'active' ? (
-                <button className="ds-button" onClick={() => void archiveRule(row)} type="button">归档</button>
+                <Button loading={saving} loadingLabel="正在归档" onClick={() => void archiveRule(row)}>归档</Button>
               ) : null
           }
         ] as Array<Column<(typeof rows)[number]>>)
@@ -133,33 +134,36 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
 
   async function saveRule() {
     if (!form.warehouseId || !form.amountField) {
-      setMessage('请选择仓库和销售额字段。');
+      setValidationMessage('请选择仓库和销售额字段。');
       return;
     }
+    const operation = beginAppOperation('正在保存仓库销售额字段规则…', { dedupeKey: 'warehouse-sales-rule-save' });
     setSaving(true);
-    setMessage(null);
+    setValidationMessage(null);
     try {
       const response = await createWarehouseSalesRule({ ...form, status: 'active' });
       setRules((current) => [...current.filter((rule) => !(rule.warehouseId === response.data.warehouseId && rule.templateType === response.data.templateType)), response.data]);
       setEditing(false);
       setForm(initialForm());
-      setMessage('仓库销售额字段规则已保存');
+      operation.update({ message: '仓库销售额字段规则已保存。', tone: 'success' });
     } catch (saveError) {
-      setMessage(saveError instanceof Error ? saveError.message : '仓库销售额字段规则保存失败。');
+      operation.dismiss();
+      notifyApiError(saveError, '仓库销售额字段规则保存失败。', { dedupeKey: 'warehouse-sales-rule-save' });
     } finally {
       setSaving(false);
     }
   }
 
   async function archiveRule(rule: WarehouseSalesRuleRecord) {
+    const operation = beginAppOperation('正在归档仓库销售额字段规则…', { dedupeKey: `warehouse-sales-rule-archive-${rule.id}` });
     setSaving(true);
-    setMessage(null);
     try {
       const response = await updateWarehouseSalesRule(rule.id, { status: 'archived', effectiveFrom: today() });
       setRules((current) => current.map((item) => (item.id === rule.id ? response.data : item)));
-      setMessage('仓库销售额字段规则已归档');
+      operation.update({ message: '仓库销售额字段规则已归档。', tone: 'success' });
     } catch (archiveError) {
-      setMessage(archiveError instanceof Error ? archiveError.message : '仓库销售额字段规则归档失败。');
+      operation.dismiss();
+      notifyApiError(archiveError, '仓库销售额字段规则归档失败。', { dedupeKey: `warehouse-sales-rule-archive-${rule.id}` });
     } finally {
       setSaving(false);
     }
@@ -173,9 +177,7 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
           <p className="ds-value ds-value--muted">按仓库和导入模板选择允许的金额列；包裹金额按订单与快递单去重，不自动分摊到 SKU。</p>
         </div>
         {canManage && futureWriteApis ? (
-          <button className="ds-button ds-button--primary" disabled={editing || saving} onClick={() => setEditing(true)} type="button">
-            新增仓库规则
-          </button>
+          <Button disabled={editing || saving} onClick={() => setEditing(true)} variant="primary">新增仓库规则</Button>
         ) : null}
       </div>
 
@@ -225,15 +227,15 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
             <input aria-label="生效日期" className="ds-input" onChange={(event) => setForm((current) => ({ ...current, effectiveFrom: event.target.value }))} type="date" value={form.effectiveFrom} />
           </label>
           <div className="core-page__catalog-actions">
-            <button className="ds-button ds-button--primary" disabled={saving} onClick={() => void saveRule()} type="button">保存仓库规则</button>
-            <button className="ds-button" disabled={saving} onClick={() => setEditing(false)} type="button">取消</button>
+            <Button loading={saving} loadingLabel="正在保存" onClick={() => void saveRule()} variant="primary">保存仓库规则</Button>
+            <Button disabled={saving} onClick={() => setEditing(false)}>取消</Button>
           </div>
         </div>
       ) : null}
 
-      {message ? <span className="ds-value ds-value--muted" role="status">{message}</span> : null}
+      {validationMessage ? <FeedbackNotice tone="warning">{validationMessage}</FeedbackNotice> : null}
       {loading ? (
-        <LoadingSkeleton rows={3} variant="table" />
+        <LoadingState label="正在加载仓库销售额字段规则" skeleton={{ rows: 3, variant: 'table' }} />
       ) : error ? (
         <ErrorState description={error} errorCode="WAREHOUSE_SALES_RULES_LOAD_FAILED" />
       ) : (

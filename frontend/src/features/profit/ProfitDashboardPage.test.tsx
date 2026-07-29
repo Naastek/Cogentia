@@ -37,6 +37,7 @@ describe('ProfitDashboardPage', () => {
   afterEach(() => {
     setRuntimePermissions([]);
     globalThis.fetch = originalFetch;
+    window.history.replaceState({}, '', '/');
   });
 
   it('keeps redacted profit values masked and does not fabricate a zero waterfall', async () => {
@@ -47,5 +48,15 @@ describe('ProfitDashboardPage', () => {
     expect(screen.queryByText('¥0.00')).not.toBeInTheDocument();
     expect(screen.getByText('利润瀑布暂不可用')).toBeInTheDocument();
     expect(screen.getByText(/尚未接入 sales_orders，退款口径不完整/)).toBeInTheDocument();
+  });
+
+  it('labels each loading surface instead of leaving skeletons unexplained', () => {
+    window.history.replaceState({}, '', '?state=loading');
+
+    render(<ProfitDashboardPage futureWriteApis={false} />);
+
+    expect(screen.getByRole('region', { name: '正在加载利润看板' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '正在加载利润指标' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '正在加载利润明细' })).toBeInTheDocument();
   });
 });

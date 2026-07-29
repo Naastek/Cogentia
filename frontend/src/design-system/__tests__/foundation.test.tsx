@@ -279,8 +279,11 @@ describe('design-system foundation', () => {
     expect(cssRule('.ds-skeleton::after')).toContain('animation: ds-skeleton var(--motion-duration-skeleton) linear infinite');
     expect(cssRule('.ds-progress--indeterminate::after')).toContain('animation: ds-progress-indeterminate var(--motion-duration-skeleton) linear infinite');
     expect(styles).toContain(":root[data-reduce-motion='true'] .ds-skeleton::after");
-    expect(styles).toContain('.ds-progress--indeterminate::after {\n    animation: none;');
-    expect(cssRule('.ds-feedback,\n.auth-error')).toContain('animation: ds-feedback-enter var(--motion-duration-feedback) var(--motion-easing-entrance)');
+    expect(styles).toContain(":root[data-reduce-motion='true'] .ds-progress--indeterminate::after");
+    expect(styles).toMatch(
+      /:root\[data-reduce-motion='true'\] \.ds-skeleton::after,[\s\S]*?\.ds-progress--indeterminate::after,[\s\S]*?\{\s*animation: none;/
+    );
+    expect(cssRule('.ds-feedback,\n.ds-feedback-notice,\n.auth-error')).toContain('animation: ds-feedback-enter var(--motion-duration-feedback) var(--motion-easing-entrance)');
     expect(cssRule('.ds-toast')).not.toContain('ds-feedback-enter');
     expect(cssAtRule('@keyframes ds-toast-slide-enter')).toContain('calc(var(--motion-distance-toast) * -1)');
     expect(styles).not.toContain('ds-chart-enter');
@@ -317,7 +320,9 @@ describe('design-system foundation', () => {
     expect(modalRule).not.toContain('top: 50%');
     expect(modalRule).not.toContain('left: 50%');
     expect(modalRule).not.toContain('translate(-50%, -50%)');
-    expect(routeEnterKeyframes).toContain('transform: translateY(var(--motion-distance-route))');
+    expect(routeEnterKeyframes).toContain('opacity: 0');
+    expect(routeEnterKeyframes).toContain('opacity: 1');
+    expect(routeEnterKeyframes).not.toContain('transform:');
     expect(overlayEnterKeyframes).toContain('transform: scale(var(--motion-scale-overlay-enter))');
     expect(overlayExitKeyframes).toContain('transform: scale(var(--motion-scale-overlay-enter))');
     expect(overlaySurfaceRule).toContain('transform: translate(-50%, -50%) scale(var(--motion-scale-overlay-enter))');
@@ -1656,7 +1661,9 @@ describe('design-system foundation', () => {
     expect(cssRule('.product-detail__sheet-table th', 'src/features/product/ProductDetailPage.css')).toContain('font-size: var(--table-part-header-font-size)');
     expect(cssRule('.product-detail__sheet-param-row th', 'src/features/product/ProductDetailPage.css')).not.toContain('font-size');
     expect(cssRule('.product-detail__sheet-label-trigger', 'src/features/product/ProductDetailPage.css')).toContain('position: relative');
-    expect(cssRule('.product-detail__sheet-header-popover--visible', 'src/features/product/ProductDetailPage.css')).toContain('opacity: 1');
+    expect(cssRule('.product-detail__sheet-header-popover', 'src/features/product/ProductDetailPage.css')).toContain('width: max-content');
+    expect(productCss).not.toContain('.product-detail__sheet-header-popover--visible');
+    expect(readFileSync('src/features/product/ProductDetailPage.tsx', 'utf8')).toContain('<Popover');
     expect(cssRule('.product-detail__sheet-table tbody tr:nth-child(even)', 'src/features/product/ProductDetailPage.css')).toContain(
       '--product-detail-sheet-row-bg: var(--table-part-row-stripe-bg)'
     );

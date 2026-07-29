@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { MOTION_OVERLAY_MS } from './motion';
 import { useReducedMotion } from './useReducedMotion';
 
@@ -20,7 +20,7 @@ export function usePresence(present: boolean, options: PresenceOptions = {}) {
     return prefersReducedMotion ? 'open' : 'opening';
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (present) {
       setMounted(true);
       if (prefersReducedMotion) {

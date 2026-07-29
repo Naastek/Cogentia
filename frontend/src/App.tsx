@@ -2,7 +2,19 @@ import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { AuthenticatedShell } from './app/AuthenticatedShell';
 import { stripAppBasePath, toAppHistoryPath, withAppBasePath } from './app/basePath';
 import { appNavCenters, isLegacyRedirect, matchRoute, type RouteDefinition } from './app/routes';
-import { AppNavigationProvider, AppShell, DetailDrawer, EmptyState, ErrorState, LoadingSkeleton, NoPermissionState, PageHeader, TablePreferenceProvider } from './design-system';
+import {
+  AppNavigationProvider,
+  AppShell,
+  Button,
+  DetailDrawer,
+  EmptyState,
+  ErrorState,
+  FeedbackNotice,
+  LoadingState,
+  NoPermissionState,
+  PageHeader,
+  TablePreferenceProvider
+} from './design-system';
 import { canUseRoleGate, canUseVisiblePage } from './design-system/layout/Sidebar';
 import {
   changePassword as changePasswordRequest,
@@ -129,10 +141,10 @@ function LoginPage({
             <span>密码</span>
             <input className="ds-input" name="password" onChange={(event) => setPassword(event.target.value)} type="password" value={password} />
           </label>
-          {error ? <p className="auth-error">{error}</p> : null}
-          <button className="ds-button ds-button--primary" disabled={loading} type="submit">
-            {loading ? '登录中' : '登录'}
-          </button>
+          {error ? <FeedbackNotice tone="error">{error}</FeedbackNotice> : null}
+          <Button loading={loading} loadingLabel="正在登录" type="submit" variant="primary">
+            登录
+          </Button>
         </form>
       </section>
     </main>
@@ -143,8 +155,11 @@ function AuthLoadingPage() {
   return (
     <main className="auth-page">
       <section className="auth-panel">
-        <h1>正在加载登录状态</h1>
-        <LoadingSkeleton rows={4} variant="detail" />
+        <LoadingState
+          description="正在恢复安全会话并读取当前账号。"
+          label="正在加载登录状态"
+          skeleton={{ rows: 4, variant: 'detail' }}
+        />
       </section>
     </main>
   );
@@ -185,7 +200,16 @@ function InitialPasswordResetDialog({
 
   return (
     <DetailDrawer
-      footerActions={[{ key: 'save', label: saving ? '保存中' : '保存新密码', onClick: () => void savePassword(), variant: 'primary' }]}
+      footerActions={[
+        {
+          key: 'save',
+          label: '保存新密码',
+          loading: saving,
+          loadingLabel: '正在保存',
+          onClick: () => void savePassword(),
+          variant: 'primary'
+        }
+      ]}
       onClose={() => undefined}
       open
       subtitle={`${user.name} / ${user.loginAccount ?? user.id}`}
@@ -205,7 +229,7 @@ function InitialPasswordResetDialog({
           <span>确认新密码</span>
           <input className="ds-input" onChange={(event) => setConfirmPassword(event.target.value)} type="password" value={confirmPassword} />
         </label>
-        {error ? <p className="auth-error">{error}</p> : null}
+        {error ? <FeedbackNotice tone="error">{error}</FeedbackNotice> : null}
       </div>
     </DetailDrawer>
   );
@@ -243,7 +267,7 @@ function AccountSwitchDialog({
       width="md"
     >
       <div className="core-page__write-grid">
-        {error ? <p className="auth-error">{error}</p> : null}
+        {error ? <FeedbackNotice tone="error">{error}</FeedbackNotice> : null}
         {visibleUsers.map((user) => {
           const passwordUnavailable = !user.passwordSet || Boolean(user.passwordResetRequired);
           const roleDisabled = Boolean(user.roleStatus && user.roleStatus !== '启用');
@@ -257,14 +281,14 @@ function AccountSwitchDialog({
               <strong>{user.name}</strong>
               <span className="ds-value ds-value--muted">{user.loginAccount ?? user.email ?? user.id}</span>
               <div className="core-page__inline">
-                <button
-                  className="ds-button"
+                <Button
                   disabled={disabled || isCurrent || switchingUserId === user.id}
+                  loading={switchingUserId === user.id}
+                  loadingLabel="正在切换"
                   onClick={() => void onSwitch(user.id)}
-                  type="button"
                 >
-                  {switchingUserId === user.id ? '切换中' : isCurrent ? '当前账户' : `切换到 ${user.name}`}
-                </button>
+                  {isCurrent ? '当前账户' : `切换到 ${user.name}`}
+                </Button>
                 {passwordUnavailable ? <span className="ds-value ds-value--muted">需先由本人完成初始密码修改</span> : null}
                 {roleDisabled ? <span className="ds-value ds-value--muted">所属角色已停用</span> : null}
                 {exceedsPermissionCeiling ? <span className="ds-value ds-value--muted">权限超出当前账号，不能切换</span> : null}
@@ -324,7 +348,11 @@ function FutureWriteCapabilityLoadingPage({ route }: { route: RouteDefinition })
   return (
     <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters}>
       <PageHeader description="正在读取后端能力状态。" title={route.title} />
-      <LoadingSkeleton rows={4} variant="detail" />
+      <LoadingState
+        description="正在确认当前环境是否开放写入能力。"
+        label={`正在加载${route.title}`}
+        skeleton={{ rows: 4, variant: 'detail' }}
+      />
     </AppShell>
   );
 }

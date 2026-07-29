@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { FileSpreadsheet, PackageCheck } from 'lucide-react';
-import { AppShell, DataTable, ErrorState, KpiCard, LoadingSkeleton, PageHeader, StatusBadge } from '@ds';
+import { AppShell, Button, DataTable, ErrorState, FeedbackNotice, KpiCard, LoadingState, PageHeader, StatusBadge } from '@ds';
+import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
+import { getApiErrorMessage } from '../../api/errorGuidance';
 import type { Column } from '@ds/components';
 import { getRuntimePermissions, usePermission } from '@lib/permission';
 import {
@@ -11,6 +13,7 @@ import {
   listSalesDataTasks,
   recalculateSalesReconciliation,
   type PlatformOrderImportResult,
+  type PlatformOrderImportRow,
   type SalesDataReadiness,
   type SalesDataTaskHistoryItem,
   type SalesReconciliationOrder
@@ -105,6 +108,18 @@ const taskHistoryColumns: Array<Column<SalesDataTaskHistoryItem>> = [
   }
 ];
 
+const platformPreviewColumns: Array<Column<PlatformOrderImportRow>> = [
+  { key: 'orderNo', title: '平台订单号', minWidth: 220 },
+  { key: 'paidDate', title: '付款日期', width: 120 },
+  { key: 'amountCents', title: '金额（分）', align: 'right', width: 116 },
+  {
+    key: 'changeType',
+    title: '变化',
+    width: 150,
+    render: (row) => row.changeType === 'source_change' ? '来源变化待处理' : row.changeType === 'addition' ? '新增' : '无变化'
+  }
+];
+
 export function SalesDataImportPage({ route, futureWriteApis = false }: { route?: RouteDefinition; futureWriteApis?: boolean }) {
   const canImport = usePermission('salesData.import');
   const [readiness, setReadiness] = useState<SalesDataReadiness>(emptyReadiness);
@@ -120,22 +135,21 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
   const [platformFile, setPlatformFile] = useState<File | null>(null);
   const [platformCheck, setPlatformCheck] = useState<PlatformOrderImportResult | null>(null);
   const [platformCheckDirty, setPlatformCheckDirty] = useState(false);
-  const [platformBusy, setPlatformBusy] = useState(false);
-  const [platformMessage, setPlatformMessage] = useState<string | null>(null);
-  const [platformError, setPlatformError] = useState<string | null>(null);
+  const [platformOperation, setPlatformOperation] = useState<'check' | 'confirm' | null>(null);
   const [recalculatingOrderNo, setRecalculatingOrderNo] = useState<string | null>(null);
-  const [recalculationError, setRecalculationError] = useState<string | null>(null);
 
   async function recalculateOrder(order: SalesReconciliationOrder) {
+    const operation = beginAppOperation(`正在重新计算 ${order.orderNo}…`, { dedupeKey: `sales-reconciliation-${order.id}` });
     setRecalculatingOrderNo(order.orderNo);
-    setRecalculationError(null);
     try {
       const response = await recalculateSalesReconciliation(order);
       setReconciliationOrders((current) => current.map((row) => row.id === order.id || (
         row.platform === order.platform && row.shopId === order.shopId && row.orderNo === order.orderNo
       ) ? response.data : row));
+      operation.update({ message: `${order.orderNo} 已重新计算。`, tone: 'success' });
     } catch (recalculationFailure) {
-      setRecalculationError(recalculationFailure instanceof Error ? recalculationFailure.message : '重新计算失败，请稍后重试。');
+      operation.dismiss();
+      notifyApiError(recalculationFailure, '重新计算失败，请稍后重试。', { dedupeKey: `sales-reconciliation-${order.id}` });
     } finally {
       setRecalculatingOrderNo(null);
     }
@@ -143,40 +157,41 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
 
   function invalidatePlatformCheck() {
     if (platformCheck) setPlatformCheckDirty(true);
-    setPlatformMessage(null);
   }
 
   async function checkPlatformFile() {
     if (!platformFile) return;
-    setPlatformBusy(true);
-    setPlatformError(null);
-    setPlatformMessage(null);
+    const operation = beginAppOperation('正在检查平台订单文件…', { dedupeKey: 'platform-order-check' });
+    setPlatformOperation('check');
     try {
       const response = await checkPlatformOrderWorkbook({ platform, shopId, settlementMonth, amountField }, platformFile);
       setPlatformCheck(response.data);
       setPlatformCheckDirty(false);
+      operation.update({ message: '平台订单文件检查完成。', tone: 'success' });
     } catch (checkError) {
       setPlatformCheck(null);
       setPlatformCheckDirty(false);
-      setPlatformError(checkError instanceof Error ? checkError.message : '平台订单文件检查失败。');
+      operation.dismiss();
+      notifyApiError(checkError, '平台订单文件检查失败。', { dedupeKey: 'platform-order-check' });
     } finally {
-      setPlatformBusy(false);
+      setPlatformOperation(null);
     }
   }
 
   async function confirmPlatformFile() {
     if (!platformCheck || platformCheckDirty || !platformCheck.canConfirm) return;
-    setPlatformBusy(true);
-    setPlatformError(null);
+    const operation = beginAppOperation('正在确认导入平台订单文件…', { dedupeKey: `platform-order-confirm-${platformCheck.batchId}` });
+    setPlatformOperation('confirm');
     try {
       await confirmPlatformOrderWorkbook(platformCheck.batchId);
       setPlatformCheck((current) => current ? { ...current, status: 'confirmed' } : current);
-      setPlatformMessage('平台订单批次已确认');
+      operation.update({ message: '平台订单批次已确认。', tone: 'success' });
     } catch (confirmError) {
       setPlatformCheckDirty(true);
-      setPlatformError(confirmError instanceof Error ? confirmError.message : '平台订单批次确认失败。');
+      operation.dismiss();
+      notifyApiError(confirmError, '平台订单批次确认失败。', { dedupeKey: `platform-order-confirm-${platformCheck.batchId}` });
     } finally {
-      setPlatformBusy(false);
+      setPlatformOperation(null);
     }
   }
 
@@ -211,7 +226,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
       })
       .catch((loadError) => {
         if (mounted) {
-          setError(loadError instanceof Error ? loadError.message : '销售数据准备状态加载失败，请稍后重试。');
+          setError(getApiErrorMessage(loadError, '销售数据准备状态加载失败，请稍后重试。'));
         }
       })
       .finally(() => {
@@ -239,7 +254,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
         />
 
         {loading ? (
-          <LoadingSkeleton rows={4} variant="kpi" />
+          <LoadingState label="正在加载销售数据准备状态" skeleton={{ rows: 4, variant: 'kpi' }} />
         ) : error ? (
           <ErrorState description={error} errorCode="SALES_DATA_READINESS_LOAD_FAILED" title="准备状态加载失败" />
         ) : (
@@ -305,29 +320,17 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
                 <button className="ds-button" onClick={() => void returnToTaskHistory()} type="button">返回任务历史</button>
               </div>
               <div className="sales-data-import-page__platform-fields">
-                <label>平台<input aria-label="平台" className="ds-input" disabled={platformBusy} onChange={(event) => { invalidatePlatformCheck(); setPlatform(event.target.value); }} value={platform} /></label>
-                <label>店铺 ID<input aria-label="店铺 ID" className="ds-input" disabled={platformBusy} onChange={(event) => { invalidatePlatformCheck(); setShopId(event.target.value); }} value={shopId} /></label>
-                <label>数据月份<input aria-label="数据月份" className="ds-input" disabled={platformBusy} onChange={(event) => { invalidatePlatformCheck(); setSettlementMonth(event.target.value); }} placeholder="YYYY-MM" value={settlementMonth} /></label>
-                <label>订单金额字段<input aria-label="订单金额字段" className="ds-input" disabled={platformBusy} onChange={(event) => { invalidatePlatformCheck(); setAmountField(event.target.value); }} placeholder="例如：买家实付" value={amountField} /></label>
-                <label className="sales-data-import-page__file-field">平台订单文件<input accept=".xlsx" aria-label="平台订单文件" disabled={platformBusy} onChange={(event) => { invalidatePlatformCheck(); setPlatformFile(event.target.files?.[0] ?? null); }} type="file" /></label>
+                <label>平台<input aria-label="平台" className="ds-input" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setPlatform(event.target.value); }} value={platform} /></label>
+                <label>店铺 ID<input aria-label="店铺 ID" className="ds-input" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setShopId(event.target.value); }} value={shopId} /></label>
+                <label>数据月份<input aria-label="数据月份" className="ds-input" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setSettlementMonth(event.target.value); }} placeholder="YYYY-MM" value={settlementMonth} /></label>
+                <label>订单金额字段<input aria-label="订单金额字段" className="ds-input" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setAmountField(event.target.value); }} placeholder="例如：买家实付" value={amountField} /></label>
+                <label className="sales-data-import-page__file-field">平台订单文件<input accept=".xlsx" aria-label="平台订单文件" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setPlatformFile(event.target.files?.[0] ?? null); }} type="file" /></label>
               </div>
-              {!futureWriteApis ? <p className="sales-data-import-page__notice">平台订单写入功能尚未开放。</p> : null}
-              {platformCheckDirty ? <p className="sales-data-import-page__notice">范围或文件已变化，请重新检查文件。</p> : null}
-              {platformError ? <p className="sales-data-import-page__error" role="alert">{platformError}</p> : null}
-              {platformMessage ? <p className="sales-data-import-page__success" role="status">{platformMessage}</p> : null}
+              {!futureWriteApis ? <FeedbackNotice tone="info">平台订单写入功能尚未开放。</FeedbackNotice> : null}
+              {platformCheckDirty ? <FeedbackNotice tone="warning">范围或文件已变化，请重新检查文件。</FeedbackNotice> : null}
               <div className="sales-data-import-page__platform-actions">
-                <button
-                  className="ds-button"
-                  disabled={!futureWriteApis || platformBusy || !platform || !shopId || !settlementMonth || !amountField || !platformFile}
-                  onClick={() => void checkPlatformFile()}
-                  type="button"
-                >检查文件</button>
-                <button
-                  className="ds-button ds-button--primary"
-                  disabled={!futureWriteApis || platformBusy || !platformCheck?.canConfirm || platformCheckDirty || platformCheck.status === 'confirmed'}
-                  onClick={() => void confirmPlatformFile()}
-                  type="button"
-                >确认导入</button>
+                <Button disabled={!futureWriteApis || platformOperation !== null || !platform || !shopId || !settlementMonth || !amountField || !platformFile} loading={platformOperation === 'check'} loadingLabel="正在检查" onClick={() => void checkPlatformFile()}>检查文件</Button>
+                <Button disabled={!futureWriteApis || platformOperation !== null || !platformCheck?.canConfirm || platformCheckDirty || platformCheck.status === 'confirmed'} loading={platformOperation === 'confirm'} loadingLabel="正在确认" onClick={() => void confirmPlatformFile()} variant="primary">确认导入</Button>
               </div>
               {platformCheck ? (
                 <div className="sales-data-import-page__platform-result">
@@ -337,15 +340,15 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
                     <StatusBadge label={`来源变化 ${platformCheck.summary.sourceChanges}`} size="sm" status={platformCheck.summary.sourceChanges > 0 ? 'locked' : 'pending'} />
                     <StatusBadge label={`错误 ${platformCheck.summary.errors}`} size="sm" status={platformCheck.summary.errors > 0 ? 'locked' : 'success'} />
                   </div>
-                  <div className="sales-data-import-page__preview-table-wrap">
-                    <table className="sales-data-import-page__preview-table">
-                      <thead><tr><th>平台订单号</th><th>付款日期</th><th>金额（分）</th><th>变化</th></tr></thead>
-                      <tbody>{platformCheck.rows.map((row) => (
-                        <tr key={`${row.rowNo}-${row.orderNo}`}><td>{row.orderNo}</td><td>{row.paidDate}</td><td>{row.amountCents}</td><td>{row.changeType === 'source_change' ? '来源变化待处理' : row.changeType === 'addition' ? '新增' : '无变化'}</td></tr>
-                      ))}</tbody>
-                    </table>
-                  </div>
-                  {platformCheck.issues.map((issue) => <p className="sales-data-import-page__error" key={`${issue.rowNo}-${issue.code}`}>第 {issue.rowNo} 行 · {issue.orderNo || '缺少订单号'}：{issue.message}</p>)}
+                  <DataTable
+                    columns={platformPreviewColumns}
+                    density="compact"
+                    emptyState={{ title: '检查结果中没有可预览的平台订单。' }}
+                    preferenceKey="sales-ops.platform-order-import.preview"
+                    rowKey="rowNo"
+                    rows={platformCheck.rows}
+                  />
+                  {platformCheck.issues.map((issue) => <FeedbackNotice key={`${issue.rowNo}-${issue.code}`} tone="warning">第 {issue.rowNo} 行 · {issue.orderNo || '缺少订单号'}：{issue.message}</FeedbackNotice>)}
                 </div>
               ) : null}
             </div>
@@ -386,7 +389,6 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
                 <p>任一 SKU 缺少订单定价日价格时，整张订单保持隔离；维护价格后由服务器重新计算。</p>
               </div>
             </div>
-            {recalculationError ? <p className="sales-data-import-page__error" role="alert">{recalculationError}</p> : null}
             <div className="sales-data-import-page__dealer-exceptions">
               {reconciliationOrders.filter((order) => order.status === 'price_missing').map((order) => (
                 <article className="sales-data-import-page__dealer-exception" key={order.id}>
@@ -409,13 +411,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
                     ))}
                   </div>
                   {canImport ? (
-                    <button
-                      aria-label={`重新计算 ${order.orderNo}`}
-                      className="ds-button ds-button--primary"
-                      disabled={!futureWriteApis || recalculatingOrderNo === order.orderNo}
-                      onClick={() => void recalculateOrder(order)}
-                      type="button"
-                    >重新计算</button>
+                    <Button aria-label={`重新计算 ${order.orderNo}`} disabled={!futureWriteApis || recalculatingOrderNo !== null} loading={recalculatingOrderNo === order.orderNo} loadingLabel="正在重新计算" onClick={() => void recalculateOrder(order)} variant="primary">重新计算</Button>
                   ) : null}
                 </article>
               ))}

@@ -1,35 +1,53 @@
 import { useEffect, useState } from 'react';
 
-function getInitialPreference() {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return false;
-  }
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function readReducedMotionPreference() {
+  const accountPreference = typeof document !== 'undefined' && document.documentElement.dataset.reduceMotion === 'true';
+  const systemPreference = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    : false;
+
+  return accountPreference || systemPreference;
 }
 
 export function useReducedMotion() {
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(getInitialPreference);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(readReducedMotionPreference);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      setPrefersReducedMotion(false);
-      return undefined;
-    }
-
-    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     const update = () => {
-      setPrefersReducedMotion(mediaQuery.matches);
+      setPrefersReducedMotion(readReducedMotionPreference());
     };
 
     update();
 
+    const mediaQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    const observer = typeof MutationObserver !== 'undefined' && root
+      ? new MutationObserver(update)
+      : null;
+
+    if (observer && root) {
+      observer.observe(root, { attributes: true, attributeFilter: ['data-reduce-motion'] });
+    }
+
+    if (!mediaQuery) {
+      return () => observer?.disconnect();
+    }
+
     if (typeof mediaQuery.addEventListener === 'function') {
       mediaQuery.addEventListener('change', update);
-      return () => mediaQuery.removeEventListener('change', update);
+      return () => {
+        mediaQuery.removeEventListener('change', update);
+        observer?.disconnect();
+      };
     }
 
     mediaQuery.addListener(update);
-    return () => mediaQuery.removeListener(update);
+    return () => {
+      mediaQuery.removeListener(update);
+      observer?.disconnect();
+    };
   }, []);
 
   return prefersReducedMotion;

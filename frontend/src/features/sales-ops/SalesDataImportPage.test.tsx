@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { setRuntimePermissions } from '../../lib/permission';
+import { getNotifications, resetNotificationsForTests } from '../../design-system';
 import { SalesDataImportPage } from './SalesDataImportPage';
 
 const originalFetch = globalThis.fetch;
@@ -9,6 +10,7 @@ const originalFetch = globalThis.fetch;
 describe('SalesDataImportPage', () => {
   beforeEach(() => {
     configureApiClient({ baseUrl: 'http://sales-data.test/api' });
+    resetNotificationsForTests();
     globalThis.fetch = (async (input) => {
       const data = String(input).endsWith('/sales-data/reconciliation')
         ? []
@@ -138,12 +140,12 @@ describe('SalesDataImportPage', () => {
     fireEvent.change(screen.getByLabelText('订单金额字段'), { target: { value: '买家实付' } });
     fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
     fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
-    expect(await screen.findByText('来源数据已变化，请重新检查文件后再确认。')).toBeInTheDocument();
+    await waitFor(() => expect(getNotifications().some((item) => item.message === '来源数据已变化，请重新检查文件后再确认。' && item.tone === 'error')).toBe(true));
     expect(screen.getByText('范围或文件已变化，请重新检查文件。')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
     fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
-    expect(await screen.findByText('平台订单批次已确认')).toBeInTheDocument();
+    await waitFor(() => expect(getNotifications().some((item) => item.message === '平台订单批次已确认。' && item.tone === 'success')).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: '返回任务历史' }));
     expect(await screen.findByText('六月平台订单.xlsx')).toBeInTheDocument();
     expect(screen.getByText('抖音 · 自营旗舰店')).toBeInTheDocument();

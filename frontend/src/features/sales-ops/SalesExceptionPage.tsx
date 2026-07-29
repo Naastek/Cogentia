@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, DataTable, DetailDrawer, ErrorState, KpiCard, LoadingSkeleton, PageHeader, Select, StatusBadge } from '@ds';
+import { AppShell, DataTable, DetailDrawer, ErrorState, FeedbackNotice, KpiCard, LoadingState, PageHeader, Select, StatusBadge } from '@ds';
+import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import type { Column } from '@ds/components';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { getRuntimePermissions, usePermission } from '../../lib/permission';
@@ -76,14 +77,16 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
 
   async function recalculate() {
     if (!selected) return;
+    const operation = beginAppOperation('正在重新计算销售异常…', { dedupeKey: `sales-exception-recalculate-${selected.id}` });
     setRecalculating(true);
-    setError(null);
     try {
       const response = await recalculateSalesException(selected.id);
       setSelected(response.data.exception);
       await load(filters);
+      operation.update({ message: '销售异常已重新计算。', tone: 'success' });
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '重新计算失败，请稍后重试。');
+      operation.dismiss();
+      notifyApiError(failure, '重新计算失败，请稍后重试。', { dedupeKey: `sales-exception-recalculate-${selected.id}` });
     } finally {
       setRecalculating(false);
     }
@@ -133,7 +136,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
         </section>
 
         {error ? <ErrorState description={error} onRetry={() => void load(filters)} title="销售异常暂时不可用" /> : null}
-        {loading ? <LoadingSkeleton rows={6} variant="table" /> : (
+        {loading ? <LoadingState label="正在加载销售异常" skeleton={{ rows: 6, variant: 'table' }} /> : (
           <>
             <DataTable columns={columns} density="compact" emptyState={{ title: '当前筛选范围内没有异常', description: '异常解决后会由服务器自动从列表移除。' }} pagination={{ ...meta, mode: 'paged' }} preferenceKey="sales-ops.sales-exceptions" rowKey="id" rows={rows} />
             {meta.total > meta.pageSize ? <nav aria-label="异常列表分页" className="sales-exception-page__pagination">
@@ -160,7 +163,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
             <StatusBadge label={selected.severity === 'blocking' ? '阻断异常' : '提示异常'} status={selected.severity === 'blocking' ? 'danger' : 'warning'} />
             <h3>{selected.title}</h3>
             <dl><dt>店铺</dt><dd>{selected.shopName || selected.shopId || '—'}</dd><dt>平台订单号</dt><dd>{selected.orderNo}</dd><dt>SKU</dt><dd>{selected.skuCodes.join('、') || '—'}</dd><dt>仓库</dt><dd>{selected.warehouses.join('、') || '—'}</dd><dt>结算月份</dt><dd>{selected.settlementMonth || '—'}</dd><dt>来源</dt><dd>{sourceLabel(selected)}</dd></dl>
-            <p className="sales-exception-page__notice">异常只能通过维护来源数据并重新计算解决，不提供人工“标记已解决”。</p>
+            <FeedbackNotice tone="warning">异常只能通过维护来源数据并重新计算解决，不提供人工“标记已解决”。</FeedbackNotice>
           </div> : null}
         </DetailDrawer>
       </div>

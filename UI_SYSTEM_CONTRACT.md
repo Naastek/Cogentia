@@ -23,9 +23,9 @@ All new UI must belong to exactly one layer before implementation starts.
 |---|---|---|---|
 | App Shell | Stable authenticated chrome | Topbar, Sidebar, page outlet, overlay root | Business data fetching, page-specific branching, permission semantics |
 | Foundations | Design constants and global primitives | tokens, typography, spacing, radius, shadow, z-index, motion roles | Page-specific CSS constants |
-| Interaction Infrastructure | Shared behavior for overlays and animation | Portal, Presence, FocusTrap, OverlayManager, reduced-motion helpers | Business-specific copy or workflows |
+| Interaction Infrastructure | Shared behavior for overlays, feedback and animation | Portal, Presence, FocusTrap, OverlayManager, FeedbackProvider, reduced-motion helpers | Business-specific copy, API errors or workflows |
 | UI Primitives | Small reusable controls | Button, Input, Select, Checkbox, Switch, SegmentedControl, Panel, Chip | Feature-specific data loading |
-| Design System Components | Cross-page UI blocks | DataTable, FilterBar, Tabs, Modal, Drawer, Popover, DropdownMenu, Toast, ConfirmDialog | Feature-only table/modal variants |
+| Design System Components | Cross-page UI blocks | DataTable, FilterBar, Tabs, Modal, Drawer, Popover, DropdownMenu, FeedbackNotice, LoadingState, ConfirmDialog | Feature-only table/modal/notification variants |
 | Business Components | Domain semantics reused across pages | MoneyText, PercentText, QuantityText, DateText, StatusBadge, PermissionMask, ImportWizard, PermissionMatrix, ProfitWaterfall | Generic styling without business meaning |
 | Page Patterns | Approved page skeletons | ListPage, ObjectDetailPage, AnalyticsPage, WorkflowPage, SettingsPage | Endpoint-specific implementation details |
 | Feature Screens | Business assembly | Product, Sales Unit, Sales Import, Month Close, Profit, Inventory, System | New visual language, custom overlays, custom value formatting |
@@ -131,11 +131,65 @@ Motion roles:
 | dialog | backdrop fade + panel scale 0.98 to 1 | must trap focus |
 | drawer | 200ms horizontal slide | preserves list context |
 | page | subtle fade only | no large spatial motion |
-| skeleton | 1200ms shimmer | only allowed loop animation |
+| loading | skeleton shimmer, spinner or indeterminate progress | the only allowed loop animations; all become static under reduced motion |
 
-All overlays must expose `data-state="opening|open|closing"` and must support reduced motion.
+All overlays must expose `data-state="opening|open|closing"` and must support both the operating
+system preference and the account-level `data-reduce-motion="true"` preference. Page entry motion
+is opacity-only: it must not translate content or make table rows and charts cascade into place.
 
-## 6. Business UI Rules
+## 6. Feedback, Loading, And Validation Contract
+
+Feedback is one Design System capability with different presentation surfaces. A feature chooses a
+surface by how long the information must remain visible and where the user can resolve it.
+
+| Situation | Required surface | Lifetime and behavior |
+|---|---|---|
+| Cross-page operation result | `notification.*` / `useNotification` | Temporary success, error, warning or info notification |
+| Long operation that may complete after navigation | app `beginAppOperation(...)`, then handle `update` / `dismiss` | Persistent until updated or dismissed; one stable ID/dedupe key |
+| Page or workflow condition that must remain visible | `FeedbackNotice` | Inline and persistent; may include one contextual action |
+| Page, panel or resource loading | `LoadingState` | Visible loading label, `aria-busy`, skeleton or progress |
+| Page or resource loading failure | `ErrorState` | Inline error plus retry or recovery action |
+| Field validation | `FormField` | Adjacent error, `aria-invalid`, `aria-errormessage`; never Toast-only |
+| Button submission | `Button loading` | Disables duplicate submission and replaces the label with a spinner and loading label |
+
+The public feedback tones are `success`, `error`, `warning`, `info`, and `loading`.
+
+- Error notifications use assertive `role="alert"` semantics. Other notifications use polite
+  `role="status"` semantics. Feature code must not choose or override these roles.
+- Loading notifications are persistent by default. Updating them to a terminal tone starts the
+  terminal tone's normal timeout.
+- Notifications support stable IDs, dedupe keys, update, dismiss, one optional action and
+  determinate or indeterminate progress.
+- The visible region is bounded. Queueing, deduplication, timers and exit presence belong to the
+  feedback controller/provider, not to a page.
+- API errors are normalized in `app` through an Adapter before they enter Design System. Design
+  System must not import `api`, understand `ApiError`, expose backend messages by default, or own
+  navigation.
+- `showToast` and `ToastProvider` exist only as compatibility aliases while callers migrate. New
+  Design System consumers use `notification` or `useNotification`; feature-side API operations use
+  the `app/feedbackAdapter` seam so backend errors are normalized before presentation.
+
+Loading is never represented only by disabled controls, an empty panel, a Chip or a bare skeleton.
+Every page/region load has a user-visible label. Determinate progress uses a numeric `Progress`
+value; indeterminate progress, spinner and skeleton are the only permitted continuous animations
+and must become static when reduced motion is active.
+
+Every released page must define and validate the applicable state matrix:
+
+1. Initial loading.
+2. Empty data.
+3. Resource error and retry.
+4. Field validation.
+5. Submission in progress.
+6. Success and failure result.
+7. Permission, masking and month-close lock state.
+8. Modal/menu keyboard behavior.
+9. Narrow viewport, dark theme and reduced motion.
+
+Reserved placeholder routes only require navigation, permission and empty-state validation.
+Preview routes follow the same matrix as released routes when their business component is active.
+
+## 7. Business UI Rules
 
 These rules are non-negotiable because they protect business meaning:
 
@@ -148,7 +202,7 @@ These rules are non-negotiable because they protect business meaning:
 - Dangerous actions use `ConfirmDialog`; high-risk actions include typed confirmation and audit copy.
 - Physical delete is not a UI action for business objects. Use archive, deactivate, void, reverse close, or adjustment records.
 
-## 7. Deprecated Patterns
+## 8. Deprecated Patterns
 
 Deprecated patterns must not be introduced in new work. Existing instances should be removed when a
 change touches the owning area and focused regression coverage can be added.
@@ -157,6 +211,10 @@ change touches the owning area and focused regression coverage can be added.
 |---|---|---|
 | Page-local modal/drawer/popover/dropdown/tooltip CSS and event listeners | Overlay infrastructure + Modal/Drawer/Popover/DropdownMenu/Tooltip | When the owning screen changes |
 | `open ? <Dialog/> : null` without closing state | `Presence` + `data-state` exit animation | When the owning overlay changes |
+| `window.alert`, `window.confirm` or `window.prompt` | Feedback, ConfirmDialog or PromptDialog | Immediately |
+| Page-local operation success/error/loading notices | Notification or FeedbackNotice | When the owning workflow changes |
+| Bare skeleton, disabled-only or Chip-only loading | LoadingState, Progress or Button loading | When the owning async state changes |
+| Direct feature import of ToastStore, `createPortal`, or low-level `Portal` | Feedback public API or Design System overlay | Immediately |
 | Page-local segmented controls or mode switches | `SegmentedControl` primitive | When the owning form changes |
 | Page-local table markup for business data | `DataTable` | When the owning list changes |
 | Page-local money/percent/date/quantity formatting | value primitives | When the owning value display changes |
@@ -165,13 +223,15 @@ change touches the owning area and focused regression coverage can be added.
 | Route-specific `replaceState` and `scrollIntoView` navigation | URL state helpers + router/module registry | When the owning route changes |
 | UI hiding sensitive columns entirely | stable table shape + masked values | When the owning table changes |
 
-## 8. Current Implementation Map
+## 9. Current Implementation Map
 
 The original migration phases are complete enough that this file now describes ownership, not a
 future build order.
 
 - `frontend/src/design-system/primitives`: controls and value primitives.
 - `frontend/src/design-system/overlays`: portal, focus, dialog, drawer, popover, dropdown and toast behavior.
+- `frontend/src/design-system/feedback` or the feedback exports in `overlays`: notification
+  controller/provider and compatibility aliases. It owns no API or feature semantics.
 - `frontend/src/design-system/components`: shared blocks including DataTable and its preference seam.
 - `frontend/src/design-system/patterns`: approved page skeletons.
 - `frontend/src/business-components`: reusable business modules such as ImportWizard,
@@ -182,6 +242,15 @@ future build order.
 When Design System needs application behavior, define the smallest interface at the Design System
 seam and inject an Adapter from `app`. It must not import API services or application composition.
 Current examples are `AppNavigationAdapter` and `TablePreferenceAdapter`.
+
+### Bounded specialized-grid allowance
+
+`ProductDetailPage` currently owns two editable cost/price matrix grids. They are spreadsheet-style
+authoring surfaces, not ordinary business lists, and are the only bounded raw-table allowance:
+`scripts/verify-ui-contract.mjs` caps that file at two. This is a migration boundary, not a template.
+No other feature may add raw table markup. A third sheet or reuse on another page requires first
+extracting a tested Business Component with keyboard, validation, permission, loading and narrow
+viewport contracts.
 
 ### Files with high conflict risk
 
@@ -202,7 +271,7 @@ Only the top-level integrator should edit these during one multi-worker change s
 Parallel workers may edit disjoint feature directories only after the top-level integrator has
 identified shared files and merge points.
 
-## 9. Multi-Agent Execution Rules
+## 10. Multi-Agent Execution Rules
 
 The repository-level orchestration rules in `AGENTS.md` are authoritative. Parallel work is optional
 and only justified for independent workstreams whose write sets are disjoint.
@@ -219,7 +288,7 @@ Recommended pattern per multi-worker change:
 Do not run concurrent workers against the same large file. Workers must not spawn nested workers.
 Model/provider names are not part of this UI contract.
 
-## 10. Review, Commit, And Deployment Gates
+## 11. Review, Commit, And Deployment Gates
 
 Every implementation change must finish with:
 
@@ -235,6 +304,8 @@ Additional gates:
 - Dependency, Docker, or runtime changes require `bash scripts/staging-build.sh`.
 - `npm audit` must remain 0 vulnerabilities.
 - Architecture scan must report zero unplanned exceptions and zero dependency cycles.
+- UI contract verification must reject native browser dialogs, feature-owned portals, direct
+  ToastStore imports and any newly introduced tracked legacy primitive.
 - Material shell, routing, overlay, permission, sensitive-data, month-close or deployment changes
   require independent review under `AGENTS.md`.
 - Review findings must be addressed before commit unless explicitly documented as non-issues.
@@ -248,7 +319,7 @@ Commit and deployment:
   (`scripts/backup-postgres.sh`) before restart. Pure frontend changes do not create a database backup.
 - Do not write server addresses, secrets, ports, Nginx snippets, or private server notes into this repository.
 
-## 11. Acceptance Checklist
+## 12. Acceptance Checklist
 
 A change is not done unless all applicable items are true:
 
@@ -256,6 +327,10 @@ A change is not done unless all applicable items are true:
 - New pages use an approved Page Pattern.
 - No new page-local overlay, dropdown, tooltip, table, value formatter, or status badge is introduced.
 - Motion uses declared `--motion-*` tokens and respects reduced motion.
+- Every touched asynchronous state has a visible loading label and uses LoadingState, Progress or
+  Button loading according to the state matrix.
+- Operation notifications use the shared feedback controller; persistent page conditions use
+  FeedbackNotice; field and resource errors retain their local recovery context.
 - Keyboard access exists for overlays, menus, tabs, dialogs, and high-frequency workflows touched by the change.
 - Sensitive values remain masked unless matching permissions exist.
 - Month-close locked writes are disabled in UI, with backend 409 still untouched.

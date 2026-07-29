@@ -98,35 +98,6 @@
   gap: var(--space-3);
 }
 
-.sales-data-import-page__notice,
-.sales-data-import-page__error,
-.sales-data-import-page__success {
-  margin: 0;
-  font-size: var(--font-size-sm);
-}
-
-.sales-data-import-page__notice { color: var(--color-text-secondary); }
-.sales-data-import-page__error { color: var(--color-status-danger-fg); }
-.sales-data-import-page__success { color: var(--color-status-success-fg); }
-
-.sales-data-import-page__preview-table-wrap {
-  overflow-x: auto;
-}
-
-.sales-data-import-page__preview-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--font-size-sm);
-}
-
-.sales-data-import-page__preview-table th,
-.sales-data-import-page__preview-table td {
-  padding: var(--space-3);
-  border-bottom: 1px solid var(--color-border-default);
-  text-align: left;
-  white-space: nowrap;
-}
-
 .sales-data-import-page__dealer-exceptions,
 .sales-data-import-page__dealer-missing-prices {
   display: grid;

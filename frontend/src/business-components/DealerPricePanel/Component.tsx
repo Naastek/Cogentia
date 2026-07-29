@@ -1,6 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
-import { DataTable, EmptyState, ErrorState, LoadingSkeleton, Select, StatusBadge } from '@ds';
+import {
+  Button,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  ErrorState,
+  FeedbackNotice,
+  FormField,
+  Input,
+  LoadingState,
+  Modal,
+  MoneyText,
+  Select,
+  StatusBadge,
+  notification
+} from '@ds';
 import type { Column } from '@ds/components';
+import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
+import { getApiErrorMessage } from '../../api/errorGuidance';
 import { usePermission } from '@lib/permission';
 import {
   archiveDealerPrice,
@@ -8,6 +25,7 @@ import {
   confirmDealerPriceWorkbook,
   createDealerPrice,
   listDealerPrices,
+  type DealerPriceImportIssue,
   type DealerPriceImportResult,
   type DealerPriceRecord
 } from '../../api/services/salesData';
@@ -22,6 +40,9 @@ type PriceForm = {
   reason: string;
 };
 
+type FormErrors = Partial<Record<keyof PriceForm, string>>;
+type ImportIssueRow = DealerPriceImportIssue & { id: string; kind: '冲突' | '错误' };
+
 const emptyForm: PriceForm = { salesUnitId: '', priceDecimal: '', effectiveFrom: '', effectiveTo: '', reason: '' };
 
 function exactCents(value: string) {
@@ -29,10 +50,6 @@ function exactCents(value: string) {
   if (!match) return null;
   const cents = Number(BigInt(match[1]) * 100n + BigInt((match[2] ?? '').padEnd(2, '0') || '0'));
   return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
-}
-
-function formatPrice(cents: number | null) {
-  return cents === null ? '已脱敏' : `¥${(cents / 100).toFixed(2)}`;
 }
 
 function displaySalesUnit(row: ProductTableRow) {
@@ -43,20 +60,42 @@ function displaySalesUnit(row: ProductTableRow) {
   };
 }
 
+function validatePriceForm(form: PriceForm): FormErrors {
+  return {
+    salesUnitId: form.salesUnitId ? undefined : '请选择商品。',
+    priceDecimal: exactCents(form.priceDecimal) === null ? '价格须大于 0，且最多保留两位小数。' : undefined,
+    effectiveFrom: form.effectiveFrom ? undefined : '请选择生效日期。',
+    reason: form.reason.trim() ? undefined : '请填写价格原因。'
+  };
+}
+
+function hasFormErrors(errors: FormErrors) {
+  return Object.values(errors).some(Boolean);
+}
+
 export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: { shopId: string; shopType: string; futureWriteApis?: boolean }) {
   const canManage = usePermission('dealerPrice.manage');
   const [prices, setPrices] = useState<DealerPriceRecord[]>([]);
   const [salesUnits, setSalesUnits] = useState<ProductTableRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [reloadVersion, setReloadVersion] = useState(0);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<PriceForm>(emptyForm);
+  const [formErrors, setFormErrors] = useState<FormErrors>({});
+  const [archiveTarget, setArchiveTarget] = useState<DealerPriceRecord | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
+  const [importFileError, setImportFileError] = useState<string | undefined>();
   const [importResult, setImportResult] = useState<DealerPriceImportResult | null>(null);
   const [importing, setImporting] = useState(false);
+  const [confirmImportOpen, setConfirmImportOpen] = useState(false);
+
+  function updateFormField<Field extends keyof PriceForm>(field: Field, value: PriceForm[Field]) {
+    setForm((current) => ({ ...current, [field]: value }));
+    setFormErrors((current) => ({ ...current, [field]: undefined }));
+  }
 
   useEffect(() => {
     if (!shopId || shopType !== 'dealer') {
@@ -76,7 +115,7 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
         setSalesUnits(salesUnitResponse.data.filter((row) => row.status === '启用' || row.status === 'active'));
       })
       .catch((loadError) => {
-        if (mounted) setError(loadError instanceof Error ? loadError.message : '经销商 SKU 价格加载失败。');
+        if (mounted) setError(getApiErrorMessage(loadError, '经销商 SKU 价格加载失败，请稍后重试。'));
       })
       .finally(() => {
         if (mounted) setLoading(false);
@@ -84,12 +123,11 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
     return () => {
       mounted = false;
     };
-  }, [canManage, shopId, shopType]);
+  }, [canManage, reloadVersion, shopId, shopType]);
 
   const rows = useMemo(
     () => prices.map((price) => ({
       ...price,
-      priceLabel: formatPrice(price.priceCents),
       effectiveRange: `${price.effectiveFrom} 至 ${price.effectiveTo ?? '长期'}`,
       versionLabel: `V${price.version}`,
       statusLabel: price.status === 'active' ? '启用' : '已归档',
@@ -102,7 +140,13 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
   const columns: Array<Column<(typeof rows)[number]>> = [
     { key: 'salesUnitCode', title: 'SKU', sortable: true, width: 120 },
     { key: 'salesUnitName', title: '商品名称', sortable: true },
-    { key: 'priceLabel', title: '价格', sortable: true, width: 110 },
+    {
+      key: 'priceCents',
+      title: '价格',
+      sortable: true,
+      width: 110,
+      render: (row) => row.priceCents === null ? <span className="ds-value ds-value--muted">已脱敏</span> : <MoneyText value={row.priceCents / 100} />
+    },
     { key: 'effectiveRange', title: '生效区间', width: 190 },
     {
       key: 'statusLabel',
@@ -117,21 +161,19 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
           key: 'actions',
           title: '操作',
           width: 90,
-          render: (row) => row.status === 'active' ? (
-            <button className="ds-button" disabled={saving} onClick={() => void archivePrice(row.id)} type="button">归档</button>
-          ) : null
+          render: (row) => row.status === 'active' ? <Button disabled={saving} onClick={() => setArchiveTarget(row)}>归档</Button> : null
         }] as Array<Column<(typeof rows)[number]>>)
       : [])
   ];
 
   async function savePrice() {
     const priceCents = exactCents(form.priceDecimal);
-    if (!form.salesUnitId || priceCents === null || !form.effectiveFrom || !form.reason.trim()) {
-      setMessage('请填写商品、精确到分且大于 0 的价格、生效日期和价格原因。');
-      return;
-    }
+    const nextFormErrors = validatePriceForm(form);
+    setFormErrors(nextFormErrors);
+    if (hasFormErrors(nextFormErrors) || priceCents === null) return;
+
     setSaving(true);
-    setMessage(null);
+    const operation = beginAppOperation('正在保存经销商价格版本', { dedupeKey: `dealer-price:${shopId}:save` });
     try {
       const response = await createDealerPrice(shopId, {
         salesUnitId: form.salesUnitId,
@@ -143,9 +185,11 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
       setPrices((current) => [response.data, ...current]);
       setEditing(false);
       setForm(emptyForm);
-      setMessage('经销商价格版本已保存');
+      setFormErrors({});
+      operation.update({ message: '经销商价格版本已保存', tone: 'success' });
     } catch (saveError) {
-      setMessage(saveError instanceof Error ? saveError.message : '经销商价格版本保存失败。');
+      operation.dismiss();
+      notifyApiError(saveError, '经销商价格版本保存失败。', { dedupeKey: `dealer-price:${shopId}:save` });
     } finally {
       setSaving(false);
     }
@@ -153,13 +197,15 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
 
   async function archivePrice(priceId: string) {
     setSaving(true);
-    setMessage(null);
+    const operation = beginAppOperation('正在归档经销商价格版本', { dedupeKey: `dealer-price:${priceId}:archive` });
     try {
       const response = await archiveDealerPrice(priceId, '手工归档');
       setPrices((current) => current.map((price) => price.id === priceId ? response.data : price));
-      setMessage('经销商价格版本已归档');
+      setArchiveTarget(null);
+      operation.update({ message: '经销商价格版本已归档', tone: 'success' });
     } catch (archiveError) {
-      setMessage(archiveError instanceof Error ? archiveError.message : '经销商价格版本归档失败。');
+      operation.dismiss();
+      notifyApiError(archiveError, '经销商价格版本归档失败。', { dedupeKey: `dealer-price:${priceId}:archive` });
     } finally {
       setSaving(false);
     }
@@ -167,17 +213,24 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
 
   async function checkImport() {
     if (!importFile) {
-      setMessage('请先选择经销商价格表。');
+      setImportFileError('请先选择经销商价格表。');
+      notification.warning('请先选择经销商价格表。', { dedupeKey: `dealer-price:${shopId}:file` });
       return;
     }
     setImporting(true);
-    setMessage(null);
+    setImportFileError(undefined);
     setImportResult(null);
+    const operation = beginAppOperation('正在检查经销商价格表', { dedupeKey: `dealer-price:${shopId}:check-import` });
     try {
       const response = await checkDealerPriceWorkbook(shopId, importFile);
       setImportResult(response.data);
+      operation.update({
+        message: response.data.canConfirm ? '价格表检查通过，可以确认导入。' : '价格表检查完成，请先处理冲突或错误。',
+        tone: response.data.canConfirm ? 'success' : 'warning'
+      });
     } catch (checkError) {
-      setMessage(checkError instanceof Error ? checkError.message : '经销商价格表检查失败。');
+      operation.dismiss();
+      notifyApiError(checkError, '经销商价格表检查失败。', { dedupeKey: `dealer-price:${shopId}:check-import` });
     } finally {
       setImporting(false);
     }
@@ -186,17 +239,20 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
   async function confirmImport() {
     if (!importResult || importResult.status !== 'checked' || !importResult.canConfirm) return;
     setImporting(true);
-    setMessage(null);
+    const operation = beginAppOperation('正在导入经销商价格表', { dedupeKey: `dealer-price:${importResult.batchId}:confirm` });
     try {
       const response = await confirmDealerPriceWorkbook(importResult.batchId);
       setImportResult(response.data);
       const refreshed = await listDealerPrices(shopId);
       setPrices(refreshed.data);
+      setConfirmImportOpen(false);
       setImportOpen(false);
       setImportFile(null);
-      setMessage('经销商价格表已导入');
+      setImportFileError(undefined);
+      operation.update({ message: '经销商价格表已导入', tone: 'success' });
     } catch (confirmError) {
-      setMessage(confirmError instanceof Error ? confirmError.message : '经销商价格表导入失败。');
+      operation.dismiss();
+      notifyApiError(confirmError, '经销商价格表导入失败。', { dedupeKey: `dealer-price:${importResult.batchId}:confirm` });
     } finally {
       setImporting(false);
     }
@@ -210,6 +266,11 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
     );
   }
 
+  const importIssueRows: ImportIssueRow[] = importResult ? [
+    ...importResult.conflicts.map((issue, index) => ({ ...issue, id: `conflict-${index}-${issue.rowNo}`, kind: '冲突' as const })),
+    ...importResult.errors.map((issue, index) => ({ ...issue, id: `error-${index}-${issue.rowNo}`, kind: '错误' as const }))
+  ] : [];
+
   return (
     <section aria-label="经销商 SKU 价格" className="dealer-price-panel">
       <div className="dealer-price-panel__header">
@@ -219,30 +280,38 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
         </div>
         {canManage && futureWriteApis ? (
           <div className="dealer-price-panel__header-actions">
-            <button className="ds-button" disabled={editing || saving || importing} onClick={() => {
+            <Button disabled={editing || saving || importing} onClick={() => {
               setImportOpen(true);
               setImportFile(null);
+              setImportFileError(undefined);
               setImportResult(null);
-            }} type="button">导入价格表</button>
-            <button className="ds-button ds-button--primary" disabled={editing || saving || importing} onClick={() => setEditing(true)} type="button">新增价格版本</button>
+              setConfirmImportOpen(false);
+            }}>导入价格表</Button>
+            <Button disabled={editing || saving || importing} onClick={() => {
+              setEditing(true);
+              setFormErrors({});
+            }} variant="primary">新增价格版本</Button>
           </div>
         ) : null}
       </div>
 
       {canManage && !futureWriteApis ? (
-        <div className="core-page__visibility-impact" role="note">
-          <strong>经销商价格写入尚未开放</strong>
-          <span>当前仅可查看；通过上线验收并开启未来写能力后才能新增或归档。</span>
-        </div>
+        <FeedbackNotice title="经销商价格写入尚未开放" tone="warning">
+          当前仅可查看；通过上线验收并开启未来写能力后才能新增或归档。
+        </FeedbackNotice>
       ) : null}
 
       {editing ? (
         <div className="dealer-price-panel__form">
-          <label>
-            <span>商品</span>
+          {hasFormErrors(formErrors) ? (
+            <FeedbackNotice title="请修正价格版本信息" tone="error">
+              请填写商品、精确到分且大于 0 的价格、生效日期和价格原因。
+            </FeedbackNotice>
+          ) : null}
+          <FormField error={formErrors.salesUnitId} label="商品" required>
             <Select
               ariaLabel="商品"
-              onValueChange={(salesUnitId) => setForm((current) => ({ ...current, salesUnitId }))}
+              onValueChange={(salesUnitId) => updateFormField('salesUnitId', salesUnitId)}
               options={salesUnits.map((row) => {
                 const unit = displaySalesUnit(row);
                 return { label: `${unit.code} / ${unit.name}`, value: unit.id };
@@ -250,67 +319,116 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
               placeholder="请选择商品"
               value={form.salesUnitId}
             />
-          </label>
-          <label><span>价格（元）</span><input aria-label="价格（元）" className="ds-input" inputMode="decimal" onChange={(event) => setForm((current) => ({ ...current, priceDecimal: event.target.value }))} value={form.priceDecimal} /></label>
-          <label><span>生效日期</span><input aria-label="生效日期" className="ds-input" onChange={(event) => setForm((current) => ({ ...current, effectiveFrom: event.target.value }))} type="date" value={form.effectiveFrom} /></label>
-          <label><span>结束日期（可选）</span><input aria-label="结束日期（可选）" className="ds-input" onChange={(event) => setForm((current) => ({ ...current, effectiveTo: event.target.value }))} type="date" value={form.effectiveTo} /></label>
-          <label className="dealer-price-panel__reason"><span>价格原因</span><input aria-label="价格原因" className="ds-input" onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))} value={form.reason} /></label>
+          </FormField>
+          <FormField error={formErrors.priceDecimal} label="价格（元）" required>
+            <Input aria-label="价格（元）" inputMode="decimal" onChange={(event) => updateFormField('priceDecimal', event.target.value)} value={form.priceDecimal} />
+          </FormField>
+          <FormField error={formErrors.effectiveFrom} label="生效日期" required>
+            <Input aria-label="生效日期" onChange={(event) => updateFormField('effectiveFrom', event.target.value)} type="date" value={form.effectiveFrom} />
+          </FormField>
+          <FormField label="结束日期（可选）">
+            <Input aria-label="结束日期（可选）" onChange={(event) => updateFormField('effectiveTo', event.target.value)} type="date" value={form.effectiveTo} />
+          </FormField>
+          <FormField className="dealer-price-panel__reason" error={formErrors.reason} label="价格原因" required>
+            <Input aria-label="价格原因" onChange={(event) => updateFormField('reason', event.target.value)} value={form.reason} />
+          </FormField>
           <div className="dealer-price-panel__form-actions">
-            <button className="ds-button ds-button--primary" disabled={saving} onClick={() => void savePrice()} type="button">保存价格版本</button>
-            <button className="ds-button" disabled={saving} onClick={() => setEditing(false)} type="button">取消</button>
+            <Button loading={saving} loadingLabel="正在保存" onClick={() => void savePrice()} variant="primary">保存价格版本</Button>
+            <Button disabled={saving} onClick={() => {
+              setEditing(false);
+              setFormErrors({});
+            }}>取消</Button>
           </div>
         </div>
       ) : null}
 
-      {importOpen ? (
-        <div aria-label="导入经销商价格表" aria-modal="true" className="dealer-price-panel__import-backdrop" role="dialog">
-          <div className="dealer-price-panel__import-drawer">
-            <div className="dealer-price-panel__import-heading">
-              <div>
-                <h3>导入经销商价格表</h3>
-                <p>仅接受货品编号、经销商单价、生效日期、失效日期、修改原因五列。</p>
-              </div>
-              <button aria-label="关闭导入经销商价格表" className="ds-button" disabled={importing} onClick={() => setImportOpen(false)} type="button">关闭</button>
+      <Modal
+        onOpenChange={(open) => {
+          if (!open && !importing) {
+            setImportOpen(false);
+            setConfirmImportOpen(false);
+          }
+        }}
+        open={importOpen}
+        title="导入经销商价格表"
+      >
+        <div className="dealer-price-panel__import-modal">
+          <div className="dealer-price-panel__import-heading">
+            <div>
+              <h2>导入经销商价格表</h2>
+              <p>仅接受货品编号、经销商单价、生效日期、失效日期、修改原因五列。</p>
             </div>
-            <label className="dealer-price-panel__file">
-              <span>选择价格表</span>
-              <input accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="选择价格表" disabled={importing} onChange={(event) => {
-                setImportFile(event.target.files?.[0] ?? null);
-                setImportResult(null);
-              }} type="file" />
-            </label>
-            {importResult ? (
-              <div className="dealer-price-panel__import-result">
-                <div aria-label="导入检查统计" className="dealer-price-panel__import-counts">
-                  <span>新增 {importResult.summary.additions}</span>
-                  <span>调价 {importResult.summary.priceChanges}</span>
-                  <span>停用 {importResult.summary.deactivations}</span>
-                  <span>冲突 {importResult.summary.conflicts}</span>
-                  <span>错误 {importResult.summary.errors}</span>
-                </div>
-                {[...importResult.conflicts, ...importResult.errors].length > 0 ? (
-                  <div className="dealer-price-panel__issues">
-                    <table>
-                      <thead><tr><th>行</th><th>SKU</th><th>生效日期</th><th>问题</th></tr></thead>
-                      <tbody>{[...importResult.conflicts, ...importResult.errors].map((issue) => (
-                        <tr key={`${issue.rowNo}-${issue.code}-${issue.skuCode}`}><td>{issue.rowNo}</td><td>{issue.skuCode || '—'}</td><td>{issue.effectiveFrom ?? '—'}</td><td>{issue.message}</td></tr>
-                      ))}</tbody>
-                    </table>
-                  </div>
-                ) : <p className="ds-value ds-value--muted">服务器检查通过，可以确认导入。</p>}
+            <Button aria-label="关闭导入经销商价格表" disabled={importing} onClick={() => setImportOpen(false)}>关闭</Button>
+          </div>
+          <FormField className="dealer-price-panel__file" error={importFileError} label="选择价格表" required>
+            <Input accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="选择价格表" disabled={importing} onChange={(event) => {
+              setImportFile(event.target.files?.[0] ?? null);
+              setImportFileError(undefined);
+              setImportResult(null);
+            }} type="file" />
+          </FormField>
+          {importResult ? (
+            <div className="dealer-price-panel__import-result">
+              <div aria-label="导入检查统计" className="dealer-price-panel__import-counts">
+                <span>新增 {importResult.summary.additions}</span>
+                <span>调价 {importResult.summary.priceChanges}</span>
+                <span>停用 {importResult.summary.deactivations}</span>
+                <span>冲突 {importResult.summary.conflicts}</span>
+                <span>错误 {importResult.summary.errors}</span>
               </div>
-            ) : null}
-            <div className="dealer-price-panel__import-actions">
-              <button className="ds-button" disabled={!importFile || importing} onClick={() => void checkImport()} type="button">{importing ? '检查中…' : '检查文件'}</button>
-              <button className="ds-button ds-button--primary" disabled={importing || !importResult || importResult.status !== 'checked' || !importResult.canConfirm} onClick={() => void confirmImport()} type="button">确认导入</button>
+              {importIssueRows.length > 0 ? (
+                <>
+                  <FeedbackNotice title="导入检查发现问题" tone="warning">
+                    请先处理冲突或错误，再重新检查价格表。
+                  </FeedbackNotice>
+                  <DataTable
+                    columns={[
+                      { key: 'kind', title: '类型', width: 80 },
+                      { key: 'rowNo', title: '行', width: 64 },
+                      { key: 'skuCode', title: 'SKU', width: 140 },
+                      { key: 'effectiveFrom', title: '生效日期', width: 130 },
+                      { key: 'message', title: '问题' }
+                    ]}
+                    density="compact"
+                    emptyState={{ title: '没有导入问题' }}
+                    preferenceKey="sales-ops.dealer-price-import-issues"
+                    rowKey="id"
+                    rows={importIssueRows}
+                  />
+                </>
+              ) : <FeedbackNotice tone="success">服务器检查通过，可以确认导入。</FeedbackNotice>}
             </div>
+          ) : null}
+          <div className="dealer-price-panel__import-actions">
+            <Button disabled={!importFile || importing} loading={importing && !confirmImportOpen} loadingLabel="正在检查" onClick={() => void checkImport()}>检查文件</Button>
+            <Button disabled={importing || !importResult || importResult.status !== 'checked' || !importResult.canConfirm} onClick={() => setConfirmImportOpen(true)} variant="primary">确认导入</Button>
           </div>
         </div>
-      ) : null}
+      </Modal>
 
-      {message ? <span className="ds-value ds-value--muted" role="status">{message}</span> : null}
-      {loading ? <LoadingSkeleton rows={3} variant="table" /> : error ? (
-        <ErrorState description={error} errorCode="DEALER_PRICES_LOAD_FAILED" />
+      <ConfirmDialog
+        confirmText="确认导入"
+        description={importResult ? `将导入检查批次 ${importResult.batchId}，并写入新的经销商价格版本。` : undefined}
+        loading={importing && confirmImportOpen}
+        onCancel={() => setConfirmImportOpen(false)}
+        onConfirm={() => void confirmImport()}
+        open={confirmImportOpen}
+        title="确认导入经销商价格表"
+      />
+
+      <ConfirmDialog
+        confirmText="归档价格版本"
+        description={archiveTarget ? `将归档 ${archiveTarget.salesUnitCode} 的当前价格版本；历史记录会保留且不可恢复为当前版本。` : undefined}
+        loading={saving && archiveTarget !== null}
+        onCancel={() => setArchiveTarget(null)}
+        onConfirm={() => archiveTarget && void archivePrice(archiveTarget.id)}
+        open={archiveTarget !== null}
+        risk="danger"
+        title="归档经销商价格版本"
+      />
+
+      {loading ? <LoadingState label="正在加载经销商 SKU 价格" skeleton={{ rows: 3, variant: 'table' }} /> : error ? (
+        <ErrorState description={error} errorCode="DEALER_PRICES_LOAD_FAILED" onRetry={() => setReloadVersion((version) => version + 1)} />
       ) : (
         <DataTable columns={columns} density="compact" emptyState={{ title: '尚未配置经销商 SKU 价格', description: '新增价格版本后，系统会按订单付款日期匹配店铺与商品价格。' }} preferenceKey="sales-ops.dealer-prices" rowKey="id" rows={rows} toolbar={{ densityToggle: true }} />
       )}

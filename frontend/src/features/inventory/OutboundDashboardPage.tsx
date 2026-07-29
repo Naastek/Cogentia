@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileUp, RefreshCw } from 'lucide-react';
 import {
   AppShell,
@@ -7,8 +7,9 @@ import {
   DetailDrawer,
   EmptyState,
   ErrorState,
+  FeedbackNotice,
   KpiCard,
-  LoadingSkeleton,
+  LoadingState,
   NoPermissionState,
   PageHeader,
   SegmentedControl,
@@ -18,6 +19,7 @@ import {
 import type { Column } from '@ds/components';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
+import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import {
   listOutboundDashboardFilters,
   listOutboundDashboardProduct,
@@ -211,9 +213,7 @@ function StatePage({ state }: { state: string | null }) {
     return (
       <DashboardShell>
         <div className="outbound-page">
-          <span className="ds-chip">出库销售数据加载中</span>
-          <LoadingSkeleton rows={2} variant="detail" />
-          <LoadingSkeleton rows={8} variant="table" />
+          <LoadingState label="正在加载出库销售数据" description="正在读取已确认的仓库出库记录。" skeleton={{ rows: 8, variant: 'table' }} />
         </div>
       </DashboardShell>
     );
@@ -300,22 +300,35 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const [filters, setFilters] = useState<OutboundDashboardFilters>(() => initialFilters());
   const [resource, setResource] = useState<ResourceState>(defaultResource);
   const [options, setOptions] = useState<OptionState>({ warehouses: [], shops: [], products: [] });
+  const [optionsLoading, setOptionsLoading] = useState(false);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const refreshOperation = useRef<ReturnType<typeof beginAppOperation> | null>(null);
 
   useEffect(() => {
     if (!canView || statePage) {
       return undefined;
     }
     let active = true;
+    setOptionsLoading(true);
+    setOptionsError(null);
     listOutboundDashboardFilters()
       .then((response) => {
         if (active) {
           setOptions(response.data);
         }
       })
-      .catch(() => {
+      .catch((error) => {
         if (active) {
           setOptions({ warehouses: [], shops: [], products: [] });
+          const message = '筛选条件加载失败，仍可按日期查看全部数据。';
+          setOptionsError(message);
+          notifyApiError(error, message, { dedupeKey: 'outbound-dashboard-filter-options' });
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setOptionsLoading(false);
         }
       });
     return () => {
@@ -333,11 +346,21 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       .then((response) => {
         if (active) {
           setResource({ loading: false, loaded: true, error: null, rows: response.data });
+          if (refreshOperation.current) {
+            refreshOperation.current.update({ message: '出库销售数据已刷新。', tone: 'success' });
+            refreshOperation.current = null;
+          }
         }
       })
       .catch((error: unknown) => {
         if (active) {
-          setResource({ loading: false, loaded: true, error: error instanceof Error ? error.message : '出库销售数据请求失败', rows: [] });
+          const message = '出库销售数据加载失败，请稍后重试。';
+          setResource({ loading: false, loaded: true, error: message, rows: [] });
+          if (refreshOperation.current) {
+            refreshOperation.current.dismiss();
+            refreshOperation.current = null;
+          }
+          notifyApiError(error, message, { dedupeKey: 'outbound-dashboard-load' });
         }
       });
     return () => {
@@ -361,6 +384,12 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       return;
     }
     setFilters((current) => ({ ...current, granularity: value }));
+  }
+
+  function refreshDashboard() {
+    refreshOperation.current?.dismiss();
+    refreshOperation.current = beginAppOperation('正在刷新出库销售数据', { dedupeKey: 'outbound-dashboard-refresh' });
+    setReloadToken((value) => value + 1);
   }
 
   function setImportQuery(open: boolean, batchId = '') {
@@ -425,8 +454,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       <DashboardShell>
         <div className="outbound-page">
           <PageHeader description="按发货日期、仓库、店铺和商品查看已确认的出库销量。" title={route?.title ?? '出库销售数据'} />
-          <LoadingSkeleton rows={2} variant="detail" />
-          <LoadingSkeleton rows={8} variant="table" />
+          <LoadingState label="正在加载出库销售数据" description="正在计算当前筛选条件下的出库销量。" skeleton={{ rows: 8, variant: 'table' }} />
         </div>
       </DashboardShell>
     );
@@ -446,7 +474,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         <PageHeader
           description="以已确认的仓库出库记录为准；这里展示销量，销售额、退款和正式净销售请到销售看板查看。"
           primaryAction={canImport ? { key: 'import', label: '导入出库数据', icon: <FileUp aria-hidden size={16} />, onClick: openImport } : undefined}
-          secondaryActions={[{ key: 'refresh', label: '刷新数据', icon: <RefreshCw aria-hidden size={16} />, onClick: () => setReloadToken((value) => value + 1) }]}
+          secondaryActions={[{ key: 'refresh', label: '刷新数据', icon: <RefreshCw aria-hidden size={16} />, onClick: refreshDashboard }]}
           title={route?.title ?? '出库销售数据'}
         />
         <Tabs active={activeKind} items={dashboardTabs} onChange={changeKind} />
@@ -463,7 +491,8 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
               value={granularity}
             />
           </div>
-          <FilterPanel filters={filters} onChange={updateFilter} options={options} />
+          {optionsError ? <FeedbackNotice tone="warning" title="筛选条件暂不可用">{optionsError}</FeedbackNotice> : null}
+          {optionsLoading ? <LoadingState label="正在加载筛选条件" description="正在读取仓库、店铺和商品选项。" /> : <FilterPanel filters={filters} onChange={updateFilter} options={options} />}
         </section>
         <div className="outbound-page__kpis">
           <KpiCard title="出库销量" value={totalQuantity} format="quantity" unit="件" />
@@ -478,6 +507,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
               <p>{granularityLabel(granularity)}聚合，按发货日期归入对应周期。</p>
             </div>
           </div>
+          {resource.loading && resource.loaded ? <LoadingState label="正在更新出库销售数据" description="保留当前筛选条件，正在请求最新聚合结果。" /> : null}
           <DataTable
             columns={columnsForKind(activeKind, granularity)}
             density="compact"

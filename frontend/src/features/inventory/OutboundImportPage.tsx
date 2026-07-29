@@ -1,9 +1,11 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Eye, FileUp, RefreshCw } from 'lucide-react';
-import { AppShell, DataTable, DatePicker, DetailDrawer, EmptyState, KpiCard, NoPermissionState, PageHeader, Select, SegmentedControl, showToast, StatusBadge } from '@ds';
+import { AppShell, Button, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, KpiCard, LoadingState, NoPermissionState, PageHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
 import type { Column } from '@ds/components';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
+import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
+import { getApiErrorMessage } from '../../api/errorGuidance';
 import {
   confirmOutboundImport,
   getOutboundImportBatch,
@@ -150,7 +152,7 @@ function ImportPreviewWindow({
   const sourceTypeChanged = preview ? previewSourceType(preview) !== sourceType : false;
   const previewContent = preview ? (
     <div className={`outbound-page__preview${repreviewing ? ' outbound-page__preview--loading' : ''}`}>
-      {repreviewing ? <div className="outbound-page__preview-loading" role="status">正在重新检查...</div> : null}
+      {repreviewing ? <LoadingState className="outbound-page__preview-loading" label="正在重新检查" description="系统正在使用当前设定重新校验原始文件。" /> : null}
       <div className="outbound-page__kpis">
         <KpiCard title="有效行数" value={preview.rowCount} format="quantity" unit="行" />
         <KpiCard title="已跳过" value={preview.skippedRows.total} format="quantity" status={preview.skippedRows.total > 0 ? 'warning' : 'normal'} unit="行" />
@@ -173,12 +175,9 @@ function ImportPreviewWindow({
         {preview.status === 'confirmed' ? '该批次已经确认，当前仅展示最终结果。' : sourceTypeChanged ? '导入设定变更后必须重新检查；确认前不会使用旧批次写入。' : '当前批次已全部匹配。最终确认是唯一会正式写入出库记录的操作。'}
       </div>
       <div className="outbound-page__actions">
-        {canWrite && canRepreview ? <button className="ds-button" onClick={onRepreview} type="button"><RefreshCw aria-hidden size={16} />重新检查</button> : null}
+        {canWrite && canRepreview ? <Button leadingIcon={<RefreshCw aria-hidden size={16} />} loading={repreviewing} loadingLabel="正在重新检查" onClick={onRepreview}>重新检查</Button> : null}
         {canWrite ? (
-          <button className="ds-button ds-button--primary" disabled={preview.status === 'confirmed' || !preview.confirmable || sourceTypeChanged || confirming} onClick={onConfirm} type="button">
-            <CheckCircle2 aria-hidden size={16} />
-            {confirming ? '确认中' : '确认导入'}
-          </button>
+          <Button disabled={preview.status === 'confirmed' || !preview.confirmable || sourceTypeChanged} leadingIcon={<CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={onConfirm} variant="primary">确认导入</Button>
         ) : null}
       </div>
     </div>
@@ -192,7 +191,7 @@ function ImportPreviewWindow({
             <h3>检查并确认</h3>
             <p>{preview.sourceFilename} / {preview.batchId}</p>
           </div>
-          <button className="ds-button" onClick={onClose} type="button">收起检查结果</button>
+          <Button onClick={onClose}>收起检查结果</Button>
         </div>
         {previewContent}
       </section>
@@ -222,6 +221,7 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
   const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadVersion, setLoadVersion] = useState(0);
 
   useEffect(() => {
     if (!open) {
@@ -244,7 +244,9 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
         if (!isMounted) {
           return;
         }
-        setError(loadError instanceof Error ? loadError.message : '已匹配映射加载失败，请检查权限或稍后重试。');
+        const message = getApiErrorMessage(loadError, '已匹配映射加载失败，请检查权限或稍后重试。');
+        setError(message);
+        notifyApiError(loadError, '已匹配映射加载失败，请检查权限或稍后重试。', { dedupeKey: 'outbound-import-mappings-load' });
       })
       .finally(() => {
         if (isMounted) {
@@ -254,7 +256,7 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
     return () => {
       isMounted = false;
     };
-  }, [open]);
+  }, [loadVersion, open]);
 
   const shopRows = useMemo<ShopMappingRow[]>(() => {
     const aliasRows = shopAliases.map((alias) => ({
@@ -291,15 +293,15 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
 
   return (
     <DetailDrawer
-      error={error ? { message: error } : undefined}
-      loading={loading}
       onClose={onClose}
       open={open}
       subtitle="出库导入识别依据"
       title="已匹配映射"
       width="xl"
     >
-      <div className="outbound-page__mapping-drawer">
+      {loading ? <LoadingState label="正在加载已匹配映射" description="正在汇集货品编号、店铺和仓库的识别依据。" skeleton={{ rows: 6, variant: 'table' }} /> : error ? (
+        <ErrorState description={error} errorCode="OUTBOUND_MAPPING_LOAD_FAILED" onRetry={() => setLoadVersion((value) => value + 1)} title="已匹配映射加载失败" />
+      ) : <div className="outbound-page__mapping-drawer">
         <div className="outbound-page__mapping-toolbar">
           <SegmentedControl ariaLabel="映射分区" onValueChange={(value) => setActiveTab(value as MappingTabKey)} options={mappingTabOptions} value={activeTab} />
           <label className="outbound-page__mapping-search">
@@ -349,7 +351,7 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
             />
           </section>
         ) : null}
-      </div>
+      </div>}
     </DetailDrawer>
   );
 }
@@ -468,9 +470,9 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       })
       .catch((error) => {
         if (mounted) {
-          const errorMessage = error instanceof Error ? error.message : '导入批次恢复失败，请稍后重试。';
+          const errorMessage = getApiErrorMessage(error, '导入批次恢复失败，请稍后重试。');
           setMessage(errorMessage);
-          showToast('error', errorMessage);
+          notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-restore' });
         }
       })
       .finally(() => {
@@ -502,36 +504,42 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   async function runPreview() {
     if (!settlementMonth) {
       setMessage('请先选择数据月份。');
-      showToast('error', '请先选择数据月份。');
+      notification.warning('请先选择数据月份。', { dedupeKey: 'outbound-import-month-required' });
       return;
     }
     if (!warehouseId) {
       setMessage('请先选择导入仓库。');
-      showToast('error', '请先选择导入仓库。');
+      notification.warning('请先选择导入仓库。', { dedupeKey: 'outbound-import-warehouse-required' });
       return;
     }
     if (!sourceFilename || !sourceFile) {
       setMessage('请先选择仓库出库 xlsx 文件。');
-      showToast('error', '请先选择仓库出库 xlsx 文件。');
+      notification.warning('请先选择仓库出库 xlsx 文件。', { dedupeKey: 'outbound-import-file-required' });
       return;
     }
     setLoading(true);
     setMessage('正在上传并检查原始文件；检查不会写入正式出库记录。');
+    const operation = beginAppOperation('正在上传并检查出库文件', { dedupeKey: 'outbound-import-preview' });
     try {
       const response = await previewOutboundImportFile({ sourceFilename, file: sourceFile, warehouseId, settlementMonth, sourceType });
       setPreview(response.data);
       setPreviewOpen(response.data.confirmable);
       setMessage(response.data.confirmable ? '检查通过，可打开确认窗口确认导入。' : `发现待处理问题，先解决 ${unresolvedCount(response.data)} 个问题。`);
-      showToast(response.data.confirmable ? 'success' : 'error', response.data.confirmable ? '检查通过，可打开确认窗口确认导入。' : `发现待处理问题，先解决 ${unresolvedCount(response.data)} 个问题。`);
+      operation.update({
+        durationMs: response.data.confirmable ? undefined : 6_000,
+        message: response.data.confirmable ? '检查通过，可打开确认窗口确认导入。' : `发现待处理问题，先解决 ${unresolvedCount(response.data)} 个问题。`,
+        tone: response.data.confirmable ? 'success' : 'warning'
+      });
       if (!response.data.confirmable) {
         navigateOutboundImport(outboundConflictHref(importRoot, response.data.batchId));
       }
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : '出库导入检查失败，请检查文件名、权限或模板。';
+      const errorMessage = getApiErrorMessage(error, '出库导入检查失败，请检查文件名、权限或模板。');
       setPreview(null);
       setPreviewOpen(false);
       setMessage(errorMessage);
-      showToast('error', errorMessage);
+      operation.dismiss();
+      notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-preview' });
     } finally {
       setLoading(false);
     }
@@ -540,22 +548,24 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   async function runConfirm() {
     if (!preview?.confirmable) {
       setMessage(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先检查文件并完成检查。');
-      showToast('error', preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先检查文件并完成检查。');
+      notification.warning(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先检查文件并完成检查。', { dedupeKey: 'outbound-import-confirm-blocked' });
       return;
     }
     setConfirming(true);
     setMessage('正在确认出库导入...');
+    const operation = beginAppOperation('正在确认出库导入', { dedupeKey: 'outbound-import-confirm' });
     let confirmedPreview: OutboundImportPreview | null = null;
     try {
       const response = await confirmOutboundImport(preview.batchId);
       setPreview(response.data);
       setMessage(`出库导入完成：新增 ${response.data.insertedRows ?? 0} 行，覆盖 ${response.data.supersededRows ?? 0} 行。`);
-      showToast('success', `出库导入完成：新增 ${response.data.insertedRows ?? 0} 行，覆盖 ${response.data.supersededRows ?? 0} 行。`);
+      operation.update({ message: `出库导入完成：新增 ${response.data.insertedRows ?? 0} 行，覆盖 ${response.data.supersededRows ?? 0} 行。`, tone: 'success' });
       confirmedPreview = response.data;
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : '确认导入失败，请检查批次状态或锁账状态。';
+      const errorMessage = getApiErrorMessage(error, '确认导入失败，请检查批次状态或锁账状态。');
       setMessage(errorMessage);
-      showToast('error', errorMessage);
+      operation.dismiss();
+      notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-confirm' });
     } finally {
       setConfirming(false);
     }
@@ -583,8 +593,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           title={route?.title ?? '仓库出库导入'}
         />
       )}
-      {message ? <span className="ds-value ds-value--muted" role="status">{message}</span> : null}
-      {warehouseError ? <span className="ds-value ds-value--danger" role="status">{warehouseError}</span> : null}
+      {message ? <FeedbackNotice tone={loading || confirming ? 'loading' : 'info'}>{message}</FeedbackNotice> : null}
+      {warehouseError ? <FeedbackNotice tone="warning" title="仓库列表暂不可用">{warehouseError}</FeedbackNotice> : null}
       {canImport ? <section className="outbound-page__panel">
         <div className="outbound-page__section-header">
           <div>
@@ -616,14 +626,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           </label>
         </div>
         <div className="outbound-page__upload-row">
-          <button className="ds-button" onClick={() => setMappingDrawerOpen(true)} type="button">
-            <Eye aria-hidden size={16} />
-            查看已匹配映射
-          </button>
-          <button className="ds-button" onClick={() => inputRef.current?.click()} type="button">
-            <FileUp aria-hidden size={16} />
-            选择 xlsx 文件
-          </button>
+          <Button leadingIcon={<Eye aria-hidden size={16} />} onClick={() => setMappingDrawerOpen(true)}>查看已匹配映射</Button>
+          <Button leadingIcon={<FileUp aria-hidden size={16} />} onClick={() => inputRef.current?.click()}>选择 xlsx 文件</Button>
           <input
             accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             aria-label="选择仓库出库 xlsx 文件"
@@ -632,10 +636,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             ref={inputRef}
             type="file"
           />
-          <button className="ds-button ds-button--primary" disabled={!canGeneratePreview} onClick={() => void runPreview()} type="button">
-            <FileUp aria-hidden size={16} />
-            {loading ? '正在检查文件' : '检查文件'}
-          </button>
+          <Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && !previewOpen} loadingLabel="正在检查文件" onClick={() => void runPreview()} variant="primary">检查文件</Button>
           <span className="ds-value ds-value--muted">{sourceFilename || '尚未选择文件'}</span>
         </div>
       </section> : (
@@ -645,7 +646,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
               <h2>只读任务历史</h2>
               <p>请从销售数据导入中心选择权威批次；这里不会展示源文件行、签名或敏感标识字段。</p>
             </div>
-            <button className="ds-button" onClick={() => navigateOutboundImport('/sales/data-import')} type="button">返回任务历史</button>
+            <Button onClick={() => navigateOutboundImport('/sales/data-import')}>返回任务历史</Button>
           </div>
         </section>
       )}
@@ -658,9 +659,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
               <p>{preview.sourceFilename} / {preview.settlementMonth ?? '未选择月份'} / {preview.warehouse.name} / {periodText(preview)} / 有效 {preview.rowCount} 行。</p>
             </div>
             {preview.status === 'confirmed' || (preview.status === 'previewed' && preview.confirmable) ? (
-              <button className="ds-button ds-button--primary" onClick={() => setPreviewOpen(true)} type="button">
-                {canImport && preview.status !== 'confirmed' ? '打开确认窗口' : '查看任务摘要'}
-              </button>
+              <Button onClick={() => setPreviewOpen(true)} variant="primary">{canImport && preview.status !== 'confirmed' ? '打开确认窗口' : '查看任务摘要'}</Button>
             ) : null}
           </div>
         </section>

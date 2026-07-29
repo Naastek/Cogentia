@@ -1,5 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { useMotionPresence } from '../useMotionPresence';
+import { useEffect, useId, useState } from 'react';
+import { Button } from '../../primitives';
+import { FocusTrap, overlayManager, Portal, usePresence } from '../../overlays';
+import { useOverlayStack } from '../../overlays/useOverlayStack';
 import type { ConfirmDialogProps } from './types';
 
 export function ConfirmDialog({
@@ -15,52 +17,69 @@ export function ConfirmDialog({
   onCancel
 }: ConfirmDialogProps) {
   const [typed, setTyped] = useState('');
+  const [focusCancel, setFocusCancel] = useState(false);
   const titleId = useId();
   const descriptionId = useId();
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const surfaceRef = useRef<HTMLElement>(null);
-  const { motionState, present } = useMotionPresence(open);
+  const cancelId = useId();
+  const { mounted, state } = usePresence(open);
+  const stackStyle = useOverlayStack(mounted);
 
   useEffect(() => {
-    if (!open) {
+    if (!mounted) {
       setTyped('');
-      return;
+      return undefined;
     }
-    cancelRef.current?.focus();
-  }, [open]);
+
+    return overlayManager.acquireScrollLock();
+  }, [mounted]);
 
   useEffect(() => {
-    if (motionState !== 'closing') {
+    if (state === 'closing' || !open) {
+      setTyped('');
+      setFocusCancel(false);
       return;
     }
-    const activeElement = document.activeElement;
-    if (activeElement instanceof HTMLElement && surfaceRef.current?.contains(activeElement)) {
-      activeElement.blur();
-    }
-  }, [motionState]);
+    setFocusCancel(true);
+  }, [open, state]);
 
-  if (!present) {
+  useEffect(() => {
+    if (!focusCancel) {
+      return;
+    }
+    document.getElementById(cancelId)?.focus();
+  }, [cancelId, focusCancel]);
+
+  if (!mounted || state === null) {
     return null;
   }
   const disabled = loading || (requireTyping ? typed !== requireTyping : false);
+  const canCancel = !loading && !cancelDisabled;
 
   return (
-    <div className="ds-dialog-backdrop ds-scrollarea" data-state={motionState} role="presentation">
-      <section
+    <Portal>
+      <div
+        className="ds-dialog-backdrop ds-scrollarea"
+        data-overlay-backdrop="true"
+        data-state={state}
+        role="presentation"
+        style={stackStyle}
+      >
+      <FocusTrap
+        active={state !== 'closing'}
         aria-describedby={description ? descriptionId : undefined}
-        aria-hidden={motionState === 'closing' ? true : undefined}
+        aria-hidden={state === 'closing' ? true : undefined}
         aria-labelledby={titleId}
-        aria-modal={motionState === 'closing' ? undefined : true}
+        aria-modal={state === 'closing' ? undefined : true}
         className="ds-dialog"
-        data-state={motionState}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape' && !loading && !cancelDisabled) {
-            event.stopPropagation();
+        data-overlay-surface="confirm-dialog"
+        data-state={state}
+        onEscapeKeyDown={() => {
+          if (canCancel) {
             onCancel();
           }
         }}
-        ref={surfaceRef}
         role="dialog"
+        style={stackStyle}
       >
         <div className="ds-dialog__body">
           <h2 id={titleId}>{title}</h2>
@@ -73,14 +92,13 @@ export function ConfirmDialog({
           ) : null}
         </div>
         <footer className="ds-dialog__footer">
-          <button className="ds-button" disabled={cancelDisabled} onClick={onCancel} ref={cancelRef} type="button">
-            取消
-          </button>
-          <button className={`ds-button ds-button--${risk === 'danger' ? 'danger' : 'primary'}`} disabled={disabled} onClick={onConfirm} type="button">
-            {loading ? '处理中' : confirmText}
-          </button>
+          <Button disabled={cancelDisabled || loading} id={cancelId} onClick={onCancel}>取消</Button>
+          <Button disabled={disabled} loading={loading} loadingLabel="处理中" onClick={onConfirm} variant={risk === 'danger' ? 'danger' : 'primary'}>
+            {confirmText}
+          </Button>
         </footer>
-      </section>
-    </div>
+      </FocusTrap>
+      </div>
+    </Portal>
   );
 }

@@ -8,6 +8,5 @@
 .sales-exception-page__detail dl { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-3); margin: 0; }
 .sales-exception-page__detail dt { color: var(--color-text-secondary); }
 .sales-exception-page__detail dd { margin: 0; overflow-wrap: anywhere; }
-.sales-exception-page__notice { margin: 0; padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-status-warning-bg); color: var(--color-status-warning-fg); }
 .sales-exception-page__pagination { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); color: var(--color-text-secondary); }
 @media (max-width: 900px) { .sales-exception-page__summary { grid-template-columns: 1fr; } }
