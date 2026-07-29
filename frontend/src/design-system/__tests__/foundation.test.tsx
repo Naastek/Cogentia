@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import {
@@ -51,6 +51,36 @@ function cssAtRule(name: string, filePath = 'src/design-system/styles.css') {
     }
   }
   return '';
+}
+
+function productionCssFiles(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = `${directory}/${entry.name}`;
+    if (entry.isDirectory()) {
+      return productionCssFiles(path);
+    }
+    return entry.isFile() && entry.name.endsWith('.css') ? [path] : [];
+  });
+}
+
+function kebabCase(value: string) {
+  return value.replace(/[A-Z]/g, (character) => `-${character.toLowerCase()}`);
+}
+
+function relativeLuminance(hex: string) {
+  const channels = hex.match(/[\da-f]{2}/gi)?.map((channel) => Number.parseInt(channel, 16) / 255);
+  if (!channels || channels.length !== 3) {
+    throw new Error(`Expected a six-digit hex color, received ${hex}.`);
+  }
+  const [red, green, blue] = channels.map((channel) =>
+    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  );
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+function contrastRatio(foreground: string, background: string) {
+  const [lighter, darker] = [relativeLuminance(foreground), relativeLuminance(background)].sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
 }
 
 function openSelectOptions(label: string) {
@@ -337,8 +367,8 @@ describe('design-system foundation', () => {
     const appContentRule = cssRule('.ds-app-content');
     const pageHeaderRule = cssRule('.ds-page-header');
 
-    expect(appContentRule).toContain('padding: var(--space-6)');
-    expect(pageHeaderRule).toContain('gap: var(--space-3)');
+    expect(appContentRule).toContain('padding: var(--space-7) var(--space-8)');
+    expect(pageHeaderRule).toContain('gap: var(--space-4)');
     expect(pageHeaderRule).not.toContain('margin-bottom');
   });
 
@@ -487,7 +517,7 @@ describe('design-system foundation', () => {
     expect(lightTokenRule).toContain('--color-scroll-edge-shadow: color-mix(in srgb, var(--color-text-primary) 16%, transparent)');
     expect(darkTokenRule).toContain('--color-scroll-edge-shadow: rgba(255, 255, 255, 0.14)');
     expect(listRule).toContain('z-index: var(--z-tooltip)');
-    expect(listRule).toContain('border-radius: var(--radius-md)');
+    expect(listRule).toContain('border-radius: var(--radius-lg)');
     expect(listRule).toContain('display: flex');
     expect(listRule).toContain('overflow: hidden');
     expect(listRule).toContain('background: var(--color-surface-overlay)');
@@ -505,14 +535,14 @@ describe('design-system foundation', () => {
     expect(optionRule).toContain('background-color: transparent');
     expect(optionActiveRule).toContain('background-color: var(--color-option-hover-bg)');
     expect(optionSelectedRule).toContain('background-color: var(--color-option-current-bg)');
-    expect(optionSelectedRule).toContain('box-shadow: inset 3px 0 0 var(--color-option-current-rail)');
+    expect(optionSelectedRule).toContain('box-shadow: inset 0 0 0 1px var(--color-brand-primary-border)');
     expect(readFileSync('src/design-system/components/Combobox/Component.tsx', 'utf8')).toContain(
       'data-selected={option.value === value || undefined}'
     );
     expect(scrollbarTrackRule).toContain('background-color: var(--color-surface-overlay)');
   });
 
-  it('uses dedicated professional-workstation hierarchy and selection states', () => {
+  it('uses the modern editorial-workstation hierarchy and soft selection states', () => {
     const lightTokenRule = cssRule(':root', 'src/design-system/tokens/tokens.css');
     const darkTokenRule = cssRule(":root[data-theme='dark']", 'src/design-system/tokens/tokens.css');
     const currentNavRule = cssRule(".ds-nav__item[aria-current='page'],\n.ds-nav__page[aria-current='page']");
@@ -525,15 +555,18 @@ describe('design-system foundation', () => {
     const currentRowRule = cssRule(".ds-table tbody tr[data-selected='true']");
     const mobileRule = cssAtRule('@media (max-width: 640px)');
 
-    expect(lightTokenRule).toContain('--color-workspace-bg: #F3F5F8');
-    expect(lightTokenRule).toContain('--color-nav-current-bg: #E1E8F0');
-    expect(lightTokenRule).toContain('--color-option-current-bg: #E1E8F0');
-    expect(darkTokenRule).toContain('--color-nav-current-rail: #D8B15D');
-    expect(darkTokenRule).toContain('--color-segmented-current-bg: #D8B15D');
+    expect(lightTokenRule).toContain('--color-workspace-bg: #F3F1ED');
+    expect(lightTokenRule).toContain('--color-sidebar-bg: #14202B');
+    expect(lightTokenRule).toContain('--color-nav-current-bg: #493238');
+    expect(lightTokenRule).toContain('--color-option-current-bg: #FFF0ED');
+    expect(lightTokenRule).toContain('--radius-xl: 20px');
+    expect(lightTokenRule).toContain('--shadow-card: 0 10px 28px');
+    expect(darkTokenRule).toContain('--color-nav-current-rail: #FF7A70');
+    expect(darkTokenRule).toContain('--color-segmented-current-bg: #3A2528');
     expect(cssRule('.ds-app-shell')).toContain('background: var(--color-workspace-bg)');
     expect(cssRule('.ds-sidebar')).toContain('background: var(--color-sidebar-bg)');
     expect(currentNavRule).toContain('background: var(--color-nav-current-bg)');
-    expect(currentNavRule).toContain('box-shadow: inset 3px 0 0 var(--nav-accent)');
+    expect(currentNavRule).toContain('box-shadow: var(--shadow-nav-current, var(--shadow-sm))');
     expect(tabsRule).toContain('min-width: 0');
     expect(tabsRule).toContain('max-width: 100%');
     expect(tabsRule).toContain('overflow-x: auto');
@@ -543,12 +576,190 @@ describe('design-system foundation', () => {
     expect(currentSegmentRule).toContain('background: var(--color-segmented-current-bg)');
     expect(activeOptionRule).toContain('background: var(--color-option-hover-bg)');
     expect(currentOptionRule).toContain('background: var(--color-option-current-bg)');
-    expect(currentOptionRule).toContain('box-shadow: inset 3px 0 0 var(--color-option-current-rail)');
+    expect(currentOptionRule).toContain('box-shadow: inset 0 0 0 1px var(--color-brand-primary-border)');
     expect(currentRowRule).toContain('--table-row-bg: var(--color-row-selected-bg)');
-    expect(currentRowRule).toContain('box-shadow: inset 3px 0 0 var(--color-row-selected-rail)');
+    expect(currentRowRule).toContain('box-shadow: inset 0 0 0 1px var(--color-brand-primary-border)');
     expect(mobileRule).toContain('.ds-segmented-control');
     expect(mobileRule).toContain('display: inline-flex');
     expect(mobileRule).toContain('overflow-x: auto');
+  });
+
+  it('keeps the documented and runtime modern-card tokens synchronized', () => {
+    const runtimeTokens = JSON.parse(readFileSync('src/design-system/tokens/tokens.json', 'utf8')) as {
+      color: {
+        brand: Record<string, string>;
+        bg: Record<string, string>;
+        surface: Record<string, string>;
+        overlay: Record<string, string>;
+        text: Record<string, string>;
+        border: Record<string, string>;
+        focus: Record<string, string>;
+        workspace: Record<string, string>;
+        interaction: Record<string, string>;
+        status: Record<string, Record<string, string>>;
+        profit: Record<string, string>;
+        trend: Record<string, string>;
+      };
+      themes: {
+        dark: {
+          color: {
+            brand: Record<string, string>;
+            bg: Record<string, string>;
+            surface: Record<string, string>;
+            overlay: Record<string, string>;
+            text: Record<string, string>;
+            border: Record<string, string>;
+            focus: Record<string, string>;
+            workspace: Record<string, string>;
+            interaction: Record<string, string>;
+            status: Record<string, Record<string, string>>;
+            profit: Record<string, string>;
+            trend: Record<string, string>;
+          };
+          shadow: { xs: string; sm: string; md: string; lg: string; focus: string; role: Record<string, string> };
+        };
+      };
+      radius: { md: string; lg: string; xl: string; role: { button: string; card: string; dialog: string } };
+      shadow: { role: Record<string, string> };
+      tableDensity: { comfortable: { rowHeight: string }; part: { rowSelectedBg: string } };
+    };
+    const documentedTokens = JSON.parse(readFileSync('../docs/design/tokens.json', 'utf8'));
+    const rootTokens = cssRule(':root', 'src/design-system/tokens/tokens.css');
+    const darkTokens = cssRule(":root[data-theme='dark']", 'src/design-system/tokens/tokens.css');
+    const semanticGroups = ['brand', 'bg', 'surface', 'text', 'border'] as const;
+    const themeColorBindings = (color: {
+      brand: Record<string, string>;
+      bg: Record<string, string>;
+      surface: Record<string, string>;
+      overlay: Record<string, string>;
+      text: Record<string, string>;
+      border: Record<string, string>;
+      focus: Record<string, string>;
+      workspace: Record<string, string>;
+      interaction: Record<string, string>;
+      status: Record<string, Record<string, string>>;
+      profit: Record<string, string>;
+      trend: Record<string, string>;
+    }) => [
+      ...semanticGroups.flatMap((group) =>
+        Object.entries(color[group]).map(([name, value]) => [`--color-${group}-${kebabCase(name)}`, value] as const)
+      ),
+      ...Object.entries(color.focus).map(([name, value]) => [`--color-focus-${kebabCase(name)}`, value] as const),
+      ['--color-overlay-backdrop', color.overlay.backdrop] as const,
+      ['--color-scroll-edge-shadow', color.overlay.scrollEdgeShadow] as const,
+      ['--color-workspace-bg', color.workspace.background] as const,
+      ['--color-sidebar-bg', color.workspace.sidebar] as const,
+      ['--color-sidebar-fg', color.workspace.sidebarText] as const,
+      ['--color-sidebar-secondary', color.workspace.sidebarSecondary] as const,
+      ['--color-sidebar-tertiary', color.workspace.sidebarMuted] as const,
+      ['--color-sidebar-border', color.workspace.sidebarBorder] as const,
+      ['--color-sidebar-surface', color.workspace.sidebarSurface] as const,
+      ...Object.entries(color.interaction)
+        .filter(([name]) => /^(nav|tab|segmented|option|row)/.test(name))
+        .map(([name, value]) => {
+          const cssName = {
+            navCurrentText: 'nav-current-fg',
+            tabCurrentText: 'tab-current-fg',
+            segmentedCurrentText: 'segmented-current-fg',
+            optionCurrentText: 'option-current-fg',
+            rowSelectedText: 'row-selected-fg'
+          }[name] ?? kebabCase(name);
+          return [`--color-${cssName}`, value] as const;
+        }),
+      ...Object.entries(color.status).flatMap(([status, values]) =>
+        Object.entries(values).map(([name, value]) => [`--color-status-${status}-${name === 'text' ? 'fg' : name}`, value] as const)
+      ),
+      ...Object.entries(color.profit).map(([name, value]) => [`--color-value-money-${kebabCase(name)}`, value] as const),
+      ...Object.entries(color.trend).map(([name, value]) => [`--color-value-trend-${kebabCase(name)}`, value] as const)
+    ];
+
+    expect(documentedTokens).toEqual(runtimeTokens);
+    [
+      ...themeColorBindings(runtimeTokens.color),
+      ['--radius-md', runtimeTokens.radius.md],
+      ['--radius-lg', runtimeTokens.radius.lg],
+      ['--radius-xl', runtimeTokens.radius.xl],
+      ['--shadow-card', runtimeTokens.shadow.role.card],
+      ['--shadow-card-hover', runtimeTokens.shadow.role.cardHover],
+      ['--shadow-sidebar', runtimeTokens.shadow.role.sidebar],
+      ['--shadow-nav-current', runtimeTokens.shadow.role.navCurrent],
+      ['--table-density-comfortable-row-height', runtimeTokens.tableDensity.comfortable.rowHeight],
+      ['--color-row-selected-bg', runtimeTokens.tableDensity.part.rowSelectedBg]
+    ].forEach(([name, value]) => expect(rootTokens).toContain(`${name}: ${value}`));
+    [
+      ...themeColorBindings(runtimeTokens.themes.dark.color),
+      ['--shadow-xs', runtimeTokens.themes.dark.shadow.xs],
+      ['--shadow-sm', runtimeTokens.themes.dark.shadow.sm],
+      ['--shadow-md', runtimeTokens.themes.dark.shadow.md],
+      ['--shadow-lg', runtimeTokens.themes.dark.shadow.lg],
+      ['--shadow-focus', runtimeTokens.themes.dark.shadow.focus],
+      ['--shadow-card', runtimeTokens.themes.dark.shadow.role.card],
+      ['--shadow-card-hover', runtimeTokens.themes.dark.shadow.role.cardHover],
+      ['--shadow-sidebar', runtimeTokens.themes.dark.shadow.role.sidebar],
+      ['--shadow-nav-current', runtimeTokens.themes.dark.shadow.role.navCurrent]
+    ].forEach(([name, value]) => expect(darkTokens).toContain(`${name}: ${value}`));
+    expect(runtimeTokens.radius.role.button).toBe(runtimeTokens.radius.md);
+    expect(runtimeTokens.radius.role.card).toBe(runtimeTokens.radius.lg);
+    expect(runtimeTokens.radius.role.dialog).toBe(runtimeTokens.radius.xl);
+  });
+
+  it('keeps readable tertiary and value semantics on light and dark card surfaces', () => {
+    const tokens = JSON.parse(readFileSync('src/design-system/tokens/tokens.json', 'utf8')) as {
+      color: {
+        bg: { default: string; subtle: string };
+        surface: { card: string; subtle: string };
+        text: { tertiary: string; muted: string };
+        workspace: { background: string };
+      };
+      themes: {
+        dark: {
+          color: {
+            surface: { card: string };
+            profit: Record<string, string>;
+            trend: Record<string, string>;
+            status: Record<string, { text: string; bg: string }>;
+          };
+        };
+      };
+    };
+    const lightForegrounds = [tokens.color.text.tertiary, tokens.color.text.muted];
+    const darkForegrounds = [
+      ...Object.values(tokens.themes.dark.color.profit),
+      ...Object.values(tokens.themes.dark.color.trend)
+    ];
+
+    lightForegrounds.forEach((foreground) => {
+      expect(contrastRatio(foreground, tokens.color.surface.card)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(foreground, tokens.color.bg.default)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(foreground, tokens.color.workspace.background)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(foreground, tokens.color.bg.subtle)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(foreground, tokens.color.surface.subtle)).toBeGreaterThanOrEqual(4.5);
+    });
+    darkForegrounds.forEach((foreground) => {
+      expect(contrastRatio(foreground, tokens.themes.dark.color.surface.card)).toBeGreaterThanOrEqual(4.5);
+    });
+    Object.values(tokens.themes.dark.color.status).forEach((status) => {
+      expect(contrastRatio(status.text, status.bg)).toBeGreaterThanOrEqual(4.5);
+    });
+  });
+
+  it('does not leave production color variables without a declaration or fallback', () => {
+    const tokenCss = readFileSync('src/design-system/tokens/tokens.css', 'utf8');
+    const declaredTokens = new Set([...tokenCss.matchAll(/(--color-[\w-]+)\s*:/g)].map((match) => match[1]));
+    const locallyDeclaredTokens = new Set(
+      productionCssFiles('src').flatMap((filePath) =>
+        [...readFileSync(filePath, 'utf8').matchAll(/(--color-[\w-]+)\s*:/g)].map((match) => match[1])
+      )
+    );
+    const unresolved = productionCssFiles('src').flatMap((filePath) => {
+      const source = readFileSync(filePath, 'utf8');
+      return [...source.matchAll(/var\(\s*(--color-[\w-]+)\s*\)/g)]
+        .map((match) => match[1])
+        .filter((token) => !declaredTokens.has(token) && !locallyDeclaredTokens.has(token))
+        .map((token) => `${filePath}: ${token}`);
+    });
+
+    expect(unresolved).toEqual([]);
   });
 
   it('keeps component-list add buttons from stretching under combobox overlays', () => {
@@ -1725,14 +1936,14 @@ describe('design-system foundation', () => {
     expect(corePagesSource).toContain('className="core-page__modal-body ds-scrollarea"');
   });
 
-  it('keeps DataTable chrome compact around the table body', () => {
+  it('keeps DataTable chrome spacious and card-aligned around the table body', () => {
     const mobileStyles = cssAtRule('@media (max-width: 640px)');
 
-    expect(cssRule('.ds-data-table')).toContain('gap: var(--space-2)');
-    expect(cssRule('.ds-table-control-bar')).toContain('padding: var(--space-2) var(--space-3)');
-    expect(cssRule('.ds-table-control-bar')).toContain('min-height: var(--space-8)');
-    expect(cssRule('.ds-table-toolbar')).toContain('padding: var(--space-2) var(--space-4)');
-    expect(cssRule('.ds-table-toolbar')).toContain('min-height: var(--space-8)');
+    expect(cssRule('.ds-data-table')).toContain('gap: var(--space-3)');
+    expect(cssRule('.ds-table-control-bar')).toContain('padding: var(--space-3) var(--space-4)');
+    expect(cssRule('.ds-table-control-bar')).toContain('min-height: var(--space-10)');
+    expect(cssRule('.ds-table-toolbar')).toContain('padding: var(--space-3) var(--space-5)');
+    expect(cssRule('.ds-table-toolbar')).toContain('min-height: var(--space-10)');
     expect(mobileStyles).toContain('.ds-table-toolbar');
     expect(mobileStyles).toContain('flex-direction: column');
     expect(mobileStyles).toContain('.ds-table-toolbar__actions');
@@ -1750,7 +1961,7 @@ describe('design-system foundation', () => {
 
     const productTablePanelRule = cssRule('.product-detail__panel:has(.ds-data-table)', 'src/features/product/ProductDetailPage.css');
     expect(productTablePanelRule).toContain('gap: var(--space-3)');
-    expect(productTablePanelRule).toContain('padding: var(--space-4)');
+    expect(productTablePanelRule).toContain('padding: var(--space-5)');
 
     const coreTablePanelRule = cssRule('.core-page__panel:has(.ds-data-table)', 'src/features/core/CorePages.css');
     const coreTableWrapRule = cssRule('.core-page__panel:has(.ds-data-table) .ds-table-wrap', 'src/features/core/CorePages.css');

@@ -1,6 +1,6 @@
 .sales-exception-page { display: grid; gap: var(--space-5); }
 .sales-exception-page__summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
-.sales-exception-page__filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-lg); background: var(--color-bg-surface); }
+.sales-exception-page__filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-lg); background: var(--color-surface-card); box-shadow: var(--shadow-xs); }
 .sales-exception-page__filters label { display: grid; gap: var(--space-1); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .sales-exception-page__filters input, .sales-exception-page__filters select { min-width: 116px; min-height: 36px; padding: 0 var(--space-2); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-bg-surface); color: var(--color-text-primary); }
 .sales-exception-page__detail { display: grid; gap: var(--space-4); }

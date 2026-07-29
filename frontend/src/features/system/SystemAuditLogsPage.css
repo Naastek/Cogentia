@@ -24,8 +24,9 @@
   display: grid;
   gap: var(--space-3);
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--color-surface-sunken);
+  box-shadow: var(--shadow-xs);
   padding: var(--space-4);
 }
 

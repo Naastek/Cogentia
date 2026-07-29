@@ -20,8 +20,9 @@
   display: grid;
   gap: var(--space-4);
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--color-surface-card);
+  box-shadow: var(--shadow-sm);
   padding: var(--space-5);
 }
 
@@ -33,9 +34,9 @@
   display: grid;
   grid-template-columns: repeat(5, minmax(132px, 1fr));
   gap: var(--space-3);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-subtle);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-subtle);
   padding: var(--space-3);
 }
 
@@ -43,8 +44,9 @@
   display: grid;
   gap: var(--space-1);
   min-width: 0;
-  border-left: 3px solid var(--color-brand-primary);
-  background: var(--color-surface-card);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-surface-selected) 56%, var(--color-surface-card));
   padding: var(--space-3);
 }
 
@@ -60,19 +62,19 @@
 }
 
 .channel-quotes__summary-item[data-tone='green'] {
-  border-left-color: var(--color-status-success-fg);
+  background: color-mix(in srgb, var(--color-status-success-dot) 14%, var(--color-surface-card));
 }
 
 .channel-quotes__summary-item[data-tone='amber'] {
-  border-left-color: var(--color-status-warning-fg);
+  background: color-mix(in srgb, var(--color-status-warning-dot) 14%, var(--color-surface-card));
 }
 
 .channel-quotes__summary-item[data-tone='red'] {
-  border-left-color: var(--color-status-danger-fg);
+  background: color-mix(in srgb, var(--color-status-danger-dot) 14%, var(--color-surface-card));
 }
 
 .channel-quotes__summary-item[data-tone='purple'] {
-  border-left-color: var(--color-status-active-fg);
+  background: color-mix(in srgb, var(--color-status-active-dot) 14%, var(--color-surface-card));
 }
 
 .channel-quotes__coverage {

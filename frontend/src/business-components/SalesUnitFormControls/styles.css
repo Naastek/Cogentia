@@ -2,15 +2,17 @@
   display: block;
   width: 72px;
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--color-surface-card);
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
 }
 
 .ds-quantity-stepper .ds-input {
   width: 100%;
   min-height: var(--space-8);
   border: 0;
-  border-radius: 0;
+  border-radius: inherit;
   appearance: auto;
   text-align: center;
 }

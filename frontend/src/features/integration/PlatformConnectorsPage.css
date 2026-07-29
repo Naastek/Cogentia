@@ -18,6 +18,7 @@
   background: var(--color-surface-card);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
   display: grid;
   gap: var(--space-4);
   padding: var(--space-5);
@@ -120,6 +121,8 @@
   display: grid;
   grid-template-columns: minmax(500px, 1.6fr) minmax(190px, 0.55fr) minmax(290px, 0.9fr);
   min-height: 124px;
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
 }
 
 .platform-connectors__summary > div + div {
@@ -228,11 +231,12 @@
   border-radius: var(--radius-lg);
   min-width: 0;
   overflow: hidden;
+  box-shadow: var(--shadow-sm);
 }
 
 .platform-connectors__table .ds-data-table {
   border: 0;
-  border-radius: 0;
+  border-radius: inherit;
 }
 
 .platform-connectors__platform-name {
@@ -357,6 +361,7 @@
   display: grid;
   gap: var(--space-4);
   padding: var(--space-5);
+  box-shadow: var(--shadow-xs);
 }
 
 .platform-connectors__profile-heading {
@@ -544,6 +549,7 @@
   display: grid;
   gap: var(--space-4);
   padding: var(--space-5);
+  box-shadow: var(--shadow-xs);
 }
 
 .platform-connectors__connector-row {
@@ -587,6 +593,7 @@
   display: grid;
   gap: var(--space-4);
   padding: var(--space-5);
+  box-shadow: var(--shadow-xs);
 }
 
 .platform-connectors__section-heading {
@@ -744,8 +751,8 @@
 
 .platform-connectors__domain {
   border: 1px solid var(--color-border-subtle);
-  border-left: 3px solid var(--color-status-success-dot);
   border-radius: var(--radius-md);
+  box-shadow: inset 0 2px 0 var(--color-status-success-dot), var(--shadow-xs);
   display: grid;
   gap: var(--space-4);
   min-width: 0;
@@ -753,11 +760,11 @@
 }
 
 .platform-connectors__domain--conditional {
-  border-left-color: var(--color-status-active-dot);
+  box-shadow: inset 0 2px 0 var(--color-status-active-dot), var(--shadow-xs);
 }
 
 .platform-connectors__domain--unverified {
-  border-left-color: var(--color-status-warning-fg);
+  box-shadow: inset 0 2px 0 var(--color-status-warning-fg), var(--shadow-xs);
 }
 
 .platform-connectors__domain > header {
@@ -931,6 +938,7 @@
   display: grid;
   gap: var(--space-4);
   padding: var(--space-5);
+  box-shadow: var(--shadow-sm);
 }
 
 .platform-connectors__setup-layout {
@@ -1000,9 +1008,10 @@
 }
 
 .platform-connectors__focused-step {
-  background: var(--color-surface-base);
+  background: var(--color-surface-raised);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
+  box-shadow: var(--shadow-xs);
   display: grid;
   gap: var(--space-4);
   min-width: 0;
@@ -1040,8 +1049,8 @@
 .platform-connectors__official-action-card {
   background: var(--color-surface-card);
   border: 1px solid var(--color-border-default);
-  border-left: 3px solid var(--color-status-active-fg);
   border-radius: var(--radius-md);
+  box-shadow: inset 0 2px 0 var(--color-status-active-fg), var(--shadow-xs);
   display: grid;
   gap: var(--space-2);
   padding: var(--space-4);

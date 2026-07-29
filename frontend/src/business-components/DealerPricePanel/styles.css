@@ -29,9 +29,10 @@
 }
 
 .dealer-price-panel__form {
-  background: var(--ds-color-surface-subtle, #f7f8fa);
-  border: 1px solid var(--ds-color-border, #d9dde5);
-  border-radius: 12px;
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
   display: grid;
   gap: 12px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -80,7 +81,7 @@
 }
 
 .dealer-price-panel__import-heading p {
-  color: var(--ds-color-text-muted, #667085);
+  color: var(--color-text-tertiary);
   margin-top: 6px;
 }
 
@@ -91,8 +92,8 @@
 }
 
 .dealer-price-panel__import-counts span {
-  background: var(--ds-color-surface-subtle, #f7f8fa);
-  border: 1px solid var(--ds-color-border, #d9dde5);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border-subtle);
   border-radius: 999px;
   padding: 6px 10px;
 }

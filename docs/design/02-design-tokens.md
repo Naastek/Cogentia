@@ -1,6 +1,6 @@
 ---
 title: "Design Tokens｜零售部门业务运营系统 Retail Business OS"
-version: "1.0"
+version: "2.0"
 format: "JSON（单一事实来源）+ 说明表"
 note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/间距/字号/圆角/阴影；一律引用 token。"
 ---
@@ -11,7 +11,13 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
 >
 > 命名约定：`类别.语义.层级`，全小写点分；CSS 变量映射为 `--{类别}-{语义}-{层级}`。
 >
-> 设计取向：冷中性灰（slate）底 + 克制蓝主色，企业级数据系统，低饱和、高可信。状态色覆盖 PRD 全集（normal/warning/danger/locked/disabled/archived/pending/active），并含金额正负与趋势涨跌专用 token。
+> 设计取向：暖灰工作区 + 深色编辑台侧栏 + 克制朱红主操作，使用柔和卡片、充足留白与明确选中面建立现代企业级数据系统。状态色仍独立覆盖 PRD 全集（normal/warning/danger/locked/disabled/archived/pending/active），主品牌红不得替代业务状态语义。
+
+### 主题结构与生成约束
+
+`docs/design/tokens.json` 与 `frontend/src/design-system/tokens/tokens.json` 必须逐字等价；顶层 `color` / `shadow` 是浅色默认值，`themes.dark.color` / `themes.dark.shadow` 覆盖深色主题。CSS 变量按同名语义展开，组件只能消费 `var(--color-*)`、`var(--shadow-*)`，不可复制色值或阴影值。
+
+`workspace` 覆盖编辑台、侧栏文字/边界/表面；`interaction` 覆盖导航、标签页、分段控件、选项与选中行，并明确提供 `navCurrentIcon`、`rowSelectedText`。`shadow.role.sidebar` 与 `shadow.role.navCurrent` 用于侧栏和当前导航，避免页面 CSS 留存硬编码投影。
 
 ---
 
@@ -22,37 +28,39 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
 ```json
 {
   "color": {
-    "brand.primary":        "#2F5BEA",
-    "brand.primary.hover":  "#2549C7",
-    "brand.primary.active": "#1E3CA6",
-    "brand.primary.subtle": "#EAF0FE",
-    "brand.primary.border": "#C5D4FB",
+    "brand.primary":        "#C8251C",
+    "brand.primary.hover":  "#A91E17",
+    "brand.primary.active": "#861710",
+    "brand.primary.subtle": "#FCEDEA",
+    "brand.primary.border": "#EFC7C1",
 
-    "bg.app":        "#F5F6F8",
-    "bg.subtle":     "#EEF0F4",
-    "bg.inset":      "#E8EBF0",
+    "bg.app":        "#F7F5F2",
+    "bg.workspace":  "#F3F1ED",
+    "bg.subtle":     "#F0EDE9",
+    "bg.inset":      "#E8E3DE",
+    "bg.sidebar":    "#14202B",
 
-    "surface.card":     "#FFFFFF",
+    "surface.card":     "#FFFEFC",
     "surface.raised":   "#FFFFFF",
-    "surface.sunken":   "#FAFBFC",
+    "surface.sunken":   "#FAF8F5",
     "surface.overlay":  "#FFFFFF",
-    "surface.hover":    "#F4F6F9",
-    "surface.selected": "#EAF0FE",
-    "surface.header":   "#F7F8FA",
+    "surface.hover":    "#F8F4F1",
+    "surface.selected": "#FFF0ED",
+    "surface.header":   "#F8F6F3",
 
-    "text.primary":   "#1A2433",
-    "text.secondary": "#54607A",
-    "text.tertiary":  "#8A93A6",
-    "text.disabled":  "#B6BDCB",
+    "text.primary":   "#1C232B",
+    "text.secondary": "#5C626A",
+    "text.tertiary":  "#646970",
+    "text.disabled":  "#B7B4B1",
     "text.inverse":   "#FFFFFF",
-    "text.link":      "#2F5BEA",
+    "text.link":      "#B42318",
 
-    "border.subtle":  "#EAEDF2",
-    "border.default": "#DCE0E8",
-    "border.strong":  "#C4CAD6",
-    "border.focus":   "#2F5BEA",
+    "border.subtle":  "#EEE9E4",
+    "border.default": "#E4DDD6",
+    "border.strong":  "#D1C6BD",
+    "border.focus":   "#C8251C",
 
-    "focus.ring":     "#2F5BEA66"
+    "focus.ring":     "#C8251C42"
   }
 }
 ```
@@ -62,11 +70,14 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
 | `brand.primary` | 主操作按钮、激活导航、选中态、链接 |
 | `brand.primary.subtle` | 选中行底、主色弱填充、信息提示底 |
 | `bg.app` | AppShell 最底层背景 |
+| `bg.workspace` / `bg.sidebar` | 暖灰内容画布 / 深色导航侧栏 |
 | `surface.card` | 卡片、表格、抽屉、弹窗表面 |
 | `surface.header` | 表头、PageHeader 背景 |
 | `surface.selected` | 选中行/选中卡底色 |
 | `text.primary/secondary/tertiary` | 主/次/元信息三级文字 |
 | `border.*` | 分隔、卡边、强分隔、聚焦边 |
+
+> 浅色主题的 `text.tertiary` 与 `text.muted` 统一为 `#646970`：在 `surface.card`（`#FFFEFC`）、`bg.app`（`#F7F5F2`）、`workspace`（`#F3F1ED`）和柔和表面（`#F0EDE9`）上均保留高于 4.5:1 的安全余量；`text.disabled` 保留为独立的不可交互语义，不以正文对比度要求替代。
 
 ### 1.2 Status Color Tokens（PRD 必须全覆盖）
 
@@ -98,6 +109,16 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
 }
 ```
 
+深色主题必须使用 `themes.dark.color.status`，而不是把浅色标签面混合到深色卡片上。深色状态底色为低亮度语义面，文字、圆点保持高亮度；这既保留语义差异，也保证状态卡、标签和通知在 `surface.card` 上的前景对比度。状态的 `text` / `bg` / `dot` / `border` 四元组必须整体覆盖，禁止只替换文字或底色。
+
+| 深色状态面 | text | bg | 适用 |
+|---|---|---|---|
+| `status.active` | `#BFDBFE` | `#1E3A5F` | 生效、进行中 |
+| `status.success` | `#A7F3D0` | `#123B2C` | 成功、已完成 |
+| `status.pending` | `#FDE68A` | `#43351A` | 等待、处理中 |
+| `status.warning` | `#FED7AA` | `#4A2B16` | 预警、需关注 |
+| `status.danger` | `#FECACA` | `#4A2025` | 失败、风险 |
+
 ### 1.3 金额正负 & 趋势 Tokens
 
 ```json
@@ -105,12 +126,12 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
   "color.value": {
     "money.positive": "#0F7B4A",
     "money.negative": "#B42318",
-    "money.neutral":  "#1A2433",
-    "money.muted":    "#8A93A6",
+    "money.neutral":  "#1C232B",
+    "money.muted":    "#85888D",
 
     "trend.up":   "#0F7B4A",
     "trend.down": "#B42318",
-    "trend.flat": "#54607A"
+    "trend.flat": "#5C626A"
   }
 }
 ```
@@ -123,6 +144,8 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
 | `value.trend.up/down/flat` | 同环比、增长率箭头方向色 |
 
 > 约定：普通明细金额用 `money.neutral`，**只有盈亏与趋势**用 positive/negative，避免满屏红绿。
+
+深色模式使用 `themes.dark.color.profit` 与 `themes.dark.color.trend`：盈利/上升为 `#86EFAC`，亏损/下降为 `#FCA5A5`，中性/持平使用 `#F8FAFC` / `#CBD5E1`。这些值在深色 `surface.card` 上满足正文级对比度，不允许继续复用浅色绿色、红色或灰色。
 
 ---
 
@@ -231,18 +254,19 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
 {
   "radius": {
     "none": "0px",
-    "xs":   "3px",
-    "sm":   "5px",
-    "md":   "7px",
-    "lg":   "10px",
+    "xs":   "6px",
+    "sm":   "9px",
+    "md":   "12px",
+    "lg":   "16px",
+    "xl":   "20px",
     "pill": "999px"
   },
   "radius.role": {
-    "button": "radius.sm",
-    "input":  "radius.sm",
-    "card":   "radius.md",
+    "button": "radius.md",
+    "input":  "radius.md",
+    "card":   "radius.lg",
     "drawer": "radius.none",
-    "dialog": "radius.lg",
+    "dialog": "radius.xl",
     "badge":  "radius.xs",
     "tag":    "radius.xs",
     "chip":   "radius.pill"
@@ -250,7 +274,7 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
 }
 ```
 
-> 企业系统取小圆角；卡片 `md`(7)、按钮/输入 `sm`(5)、徽标 `xs`(3)。抽屉贴边不圆角。禁止 > `lg` 的圆角。
+> 现代工作台以柔和卡片建立层级：卡片 `lg`(16)、按钮/输入 `md`(12)、徽标 `xs`(6)、弹窗 `xl`(20)。贴边抽屉保持不圆角；`pill` 只用于胶囊标签、进度与头像。
 
 ---
 
@@ -260,25 +284,27 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
 {
   "shadow": {
     "none": "none",
-    "xs":  "0 1px 2px rgba(20,36,51,0.04)",
-    "sm":  "0 1px 3px rgba(20,36,51,0.06), 0 1px 2px rgba(20,36,51,0.04)",
-    "md":  "0 4px 12px rgba(20,36,51,0.08), 0 1px 3px rgba(20,36,51,0.05)",
-    "lg":  "0 12px 32px rgba(20,36,51,0.12), 0 4px 10px rgba(20,36,51,0.06)",
-    "focus": "0 0 0 3px rgba(47,91,234,0.40)"
+    "xs":  "0 1px 3px rgba(48,35,28,0.05)",
+    "sm":  "0 8px 22px rgba(48,35,28,0.07), 0 2px 6px rgba(48,35,28,0.04)",
+    "md":  "0 14px 36px rgba(48,35,28,0.10), 0 3px 10px rgba(48,35,28,0.05)",
+    "lg":  "0 24px 64px rgba(48,35,28,0.15), 0 6px 18px rgba(48,35,28,0.07)",
+    "focus": "0 0 0 3px rgba(200,37,28,0.24)"
   },
   "shadow.role": {
-    "card":         "shadow.xs",
-    "card.hover":   "shadow.sm",
+    "card":         "0 10px 28px rgba(48,35,28,0.07), 0 2px 8px rgba(48,35,28,0.04)",
+    "card.hover":   "0 16px 38px rgba(48,35,28,0.10), 0 4px 12px rgba(48,35,28,0.05)",
     "dropdown":     "shadow.md",
     "drawer":       "shadow.lg",
     "dialog":       "shadow.lg",
     "topbar":       "shadow.xs",
-    "sticky.header":"shadow.sm"
+    "sticky.header":"shadow.sm",
+    "sidebar":      "0 18px 42px rgba(15,23,32,0.18)",
+    "nav.current":  "0 8px 20px rgba(4,10,16,0.20)"
   }
 }
 ```
 
-> 卡片几乎不投影（`xs`），靠边框分层；只有浮层（抽屉/弹窗/下拉）用 `md`/`lg`。禁止超过 `lg` 的堆叠悬浮感。
+> 页面主卡片使用低透明度、较大扩散的柔和阴影；嵌套卡片通常只使用 `xs` 或无阴影。浮层（抽屉/弹窗/下拉）用 `md`/`lg`，禁止多层重阴影叠加。深色主题的对应覆盖位于 `themes.dark.shadow`，使用黑色透明投影而非暖灰投影。
 
 ---
 
@@ -300,12 +326,12 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
     "input":       { "width": "1", "color": "border.strong" },
     "input.focus": { "width": "1", "color": "border.focus" },
     "divider":     { "width": "1", "color": "border.subtle" },
-    "status.bar":  { "width": "accent", "color": "（取对应 status.dot）" }
+    "status.marker": { "width": "2", "color": "（取对应 status.dot）" }
   }
 }
 ```
 
-> 行级状态用左侧 3px 状态条（`status.bar`）表达，不整行染底。
+> 状态优先使用 Badge、图标与柔和状态面表达。禁止把 3px 左侧硬轨作为通用选中态；表格选中行使用 `surface.selected` + `brand.primary.border` 内描边。
 
 ---
 
@@ -340,7 +366,7 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
 ```json
 {
   "table.density": {
-    "comfortable": { "rowHeight": "48px", "cellPaddingY": "14px", "cellPaddingX": "16px", "fontSize": "font.size.md" },
+    "comfortable": { "rowHeight": "52px", "cellPaddingY": "14px", "cellPaddingX": "16px", "fontSize": "font.size.md" },
     "standard":    { "rowHeight": "40px", "cellPaddingY": "10px", "cellPaddingX": "16px", "fontSize": "font.size.sm" },
     "compact":     { "rowHeight": "32px", "cellPaddingY": "6px",  "cellPaddingX": "12px", "fontSize": "font.size.sm" }
   },

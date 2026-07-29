@@ -1,88 +1,64 @@
-# 平台连接中心 Design QA
+# Cogentia 现代卡片界面 Design QA
 
-## Evidence
+## 验证基线
 
-- Source visual truth: `/Users/junyu/.codex/generated_images/019f9834-0bab-7291-8674-90974f3feb44/call_XEcvK7yOlQH9RW6niCXenz1V.png`
-- Browser implementation: `/Users/junyu/DevProjects/Cogentia/artifacts/design-qa/platform-connectors-implementation-v2.png`
-- Full-view comparison: `/Users/junyu/DevProjects/Cogentia/artifacts/design-qa/platform-connectors-comparison-v2.png`
-- Focused table comparison: `/Users/junyu/DevProjects/Cogentia/artifacts/design-qa/platform-connectors-table-comparison.png`
-- Focused authorization flow: `/Users/junyu/DevProjects/Cogentia/artifacts/design-qa/platform-connectors-authorization.png`
-- Viewport: 1488 × 1058 CSS px
-- Source pixels: 1487 × 1058
-- Implementation pixels: 1488 × 1058
-- Density normalization: device scale factor 1; no scaling was required. The source is one pixel narrower and was kept at native size in the side-by-side comparison.
-- State: desktop, light theme, authenticated system administrator. The latest implementation screenshot shows one real local authorization draft; the earlier focused table comparison retains the source-equivalent populated QA state.
+- 视觉目标：`/Users/junyu/.codex/generated_images/019face0-49e2-7960-a0fd-1e69aa1e5d64/call_sMenMAjCJIUSuNEbzZuoCcRn.png`
+- 桌面基准：1487 × 1058 CSS px，浅色主题，系统管理员登录态
+- 响应式基准：640 × 900 CSS px
+- 方向：深色圆角侧栏、暖灰工作区、柔和白色卡片、低对比分隔、朱红主操作与淡玫瑰选中态
 
-## Findings
+## 同屏对照
 
-No actionable P0, P1, or P2 issue remains.
+视觉目标与货品中心实现已在同一 1487 × 1058 浏览器画布中并排检查。
 
-- Fonts and typography: the implementation uses Cogentia's existing Chinese system font stack and numeric font token. Heading, table label, status, and helper-copy hierarchy remain legible at the target viewport. The implementation is slightly denser than the source because it preserves the existing DataTable component.
-- Spacing and layout rhythm: header, two alert bands, health summary, and seven-row table follow the source hierarchy. Existing Cogentia sidebar width and DataTable controls are intentionally preserved instead of cloning the mock's alternate shell.
-- Colors and visual tokens: success, warning, danger, active, border, surface, and brand colors use existing Cogentia semantic tokens. The primary action is navy instead of the mock's brighter blue because the production design system owns the brand token.
-- Image quality and asset fidelity: the page introduces no new raster or generated decorative assets. It reuses the existing Cogentia logo and Lucide icon set; no source asset is replaced by handcrafted SVG, CSS illustration, emoji, or placeholder artwork.
-- Copy and content: the seven platform names, health states, shop counts, sync times, and customer-service limitations are visible. “数据覆盖” was intentionally changed to “接入能力”; the API currently proves platform capability, not live record completeness, so percentages would be misleading before a real platform sync.
-- Authorization flow: the modal uses the same surface, border, radius, status, form, and typography tokens as the connection center. Five steps are visibly separated into manual, system-owned, and adapter-owned completion modes. The fixed footer remains visible while long content scrolls.
+- 侧栏均使用深色背景、圆润外轮廓与低饱和红色选中卡片，不依赖硬质左侧色条。
+- 工作区均使用暖灰底色，由单层白色浮卡组织主要内容。
+- 表单、页签、工具栏、表格壳和按钮均使用 9–16px 的圆角层级。
+- 红色只用于主操作、当前选择与必要强调；业务成功、警告和危险语义继续使用独立语义色。
+- Cogentia 保留现有中文导航层级、权限入口和 DataTable 能力，因此数据密度与参考图不完全相同，但视觉语言一致。
 
-## Expected Product Constraints
+## 逐页验证
 
-- The source mock uses a different application shell, top bar, and expanded module navigation. The implementation keeps the repository's existing AppShell and reserved center navigation.
-- The source shows completeness percentages. The implementation shows supported, conditional, callback-only, and file-fallback capability states until real synchronized row counts can calculate completeness.
-- The source includes pagination for seven rows. The implementation keeps all seven fixed platform rows on one page and retains standard DataTable filtering and preference controls.
+以下页面均以真实本地 API、真实路由和生产组件完成浏览器检查：
 
-## Focused Region Evidence
+- `/goods`：页面卡片、表格工具栏、真实货品行、新增货品弹窗、提交中状态与统一成功通知。
+- `/products`：核算资料外壳、价格口径分段控件、空状态与新增核算资料大弹窗。
+- `/sales/dashboard`：筛选卡、经营指标卡、数据完整性卡、维度和趋势空状态。
+- `/sales/quotes`：概览 KPI、报价表单和动作按钮。
+- `/sales/refunds`：原生输入、选择器、查询动作和空表格卡片。
+- `/sales/exceptions`：异常指标、筛选区、查询动作和空状态。
+- `/inventory/outbound/dashboard`：页签、周期分段控件、指标卡与出库表格。
+- `/system/audit-logs`：日期筛选、操作明细选中页签、13 行高密度表格与分页。
+- `/account/me`：账号卡、密码表单、主题、密度与减少动效设置。
 
-The focused table comparison covers the full seven-row platform table at readable native resolution. Platform name, shop count, authorization state, last successful sync, trade capability, customer-service limitation, and the visible “查看” action were checked.
+## 状态与可访问性
 
-The authorization screenshot is separate focused evidence because the source mock did not define that state. It verifies the newly requested extension against the production design system: security notice, progress list, masked credential state, fixed footer, and background context. The form fields and permission cards continue below the visible fold and were exercised through browser interaction.
+- 加载、错误、空状态和通知继续复用设计系统统一模块。
+- 新增货品操作已验证加载锁定、成功通知与数据刷新。
+- 深色主题已实测：工作区、卡片、表单、侧栏、选中态和按钮均保持清晰层级；销售看板与报价概览使用主题感知状态面。
+- 深色状态卡主/次文字对比度为 8.07–12.50:1，选中行文字为 8.51:1，当前导航图标为 11.63:1。
+- 深色金额与趋势语义色对比度为 8.40–15.24:1；浅色三级文字在卡片、默认背景、工作区与弱表面上为 4.74–5.49:1。
+- “减少动效”已实测：开启后根节点 `data-reduce-motion` 生效，关闭后恢复。
+- 640px 窄屏下卡片转为单列，输入框满宽，文档 `scrollWidth` 与 `clientWidth` 均为 640，无页面级横向溢出。
+- 浏览器 console 的 error/warning 检查结果为空。
 
-## Comparison History
+## 设计系统完整性
 
-### Pass 1 — blocked
+- 文档 token、运行时 JSON token 与 CSS token 已同步更新。
+- 浅色与深色的工作区、侧栏、交互、状态、金额、趋势和阴影令牌均已纳入 JSON → CSS 同步断言。
+- 生产 CSS 增加未声明 `--color-*` 变量守卫，避免页面因缺失 token 静默退化为透明背景。
+- 卡片、控件、表格、模态、抽屉、通知、页签、侧栏选中态均消费语义 token。
+- 业务页面遗留的硬左色条、强描边、直角嵌套框和旧变量已收敛到共享的圆角、边界、阴影与选中状态。
+- 高密度财务和核算表格保留必要的单元格分隔，但降低对比度并软化冻结列阴影；这是可读性约束，不是旧视觉残留。
 
-- P2: the page description existed only inside the PageHeader tooltip.
-- P2: DataTable treated the “操作” column as a hidden row-action menu, so the source's visible “查看” action was absent.
-- P2: decorative platform color blocks added visual noise not present in the source.
-- State mismatch: the first-run database contained seven unconfigured platforms, so authorization alerts and health metrics could not be compared with the populated source.
+## 工程门禁
 
-Fixes:
+- 独立发布复核：没有剩余 P0、P1 或 P2 问题。
+- `bash scripts/check-all.sh`：架构扫描、UI 契约、前端 588 项测试、后端 507 项测试、双端 typecheck/build/lint 与 `npm audit` 全部通过。
+- `docker compose -f docker-compose.staging.yml config --quiet`：通过。
 
-- Added the visible descriptive sentence beneath the page header.
-- Exposed a visible “查看” column and verified that it opens the platform detail drawer.
-- Removed decorative color blocks.
-- Populated only the disposable QA database with source-equivalent states and normalized timestamps to Asia/Shanghai.
+## 结论
 
-### Pass 2 — blocked
-
-- P1 semantic mismatch: capability catalog values were labeled “已接入” under a “数据覆盖” heading even though no record-level completeness calculation existed.
-- P2: expiring authorization was counted as an authorization failure, producing two anomalies instead of the source's one failed authorization.
-
-Fixes:
-
-- Renamed the field to “接入能力” and changed labels to “支持 / 条件支持 / 仅回调 / 文件补充 / 不支持”.
-- Counted only `reauth_required` as an authorization anomaly; expiry remains a separate warning alert.
-
-### Pass 3 — passed
-
-- Re-captured the same viewport and populated state.
-- Verified the full-view and focused table comparisons together.
-- Verified primary interactions: login, open platform detail, close detail, open connection form, submit a non-secret draft, and observe the success state.
-- Browser console errors checked: none.
-
-### Pass 4 — passed
-
-- Re-captured the implementation at 1488 × 1058 after adding the seven-platform manual authorization workbench.
-- Compared the source and implementation together in `platform-connectors-comparison-v2.png`; the application shell and table hierarchy remain unchanged.
-- Captured the completed authorization state in `platform-connectors-authorization.png`; no P0/P1/P2 visual or interaction regression was found.
-- Verified primary interactions: create a Taobao draft, open its detail, open manual authorization, save dummy App Key and App Secret through the dedicated endpoint, confirm both fields clear after success, confirm plaintext is absent from the rendered page, and record/revoke-capable manual progress.
-- Verified responsive widths at 375, 768, 1024, and 1440 CSS px. Document and body scroll widths matched each viewport; no page-level horizontal overflow was present.
-- Browser console errors checked: none.
-
-## Follow-up Polish
-
-- P3: add record-level completeness percentages only after platform adapters persist expected and received row counts.
-- P3: add authorization expiry timestamps after the OAuth credential metadata contract is implemented.
-
-## Final Result
+没有剩余的 P0、P1 或 P2 视觉、交互或响应式问题。
 
 final result: passed
