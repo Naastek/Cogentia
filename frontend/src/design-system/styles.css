@@ -322,27 +322,26 @@ button:disabled {
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  min-height: var(--space-9);
+  min-height: var(--space-8);
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   background: var(--color-surface-card);
   color: var(--color-text-primary);
   font-weight: var(--font-weight-medium);
   padding: var(--space-2) var(--space-4);
+  font-size: var(--font-size-sm);
   text-align: center;
   transition:
     background var(--motion-duration-fast) var(--motion-easing-standard),
     border-color var(--motion-duration-fast) var(--motion-easing-standard),
     box-shadow var(--motion-duration-fast) var(--motion-easing-standard),
-    color var(--motion-duration-fast) var(--motion-easing-standard),
-    transform var(--motion-duration-fast) var(--motion-easing-standard);
+    color var(--motion-duration-fast) var(--motion-easing-standard);
 }
 
 .ds-button:hover:not(:disabled) {
   border-color: var(--color-border-strong);
   background: var(--color-surface-hover);
   box-shadow: var(--shadow-xs);
-  transform: translateY(-1px);
 }
 
 .ds-button:focus-visible:not(:disabled) {
@@ -352,7 +351,7 @@ button:disabled {
 }
 
 .ds-button:active:not(:disabled) {
-  transform: translateY(0) scale(0.99);
+  box-shadow: none;
 }
 
 .ds-button--primary {
@@ -2772,6 +2771,30 @@ button:disabled {
   display: grid;
   gap: var(--space-1);
   min-width: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-sidebar-fg);
+  padding: var(--space-2);
+  text-decoration: none;
+  transition: background-color var(--motion-duration-fast) var(--motion-easing-standard), box-shadow var(--motion-duration-fast) var(--motion-easing-standard);
+}
+
+.ds-sidebar__user:hover {
+  background: var(--color-nav-hover-bg);
+}
+
+.ds-sidebar__user:focus-visible {
+  box-shadow: var(--shadow-focus);
+  outline: none;
+}
+
+.ds-sidebar__user strong {
+  color: var(--color-sidebar-fg);
+  font-size: var(--font-size-sm);
+}
+
+.ds-sidebar__user span {
+  color: var(--color-sidebar-secondary);
+  font-size: var(--font-size-xs);
 }
 
 .ds-sidebar__user strong,
@@ -2797,10 +2820,9 @@ button:disabled {
   flex: none;
   align-items: center;
   gap: var(--space-1);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-sunken);
-  padding: var(--space-1);
+  border: 0;
+  background: transparent;
+  padding: 0;
 }
 
 .ds-sidebar__account-button,
@@ -2808,10 +2830,10 @@ button:disabled {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: calc(var(--space-8) + var(--space-2));
-  height: calc(var(--space-8) + var(--space-2));
+  width: calc(var(--space-7) + var(--space-2));
+  height: calc(var(--space-7) + var(--space-2));
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-tertiary);
   padding: 0;
@@ -2820,9 +2842,16 @@ button:disabled {
 
 .ds-sidebar__account-button svg,
 .ds-sidebar__logout svg {
-  width: var(--space-6);
-  height: var(--space-6);
+  width: var(--space-5);
+  height: var(--space-5);
   flex: none;
+}
+
+.ds-sidebar__account-button--identity {
+  color: var(--color-sidebar-fg);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  text-decoration: none;
 }
 
 .ds-sidebar__account-button:hover,
@@ -2865,6 +2894,10 @@ button:disabled {
 .ds-sidebar[data-collapsed='true'] .ds-sidebar__account {
   justify-content: center;
   padding-inline: 0;
+}
+
+.ds-sidebar[data-collapsed='true'] .ds-sidebar__account-actions {
+  flex-direction: column;
 }
 
 .ds-sidebar[data-collapsed='true'] {

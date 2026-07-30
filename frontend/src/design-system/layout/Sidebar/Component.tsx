@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Boxes, ChevronDown, ChevronRight, LogOut, SidebarClose, SidebarOpen, UserRound } from 'lucide-react';
+import { ArrowLeftRight, Boxes, ChevronDown, ChevronRight, Laptop, LogOut, Moon, SidebarClose, SidebarOpen, Sun } from 'lucide-react';
 import {
   type CSSProperties,
   type FocusEvent,
@@ -13,6 +13,15 @@ import {
 import { createPortal } from 'react-dom';
 import { displayRoleLabel } from '@lib/displayRoleLabel';
 import { hasPermission } from '@lib/permission';
+import {
+  applyUiPreferences,
+  loadUiPreferences,
+  nextThemePreference,
+  saveUiPreferences,
+  uiPreferencesChangeEvent,
+  type UiPreferences,
+  type UiThemePreference
+} from '@lib/uiPreferences';
 import cogentiaLogo from '../../../assets/cogentia-logo.png';
 import { canUseVisiblePage } from './navVisibility';
 import { reservedCenters } from './reservedCenters';
@@ -62,6 +71,21 @@ const deferredCenterIds = new Set<string>();
 const fallbackNavIconProps = { size: 24, strokeWidth: 1.8 } as const;
 const resizeStep = 12;
 const scrollIndicatorDuration = 700;
+const themeLabels: Record<UiThemePreference, string> = {
+  light: '浅色',
+  dark: '深色',
+  system: '跟随系统'
+};
+
+function ThemeIcon({ theme }: { theme: UiThemePreference }) {
+  if (theme === 'light') {
+    return <Sun aria-hidden strokeWidth={1.75} />;
+  }
+  if (theme === 'dark') {
+    return <Moon aria-hidden strokeWidth={1.75} />;
+  }
+  return <Laptop aria-hidden strokeWidth={1.75} />;
+}
 
 function clampWidth(width: number, minWidth: number, maxWidth: number) {
   return Math.min(maxWidth, Math.max(minWidth, width));
@@ -100,10 +124,27 @@ export function Sidebar({
   const deferredCenters = orderedVisible.filter((center) => deferredCenterIds.has(center.id));
   const sidebarStyle = width ? ({ '--sidebar-width': `${width}px` } as CSSProperties) : undefined;
   const [navScrolling, setNavScrolling] = useState(false);
+  const preferenceUserId = user.id ?? 'anonymous';
+  const [themePreference, setThemePreference] = useState<UiThemePreference>(() => loadUiPreferences(preferenceUserId).theme);
   const [activeTooltip, setActiveTooltip] = useState<{ id: string; style: CSSProperties; text: string } | null>(null);
   const sidebarRef = useRef<HTMLElement | null>(null);
   const resizeFrameRef = useRef<number | null>(null);
   const activeResizeCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const preferences = loadUiPreferences(preferenceUserId);
+    setThemePreference(preferences.theme);
+    applyUiPreferences(preferences);
+  }, [preferenceUserId]);
+  useEffect(() => {
+    function syncPreferences(event: Event) {
+      const detail = (event as CustomEvent<{ userId: string; preferences: UiPreferences }>).detail;
+      if (detail?.userId === preferenceUserId) {
+        setThemePreference(detail.preferences.theme);
+      }
+    }
+    window.addEventListener(uiPreferencesChangeEvent, syncPreferences);
+    return () => window.removeEventListener(uiPreferencesChangeEvent, syncPreferences);
+  }, [preferenceUserId]);
   const shouldExpandForActivePage = useCallback(
     (center: NavCenter) => {
       const pages = center.pages?.filter((page) => page.releaseStatus === 'released' && canUseRoleGate(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
@@ -435,6 +476,13 @@ export function Sidebar({
     return primaryCenters.map(renderCenter);
   }
 
+  function cycleTheme() {
+    const nextTheme = nextThemePreference(themePreference);
+    const preferences = { ...loadUiPreferences(preferenceUserId), theme: nextTheme };
+    setThemePreference(nextTheme);
+    saveUiPreferences(preferenceUserId, preferences);
+  }
+
   return (
     <>
       <aside className="ds-sidebar" data-collapsed={collapsed} ref={sidebarRef} style={sidebarStyle}>
@@ -453,21 +501,37 @@ export function Sidebar({
         </nav>
         <div className="ds-sidebar__account">
           {!collapsed ? (
-            <div className="ds-sidebar__user" title={user.name}>
-              <strong>{user.name}</strong>
-              <span className="ds-value ds-value--muted">{displayRoleLabel(user.role)}</span>
-            </div>
-          ) : null}
-          <div className="ds-sidebar__account-actions">
             <a
               aria-label="个人账户"
-              className="ds-sidebar__account-button"
+              className="ds-sidebar__user"
               href={resolveHref('/account/me')}
               onClick={(event) => handleRouteClick(event, '/account/me')}
-              title="个人账户"
+              title={`个人账户 · ${user.name}`}
             >
-              <UserRound aria-hidden strokeWidth={1.75} />
+              <strong>{user.name}</strong>
+              <span>{displayRoleLabel(user.role)}</span>
             </a>
+          ) : (
+            <a
+              aria-label="个人账户"
+              className="ds-sidebar__account-button ds-sidebar__account-button--identity"
+              href={resolveHref('/account/me')}
+              onClick={(event) => handleRouteClick(event, '/account/me')}
+              title={`个人账户 · ${user.name}`}
+            >
+              <span aria-hidden>{user.name.trim().slice(0, 1) || '我'}</span>
+            </a>
+          )}
+          <div className="ds-sidebar__account-actions">
+            <button
+              aria-label={`切换主题，当前${themeLabels[themePreference]}`}
+              className="ds-sidebar__account-button"
+              onClick={cycleTheme}
+              title={`主题：${themeLabels[themePreference]}`}
+              type="button"
+            >
+              <ThemeIcon theme={themePreference} />
+            </button>
             {onSwitchAccount ? (
               <button aria-label="快速切换账户" className="ds-sidebar__account-button" onClick={onSwitchAccount} title="切换账户" type="button">
                 <ArrowLeftRight aria-hidden strokeWidth={1.75} />

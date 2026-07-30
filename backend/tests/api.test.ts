@@ -1742,8 +1742,10 @@ describe('backend API foundation', () => {
             .expect((response) => {
             expect(response.body.error.code).toBe('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
         });
-        const exported = await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
-        expect(exported.body.data).toEqual([]);
+        const stored = await app.locals.stagingDatabase.database
+            .prepare('SELECT COUNT(*) AS count FROM sales_unit_warehouse_codes WHERE shipping_code = ?')
+            .get('SHIP-ARCHIVED-WH');
+        expect(stored).toEqual({ count: 0 });
     });
     it('deduplicates warehouse product counts and rows by linked product identity', async () => {
         const app = await appForTest();

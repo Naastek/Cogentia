@@ -30,7 +30,7 @@ export interface SidebarProps {
   activePage?: string;
   collapsed?: boolean;
   permissions?: string[];
-  user?: { name: string; role: string; roleId?: string; visiblePages?: string[] | null };
+  user?: { id?: string; name: string; role: string; roleId?: string; visiblePages?: string[] | null };
   width?: number;
   minWidth?: number;
   maxWidth?: number;

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { NavCenter } from '../Sidebar';
 
 type ShellUser = {
+  id?: string;
   name: string;
   role: string;
   roleId?: string;

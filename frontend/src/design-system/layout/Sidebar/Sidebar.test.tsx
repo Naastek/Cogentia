@@ -23,8 +23,27 @@ const adminPermissions = [
   'api.view',
   'monthClose.view'
 ];
+const sidebarPreferenceStorage = new Map<string, string>();
+const sidebarLocalStorage = {
+  getItem: (key: string) => sidebarPreferenceStorage.get(key) ?? null,
+  setItem: (key: string, value: string) => sidebarPreferenceStorage.set(key, value),
+  removeItem: (key: string) => sidebarPreferenceStorage.delete(key),
+  clear: () => sidebarPreferenceStorage.clear()
+};
 
 describe('Sidebar', () => {
+  beforeEach(() => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: sidebarLocalStorage });
+    sidebarPreferenceStorage.clear();
+  });
+
+  afterEach(() => {
+    sidebarPreferenceStorage.clear();
+    document.documentElement.removeAttribute('data-theme');
+    document.documentElement.removeAttribute('data-density');
+    document.documentElement.removeAttribute('data-reduce-motion');
+  });
+
   it('keeps source configuration available to a legacy Supervisor-labeled supervisor role', () => {
     const centers = [
       {
@@ -93,6 +112,8 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: '展开侧边栏' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('title', '产品中心');
     expect(screen.getByRole('link', { name: '货品中心' })).toHaveAttribute('title', '货品中心');
+    expect(screen.getByRole('link', { name: '个人账户' })).toHaveAttribute('href', '/account/me');
+    expect(screen.getByRole('link', { name: '个人账户' })).toHaveTextContent('王');
   });
 
   it('uses the Cogentia logo beside the collapse control when expanded', () => {
@@ -166,7 +187,24 @@ describe('Sidebar', () => {
     expect(container.querySelectorAll('.ds-nav__icon.lucide')).toHaveLength(0);
     expect(container.querySelectorAll('.ds-sidebar__account-actions svg')).toHaveLength(3);
     expect(container.querySelectorAll('.ds-sidebar__account-actions svg.lucide')).toHaveLength(3);
+    expect(screen.getByRole('button', { name: '切换主题，当前跟随系统' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '退出登录' })).toHaveClass('ds-sidebar__account-button--logout');
+  });
+
+  it('applies a visible theme switch from every authenticated page shell', () => {
+    render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={adminPermissions}
+        user={{ id: 'U-THEME-01', name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '切换主题，当前跟随系统' }));
+
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+    expect(window.localStorage.getItem('cogentia:user-preferences:U-THEME-01')).toContain('"theme":"light"');
+    expect(screen.getByRole('button', { name: '切换主题，当前浅色' })).toBeInTheDocument();
   });
 
   it('keeps product and goods as separate single-entry centers', () => {

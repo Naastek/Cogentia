@@ -17,15 +17,9 @@ const writeExcelFileMocks = vi.hoisted(() => {
     writeExcelFile: vi.fn(() => ({ toFile }))
   };
 });
-const readSheetMock = vi.hoisted(() => vi.fn());
 
 vi.mock('write-excel-file/browser', () => ({
   default: writeExcelFileMocks.writeExcelFile
-}));
-
-vi.mock('read-excel-file/browser', () => ({
-  default: readSheetMock,
-  readSheet: readSheetMock
 }));
 
 const originalFetch = globalThis.fetch;
@@ -129,7 +123,6 @@ describe('app routing', () => {
     window.localStorage.clear();
     writeExcelFileMocks.writeExcelFile.mockClear();
     writeExcelFileMocks.toFile.mockClear();
-    readSheetMock.mockReset();
     document.documentElement.removeAttribute('data-theme');
     document.documentElement.removeAttribute('data-density');
     document.documentElement.removeAttribute('data-reduce-motion');
@@ -463,6 +456,10 @@ describe('app routing', () => {
 
   it('blocks direct access to a route hidden by role page visibility', async () => {
     window.history.pushState({}, '', '/products');
+    window.localStorage.setItem(
+      'cogentia:user-preferences:U-LIMITED-01',
+      JSON.stringify({ theme: 'dark', density: 'compact', reduceMotion: true })
+    );
     setApiAuthToken('limited-page-token');
     const requests: Array<{ method: string; url: string }> = [];
     globalThis.fetch = (async (input, init) => {
@@ -494,6 +491,9 @@ describe('app routing', () => {
 
     expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
     expect(requests.some((request) => request.url.includes('/products'))).toBe(false);
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    expect(document.documentElement).toHaveAttribute('data-density', 'compact');
+    expect(document.documentElement).toHaveAttribute('data-reduce-motion', 'true');
   });
 
   it('blocks direct access to product details hidden by role page visibility', async () => {
@@ -1685,535 +1685,6 @@ describe('app routing', () => {
     await waitFor(() => expect(rowTexts()[0]).toContain('较新商品'));
   });
 
-  it('exports the warehouse-code workbook with sales-unit view permission only', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'goods');
-    if (!route) {
-      throw new Error('goods route is missing');
-    }
-    setRuntimePermissions(['salesUnit.view']);
-    const requests: Array<{ method: string; url: string }> = [];
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? 'GET';
-      requests.push({ method, url });
-      if (url.endsWith('/goods') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/products') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/product-catalog/options')) {
-        return jsonResponse({
-          data: {
-            brands: [],
-            categories: [],
-            specifications: [],
-            lifecycleStages: [],
-            owners: [],
-            salesUnitOwners: []
-          }
-        });
-      }
-      if (url.endsWith('/sales-units/warehouse-codes/export') && method === 'GET') {
-        return jsonResponse({
-          data: [{ productName: '鹰嘴豆奶', shippingCode: 'WH-CP-001', warehouseName: '上海仓' }]
-        });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<SkuChannelPage route={route} />);
-
-    await screen.findByRole('heading', { level: 1, name: '货品列表' });
-    const exportButton = screen.getByRole('button', { name: '导出历史映射' });
-    expect(exportButton).toBeEnabled();
-    fireEvent.click(exportButton);
-
-    await waitFor(() => expect(writeExcelFileMocks.writeExcelFile).toHaveBeenCalled());
-    expect(requests).toContainEqual({
-      method: 'GET',
-      url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/export'
-    });
-  });
-
-  it('does not export the warehouse-code workbook without sales-unit view permission', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'goods');
-    if (!route) {
-      throw new Error('goods route is missing');
-    }
-    setRuntimePermissions(['export.excel']);
-    const requests: Array<{ method: string; url: string }> = [];
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? 'GET';
-      requests.push({ method, url });
-      if (url.endsWith('/goods') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/products') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/product-catalog/options')) {
-        return jsonResponse({
-          data: {
-            brands: [],
-            categories: [],
-            specifications: [],
-            lifecycleStages: [],
-            owners: [],
-            salesUnitOwners: []
-          }
-        });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<SkuChannelPage route={route} />);
-
-    await screen.findByRole('heading', { level: 1, name: '货品列表' });
-    const exportButton = screen.getByRole('button', { name: '导出历史映射' });
-    expect(exportButton).toBeDisabled();
-    fireEvent.click(exportButton);
-
-    expect(writeExcelFileMocks.writeExcelFile).not.toHaveBeenCalled();
-    expect(requests).not.toContainEqual({
-      method: 'GET',
-      url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/export'
-    });
-  });
-
-  it('exports the warehouse-code template with fixed headers and backend rows', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'goods');
-    if (!route) {
-      throw new Error('goods route is missing');
-    }
-    setRuntimePermissions(['salesUnit.view']);
-    const requests: Array<{ method: string; url: string }> = [];
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? 'GET';
-      requests.push({ method, url });
-      if (url.endsWith('/goods') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/products') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/product-catalog/options')) {
-        return jsonResponse({
-          data: {
-            brands: [],
-            categories: [],
-            specifications: [],
-            lifecycleStages: [],
-            owners: [],
-            salesUnitOwners: []
-          }
-        });
-      }
-      if (url.endsWith('/sales-units/warehouse-codes/export') && method === 'GET') {
-        return jsonResponse({
-          data: [{ productName: '鹰嘴豆奶', shippingCode: 'WH-CP-001', warehouseName: '上海仓' }]
-        });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<SkuChannelPage route={route} />);
-
-    await screen.findByRole('heading', { level: 1, name: '货品列表' });
-    fireEvent.click(screen.getByRole('button', { name: '导出历史映射' }));
-
-    await waitFor(() => expect(writeExcelFileMocks.writeExcelFile).toHaveBeenCalled());
-    expect(requests).toContainEqual({
-      method: 'GET',
-      url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/export'
-    });
-    expect(writeExcelFileMocks.writeExcelFile).toHaveBeenCalledWith(
-      [
-        [
-          { value: '商品名称', type: String },
-          { value: '编码', type: String },
-          { value: '所在仓库', type: String }
-        ],
-        [
-          { value: '鹰嘴豆奶', type: String },
-          { value: 'WH-CP-001', type: String, format: '@' },
-          { value: '上海仓', type: String }
-        ]
-      ],
-      expect.objectContaining({
-        columns: [{ width: 24 }, { width: 18 }, { width: 18 }],
-        sheet: '仓库编码'
-      })
-    );
-    expect(writeExcelFileMocks.toFile).toHaveBeenCalledWith(expect.stringContaining('仓库编码'));
-  });
-
-  it('does not preview warehouse-code imports with sales-unit view permission only', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'goods');
-    if (!route) {
-      throw new Error('goods route is missing');
-    }
-    setRuntimePermissions(['salesUnit.view']);
-    readSheetMock.mockResolvedValueOnce({
-      objects: [{ productName: '鹰嘴豆奶', shippingCode: 'WH-CP-001', warehouseName: '上海仓' }],
-      errors: []
-    });
-    const requests: Array<{ method: string; url: string }> = [];
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? 'GET';
-      requests.push({ method, url });
-      if (url.endsWith('/goods') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/products') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/product-catalog/options')) {
-        return jsonResponse({
-          data: {
-            brands: [],
-            categories: [],
-            specifications: [],
-            lifecycleStages: [],
-            owners: [],
-            salesUnitOwners: []
-          }
-        });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<SkuChannelPage route={route} />);
-
-    await screen.findByRole('heading', { level: 1, name: '货品列表' });
-    expect(screen.getByRole('button', { name: '导入历史映射' })).toBeDisabled();
-    const input = screen.getByLabelText('导入历史仓库编码');
-    const workbookFile = new File(['xlsx'], 'warehouse-codes.xlsx', {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    });
-    fireEvent.change(input, { target: { files: [workbookFile] } });
-
-    expect(readSheetMock).not.toHaveBeenCalled();
-    expect(requests).not.toContainEqual({
-      method: 'POST',
-      url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/preview'
-    });
-  });
-
-  it('skips blank parsed rows when previewing warehouse-code imports', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'goods');
-    if (!route) {
-      throw new Error('goods route is missing');
-    }
-    setRuntimePermissions(['salesUnit.view', 'salesUnit.edit']);
-    readSheetMock.mockResolvedValueOnce({
-      objects: [
-        { productName: '鹰嘴豆奶', shippingCode: '001234567890', warehouseName: '上海仓' },
-        null,
-        { productName: '杏仁奶', shippingCode: 'WH-ALMOND', warehouseName: '北京仓' }
-      ],
-      errors: []
-    });
-    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? 'GET';
-      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-      requests.push({ method, url, body });
-      if (url.endsWith('/goods') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/products') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/product-catalog/options')) {
-        return jsonResponse({
-          data: {
-            brands: [],
-            categories: [],
-            specifications: [],
-            lifecycleStages: [],
-            owners: [],
-            salesUnitOwners: []
-          }
-        });
-      }
-      if (url.endsWith('/sales-units/warehouse-codes/preview') && method === 'POST') {
-        return jsonResponse({
-          data: {
-            counts: { total: 2, create: 2, update: 0, unchanged: 0, error: 0 },
-            rows: [
-              {
-                rowId: 'row-create',
-                rowNo: 2,
-                action: 'create',
-                productName: '鹰嘴豆奶',
-                shippingCode: '001234567890',
-                warehouseName: '上海仓',
-                errors: [],
-                next: { productName: '鹰嘴豆奶', shippingCode: '001234567890', warehouseName: '上海仓' }
-              },
-              {
-                rowId: 'row-create-after-blank',
-                rowNo: 4,
-                action: 'create',
-                productName: '杏仁奶',
-                shippingCode: 'WH-ALMOND',
-                warehouseName: '北京仓',
-                errors: [],
-                next: { productName: '杏仁奶', shippingCode: 'WH-ALMOND', warehouseName: '北京仓' }
-              }
-            ]
-          }
-        });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<SkuChannelPage route={route} />);
-
-    await screen.findByRole('heading', { level: 1, name: '货品列表' });
-    const input = screen.getByLabelText('导入历史仓库编码');
-    const workbookFile = new File(['xlsx'], 'warehouse-codes.xlsx', {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    });
-    fireEvent.change(input, { target: { files: [workbookFile] } });
-
-    await screen.findByRole('dialog', { name: '导入仓库编码确认' });
-    expect(requests.find((request) => request.url.endsWith('/sales-units/warehouse-codes/preview'))?.body).toEqual({
-      rows: [
-        { rowNo: 2, productName: '鹰嘴豆奶', shippingCode: '001234567890', warehouseName: '上海仓' },
-        { rowNo: 4, productName: '杏仁奶', shippingCode: 'WH-ALMOND', warehouseName: '北京仓' }
-      ]
-    });
-    expect(screen.queryByText('仓库编码导入检查失败，请确认文件格式和权限。')).not.toBeInTheDocument();
-  });
-
-  it('previews warehouse-code imports and confirms only selected editable rows', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'goods');
-    if (!route) {
-      throw new Error('goods route is missing');
-    }
-    setRuntimePermissions(['salesUnit.view', 'salesUnit.edit']);
-    readSheetMock.mockResolvedValueOnce({
-      objects: [
-        { productName: '鹰嘴豆奶', shippingCode: '001234567890', warehouseName: '上海仓' },
-        { productName: '杏仁奶', shippingCode: '123456789012345678', warehouseName: '北京仓' },
-        { productName: '缺列商品', shippingCode: 'WH-MISSING' }
-      ],
-      errors: []
-    });
-    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
-    let confirmedWarehouseCodes = false;
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? 'GET';
-      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-      requests.push({ method, url, body });
-      if (url.endsWith('/goods/product-options') && method === 'GET') {
-        return jsonResponse({
-          data: [
-            {
-              productId: 'P-CP',
-              productCode: 'P-CP',
-              productName: '鹰嘴豆奶产品'
-            }
-          ]
-        });
-      }
-      if (url.endsWith('/goods') && method === 'GET') {
-        return jsonResponse({
-          data: confirmedWarehouseCodes
-            ? [
-                {
-                  id: 'SU-WH-CP',
-                  salesUnitId: 'SU-WH-CP',
-                  salesUnitCode: 'SU-WH-CP',
-                  name: '鹰嘴豆奶',
-                  productId: '',
-                  productCode: '',
-                  productName: '',
-                  componentsSummary: '',
-                  externalCodes: '',
-                  warehouseCodeSummary: '上海仓: WH-CP-001',
-                  warehouseCodeCount: 1,
-                  owner: '',
-                  listingStatus: '已上架',
-                  status: '启用'
-                }
-              ]
-            : []
-        });
-      }
-      if (url.endsWith('/products') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/product-catalog/options')) {
-        return jsonResponse({
-          data: {
-            brands: [],
-            categories: [],
-            specifications: [],
-            lifecycleStages: [],
-            owners: [],
-            salesUnitOwners: []
-          }
-        });
-      }
-      if (url.endsWith('/sales-units/warehouse-codes/preview') && method === 'POST') {
-        return jsonResponse({
-          data: {
-            counts: { total: 4, create: 1, update: 1, unchanged: 1, error: 1 },
-            rows: [
-              {
-                rowId: 'row-create',
-                rowNo: 2,
-                action: 'create',
-                productName: '鹰嘴豆奶',
-                shippingCode: '001234567890',
-                warehouseName: '上海仓',
-                warnings: ['未匹配到现有商品，确认后将创建无产品关联商品并绑定仓库编码'],
-                errors: [],
-                next: { productName: '鹰嘴豆奶', shippingCode: '001234567890', warehouseName: '上海仓', createSalesUnit: true }
-              },
-              {
-                rowId: 'row-update',
-                rowNo: 3,
-                action: 'update',
-                productName: '杏仁奶',
-                shippingCode: '123456789012345678',
-                warehouseName: '北京仓',
-                errors: [],
-                existing: { productName: '杏仁奶旧名', shippingCode: '123456789012345678', warehouseName: '广州仓', warehouseId: 'WH-GZ' },
-                next: { productName: '杏仁奶', shippingCode: '123456789012345678', warehouseName: '北京仓', warehouseId: 'WH-BJ' }
-              },
-              {
-                rowId: 'row-unchanged',
-                rowNo: 4,
-                action: 'unchanged',
-                productName: '燕麦奶',
-                shippingCode: 'WH-OM-001',
-                warehouseName: '上海仓',
-                errors: []
-              },
-              {
-                rowId: 'row-error',
-                rowNo: 5,
-                action: 'error',
-                productName: '',
-                shippingCode: 'WH-BAD',
-                warehouseName: '',
-                errors: ['缺列：货品名称、所在仓库']
-              }
-            ]
-          }
-        });
-      }
-      if (url.endsWith('/sales-units/warehouse-codes/confirm') && method === 'POST') {
-        confirmedWarehouseCodes = true;
-        return jsonResponse({ data: { created: 1, updated: 0, skipped: 0 } });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<SkuChannelPage route={route} />);
-
-    await screen.findByRole('heading', { level: 1, name: '货品列表' });
-    const input = screen.getByLabelText('导入历史仓库编码');
-    const workbookFile = new File(['xlsx'], 'warehouse-codes.xlsx', {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    });
-    fireEvent.change(input, { target: { files: [workbookFile] } });
-
-    const previewDialog = await screen.findByRole('dialog', { name: '导入仓库编码确认' });
-    expect(readSheetMock).toHaveBeenCalledWith(
-      workbookFile,
-      expect.objectContaining({
-        schema: {
-          productName: { column: '商品名称', type: String },
-          shippingCode: { column: '编码', type: String },
-          warehouseName: { column: '所在仓库', type: String }
-        },
-        parseNumber: expect.any(Function)
-      })
-    );
-    const readSheetOptions = readSheetMock.mock.calls[0]?.[1] as { parseNumber?: (value: string) => string } | undefined;
-    expect(readSheetOptions?.parseNumber?.('123456789012345678')).toBe('123456789012345678');
-    expect(
-      requests.find((request) => request.url.endsWith('/sales-units/warehouse-codes/preview'))?.body
-    ).toMatchObject({
-      rows: [
-        { rowNo: 2, productName: '鹰嘴豆奶', shippingCode: '001234567890', warehouseName: '上海仓' },
-        { rowNo: 3, productName: '杏仁奶', shippingCode: '123456789012345678', warehouseName: '北京仓' },
-        expect.not.objectContaining({ warehouseName: expect.anything() })
-      ]
-    });
-    expect(within(previewDialog).getAllByText('新增').length).toBeGreaterThan(0);
-    expect(within(previewDialog).getAllByText('修改/覆盖').length).toBeGreaterThan(0);
-    expect(within(previewDialog).getByText('无变化')).toBeInTheDocument();
-    expect(within(previewDialog).getAllByText('错误').length).toBeGreaterThan(0);
-    expect(within(previewDialog).getByText('杏仁奶旧名')).toBeInTheDocument();
-    expect(within(previewDialog).getAllByText('杏仁奶').length).toBeGreaterThan(0);
-    expect(within(previewDialog).getByText('广州仓')).toBeInTheDocument();
-    expect(within(previewDialog).getAllByText('北京仓').length).toBeGreaterThan(0);
-    expect(within(previewDialog).getByText('未匹配到现有商品，确认后将创建无产品关联商品并绑定仓库编码')).toBeInTheDocument();
-    expect(within(previewDialog).getByText('缺列：货品名称、所在仓库')).toBeInTheDocument();
-
-    const createCheckbox = within(previewDialog).getByRole('checkbox', { name: '选择第 2 行' });
-    expect(createCheckbox).toBeChecked();
-    const updateCheckbox = within(previewDialog).getByRole('checkbox', { name: '选择第 3 行' });
-    expect(updateCheckbox).toBeChecked();
-    fireEvent.click(updateCheckbox);
-    expect(updateCheckbox).not.toBeChecked();
-    fireEvent.click(createCheckbox);
-    expect(within(previewDialog).getByRole('button', { name: '确认导入' })).toBeDisabled();
-    expect(within(previewDialog).getByText('请先勾选要导入的行')).toBeInTheDocument();
-    fireEvent.click(createCheckbox);
-    fireEvent.click(updateCheckbox);
-    expect(updateCheckbox).toBeChecked();
-
-    const unchangedCheckbox = within(previewDialog).getByRole('checkbox', { name: '第 4 行不可选择' });
-    const errorCheckbox = within(previewDialog).getByRole('checkbox', { name: '第 5 行不可选择' });
-    expect(unchangedCheckbox).toBeDisabled();
-    expect(unchangedCheckbox).not.toBeChecked();
-    expect(errorCheckbox).toBeDisabled();
-    fireEvent.click(errorCheckbox);
-    expect(errorCheckbox).not.toBeChecked();
-
-    fireEvent.click(within(previewDialog).getByRole('button', { name: '确认导入' }));
-
-    await waitFor(() =>
-      expect(requests).toContainEqual(
-        expect.objectContaining({
-          method: 'POST',
-          url: 'http://127.0.0.1:8787/api/sales-units/warehouse-codes/confirm',
-          body: {
-            rows: [
-              expect.objectContaining({
-                action: 'create',
-                rowId: 'row-create',
-                rowNo: 2,
-                shippingCode: '001234567890'
-              }),
-              expect.objectContaining({
-                action: 'update',
-                rowId: 'row-update',
-                rowNo: 3,
-                shippingCode: '123456789012345678'
-              })
-            ]
-          }
-        })
-      )
-    );
-    expect(await screen.findByText('仓库编码导入完成：新增 1，更新 0，跳过 0')).toBeInTheDocument();
-    expect(await screen.findByText('SU-WH-CP')).toBeInTheDocument();
-    expect(requests.filter((request) => request.url.endsWith('/goods/product-options'))).toHaveLength(2);
-    expect(screen.queryByText('上海仓: WH-CP-001')).not.toBeInTheDocument();
-  });
 
   it('normalizes manually typed product codes before creating goods center sales units', async () => {
     const route = routeDefinitions.find((item) => item.id === 'goods');
@@ -3621,6 +3092,10 @@ describe('app routing', () => {
 
   it('renders a not-found page for unknown authenticated routes', async () => {
     window.history.pushState({}, '', '/unknown-admin-path');
+    window.localStorage.setItem(
+      'cogentia:user-preferences:U-ADMIN-01',
+      JSON.stringify({ theme: 'dark', density: 'comfortable', reduceMotion: true })
+    );
     setApiAuthToken('admin-token');
     globalThis.fetch = (async (input) => {
       const url = String(input);
@@ -3643,6 +3118,9 @@ describe('app routing', () => {
 
     expect(await screen.findByRole('heading', { name: '页面不存在' })).toBeInTheDocument();
     expect(screen.queryByText('今日经营看板')).not.toBeInTheDocument();
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    expect(document.documentElement).toHaveAttribute('data-density', 'comfortable');
+    expect(document.documentElement).toHaveAttribute('data-reduce-motion', 'true');
   });
 
   it('renders my account page for any authenticated user and saves password plus theme preferences', async () => {
@@ -5122,8 +4600,7 @@ describe('app routing', () => {
 
     render(<App />);
 
-    await screen.findAllByRole('heading', { name: '产品中心' });
-    expect(screen.getByText('产品列表')).toBeInTheDocument();
+    expect(await screen.findByText('产品列表')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /清单/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '核算资料' })).not.toBeInTheDocument();
 

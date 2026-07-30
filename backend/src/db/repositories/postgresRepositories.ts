@@ -3734,28 +3734,6 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             }
         },
         salesUnitWarehouseCodes: {
-            async listExportRows() {
-                const rows = await db.database
-                    .prepare(`SELECT codes.id, codes.shipping_code, codes.product_name, codes.warehouse_id, codes.sales_unit_id, codes.status, codes.data_json,
-                      warehouse.data_json AS warehouse_data_json,
-                      COALESCE(formal_unit.data_json, optional_unit.data_json) AS sales_unit_data_json
-               FROM sales_unit_warehouse_codes codes
-               LEFT JOIN warehouses warehouse ON warehouse.id = codes.warehouse_id
-               LEFT JOIN sales_units formal_unit ON formal_unit.id = codes.sales_unit_id
-               LEFT JOIN sales_units_optional optional_unit ON optional_unit.id = codes.sales_unit_id
-               ORDER BY codes.shipping_code`)
-                    .all() as Array<StoredWarehouseCodeRow & { warehouse_data_json: string | null; sales_unit_data_json: string | null }>;
-                return rows.map((row) => {
-                    const data = jsonValue(row.data_json) as Record<string, unknown>;
-                    const warehouse = row.warehouse_data_json ? jsonValue<Record<string, unknown>>(row.warehouse_data_json) : {};
-                    const salesUnit = row.sales_unit_data_json ? jsonValue<Record<string, unknown>>(row.sales_unit_data_json) : {};
-                    return {
-                        productName: text(salesUnit.name, row.product_name),
-                        shippingCode: row.shipping_code,
-                        warehouseName: text(warehouse.name ?? data.warehouseName)
-                    };
-                });
-            },
             async listMappings() {
                 const rows = await db.database
                     .prepare(`WITH active_units AS (

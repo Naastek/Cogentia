@@ -2711,10 +2711,6 @@ export async function createApp(options: CreateAppOptions = {}) {
         const rows = await repositories.salesUnitWarehouseCodes.listMappings();
         sendData(response, rows, { total: rows.length });
     });
-    app.get('/api/sales-units/warehouse-codes/export', requirePermission('salesUnit.view'), async (_request, response) => {
-        const rows = await repositories.salesUnitWarehouseCodes.listExportRows();
-        sendData(response, rows, { total: rows.length });
-    });
     app.post('/api/sales-units/warehouse-codes/preview', requirePermission('salesUnit.edit'), async (request, response) => {
         const preview = await repositories.salesUnitWarehouseCodes.previewImport(request.body as Record<string, unknown>);
         sendData(response, preview);

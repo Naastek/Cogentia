@@ -153,6 +153,18 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'my-account')?.releaseStatus).toBe('released');
   });
 
+  it('does not retain the retired historical warehouse-code migration surface', () => {
+    const corePagesSource = readFileSync(`${process.cwd()}/src/features/core/CorePages.tsx`, 'utf8');
+    const productServiceSource = readFileSync(`${process.cwd()}/src/api/services/products.ts`, 'utf8');
+    const conflictPageSource = readFileSync(`${process.cwd()}/src/features/inventory/OutboundImportConflictPage.tsx`, 'utf8');
+
+    expect(corePagesSource).not.toContain('历史仓库编码迁移工具');
+    expect(corePagesSource).not.toContain('导入历史映射');
+    expect(productServiceSource).not.toContain('/sales-units/warehouse-codes/export');
+    expect(conflictPageSource).not.toContain('focus=warehouse-codes');
+    expect(conflictPageSource).toContain("href: '/goods'");
+  });
+
   it('keeps preview and reserved routes addressable without exposing them as released navigation', () => {
     expect(matchRoute('/profit')).toEqual(expect.objectContaining({ id: 'profit-dashboard', releaseStatus: 'preview' }));
     expect(matchRoute('/month-close')).toEqual(expect.objectContaining({ id: 'month-close', releaseStatus: 'preview' }));

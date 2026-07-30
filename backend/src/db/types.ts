@@ -347,11 +347,6 @@ export interface SalesUnitWarehouseCodePreview {
     };
 }
 export interface SalesUnitWarehouseCodeRepository {
-    listExportRows: () => Promise<Array<{
-        productName: string;
-        shippingCode: string;
-        warehouseName: string;
-    }>>;
     listMappings: () => Promise<Array<{
         shippingCode: string;
         warehouseId: string;

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
-describe('sales-unit warehouse code import/export API', () => {
+describe('sales-unit warehouse code import API', () => {
     type TestApp = Awaited<ReturnType<typeof createApp>>;
     const apps: TestApp[] = [];
     const dirs: string[] = [];
@@ -137,7 +137,7 @@ describe('sales-unit warehouse code import/export API', () => {
         expect(rows[7].errors.join('\n')).toContain('仓库编码在导入文件中重复');
         expect(rows[8].errors.join('\n')).toContain('缺列');
     });
-    it('confirms selected valid rows atomically and exports all mappings', async () => {
+    it('confirms selected valid rows atomically', async () => {
         const app = await appForTest();
         const admin = await adminToken(app);
         const salesUnit = await createSalesUnit(app, admin, 'B', '仓编商品 B');
@@ -170,14 +170,14 @@ describe('sales-unit warehouse code import/export API', () => {
         })
             .expect(200);
         expect(confirm.body.data).toEqual({ created: 1, updated: 1, skipped: 1 });
-        const exported = await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
-        expect(exported.body.meta.total).toBe(3);
-        expect(exported.body.data).toEqual(expect.arrayContaining([
-            { productName: '仓编商品 B', shippingCode: 'SHIP-NEW', warehouseName: '湖南郴州景发' },
-            { productName: '仓编商品 B', shippingCode: 'SHIP-OVERWRITE', warehouseName: '湖南郴州景发' },
-            { productName: '仓编商品 B', shippingCode: 'SHIP-SKIP', warehouseName: '安徽滁州润佳' }
-        ]));
-        expect(exported.body.data).not.toEqual(expect.arrayContaining([expect.objectContaining({ shippingCode: 'SHIP-IGNORED' })]));
+        const storedMappings = await app.locals.stagingDatabase.database
+            .prepare('SELECT product_name, shipping_code, warehouse_id FROM sales_unit_warehouse_codes ORDER BY shipping_code')
+            .all();
+        expect(storedMappings).toEqual([
+            { product_name: '仓编商品 B', shipping_code: 'SHIP-NEW', warehouse_id: 'WH-HN-CZ' },
+            { product_name: '仓编商品 B', shipping_code: 'SHIP-OVERWRITE', warehouse_id: 'WH-HN-CZ' },
+            { product_name: '仓编商品 B', shipping_code: 'SHIP-SKIP', warehouse_id: 'WH-AH-CZ' }
+        ]);
         const salesUnits = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${admin}`).expect(200);
         const listedSalesUnit = salesUnits.body.data.find((row: {
             salesUnitId: string;
@@ -517,10 +517,13 @@ describe('sales-unit warehouse code import/export API', () => {
             .set('Authorization', `Bearer ${admin}`)
             .send({ rows: preview.body.data.rows })
             .expect(200);
-        const exported = await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
-        expect(exported.body.data.map((row: {
-            shippingCode: string;
-        }) => row.shippingCode)).toEqual(['001234567890', '123456789012345678']);
+        const storedCodes = await app.locals.stagingDatabase.database
+            .prepare('SELECT shipping_code FROM sales_unit_warehouse_codes ORDER BY shipping_code')
+            .all();
+        expect(storedCodes).toEqual([
+            { shipping_code: '001234567890' },
+            { shipping_code: '123456789012345678' }
+        ]);
     });
     it('rejects stale create previews instead of overwriting a concurrently created mapping', async () => {
         const app = await appForTest();
@@ -741,7 +744,7 @@ describe('sales-unit warehouse code import/export API', () => {
         const stored = await app.locals.stagingDatabase.database.prepare('SELECT id FROM sales_unit_warehouse_codes WHERE shipping_code = ?').get('SHIP-FORGED-PREVIEW');
         expect(stored).toBeUndefined();
     });
-    it('surfaces exact-name warehouse codes and exports linked rows with the current sales-unit name', async () => {
+    it('keeps exact-name and linked warehouse-code mappings stable when a sales unit is renamed', async () => {
         const app = await appForTest();
         const admin = await adminToken(app);
         const salesUnit = await createSalesUnit(app, admin, 'LINK', '仓编商品可见性');
@@ -773,11 +776,21 @@ describe('sales-unit warehouse code import/export API', () => {
             .set('Authorization', `Bearer ${admin}`)
             .send({ name: '仓编商品可见性-改名' })
             .expect(200);
-        const exported = await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
-        expect(exported.body.data).toEqual(expect.arrayContaining([
-            { productName: '仓编商品可见性-改名', shippingCode: 'SHIP-LINKED-OLD-NAME', warehouseName: '湖南郴州景发' },
-            { productName: '仓编商品可见性', shippingCode: 'SHIP-NAME-FALLBACK', warehouseName: '安徽滁州润佳' }
-        ]));
+        const storedMappings = await app.locals.stagingDatabase.database
+            .prepare('SELECT product_name, shipping_code, sales_unit_id FROM sales_unit_warehouse_codes ORDER BY shipping_code')
+            .all();
+        expect(storedMappings).toEqual([
+            {
+                product_name: '导入时旧名称',
+                shipping_code: 'SHIP-LINKED-OLD-NAME',
+                sales_unit_id: salesUnit.salesUnitId
+            },
+            {
+                product_name: '仓编商品可见性',
+                shipping_code: 'SHIP-NAME-FALLBACK',
+                sales_unit_id: null
+            }
+        ]);
     });
     it('treats warehouse-code mappings as sales-unit references before hard delete', async () => {
         const app = await appForTest();
@@ -918,8 +931,10 @@ describe('sales-unit warehouse code import/export API', () => {
         })
             .expect(400);
         expect(failed.body.error.code).toBe('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
-        const exported = await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
-        expect(exported.body.data).toEqual([]);
+        const stored = await app.locals.stagingDatabase.database
+            .prepare('SELECT COUNT(*) AS count FROM sales_unit_warehouse_codes WHERE shipping_code = ?')
+            .get('SHIP-ROLLBACK');
+        expect(stored).toEqual({ count: 0 });
     });
     it('enforces ecommerce goods permissions and the password-reset gate without granting product managers warehouse-code access', async () => {
         const app = await appForTest();
@@ -962,11 +977,17 @@ describe('sales-unit warehouse code import/export API', () => {
         });
         const ecommerceManager = await activatedTokenFor(app, 'chenjunquan', 'EcommerceWarehouseCode123!');
         const productManager = await activatedTokenFor(app, 'caiyan', 'ProductWarehouseCode123!');
-        await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${viewOnlyToken}`).expect(200);
-        await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${ecommerceManager}`).expect(200);
-        await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${productManager}`).expect(403);
-        await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${salesToken}`).expect(403);
-        await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
+        await request(app)
+            .post('/api/sales-units/warehouse-codes/preview')
+            .set('Authorization', `Bearer ${ecommerceManager}`)
+            .send({ rows: [] })
+            .expect(200);
+        await request(app)
+            .post('/api/sales-units/warehouse-codes/preview')
+            .set('Authorization', `Bearer ${productManager}`)
+            .send({ rows: [] })
+            .expect(403);
+        await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(404);
     });
     it('lists matched warehouse-code mappings for sales-unit or inventory viewers only', async () => {
         const app = await appForTest();
@@ -1089,7 +1110,6 @@ describe('sales-unit warehouse code import/export API', () => {
             const current = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`).expect(200);
             expect(current.body.data.permissions).toEqual(expect.arrayContaining(['salesUnit.view', 'salesUnit.edit']));
             expect(current.body.data.permissions).not.toEqual(expect.arrayContaining(['product.field.view', 'profit.field.view']));
-            await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${token}`).expect(200);
             await request(app)
                 .post('/api/sales-units/warehouse-codes/preview')
                 .set('Authorization', `Bearer ${token}`)

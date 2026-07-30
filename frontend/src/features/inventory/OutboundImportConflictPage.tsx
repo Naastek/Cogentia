@@ -381,7 +381,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
   }
 
   function navigateToProductMaintenance() {
-    window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/sales-units?focus=warehouse-codes' } }));
+    window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/goods' } }));
   }
 
   function navigateToImport(href: string) {

@@ -316,7 +316,7 @@ describe('design-system foundation', () => {
     expect(cssRule('.ds-modal,\n.ds-dialog')).toContain('animation: ds-overlay-surface-enter var(--motion-duration-overlay) var(--motion-easing-entrance)');
     expect(cssRule(".ds-modal-backdrop[data-state='closing'],\n.ds-dialog-backdrop[data-state='closing']")).toContain('animation: ds-overlay-backdrop-exit var(--motion-duration-overlay) var(--motion-easing-exit)');
     expect(cssRule(".ds-modal[data-state='closing'],\n.ds-dialog[data-state='closing']")).toContain('animation: ds-overlay-surface-exit var(--motion-duration-overlay) var(--motion-easing-exit)');
-    expect(cssRule('.ds-button')).toContain('transform var(--motion-duration-fast) var(--motion-easing-standard)');
+    expect(cssRule('.ds-button')).not.toContain('transform');
     expect(cssRule('.ds-skeleton::after')).toContain('animation: ds-skeleton var(--motion-duration-skeleton) linear infinite');
     expect(cssRule('.ds-progress--indeterminate::after')).toContain('animation: ds-progress-indeterminate var(--motion-duration-skeleton) linear infinite');
     expect(styles).toContain(":root[data-reduce-motion='true'] .ds-skeleton::after");
@@ -570,7 +570,7 @@ describe('design-system foundation', () => {
     expect(lightTokenRule).toContain('--color-sidebar-bg: #14202B');
     expect(lightTokenRule).toContain('--color-nav-current-bg: #493238');
     expect(lightTokenRule).toContain('--color-option-current-bg: #FFF0ED');
-    expect(lightTokenRule).toContain('--radius-xl: 16px');
+    expect(lightTokenRule).toContain('--radius-xl: 10px');
     expect(lightTokenRule).toContain('--shadow-card: 0 10px 28px');
     expect(darkTokenRule).toContain('--color-nav-current-rail: #FF7A70');
     expect(darkTokenRule).toContain('--color-segmented-current-bg: #3A2528');
@@ -606,8 +606,7 @@ describe('design-system foundation', () => {
       '.ds-table-control-bar',
       '.ds-filter-bar',
       '.ds-segmented-control',
-      '.ds-tabs',
-      '.ds-sidebar__account-actions'
+      '.ds-tabs'
     ];
     const compactLayers = [
       '.ds-table-quick-search__panel',
@@ -633,6 +632,7 @@ describe('design-system foundation', () => {
     const styles = readFileSync('src/design-system/styles.css', 'utf8');
 
     compactContainers.forEach((selector) => expect(cssRule(selector)).toContain('border-radius: var(--radius-md)'));
+    expect(cssRule('.ds-sidebar__account-actions')).not.toContain('border-radius');
     compactLayers.forEach((selector) => expect(cssRule(selector)).toContain('border-radius: var(--radius-sm)'));
     ['.ds-card,\n.ds-kpi-card,\n.ds-panel', '.ds-loading-state'].forEach((selector) =>
       expect(cssRule(selector)).toContain('border-radius: var(--radius-lg)')

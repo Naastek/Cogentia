@@ -453,10 +453,6 @@ export function importProductWorkbookPlan(input: Record<string, unknown>): Promi
   return apiPost('/products/import-workbook', input);
 }
 
-export function exportSalesUnitWarehouseCodes(): Promise<ApiResponse<SalesUnitWarehouseCodeInputRow[]>> {
-  return apiGet('/sales-units/warehouse-codes/export');
-}
-
 export function listSalesUnitWarehouseCodeMappings(): Promise<ApiResponse<SalesUnitWarehouseCodeMappingRecord[]>> {
   return apiGet('/sales-units/warehouse-codes');
 }
