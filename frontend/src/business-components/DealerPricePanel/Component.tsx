@@ -3,6 +3,7 @@ import {
   Button,
   ConfirmDialog,
   DataTable,
+  DatePicker,
   EmptyState,
   ErrorState,
   FeedbackNotice,
@@ -15,7 +16,7 @@ import {
   StatusBadge,
   notification
 } from '@ds';
-import type { Column } from '@ds/components';
+import type { Column } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { usePermission } from '@lib/permission';
@@ -323,10 +324,10 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
             <Input aria-label="价格（元）" inputMode="decimal" onChange={(event) => updateFormField('priceDecimal', event.target.value)} value={form.priceDecimal} />
           </FormField>
           <FormField error={formErrors.effectiveFrom} label="生效日期" required>
-            <Input aria-label="生效日期" onChange={(event) => updateFormField('effectiveFrom', event.target.value)} type="date" value={form.effectiveFrom} />
+            <DatePicker ariaLabel="生效日期" invalid={Boolean(formErrors.effectiveFrom)} onValueChange={(value) => updateFormField('effectiveFrom', value)} value={form.effectiveFrom} />
           </FormField>
           <FormField label="结束日期（可选）">
-            <Input aria-label="结束日期（可选）" onChange={(event) => updateFormField('effectiveTo', event.target.value)} type="date" value={form.effectiveTo} />
+            <DatePicker ariaLabel="结束日期（可选）" min={form.effectiveFrom || undefined} onValueChange={(value) => updateFormField('effectiveTo', value)} value={form.effectiveTo} />
           </FormField>
           <FormField className="dealer-price-panel__reason" error={formErrors.reason} label="价格原因" required>
             <Input aria-label="价格原因" onChange={(event) => updateFormField('reason', event.target.value)} value={form.reason} />

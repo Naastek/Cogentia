@@ -1,4 +1,4 @@
-import type { TablePreferenceAdapter } from '@ds/components/DataTable';
+import type { TablePreferenceAdapter } from '@ds';
 import {
   deleteTablePreference,
   getTablePreference,

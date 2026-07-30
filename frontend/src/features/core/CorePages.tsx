@@ -26,7 +26,7 @@ import {
   writePermissionDisabledReason
 } from '@ds';
 import { PermissionMatrix, type AccessProfile } from '@bc';
-import type { Column, SortState } from '@ds/components';
+import type { Column, SortState } from '@ds';
 import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type RuntimeUser } from '@lib/permission';
 import { useMonthCloseLock } from '@lib/month-close';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
@@ -124,6 +124,7 @@ import { WarehouseImportSettingsModal } from './WarehouseImportSettingsModal';
 
 export type CoreRow = Record<string, string | number | boolean | string[] | null>;
 type GoodsDetailTab = 'overview' | 'components' | 'packaging' | 'channel-listings' | 'audit-log';
+type GoodsWorkspace = 'pending' | 'active' | 'archived';
 type GoodsComponentForm = {
   id: string;
   productId: string;
@@ -1173,6 +1174,8 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     status: '停用'
   });
   const [skuSalesStatusDirty, setSkuSalesStatusDirty] = useState(false);
+  const [skuWorkspace, setSkuWorkspace] = useState<GoodsWorkspace>('pending');
+  const skuWorkspaceInitializedRef = useRef(false);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'createdAt', direction: 'asc' });
   const [productRows, setProductRows] = useState<ProductListRecord[]>([]);
@@ -1228,8 +1231,17 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     };
   }, []);
   const skuOwnerSelectOptions = skuOwnerOptions(skuCatalogOptions);
+  const activeSkuRows = skuRows.filter((row) => row.status !== '已归档');
+  const archivedSkuRows = skuRows.filter((row) => row.status === '已归档');
+  const pendingSkuRows = activeSkuRows.filter((row) => row.codeReviewStatus === 'pending');
+  const pendingSkuCount = pendingSkuRows.length;
+  const workspaceSkuRows = skuWorkspace === 'pending'
+    ? pendingSkuRows
+    : skuWorkspace === 'archived'
+      ? archivedSkuRows
+      : activeSkuRows;
   const filteredSkuRows = sortedRows(
-    skuRows.filter((row) => {
+    workspaceSkuRows.filter((row) => {
       const keyword = String(filters.keyword ?? '').trim();
       const salesDisplayStatus = String(filters.salesDisplayStatus ?? '');
       const codeReviewStatus = String(filters.codeReviewStatus ?? '');
@@ -1247,7 +1259,13 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     sort
   );
   const skuSalesDisplayStatusOptions = Array.from(new Set(skuRows.map((row) => String(row.salesDisplayStatus ?? '')).filter(Boolean))).map((value) => ({ label: value, value }));
-  const pendingSkuCount = skuRows.filter((row) => row.codeReviewStatus === 'pending').length;
+  useEffect(() => {
+    if (!skuRowsLoaded || skuWorkspaceInitializedRef.current) {
+      return;
+    }
+    setSkuWorkspace(pendingSkuCount > 0 ? 'pending' : 'active');
+    skuWorkspaceInitializedRef.current = true;
+  }, [pendingSkuCount, skuRowsLoaded]);
   const selectedSku = filteredSkuRows.find((row) => String(row.salesUnitId) === selectedSkuId) ?? filteredSkuRows[0] ?? skuRows[0];
   useEffect(() => {
     if (initialSalesUnitId) {
@@ -1275,6 +1293,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     }
 
     setSelectedSkuId(String(targetSku.salesUnitId));
+    setSkuWorkspace(targetSku.status === '已归档' ? 'archived' : targetSku.codeReviewStatus === 'pending' ? 'pending' : 'active');
     setSkuDetailTab('overview');
     setSkuDrawerMode(null);
     setSkuMessage(null);
@@ -1525,6 +1544,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         });
         setSkuRows((rows) => [nextSku, ...rows.filter((row) => String(row.backendSalesUnitId) !== String(nextSku.backendSalesUnitId))]);
         setSelectedSkuId(String(nextSku.salesUnitId));
+        setSkuWorkspace(nextSku.codeReviewStatus === 'pending' ? 'pending' : 'active');
         setFilters({});
         setSkuDrawerMode(null);
         operation.update({ message: `${String(nextSku.salesUnitId)} 已新增`, tone: 'success' });
@@ -1617,8 +1637,8 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         <div className="core-page__import-summary">
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">全部货品</span>
-            <strong>{skuRows.length}</strong>
-            <span className="ds-value ds-value--muted">包含启用、停用及待校正资料。</span>
+            <strong>{activeSkuRows.length}</strong>
+            <span className="ds-value ds-value--muted">包含启用、停用及待维护资料，不含已归档记录。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">待校正货品</span>
@@ -1627,7 +1647,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">已人工确认</span>
-            <strong>{skuRows.length - pendingSkuCount}</strong>
+            <strong>{activeSkuRows.length - pendingSkuCount}</strong>
             <span className="ds-value ds-value--muted">已确认货品编号与组成产品。</span>
           </div>
         </div>
@@ -1645,8 +1665,20 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             </Button>
           </div>
         }
-        title="货品列表"
+        title={skuWorkspace === 'pending' ? '待维护货品' : skuWorkspace === 'archived' ? '已归档货品' : '全部货品'}
       >
+        <Tabs
+          active={skuWorkspace}
+          items={[
+            { key: 'pending', label: `待维护 (${pendingSkuCount})` },
+            { key: 'active', label: `全部货品 (${activeSkuRows.length})` },
+            { key: 'archived', label: `已归档 (${archivedSkuRows.length})` }
+          ]}
+          onChange={(key) => {
+            setSkuWorkspace(key as GoodsWorkspace);
+            setSelectedSkuId('');
+          }}
+        />
         {!skuRowsLoaded ? (
           <LoadingState
             description="正在读取货品主数据和可关联的基础货品。"

@@ -1,5 +1,5 @@
 import type { WaterfallStep } from '@bc/ProfitWaterfall';
-import type { AuditEntry, VersionNode } from '@ds/components';
+import type { AuditEntry, VersionNode } from '@ds';
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../client';
 import type { ApiResponse } from '../types';
 import type { OwnerOption } from './users';

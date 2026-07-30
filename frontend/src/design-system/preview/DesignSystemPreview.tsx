@@ -24,7 +24,7 @@ import {
 import { ProfitWaterfall } from '@bc';
 import { zhCN } from '../../i18n/zhCN';
 import { appNavCenters } from '../../app/routes';
-import type { Column } from '@ds/components/DataTable';
+import type { Column } from '../components/DataTable';
 
 const tableRows = [
   { id: 'Q-2026-0481', channel: '抖音', amount: 69, margin: -12.7, status: '低于底价', date: '2026-05-20' },

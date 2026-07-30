@@ -1,5 +1,4 @@
-import { MoneyText, PercentText } from '@ds/primitives';
-import { EmptyState, ErrorState, LoadingState } from '@ds/components';
+import { EmptyState, ErrorState, LoadingState, MoneyText, PercentText } from '@ds';
 import type { ProfitWaterfallProps, WaterfallStep } from './types';
 
 function percentOfBase(step: WaterfallStep, base: number) {

@@ -28,7 +28,7 @@ import {
   StatusBadge,
   Tabs
 } from '@ds';
-import type { Column } from '@ds/components';
+import type { Column } from '@ds';
 import type { RouteDefinition } from '../../app/routes';
 import { appNavCenters } from '../../app/routes';
 import { ApiError } from '../../api/client';

@@ -22,6 +22,7 @@
 ## 架构边界
 - Cogentia 是模块化单体，不拆成多 App；跨页面复用优先进入 `business-components`、`design-system` 或 `lib`。
 - Design System 不得依赖 `features`、`app` 或 `api`；需要应用行为时在 Design System 定义小接口，由 `app` 注入生产 Adapter。
+- 业务、App、Lib 与 API 生产代码只允许从公共 `@ds` 接口调用 Design System，禁止 `@ds/*` 深层导入。日期、月份和日期范围选择统一使用自研 `DatePicker`；禁止在 Design System 外使用 native `input[type=date|month|week|time|datetime-local]`。周、时间或日期时间选择当前没有公开形态，需要时必须先扩展 Design System 再调用。
 - Feature 不得深层导入其他 Feature；Business Component 不得依赖 Feature 实现。
 - Repository/Workflow 不得依赖 Express；Repository 不得反向依赖 `app.ts` 或 middleware。
 - 不得新增文件依赖循环或修改 `scripts/verify-architecture.mjs` 来放行具体违规；确需例外必须说明理由、范围和退出计划。

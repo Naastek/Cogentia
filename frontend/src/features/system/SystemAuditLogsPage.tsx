@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppShell, DataTable, DatePicker, DateText, DetailDrawer, ErrorState, LoadingState, PageHeader, StatusBadge, Tabs } from '@ds';
-import type { Column } from '@ds/components';
+import type { Column } from '@ds';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import {
   listAuditLogs,

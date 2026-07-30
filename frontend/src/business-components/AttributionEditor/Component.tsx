@@ -1,4 +1,4 @@
-import { MoneyText, PercentText, StatusBadge } from '@ds/primitives';
+import { MoneyText, PercentText, StatusBadge } from '@ds';
 import type { AttributionEditorProps } from './types';
 
 export function AttributionEditor({ totalAmount, attributions, requireSumTo = 100, locked = false }: AttributionEditorProps) {

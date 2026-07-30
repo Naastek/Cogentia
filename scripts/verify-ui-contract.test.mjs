@@ -64,6 +64,33 @@ test('rejects common raw unknown-error rendering paths', async (t) => {
   assert.deepEqual(result.violations.map((violation) => violation.rule), ['unsafe-error-message']);
 });
 
+test('rejects browser-native date pickers and Design System deep imports outside the module', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx':
+      "import { DataTable } from '@ds/components';\nexport const Page = ({ kind, props }) => <><input type=\"month\" /><Input type=\"date\" /><input type={kind} /><Input {...props} /></>;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(
+    result.violations.map((violation) => violation.rule).sort(),
+    ['design-system-deep-import', 'native-date-picker', 'native-date-picker', 'native-date-picker', 'native-date-picker']
+  );
+});
+
+test('allows semantic hidden inputs inside the Design System DatePicker implementation', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/primitives/DatePicker/Component.tsx':
+      'export const HiddenValue = () => <input name="date" type="hidden" value="2026-07-30" />;\n',
+    'frontend/src/features/orders/Page.tsx':
+      "import { DatePicker } from '@ds';\nexport const Page = () => <DatePicker value=\"2026-07-30\" />;\n"
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations, []);
+});
+
 test('rejects undeclared custom properties in production CSS', async (t) => {
   const root = await fixture({
     'frontend/src/features/orders/Page.css': '.orders-page { color: var(--missing-color); }\n'

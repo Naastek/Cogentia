@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, DataTable, DetailDrawer, ErrorState, FeedbackNotice, KpiCard, LoadingState, PageHeader, Select, StatusBadge } from '@ds';
+import { AppShell, DataTable, DatePicker, DetailDrawer, ErrorState, FeedbackNotice, KpiCard, LoadingState, PageHeader, Select, StatusBadge } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
-import type { Column } from '@ds/components';
+import type { Column } from '@ds';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { getRuntimePermissions, usePermission } from '../../lib/permission';
 import {
@@ -131,7 +131,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
           <label>订单<input aria-label="订单筛选" value={draft.orderNo ?? ''} onChange={(event) => setDraftField('orderNo', event.target.value)} /></label>
           <label>货品编号<input aria-label="货品编号筛选" value={draft.sku ?? ''} onChange={(event) => setDraftField('sku', event.target.value)} /></label>
           <label>仓库<input aria-label="仓库筛选" value={draft.warehouse ?? ''} onChange={(event) => setDraftField('warehouse', event.target.value)} /></label>
-          <label>月份<input aria-label="月份筛选" type="month" value={draft.month ?? ''} onChange={(event) => setDraftField('month', event.target.value)} /></label>
+          <label>月份<DatePicker ariaLabel="月份筛选" mode="month" value={draft.month ?? ''} onValueChange={(value) => setDraftField('month', value)} /></label>
           <button className="ds-button ds-button--primary" onClick={applyFilters} type="button">查询</button>
         </section>
 

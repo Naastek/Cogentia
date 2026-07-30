@@ -342,6 +342,14 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: '展开库存与出库中心页面' })).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('uses the row highlight as the only active nested-page indicator', () => {
+    const styles = readFileSync('src/design-system/styles.css', 'utf8');
+    const activeRule = styles.match(/\.ds-nav__item\[aria-current='page'\],\s*\.ds-nav__page\[aria-current='page'\]\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? '';
+
+    expect(activeRule).toContain('background: var(--color-nav-current-bg)');
+    expect(styles).not.toMatch(/\.ds-nav__page(?:(?!\{).)*::before/);
+  });
+
   it('keeps active multi-page centers expanded when their first page is active', () => {
     for (const center of reservedCenters.filter((item) => (item.pages?.filter((page) => page.releaseStatus === 'released').length ?? 0) > 1)) {
       const releasedPages = center.pages?.filter((page) => page.releaseStatus === 'released') ?? [];

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   AppShell,
   DataTable,
+  DatePicker,
   EmptyState,
   ErrorState,
   KpiCard,
@@ -12,7 +13,7 @@ import {
   Select,
   StatusBadge
 } from '@ds';
-import type { Column } from '@ds/components';
+import type { Column } from '@ds';
 import { usePermission } from '@lib/permission';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { appNavCenters } from '../../app/routes';
@@ -132,10 +133,10 @@ function DataQuality({ quality }: { quality: NetSalesDataQuality }) {
 }
 
 function Filters({ filters, onChange }: { filters: DashboardFilters; onChange: (key: keyof DashboardFilters, value: string) => void }) {
-  const input = (label: string, key: keyof DashboardFilters, placeholder: string, type = 'text') => (
+  const input = (label: string, key: keyof DashboardFilters, placeholder: string) => (
     <label className="sales-dashboard__filter-field">
       <span>{label}</span>
-      <input aria-label={label} className="ds-input" onChange={(event) => onChange(key, event.target.value)} placeholder={placeholder} type={type} value={filters[key]} />
+      <input aria-label={label} className="ds-input" onChange={(event) => onChange(key, event.target.value)} placeholder={placeholder} value={filters[key]} />
     </label>
   );
   return (
@@ -155,8 +156,14 @@ function Filters({ filters, onChange }: { filters: DashboardFilters; onChange: (
       {input('货品', 'sku', '货品编号')}
       {input('组合货品', 'combination', '组合编码')}
       {input('仓库', 'warehouse', '仓库名称或 ID')}
-      {input('开始日期', 'dateFrom', '', 'date')}
-      {input('结束日期', 'dateTo', '', 'date')}
+      <label className="sales-dashboard__filter-field">
+        <span>开始日期</span>
+        <DatePicker ariaLabel="开始日期" max={filters.dateTo || undefined} onValueChange={(value) => onChange('dateFrom', value)} value={filters.dateFrom} />
+      </label>
+      <label className="sales-dashboard__filter-field">
+        <span>结束日期</span>
+        <DatePicker ariaLabel="结束日期" min={filters.dateFrom || undefined} onValueChange={(value) => onChange('dateTo', value)} value={filters.dateTo} />
+      </label>
     </section>
   );
 }

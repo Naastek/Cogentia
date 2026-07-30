@@ -17,7 +17,7 @@ import {
   Tabs,
   writePermissionDisabledReason
 } from '@ds';
-import type { Column } from '@ds/components';
+import type { Column } from '@ds';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
