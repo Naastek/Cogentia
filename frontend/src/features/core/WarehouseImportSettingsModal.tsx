@@ -1,0 +1,245 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Button, FeedbackNotice, FormField, Modal, Select, StatusBadge } from '@ds';
+import { appApiErrorMessage } from '../../app/feedbackAdapter';
+import {
+  updateWarehouse,
+  type WarehouseOutboundImportFieldKey,
+  type WarehouseOutboundImportSettings,
+  type WarehouseRecord
+} from '../../api/services/inventory';
+
+type FieldDefinition = {
+  key: WarehouseOutboundImportFieldKey;
+  label: string;
+  description: string;
+  required: boolean;
+};
+
+const fieldDefinitions: FieldDefinition[] = [
+  { key: 'shopName', label: '店铺', description: '用于匹配系统店铺及别名', required: true },
+  { key: 'skuCode', label: '货品编码', description: '匹配货品中心的统一编码', required: true },
+  { key: 'productName', label: '货品名称', description: '用于未匹配行的人工确认', required: false },
+  { key: 'quantity', label: '出库数量', description: '写入销量与库存出库数量', required: true },
+  { key: 'orderNo', label: '订单号', description: '识别同一业务订单', required: true },
+  { key: 'expressNo', label: '快递单号', description: '用于包裹级金额去重', required: false },
+  { key: 'paidAt', label: '付款日期', description: '作为销售日期的辅助依据', required: false },
+  { key: 'shippedAt', label: '出库日期', description: '归属出库期间与结算月份', required: true },
+  { key: 'salesAmount', label: '销售金额', description: '仅在仓库销售额规则启用时读取', required: false }
+];
+
+const templateOptions = [
+  { label: '润佳类出库表', value: 'runjia_chuzhou' },
+  { label: '景发类出库表', value: 'jingfa_chenzhou' }
+];
+
+const settingsByTemplate: Record<WarehouseOutboundImportSettings['templateType'], WarehouseOutboundImportSettings> = {
+  runjia_chuzhou: {
+    templateType: 'runjia_chuzhou',
+    sheetName: '原档',
+    fields: {
+      shopName: '店铺',
+      skuCode: '货品编号',
+      productName: '货品名称',
+      quantity: '货品数量',
+      orderNo: '原始单号',
+      expressNo: '物流单号',
+      paidAt: '付款时间',
+      shippedAt: '发货时间',
+      salesAmount: '货品成交总价'
+    }
+  },
+  jingfa_chenzhou: {
+    templateType: 'jingfa_chenzhou',
+    sheetName: '原档',
+    fields: {
+      shopName: '店铺',
+      skuCode: '货品编号',
+      productName: '规格名称',
+      quantity: '货品数量',
+      orderNo: '平台订单号',
+      expressNo: '快递单号',
+      paidAt: '付款时间',
+      shippedAt: '发货时间',
+      salesAmount: '买家实付'
+    }
+  }
+};
+
+function defaultSettings(warehouse: WarehouseRecord) {
+  if (warehouse.outboundImportSettings) {
+    return structuredClone(warehouse.outboundImportSettings);
+  }
+  const templateType = /湖南|郴州|景发/.test(warehouse.name) ? 'jingfa_chenzhou' : 'runjia_chuzhou';
+  return structuredClone(settingsByTemplate[templateType]);
+}
+
+export function WarehouseImportSettingsModal({
+  canManage,
+  onClose,
+  onSaved,
+  warehouse
+}: {
+  canManage: boolean;
+  onClose: () => void;
+  onSaved: (warehouse: WarehouseRecord) => void;
+  warehouse: WarehouseRecord | null;
+}) {
+  const [settings, setSettings] = useState<WarehouseOutboundImportSettings | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [presetType, setPresetType] = useState<WarehouseOutboundImportSettings['templateType']>('runjia_chuzhou');
+
+  useEffect(() => {
+    const nextSettings = warehouse ? defaultSettings(warehouse) : null;
+    setSettings(nextSettings);
+    setPresetType(nextSettings?.templateType ?? 'runjia_chuzhou');
+    setMessage(null);
+  }, [warehouse]);
+
+  const validationMessage = useMemo(() => {
+    if (!settings) return null;
+    const missing = fieldDefinitions.filter((field) => field.required && !settings.fields[field.key].trim());
+    if (missing.length > 0) return `请完成必填匹配：${missing.map((field) => field.label).join('、')}。`;
+    const configured = fieldDefinitions.map((field) => settings.fields[field.key].trim()).filter(Boolean);
+    if (new Set(configured).size !== configured.length) return '同一个表格字段不能重复匹配到多个系统字段。';
+    if (!settings.sheetName.trim()) return '请填写工作表名称。';
+    return null;
+  }, [settings]);
+
+  function applyPreset(templateType: string) {
+    if (templateType !== 'runjia_chuzhou' && templateType !== 'jingfa_chenzhou') return;
+    setPresetType(templateType);
+    setSettings((current) => current
+      ? {
+          ...current,
+          sheetName: settingsByTemplate[templateType].sheetName,
+          fields: structuredClone(settingsByTemplate[templateType].fields)
+        }
+      : current);
+    setMessage(null);
+  }
+
+  function changeField(key: WarehouseOutboundImportFieldKey, value: string) {
+    setSettings((current) => current ? { ...current, fields: { ...current.fields, [key]: value } } : current);
+    setMessage(null);
+  }
+
+  async function save() {
+    if (!warehouse || !settings || validationMessage) {
+      setMessage(validationMessage ?? '导入字段设置不完整。');
+      return;
+    }
+    setSaving(true);
+    setMessage(null);
+    try {
+      const response = await updateWarehouse(warehouse.id, {
+        outboundImportSettings: {
+          ...settings,
+          sheetName: settings.sheetName.trim(),
+          fields: Object.fromEntries(
+            Object.entries(settings.fields).map(([key, value]) => [key, value.trim()])
+          ) as WarehouseOutboundImportSettings['fields']
+        }
+      });
+      onSaved(response.data);
+    } catch (error) {
+      setMessage(appApiErrorMessage(error, '仓库导入字段设置保存失败，请稍后重试。'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      closeOnBackdrop={!saving}
+      closeOnEscape={!saving}
+      description="把该仓库导出表中的列名匹配到系统字段；保存后，下次检查文件会自动使用此配置。"
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose();
+      }}
+      open={Boolean(warehouse)}
+      title={warehouse ? `${warehouse.name} · 导入设置` : '仓库导入设置'}
+    >
+      {warehouse && settings ? (
+        <div className="core-page__modal-shell core-page__warehouse-import-settings">
+          <div className="core-page__modal-header">
+            <div>
+              <h2>{warehouse.name} · 导入设置</h2>
+              <span className="ds-value ds-value--muted">不同仓库可以使用不同列名；系统字段及业务含义保持一致。</span>
+            </div>
+            <StatusBadge label={warehouse.outboundImportSettings ? '已配置' : '使用推荐值'} status={warehouse.outboundImportSettings ? 'active' : 'pending'} size="sm" />
+          </div>
+          <div className="core-page__modal-body ds-scrollarea">
+            <div className="core-page__write-grid">
+              <label className="core-page__write-field">
+                <span>列名预设</span>
+                <Select
+                  ariaLabel="列名预设"
+                  disabled={!canManage}
+                  onValueChange={applyPreset}
+                  options={templateOptions}
+                  value={presetType}
+                />
+              </label>
+              <FormField
+                className="core-page__write-field"
+                error={!settings.sheetName.trim() ? '工作表名称必填。' : undefined}
+                label="工作表名称"
+                required
+              >
+                <input
+                  className="ds-input"
+                  disabled={!canManage}
+                  onChange={(event) => setSettings({ ...settings, sheetName: event.target.value })}
+                  value={settings.sheetName}
+                />
+              </FormField>
+            </div>
+            <div className="core-page__field-mapping" role="table" aria-label="仓库导入字段匹配">
+              <div className="core-page__field-mapping-head" role="row">
+                <span role="columnheader">系统字段</span>
+                <span role="columnheader">仓库表格列名</span>
+                <span role="columnheader">用途</span>
+              </div>
+              {fieldDefinitions.map((field) => (
+                <div className="core-page__field-mapping-row" key={field.key} role="row">
+                  <span className="core-page__field-mapping-label" role="cell">
+                    {field.label}
+                    {field.required ? <em>必填</em> : <small>可选</small>}
+                  </span>
+                  <span role="cell">
+                    <FormField
+                      error={field.required && !settings.fields[field.key].trim() ? `${field.label}对应列名必填。` : undefined}
+                      label={`${field.label}对应列名`}
+                      required={field.required}
+                    >
+                      <input
+                        className="ds-input"
+                        disabled={!canManage}
+                        onChange={(event) => changeField(field.key, event.target.value)}
+                        placeholder={field.required ? '请输入表格列名' : '留空则不读取'}
+                        value={settings.fields[field.key]}
+                      />
+                    </FormField>
+                  </span>
+                  <span className="ds-value ds-value--muted" role="cell">{field.description}</span>
+                </div>
+              ))}
+            </div>
+            {validationMessage && canManage ? <FeedbackNotice tone="warning">{validationMessage}</FeedbackNotice> : null}
+            {message ? <FeedbackNotice tone="error">{message}</FeedbackNotice> : null}
+            {!canManage ? <FeedbackNotice tone="info">当前账号可查看设置，但没有仓库管理权限，不能修改。</FeedbackNotice> : null}
+          </div>
+          <div className="core-page__modal-footer">
+            <button className="ds-button" disabled={saving} onClick={onClose} type="button">关闭</button>
+            {canManage ? (
+              <Button disabled={Boolean(validationMessage)} loading={saving} loadingLabel="正在保存" onClick={() => void save()} variant="primary">
+                保存导入设置
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </Modal>
+  );
+}

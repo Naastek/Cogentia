@@ -14,7 +14,25 @@ export interface WarehouseRecord extends Record<string, unknown> {
   productCount?: number;
   archivedAt?: string;
   archivedBy?: string;
+  outboundImportSettings?: WarehouseOutboundImportSettings;
 }
+
+export type WarehouseOutboundImportFieldKey =
+  | 'shopName'
+  | 'skuCode'
+  | 'productName'
+  | 'quantity'
+  | 'orderNo'
+  | 'expressNo'
+  | 'paidAt'
+  | 'shippedAt'
+  | 'salesAmount';
+
+export type WarehouseOutboundImportSettings = {
+  templateType: 'runjia_chuzhou' | 'jingfa_chenzhou';
+  sheetName: string;
+  fields: Record<WarehouseOutboundImportFieldKey, string>;
+};
 
 export interface WarehouseInput extends Record<string, unknown> {
   name: string;
@@ -29,6 +47,7 @@ export interface WarehouseUpdateInput extends Record<string, unknown> {
   status?: WarehouseWritableStatus;
   region?: string;
   type?: string;
+  outboundImportSettings?: WarehouseOutboundImportSettings;
 }
 
 export interface WarehouseProductRecord extends Record<string, unknown> {

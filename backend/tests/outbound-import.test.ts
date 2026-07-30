@@ -761,6 +761,94 @@ describe('warehouse outbound import stage 1 backend', () => {
         });
         expectNoSensitiveOutboundData(preview.body);
     });
+    it('uses the selected warehouse field mapping when parsing its outbound workbook', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const customWorkbook = join(fixtureDir, `custom-warehouse-${randomUUID()}.xlsx`);
+        writeWorkbook(customWorkbook, [
+            ['门店名称', '仓库商品编码', '商品说明', '本次发货数', '业务单据号', '运单编号', '支付日期', '实际出库日', '订单实收'],
+            ['测试旗舰店', 'SKU-COMBO-B', '组合装测试品', 2, 'CUSTOM-ORDER-1', 'CUSTOM-EXP-1', '2026-06-03', '2026-06-04', 199]
+        ]);
+        const outboundImportSettings = {
+            templateType: 'jingfa_chenzhou',
+            sheetName: '原档',
+            fields: {
+                shopName: '门店名称',
+                skuCode: '仓库商品编码',
+                productName: '商品说明',
+                quantity: '本次发货数',
+                orderNo: '业务单据号',
+                expressNo: '运单编号',
+                paidAt: '支付日期',
+                shippedAt: '实际出库日',
+                salesAmount: '订单实收'
+            }
+        };
+        const updated = await request(app)
+            .patch('/api/inventory/warehouses/WH-JINGFA')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ outboundImportSettings })
+            .expect(200);
+        expect(updated.body.data.outboundImportSettings).toEqual(outboundImportSettings);
+        const preview = await request(app)
+            .post('/api/outbound-import/preview-file?sourceFilename=custom.xlsx&warehouseId=WH-JINGFA&settlementMonth=2026-06')
+            .set('Authorization', `Bearer ${token}`)
+            .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .send(readFileSync(customWorkbook))
+            .expect(201);
+        expect(preview.body.data).toMatchObject({
+            templateType: 'jingfa_chenzhou',
+            warehouse: { id: 'WH-JINGFA', matchedBy: '页面选择' },
+            rowCount: 1,
+            matched: { skuCodes: 1, shops: 1 }
+        });
+        const missingHeaderWorkbook = join(fixtureDir, `custom-warehouse-missing-${randomUUID()}.xlsx`);
+        writeWorkbook(missingHeaderWorkbook, [
+            ['门店名称', '商品说明', '本次发货数', '业务单据号', '实际出库日'],
+            ['测试旗舰店', '组合装测试品', 2, 'CUSTOM-ORDER-2', '2026-06-04']
+        ]);
+        await request(app)
+            .post('/api/outbound-import/preview-file?sourceFilename=custom-missing.xlsx&warehouseId=WH-JINGFA&settlementMonth=2026-06')
+            .set('Authorization', `Bearer ${token}`)
+            .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .send(readFileSync(missingHeaderWorkbook))
+            .expect(422)
+            .expect((response) => {
+                expect(response.body.error).toMatchObject({
+                    code: 'OUTBOUND_IMPORT_XLSX_INVALID',
+                    message: 'XLSX 缺少已配置字段：仓库商品编码'
+                });
+            });
+    });
+    it('rejects incomplete, duplicate, and unknown warehouse import mappings', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const fields = {
+            shopName: '店铺',
+            skuCode: '货品编号',
+            productName: '货品名称',
+            quantity: '货品数量',
+            orderNo: '订单号',
+            expressNo: '快递单号',
+            paidAt: '付款时间',
+            shippedAt: '发货时间',
+            salesAmount: '销售金额'
+        };
+        for (const [settings, code] of [
+            [{ templateType: 'unknown', sheetName: '原档', fields }, 'WAREHOUSE_IMPORT_TEMPLATE_INVALID'],
+            [{ templateType: 'runjia_chuzhou', sheetName: '原档', fields: { ...fields, skuCode: '' } }, 'WAREHOUSE_IMPORT_REQUIRED_FIELD_MISSING'],
+            [{ templateType: 'runjia_chuzhou', sheetName: '原档', fields: { ...fields, skuCode: '店铺' } }, 'WAREHOUSE_IMPORT_FIELD_DUPLICATE']
+        ] as const) {
+            await request(app)
+                .patch('/api/inventory/warehouses/WH-RUNJIA')
+                .set('Authorization', `Bearer ${token}`)
+                .send({ outboundImportSettings: settings })
+                .expect(400)
+                .expect((response) => {
+                    expect(response.body.error.code).toBe(code);
+                });
+        }
+    });
     it('returns a client error for corrupt uploaded xlsx workbooks', async () => {
         const app = await appForTest();
         const token = await adminToken(app);

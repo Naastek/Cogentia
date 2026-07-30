@@ -105,6 +105,7 @@ import { normalizeProductCodeInput } from '@lib/productCodeValidation';
 import { loadUiPreferences, saveUiPreferences, type UiDensityPreference, type UiPreferences, type UiThemePreference } from '@lib/uiPreferences';
 import { DealerPricePanel, normalizedQuantityValue, OwnerSelect, ownerSubmitValue, QuantityStepper, skuOwnerOptions } from '@bc';
 import './CorePages.css';
+import { WarehouseImportSettingsModal } from './WarehouseImportSettingsModal';
 
 export type CoreRow = Record<string, string | number | boolean | string[] | null>;
 type GoodsDetailTab = 'overview' | 'components' | 'packaging' | 'channel-listings' | 'audit-log';
@@ -2000,6 +2001,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const [warehouseForm, setWarehouseForm] = useState<WarehouseInput>(emptyWarehouseForm);
   const [warehouseSaving, setWarehouseSaving] = useState(false);
   const [warehouseArchiveTarget, setWarehouseArchiveTarget] = useState<WarehouseRecord | null>(null);
+  const [warehouseImportSettingsTarget, setWarehouseImportSettingsTarget] = useState<WarehouseRecord | null>(null);
   const [cutoffDate, setCutoffDate] = useState(() => todayDateInputValue());
   const [snapshotRows, setSnapshotRows] = useState<ProductTableRow[]>([]);
   const [previewRows, setPreviewRows] = useState<ProductTableRow[]>([]);
@@ -2186,10 +2188,16 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     },
     { key: 'productCount', sortable: true, title: '产品数', type: 'quantity', width: 112 },
     {
+      key: 'outboundImportSettings',
+      title: '导入映射',
+      width: 104,
+      render: (row) => <StatusBadge label={row.outboundImportSettings ? '已配置' : '推荐值'} status={row.outboundImportSettings ? 'active' : 'pending'} size="sm" />
+    },
+    {
       key: 'actions',
       reorderable: false,
       title: '操作',
-      width: 220,
+      width: 320,
       render: (row) => {
         const archived = warehouseStatusLabel(row.status) === '已归档';
         return (
@@ -2204,6 +2212,18 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             >
               查看产品
             </button>
+            {!archived ? (
+              <button
+                className="ds-button ds-button--secondary"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setWarehouseImportSettingsTarget(row);
+                }}
+                type="button"
+              >
+                导入设置
+              </button>
+            ) : null}
             {canManageInventory && !archived ? (
               <>
                 <button
@@ -2718,6 +2738,16 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           </div>
         </div>
       </Modal>
+      <WarehouseImportSettingsModal
+        canManage={canManageInventory}
+        onClose={() => setWarehouseImportSettingsTarget(null)}
+        onSaved={(savedWarehouse) => {
+          setWarehouses((current) => current.map((warehouse) => warehouse.id === savedWarehouse.id ? savedWarehouse : warehouse));
+          setWarehouseImportSettingsTarget(null);
+          setWarehouseMessage(`${savedWarehouse.name} 的导入字段设置已保存。`);
+        }}
+        warehouse={warehouseImportSettingsTarget}
+      />
       <ConfirmDialog
         confirmText="确认归档"
         description={`归档后 ${String(warehouseArchiveTarget?.name ?? '')} 会保留历史库存与引用，不会被彻底删除；需要查看时可打开“显示已归档”。`}

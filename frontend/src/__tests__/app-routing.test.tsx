@@ -2915,7 +2915,7 @@ describe('app routing', () => {
       }
       if (url.endsWith('/inventory/warehouses/WH-AH-CZ') && method === 'PATCH') {
         warehouses = warehouses.map((warehouse) =>
-          warehouse.id === 'WH-AH-CZ' ? { ...warehouse, name: body.name, status: body.status, region: body.region, type: body.type } : warehouse
+          warehouse.id === 'WH-AH-CZ' ? { ...warehouse, ...body } : warehouse
         );
         return jsonResponse({ data: warehouses[0] });
       }
@@ -2947,6 +2947,26 @@ describe('app routing', () => {
     expect(screen.getByRole('columnheader', { name: '当前成本' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: '剩余货值' })).toBeInTheDocument();
 
+    fireEvent.click(warehouseRow);
+    fireEvent.click(screen.getByRole('button', { name: '导入设置' }));
+    const importSettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 导入设置' });
+    fireEvent.change(within(importSettingsDialog).getByLabelText(/^货品编码对应列名/), { target: { value: '仓库商品编码' } });
+    fireEvent.click(within(importSettingsDialog).getByRole('button', { name: '保存导入设置' }));
+    await waitFor(() =>
+      expect(requests.find((request) =>
+        request.method === 'PATCH' &&
+        request.url.endsWith('/inventory/warehouses/WH-AH-CZ') &&
+        Boolean((request.body as { outboundImportSettings?: unknown } | undefined)?.outboundImportSettings)
+      )?.body).toMatchObject({
+        outboundImportSettings: {
+          templateType: 'runjia_chuzhou',
+          sheetName: '原档',
+          fields: { skuCode: '仓库商品编码' }
+        }
+      })
+    );
+    expect(await screen.findByText('滁州润佳 的导入字段设置已保存。')).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: '新增仓库' }));
     const createDialog = await screen.findByRole('dialog', { name: '新增仓库' });
     fireEvent.change(within(createDialog).getByLabelText('仓库名称'), { target: { value: '新增测试仓' } });
@@ -2970,7 +2990,11 @@ describe('app routing', () => {
     await findTableRowByText('安徽滁州润佳');
     expect(getTableRowByText('安徽滁州润佳')).toHaveTextContent('安徽滁州');
     expect(getTableRowByText('安徽滁州润佳')).toHaveTextContent('履约仓');
-    expect(requests.find((request) => request.method === 'PATCH' && request.url.endsWith('/inventory/warehouses/WH-AH-CZ'))?.body).toMatchObject({
+    expect(requests.find((request) =>
+      request.method === 'PATCH' &&
+      request.url.endsWith('/inventory/warehouses/WH-AH-CZ') &&
+      (request.body as { name?: string } | undefined)?.name === '安徽滁州润佳'
+    )?.body).toMatchObject({
       name: '安徽滁州润佳',
       status: '启用',
       region: '安徽滁州',

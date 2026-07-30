@@ -1887,6 +1887,42 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         }
         return code.startsWith('WH-') ? code : `WH-${code}`;
     }
+    const warehouseImportFieldKeys = [
+        'shopName',
+        'skuCode',
+        'productName',
+        'quantity',
+        'orderNo',
+        'expressNo',
+        'paidAt',
+        'shippedAt',
+        'salesAmount'
+    ] as const;
+    const requiredWarehouseImportFieldKeys = ['shopName', 'skuCode', 'quantity', 'orderNo', 'shippedAt'] as const;
+    function normalizeWarehouseImportSettings(value: unknown) {
+        const input = plainRecord(value) ?? {};
+        const templateType = text(input.templateType);
+        if (templateType !== 'runjia_chuzhou' && templateType !== 'jingfa_chenzhou') {
+            throw new Error('WAREHOUSE_IMPORT_TEMPLATE_INVALID');
+        }
+        const sheetName = text(input.sheetName, '原档');
+        if (sheetName.length > 80) {
+            throw new Error('WAREHOUSE_IMPORT_SHEET_NAME_INVALID');
+        }
+        const inputFields = plainRecord(input.fields) ?? {};
+        const fields = Object.fromEntries(warehouseImportFieldKeys.map((key) => [key, text(inputFields[key])])) as Record<(typeof warehouseImportFieldKeys)[number], string>;
+        if (requiredWarehouseImportFieldKeys.some((key) => !fields[key])) {
+            throw new Error('WAREHOUSE_IMPORT_REQUIRED_FIELD_MISSING');
+        }
+        if (Object.values(fields).some((header) => header.length > 120)) {
+            throw new Error('WAREHOUSE_IMPORT_FIELD_TOO_LONG');
+        }
+        const configuredHeaders = Object.values(fields).filter(Boolean);
+        if (new Set(configuredHeaders).size !== configuredHeaders.length) {
+            throw new Error('WAREHOUSE_IMPORT_FIELD_DUPLICATE');
+        }
+        return { templateType, sheetName, fields };
+    }
     async function warehouseNameExists(name: string, excludeWarehouseId = '') {
         return Boolean(await db.database
             .prepare('SELECT id FROM warehouses WHERE name = ? AND id <> ? LIMIT 1')
@@ -3957,10 +3993,12 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 const hasStatus = Object.prototype.hasOwnProperty.call(input, 'status');
                 const hasRegion = Object.prototype.hasOwnProperty.call(input, 'region');
                 const hasType = Object.prototype.hasOwnProperty.call(input, 'type');
+                const hasOutboundImportSettings = Object.prototype.hasOwnProperty.call(input, 'outboundImportSettings');
                 const name = hasName ? normalizeWarehouseName(input.name) : existing.name;
                 const status = hasStatus ? normalizeWarehouseStatus(input.status, existing.status) : existing.status;
                 const region = hasRegion ? text(input.region) : current.region;
                 const type = hasType ? text(input.type) : current.type;
+                const outboundImportSettings = hasOutboundImportSettings ? normalizeWarehouseImportSettings(input.outboundImportSettings) : current.outboundImportSettings;
                 if (name !== existing.name && await warehouseNameExists(name, warehouseId)) {
                     throw new Error('WAREHOUSE_NAME_DUPLICATE');
                 }
@@ -3969,7 +4007,8 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     name,
                     status,
                     region,
-                    type
+                    type,
+                    outboundImportSettings
                 };
                 let persistedWarehouse = nextWarehouse;
                 try {
@@ -3990,14 +4029,22 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         name: lockedName,
                         status: hasStatus ? normalizeWarehouseStatus(input.status, lockedExisting.status) : lockedExisting.status,
                         region: hasRegion ? text(input.region) : lockedCurrent.region,
-                        type: hasType ? text(input.type) : lockedCurrent.type
+                        type: hasType ? text(input.type) : lockedCurrent.type,
+                        outboundImportSettings: hasOutboundImportSettings ? normalizeWarehouseImportSettings(input.outboundImportSettings) : lockedCurrent.outboundImportSettings
                     };
                     await db.database
                         .prepare(`UPDATE warehouses
                SET name = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
                WHERE id = ?`)
                         .run(persistedWarehouse.name, persistedWarehouse.status, json(persistedWarehouse), warehouseId);
-                    await audit(db, operator, '更新仓库', `仓库 ${warehouseId}`, { warehouseId, name: persistedWarehouse.name, status: persistedWarehouse.status, region: persistedWarehouse.region, type: persistedWarehouse.type });
+                    await audit(db, operator, '更新仓库', `仓库 ${warehouseId}`, {
+                        warehouseId,
+                        name: persistedWarehouse.name,
+                        status: persistedWarehouse.status,
+                        region: persistedWarehouse.region,
+                        type: persistedWarehouse.type,
+                        importSettingsUpdated: hasOutboundImportSettings
+                    });
                     });
                 }
                 catch (error) {
@@ -4007,6 +4054,14 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     throw error;
                 }
                 return warehouseRecordFromStored(await storedWarehouseById(warehouseId) as StoredWarehouseRow);
+            },
+            async getWarehouseImportSettings(warehouseId: string) {
+                const stored = await storedWarehouseById(warehouseId);
+                if (!stored || stored.status === 'archived') {
+                    return undefined;
+                }
+                const warehouse = warehouseRecordFromStored(stored) as Record<string, unknown>;
+                return plainRecord(warehouse.outboundImportSettings);
             },
             async archiveWarehouse(warehouseId: string, operator: string) {
                 const existing = await storedWarehouseById(warehouseId);

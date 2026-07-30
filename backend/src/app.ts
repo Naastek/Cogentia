@@ -2765,7 +2765,24 @@ export async function createApp(options: CreateAppOptions = {}) {
         sendData(response, warehouse);
     });
     app.patch('/api/inventory/warehouses/:warehouseId', requirePermission('inventory.manage'), async (request, response) => {
-        const warehouse = await repositories.inventory.updateWarehouse(request.params.warehouseId, request.body as Record<string, unknown>, operatorName(response));
+        let warehouse;
+        try {
+            warehouse = await repositories.inventory.updateWarehouse(request.params.warehouseId, request.body as Record<string, unknown>, operatorName(response));
+        }
+        catch (error) {
+            const messages: Record<string, string> = {
+                WAREHOUSE_IMPORT_TEMPLATE_INVALID: '请选择受支持的仓库导入模板。',
+                WAREHOUSE_IMPORT_SHEET_NAME_INVALID: '工作表名称不能超过 80 个字符。',
+                WAREHOUSE_IMPORT_REQUIRED_FIELD_MISSING: '店铺、货品编码、数量、订单号和出库日期必须完成字段匹配。',
+                WAREHOUSE_IMPORT_FIELD_TOO_LONG: '表格字段名不能超过 120 个字符。',
+                WAREHOUSE_IMPORT_FIELD_DUPLICATE: '同一个表格字段不能重复匹配到多个系统字段。'
+            };
+            if (error instanceof Error && messages[error.message]) {
+                sendError(response, 400, error.message, messages[error.message]);
+                return;
+            }
+            throw error;
+        }
         if (!warehouse) {
             sendError(response, 404, 'WAREHOUSE_NOT_FOUND', '仓库不存在。');
             return;
@@ -2988,7 +3005,12 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         let parsed: Awaited<ReturnType<typeof parseOutboundWorkbookBuffer>>;
         try {
-            parsed = parseOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS);
+            const warehouseId = text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id'));
+            const storedSettings = warehouseId ? await repositories.inventory.getWarehouseImportSettings(warehouseId) : undefined;
+            const importSettings = storedSettings && Object.keys(storedSettings).length > 0
+                ? storedSettings as Parameters<typeof parseOutboundWorkbookBuffer>[3]
+                : undefined;
+            parsed = parseOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings);
         }
         catch (error) {
             const message = error instanceof Error && error.message.startsWith('XLSX ')

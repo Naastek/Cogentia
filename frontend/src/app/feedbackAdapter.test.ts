@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getNotifications, resetNotificationsForTests } from '../design-system';
-import { beginAppOperation, notifyApiError } from './feedbackAdapter';
+import { appApiErrorMessage, beginAppOperation, notifyApiError } from './feedbackAdapter';
 
 afterEach(() => {
   resetNotificationsForTests();
@@ -14,6 +14,10 @@ describe('application feedback adapter', () => {
       message: '保存失败，请稍后重试。',
       tone: 'error'
     });
+  });
+
+  it('normalizes API errors for persistent inline feedback through the app seam', () => {
+    expect(appApiErrorMessage(new Error('socket hang up'), '保存失败，请稍后重试。')).toBe('保存失败，请稍后重试。');
   });
 
   it('creates one persistent operation handle that can become a terminal result', () => {

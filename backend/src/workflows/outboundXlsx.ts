@@ -25,6 +25,25 @@ export interface ParsedOutboundWorkbook {
   rows: StandardOutboundImportRow[];
 }
 
+export type OutboundImportFieldKey =
+  | 'shopName'
+  | 'skuCode'
+  | 'productName'
+  | 'quantity'
+  | 'orderNo'
+  | 'expressNo'
+  | 'paidAt'
+  | 'shippedAt'
+  | 'salesAmount';
+
+export type OutboundImportFieldMapping = Record<OutboundImportFieldKey, string>;
+
+export type WarehouseOutboundImportSettings = {
+  templateType: OutboundTemplateType;
+  sheetName: string;
+  fields: OutboundImportFieldMapping;
+};
+
 export type OutboundWorkbookParseOptions = {
   maxInflatedBytes?: number;
   maxEntries?: number;
@@ -393,21 +412,43 @@ function cellByHeader(row: WorksheetCell[], headerIndexes: Map<string, number>, 
   return index === undefined ? undefined : row[index];
 }
 
-export function parseOutboundWorkbookBuffer(buffer: Buffer | Uint8Array, sourceFilename: string, options: OutboundWorkbookParseOptions = {}): ParsedOutboundWorkbook {
+export function parseOutboundWorkbookBuffer(
+  buffer: Buffer | Uint8Array,
+  sourceFilename: string,
+  options: OutboundWorkbookParseOptions = {},
+  importSettings?: WarehouseOutboundImportSettings
+): ParsedOutboundWorkbook {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   assertZipInflatedSize(bytes, options);
   const files = unzipSync(bytes);
   const date1904 = workbookUsesDate1904(files);
-  const rows = worksheetRows(files, '原档');
+  const sheetName = importSettings?.sheetName || '原档';
+  const rows = worksheetRows(files, sheetName);
   const headerRowIndex = rows.findIndex((row) => row.cells.some((cell) => text(cell)));
   if (headerRowIndex < 0) {
-    throw new Error('XLSX 文件中的"原档"工作表为空');
+    throw new Error(`XLSX 文件中的"${sheetName}"工作表为空`);
   }
   const headerRow = rows[headerRowIndex];
   const headers = headerRow.cells.map((cell) => text(cell));
-  const template = templateForHeaders(headers);
+  const template = importSettings
+    ? {
+        type: importSettings.templateType,
+        mapping: importSettings.fields,
+        requiredHeaders: [
+          importSettings.fields.shopName,
+          importSettings.fields.skuCode,
+          importSettings.fields.quantity,
+          importSettings.fields.orderNo,
+          importSettings.fields.shippedAt
+        ]
+      }
+    : templateForHeaders(headers);
   if (!template) {
-    throw new Error('XLSX 文件中的"原档"工作表不符合支持的出库模板');
+    throw new Error(`XLSX 文件中的"${sheetName}"工作表不符合支持的出库模板`);
+  }
+  const missingHeaders = template.requiredHeaders.filter((header) => header && !headers.includes(header));
+  if (missingHeaders.length > 0) {
+    throw new Error(`XLSX 缺少已配置字段：${missingHeaders.join('、')}`);
   }
   const headerIndexes = new Map<string, number>();
   headers.forEach((header, index) => {

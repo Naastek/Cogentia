@@ -12,6 +12,10 @@ export type AppFeedbackOptions = {
   title?: string;
 };
 
+export function appApiErrorMessage(error: unknown, fallback = '操作失败，请稍后重试。') {
+  return getApiErrorMessage(error, fallback);
+}
+
 /**
  * Application seam between API error semantics and the presentation-only
  * Design System feedback controller.
@@ -21,7 +25,7 @@ export function notifyApiError(
   fallback = '操作失败，请稍后重试。',
   options: AppFeedbackOptions = {}
 ): NotificationHandle {
-  return notification.error(getApiErrorMessage(error, fallback), options);
+  return notification.error(appApiErrorMessage(error, fallback), options);
 }
 
 export function beginAppOperation(

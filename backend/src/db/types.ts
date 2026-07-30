@@ -301,6 +301,7 @@ export interface InventoryRepository {
     }) => Promise<Array<Record<string, unknown>>>;
     createWarehouse: (input: Record<string, unknown>, operator: string) => Promise<Record<string, unknown>>;
     updateWarehouse: (warehouseId: string, input: Record<string, unknown>, operator: string) => Promise<Record<string, unknown> | undefined>;
+    getWarehouseImportSettings: (warehouseId: string) => Promise<Record<string, unknown> | undefined>;
     archiveWarehouse: (warehouseId: string, operator: string) => Promise<Record<string, unknown> | undefined>;
     listWarehouseProducts: (warehouseId: string) => Promise<Array<Record<string, unknown>> | undefined>;
     listSnapshots: (filters?: {
