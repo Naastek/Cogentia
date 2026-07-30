@@ -1049,6 +1049,7 @@ export function DataTable<T extends Record<string, unknown>>({
   const quickSearchRef = useRef<HTMLDivElement | null>(null);
   const quickSearchInputRef = useRef<HTMLInputElement | null>(null);
   const rowActionMenuRef = useRef<HTMLDivElement | null>(null);
+  const rowActionMenuCloseTimerRef = useRef<number | null>(null);
   const filterButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const draggingSortFieldRef = useRef<string | null>(null);
   const draggingFilterKeyRef = useRef<string | null>(null);
@@ -1186,6 +1187,12 @@ export function DataTable<T extends Record<string, unknown>>({
     };
   }, [rowActionMenu]);
 
+  useEffect(() => () => {
+    if (rowActionMenuCloseTimerRef.current !== null) {
+      window.clearTimeout(rowActionMenuCloseTimerRef.current);
+    }
+  }, []);
+
   function handleBuiltInMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]'));
     const index = items.indexOf(document.activeElement as HTMLElement);
@@ -1201,6 +1208,20 @@ export function DataTable<T extends Record<string, unknown>>({
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : index >= 0 ? (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length : fallback;
       items[next]?.focus();
     }
+  }
+
+  function closeBuiltInActionMenuAfterActivation() {
+    const activatedMenu = rowActionMenu;
+    if (!activatedMenu) {
+      return;
+    }
+    if (rowActionMenuCloseTimerRef.current !== null) {
+      window.clearTimeout(rowActionMenuCloseTimerRef.current);
+    }
+    rowActionMenuCloseTimerRef.current = window.setTimeout(() => {
+      setRowActionMenu((current) => current === activatedMenu ? null : current);
+      rowActionMenuCloseTimerRef.current = null;
+    }, 0);
   }
 
   useEffect(() => {
@@ -2139,7 +2160,7 @@ export function DataTable<T extends Record<string, unknown>>({
               aria-label="行操作选单"
               aria-orientation="vertical"
               className="ds-table-row-action-menu"
-              onClickCapture={() => setRowActionMenu(null)}
+              onClickCapture={closeBuiltInActionMenuAfterActivation}
               onKeyDown={handleBuiltInMenuKeyDown}
               ref={rowActionMenuRef}
               role="toolbar"

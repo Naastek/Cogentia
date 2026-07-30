@@ -1011,4 +1011,105 @@ describe('DataTable account-backed preferences', () => {
       style.remove();
     }
   });
+
+  it('runs a business action before closing the built-in row action menu', () => {
+    vi.useFakeTimers();
+    const onImportSettings = vi.fn();
+    const warehouseRows = [{ id: 'WH-01', name: '华东仓', action: '' }];
+    const warehouseColumns: Array<Column<(typeof warehouseRows)[number]>> = [
+      { key: 'name', title: '仓库' },
+      {
+        key: 'action',
+        title: '操作',
+        render: () => (
+          <div className="core-page__row-actions">
+            <button onClick={onImportSettings} type="button">导入设置</button>
+          </div>
+        )
+      }
+    ];
+
+    try {
+      render(<DataTable columns={warehouseColumns} onRowClick={() => undefined} rowKey="id" rows={warehouseRows} />);
+      fireEvent.click(screen.getByText('华东仓').closest('tr') as HTMLTableRowElement);
+      fireEvent.click(screen.getByRole('button', { name: '导入设置' }));
+
+      expect(onImportSettings).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('toolbar', { name: '行操作选单' })).toBeInTheDocument();
+
+      act(() => vi.runAllTimers());
+      expect(screen.queryByRole('toolbar', { name: '行操作选单' })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not let an old action close a replacement row action menu', () => {
+    vi.useFakeTimers();
+    const warehouseRows = [
+      { id: 'WH-01', name: '华东仓', action: '' },
+      { id: 'WH-02', name: '华南仓', action: '' }
+    ];
+    const warehouseColumns: Array<Column<(typeof warehouseRows)[number]>> = [
+      { key: 'name', title: '仓库' },
+      {
+        key: 'action',
+        title: '操作',
+        render: (row) => (
+          <div className="core-page__row-actions">
+            <button
+              onClick={(event) => {
+                event.stopPropagation();
+                if (row.id === 'WH-01') {
+                  fireEvent.click(screen.getByText('华南仓').closest('tr') as HTMLTableRowElement);
+                }
+              }}
+              type="button"
+            >
+              操作{row.name}
+            </button>
+          </div>
+        )
+      }
+    ];
+
+    try {
+      render(<DataTable columns={warehouseColumns} onRowClick={() => undefined} rowKey="id" rows={warehouseRows} />);
+      fireEvent.click(screen.getByText('华东仓').closest('tr') as HTMLTableRowElement);
+      fireEvent.click(screen.getByRole('button', { name: '操作华东仓' }));
+      expect(screen.getByRole('button', { name: '操作华南仓' })).toBeInTheDocument();
+
+      act(() => vi.runAllTimers());
+      expect(screen.getByRole('button', { name: '操作华南仓' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps row actions operable when the menu is opened from the keyboard', () => {
+    vi.useFakeTimers();
+    const onEdit = vi.fn();
+    const warehouseRows = [{ id: 'WH-01', name: '华东仓', action: '' }];
+    const warehouseColumns: Array<Column<(typeof warehouseRows)[number]>> = [
+      { key: 'name', title: '仓库' },
+      {
+        key: 'action',
+        title: '操作',
+        render: () => <button onClick={onEdit} type="button">编辑</button>
+      }
+    ];
+
+    try {
+      render(<DataTable columns={warehouseColumns} onRowClick={() => undefined} rowKey="id" rows={warehouseRows} />);
+      const row = screen.getByText('华东仓').closest('tr') as HTMLTableRowElement;
+      fireEvent.keyDown(row, { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+
+      expect(onEdit).toHaveBeenCalledTimes(1);
+      act(() => vi.runAllTimers());
+      expect(screen.queryByRole('toolbar', { name: '行操作选单' })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
