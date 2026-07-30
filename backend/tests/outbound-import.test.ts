@@ -1833,6 +1833,11 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect((await app.locals.stagingDatabase.database
             .prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE sales_unit_id = ?')
             .get(pendingGood?.id) as { count: number }).count).toBe(1);
+        const auditRow = await app.locals.stagingDatabase.database
+            .prepare("SELECT data_json FROM audit_logs WHERE action = '自动创建待校正货品' ORDER BY at DESC LIMIT 1")
+            .get() as { data_json: Record<string, unknown> } | undefined;
+        expect(jsonRecord(auditRow?.data_json ?? '')).toMatchObject({ goodsCodes: ['SKU-NEW-INLINE'] });
+        expect(jsonRecord(auditRow?.data_json ?? '')).not.toHaveProperty('goodsIds');
     });
     it('rejects invalid calendar dates from Chinese and numeric date formats before writing lines', async () => {
         const app = await appForTest();

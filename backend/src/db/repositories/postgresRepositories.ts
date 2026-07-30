@@ -2120,7 +2120,10 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             .prepare(`INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json, updated_at)
          VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`)
             .run(salesUnitId, '', salesUnitCode, '停用', json(row));
-        await audit(db, operator, '创建待校正货品', `货品 ${salesUnitId}`, { salesUnitId, source: 'warehouse_code_import' });
+        await audit(db, operator, '创建待校正货品', `货品 ${salesUnitCode}`, {
+            goodsCode: salesUnitCode,
+            source: 'warehouse_code_import'
+        });
         return salesUnitId;
     }
     async function salesUnitNameById(salesUnitId: string) {

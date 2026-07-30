@@ -838,7 +838,7 @@ async function provisionPendingGoodsForOutbound(
         await audit(db, operator, '自动创建待校正货品', `仓库 ${warehouseId}`, {
             warehouseId,
             createdCount: created.length,
-            goodsIds: created.map((item) => item.salesUnitId)
+            goodsCodes: created.map((item) => item.goodsCode)
         });
     }
     return created;

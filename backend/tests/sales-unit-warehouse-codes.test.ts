@@ -279,6 +279,16 @@ describe('sales-unit warehouse code import API', () => {
         expect((await db.prepare('SELECT COUNT(*) AS count FROM sales_unit_components WHERE sales_unit_id IN (?, ?)').get(stored[0].sales_unit_id, stored[1].sales_unit_id) as {
             count: number;
         }).count).toBe(0);
+        const creationAudits = await db.prepare(
+            "SELECT target, data_json FROM audit_logs WHERE action = '创建待校正货品' ORDER BY target"
+        ).all() as Array<{ target: string; data_json: string }>;
+        expect(creationAudits.map((row) => ({
+            target: row.target,
+            data: typeof row.data_json === 'string' ? JSON.parse(row.data_json) : row.data_json
+        }))).toEqual([
+            { target: '货品 SHIP-AUTO-CREATE', data: expect.objectContaining({ goodsCode: 'SHIP-AUTO-CREATE' }) },
+            { target: '货品 SHIP-PRIOR-UNLISTED', data: expect.objectContaining({ goodsCode: 'SHIP-PRIOR-UNLISTED' }) }
+        ]);
         const brokenForeignKeys = await db.prepare(`SELECT conname
           FROM pg_constraint
           WHERE contype = 'f' AND connamespace = current_schema()::regnamespace AND NOT convalidated`).all();
