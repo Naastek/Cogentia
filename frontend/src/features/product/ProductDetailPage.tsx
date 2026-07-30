@@ -4188,10 +4188,10 @@ function formulaCellId(productId: string, key: string) {
   ];
   const profileColumns: Column<ProductTableRow>[] = [
     { key: 'brandName', sortable: true, title: '品牌', width: 'auto' },
-    { frozen: 'left', key: 'productName', sortable: true, title: '货品名称', width: 'auto' },
+    { frozen: 'left', key: 'productName', sortable: true, title: '产品名称', width: 'auto' },
     { key: 'category', sortable: true, title: '分类', width: 'auto' },
     { key: 'specification', sortable: true, title: '规格', width: 'auto' },
-    { key: 'productCode', sortable: true, title: '核算编码（兼容）', width: 'auto' },
+    { key: 'productCode', sortable: true, title: '产品编码', width: 'auto' },
     { key: 'productNote', sortable: true, title: '备注', width: 'auto' },
     { key: 'productOwner', sortable: true, title: '负责人', width: 'auto' }
   ];
@@ -4346,8 +4346,8 @@ function formulaCellId(productId: string, key: string) {
   }, []);
 
   const productListStateHeader: ComponentProps<typeof PageHeader> = {
-    description: '这是历史核算资料的兼容入口，用于维护成本、库存和历史记录；当前渠道、仓库和平台统一以货品编码识别货品。',
-    title: '货品基础与核算资料（兼容）'
+    description: '产品是成本、价格、单位和库存绑定所依附的最小单元，仅由产品经理维护。',
+    title: '产品中心'
   };
   const productListHeader: ComponentProps<typeof PageHeader> = {
     ...productListStateHeader,
@@ -4355,7 +4355,7 @@ function formulaCellId(productId: string, key: string) {
       ? {
           key: 'create-product',
           icon: <Plus aria-hidden className="ds-operation-button__icon" />,
-          label: '新增核算资料',
+          label: '新增产品',
           onClick: openCreateProductDrawer,
           variant: 'primary'
         }
@@ -4394,8 +4394,8 @@ function formulaCellId(productId: string, key: string) {
     return (
       <ProductListStateLayout header={productListStateHeader}>
         <LoadingState
-          description="正在读取货品基础与核算资料。"
-          label="货品基础与核算资料（兼容）加载中"
+          description="正在读取产品资料。"
+          label="产品资料加载中"
           skeleton={{ rows: 8, variant: 'table' }}
         />
       </ProductListStateLayout>
@@ -4606,7 +4606,7 @@ function formulaCellId(productId: string, key: string) {
     }
     if (!newProductForm.productName.trim()) {
       setProductEditSection('profile');
-      setInlineMessage('货品名称为必填项。');
+      setInlineMessage('产品名称为必填项。');
       return;
     }
 
@@ -5053,14 +5053,14 @@ function formulaCellId(productId: string, key: string) {
                 ) : null}
               </div>
             }
-            description="主体按品牌、货品名称、分类、规格、核算编码（兼容）、备注、负责人、测算成本和标准售价呈现；点击行打开核算资料详情，不在页面下方堆叠明细。"
-            title="核算资料"
+            description="按品牌、产品名称、分类、规格、产品编码、单位、负责人、测算成本和标准售价呈现。"
+            title="产品列表"
           />
           <DataTable
             columns={columns}
             density="standard"
             fit="content"
-            emptyState={{ title: '暂无核算资料', description: '当前筛选条件下没有匹配的核算资料。' }}
+            emptyState={{ title: '暂无产品', description: '当前筛选条件下没有匹配的产品。' }}
             filters={[
               {
                 key: 'brandName',
@@ -5089,7 +5089,7 @@ function formulaCellId(productId: string, key: string) {
             rows={filteredRows}
             sort={productSort}
             toolbar={{
-              accessory: <PriceDisplayModeSwitch label="核算资料价格口径" value={priceDisplayMode} onChange={setPriceDisplayMode} />,
+              accessory: <PriceDisplayModeSwitch label="产品价格口径" value={priceDisplayMode} onChange={setPriceDisplayMode} />,
               columnToggle: true,
               densityToggle: true
             }}
@@ -5348,17 +5348,17 @@ function formulaCellId(productId: string, key: string) {
           { key: 'cancel', label: '取消', disabled: newProductSaving, onClick: () => setCreateDrawer(null) },
           {
             key: 'create',
-            label: '新增核算资料',
+            label: '新增产品',
             loading: newProductSaving,
-            loadingLabel: '正在保存核算资料',
+            loadingLabel: '正在保存产品',
             onClick: addProduct,
             variant: 'primary'
           }
         ]}
         onClose={() => setCreateDrawer(null)}
         open={createDrawer === 'product'}
-        subtitle="手工输入核算编码（兼容），创建后继续维护成本和价格体系"
-        title="新增核算资料"
+        subtitle="手工输入产品编码，创建后继续维护成本和价格体系"
+        title="新增产品"
         layout="workspace"
         width="xl"
       >
@@ -5389,19 +5389,19 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>基础资料</strong>
-                    <span>核算编码（兼容）可手工录入；目录字段支持选择已有项或直接键入新值。货品编码请在货品中心维护。</span>
+                    <span>产品编码可手工录入；目录字段支持选择已有项或直接键入新值。货品仓库编码请在货品中心维护。</span>
                   </div>
                   <CatalogManagementButton onClick={() => openCatalogManager()} />
                 </div>
                 <div className="product-detail__compact-grid product-detail__compact-grid--editor">
-                  <Field label="货品名称">
-                    <input aria-label="货品名称" className="ds-input" value={newProductForm.productName} onChange={(event) => updateNewProductField('productName', event.target.value)} />
+                  <Field label="产品名称">
+                    <input aria-label="产品名称" className="ds-input" value={newProductForm.productName} onChange={(event) => updateNewProductField('productName', event.target.value)} />
                   </Field>
-                  <Field label="核算编码（兼容）">
+                  <Field label="产品编码">
                     <input
                       aria-describedby={newProductCodeError ? 'new-product-code-error' : undefined}
                       aria-invalid={Boolean(newProductCodeError)}
-                      aria-label="核算编码（兼容）"
+                      aria-label="产品编码"
                       className="ds-input"
                       value={newProductForm.productCode}
                       onChange={(event) => updateNewProductField('productCode', event.target.value)}
@@ -5534,13 +5534,13 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>基础资料</strong>
-                    <span>核算编码（兼容）创建后只读；目录字段来自参数管理，也保留录入值。</span>
+                    <span>产品编码创建后只读；目录字段来自参数管理，也保留录入值。</span>
                   </div>
                   <StatusBadge status={selectedProductProfile.lifecycleStage} size="sm" />
                 </div>
                 <div className="product-detail__compact-grid">
-                  <Field label="核算编码（兼容）">{selectedProductProfile.productCode}</Field>
-                  <Field label="货品名称">{selectedProductProfile.productName}</Field>
+                  <Field label="产品编码">{selectedProductProfile.productCode}</Field>
+                  <Field label="产品名称">{selectedProductProfile.productName}</Field>
                   <Field label="品牌">{selectedProductProfile.brandName}</Field>
                   <Field label="分类">{selectedProductProfile.category}</Field>
                   <Field label="规格">{selectedProductProfile.specification}</Field>
@@ -5693,16 +5693,16 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>基础资料</strong>
-                    <span>核算编码（兼容）创建后只读；目录字段支持选择已有项或直接键入新值。</span>
+                    <span>产品编码创建后只读；目录字段支持选择已有项或直接键入新值。</span>
                   </div>
                   <CatalogManagementButton onClick={() => openCatalogManager()} />
                 </div>
                 <div className="product-detail__compact-grid product-detail__compact-grid--editor">
-                  <Field label="货品名称">
-                    <input aria-label="货品名称" className="ds-input" disabled={!canEditProduct} value={productEditForm.productName} onChange={(event) => updateEditProductField('productName', event.target.value)} />
+                  <Field label="产品名称">
+                    <input aria-label="产品名称" className="ds-input" disabled={!canEditProduct} value={productEditForm.productName} onChange={(event) => updateEditProductField('productName', event.target.value)} />
                   </Field>
-                  <Field label="核算编码（兼容）">
-                    <input aria-label="核算编码（兼容）" className="ds-input" readOnly value={productEditForm.productCode} onChange={(event) => updateEditProductField('productCode', event.target.value)} />
+                  <Field label="产品编码">
+                    <input aria-label="产品编码" className="ds-input" readOnly value={productEditForm.productCode} onChange={(event) => updateEditProductField('productCode', event.target.value)} />
                   </Field>
                   <Field label="品牌">
                     <Combobox ariaLabel="品牌" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.brands)} value={productEditForm.brandName} onChange={(value) => updateEditProductField('brandName', value)} />

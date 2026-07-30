@@ -93,6 +93,7 @@ import {
   listProductReadiness,
   listProducts,
   listGoods,
+  listGoodsProductOptions,
   listSalesUnits,
   previewSalesUnitWarehouseCodes,
   updateGoods,
@@ -1026,6 +1027,9 @@ function salesUnitFormStatusState(listingStatus: unknown, status: unknown, fallb
 }
 
 function salesUnitRowStatus(row: CoreRow) {
+  if (row.codeReviewStatus === 'pending') {
+    return 'pending' as const;
+  }
   if (row.status === '已归档') {
     return 'archived' as const;
   }
@@ -1085,7 +1089,9 @@ function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
     channelCount: numberValue(row.channelCount),
     qty30d: numberValue(row.qty30d),
     netSales30d: numberValue(row.netSales30d),
-    grossProfit30d: numberValue(row.grossProfit30d)
+    grossProfit30d: numberValue(row.grossProfit30d),
+    codeReviewStatus: String(row.codeReviewStatus ?? 'confirmed'),
+    codeReviewLabel: String(row.codeReviewLabel ?? '已人工校正')
   } as unknown as CoreRow;
 }
 
@@ -1273,7 +1279,9 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
       };
     }
 
-    const productsRequest = canViewProducts ? listProducts() : Promise.resolve({ data: [] as ProductListRecord[] });
+    const productsRequest = canViewProducts
+      ? listProducts().catch(() => ({ data: [] as ProductListRecord[] }))
+      : Promise.resolve({ data: [] as ProductListRecord[] });
     const salesUnitsRequest = canViewSalesUnits ? listSalesUnits() : Promise.resolve({ data: [] as ProductTableRow[] });
     const readinessRequest = canViewProducts
       ? listProductReadiness()
@@ -1467,7 +1475,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     let active = true;
     setSkuRowsLoaded(false);
     setSkuLoadError(null);
-    const productsRequest = canViewProducts ? listProducts() : Promise.resolve({ data: [] as ProductListRecord[] });
+    const productsRequest = (canViewProducts ? listProducts() : listGoodsProductOptions()).catch(() => ({ data: [] as ProductListRecord[] }));
     Promise.all([usesLegacyGoodsApi ? listSalesUnits() : listGoods(), productsRequest])
       .then(([salesUnitsResponse, productsResponse]) => {
         if (!active) {
@@ -1657,9 +1665,22 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     }));
   }
   const skuColumns: Column<CoreRow>[] = [
-    { key: 'salesUnitId', sortable: true, title: '货品编码', width: 132 },
+    { key: 'salesUnitId', sortable: true, title: '仓库编码', width: 132 },
     { key: 'name', sortable: true, title: '货品名称', width: 220 },
-    { key: 'componentsSummary', title: '组成货品', width: 260 },
+    { key: 'componentsSummary', title: '组成产品', width: 260 },
+    {
+      key: 'codeReviewLabel',
+      sortable: true,
+      title: '校正状态',
+      render: (row) => (
+        <StatusBadge
+          label={String(row.codeReviewLabel ?? '已人工校正')}
+          status={row.codeReviewStatus === 'pending' ? 'pending' : 'active'}
+          size="sm"
+        />
+      ),
+      width: 180
+    },
     { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
     { key: 'owner', sortable: true, title: '负责人', width: 180 },
     createdAtColumn
@@ -1781,7 +1802,8 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           quantity: component.quantity
         };
       }),
-      owner: input.owner
+      owner: input.owner,
+      ...(skuDrawerMode === 'edit' && components.length > 0 ? { codeReviewStatus: 'confirmed' } : {})
     };
     if (input.listingStatus !== undefined) {
       canonicalInput.listingStatus = input.listingStatus;
@@ -1884,7 +1906,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   }
 
   async function refreshSkuListAfterWarehouseCodeImport() {
-    const productsRequest = canViewProducts ? listProducts() : Promise.resolve({ data: [] as ProductListRecord[] });
+    const productsRequest = canViewProducts ? listProducts() : listGoodsProductOptions();
     const [salesUnitsResponse, productsResponse] = await Promise.all([usesLegacyGoodsApi ? listSalesUnits() : listGoods(), productsRequest]);
     applySkuRows(salesUnitsResponse.data);
     setProductRows(productsResponse.data);
@@ -2000,16 +2022,11 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         : null;
 
   return (
-    <PageFrame description="货品中心集中维护全局货品编码、组成货品、包装条码和销售状态；该编码同时用于仓库与平台。" route={route}>
+    <PageFrame description="货品中心维护仓库 SKU 编码及其组成产品；出库导入自动建立的新货品会高亮，等待电商负责人校正。" route={route}>
       {skuMessage ? <FeedbackNotice tone={feedbackToneForText(skuMessage)}>{skuMessage}</FeedbackNotice> : null}
       <Section
         action={
           <div className="core-page__section-actions">
-            {canViewProducts ? (
-              <button className="ds-button" onClick={() => window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/products' } }))} type="button">
-                货品基础与核算资料（兼容）
-              </button>
-            ) : null}
             <details>
               <summary>历史仓库编码迁移工具</summary>
               <div className="core-page__section-actions">
@@ -2137,11 +2154,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">货品名称</span>
               <strong>{String(selectedSku?.name ?? '')}</strong>
-              <span className="ds-value ds-value--muted">货品编码：{String(selectedSku?.salesUnitId ?? '')}</span>
+              <span className="ds-value ds-value--muted">仓库编码：{String(selectedSku?.salesUnitId ?? '')}</span>
               <span className="ds-value ds-value--muted">负责人：{String(selectedSku?.owner ?? '')}</span>
+              <span className="ds-value ds-value--muted">校正状态：{String(selectedSku?.codeReviewLabel ?? '已人工校正')}</span>
             </div>
             <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">组成货品</span>
+              <span className="ds-value ds-value--muted">组成产品</span>
               <strong>{String(selectedSku?.componentsSummary ?? '') || '未配置组件'}</strong>
               <span className="ds-value ds-value--muted">用于成本测算和库存拆解。</span>
             </div>
@@ -2215,7 +2233,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           }
         }}
         open={skuDrawerMode !== null}
-        subtitle={skuDrawerMode === 'create' ? '补充必要参数；组成货品可留空' : skuForm.salesUnitId}
+        subtitle={skuDrawerMode === 'create' ? '补充仓库编码；组成产品可稍后维护' : skuForm.salesUnitId}
         title={skuDrawerMode === 'create' ? '新增货品' : '编辑货品'}
         width="lg"
       >
@@ -2225,11 +2243,11 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             <input className="ds-input" value={skuForm.name} onChange={(event) => setSkuForm((form) => ({ ...form, name: event.target.value }))} />
           </label>
           <label className="core-page__write-field">
-            <span>货品编码</span>
+            <span>仓库编码</span>
             <input className="ds-input" value={skuForm.salesUnitId} onChange={(event) => setSkuForm((form) => ({ ...form, salesUnitId: event.target.value }))} />
           </label>
           <div className="core-page__write-field core-page__write-field--wide">
-            <span>组成货品</span>
+            <span>组成产品</span>
             <div className="core-page__component-list">
               {productOptions.length === 0 ? <span className="ds-value ds-value--muted">暂无可选货品。</span> : null}
               {productOptions.map((product) => {

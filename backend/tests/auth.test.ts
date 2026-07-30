@@ -404,7 +404,7 @@ describe('staging auth and RBAC', async () => {
             await cleanup();
         }
     });
-    it('applies target-user read permissions and field redaction during switched-account simulation', async () => {
+    it('applies the target role product-center boundary during switched-account simulation', async () => {
         const { app: caseApp, cleanup } = await freshApp();
         try {
             await activateSeedUser(caseApp, 'liuxiaoyang', 'SupplySettledForSimulation123!');
@@ -434,9 +434,8 @@ describe('staging auth and RBAC', async () => {
             const detail = await request(caseApp)
                 .get(`/api/products/${product.body.data.productId}`)
                 .set('Authorization', `Bearer ${switched.body.data.token}`)
-                .expect(200);
-            expect(detail.body.data.product.productName).toBe('模拟观察脱敏产品');
-            expect(detail.body.data.costVersions[0].snapshot).toEqual({});
+                .expect(403);
+            expect(detail.body.error.code).toBe('PRODUCT_CENTER_ROLE_REQUIRED');
         }
         finally {
             await cleanup();

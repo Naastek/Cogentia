@@ -83,8 +83,8 @@ export type PermissionMetadata = {
 
 export const permissionMetadata = {
   'product.view': {
-    label: '货品核算资料查看',
-    description: '查看货品的基础、核算、成本、价格与目录兼容资料。'
+    label: '产品资料查看',
+    description: '查看产品基础、成本、价格、单位与库存绑定资料。'
   },
   'product.create': {
     label: '货品核算资料新增',
@@ -314,18 +314,18 @@ export interface AuditActionPageMapping {
 }
 
 export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
-  { prefix: '创建产品', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
-  { prefix: '编辑产品', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
-  { prefix: '归档产品', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
-  { prefix: '彻底删除产品', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
-  { prefix: '新增成本版本', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
-  { prefix: '新增价格版本', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
-  { prefix: '维护产品关联', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
-  { prefix: '回填产品目录项稳定 ID', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
-  { prefix: '创建产品目录项', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
-  { prefix: '更新产品目录项', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
-  { prefix: '编辑产品目录项', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
-  { prefix: '删除产品目录项', pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+  { prefix: '创建产品', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '编辑产品', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '归档产品', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '彻底删除产品', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '新增成本版本', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '新增价格版本', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '维护产品关联', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '回填产品目录项稳定 ID', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '创建产品目录项', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '更新产品目录项', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '编辑产品目录项', pageKey: 'product.products', fallbackLabel: '产品中心' },
+  { prefix: '删除产品目录项', pageKey: 'product.products', fallbackLabel: '产品中心' },
   { prefix: '创建销售单元', pageKey: 'goods.sales-units', fallbackLabel: '货品中心' },
   { prefix: '编辑销售单元', pageKey: 'goods.sales-units', fallbackLabel: '货品中心' },
   { prefix: '归档销售单元', pageKey: 'goods.sales-units', fallbackLabel: '货品中心' },

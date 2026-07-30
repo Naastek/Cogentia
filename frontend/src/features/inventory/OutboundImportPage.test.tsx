@@ -46,6 +46,8 @@ function previewPayload(overrides: Record<string, unknown> = {}) {
     rowCount: 8,
     skippedRows: { total: 3, byReason: { empty: 2, na: 1 } },
     unmatchedSkuCodes: ['SKU-UNKNOWN'],
+    autoCreatableSkuCodes: ['SKU-UNKNOWN'],
+    blockedSkuCodes: [],
     unmatchedSkuMappings: [{ skuCode: 'SKU-UNKNOWN', productName: '山药米饮' }],
     unmatchedShops: ['原始抖音店'],
     validationErrors: [],
@@ -62,6 +64,8 @@ function confirmablePreview(overrides: Record<string, unknown> = {}) {
   return previewPayload({
     confirmable: true,
     unmatchedSkuCodes: [],
+    autoCreatableSkuCodes: [],
+    blockedSkuCodes: [],
     unmatchedSkuMappings: [],
     unmatchedShops: [],
     validationErrors: [],

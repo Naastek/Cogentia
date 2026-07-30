@@ -169,13 +169,13 @@ describe('SQLite to PostgreSQL cutover', () => {
         );
       \`);
       source.prepare('INSERT INTO roles VALUES (?, ?, ?, ?, ?)').run(
-        'cutover_reader', '切换只读角色', '切换只读用户',
+        'product_manager', '产品经理', '切换只读用户',
         JSON.stringify(['product.view']),
-        JSON.stringify({ id: 'cutover_reader', label: '切换只读角色', code: 'CUTOVER_READER', permissions: ['product.view'], status: '启用' })
+        JSON.stringify({ id: 'product_manager', label: '产品经理', code: 'PRODUCT_MANAGER', permissions: ['product.view'], status: '启用' })
       );
       source.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-        'U-CUTOVER-READER', 'cutover-reader@example.com', '切换只读用户', 'cutover_reader', ${JSON.stringify(passwordHash)}, '启用',
-        JSON.stringify({ id: 'U-CUTOVER-READER', loginAccount: 'cutover-reader', email: 'cutover-reader@example.com', name: '切换只读用户', roleId: 'cutover_reader', role: '切换只读角色', roleLabel: '切换只读角色', roleCode: 'CUTOVER_READER', status: '启用', tokenVersion: 0, passwordSet: true, passwordResetRequired: false })
+        'U-CUTOVER-READER', 'cutover-reader@example.com', '切换只读用户', 'product_manager', ${JSON.stringify(passwordHash)}, '启用',
+        JSON.stringify({ id: 'U-CUTOVER-READER', loginAccount: 'cutover-reader', email: 'cutover-reader@example.com', name: '切换只读用户', roleId: 'product_manager', role: '产品经理', roleLabel: '产品经理', roleCode: 'PRODUCT_MANAGER', status: '启用', tokenVersion: 0, passwordSet: true, passwordResetRequired: false })
       );
       source.prepare('INSERT INTO products VALUES (?, ?, ?, ?, ?)').run(
         'P-CUTOVER-SMOKE', 'CUTOVER-SMOKE-001', '切换冒烟产品', '启用',
@@ -202,7 +202,7 @@ describe('SQLite to PostgreSQL cutover', () => {
       encoding: 'utf8'
     });
     expect(selector.status, selector.stderr).toBe(0);
-    expect(JSON.parse(selector.stdout)).toEqual({ userId: 'U-CUTOVER-READER', roleId: 'cutover_reader', tokenVersion: 0 });
+    expect(JSON.parse(selector.stdout)).toEqual({ userId: 'U-CUTOVER-READER', roleId: 'product_manager', tokenVersion: 0 });
 
     await db.close();
     const app = await createApp({ databaseUrl });

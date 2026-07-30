@@ -63,6 +63,8 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   rowCount: number;
   skippedRows: OutboundSkippedRows;
   unmatchedSkuCodes: string[];
+  autoCreatableSkuCodes: string[];
+  blockedSkuCodes: string[];
   unmatchedSkuMappings: Array<{ skuCode: string; productName: string }>;
   unmatchedShops: string[];
   validationErrors: OutboundValidationError[];

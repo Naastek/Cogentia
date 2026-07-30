@@ -150,6 +150,8 @@ function ImportPreviewWindow({
   sourceType: OutboundSourceType;
 }) {
   const sourceTypeChanged = preview ? previewSourceType(preview) !== sourceType : false;
+  const autoCreatableSkuCount = preview?.autoCreatableSkuCodes?.length ?? 0;
+  const blockedSkuCount = preview?.blockedSkuCodes?.length ?? 0;
   const previewContent = preview ? (
     <div className={`outbound-page__preview${repreviewing ? ' outbound-page__preview--loading' : ''}`}>
       {repreviewing ? <LoadingState className="outbound-page__preview-loading" label="正在重新检查" description="系统正在使用当前设定重新校验原始文件。" /> : null}
@@ -169,10 +171,22 @@ function ImportPreviewWindow({
         <span>识别依据：{preview.warehouse.matchedBy}</span>
         <span>发货日期：{periodText(preview)}</span>
         <span>空行 {preview.skippedRows.byReason.empty} / 无效值 {preview.skippedRows.byReason.na}</span>
-        <StatusBadge label={sourceTypeChanged ? '导入设定已变更，需重新检查' : preview.status === 'confirmed' ? '批次已确认' : '全部匹配，可导入'} status={preview.status === 'confirmed' ? 'locked' : sourceTypeChanged ? 'danger' : 'success'} size="sm" />
+        <StatusBadge
+          label={sourceTypeChanged ? '导入设定已变更，需重新检查' : preview.status === 'confirmed' ? '批次已确认' : blockedSkuCount > 0 ? `${blockedSkuCount} 个 SKU 需人工处理` : autoCreatableSkuCount > 0 ? `将自动创建 ${autoCreatableSkuCount} 个待校正货品` : '全部匹配，可导入'}
+          status={preview.status === 'confirmed' ? 'locked' : sourceTypeChanged || blockedSkuCount > 0 ? 'danger' : autoCreatableSkuCount > 0 ? 'warning' : 'success'}
+          size="sm"
+        />
       </div>
       <div className="outbound-page__fail-closed">
-        {preview.status === 'confirmed' ? '该批次已经确认，当前仅展示最终结果。' : sourceTypeChanged ? '导入设定变更后必须重新检查；确认前不会使用旧批次写入。' : '当前批次已全部匹配。最终确认是唯一会正式写入出库记录的操作。'}
+        {preview.status === 'confirmed'
+          ? '该批次已经确认，当前仅展示最终结果。'
+          : sourceTypeChanged
+            ? '导入设定变更后必须重新检查；确认前不会使用旧批次写入。'
+            : blockedSkuCount > 0
+              ? '当前存在跨仓、归档或身份歧义的 SKU，不能自动创建；请先到货品中心核对仓库编码及历史映射。'
+              : autoCreatableSkuCount > 0
+              ? '确认导入时会自动建立停用的待校正货品，并保留原始出库编码；电商负责人需在货品中心校正仓库编码和组成产品。'
+              : '当前批次已全部匹配。最终确认是唯一会正式写入出库记录的操作。'}
       </div>
       <div className="outbound-page__actions">
         {canWrite && canRepreview ? <Button leadingIcon={<RefreshCw aria-hidden size={16} />} loading={repreviewing} loadingLabel="正在重新检查" onClick={onRepreview}>重新检查</Button> : null}

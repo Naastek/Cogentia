@@ -191,6 +191,20 @@ function operatorName(response: Response) {
     }
     return user?.name ?? '系统';
 }
+
+const productCenterRoleIds = new Set(['product_manager', 'system_admin']);
+const requireProductCenterRole: RequestHandler = (_request, response, next) => {
+    const user = response.locals.user as AuthenticatedUser | undefined;
+    if (!user) {
+        next();
+        return;
+    }
+    if (!productCenterRoleIds.has(user.roleId)) {
+        sendError(response, 403, 'PRODUCT_CENTER_ROLE_REQUIRED', '产品中心仅对产品经理开放。');
+        return;
+    }
+    next();
+};
 function hasForbiddenUserPasswordWrite(input: unknown) {
     if (!input || typeof input !== 'object') {
         return false;
@@ -1497,6 +1511,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
+    app.use(['/api/products', '/api/products-readiness', '/api/product-catalog'], requireProductCenterRole);
     app.get('/api/products', requirePermission('product.view'), async (_request, response) => {
         const rows = await repositories.products.listProducts();
         sendData(response, rows, { total: rows.length });
@@ -2601,6 +2616,15 @@ export async function createApp(options: CreateAppOptions = {}) {
         );
         sendData(response, rows, { total: rows.length });
     });
+    app.get('/api/goods/product-options', requirePermission('salesUnit.view'), async (_request, response) => {
+        const rows = (await repositories.products.listProducts()).map((product) => ({
+            productId: text(product.productId),
+            productCode: text(product.productCode),
+            productName: text(product.productName),
+            status: text(product.status)
+        }));
+        sendData(response, rows, { total: rows.length });
+    });
     app.get('/api/goods/:goodsId', requireAnyPermission(['product.view', 'salesUnit.view']), async (request, response) => {
         const resolved = resolveCanonicalGoods(
             (await repositories.products.listSalesUnits()).map(canonicalGoodsRecord),
@@ -2645,7 +2669,17 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 404, 'NOT_FOUND', '货品不存在。');
             return;
         }
-        const updated = await repositories.products.updateSalesUnit(resolved.row.goodsId, canonicalGoodsInput(request.body), operatorName(response), false);
+        let updated;
+        try {
+            updated = await repositories.products.updateSalesUnit(resolved.row.goodsId, canonicalGoodsInput(request.body), operatorName(response), false);
+        }
+        catch (error) {
+            if (error instanceof Error && error.message === 'SALES_UNIT_COMPONENTS_REQUIRED_FOR_CONFIRMATION') {
+                sendError(response, 400, 'GOODS_COMPONENTS_REQUIRED', '人工校正货品时，必须至少选择一个组成产品。');
+                return;
+            }
+            throw error;
+        }
         if (!updated) {
             sendError(response, 404, 'NOT_FOUND', '货品不存在。');
             return;

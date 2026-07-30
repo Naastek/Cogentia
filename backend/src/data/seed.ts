@@ -109,12 +109,12 @@ export const canonicalPermissions = Array.from(
 ).sort();
 
 export const roles: RoleRecord[] = [
-  { id: 'product_manager', label: '产品经理', code: 'PM', name: '蔡燕', permissions: ['dashboard.view', 'product.view', 'product.field.view', 'salesUnit.view', 'quote.view', 'quote.field.view', 'product.create', 'product.edit', 'cost.edit', 'price.edit', 'salesUnit.edit'] },
+  { id: 'product_manager', label: '产品经理', code: 'PM', name: '蔡燕', permissions: ['dashboard.view', 'product.view', 'product.field.view', 'quote.view', 'quote.field.view', 'product.create', 'product.edit', 'cost.edit', 'price.edit'] },
   { id: 'ecommerce_manager', label: '电商经理', code: 'ECM', name: '陈君权', permissions: ['dashboard.view', 'sales.view', 'sales.rule.manage', 'quote.view', 'quote.field.view', 'quote.create', 'quote.edit', 'profit.view', 'performance.view', 'salesUnit.view', 'salesUnit.edit', 'integration.view', 'integration.manage'] },
   { id: 'sales', label: '销售', code: 'SALES', name: '陈秉宏', permissions: ['dashboard.view', 'sales.view', 'customer.view', 'quote.view'] },
   { id: 'sales_assistant', label: '销售助理', code: 'SA', name: '王娇娇', permissions: ['dashboard.view', 'sales.view', 'salesData.view', 'salesData.import', 'dealerPrice.manage', 'salesRefund.manage', 'salesRefund.approve', 'salesException.manage', 'quote.view', 'salesUnit.view'] },
   { id: 'marketing_manager', label: '市场经理', code: 'MKT', name: '黄诗敏', permissions: ['dashboard.view', 'quote.view', 'profit.view', 'performance.view', 'api.view'] },
-  { id: 'supply_chain', label: '供应链经理', code: 'SCM', name: '刘晓阳', permissions: ['dashboard.view', 'product.view', 'inventory.view', 'inventory.manage', 'monthClose.view', 'salesUnit.view', 'salesUnit.edit'] },
+  { id: 'supply_chain', label: '供应链经理', code: 'SCM', name: '刘晓阳', permissions: ['dashboard.view', 'inventory.view', 'inventory.manage', 'monthClose.view', 'salesUnit.view', 'salesUnit.edit'] },
   { id: 'supervisor', label: '主管', code: 'SUP', name: '梁潘', permissions: [...allReadPermissions, 'export.excel'] },
   { id: 'finance', label: '财务', code: 'FIN', name: 'Tina', permissions: ['dashboard.view', 'sales.view', 'sales.rule.manage', 'inventory.view', 'profit.view', 'profit.field.view', 'performance.view', 'monthClose.view', 'profit.expense.edit', 'sales.import', 'monthClose.lock', 'commission.preview', 'export.excel'] },
   { id: 'system_admin', label: '系统管理员', code: 'ADMIN', name: '王钧宇', permissions: [...adminPermissions, ...systemAdminPermissions] }

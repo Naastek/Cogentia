@@ -2,6 +2,7 @@ import type { NavCenter } from './types';
 import { zhCN } from '../../../i18n/zhCN';
 
 const sourceCenterRoleIds = ['sales', 'marketing_manager', 'sales_assistant', 'supervisor', 'system_admin'];
+const productCenterRoleIds = ['product_manager', 'system_admin'];
 
 export const reservedCenters: NavCenter[] = [
   {
@@ -30,17 +31,17 @@ export const reservedCenters: NavCenter[] = [
     developmentStage: '1.0',
     developmentOrder: 2,
     permission: 'product.view',
-    pages: [{ id: 'products', label: zhCN.nav.productList, href: '/products', permission: 'product.view', releaseStatus: 'released' }]
+    allowedRoleIds: productCenterRoleIds,
+    pages: [{ id: 'products', label: zhCN.nav.productList, href: '/products', permission: 'product.view', allowedRoleIds: productCenterRoleIds, releaseStatus: 'released' }]
   },
   {
     id: 'goods',
     label: zhCN.nav.goods,
-    description: '维护统一货品编码、组成货品、包装和销售状态',
+    description: '维护仓库货品编码、组成产品和待校正状态',
     developmentStage: '1.0',
     developmentOrder: 3,
     permission: 'salesUnit.view',
-    anyPermissions: ['product.view'],
-    pages: [{ id: 'sales-units', label: zhCN.nav.goodsList, href: '/goods', permission: 'salesUnit.view', anyPermissions: ['product.view'], releaseStatus: 'released' }]
+    pages: [{ id: 'sales-units', label: zhCN.nav.goodsList, href: '/goods', permission: 'salesUnit.view', releaseStatus: 'released' }]
   },
   {
     id: 'sales',

@@ -1687,6 +1687,8 @@ describe('warehouse outbound import stage 1 backend', () => {
             .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: parsed.rows })
             .expect(201);
         expect(preview.body.data.unmatchedSkuCodes).toEqual(['SKU-MISSING']);
+        expect(preview.body.data.autoCreatableSkuCodes).toEqual(['SKU-MISSING']);
+        expect(preview.body.data.blockedSkuCodes).toEqual([]);
         expect(preview.body.data.unmatchedShops).toEqual(['未建档店铺']);
         await request(app)
             .post('/api/outbound-import/confirm')
@@ -1700,7 +1702,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             count: number;
         }).count).toBe(0);
     });
-    it('returns unmatched sku mapping details for inline warehouse-code resolution', async () => {
+    it('automatically creates and highlights a pending good for an unknown outbound SKU', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
         const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
@@ -1710,9 +1712,39 @@ describe('warehouse outbound import stage 1 backend', () => {
             .set('Authorization', `Bearer ${token}`)
             .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
             .expect(201);
-        expect(preview.body.data.confirmable).toBe(false);
+        expect(preview.body.data.confirmable).toBe(true);
         expect(preview.body.data.unmatchedSkuCodes).toEqual(['SKU-NEW-INLINE']);
+        expect(preview.body.data.autoCreatableSkuCodes).toEqual(['SKU-NEW-INLINE']);
+        expect(preview.body.data.blockedSkuCodes).toEqual([]);
         expect(preview.body.data.unmatchedSkuMappings).toEqual([{ skuCode: 'SKU-NEW-INLINE', productName: '新增货品编码测试品' }]);
+        await request(app)
+            .post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ batchId: preview.body.data.batchId })
+            .expect(200);
+        const pendingGood = await app.locals.stagingDatabase.database
+            .prepare(`SELECT id, sales_unit_code, status, data_json
+         FROM sales_units_optional
+         WHERE sales_unit_code = ?`)
+            .get('SKU-NEW-INLINE') as { id: string; sales_unit_code: string; status: string; data_json: Record<string, unknown> } | undefined;
+        expect(pendingGood).toMatchObject({ sales_unit_code: 'SKU-NEW-INLINE', status: '停用' });
+        expect(jsonRecord(pendingGood?.data_json ?? '')).toMatchObject({
+            name: '新增货品编码测试品',
+            components: [],
+            codeReviewStatus: 'pending',
+            codeReviewLabel: '待校正仓库编码与组成产品',
+            createdFrom: 'outbound_import'
+        });
+        expect(await app.locals.stagingDatabase.database
+            .prepare('SELECT shipping_code, warehouse_id, sales_unit_id FROM sales_unit_warehouse_codes WHERE sales_unit_id = ?')
+            .get(pendingGood?.id)).toEqual({
+            shipping_code: 'SKU-NEW-INLINE',
+            warehouse_id: 'WH-RUNJIA',
+            sales_unit_id: pendingGood?.id
+        });
+        expect((await app.locals.stagingDatabase.database
+            .prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE sales_unit_id = ?')
+            .get(pendingGood?.id) as { count: number }).count).toBe(1);
     });
     it('rejects invalid calendar dates from Chinese and numeric date formats before writing lines', async () => {
         const app = await appForTest();
@@ -1919,6 +1951,8 @@ describe('warehouse outbound import stage 1 backend', () => {
             .expect(201);
         expect(preview.body.data.confirmable).toBe(false);
         expect(preview.body.data.unmatchedSkuCodes).toEqual(['SKU-COMBO-B']);
+        expect(preview.body.data.autoCreatableSkuCodes).toEqual([]);
+        expect(preview.body.data.blockedSkuCodes).toEqual(['SKU-COMBO-B']);
         await request(app)
             .post('/api/outbound-import/confirm')
             .set('Authorization', `Bearer ${token}`)
@@ -2025,7 +2059,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             .set('Authorization', `Bearer ${token}`)
             .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
             .expect(201);
-        expect(beforeCreate.body.data.confirmable).toBe(false);
+        expect(beforeCreate.body.data.confirmable).toBe(true);
         expect(beforeCreate.body.data.unmatchedSkuCodes).toEqual(['SKU-NEW-OPTIONAL']);
         await request(app)
             .post('/api/sales-units/warehouse-codes/confirm')
@@ -2070,6 +2104,50 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(afterCreate.body.data.confirmable).toBe(true);
         expect(afterCreate.body.data.unmatchedSkuCodes).toEqual([]);
         expect(afterCreate.body.data.matched.skuCodes).toBe(1);
+    });
+    it('serializes outbound pending-goods creation with case-variant warehouse-code imports for the same code', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const db = app.locals.stagingDatabase.database;
+        const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({
+            ...row,
+            skuCode: 'SKU-CONCURRENT-CODE',
+            productName: '并发仓编货品'
+        }));
+        const preview = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+            .expect(201);
+        const [outboundConfirm, warehouseCodeConfirm] = await Promise.all([
+            request(app)
+                .post('/api/outbound-import/confirm')
+                .set('Authorization', `Bearer ${token}`)
+                .send({ batchId: preview.body.data.batchId }),
+            request(app)
+                .post('/api/sales-units/warehouse-codes/confirm')
+                .set('Authorization', `Bearer ${token}`)
+                .send({
+                rows: [{
+                    rowNo: 1,
+                    action: 'create',
+                    productName: '并发仓编货品',
+                    shippingCode: 'sku-concurrent-code',
+                    warehouseName: '安徽滁州润佳仓'
+                }]
+            })
+        ]);
+        expect(outboundConfirm.status).toBe(200);
+        expect([200, 400]).toContain(warehouseCodeConfirm.status);
+        if (warehouseCodeConfirm.status === 400) {
+            expect(warehouseCodeConfirm.body.error.code).toBe('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
+        }
+        expect((await db.prepare(
+            "SELECT COUNT(*) AS count FROM sales_unit_warehouse_codes WHERE upper(shipping_code) = 'SKU-CONCURRENT-CODE'"
+        ).get() as { count: number }).count).toBe(1);
+        expect((await db.prepare(
+            "SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE source_sku_code = 'SKU-CONCURRENT-CODE' AND status = 'active'"
+        ).get() as { count: number }).count).toBe(1);
     });
     it('rolls up combo sales units into product quantities', async () => {
         const app = await appForTest();

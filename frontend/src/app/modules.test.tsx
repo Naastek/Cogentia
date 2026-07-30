@@ -24,9 +24,11 @@ describe('Cogentia module registry', () => {
       'system'
     ]);
 
-    // The legacy product compatibility surface remains routable, but is not a
-    // top-level navigation center now that goods is the canonical master.
-    expect(appNavCenters).toHaveLength(7);
+    // Product and goods are separate top-level centers with independent role gates.
+    expect(appNavCenters).toHaveLength(8);
+    expect(appNavCenters.find((center) => center.id === 'product')).toEqual(
+      expect.objectContaining({ allowedRoleIds: ['product_manager', 'system_admin'] })
+    );
     expect(appNavCenters.map((center) => center.id)).not.toContain('dashboard');
     expect(appNavCenters.map((center) => center.id)).not.toContain('channel');
     expect(appNavCenters.map((center) => center.id)).not.toContain('sources');

@@ -921,7 +921,7 @@ describe('sales-unit warehouse code import/export API', () => {
         const exported = await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
         expect(exported.body.data).toEqual([]);
     });
-    it('enforces sales-unit permissions and password-reset gate', async () => {
+    it('enforces ecommerce goods permissions and the password-reset gate without granting product managers warehouse-code access', async () => {
         const app = await appForTest();
         const admin = await adminToken(app);
         await request(app)
@@ -936,7 +936,7 @@ describe('sales-unit warehouse code import/export API', () => {
             .expect(201);
         const viewOnlyToken = await activatedTokenFor(app, 'warehouseviewonly', 'WarehouseViewOnly123!');
         const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesWarehouseCode123!');
-        const resetRequiredProductManagerToken = await tokenFor(app, 'caiyan');
+        const resetRequiredEcommerceToken = await tokenFor(app, 'chenjunquan');
         await request(app)
             .post('/api/sales-units/warehouse-codes/preview')
             .set('Authorization', `Bearer ${salesToken}`)
@@ -954,15 +954,17 @@ describe('sales-unit warehouse code import/export API', () => {
             .expect(403);
         await request(app)
             .post('/api/sales-units/warehouse-codes/confirm')
-            .set('Authorization', `Bearer ${resetRequiredProductManagerToken}`)
+            .set('Authorization', `Bearer ${resetRequiredEcommerceToken}`)
             .send({ rows: [] })
             .expect(403)
             .expect((response) => {
             expect(response.body.error.code).toBe('PASSWORD_RESET_REQUIRED');
         });
+        const ecommerceManager = await activatedTokenFor(app, 'chenjunquan', 'EcommerceWarehouseCode123!');
         const productManager = await activatedTokenFor(app, 'caiyan', 'ProductWarehouseCode123!');
         await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${viewOnlyToken}`).expect(200);
-        await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${productManager}`).expect(200);
+        await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${ecommerceManager}`).expect(200);
+        await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${productManager}`).expect(403);
         await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${salesToken}`).expect(403);
         await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(200);
     });
@@ -1099,8 +1101,18 @@ describe('sales-unit warehouse code import/export API', () => {
                 .send({ rows: [] })
                 .expect(200);
         }
-        const supplyDetail = await request(app).get(`/api/products/${product.body.data.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
-        expect(supplyDetail.body.data.costVersions[0].snapshot).toEqual({});
-        expect(supplyDetail.body.data.priceVersions[0].snapshot).toEqual({});
+        const supplyDetail = await request(app).get(`/api/products/${product.body.data.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(403);
+        expect(supplyDetail.body.error.code).toBe('PRODUCT_CENTER_ROLE_REQUIRED');
+        const productOptions = await request(app).get('/api/goods/product-options').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+        expect(productOptions.body.data).toEqual(expect.arrayContaining([
+            {
+                productId: product.body.data.productId,
+                productCode: 'WHC-MASK-001',
+                productName: '仓编脱敏产品',
+                status: '启用'
+            }
+        ]));
+        expect(JSON.stringify(productOptions.body.data)).not.toContain('18.8');
+        expect(JSON.stringify(productOptions.body.data)).not.toContain('39.9');
     });
 });

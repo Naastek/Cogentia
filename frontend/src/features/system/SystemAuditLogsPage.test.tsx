@@ -92,7 +92,7 @@ describe('SystemAuditLogsPage', () => {
               action: '创建货品',
               target: '货品 P-1',
               sessionJti: 'jti-1',
-              page: { pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+              page: { pageKey: 'product.products', fallbackLabel: '产品列表' },
               payload: { productId: 'P-1' }
             }
           ],
@@ -114,7 +114,7 @@ describe('SystemAuditLogsPage', () => {
               sessionTypeLabel: '正常登录',
               isFailed: false,
               isImpersonated: false,
-              pageSummaries: [{ pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）', count: 2 }]
+              pageSummaries: [{ pageKey: 'product.products', fallbackLabel: '产品列表', count: 2 }]
             },
             {
               id: 'LOGIN-2',
@@ -144,7 +144,7 @@ describe('SystemAuditLogsPage', () => {
               action: '编辑货品',
               target: '货品 P-1',
               sessionJti: 'jti-1',
-              page: { pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+              page: { pageKey: 'product.products', fallbackLabel: '产品列表' },
               payload: { goodsName: '测试货品' }
             }
           ],
@@ -164,9 +164,9 @@ describe('SystemAuditLogsPage', () => {
     fireEvent.click(screen.getByRole('row', { name: /junyu.*正常/ }));
     fireEvent.click(screen.getByRole('button', { name: '展开' }));
     expect(screen.getByText('本次登录修改的页面')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '货品核算资料（兼容） x 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '产品列表 x 2' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '货品核算资料（兼容） x 2' }));
+    fireEvent.click(screen.getByRole('button', { name: '产品列表 x 2' }));
     expect(await screen.findByText('创建货品')).toBeInTheDocument();
     expect(screen.getByText('货品 P-1')).toBeInTheDocument();
 
@@ -207,7 +207,7 @@ describe('SystemAuditLogsPage', () => {
               action: '编辑货品',
               target: '货品 P-1',
               sessionJti: 'jti-1',
-              page: { pageKey: 'product.products', fallbackLabel: '货品核算资料（兼容）' },
+              page: { pageKey: 'product.products', fallbackLabel: '产品列表' },
               payload: {}
             }
           ],

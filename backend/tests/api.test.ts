@@ -330,6 +330,7 @@ describe('backend API foundation', () => {
         const costVersions = await request(app).get(`/api/products/${fixture.productId}/cost-versions`).set('Authorization', `Bearer ${token}`).expect(200);
         const salesUnits = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
         const goods = await request(app).get('/api/goods').set('Authorization', `Bearer ${token}`).expect(200);
+        const goodsProductOptions = await request(app).get('/api/goods/product-options').set('Authorization', `Bearer ${token}`).expect(200);
         const good = await request(app).get('/api/goods/SU-API-001').set('Authorization', `Bearer ${token}`).expect(200);
         const readiness = await request(app).get('/api/products-readiness').set('Authorization', `Bearer ${token}`).expect(200);
         expect(products.body.meta.total).toBe(1);
@@ -344,6 +345,14 @@ describe('backend API foundation', () => {
         expect(productListRow).not.toHaveProperty('isCostRequired');
         expect(productListRow).not.toHaveProperty('maintenanceStatus');
         expect(product.body.data.product.productName).toBe('接口测试产品');
+        expect(goodsProductOptions.body.data).toEqual([
+            {
+                productId: fixture.productId,
+                productCode: 'API-PRODUCT-001',
+                productName: '接口测试产品',
+                status: '启用'
+            }
+        ]);
         expect(product.body.data.product.status).toBe('启用');
         expect(costVersions.body.data[0].versionNo).toBe('v1');
         expect(salesUnits.body.data.some((row: {
@@ -369,6 +378,11 @@ describe('backend API foundation', () => {
             expect.objectContaining({ productId: fixture.productId, costVersionCount: 1, priceVersionCount: 1, updatedAt: expect.any(String) })
         ]);
         const salesAssistant = await activatedTokenFor(app, 'wangjiaojiao', 'SalesAssistantReadiness123!');
+        const salesAssistantOptions = await request(app)
+            .get('/api/goods/product-options')
+            .set('Authorization', `Bearer ${salesAssistant}`)
+            .expect(200);
+        expect(Object.keys(salesAssistantOptions.body.data[0]).sort()).toEqual(['productCode', 'productId', 'productName', 'status']);
         await request(app).get('/api/products-readiness').set('Authorization', `Bearer ${salesAssistant}`).expect(403);
     });
     it('creates and maintains goods through the canonical goods API while preserving legacy aliases', async () => {
@@ -430,6 +444,43 @@ describe('backend API foundation', () => {
                 }
             ],
             legacySalesUnitId: goodsId
+        });
+        const pending = await request(app)
+            .post('/api/goods')
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+            goodsCode: 'GOOD-PENDING-001',
+            goodsName: '待校正货品',
+            codeReviewStatus: 'pending'
+        })
+            .expect(201);
+        await request(app)
+            .patch(`/api/goods/${pending.body.data.goodsId}`)
+            .set('Authorization', `Bearer ${token}`)
+            .send({ codeReviewStatus: 'confirmed' })
+            .expect(400)
+            .expect((response) => {
+            expect(response.body.error).toMatchObject({
+                code: 'GOODS_COMPONENTS_REQUIRED',
+                message: '人工校正货品时，必须至少选择一个组成产品。'
+            });
+        });
+        const corrected = await request(app)
+            .patch(`/api/goods/${pending.body.data.goodsId}`)
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+            goodsCode: 'WAREHOUSE-GOOD-001',
+            goodsComponents: [{ legacyProductId: fixture.productId, quantity: 1 }],
+            codeReviewStatus: 'confirmed'
+        })
+            .expect(200);
+        expect(corrected.body.data).toMatchObject({
+            goodsCode: 'WAREHOUSE-GOOD-001',
+            codeReviewStatus: 'confirmed',
+            codeReviewLabel: '已人工校正',
+            codeReviewedAt: expect.any(String),
+            codeReviewedBy: expect.any(String),
+            goodsComponents: [{ legacyProductId: fixture.productId, quantity: 1 }]
         });
         const foundByCode = await request(app)
             .get('/api/goods/good-api-001')
@@ -607,9 +658,7 @@ describe('backend API foundation', () => {
             financialPlan: { costVersionsToCreate: [], priceVersionsToCreate: [], skippedRows: 0 }
         })
             .expect(403);
-        expect(response.body.error.code).toBe('PRODUCT_IMPORT_PERMISSION_DENIED');
-        expect(response.body.error.details).toEqual(expect.arrayContaining([expect.objectContaining({ sheet: '产品资料', field: '权限', permission: 'product.create' })]));
-        expect(response.body.error.details[0]).not.toHaveProperty('row');
+        expect(response.body.error.code).toBe('PRODUCT_CENTER_ROLE_REQUIRED');
     });
     it('imports product workbook catalog, product, cost, and price rows with old completion counts', async () => {
         const app = await appForTest();
@@ -1534,11 +1583,7 @@ describe('backend API foundation', () => {
             .expect(200);
         expect(redactedProducts.body.data[0]).not.toHaveProperty('currentCost');
         expect(redactedProducts.body.data[0]).not.toHaveProperty('remainingValue');
-        const redactedDetail = await request(app).get(`/api/products/${product.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
-        expect(redactedDetail.body.data.inventoryByWarehouse).toHaveLength(1);
-        expect(redactedDetail.body.data.inventoryByWarehouse[0]).toMatchObject({ warehouseId: 'WH-HD-FRONT', pieceQuantity: 20 });
-        expect(redactedDetail.body.data.inventoryByWarehouse[0]).not.toHaveProperty('currentCost');
-        expect(redactedDetail.body.data.inventoryByWarehouse[0]).not.toHaveProperty('remainingValue');
+        await request(app).get(`/api/products/${product.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(403);
         const productManagerToken = await activatedTokenFor(app, 'caiyan', 'ProductInventoryGate123!');
         const productOnlyDetail = await request(app).get(`/api/products/${product.productId}`).set('Authorization', `Bearer ${productManagerToken}`).expect(200);
         expect(productOnlyDetail.body.data.inventoryByWarehouse).toEqual([]);
@@ -2954,9 +2999,9 @@ describe('backend API foundation', () => {
         const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesUser123!');
         const ecommerceToken = await activatedTokenFor(app, 'chenjunquan', 'Ecommerce123!');
         const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'Assistant123!');
-        const product = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
-        const costVersions = await request(app).get(`/api/products/${fixture.productId}/cost-versions`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
-        const priceVersions = await request(app).get(`/api/products/${fixture.productId}/price-versions`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+        await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(403);
+        await request(app).get(`/api/products/${fixture.productId}/cost-versions`).set('Authorization', `Bearer ${supplyChainToken}`).expect(403);
+        await request(app).get(`/api/products/${fixture.productId}/price-versions`).set('Authorization', `Bearer ${supplyChainToken}`).expect(403);
         const quotes = await request(app).get('/api/channel-quotes').set('Authorization', `Bearer ${salesToken}`).expect(200);
         const influencerCommissions = await request(app)
             .get('/api/channel-quotes/influencer-commissions')
@@ -2965,10 +3010,6 @@ describe('backend API foundation', () => {
         const profit = await request(app).get('/api/profit-dashboard/summary').set('Authorization', `Bearer ${ecommerceToken}`).expect(200);
         const ledger = await request(app).get('/api/profit-dashboard/expense-ledger').set('Authorization', `Bearer ${ecommerceToken}`).expect(200);
         const forbiddenProfit = await request(app).get('/api/profit-dashboard/summary').set('Authorization', `Bearer ${salesAssistantToken}`).expect(403);
-        expect(product.body.data.costVersions[0].snapshot).toEqual({});
-        expect(product.body.data.priceVersions[0].snapshot).toEqual({});
-        expect(costVersions.body.data[0].snapshot).toEqual({});
-        expect(priceVersions.body.data[0].snapshot).toEqual({});
         expect(quotes.body.data[0]).not.toHaveProperty('quotePrice');
         expect(quotes.body.data[0]).not.toHaveProperty('floorPrice');
         expect(quotes.body.data[0]).not.toHaveProperty('fixedFee');
@@ -3098,9 +3139,9 @@ describe('backend API foundation', () => {
             permissions: ['product.view']
         });
         const visibleDetail = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${admin}`).expect(200);
-        const restrictedDetail = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${productManager.token}`).expect(200);
+        const restrictedDetail = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${productManager.token}`).expect(403);
         expect(visibleDetail.body.data.relatedSalesUnits).toHaveLength(1);
-        expect(restrictedDetail.body.data.relatedSalesUnits).toEqual([]);
+        expect(restrictedDetail.body.error.code).toBe('PRODUCT_CENTER_ROLE_REQUIRED');
     });
     it('recursively redacts legacy sales-unit cost, price, inventory value, and profit fields regardless of value type', async () => {
         const app = await appForTest();
@@ -3172,21 +3213,8 @@ describe('backend API foundation', () => {
                 ]
             }
         });
-        const detail = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${productReader.token}`).expect(200);
-        const relatedRow = detail.body.data.relatedSalesUnits.find((row: {
-            salesUnitCode: string;
-        }) => row.salesUnitCode === 'SU-API-001');
-        expect(relatedRow).toMatchObject({
-            estimatedBomCost: null,
-            offlineCost: null,
-            standardPrice: null,
-            currentCost: null,
-            remainingValue: null,
-            legacyFinancials: {
-                factoryCost: null,
-                versions: [{ offlineCost: null, floorPrice: null, inventory: [{ remainingValue: null, netSales30d: null }] }]
-            }
-        });
+        const detail = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${productReader.token}`).expect(403);
+        expect(detail.body.error.code).toBe('PRODUCT_CENTER_ROLE_REQUIRED');
     });
     it('redacts sales-unit financial rollups from every write response without product field permission', async () => {
         const app = await appForTest();
@@ -3303,7 +3331,7 @@ describe('backend API foundation', () => {
         expect(commission.body.data.baseAmount).toBeNull();
         expect(commission.body.data.commissionAmount).toBeNull();
     });
-    it('masks inherited cost and price snapshots in write responses without field permissions', async () => {
+    it('blocks product financial writes from non-product-manager roles even when permissions were assigned', async () => {
         const app = await appForTest();
         const admin = await adminToken(app);
         const fixture = await createProductFixture(app, admin);
@@ -3328,14 +3356,14 @@ describe('backend API foundation', () => {
             .post(`/api/products/${fixture.productId}/cost-versions`)
             .set('Authorization', `Bearer ${maintainer}`)
             .send({ effectiveFrom: '2026-06-05', teamCost: 51, changeReason: '低权限维护成本' })
-            .expect(201);
+            .expect(403);
         const priceVersion = await request(app)
             .post(`/api/products/${fixture.productId}/price-versions`)
             .set('Authorization', `Bearer ${maintainer}`)
             .send({ effectiveFrom: '2026-06-06', standardPrice: 168, changeReason: '低权限维护价格' })
-            .expect(201);
-        expect(costVersion.body.data.snapshot).toEqual({});
-        expect(priceVersion.body.data.snapshot).toEqual({});
+            .expect(403);
+        expect(costVersion.body.error.code).toBe('PRODUCT_CENTER_ROLE_REQUIRED');
+        expect(priceVersion.body.error.code).toBe('PRODUCT_CENTER_ROLE_REQUIRED');
     });
     it('does not allow system.view-only roles to mutate users or roles', async () => {
         const app = await appForTest();
@@ -3754,7 +3782,7 @@ describe('backend API foundation', () => {
             visiblePages: ['workbench.workbench']
         });
         const denied = await request(app).get('/api/products').set('Authorization', `Bearer ${user.token}`).expect(403);
-        expect(denied.body.error.code).toBe('FORBIDDEN');
+        expect(denied.body.error.code).toBe('PRODUCT_CENTER_ROLE_REQUIRED');
         const suppressedMe = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${user.token}`).expect(200);
         expect(suppressedMe.body.data.permissions).not.toContain('product.view');
         expect(suppressedMe.body.data.permissions).not.toContain('product.field.view');
@@ -3764,8 +3792,8 @@ describe('backend API foundation', () => {
             .set('Authorization', `Bearer ${admin}`)
             .send({ visiblePages: ['goods.sales-units'] })
             .expect(200);
-        const allowed = await request(app).get('/api/products').set('Authorization', `Bearer ${user.token}`).expect(200);
-        expect(Array.isArray(allowed.body.data)).toBe(true);
+        const allowed = await request(app).get('/api/products').set('Authorization', `Bearer ${user.token}`).expect(403);
+        expect(allowed.body.error.code).toBe('PRODUCT_CENTER_ROLE_REQUIRED');
         const sharedMe = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${user.token}`).expect(200);
         expect(sharedMe.body.data.permissions).toContain('product.view');
         expect(sharedMe.body.data.permissions).toContain('salesUnit.view');
@@ -3781,7 +3809,7 @@ describe('backend API foundation', () => {
             permissions: ['product.view', 'product.field.view'],
             visiblePages: null
         });
-        await request(app).get('/api/products').set('Authorization', `Bearer ${user.token}`).expect(200);
+        await request(app).get('/api/products').set('Authorization', `Bearer ${user.token}`).expect(403);
         const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${user.token}`).expect(200);
         expect(me.body.data.permissions).toEqual(['product.view', 'product.field.view']);
     });

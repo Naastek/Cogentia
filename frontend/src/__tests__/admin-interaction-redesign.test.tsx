@@ -1573,7 +1573,8 @@ describe('admin interaction shell', () => {
     expect(within(permissionsDialog).getByLabelText('系统信息查看 · 运营主管')).toBeChecked();
     expect(within(permissionsDialog).getByLabelText('角色与权限管理 · 运营主管')).not.toBeChecked();
     expect(within(permissionsDialog).getByLabelText('利润敏感字段查看 · 运营主管')).not.toBeChecked();
-    expect(within(permissionsDialog).getByText('无页面入口(全局能力)')).toBeInTheDocument();
+    expect(within(permissionsDialog).getByRole('button', { name: '产品中心·产品列表' })).toBeInTheDocument();
+    expect(within(permissionsDialog).queryByText('无页面入口(全局能力)')).not.toBeInTheDocument();
     fireEvent.click(within(permissionsDialog).getByRole('button', { name: '系统管理·用户列表' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '权限配置' })).not.toBeInTheDocument());
     expect(window.location.pathname).toBe('/system/users');
@@ -1838,11 +1839,11 @@ describe('admin interaction shell', () => {
     expect(roleManagementCheckbox).toBeDisabled();
     expect(within(dialog).getByText('将收回权限')).toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByLabelText('货品中心'));
+    fireEvent.click(within(dialog).getByLabelText('产品中心'));
     expect(within(dialog).getByText('成本版本编辑')).toBeInTheDocument();
     expect(within(dialog).getByText('cost.edit')).toBeInTheDocument();
     expect(within(dialog).getByText('维护产品成本版本和成本生效信息。')).toBeInTheDocument();
-    expect(within(dialog).getByText('无页面入口(全局能力)')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '产品中心·产品列表' })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByLabelText('工作台'));
     expect(within(dialog).getByLabelText('公司总览')).not.toBeChecked();
     expect(within(dialog).getByLabelText('预警中心')).not.toBeChecked();

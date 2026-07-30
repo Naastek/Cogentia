@@ -1742,6 +1742,9 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
     function salesUnitCodeLockKey(salesUnitCode: string) {
         return `sales-unit-code:${salesUnitCode.toLocaleUpperCase()}`;
     }
+    function salesUnitWarehouseCodeLockKey(shippingCode: string) {
+        return `sales-unit-warehouse-code:${shippingCode.toLocaleUpperCase()}`;
+    }
     async function lockProductCatalogWrite(kind: ProductCatalogKind, codes: string[]) {
         // Catalog maintenance is low-volume; one write-domain lock establishes a deadlock-free order across create, recode, and delete paths.
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended('product-catalog-options', 0))");
@@ -2092,7 +2095,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         return await db.database
             .prepare(`SELECT id, shipping_code, product_name, warehouse_id, sales_unit_id, status, data_json
          FROM sales_unit_warehouse_codes
-         WHERE shipping_code = ?
+         WHERE upper(shipping_code) = upper(?)
          ORDER BY id`)
             .all(shippingCode) as StoredWarehouseCodeRow[];
     }
@@ -3521,6 +3524,15 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         listingStatus: salesUnitState.listingStatus,
                         status: salesUnitState.status
                     } as Record<string, unknown>;
+                    if (input.codeReviewStatus === 'confirmed') {
+                        if (components.length === 0) {
+                            throw new Error('SALES_UNIT_COMPONENTS_REQUIRED_FOR_CONFIRMATION');
+                        }
+                        mergedRow.codeReviewStatus = 'confirmed';
+                        mergedRow.codeReviewLabel = '已人工校正';
+                        mergedRow.codeReviewedAt = nowIso();
+                        mergedRow.codeReviewedBy = operator;
+                    }
                     if (nextTable === table) {
                         await db.database
                             .prepare(`UPDATE ${table}
@@ -3862,6 +3874,10 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         if (!row.next) {
                             throw new Error('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');
                         }
+                        // Match outbound auto-provisioning's lock order so both warehouse-code
+                        // write paths revalidate from one serialized identity.
+                        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [salesUnitCodeLockKey(row.next.shippingCode)]);
+                        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [salesUnitWarehouseCodeLockKey(row.next.shippingCode)]);
                         const existingRows = await salesUnitWarehouseCodeRowsByShippingCode(row.next.shippingCode);
                         if (existingRows.length > 1) {
                             throw new Error('SALES_UNIT_WAREHOUSE_CODE_IMPORT_INVALID');

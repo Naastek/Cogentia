@@ -62,13 +62,13 @@ export const cogentiaModules: CogentiaModule[] = [
   {
     center: center('product'),
     permissions: ['product.view'],
-    pages: [{ id: 'products', path: '/products', title: zhCN.nav.productList, centerId: 'product', pageId: 'products', type: 'list', permission: 'product.view', releaseStatus: 'released' }]
+    pages: [{ id: 'products', path: '/products', title: zhCN.nav.productList, centerId: 'product', pageId: 'products', type: 'list', permission: 'product.view', allowedRoleIds: ['product_manager', 'system_admin'], releaseStatus: 'released' }]
   },
   {
     center: center('goods'),
-    permissions: ['salesUnit.view', 'product.view'],
+    permissions: ['salesUnit.view'],
     pages: [
-      { id: 'goods', path: '/goods', title: zhCN.nav.goodsList, centerId: 'goods', pageId: 'sales-units', visibilityPageKey: 'goods.sales-units', type: 'list', permission: 'salesUnit.view', anyPermissions: ['product.view'], releaseStatus: 'released' },
+      { id: 'goods', path: '/goods', title: zhCN.nav.goodsList, centerId: 'goods', pageId: 'sales-units', visibilityPageKey: 'goods.sales-units', type: 'list', permission: 'salesUnit.view', releaseStatus: 'released' },
       { id: 'sales-units', path: '/sales-units', title: zhCN.nav.goodsList, centerId: 'goods', pageId: 'sales-units', visibilityPageKey: 'goods.sales-units', type: 'list', permission: 'salesUnit.view', releaseStatus: 'reserved' }
     ],
     legacyRedirects: [{ from: '/sales-units', to: '/goods', replace: true }]
@@ -149,7 +149,7 @@ export const cogentiaModules: CogentiaModule[] = [
 export const routeDefinitions: RouteDefinition[] = cogentiaModules.flatMap((module) => module.pages);
 export const legacyRedirects: LegacyRedirect[] = cogentiaModules.flatMap((module) => module.legacyRedirects ?? []);
 
-export const appNavCenters: NavCenter[] = cogentiaModules.filter((module) => module.center.id !== 'product').map((module) => ({
+export const appNavCenters: NavCenter[] = cogentiaModules.map((module) => ({
   ...module.center,
   pages: module.center.pages?.map((page) => ({
     ...page,
@@ -182,6 +182,7 @@ export function matchRoute(pathname: string): RouteDefinition | LegacyRedirect |
       visibilityPageKey: 'product.products',
       type: 'object-detail',
       permission: 'product.view',
+      allowedRoleIds: ['product_manager', 'system_admin'],
       releaseStatus: 'released'
     };
   }

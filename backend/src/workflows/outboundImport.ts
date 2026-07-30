@@ -44,6 +44,7 @@ type SkippedRows = {
 };
 type PreviewValidation = {
     unmatchedSkuCodes: string[];
+    blockedSkuCodes: string[];
     unmatchedSkuMappings: Array<{
         skuCode: string;
         productName: string;
@@ -91,6 +92,8 @@ export type OutboundImportBatchPublic = {
     rowCount: number;
     skippedRows: SkippedRows;
     unmatchedSkuCodes: string[];
+    autoCreatableSkuCodes: string[];
+    blockedSkuCodes: string[];
     unmatchedSkuMappings: Array<{
         skuCode: string;
         productName: string;
@@ -433,12 +436,14 @@ function dateValue(value: unknown) {
 }
 type OutboundRowLookupContext = {
     salesUnitIdsBySkuCode: Map<string, string>;
+    knownSkuCodes: Set<string>;
     shopIdsByRawName: Map<string, string>;
     warehouseRulesByDate: Map<string, EffectiveWarehouseSalesRule>;
 };
 async function preloadOutboundRowLookups(db: StagingDatabase, sourceRows: StandardOutboundImportRow[], warehouseId: string, templateType?: OutboundTemplateType): Promise<OutboundRowLookupContext> {
     const skuCodes = uniqueSorted(sourceRows.map((row) => text(row.skuCode)));
     const salesUnitIdsBySkuCode = new Map<string, string>();
+    const knownSkuCodes = new Set<string>();
     if (skuCodes.length > 0) {
         const normalizedSkuCodes = skuCodes.map((skuCode) => skuCode.toLocaleUpperCase());
         const rows = await db.database
@@ -496,6 +501,18 @@ async function preloadOutboundRowLookups(db: StagingDatabase, sourceRows: Standa
             if (matches.length === 1) {
                 salesUnitIdsBySkuCode.set(skuCode, matches[0]);
             }
+        }
+        const knownRows = await db.database.prepare(`SELECT lookup_code
+       FROM (
+         SELECT sales_unit_code AS lookup_code FROM sales_units
+         UNION ALL
+         SELECT sales_unit_code AS lookup_code FROM sales_units_optional
+         UNION ALL
+         SELECT shipping_code AS lookup_code FROM sales_unit_warehouse_codes
+       ) known_codes
+       WHERE upper(lookup_code) IN (${placeholders(normalizedSkuCodes)})`).all(...normalizedSkuCodes) as Array<{ lookup_code: string }>;
+        for (const row of knownRows) {
+            knownSkuCodes.add(text(row.lookup_code).toLocaleUpperCase());
         }
     }
     const rawShopNames = uniqueSorted(sourceRows.map((row) => text(row.shopName)));
@@ -566,7 +583,7 @@ async function preloadOutboundRowLookups(db: StagingDatabase, sourceRows: Standa
             }
         }
     }
-    return { salesUnitIdsBySkuCode, shopIdsByRawName, warehouseRulesByDate };
+    return { salesUnitIdsBySkuCode, knownSkuCodes, shopIdsByRawName, warehouseRulesByDate };
 }
 function sourceRowsFromInput(input: Record<string, unknown>): StandardOutboundImportRow[] {
     const rawRows = Array.isArray(input.rows) ? input.rows : [];
@@ -609,6 +626,7 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
     const validationErrors: ValidationError[] = [];
     const matchedRows: MatchedOutboundRow[] = [];
     const unmatchedSkuCodes: string[] = [];
+    const blockedSkuCodes: string[] = [];
     const unmatchedSkuMappings: Array<{
         skuCode: string;
         productName: string;
@@ -667,6 +685,9 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
         else if (!salesUnitId) {
             unmatchedSkuCodes.push(skuCode);
             unmatchedSkuMappings.push({ skuCode, productName: text(row.productName, skuCode) });
+            if (lookupContext.knownSkuCodes.has(skuCode.toLocaleUpperCase())) {
+                blockedSkuCodes.push(skuCode);
+            }
         }
         else {
             matchedSkuCodes += 1;
@@ -717,6 +738,7 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
         matchedRows,
         validation: {
             unmatchedSkuCodes: uniqueSorted(unmatchedSkuCodes),
+            blockedSkuCodes: uniqueSorted(blockedSkuCodes),
             unmatchedSkuMappings: uniqueSkuMappings(unmatchedSkuMappings),
             unmatchedShops: uniqueSorted(unmatchedShops),
             validationErrors,
@@ -729,7 +751,97 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
     };
 }
 function confirmable(validation: PreviewValidation) {
-    return validation.unmatchedSkuCodes.length === 0 && validation.unmatchedShops.length === 0 && validation.validationErrors.length === 0;
+    return (validation.blockedSkuCodes ?? []).length === 0 && validation.unmatchedShops.length === 0 && validation.validationErrors.length === 0;
+}
+function autoCreatableSkuCodes(validation: PreviewValidation) {
+    const blocked = new Set(validation.blockedSkuCodes ?? []);
+    return validation.unmatchedSkuCodes.filter((code) => !blocked.has(code));
+}
+async function provisionPendingGoodsForOutbound(
+    db: StagingDatabase,
+    warehouseId: string,
+    mappings: PreviewValidation['unmatchedSkuMappings'],
+    operator: string
+) {
+    const created: Array<{ salesUnitId: string; goodsCode: string }> = [];
+    for (const mapping of uniqueSkuMappings(mappings)) {
+        const goodsCode = text(mapping.skuCode);
+        if (!goodsCode) continue;
+        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`sales-unit-code:${goodsCode.toLocaleUpperCase()}`]);
+        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`sales-unit-warehouse-code:${goodsCode.toLocaleUpperCase()}`]);
+        const existing = await db.database.prepare(`SELECT id
+       FROM (
+         SELECT id, sales_unit_code FROM sales_units WHERE status <> 'archived' AND status <> '已归档'
+         UNION ALL
+         SELECT id, sales_unit_code FROM sales_units_optional WHERE status <> 'archived' AND status <> '已归档'
+       ) units
+       WHERE upper(sales_unit_code) = upper(?)
+       ORDER BY id
+       LIMIT 1`).get(goodsCode) as { id: string } | undefined;
+        if (existing) continue;
+        const existingMapping = await db.database.prepare(
+            'SELECT id FROM sales_unit_warehouse_codes WHERE upper(shipping_code) = upper(?) ORDER BY id LIMIT 1'
+        ).get(goodsCode) as { id: string } | undefined;
+        // An existing mapping outside the selected warehouse is a real identity conflict,
+        // not a new SKU. Keep the import fail-closed instead of creating a duplicate good.
+        if (existingMapping) continue;
+
+        const salesUnitId = `SU-${randomUUID().slice(0, 8).toUpperCase()}`;
+        const goodsName = text(mapping.productName, goodsCode);
+        const row = {
+            salesUnitId,
+            salesUnitCode: goodsCode,
+            name: goodsName,
+            productId: '',
+            productCode: '',
+            productName: '',
+            components: [],
+            componentsSummary: '',
+            owner: '待电商负责人校正',
+            listingStatus: '停用',
+            status: '停用',
+            codeReviewStatus: 'pending',
+            codeReviewLabel: '待校正仓库编码与组成产品',
+            importedSourceCode: goodsCode,
+            importedWarehouseId: warehouseId,
+            createdFrom: 'outbound_import',
+            qty30d: 0,
+            netSales30d: 0,
+            grossProfit30d: 0
+        };
+        await db.database.prepare(`INSERT INTO sales_units_optional
+       (id, product_id, sales_unit_code, status, data_json, updated_at)
+       VALUES (?, '', ?, '停用', ?, CURRENT_TIMESTAMP)`).run(salesUnitId, goodsCode, json(row));
+
+        const mappingId = `SUWC-${randomUUID().slice(0, 8).toUpperCase()}`;
+        await db.database.prepare(`INSERT INTO sales_unit_warehouse_codes
+         (id, shipping_code, product_name, warehouse_id, sales_unit_id, status, data_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, '有效', ?, CURRENT_TIMESTAMP)`).run(
+            mappingId,
+            goodsCode,
+            goodsName,
+            warehouseId,
+            salesUnitId,
+            json({
+                id: mappingId,
+                shippingCode: goodsCode,
+                productName: goodsName,
+                warehouseId,
+                salesUnitId,
+                source: 'outbound_import',
+                reviewStatus: 'pending'
+            })
+        );
+        created.push({ salesUnitId, goodsCode });
+    }
+    if (created.length > 0) {
+        await audit(db, operator, '自动创建待校正货品', `仓库 ${warehouseId}`, {
+            warehouseId,
+            createdCount: created.length,
+            goodsIds: created.map((item) => item.salesUnitId)
+        });
+    }
+    return created;
 }
 function periodFromRows(rows: MatchedOutboundRow[]) {
     const dates = uniqueSorted(rows.map((row) => row.outboundDate));
@@ -864,6 +976,7 @@ function validationFromJson(value: string): PreviewValidation {
     const matched = plainRecord(stored.matched) ?? {};
     return {
         unmatchedSkuCodes: stringValues(stored.unmatchedSkuCodes),
+        blockedSkuCodes: stringValues(stored.blockedSkuCodes),
         unmatchedSkuMappings: mappings.map((item) => {
             const mapping = plainRecord(item) ?? {};
             return { skuCode: text(mapping.skuCode), productName: text(mapping.productName) };
@@ -950,6 +1063,8 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
         rowCount: Math.max(Math.trunc(numberValue(stored.row_count) ?? 0), 0),
         skippedRows: skippedRowsFromSummary(summary),
         unmatchedSkuCodes: validation.unmatchedSkuCodes,
+        autoCreatableSkuCodes: autoCreatableSkuCodes(validation),
+        blockedSkuCodes: validation.blockedSkuCodes,
         unmatchedSkuMappings: validation.unmatchedSkuMappings,
         unmatchedShops: validation.unmatchedShops,
         validationErrors: validation.validationErrors,
@@ -1017,6 +1132,8 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
         rowCount: rows.length,
         skippedRows: skipped,
         unmatchedSkuCodes: validation.unmatchedSkuCodes,
+        autoCreatableSkuCodes: autoCreatableSkuCodes(validation),
+        blockedSkuCodes: validation.blockedSkuCodes,
         unmatchedSkuMappings: validation.unmatchedSkuMappings,
         unmatchedShops: validation.unmatchedShops,
         validationErrors: validation.validationErrors,
@@ -1063,6 +1180,8 @@ export function readOnlyOutboundImportBatch(batch: OutboundImportBatchPublic): O
     return {
         ...batch,
         unmatchedSkuCodes: [],
+        autoCreatableSkuCodes: [],
+        blockedSkuCodes: [],
         unmatchedSkuMappings: [],
         unmatchedShops: [],
         validationErrors: [],
@@ -1174,6 +1293,8 @@ export async function recheckOutboundImport(db: StagingDatabase, id: string, ope
         rowCount: rows.length,
         skippedRows: skipped,
         unmatchedSkuCodes: validation.unmatchedSkuCodes,
+        autoCreatableSkuCodes: autoCreatableSkuCodes(validation),
+        blockedSkuCodes: validation.blockedSkuCodes,
         unmatchedSkuMappings: validation.unmatchedSkuMappings,
         unmatchedShops: validation.unmatchedShops,
         validationErrors: validation.validationErrors,
@@ -1260,7 +1381,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
     if (!Array.isArray(storedData.sourceRows)) {
         fail(409, 'OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED', '历史导入批次缺少原始文件行，请重新上传文件。');
     }
-    const validation = JSON.parse(stored.validation_json) as PreviewValidation;
+    const validation = validationFromJson(stored.validation_json);
     if (!confirmable(validation)) {
         fail(422, 'OUTBOUND_IMPORT_UNMATCHED', '导入批次存在未匹配或校验错误，不能确认。');
     }
@@ -1302,15 +1423,33 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
         if (!Array.isArray(lockedData.sourceRows)) {
             fail(409, 'OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED', '历史导入批次缺少原始文件行，请重新上传文件。');
         }
-        if (!confirmable(JSON.parse(lockedBatch.validation_json) as PreviewValidation)) {
+        const lockedValidation = validationFromJson(lockedBatch.validation_json);
+        if (!confirmable(lockedValidation)) {
             fail(422, 'OUTBOUND_IMPORT_UNMATCHED', '导入批次存在未匹配或校验错误，不能确认。');
         }
         sourceDataRows = dataRowsFromSourceRows(sourceRowsFromInput({ rows: lockedData.sourceRows })).rows;
         previewSummary = outboundImportBatchSummary(lockedData);
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-outbound:${stored.warehouse_id}`]);
-        const current = await validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth), stored.template_type as OutboundTemplateType);
+        let current = await validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth), stored.template_type as OutboundTemplateType);
+        if (current.validation.unmatchedSkuMappings.length > 0) {
+            const autoCreateCodes = new Set(lockedValidation.unmatchedSkuCodes);
+            const staleUnmatchedCodes = current.validation.unmatchedSkuCodes.filter((code) => !autoCreateCodes.has(code));
+            if (staleUnmatchedCodes.length > 0) {
+                fail(422, 'OUTBOUND_IMPORT_STALE', staleImportMessage(current.validation));
+            }
+            await provisionPendingGoodsForOutbound(
+                db,
+                stored.warehouse_id,
+                current.validation.unmatchedSkuMappings.filter((mapping) => autoCreateCodes.has(mapping.skuCode)),
+                operator
+            );
+            current = await validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth), stored.template_type as OutboundTemplateType);
+        }
         if (!confirmable(current.validation)) {
             fail(422, 'OUTBOUND_IMPORT_STALE', staleImportMessage(current.validation));
+        }
+        if (current.validation.unmatchedSkuCodes.length > 0) {
+            fail(422, 'OUTBOUND_IMPORT_PENDING_GOODS_CREATE_FAILED', '自动创建待校正货品失败，请重新检查后再确认。');
         }
         rows = current.matchedRows;
         insertedRows = rows.length;

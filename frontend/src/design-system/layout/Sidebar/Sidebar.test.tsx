@@ -61,14 +61,14 @@ describe('Sidebar', () => {
       <Sidebar
         centers={reservedCenters}
         permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
       />
     );
 
     expect(container.querySelectorAll('.ds-nav__stage-title')).toHaveLength(0);
     expect(Array.from(container.querySelectorAll('.ds-nav__label')).map((element) => element.textContent?.trim())).toEqual([
       '工作台',
-      '货品基础与核算资料（兼容）',
+      '产品中心',
       '货品中心',
       '销售运营中心',
       '库存与履约中心',
@@ -84,14 +84,14 @@ describe('Sidebar', () => {
         centers={reservedCenters}
         collapsed
         permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
       />
     );
 
     expect(screen.getByRole('img', { name: 'Cogentia' })).toHaveClass('ds-sidebar__logo');
     expect(container.querySelector('.ds-sidebar__brand strong')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '展开侧边栏' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '货品基础与核算资料（兼容）' })).toHaveAttribute('title', '货品基础与核算资料（兼容）');
+    expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('title', '产品中心');
     expect(screen.getByRole('link', { name: '货品中心' })).toHaveAttribute('title', '货品中心');
   });
 
@@ -100,7 +100,7 @@ describe('Sidebar', () => {
       <Sidebar
         centers={reservedCenters}
         permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
       />
     );
 
@@ -118,7 +118,7 @@ describe('Sidebar', () => {
         onResize={vi.fn()}
         onToggleCollapsed={onToggleCollapsed}
         permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
         width={72}
       />
     );
@@ -141,7 +141,7 @@ describe('Sidebar', () => {
         onResize={vi.fn()}
         onToggleCollapsed={onToggleCollapsed}
         permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
         width={248}
       />
     );
@@ -158,7 +158,7 @@ describe('Sidebar', () => {
         onLogout={vi.fn()}
         onSwitchAccount={vi.fn()}
         permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
       />
     );
 
@@ -174,11 +174,11 @@ describe('Sidebar', () => {
       <Sidebar
         centers={reservedCenters}
         permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
       />
     );
 
-    expect(screen.getByRole('link', { name: '货品基础与核算资料（兼容）' })).toHaveAttribute('href', '/products');
+    expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('href', '/products');
     expect(screen.getByRole('link', { name: '货品中心' })).toHaveAttribute('href', '/goods');
     expect(screen.queryByRole('link', { name: /清单/ })).not.toBeInTheDocument();
     expect(container.querySelector('[data-center="product"] .ds-nav__pages')).not.toBeInTheDocument();
@@ -191,7 +191,7 @@ describe('Sidebar', () => {
       <Sidebar
         centers={reservedCenters}
         permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
       />
     );
 
@@ -209,7 +209,7 @@ describe('Sidebar', () => {
         activePage="outbound-dashboard"
         centers={reservedCenters}
         permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
       />
     );
 
@@ -230,7 +230,7 @@ describe('Sidebar', () => {
           activePage={releasedPages[0]?.id}
           centers={reservedCenters}
           permissions={adminPermissions}
-          user={{ name: '王钧宇', role: '系统管理员' }}
+          user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
         />
       );
       const group = container.querySelector(`[data-center="${center.id}"]`);
@@ -262,7 +262,7 @@ describe('Sidebar', () => {
       <Sidebar
         centers={reservedCenters}
         permissions={['inventory.view', 'inventory.manage']}
-        user={{ name: '王钧宇', role: '系统管理员' }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
       />
     );
 
@@ -301,13 +301,13 @@ describe('Sidebar', () => {
       <Sidebar
         centers={reservedCenters}
         permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员', visiblePages: null }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin', visiblePages: null }}
       />
     );
 
     expect(screen.getByRole('link', { name: '工作台' })).toHaveAttribute('href', '/workbench');
     expect(screen.queryByRole('link', { name: '预警中心' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '货品基础与核算资料（兼容）' })).toHaveAttribute('href', '/products');
+    expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('href', '/products');
     expect(screen.getByRole('link', { name: '货品中心' })).toHaveAttribute('href', '/goods');
   });
 
@@ -316,7 +316,7 @@ describe('Sidebar', () => {
       <Sidebar
         centers={reservedCenters}
         permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员', visiblePages: ['workbench.workbench'] }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin', visiblePages: ['workbench.workbench'] }}
       />
     );
 
@@ -332,7 +332,7 @@ describe('Sidebar', () => {
       <Sidebar
         centers={reservedCenters}
         permissions={['system.view', 'role.manage']}
-        user={{ name: '王钧宇', role: '系统管理员', visiblePages: [] }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin', visiblePages: [] }}
       />
     );
 
@@ -346,7 +346,7 @@ describe('Sidebar', () => {
         centers={reservedCenters}
         permissions={['system.view']}
         resolveHref={(path) => `/cogentia${path}`}
-        user={{ name: '王钧宇', role: '系统管理员' }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
       />
     );
 
@@ -386,7 +386,7 @@ describe('Sidebar', () => {
       <Sidebar
         centers={reservedCenters}
         permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
       />
     );
 
@@ -438,22 +438,22 @@ describe('Sidebar', () => {
       <Sidebar
         centers={reservedCenters}
         permissions={['product.view']}
-        user={{ name: '蔡燕', role: '产品经理' }}
+        user={{ name: '蔡燕', role: '产品经理', roleId: 'product_manager' }}
       />
     );
 
-    expect(screen.getByRole('link', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '货品中心' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '产品中心' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '货品中心' })).not.toBeInTheDocument();
 
     rerender(
       <Sidebar
         centers={reservedCenters}
         permissions={['salesUnit.view']}
-        user={{ name: '供应链', role: '供应链经理' }}
+        user={{ name: '供应链', role: '供应链经理', roleId: 'supply_chain' }}
       />
     );
 
-    expect(screen.queryByRole('link', { name: '货品基础与核算资料（兼容）' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '产品中心' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '货品中心' })).toBeInTheDocument();
   });
 
@@ -496,7 +496,7 @@ describe('Sidebar', () => {
         onResize={onResize}
         onToggleCollapsed={onToggleCollapsed}
         permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
         width={248}
       />
     );
@@ -568,7 +568,7 @@ describe('Sidebar', () => {
           minWidth={248}
           onResize={onResize}
           permissions={adminPermissions}
-          user={{ name: '王钧宇', role: '系统管理员' }}
+          user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
           width={248}
         />
       </div>
@@ -634,7 +634,7 @@ describe('Sidebar', () => {
           minWidth={248}
           onResize={onResize}
           permissions={adminPermissions}
-          user={{ name: '王钧宇', role: '系统管理员' }}
+          user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
           width={248}
         />
       </div>
@@ -678,7 +678,7 @@ describe('Sidebar', () => {
           minWidth={248}
           onResize={onResize}
           permissions={adminPermissions}
-          user={{ name: '王钧宇', role: '系统管理员' }}
+          user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
           width={248}
         />
       </div>
@@ -728,7 +728,7 @@ describe('Sidebar', () => {
           minWidth={248}
           onResize={onResize}
           permissions={adminPermissions}
-          user={{ name: '王钧宇', role: '系统管理员' }}
+          user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
           width={248}
         />
       </div>
@@ -778,7 +778,7 @@ describe('Sidebar', () => {
       <Sidebar
         centers={reservedCenters}
         permissions={adminPermissions}
-        user={{ name: '王钧宇', role: '系统管理员' }}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
       />
     );
 

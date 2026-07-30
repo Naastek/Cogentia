@@ -329,6 +329,10 @@ export function listGoods(): Promise<ApiResponse<ProductTableRow[]>> {
   return apiGet('/goods');
 }
 
+export function listGoodsProductOptions(): Promise<ApiResponse<ProductListRecord[]>> {
+  return apiGet('/goods/product-options');
+}
+
 export function createGoods(input: Record<string, unknown>): Promise<ApiResponse<ProductTableRow>> {
   return apiPost('/goods', input);
 }
