@@ -213,6 +213,7 @@ describe('OutboundDashboardPage', () => {
     setRuntimePermissions(['salesData.view']);
     render(<OutboundDashboardPage />);
     expect(await screen.findByRole('heading', { name: '出库销售数据' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '导入出库数据' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '导入出库数据' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '导入出库数据' })).toHaveAttribute('title', expect.stringContaining('只有查看权限'));
   });
 });

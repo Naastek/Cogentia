@@ -15,7 +15,9 @@ export function Button({
   className,
   children,
   disabled,
+  disabledReason,
   onClick,
+  title,
   type = 'button',
   ...buttonProps
 }: ButtonProps) {
@@ -34,9 +36,11 @@ export function Button({
     <button
       aria-label={loading && typeof children === 'string' ? children : undefined}
       aria-busy={loading || undefined}
+      aria-description={disabled && disabledReason ? disabledReason : undefined}
       className={classNames('ds-button', variantClass, className)}
       disabled={disabled || loading}
       onClick={handleClick}
+      title={disabled && disabledReason ? disabledReason : title}
       type={type}
       {...buttonProps}
     >

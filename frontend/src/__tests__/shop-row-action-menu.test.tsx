@@ -159,7 +159,7 @@ describe('platform shop row action menu', () => {
     render(<PlatformBrandPage route={route} />);
 
     const shopRow = await screen.findByRole('row', { name: /馥植广荟官方旗舰店.*抖音店铺.*SHOP-DY-FZGH/ });
-    expect(screen.queryByRole('button', { name: '新增店铺' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新增店铺' })).toBeDisabled();
     fireEvent.click(shopRow);
     const actionMenu = screen.getByRole('menu', { name: '馥植广荟官方旗舰店 操作选单' });
     expect(within(actionMenu).getByRole('menuitem', { name: '查看店铺' })).toBeInTheDocument();

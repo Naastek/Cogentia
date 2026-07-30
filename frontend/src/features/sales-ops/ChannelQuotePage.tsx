@@ -21,7 +21,8 @@ import {
   Select,
   StatusBadge,
   useReducedMotion,
-  VersionTimeline
+  VersionTimeline,
+  writePermissionDisabledReason
 } from '@ds';
 import type { Column, SortState } from '@ds/components';
 import { usePermission } from '@lib/permission';
@@ -1276,28 +1277,31 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
         <PageHeader
           description="按货品查看各店铺当前价格版本；新版本覆盖旧版本，旧版本进入历史。"
           meta={titleMeta}
-          primaryAction={
-            canCreate && canViewSalesUnits && futureWriteApis
-              ? {
-                  disabled: locked,
-                  key: 'create',
-                  label: '新增报价',
-                  onClick: scrollToCreateQuote,
-                  variant: 'primary'
-                }
-              : undefined
-          }
-          secondaryActions={
-            canExport
-              ? [
-                  {
-                    key: 'export',
-                    label: '导出',
-                    onClick: exportQuoteData
-                  }
-                ]
-              : []
-          }
+          primaryAction={{
+            disabled: !canCreate || !canViewSalesUnits || !futureWriteApis || locked,
+            disabledReason: !futureWriteApis
+              ? futureWritesReadOnlyMessage
+              : !canCreate
+                ? writePermissionDisabledReason
+                : !canViewSalesUnits
+                  ? '新增报价需要货品查看权限，请联系系统管理员。'
+                  : locked
+                    ? selectedQuoteLockReason ?? lockDescription
+                    : undefined,
+            key: 'create',
+            label: '新增报价',
+            onClick: scrollToCreateQuote,
+            variant: 'primary'
+          }}
+          secondaryActions={[
+            {
+              key: 'export',
+              label: '导出',
+              disabled: !canExport,
+              disabledReason: !canExport ? writePermissionDisabledReason : undefined,
+              onClick: exportQuoteData
+            }
+          ]}
           status={belowFloorQuotes.length > 0 ? '低于底价' : '已生效'}
           title="店铺报价管理"
         />

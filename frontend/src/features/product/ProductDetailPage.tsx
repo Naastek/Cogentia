@@ -33,7 +33,8 @@ import {
   SegmentedControl,
   Select,
   StatusBadge,
-  VersionTimeline
+  VersionTimeline,
+  writePermissionDisabledReason
 } from '@ds';
 import type { Column, DataTableRowActivationEvent, SortState, VersionNode } from '@ds/components';
 import { beginAppOperation } from '../../app/feedbackAdapter';
@@ -4351,15 +4352,15 @@ function formulaCellId(productId: string, key: string) {
   };
   const productListHeader: ComponentProps<typeof PageHeader> = {
     ...productListStateHeader,
-    primaryAction: canCreateProduct
-      ? {
-          key: 'create-product',
-          icon: <Plus aria-hidden className="ds-operation-button__icon" />,
-          label: '新增产品',
-          onClick: openCreateProductDrawer,
-          variant: 'primary'
-        }
-      : undefined,
+    primaryAction: {
+      key: 'create-product',
+      icon: <Plus aria-hidden className="ds-operation-button__icon" />,
+      label: '新增产品',
+      disabled: !canCreateProduct,
+      disabledReason: !canCreateProduct ? writePermissionDisabledReason : undefined,
+      onClick: openCreateProductDrawer,
+      variant: 'primary'
+    },
     secondaryActions: [
       {
         key: 'open-cost-workbench',
@@ -4373,16 +4374,14 @@ function formulaCellId(productId: string, key: string) {
         label: '价格体系',
         onClick: openPriceWorkbench
       },
-      ...(canEditProduct
-        ? [
-            {
-              key: 'manage-product-catalog',
-              icon: <CatalogManagementIcon />,
-              label: catalogManagementButtonLabel,
-              onClick: () => openCatalogManager()
-            }
-          ]
-        : [])
+      {
+        key: 'manage-product-catalog',
+        icon: <CatalogManagementIcon />,
+        label: catalogManagementButtonLabel,
+        disabled: !canEditProduct,
+        disabledReason: !canEditProduct ? writePermissionDisabledReason : undefined,
+        onClick: () => openCatalogManager()
+      }
     ]
   };
 
@@ -7171,14 +7170,14 @@ export function ProductDetailPage({ productId }: { productId: string }) {
     }
   }
 
-  const primaryAction = canEditProduct
-    ? {
-        key: 'edit',
-        label: '编辑资料',
-        onClick: () => requestMaintenance('product'),
-        variant: 'primary' as const
-      }
-    : undefined;
+  const primaryAction = {
+    key: 'edit',
+    label: '编辑资料',
+    disabled: !canEditProduct,
+    disabledReason: !canEditProduct ? writePermissionDisabledReason : undefined,
+    onClick: () => requestMaintenance('product'),
+    variant: 'primary' as const
+  };
 
   const secondaryActions = [
     {
@@ -7186,23 +7185,23 @@ export function ProductDetailPage({ productId }: { productId: string }) {
       label: '返回核算资料',
       onClick: navigateToProductList
     },
-    canManageLifecycle
-      ? {
-          key: 'lifecycle',
-          label: '生命周期变更',
-          onClick: () => requestMaintenance('product', '生命周期可在核算资料窗口中调整。')
-        }
-      : null,
-    canExport
-      ? {
-          key: 'export',
-          label: '导出',
-          loading: pageExporting,
-          loadingLabel: '正在导出核算资料',
-          onClick: () => void exportProductWorkbook(detail)
-        }
-      : null
-  ].filter((action): action is NonNullable<typeof action> => action !== null);
+    {
+      key: 'lifecycle',
+      label: '生命周期变更',
+      disabled: !canManageLifecycle,
+      disabledReason: !canManageLifecycle ? writePermissionDisabledReason : undefined,
+      onClick: () => requestMaintenance('product', '生命周期可在核算资料窗口中调整。')
+    },
+    {
+      key: 'export',
+      label: '导出',
+      disabled: !canExport,
+      disabledReason: !canExport ? writePermissionDisabledReason : undefined,
+      loading: pageExporting,
+      loadingLabel: '正在导出核算资料',
+      onClick: () => void exportProductWorkbook(detail)
+    }
+  ];
 
   const titleMeta = (
     <InfoTooltip

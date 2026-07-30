@@ -22,7 +22,8 @@ import {
   Select,
   notification,
   StatusBadge,
-  Tabs
+  Tabs,
+  writePermissionDisabledReason
 } from '@ds';
 import type { Column, SortState } from '@ds/components';
 import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type RuntimeUser } from '@lib/permission';
@@ -1710,9 +1711,14 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       <Section
         action={
           <div className="core-page__section-actions">
-            <button className="ds-button ds-button--primary" disabled={!canEditSku || Boolean(skuMutationPending)} onClick={openCreateSkuDrawer} type="button">
+            <Button
+              disabled={!canEditSku || Boolean(skuMutationPending)}
+              disabledReason={!canEditSku ? writePermissionDisabledReason : undefined}
+              onClick={openCreateSkuDrawer}
+              variant="primary"
+            >
               新增货品
-            </button>
+            </Button>
           </div>
         }
         title="货品列表"
@@ -2445,11 +2451,14 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               <input checked={showArchivedWarehouses} onChange={(event) => setShowArchivedWarehouses(event.target.checked)} type="checkbox" />
               <span>显示已归档</span>
             </label>
-            {canManageInventory ? (
-              <button className="ds-button ds-button--primary" onClick={openCreateWarehouse} type="button">
-                新增仓库
-              </button>
-            ) : null}
+            <Button
+              disabled={!canManageInventory}
+              disabledReason={!canManageInventory ? writePermissionDisabledReason : undefined}
+              onClick={openCreateWarehouse}
+              variant="primary"
+            >
+              新增仓库
+            </Button>
             {warehouseMessage ? <FeedbackNotice tone={feedbackToneForText(warehouseMessage)}>{warehouseMessage}</FeedbackNotice> : null}
           </div>
         }
@@ -3567,11 +3576,16 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
         </div>
       </Section>
       <Section
-        action={canManageUsers ? (
-          <button className="ds-button ds-button--primary" disabled={usersLoading || Boolean(usersError) || assignableRoleRows.length === 0} onClick={openCreateUserDrawer} type="button">
+        action={
+          <Button
+            disabled={!canManageUsers || usersLoading || Boolean(usersError) || assignableRoleRows.length === 0}
+            disabledReason={!canManageUsers ? writePermissionDisabledReason : undefined}
+            onClick={openCreateUserDrawer}
+            variant="primary"
+          >
             新增用户
-          </button>
-        ) : undefined}
+          </Button>
+        }
         title="用户列表"
       >
         {usersError ? (
@@ -4363,9 +4377,14 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       </Section>
       <Section
         action={
-          canManageRoles ? <button className="ds-button ds-button--primary" disabled={rolesLoading || Boolean(rolesError)} onClick={() => setCreateRoleDrawerOpen(true)} type="button">
+          <Button
+            disabled={!canManageRoles || rolesLoading || Boolean(rolesError)}
+            disabledReason={!canManageRoles ? writePermissionDisabledReason : undefined}
+            onClick={() => setCreateRoleDrawerOpen(true)}
+            variant="primary"
+          >
             新增角色
-          </button> : undefined
+          </Button>
         }
         title="角色列表"
       >
@@ -5433,7 +5452,16 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
         </div>
       </Section>
       <Section
-        action={canManageShopProfiles ? <button className="ds-button ds-button--primary" disabled={!shopOwnerOptionsReady} onClick={openCreateShopDrawer} type="button">新增店铺</button> : undefined}
+        action={
+          <Button
+            disabled={!canManageShopProfiles || !shopOwnerOptionsReady}
+            disabledReason={!canManageShopProfiles ? writePermissionDisabledReason : undefined}
+            onClick={openCreateShopDrawer}
+            variant="primary"
+          >
+            新增店铺
+          </Button>
+        }
         title="店铺列表"
       >
         {shopsError ? (

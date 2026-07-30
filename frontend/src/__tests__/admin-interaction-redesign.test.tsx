@@ -87,7 +87,7 @@ describe('admin interaction shell', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(await screen.findByText('当前角色不能使用此功能，请联系系统管理员调整角色。')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '产品资料' })).not.toBeInTheDocument();
   });
 
@@ -176,7 +176,7 @@ describe('admin interaction shell', () => {
     }
     const shopList = within(shopListSection);
     expect(await shopList.findByText('SHOP-DOUYIN')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '新增店铺' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新增店铺' })).toBeDisabled();
     expect(shopList.queryByLabelText('编辑店铺')).not.toBeInTheDocument();
     expect(shopList.queryByLabelText('停用店铺')).not.toBeInTheDocument();
     expect(shopList.queryByLabelText('删除店铺')).not.toBeInTheDocument();
@@ -473,7 +473,7 @@ describe('admin interaction shell', () => {
       source: 'real'
     });
     view.rerender(<PlatformBrandPage route={route} />);
-    await waitFor(() => expect(screen.queryByRole('button', { name: '新增店铺' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: '新增店铺' })).toBeDisabled());
 
     ownerRequestMode = 'failure';
     setRuntimeUser({
@@ -701,7 +701,7 @@ describe('admin interaction shell', () => {
     render(<UserListPage route={route} />);
 
     const row = await screen.findByRole('row', { name: /田娜.*tina.*财务/ });
-    expect(screen.queryByRole('button', { name: '新增用户' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新增用户' })).toBeDisabled();
     fireEvent.click(row);
     const menu = screen.getByRole('menu', { name: '田娜 操作选单' });
     expect(within(menu).getByRole('menuitem', { name: '查看用户' })).toBeInTheDocument();
@@ -1408,7 +1408,7 @@ describe('admin interaction shell', () => {
     expect(await screen.findByRole('heading', { level: 2, name: '角色列表' })).toBeInTheDocument();
     expect(await screen.findByRole('row', { name: /运营主管.*OPS.*1/ })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2, name: '用户列表' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '新增角色' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新增角色' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: '权限配置' })).not.toBeInTheDocument();
     await waitFor(() => expect(requests.some((url) => url.endsWith('/roles'))).toBe(true));
     await waitFor(() => expect(requests.some((url) => url.endsWith('/permissions'))).toBe(true));

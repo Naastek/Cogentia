@@ -409,7 +409,7 @@ describe('ChannelQuotePage', () => {
 
     expect(await screen.findByText('CQ-001')).toBeInTheDocument();
     expect(screen.getByText('当前环境未开放未来写入接口，本页仅显示已接入的真实只读数据。')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '新增报价' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新增报价' })).toBeDisabled();
     expect(screen.queryByRole('heading', { name: '新增报价' })).not.toBeInTheDocument();
   });
 

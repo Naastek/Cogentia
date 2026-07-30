@@ -75,7 +75,8 @@ describe('SalesDataImportPage', () => {
       expect(screen.getByText('5')).toBeInTheDocument();
       expect(screen.getByText('2')).toBeInTheDocument();
     });
-    expect(screen.queryByRole('button', { name: '开始平台订单导入' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '开始平台订单导入' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '开始平台订单导入' })).toHaveAttribute('title', expect.stringContaining('只有查看权限'));
     expect(screen.queryByRole('button', { name: '开始仓库出库导入' })).not.toBeInTheDocument();
     expect(screen.queryByText('暂无历史导入')).not.toBeInTheDocument();
   });

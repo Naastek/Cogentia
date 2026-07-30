@@ -14,7 +14,8 @@ import {
   PageHeader,
   SegmentedControl,
   Select,
-  Tabs
+  Tabs,
+  writePermissionDisabledReason
 } from '@ds';
 import type { Column } from '@ds/components';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
@@ -473,7 +474,14 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       <div className="outbound-page">
         <PageHeader
           description="以已确认的仓库出库记录为准；这里展示销量，销售额、退款和正式净销售请到销售看板查看。"
-          primaryAction={canImport ? { key: 'import', label: '导入出库数据', icon: <FileUp aria-hidden size={16} />, onClick: openImport } : undefined}
+          primaryAction={{
+            key: 'import',
+            label: '导入出库数据',
+            icon: <FileUp aria-hidden size={16} />,
+            disabled: !canImport,
+            disabledReason: !canImport ? writePermissionDisabledReason : undefined,
+            onClick: openImport
+          }}
           secondaryActions={[{ key: 'refresh', label: '刷新数据', icon: <RefreshCw aria-hidden size={16} />, onClick: refreshDashboard }]}
           title={route?.title ?? '出库销售数据'}
         />

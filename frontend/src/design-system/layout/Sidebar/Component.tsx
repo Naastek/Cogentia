@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Boxes, ChevronDown, ChevronRight, Laptop, LogOut, Moon, SidebarClose, SidebarOpen, Sun } from 'lucide-react';
+import { ArrowLeftRight, Boxes, ChevronDown, ChevronRight, Laptop, LockKeyhole, LogOut, Moon, SidebarClose, SidebarOpen, Sun } from 'lucide-react';
 import {
   type CSSProperties,
   type FocusEvent,
@@ -12,7 +12,6 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { displayRoleLabel } from '@lib/displayRoleLabel';
-import { hasPermission } from '@lib/permission';
 import {
   applyUiPreferences,
   loadUiPreferences,
@@ -23,9 +22,8 @@ import {
   type UiThemePreference
 } from '@lib/uiPreferences';
 import cogentiaLogo from '../../../assets/cogentia-logo.png';
-import { canUseVisiblePage } from './navVisibility';
+import { resolveAccessDecision } from './accessPolicy';
 import { reservedCenters } from './reservedCenters';
-import { canUseRoleGate } from './roleGate';
 import {
   GoodsIcon,
   IntegrationIcon,
@@ -39,18 +37,7 @@ import {
   SystemManagementIcon,
   WorkbenchIcon
 } from './SidebarIcons';
-import type { NavCenter, NavPermissionGate, SidebarProps } from './types';
-
-function canSee(item: NavPermissionGate, explicitPermissions?: string[]) {
-  const acceptedPermissions = [item.permission, ...(item.anyPermissions ?? [])].filter((permission): permission is string => Boolean(permission));
-  if (acceptedPermissions.length === 0) {
-    return true;
-  }
-  if (explicitPermissions) {
-    return acceptedPermissions.some((permission) => explicitPermissions.includes(permission));
-  }
-  return acceptedPermissions.some((permission) => hasPermission(permission));
-}
+import type { NavCenter, NavPage, SidebarProps } from './types';
 
 const centerIcons = {
   workbench: WorkbenchIcon,
@@ -109,16 +96,25 @@ export function Sidebar({
   onNavigate,
   onSwitchAccount
 }: SidebarProps) {
-  const visible = centers.filter((center) => {
-    if (!canUseRoleGate(center, user)) {
-      return false;
-    }
-    if (!canSee(center, permissions)) {
-      return false;
-    }
-    const pages = center.pages?.filter((page) => page.releaseStatus === 'released' && canUseRoleGate(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
-    return pages.length > 0 || !center.pages || center.pages.length === 0;
-  });
+  function releasedPages(center: NavCenter) {
+    return center.pages?.filter((page) => page.releaseStatus === 'released') ?? [];
+  }
+
+  function pageAccess(center: NavCenter, page: NavPage) {
+    return resolveAccessDecision(
+      {
+        ...page,
+        allowedRoleIds: page.allowedRoleIds ?? center.allowedRoleIds
+      },
+      {
+        permissions,
+        user,
+        page: { centerId: center.id, pageId: page.id }
+      }
+    );
+  }
+
+  const visible = centers.filter((center) => releasedPages(center).length > 0 || !center.pages || center.pages.length === 0);
   const orderedVisible = visible;
   const primaryCenters = orderedVisible.filter((center) => !deferredCenterIds.has(center.id));
   const deferredCenters = orderedVisible.filter((center) => deferredCenterIds.has(center.id));
@@ -147,10 +143,10 @@ export function Sidebar({
   }, [preferenceUserId]);
   const shouldExpandForActivePage = useCallback(
     (center: NavCenter) => {
-      const pages = center.pages?.filter((page) => page.releaseStatus === 'released' && canUseRoleGate(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
+      const pages = releasedPages(center);
       return center.id === activeCenter && Boolean(activePage) && pages.length > 1 && pages.some((page) => page.id === activePage);
     },
-    [activeCenter, activePage, permissions, user]
+    [activeCenter, activePage]
   );
   const [expandedCenterIds, setExpandedCenterIds] = useState<Set<string>>(
     () => new Set(orderedVisible.filter(shouldExpandForActivePage).map((center) => center.id))
@@ -414,7 +410,12 @@ export function Sidebar({
     resizer.addEventListener('pointercancel', handlePointerCancel);
   }
 
-  function handleRouteClick(event: MouseEvent<HTMLAnchorElement>, href?: string) {
+  function handleRouteClick(event: MouseEvent<HTMLAnchorElement>, href?: string, allowed = true) {
+    if (!allowed) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (!href || !onNavigate || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
       return;
     }
@@ -462,8 +463,14 @@ export function Sidebar({
   }
 
   function renderCenter(center: NavCenter) {
-    const pages = center.pages?.filter((page) => page.releaseStatus === 'released' && canUseRoleGate(page, user) && canSee(page, permissions) && canUseVisiblePage({ centerId: center.id, pageId: page.id }, user.visiblePages, permissions)) ?? [];
-    const firstHref = pages[0]?.href;
+    const pages = releasedPages(center);
+    const pageStates = pages.map((page) => ({ page, access: pageAccess(center, page) }));
+    const firstAllowed = pageStates.find(({ access, page }) => access.allowed && page.href);
+    const firstPage = firstAllowed ?? pageStates.find(({ page }) => page.href);
+    const firstHref = firstPage?.page.href;
+    const standaloneCenterAccess = resolveAccessDecision(center, { permissions, user });
+    const centerAllowed = pages.length > 0 ? Boolean(firstAllowed) : standaloneCenterAccess.allowed;
+    const centerReason = centerAllowed ? undefined : firstPage?.access.message ?? standaloneCenterAccess.message;
     const canTogglePages = !collapsed && pages.length > 1;
     const pagesExpanded = canTogglePages && expandedCenterIds.has(center.id);
     const showPages = canTogglePages && pagesExpanded;
@@ -472,9 +479,11 @@ export function Sidebar({
     const CenterIcon = centerIcons[center.id as keyof typeof centerIcons] ?? Boxes;
     const tooltipId = `nav-tooltip-${center.id}`;
     const pagesId = `ds-nav-pages-${center.id}`;
-    const tooltipText = center.description;
+    const tooltipText = [center.description, centerReason].filter(Boolean).join(' ');
     const commonItemProps = {
       'aria-current': centerCurrent ? ('page' as const) : undefined,
+      'aria-description': centerReason,
+      'aria-disabled': !centerAllowed || undefined,
       'aria-describedby': tooltipText ? tooltipId : undefined,
       'aria-label': center.label,
       className: 'ds-nav__item',
@@ -482,24 +491,25 @@ export function Sidebar({
       onFocus: (event: FocusEvent<HTMLElement>) => showCenterTooltip(event.currentTarget, tooltipId, tooltipText),
       onMouseEnter: (event: MouseEvent<HTMLElement>) => showCenterTooltip(event.currentTarget, tooltipId, tooltipText),
       onMouseLeave: () => hideCenterTooltip(tooltipId),
-      title: collapsed ? center.label : undefined
+      title: centerReason ?? (collapsed ? center.label : undefined)
     };
 
     return (
       <div className="ds-nav__group" data-center={center.id} key={center.id}>
         <div className="ds-nav__module">
           {firstHref ? (
-            <a {...commonItemProps} href={firstHref} onClick={(event) => handleRouteClick(event, firstHref)}>
+            <a {...commonItemProps} href={firstHref} onClick={(event) => handleRouteClick(event, firstHref, centerAllowed)}>
               <CenterIcon aria-hidden className="ds-nav__icon" {...fallbackNavIconProps} />
               {!collapsed ? (
                 <span className="ds-nav__copy">
                   <span className="ds-nav__label">{center.label}</span>
                 </span>
               ) : null}
+              {!collapsed && !centerAllowed ? <LockKeyhole aria-hidden className="ds-nav__lock" /> : null}
               {!collapsed && center.alerts?.danger ? <span className="ds-chip">{center.alerts.danger}</span> : null}
             </a>
           ) : (
-            <button {...commonItemProps} onClick={() => onSelectCenter?.(center.id)} type="button">
+            <button {...commonItemProps} disabled={!centerAllowed} onClick={() => onSelectCenter?.(center.id)} type="button">
               <CenterIcon aria-hidden className="ds-nav__icon" {...fallbackNavIconProps} />
               {!collapsed ? (
                 <span className="ds-nav__copy">
@@ -525,9 +535,19 @@ export function Sidebar({
         </div>
         {showPages ? (
           <div className="ds-nav__pages" id={pagesId}>
-            {pages.map((page) => (
-              <a aria-current={page.id === activePage ? 'page' : undefined} className="ds-nav__page" href={page.href} key={page.id} onClick={(event) => handleRouteClick(event, page.href)}>
-                {page.label}
+            {pageStates.map(({ access, page }) => (
+              <a
+                aria-current={page.id === activePage ? 'page' : undefined}
+                aria-description={access.message}
+                aria-disabled={!access.allowed || undefined}
+                className="ds-nav__page"
+                href={page.href}
+                key={page.id}
+                onClick={(event) => handleRouteClick(event, page.href, access.allowed)}
+                title={access.message}
+              >
+                <span>{page.label}</span>
+                {!access.allowed ? <LockKeyhole aria-hidden className="ds-nav__page-lock" /> : null}
               </a>
             ))}
           </div>

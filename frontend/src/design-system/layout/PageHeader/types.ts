@@ -13,6 +13,7 @@ export interface HeaderAction {
   onClick: () => void;
   variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
   disabled?: boolean;
+  disabledReason?: string;
   loading?: boolean;
   loadingLabel?: string;
 }

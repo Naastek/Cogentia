@@ -12,6 +12,7 @@ function ActionButton({ action }: { action: HeaderAction }) {
       <OperationButton
         ariaLabel={action.label}
         disabled={action.disabled}
+        disabledReason={action.disabledReason}
         kind={kind}
         loading={action.loading}
         loadingLabel={action.loadingLabel}
@@ -23,6 +24,7 @@ function ActionButton({ action }: { action: HeaderAction }) {
   return (
     <Button
       disabled={action.disabled}
+      disabledReason={action.disabledReason}
       leadingIcon={action.icon}
       loading={action.loading}
       loadingLabel={action.loadingLabel}

@@ -90,7 +90,7 @@ describe('Sidebar', () => {
       '产品中心',
       '货品中心',
       '销售运营中心',
-      '库存与履约中心',
+      '库存与出库中心',
       '系统管理'
     ]);
     expect(screen.queryByText(/(?:1\.0|development|2\.0|3\.0|4\.0) 版本/)).not.toBeInTheDocument();
@@ -336,10 +336,10 @@ describe('Sidebar', () => {
 
     expect(screen.getByRole('link', { name: '出库销售数据' })).toHaveAttribute('aria-current', 'page');
 
-    fireEvent.click(screen.getByRole('button', { name: '折叠库存与履约中心页面' }));
+    fireEvent.click(screen.getByRole('button', { name: '折叠库存与出库中心页面' }));
 
     expect(screen.queryByRole('link', { name: '出库销售数据' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '展开库存与履约中心页面' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: '展开库存与出库中心页面' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('keeps active multi-page centers expanded when their first page is active', () => {
@@ -387,9 +387,9 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '库存与履约中心' })).toHaveAttribute('href', '/inventory');
+    expect(screen.getByRole('link', { name: '库存与出库中心' })).toHaveAttribute('href', '/inventory');
     expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/shops');
-    fireEvent.click(screen.getByRole('button', { name: '展开库存与履约中心页面' }));
+    fireEvent.click(screen.getByRole('button', { name: '展开库存与出库中心页面' }));
     expect(screen.queryByRole('link', { name: '出库导入' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '出库销售数据' })).toHaveAttribute('href', '/inventory/outbound/dashboard');
     expect(screen.queryByRole('link', { name: '店铺管理' })).not.toBeInTheDocument();
@@ -432,11 +432,13 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: '货品中心' })).toHaveAttribute('href', '/goods');
   });
 
-  it('filters pages by visiblePages and hides centers with no visible pages', () => {
+  it('keeps released modules discoverable when visiblePages only allows the workbench', () => {
+    const onNavigate = vi.fn();
     render(
       <Sidebar
         centers={reservedCenters}
         permissions={adminPermissions}
+        onNavigate={onNavigate}
         user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin', visiblePages: ['workbench.workbench'] }}
       />
     );
@@ -444,8 +446,14 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: '工作台' })).toHaveAttribute('href', '/workbench');
     expect(screen.queryByRole('button', { name: '展开工作台页面' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '预警中心' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '货品中心' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '系统管理' })).not.toBeInTheDocument();
+    const goodsLink = screen.getByRole('link', { name: '货品中心' });
+    const systemLink = screen.getByRole('link', { name: '系统管理' });
+    expect(goodsLink).toHaveAttribute('aria-disabled', 'true');
+    expect(goodsLink).toHaveAttribute('title', expect.stringContaining('未分配此页面'));
+    expect(systemLink).toHaveAttribute('aria-disabled', 'true');
+
+    fireEvent.click(goodsLink);
+    expect(onNavigate).not.toHaveBeenCalled();
   });
 
   it('keeps the role management page visible for role managers', () => {
@@ -458,7 +466,9 @@ describe('Sidebar', () => {
     );
 
     expect(screen.getByRole('link', { name: '系统管理' })).toHaveAttribute('href', '/system/roles');
-    expect(screen.queryByRole('link', { name: '用户列表' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '展开系统管理页面' }));
+    expect(screen.getByRole('link', { name: '用户列表' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('link', { name: '角色管理' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('keeps personal account out of the system administration sidebar', () => {
@@ -499,7 +509,7 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '库存与履约中心' })).toHaveAttribute('href', '/inventory/outbound/dashboard');
+    expect(screen.getByRole('link', { name: '库存与出库中心' })).toHaveAttribute('href', '/inventory/outbound/dashboard');
   });
 
   it('portals nav tooltips outside the scroll container', () => {
@@ -554,7 +564,7 @@ describe('Sidebar', () => {
     expect(onNavigate).toHaveBeenCalledWith('/system/users');
   });
 
-  it('shows product and goods centers according to their independent permissions', () => {
+  it('shows product and goods centers in stable positions and locks the inaccessible one', () => {
     const { rerender } = render(
       <Sidebar
         centers={reservedCenters}
@@ -564,7 +574,8 @@ describe('Sidebar', () => {
     );
 
     expect(screen.getByRole('link', { name: '产品中心' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '货品中心' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '产品中心' })).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('link', { name: '货品中心' })).toHaveAttribute('aria-disabled', 'true');
 
     rerender(
       <Sidebar
@@ -574,8 +585,8 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.queryByRole('link', { name: '产品中心' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '货品中心' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('link', { name: '货品中心' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('exposes keyboard resizing for the expanded sidebar', () => {

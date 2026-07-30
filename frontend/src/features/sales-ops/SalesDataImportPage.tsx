@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FileSpreadsheet, PackageCheck } from 'lucide-react';
-import { AppShell, Button, DataTable, ErrorState, FeedbackNotice, KpiCard, LoadingState, PageHeader, StatusBadge } from '@ds';
+import { AppShell, Button, DataTable, ErrorState, FeedbackNotice, KpiCard, LoadingState, PageHeader, StatusBadge, writePermissionDisabledReason } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import type { Column } from '@ds/components';
@@ -280,11 +280,14 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
               <h2>平台订单</h2>
               <p>导入平台订单源文件，建立自营订单的权威金额与持续对账基准。</p>
             </div>
-            {canImport ? (
-              <button className="ds-button ds-button--primary" onClick={() => setPlatformTaskStarted(true)} type="button">
-                开始平台订单导入
-              </button>
-            ) : null}
+            <Button
+              disabled={!canImport}
+              disabledReason={!canImport ? writePermissionDisabledReason : undefined}
+              onClick={() => setPlatformTaskStarted(true)}
+              variant="primary"
+            >
+              开始平台订单导入
+            </Button>
           </article>
 
           <article className="sales-data-import-page__flow-card">
@@ -293,13 +296,15 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
             </div>
             <div className="sales-data-import-page__flow-copy">
               <h2>仓库出库</h2>
-              <p>出库文件在库存与履约中心独立办理；这里继续汇总确认后的销售任务与对账状态。</p>
+              <p>出库文件在库存与出库中心独立办理；这里继续汇总确认后的销售任务与对账状态。</p>
             </div>
-            {canImport ? (
-              <button className="ds-button" onClick={() => navigateTo('/inventory/outbound/import')} type="button">
-                前往独立出库导入
-              </button>
-            ) : null}
+            <Button
+              disabled={!canImport}
+              disabledReason={!canImport ? writePermissionDisabledReason : undefined}
+              onClick={() => navigateTo('/inventory/outbound/import')}
+            >
+              前往独立出库导入
+            </Button>
           </article>
         </section>
 

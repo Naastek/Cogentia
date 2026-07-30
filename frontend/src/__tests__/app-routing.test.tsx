@@ -489,7 +489,7 @@ describe('app routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(await screen.findByText('当前角色不能使用此功能，请联系系统管理员调整角色。')).toBeInTheDocument();
     expect(requests.some((request) => request.url.includes('/products'))).toBe(false);
     expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
     expect(document.documentElement).toHaveAttribute('data-density', 'compact');
@@ -527,7 +527,7 @@ describe('app routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(await screen.findByText('当前角色不能使用此功能，请联系系统管理员调整角色。')).toBeInTheDocument();
     expect(requests.some((request) => request.url.includes('/products/P-HIDDEN-01'))).toBe(false);
   });
 
@@ -558,7 +558,7 @@ describe('app routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(await screen.findByText('当前角色不能使用此功能，请联系系统管理员调整角色。')).toBeInTheDocument();
     expect(requests.some((url) => url.endsWith('/products'))).toBe(false);
   });
 
@@ -593,7 +593,7 @@ describe('app routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(await screen.findByText('当前角色未分配此页面，请联系系统管理员。')).toBeInTheDocument();
     expect(requests.some((request) => request.url.endsWith('/sales-units'))).toBe(false);
   });
 
@@ -835,7 +835,7 @@ describe('app routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(await screen.findByText('当前角色没有所需权限，请联系系统管理员。')).toBeInTheDocument();
     expect(screen.getByText('sales.rule.manage')).toBeInTheDocument();
     expect(requests.some((request) => request.url.includes('/sales-owner-rules'))).toBe(false);
   });
@@ -1272,7 +1272,7 @@ describe('app routing', () => {
     render(<App />);
 
     expect(await screen.findByText('无权限查看')).toBeInTheDocument();
-    expect(screen.getByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(screen.getByText('当前角色不能使用此功能，请联系系统管理员调整角色。')).toBeInTheDocument();
   });
 
   it('allows seeded sales assistant permissions to open source routes under sales operations', async () => {
@@ -1329,7 +1329,7 @@ describe('app routing', () => {
     render(<App />);
 
     expect(await screen.findByText('无权限查看')).toBeInTheDocument();
-    expect(screen.getByText('当前角色不能进入该路由')).toBeInTheDocument();
+    expect(screen.getByText('当前角色没有所需权限，请联系系统管理员。')).toBeInTheDocument();
     expect(screen.getByText('api.view')).toBeInTheDocument();
   });
 
@@ -3094,7 +3094,7 @@ describe('app routing', () => {
     render(<InventoryFulfillmentPage route={route} />);
 
     await screen.findByText('仓库管理');
-    expect(screen.queryByRole('button', { name: '新增仓库' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新增仓库' })).toBeDisabled();
     const warehouseRow = getTableRowByText('滁州润佳');
     expect(within(warehouseRow).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument();
     expect(within(warehouseRow).queryByRole('button', { name: '归档' })).not.toBeInTheDocument();

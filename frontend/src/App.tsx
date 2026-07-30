@@ -15,7 +15,7 @@ import {
   PageHeader,
   TablePreferenceProvider
 } from './design-system';
-import { canUseRoleGate, canUseVisiblePage } from './design-system/layout/Sidebar';
+import { resolveAccessDecision, type AccessDecision } from './design-system/layout/Sidebar';
 import {
   changePassword as changePasswordRequest,
   exitAuthenticatedUserSwitch,
@@ -98,14 +98,6 @@ function isAuthRejectedError(error: unknown) {
     'status' in error &&
     ((error as { status?: unknown }).status === 401 || (error as { status?: unknown }).status === 403)
   );
-}
-
-function canUseRoute(route: RouteDefinition | null, permissions: string[]) {
-  if (!route) {
-    return true;
-  }
-  const acceptedPermissions = [route.permission, ...(route.anyPermissions ?? [])].filter((permission): permission is string => Boolean(permission));
-  return acceptedPermissions.length === 0 || acceptedPermissions.some((permission) => permissions.includes(permission));
 }
 
 function LoginPage({
@@ -385,7 +377,7 @@ function NotFoundPage({ user }: { user: CurrentUserDto }) {
   );
 }
 
-function GuardedNoPermission({ route, user }: { route: RouteDefinition; user: CurrentUserDto }) {
+function GuardedNoPermission({ access, route, user }: { access: AccessDecision; route: RouteDefinition; user: CurrentUserDto }) {
   function navigateHome() {
     window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/workbench' } }));
   }
@@ -404,7 +396,7 @@ function GuardedNoPermission({ route, user }: { route: RouteDefinition; user: Cu
             返回工作台
           </button>
         }
-        description="当前角色不能进入该路由"
+        description={access.message ?? '当前角色不能进入该路由'}
         requiredPermission={route.permission}
       />
     </AppShell>
@@ -440,10 +432,17 @@ function AppContent() {
   const currentUserPermissions = resolveRuntimePermissions(currentUser);
   const routeCenter = route ? appNavCenters.find((center) => center.id === route.centerId) : undefined;
   const routeAllowedRoleIds = route?.allowedRoleIds ?? routeCenter?.allowedRoleIds;
-  const canAccessRoute =
-    canUseRoute(route, currentUserPermissions) &&
-    (!route || !currentUser || canUseVisiblePage(route, currentUser.visiblePages, currentUserPermissions)) &&
-    canUseRoleGate({ allowedRoleIds: routeAllowedRoleIds }, currentUser);
+  const routeAccess = route
+    ? resolveAccessDecision(
+        { ...route, allowedRoleIds: routeAllowedRoleIds },
+        {
+          permissions: currentUserPermissions,
+          user: currentUser,
+          page: route
+        }
+      )
+    : { allowed: true };
+  const canAccessRoute = routeAccess.allowed;
   const productMatch = path.match(/^\/products\/([^/]+)$/);
   const salesUnitMatch = path.match(/^\/sales-units\/([^/]+)$/);
   const monthCloseMatch = path.match(/^\/month-close\/([^/]+)$/);
@@ -721,7 +720,7 @@ function AppContent() {
   }
 
   if (route && !canAccessRoute && currentUser) {
-    return renderAuthenticatedPage(<GuardedNoPermission route={route} user={currentUser} />);
+    return renderAuthenticatedPage(<GuardedNoPermission access={routeAccess} route={route} user={currentUser} />);
   }
 
   if (route && requiresFutureWriteCapability && capabilities.status === 'loading') {

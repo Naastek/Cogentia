@@ -8,4 +8,5 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   loadingLabel?: ReactNode;
   leadingIcon?: ReactNode;
   trailingIcon?: ReactNode;
+  disabledReason?: string;
 }
