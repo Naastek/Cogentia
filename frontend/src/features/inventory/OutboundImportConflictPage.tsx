@@ -138,10 +138,10 @@ function batchIdFromLocation() {
 }
 
 function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteDefinition; batchId: string }) {
-  const viewPermission = route?.permission ?? 'inventory.manage';
+  const viewPermission = route?.permission ?? 'outbound.view';
   const importRoot = '/inventory/outbound/import';
-  const canManage = hasAnyPermission(['inventory.manage', 'salesData.import']);
-  const canView = canManage || hasAnyPermission(['inventory.view', 'salesData.view']);
+  const canManage = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
+  const canView = canManage || hasAnyPermission(['outbound.view', 'inventory.view', 'salesData.view']);
   const canResolveSku = usePermission('salesUnit.edit');
   const canCreateShop = usePermission('platformShop.manage');
   const permissions = getRuntimePermissions();

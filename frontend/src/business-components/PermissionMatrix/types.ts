@@ -1,8 +1,19 @@
+export type AccessLevel = 'none' | 'read' | 'manage';
+
+export interface AccessCapability {
+  id: string;
+  group: string;
+  label: string;
+  description: string;
+  levels: AccessLevel[];
+}
+
+export type AccessProfile = Record<string, AccessLevel>;
+
 export interface PermissionMatrixProps {
-  roles: Array<{ id: string; name: string }>;
-  permissionLayers: Array<{ id: string; label: string }>;
-  matrix: Record<string, Record<string, boolean>>;
+  capabilities: AccessCapability[];
+  profile: AccessProfile;
   readonly?: boolean;
-  onChange?: (matrix: Record<string, Record<string, boolean>>) => void;
-  onSave?: () => void;
+  loading?: boolean;
+  onChange?: (capabilityId: string, level: AccessLevel) => void;
 }

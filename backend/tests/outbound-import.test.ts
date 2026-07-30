@@ -2343,6 +2343,16 @@ describe('warehouse outbound import stage 1 backend', () => {
             expect.objectContaining({ productId: 'PROD-A', periodStart: '2025-12-01', periodEnd: '2025-12-31', quantity: 4 }),
             expect.objectContaining({ productId: 'PROD-A', periodStart: '2026-01-01', periodEnd: '2026-01-31', quantity: 14 })
         ]));
+        const quarter = await request(app).get('/api/outbound-dashboard/product?granularity=quarter').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(quarter.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ productId: 'PROD-A', periodStart: '2025-10-01', periodEnd: '2025-12-31', quantity: 4 }),
+            expect.objectContaining({ productId: 'PROD-A', periodStart: '2026-01-01', periodEnd: '2026-03-31', quantity: 14 })
+        ]));
+        const year = await request(app).get('/api/outbound-dashboard/product?granularity=year').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(year.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ productId: 'PROD-A', periodStart: '2025-01-01', periodEnd: '2025-12-31', quantity: 4 }),
+            expect.objectContaining({ productId: 'PROD-A', periodStart: '2026-01-01', periodEnd: '2026-12-31', quantity: 14 })
+        ]));
         const clippedBiweek = await request(app)
             .get('/api/outbound-dashboard/product?granularity=biweek&dateFrom=2025-12-30&dateTo=2026-01-05')
             .set('Authorization', `Bearer ${token}`).expect(200);

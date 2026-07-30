@@ -30,6 +30,46 @@ function platformShopFixtures() {
   ];
 }
 
+function accessCapabilityFixtures() {
+  return [
+    {
+      id: 'dashboard',
+      group: '仪表盘',
+      label: '经营仪表盘',
+      description: '查看经营总览和趋势。',
+      levels: ['none', 'read']
+    },
+    {
+      id: 'productBase',
+      group: '产品中心',
+      label: '产品基本资料',
+      description: '查看或维护产品基础信息。',
+      levels: ['none', 'read', 'manage']
+    },
+    {
+      id: 'productCost',
+      group: '产品中心',
+      label: '产品测算成本',
+      description: '查看或维护产品经理测算成本。',
+      levels: ['none', 'read', 'manage']
+    },
+    {
+      id: 'systemUsers',
+      group: '系统管理',
+      label: '用户管理',
+      description: '查看或维护系统用户。',
+      levels: ['none', 'read', 'manage']
+    },
+    {
+      id: 'systemRoles',
+      group: '系统管理',
+      label: '角色权限',
+      description: '查看或维护角色业务权限矩阵。',
+      levels: ['none', 'read', 'manage']
+    }
+  ];
+}
+
 describe('admin interaction shell', () => {
   beforeEach(() => {
     clearApiAuthToken();
@@ -1411,7 +1451,8 @@ describe('admin interaction shell', () => {
     expect(screen.getByRole('button', { name: '新增角色' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: '权限配置' })).not.toBeInTheDocument();
     await waitFor(() => expect(requests.some((url) => url.endsWith('/roles'))).toBe(true));
-    await waitFor(() => expect(requests.some((url) => url.endsWith('/permissions'))).toBe(true));
+    await waitFor(() => expect(requests.some((url) => url.endsWith('/access-capabilities'))).toBe(true));
+    expect(requests.some((url) => url.endsWith('/permissions'))).toBe(false);
   });
 
   it('uses role ids for duplicate-name user counts, details, and rename updates', async () => {
@@ -1511,6 +1552,17 @@ describe('admin interaction shell', () => {
           ]
         });
       }
+      if (url.endsWith('/access-capabilities')) {
+        return jsonResponse({ data: accessCapabilityFixtures() });
+      }
+      if (url.endsWith('/roles/ops_manager/access-profile')) {
+        return jsonResponse({
+          data: {
+            role: { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view'], sensitiveProfit: false, status: '启用' },
+            profile: { dashboard: 'none', productBase: 'none', productCost: 'none', systemUsers: 'read', systemRoles: 'none' }
+          }
+        });
+      }
       if (url.endsWith('/permissions')) {
         return jsonResponse({
           data: [
@@ -1565,22 +1617,15 @@ describe('admin interaction shell', () => {
     fireEvent.click(roleRow);
     actionMenu = await screen.findByRole('menu', { name: '运营主管 操作选单' });
     fireEvent.click(within(actionMenu).getByRole('menuitem', { name: '权限配置' }));
-    const permissionsDialog = await screen.findByRole('dialog', { name: '权限配置' });
-    expect(within(permissionsDialog).getByText('系统信息查看')).toBeInTheDocument();
-    expect(within(permissionsDialog).getByText('system.view')).toBeInTheDocument();
-    expect(within(permissionsDialog).getByText('查看系统用户、角色、审计、备份和店铺管理信息。')).toBeInTheDocument();
-    expect(within(permissionsDialog).getByRole('button', { name: '系统管理·用户列表' })).toBeInTheDocument();
-    expect(within(permissionsDialog).getByLabelText('系统信息查看 · 运营主管')).toBeChecked();
-    expect(within(permissionsDialog).getByLabelText('角色与权限管理 · 运营主管')).not.toBeChecked();
-    expect(within(permissionsDialog).getByLabelText('利润敏感字段查看 · 运营主管')).not.toBeChecked();
-    expect(within(permissionsDialog).getByRole('button', { name: '产品中心·产品列表' })).toBeInTheDocument();
-    expect(within(permissionsDialog).queryByText('无页面入口(全局能力)')).not.toBeInTheDocument();
-    fireEvent.click(within(permissionsDialog).getByRole('button', { name: '系统管理·用户列表' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '权限配置' })).not.toBeInTheDocument());
-    expect(window.location.pathname).toBe('/system/users');
+    const permissionsDialog = await screen.findByRole('dialog', { name: '业务权限矩阵' });
+    expect(within(permissionsDialog).getByText('统一业务档位')).toBeInTheDocument();
+    expect(within(permissionsDialog).getByText(/无权限模块和操作会显示为灰色/)).toBeInTheDocument();
+    expect(within(permissionsDialog).getByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(within(permissionsDialog).getByRole('combobox', { name: '产品测算成本权限' })).toHaveTextContent('无权限');
+    expect(within(permissionsDialog).getByRole('combobox', { name: '用户管理权限' })).toHaveTextContent('只读');
   });
 
-  it('auto-adds permission dependencies and explains high-risk permissions before saving', async () => {
+  it('saves the editable business access matrix as one normalized profile', async () => {
     window.history.pushState({}, '', '/system/roles');
     setApiAuthToken('role-manager-token');
     const patches: Array<Record<string, unknown>> = [];
@@ -1605,19 +1650,38 @@ describe('admin interaction shell', () => {
       if (url.endsWith('/users')) {
         return jsonResponse({ data: [] });
       }
-      if (url.endsWith('/roles/admin_backup') && method === 'PATCH') {
-        const payload = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
-        patches.push(payload);
-        rolePermissions = Array.isArray(payload.permissions) ? payload.permissions.map(String) : rolePermissions;
+      if (url.endsWith('/roles/admin_backup/access-profile') && method === 'PATCH') {
+        const payload = JSON.parse(String(init?.body ?? '{}')) as { profile?: Record<string, unknown> };
+        patches.push(payload.profile ?? {});
+        rolePermissions = ['system.view', 'role.manage', 'product.view', 'cost.field.view', 'cost.edit'];
         return jsonResponse({
           data: {
-            id: 'admin_backup',
-            role: '备用管理员',
-            label: '备用管理员',
-            code: 'ADMIN2',
-            permissions: rolePermissions,
-            sensitiveProfit: false,
-            status: '启用'
+            role: {
+              id: 'admin_backup',
+              role: '备用管理员',
+              label: '备用管理员',
+              code: 'ADMIN2',
+              permissions: rolePermissions,
+              sensitiveProfit: false,
+              status: '启用'
+            },
+            profile: payload.profile
+          }
+        });
+      }
+      if (url.endsWith('/roles/admin_backup/access-profile')) {
+        return jsonResponse({
+          data: {
+            role: {
+              id: 'admin_backup',
+              role: '备用管理员',
+              label: '备用管理员',
+              code: 'ADMIN2',
+              permissions: rolePermissions,
+              sensitiveProfit: false,
+              status: '启用'
+            },
+            profile: { dashboard: 'none', productBase: 'read', productCost: 'none', systemUsers: 'none', systemRoles: 'manage' }
           }
         });
       }
@@ -1635,6 +1699,9 @@ describe('admin interaction shell', () => {
             }
           ]
         });
+      }
+      if (url.endsWith('/access-capabilities')) {
+        return jsonResponse({ data: accessCapabilityFixtures() });
       }
       if (url.endsWith('/permissions')) {
         return jsonResponse({
@@ -1654,19 +1721,19 @@ describe('admin interaction shell', () => {
     const roleRow = await screen.findByRole('row', { name: /备用管理员.*ADMIN2/ });
     fireEvent.click(roleRow);
     fireEvent.click(await screen.findByRole('menuitem', { name: '权限配置' }));
-    const dialog = await screen.findByRole('dialog', { name: '权限配置' });
-    expect(within(dialog).getByText('高风险权限')).toBeInTheDocument();
-    expect(within(dialog).getByText(/依赖.*产品查看/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByLabelText('产品查看 · 备用管理员'));
-    fireEvent.click(within(dialog).getByLabelText('成本版本编辑 · 备用管理员'));
-    expect(within(dialog).getByLabelText('产品查看 · 备用管理员')).toBeChecked();
+    const dialog = await screen.findByRole('dialog', { name: '业务权限矩阵' });
+    const costSelect = within(dialog).getByRole('combobox', { name: '产品测算成本权限' });
+    expect(costSelect).toHaveTextContent('无权限');
+    fireEvent.click(costSelect);
+    fireEvent.click(await screen.findByRole('option', { name: '可操作' }));
+    expect(costSelect).toHaveTextContent('可操作');
     fireEvent.click(within(dialog).getByRole('button', { name: '保存权限' }));
 
     await waitFor(() => expect(patches).toHaveLength(1));
-    expect(patches[0]?.permissions).toEqual(expect.arrayContaining(['cost.edit', 'product.view']));
+    expect(patches[0]).toMatchObject({ productBase: 'read', productCost: 'manage', systemRoles: 'manage' });
   });
 
-  it('disables permissions outside a delegated role manager effective ceiling', async () => {
+  it('shows delegated role managers the same business-level vocabulary', async () => {
     const route = routeDefinitions.find((item) => item.id === 'system-roles');
     if (!route) {
       throw new Error('system-roles route is missing');
@@ -1689,6 +1756,17 @@ describe('admin interaction shell', () => {
           data: [{ id: 'catalog_viewer', role: '目录查看员', label: '目录查看员', code: 'CAT', permissions: ['dashboard.view'], sensitiveProfit: false, status: '启用' }]
         });
       }
+      if (url.endsWith('/access-capabilities')) {
+        return jsonResponse({ data: accessCapabilityFixtures() });
+      }
+      if (url.endsWith('/roles/catalog_viewer/access-profile')) {
+        return jsonResponse({
+          data: {
+            role: { id: 'catalog_viewer', role: '目录查看员', label: '目录查看员', code: 'CAT', permissions: ['dashboard.view'], sensitiveProfit: false, status: '启用' },
+            profile: { dashboard: 'read', productBase: 'none', productCost: 'none', systemUsers: 'none', systemRoles: 'none' }
+          }
+        });
+      }
       if (url.endsWith('/permissions')) {
         return jsonResponse({
           data: [
@@ -1705,10 +1783,10 @@ describe('admin interaction shell', () => {
 
     fireEvent.click(await screen.findByRole('row', { name: /目录查看员.*CAT/ }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '权限配置' }));
-    const dialog = await screen.findByRole('dialog', { name: '权限配置' });
-    expect(within(dialog).getByLabelText('产品查看 · 目录查看员')).toBeEnabled();
-    expect(within(dialog).getByLabelText('用户管理 · 目录查看员')).toBeDisabled();
-    expect(within(dialog).getByText('超出当前授权上限')).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: '业务权限矩阵' });
+    expect(within(dialog).getByRole('combobox', { name: '产品基本资料权限' })).toBeEnabled();
+    expect(within(dialog).getByRole('combobox', { name: '用户管理权限' })).toBeEnabled();
+    expect(within(dialog).getByText(/直接输入网址或调用接口仍会由后端拒绝/)).toBeInTheDocument();
   });
 
   it('keeps every write action disabled for the immutable built-in system role', async () => {
@@ -1760,21 +1838,18 @@ describe('admin interaction shell', () => {
     fireEvent.click(roleRow);
     const actionMenu = await screen.findByRole('menu', { name: '系统管理员 操作选单' });
     expect(within(actionMenu).getByRole('menuitem', { name: '权限配置（内置角色不可编辑）' })).toBeDisabled();
-    expect(within(actionMenu).getByRole('menuitem', { name: '页面可见性（内置角色不可编辑）' })).toBeDisabled();
+    expect(within(actionMenu).queryByRole('menuitem', { name: /页面可见性/ })).not.toBeInTheDocument();
     expect(within(actionMenu).getByRole('menuitem', { name: '编辑角色（内置角色不可编辑）' })).toBeDisabled();
     expect(within(actionMenu).getByRole('menuitem', { name: '删除角色（内置角色不可删除）' })).toBeDisabled();
     expect(authMeCalls).toBe(1);
     expect(rolePatchCalls).toBe(0);
   });
 
-  it('edits role page visibility from the role action modal', async () => {
+  it('does not expose a separate page visibility editor', async () => {
     window.history.pushState({}, '', '/system/roles');
     setApiAuthToken('role-manager-token');
-    const patches: unknown[] = [];
-    let visiblePages: string[] | null = null;
-    globalThis.fetch = (async (input, init) => {
+    globalThis.fetch = (async (input) => {
       const url = String(input);
-      const method = init?.method ?? 'GET';
       if (url.endsWith('/auth/me')) {
         return jsonResponse({
           data: {
@@ -1793,18 +1868,10 @@ describe('admin interaction shell', () => {
       if (url.endsWith('/users')) {
         return jsonResponse({ data: [] });
       }
-      if (url.endsWith('/roles/ops_manager') && method === 'PATCH') {
-        const payload = JSON.parse(String(init?.body ?? '{}')) as { visiblePages?: string[] | null };
-        patches.push(payload);
-        visiblePages = payload.visiblePages ?? null;
-        return jsonResponse({
-          data: { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view', 'role.manage', 'cost.edit'], visiblePages, sensitiveProfit: false, status: '启用' }
-        });
-      }
       if (url.endsWith('/roles')) {
         return jsonResponse({
           data: [
-            { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view', 'role.manage', 'cost.edit'], visiblePages, sensitiveProfit: false, status: '启用' }
+            { id: 'ops_manager', role: '运营主管', label: '运营主管', code: 'OPS', permissions: ['system.view', 'role.manage', 'cost.edit'], visiblePages: null, sensitiveProfit: false, status: '启用' }
           ]
         });
       }
@@ -1831,40 +1898,9 @@ describe('admin interaction shell', () => {
 
     const roleRow = await screen.findByRole('row', { name: /运营主管.*OPS/ });
     fireEvent.click(roleRow);
-    fireEvent.click(await screen.findByRole('menuitem', { name: '页面可见性' }));
-    let dialog = await screen.findByRole('dialog', { name: '页面可见性' });
-    expect(within(dialog).getByText(/隐藏页面将同时收回该页面对应的数据权限/)).toBeInTheDocument();
-    const roleManagementCheckbox = within(dialog).getByLabelText(/角色管理/) as HTMLInputElement;
-    expect(roleManagementCheckbox).toBeChecked();
-    expect(roleManagementCheckbox).toBeDisabled();
-    expect(within(dialog).getByText('将收回权限')).toBeInTheDocument();
-
-    fireEvent.click(within(dialog).getByLabelText('产品中心'));
-    expect(within(dialog).getByText('成本版本编辑')).toBeInTheDocument();
-    expect(within(dialog).getByText('cost.edit')).toBeInTheDocument();
-    expect(within(dialog).getByText('维护产品成本版本和成本生效信息。')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: '产品中心·产品列表' })).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByLabelText('工作台'));
-    expect(within(dialog).getByLabelText('公司总览')).not.toBeChecked();
-    expect(within(dialog).getByLabelText('预警中心')).not.toBeChecked();
-    fireEvent.click(within(dialog).getByRole('button', { name: '全选' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: '保存页面可见性' }));
-
-    await waitFor(() => expect(patches).toContainEqual({ visiblePages: null }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '页面可见性' })).not.toBeInTheDocument());
-
-    fireEvent.click(await screen.findByRole('row', { name: /运营主管.*OPS/ }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: '页面可见性' }));
-    dialog = await screen.findByRole('dialog', { name: '页面可见性' });
-    fireEvent.click(within(dialog).getByRole('button', { name: '清空' }));
-    fireEvent.click(within(dialog).getByLabelText('货品中心'));
-    fireEvent.click(within(dialog).getByRole('button', { name: '保存页面可见性' }));
-
-    await waitFor(() =>
-      expect(patches).toContainEqual({
-        visiblePages: ['goods.sales-units', 'system.system-roles']
-      })
-    );
+    const actionMenu = await screen.findByRole('menu', { name: '运营主管 操作选单' });
+    expect(within(actionMenu).queryByRole('menuitem', { name: /页面可见性/ })).not.toBeInTheDocument();
+    expect(within(actionMenu).getByRole('menuitem', { name: '权限配置' })).toBeInTheDocument();
   });
 
   it('edits a platform shop code from a parameter-style drawer and refreshes the shared shop source', async () => {

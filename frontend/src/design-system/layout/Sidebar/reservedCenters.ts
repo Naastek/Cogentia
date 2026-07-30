@@ -2,13 +2,13 @@ import type { NavCenter } from './types';
 import { zhCN } from '../../../i18n/zhCN';
 
 const sourceCenterRoleIds = ['sales', 'marketing_manager', 'sales_assistant', 'supervisor', 'system_admin'];
-const productCenterRoleIds = ['product_manager', 'system_admin'];
+const productCenterRoleIds = ['product_manager', 'supply_chain', 'system_admin'];
 
 export const reservedCenters: NavCenter[] = [
   {
     id: 'workbench',
     label: zhCN.nav.workbench,
-    description: '查看真实货品及兼容核算资料的运营准备度',
+    description: '按日、周、月、季度和年度查看销售额、销量与经营排行',
     developmentStage: '1.0',
     developmentOrder: 1,
     permission: 'dashboard.view',
@@ -51,12 +51,12 @@ export const reservedCenters: NavCenter[] = [
     developmentOrder: 4,
     pages: [
       { id: 'sales-dashboard', label: zhCN.nav.salesDashboard, href: '/sales/dashboard', permission: 'sales.view', releaseStatus: 'released' },
-      { id: 'sales-data-import', label: zhCN.nav.salesDataImport, href: '/sales/data-import', permission: 'salesData.view', releaseStatus: 'released' },
+      { id: 'sales-data-import', label: zhCN.nav.salesDataImport, href: '/sales/data-import', permission: 'salesData.view', releaseStatus: 'preview' },
       { id: 'sales-exceptions', label: '销售异常中心', href: '/sales/exceptions', permission: 'salesData.view', releaseStatus: 'released' },
       { id: 'sales-refunds', label: '退款处理', href: '/sales/refunds', permission: 'salesData.view', releaseStatus: 'released' },
       { id: 'sales-shops', label: zhCN.nav.storeManagement, href: '/sales/shops', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], releaseStatus: 'released' },
       { id: 'sales-owner-rules', label: zhCN.nav.salesOwnerRules, href: '/sales/owner-rules', permission: 'sales.rule.manage', releaseStatus: 'released' },
-      { id: 'sales-quotes', label: zhCN.nav.channelQuotes, href: '/sales/quotes', permission: 'quote.view', releaseStatus: 'released' },
+      { id: 'sales-quotes', label: zhCN.nav.channelQuotes, href: '/sales/quotes', permission: 'quote.view', releaseStatus: 'preview' },
       { id: 'sources-attribution', label: zhCN.nav.sourceAttribution, href: '/sources/attribution', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: sourceCenterRoleIds, releaseStatus: 'reserved' },
       { id: 'sources-business-source', label: zhCN.nav.businessSource, href: '/sources/business-source', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: sourceCenterRoleIds, releaseStatus: 'reserved' }
     ]
@@ -69,7 +69,7 @@ export const reservedCenters: NavCenter[] = [
     developmentOrder: 5,
     pages: [
       { id: 'inventory', label: zhCN.nav.inventory, href: '/inventory', permission: 'inventory.view', releaseStatus: 'released' },
-      { id: 'outbound-dashboard', label: zhCN.nav.outboundDashboard, href: '/inventory/outbound/dashboard', permission: 'inventory.view', anyPermissions: ['inventory.manage', 'salesData.view'], releaseStatus: 'released' }
+      { id: 'outbound-dashboard', label: zhCN.nav.outboundDashboard, href: '/inventory/outbound/dashboard', permission: 'outbound.view', anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view'], releaseStatus: 'released' }
     ]
   },
   {

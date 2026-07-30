@@ -39,7 +39,7 @@ import {
 import type { Column, DataTableRowActivationEvent, SortState, VersionNode } from '@ds/components';
 import { beginAppOperation } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
-import { usePermission } from '@lib/permission';
+import { hasAnyPermission, usePermission } from '@lib/permission';
 import { useUnsavedChangesWarning } from '@lib/navigation/useUnsavedChangesWarning';
 import { appNavCenters } from '../../app/routes';
 import {
@@ -2720,7 +2720,8 @@ function ProductKpis({
 
 export function ProductListPage() {
   const canViewPage = usePermission('product.view');
-  const canViewSensitive = usePermission('product.field.view');
+  const canViewSalesUnits = usePermission('salesUnit.view');
+  const canViewSensitive = hasAnyPermission(['product.field.view', 'cost.field.view', 'price.field.view']);
   const canCreateProduct = usePermission('product.create');
   const canEditProduct = usePermission('product.edit');
   const canManageCost = usePermission('cost.edit');
@@ -4302,7 +4303,8 @@ function formulaCellId(productId: string, key: string) {
     let active = true;
     setListLoading(true);
     setListError(null);
-    Promise.all([listProducts(), listSalesUnits(), listProductCatalogOptions()])
+    const salesUnitsRequest = canViewSalesUnits ? listSalesUnits() : Promise.resolve({ data: [] as ProductTableRow[] });
+    Promise.all([listProducts(), salesUnitsRequest, listProductCatalogOptions()])
       .then(async ([productsResponse, salesUnitsResponse, catalogResponse]) => {
         if (!active) {
           return;
@@ -4344,10 +4346,10 @@ function formulaCellId(productId: string, key: string) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [canViewSalesUnits]);
 
   const productListStateHeader: ComponentProps<typeof PageHeader> = {
-    description: '产品是成本、价格、单位和库存绑定所依附的最小单元，仅由产品经理维护。',
+    description: '产品是成本、价格、单位和库存绑定所依附的最小单元；由产品经理维护，供应链可只读查看测算成本。',
     title: '产品中心'
   };
   const productListHeader: ComponentProps<typeof PageHeader> = {
@@ -4532,7 +4534,8 @@ function formulaCellId(productId: string, key: string) {
   }
 
   async function reloadProductList(preferredProductId?: string) {
-    const [productsResponse, salesUnitsResponse, catalogResponse] = await Promise.all([listProducts(), listSalesUnits(), listProductCatalogOptions()]);
+    const salesUnitsRequest = canViewSalesUnits ? listSalesUnits() : Promise.resolve({ data: [] as ProductTableRow[] });
+    const [productsResponse, salesUnitsResponse, catalogResponse] = await Promise.all([listProducts(), salesUnitsRequest, listProductCatalogOptions()]);
     const profiles = productsResponse.data.map((product) => ({
       productId: product.productId,
       productCode: product.productCode,
@@ -6964,7 +6967,7 @@ async function exportProductDetailWorkbook(detail: ProductDetail, canViewSensiti
 
 export function ProductDetailPage({ productId }: { productId: string }) {
   const canViewPage = usePermission('product.view');
-  const canViewSensitive = usePermission('product.field.view');
+  const canViewSensitive = hasAnyPermission(['product.field.view', 'cost.field.view', 'price.field.view']);
   const canEditProduct = usePermission('product.edit');
   const canManageCost = usePermission('cost.edit');
   const canManagePrice = usePermission('price.edit');

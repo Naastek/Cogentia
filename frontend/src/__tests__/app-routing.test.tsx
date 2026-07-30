@@ -145,7 +145,7 @@ describe('app routing', () => {
         path: '/products',
         centerId: 'product',
         title: '产品列表',
-        allowedRoleIds: ['product_manager', 'system_admin']
+        allowedRoleIds: ['product_manager', 'supply_chain', 'system_admin']
       })
     );
     expect(routeDefinitions.find((route) => route.id === 'goods')).toEqual(
@@ -153,7 +153,7 @@ describe('app routing', () => {
     );
     expect(appNavCenters.filter((center) => center.id === 'goods')).toHaveLength(1);
     expect(appNavCenters.find((center) => center.id === 'product')).toEqual(
-      expect.objectContaining({ allowedRoleIds: ['product_manager', 'system_admin'] })
+      expect.objectContaining({ allowedRoleIds: ['product_manager', 'supply_chain', 'system_admin'] })
     );
     expect(matchRoute('/sales-units')).toEqual({ from: '/sales-units', to: '/goods', replace: true });
   });
@@ -256,8 +256,8 @@ describe('app routing', () => {
         path: '/inventory/outbound/dashboard',
         centerId: 'inventory',
         pageId: 'outbound-dashboard',
-        permission: 'inventory.view',
-        anyPermissions: ['inventory.manage', 'salesData.view'],
+        permission: 'outbound.view',
+        anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view'],
         title: '出库销售数据'
       })
     );
@@ -314,7 +314,7 @@ describe('app routing', () => {
       expect.objectContaining({
         id: 'outbound-import-conflicts',
         pageId: 'outbound-dashboard',
-        permission: 'inventory.manage',
+        permission: 'outbound.view',
         releaseStatus: 'released',
         visibilityPageKey: 'inventory.outbound-dashboard'
       })
@@ -335,8 +335,8 @@ describe('app routing', () => {
         expect.objectContaining({
           id: 'outbound-dashboard',
           href: '/inventory/outbound/dashboard',
-          permission: 'inventory.view',
-          anyPermissions: ['inventory.manage', 'salesData.view']
+          permission: 'outbound.view',
+          anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view']
         })
       ])
     );
@@ -474,7 +474,7 @@ describe('app routing', () => {
             name: '页面受限用户',
             roleId: 'limited',
             roleLabel: '页面受限角色',
-            permissions: ['product.view'],
+            permissions: ['product.view', 'cost.field.view'],
             visiblePages: ['workbench.workbench'],
             passwordSet: true,
             passwordResetRequired: false
@@ -531,7 +531,7 @@ describe('app routing', () => {
     expect(requests.some((request) => request.url.includes('/products/P-HIDDEN-01'))).toBe(false);
   });
 
-  it('blocks product center access for non-product-manager roles even with product read permission', async () => {
+  it('allows supply chain to read the product center without granting product writes', async () => {
     window.history.pushState({}, '', '/products');
     setApiAuthToken('supply-chain-product-token');
     const requests: string[] = [];
@@ -553,13 +553,16 @@ describe('app routing', () => {
           }
         });
       }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({ data: { brands: [], categories: [], specifications: [], lifecycleStages: [], owners: [] } });
+      }
       return jsonResponse({ data: [] });
     }) as typeof fetch;
 
     render(<App />);
 
-    expect(await screen.findByText('当前角色不能使用此功能，请联系系统管理员调整角色。')).toBeInTheDocument();
-    expect(requests.some((url) => url.endsWith('/products'))).toBe(false);
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(requests.some((url) => url.endsWith('/products'))).toBe(true);
   });
 
   it('blocks direct access to goods details hidden by role page visibility', async () => {

@@ -378,10 +378,10 @@ export type OutboundImportWorkspaceProps = {
 };
 
 export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded = false, onConfirmed }: OutboundImportWorkspaceProps) {
-  const viewPermission = route?.permission ?? 'inventory.manage';
+  const viewPermission = route?.permission ?? 'outbound.view';
   const importRoot = '/inventory/outbound/import';
-  const canImport = hasAnyPermission(['inventory.manage', 'salesData.import']);
-  const canView = canImport || hasAnyPermission(['inventory.view', 'salesData.view']);
+  const canImport = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
+  const canView = canImport || hasAnyPermission(['outbound.view', 'inventory.view', 'salesData.view']);
   const inputRef = useRef<HTMLInputElement>(null);
   const [sourceType, setSourceType] = useState<OutboundSourceType>('manual_order');
   const [settlementMonth, setSettlementMonth] = useState('');

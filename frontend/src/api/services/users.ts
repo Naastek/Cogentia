@@ -36,6 +36,23 @@ export interface OwnerOption {
   status: string;
 }
 
+export type AccessLevel = 'none' | 'read' | 'manage';
+
+export interface AccessCapabilityDto {
+  id: string;
+  group: string;
+  label: string;
+  description: string;
+  levels: AccessLevel[];
+}
+
+export type AccessProfileDto = Record<string, AccessLevel>;
+
+export interface RoleAccessProfileDto {
+  role: AccountRoleDto;
+  profile: AccessProfileDto;
+}
+
 const defaultRoleCodes: Record<string, string> = {
   product_manager: 'PM',
   产品经理: 'PM',
@@ -101,6 +118,18 @@ export function listRoles(): Promise<ApiResponse<RoleDto[]>> {
 
 export function listPermissions(): Promise<ApiResponse<PermissionDto[] | string[]>> {
   return apiGet('/permissions');
+}
+
+export function listAccessCapabilities(): Promise<ApiResponse<AccessCapabilityDto[]>> {
+  return apiGet('/access-capabilities');
+}
+
+export function getRoleAccessProfile(roleId: string): Promise<ApiResponse<RoleAccessProfileDto>> {
+  return apiGet(`/roles/${encodeURIComponent(roleId)}/access-profile`);
+}
+
+export function updateRoleAccessProfile(roleId: string, profile: AccessProfileDto): Promise<ApiResponse<RoleAccessProfileDto>> {
+  return apiPatch(`/roles/${encodeURIComponent(roleId)}/access-profile`, { profile });
 }
 
 export function listAccountUsers(): Promise<ApiResponse<AccountUserDto[]>> {

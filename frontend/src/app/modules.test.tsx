@@ -27,7 +27,7 @@ describe('Cogentia module registry', () => {
     // Product and goods are separate top-level centers with independent role gates.
     expect(appNavCenters).toHaveLength(8);
     expect(appNavCenters.find((center) => center.id === 'product')).toEqual(
-      expect.objectContaining({ allowedRoleIds: ['product_manager', 'system_admin'] })
+      expect.objectContaining({ allowedRoleIds: ['product_manager', 'supply_chain', 'system_admin'] })
     );
     expect(appNavCenters.map((center) => center.id)).not.toContain('dashboard');
     expect(appNavCenters.map((center) => center.id)).not.toContain('channel');
@@ -64,7 +64,7 @@ describe('Cogentia module registry', () => {
         pageId: 'sales-data-import',
         permission: 'salesData.view',
         type: 'workflow',
-        releaseStatus: 'released'
+        releaseStatus: 'preview'
       })
     );
     expect(routeDefinitions.find((route) => route.id === 'system-audit-logs')).toEqual(
@@ -76,8 +76,8 @@ describe('Cogentia module registry', () => {
         path: '/inventory/outbound/dashboard',
         centerId: 'inventory',
         pageId: 'outbound-dashboard',
-        permission: 'inventory.view',
-        anyPermissions: ['inventory.manage', 'salesData.view'],
+        permission: 'outbound.view',
+        anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view'],
         type: 'analytics'
       })
     );
@@ -88,7 +88,7 @@ describe('Cogentia module registry', () => {
         centerId: 'inventory',
         pageId: 'outbound-dashboard',
         visibilityPageKey: 'inventory.outbound-dashboard',
-        permission: 'inventory.manage',
+        permission: 'outbound.view',
         type: 'workflow',
         releaseStatus: 'released'
       })
@@ -206,7 +206,7 @@ describe('AppShell layout contract', () => {
     expect(screen.getByRole('complementary')).toHaveClass('ds-sidebar');
     expect(screen.getByRole('main')).toHaveClass('ds-app-content');
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '打开月结工作台' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '打开月结仪表盘' })).not.toBeInTheDocument();
     expect(screen.queryByText('同步中')).not.toBeInTheDocument();
     expect(screen.queryByText('未开始')).not.toBeInTheDocument();
   });

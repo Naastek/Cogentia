@@ -71,7 +71,9 @@ const granularityOptions = [
   { value: 'day', label: '每天' },
   { value: 'week', label: '每周' },
   { value: 'biweek', label: '每两周' },
-  { value: 'month', label: '每月' }
+  { value: 'month', label: '每月' },
+  { value: 'quarter', label: '每季度' },
+  { value: 'year', label: '每年' }
 ];
 
 function queryState() {
@@ -140,6 +142,8 @@ function granularityLabel(granularity: OutboundDashboardGranularity) {
   if (granularity === 'week') return '每周';
   if (granularity === 'biweek') return '每两周';
   if (granularity === 'month') return '每月';
+  if (granularity === 'quarter') return '每季度';
+  if (granularity === 'year') return '每年';
   if (granularity === 'total') return '所选区间合计';
   return '每天';
 }
@@ -154,6 +158,12 @@ function periodLabel(row: DashboardRow, granularity: OutboundDashboardGranularit
   if (granularity === 'month') {
     return row.periodStart.slice(0, 7);
   }
+  if (granularity === 'quarter') {
+    return `${row.periodStart.slice(0, 4)} 年第 ${Math.floor(Number(row.periodStart.slice(5, 7)) / 3) + 1} 季度`;
+  }
+  if (granularity === 'year') {
+    return `${row.periodStart.slice(0, 4)} 年`;
+  }
   return row.periodEnd && row.periodEnd !== row.periodStart
     ? `${row.periodStart} 至 ${row.periodEnd}`
     : row.periodStart;
@@ -162,7 +172,7 @@ function periodLabel(row: DashboardRow, granularity: OutboundDashboardGranularit
 function columnsForKind(kind: OutboundDashboardKind, granularity: OutboundDashboardGranularity): Array<Column<DashboardRow & { id: string }>> {
   const periodColumn: Array<Column<DashboardRow & { id: string }>> = granularity === 'total'
     ? []
-    : [{ key: 'periodStart', title: granularity === 'day' ? '日期' : '统计周期', width: granularity === 'day' || granularity === 'month' ? 120 : 220, render: (row) => periodLabel(row, granularity) }];
+    : [{ key: 'periodStart', title: granularity === 'day' ? '日期' : '统计周期', width: ['day', 'month', 'quarter', 'year'].includes(granularity) ? 120 : 220, render: (row) => periodLabel(row, granularity) }];
   if (kind === 'product') {
     return [
       ...periodColumn,
@@ -193,7 +203,7 @@ function isDashboardKind(value: string | null): value is OutboundDashboardKind {
 }
 
 function isGranularity(value: string | null): value is OutboundDashboardGranularity {
-  return value === 'total' || value === 'day' || value === 'week' || value === 'biweek' || value === 'month';
+  return value === 'total' || value === 'day' || value === 'week' || value === 'biweek' || value === 'month' || value === 'quarter' || value === 'year';
 }
 
 function initialKind(): OutboundDashboardKind {
@@ -292,8 +302,8 @@ function FilterPanel({
 export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const [activeKind, setActiveKind] = useState<OutboundDashboardKind>(() => initialKind());
   const statePage = StatePage({ state: queryState() });
-  const canView = hasAnyPermission(['inventory.view', 'inventory.manage', 'salesData.view']);
-  const canImport = hasAnyPermission(['inventory.manage', 'salesData.import']);
+  const canView = hasAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']);
+  const canImport = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
   const initialParams = new URLSearchParams(window.location.search);
   const [importBatchId, setImportBatchId] = useState(() => initialParams.get('batchId')?.trim() ?? '');
   const [importOpen, setImportOpen] = useState(() => initialParams.get('import') === '1' || Boolean(initialParams.get('batchId')));
@@ -441,7 +451,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   if (!canView) {
     return (
       <DashboardShell>
-        <NoPermissionState description="当前角色不能查看出库销售数据" requiredPermission="inventory.view / salesData.view" />
+        <NoPermissionState description="当前角色不能查看出库销售数据" requiredPermission="outbound.view" />
       </DashboardShell>
     );
   }

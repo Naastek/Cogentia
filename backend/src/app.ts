@@ -1,6 +1,7 @@
 import cors, { type CorsOptions } from 'cors';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import express from 'express';
+import { accessCapabilities, applyAccessProfile, deriveAccessProfile, type AccessProfile } from './auth/accessProfile.js';
 import { verifyPassword } from './auth/password.js';
 import { effectivePermissionsForPages, mappedPagesForPermission, metadataForPermission, missingPermissionDependencies, permissionDependencies, resolveAuditActionPage, withEffectivePermissions } from './auth/pagePermissionMap.js';
 import { signAuthToken, verifyAuthToken } from './auth/token.js';
@@ -192,7 +193,7 @@ function operatorName(response: Response) {
     return user?.name ?? '系统';
 }
 
-const productCenterRoleIds = new Set(['product_manager', 'system_admin']);
+const productCenterRoleIds = new Set(['product_manager', 'supply_chain', 'system_admin']);
 const requireProductCenterRole: RequestHandler = (_request, response, next) => {
     const user = response.locals.user as AuthenticatedUser | undefined;
     if (!user) {
@@ -200,7 +201,7 @@ const requireProductCenterRole: RequestHandler = (_request, response, next) => {
         return;
     }
     if (!productCenterRoleIds.has(user.roleId)) {
-        sendError(response, 403, 'PRODUCT_CENTER_ROLE_REQUIRED', '产品中心仅对产品经理开放。');
+        sendError(response, 403, 'PRODUCT_CENTER_ROLE_REQUIRED', '产品中心仅对产品经理、供应链和系统管理员开放。');
         return;
     }
     next();
@@ -217,6 +218,15 @@ function hasForbiddenUserPasswordWrite(input: unknown) {
 }
 function hasApiPermission(response: Response, permission: string) {
     return Boolean(response.locals.user?.permissions.includes(permission));
+}
+function canViewProductCost(response: Response) {
+    return hasApiPermission(response, 'product.field.view') || hasApiPermission(response, 'cost.field.view');
+}
+function canViewProductPrice(response: Response) {
+    return hasApiPermission(response, 'product.field.view') || hasApiPermission(response, 'price.field.view');
+}
+function canViewProductFinancials(response: Response) {
+    return canViewProductCost(response) && canViewProductPrice(response);
 }
 type ManageableRole = Awaited<ReturnType<RepositoryBundle['users']['listRoles']>>[number];
 const reservedRolePermissions = new Set(['user.manage', 'role.manage', 'audit.view']);
@@ -283,13 +293,13 @@ function sanitizeProductDetail<T extends {
     priceVersions?: SnapshotVersion[];
     inventoryByWarehouse?: Array<Record<string, unknown>>;
     relatedSalesUnits?: Array<Record<string, unknown>>;
-}>(product: T, canViewProductFields: boolean, canViewInventory: boolean, canViewSalesUnits: boolean) {
+}>(product: T, canViewCost: boolean, canViewPrice: boolean, canViewInventory: boolean, canViewSalesUnits: boolean, canViewSalesUnitFinancials: boolean) {
     return {
         ...product,
-        costVersions: canViewProductFields ? (product.costVersions ?? []) : sanitizeSnapshotVersions(product.costVersions ?? [], false),
-        priceVersions: canViewProductFields ? (product.priceVersions ?? []) : sanitizeSnapshotVersions(product.priceVersions ?? [], false),
-        inventoryByWarehouse: canViewInventory ? sanitizeInventoryRows(product.inventoryByWarehouse ?? [], canViewProductFields) : [],
-        relatedSalesUnits: canViewSalesUnits ? sanitizeSalesUnitRows(product.relatedSalesUnits ?? [], canViewProductFields) : []
+        costVersions: canViewCost ? (product.costVersions ?? []) : sanitizeSnapshotVersions(product.costVersions ?? [], false),
+        priceVersions: canViewPrice ? (product.priceVersions ?? []) : sanitizeSnapshotVersions(product.priceVersions ?? [], false),
+        inventoryByWarehouse: canViewInventory ? sanitizeInventoryRows(product.inventoryByWarehouse ?? [], canViewCost) : [],
+        relatedSalesUnits: canViewSalesUnits ? sanitizeSalesUnitRows(product.relatedSalesUnits ?? [], canViewSalesUnitFinancials) : []
     };
 }
 function finiteBodyNumber(value: unknown) {
@@ -2100,7 +2110,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         sendData(response, option);
     });
-    app.get('/api/platform-shops', requireAnyPermission(['sales.view', 'salesData.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), async (_request, response) => {
+    app.get('/api/platform-shops', requireAnyPermission(['sales.view', 'salesData.view', 'outbound.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), async (_request, response) => {
         const rows = await repositories.platformShops.listShops();
         sendData(response, rows, { total: rows.length });
     });
@@ -2333,7 +2343,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    app.get('/api/platform-shop-aliases', requireAnyPermission(['sales.view', 'salesData.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), async (_request, response) => {
+    app.get('/api/platform-shop-aliases', requireAnyPermission(['sales.view', 'salesData.view', 'outbound.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), async (_request, response) => {
         const rows = await repositories.platformShops.listShopAliases();
         sendData(response, rows, { total: rows.length });
     });
@@ -2498,7 +2508,14 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 404, 'NOT_FOUND', '产品不存在');
             return;
         }
-        sendData(response, sanitizeProductDetail(product, hasApiPermission(response, 'product.field.view'), hasApiPermission(response, 'inventory.view'), hasApiPermission(response, 'salesUnit.view')));
+        sendData(response, sanitizeProductDetail(
+            product,
+            canViewProductCost(response),
+            canViewProductPrice(response),
+            hasApiPermission(response, 'inventory.view'),
+            hasApiPermission(response, 'salesUnit.view'),
+            canViewProductFinancials(response)
+        ));
     });
     app.patch('/api/products/:productId', requirePermission('product.edit'), async (request, response) => {
         const product = await repositories.products.updateProduct(request.params.productId, request.body as Record<string, unknown>, operatorName(response));
@@ -2539,7 +2556,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 404, 'NOT_FOUND', '产品不存在');
             return;
         }
-        const rows = sanitizeSnapshotVersions(await repositories.products.listCostVersions(request.params.productId), hasApiPermission(response, 'product.field.view'));
+        const rows = sanitizeSnapshotVersions(await repositories.products.listCostVersions(request.params.productId), canViewProductCost(response));
         sendData(response, rows, { total: rows.length });
     });
     app.post('/api/products/:productId/cost-versions', requirePermission('cost.edit'), async (request, response) => {
@@ -2566,7 +2583,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         response.status(201);
-        sendData(response, sanitizeSnapshotVersions([version], hasApiPermission(response, 'product.field.view'))[0]);
+        sendData(response, sanitizeSnapshotVersions([version], canViewProductCost(response))[0]);
     });
     app.get('/api/products/:productId/price-versions', requirePermission('product.view'), async (request, response) => {
         const product = await repositories.products.findProduct(request.params.productId);
@@ -2574,7 +2591,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 404, 'NOT_FOUND', '产品不存在');
             return;
         }
-        const rows = sanitizeSnapshotVersions(await repositories.products.listPriceVersions(request.params.productId), hasApiPermission(response, 'product.field.view'));
+        const rows = sanitizeSnapshotVersions(await repositories.products.listPriceVersions(request.params.productId), canViewProductPrice(response));
         sendData(response, rows, { total: rows.length });
     });
     app.post('/api/products/:productId/price-versions', requirePermission('price.edit'), async (request, response) => {
@@ -2602,17 +2619,17 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         response.status(201);
-        sendData(response, sanitizeSnapshotVersions([version], hasApiPermission(response, 'product.field.view'))[0]);
+        sendData(response, sanitizeSnapshotVersions([version], canViewProductPrice(response))[0]);
     });
     app.get('/api/sales-units', requirePermission('salesUnit.view'), async (request, response) => {
         const productId = typeof request.query.productId === 'string' ? request.query.productId : undefined;
-        const rows = sanitizeSalesUnitRows(await repositories.products.listSalesUnits(productId), hasApiPermission(response, 'product.field.view'));
+        const rows = sanitizeSalesUnitRows(await repositories.products.listSalesUnits(productId), canViewProductFinancials(response));
         sendData(response, rows, { total: rows.length });
     });
     app.get('/api/goods', requireAnyPermission(['product.view', 'salesUnit.view']), async (_request, response) => {
         const rows = sanitizeSalesUnitRows(
             (await repositories.products.listSalesUnits()).map(canonicalGoodsRecord),
-            hasApiPermission(response, 'product.field.view')
+            canViewProductFinancials(response)
         );
         sendData(response, rows, { total: rows.length });
     });
@@ -2639,7 +2656,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 404, 'NOT_FOUND', '货品不存在。');
             return;
         }
-        sendData(response, sanitizeSalesUnitRecord(resolved.row, hasApiPermission(response, 'product.field.view')));
+        sendData(response, sanitizeSalesUnitRecord(resolved.row, canViewProductFinancials(response)));
     });
     app.post('/api/goods', requirePermission('salesUnit.edit'), async (request, response) => {
         const input = canonicalGoodsInput(request.body);
@@ -2653,7 +2670,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         const row = canonicalGoodsRecord(await repositories.products.createSalesUnit(input, operatorName(response)));
         response.status(201);
-        sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
+        sendData(response, sanitizeSalesUnitRecord(row, canViewProductFinancials(response)));
     });
     app.patch('/api/goods/:goodsId', requirePermission('salesUnit.edit'), async (request, response) => {
         const resolved = resolveCanonicalGoods(
@@ -2684,7 +2701,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 404, 'NOT_FOUND', '货品不存在。');
             return;
         }
-        sendData(response, sanitizeSalesUnitRecord(canonicalGoodsRecord(updated), hasApiPermission(response, 'product.field.view')));
+        sendData(response, sanitizeSalesUnitRecord(canonicalGoodsRecord(updated), canViewProductFinancials(response)));
     });
     app.delete('/api/goods/:goodsId', requirePermission('salesUnit.edit'), async (request, response) => {
         const resolved = resolveCanonicalGoods(
@@ -2705,9 +2722,9 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 404, 'NOT_FOUND', '货品不存在。');
             return;
         }
-        sendData(response, sanitizeSalesUnitRecord(canonicalGoodsRecord(deleted), hasApiPermission(response, 'product.field.view')));
+        sendData(response, sanitizeSalesUnitRecord(canonicalGoodsRecord(deleted), canViewProductFinancials(response)));
     });
-    app.get('/api/sales-units/warehouse-codes', requireAnyPermission(['salesData.view', 'salesUnit.view', 'inventory.view', 'inventory.manage']), async (_request, response) => {
+    app.get('/api/sales-units/warehouse-codes', requireAnyPermission(['salesData.view', 'outbound.view', 'salesUnit.view', 'inventory.view', 'inventory.manage']), async (_request, response) => {
         const rows = await repositories.salesUnitWarehouseCodes.listMappings();
         sendData(response, rows, { total: rows.length });
     });
@@ -2722,7 +2739,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.post('/api/sales-units', requirePermission('salesUnit.edit'), async (request, response) => {
         const row = await repositories.products.createSalesUnit(request.body as Record<string, unknown>, operatorName(response));
         response.status(201);
-        sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
+        sendData(response, sanitizeSalesUnitRecord(row, canViewProductFinancials(response)));
     });
     app.patch('/api/sales-units/:salesUnitId', requirePermission('salesUnit.edit'), async (request, response) => {
         const row = await repositories.products.updateSalesUnit(request.params.salesUnitId, request.body as Record<string, unknown>, operatorName(response));
@@ -2730,7 +2747,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 404, 'NOT_FOUND', '货品不存在。');
             return;
         }
-        sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
+        sendData(response, sanitizeSalesUnitRecord(row, canViewProductFinancials(response)));
     });
     app.delete('/api/sales-units/:salesUnitId', requirePermission('salesUnit.edit'), async (request, response) => {
         const row = await repositories.products.deleteSalesUnit(request.params.salesUnitId, operatorName(response));
@@ -2738,9 +2755,9 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 404, 'NOT_FOUND', '货品不存在。');
             return;
         }
-        sendData(response, sanitizeSalesUnitRecord(row, hasApiPermission(response, 'product.field.view')));
+        sendData(response, sanitizeSalesUnitRecord(row, canViewProductFinancials(response)));
     });
-    app.get('/api/inventory/warehouses', requireAnyPermission(['salesData.view', 'inventory.view', 'inventory.manage']), async (request, response) => {
+    app.get('/api/inventory/warehouses', requireAnyPermission(['salesData.view', 'outbound.view', 'inventory.view', 'inventory.manage']), async (request, response) => {
         const includeArchived = request.query.includeArchived === 'true';
         const rows = await repositories.inventory.listWarehouses({ includeArchived });
         sendData(response, rows, { total: rows.length });
@@ -2803,19 +2820,19 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 404, 'WAREHOUSE_NOT_FOUND', '仓库不存在。');
             return;
         }
-        const sanitizedRows = sanitizeInventoryRows(rows, hasApiPermission(response, 'product.field.view'));
+        const sanitizedRows = sanitizeInventoryRows(rows, canViewProductCost(response));
         sendData(response, sanitizedRows, { total: sanitizedRows.length });
     });
     app.get('/api/inventory/snapshots', requirePermission('inventory.view'), async (request, response) => {
         const cutoffDate = typeof request.query.cutoffDate === 'string' ? request.query.cutoffDate : undefined;
         const warehouseId = typeof request.query.warehouseId === 'string' ? request.query.warehouseId : undefined;
-        const rows = sanitizeInventoryRows(await repositories.inventory.listSnapshots({ cutoffDate, warehouseId }), hasApiPermission(response, 'product.field.view'));
+        const rows = sanitizeInventoryRows(await repositories.inventory.listSnapshots({ cutoffDate, warehouseId }), canViewProductCost(response));
         sendData(response, rows, { total: rows.length });
     });
     app.post('/api/inventory/snapshots/preview', requirePermission('inventory.manage'), async (request, response) => {
         const preview = await repositories.inventory.previewSnapshots(request.body as Record<string, unknown>);
         const rows = Array.isArray(preview.rows)
-            ? sanitizeInventoryRows(preview.rows as Array<Record<string, unknown>>, hasApiPermission(response, 'product.field.view'))
+            ? sanitizeInventoryRows(preview.rows as Array<Record<string, unknown>>, canViewProductCost(response))
             : preview.rows;
         sendData(response, { ...preview, rows });
     });
@@ -2832,7 +2849,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             if (sendSettlementMonthLockedError(response, error, settlementMonth)) return;
             throw error;
         }
-        const rows = sanitizeInventoryRows(confirmedRows, hasApiPermission(response, 'product.field.view'));
+        const rows = sanitizeInventoryRows(confirmedRows, canViewProductCost(response));
         response.status(201);
         sendData(response, rows, { total: rows.length });
     });
@@ -2972,7 +2989,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         sendData(response, batch);
     });
-    app.post('/api/outbound-import/preview', requireAnyPermission(['salesData.import', 'inventory.manage']), async (request, response) => {
+    app.post('/api/outbound-import/preview', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -2989,7 +3006,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    app.post('/api/outbound-import/preview-file', requireAnyPermission(['salesData.import', 'inventory.manage']), express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }), async (request, response) => {
+    app.post('/api/outbound-import/preview-file', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -3065,7 +3082,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             .slice(0, 100);
         sendData(response, rows, { total: rows.length });
     });
-    app.get('/api/outbound-import/batches/:batchId', requireAnyPermission(['salesData.view', 'inventory.manage']), async (request, response) => {
+    app.get('/api/outbound-import/batches/:batchId', requireAnyPermission(['outbound.view', 'salesData.view', 'inventory.manage']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -3076,7 +3093,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 sendError(response, 404, 'NOT_FOUND', '找不到这次导入。');
                 return;
             }
-            const visibleBatch = hasApiPermission(response, 'salesData.import') || hasApiPermission(response, 'inventory.manage')
+            const visibleBatch = hasApiPermission(response, 'outbound.import') || hasApiPermission(response, 'salesData.import') || hasApiPermission(response, 'inventory.manage')
                 ? batch
                 : readOnlyOutboundImportBatch(batch);
             sendData(response, sanitizeOutboundImportBatch(visibleBatch, hasApiPermission(response, 'quote.field.view')));
@@ -3088,7 +3105,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    app.post('/api/outbound-import/batches/:batchId/recheck', requireAnyPermission(['salesData.import', 'inventory.manage']), async (request, response) => {
+    app.post('/api/outbound-import/batches/:batchId/recheck', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -3108,7 +3125,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    app.post('/api/outbound-import/confirm', requireAnyPermission(['salesData.import', 'inventory.manage']), async (request, response) => {
+    app.post('/api/outbound-import/confirm', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -3137,7 +3154,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    app.get('/api/outbound-dashboard/shop-sku', requireAnyPermission(['inventory.view', 'inventory.manage', 'salesData.view']), async (request, response) => {
+    app.get('/api/outbound-dashboard/shop-sku', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -3145,7 +3162,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         const rows = await listOutboundDashboardShopSku(database, request.query as Record<string, unknown>);
         sendData(response, rows, { total: rows.length });
     });
-    app.get('/api/outbound-dashboard/sku', requireAnyPermission(['inventory.view', 'inventory.manage', 'salesData.view']), async (request, response) => {
+    app.get('/api/outbound-dashboard/sku', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -3153,7 +3170,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         const rows = await listOutboundDashboardSku(database, request.query as Record<string, unknown>);
         sendData(response, rows, { total: rows.length });
     });
-    app.get('/api/outbound-dashboard/product', requireAnyPermission(['inventory.view', 'inventory.manage', 'salesData.view']), async (request, response) => {
+    app.get('/api/outbound-dashboard/product', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -3161,7 +3178,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         const rows = await listOutboundDashboardProduct(database, request.query as Record<string, unknown>);
         sendData(response, rows, { total: rows.length });
     });
-    app.get('/api/outbound-dashboard/filters', requireAnyPermission(['inventory.view', 'inventory.manage', 'salesData.view']), async (_request, response) => {
+    app.get('/api/outbound-dashboard/filters', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']), async (_request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -3511,6 +3528,75 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.get('/api/roles', requirePermission('system.view'), async (_request, response) => {
         const roles = await repositories.users.listRoles();
         sendData(response, roles, { total: roles.length });
+    });
+    app.get('/api/access-capabilities', requirePermission('system.view'), async (_request, response) => {
+        sendData(response, accessCapabilities.map(({ id, group, label, description, levels }) => ({
+            id,
+            group,
+            label,
+            description,
+            levels
+        })));
+    });
+    app.get('/api/roles/:roleId/access-profile', requirePermission('system.view'), async (request, response) => {
+        const roles = await repositories.users.listRoles();
+        const role = findManageableRoleById(roles, request.params.roleId);
+        if (!role) {
+            sendError(response, 404, 'NOT_FOUND', '角色不存在。');
+            return;
+        }
+        sendData(response, {
+            role,
+            profile: deriveAccessProfile(role.permissions)
+        });
+    });
+    app.patch('/api/roles/:roleId/access-profile', requirePermission('role.manage'), async (request, response) => {
+        const input = request.body as Record<string, unknown>;
+        const operator = switchOperator(response);
+        const roles = await repositories.users.listRoles();
+        const existingRole = findManageableRoleById(roles, request.params.roleId);
+        if (!existingRole) {
+            sendError(response, 404, 'NOT_FOUND', '角色不存在。');
+            return;
+        }
+        if (existingRole.id === 'system_admin') {
+            sendError(response, 403, 'SYSTEM_ROLE_IMMUTABLE', '内置系统管理员角色不可修改；请创建受限管理员角色承接日常授权。');
+            return;
+        }
+        if (operator?.roleId === existingRole.id) {
+            sendError(response, 403, 'SELF_ROLE_PERMISSION_UPDATE_FORBIDDEN', '不能修改当前操作者自身角色的权限。');
+            return;
+        }
+        const actorPermissions = operator ? assignedPermissionsForActor(roles, operator) : [];
+        if (!operator || !roleWithinActorCeiling(operator, actorPermissions, existingRole)) {
+            sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能维护超出当前操作者授权上限的角色。');
+            return;
+        }
+        if (!input.profile || typeof input.profile !== 'object' || Array.isArray(input.profile)) {
+            sendError(response, 400, 'INVALID_ACCESS_PROFILE', '请通过业务权限矩阵提交有效的权限档位。');
+            return;
+        }
+        const next = applyAccessProfile(existingRole.permissions, input.profile as AccessProfile);
+        if (sendRoleDependencyError(response, next.permissions)) {
+            return;
+        }
+        if (!permissionsWithinActorCeiling(operator, actorPermissions, next.permissions)) {
+            sendError(response, 403, 'ROLE_PERMISSION_ESCALATION', '不能授予当前操作者未拥有或无权维护的权限。');
+            return;
+        }
+        const role = await repositories.users.updateRole(request.params.roleId, {
+            permissions: next.permissions,
+            visiblePages: next.visiblePages,
+            accessProfile: next.profile
+        }, operatorName(response));
+        if (!role) {
+            sendError(response, 404, 'NOT_FOUND', '角色不存在。');
+            return;
+        }
+        sendData(response, {
+            role,
+            profile: deriveAccessProfile(next.permissions)
+        });
     });
     app.post('/api/roles', requirePermission('role.manage'), async (request, response) => {
         const input = request.body as Record<string, unknown>;

@@ -658,7 +658,7 @@ describe('backend API foundation', () => {
             financialPlan: { costVersionsToCreate: [], priceVersionsToCreate: [], skippedRows: 0 }
         })
             .expect(403);
-        expect(response.body.error.code).toBe('PRODUCT_CENTER_ROLE_REQUIRED');
+        expect(response.body.error.code).toBe('PRODUCT_IMPORT_PERMISSION_DENIED');
     });
     it('imports product workbook catalog, product, cost, and price rows with old completion counts', async () => {
         const app = await appForTest();
@@ -1192,10 +1192,10 @@ describe('backend API foundation', () => {
             ]
         })
             .expect(201);
-        const redacted = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-06-28').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
-        expect(redacted.body.data).toHaveLength(2);
-        expect(redacted.body.data[0]).not.toHaveProperty('remainingValue');
-        expect(redacted.body.data[0]).not.toHaveProperty('currentCost');
+        const supplyVisible = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-06-28').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+        expect(supplyVisible.body.data).toHaveLength(2);
+        expect(supplyVisible.body.data[0]).toHaveProperty('remainingValue');
+        expect(supplyVisible.body.data[0]).toHaveProperty('currentCost');
         const visible = await request(app).get('/api/inventory/snapshots?cutoffDate=2026-06-28').set('Authorization', `Bearer ${admin}`).expect(200);
         expect(visible.body.data.find((row: {
             productId: string;
@@ -1235,7 +1235,7 @@ describe('backend API foundation', () => {
         expect(corrected.body.data).toHaveLength(1);
         expect(corrected.body.data[0]).toMatchObject({ productId: first.productId, pieceQuantity: 200, boxQuantity: 13, remainingValue: 2500 });
     });
-    it('redacts inventory preview values for users without product field permission', async () => {
+    it('shows measured product cost and inventory value to supply-chain users', async () => {
         const app = await appForTest();
         const admin = await adminToken(app);
         const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainPreviewMask123!');
@@ -1255,13 +1255,12 @@ describe('backend API foundation', () => {
             .send(previewPayload)
             .expect(200);
         expect(visible.body.data.rows[0]).toMatchObject({ currentCost: 12.5, remainingValue: 100 });
-        const redacted = await request(app)
+        const supplyVisible = await request(app)
             .post('/api/inventory/snapshots/preview')
             .set('Authorization', `Bearer ${supplyChainToken}`)
             .send(previewPayload)
             .expect(200);
-        expect(redacted.body.data.rows[0]).not.toHaveProperty('currentCost');
-        expect(redacted.body.data.rows[0]).not.toHaveProperty('remainingValue');
+        expect(supplyVisible.body.data.rows[0]).toMatchObject({ currentCost: 12.5, remainingValue: 100 });
     });
     it('keeps duplicate product-name inventory rows unmatched until explicitly mapped', async () => {
         const app = await appForTest();
@@ -1577,13 +1576,13 @@ describe('backend API foundation', () => {
             currentCost: 8.5,
             remainingValue: 170
         });
-        const redactedProducts = await request(app)
+        const supplyProducts = await request(app)
             .get('/api/inventory/warehouses/WH-HD-FRONT/products')
             .set('Authorization', `Bearer ${supplyChainToken}`)
             .expect(200);
-        expect(redactedProducts.body.data[0]).not.toHaveProperty('currentCost');
-        expect(redactedProducts.body.data[0]).not.toHaveProperty('remainingValue');
-        await request(app).get(`/api/products/${product.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(403);
+        expect(supplyProducts.body.data[0]).toMatchObject({ currentCost: 8.5, remainingValue: 170 });
+        const supplyDetail = await request(app).get(`/api/products/${product.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+        expect(supplyDetail.body.data.inventoryByWarehouse[0]).toMatchObject({ warehouseId: 'WH-HD-FRONT', currentCost: 8.5, remainingValue: 170 });
         const productManagerToken = await activatedTokenFor(app, 'caiyan', 'ProductInventoryGate123!');
         const productOnlyDetail = await request(app).get(`/api/products/${product.productId}`).set('Authorization', `Bearer ${productManagerToken}`).expect(200);
         expect(productOnlyDetail.body.data.inventoryByWarehouse).toEqual([]);
@@ -3001,9 +3000,18 @@ describe('backend API foundation', () => {
         const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesUser123!');
         const ecommerceToken = await activatedTokenFor(app, 'chenjunquan', 'Ecommerce123!');
         const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'Assistant123!');
-        await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(403);
-        await request(app).get(`/api/products/${fixture.productId}/cost-versions`).set('Authorization', `Bearer ${supplyChainToken}`).expect(403);
-        await request(app).get(`/api/products/${fixture.productId}/price-versions`).set('Authorization', `Bearer ${supplyChainToken}`).expect(403);
+        const supplyProduct = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+        expect(Object.keys(supplyProduct.body.data.costVersions[0].snapshot).length).toBeGreaterThan(0);
+        expect(supplyProduct.body.data.priceVersions[0].snapshot).toEqual({});
+        const supplyCosts = await request(app).get(`/api/products/${fixture.productId}/cost-versions`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+        expect(Object.keys(supplyCosts.body.data[0].snapshot).length).toBeGreaterThan(0);
+        const supplyPrices = await request(app).get(`/api/products/${fixture.productId}/price-versions`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+        expect(supplyPrices.body.data[0].snapshot).toEqual({});
+        await request(app)
+            .post(`/api/products/${fixture.productId}/cost-versions`)
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({ effectiveFrom: '2026-06-04', factoryCost: 1, changeReason: '供应链不可维护测算成本' })
+            .expect(403);
         const quotes = await request(app).get('/api/channel-quotes').set('Authorization', `Bearer ${salesToken}`).expect(200);
         const influencerCommissions = await request(app)
             .get('/api/channel-quotes/influencer-commissions')

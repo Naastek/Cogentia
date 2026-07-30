@@ -86,7 +86,7 @@ describe('Sidebar', () => {
 
     expect(container.querySelectorAll('.ds-nav__stage-title')).toHaveLength(0);
     expect(Array.from(container.querySelectorAll('.ds-nav__label')).map((element) => element.textContent?.trim())).toEqual([
-      '工作台',
+      '仪表盘',
       '产品中心',
       '货品中心',
       '销售运营中心',
@@ -316,8 +316,8 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '工作台' })).toHaveAttribute('href', '/workbench');
-    expect(screen.queryByRole('button', { name: '展开工作台页面' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '仪表盘' })).toHaveAttribute('href', '/workbench');
+    expect(screen.queryByRole('button', { name: '展开仪表盘页面' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '预警中心' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '成本与利润' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '业绩与提成' })).not.toBeInTheDocument();
@@ -411,7 +411,7 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: '店铺管理' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '展开销售运营中心页面' }));
-    expect(screen.getByRole('link', { name: '销售数据导入中心' })).toHaveAttribute('href', '/sales/data-import');
+    expect(screen.queryByRole('link', { name: '销售数据导入中心' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '店铺管理' })).toHaveAttribute('href', '/sales/shops');
     expect(screen.queryByRole('link', { name: '业绩归属配置' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '业务来源配置' })).not.toBeInTheDocument();
@@ -426,7 +426,7 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '工作台' })).toHaveAttribute('href', '/workbench');
+    expect(screen.getByRole('link', { name: '仪表盘' })).toHaveAttribute('href', '/workbench');
     expect(screen.queryByRole('link', { name: '预警中心' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '产品中心' })).toHaveAttribute('href', '/products');
     expect(screen.getByRole('link', { name: '货品中心' })).toHaveAttribute('href', '/goods');
@@ -443,8 +443,8 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '工作台' })).toHaveAttribute('href', '/workbench');
-    expect(screen.queryByRole('button', { name: '展开工作台页面' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '仪表盘' })).toHaveAttribute('href', '/workbench');
+    expect(screen.queryByRole('button', { name: '展开仪表盘页面' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '预警中心' })).not.toBeInTheDocument();
     const goodsLink = screen.getByRole('link', { name: '货品中心' });
     const systemLink = screen.getByRole('link', { name: '系统管理' });

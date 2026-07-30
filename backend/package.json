@@ -9,6 +9,7 @@
     "db:seed": "tsx src/db/seed.ts",
     "db:bootstrap-admin": "tsx src/db/bootstrapAdmin.ts",
     "db:backup": "bash ../scripts/backup-postgres.sh",
+    "maintenance:apply-mvp-role-profiles": "node scripts/apply-mvp-role-profiles.mjs",
     "maintenance:grant-integration-roles": "node scripts/grant-integration-roles.mjs",
     "typecheck": "tsc -p tsconfig.json --pretty false",
     "test": "vitest run --no-file-parallelism",

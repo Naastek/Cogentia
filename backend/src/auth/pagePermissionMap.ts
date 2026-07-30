@@ -5,6 +5,7 @@ export const pagePermissionMap = {
   'integration.credentials.manage': ['integration.integration-connectors'],
   'audit.view': ['system.system-audit-logs'],
   'commission.preview': ['workbench.performance'],
+  'cost.field.view': ['product.products', 'inventory.inventory'],
   'cost.edit': ['product.products'],
   'customer.view': ['sales.sources-attribution', 'sales.sources-business-source'],
   'dashboard.view': ['workbench.workbench', 'workbench.workbench-alerts'],
@@ -26,6 +27,8 @@ export const pagePermissionMap = {
   ],
   'monthClose.lock': ['month-close.month-close'],
   'monthClose.view': ['month-close.month-close', 'sales.sales-quotes'],
+  'outbound.import': ['inventory.outbound-import', 'inventory.outbound-dashboard'],
+  'outbound.view': ['inventory.outbound-import', 'inventory.outbound-dashboard'],
   'performance.edit': ['workbench.performance'],
   'performance.view': [
     'workbench.performance',
@@ -37,6 +40,7 @@ export const pagePermissionMap = {
   ],
   'platformShop.manage': ['sales.sales-shops', 'sales.sales-data-import'],
   'price.edit': ['product.products'],
+  'price.field.view': ['product.products'],
   'product.create': ['product.products'],
   'product.edit': ['product.products'],
   'product.field.view': ['product.products', 'inventory.inventory'],
@@ -102,9 +106,17 @@ export const permissionMetadata = {
     label: '成本版本编辑',
     description: '维护产品成本版本和成本生效信息。'
   },
+  'cost.field.view': {
+    label: '产品测算成本查看',
+    description: '查看产品经理维护的测算成本和库存成本字段。'
+  },
   'price.edit': {
     label: '价格版本编辑',
     description: '维护产品价格版本和价格生效信息。'
+  },
+  'price.field.view': {
+    label: '产品价格查看',
+    description: '查看产品价格版本和定价字段。'
   },
   'salesUnit.view': {
     label: '货品查看',
@@ -121,6 +133,14 @@ export const permissionMetadata = {
   'inventory.manage': {
     label: '库存管理',
     description: '管理库存快照、仓库出库导入和店铺库存操作。'
+  },
+  'outbound.view': {
+    label: '出库数据查看',
+    description: '查看旺店通出库任务、导入结果和出库分析。'
+  },
+  'outbound.import': {
+    label: '出库数据导入',
+    description: '检查、预览、重新校验并确认旺店通出库文件。'
   },
   'platformShop.manage': {
     label: '平台店铺管理',
@@ -271,9 +291,12 @@ export const permissionDependencies = {
   'product.edit': ['product.view'],
   'product.field.view': ['product.view'],
   'cost.edit': ['product.view'],
+  'cost.field.view': ['product.view'],
   'price.edit': ['product.view'],
+  'price.field.view': ['product.view'],
   'salesUnit.edit': ['salesUnit.view'],
   'inventory.manage': ['inventory.view'],
+  'outbound.import': ['outbound.view'],
   'quote.create': ['quote.view', 'salesUnit.view'],
   'quote.edit': ['quote.view'],
   'quote.field.view': ['quote.view'],

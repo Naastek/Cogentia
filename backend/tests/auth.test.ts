@@ -434,8 +434,9 @@ describe('staging auth and RBAC', async () => {
             const detail = await request(caseApp)
                 .get(`/api/products/${product.body.data.productId}`)
                 .set('Authorization', `Bearer ${switched.body.data.token}`)
-                .expect(403);
-            expect(detail.body.error.code).toBe('PRODUCT_CENTER_ROLE_REQUIRED');
+                .expect(200);
+            expect(detail.body.data.costVersions[0].snapshot).toMatchObject({ estimatedBomCost: 12.5 });
+            expect(detail.body.data.priceVersions).toEqual([]);
         }
         finally {
             await cleanup();

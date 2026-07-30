@@ -1098,7 +1098,7 @@ describe('sales-unit warehouse code import API', () => {
             expect(Object.keys(listed.body.data[0]).sort()).toEqual(['mappingStatus', 'salesUnitId', 'salesUnitKind', 'salesUnitName', 'shippingCode', 'warehouseId', 'warehouseName'].sort());
         }
     });
-    it('allows ecommerce and supply-chain managers to operate warehouse codes without granting sensitive field access', async () => {
+    it('lets ecommerce managers maintain goods while supply-chain users view goods and measured cost', async () => {
         const app = await appForTest();
         const admin = await adminToken(app);
         const product = await request(app)
@@ -1118,23 +1118,30 @@ describe('sales-unit warehouse code import API', () => {
             .expect(201);
         const ecommerceToken = await activatedTokenFor(app, 'chenjunquan', 'EcommerceWarehouseCode123!');
         const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyWarehouseCode123!');
-        for (const token of [ecommerceToken, supplyChainToken]) {
-            const current = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`).expect(200);
-            expect(current.body.data.permissions).toEqual(expect.arrayContaining(['salesUnit.view', 'salesUnit.edit']));
-            expect(current.body.data.permissions).not.toEqual(expect.arrayContaining(['product.field.view', 'profit.field.view']));
-            await request(app)
-                .post('/api/sales-units/warehouse-codes/preview')
-                .set('Authorization', `Bearer ${token}`)
-                .send({ rows: [] })
-                .expect(200);
-            await request(app)
-                .post('/api/sales-units/warehouse-codes/confirm')
-                .set('Authorization', `Bearer ${token}`)
-                .send({ rows: [] })
-                .expect(200);
-        }
-        const supplyDetail = await request(app).get(`/api/products/${product.body.data.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(403);
-        expect(supplyDetail.body.error.code).toBe('PRODUCT_CENTER_ROLE_REQUIRED');
+        const ecommerceCurrent = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${ecommerceToken}`).expect(200);
+        expect(ecommerceCurrent.body.data.permissions).toEqual(expect.arrayContaining(['salesUnit.view', 'salesUnit.edit']));
+        expect(ecommerceCurrent.body.data.permissions).not.toEqual(expect.arrayContaining(['product.field.view', 'cost.field.view', 'profit.field.view']));
+        await request(app)
+            .post('/api/sales-units/warehouse-codes/preview')
+            .set('Authorization', `Bearer ${ecommerceToken}`)
+            .send({ rows: [] })
+            .expect(200);
+        await request(app)
+            .post('/api/sales-units/warehouse-codes/confirm')
+            .set('Authorization', `Bearer ${ecommerceToken}`)
+            .send({ rows: [] })
+            .expect(200);
+        const supplyCurrent = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+        expect(supplyCurrent.body.data.permissions).toEqual(expect.arrayContaining(['salesUnit.view', 'product.view', 'cost.field.view']));
+        expect(supplyCurrent.body.data.permissions).not.toEqual(expect.arrayContaining(['salesUnit.edit', 'cost.edit', 'price.field.view', 'profit.field.view']));
+        await request(app)
+            .post('/api/sales-units/warehouse-codes/preview')
+            .set('Authorization', `Bearer ${supplyChainToken}`)
+            .send({ rows: [] })
+            .expect(403);
+        const supplyDetail = await request(app).get(`/api/products/${product.body.data.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+        expect(supplyDetail.body.data.costVersions[0].snapshot).toMatchObject({ estimatedBomCost: 18.8 });
+        expect(supplyDetail.body.data.priceVersions[0].snapshot).toEqual({});
         const productOptions = await request(app).get('/api/goods/product-options').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
         expect(productOptions.body.data).toEqual(expect.arrayContaining([
             {

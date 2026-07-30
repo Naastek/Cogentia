@@ -82,7 +82,7 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   outboundDates?: string[];
 }
 
-export type OutboundDashboardGranularity = 'total' | 'day' | 'week' | 'biweek' | 'month';
+export type OutboundDashboardGranularity = 'total' | 'day' | 'week' | 'biweek' | 'month' | 'quarter' | 'year';
 
 export interface OutboundDashboardFilters {
   dateFrom?: string;

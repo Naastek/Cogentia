@@ -25,6 +25,7 @@ import {
   Tabs,
   writePermissionDisabledReason
 } from '@ds';
+import { PermissionMatrix, type AccessProfile } from '@bc';
 import type { Column, SortState } from '@ds/components';
 import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type RuntimeUser } from '@lib/permission';
 import { useMonthCloseLock } from '@lib/month-close';
@@ -44,9 +45,13 @@ import {
   normalizeRoleCode,
   listAccountRoles,
   listAccountUsers,
-  listPermissions,
+  listAccessCapabilities,
+  getRoleAccessProfile,
   updateAccountRole,
+  updateRoleAccessProfile,
   updateAccountUser,
+  type AccessCapabilityDto,
+  type AccessLevel,
   type AccountUserDto,
   type AccountRoleDto,
   type OwnerOption
@@ -98,9 +103,18 @@ import {
   type ProductReadinessRecord,
   type ProductTableRow
 } from '../../api/services/products';
-import type { CurrentUserDto, PermissionDto } from '../../api/types';
+import {
+  getSalesDashboardV2Summary,
+  listSalesDashboardV2Dimensions,
+  type NetSalesDimensionRow,
+  type NetSalesSummary
+} from '../../api/services/salesData';
+import {
+  listOutboundDashboardProduct,
+  type OutboundProductRow
+} from '../../api/services/outbound';
+import type { CurrentUserDto } from '../../api/types';
 import { getApiErrorMessage } from '../../api/errorGuidance';
-import { navPageKey, roleManagementPageKey } from '@ds/layout/Sidebar';
 import { displayRoleLabel } from '@lib/displayRoleLabel';
 import { normalizeProductCodeInput } from '@lib/productCodeValidation';
 import { loadUiPreferences, saveUiPreferences, type UiDensityPreference, type UiPreferences, type UiThemePreference } from '@lib/uiPreferences';
@@ -446,41 +460,6 @@ function serializePermissions(permissions: string[]) {
   return Array.from(new Set(permissions)).sort().join(',');
 }
 
-function permissionRowsForRole(row?: CoreRow, availablePermissions: string[] = []) {
-  const rolePermissions = new Set(permissionsForRole(row));
-  const allPermissions = Array.from(new Set([...availablePermissions, ...rolePermissions])).sort();
-  return allPermissions.map((permission) => ({
-    id: `ROLE-PERM-${permission}`,
-    permission,
-    enabled: rolePermissions.has(permission),
-    status: rolePermissions.has(permission) ? '启用' : '停用'
-  }));
-}
-
-type PermissionInfo = Pick<PermissionDto, 'label' | 'description' | 'dependencies'>;
-type PermissionInfoMap = Record<string, PermissionInfo>;
-
-function normalizePermissionData(data: PermissionDto[] | string[] | undefined) {
-  const ids: string[] = [];
-  const metadata: PermissionInfoMap = {};
-  const permissionPageMap: Record<string, string[]> = {};
-  for (const item of data ?? []) {
-    if (typeof item === 'string') {
-      ids.push(item);
-      metadata[item] = { label: item, description: item, dependencies: [] };
-      continue;
-    }
-    ids.push(item.id);
-    metadata[item.id] = { label: item.label || item.id, description: item.description || item.id, dependencies: item.dependencies ?? [] };
-    permissionPageMap[item.id] = item.pages ?? [];
-  }
-  return { ids, metadata, permissionPageMap };
-}
-
-function permissionInfo(permission: string, metadata: PermissionInfoMap): PermissionInfo {
-  return metadata[permission] ?? { label: permission, description: permission, dependencies: [] };
-}
-
 const reservedRolePermissions = new Set(['user.manage', 'role.manage', 'audit.view']);
 
 function isHighRiskPermission(permission: string) {
@@ -502,245 +481,6 @@ function roleWithinRuntimeUserCeiling(role: CoreRow | undefined, user: RuntimeUs
     return true;
   }
   return String(role.id) !== 'system_admin' && permissionsForRole(role).every((permission) => canRuntimeUserGrantPermission(user, permission));
-}
-
-const visiblePageLookup = new Map(
-  appNavCenters.flatMap((center) =>
-    (center.pages ?? []).map((page) => [
-      navPageKey(center.id, page.id),
-      {
-        href: page.href ?? '#',
-        label: `${center.label}·${page.label}`
-      }
-    ])
-  )
-);
-
-function navigateToPermissionPage(href: string, onNavigate?: () => void) {
-  onNavigate?.();
-  window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
-}
-
-function PermissionPageLinks({
-  permission,
-  permissionPageMap,
-  onNavigate
-}: {
-  permission: string;
-  permissionPageMap: Record<string, string[]>;
-  onNavigate?: () => void;
-}) {
-  const links = (permissionPageMap[permission] ?? []).map((pageKey) => visiblePageLookup.get(pageKey)).filter((page): page is { href: string; label: string } => Boolean(page));
-  if (links.length === 0) {
-    return <span className="core-page__permission-page-empty">无页面入口(全局能力)</span>;
-  }
-  return (
-    <div className="core-page__permission-pages" aria-label={`${permission} 关联页面`}>
-      {links.map((page) => (
-        <button className="ds-chip core-page__permission-page-chip" key={`${permission}-${page.href}`} onClick={() => navigateToPermissionPage(page.href, onNavigate)} type="button">
-          {page.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function PermissionSummary({
-  permission,
-  metadata,
-  permissionPageMap,
-  onNavigate
-}: {
-  permission: string;
-  metadata: PermissionInfoMap;
-  permissionPageMap: Record<string, string[]>;
-  onNavigate?: () => void;
-}) {
-  const info = permissionInfo(permission, metadata);
-  return (
-    <div className="core-page__permission-summary" title={info.description}>
-      <strong>{info.label}</strong>
-      <span className="core-page__permission-id">{permission}</span>
-      <span className="core-page__permission-description">{info.description}</span>
-      {info.dependencies && info.dependencies.length > 0 ? (
-        <span className="core-page__permission-description">
-          依赖：{info.dependencies.map((dependency) => permissionInfo(dependency, metadata).label).join('、')}
-        </span>
-      ) : null}
-      {isHighRiskPermission(permission) ? <span className="core-page__permission-description">高风险权限，仅系统管理员可授予。</span> : null}
-      <PermissionPageLinks permission={permission} permissionPageMap={permissionPageMap} onNavigate={onNavigate} />
-    </div>
-  );
-}
-
-function PermissionImpactList({
-  permissions,
-  metadata,
-  permissionPageMap,
-  onNavigate
-}: {
-  permissions: string[];
-  metadata: PermissionInfoMap;
-  permissionPageMap: Record<string, string[]>;
-  onNavigate?: () => void;
-}) {
-  return (
-    <div className="core-page__permission-impact-list">
-      {permissions.map((permission) => (
-        <PermissionSummary key={permission} metadata={metadata} onNavigate={onNavigate} permission={permission} permissionPageMap={permissionPageMap} />
-      ))}
-    </div>
-  );
-}
-
-function revokedPermissionsForVisiblePages(permissions: string[], selectedPageKeys: string[], permissionPageMap: Record<string, string[]>) {
-  const selectedPages = new Set(selectedPageKeys);
-  return permissions.filter((permission) => {
-    if (permission === 'role.manage') {
-      return false;
-    }
-    const mappedPages = permissionPageMap[permission] ?? [];
-    return mappedPages.length > 0 && !mappedPages.some((pageKey) => selectedPages.has(pageKey));
-  });
-}
-
-function RolePermissionMatrixTable({
-  availablePermissions,
-  metadata,
-  permissionPageMap,
-  roleName,
-  role,
-  onNavigate,
-  onToggle,
-  canTogglePermission = () => true
-}: {
-  availablePermissions?: string[];
-  metadata: PermissionInfoMap;
-  permissionPageMap: Record<string, string[]>;
-  roleName: string;
-  role?: CoreRow;
-  onNavigate?: () => void;
-  onToggle: (permission: string, checked: boolean) => void;
-  canTogglePermission?: (permission: string) => boolean;
-}) {
-  const rows = permissionRowsForRole(role, availablePermissions);
-  return (
-    <DataTable<CoreRow>
-      columns={[
-        {
-          key: 'permission',
-          title: '权限',
-          sortable: true,
-          render: (row) => (
-            <PermissionSummary
-              metadata={metadata}
-              onNavigate={onNavigate}
-              permission={String(row.permission)}
-              permissionPageMap={permissionPageMap}
-            />
-          ),
-          width: 340
-        },
-        {
-          key: 'enabled',
-          title: roleName,
-          render: (row) => {
-            const permission = String(row.permission);
-            const checked = Boolean(row.enabled);
-            const label = permissionInfo(permission, metadata).label;
-            const canToggle = canTogglePermission(permission);
-            return (
-              <label className="core-page__permission-toggle">
-                <input aria-label={`${label} · ${roleName}`} checked={checked} disabled={!canToggle} onChange={(event) => onToggle(permission, event.target.checked)} type="checkbox" />
-                <span>{canToggle ? (checked ? '已开放' : '未开放') : '超出当前授权上限'}</span>
-              </label>
-            );
-          },
-          width: 148
-        },
-        { ...statusColumn, title: '开放状态' }
-      ]}
-      density="compact"
-      emptyState={{ title: '暂无权限项', description: '当前角色没有可配置权限。' }}
-      preferenceKey="role-management.permissions"
-      rowKey="id"
-      rowStatus={statusFor}
-      rows={rows}
-      toolbar={{ densityToggle: true }}
-    />
-  );
-}
-
-const visiblePageGroups = appNavCenters.map((center) => ({
-  id: center.id,
-  label: center.label,
-  pages: center.pages ?? []
-}));
-const visiblePageKeys = visiblePageGroups.flatMap((center) => center.pages.map((page) => navPageKey(center.id, page.id)));
-
-function roleVisiblePages(row?: CoreRow) {
-  return Array.isArray(row?.visiblePages)
-    ? row.visiblePages
-        .filter((page): page is string => typeof page === 'string')
-        .map((page) => (page === 'inventory.sales-shops' ? 'sales.sales-shops' : page))
-    : null;
-}
-
-function roleHasRoleManage(row?: CoreRow | null) {
-  return permissionsForRole(row).includes('role.manage');
-}
-
-function PageVisibilityCenterGroup({
-  center,
-  selectedKeys,
-  forcedKeys,
-  onToggleCenter,
-  onTogglePage
-}: {
-  center: (typeof visiblePageGroups)[number];
-  selectedKeys: Set<string>;
-  forcedKeys: Set<string>;
-  onToggleCenter: (centerId: string, checked: boolean) => void;
-  onTogglePage: (key: string, checked: boolean) => void;
-}) {
-  const checkboxRef = useRef<HTMLInputElement | null>(null);
-  const pageKeys = center.pages.map((page) => navPageKey(center.id, page.id));
-  const selectedCount = pageKeys.filter((key) => selectedKeys.has(key)).length;
-  const checked = selectedCount === pageKeys.length;
-  const indeterminate = selectedCount > 0 && selectedCount < pageKeys.length;
-
-  useEffect(() => {
-    if (checkboxRef.current) {
-      checkboxRef.current.indeterminate = indeterminate;
-    }
-  }, [indeterminate]);
-
-  return (
-    <section className="core-page__visibility-group">
-      <label className="core-page__visibility-center">
-        <input
-          checked={checked}
-          onChange={(event) => onToggleCenter(center.id, event.target.checked)}
-          ref={checkboxRef}
-          type="checkbox"
-        />
-        <span>{center.label}</span>
-      </label>
-      <div className="core-page__visibility-pages">
-        {center.pages.map((page) => {
-          const key = navPageKey(center.id, page.id);
-          const forced = forcedKeys.has(key);
-          return (
-            <label className="core-page__visibility-page" key={key}>
-              <input checked={selectedKeys.has(key)} disabled={forced} onChange={(event) => onTogglePage(key, event.target.checked)} type="checkbox" />
-              <span>{page.label}</span>
-              {forced ? <small>具备角色维护权限时必须保留，避免锁死角色管理入口。</small> : null}
-            </label>
-          );
-        })}
-      </div>
-    </section>
-  );
 }
 
 function sortedRows<T extends Record<string, unknown>>(rows: T[], sort: SortState) {
@@ -1015,6 +755,74 @@ type DashboardSnapshot = {
   readinessUnavailable: boolean;
 };
 
+type DashboardPeriod = 'day' | 'week' | 'month' | 'quarter' | 'year';
+
+type OperatingDashboardSnapshot = {
+  summary: NetSalesSummary | null;
+  platforms: NetSalesDimensionRow[];
+  goods: NetSalesDimensionRow[];
+  products: OutboundProductRow[];
+  loading: boolean;
+  error: string | null;
+};
+
+const emptyOperatingDashboard: OperatingDashboardSnapshot = {
+  summary: null,
+  platforms: [],
+  goods: [],
+  products: [],
+  loading: false,
+  error: null
+};
+
+function dashboardDate(value: Date) {
+  return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
+function dashboardPeriodRange(period: DashboardPeriod) {
+  const now = new Date();
+  const start = new Date(now);
+  if (period === 'week') {
+    start.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  } else if (period === 'month') {
+    start.setDate(1);
+  } else if (period === 'quarter') {
+    start.setMonth(Math.floor(now.getMonth() / 3) * 3, 1);
+  } else if (period === 'year') {
+    start.setMonth(0, 1);
+  }
+  return { dateFrom: dashboardDate(start), dateTo: dashboardDate(now) };
+}
+
+function DashboardRanking({
+  rows
+}: {
+  rows: Array<{ id: string; label: string; value: number; displayValue: string }>;
+}) {
+  const max = Math.max(1, ...rows.map((row) => row.value));
+  if (rows.length === 0) {
+    return <EmptyState description="当前周期没有可展示的数据。" title="暂无排行" />;
+  }
+  return (
+    <div className="core-page__dashboard-ranking">
+      {rows.slice(0, 6).map((row, index) => (
+        <div className="core-page__dashboard-ranking-row" key={row.id}>
+          <span className="core-page__dashboard-ranking-index">{index + 1}</span>
+          <div className="core-page__dashboard-ranking-main">
+            <div className="core-page__dashboard-ranking-label">
+              <strong>{row.label}</strong>
+              <span>{row.displayValue}</span>
+            </div>
+            <div className="core-page__dashboard-ranking-track">
+              <span style={{ width: `${Math.max(4, (row.value / max) * 100)}%` }} />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const dashboardProductRequiredFields: Array<keyof ProductListRecord> = [
   'productCode',
   'productName',
@@ -1082,10 +890,54 @@ function dashboardRecentChangeRows(snapshot: DashboardSnapshot): CoreRow[] {
 export function DashboardPage({ route }: { route: RouteDefinition }) {
   const canViewProducts = usePermission('product.view');
   const canViewSalesUnits = usePermission('salesUnit.view');
+  const canViewSales = usePermission('sales.view');
+  const canViewOutbound = hasAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']);
+  const [dashboardPeriod, setDashboardPeriod] = useState<DashboardPeriod>('month');
+  const [operating, setOperating] = useState<OperatingDashboardSnapshot>(emptyOperatingDashboard);
   const [snapshot, setSnapshot] = useState<DashboardSnapshot>({ products: [], salesUnits: [], productReadiness: new Map(), readinessUnavailable: false });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadVersion, setReloadVersion] = useState(0);
+
+  useEffect(() => {
+    if (!canViewSales && !canViewOutbound) {
+      setOperating(emptyOperatingDashboard);
+      return undefined;
+    }
+    let active = true;
+    const range = dashboardPeriodRange(dashboardPeriod);
+    setOperating((current) => ({ ...current, loading: true, error: null }));
+    const salesRequest = canViewSales
+      ? Promise.all([
+          getSalesDashboardV2Summary(range),
+          listSalesDashboardV2Dimensions({ ...range, dimension: 'platform', sortBy: 'netSalesCents', sortDirection: 'desc', page: 1, pageSize: 6 }),
+          listSalesDashboardV2Dimensions({ ...range, dimension: 'sku', sortBy: 'netSalesCents', sortDirection: 'desc', page: 1, pageSize: 6 })
+        ])
+      : Promise.resolve(null);
+    const outboundRequest = canViewOutbound
+      ? listOutboundDashboardProduct({ ...range, granularity: 'total' })
+      : Promise.resolve(null);
+    Promise.all([salesRequest, outboundRequest])
+      .then(([sales, outbound]) => {
+        if (!active) return;
+        setOperating({
+          summary: sales?.[0].data ?? null,
+          platforms: sales?.[1].data ?? [],
+          goods: sales?.[2].data ?? [],
+          products: outbound?.data ?? [],
+          loading: false,
+          error: null
+        });
+      })
+      .catch((error) => {
+        if (active) {
+          setOperating({ ...emptyOperatingDashboard, error: getApiErrorMessage(error, '经营指标加载失败，请稍后重试。') });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [canViewOutbound, canViewSales, dashboardPeriod, reloadVersion]);
 
   useEffect(() => {
     let active = true;
@@ -1182,7 +1034,52 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
   const recentChangeRows = dashboardRecentChangeRows({ ...snapshot, products, salesUnits });
 
   return (
-    <PageFrame description="基于真实货品与兼容核算资料展示完整度、版本缺口和待处理关联。" route={route}>
+    <PageFrame description="按统一时间周期查看销售额、销量、平台和产品排行，并处理资料待办。" route={route}>
+      <Section
+        action={
+          <Select
+            ariaLabel="仪表盘时间周期"
+            onValueChange={(value) => setDashboardPeriod(value as DashboardPeriod)}
+            options={[
+              { label: '今天', value: 'day' },
+              { label: '本周', value: 'week' },
+              { label: '本月', value: 'month' },
+              { label: '本季度', value: 'quarter' },
+              { label: '本年', value: 'year' }
+            ]}
+            value={dashboardPeriod}
+          />
+        }
+        description="销售额采用正式净销售口径；销量采用已确认出库与正式销售数据。"
+        title="经营总览"
+      >
+        {operating.loading ? <LoadingState label="正在汇总经营数据" skeleton={{ rows: 4, variant: 'kpi' }} /> : null}
+        {operating.error ? <ErrorState description={operating.error} errorCode="OPERATING_DASHBOARD_LOAD_FAILED" onRetry={() => setReloadVersion((value) => value + 1)} /> : null}
+        {!operating.loading && !operating.error ? (
+          <>
+            <div className="core-page__kpis">
+              <KpiCard format="money" noData={!canViewSales || !operating.summary} title="净销售额" value={operating.summary ? operating.summary.netSalesCents / 100 : null} />
+              <KpiCard format="quantity" noData={!canViewSales || !operating.summary} title="净销量" unit="件" value={operating.summary?.netQuantity ?? null} />
+              <KpiCard format="quantity" noData={!canViewOutbound} title="确认出库量" unit="件" value={canViewOutbound ? operating.products.reduce((sum, row) => sum + Number(row.quantity ?? 0), 0) : null} />
+              <KpiCard format="money" noData={!canViewSales || !operating.summary} status={Number(operating.summary?.confirmedRefundCents ?? 0) > 0 ? 'warning' : 'normal'} title="退款金额" value={operating.summary ? operating.summary.confirmedRefundCents / 100 : null} />
+            </div>
+            <div className="core-page__dashboard-rankings">
+              <section>
+                <h3>平台销售额排行</h3>
+                <DashboardRanking rows={operating.platforms.map((row) => ({ id: row.key, label: row.label, value: row.netSalesCents, displayValue: `¥${(row.netSalesCents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}` }))} />
+              </section>
+              <section>
+                <h3>货品销售额排行</h3>
+                <DashboardRanking rows={operating.goods.map((row) => ({ id: row.key, label: row.label, value: row.netSalesCents, displayValue: `¥${(row.netSalesCents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}` }))} />
+              </section>
+              <section>
+                <h3>组成产品出库排行</h3>
+                <DashboardRanking rows={operating.products.map((row) => ({ id: row.productId, label: row.productName || row.productCode || row.productId, value: row.quantity, displayValue: `${row.quantity.toLocaleString('zh-CN')} 件` }))} />
+              </section>
+            </div>
+          </>
+        ) : null}
+      </Section>
       {!canViewProducts || !canViewSalesUnits ? (
         <FeedbackNotice className="core-page__visibility-impact" title="数据权限受限" tone="warning">
           <span>
@@ -1335,6 +1232,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     skuRows.filter((row) => {
       const keyword = String(filters.keyword ?? '').trim();
       const salesDisplayStatus = String(filters.salesDisplayStatus ?? '');
+      const codeReviewStatus = String(filters.codeReviewStatus ?? '');
       return (
         (!keyword ||
           String(row.salesUnitId).includes(keyword) ||
@@ -1342,12 +1240,14 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           String(row.productCode).includes(keyword) ||
           String(row.owner).includes(keyword) ||
           String(row.componentsSummary).includes(keyword)) &&
-        (!salesDisplayStatus || row.salesDisplayStatus === salesDisplayStatus)
+        (!salesDisplayStatus || row.salesDisplayStatus === salesDisplayStatus) &&
+        (!codeReviewStatus || row.codeReviewStatus === codeReviewStatus)
       );
     }),
     sort
   );
   const skuSalesDisplayStatusOptions = Array.from(new Set(skuRows.map((row) => String(row.salesDisplayStatus ?? '')).filter(Boolean))).map((value) => ({ label: value, value }));
+  const pendingSkuCount = skuRows.filter((row) => row.codeReviewStatus === 'pending').length;
   const selectedSku = filteredSkuRows.find((row) => String(row.salesUnitId) === selectedSkuId) ?? filteredSkuRows[0] ?? skuRows[0];
   useEffect(() => {
     if (initialSalesUnitId) {
@@ -1708,6 +1608,30 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   return (
     <PageFrame description="货品中心维护货品编号及其组成产品；出库导入自动建立的新货品会高亮，等待维护负责人校正。" route={route}>
       {skuMessage ? <FeedbackNotice tone={feedbackToneForText(skuMessage)}>{skuMessage}</FeedbackNotice> : null}
+      {pendingSkuCount > 0 ? (
+        <FeedbackNotice title={`待校正货品 ${pendingSkuCount} 个`} tone="warning">
+          <span>销售助理导入的旺店通出库文件出现了系统未识别的货品编号。请由电商经理核对货品名称、组成产品和销售状态，保存后任务自动完成。</span>
+        </FeedbackNotice>
+      ) : null}
+      <Section title="货品资料面板">
+        <div className="core-page__import-summary">
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">全部货品</span>
+            <strong>{skuRows.length}</strong>
+            <span className="ds-value ds-value--muted">包含启用、停用及待校正资料。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">待校正货品</span>
+            <strong>{pendingSkuCount}</strong>
+            <span className="ds-value ds-value--muted">来自出库导入的缺失货品编号。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">已人工确认</span>
+            <strong>{skuRows.length - pendingSkuCount}</strong>
+            <span className="ds-value ds-value--muted">已确认货品编号与组成产品。</span>
+          </div>
+        </div>
+      </Section>
       <Section
         action={
           <div className="core-page__section-actions">
@@ -1741,6 +1665,15 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             columns={skuColumns}
             density="standard"
             filters={[
+              {
+                key: 'codeReviewStatus',
+                label: '资料任务',
+                options: [
+                  { label: '待校正货品', value: 'pending' },
+                  { label: '已人工确认', value: 'confirmed' }
+                ],
+                type: 'select'
+              },
               {
                 key: 'salesDisplayStatus',
                 label: '销售状态',
@@ -1818,6 +1751,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
               <span className="ds-value ds-value--muted">货品编号：{String(selectedSku?.salesUnitId ?? '')}</span>
               <span className="ds-value ds-value--muted">维护负责人：{String(selectedSku?.owner ?? '')}</span>
               <span className="ds-value ds-value--muted">校正状态：{String(selectedSku?.codeReviewLabel ?? '已人工校正')}</span>
+              {selectedSku?.codeReviewStatus === 'pending' ? (
+                <>
+                  <span className="ds-value ds-value--muted">来源货品编号：{String(selectedSku?.sourceWarehouseCode ?? selectedSku?.salesUnitId ?? '')}</span>
+                  <span className="ds-value ds-value--muted">来源货品名称：{String(selectedSku?.sourceWarehouseName ?? selectedSku?.name ?? '')}</span>
+                </>
+              ) : null}
             </div>
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">组成产品</span>
@@ -3885,15 +3824,13 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   const [rolesState, setRolesState] = useState<CoreRow[]>([]);
   const [rolesLoading, setRolesLoading] = useState(true);
   const [rolesError, setRolesError] = useState<LoadErrorState>(null);
-  const [availablePermissions, setAvailablePermissions] = useState<string[]>([]);
-  const [permissionMetadata, setPermissionMetadata] = useState<PermissionInfoMap>({});
-  const [permissionPageMap, setPermissionPageMap] = useState<Record<string, string[]>>({});
+  const [accessCapabilities, setAccessCapabilities] = useState<AccessCapabilityDto[]>([]);
+  const [roleAccessProfile, setRoleAccessProfile] = useState<AccessProfile>({});
+  const [roleAccessLoading, setRoleAccessLoading] = useState(false);
+  const [roleAccessSaving, setRoleAccessSaving] = useState(false);
   const [selectedRoleId, setSelectedRoleId] = useState(String(roleRows[0]?.id ?? ''));
   const [createRoleDrawerOpen, setCreateRoleDrawerOpen] = useState(false);
   const [roleDrawerMode, setRoleDrawerMode] = useState<'view' | 'edit' | 'permissions' | null>(null);
-  const [roleVisibilityTarget, setRoleVisibilityTarget] = useState<CoreRow | null>(null);
-  const [roleVisibilityDraft, setRoleVisibilityDraft] = useState<string[]>(visiblePageKeys);
-  const [roleVisibilitySaving, setRoleVisibilitySaving] = useState(false);
   const [roleDeleteTarget, setRoleDeleteTarget] = useState<CoreRow | null>(null);
   const [roleActionMenu, setRoleActionMenu] = useState<RoleActionMenuState | null>(null);
   const roleActionMenuTriggerRef = useRef<HTMLElement | null>(null);
@@ -3914,25 +3851,9 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     : canManageRoleActionRow
       ? '权限配置'
       : '权限配置（超出授权上限）';
-  const roleActionVisibilityLabel = isRoleActionImmutable
-    ? '页面可见性（内置角色不可编辑）'
-    : isEditingOwnRole
-    ? '页面可见性（当前角色不可编辑）'
-    : canManageRoleActionRow
-      ? '页面可见性'
-      : '页面可见性（超出授权上限）';
   const selectedRoleName = String(selectedRole?.role ?? '');
   const selectedRoleDisplayName = displayRoleLabel(selectedRoleName);
   const selectedRoleUsers = usersState.filter((row) => String(row.roleId ?? '') === selectedRoleId);
-  const selectedRolePermissions = permissionsForRole(selectedRole);
-  const roleVisibilityRevokedPermissions = revokedPermissionsForVisiblePages(
-    roleVisibilityTarget ? permissionsForRole(roleVisibilityTarget) : [],
-    roleVisibilityDraft,
-    permissionPageMap
-  );
-  const visibilityForcedKeys = new Set(
-    roleHasRoleManage(roleVisibilityTarget) ? [navPageKey(roleManagementPageKey.centerId, roleManagementPageKey.pageId)] : []
-  );
   const roleRowsWithUserCount: CoreRow[] = rolesState.map((row) => ({
     ...row,
     users: usersState.filter((user) => String(user.roleId ?? '') === String(row.id)).length
@@ -3943,34 +3864,24 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
   );
   const enabledRoleCount = rolesState.filter((row) => row.status === '启用').length;
   const assignedUserCount = roleRowsWithUserCount.reduce((sum, row) => sum + Number(row.users ?? 0), 0);
-  const allRolePermissions = new Set([...availablePermissions, ...rolesState.flatMap((row) => permissionsForRole(row))]);
-
-  function refreshRoles() {
-    return listAccountRoles().then((rolesResponse) => {
-      setRolesState(accountRolesToRows(rolesResponse.data));
-      setSelectedRoleId((current) => current || (rolesResponse.data[0]?.id ?? ''));
-      return rolesResponse;
-    });
-  }
 
   const reloadRoleManagementData = useCallback(async () => {
     setRolesLoading(true);
     setRolesError(null);
     try {
-      const [usersResponse, rolesResponse, permissionsResponse] = await Promise.all([listAccountUsers(), listAccountRoles(), listPermissions()]);
+      const [usersResponse, rolesResponse, capabilitiesResponse] = await Promise.all([
+        listAccountUsers(),
+        listAccountRoles(),
+        listAccessCapabilities()
+      ]);
       setUsersState(accountUsersToRows(usersResponse.data));
       setRolesState(accountRolesToRows(rolesResponse.data));
-      const normalizedPermissions = normalizePermissionData(permissionsResponse.data);
-      setAvailablePermissions(normalizedPermissions.ids);
-      setPermissionMetadata(normalizedPermissions.metadata);
-      setPermissionPageMap({ ...normalizedPermissions.permissionPageMap, ...(permissionsResponse.meta?.permissionPageMap ?? {}) });
+      setAccessCapabilities(capabilitiesResponse.data);
       setSelectedRoleId((current) => current || (rolesResponse.data[0]?.id ?? ''));
     } catch (error) {
       setUsersState([]);
       setRolesState([]);
-      setAvailablePermissions([]);
-      setPermissionMetadata({});
-      setPermissionPageMap({});
+      setAccessCapabilities([]);
       setRolesError({ message: getApiErrorMessage(error, '角色列表加载失败，请检查登录状态和权限。'), code: 'ACCOUNT_ROLES_LOAD_FAILED' });
     } finally {
       setRolesLoading(false);
@@ -4061,7 +3972,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     setRoleDrawerMode('view');
   }
 
-  function openRolePermissions(row: CoreRow) {
+  async function openRolePermissions(row: CoreRow) {
     if (String(row.id) === 'system_admin') {
       setMessage('内置系统管理员角色不可修改权限。');
       return;
@@ -4072,82 +3983,16 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     }
     setSelectedRoleId(String(row.id));
     setRoleDrawerMode('permissions');
-  }
-
-  function openRoleVisibility(row: CoreRow) {
-    if (String(row.id) === 'system_admin') {
-      setMessage('内置系统管理员角色不可修改页面可见性。');
-      return;
+    setRoleAccessLoading(true);
+    try {
+      const response = await getRoleAccessProfile(String(row.id));
+      setRoleAccessProfile(response.data.profile);
+    } catch (error) {
+      setRoleDrawerMode(null);
+      setMessage(getApiErrorMessage(error, '业务权限矩阵加载失败，请稍后重试。'));
+    } finally {
+      setRoleAccessLoading(false);
     }
-    if (getRuntimeUser()?.roleId === String(row.id)) {
-      setMessage('不能修改当前操作者自身角色的页面可见性。');
-      return;
-    }
-    if (!roleWithinRuntimeUserCeiling(row, getRuntimeUser())) {
-      setMessage('该角色超出当前账号授权上限，不能修改页面可见性。');
-      return;
-    }
-    setSelectedRoleId(String(row.id));
-    setRoleVisibilityTarget(row);
-    const visiblePages = roleVisiblePages(row);
-    const selected = new Set(visiblePages ?? visiblePageKeys);
-    if (roleHasRoleManage(row)) {
-      selected.add(navPageKey(roleManagementPageKey.centerId, roleManagementPageKey.pageId));
-    }
-    setRoleVisibilityDraft(visiblePageKeys.filter((key) => selected.has(key)));
-  }
-
-  function closeRoleVisibility() {
-    setRoleVisibilityTarget(null);
-    setRoleVisibilityDraft(visiblePageKeys);
-  }
-
-  function setRoleVisibilityKeys(updater: (current: Set<string>) => Set<string>) {
-    setRoleVisibilityDraft((current) => {
-      const next = updater(new Set(current));
-      for (const forcedKey of visibilityForcedKeys) {
-        next.add(forcedKey);
-      }
-      return visiblePageKeys.filter((key) => next.has(key));
-    });
-  }
-
-  function toggleVisiblePage(key: string, checked: boolean) {
-    if (visibilityForcedKeys.has(key)) {
-      return;
-    }
-    setRoleVisibilityKeys((current) => {
-      if (checked) {
-        current.add(key);
-      } else {
-        current.delete(key);
-      }
-      return current;
-    });
-  }
-
-  function toggleVisibleCenter(centerId: string, checked: boolean) {
-    const pageKeys = visiblePageGroups.find((center) => center.id === centerId)?.pages.map((page) => navPageKey(centerId, page.id)) ?? [];
-    setRoleVisibilityKeys((current) => {
-      for (const key of pageKeys) {
-        if (visibilityForcedKeys.has(key)) {
-          current.add(key);
-        } else if (checked) {
-          current.add(key);
-        } else {
-          current.delete(key);
-        }
-      }
-      return current;
-    });
-  }
-
-  function selectAllVisiblePages() {
-    setRoleVisibilityKeys(() => new Set(visiblePageKeys));
-  }
-
-  function clearVisiblePages() {
-    setRoleVisibilityKeys(() => new Set(visibilityForcedKeys));
   }
 
   async function refreshCurrentUserAfterRoleWrite(roleId: string) {
@@ -4168,31 +4013,6 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       source: 'real'
     });
     window.dispatchEvent(new CustomEvent<CurrentUserDto>('rbos:auth-user-updated', { detail: response.data }));
-  }
-
-  async function saveRoleVisibility() {
-    if (roleVisibilitySaving || !canManageRoles || !roleVisibilityTarget || getRuntimeUser()?.roleId === String(roleVisibilityTarget.id)) {
-      setMessage(getRuntimeUser()?.roleId === String(roleVisibilityTarget?.id ?? '') ? '不能修改当前操作者自身角色的页面可见性。' : '当前账号没有角色维护权限。');
-      return;
-    }
-    const roleId = String(roleVisibilityTarget.id);
-    const selected = new Set(roleVisibilityDraft);
-    for (const forcedKey of visibilityForcedKeys) {
-      selected.add(forcedKey);
-    }
-    const visiblePages = visiblePageKeys.every((key) => selected.has(key)) ? null : visiblePageKeys.filter((key) => selected.has(key));
-    setRoleVisibilitySaving(true);
-    try {
-      await updateAccountRole(roleId, { visiblePages });
-      await refreshRoles();
-      await refreshCurrentUserAfterRoleWrite(roleId);
-      closeRoleVisibility();
-      setMessage(`${displayRoleLabel(roleVisibilityTarget.role)} 的页面可见性已保存`);
-    } catch {
-      setMessage(`${displayRoleLabel(roleVisibilityTarget.role)} 的页面可见性保存失败，请检查登录状态和权限。`);
-    } finally {
-      setRoleVisibilitySaving(false);
-    }
   }
 
   async function saveRole() {
@@ -4232,59 +4052,11 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     }
   }
 
-  function toggleRolePermission(permission: string, checked: boolean) {
-    if (!canManageSelectedRole || isEditingOwnRole || !canRuntimeUserGrantPermission(roleRuntimeUser, permission)) {
+  function setRoleAccessLevel(capabilityId: string, level: AccessLevel) {
+    if (!canManageSelectedRole || isEditingOwnRole) {
       return;
     }
-    setRolesState((rows) =>
-      rows.map((row) => {
-        if (String(row.id) !== selectedRoleId) {
-          return row;
-        }
-        const permissions = new Set(permissionsForRole(row));
-        if (checked) {
-          permissions.add(permission);
-          const pending = [...(permissionMetadata[permission]?.dependencies ?? [])];
-          const addedDependencies: string[] = [];
-          while (pending.length > 0) {
-            const dependency = pending.shift();
-            if (!dependency || permissions.has(dependency)) {
-              continue;
-            }
-            permissions.add(dependency);
-            addedDependencies.push(dependency);
-            pending.push(...(permissionMetadata[dependency]?.dependencies ?? []));
-          }
-          if (addedDependencies.length > 0) {
-            setMessage(`已自动补齐依赖：${addedDependencies.map((dependency) => permissionInfo(dependency, permissionMetadata).label).join('、')}`);
-          }
-        } else {
-          permissions.delete(permission);
-          const removedDependents: string[] = [];
-          let changed = true;
-          while (changed) {
-            changed = false;
-            for (const enabledPermission of Array.from(permissions)) {
-              const dependencies = permissionMetadata[enabledPermission]?.dependencies ?? [];
-              if (dependencies.some((dependency) => !permissions.has(dependency))) {
-                permissions.delete(enabledPermission);
-                removedDependents.push(enabledPermission);
-                changed = true;
-              }
-            }
-          }
-          if (removedDependents.length > 0) {
-            setMessage(`已同时收回依赖该权限的：${removedDependents.map((dependent) => permissionInfo(dependent, permissionMetadata).label).join('、')}`);
-          }
-        }
-        const nextPermissions = Array.from(permissions);
-        return {
-          ...row,
-          permissions: serializePermissions(nextPermissions),
-          sensitiveProfit: nextPermissions.includes('profit.field.view')
-        };
-      })
-    );
+    setRoleAccessProfile((current) => ({ ...current, [capabilityId]: level }));
   }
 
   async function saveRolePermissions() {
@@ -4295,19 +4067,11 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
     if (!selectedRole) {
       return;
     }
-    const permissions = permissionsForRole(selectedRole);
-    const payload = {
-      role: selectedRoleName,
-      label: selectedRoleName,
-      code: normalizeRoleCode(selectedRole.code, defaultRoleCode(selectedRoleName, selectedRoleId)),
-      name: String(selectedRole.name ?? selectedRoleName),
-      permissions,
-      sensitiveProfit: permissions.includes('profit.field.view'),
-      status: String(selectedRole.status ?? '启用')
-    };
+    if (roleAccessSaving) return;
+    setRoleAccessSaving(true);
     try {
-      const response = await updateAccountRole(selectedRoleId, payload);
-      const updatedRole = accountRolesToRows([response.data])[0];
+      const response = await updateRoleAccessProfile(selectedRoleId, roleAccessProfile);
+      const updatedRole = accountRolesToRows([response.data.role])[0];
       if (updatedRole) {
         setRolesState((rows) => rows.map((row) => (String(row.id) === selectedRoleId ? { ...row, ...updatedRole } : row)));
       }
@@ -4316,6 +4080,8 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       setMessage(`${selectedRoleName} 的权限已保存`);
     } catch {
       setMessage(`${selectedRoleName} 的权限保存失败，请检查登录状态和权限。`);
+    } finally {
+      setRoleAccessSaving(false);
     }
   }
 
@@ -4364,9 +4130,9 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
             <span className="ds-value ds-value--muted">统计启用与停用的全部绑定账户。</span>
           </div>
           <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">权限项</span>
-            <strong>{allRolePermissions.size}</strong>
-            <span className="ds-value ds-value--muted">按角色独立维护。</span>
+            <span className="ds-value ds-value--muted">业务能力</span>
+            <strong>{accessCapabilities.length}</strong>
+            <span className="ds-value ds-value--muted">统一使用无权限、只读、可操作三档。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">敏感字段角色</span>
@@ -4470,17 +4236,6 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
                     <ShieldCheck aria-hidden="true" size={15} />
                     {roleActionPermissionLabel}
                   </button>
-                  <button
-                    aria-label={roleActionVisibilityLabel}
-                    disabled={isEditingOwnRole || isRoleActionImmutable || !canManageRoleActionRow}
-                    role="menuitem"
-                    title={isRoleActionImmutable ? '内置系统管理员角色不可修改' : isEditingOwnRole ? '不能修改当前操作者自身角色的页面可见性' : !canManageRoleActionRow ? '该角色超出当前账号授权上限' : undefined}
-                    type="button"
-                    onClick={() => runRoleMenuAction(() => openRoleVisibility(roleActionMenuRow))}
-                  >
-                    <Eye aria-hidden="true" size={15} />
-                    {roleActionVisibilityLabel}
-                  </button>
                   <button disabled={!canManageRoleActionRow} role="menuitem" type="button" onClick={() => runRoleMenuAction(() => openEditRole(roleActionMenuRow))}>
                     <PencilLine aria-hidden="true" size={15} />
                     {isRoleActionImmutable ? '编辑角色（内置角色不可编辑）' : canManageRoleActionRow ? '编辑角色' : '编辑角色（超出授权上限）'}
@@ -4570,7 +4325,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
           { key: 'close', label: '关闭', onClick: () => setRoleDrawerMode(null) },
           ...(canManageSelectedRole && !isEditingOwnRole
             ? [
-                { key: 'permissions', label: '权限配置', onClick: () => setRoleDrawerMode('permissions') },
+                { key: 'permissions', label: '权限配置', onClick: () => selectedRole && void openRolePermissions(selectedRole) },
                 { key: 'edit', label: '编辑角色', onClick: () => selectedRole && openEditRole(selectedRole), variant: 'primary' as const }
               ]
             : [])
@@ -4599,9 +4354,9 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
             <span className="ds-value ds-value--muted">{selectedRoleUsers.map((row) => String(row.name)).join('、') || '暂无用户'}</span>
           </div>
           <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">开放权限</span>
-            <strong>{selectedRolePermissions.length}</strong>
-            <span className="ds-value ds-value--muted">{selectedRolePermissions.join('、') || '暂无权限'}</span>
+            <span className="ds-value ds-value--muted">业务权限</span>
+            <strong>三档管理</strong>
+            <span className="ds-value ds-value--muted">通过业务权限矩阵查看无权限、只读和可操作档位。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">敏感字段</span>
@@ -4613,88 +4368,25 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       <DetailDrawer
         footerActions={[
           { key: 'cancel', label: '取消', onClick: () => setRoleDrawerMode(null) },
-          { key: 'save', label: '保存权限', onClick: () => void saveRolePermissions(), variant: 'primary' }
+          { key: 'save', label: roleAccessSaving ? '正在保存' : '保存权限', onClick: () => void saveRolePermissions(), variant: 'primary' }
         ]}
         onClose={() => setRoleDrawerMode(null)}
         open={canManageSelectedRole && !isEditingOwnRole && roleDrawerMode === 'permissions' && Boolean(selectedRole)}
         subtitle={selectedRoleDisplayName}
-        title="权限配置"
+        title="业务权限矩阵"
         width="lg"
       >
         <div className="core-page__visibility-impact" role="note">
-          <strong>高风险权限</strong>
-          <span>用户管理、角色管理、审计读取及字段查看权限只能由系统管理员授予；勾选写权限时会自动补齐对应查看权限。</span>
+          <strong>统一业务档位</strong>
+          <span>所有人都能看到已发布模块；无权限模块和操作会显示为灰色，直接输入网址或调用接口仍会由后端拒绝。</span>
         </div>
-        <RolePermissionMatrixTable
-          availablePermissions={availablePermissions}
-          metadata={permissionMetadata}
-          onNavigate={() => setRoleDrawerMode(null)}
-          onToggle={toggleRolePermission}
-          canTogglePermission={(permission) => canRuntimeUserGrantPermission(roleRuntimeUser, permission)}
-          permissionPageMap={permissionPageMap}
-          role={selectedRole}
-          roleName={selectedRoleDisplayName}
+        <PermissionMatrix
+          capabilities={accessCapabilities}
+          loading={roleAccessLoading}
+          onChange={setRoleAccessLevel}
+          profile={roleAccessProfile}
         />
       </DetailDrawer>
-      <Modal
-        description="隐藏页面将同时收回该页面对应的数据权限,相关接口调用将被拒绝;被多个可见页面共享的权限仍会保留。"
-        onOpenChange={(open) => {
-          if (!open && !roleVisibilitySaving) {
-            closeRoleVisibility();
-          }
-        }}
-        open={canManageSelectedRole && !isEditingOwnRole && Boolean(roleVisibilityTarget)}
-        title="页面可见性"
-      >
-        <div className="core-page__visibility-modal">
-          <div className="core-page__visibility-header">
-            <div>
-              <h2>页面可见性</h2>
-              <span className="ds-value ds-value--muted">{displayRoleLabel(roleVisibilityTarget?.role)}</span>
-            </div>
-            <div className="core-page__inline">
-              <button className="ds-button" disabled={roleVisibilitySaving} onClick={selectAllVisiblePages} type="button">
-                全选
-              </button>
-              <button className="ds-button" disabled={roleVisibilitySaving} onClick={clearVisiblePages} type="button">
-                清空
-              </button>
-            </div>
-          </div>
-          <FeedbackNotice className="core-page__visibility-impact" title="将收回权限" tone="warning">
-            {roleVisibilityRevokedPermissions.length > 0 ? (
-              <PermissionImpactList
-                metadata={permissionMetadata}
-                onNavigate={closeRoleVisibility}
-                permissionPageMap={permissionPageMap}
-                permissions={roleVisibilityRevokedPermissions}
-              />
-            ) : (
-              <span>当前勾选不会收回此角色已分配权限。</span>
-            )}
-          </FeedbackNotice>
-          <div className="core-page__visibility-tree">
-            {visiblePageGroups.map((center) => (
-              <PageVisibilityCenterGroup
-                center={center}
-                forcedKeys={visibilityForcedKeys}
-                key={center.id}
-                onToggleCenter={toggleVisibleCenter}
-                onTogglePage={toggleVisiblePage}
-                selectedKeys={new Set(roleVisibilityDraft)}
-              />
-            ))}
-          </div>
-          <div className="core-page__visibility-footer">
-            <Button disabled={roleVisibilitySaving} onClick={closeRoleVisibility}>
-              取消
-            </Button>
-            <Button loading={roleVisibilitySaving} loadingLabel="正在保存" onClick={() => void saveRoleVisibility()} variant="primary">
-              保存页面可见性
-            </Button>
-          </div>
-        </div>
-      </Modal>
       <ConfirmDialog
         confirmText="删除角色"
         description={`若 ${displayRoleLabel(roleDeleteTarget?.role)} 仍绑定任何用户（包括停用用户），系统会拒绝删除；请先将全部关联用户迁移到其他角色。`}

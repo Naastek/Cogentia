@@ -1233,6 +1233,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         sensitiveProfit?: boolean;
         status?: string;
         visiblePages?: string[] | null;
+        accessProfile?: Record<string, 'none' | 'read' | 'manage'>;
     }) {
         const label = text(input.role ?? input.label, previous?.label ?? '新角色');
         if (previous && Object.prototype.hasOwnProperty.call(input, 'id') && input.id !== previous.id) {
@@ -1251,6 +1252,9 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             name: text(input.name, previous?.name ?? label),
             permissions,
             visiblePages: normalizeVisiblePages(input, previous),
+            accessProfile: input.accessProfile && typeof input.accessProfile === 'object' && !Array.isArray(input.accessProfile)
+                ? input.accessProfile
+                : previous?.accessProfile,
             sensitiveProfit: permissions.includes('profit.field.view'),
             status: managedRecordStatus(input, previous?.status, 'INVALID_ROLE_STATUS')
         };

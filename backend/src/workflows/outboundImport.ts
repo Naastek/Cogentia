@@ -156,7 +156,7 @@ type OutboundDashboardFilters = {
     includeGifts?: boolean;
     granularity?: OutboundDashboardGranularity;
 };
-type OutboundDashboardGranularity = 'total' | 'day' | 'week' | 'biweek' | 'month';
+type OutboundDashboardGranularity = 'total' | 'day' | 'week' | 'biweek' | 'month' | 'quarter' | 'year';
 type OutboundDashboardPeriod = {
     periodStart?: string;
     periodEnd?: string;
@@ -1559,7 +1559,7 @@ function dateFilterValue(query: Record<string, unknown>, camel: string, snake: s
 }
 function filtersFromQuery(query: Record<string, unknown>): OutboundDashboardFilters {
     const requestedGranularity = text(query.granularity).toLowerCase();
-    const granularity: OutboundDashboardGranularity = ['day', 'week', 'biweek', 'month'].includes(requestedGranularity)
+    const granularity: OutboundDashboardGranularity = ['day', 'week', 'biweek', 'month', 'quarter', 'year'].includes(requestedGranularity)
         ? requestedGranularity as Exclude<OutboundDashboardGranularity, 'total'>
         : 'total';
     return {
@@ -1660,6 +1660,17 @@ function outboundDashboardPeriod(outboundDate: string, granularity: Exclude<Outb
         const start = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
         return { periodStart: isoDate(start), periodEnd: isoDate(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0))) };
     }
+    if (granularity === 'quarter') {
+        const quarterStartMonth = Math.floor(date.getUTCMonth() / 3) * 3;
+        const start = new Date(Date.UTC(date.getUTCFullYear(), quarterStartMonth, 1));
+        return { periodStart: isoDate(start), periodEnd: isoDate(new Date(Date.UTC(date.getUTCFullYear(), quarterStartMonth + 3, 0))) };
+    }
+    if (granularity === 'year') {
+        return {
+            periodStart: `${date.getUTCFullYear()}-01-01`,
+            periodEnd: `${date.getUTCFullYear()}-12-31`
+        };
+    }
     const weekStart = addUtcDays(date, -((date.getUTCDay() + 6) % 7));
     if (granularity === 'week') {
         return { periodStart: isoDate(weekStart), periodEnd: isoDate(addUtcDays(weekStart, 6)) };
@@ -1680,6 +1691,8 @@ function outboundDashboardPeriodStartSql(dateSql: string, granularity: Exclude<O
     if (granularity === 'day') return dateSql;
     if (granularity === 'week') return `TO_CHAR(date_trunc('week', ${dateSql}::date), 'YYYY-MM-DD')`;
     if (granularity === 'month') return `TO_CHAR(date_trunc('month', ${dateSql}::date), 'YYYY-MM-DD')`;
+    if (granularity === 'quarter') return `TO_CHAR(date_trunc('quarter', ${dateSql}::date), 'YYYY-MM-DD')`;
+    if (granularity === 'year') return `TO_CHAR(date_trunc('year', ${dateSql}::date), 'YYYY-MM-DD')`;
     return `TO_CHAR(DATE '1970-01-05' + FLOOR((${dateSql}::date - DATE '1970-01-05') / 14.0)::integer * 14, 'YYYY-MM-DD')`;
 }
 async function productRecord(db: StagingDatabase, productId: string | null) {
