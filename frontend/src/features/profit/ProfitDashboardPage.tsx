@@ -21,7 +21,7 @@ import {
   Select,
   StatusBadge
 } from '@ds';
-import type { Column } from '@ds/components';
+import type { Column } from '@ds';
 import { getRuntimeUser, usePermission } from '@lib/permission';
 import {
   addExpenseLedger,

@@ -41,6 +41,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 
 - 前端路径与发布状态：`frontend/src/app/routes.ts` 是声明式事实来源；实际页面访问还要同时经过角色 `visiblePages`、路由角色门和后端有效权限投影。旧路由使用客户端 replace 重定向，后端仍是最终授权边界。`App.tsx` 负责应用组合，不应成为通用 UI 或业务规则的归宿。
 - 前端依赖方向：`features` 组合 `business-components` / `design-system`；Design System 不得依赖 `features`、`app`、`api`。需要 base path、表格偏好等应用能力时，由 `app` 通过 Adapter/Provider 注入。
+- Design System 的公共 seam 是 `@ds`；生产调用方不得使用 `@ds/*` 深层导入。日、月和范围选择统一调用自研 `DatePicker`，Design System 外禁止 native temporal input；周、时间和日期时间形态需要时先在 Design System 内扩展。
 - 后端路由与权限：`backend/src/app.ts` 负责 HTTP 组合。业务路由必须通过 `requirePermission` / `requireAnyPermission`（`backend/src/middleware/rbac.ts`），并拦截 `passwordResetRequired` 用户。
 - 鉴权：自定义 HMAC-SHA256 令牌（`backend/src/auth/token.ts`），claims 含 `tokenVersion`（改密码后递增使旧 token 失效）与 `jti`（登出吊销，内存集合）。口令用 scrypt（`backend/src/auth/password.ts`）。
 - 数据与业务层：`backend/src/db/repositories/postgresRepositories.ts` 承担参数化 SQL 和数据投影；`backend/src/workflows` 承担导入、退款、销售、对账、月结等跨表业务流程。Repository/Workflow 不得依赖 Express。
@@ -68,6 +69,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 11. **依赖与运行时升级需同步验证**：升级 Node（Dockerfile `node:24-slim`）、PostgreSQL/Docker 基镜像或依赖时，必须同时重跑前后端构建/测试并验证容器与数据库健康检查。
 12. **不弱化边界换测试通过**：禁止为了让测试过而放宽校验、脱敏或权限；测试必须围绕真实边界。
 13. **不破坏用户数据/不重置库**：禁止 `git reset --hard`、`git checkout --`、`rm` 用户数据、`DROP`/`DELETE` 未确认数据，除非用户明确要求。
+14. **禁止业务层 native 时间选择器和 Design System 深导入**：`features`、`business-components`、`app`、`lib`、`api` 的生产代码只能从 `@ds` 调用公开接口；不得使用 `input[type=date|month|week|time|datetime-local]` 或通过通用 `Input` 透传这些类型。统一使用 `DatePicker`，缺少能力时先在 Design System 内扩展并补公共接口测试。
 
 ## 5. 已知边界 / 技术债
 

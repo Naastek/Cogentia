@@ -1,5 +1,4 @@
-import type { TabsProps } from '@ds/components/Tabs';
-import type { SortState } from '@ds/components/DataTable';
+import type { SortState, TabsProps } from '@ds';
 
 type AllowedTabValues<T extends string> = readonly T[];
 

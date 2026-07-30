@@ -1,7 +1,7 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Eye, FileUp, RefreshCw } from 'lucide-react';
 import { AppShell, Button, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, KpiCard, LoadingState, NoPermissionState, PageHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
-import type { Column } from '@ds/components';
+import type { Column } from '@ds';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';

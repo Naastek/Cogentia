@@ -81,7 +81,8 @@ describe('DealerPricePanel', () => {
     fireEvent.click(screen.getByRole('combobox', { name: '货品' }));
     fireEvent.click(screen.getByRole('option', { name: 'SKU-002 / 鹰嘴豆奶组合装' }));
     fireEvent.change(screen.getByLabelText('价格（元）'), { target: { value: '44.90' } });
-    fireEvent.change(screen.getByLabelText('生效日期'), { target: { value: '2026-07-01' } });
+    fireEvent.click(screen.getByRole('button', { name: /^生效日期/ }));
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年7月1日' }));
     fireEvent.change(screen.getByLabelText('价格原因'), { target: { value: '季度协议价' } });
     fireEvent.click(screen.getByRole('button', { name: '保存价格版本' }));
 
@@ -119,7 +120,7 @@ describe('DealerPricePanel', () => {
     expect(screen.getByText('请修正价格版本信息')).toBeInTheDocument();
     expect(screen.getByText('请选择商品。')).toBeInTheDocument();
     expect(screen.getByLabelText('价格（元）')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText('生效日期')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: /^生效日期/ })).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByLabelText('价格原因')).toHaveAttribute('aria-invalid', 'true');
   });
 

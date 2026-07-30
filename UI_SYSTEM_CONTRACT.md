@@ -24,7 +24,7 @@ All new UI must belong to exactly one layer before implementation starts.
 | App Shell | Stable authenticated chrome | Topbar, Sidebar, page outlet, overlay root | Business data fetching, page-specific branching, permission semantics |
 | Foundations | Design constants and global primitives | tokens, typography, spacing, radius, shadow, z-index, motion roles | Page-specific CSS constants |
 | Interaction Infrastructure | Shared behavior for overlays, feedback and animation | Portal, Presence, FocusTrap, OverlayManager, FeedbackProvider, reduced-motion helpers | Business-specific copy, API errors or workflows |
-| UI Primitives | Small reusable controls | Button, Input, Select, Checkbox, Switch, SegmentedControl, Panel, Chip | Feature-specific data loading |
+| UI Primitives | Small reusable controls | Button, Input, Select, DatePicker, Checkbox, Switch, SegmentedControl, Panel, Chip | Feature-specific data loading |
 | Design System Components | Cross-page UI blocks | DataTable, FilterBar, Tabs, Modal, Drawer, Popover, DropdownMenu, FeedbackNotice, LoadingState, ConfirmDialog | Feature-only table/modal/notification variants |
 | Business Components | Domain semantics reused across pages | MoneyText, PercentText, QuantityText, DateText, StatusBadge, PermissionMask, ImportWizard, PermissionMatrix, ProfitWaterfall | Generic styling without business meaning |
 | Page Patterns | Approved page skeletons | ListPage, ObjectDetailPage, AnalyticsPage, WorkflowPage, SettingsPage | Endpoint-specific implementation details |
@@ -42,6 +42,9 @@ The authenticated application must converge on a thin shell plus a module regist
 - Topbar month-close status is always visible after login; pages do not decide whether it exists.
 - Old routes use client-side replace redirects. Do not claim HTTP 301 unless server config is separately changed.
 - Unknown route renders NotFound. Direct URL without permission renders NoPermissionState.
+- A nested Sidebar page uses its highlighted row, foreground and focus ring as the complete
+  current-page signal. Do not add a second dot, luminous point, rail or other competing active
+  marker inside the highlighted row.
 
 Current public shape (simplified; source of truth is `frontend/src/app/routes.ts`):
 
@@ -94,6 +97,9 @@ Page-level anti-patterns:
 - No page-local `<table>` for business lists.
 - No page-local modal, drawer, dropdown, popover, or tooltip implementation.
 - No page-local value formatting for money, percent, quantity, date, status, sensitive fields, or masked values.
+- No browser-native `date`, `month`, `week`, `time` or `datetime-local` picker. Calendar and
+  period selection use the public `DatePicker` module (`date`, `month` or `range` mode); extend
+  that module before adding another temporal picker.
 - No decorative animation, gradient/orb background, marketing hero, or page-specific visual theme.
 
 ### Visual hierarchy and alignment
@@ -247,6 +253,8 @@ change touches the owning area and focused regression coverage can be added.
 | Page-local table markup for business data | `DataTable` | When the owning list changes |
 | Page-local money/percent/date/quantity formatting | value primitives | When the owning value display changes |
 | Page-local status colors or custom badges | `StatusBadge` + status map | When the owning status changes |
+| Native `input[type=date|month|week|time|datetime-local]` or those types passed through `Input` | `DatePicker` public interface | Immediately |
+| Production imports below `@ds/*` | Public `@ds` interface | Immediately |
 | Undeclared motion variables like `--duration-fast` / `--ease-standard` | `--motion-duration-*` / `--motion-easing-*` | Immediately when encountered |
 | Route-specific `replaceState` and `scrollIntoView` navigation | URL state helpers + router/module registry | When the owning route changes |
 | UI hiding sensitive columns entirely | stable table shape + masked values | When the owning table changes |
@@ -266,6 +274,12 @@ future build order.
   DealerPricePanel and SalesUnitFormControls.
 - `frontend/src/features`: business screens grouped by center.
 - `frontend/src/app`: route registry, application composition and production Adapters.
+
+Production callers import Design System values and types only from `@ds`. The root barrel is the
+external seam; paths such as `@ds/components`, `@ds/primitives` and `@ds/layout/Sidebar` are
+implementation details and must not be used outside Design System. `Input` intentionally excludes
+browser-native temporal input types so calendar behavior, formatting, constraints, keyboard access
+and cross-browser rendering stay local to `DatePicker`.
 
 When Design System needs application behavior, define the smallest interface at the Design System
 seam and inject an Adapter from `app`. It must not import API services or application composition.
@@ -332,8 +346,9 @@ Additional gates:
 - Dependency, Docker, or runtime changes require `bash scripts/staging-build.sh`.
 - `npm audit` must remain 0 vulnerabilities.
 - Architecture scan must report zero unplanned exceptions and zero dependency cycles.
-- UI contract verification must reject native browser dialogs, feature-owned portals, direct
-  ToastStore imports and any newly introduced tracked legacy primitive.
+- UI contract verification must reject native browser dialogs, browser-native temporal pickers,
+  Design System deep imports, feature-owned portals, direct ToastStore imports and any newly
+  introduced tracked legacy primitive.
 - Material shell, routing, overlay, permission, sensitive-data, month-close or deployment changes
   require independent review under `AGENTS.md`.
 - Review findings must be addressed before commit unless explicitly documented as non-issues.
@@ -367,6 +382,9 @@ A change is not done unless all applicable items are true:
 - Copy-bearing semantic and disabled states meet 4.5:1 contrast in light and dark themes.
 - Buttons, tabs, headers, dialog actions and narrow-viewport action groups are visibly centered,
   balanced and free of page-level horizontal overflow.
+- Sidebar current pages use one row-level highlight without a competing dot or luminous marker.
+- Temporal values are selected through `DatePicker`; no production caller uses a browser-native
+  date/month/week/time/datetime-local picker or imports below the public `@ds` interface.
 - `scripts/verify-architecture.mjs` accepts the dependency graph with no unplanned exception.
 - `scripts/check-all.sh` and Compose config pass.
 - Required independent review is complete or its blocker is reported.

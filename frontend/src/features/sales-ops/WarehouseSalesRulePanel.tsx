@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, DataTable, ErrorState, FeedbackNotice, LoadingState, Select, StatusBadge } from '@ds';
+import { Button, DataTable, DatePicker, ErrorState, FeedbackNotice, LoadingState, Select, StatusBadge } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
-import type { Column } from '@ds/components';
+import type { Column } from '@ds';
 import { usePermission } from '@lib/permission';
 import { businessDateInShanghai } from '../../lib/businessDate';
 import { listWarehouses, type WarehouseRecord } from '../../api/services/inventory';
@@ -224,7 +224,7 @@ export function WarehouseSalesRulePanel({ futureWriteApis = false }: { futureWri
           </label>
           <label className="core-page__write-field">
             <span>生效日期</span>
-            <input aria-label="生效日期" className="ds-input" onChange={(event) => setForm((current) => ({ ...current, effectiveFrom: event.target.value }))} type="date" value={form.effectiveFrom} />
+            <DatePicker ariaLabel="生效日期" onValueChange={(value) => setForm((current) => ({ ...current, effectiveFrom: value }))} value={form.effectiveFrom} />
           </label>
           <div className="core-page__catalog-actions">
             <Button loading={saving} loadingLabel="正在保存" onClick={() => void saveRule()} variant="primary">保存仓库规则</Button>

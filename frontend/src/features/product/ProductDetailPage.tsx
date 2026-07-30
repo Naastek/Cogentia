@@ -36,7 +36,7 @@ import {
   VersionTimeline,
   writePermissionDisabledReason
 } from '@ds';
-import type { Column, DataTableRowActivationEvent, SortState, VersionNode } from '@ds/components';
+import type { Column, DataTableRowActivationEvent, SortState, VersionNode } from '@ds';
 import { beginAppOperation } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { hasAnyPermission, usePermission } from '@lib/permission';

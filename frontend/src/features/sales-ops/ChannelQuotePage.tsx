@@ -24,7 +24,7 @@ import {
   VersionTimeline,
   writePermissionDisabledReason
 } from '@ds';
-import type { Column, SortState } from '@ds/components';
+import type { Column, SortState } from '@ds';
 import { usePermission } from '@lib/permission';
 import { isMonthLocked, useMonthCloseLocks, type MonthCloseLockMap } from '@lib/month-close';
 import {

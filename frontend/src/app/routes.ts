@@ -1,4 +1,4 @@
-import { reservedCenters, type NavCenter, type ReleaseStatus } from '@ds/layout/Sidebar';
+import { reservedCenters, type NavCenter, type ReleaseStatus } from '@ds';
 import { withAppBasePath } from './basePath';
 import { zhCN } from '../i18n/zhCN';
 

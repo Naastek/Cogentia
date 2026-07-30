@@ -3,7 +3,7 @@ import { FileSpreadsheet, PackageCheck } from 'lucide-react';
 import { AppShell, Button, DataTable, ErrorState, FeedbackNotice, KpiCard, LoadingState, PageHeader, StatusBadge, writePermissionDisabledReason } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
-import type { Column } from '@ds/components';
+import type { Column } from '@ds';
 import { getRuntimePermissions, usePermission } from '@lib/permission';
 import {
   checkPlatformOrderWorkbook,

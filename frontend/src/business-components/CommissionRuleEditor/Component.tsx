@@ -1,4 +1,4 @@
-import { DateText, MoneyText, PercentText, StatusBadge } from '@ds/primitives';
+import { DateText, MoneyText, PercentText, StatusBadge } from '@ds';
 import type { CommissionRuleEditorProps } from './types';
 
 const baseLabels = {

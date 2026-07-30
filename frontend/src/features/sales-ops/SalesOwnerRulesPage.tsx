@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell, Button, DataTable, ErrorState, FormField, LoadingState, NoPermissionState, OperationButton, PageHeader, StatusBadge, useReducedMotion } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
-import type { Column, SortState } from '@ds/components';
+import type { Column, SortState } from '@ds';
 import { usePermission } from '@lib/permission';
 import { apiGet, apiPatch, apiPost } from '../../api/client';
 import type { ApiResponse } from '../../api/types';

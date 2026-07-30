@@ -195,6 +195,16 @@ export async function scanUiContract({ root }) {
         id: 'unsafe-error-message',
         pattern: /(?:error|err)\s+instanceof\s+Error\s*\?\s*(?:error|err)\.message|description=\{(?:error|err)\.message\}/g,
         message: 'Normalize unknown failures through the application feedback adapter before rendering them.'
+      },
+      {
+        id: 'native-date-picker',
+        pattern: /<(?:input|Input)\b(?=[^>]*(?:\btype\s*=\s*(?:['"](?:date|datetime-local|month|time|week)['"]|\{[^}]+\})|\{\s*\.\.\.[^}]+\}))[^>]*>/g,
+        message: 'Use DatePicker for temporal values; dynamic input types and spread input props are not allowed outside Design System because they can reintroduce a browser-native picker.'
+      },
+      {
+        id: 'design-system-deep-import',
+        pattern: /(?:from|import\s*\()\s*['"]@ds\/[^'"]+['"]/g,
+        message: "Consume Design System through its public '@ds' interface instead of a deep import."
       }
     ];
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, ConfirmDialog, DataTable, DetailDrawer, ErrorState, FeedbackNotice, LoadingState, PageHeader, PromptDialog, Select, StatusBadge } from '@ds';
-import type { Column } from '@ds/components';
+import { AppShell, ConfirmDialog, DataTable, DatePicker, DetailDrawer, ErrorState, FeedbackNotice, LoadingState, PageHeader, PromptDialog, Select, StatusBadge } from '@ds';
+import type { Column } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
@@ -337,7 +337,7 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
           <label>搜索<input aria-label="订单或货品搜索" value={draftFilters.keyword ?? ''} onChange={(event) => setDraftFilters((current) => ({ ...current, keyword: event.target.value }))} placeholder="订单号、快递单、店铺或货品编号" /></label>
           <label>平台<input aria-label="退款平台筛选" value={draftFilters.platform ?? ''} onChange={(event) => setDraftFilters((current) => ({ ...current, platform: event.target.value }))} /></label>
           <label>店铺<input aria-label="退款店铺筛选" value={draftFilters.shopId ?? ''} onChange={(event) => setDraftFilters((current) => ({ ...current, shopId: event.target.value }))} /></label>
-          <label>月份<input aria-label="退款月份筛选" type="month" value={draftFilters.month ?? ''} onChange={(event) => setDraftFilters((current) => ({ ...current, month: event.target.value }))} /></label>
+          <label>月份<DatePicker ariaLabel="退款月份筛选" mode="month" value={draftFilters.month ?? ''} onValueChange={(value) => setDraftFilters((current) => ({ ...current, month: value }))} /></label>
           <label>进度<Select ariaLabel="退款进度筛选" value={draftFilters.refundStatus ?? ''} onValueChange={(value) => setDraftFilters((current) => ({ ...current, refundStatus: value as RefundWorkbenchFilters['refundStatus'] }))} options={[{ label: '全部', value: '' }, { label: '未退款', value: 'none' }, { label: '草稿', value: 'draft' }, { label: '待核实', value: 'pending' }, { label: '已确认', value: 'confirmed' }, { label: '已冲销', value: 'reversed' }]} /></label>
           <button className="ds-button ds-button--primary" onClick={() => setFilters({ ...draftFilters, page: 1, pageSize: meta.pageSize })} type="button">查询订单</button>
         </section>

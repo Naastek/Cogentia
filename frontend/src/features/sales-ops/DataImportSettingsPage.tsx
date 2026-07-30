@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { AppShell, DataTable, PageHeader, StatusBadge } from '@ds';
-import type { Column } from '@ds/components';
+import type { Column } from '@ds';
 import { getRuntimePermissions } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import './DataImportSettingsPage.css';

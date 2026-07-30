@@ -1,4 +1,4 @@
-import type { AuditEntry, VersionNode } from '@ds/components';
+import type { AuditEntry, VersionNode } from '@ds';
 import { apiGet, apiPost } from '../client';
 import type { ApiResponse } from '../types';
 

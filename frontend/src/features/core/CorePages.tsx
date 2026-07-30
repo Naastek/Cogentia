@@ -26,7 +26,7 @@ import {
   writePermissionDisabledReason
 } from '@ds';
 import { PermissionMatrix, type AccessProfile } from '@bc';
-import type { Column, SortState } from '@ds/components';
+import type { Column, SortState } from '@ds';
 import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type RuntimeUser } from '@lib/permission';
 import { useMonthCloseLock } from '@lib/month-close';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';

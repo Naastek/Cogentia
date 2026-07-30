@@ -1,6 +1,26 @@
 import type { InputHTMLAttributes, ReactNode } from 'react';
 
-export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
+export type InputType =
+  | 'button'
+  | 'checkbox'
+  | 'color'
+  | 'email'
+  | 'file'
+  | 'hidden'
+  | 'image'
+  | 'number'
+  | 'password'
+  | 'radio'
+  | 'range'
+  | 'reset'
+  | 'search'
+  | 'submit'
+  | 'tel'
+  | 'text'
+  | 'url';
+
+export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
   leadingAdornment?: ReactNode;
   trailingAdornment?: ReactNode;
+  type?: InputType;
 }

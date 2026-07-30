@@ -1,2 +1,2 @@
 export { Input } from './Component';
-export type { InputProps } from './types';
+export type { InputProps, InputType } from './types';
