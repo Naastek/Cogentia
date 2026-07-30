@@ -4,10 +4,10 @@ import { Sidebar } from '../Sidebar';
 import { useAppNavigationAdapter } from './AppNavigation';
 import type { AppShellProps } from './types';
 
-const sidebarMinWidth = 248;
-const sidebarDefaultWidth = 248;
-const sidebarMaxWidth = 304;
-const sidebarCollapsedWidth = 72;
+const sidebarMinWidth = 208;
+const sidebarDefaultWidth = 220;
+const sidebarMaxWidth = 272;
+const sidebarCollapsedWidth = 64;
 
 function clampSidebarWidth(width: number) {
   return Math.min(sidebarMaxWidth, Math.max(sidebarMinWidth, width));

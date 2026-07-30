@@ -2303,7 +2303,7 @@ button:disabled {
 }
 
 .ds-app-shell {
-  --sidebar-width: 248px;
+  --sidebar-width: 220px;
   display: grid;
   grid-template-columns: var(--sidebar-width) 1fr;
   grid-template-rows: 1fr;
@@ -2349,7 +2349,7 @@ button:disabled {
 }
 
 .ds-app-shell--collapsed {
-  --sidebar-width: 72px;
+  --sidebar-width: 64px;
 }
 
 .ds-sidebar {

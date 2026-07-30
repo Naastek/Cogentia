@@ -2017,13 +2017,16 @@ describe('design-system foundation', () => {
     const collapsedNavRule = cssRule(".ds-sidebar[data-collapsed='true'] .ds-nav");
     const collapsedNavItemRule = cssRule(".ds-sidebar[data-collapsed='true'] .ds-nav__item");
 
-    expect(appShellSource).toContain('const sidebarMinWidth = 248;');
-    expect(appShellSource).toContain('const sidebarDefaultWidth = 248;');
+    expect(appShellSource).toContain('const sidebarMinWidth = 208;');
+    expect(appShellSource).toContain('const sidebarDefaultWidth = 220;');
+    expect(appShellSource).toContain('const sidebarMaxWidth = 272;');
+    expect(appShellSource).toContain('const sidebarCollapsedWidth = 64;');
     expect(sidebarSource).toContain('if (nextWidth < minWidth)');
     expect(sidebarSource).toContain('setPointerCapture');
     expect(sidebarSource).toContain('requestAnimationFrame');
     expect(sidebarSource).toContain("document.body.style.userSelect = 'none'");
-    expect(styles).toContain('--sidebar-width: 248px');
+    expect(styles).toContain('--sidebar-width: 220px');
+    expect(cssRule('.ds-app-shell--collapsed')).toContain('--sidebar-width: 64px');
     expect(cssRule(".ds-app-shell[data-sidebar-resizing='true']")).toContain('transition: none');
     expect(cssRule(".ds-sidebar[data-resizing='true']")).toContain('transition: none');
     expect(scrollAreaRule).toContain('scrollbar-gutter: stable');

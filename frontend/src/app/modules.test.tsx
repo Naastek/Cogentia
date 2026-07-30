@@ -220,7 +220,7 @@ describe('AppShell layout contract', () => {
 
     const shell = container.querySelector('.ds-app-shell');
     expect(shell).toHaveClass('ds-app-shell--collapsed');
-    expect(shell).toHaveStyle({ '--sidebar-width': '72px' });
+    expect(shell).toHaveStyle({ '--sidebar-width': '64px' });
     expect(screen.getByRole('button', { name: '展开侧边栏' })).toBeInTheDocument();
   });
 

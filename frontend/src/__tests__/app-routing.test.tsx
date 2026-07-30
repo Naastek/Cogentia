@@ -3118,9 +3118,11 @@ describe('app routing', () => {
 
     expect(await screen.findByRole('heading', { name: '页面不存在' })).toBeInTheDocument();
     expect(screen.queryByText('今日经营看板')).not.toBeInTheDocument();
-    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
-    expect(document.documentElement).toHaveAttribute('data-density', 'comfortable');
-    expect(document.documentElement).toHaveAttribute('data-reduce-motion', 'true');
+    await waitFor(() => {
+      expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+      expect(document.documentElement).toHaveAttribute('data-density', 'comfortable');
+      expect(document.documentElement).toHaveAttribute('data-reduce-motion', 'true');
+    });
   });
 
   it('renders my account page for any authenticated user and saves password plus theme preferences', async () => {
