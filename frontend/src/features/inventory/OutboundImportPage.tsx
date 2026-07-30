@@ -47,7 +47,7 @@ const mappingTabOptions = [
 
 
 const skuMappingColumns: Array<Column<SalesUnitWarehouseCodeMappingRecord>> = [
-  { key: 'shippingCode', title: '发货编码', width: 180 },
+  { key: 'shippingCode', title: '货品编号', width: 180 },
   { key: 'warehouseName', title: '所属仓库', width: 180 },
   { key: 'salesUnitName', title: '匹配到的货品名称' },
   {
@@ -56,7 +56,7 @@ const skuMappingColumns: Array<Column<SalesUnitWarehouseCodeMappingRecord>> = [
     width: 150,
     render: (row) => (
       <StatusBadge
-        label={row.mappingStatus ?? (row.salesUnitKind === 'optional' ? '待完善产品成分' : '已匹配')}
+        label={row.mappingStatus ?? (row.salesUnitKind === 'optional' ? '待校正组成产品' : '已匹配')}
         status={row.salesUnitKind === 'optional' ? 'pending' : 'success'}
         size="sm"
       />
@@ -73,7 +73,7 @@ const shopMappingColumns: Array<Column<ShopMappingRow>> = [
 
 const warehouseMappingColumns: Array<Column<WarehouseRecord>> = [
   { key: 'name', title: '仓库名称', width: 220 },
-  { key: 'code', title: '仓库编码', width: 160 },
+  { key: 'code', title: '仓库编号', width: 160 },
   { key: 'region', title: '区域', width: 140 },
   { key: 'type', title: '仓库类型', width: 140 },
   { key: 'status', title: '状态', width: 100 }
@@ -172,7 +172,7 @@ function ImportPreviewWindow({
         <span>发货日期：{periodText(preview)}</span>
         <span>空行 {preview.skippedRows.byReason.empty} / 无效值 {preview.skippedRows.byReason.na}</span>
         <StatusBadge
-          label={sourceTypeChanged ? '导入设定已变更，需重新检查' : preview.status === 'confirmed' ? '批次已确认' : blockedSkuCount > 0 ? `${blockedSkuCount} 个 SKU 需人工处理` : autoCreatableSkuCount > 0 ? `将自动创建 ${autoCreatableSkuCount} 个待校正货品` : '全部匹配，可导入'}
+          label={sourceTypeChanged ? '导入设定已变更，需重新检查' : preview.status === 'confirmed' ? '批次已确认' : blockedSkuCount > 0 ? `${blockedSkuCount} 个货品编号需人工处理` : autoCreatableSkuCount > 0 ? `将自动创建 ${autoCreatableSkuCount} 个待校正货品` : '全部匹配，可导入'}
           status={preview.status === 'confirmed' ? 'locked' : sourceTypeChanged || blockedSkuCount > 0 ? 'danger' : autoCreatableSkuCount > 0 ? 'warning' : 'success'}
           size="sm"
         />
@@ -183,9 +183,9 @@ function ImportPreviewWindow({
           : sourceTypeChanged
             ? '导入设定变更后必须重新检查；确认前不会使用旧批次写入。'
             : blockedSkuCount > 0
-              ? '当前存在跨仓、归档或身份歧义的 SKU，不能自动创建；请先到货品中心核对仓库编码及历史映射。'
+              ? '当前存在跨仓、归档或身份歧义的货品编号，不能自动创建；请先到货品中心核对货品编号及历史映射。'
               : autoCreatableSkuCount > 0
-              ? '确认导入时会自动建立停用的待校正货品，并保留原始出库编码；电商负责人需在货品中心校正仓库编码和组成产品。'
+              ? '确认导入时会自动建立停用的待校正货品，并保留原始货品编号；电商负责人需在货品中心校正货品编号和组成产品。'
               : '当前批次已全部匹配。最终确认是唯一会正式写入出库记录的操作。'}
       </div>
       <div className="outbound-page__actions">
@@ -320,7 +320,7 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
           <SegmentedControl ariaLabel="映射分区" onValueChange={(value) => setActiveTab(value as MappingTabKey)} options={mappingTabOptions} value={activeTab} />
           <label className="outbound-page__mapping-search">
             <span>关键字过滤</span>
-            <input aria-label="关键字过滤" className="ds-input" onChange={(event) => setKeyword(event.target.value)} placeholder="输入编码、店铺、仓库或平台" value={keyword} />
+            <input aria-label="关键字过滤" className="ds-input" onChange={(event) => setKeyword(event.target.value)} placeholder="输入编号、店铺、仓库或平台" value={keyword} />
           </label>
         </div>
 
@@ -329,7 +329,7 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
             <DataTable
               columns={skuMappingColumns}
               density="compact"
-              emptyState={{ title: '暂无货品编号映射', description: keyword ? '没有符合当前关键字的映射。' : '系统还没有已确认的发货编码映射。' }}
+              emptyState={{ title: '暂无货品编号映射', description: keyword ? '没有符合当前关键字的映射。' : '系统还没有已确认的货品编号映射。' }}
               preferenceKey="outbound-import.mappings.sku"
               rowKey="shippingCode"
               rows={filteredSkuMappings}
@@ -442,7 +442,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     }
     let mounted = true;
     setLoading(true);
-    setMessage('正在恢复出库导入批次...');
+    setMessage('正在恢复出库导入...');
     void getOutboundImportBatch(restoreBatchId)
       .then((response) => {
         if (!mounted) {
@@ -456,7 +456,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         setSourceFilename(restored.sourceFilename);
         if (!canImport) {
           setPreviewOpen(true);
-          setMessage('已恢复只读任务历史；当前角色不能重新检查或确认导入。');
+          setMessage('已恢复历史导入；当前角色不能重新检查或确认导入。');
           return;
         }
         if (restored.status === 'confirmed') {
@@ -471,7 +471,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         }
         if (restored.sourceFileRequired || !restored.recheckable) {
           setPreviewOpen(false);
-          setMessage('历史导入批次缺少原始文件，请重新上传文件。');
+          setMessage('这次历史导入缺少原始文件，请重新上传文件。');
           return;
         }
         if (!restored.confirmable) {
@@ -484,7 +484,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       })
       .catch((error) => {
         if (mounted) {
-          const errorMessage = getApiErrorMessage(error, '导入批次恢复失败，请稍后重试。');
+          const errorMessage = getApiErrorMessage(error, '导入恢复失败，请稍后重试。');
           setMessage(errorMessage);
           notifyApiError(error, errorMessage, { dedupeKey: 'outbound-import-restore' });
         }
@@ -597,12 +597,12 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     <div className={`outbound-page${embedded ? ' outbound-page--embedded' : ''}`}>
       {embedded ? (
         <div aria-label="出库导入说明" className="outbound-page__section-header">
-          <p>{canImport ? '选择月份、仓库和 xlsx 原档后检查；确认前不会写入正式出库记录。' : '当前仅可查看已恢复的出库导入任务。'}</p>
+          <p>{canImport ? '选择月份、仓库和 xlsx 原档后检查；确认前不会写入正式出库记录。' : '当前仅可查看已恢复的出库导入。'}</p>
           {!canImport ? <StatusBadge label="历史只读" status="locked" size="sm" /> : null}
         </div>
       ) : (
         <PageHeader
-          description={canImport ? '先选择数据月份和仓库，确认月份起止时间后再上传仓库导出的 xlsx 原档进行检查。' : '查看仓库出库销售数据任务历史；上传、重新检查和确认操作需要出库导入操作权限。'}
+          description={canImport ? '先选择数据月份和仓库，确认月份起止时间后再上传仓库导出的 xlsx 原档进行检查。' : '查看历史仓库出库导入；上传、重新检查和确认操作需要出库导入操作权限。'}
           status={canImport ? undefined : '历史只读'}
           title={route?.title ?? '仓库出库导入'}
         />
@@ -612,7 +612,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       {canImport ? <section className="outbound-page__panel">
         <div className="outbound-page__section-header">
           <div>
-            <h2>导入批次设定</h2>
+            <h2>导入设置</h2>
             <p>这些设定随本次文件一起进入系统检查；仓库以页面选择为准，文件模板由 xlsx 原档识别。</p>
           </div>
           <StatusBadge label="未匹配不可导入" status="locked" size="sm" />
@@ -657,10 +657,10 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         <section className="outbound-page__panel">
           <div className="outbound-page__section-header">
             <div>
-              <h2>只读任务历史</h2>
-              <p>请从销售数据导入中心选择权威批次；这里不会展示源文件行、签名或敏感标识字段。</p>
+              <h2>历史导入</h2>
+              <p>请从销售数据导入中心选择一次导入；这里不会展示源文件行、签名或敏感标识字段。</p>
             </div>
-            <Button onClick={() => navigateOutboundImport('/sales/data-import')}>返回任务历史</Button>
+            <Button onClick={() => navigateOutboundImport('/sales/data-import')}>返回导入</Button>
           </div>
         </section>
       )}
@@ -669,7 +669,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         <section className="outbound-page__panel">
           <div className="outbound-page__section-header">
             <div>
-              <h2>最近导入任务</h2>
+              <h2>最近导入</h2>
               <p>{preview.sourceFilename} / {preview.settlementMonth ?? '未选择月份'} / {preview.warehouse.name} / {periodText(preview)} / 有效 {preview.rowCount} 行。</p>
             </div>
             {preview.status === 'confirmed' || (preview.status === 'previewed' && preview.confirmable) ? (
@@ -679,8 +679,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         </section>
       ) : (
         <EmptyState
-          description={canImport ? '完成数据月份、月份起止时间、仓库和 xlsx 文件选择后，会展示仓库、发货日期、跳过行、覆盖影响和未匹配清单。' : '请返回销售数据导入中心，从任务历史中选择一个批次查看。'}
-          title={canImport ? '等待检查文件' : '尚未选择历史任务'}
+          description={canImport ? '完成数据月份、月份起止时间、仓库和 xlsx 文件选择后，会展示仓库、发货日期、跳过行、覆盖影响和未匹配清单。' : '请返回销售数据导入中心，从历史导入中选择一次导入查看。'}
+          title={canImport ? '等待检查文件' : '尚未选择历史导入'}
         />
       )}
 
@@ -702,7 +702,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     </div>
   ) : (
     <div className="outbound-page">
-      <NoPermissionState description="当前角色不能查看仓库出库导入任务" requiredPermission={viewPermission} />
+      <NoPermissionState description="当前角色不能查看仓库出库导入" requiredPermission={viewPermission} />
     </div>
   );
 

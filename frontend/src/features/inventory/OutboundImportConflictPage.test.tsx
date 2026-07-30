@@ -67,7 +67,7 @@ function installFetch(options: FetchOptions = {}) {
       const status = configured?.status ?? options.batchStatus ?? 200;
       return status === 200
         ? jsonResponse({ data: configured?.batch ?? options.batch ?? conflictBatch({ batchId: decodeURIComponent(batchMatch[1]) }) })
-        : jsonResponse({ error: { code: 'NOT_FOUND', message: '导入批次不存在。' } }, status);
+        : jsonResponse({ error: { code: 'NOT_FOUND', message: '找不到这次导入。' } }, status);
     }
     if (url.endsWith('/outbound-import/batches/OBI-123/recheck') && method === 'POST') {
       return jsonResponse({ data: options.recheckBatch ?? options.batch ?? conflictBatch() });
@@ -156,8 +156,8 @@ describe('OutboundImportConflictPage', () => {
 
     render(<OutboundImportConflictPage />);
 
-    expect(screen.getByText('缺少导入批次')).toBeInTheDocument();
-    expect(screen.getByText('请从出库导入任务进入冲突处理。')).toBeInTheDocument();
+    expect(screen.getByText('缺少导入')).toBeInTheDocument();
+    expect(screen.getByText('请从出库导入进入冲突处理。')).toBeInTheDocument();
     expect(calls).toHaveLength(0);
   });
 
@@ -166,8 +166,8 @@ describe('OutboundImportConflictPage', () => {
 
     render(<OutboundImportConflictPage />);
 
-    expect(await screen.findByText('导入批次不存在')).toBeInTheDocument();
-    expect(screen.getByText('导入批次不存在。')).toBeInTheDocument();
+    expect(await screen.findByText('找不到这次导入')).toBeInTheDocument();
+    expect(screen.getByText('找不到这次导入。')).toBeInTheDocument();
   });
 
   it('renders confirmed batches as read-only and hides write actions', async () => {
@@ -239,7 +239,7 @@ describe('OutboundImportConflictPage', () => {
     expect(screen.queryByRole('button', { name: '检查货品编号 HSJMD' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /新建店铺/ })).not.toBeInTheDocument();
     expect(await screen.findByRole('button', { name: '匹配到现有店铺 润佳旗舰店' })).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText('正在加载导入批次...')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('正在加载导入...')).not.toBeInTheDocument());
   });
 
   it('requires explicit confirmation before binding a unique optional sales unit', async () => {
@@ -272,7 +272,7 @@ describe('OutboundImportConflictPage', () => {
     render(<OutboundImportConflictPage />);
 
     fireEvent.click(await screen.findByRole('button', { name: '检查货品编号 HSJMD' }));
-    expect(await screen.findByText('发现同名待完善货品（历史兼容）')).toBeInTheDocument();
+    expect(await screen.findByText('发现同名待校正货品（历史兼容）')).toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: '绑定现有货品 HSJMD' }));
@@ -338,7 +338,7 @@ describe('OutboundImportConflictPage', () => {
   });
 
   it('creates a named pending sales unit only after explicit confirmation', async () => {
-    const createWarning = '未匹配到现有货品，确认后将建立待完善货品（历史兼容记录）并绑定仓库编码';
+    const createWarning = '未匹配到现有货品，确认后将建立待校正货品（历史兼容记录）并绑定货品编号';
     const initialSignedRow = {
       previewSignature: 'sig-create-initial',
       rowId: 'sku-hsjmd-initial',
@@ -374,7 +374,7 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '检查货品编号 HSJMD' }));
 
     expect(await screen.findByText('未找到可绑定货品')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '建立待完善货品 HSJMD' }));
+    fireEvent.click(screen.getByRole('button', { name: '建立待校正货品 HSJMD' }));
     const nameInput = await screen.findByLabelText('输入 花生酱抹刀');
     fireEvent.change(nameInput, { target: { value: '花生酱抹刀' } });
     expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);
@@ -453,7 +453,7 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.change(within(dialog).getByLabelText('店铺编码'), { target: { value: 'SHOP-RJ' } });
     fireEvent.change(within(dialog).getByLabelText('店铺名称'), { target: { value: '润佳规范店铺' } });
     fireEvent.change(within(dialog).getByLabelText('平台'), { target: { value: '手工渠道' } });
-    fireEvent.change(within(dialog).getByLabelText('渠道 Key'), { target: { value: 'manual' } });
+    fireEvent.change(within(dialog).getByLabelText('平台标识'), { target: { value: 'manual' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '创建店铺' }));
 
     await waitFor(() => expect(calls.some((call) => call.url.endsWith('/platform-shops') && call.method === 'POST')).toBe(true));
@@ -516,7 +516,7 @@ describe('OutboundImportConflictPage', () => {
 
     await waitFor(() => expect(href).toBe('/inventory/outbound/import?batchId=OBI-123'));
     expect(getNotifications().filter((notification) => notification.open && notification.tone === 'loading')).toEqual([]);
-    expect(getNotifications().some((notification) => notification.open && notification.tone === 'success' && notification.message === '重新检查完成，正在返回导入任务。')).toBe(true);
+    expect(getNotifications().some((notification) => notification.open && notification.tone === 'success' && notification.message === '重新检查完成，正在返回导入。')).toBe(true);
     expect(calls.some((call) => call.url.endsWith('/outbound-import/confirm'))).toBe(false);
     window.removeEventListener('rbos:navigate', listener);
   });
@@ -560,7 +560,7 @@ describe('OutboundImportConflictPage', () => {
     window.history.pushState({}, '', '/inventory/outbound/import/conflicts?batchId=OBI-B');
     view.rerender(<OutboundImportConflictPage />);
     expect(screen.queryByRole('button', { name: '绑定现有货品 HSJMD' })).not.toBeInTheDocument();
-    expect(await screen.findByText('导入批次不存在')).toBeInTheDocument();
+    expect(await screen.findByText('找不到这次导入')).toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);
   });
 
@@ -569,12 +569,12 @@ describe('OutboundImportConflictPage', () => {
       batch: conflictBatch({ unmatchedShops: [], validationErrors: [] }),
       warehouseCodePreview: {
         counts: { total: 1, create: 0, update: 1, unchanged: 0, error: 0 },
-        rows: [{ previewSignature: 'sig-update', rowId: 'u', rowNo: 1, action: 'update', productName: '花生酱抹刀', shippingCode: 'HSJMD', errors: [], warnings: ['将覆盖现有仓库编码'], next: { salesUnitId: 'SU-U' } }]
+        rows: [{ previewSignature: 'sig-update', rowId: 'u', rowNo: 1, action: 'update', productName: '花生酱抹刀', shippingCode: 'HSJMD', errors: [], warnings: ['将覆盖现有货品编号'], next: { salesUnitId: 'SU-U' } }]
       }
     });
     render(<OutboundImportConflictPage />);
     fireEvent.click(await screen.findByRole('button', { name: '检查货品编号 HSJMD' }));
-    expect(await screen.findByText('需要人工复核：将覆盖现有仓库编码')).toBeInTheDocument();
+    expect(await screen.findByText('需要人工复核：将覆盖现有货品编号')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '前往货品中心 HSJMD' })).toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);
   });
@@ -591,7 +591,7 @@ describe('OutboundImportConflictPage', () => {
     });
     render(<OutboundImportConflictPage />);
     fireEvent.click(await screen.findByRole('button', { name: '检查货品编号 HSJMD' }));
-    fireEvent.click(await screen.findByRole('button', { name: '建立待完善货品 HSJMD' }));
+    fireEvent.click(await screen.findByRole('button', { name: '建立待校正货品 HSJMD' }));
     fireEvent.change(await screen.findByLabelText('输入 花生酱抹刀'), { target: { value: '花生酱抹刀' } });
     fireEvent.click(screen.getByRole('button', { name: '确认新建' }));
     expect(await screen.findByText('货品状态已变化')).toBeInTheDocument();

@@ -142,11 +142,11 @@ export function profitWaterfallFromSummary(summary: ProfitSummary): WaterfallSte
     { key: 'fulfillmentProfit', label: '履约后利润', type: 'subtotal', value: fulfillmentProfit },
     {
       key: 'channelExpenses',
-      label: '渠道费用',
+      label: '店铺费用',
       type: 'decrease',
       value: channelContributionProfit - fulfillmentProfit
     },
-    { key: 'channelContributionProfit', label: '渠道贡献利润', type: 'subtotal', value: channelContributionProfit }
+    { key: 'channelContributionProfit', label: '店铺贡献利润', type: 'subtotal', value: channelContributionProfit }
   ];
 }
 

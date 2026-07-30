@@ -526,7 +526,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         });
         const auditRow = await app.locals.stagingDatabase.database
             .prepare('SELECT action FROM audit_logs WHERE target = ?')
-            .get(`出库导入批次 ${preview.body.data.batchId}`) as {
+            .get(`出库导入 ${preview.body.data.batchId}`) as {
             action: string;
         };
         expect(auditRow.action).toBe('检查仓库出库文件');
@@ -1342,7 +1342,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             .expect(409)
             .expect((response) => {
             expect(response.body.error.code).toBe('PLATFORM_SHOP_HAS_REFERENCES');
-            expect(response.body.error.message).toContain('未确认的出库导入批次 1 个');
+            expect(response.body.error.message).toContain('未确认的出库导入 1 个');
             expect(response.body.error.details).toMatchObject({
                 warehouseOutboundLines: 0,
                 activeWarehouseOutboundLines: 0,
@@ -1459,7 +1459,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(outboundLineCountAfterRecheck).toBe(outboundLineCountBeforeRecheck);
         const auditRow = await db
             .prepare("SELECT data_json FROM audit_logs WHERE action = '重新检查仓库出库文件' AND target = ?")
-            .get(`出库导入批次 ${preview.body.data.batchId}`) as {
+            .get(`出库导入 ${preview.body.data.batchId}`) as {
             data_json: string;
         };
         expect(auditRow).toBeDefined();
@@ -1794,7 +1794,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         const app = await appForTest();
         const token = await adminToken(app);
         const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
-        const rows = [{ ...baseRow, skuCode: 'SKU-NEW-INLINE', productName: '新增货品编码测试品' }];
+        const rows = [{ ...baseRow, skuCode: 'SKU-NEW-INLINE', productName: '新增货品编号测试品' }];
         const preview = await request(app)
             .post('/api/outbound-import/preview')
             .set('Authorization', `Bearer ${token}`)
@@ -1804,7 +1804,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(preview.body.data.unmatchedSkuCodes).toEqual(['SKU-NEW-INLINE']);
         expect(preview.body.data.autoCreatableSkuCodes).toEqual(['SKU-NEW-INLINE']);
         expect(preview.body.data.blockedSkuCodes).toEqual([]);
-        expect(preview.body.data.unmatchedSkuMappings).toEqual([{ skuCode: 'SKU-NEW-INLINE', productName: '新增货品编码测试品' }]);
+        expect(preview.body.data.unmatchedSkuMappings).toEqual([{ skuCode: 'SKU-NEW-INLINE', productName: '新增货品编号测试品' }]);
         await request(app)
             .post('/api/outbound-import/confirm')
             .set('Authorization', `Bearer ${token}`)
@@ -1817,10 +1817,10 @@ describe('warehouse outbound import stage 1 backend', () => {
             .get('SKU-NEW-INLINE') as { id: string; sales_unit_code: string; status: string; data_json: Record<string, unknown> } | undefined;
         expect(pendingGood).toMatchObject({ sales_unit_code: 'SKU-NEW-INLINE', status: '停用' });
         expect(jsonRecord(pendingGood?.data_json ?? '')).toMatchObject({
-            name: '新增货品编码测试品',
+            name: '新增货品编号测试品',
             components: [],
             codeReviewStatus: 'pending',
-            codeReviewLabel: '待校正仓库编码与组成产品',
+            codeReviewLabel: '待校正货品编号与组成产品',
             createdFrom: 'outbound_import'
         });
         expect(await app.locals.stagingDatabase.database
@@ -2408,7 +2408,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         });
         const auditRow = await db
             .prepare("SELECT operator, data_json FROM audit_logs WHERE action = '确认仓库出库导入' AND target = ?")
-            .get(`出库导入批次 ${secondBatchId}`) as {
+            .get(`出库导入 ${secondBatchId}`) as {
             operator: string;
             data_json: string;
         };

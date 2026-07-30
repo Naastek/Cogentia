@@ -397,7 +397,7 @@ describe('backend API foundation', () => {
             .expect((response) => {
             expect(response.body.error).toMatchObject({
                 code: 'GOODS_CODE_REQUIRED',
-                message: '货品编码为必填项。'
+                message: '货品编号为必填项。'
             });
         });
         const created = await request(app)

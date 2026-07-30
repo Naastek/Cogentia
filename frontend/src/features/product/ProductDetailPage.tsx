@@ -474,7 +474,7 @@ const priceSheetColumns = [
   { key: 'terminalDealPrice', label: '预计终端成交价', meta: '同线上预计成交价' },
   { key: 'supplyPrice', label: '供货价', meta: '手填金额' },
   { key: 'ownProfitRate', label: '我方利润%', meta: '公式' },
-  { key: 'channelProfitRate', label: '渠道利润%', meta: '公式' },
+  { key: 'channelProfitRate', label: '经销商利润%', meta: '公式' },
   { key: 'formulaStatus', label: '公式状态', meta: '校验' }
 ] as const;
 
@@ -662,9 +662,9 @@ function CatalogManagerContent({
                 />
               </label>
               <label className="product-detail__write-field">
-                <span>负责人</span>
+                <span>维护负责人</span>
                 <Select
-                  ariaLabel="负责人"
+                  ariaLabel="维护负责人"
                   disabled={busy}
                   onValueChange={(nextValue) => onCatalogFormChange((form) => ({ ...form, owner: nextValue }))}
                   options={catalogOptions.owners.map((owner) => ({ label: owner.label, value: owner.label }))}
@@ -709,7 +709,7 @@ function CatalogManagerContent({
               columns={[
                 { key: 'name', sortable: true, title: details.nameLabel, width: 190 },
                 { key: 'code', sortable: true, title: details.codeLabel, width: 112 },
-                { key: 'owner', sortable: true, title: '负责人', width: 144 },
+                { key: 'owner', sortable: true, title: '维护负责人', width: 144 },
                 { key: 'status', sortable: true, title: '状态', type: 'status', width: 88 },
                 {
                   key: 'action',
@@ -1208,7 +1208,7 @@ function SalesUnitComponentsEditor({
 
   return (
     <div className="product-detail__write-field product-detail__write-field--wide">
-      <span>组成货品</span>
+      <span>组成产品</span>
       <div className="product-detail__component-list">
         {products.map((product) => {
           const component = componentForProduct(product.productId);
@@ -1246,7 +1246,7 @@ function selectedSalesUnitComponents(components: SalesUnitComponentForm[], produ
 }
 
 function salesUnitComponentsRequiredMessage(components: SalesUnitComponentForm[], products: SalesUnitProductOption[]) {
-  return selectedSalesUnitComponents(components, products).length === 0 ? '至少选择一个组成货品。' : null;
+  return selectedSalesUnitComponents(components, products).length === 0 ? '至少选择一个组成产品。' : null;
 }
 
 type ProductWriteCostForm = {
@@ -1735,7 +1735,7 @@ function ProductWritePanel({
       return;
     }
     const components = selectedSalesUnitComponents(salesUnitForm.components, salesUnitProducts);
-    const componentRequiredMessage = components.length === 0 ? '至少选择一个组成货品。' : null;
+    const componentRequiredMessage = components.length === 0 ? '至少选择一个组成产品。' : null;
     if (componentRequiredMessage) {
       setMessage(componentRequiredMessage);
       return;
@@ -1772,7 +1772,7 @@ function ProductWritePanel({
     <>
       {renderPanel ? (
         <section className="product-detail__panel">
-          <PanelHeader description="这是历史核算记录的兼容维护入口；货品编码是当前渠道、仓库和平台共用的唯一标识。" title="核算资料" />
+          <PanelHeader description="这是历史核算记录的兼容维护入口；货品编号是当前店铺和仓库共用的唯一标识。" title="核算资料" />
           <div className="product-detail__action-grid">
             {canEditProduct ? (
               <button className="product-detail__action-card" onClick={openProductMaintenanceDrawer} type="button">
@@ -1789,13 +1789,13 @@ function ProductWritePanel({
             {canManagePrice ? (
               <button className="product-detail__action-card" onClick={() => openMaintenanceDrawer('price')} type="button">
                 <strong>价格版本</strong>
-                <span>新增建议零售价、标准售价和渠道指导价。</span>
+                <span>新增建议零售价、标准售价和供货价。</span>
               </button>
             ) : null}
             {canManageSalesUnit ? (
               <button aria-label="关联货品" className="product-detail__action-card" onClick={() => openMaintenanceDrawer('sku')} type="button">
                 <strong>关联货品</strong>
-                <span>为当前核算资料创建货品，并维护组成货品。</span>
+                <span>为当前核算资料创建货品，并维护组成产品。</span>
               </button>
             ) : null}
           </div>
@@ -1856,7 +1856,7 @@ function ProductWritePanel({
               <Combobox options={catalogComboboxOptions(catalogOptions.specifications)} value={productForm.specification} onChange={(value) => updateProductField('specification', value)} />
             </label>
             <label className="product-detail__write-field">
-              <span>负责人</span>
+              <span>维护负责人</span>
               <OwnerSelect options={catalogOptions.owners} value={productForm.productOwner} onChange={(value) => updateProductField('productOwner', value)} />
             </label>
             <label className="product-detail__write-field">
@@ -2018,7 +2018,7 @@ function ProductWritePanel({
               <input className="ds-input" value={priceForm.standardPrice} onChange={(event) => updatePriceField('standardPrice', event.target.value)} />
             </label>
             <label className="product-detail__write-field">
-              <span>渠道指导价</span>
+              <span>供货价</span>
               <input className="ds-input" value={priceForm.channelGuidancePrice} onChange={(event) => updatePriceField('channelGuidancePrice', event.target.value)} />
             </label>
             <label className="product-detail__write-field">
@@ -2059,11 +2059,11 @@ function ProductWritePanel({
               <input className="ds-input" value={salesUnitForm.name} onChange={(event) => { setSalesUnitFormDirty(true); setSalesUnitForm((form) => ({ ...form, name: event.target.value })); }} />
             </label>
             <label className="product-detail__write-field">
-              <span>货品编码</span>
+              <span>货品编号</span>
               <input className="ds-input" value={salesUnitForm.salesUnitCode} onChange={(event) => { setSalesUnitFormDirty(true); setSalesUnitForm((form) => ({ ...form, salesUnitCode: event.target.value })); }} />
             </label>
             <label className="product-detail__write-field">
-              <span>负责人</span>
+              <span>维护负责人</span>
               <OwnerSelect
                 options={skuOwnerOptions(catalogOptions)}
                 value={salesUnitForm.owner}
@@ -2560,7 +2560,7 @@ const snapshotLabels: Record<string, string> = {
   hitSalesCount: '命中销售记录',
   msrp: '建议零售价（MSRP）',
   standardPrice: '标准售价',
-  channelGuidancePrice: '渠道指导价',
+  channelGuidancePrice: '供货价',
   floorPrice: '最低允许价',
   internalReferencePrice: '内部参考价'
 };
@@ -4193,7 +4193,7 @@ function formulaCellId(productId: string, key: string) {
     { key: 'specification', sortable: true, title: '规格', width: 'auto' },
     { key: 'productCode', sortable: true, title: '产品编码', width: 'auto' },
     { key: 'productNote', sortable: true, title: '备注', width: 'auto' },
-    { key: 'productOwner', sortable: true, title: '负责人', width: 'auto' }
+    { key: 'productOwner', sortable: true, title: '维护负责人', width: 'auto' }
   ];
   const onlinePriceColumns: Column<ProductTableRow>[] = [
     { key: 'onlineCost', sensitive: !canViewSensitive, sortable: true, title: '线上测算成本', type: 'money', width: 'auto' },
@@ -5053,7 +5053,7 @@ function formulaCellId(productId: string, key: string) {
                 ) : null}
               </div>
             }
-            description="按品牌、产品名称、分类、规格、产品编码、单位、负责人、测算成本和标准售价呈现。"
+            description="按品牌、产品名称、分类、规格、产品编码、单位、维护负责人、测算成本和标准售价呈现。"
             title="产品列表"
           />
           <DataTable
@@ -5284,10 +5284,10 @@ function formulaCellId(productId: string, key: string) {
         <div className="product-detail__drawer-body">
           <DataTable
             columns={[
-              { key: 'salesUnitId', sortable: true, title: '货品编码', width: 140 },
+              { key: 'salesUnitId', sortable: true, title: '货品编号', width: 140 },
               { key: 'name', sortable: true, title: '货品名称', width: 220 },
-              { key: 'owner', sortable: true, title: '负责人', width: 180 },
-              { key: 'componentsSummary', sortable: true, title: '组成货品', width: 240 },
+              { key: 'owner', sortable: true, title: '维护负责人', width: 180 },
+              { key: 'componentsSummary', sortable: true, title: '组成产品', width: 240 },
               { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
               {
                 key: 'action',
@@ -5389,7 +5389,7 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>基础资料</strong>
-                    <span>产品编码可手工录入；目录字段支持选择已有项或直接键入新值。货品仓库编码请在货品中心维护。</span>
+                    <span>产品编码可手工录入；目录字段支持选择已有项或直接键入新值。货品编号请在货品中心维护。</span>
                   </div>
                   <CatalogManagementButton onClick={() => openCatalogManager()} />
                 </div>
@@ -5430,7 +5430,7 @@ function formulaCellId(productId: string, key: string) {
                   <Field label="规格">
                     <Combobox ariaLabel="规格" options={catalogComboboxOptions(catalogOptions.specifications)} value={newProductForm.specification} onChange={(value) => updateNewProductField('specification', value)} />
                   </Field>
-                  <Field label="负责人">
+                  <Field label="维护负责人">
                     <OwnerSelect includeEmpty options={catalogOptions.owners} value={newProductForm.productOwner} onChange={(value) => updateNewProductField('productOwner', value)} />
                   </Field>
                   <Field label="生命周期">
@@ -5544,7 +5544,7 @@ function formulaCellId(productId: string, key: string) {
                   <Field label="品牌">{selectedProductProfile.brandName}</Field>
                   <Field label="分类">{selectedProductProfile.category}</Field>
                   <Field label="规格">{selectedProductProfile.specification}</Field>
-                  <Field label="负责人">{selectedProductProfile.productOwner}</Field>
+                  <Field label="维护负责人">{selectedProductProfile.productOwner}</Field>
                   <Field label="生命周期">
                     <StatusBadge status={selectedProductProfile.lifecycleStage} size="sm" />
                   </Field>
@@ -5589,7 +5589,7 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>价格体系</strong>
-                    <span>当前生效价格口径，渠道报价继续读取该版本。</span>
+                    <span>当前生效价格口径，店铺报价继续读取该版本。</span>
                   </div>
                   <StatusBadge status={selectedProductPriceSystem} size="sm" />
                 </div>
@@ -5601,7 +5601,7 @@ function formulaCellId(productId: string, key: string) {
                   <Field label="标准售价">
                     <MoneyText value={snapshotNumber(selectedPriceVersion, 'standardPrice')} />
                   </Field>
-                  <Field label="渠道指导价">
+                  <Field label="供货价">
                     <MoneyText value={snapshotNumber(selectedPriceVersion, 'channelGuidancePrice')} />
                   </Field>
                   <Field label="最低允许价">
@@ -5713,7 +5713,7 @@ function formulaCellId(productId: string, key: string) {
                   <Field label="规格">
                     <Combobox ariaLabel="规格" disabled={!canEditProduct} options={catalogComboboxOptions(catalogOptions.specifications)} value={productEditForm.specification} onChange={(value) => updateEditProductField('specification', value)} />
                   </Field>
-                  <Field label="负责人">
+                  <Field label="维护负责人">
                     <OwnerSelect disabled={!canEditProduct} options={catalogOptions.owners} value={productEditForm.productOwner} onChange={(value) => updateEditProductField('productOwner', value)} />
                   </Field>
                   <Field label="生命周期">
@@ -5764,7 +5764,7 @@ function formulaCellId(productId: string, key: string) {
                 <div className="product-detail__catalog-editor-header">
                   <div>
                     <strong>价格体系</strong>
-                    <span>保存时会新增一条价格版本，渠道报价继续读取当前生效口径。</span>
+                    <span>保存时会新增一条价格版本，店铺报价继续读取当前生效口径。</span>
                   </div>
                   <span className="ds-chip">{canManagePrice ? '可编辑' : '只读'}</span>
                 </div>
@@ -5778,8 +5778,8 @@ function formulaCellId(productId: string, key: string) {
                   <Field label="标准售价">
                     <input aria-label="标准售价" className="ds-input" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.standardPrice} onChange={(event) => updateProductFinancialField('standardPrice', event.target.value)} />
                   </Field>
-                  <Field label="渠道指导价">
-                    <input aria-label="渠道指导价" className="ds-input" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.channelGuidancePrice} onChange={(event) => updateProductFinancialField('channelGuidancePrice', event.target.value)} />
+                  <Field label="供货价">
+                    <input aria-label="供货价" className="ds-input" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.channelGuidancePrice} onChange={(event) => updateProductFinancialField('channelGuidancePrice', event.target.value)} />
                   </Field>
                   <Field label="最低允许价">
                     <input aria-label="最低允许价" className="ds-input" disabled={!canManagePrice} inputMode="decimal" value={productFinancialForm.floorPrice} onChange={(event) => updateProductFinancialField('floorPrice', event.target.value)} />
@@ -5902,7 +5902,7 @@ function formulaCellId(productId: string, key: string) {
             <input className="ds-input" value={inlineSkuForm.name} onChange={(event) => setInlineSkuForm((form) => ({ ...form, name: event.target.value }))} />
           </label>
           <label className="product-detail__write-field">
-            <span>货品编码</span>
+            <span>货品编号</span>
             <input
               className="ds-input"
               readOnly
@@ -5915,7 +5915,7 @@ function formulaCellId(productId: string, key: string) {
             onChange={(components) => setInlineSkuForm((form) => ({ ...form, components }))}
           />
           <label className="product-detail__write-field">
-            <span>负责人</span>
+            <span>维护负责人</span>
             <OwnerSelect options={skuManagerOptions} value={inlineSkuForm.owner} onChange={(value) => setInlineSkuForm((form) => ({ ...form, owner: value }))} />
           </label>
           <label className="product-detail__write-field">
@@ -6063,7 +6063,7 @@ function OverviewTab({
 
   return (
     <div className="product-detail__panel">
-      <PanelHeader description="这份兼容核算资料继续支持成本、库存和历史记录；当前渠道、仓库和平台统一以货品编码识别货品。" title="核算资料" />
+      <PanelHeader description="这份兼容核算资料继续支持成本、库存和历史记录；当前店铺和仓库统一以货品编号识别货品。" title="核算资料" />
       <div className="product-detail__grid">
         <Field label="产品 ID">{detail.product.productId}</Field>
         <Field label="核算编码（兼容）">{detail.product.productCode}</Field>
@@ -6071,7 +6071,7 @@ function OverviewTab({
         <Field label="规格">{detail.product.specification}</Field>
         <Field label="分类">{detail.product.category}</Field>
         <Field label="单位">{detail.product.unit}</Field>
-        <Field label="负责人">{detail.product.productOwner}</Field>
+        <Field label="维护负责人">{detail.product.productOwner}</Field>
         <Field label="生命周期">
           <StatusBadge status={detail.product.lifecycleStage} size="sm" />
         </Field>
@@ -6285,14 +6285,14 @@ function PriceTab({
   const prices = [
     { key: 'msrp', label: '建议零售价（MSRP）', value: snapshotNumber(currentVersion, 'msrp') },
     { key: 'standardPrice', label: '标准售价', value: snapshotNumber(currentVersion, 'standardPrice') },
-    { key: 'channelGuidancePrice', label: '渠道指导价', value: snapshotNumber(currentVersion, 'channelGuidancePrice') },
+    { key: 'channelGuidancePrice', label: '供货价', value: snapshotNumber(currentVersion, 'channelGuidancePrice') },
     { key: 'floorPrice', label: '最低允许价', value: snapshotNumber(currentVersion, 'floorPrice') },
     { key: 'internalReferencePrice', label: '内部参考价', value: snapshotNumber(currentVersion, 'internalReferencePrice') }
   ];
   const priceSystemRows = [
     { id: 'cost', label: '测算成本', value: snapshotNumber(latestVersion(detail.costVersions), 'estimatedBomCost'), visibility: '可选隐藏', status: currentVersion.status },
     { id: 'standard', label: '标准售价', value: snapshotNumber(currentVersion, 'standardPrice'), visibility: '默认导出', status: currentVersion.status },
-    { id: 'channel-guidance', label: '渠道指导价', value: snapshotNumber(currentVersion, 'channelGuidancePrice'), visibility: '默认导出', status: currentVersion.status },
+    { id: 'channel-guidance', label: '供货价', value: snapshotNumber(currentVersion, 'channelGuidancePrice'), visibility: '默认导出', status: currentVersion.status },
     { id: 'msrp', label: '建议零售价', value: snapshotNumber(currentVersion, 'msrp'), visibility: '默认导出', status: currentVersion.status },
     { id: 'floor', label: '最低允许价', value: snapshotNumber(currentVersion, 'floorPrice'), visibility: '默认导出', status: currentVersion.status }
   ] as ProductTableRow[];
@@ -6319,7 +6319,7 @@ function PriceTab({
     const exportFields = [
       hideCostOnExport ? null : '测算成本',
       '标准售价',
-      '渠道指导价',
+      '供货价',
       '建议零售价',
       '最低允许价'
     ].filter(Boolean);
@@ -6375,7 +6375,7 @@ function PriceTab({
             <div className="product-detail__panel-title">
               <div className="ds-heading-with-help">
                 <h2>完整价格体系</h2>
-                <InfoTooltip content="导出包含后端已定义的测算成本（可隐藏）、标准售价、渠道指导价、建议零售价和最低允许价。" label="完整价格体系说明" />
+                <InfoTooltip content="导出包含后端已定义的测算成本（可隐藏）、标准售价、供货价、建议零售价和最低允许价。" label="完整价格体系说明" />
               </div>
             </div>
             <div className="product-detail__write-actions">
@@ -6454,10 +6454,10 @@ function SalesUnitsTab({
     return <NoPermissionState description="当前账号无权查看该核算资料的关联货品。" requiredPermission="salesUnit.view" />;
   }
   const baseColumns: Column<ProductTableRow>[] = [
-    { key: 'salesUnitId', sortable: true, title: '货品编码', width: 140 },
+    { key: 'salesUnitId', sortable: true, title: '货品编号', width: 140 },
     { key: 'name', sortable: true, title: '货品名称', width: 220 },
-    { key: 'owner', sortable: true, title: '负责人', width: 180 },
-    { key: 'componentsSummary', sortable: true, title: '组成货品', width: 240 },
+    { key: 'owner', sortable: true, title: '维护负责人', width: 180 },
+    { key: 'componentsSummary', sortable: true, title: '组成产品', width: 240 },
     { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 }
   ];
   const operationsColumns: Column<ProductTableRow>[] = [
@@ -6496,7 +6496,7 @@ function SalesUnitsTab({
 
   return (
     <div className="product-detail__panel">
-      <PanelHeader description="所有渠道、仓库和平台都使用同一货品编码；组合关系按组成货品版本化。" title="关联货品" />
+      <PanelHeader description="所有店铺和仓库都使用同一货品编号；组合关系按组成产品版本化。" title="关联货品" />
       <DataTable
         columns={columns}
         density="standard"
@@ -6651,9 +6651,9 @@ function SalesTrendTab({ detail, canViewSensitive }: { detail: ProductDetail; ca
           },
           {
             key: 'channel',
-            label: '渠道',
+            label: '平台',
             options: [
-              { label: '全部渠道', value: 'all' },
+              { label: '全部平台', value: 'all' },
               { label: '天猫', value: 'tmall' },
               { label: '抖音', value: 'douyin' }
             ],
@@ -6671,7 +6671,7 @@ function SalesTrendTab({ detail, canViewSensitive }: { detail: ProductDetail; ca
 
 function AuditTab({ detail }: { detail: ProductDetail }) {
   if (!detail.auditLog) {
-    return <EmptyState description="产品操作记录尚未接入真实审计日志。" title="操作记录尚未接入" />;
+    return <EmptyState description="产品操作记录尚未接入真实操作日志。" title="操作记录尚未接入" />;
   }
   return (
     <div className="product-detail__panel">
@@ -6791,7 +6791,7 @@ function SalesUnitDrawerContent({
           <div className="product-detail__panel-title">
             <div className="ds-heading-with-help">
               <h2>编辑货品资料</h2>
-              <InfoTooltip content="货品编码是渠道销售、仓库和平台匹配的统一入口，可在这里维护名称、组成货品和销售状态。" label="编辑货品资料说明" />
+              <InfoTooltip content="货品编号是店铺销售与仓库匹配的统一入口，可在这里维护名称、组成产品和销售状态。" label="编辑货品资料说明" />
             </div>
           </div>
           {canEdit ? (
@@ -6807,7 +6807,7 @@ function SalesUnitDrawerContent({
             <input className="ds-input" value={form.name} onChange={(event) => updateField('name', event.target.value)} />
           </label>
           <label className="product-detail__write-field">
-            <span>货品编码</span>
+            <span>货品编号</span>
             <input className="ds-input" readOnly value={String(row.salesUnitId)} />
           </label>
           <SalesUnitComponentsEditor
@@ -6819,7 +6819,7 @@ function SalesUnitDrawerContent({
             }}
           />
           <label className="product-detail__write-field">
-            <span>负责人</span>
+            <span>维护负责人</span>
             <OwnerSelect disabled={!canEdit} options={drawerOwnerOptions} value={form.owner} onChange={(value) => updateField('owner', value)} />
           </label>
           <label className="product-detail__write-field">
@@ -6936,7 +6936,7 @@ async function exportProductDetailWorkbook(detail: ProductDetail, canViewSensiti
         ['规格', product.specification],
         ['单位', product.unit],
         ['生命周期', product.lifecycleStage],
-        ['负责人', product.productOwner],
+        ['维护负责人', product.productOwner],
         ['状态', product.status],
         ['产品备注', product.productNote]
       ].map((row) => row.map(productDetailExportCell))

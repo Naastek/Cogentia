@@ -140,7 +140,7 @@ function installOutboundImportFetch(
       const batchId = decodeURIComponent(new URL(url).pathname.split('/').at(-1) ?? '');
       const configured = options.restoredBatches?.[batchId];
       if (configured?.status && configured.status !== 200) {
-        return jsonResponse({ error: { code: 'NOT_FOUND', message: '导入批次不存在。' } }, configured.status);
+        return jsonResponse({ error: { code: 'NOT_FOUND', message: '找不到这次导入。' } }, configured.status);
       }
       return jsonResponse({ data: configured?.batch ?? options.restoredBatch ?? previewPayload({ batchId }) });
     }
@@ -305,7 +305,7 @@ describe('OutboundImportPage', () => {
 
     render(<OutboundImportPage />);
 
-    expect(screen.getByText('当前角色不能查看仓库出库导入任务')).toBeInTheDocument();
+    expect(screen.getByText('当前角色不能查看仓库出库导入')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '检查文件' })).not.toBeInTheDocument();
   });
 
@@ -417,10 +417,10 @@ describe('OutboundImportPage', () => {
 
     render(<OutboundImportPage route={route} />);
 
-    expect(await screen.findByText('只读任务历史')).toBeInTheDocument();
+    expect(await screen.findByText('历史只读')).toBeInTheDocument();
     expect(screen.getByText(/上传、重新检查和确认操作需要出库导入操作权限/)).toBeInTheDocument();
     expect(screen.getAllByText(/六月出库\.xlsx/).length).toBeGreaterThan(0);
-    expect(screen.getByText('已恢复只读任务历史；当前角色不能重新检查或确认导入。')).toBeInTheDocument();
+    expect(screen.getByText('已恢复历史导入；当前角色不能重新检查或确认导入。')).toBeInTheDocument();
     expect(screen.queryByText('当前角色不能上传或确认仓库出库导入')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '检查文件' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument();
@@ -462,7 +462,7 @@ describe('OutboundImportPage', () => {
 
     render(<OutboundImportPage />);
 
-    expect(await screen.findByText('历史导入批次缺少原始文件，请重新上传文件。')).toBeInTheDocument();
+    expect(await screen.findByText('这次历史导入缺少原始文件，请重新上传文件。')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
     expect(href).toBe('');
     window.removeEventListener('rbos:navigate', listener);
@@ -498,7 +498,7 @@ describe('OutboundImportPage', () => {
     window.history.pushState({}, '', '/inventory/outbound/import?batchId=OBI-B');
     view.rerender(<OutboundImportPage />);
     expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
-    expect(await screen.findByText('导入批次不存在。')).toBeInTheDocument();
+    expect(await screen.findByText('找不到这次导入。')).toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/outbound-import/confirm'))).toBe(false);
   });
 

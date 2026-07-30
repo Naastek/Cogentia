@@ -259,7 +259,7 @@ async function loadBatch(db: StagingDatabase, batchId: string, forUpdate = false
         data_json: unknown;
     } | undefined;
     if (!row)
-        throw new PlatformOrderImportError('PLATFORM_ORDER_BATCH_NOT_FOUND', 404, '平台订单导入批次不存在。');
+        throw new PlatformOrderImportError('PLATFORM_ORDER_BATCH_NOT_FOUND', 404, '找不到这次平台订单导入。');
     return (typeof row.data_json === 'string' ? JSON.parse(row.data_json) : row.data_json) as StoredBatch;
 }
 async function lockOpenSettlementMonth(db: StagingDatabase, settlementMonth: string) {

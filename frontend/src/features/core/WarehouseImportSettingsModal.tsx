@@ -17,7 +17,7 @@ type FieldDefinition = {
 
 const fieldDefinitions: FieldDefinition[] = [
   { key: 'shopName', label: '店铺', description: '用于匹配系统店铺及别名', required: true },
-  { key: 'skuCode', label: '货品编码', description: '匹配货品中心的统一编码', required: true },
+  { key: 'skuCode', label: '货品编号', description: '匹配货品中心的统一编号', required: true },
   { key: 'productName', label: '货品名称', description: '用于未匹配行的人工确认', required: false },
   { key: 'quantity', label: '出库数量', description: '写入销量与库存出库数量', required: true },
   { key: 'orderNo', label: '订单号', description: '识别同一业务订单', required: true },

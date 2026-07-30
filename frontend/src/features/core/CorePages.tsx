@@ -139,7 +139,7 @@ const goodsDetailTabs: Array<{ key: GoodsDetailTab; label: string }> = [
   { key: 'overview', label: '概览' },
   { key: 'components', label: '组成结构' },
   { key: 'packaging', label: '包装条码' },
-  { key: 'channel-listings', label: '渠道发布' },
+  { key: 'channel-listings', label: '店铺发布' },
   { key: 'audit-log', label: '变更记录' }
 ];
 
@@ -825,8 +825,8 @@ function warehouseErrorMessage(error: unknown) {
   const messages: Record<string, string> = {
     WAREHOUSE_NAME_REQUIRED: '仓库名称必填。',
     WAREHOUSE_NAME_TOO_LONG: '仓库名称过长，请控制在后端允许的长度内。',
-    WAREHOUSE_CODE_INVALID: '仓库编码格式不正确，请使用字母、数字或连接符。',
-    WAREHOUSE_CODE_DUPLICATE: '仓库编码已存在，请换一个编码。',
+    WAREHOUSE_CODE_INVALID: '仓库编号格式不正确，请使用字母、数字或连接符。',
+    WAREHOUSE_CODE_DUPLICATE: '仓库编号已存在，请换一个编号。',
     WAREHOUSE_NAME_DUPLICATE: '仓库名称已存在，请使用不同名称。',
     WAREHOUSE_STATUS_INVALID: '仓库状态只能选择启用或停用。',
     WAREHOUSE_NOT_FOUND: '仓库不存在或已被归档。',
@@ -1464,7 +1464,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     }));
   }
   const skuColumns: Column<CoreRow>[] = [
-    { key: 'salesUnitId', sortable: true, title: '仓库编码', width: 132 },
+    { key: 'salesUnitId', sortable: true, title: '货品编号', width: 132 },
     { key: 'name', sortable: true, title: '货品名称', width: 220 },
     { key: 'componentsSummary', title: '组成产品', width: 260 },
     {
@@ -1481,7 +1481,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       width: 180
     },
     { key: 'salesDisplayStatus', sortable: true, title: '销售状态', type: 'status', width: 132 },
-    { key: 'owner', sortable: true, title: '负责人', width: 180 },
+    { key: 'owner', sortable: true, title: '维护负责人', width: 180 },
     createdAtColumn
   ];
 
@@ -1629,7 +1629,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         operation.update({ message: `${String(nextSku.salesUnitId)} 已新增`, tone: 'success' });
       } catch (error) {
         operation.dismiss();
-        notifyApiError(error, '货品新增失败，请确认货品编码和权限。', { dedupeKey: 'goods-create' });
+        notifyApiError(error, '货品新增失败，请确认货品编号和权限。', { dedupeKey: 'goods-create' });
       } finally {
         skuMutationPendingRef.current = null;
         setSkuMutationPending(null);
@@ -1655,7 +1655,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         operation.update({ message: `${String(updatedSku.salesUnitId)} 的货品资料已保存`, tone: 'success' });
       } catch (error) {
         operation.dismiss();
-        notifyApiError(error, '货品保存失败，请确认货品编码和权限。', { dedupeKey: `goods-save:${backendSalesUnitId}` });
+        notifyApiError(error, '货品保存失败，请确认货品编号和权限。', { dedupeKey: `goods-save:${backendSalesUnitId}` });
       } finally {
         skuMutationPendingRef.current = null;
         setSkuMutationPending(null);
@@ -1705,7 +1705,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   }
 
   return (
-    <PageFrame description="货品中心维护仓库 SKU 编码及其组成产品；出库导入自动建立的新货品会高亮，等待电商负责人校正。" route={route}>
+    <PageFrame description="货品中心维护货品编号及其组成产品；出库导入自动建立的新货品会高亮，等待维护负责人校正。" route={route}>
       {skuMessage ? <FeedbackNotice tone={feedbackToneForText(skuMessage)}>{skuMessage}</FeedbackNotice> : null}
       <Section
         action={
@@ -1809,13 +1809,13 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">货品名称</span>
               <strong>{String(selectedSku?.name ?? '')}</strong>
-              <span className="ds-value ds-value--muted">仓库编码：{String(selectedSku?.salesUnitId ?? '')}</span>
-              <span className="ds-value ds-value--muted">负责人：{String(selectedSku?.owner ?? '')}</span>
+              <span className="ds-value ds-value--muted">货品编号：{String(selectedSku?.salesUnitId ?? '')}</span>
+              <span className="ds-value ds-value--muted">维护负责人：{String(selectedSku?.owner ?? '')}</span>
               <span className="ds-value ds-value--muted">校正状态：{String(selectedSku?.codeReviewLabel ?? '已人工校正')}</span>
             </div>
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">组成产品</span>
-              <strong>{String(selectedSku?.componentsSummary ?? '') || '未配置组件'}</strong>
+              <strong>{String(selectedSku?.componentsSummary ?? '') || '未配置组成产品'}</strong>
               <span className="ds-value ds-value--muted">用于成本测算和库存拆解。</span>
             </div>
             <div className="core-page__template-card">
@@ -1854,9 +1854,9 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
               <strong><StatusBadge status={salesUnitDisplayStatus(selectedSku)} size="sm" /></strong>
             </div>
             <div className="core-page__template-card">
-              <span className="ds-value ds-value--muted">组成货品</span>
-              <strong>{String(selectedSku?.componentsSummary ?? '') || '未配置组件'}</strong>
-              <span className="ds-value ds-value--muted">渠道发布以货品编码为唯一标识。</span>
+              <span className="ds-value ds-value--muted">组成产品</span>
+              <strong>{String(selectedSku?.componentsSummary ?? '') || '未配置组成产品'}</strong>
+              <span className="ds-value ds-value--muted">店铺发布以货品编号为唯一标识。</span>
             </div>
           </div>
         ) : null}
@@ -1888,7 +1888,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           }
         }}
         open={skuDrawerMode !== null}
-        subtitle={skuDrawerMode === 'create' ? '补充仓库编码；组成产品可稍后维护' : skuForm.salesUnitId}
+        subtitle={skuDrawerMode === 'create' ? '补充货品编号；组成产品可稍后维护' : skuForm.salesUnitId}
         title={skuDrawerMode === 'create' ? '新增货品' : '编辑货品'}
         width="lg"
       >
@@ -1898,7 +1898,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             <input className="ds-input" value={skuForm.name} onChange={(event) => setSkuForm((form) => ({ ...form, name: event.target.value }))} />
           </label>
           <label className="core-page__write-field">
-            <span>仓库编码</span>
+            <span>货品编号</span>
             <input className="ds-input" value={skuForm.salesUnitId} onChange={(event) => setSkuForm((form) => ({ ...form, salesUnitId: event.target.value }))} />
           </label>
           <div className="core-page__write-field core-page__write-field--wide">
@@ -1936,7 +1936,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             </div>
           </div>
           <label className="core-page__write-field">
-            <span>负责人</span>
+            <span>维护负责人</span>
             <OwnerSelect options={skuOwnerSelectOptions} value={skuForm.owner} onChange={(value) => setSkuForm((form) => ({ ...form, owner: value }))} />
           </label>
           <label className="core-page__write-field">
@@ -2090,7 +2090,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             index
           ].join('::'),
           productDisplayName: String(row.productName || row.reportProductName || '未匹配产品'),
-          sourceLabel: row.source === 'warehouse_code' ? '发货编码映射' : '库存快照',
+          sourceLabel: row.source === 'warehouse_code' ? '货品编号映射' : '库存快照',
           shippingCodesText: Array.isArray(row.shippingCodes) && row.shippingCodes.length > 0 ? row.shippingCodes.join('、') : ''
         }))
       );
@@ -2176,7 +2176,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
 
   const warehouseColumns: Column<WarehouseRecord>[] = [
     { key: 'name', sortable: true, title: '仓库名称', width: 180 },
-    { key: 'code', sortable: true, title: '编码', width: 140 },
+    { key: 'code', sortable: true, title: '仓库编号', width: 140 },
     { key: 'region', sortable: true, title: '区域', width: 120 },
     { key: 'type', sortable: true, title: '类型', width: 120 },
     {
@@ -2259,7 +2259,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     { key: 'productDisplayName', sortable: true, title: '产品', width: 180 },
     { key: 'reportProductName', sortable: true, title: '报表品名', width: 180 },
     { key: 'sourceLabel', sortable: true, title: '来源', width: 128 },
-    { key: 'shippingCodesText', sortable: true, title: '发货编码', width: 180 },
+    { key: 'shippingCodesText', sortable: true, title: '货品编号', width: 180 },
     { key: 'pieceQuantity', sortable: true, title: '散件数', type: 'quantity', width: 112 },
     { key: 'boxQuantity', sortable: true, title: '箱数', type: 'quantity', width: 112 },
     { key: 'unitsPerBox', sortable: true, title: '箱规', type: 'quantity', width: 112 },
@@ -2492,7 +2492,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           density="compact"
           emptyState={{
             title: selectedManagedWarehouse ? '该仓库暂无产品记录' : '请选择仓库',
-            description: selectedManagedWarehouse ? '该仓库当前没有库存快照或发货编码映射记录。' : '在仓库管理列表点击“查看产品”后展示该仓库产品。'
+            description: selectedManagedWarehouse ? '该仓库当前没有库存快照或货品编号映射记录。' : '在仓库管理列表点击“查看产品”后展示该仓库产品。'
           }}
           filters={[
             {
@@ -2500,7 +2500,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               label: '来源',
               options: [
                 { label: '库存快照', value: '库存快照' },
-                { label: '发货编码映射', value: '发货编码映射' }
+                { label: '货品编号映射', value: '货品编号映射' }
               ],
               type: 'select'
             },
@@ -2676,7 +2676,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           <div className="core-page__modal-header">
             <h2>{warehouseFormMode === 'edit' ? '编辑仓库' : '新增仓库'}</h2>
             <span className="ds-value ds-value--muted">
-              {warehouseFormMode === 'edit' ? '仓库资料会直接影响库存筛选与仓库清单展示。' : '编码可留空；保存后由后端做唯一性校验。'}
+              {warehouseFormMode === 'edit' ? '仓库资料会直接影响库存筛选与仓库清单展示。' : '仓库编号可留空；保存后由后端做唯一性校验。'}
             </span>
           </div>
           <div className="core-page__modal-body ds-scrollarea">
@@ -2686,7 +2686,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
                 <input className="ds-input" onChange={(event) => updateWarehouseForm('name', event.target.value)} value={warehouseForm.name ?? ''} />
               </label>
               <label className="core-page__write-field">
-                <span>仓库编码</span>
+                <span>仓库编号</span>
                 <input
                   className="ds-input"
                   disabled={warehouseFormMode === 'edit'}
@@ -2928,7 +2928,7 @@ export function PerformanceCommissionPage({ route }: { route: RouteDefinition })
         <EmptyState description="真实提成方案与版本尚未接入，当前不提供手工费率试算或结算快照写入。" title="提成试算暂未开放" />
         {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
       </Section>
-      <Section title="个人业绩">{table('commission.personal-performance', personalPerformanceRows, [{ key: 'owner', title: '人员' }, { key: 'role', title: '角色' }, { key: 'netSales', title: '净销售额', type: 'money' }, { key: 'contributionProfit', title: '渠道贡献利润', type: 'money' }, { key: 'commissionEstimate', title: '预估提成', type: 'money' }, statusColumn])}</Section>
+      <Section title="个人业绩">{table('commission.personal-performance', personalPerformanceRows, [{ key: 'owner', title: '人员' }, { key: 'role', title: '角色' }, { key: 'netSales', title: '净销售额', type: 'money' }, { key: 'contributionProfit', title: '店铺贡献利润', type: 'money' }, { key: 'commissionEstimate', title: '预估提成', type: 'money' }, statusColumn])}</Section>
       <Section title="归因表">{table('commission.attribution', attributionRows, [{ key: 'orderNo', title: '订单' }, { key: 'owner', title: '归因人' }, { key: 'source', title: '来源' }, { key: 'attributionRate', title: '归因比例', type: 'percent' }, statusColumn])}</Section>
       <Section title="提成规则版本表">{table('commission.rule-versions', commissionRuleRows, [{ key: 'ruleName', title: '规则' }, { key: 'version', title: '版本' }, { key: 'effectiveFrom', title: '生效日', type: 'date' }, statusColumn])}</Section>
       <Section title="结算试算">{table('commission.settlement-trial', settlementRows, [{ key: 'owner', title: '人员' }, { key: 'amount', title: '结算金额', type: 'money' }, { key: 'settlementMonth', title: '月份' }, statusColumn])}</Section>
@@ -4722,7 +4722,7 @@ const platformShopTypeOptions = [
 
 const shopEditSections: Array<{ key: ShopEditSection; label: string; meta: string; hint: string }> = [
   { key: 'profile', label: '基础资料', meta: '编码 / 名称', hint: '店铺唯一编码和展示名称' },
-  { key: 'frontStore', label: '前台归属', meta: '渠道 / 链接', hint: '与产品前台渠道数据同源' },
+  { key: 'frontStore', label: '前台归属', meta: '平台 / 链接', hint: '与产品前台平台数据同源' },
   { key: 'sync', label: '同步规则', meta: '导入 / 报表', hint: '销售导入、结算和映射口径' }
 ];
 
@@ -4918,7 +4918,7 @@ function ShopEditorContent({
           <div className="core-page__catalog-editor-header">
             <div>
               <strong>{mode === 'edit' ? '编辑店铺档案' : '新增店铺档案'}</strong>
-              <span>保存编码会同步渠道报价、销售导入和店铺目录引用。</span>
+              <span>保存编码会同步店铺报价、销售导入和店铺目录引用。</span>
             </div>
             <span className="ds-chip">{mode === 'edit' ? '编辑中' : '新增'}</span>
           </div>
@@ -4977,7 +4977,7 @@ function ShopEditorContent({
                 <input className="ds-input" value={form.platform} onChange={(event) => onFormChange((current) => ({ ...current, platform: event.target.value }))} />
               </label>
               <label className="core-page__write-field">
-                <span>渠道 Key</span>
+                <span>平台标识</span>
                 <input className="ds-input" value={form.channel} onChange={(event) => onFormChange((current) => ({ ...current, channel: event.target.value }))} />
               </label>
               <label className="core-page__write-field core-page__write-field--wide">
@@ -5029,7 +5029,7 @@ function ShopEditorContent({
               { key: 'status', title: '状态', type: 'status', width: 96 }
             ]}
             density="compact"
-            emptyState={{ title: '暂无店铺目录', description: '新增店铺后会进入同一套前台渠道数据源。' }}
+            emptyState={{ title: '暂无店铺目录', description: '新增店铺后会进入同一套前台平台数据源。' }}
             onRowClick={mode === 'edit' ? onSelectShop : undefined}
             preferenceKey="platform-shops.editor-directory"
             rowKey="id"
@@ -5299,8 +5299,8 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
       return;
     }
     if (!validPlatformShopCategory(input.category)) {
-      setMessage('店铺类别必须是自营或渠道。');
-      notification.error('店铺类别必须是自营或渠道。');
+      setMessage('店铺类别必须是自营店铺或经销商店铺。');
+      notification.error('店铺类别必须是自营店铺或经销商店铺。');
       return;
     }
     if (shopDrawerMode === 'edit') {
@@ -5410,7 +5410,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
   }
 
   return (
-    <PageFrame description="统一管理各店铺档案、别名、销售导入路径、渠道报价归属和销售报表口径。" route={route}>
+    <PageFrame description="统一管理各店铺档案、别名、销售导入路径、店铺报价归属和销售报表口径。" route={route}>
       {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
       {canManageShopProfiles ? <ShopOwnerOptionsNotice state={shopOwnerOptionsState} /> : null}
       <Section title="店铺管理总览">
@@ -5423,7 +5423,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">店铺</span>
             <strong>{shopsState.length}</strong>
-            <span className="ds-value ds-value--muted">用于销售导入和渠道报价归属。</span>
+            <span className="ds-value ds-value--muted">用于销售导入和店铺报价归属。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">店铺别名</span>
@@ -5668,7 +5668,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
         ]}
         onClose={() => setShopDrawerMode(null)}
         open={shopDrawerMode === 'create' || shopDrawerMode === 'edit'}
-        subtitle="店铺用于销售导入、历史货品映射和渠道报价归属"
+        subtitle="店铺用于销售导入、历史货品映射和店铺报价归属"
         title={shopDrawerMode === 'edit' ? '编辑店铺' : '新增店铺'}
         width="lg"
       >
@@ -5708,7 +5708,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">店铺编码</span>
             <strong>{String(selectedShop?.shopCode ?? selectedShop?.id ?? '')}</strong>
-            <span className="ds-value ds-value--muted">用于销售导入、渠道报价和历史货品映射。</span>
+            <span className="ds-value ds-value--muted">用于销售导入、店铺报价和历史货品映射。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">平台</span>

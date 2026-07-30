@@ -62,7 +62,7 @@ describe('SalesDataImportPage', () => {
     expect(screen.getByRole('heading', { name: '销售数据导入中心' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '平台订单' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '仓库出库' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '任务历史' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '历史导入' })).toBeInTheDocument();
     expect(await screen.findByText('六月出库.xlsx')).toBeInTheDocument();
     expect(screen.getByText('源文件已隐藏')).toBeInTheDocument();
     expect(screen.getByText('抖音 · 自营旗舰店')).toBeInTheDocument();
@@ -77,7 +77,7 @@ describe('SalesDataImportPage', () => {
     });
     expect(screen.queryByRole('button', { name: '开始平台订单导入' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '开始仓库出库导入' })).not.toBeInTheDocument();
-    expect(screen.queryByText('暂无任务历史')).not.toBeInTheDocument();
+    expect(screen.queryByText('暂无历史导入')).not.toBeInTheDocument();
   });
 
   it('links sales-data importers to the dedicated outbound import entry', async () => {
@@ -146,7 +146,7 @@ describe('SalesDataImportPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
     fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
     await waitFor(() => expect(getNotifications().some((item) => item.message === '平台订单批次已确认。' && item.tone === 'success')).toBe(true));
-    fireEvent.click(screen.getByRole('button', { name: '返回任务历史' }));
+    fireEvent.click(screen.getByRole('button', { name: '返回导入' }));
     expect(await screen.findByText('六月平台订单.xlsx')).toBeInTheDocument();
     expect(screen.getByText('抖音 · 自营旗舰店')).toBeInTheDocument();
     expect(calls.some((call) => call.includes('amountField=%E4%B9%B0%E5%AE%B6%E5%AE%9E%E4%BB%98'))).toBe(true);

@@ -9,7 +9,7 @@ const originalFetch = globalThis.fetch;
 const route: RouteDefinition = {
   id: 'system-audit-logs',
   path: '/system/audit-logs',
-  title: '审计日志',
+  title: '操作日志',
   centerId: 'system',
   pageId: 'system-audit-logs',
   releaseStatus: 'released',

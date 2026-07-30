@@ -158,7 +158,7 @@ describe('Cogentia module registry', () => {
     const productServiceSource = readFileSync(`${process.cwd()}/src/api/services/products.ts`, 'utf8');
     const conflictPageSource = readFileSync(`${process.cwd()}/src/features/inventory/OutboundImportConflictPage.tsx`, 'utf8');
 
-    expect(corePagesSource).not.toContain('历史仓库编码迁移工具');
+    expect(corePagesSource).not.toContain('历史货品编号迁移工具');
     expect(corePagesSource).not.toContain('导入历史映射');
     expect(productServiceSource).not.toContain('/sales-units/warehouse-codes/export');
     expect(conflictPageSource).not.toContain('focus=warehouse-codes');

@@ -249,7 +249,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
       <div className="sales-data-import-page">
         <PageHeader
           description="统一承接平台订单和仓库出库数据，查看检查、待入账、已入账和阻断异常状态。"
-          meta={<StatusBadge label="销售数据任务" size="sm" status="active" />}
+          meta={<StatusBadge label="销售数据导入" size="sm" status="active" />}
           title={route?.title ?? '销售数据导入中心'}
         />
 
@@ -271,7 +271,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
           </section>
         )}
 
-        <section aria-label="导入任务入口" className="sales-data-import-page__flows">
+        <section aria-label="导入入口" className="sales-data-import-page__flows">
           <article className="sales-data-import-page__flow-card">
             <div className="sales-data-import-page__flow-icon" aria-hidden>
               <FileSpreadsheet size={22} />
@@ -306,8 +306,8 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
         <section className="sales-data-import-page__history">
           <div className="sales-data-import-page__section-header">
             <div>
-              <h2>任务历史</h2>
-              <p>查看已检查、待确认、已入账和阻断异常的销售数据任务。</p>
+              <h2>历史导入</h2>
+              <p>查看已检查、待确认、已入账和阻断异常的销售数据导入。</p>
             </div>
           </div>
           {platformTaskStarted ? (
@@ -317,7 +317,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
                   <h2>平台订单导入</h2>
                   <p>先固定平台、店铺、月份和金额字段，再由服务器检查文件；任何范围或文件变化都必须重新检查。</p>
                 </div>
-                <button className="ds-button" onClick={() => void returnToTaskHistory()} type="button">返回任务历史</button>
+                <button className="ds-button" onClick={() => void returnToTaskHistory()} type="button">返回导入</button>
               </div>
               <div className="sales-data-import-page__platform-fields">
                 <label>平台<input aria-label="平台" className="ds-input" disabled={platformOperation !== null} onChange={(event) => { invalidatePlatformCheck(); setPlatform(event.target.value); }} value={platform} /></label>
@@ -356,7 +356,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
             <DataTable
               columns={taskHistoryColumns}
               density="compact"
-              emptyState={{ title: '暂无任务历史', description: '当前还没有可展示的销售数据任务。' }}
+              emptyState={{ title: '暂无历史导入', description: '当前还没有可展示的销售数据导入。' }}
               preferenceKey="sales-ops.sales-data-import.tasks"
               rowKey="batchId"
               rows={tasks}

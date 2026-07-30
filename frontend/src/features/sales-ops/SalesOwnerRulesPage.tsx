@@ -271,7 +271,7 @@ export function SalesOwnerRulesPage() {
   const columns: Array<Column<SalesOwnerRuleRow>> = [
     { key: 'platform', title: '平台', width: 120, sortable: true, render: (row) => safeText(row.platform) },
     { key: 'shop', title: '店铺', width: 160, sortable: true, render: (row) => safeText(row.shop) },
-    { key: 'salesUnitCode', title: '货品编码', width: 160, sortable: true, render: (row) => safeText(row.salesUnitCode) },
+    { key: 'salesUnitCode', title: '货品编号', width: 160, sortable: true, render: (row) => safeText(row.salesUnitCode) },
     { key: 'keyword', title: '关键词', width: 180, sortable: true, render: (row) => safeText(row.keyword) },
     { key: 'priority', title: '优先级', align: 'right', width: 104, sortable: true, render: (row) => row.priority },
     { key: 'ownerUser', title: '负责人', width: 180, sortable: true, render: (row) => safeText(row.ownerUser) },
@@ -369,7 +369,7 @@ export function SalesOwnerRulesPage() {
               <input className="ds-input" onChange={(event) => updateFormField('shop', event.target.value)} value={form.shop} />
             </label>
             <label className="sales-owner-rules__field">
-              <span>货品编码</span>
+              <span>货品编号</span>
               <input className="ds-input" onChange={(event) => updateFormField('salesUnitCode', event.target.value)} value={form.salesUnitCode} />
             </label>
             <label className="sales-owner-rules__field">

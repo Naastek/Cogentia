@@ -173,7 +173,7 @@ async function assertDealerShop(db: StagingDatabase, shopId: string) {
     if (row.status === '已归档' || row.status === 'archived')
         throw new DealerPriceError('DEALER_PRICE_SHOP_ARCHIVED', 409, '已归档店铺不能维护经销商价格。');
     if (shop.shopType !== 'dealer')
-        throw new DealerPriceError('DEALER_PRICE_SHOP_NOT_DEALER', 409, '仅经销商店铺可以维护 SKU 价格。');
+        throw new DealerPriceError('DEALER_PRICE_SHOP_NOT_DEALER', 409, '仅经销商店铺可以维护货品价格。');
 }
 async function activeSalesUnit(db: StagingDatabase, salesUnitId: string) {
     const row = await db.database.prepare(`SELECT sales_unit_code, status, data_json FROM sales_units WHERE id = ?${db.database.isTransaction ? ' FOR SHARE' : ''}`).get(salesUnitId) as {
@@ -182,7 +182,7 @@ async function activeSalesUnit(db: StagingDatabase, salesUnitId: string) {
         data_json: string;
     } | undefined;
     if (!row || row.status !== '启用')
-        throw new DealerPriceError('DEALER_PRICE_SALES_UNIT_INACTIVE', 409, '只能为启用中的正式商品维护经销商价格。');
+        throw new DealerPriceError('DEALER_PRICE_SALES_UNIT_INACTIVE', 409, '只能为启用中的正式货品维护经销商价格。');
     const data = jsonRecord(row.data_json);
     return { code: row.sales_unit_code, name: String(data.name ?? row.sales_unit_code) };
 }
@@ -258,7 +258,7 @@ async function analyzeDealerPriceImport(db: StagingDatabase, rows: DealerPriceIm
         }
         const salesUnit = await activeSalesUnitByCode(db, skuCode);
         if (!salesUnit) {
-            errors.push(importIssue(rowNo, skuCode, 'DEALER_PRICE_IMPORT_SKU_NOT_FOUND', '货品编号未匹配到启用中的正式商品。', effectiveFromRaw));
+            errors.push(importIssue(rowNo, skuCode, 'DEALER_PRICE_IMPORT_SKU_NOT_FOUND', '货品编号未匹配到启用中的正式货品。', effectiveFromRaw));
             continue;
         }
         let effectiveFrom: string;
@@ -280,7 +280,7 @@ async function analyzeDealerPriceImport(db: StagingDatabase, rows: DealerPriceIm
         const prospective = prospectiveByUnit.get(salesUnit.id) ?? [];
         if (priceCents === null) {
             if (prospective.length > 0) {
-                conflicts.push(importIssue(rowNo, skuCode, 'DEALER_PRICE_IMPORT_INTRA_WORKBOOK_OVERLAP', '同一文件中该 SKU 的价格区间或停用操作相互冲突。', effectiveFrom));
+                conflicts.push(importIssue(rowNo, skuCode, 'DEALER_PRICE_IMPORT_INTRA_WORKBOOK_OVERLAP', '同一文件中该货品的价格区间或停用操作相互冲突。', effectiveFrom));
                 continue;
             }
             const prior = existing.find((candidate) => candidate.effective_from < effectiveFrom && (candidate.effective_to === null || candidate.effective_to > effectiveFrom));
@@ -298,7 +298,7 @@ async function analyzeDealerPriceImport(db: StagingDatabase, rows: DealerPriceIm
             continue;
         }
         if (prospective.some((candidate) => candidate.kind === 'deactivation' || intervalsOverlap(effectiveFrom, effectiveTo, candidate.effectiveFrom, candidate.effectiveTo))) {
-            conflicts.push(importIssue(rowNo, skuCode, 'DEALER_PRICE_IMPORT_INTRA_WORKBOOK_OVERLAP', '同一文件中该 SKU 的价格区间相互重叠。', effectiveFrom));
+            conflicts.push(importIssue(rowNo, skuCode, 'DEALER_PRICE_IMPORT_INTRA_WORKBOOK_OVERLAP', '同一文件中该货品的价格区间相互重叠。', effectiveFrom));
             continue;
         }
         const virtualExisting = existing.map((candidate) => {
@@ -429,7 +429,7 @@ async function insertImportedVersion(db: StagingDatabase, shopId: string, operat
      VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`).run(id, shopId, operation.salesUnitId, operation.effectiveFrom, operation.effectiveTo, version, JSON.stringify(record), createdAt, createdAt);
 }
 export async function confirmDealerPriceImport(db: StagingDatabase, batchIdValue: unknown, actor: DealerPriceActor): Promise<DealerPriceImportResult> {
-    const batchId = requiredText(batchIdValue, 'DEALER_PRICE_IMPORT_BATCH_REQUIRED', '导入批次不能为空。');
+    const batchId = requiredText(batchIdValue, 'DEALER_PRICE_IMPORT_BATCH_REQUIRED', '请选择要确认的导入。');
     let shopId = '';
     const confirmed = await withTransaction(db, async () => {
         // FOR UPDATE serializes repeat confirmation of one checked import batch.
@@ -438,7 +438,7 @@ export async function confirmDealerPriceImport(db: StagingDatabase, batchIdValue
             data_json: unknown;
         } | undefined;
         if (!batch)
-            throw new DealerPriceError('DEALER_PRICE_IMPORT_BATCH_NOT_FOUND', 404, '经销商价格导入批次不存在。');
+            throw new DealerPriceError('DEALER_PRICE_IMPORT_BATCH_NOT_FOUND', 404, '找不到这次经销商价格导入。');
         const stored = (typeof batch.data_json === 'string' ? JSON.parse(batch.data_json) : batch.data_json) as StoredDealerPriceImport;
         shopId = stored.shopId;
         // Shop-scoped advisory lock makes price interval revalidation and writes atomic across batches/manual edits.
@@ -465,7 +465,7 @@ export async function confirmDealerPriceImport(db: StagingDatabase, batchIdValue
         const changed = await db.database.prepare("UPDATE dealer_price_import_batches SET status = 'confirmed', data_json = ?, updated_at = ? WHERE id = ? AND status = 'checked'")
             .run(JSON.stringify(confirmed), confirmedAt, batchId);
         if (changed.changes !== 1)
-            throw new DealerPriceError('DEALER_PRICE_IMPORT_DIRTY_CONFIRM', 409, '导入批次状态已变化，请刷新后重试。');
+            throw new DealerPriceError('DEALER_PRICE_IMPORT_DIRTY_CONFIRM', 409, '这次导入的状态已变化，请刷新后重试。');
         return publicImport(confirmed);
     });
     await reconcileDealerPriceMissingOrders(db, { shopId }, actor);

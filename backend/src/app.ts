@@ -994,7 +994,7 @@ function sendWarehouseSalesRuleError(response: Response, error: unknown) {
         WAREHOUSE_NOT_FOUND: { status: 404, message: '仓库不存在或已归档。' },
         INVALID_WAREHOUSE_SALES_TEMPLATE: { status: 400, message: '导入模板不在仓库销售规则允许范围内。' },
         INVALID_WAREHOUSE_SALES_AMOUNT_FIELD: { status: 400, message: '销售额字段不在所选模板的允许字段中。' },
-        INVALID_WAREHOUSE_SALES_AMOUNT_GRANULARITY: { status: 400, message: '金额粒度必须是 SKU 行金额或包裹金额。' },
+        INVALID_WAREHOUSE_SALES_AMOUNT_GRANULARITY: { status: 400, message: '金额粒度必须是货品行金额或包裹金额。' },
         INVALID_WAREHOUSE_SALES_EFFECTIVE_FROM: { status: 400, message: '生效日期必须是有效的 YYYY-MM-DD。' },
         INVALID_WAREHOUSE_SALES_STATUS: { status: 400, message: '规则状态必须是 active 或 archived。' },
         WAREHOUSE_SALES_RULE_IDENTITY_IMMUTABLE: { status: 400, message: '仓库和导入模板属于规则身份，不能通过版本更新修改。' },
@@ -2299,7 +2299,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         if (request.body && typeof request.body === 'object' && 'skuMappings' in request.body && !hasAllFiniteBodyNumbers(request.body, ['skuMappings'])) {
-            sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', 'SKU 映射数必须是有效数字；空字段不会按 0 保存。');
+            sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '货品映射数必须是有效数字；空字段不会按 0 保存。');
             return;
         }
         if (!text((request.body as Record<string, unknown> | undefined)?.shop)) {
@@ -2409,7 +2409,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 counts.channelQuotes +
                 counts.quoteHistory +
                 counts.ownerAssignmentRules;
-            sendError(response, 409, 'PLATFORM_SHOP_HAS_REFERENCES', `店铺 ${result.shop.shop} 已被业务数据引用 ${totalReferences} 条：出库明细 ${counts.warehouseOutboundLines} 条（启用中 ${counts.activeWarehouseOutboundLines} 条）、未确认的出库导入批次 ${counts.previewedWarehouseOutboundImportBatches} 个、销售订单 ${counts.salesOrders} 条、渠道报价 ${counts.channelQuotes} 条、报价历史 ${counts.quoteHistory} 条、负责人规则 ${counts.ownerAssignmentRules} 条。建议保持归档状态，而不是彻底删除。`, counts);
+            sendError(response, 409, 'PLATFORM_SHOP_HAS_REFERENCES', `店铺 ${result.shop.shop} 已被业务数据引用 ${totalReferences} 条：出库明细 ${counts.warehouseOutboundLines} 条（启用中 ${counts.activeWarehouseOutboundLines} 条）、未确认的出库导入 ${counts.previewedWarehouseOutboundImportBatches} 个、销售订单 ${counts.salesOrders} 条、店铺报价 ${counts.channelQuotes} 条、报价历史 ${counts.quoteHistory} 条、负责人规则 ${counts.ownerAssignmentRules} 条。建议保持归档状态，而不是彻底删除。`, counts);
             return;
         }
         sendData(response, result.shop, {
@@ -2452,7 +2452,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             delete input.shopType;
         }
         if (request.body && typeof request.body === 'object' && 'skuMappings' in request.body && !hasAllFiniteBodyNumbers(request.body, ['skuMappings'])) {
-            sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', 'SKU 映射数必须是有效数字；空字段不会按 0 保存。');
+            sendError(response, 400, 'INVALID_PLATFORM_SHOP_PAYLOAD', '货品映射数必须是有效数字；空字段不会按 0 保存。');
             return;
         }
         let shop;
@@ -2632,7 +2632,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             true
         );
         if (resolved.ambiguous) {
-            sendError(response, 409, 'AMBIGUOUS_GOODS_IDENTITY', '货品 ID 与货品编码存在冲突，请使用货品中心确认后再操作。');
+            sendError(response, 409, 'AMBIGUOUS_GOODS_IDENTITY', '货品 ID 与货品编号存在冲突，请使用货品中心确认后再操作。');
             return;
         }
         if (!resolved.row) {
@@ -2644,7 +2644,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.post('/api/goods', requirePermission('salesUnit.edit'), async (request, response) => {
         const input = canonicalGoodsInput(request.body);
         if (!text(input.salesUnitCode)) {
-            sendError(response, 400, 'GOODS_CODE_REQUIRED', '货品编码为必填项。');
+            sendError(response, 400, 'GOODS_CODE_REQUIRED', '货品编号为必填项。');
             return;
         }
         if (!text(input.name)) {
@@ -2756,7 +2756,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 return;
             }
             if (error instanceof Error && error.message === 'WAREHOUSE_CODE_DUPLICATE') {
-                sendError(response, 409, 'WAREHOUSE_CODE_DUPLICATE', '仓库编码已存在，请更换后再保存。');
+                sendError(response, 409, 'WAREHOUSE_CODE_DUPLICATE', '仓库编号已存在，请更换后再保存。');
                 return;
             }
             throw error;
@@ -2773,7 +2773,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             const messages: Record<string, string> = {
                 WAREHOUSE_IMPORT_TEMPLATE_INVALID: '请选择受支持的仓库导入模板。',
                 WAREHOUSE_IMPORT_SHEET_NAME_INVALID: '工作表名称不能超过 80 个字符。',
-                WAREHOUSE_IMPORT_REQUIRED_FIELD_MISSING: '店铺、货品编码、数量、订单号和出库日期必须完成字段匹配。',
+                WAREHOUSE_IMPORT_REQUIRED_FIELD_MISSING: '店铺、货品编号、数量、订单号和出库日期必须完成字段匹配。',
                 WAREHOUSE_IMPORT_FIELD_TOO_LONG: '表格字段名不能超过 120 个字符。',
                 WAREHOUSE_IMPORT_FIELD_DUPLICATE: '同一个表格字段不能重复匹配到多个系统字段。'
             };
@@ -2967,7 +2967,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
         if (!batch) {
-            sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
+            sendError(response, 404, 'NOT_FOUND', '找不到这次导入。');
             return;
         }
         sendData(response, batch);
@@ -3073,7 +3073,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         try {
             const batch = await getOutboundImportBatch(database, request.params.batchId);
             if (!batch) {
-                sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
+                sendError(response, 404, 'NOT_FOUND', '找不到这次导入。');
                 return;
             }
             const visibleBatch = hasApiPermission(response, 'salesData.import') || hasApiPermission(response, 'inventory.manage')
@@ -3096,7 +3096,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         try {
             const batch = await recheckOutboundImport(database, request.params.batchId, operatorName(response));
             if (!batch) {
-                sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
+                sendError(response, 404, 'NOT_FOUND', '找不到这次导入。');
                 return;
             }
             sendData(response, sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')));
@@ -3116,7 +3116,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         try {
             const batch = await confirmOutboundImport(database, request.body as Record<string, unknown>, operatorName(response));
             if (!batch) {
-                sendError(response, 404, 'NOT_FOUND', '导入批次不存在。');
+                sendError(response, 404, 'NOT_FOUND', '找不到这次导入。');
                 return;
             }
             if (futureWriteApisEnabled) {
@@ -3615,7 +3615,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         const from = normalizedAuditTimeFilter(request.query.from, 'from');
         const to = normalizedAuditTimeFilter(request.query.to, 'to');
         if (from === null || to === null) {
-            sendError(response, 400, 'INVALID_AUDIT_TIME_FILTER', '审计日志时间筛选必须是有效日期时间。');
+            sendError(response, 400, 'INVALID_AUDIT_TIME_FILTER', '操作日志时间筛选必须是有效日期时间。');
             return;
         }
         const result = await repositories.audit.listAuditLogs({

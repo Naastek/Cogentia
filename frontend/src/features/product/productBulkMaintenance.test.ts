@@ -181,7 +181,7 @@ describe('product bulk maintenance helpers', () => {
       '预计终端成交价',
       '供货价',
       '我方利润%',
-      '渠道利润%',
+      '经销商利润%',
       '变更原因'
     ]);
     expect(priceSheet?.data[1]?.[5]).toBe(0.85);
@@ -405,7 +405,7 @@ describe('product bulk maintenance helpers', () => {
       '品类编码',
       '规格',
       '规格编码',
-      '负责人',
+      '维护负责人',
       '生命周期',
       '产品备注'
     ]);
@@ -419,7 +419,7 @@ describe('product bulk maintenance helpers', () => {
         品类编码: 'TC',
         规格: '标准规格',
         规格编码: 'STD',
-        负责人: 'U-PM-01 / 蔡燕',
+        维护负责人: 'U-PM-01 / 蔡燕',
         生命周期: '已上市',
         产品备注: '售卖型试喝装备注'
       }

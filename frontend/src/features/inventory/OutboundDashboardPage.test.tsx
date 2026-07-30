@@ -127,7 +127,7 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     expect(await screen.findByRole('heading', { name: '出库销售数据' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '各组成货品销量' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '各组成产品销量' })).toBeInTheDocument();
     expect(await screen.findByText('山药米饮')).toBeInTheDocument();
     expect(screen.getByText('YM-001')).toBeInTheDocument();
     expect(screen.getByText('2026-06-01')).toBeInTheDocument();

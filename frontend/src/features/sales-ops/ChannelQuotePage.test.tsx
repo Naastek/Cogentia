@@ -357,7 +357,7 @@ describe('ChannelQuotePage', () => {
     expect(rows.flat()).toContain('已生效');
     expect(rows.flat()).not.toContain('达人费用规则');
     expect(rows.flat()).not.toContain('规则编号');
-    expect(options).toMatchObject({ sheet: '渠道报价' });
+    expect(options).toMatchObject({ sheet: '店铺报价' });
     expect(requests.some((request) => request.url.endsWith('/channel-quotes/influencer-commissions'))).toBe(true);
   });
 
@@ -396,7 +396,7 @@ describe('ChannelQuotePage', () => {
     render(<ChannelQuotePage futureWriteApis />);
 
     expect(await screen.findByText('IC-REAL-01')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('combobox', { name: '货品编码' }));
+    fireEvent.click(screen.getByRole('combobox', { name: '货品编号' }));
     expect(screen.getByRole('option', { name: 'SU-MASTER-01 / 商品主数据候选' })).toBeInTheDocument();
     expect(requests.some((request) => request.url.endsWith('/sales-units'))).toBe(true);
   });

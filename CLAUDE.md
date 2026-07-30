@@ -49,8 +49,8 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 - 敏感字段脱敏：`app.ts` 中 `sanitizeQuoteRows` / `sanitizeProfitRecord` / `sanitizeProductDetail` / `sanitizeAuditPayload`，按查看者权限在响应（含写入响应、审计日志读取）层做。
 - 页面-权限抑制：`backend/src/auth/pagePermissionMap.ts` 是权威映射；每请求按角色 `visiblePages` 计算生效权限，`role.manage` 永不抑制，未映射权限不会被页面可见性收回。新增页面或权限时必须同步更新该映射。
 - 迁移与种子：`backend/src/db/migrate.ts` 只做加法式表/列/索引迁移；`backend/src/db/seed.ts` 幂等补齐角色、权限和两条基础仓库主数据，使用 `ON CONFLICT DO NOTHING` 保留已有业务值。
-- 产品与货品：产品是成本、价格、单位和库存绑定所依附的最小单元，只由产品经理维护；货品是仓库履约 SKU，由一个或多个产品及数量组成，由电商负责人维护。
-- 编码与导入：货品正式编码是仓库编码，不存在渠道专属 SKU。`/api/products` 与 `/api/goods` 分别维护产品和货品。出库导入遇到未知编码时自动建立待校正货品并保留原始编码映射，待电商负责人确认仓库编码和组成产品。
+- 产品与货品：产品是产品中心维护的实际产品，成本、价格、单位和库存绑定均关联到产品；货品是产品在仓库履约时对应的出库身份，由一个或多个产品及数量组成。两者分别使用各自的维护负责人。
+- 编号与导入：货品的正式标识是货品编号，不存在店铺专属 SKU。`/api/products` 与 `/api/goods` 分别维护产品和货品。出库导入遇到未知编号时，使用仓库提供的同一个货品编号自动建立停用的待校正货品，等待货品中心的维护负责人补齐组成产品等资料。
 - 架构守卫：`scripts/verify-architecture.mjs` 使用 TypeScript AST 检查静态/动态导入、字面量 `require`、跨层依赖和文件循环；豁免默认必须为 0。
 
 ## 4. 硬约束（不可违反）
@@ -71,7 +71,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 
 ## 5. 已知边界 / 技术债
 
-- 利润看板已不依赖不存在的 `profit_dashboard` 快照；当前由真实渠道报价、费用台账、成本版本和业绩归因在读取时派生。但这仍是试算模型，正式财务口径、历史版本冻结和业务验收未完成。
+- 利润看板已不依赖不存在的 `profit_dashboard` 快照；当前由真实店铺报价、费用台账、成本版本和业绩归因在读取时派生。但这仍是试算模型，正式财务口径、历史版本冻结和业务验收未完成。
 - `frontend/src/lib/month-close/useMonthCloseLock.ts` 已读取 `/api/month-close/:settlementMonth` 的真实锁状态；请求失败时 UI 会安全退化为不阻断，最终写入仍由后端 409 权威拦截。
 - `backend/src/app.ts` 与 `backend/src/db/repositories/postgresRepositories.ts` 仍是大型组合热点。后续应按稳定 Workflow/Repository 接口渐进拆分，不得把 Express 或 SQL 细节横向扩散。
 - 平台连接中心当前支持能力目录、非密钥草稿、加密凭据和人工授权步骤，但没有真实第三方同步 Adapter；“连接已配置”不等于业务数据已同步。
@@ -86,8 +86,8 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 
 - **备份是硬性要求**：用 `scripts/backup-postgres.sh` 生成并校验 custom-format 档案；定期用 `scripts/restore-postgres.sh` 在隔离环境演练恢复。配置定时任务、异地留存与保留策略。
 - **`ENABLE_LEGACY_DATA_REPAIR` 严禁对真实数据开启**：它会盲替换 `data_json`、删除用户/角色、重建产品编码，可能损坏真实产品数据。仅限一次性迁移、且执行前必须完整备份。生产环境不得设置该变量。
-- **数据库完整性约束**：兼容存储中的 `products.product_code`、销售单元编码与 `(product_catalog_options.kind, code)` 仍由迁移中的完整性检查守护。产品编码和货品仓库编码必须各自唯一；若发现旧产品编码、销售单元编码或仓库编码冲突，只能报告并人工确认，不得在默认迁移中覆盖历史值。
-- **本阶段不做破坏性合并**：不得因货品模型统一而删除旧表、重写历史外键、重算历史金额，或把旧仓库编码映射批量改成新的事实来源。任何后续显式回填都必须先备份、先只读核数、默认关闭并可审计。
+- **数据库完整性约束**：兼容存储中的 `products.product_code`、`sales_units.sales_unit_code`、`sales_unit_warehouse_codes.shipping_code` 与 `(product_catalog_options.kind, code)` 仍由迁移中的完整性检查守护。产品编码和货品编号必须各自唯一；若发现这些兼容字段中的历史冲突，只能报告并人工确认，不得在默认迁移中覆盖历史值。
+- **本阶段不做破坏性合并**：不得因货品模型统一而删除旧表、重写历史外键、重算历史金额，或把旧货品编号映射批量改成新的事实来源。任何后续显式回填都必须先备份、先只读核数、默认关闭并可审计。
 - **限流/吊销持久化**：正式使用建议把登录失败限流与令牌吊销改为持久化 + IP 维度，避免重启失效与单账号锁定。
 - **生产密钥**：`AUTH_SECRET` 必须强随机 ≥32 位；删除/重置所有种子默认口令（`Demo123!` 等）。
 

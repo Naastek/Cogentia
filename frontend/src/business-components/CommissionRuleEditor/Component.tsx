@@ -4,7 +4,7 @@ import type { CommissionRuleEditorProps } from './types';
 const baseLabels = {
   net_sales: '净销售额',
   gross_profit: '产品毛利',
-  channel_profit: '渠道贡献利润'
+  channel_profit: '店铺贡献利润'
 };
 
 const modelLabels = {

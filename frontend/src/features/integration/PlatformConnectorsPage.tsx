@@ -1399,7 +1399,7 @@ export function PlatformConnectorsPage({
             />
             <FeedbackNotice tone="info">
               {authorizationView === 'credentials'
-                ? '应用密钥仅在本次填写时可见，提交后加密保存；响应、列表和审计日志都不会回显原值。'
+                ? '应用密钥仅在本次填写时可见，提交后加密保存；响应、列表和操作日志都不会回显原值。'
                 : '按平台官方路径逐步完成配置；人工确认只记录后台操作进度，店铺授权、数据同步和分析就绪必须由服务端真实验权。'}
             </FeedbackNotice>
             {authorization.setupProfile

@@ -74,6 +74,11 @@ describe('page permission suppression map', () => {
         expect(resolveAuditActionPage('确认经销商销售入账')).toEqual({ pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' });
         expect(resolveAuditActionPage('创建历史销售来源调整请求')).toEqual({ pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' });
     });
+    it('maps both current and historical goods-number import audits to sales data import', () => {
+        for (const action of ['确认货品编号导入', '确认销售单元仓库编码导入']) {
+            expect(resolveAuditActionPage(action)).toEqual({ pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' });
+        }
+    });
     it('owns manual exception recalculation under the sales exception page', () => {
         expect(resolveAuditActionPage('重新计算销售异常').pageKey).toBe('sales.sales-exceptions');
     });

@@ -12,7 +12,7 @@ function percentOfBase(step: WaterfallStep, base: number) {
 export function ProfitWaterfall({
   steps,
   mode = 'amount',
-  caliperNote = '渠道贡献利润为经营估算，≠ 财务净利润',
+  caliperNote = '店铺贡献利润为经营估算，≠ 财务净利润',
   loading,
   error,
   sensitive,

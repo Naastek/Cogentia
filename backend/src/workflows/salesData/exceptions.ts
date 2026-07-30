@@ -95,7 +95,7 @@ function resolution(type: string, data: JsonObject, shopId: string) {
     if (type === 'historical_adjustment_pending') {
         return { label: '查看历史调整', href: `/month-close/${encodeURIComponent(text(data.settlementMonth))}` };
     }
-    return { label: '查看来源导入任务', href: '/sales/data-import' };
+    return { label: '查看来源导入', href: '/sales/data-import' };
 }
 function skuCodes(data: JsonObject) {
     const missing = Array.isArray(data.missingPrices) ? data.missingPrices : [];

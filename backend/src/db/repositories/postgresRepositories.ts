@@ -1540,7 +1540,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         quantity: number;
     };
     function componentsSummary(components: SalesUnitComponent[]) {
-        return components.length > 0 ? components.map((component) => `${component.productName} × ${component.quantity}`).join(' + ') : '未配置组件';
+        return components.length > 0 ? components.map((component) => `${component.productName} × ${component.quantity}`).join(' + ') : '未配置组成产品';
     }
     function salesUnitComponentsSummary(input: Record<string, unknown>, components: SalesUnitComponent[], previous?: Record<string, unknown>) {
         const hasStructuredComponents = Object.prototype.hasOwnProperty.call(input, 'components');
@@ -2101,8 +2101,13 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             components: [],
             componentsSummary: '',
             owner: await ownerLabelByRoles(['电商经理', '供应链经理'], '', operator),
-            listingStatus: '启用',
-            status: '启用',
+            listingStatus: '停用',
+            status: '停用',
+            codeReviewStatus: 'pending',
+            codeReviewLabel: '待校正货品编号与组成产品',
+            importedSourceCode: requestedSalesUnitCode,
+            importedWarehouseId: text(mapping.warehouseId),
+            createdFrom: 'warehouse_code_import',
             qty30d: 0,
             netSales30d: 0,
             grossProfit30d: 0
@@ -2110,8 +2115,8 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         await db.database
             .prepare(`INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json, updated_at)
          VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`)
-            .run(salesUnitId, '', salesUnitCode, '启用', json(row));
-        await audit(db, operator, '创建销售单元', `销售单元 ${salesUnitId}`, { salesUnitId, source: 'warehouse_code_import' });
+            .run(salesUnitId, '', salesUnitCode, '停用', json(row));
+        await audit(db, operator, '创建待校正货品', `货品 ${salesUnitId}`, { salesUnitId, source: 'warehouse_code_import' });
         return salesUnitId;
     }
     async function salesUnitNameById(salesUnitId: string) {
@@ -2207,16 +2212,16 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 errors.push('导入数据已变化，请重新检查。');
             }
             if (!productName) {
-                errors.push('商品名称不能为空。');
+                errors.push('货品名称不能为空。');
             }
             if (!shippingCode) {
-                errors.push('仓库编码不能为空。');
+                errors.push('货品编号不能为空。');
             }
             if (!warehouseName && !canUseStableWarehouseId) {
                 errors.push('仓库名称不能为空。');
             }
             if (shippingCode && (codeCounts.get(shippingCode) ?? 0) > 1) {
-                errors.push('仓库编码在导入文件中重复。');
+                errors.push('货品编号在导入文件中重复。');
             }
             const warehouseResolution = canUseStableWarehouseId
                 ? { warehouse: await warehouseByIdOrName({ warehouseId: requestedWarehouseId }), aliasMatched: false }
@@ -2234,7 +2239,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             }
             const existingRows = shippingCode ? await salesUnitWarehouseCodeRowsByShippingCode(shippingCode) : [];
             if (existingRows.length > 1) {
-                errors.push('系统中已存在重复仓库编码，请先清理后再导入。');
+                errors.push('系统中已存在重复货品编号，请先清理后再导入。');
             }
             const existingRow = existingRows.length === 1 ? existingRows[0] : undefined;
             const existing = existingRow ? await warehouseCodeMappingFromRow(existingRow) : undefined;
@@ -2246,10 +2251,10 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             const createSalesUnit = salesUnitResolution.createSalesUnit === true;
             const unmatchedSalesUnit = Boolean(productName && salesUnitResolution.unmatchedSalesUnit === true);
             if (createSalesUnit) {
-                warnings.push('未匹配到现有商品，确认后将创建待完善销售单元并绑定仓库编码');
+                warnings.push('未匹配到现有货品，确认后将创建待校正货品并绑定货品编号');
             }
             if (unmatchedSalesUnit) {
-                warnings.push('未匹配到唯一启用商品，将不关联SKU');
+                warnings.push('未匹配到唯一启用货品，将不关联货品编号');
             }
             const next: SalesUnitWarehouseCodeMapping | undefined = errors.length === 0
                 ? {
@@ -2616,7 +2621,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         销售提成: 'salesCommission',
         其他费用: 'otherChannelExpenses'
     };
-    // 销售单元编码 -> 产品单位成本/履约成本（取最新生效成本版本快照；缺失则按 0 处理）
+    // 货品编号 -> 产品单位成本/履约成本（取最新生效成本版本快照；缺失则按 0 处理）
     async function unitCostForSalesUnit(salesUnitCode: string): Promise<{
         productCost: number;
         expressCost: number;
@@ -2641,7 +2646,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         }
         return totals;
     }
-    // 利润看板聚合：从真实写入（渠道报价 + 费用台账 + 成本版本）按需在读取时派生，
+    // 利润看板聚合：从真实写入（店铺报价 + 费用台账 + 成本版本）按需在读取时派生，
     // 不依赖任何 profit_dashboard 快照。脱敏由 app.ts 的 sanitizeProfitRecord 负责。
     async function buildProfitDashboard() {
         const quotes = listJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM channel_quotes').all() as JsonRow[]);
@@ -3788,7 +3793,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     COALESCE(unit.data_json ->> 'name', codes.product_name, '') AS "salesUnitName",
                     unit.unit_type AS "salesUnitKind",
                     CASE
-                      WHEN unit.unit_type = 'optional' THEN '待完善产品成分'
+                      WHEN unit.unit_type = 'optional' THEN '待校正组成产品'
                       ELSE '已匹配'
                     END AS "mappingStatus"
              FROM sales_unit_warehouse_codes codes
@@ -3921,7 +3926,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                             created += 1;
                         }
                     }
-                    await audit(db, operator, '确认销售单元仓库编码导入', '销售单元仓库编码', { created, updated, skipped });
+                    await audit(db, operator, '确认货品编号导入', '货品编号', { created, updated, skipped });
                 });
                 return { created, updated, skipped };
             }
@@ -4634,7 +4639,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         .prepare(`INSERT INTO quote_history (id, quote_id, quote_version, status, data_json)
                VALUES (?, ?, ?, ?, ?)`)
                         .run(`${id}-v1`, id, 'v1', quote.status, json({ ...quote, quoteId: id, quoteVersion: 'v1', createdBy: operator, changeReason: '新增报价' }));
-                    await audit(db, operator, '创建渠道报价', `报价 ${id}`, { quoteId: id, belowFloor });
+                    await audit(db, operator, '创建店铺报价', `报价 ${id}`, { quoteId: id, belowFloor });
                 });
                 return quote;
             }

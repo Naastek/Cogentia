@@ -127,7 +127,7 @@ describe('SalesOwnerRulesPage', () => {
     render(<SalesOwnerRulesPage />);
 
     expect(await screen.findByRole('heading', { name: '销售负责人规则' })).toBeInTheDocument();
-    for (const columnName of ['平台', '店铺', '货品编码', '关键词', '负责人', '启用状态']) {
+    for (const columnName of ['平台', '店铺', '货品编号', '关键词', '负责人', '启用状态']) {
       expect(screen.getByRole('columnheader', { name: columnName })).toBeInTheDocument();
     }
     expect(screen.getByRole('columnheader', { name: /^优先级/ })).toBeInTheDocument();
@@ -136,7 +136,7 @@ describe('SalesOwnerRulesPage', () => {
 
     fireEvent.change(screen.getByLabelText('规则平台'), { target: { value: '天猫' } });
     fireEvent.change(screen.getByLabelText('规则店铺'), { target: { value: '天猫官方店' } });
-    fireEvent.change(screen.getByLabelText('货品编码'), { target: { value: 'SU-TM-002' } });
+    fireEvent.change(screen.getByLabelText('货品编号'), { target: { value: 'SU-TM-002' } });
     fireEvent.change(screen.getByLabelText('匹配关键词'), { target: { value: '夏季套装' } });
     fireEvent.change(screen.getByLabelText('优先级'), { target: { value: '20' } });
     fireEvent.change(screen.getByLabelText('负责人'), { target: { value: 'U-SALES-02 / 许岚' } });
@@ -213,7 +213,7 @@ describe('SalesOwnerRulesPage', () => {
 
     fireEvent.change(screen.getByLabelText('规则平台'), { target: { value: '天猫' } });
     fireEvent.change(screen.getByLabelText('规则店铺'), { target: { value: '天猫官方店' } });
-    fireEvent.change(screen.getByLabelText('货品编码'), { target: { value: 'SU-TM-002' } });
+    fireEvent.change(screen.getByLabelText('货品编号'), { target: { value: 'SU-TM-002' } });
     fireEvent.change(screen.getByLabelText('匹配关键词'), { target: { value: '夏季套装' } });
     fireEvent.change(screen.getByLabelText('优先级'), { target: { value: '20' } });
     fireEvent.change(screen.getByLabelText('负责人'), { target: { value: 'U-SALES-02 / 许岚' } });

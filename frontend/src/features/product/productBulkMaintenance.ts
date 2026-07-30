@@ -173,7 +173,7 @@ export const productExportHeaders = [
   '品类编码',
   '规格',
   '规格编码',
-  '负责人',
+  '维护负责人',
   '生命周期',
   '产品备注'
 ] as const;
@@ -213,7 +213,7 @@ export const productPriceExportHeaders = [
   '预计终端成交价',
   '供货价',
   '我方利润%',
-  '渠道利润%',
+  '经销商利润%',
   '变更原因'
 ] as const;
 
@@ -340,7 +340,7 @@ function profileInput(row: ProductSpreadsheetRow, existing: ProductBulkProfile |
     brandName: catalogNameFromRow(row, catalog, 'brands', existing?.brandName ?? ''),
     category: catalogNameFromRow(row, catalog, 'categories', existing?.category ?? ''),
     specification: catalogNameFromRow(row, catalog, 'specifications', existing?.specification ?? '未填写'),
-    productOwner: text(row.负责人, existing?.productOwner ?? catalog.owners[0]?.label ?? ''),
+    productOwner: text(row.维护负责人 ?? row.负责人, existing?.productOwner ?? catalog.owners[0]?.label ?? ''),
     lifecycleStage: text(row.生命周期, existing?.lifecycleStage ?? '准备上市'),
     productNote: text(row.产品备注, existing?.productNote ?? '')
   };
@@ -450,7 +450,7 @@ export function productRowsForExport(products: ProductBulkProfile[], catalog: Pr
     品类编码: catalogCode(catalog.categories, product.category),
     规格: product.specification,
     规格编码: catalogCode(catalog.specifications, product.specification),
-    负责人: product.productOwner,
+    维护负责人: product.productOwner,
     生命周期: product.lifecycleStage,
     产品备注: product.productNote
   }));

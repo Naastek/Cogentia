@@ -856,7 +856,7 @@ export async function applyIntegrityConstraints(db: PostgresExecutor) {
      LIMIT 1`
   );
   if (duplicateSalesUnitCode) {
-    warn(`[migrate] 检测到重复销售单元编码（如 ${duplicateSalesUnitCode.sales_unit_code}），暂不建立唯一索引；请先去重。`);
+    warn(`[migrate] 检测到重复货品编号（如 ${duplicateSalesUnitCode.sales_unit_code}），暂不建立唯一索引；请先去重。`);
     await db.query('CREATE INDEX IF NOT EXISTS idx_sales_units_sales_unit_code ON sales_units(upper(sales_unit_code))');
     await db.query('CREATE INDEX IF NOT EXISTS idx_sales_units_optional_sales_unit_code ON sales_units_optional(upper(sales_unit_code))');
   } else {
@@ -915,7 +915,7 @@ export async function applyIntegrityConstraints(db: PostgresExecutor) {
   if (duplicateWarehouseShippingCodes.length > 0) {
     const duplicateWarehouseShippingCode = duplicateWarehouseShippingCodes[0];
     warn(
-      `[migrate] 检测到重复仓库编码（如 ${duplicateWarehouseShippingCode.shipping_code}），暂不建立唯一索引；请先去重。`
+      `[migrate] 检测到重复货品编号（如 ${duplicateWarehouseShippingCode.shipping_code}），暂不建立唯一索引；请先去重。`
     );
     await db.query('CREATE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_shipping_code ON sales_unit_warehouse_codes(shipping_code)');
   } else {

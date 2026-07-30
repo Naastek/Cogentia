@@ -200,7 +200,7 @@ export async function previewSalesImport(db: StagingDatabase, input: Record<stri
         { sourceField: 'platform', targetField: '平台', required: false },
         { sourceField: 'channel', targetField: '渠道', required: false },
         { sourceField: 'shop', targetField: '店铺', required: false },
-        { sourceField: 'sales_unit_code', targetField: '销售单元/SKU', required: false },
+        { sourceField: 'sales_unit_code', targetField: '货品编号', required: false },
         { sourceField: 'amount', targetField: '销售金额', required: true },
         { sourceField: 'quantity', targetField: '数量', required: false },
         { sourceField: 'settlement_month', targetField: '结算月份', required: true },
@@ -228,7 +228,7 @@ export async function previewSalesImport(db: StagingDatabase, input: Record<stri
             .prepare(`INSERT INTO sales_import_batches (id, status, rows_json, mapping_json, validation_json, data_json)
          VALUES (?, ?, ?, ?, ?, ?)`)
             .run(batch.batchId, batch.status, json(rows), json(mapping), json(validationErrors), json(batch));
-        await audit(db, operator, '检查销售导入文件', `导入批次 ${batch.batchId}`, { batchId: batch.batchId, rowCount: rows.length, errorCount: validationErrors.length });
+        await audit(db, operator, '检查销售导入文件', `销售导入 ${batch.batchId}`, { batchId: batch.batchId, rowCount: rows.length, errorCount: validationErrors.length });
     });
     return batch;
 }
@@ -250,7 +250,7 @@ export async function confirmSalesImport(db: StagingDatabase, input: Record<stri
         return existingBatch;
     }
     if (row.status !== '待确认' || validationErrors.length > 0) {
-        fail(409, 'IMPORT_BATCH_NOT_CONFIRMABLE', '导入批次仍有校验错误或不是待确认状态，不能保存。');
+        fail(409, 'IMPORT_BATCH_NOT_CONFIRMABLE', '这次导入仍有校验错误或不是待确认状态，不能保存。');
     }
     const settlementMonths = Array.isArray(existingBatch.settlementMonths)
         ? existingBatch.settlementMonths.map((month) => text(month)).filter(Boolean)
@@ -273,7 +273,7 @@ export async function confirmSalesImport(db: StagingDatabase, input: Record<stri
         await db.database
             .prepare('UPDATE sales_import_batches SET status = ?, data_json = ?, posted_at = CURRENT_TIMESTAMP WHERE id = ?')
             .run('已保存', json(batch), batchId);
-        await audit(db, operator, '保存销售导入记录', `导入批次 ${batchId}`, { batchId, orderCount, skippedCount: salesOrders.skipped.length });
+        await audit(db, operator, '保存销售导入记录', `销售导入 ${batchId}`, { batchId, orderCount, skippedCount: salesOrders.skipped.length });
     return batch;
     });
 }

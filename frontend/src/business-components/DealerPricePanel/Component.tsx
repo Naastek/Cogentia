@@ -138,7 +138,7 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
   );
 
   const columns: Array<Column<(typeof rows)[number]>> = [
-    { key: 'salesUnitCode', title: '货品编码', sortable: true, width: 120 },
+    { key: 'salesUnitCode', title: '货品编号', sortable: true, width: 120 },
     { key: 'salesUnitName', title: '货品名称', sortable: true },
     {
       key: 'priceCents',
@@ -384,7 +384,7 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
                     columns={[
                       { key: 'kind', title: '类型', width: 80 },
                       { key: 'rowNo', title: '行', width: 64 },
-                      { key: 'skuCode', title: '货品编码', width: 140 },
+                      { key: 'skuCode', title: '货品编号', width: 140 },
                       { key: 'effectiveFrom', title: '生效日期', width: 130 },
                       { key: 'message', title: '问题' }
                     ]}
@@ -426,7 +426,7 @@ export function DealerPricePanel({ shopId, shopType, futureWriteApis = false }: 
         title="归档经销商价格版本"
       />
 
-      {loading ? <LoadingState label="正在加载经销商 SKU 价格" skeleton={{ rows: 3, variant: 'table' }} /> : error ? (
+      {loading ? <LoadingState label="正在加载经销商货品价格" skeleton={{ rows: 3, variant: 'table' }} /> : error ? (
         <ErrorState description={error} errorCode="DEALER_PRICES_LOAD_FAILED" onRetry={() => setReloadVersion((version) => version + 1)} />
       ) : (
         <DataTable columns={columns} density="compact" emptyState={{ title: '尚未配置经销商货品价格', description: '新增价格版本后，系统会按订单付款日期匹配店铺与货品价格。' }} preferenceKey="sales-ops.dealer-prices" rowKey="id" rows={rows} toolbar={{ densityToggle: true }} />

@@ -37,7 +37,7 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'goods',
     label: zhCN.nav.goods,
-    description: '维护仓库货品编码、组成产品和待校正状态',
+    description: '维护货品编号、组成产品和待校正状态',
     developmentStage: '1.0',
     developmentOrder: 3,
     permission: 'salesUnit.view',
@@ -46,7 +46,7 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'sales',
     label: zhCN.nav.sales,
-    description: '查看销售看板，管理销售数据、店铺、负责人规则和渠道报价',
+    description: '查看销售看板，管理销售数据、店铺、负责人规则和店铺报价',
     developmentStage: '1.0',
     developmentOrder: 4,
     pages: [

@@ -61,7 +61,7 @@ const defaultResource: ResourceState = {
 };
 
 const dashboardTabs = [
-  { key: 'product', label: '组成货品销量' },
+  { key: 'product', label: '组成产品销量' },
   { key: 'sku', label: '货品销量' },
   { key: 'shop-sku', label: '店铺 × 货品' }
 ];
@@ -120,7 +120,7 @@ function titleForKind(kind: OutboundDashboardKind) {
     return '各货品销量';
   }
   if (kind === 'product') {
-    return '各组成货品销量';
+    return '各组成产品销量';
   }
   return '各店铺 × 货品销量';
 }
@@ -165,15 +165,15 @@ function columnsForKind(kind: OutboundDashboardKind, granularity: OutboundDashbo
   if (kind === 'product') {
     return [
       ...periodColumn,
-      { key: 'productCode', title: '组成货品编码', width: 160, render: (row) => textValue((row as OutboundProductRow).productCode) },
-      { key: 'productName', title: '组成货品', render: (row) => textValue((row as OutboundProductRow).productName) },
+      { key: 'productCode', title: '组成产品编码', width: 160, render: (row) => textValue((row as OutboundProductRow).productCode) },
+      { key: 'productName', title: '组成产品', render: (row) => textValue((row as OutboundProductRow).productName) },
       { key: 'quantity', title: '销量', type: 'quantity', sortable: true, width: 132 }
     ];
   }
   if (kind === 'sku') {
     return [
       ...periodColumn,
-      { key: 'salesUnitCode', title: '货品编码', render: (row) => textValue((row as OutboundSkuRow).salesUnitCode), sortable: true },
+      { key: 'salesUnitCode', title: '货品编号', render: (row) => textValue((row as OutboundSkuRow).salesUnitCode), sortable: true },
       { key: 'salesUnitName', title: '货品名称', render: (row) => textValue((row as OutboundSkuRow).salesUnitName) },
       { key: 'quantity', title: '销量', type: 'quantity', sortable: true, width: 132 }
     ];
@@ -181,7 +181,7 @@ function columnsForKind(kind: OutboundDashboardKind, granularity: OutboundDashbo
   return [
     ...periodColumn,
     { key: 'shop', title: '店铺', render: (row) => textValue((row as OutboundShopSkuRow).shop), sortable: true },
-    { key: 'salesUnitCode', title: '货品编码', render: (row) => textValue((row as OutboundShopSkuRow).salesUnitCode), sortable: true },
+    { key: 'salesUnitCode', title: '货品编号', render: (row) => textValue((row as OutboundShopSkuRow).salesUnitCode), sortable: true },
     { key: 'salesUnitName', title: '货品名称', render: (row) => textValue((row as OutboundShopSkuRow).salesUnitName) },
     { key: 'quantity', title: '销量', type: 'quantity', sortable: true, width: 132 }
   ];
@@ -496,7 +496,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         </section>
         <div className="outbound-page__kpis">
           <KpiCard title="出库销量" value={totalQuantity} format="quantity" unit="件" />
-          <KpiCard title={activeKind === 'product' ? '组成货品数' : '货品数'} value={distinctPrimary} format="quantity" />
+          <KpiCard title={activeKind === 'product' ? '组成产品数' : '货品数'} value={distinctPrimary} format="quantity" />
           <KpiCard title={activeKind === 'shop-sku' ? '店铺数' : '统计周期'} value={activeKind === 'shop-sku' ? distinctShops : distinctPeriods} format="quantity" />
           <KpiCard title="周期记录" value={rows.length} format="quantity" />
         </div>

@@ -3,10 +3,14 @@ title: "PRD v1.0｜零售部门业务运营系统"
 subtitle: "Claude Design / Design Contract / Design System 输入版"
 author: "Prepared for internal retail department development"
 date: "2026-06-16"
+status: "historical"
 lang: zh-CN
 ---
 
 # PRD v1.0｜零售部门业务运营系统
+
+> [!IMPORTANT]
+> 本文是 2026-06-16 的历史设计输入，保留当时的 Sales Unit、外部编码映射等原始语境，不是当前术语或实现的事实来源。当前模型以 [CONTEXT.md](CONTEXT.md) 和 [docs/architecture.md](docs/architecture.md) 为准：组合货品在仓库中的正式标识统一称为“货品编号”，Cogentia 与不同销售平台均绑定同一个货品编号。
 
 ## 文档目的
 

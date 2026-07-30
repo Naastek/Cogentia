@@ -8,7 +8,7 @@ import {
 import './styles.css';
 
 export function OwnerSelect({
-  ariaLabel = '负责人',
+  ariaLabel = '维护负责人',
   disabled,
   includeEmpty = false,
   options,

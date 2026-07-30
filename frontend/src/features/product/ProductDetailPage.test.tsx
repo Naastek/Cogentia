@@ -1106,7 +1106,7 @@ describe('ProductListPage price display modes', () => {
     fireEvent.click(within(drawer).getByRole('checkbox', { name: /价格口径测试产品.*TB-TC-PRICE-001/i }));
     fireEvent.click(within(drawer).getByRole('button', { name: '新增货品' }));
 
-    expect(await screen.findByText('至少选择一个组成货品。')).toBeInTheDocument();
+    expect(await screen.findByText('至少选择一个组成产品。')).toBeInTheDocument();
     expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/sales-units'))).toBe(false);
   });
 
@@ -1514,7 +1514,7 @@ describe('ProductListPage price display modes', () => {
     await waitFor(() =>
       expect(state.requests.some((request) => request.url.endsWith('/product-catalog/options'))).toBe(true)
     );
-    expect(screen.getAllByText('渠道指导价').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('供货价').length).toBeGreaterThan(0);
     expect(screen.getAllByText('最低允许价').length).toBeGreaterThan(0);
     expect(screen.queryByText('集采价格')).not.toBeInTheDocument();
     expect(screen.queryByText('一件代发价格')).not.toBeInTheDocument();

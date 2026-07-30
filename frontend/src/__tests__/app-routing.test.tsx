@@ -888,7 +888,7 @@ describe('app routing', () => {
 
     const detail = await screen.findByRole('dialog', { name: '货品详情' });
     expect(within(detail).getByText('后端商品')).toBeInTheDocument();
-    expect(within(detail).getByText('仓库编码：SU-BACKEND-01')).toBeInTheDocument();
+    expect(within(detail).getByText('货品编号：SU-BACKEND-01')).toBeInTheDocument();
   });
 
   it('closes goods detail drawers when navigating from a deep link back to the list route', async () => {
@@ -1422,7 +1422,7 @@ describe('app routing', () => {
               listingStatus: '已上架',
               status: '启用',
               codeReviewStatus: 'pending',
-              codeReviewLabel: '待校正仓库编码与组成产品'
+              codeReviewLabel: '待校正货品编号与组成产品'
             }
           ]
         });
@@ -1478,10 +1478,10 @@ describe('app routing', () => {
     expect(screen.queryByText('报价状态')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /清单/ })).not.toBeInTheDocument();
     expect(await screen.findByText('SU-API-01')).toBeInTheDocument();
-    expect(visibleColumnHeaderLabels().slice(0, 6)).toEqual(['仓库编码', '货品名称', '组成产品', '校正状态', '销售状态', '负责人']);
+    expect(visibleColumnHeaderLabels().slice(0, 6)).toEqual(['货品编号', '货品名称', '组成产品', '校正状态', '销售状态', '维护负责人']);
     const pendingRow = screen.getByText('SU-API-01').closest('tr');
     expect(pendingRow).toHaveAttribute('data-status', 'pending');
-    expect(within(pendingRow as HTMLElement).getByText('待校正仓库编码与组成产品')).toBeInTheDocument();
+    expect(within(pendingRow as HTMLElement).getByText('待校正货品编号与组成产品')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '新增货品' }));
     const createDialog = screen.getByRole('dialog');
@@ -1493,16 +1493,16 @@ describe('app routing', () => {
       Array.from(createDialog.querySelectorAll('.core-page__write-grid > .core-page__write-field > span'))
         .map((label) => label.textContent)
         .slice(0, 2)
-    ).toEqual(['货品名称', '仓库编码']);
-    expect(within(createDialog).getByLabelText('仓库编码')).toBeInTheDocument();
-    const createOwnerSelect = within(createDialog).getByRole('combobox', { name: '负责人' });
+    ).toEqual(['货品名称', '货品编号']);
+    expect(within(createDialog).getByLabelText('货品编号')).toBeInTheDocument();
+    const createOwnerSelect = within(createDialog).getByRole('combobox', { name: '维护负责人' });
     expect(createOwnerSelect).toHaveTextContent('U-ECM-01 / 陈君权');
     fireEvent.click(createOwnerSelect);
     expect(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'U-SCM-01 / 刘晓阳' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'U-PM-01 / 蔡燕' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('option', { name: 'U-ECM-01 / 陈君权' }));
-    fireEvent.change(within(createDialog).getByLabelText('仓库编码'), { target: { value: 'SU-TAB-01' } });
+    fireEvent.change(within(createDialog).getByLabelText('货品编号'), { target: { value: 'SU-TAB-01' } });
     addCompositionRow(createDialog, 'P-COMBO-01', '2');
     addCompositionRow(createDialog, 'P-COMBO-02', '1');
     expect(within(createDialog).getByRole('checkbox', { name: /组合货品.*P-COMBO-01/i })).toBeChecked();
@@ -1739,7 +1739,7 @@ describe('app routing', () => {
     await screen.findByRole('heading', { level: 1, name: '货品列表' });
     fireEvent.click(screen.getByRole('button', { name: '新增货品' }));
     const createDialog = screen.getByRole('dialog');
-    fireEvent.change(within(createDialog).getByLabelText('仓库编码'), { target: { value: 'SU-NORMALIZED-01' } });
+    fireEvent.change(within(createDialog).getByLabelText('货品编号'), { target: { value: 'SU-NORMALIZED-01' } });
     fireEvent.change(within(createDialog).getByLabelText('货品名称'), { target: { value: '规范化关联商品' } });
     addCompositionRow(createDialog, '  p-combo-01  ');
     fireEvent.click(within(createDialog).getByRole('button', { name: '新增货品' }));
@@ -1815,7 +1815,7 @@ describe('app routing', () => {
     await screen.findByRole('heading', { level: 1, name: '货品列表' });
     fireEvent.click(screen.getByRole('button', { name: '新增货品' }));
     const createDialog = screen.getByRole('dialog');
-    fireEvent.change(within(createDialog).getByLabelText('仓库编码'), { target: { value: 'SU-UNKNOWN-01' } });
+    fireEvent.change(within(createDialog).getByLabelText('货品编号'), { target: { value: 'SU-UNKNOWN-01' } });
     fireEvent.change(within(createDialog).getByLabelText('货品名称'), { target: { value: '未选组成商品' } });
     expect(within(createDialog).getByRole('checkbox', { name: /组合货品.*P-COMBO-01/i })).toBeInTheDocument();
     expect(within(createDialog).queryByRole('checkbox', { name: /MISSING-CODE-01/i })).not.toBeInTheDocument();
@@ -1907,7 +1907,7 @@ describe('app routing', () => {
     expect(await screen.findByText('SU-ORPHAN-ROW')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '新增货品' }));
     const createDialog = screen.getByRole('dialog');
-    fireEvent.change(within(createDialog).getByLabelText('仓库编码'), { target: { value: 'SU-ORPHAN-COPY' } });
+    fireEvent.change(within(createDialog).getByLabelText('货品编号'), { target: { value: 'SU-ORPHAN-COPY' } });
     fireEvent.change(within(createDialog).getByLabelText('货品名称'), { target: { value: '复用已有产品商品' } });
     expect(within(createDialog).queryByRole('checkbox', { name: /ORPHAN-CODE-01/i })).not.toBeInTheDocument();
     addCompositionRow(createDialog, ' P-COMBO-01 ');
@@ -2126,9 +2126,9 @@ describe('app routing', () => {
       Array.from(editDialog.querySelectorAll('.core-page__write-grid > .core-page__write-field > span'))
         .map((label) => label.textContent)
         .slice(0, 2)
-    ).toEqual(['货品名称', '仓库编码']);
+    ).toEqual(['货品名称', '货品编号']);
     expect(within(editDialog).getByLabelText('销售状态')).toHaveValue('停用');
-    const editOwnerSelect = within(editDialog).getByRole('combobox', { name: '负责人' });
+    const editOwnerSelect = within(editDialog).getByRole('combobox', { name: '维护负责人' });
     expect(editOwnerSelect).toHaveTextContent('存量手填负责人');
     fireEvent.click(editOwnerSelect);
     expect(screen.getByRole('option', { name: '存量手填负责人' })).toBeInTheDocument();
@@ -2942,7 +2942,7 @@ describe('app routing', () => {
     fireEvent.click(warehouseRow);
     fireEvent.click(screen.getByRole('button', { name: '查看产品' }));
     expect((await screen.findAllByText('滁州库存产品')).length).toBeGreaterThan(0);
-    expect(screen.getByText('发货编码映射')).toBeInTheDocument();
+    expect(screen.getByText('货品编号映射')).toBeInTheDocument();
     expect(screen.getByText('SHIP-CODE-ONLY')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: '当前成本' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: '剩余货值' })).toBeInTheDocument();
@@ -2956,10 +2956,10 @@ describe('app routing', () => {
     expect(readFileSync('src/features/core/CorePages.css', 'utf8')).toContain(
       '@media (max-width: 960px) {\n  .core-page__field-mapping-head'
     );
-    const skuColumnSelect = within(importSettingsDialog).getByRole('combobox', { name: '货品编码对应列名' });
+    const skuColumnSelect = within(importSettingsDialog).getByRole('combobox', { name: '货品编号对应列名' });
     const productNameColumnSelect = within(importSettingsDialog).getByRole('combobox', { name: '货品名称对应列名' });
     const presetSelect = within(importSettingsDialog).getByRole('combobox', { name: '列名预设' });
-    expect(within(importSettingsDialog).queryByRole('textbox', { name: /^货品编码对应列名/ })).not.toBeInTheDocument();
+    expect(within(importSettingsDialog).queryByRole('textbox', { name: /^货品编号对应列名/ })).not.toBeInTheDocument();
 
     fireEvent.change(within(importSettingsDialog).getByRole('textbox', { name: '补充仓库表格列名' }), {
       target: { value: '仓库商品编码' }
@@ -2998,7 +2998,7 @@ describe('app routing', () => {
     fireEvent.click(screen.getByRole('button', { name: '新增仓库' }));
     const createDialog = await screen.findByRole('dialog', { name: '新增仓库' });
     fireEvent.change(within(createDialog).getByLabelText('仓库名称'), { target: { value: '新增测试仓' } });
-    fireEvent.change(within(createDialog).getByLabelText('仓库编码'), { target: { value: 'WH-NEW' } });
+    fireEvent.change(within(createDialog).getByLabelText('仓库编号'), { target: { value: 'WH-NEW' } });
     fireEvent.change(within(createDialog).getByLabelText('区域'), { target: { value: '华南' } });
     fireEvent.change(within(createDialog).getByLabelText('类型'), { target: { value: '前置仓' } });
     fireEvent.click(within(createDialog).getByRole('button', { name: '保存仓库' }));
@@ -3875,7 +3875,7 @@ describe('app routing', () => {
       throw new Error('product list table is missing');
     }
     const productHeaders = Array.from(productTable.querySelectorAll('thead th')).map((header) => (header.textContent?.replace(/\s+/g, '') ?? '').replace(/[↑↓]\d*$/, ''));
-    expect(productHeaders.slice(0, 9)).toEqual(['品牌', '产品名称', '分类', '规格', '产品编码', '备注', '负责人', '线上测算成本', '线上建议零售价']);
+    expect(productHeaders.slice(0, 9)).toEqual(['品牌', '产品名称', '分类', '规格', '产品编码', '备注', '维护负责人', '线上测算成本', '线上建议零售价']);
     expect(productHeaders).not.toContain('底价');
     const productNameHeader = Array.from(productTable.querySelectorAll('thead th')).find((header) => header.textContent?.includes('产品名称'));
     const brandHeader = Array.from(productTable.querySelectorAll('thead th')).find((header) => header.textContent?.includes('品牌'));

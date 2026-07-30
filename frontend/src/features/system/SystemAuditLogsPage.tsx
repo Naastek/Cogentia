@@ -182,7 +182,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
       })
       .catch(() => {
         if (!cancelled) {
-          setAuditError('审计日志加载失败。');
+          setAuditError('操作日志加载失败。');
         }
       })
       .finally(() => {
@@ -360,13 +360,13 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
               <input className="ds-input" onChange={(event) => updateAuditFilter('action', event.target.value)} value={filters.action} />
             </label>
           </div>
-          {auditError ? <ErrorState description={auditError} onRetry={() => setAuditReloadToken((value) => value + 1)} title="无法加载审计日志" /> : null}
-          {auditLoading ? <LoadingState label="正在加载审计日志" description="正在按当前筛选条件读取写操作记录。" skeleton={{ rows: 5, variant: 'table' }} /> : null}
+          {auditError ? <ErrorState description={auditError} onRetry={() => setAuditReloadToken((value) => value + 1)} title="无法加载操作日志" /> : null}
+          {auditLoading ? <LoadingState label="正在加载操作日志" description="正在按当前筛选条件读取写操作记录。" skeleton={{ rows: 5, variant: 'table' }} /> : null}
           {!auditLoading && !auditError ? (
             <>
               <DataTable<AuditLogDto>
                 columns={auditColumns}
-                emptyState={{ title: '暂无审计日志' }}
+                emptyState={{ title: '暂无操作日志' }}
                 pagination={{ page: Math.floor(auditOffset / pageSize) + 1, pageSize, total: auditTotal }}
                 preferenceKey="system-audit.actions"
                 rowKey="id"

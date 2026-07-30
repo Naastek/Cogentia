@@ -131,10 +131,10 @@ describe('sales-unit warehouse code import API', () => {
         expect(rows[1].existing).toMatchObject({ productName: '旧商品名', warehouseId: 'WH-AH-CZ' });
         expect(rows[2]).toMatchObject({ rowNo: 4, action: 'unchanged', warehouseId: 'WH-AH-CZ' });
         expect(rows[3].errors.join('\n')).toContain('仓库不存在');
-        expect(rows[4].errors.join('\n')).toContain('商品名称不能为空');
-        expect(rows[5].errors.join('\n')).toContain('仓库编码不能为空');
-        expect(rows[6].errors.join('\n')).toContain('仓库编码在导入文件中重复');
-        expect(rows[7].errors.join('\n')).toContain('仓库编码在导入文件中重复');
+        expect(rows[4].errors.join('\n')).toContain('货品名称不能为空');
+        expect(rows[5].errors.join('\n')).toContain('货品编号不能为空');
+        expect(rows[6].errors.join('\n')).toContain('货品编号在导入文件中重复');
+        expect(rows[7].errors.join('\n')).toContain('货品编号在导入文件中重复');
         expect(rows[8].errors.join('\n')).toContain('缺列');
     });
     it('confirms selected valid rows atomically', async () => {
@@ -212,7 +212,7 @@ describe('sales-unit warehouse code import API', () => {
         expect(preview.body.data.rows[0]).toMatchObject({
             action: 'create',
             next: { createSalesUnit: true },
-            warnings: expect.arrayContaining(['未匹配到现有商品，确认后将创建待完善销售单元并绑定仓库编码'])
+            warnings: expect.arrayContaining(['未匹配到现有货品，确认后将创建待校正货品并绑定货品编号'])
         });
         expect(preview.body.data.rows[1]).toMatchObject({
             action: 'update',
@@ -229,13 +229,25 @@ describe('sales-unit warehouse code import API', () => {
         expect(listed.body.data).toEqual(expect.arrayContaining([
             expect.objectContaining({
                 name: '仓编商品新导入',
+                salesUnitCode: 'SHIP-AUTO-CREATE',
                 productId: '',
-                productCode: ''
+                productCode: '',
+                status: '停用',
+                listingStatus: '停用',
+                codeReviewStatus: 'pending',
+                codeReviewLabel: '待校正货品编号与组成产品',
+                components: []
             }),
             expect.objectContaining({
                 name: '仓编商品历史导入',
+                salesUnitCode: 'SHIP-PRIOR-UNLISTED',
                 productId: '',
-                productCode: ''
+                productCode: '',
+                status: '停用',
+                listingStatus: '停用',
+                codeReviewStatus: 'pending',
+                codeReviewLabel: '待校正货品编号与组成产品',
+                components: []
             })
         ]));
         for (const row of listed.body.data as Array<Record<string, unknown>>) {
@@ -383,7 +395,7 @@ describe('sales-unit warehouse code import API', () => {
         expect(rows[0]).toMatchObject({
             action: 'create',
             errors: [],
-            warnings: expect.arrayContaining(['未匹配到现有商品，确认后将创建待完善销售单元并绑定仓库编码']),
+            warnings: expect.arrayContaining(['未匹配到现有货品，确认后将创建待校正货品并绑定货品编号']),
             next: { createSalesUnit: true }
         });
         expect(rows[0].unmatchedSalesUnit).toBeUndefined();
@@ -392,7 +404,7 @@ describe('sales-unit warehouse code import API', () => {
                 action: 'create',
                 errors: [],
                 unmatchedSalesUnit: true,
-                warnings: expect.arrayContaining(['未匹配到唯一启用商品，将不关联SKU'])
+                warnings: expect.arrayContaining(['未匹配到唯一启用货品，将不关联货品编号'])
             });
             expect(row.next?.salesUnitId).toBeUndefined();
             expect(row.next?.createSalesUnit).toBeUndefined();
@@ -483,7 +495,7 @@ describe('sales-unit warehouse code import API', () => {
             expect(row).toMatchObject({
                 action: 'create',
                 unmatchedSalesUnit: true,
-                warnings: expect.arrayContaining(['未匹配到唯一启用商品，将不关联SKU']),
+                warnings: expect.arrayContaining(['未匹配到唯一启用货品，将不关联货品编号']),
                 next: { unmatchedSalesUnit: true }
             });
             expect(row.next).not.toHaveProperty('salesUnitId');
@@ -846,7 +858,7 @@ describe('sales-unit warehouse code import API', () => {
             .expect(200);
         expect(preview.body.data.counts).toEqual({ total: 1, create: 0, update: 0, unchanged: 0, error: 1 });
         expect(preview.body.data.rows[0]).toMatchObject({ action: 'error' });
-        expect(preview.body.data.rows[0].errors.join('\n')).toContain('系统中已存在重复仓库编码');
+        expect(preview.body.data.rows[0].errors.join('\n')).toContain('系统中已存在重复货品编号');
         const failed = await request(app)
             .post('/api/sales-units/warehouse-codes/confirm')
             .set('Authorization', `Bearer ${admin}`)
@@ -1080,7 +1092,7 @@ describe('sales-unit warehouse code import API', () => {
                     salesUnitId: 'SUO-WHC-MAP-OPTIONAL',
                     salesUnitName: '仓编备选单元',
                     salesUnitKind: 'optional',
-                    mappingStatus: '待完善产品成分'
+                    mappingStatus: '待校正组成产品'
                 }
             ]);
             expect(Object.keys(listed.body.data[0]).sort()).toEqual(['mappingStatus', 'salesUnitId', 'salesUnitKind', 'salesUnitName', 'shippingCode', 'warehouseId', 'warehouseName'].sort());

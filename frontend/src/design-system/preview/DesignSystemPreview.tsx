@@ -33,7 +33,7 @@ const tableRows = [
 
 const tableColumns: Column<(typeof tableRows)[number]>[] = [
   { key: 'id', title: '报价编号', type: 'text', sortable: true },
-  { key: 'channel', title: '渠道', type: 'text' },
+  { key: 'channel', title: '平台', type: 'text' },
   { key: 'amount', title: '报价金额', type: 'money' },
   { key: 'margin', title: '相对底价', type: 'percent' },
   { key: 'status', title: '状态', type: 'status' },
@@ -52,7 +52,7 @@ const waterfall = [
   { key: 'bom_cost', label: 'BOM成本', type: 'decrease' as const, value: -1261700 },
   { key: 'gross_profit', label: '产品毛利', type: 'subtotal' as const, value: 1032300 },
   { key: 'express', label: '快递成本', type: 'decrease' as const, value: -94000 },
-  { key: 'channel_profit', label: '渠道贡献利润', type: 'subtotal' as const, value: 612740 }
+  { key: 'channel_profit', label: '店铺贡献利润', type: 'subtotal' as const, value: 612740 }
 ];
 
 export function DesignSystemPreview() {
@@ -72,13 +72,13 @@ export function DesignSystemPreview() {
           description={`${zhCN.appName}的组件基础预览；这里是组件展示面，不是业务页面。`}
           primaryAction={{ key: 'modal', label: '打开弹窗', onClick: () => setModalOpen(true) }}
           secondaryActions={[{ key: 'dialog', label: '确认弹窗', onClick: () => setDialogOpen(true) }]}
-          meta={<span className="ds-chip">渠道贡献利润为经营估算，≠ 财务净利润</span>}
+          meta={<span className="ds-chip">店铺贡献利润为经营估算，≠ 财务净利润</span>}
         />
 
         <section className="ds-preview__section">
           <h2>关键指标卡片</h2>
           <div className="ds-preview__grid">
-            <KpiCard title="渠道贡献利润" value={612740} format="money" trend={{ value: 3.2, direction: 'up', label: '较上月' }} />
+            <KpiCard title="店铺贡献利润" value={612740} format="money" trend={{ value: 3.2, direction: 'up', label: '较上月' }} />
             <KpiCard title="库存预警数" value={12} format="quantity" unit="项" status="warning" />
             <KpiCard title="低于底价报价" value={3} format="number" status="danger" />
             <KpiCard title="加载中" value={null} loading />
@@ -116,7 +116,7 @@ export function DesignSystemPreview() {
         <section className="ds-preview__section">
           <h2>数据表状态</h2>
           <FilterBar
-            filters={[{ key: 'channel', label: '渠道', type: 'select', options: [{ label: '抖音', value: 'douyin' }, { label: '天猫', value: 'tmall' }] }]}
+            filters={[{ key: 'channel', label: '平台', type: 'select', options: [{ label: '抖音', value: 'douyin' }, { label: '天猫', value: 'tmall' }] }]}
             value={filters}
             onChange={setFilters}
             quickSearch
@@ -124,7 +124,7 @@ export function DesignSystemPreview() {
           <DataTable
             columns={tableColumns}
             filters={[
-              { key: 'channel', label: '渠道', type: 'select', options: [{ label: '抖音', value: '抖音' }, { label: '天猫', value: '天猫' }] },
+              { key: 'channel', label: '平台', type: 'select', options: [{ label: '抖音', value: '抖音' }, { label: '天猫', value: '天猫' }] },
               { key: 'status', label: '状态', type: 'select', options: [{ label: '低于底价', value: '低于底价' }, { label: '已生效', value: '已生效' }] }
             ]}
             quickSearch

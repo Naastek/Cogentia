@@ -198,7 +198,7 @@ function appendSheetTable<T extends Record<string, unknown>>(
 
 async function exportChannelQuoteWorkbook(quotes: ChannelQuoteRecord[], history: QuoteHistoryRecord[]) {
   const quoteRows = quotes.map((quote) => ({ ...quote, status: quoteStatusLabel(quote) }));
-  const rows: SheetCell[][] = [['渠道报价管理'], []];
+  const rows: SheetCell[][] = [['店铺报价管理'], []];
   appendSheetTable(
     rows,
     '当前报价',
@@ -206,9 +206,9 @@ async function exportChannelQuoteWorkbook(quotes: ChannelQuoteRecord[], history:
       { key: 'id', label: '报价编号' },
       { key: 'quoteVersion', label: '版本' },
       { key: 'status', label: '状态' },
-      { key: 'channelLabel', label: '渠道' },
+      { key: 'channelLabel', label: '平台' },
       { key: 'shop', label: '店铺' },
-      { key: 'salesUnitCode', label: '货品编码' },
+      { key: 'salesUnitCode', label: '货品编号' },
       { key: 'salesUnitName', label: '货品名称' },
       { key: 'quotePrice', label: '报价金额' },
       { key: 'floorPrice', label: '底价' },
@@ -224,8 +224,8 @@ async function exportChannelQuoteWorkbook(quotes: ChannelQuoteRecord[], history:
     [
       { key: 'quoteId', label: '报价编号' },
       { key: 'quoteVersion', label: '版本' },
-      { key: 'salesUnitCode', label: '货品编码' },
-      { key: 'channelLabel', label: '渠道' },
+      { key: 'salesUnitCode', label: '货品编号' },
+      { key: 'channelLabel', label: '平台' },
       { key: 'quotePrice', label: '报价金额' },
       { key: 'effectiveFrom', label: '生效起' },
       { key: 'effectiveTo', label: '生效止' },
@@ -237,7 +237,7 @@ async function exportChannelQuoteWorkbook(quotes: ChannelQuoteRecord[], history:
   );
 
   await writeExcelFile(rows, {
-    sheet: '渠道报价',
+    sheet: '店铺报价',
     columns: Array.from({ length: 12 }, () => ({ width: 18 }))
   }).toFile(`channel_quotes_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
@@ -338,7 +338,7 @@ function QuoteWritePanel({
       setFormError('报价金额和底价必须是有效数字，空字段不会按 0 保存。');
       return;
     }
-    const operation = beginAppOperation('正在保存渠道报价…', { dedupeKey: 'channel-quote-save' });
+    const operation = beginAppOperation('正在保存店铺报价…', { dedupeKey: 'channel-quote-save' });
     setSaving(true);
     try {
       await createChannelQuote({
@@ -346,11 +346,11 @@ function QuoteWritePanel({
         quotePrice,
         floorPrice
       });
-      operation.update({ message: '渠道报价已保存，旧报价会保留为历史记录。', tone: 'success' });
+      operation.update({ message: '店铺报价已保存，旧报价会保留为历史记录。', tone: 'success' });
       onSaved();
     } catch (error) {
       operation.dismiss();
-      notifyApiError(error, '渠道报价保存失败，请稍后重试。', { dedupeKey: 'channel-quote-save' });
+      notifyApiError(error, '店铺报价保存失败，请稍后重试。', { dedupeKey: 'channel-quote-save' });
     } finally {
       setSaving(false);
     }
@@ -362,12 +362,12 @@ function QuoteWritePanel({
 
   return (
     <section className="channel-quotes__panel">
-      <SectionHeader description="新增报价会写入数据库；同渠道同货品的旧生效报价会自动失效但不会物理删除。" title="新增报价" />
+      <SectionHeader description="新增报价会写入数据库；同店铺同货品的旧生效报价会自动失效但不会物理删除。" title="新增报价" />
       <div className="channel-quotes__write-grid">
         <label className="channel-quotes__write-field">
-          <span>渠道</span>
+          <span>平台</span>
           <Select
-            ariaLabel="渠道"
+            ariaLabel="平台"
             onValueChange={selectPlatform}
             options={(channelOptions.length > 0 ? channelOptions : [{ label: form.channelLabel, value: form.channel }]).map((channel) => ({
               label: channel.label,
@@ -381,10 +381,10 @@ function QuoteWritePanel({
           <input className="ds-input" value={form.shop} onChange={(event) => updateField('shop', event.target.value)} />
         </label>
         <label className="channel-quotes__write-field">
-          <span>货品编码</span>
+          <span>货品编号</span>
           {salesUnitOptions.length > 0 ? (
             <Select
-              ariaLabel="货品编码"
+              ariaLabel="货品编号"
               onValueChange={selectSalesUnit}
               options={salesUnitOptions.map((unit) => ({ label: `${unit.code} / ${unit.name}`, value: unit.code }))}
               value={form.salesUnitCode}
@@ -424,7 +424,7 @@ function QuoteWritePanel({
       ) : null}
       {formError ? <FeedbackNotice tone="warning">{formError}</FeedbackNotice> : null}
       <div className="channel-quotes__inline">
-        <Button loading={saving} loadingLabel="正在保存" onClick={() => void saveQuote()} variant="primary">保存渠道报价</Button>
+        <Button loading={saving} loadingLabel="正在保存" onClick={() => void saveQuote()} variant="primary">保存店铺报价</Button>
       </div>
     </section>
   );
@@ -584,7 +584,7 @@ function ChannelQuoteStatePage({ state }: { state: string | null }) {
     return (
       <ChannelQuoteShell>
         <div className="channel-quotes">
-          <LoadingState label="正在加载渠道报价" skeleton={{ rows: 2, variant: 'detail' }} />
+          <LoadingState label="正在加载店铺报价" skeleton={{ rows: 2, variant: 'detail' }} />
           <div className="channel-quotes__kpis">
             <LoadingState label="正在加载报价概览" skeleton={{ rows: 6, variant: 'kpi' }} />
           </div>
@@ -597,7 +597,7 @@ function ChannelQuoteStatePage({ state }: { state: string | null }) {
   if (state === 'error') {
     return (
       <ChannelQuoteShell>
-        <ErrorState description="渠道报价数据加载失败" errorCode="CHANNEL_QUOTE_500" onRetry={noop} />
+        <ErrorState description="店铺报价数据加载失败" errorCode="CHANNEL_QUOTE_500" onRetry={noop} />
       </ChannelQuoteShell>
     );
   }
@@ -605,7 +605,7 @@ function ChannelQuoteStatePage({ state }: { state: string | null }) {
   if (state === 'empty') {
     return (
       <ChannelQuoteShell>
-        <EmptyState description="当前筛选下没有报价，历史报价不会被物理删除。" title="暂无渠道报价" />
+        <EmptyState description="当前筛选下没有报价，历史报价不会被物理删除。" title="暂无店铺报价" />
       </ChannelQuoteShell>
     );
   }
@@ -613,7 +613,7 @@ function ChannelQuoteStatePage({ state }: { state: string | null }) {
   if (state === 'no-permission') {
     return (
       <ChannelQuoteShell>
-        <NoPermissionState description="当前角色不能进入渠道报价管理页面" requiredPermission="quote.view" />
+        <NoPermissionState description="当前角色不能进入店铺报价管理页面" requiredPermission="quote.view" />
       </ChannelQuoteShell>
     );
   }
@@ -633,7 +633,7 @@ function SkuVersionSummary({ rows, canViewSensitive }: { rows: ChannelQuoteRecor
     { label: '当前生效版本', value: activeRows.length, tone: 'green' },
     { label: '待生效版本', value: futureRows.length, tone: 'amber' },
     canViewSensitive ? { label: '低于底价货品', value: belowFloorSkuCount, tone: belowFloorSkuCount > 0 ? 'red' : 'green' } : null,
-    { label: '渠道覆盖', value: channelCount, tone: 'purple' }
+    { label: '店铺覆盖', value: channelCount, tone: 'purple' }
   ].filter((item): item is { label: string; tone: string; value: number } => Boolean(item));
 
   return (
@@ -697,12 +697,12 @@ function SkuVersionCoverage({ quotes, history }: { quotes: ChannelQuoteRecord[];
   );
 
   return (
-    <div className="channel-quotes__coverage" aria-label="货品渠道版本覆盖关系">
+    <div className="channel-quotes__coverage" aria-label="货品店铺报价覆盖关系">
       <DataTable
         columns={[
-          { key: 'salesUnitCode', sortable: true, title: '货品编码', width: 112 },
+          { key: 'salesUnitCode', sortable: true, title: '货品编号', width: 112 },
           { key: 'salesUnitName', sortable: true, title: '货品名称', width: 220 },
-          { key: 'channelLabel', sortable: true, title: '渠道', width: 96 },
+          { key: 'channelLabel', sortable: true, title: '平台', width: 96 },
           { key: 'currentVersion', sortable: true, title: '当前版本', width: 104 },
           { key: 'nextVersion', sortable: true, title: '待生效版本', width: 112 },
           { key: 'coveredHistoryCount', sortable: true, title: '覆盖历史', type: 'quantity', width: 108 },
@@ -710,9 +710,9 @@ function SkuVersionCoverage({ quotes, history }: { quotes: ChannelQuoteRecord[];
           { key: 'status', sortable: true, title: '状态', type: 'status', width: 104 }
         ]}
         density="compact"
-        emptyState={{ title: '暂无货品覆盖关系', description: '当前筛选下没有匹配的货品渠道版本关系。' }}
+        emptyState={{ title: '暂无货品覆盖关系', description: '当前筛选下没有匹配的货品店铺报价关系。' }}
         filters={[
-          { key: 'channel', field: 'channelLabel', label: '渠道', options: filterOptions.channels, type: 'select' },
+          { key: 'channel', field: 'channelLabel', label: '平台', options: filterOptions.channels, type: 'select' },
           { key: 'salesUnit', field: 'salesUnitCode', label: '货品', options: filterOptions.salesUnits, type: 'select' },
           { key: 'coverageStatus', field: 'status', label: '覆盖状态', options: filterOptions.statuses, type: 'select' },
           { key: 'hasFutureVersion', field: 'nextVersion', label: '有待生效版本', type: 'boolean' }
@@ -810,9 +810,9 @@ function CurrentQuoteTable({
       title: '状态',
       width: 104
     },
-    { key: 'channelLabel', sortable: true, title: '渠道', width: 92 },
+    { key: 'channelLabel', sortable: true, title: '平台', width: 92 },
     { key: 'shop', sortable: true, title: '店铺', width: 150 },
-    { key: 'salesUnitCode', sortable: true, title: '货品编码', width: 112 },
+    { key: 'salesUnitCode', sortable: true, title: '货品编号', width: 112 },
     { key: 'salesUnitName', title: '货品名称', width: 210 },
     { key: 'quotePrice', sensitive: !canViewSensitive, sortable: true, title: '报价金额', type: 'money', width: 120 },
     { key: 'floorPrice', sensitive: !canViewSensitive, sortable: true, title: '底价', type: 'money', width: 112 },
@@ -854,7 +854,7 @@ function CurrentQuoteTable({
       density="compact"
       emptyState={{ title: '无当前报价', description: '当前筛选没有命中的生效或待生效报价。' }}
       filters={[
-        { key: 'channel', field: 'channelLabel', label: '渠道', options: filterOptions.channels, type: 'select' },
+        { key: 'channel', field: 'channelLabel', label: '平台', options: filterOptions.channels, type: 'select' },
         { key: 'salesUnit', field: 'salesUnitCode', label: '货品', options: filterOptions.salesUnits, type: 'select' },
         { key: 'shop', label: '店铺', options: filterOptions.shops, type: 'select' },
         {
@@ -910,8 +910,8 @@ function QuoteHistoryTable({ rows, canViewSensitive }: { rows: QuoteHistoryRecor
   const columns: Column<QuoteHistoryRecord>[] = [
     { key: 'quoteId', sortable: true, title: '报价编号', width: 132 },
     { key: 'quoteVersion', sortable: true, title: '版本', width: 80 },
-    { key: 'salesUnitCode', sortable: true, title: '货品编码', width: 116 },
-    { key: 'channelLabel', sortable: true, title: '渠道', width: 92 },
+    { key: 'salesUnitCode', sortable: true, title: '货品编号', width: 116 },
+    { key: 'channelLabel', sortable: true, title: '平台', width: 92 },
     { key: 'quotePrice', sensitive: !canViewSensitive, sortable: true, title: '报价金额', type: 'money', width: 120 },
     { key: 'discount', title: '优惠', width: 128 },
     { key: 'commissionModeLabel', sortable: true, title: '费用规则', width: 148 },
@@ -934,7 +934,7 @@ function QuoteHistoryTable({ rows, canViewSensitive }: { rows: QuoteHistoryRecor
         density="compact"
         emptyState={{ title: '暂无报价历史', description: '当前筛选下没有匹配的历史报价。' }}
         filters={[
-          { key: 'channel', field: 'channelLabel', label: '渠道', options: filterOptions.channels, type: 'select' },
+          { key: 'channel', field: 'channelLabel', label: '平台', options: filterOptions.channels, type: 'select' },
           { key: 'salesUnit', field: 'salesUnitCode', label: '货品', options: filterOptions.salesUnits, type: 'select' },
           { key: 'status', label: '历史状态', options: filterOptions.statuses, type: 'select' },
           { key: 'commissionMode', field: 'commissionModeLabel', label: '费用规则', options: filterOptions.commissionModes, type: 'select' },
@@ -965,7 +965,7 @@ function InfluencerCommissionTable({
   const columns: Column<InfluencerCommissionRecord>[] = [
     { key: 'id', title: '规则编号', width: 132 },
     { key: 'relatedInfluencer', title: '达人', width: 160 },
-    { key: 'relatedChannel', title: '渠道', width: 112 },
+    { key: 'relatedChannel', title: '平台', width: 112 },
     { key: 'commissionModeLabel', title: '佣金模式', width: 140 },
     { key: 'commissionBase', title: '计佣基数', width: 120 },
     { key: 'rate', sensitive: !canViewSensitive, title: '费率', type: 'percent', width: 100 },
@@ -1003,7 +1003,7 @@ function QuoteDrawerContent({
     <div className="channel-quotes__drawer-grid">
       <div className="channel-quotes__grid">
         <Field label="报价标识">{quote.id}</Field>
-        <Field label="渠道 / 店铺">
+        <Field label="平台 / 店铺">
           {quote.channelLabel} / {quote.shop}
         </Field>
         <Field label="货品">
@@ -1027,7 +1027,7 @@ function QuoteDrawerContent({
         <Field label="优惠明细">
           {quote.discountType} · {quote.discountValue}
         </Field>
-        <Field label="渠道费用规则">{quote.commissionModeLabel}</Field>
+        <Field label="店铺费用规则">{quote.commissionModeLabel}</Field>
         <Field label="生效区间">
           <DateText range={[quote.effectiveFrom, quote.effectiveTo]} />
         </Field>
@@ -1067,7 +1067,7 @@ function QuoteDrawerContent({
       ) : null}
 
       <div className="channel-quotes__panel channel-quotes__panel--flat">
-        <SectionHeader description={`${quote.commissionBase} · ${quote.settlementMethod}`} title="渠道费用规则" />
+        <SectionHeader description={`${quote.commissionBase} · ${quote.settlementMethod}`} title="店铺费用规则" />
         <div className="channel-quotes__grid">
           <Field label="费率">
             <PercentText sensitive={!canViewSensitive} value={quote.commissionRate} />
@@ -1075,7 +1075,7 @@ function QuoteDrawerContent({
           <Field label="固定费用">
             <MoneyText sensitive={!canViewSensitive} value={quote.fixedFee} />
           </Field>
-          <Field label="关联渠道">{quote.channelLabel}</Field>
+          <Field label="关联平台">{quote.channelLabel}</Field>
           <Field label="关联店铺 / 场景">{quote.shop}</Field>
         </div>
       </div>
@@ -1090,7 +1090,7 @@ function QuoteDrawerContent({
         {quote.auditLog ? (
           <AuditLogTimeline entries={quote.auditLog} />
         ) : (
-          <EmptyState description="报价操作记录尚未接入真实审计日志。" title="操作记录尚未接入" />
+          <EmptyState description="报价操作记录尚未接入真实操作日志。" title="操作记录尚未接入" />
         )}
       </div>
     </div>
@@ -1178,7 +1178,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
         setResource({
           data: buildChannelQuoteResource([], [], []),
           loading: false,
-          error: getApiErrorMessage(error, '渠道报价接口请求失败，请稍后重试。')
+          error: getApiErrorMessage(error, '店铺报价接口请求失败，请稍后重试。')
         });
         setSalesUnits([]);
       });
@@ -1244,7 +1244,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
     return (
       <ChannelQuoteShell>
         <div className="channel-quotes">
-          <LoadingState label="正在加载渠道报价" skeleton={{ rows: 2, variant: 'detail' }} />
+          <LoadingState label="正在加载店铺报价" skeleton={{ rows: 2, variant: 'detail' }} />
           <div className="channel-quotes__kpis">
             <LoadingState label="正在加载报价概览" skeleton={{ rows: 6, variant: 'kpi' }} />
           </div>
@@ -1274,7 +1274,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
     <ChannelQuoteShell>
       <div className="channel-quotes">
         <PageHeader
-          description="按货品查看各渠道当前价格版本；新版本覆盖旧版本，旧版本进入历史。"
+          description="按货品查看各店铺当前价格版本；新版本覆盖旧版本，旧版本进入历史。"
           meta={titleMeta}
           primaryAction={
             canCreate && canViewSalesUnits && futureWriteApis
@@ -1299,7 +1299,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
               : []
           }
           status={belowFloorQuotes.length > 0 ? '低于底价' : '已生效'}
-          title="渠道报价管理"
+          title="店铺报价管理"
         />
 
         {!futureWriteApis ? (
@@ -1311,7 +1311,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
         ) : null}
 
         <div className="channel-quotes__panel">
-          <SectionHeader description="大列表支持关键词、渠道、货品、报价状态、低于底价和负责人筛选；点击报价查看版本历史。" title="渠道报价列表" />
+          <SectionHeader description="大列表支持关键词、平台、店铺、货品、报价状态、低于底价和负责人筛选；点击报价查看版本历史。" title="店铺报价列表" />
           <SkuVersionSummary canViewSensitive={canViewSensitive} rows={currentQuotes} />
           <SkuVersionCoverage history={quoteData.quoteHistory} quotes={quoteData.quotes} />
           {belowFloorQuotes.length > 0 ? (
@@ -1347,7 +1347,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
         </div>
 
         <div className="channel-quotes__panel">
-          <SectionHeader description="按货品与渠道展示所有版本，验证新报价覆盖旧报价、旧报价失效且不物理删除。" title="报价历史" />
+          <SectionHeader description="按货品与店铺展示所有版本，验证新报价覆盖旧报价、旧报价失效且不物理删除。" title="报价历史" />
           <QuoteHistoryTable canViewSensitive={canViewSensitive} rows={quoteData.quoteHistory} />
         </div>
 

@@ -108,11 +108,11 @@ export const permissionMetadata = {
   },
   'salesUnit.view': {
     label: '货品查看',
-    description: '查看货品列表、详情和组成货品。'
+    description: '查看货品列表、详情和组成产品。'
   },
   'salesUnit.edit': {
     label: '货品编辑',
-    description: '编辑货品编码、组成、销售状态和历史兼容信息。'
+    description: '编辑货品编号、组成、销售状态和历史兼容信息。'
   },
   'inventory.view': {
     label: '库存查看',
@@ -127,20 +127,20 @@ export const permissionMetadata = {
     description: '维护平台店铺、别名和销售数据导入店铺映射。'
   },
   'quote.view': {
-    label: '渠道报价查看',
-    description: '查看渠道报价列表、详情和月结关联报价。'
+    label: '店铺报价查看',
+    description: '查看店铺报价列表、详情和月结关联报价。'
   },
   'quote.create': {
-    label: '渠道报价新增',
-    description: '新增渠道报价并提交报价基础信息。'
+    label: '店铺报价新增',
+    description: '新增店铺报价并提交报价基础信息。'
   },
   'quote.edit': {
-    label: '渠道报价编辑(暂未使用)',
-    description: '编辑渠道报价信息；当前页面能力暂未开放使用。'
+    label: '店铺报价编辑(暂未使用)',
+    description: '编辑店铺报价信息；当前页面能力暂未开放使用。'
   },
   'quote.void': {
-    label: '渠道报价作废(暂未使用)',
-    description: '作废渠道报价；当前页面能力暂未开放使用。'
+    label: '店铺报价作废(暂未使用)',
+    description: '作废店铺报价；当前页面能力暂未开放使用。'
   },
   'quote.field.view': {
     label: '报价敏感字段查看',
@@ -176,11 +176,11 @@ export const permissionMetadata = {
   },
   'salesData.import': {
     label: '销售数据导入',
-    description: '开始、检查并确认平台订单和仓库出库销售数据任务。'
+    description: '导入、检查并确认平台订单和仓库出库销售数据。'
   },
   'dealerPrice.manage': {
     label: '经销商价格管理',
-    description: '维护经销商店铺的 SKU 价格版本和导入规则。'
+    description: '维护经销商店铺的货品价格版本和导入规则。'
   },
   'salesRefund.manage': {
     label: '销售退款管理',
@@ -216,7 +216,7 @@ export const permissionMetadata = {
   },
   'system.view': {
     label: '系统信息查看',
-    description: '查看系统用户、角色和备份等系统管理信息；审计日志与店铺管理使用独立权限。'
+    description: '查看系统用户、角色和备份等系统管理信息；操作日志与店铺管理使用独立权限。'
   },
   'user.manage': {
     label: '用户管理(含切换账户)',
@@ -227,8 +227,8 @@ export const permissionMetadata = {
     description: '维护角色、角色权限和页面可见性配置。'
   },
   'audit.view': {
-    label: '审计日志查看',
-    description: '查看系统审计日志；敏感载荷按字段权限脱敏。'
+    label: '操作日志查看',
+    description: '查看系统操作日志；敏感载荷按字段权限脱敏。'
   },
   'dashboard.view': {
     label: '工作台查看',
@@ -331,6 +331,7 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '归档销售单元', pageKey: 'goods.sales-units', fallbackLabel: '货品中心' },
   { prefix: '彻底删除销售单元', pageKey: 'goods.sales-units', fallbackLabel: '货品中心' },
   { prefix: '停用或恢复销售单元', pageKey: 'goods.sales-units', fallbackLabel: '货品中心' },
+  { prefix: '确认货品编号导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '确认销售单元仓库编码导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '预览仓库出库导入', pageKey: 'inventory.outbound-dashboard', fallbackLabel: '出库销售数据' },
   { prefix: '检查仓库出库文件', pageKey: 'inventory.outbound-dashboard', fallbackLabel: '出库销售数据' },
@@ -366,7 +367,8 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '新增店铺别名', pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' },
   { prefix: '恢复店铺别名', pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' },
   { prefix: '删除店铺别名', pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' },
-  { prefix: '创建渠道报价', pageKey: 'sales.sales-quotes', fallbackLabel: '渠道报价' },
+  { prefix: '创建店铺报价', pageKey: 'sales.sales-quotes', fallbackLabel: '店铺报价' },
+  { prefix: '创建渠道报价', pageKey: 'sales.sales-quotes', fallbackLabel: '店铺报价' },
   { prefix: '新增费用台账', pageKey: 'workbench.profit-dashboard', fallbackLabel: '成本与利润' },
   { prefix: '新增业绩归因', pageKey: 'workbench.performance', fallbackLabel: '业绩与提成' },
   { prefix: '生成提成快照', pageKey: 'workbench.performance', fallbackLabel: '业绩与提成' },

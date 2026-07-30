@@ -801,7 +801,7 @@ async function provisionPendingGoodsForOutbound(
             listingStatus: '停用',
             status: '停用',
             codeReviewStatus: 'pending',
-            codeReviewLabel: '待校正仓库编码与组成产品',
+            codeReviewLabel: '待校正货品编号与组成产品',
             importedSourceCode: goodsCode,
             importedWarehouseId: warehouseId,
             createdFrom: 'outbound_import',
@@ -1088,12 +1088,12 @@ async function loadOutboundImportBatch(db: StagingDatabase, id: string, forUpdat
 function staleImportMessage(validation: PreviewValidation) {
     const details = [
         validation.unmatchedShops.length > 0 ? `未匹配店铺：${validation.unmatchedShops.join('、')}` : '',
-        validation.unmatchedSkuCodes.length > 0 ? `未匹配 SKU：${validation.unmatchedSkuCodes.join('、')}` : '',
+        validation.unmatchedSkuCodes.length > 0 ? `未匹配货品编号：${validation.unmatchedSkuCodes.join('、')}` : '',
         validation.validationErrors.length > 0
             ? `校验错误：${validation.validationErrors.map((error) => `第 ${error.rowNo} 行 ${error.field}`).join('、')}`
             : ''
     ].filter(Boolean);
-    return `当前主数据已变化，导入批次不能确认。${details.join('；')}`;
+    return `当前主数据已变化，无法确认这次导入。${details.join('；')}`;
 }
 export async function previewOutboundImport(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
     const sourceFilename = text(input.sourceFilename ?? input.source_filename);
@@ -1155,7 +1155,7 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
             status, period_start, period_end, row_count, validation_json, operator, data_json)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
             .run(id, warehouse.warehouseId, sourceFilename, warehouse.templateType, sourceType, sourceTypeLabels[sourceType], settlementMonth || null, 'previewed', periodStart, periodEnd, rows.length, json(validation), operator, json(data));
-        await audit(db, operator, '检查仓库出库文件', `出库导入批次 ${id}`, {
+        await audit(db, operator, '检查仓库出库文件', `出库导入 ${id}`, {
             batchId: id,
             warehouseId: warehouse.warehouseId,
             rowCount: rows.length,
@@ -1274,11 +1274,11 @@ export async function recheckOutboundImport(db: StagingDatabase, id: string, ope
         return undefined;
     }
     if (stored.status !== 'previewed') {
-        fail(409, 'OUTBOUND_IMPORT_ALREADY_CONFIRMED', '已确认的导入批次不能重新检查。');
+        fail(409, 'OUTBOUND_IMPORT_ALREADY_CONFIRMED', '已确认的导入不能重新检查。');
     }
     const storedData = plainRecord(jsonValue(stored.data_json)) ?? {};
     if (!Array.isArray(storedData.sourceRows)) {
-        fail(409, 'OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED', '历史导入批次缺少原始文件行，请重新上传文件。');
+        fail(409, 'OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED', '这次历史导入缺少原始文件行，请重新上传文件。');
     }
     const sourceRows = sourceRowsFromInput({ rows: storedData.sourceRows });
     const { rows, skipped } = dataRowsFromSourceRows(sourceRows);
@@ -1319,9 +1319,9 @@ export async function recheckOutboundImport(db: StagingDatabase, id: string, ope
             changes?: number | bigint;
         };
         if (Number(result.changes ?? 0) !== 1) {
-            fail(409, 'OUTBOUND_IMPORT_ALREADY_CONFIRMED', '已确认的导入批次不能重新检查。');
+            fail(409, 'OUTBOUND_IMPORT_ALREADY_CONFIRMED', '已确认的导入不能重新检查。');
         }
-        await audit(db, operator, '重新检查仓库出库文件', `出库导入批次 ${id}`, {
+        await audit(db, operator, '重新检查仓库出库文件', `出库导入 ${id}`, {
             batchId: id,
             warehouseId: stored.warehouse_id,
             rowCount: rows.length,
@@ -1376,14 +1376,14 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
         };
     }
     if (stored.status !== 'previewed') {
-        fail(409, 'OUTBOUND_IMPORT_BATCH_NOT_CONFIRMABLE', '导入批次不是可确认状态。');
+        fail(409, 'OUTBOUND_IMPORT_BATCH_NOT_CONFIRMABLE', '这次导入不是可确认状态。');
     }
     if (!Array.isArray(storedData.sourceRows)) {
-        fail(409, 'OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED', '历史导入批次缺少原始文件行，请重新上传文件。');
+        fail(409, 'OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED', '这次历史导入缺少原始文件行，请重新上传文件。');
     }
     const validation = validationFromJson(stored.validation_json);
     if (!confirmable(validation)) {
-        fail(422, 'OUTBOUND_IMPORT_UNMATCHED', '导入批次存在未匹配或校验错误，不能确认。');
+        fail(422, 'OUTBOUND_IMPORT_UNMATCHED', '这次导入存在未匹配或校验错误，不能确认。');
     }
     const sourceRows = sourceRowsFromInput({ rows: storedData.sourceRows });
     let { rows: sourceDataRows } = dataRowsFromSourceRows(sourceRows);
@@ -1417,15 +1417,15 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             return;
         }
         if (lockedBatch.status !== 'previewed') {
-            fail(409, 'OUTBOUND_IMPORT_BATCH_NOT_CONFIRMABLE', '导入批次不是可确认状态。');
+            fail(409, 'OUTBOUND_IMPORT_BATCH_NOT_CONFIRMABLE', '这次导入不是可确认状态。');
         }
         const lockedData = jsonValue<Record<string, unknown>>(lockedBatch.data_json);
         if (!Array.isArray(lockedData.sourceRows)) {
-            fail(409, 'OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED', '历史导入批次缺少原始文件行，请重新上传文件。');
+            fail(409, 'OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED', '这次历史导入缺少原始文件行，请重新上传文件。');
         }
         const lockedValidation = validationFromJson(lockedBatch.validation_json);
         if (!confirmable(lockedValidation)) {
-            fail(422, 'OUTBOUND_IMPORT_UNMATCHED', '导入批次存在未匹配或校验错误，不能确认。');
+            fail(422, 'OUTBOUND_IMPORT_UNMATCHED', '这次导入存在未匹配或校验错误，不能确认。');
         }
         sourceDataRows = dataRowsFromSourceRows(sourceRowsFromInput({ rows: lockedData.sourceRows })).rows;
         previewSummary = outboundImportBatchSummary(lockedData);
@@ -1521,7 +1521,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
         await db.database
             .prepare('UPDATE warehouse_outbound_import_batches SET status = ?, data_json = ?, posted_at = CURRENT_TIMESTAMP WHERE id = ?')
             .run('confirmed', json(confirmedData), id);
-        await audit(db, operator, '确认仓库出库导入', `出库导入批次 ${id}`, {
+        await audit(db, operator, '确认仓库出库导入', `出库导入 ${id}`, {
             batchId: id,
             warehouseId: stored.warehouse_id,
             rowCount: rows.length,

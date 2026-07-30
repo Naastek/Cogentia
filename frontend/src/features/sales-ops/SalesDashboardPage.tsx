@@ -152,7 +152,7 @@ function Filters({ filters, onChange }: { filters: DashboardFilters; onChange: (
           value={filters.shopType}
         />
       </label>
-      {input('货品', 'sku', '货品编码')}
+      {input('货品', 'sku', '货品编号')}
       {input('组合货品', 'combination', '组合编码')}
       {input('仓库', 'warehouse', '仓库名称或 ID')}
       {input('开始日期', 'dateFrom', '', 'date')}
