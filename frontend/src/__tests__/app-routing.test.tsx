@@ -1426,6 +1426,22 @@ describe('app routing', () => {
               status: '启用',
               codeReviewStatus: 'pending',
               codeReviewLabel: '待校正货品编号与组成产品'
+            },
+            {
+              id: 'SU-BACKEND-02',
+              salesUnitId: 'SU-BACKEND-02',
+              salesUnitCode: 'GOODS-CONFIRMED-01',
+              name: '已维护货品',
+              status: '启用',
+              codeReviewStatus: 'confirmed',
+              codeReviewLabel: '已人工校正'
+            },
+            {
+              id: 'SU-LEGACY-ARCHIVED',
+              salesUnitId: 'SU-LEGACY-ARCHIVED',
+              salesUnitCode: 'SU-LEGACY-ARCHIVED',
+              name: '已归档旧占位货品',
+              status: '已归档'
             }
           ]
         });
@@ -1472,7 +1488,10 @@ describe('app routing', () => {
     render(<SkuChannelPage route={route} />);
 
     expect(screen.getByRole('heading', { level: 1, name: '货品列表' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: '货品列表' })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: '待维护 (1)' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: '全部货品 (2)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '已归档 (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '待维护货品' })).toBeInTheDocument();
     expect(screen.queryByText('商品总数')).not.toBeInTheDocument();
     expect(screen.queryByText('仓库SKU编码')).not.toBeInTheDocument();
     expect(screen.queryByText('组成货品')).not.toBeInTheDocument();
@@ -1485,6 +1504,18 @@ describe('app routing', () => {
     const pendingRow = screen.getByText('SU-API-01').closest('tr');
     expect(pendingRow).toHaveAttribute('data-status', 'pending');
     expect(within(pendingRow as HTMLElement).getByText('待校正货品编号与组成产品')).toBeInTheDocument();
+    expect(screen.queryByText('GOODS-CONFIRMED-01')).not.toBeInTheDocument();
+    expect(screen.queryByText('SU-LEGACY-ARCHIVED')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: '全部货品 (2)' }));
+    expect(await screen.findByText('GOODS-CONFIRMED-01')).toBeInTheDocument();
+    expect(screen.queryByText('SU-LEGACY-ARCHIVED')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: '已归档 (1)' }));
+    expect(await screen.findByText('SU-LEGACY-ARCHIVED')).toBeInTheDocument();
+    expect(screen.queryByText('SU-API-01')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: '待维护 (1)' }));
 
     fireEvent.click(screen.getByRole('button', { name: '新增货品' }));
     const createDialog = screen.getByRole('dialog');
@@ -2318,6 +2349,7 @@ describe('app routing', () => {
 
     render(<SkuChannelPage route={route} />);
 
+    fireEvent.click(await screen.findByRole('tab', { name: '已归档 (1)' }));
     expect(await screen.findByText('SU-ARCHIVED-LEGACY')).toBeInTheDocument();
     const row = screen.getByText('已归档商品').closest('tr') as HTMLElement;
     expect(row).toHaveAttribute('data-status', 'archived');
