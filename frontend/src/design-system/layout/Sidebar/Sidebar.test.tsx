@@ -130,7 +130,7 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: '折叠侧边栏' })).toBeInTheDocument();
   });
 
-  it('reserves the resize hit layer for the expanded sidebar and keeps both collapse controls clickable', () => {
+  it('keeps the resize boundary available in both states and keeps both collapse controls clickable', () => {
     const onToggleCollapsed = vi.fn();
     const { rerender } = render(
       <Sidebar
@@ -145,14 +145,18 @@ describe('Sidebar', () => {
     );
     const styles = readFileSync('src/design-system/styles.css', 'utf8');
     const collapseRule = styles.match(/\.ds-sidebar\[data-collapsed='true'\] \.ds-sidebar__collapse\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? '';
+    const collapsedAccountRule = styles.match(/\.ds-sidebar\[data-collapsed='true'\] \.ds-sidebar__account\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? '';
     const resizerRule = styles.match(/\.ds-sidebar__resizer\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? '';
 
-    expect(collapseRule).toContain('z-index: calc(var(--z-raised) + 1)');
+    expect(collapseRule).toContain('position: static');
+    expect(collapseRule).toContain('background: transparent');
+    expect(collapsedAccountRule).toContain('display: grid');
+    expect(collapsedAccountRule).toContain('justify-items: center');
     expect(resizerRule).toContain('z-index: calc(var(--z-raised) + 2)');
     expect(resizerRule).toContain('top: 0');
     expect(resizerRule).toContain('bottom: 0');
     expect(resizerRule).toContain('pointer-events: auto');
-    expect(screen.queryByRole('separator', { name: '调整侧边栏宽度' })).not.toBeInTheDocument();
+    expect(screen.getByRole('separator', { name: '拖动展开侧边栏' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '展开侧边栏' }));
     expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
 
@@ -170,6 +174,85 @@ describe('Sidebar', () => {
     expect(screen.getByRole('separator', { name: '调整侧边栏宽度' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '折叠侧边栏' }));
     expect(onToggleCollapsed).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not promise drag-to-expand without a collapse-state callback', () => {
+    render(
+      <Sidebar
+        centers={reservedCenters}
+        collapsed
+        onResize={vi.fn()}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
+        width={64}
+      />
+    );
+
+    expect(screen.queryByRole('separator', { name: '拖动展开侧边栏' })).not.toBeInTheDocument();
+  });
+
+  it('expands a collapsed sidebar by dragging its boundary to the right', () => {
+    const onResize = vi.fn();
+    const onToggleCollapsed = vi.fn();
+
+    render(
+      <Sidebar
+        centers={reservedCenters}
+        collapsed
+        minWidth={208}
+        onResize={onResize}
+        onToggleCollapsed={onToggleCollapsed}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
+        width={64}
+      />
+    );
+
+    const resizer = screen.getByRole('separator', { name: '拖动展开侧边栏' });
+    expect(resizer).toHaveAttribute('aria-valuemin', '64');
+    expect(resizer).toHaveAttribute('aria-valuemax', '272');
+    expect(resizer).toHaveAttribute('aria-valuenow', '64');
+
+    function dispatchPointer(target: EventTarget, type: string, clientX: number) {
+      const event = new Event(type, { bubbles: true, cancelable: true }) as PointerEvent;
+      Object.defineProperty(event, 'button', { value: 0 });
+      Object.defineProperty(event, 'clientX', { value: clientX });
+      Object.defineProperty(event, 'isPrimary', { value: true });
+      Object.defineProperty(event, 'pointerId', { value: 11 });
+      target.dispatchEvent(event);
+    }
+
+    dispatchPointer(resizer, 'pointerdown', 64);
+    dispatchPointer(resizer, 'pointermove', 80);
+
+    expect(onResize).toHaveBeenCalledOnce();
+    expect(onResize).toHaveBeenCalledWith(208);
+    expect(onToggleCollapsed).toHaveBeenCalledOnce();
+    expect(document.body.style.cursor).toBe('');
+    expect(document.body.style.userSelect).toBe('');
+  });
+
+  it('supports keyboard expansion from the collapsed resize boundary', () => {
+    const onResize = vi.fn();
+    const onToggleCollapsed = vi.fn();
+
+    render(
+      <Sidebar
+        centers={reservedCenters}
+        collapsed
+        minWidth={208}
+        onResize={onResize}
+        onToggleCollapsed={onToggleCollapsed}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
+        width={64}
+      />
+    );
+
+    fireEvent.keyDown(screen.getByRole('separator', { name: '拖动展开侧边栏' }), { key: 'ArrowRight' });
+
+    expect(onResize).toHaveBeenCalledWith(208);
+    expect(onToggleCollapsed).toHaveBeenCalledOnce();
   });
 
   it('uses consistent custom navigation icons and library utility icons', () => {

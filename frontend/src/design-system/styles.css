@@ -2417,7 +2417,9 @@ button:disabled {
   width: var(--space-8);
   height: var(--space-8);
   flex: none;
-  object-fit: contain;
+  border-radius: var(--radius-sm);
+  clip-path: inset(1px round var(--radius-sm));
+  object-fit: cover;
 }
 
 .ds-sidebar__collapse {
@@ -2878,9 +2880,11 @@ button:disabled {
 .ds-sidebar[data-collapsed='true'] .ds-sidebar__brand {
   display: grid;
   grid-template-columns: 1fr;
-  grid-template-rows: var(--space-8);
+  grid-template-rows: repeat(2, var(--space-8));
   align-items: center;
+  gap: var(--space-2);
   justify-items: center;
+  min-height: calc((var(--space-8) * 2) + var(--space-2));
 }
 
 .ds-app-shell--collapsed .ds-sidebar__brand-identity,
@@ -2892,12 +2896,17 @@ button:disabled {
 
 .ds-app-shell--collapsed .ds-sidebar__account,
 .ds-sidebar[data-collapsed='true'] .ds-sidebar__account {
+  display: grid;
+  align-items: start;
   justify-content: center;
+  justify-items: center;
+  gap: var(--space-1);
   padding-inline: 0;
 }
 
 .ds-sidebar[data-collapsed='true'] .ds-sidebar__account-actions {
-  flex-direction: column;
+  display: grid;
+  justify-items: center;
 }
 
 .ds-sidebar[data-collapsed='true'] {
@@ -2912,15 +2921,12 @@ button:disabled {
 }
 
 .ds-sidebar[data-collapsed='true'] .ds-sidebar__collapse {
-  position: absolute;
-  top: var(--space-4);
-  right: calc(-1 * var(--space-5));
-  z-index: calc(var(--z-raised) + 1);
+  position: static;
   width: var(--space-8);
   height: var(--space-8);
-  border: 1px solid var(--color-border-default);
-  background: var(--color-surface-card);
-  box-shadow: var(--shadow-xs);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .ds-sidebar[data-collapsed='true'] .ds-sidebar__collapse svg {
@@ -2929,8 +2935,8 @@ button:disabled {
 }
 
 .ds-sidebar[data-collapsed='true'] .ds-sidebar__collapse:hover {
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-sm);
+  background: var(--color-nav-hover-bg);
+  box-shadow: none;
 }
 
 .ds-sidebar[data-collapsed='true'] .ds-nav {
@@ -2978,7 +2984,6 @@ button:disabled {
 }
 
 .ds-sidebar[data-collapsed='true'] .ds-sidebar__account-actions {
-  flex-direction: column;
   justify-content: center;
   gap: var(--space-1);
   width: 100%;
@@ -3021,6 +3026,15 @@ button:disabled {
 .ds-sidebar__resizer:focus-visible::after {
   background: var(--color-border-focus);
   box-shadow: var(--shadow-focus);
+}
+
+.ds-sidebar[data-collapsed='true'] .ds-sidebar__resizer::after {
+  background: color-mix(in srgb, var(--color-sidebar-fg) 14%, transparent);
+}
+
+.ds-sidebar[data-collapsed='true'] .ds-sidebar__resizer:hover::after,
+.ds-sidebar[data-collapsed='true'] .ds-sidebar__resizer:focus-visible::after {
+  background: var(--color-border-focus);
 }
 
 .ds-app-content {

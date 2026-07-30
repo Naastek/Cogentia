@@ -222,7 +222,16 @@ export function Sidebar({
   }
 
   function handleResizeKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (!onResize || !width || collapsed) {
+    if (!onResize || !width) {
+      return;
+    }
+
+    if (collapsed) {
+      if (event.key === 'ArrowRight' || event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        onResize(minWidth);
+        onToggleCollapsed?.();
+      }
       return;
     }
 
@@ -254,7 +263,7 @@ export function Sidebar({
     if (event.button !== 0 || event.isPrimary === false) {
       return;
     }
-    if (!onResize || !width || collapsed) {
+    if (!onResize || !width) {
       return;
     }
 
@@ -276,6 +285,61 @@ export function Sidebar({
     sidebar?.setAttribute('data-resizing', 'true');
     shell?.setAttribute('data-sidebar-resizing', 'true');
     resizer.setPointerCapture?.(event.pointerId);
+
+    if (collapsed) {
+      let stopped = false;
+
+      function stopCollapsedResize(expand: boolean) {
+        if (stopped) {
+          return;
+        }
+        stopped = true;
+        document.body.style.cursor = previousCursor;
+        document.body.style.userSelect = previousUserSelect;
+        sidebar?.removeAttribute('data-resizing');
+        shell?.removeAttribute('data-sidebar-resizing');
+        resizer.releasePointerCapture?.(event.pointerId);
+        resizer.removeEventListener('pointermove', handleCollapsedPointerMove);
+        resizer.removeEventListener('pointerup', handleCollapsedPointerUp);
+        resizer.removeEventListener('pointercancel', handleCollapsedPointerCancel);
+        if (activeResizeCleanupRef.current === cleanupCollapsedResize) {
+          activeResizeCleanupRef.current = null;
+        }
+        if (expand) {
+          commitResize(minWidth);
+          onToggleCollapsed?.();
+        }
+      }
+
+      function hasCrossedExpandThreshold(pointerEvent: PointerEvent) {
+        return pointerEvent.clientX - startX >= resizeStep;
+      }
+
+      function handleCollapsedPointerMove(moveEvent: PointerEvent) {
+        if (hasCrossedExpandThreshold(moveEvent)) {
+          stopCollapsedResize(true);
+        }
+      }
+
+      function handleCollapsedPointerUp(upEvent: PointerEvent) {
+        stopCollapsedResize(hasCrossedExpandThreshold(upEvent));
+      }
+
+      function handleCollapsedPointerCancel() {
+        stopCollapsedResize(false);
+      }
+
+      function cleanupCollapsedResize() {
+        stopCollapsedResize(false);
+      }
+
+      activeResizeCleanupRef.current?.();
+      activeResizeCleanupRef.current = cleanupCollapsedResize;
+      resizer.addEventListener('pointermove', handleCollapsedPointerMove);
+      resizer.addEventListener('pointerup', handleCollapsedPointerUp);
+      resizer.addEventListener('pointercancel', handleCollapsedPointerCancel);
+      return;
+    }
 
     function writePreviewWidth(nextWidth: number) {
       const value = `${nextWidth}px`;
@@ -544,19 +608,19 @@ export function Sidebar({
             ) : null}
           </div>
         </div>
-        {!collapsed && onResize && width ? (
+        {onResize && width && (!collapsed || onToggleCollapsed) ? (
           <div
-            aria-label="调整侧边栏宽度"
+            aria-label={collapsed ? '拖动展开侧边栏' : '调整侧边栏宽度'}
             aria-orientation="vertical"
             aria-valuemax={maxWidth}
-            aria-valuemin={minWidth}
+            aria-valuemin={collapsed ? width : minWidth}
             aria-valuenow={width}
             className="ds-sidebar__resizer"
             onKeyDown={handleResizeKeyDown}
             onPointerDown={handleResizePointerDown}
             role="separator"
             tabIndex={0}
-            title="拖拽调整侧边栏宽度"
+            title={collapsed ? '向右拖动展开侧边栏' : '拖拽调整侧边栏宽度'}
           />
         ) : null}
       </aside>

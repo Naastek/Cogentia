@@ -2014,6 +2014,9 @@ describe('design-system foundation', () => {
     const navRule = cssRule('.ds-nav');
     const navHoverRule = cssRule('.ds-nav:hover,\n.ds-nav:focus-within,\n.ds-nav.ds-nav--scrolling');
     const collapsedSidebarRule = cssRule(".ds-sidebar[data-collapsed='true']");
+    const collapsedBrandRule = cssRule(".ds-sidebar[data-collapsed='true'] .ds-sidebar__brand");
+    const collapsedAccountRule = cssRule(".ds-sidebar[data-collapsed='true'] .ds-sidebar__account");
+    const collapsedCollapseRule = cssRule(".ds-sidebar[data-collapsed='true'] .ds-sidebar__collapse");
     const collapsedNavRule = cssRule(".ds-sidebar[data-collapsed='true'] .ds-nav");
     const collapsedNavItemRule = cssRule(".ds-sidebar[data-collapsed='true'] .ds-nav__item");
 
@@ -2036,6 +2039,11 @@ describe('design-system foundation', () => {
     expect(navRule).toContain('padding-right: var(--space-3)');
     expect(navRule).toContain('scrollbar-gutter: stable');
     expect(collapsedSidebarRule).toContain('justify-items: center');
+    expect(collapsedBrandRule).toContain('grid-template-rows: repeat(2, var(--space-8))');
+    expect(collapsedBrandRule).toContain('justify-items: center');
+    expect(collapsedAccountRule).toContain('display: grid');
+    expect(collapsedAccountRule).toContain('justify-items: center');
+    expect(collapsedCollapseRule).toContain('position: static');
     expect(collapsedNavRule).toContain('scrollbar-gutter: auto');
     expect(collapsedNavRule).toContain('padding-right: 0');
     expect(collapsedNavRule).toContain('justify-items: center');
