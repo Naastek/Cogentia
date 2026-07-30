@@ -12,6 +12,7 @@ export type ModalProps = {
   title: string;
   description?: string;
   children: ReactNode;
+  size?: 'md' | 'workspace';
   enterDuration?: number;
   exitDuration?: number;
   closeOnBackdrop?: boolean;
@@ -24,6 +25,7 @@ export function Modal({
   title,
   description,
   children,
+  size = 'md',
   enterDuration = MOTION_OVERLAY_MS,
   exitDuration = MOTION_OVERLAY_MS,
   closeOnBackdrop = true,
@@ -59,7 +61,7 @@ export function Modal({
         aria-describedby={description ? descriptionId : undefined}
         aria-label={title}
         aria-modal="true"
-        className="ds-overlay-surface ds-overlay-surface--modal ds-scrollarea"
+        className={`ds-overlay-surface ds-overlay-surface--modal ds-scrollarea${size === 'workspace' ? ` ds-overlay-surface--modal-workspace${description ? ' ds-overlay-surface--modal-with-description' : ''}` : ''}`}
         data-overlay-surface="modal"
         data-state={state}
         onEscapeKeyDown={() => closeOnEscape && onOpenChange(false)}
@@ -67,7 +69,9 @@ export function Modal({
         style={stackStyle}
       >
         {description ? <p id={descriptionId}>{description}</p> : null}
-        {children}
+        {size === 'workspace'
+          ? <div className="ds-overlay-surface__workspace-content">{children}</div>
+          : children}
       </FocusTrap>
     </Portal>
   );

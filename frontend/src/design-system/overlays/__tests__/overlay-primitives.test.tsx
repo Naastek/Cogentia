@@ -27,6 +27,23 @@ describe('overlay primitives', () => {
     expect(tokens).toContain('--color-overlay-backdrop:');
   });
 
+  it('supports a workspace-sized modal for dense configuration flows', () => {
+    const styles = readFileSync(`${process.cwd()}/src/design-system/styles.css`, 'utf8');
+    render(
+      <Modal open onOpenChange={() => undefined} size="workspace" title="Import settings">
+        configuration content
+      </Modal>
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Import settings' });
+    expect(dialog).toHaveClass('ds-overlay-surface--modal-workspace');
+    expect(dialog).not.toHaveClass('ds-overlay-surface--modal-with-description');
+    expect(dialog.querySelector('.ds-overlay-surface__workspace-content')).toHaveTextContent('configuration content');
+    expect(styles).toContain('width: min(1280px, calc(100vw - var(--space-8)));');
+    expect(styles).toContain('height: min(90vh, 960px);');
+    expect(styles).toContain('.ds-overlay-surface__workspace-content');
+  });
+
   it('keeps modal mounted through opening, open, and closing states before delayed unmount', () => {
     vi.useFakeTimers();
 

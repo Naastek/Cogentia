@@ -2085,6 +2085,25 @@ button:disabled {
   transform: translate(-50%, -50%) scale(var(--motion-scale-overlay-enter));
 }
 
+.ds-overlay-surface--modal-workspace {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  width: min(1280px, calc(100vw - var(--space-8)));
+  height: min(90vh, 960px);
+  max-height: calc(100vh - var(--space-8));
+  overflow: hidden;
+}
+
+.ds-overlay-surface--modal-with-description {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.ds-overlay-surface__workspace-content {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
 .ds-overlay-surface--drawer {
   top: 0;
   right: 0;

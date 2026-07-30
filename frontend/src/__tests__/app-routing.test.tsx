@@ -2950,7 +2950,32 @@ describe('app routing', () => {
     fireEvent.click(warehouseRow);
     fireEvent.click(screen.getByRole('button', { name: '导入设置' }));
     const importSettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 导入设置' });
-    fireEvent.change(within(importSettingsDialog).getByLabelText(/^货品编码对应列名/), { target: { value: '仓库商品编码' } });
+    expect(importSettingsDialog).toHaveClass('ds-overlay-surface--modal-workspace');
+    expect(cssRule('.core-page__modal-shell.core-page__warehouse-import-settings')).toContain('max-height: none');
+    expect(cssRule('.core-page__warehouse-import-settings .core-page__modal-body')).toContain('display: flex');
+    expect(readFileSync('src/features/core/CorePages.css', 'utf8')).toContain(
+      '@media (max-width: 960px) {\n  .core-page__field-mapping-head'
+    );
+    const skuColumnSelect = within(importSettingsDialog).getByRole('combobox', { name: '货品编码对应列名' });
+    const productNameColumnSelect = within(importSettingsDialog).getByRole('combobox', { name: '货品名称对应列名' });
+    const presetSelect = within(importSettingsDialog).getByRole('combobox', { name: '列名预设' });
+    expect(within(importSettingsDialog).queryByRole('textbox', { name: /^货品编码对应列名/ })).not.toBeInTheDocument();
+
+    fireEvent.change(within(importSettingsDialog).getByRole('textbox', { name: '补充仓库表格列名' }), {
+      target: { value: '仓库商品编码' }
+    });
+    fireEvent.click(within(importSettingsDialog).getByRole('button', { name: '添加到下拉选单' }));
+    chooseSelectOption(presetSelect, '景发类出库表');
+    chooseSelectOption(presetSelect, '润佳类出库表');
+
+    fireEvent.click(productNameColumnSelect);
+    fireEvent.click(screen.getByRole('option', { name: '不读取此列' }));
+    expect(productNameColumnSelect).toHaveTextContent('不读取此列');
+    fireEvent.click(skuColumnSelect);
+    expect(screen.queryByRole('option', { name: '不读取此列' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '店铺' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('option', { name: '仓库商品编码' }));
+    expect(importSettingsDialog.querySelector('.core-page__ignored-source-columns')).toHaveTextContent('仓库、货品编号、货品名称');
     fireEvent.click(within(importSettingsDialog).getByRole('button', { name: '保存导入设置' }));
     await waitFor(() =>
       expect(requests.find((request) =>
@@ -2961,7 +2986,10 @@ describe('app routing', () => {
         outboundImportSettings: {
           templateType: 'runjia_chuzhou',
           sheetName: '原档',
-          fields: { skuCode: '仓库商品编码' }
+          fields: {
+            productName: '',
+            skuCode: '仓库商品编码'
+          }
         }
       })
     );

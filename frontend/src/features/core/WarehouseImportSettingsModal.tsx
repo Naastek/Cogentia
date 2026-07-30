@@ -32,6 +32,11 @@ const templateOptions = [
   { label: '景发类出库表', value: 'jingfa_chenzhou' }
 ];
 
+const sourceColumnsByTemplate: Record<WarehouseOutboundImportSettings['templateType'], string[]> = {
+  runjia_chuzhou: ['原始单号', '仓库', '店铺', '货品编号', '货品名称', '货品数量', '物流单号', '付款时间', '发货时间', '货品成交总价'],
+  jingfa_chenzhou: ['序号', '店铺', '平台订单号', '付款时间', '发货时间', '快递单号', '货品编号', '规格名称', '货品数量', '买家实付']
+};
+
 const settingsByTemplate: Record<WarehouseOutboundImportSettings['templateType'], WarehouseOutboundImportSettings> = {
   runjia_chuzhou: {
     templateType: 'runjia_chuzhou',
@@ -87,12 +92,17 @@ export function WarehouseImportSettingsModal({
   const [settings, setSettings] = useState<WarehouseOutboundImportSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [presetType, setPresetType] = useState<WarehouseOutboundImportSettings['templateType']>('runjia_chuzhou');
+  const [customColumnName, setCustomColumnName] = useState('');
+  const [knownCustomColumns, setKnownCustomColumns] = useState<string[]>([]);
 
   useEffect(() => {
     const nextSettings = warehouse ? defaultSettings(warehouse) : null;
     setSettings(nextSettings);
-    setPresetType(nextSettings?.templateType ?? 'runjia_chuzhou');
+    const presetColumns = new Set(nextSettings ? sourceColumnsByTemplate[nextSettings.templateType] : []);
+    setKnownCustomColumns(nextSettings
+      ? Object.values(nextSettings.fields).filter((column) => column && !presetColumns.has(column))
+      : []);
+    setCustomColumnName('');
     setMessage(null);
   }, [warehouse]);
 
@@ -108,14 +118,52 @@ export function WarehouseImportSettingsModal({
 
   function applyPreset(templateType: string) {
     if (templateType !== 'runjia_chuzhou' && templateType !== 'jingfa_chenzhou') return;
-    setPresetType(templateType);
     setSettings((current) => current
       ? {
           ...current,
+          templateType,
           sheetName: settingsByTemplate[templateType].sheetName,
           fields: structuredClone(settingsByTemplate[templateType].fields)
         }
       : current);
+    setMessage(null);
+  }
+
+  function availableSourceColumns(current: WarehouseOutboundImportSettings) {
+    return Array.from(new Set([
+      ...sourceColumnsByTemplate[current.templateType],
+      ...knownCustomColumns,
+      ...Object.values(current.fields).filter(Boolean)
+    ]));
+  }
+
+  function fieldOptions(field: FieldDefinition, current: WarehouseOutboundImportSettings) {
+    const selectedByOtherFields = new Set(
+      fieldDefinitions
+        .filter((candidate) => candidate.key !== field.key)
+        .map((candidate) => current.fields[candidate.key])
+        .filter(Boolean)
+    );
+    const options = availableSourceColumns(current).map((column) => ({
+      disabled: selectedByOtherFields.has(column),
+      label: column,
+      value: column
+    }));
+    return field.required ? options : [{ label: '不读取此列', value: '' }, ...options];
+  }
+
+  function addCustomSourceColumn() {
+    const column = customColumnName.trim();
+    if (!column) {
+      setMessage('请先填写要补充的仓库表格列名。');
+      return;
+    }
+    if (column.length > 120) {
+      setMessage('仓库表格列名不能超过 120 个字符。');
+      return;
+    }
+    setKnownCustomColumns((current) => current.includes(column) ? current : [...current, column]);
+    setCustomColumnName('');
     setMessage(null);
   }
 
@@ -158,6 +206,7 @@ export function WarehouseImportSettingsModal({
         if (!open && !saving) onClose();
       }}
       open={Boolean(warehouse)}
+      size="workspace"
       title={warehouse ? `${warehouse.name} · 导入设置` : '仓库导入设置'}
     >
       {warehouse && settings ? (
@@ -178,7 +227,7 @@ export function WarehouseImportSettingsModal({
                   disabled={!canManage}
                   onValueChange={applyPreset}
                   options={templateOptions}
-                  value={presetType}
+                  value={settings.templateType}
                 />
               </label>
               <FormField
@@ -195,6 +244,22 @@ export function WarehouseImportSettingsModal({
                 />
               </FormField>
             </div>
+            {canManage ? (
+              <div className="core-page__source-column-setup">
+                <FormField label="补充仓库表格列名">
+                  <input
+                    className="ds-input"
+                    onChange={(event) => setCustomColumnName(event.target.value)}
+                    placeholder="预设中没有时，在这里添加一次"
+                    value={customColumnName}
+                  />
+                </FormField>
+                <Button disabled={!customColumnName.trim()} onClick={addCustomSourceColumn} variant="secondary">
+                  添加到下拉选单
+                </Button>
+                <span className="ds-value ds-value--muted">添加后，下方字段仍通过下拉选单完成匹配。</span>
+              </div>
+            ) : null}
             <div className="core-page__field-mapping" role="table" aria-label="仓库导入字段匹配">
               <div className="core-page__field-mapping-head" role="row">
                 <span role="columnheader">系统字段</span>
@@ -213,11 +278,11 @@ export function WarehouseImportSettingsModal({
                       label={`${field.label}对应列名`}
                       required={field.required}
                     >
-                      <input
-                        className="ds-input"
+                      <Select
+                        ariaLabel={`${field.label}对应列名`}
                         disabled={!canManage}
-                        onChange={(event) => changeField(field.key, event.target.value)}
-                        placeholder={field.required ? '请输入表格列名' : '留空则不读取'}
+                        onValueChange={(value) => changeField(field.key, value)}
+                        options={fieldOptions(field, settings)}
                         value={settings.fields[field.key]}
                       />
                     </FormField>
@@ -225,6 +290,14 @@ export function WarehouseImportSettingsModal({
                   <span className="ds-value ds-value--muted" role="cell">{field.description}</span>
                 </div>
               ))}
+            </div>
+            <div className="core-page__ignored-source-columns" aria-live="polite">
+              <strong>自动不读取的仓库列</strong>
+              <span className="ds-value ds-value--muted">
+                {availableSourceColumns(settings)
+                  .filter((column) => !Object.values(settings.fields).includes(column))
+                  .join('、') || '无；当前预设中的所有列都会读取。'} 未分配给任何系统字段的列会自动忽略。
+              </span>
             </div>
             {validationMessage && canManage ? <FeedbackNotice tone="warning">{validationMessage}</FeedbackNotice> : null}
             {message ? <FeedbackNotice tone="error">{message}</FeedbackNotice> : null}
