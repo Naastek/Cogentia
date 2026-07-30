@@ -43,7 +43,7 @@
 
 .platform-connectors__setup-heading strong {
   color: var(--color-text-primary);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
 }
 
@@ -293,7 +293,6 @@
 
 .platform-connectors__capability span {
   color: inherit;
-  opacity: 0.75;
 }
 
 .platform-connectors__capability strong {

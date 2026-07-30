@@ -51,7 +51,7 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
     "text.primary":   "#1C232B",
     "text.secondary": "#5C626A",
     "text.tertiary":  "#646970",
-    "text.disabled":  "#B7B4B1",
+    "text.disabled":  "#676461",
     "text.inverse":   "#FFFFFF",
     "text.link":      "#B42318",
 
@@ -77,7 +77,7 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
 | `text.primary/secondary/tertiary` | 主/次/元信息三级文字 |
 | `border.*` | 分隔、卡边、强分隔、聚焦边 |
 
-> 浅色主题的 `text.tertiary` 与 `text.muted` 统一为 `#646970`：在 `surface.card`（`#FFFEFC`）、`bg.app`（`#F7F5F2`）、`workspace`（`#F3F1ED`）和柔和表面（`#F0EDE9`）上均保留高于 4.5:1 的安全余量；`text.disabled` 保留为独立的不可交互语义，不以正文对比度要求替代。
+> 浅色主题的 `text.tertiary` 与 `text.muted` 统一为 `#646970`：在 `surface.card`（`#FFFEFC`）、`bg.app`（`#F7F5F2`）、`workspace`（`#F3F1ED`）和柔和表面（`#F0EDE9`）上均保留高于 4.5:1 的安全余量。`text.disabled` 在浅色主题使用 `#676461`、深色主题使用 `#A3B1C4`；即使组件不额外降低 opacity，也必须保持可读，禁用语义应由 `disabled`/`aria-disabled` 和交互行为表达，而不是以低对比度文字表达。
 
 ### 1.2 Status Color Tokens（PRD 必须全覆盖）
 
@@ -87,29 +87,29 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
 |---|---|---|---|---|
 | `status.active` | `#1E3CA6` | `#EAF0FE` | `#2F5BEA` | 已生效 / 已上市 / 已上架 / 启用 |
 | `status.success` | `#0F7B4A` | `#E6F5EC` | `#16A062` | 校验通过 / 导入成功 / 入账成功 |
-| `status.pending` | `#9A6400` | `#FBF1DC` | `#D89614` | 待确认 / 审核中 / 校正中 |
+| `status.pending` | `#966000` | `#FBF1DC` | `#D89614` | 待确认 / 审核中 / 校正中 |
 | `status.warning` | `#A9520A` | `#FDEBDA` | `#E5731B` | 库存预警 / 成本缺失 / 接近底价 |
 | `status.danger` | `#B42318` | `#FCE9E7` | `#E0392B` | 低于底价 / 金额异常 / 导入失败 |
 | `status.locked` | `#3F4A63` | `#E7EAF1` | `#5A6580` | 已锁账 / 月结锁定 |
-| `status.disabled` | `#8A93A6` | `#F0F2F5` | `#B6BDCB` | 停用 |
-| `status.archived` | `#6B7280` | `#EEF0F3` | `#9AA2B2` | 归档 / 已失效 / 已作废 / 已下架 |
+| `status.disabled` | `#5B6577` | `#F0F2F5` | `#B6BDCB` | 停用 |
+| `status.archived` | `#5B6472` | `#EEF0F3` | `#9AA2B2` | 归档 / 已失效 / 已作废 / 已下架 |
 
 ```json
 {
   "color.status.canonical": {
     "active":   { "fg": "#1E3CA6", "bg": "#EAF0FE", "dot": "#2F5BEA" },
     "success":  { "fg": "#0F7B4A", "bg": "#E6F5EC", "dot": "#16A062" },
-    "pending":  { "fg": "#9A6400", "bg": "#FBF1DC", "dot": "#D89614" },
+    "pending":  { "fg": "#966000", "bg": "#FBF1DC", "dot": "#D89614" },
     "warning":  { "fg": "#A9520A", "bg": "#FDEBDA", "dot": "#E5731B" },
     "danger":   { "fg": "#B42318", "bg": "#FCE9E7", "dot": "#E0392B" },
     "locked":   { "fg": "#3F4A63", "bg": "#E7EAF1", "dot": "#5A6580" },
-    "disabled": { "fg": "#8A93A6", "bg": "#F0F2F5", "dot": "#B6BDCB" },
-    "archived": { "fg": "#6B7280", "bg": "#EEF0F3", "dot": "#9AA2B2" }
+    "disabled": { "fg": "#5B6577", "bg": "#F0F2F5", "dot": "#B6BDCB" },
+    "archived": { "fg": "#5B6472", "bg": "#EEF0F3", "dot": "#9AA2B2" }
   }
 }
 ```
 
-深色主题必须使用 `themes.dark.color.status`，而不是把浅色标签面混合到深色卡片上。深色状态底色为低亮度语义面，文字、圆点保持高亮度；这既保留语义差异，也保证状态卡、标签和通知在 `surface.card` 上的前景对比度。状态的 `text` / `bg` / `dot` / `border` 四元组必须整体覆盖，禁止只替换文字或底色。
+深色主题必须使用 `themes.dark.color.status`，而不是把浅色标签面混合到深色卡片上。深色状态底色为低亮度语义面，文字、圆点保持高亮度；这既保留语义差异，也保证状态卡、标签和通知在 `surface.card` 上的前景对比度。浅色 `status.pending`（`#966000` / `#FBF1DC`）、`status.disabled`（`#5B6577` / `#F0F2F5`）和 `status.archived`（`#5B6472` / `#EEF0F3`）的前景/标签底对比度均不低于 4.5:1。状态的 `text` / `bg` / `dot` / `border` 四元组必须整体覆盖，禁止只替换文字或底色。
 
 | 深色状态面 | text | bg | 适用 |
 |---|---|---|---|
@@ -254,11 +254,11 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
 {
   "radius": {
     "none": "0px",
-    "xs":   "6px",
-    "sm":   "9px",
-    "md":   "12px",
-    "lg":   "16px",
-    "xl":   "20px",
+    "xs":   "4px",
+    "sm":   "6px",
+    "md":   "8px",
+    "lg":   "12px",
+    "xl":   "16px",
     "pill": "999px"
   },
   "radius.role": {
@@ -274,7 +274,7 @@ note: "所有页面与组件的视觉数值唯一来源。禁止硬编码颜色/
 }
 ```
 
-> 现代工作台以柔和卡片建立层级：卡片 `lg`(16)、按钮/输入 `md`(12)、徽标 `xs`(6)、弹窗 `xl`(20)。贴边抽屉保持不圆角；`pill` 只用于胶囊标签、进度与头像。
+> 现代工作台以紧凑、克制的圆角建立层级：卡片 `lg`(12)、按钮/输入 `md`(8)、徽标 `xs`(4)、弹窗 `xl`(16)。贴边抽屉保持不圆角；`pill` 保持 `999px`，只用于胶囊标签、进度与头像。
 
 ---
 

@@ -455,7 +455,14 @@
   }
 
   .outbound-page__resolver-actions {
-    justify-content: flex-start;
+    justify-content: stretch;
+  }
+
+  .outbound-page__actions .ds-button,
+  .outbound-page__upload-row .ds-button,
+  .outbound-page__resolver-actions .ds-button {
+    flex: 1 1 0;
+    justify-content: center;
   }
 
   .outbound-page__modal-actions {

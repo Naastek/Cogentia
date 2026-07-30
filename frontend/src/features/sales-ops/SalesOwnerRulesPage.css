@@ -107,4 +107,13 @@
   .sales-owner-rules__section-header {
     display: grid;
   }
+
+  .sales-owner-rules__form-actions {
+    width: 100%;
+  }
+
+  .sales-owner-rules__form-actions .ds-button {
+    flex: 1;
+    justify-content: center;
+  }
 }

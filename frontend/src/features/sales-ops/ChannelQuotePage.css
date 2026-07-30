@@ -35,7 +35,7 @@
   grid-template-columns: repeat(5, minmax(132px, 1fr));
   gap: var(--space-3);
   border: 0;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-bg-subtle);
   padding: var(--space-3);
 }

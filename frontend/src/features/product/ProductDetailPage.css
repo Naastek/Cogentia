@@ -146,7 +146,7 @@
   overflow: auto;
   overscroll-behavior: auto;
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-card);
   box-shadow: var(--shadow-xs);
 }
@@ -538,7 +538,6 @@
   background: var(--color-surface-muted);
   color: var(--color-text-disabled);
   cursor: not-allowed;
-  opacity: 0.72;
 }
 
 .product-detail__sheet-letter-row th {
@@ -971,7 +970,7 @@
   gap: var(--space-4);
   align-items: start;
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-sunken);
   padding: var(--space-4);
 }
@@ -1032,7 +1031,7 @@
   align-items: center;
   gap: var(--space-3);
   border: 1px solid var(--color-status-pending-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-status-pending-bg);
   color: var(--color-status-pending-fg);
   padding: var(--space-3) var(--space-4);
@@ -1060,7 +1059,7 @@
   display: grid;
   gap: var(--space-3);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-card);
   padding: var(--space-4);
 }
@@ -1143,7 +1142,7 @@
   display: grid;
   gap: var(--space-2);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-sunken);
   padding: var(--space-4);
 }
@@ -1155,7 +1154,7 @@
   gap: var(--space-4);
   min-height: 260px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-card);
   box-shadow: var(--shadow-xs);
   padding: var(--space-5);
@@ -1197,7 +1196,7 @@
   gap: var(--space-2);
   min-height: 112px;
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-sunken);
   color: inherit;
   padding: var(--space-4);
@@ -1304,7 +1303,7 @@
   min-width: 0;
   min-height: 48px;
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-card);
   color: var(--color-text-primary);
   padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
@@ -1359,7 +1358,7 @@
   min-width: 128px;
   max-width: min(260px, 70vw);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-sm);
   background: var(--color-surface-overlay);
   box-shadow: var(--shadow-sm);
   color: var(--color-text-primary);
@@ -1424,7 +1423,7 @@
 .product-detail__maintenance-section {
   align-content: start;
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-sunken);
   padding: var(--space-4);
 }
@@ -1521,7 +1520,7 @@
   display: grid;
   width: min(200px, calc(100vw - var(--space-6)));
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-sm);
   background: var(--color-surface-overlay);
   box-shadow: var(--shadow-lg);
   padding: var(--space-1);
@@ -1607,7 +1606,7 @@
   gap: var(--space-3);
   min-width: 0;
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-sunken);
   padding: var(--space-3);
 }
@@ -1641,7 +1640,7 @@
   grid-template-columns: repeat(3, minmax(96px, 1fr));
   gap: var(--space-1);
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-sunken);
   padding: var(--space-1);
 }

@@ -96,6 +96,34 @@ Page-level anti-patterns:
 - No page-local value formatting for money, percent, quantity, date, status, sensitive fields, or masked values.
 - No decorative animation, gradient/orb background, marketing hero, or page-specific visual theme.
 
+### Visual hierarchy and alignment
+
+The radius scale is structural, not decorative:
+
+- Primary cards and page-level panels use `--radius-lg` (12px).
+- Buttons, inputs, table shells, filter bars, tabs and nested content panels use
+  `--radius-md` (8px).
+- Menus, popovers, select lists and other compact floating layers use `--radius-sm` (6px).
+- Dialogs use `--radius-xl` (16px). `--radius-pill` is reserved for semantic chips, progress
+  tracks and avatars; it must not be used to make ordinary controls or cards capsule-shaped.
+- Production CSS must not contain hard-coded non-zero `border-radius` values. The UI contract
+  scanner enforces token use.
+
+Alignment is owned by the shared component:
+
+- Buttons, button icons, tabs and segmented options center their content without page-local fixes.
+- Numeric table columns remain right-aligned and descriptive columns follow the DataTable column
+  contract; visual centering must not erase business-data alignment.
+- At 720px and below, PageHeader actions stack to equal-width rows. At 640px and below, an odd
+  final DataTable action spans the full row instead of leaving an unbalanced half row.
+- Dialog and drawer chrome must wrap long titles and actions without clipping or horizontal page
+  overflow.
+
+Every semantic foreground/background pair used for normal-size text must meet WCAG AA 4.5:1 in
+both themes. Disabled controls remain readable: use native `disabled`/`aria-disabled`, cursor and
+behavior to communicate unavailability; do not lower copy opacity. Status text and status
+background tokens are a tested pair and must not be mixed independently.
+
 ## 5. Overlay And Motion Contract
 
 Overlay behavior is centralized infrastructure; feature screens must consume it rather than recreate it.
@@ -335,6 +363,10 @@ A change is not done unless all applicable items are true:
 - Sensitive values remain masked unless matching permissions exist.
 - Month-close locked writes are disabled in UI, with backend 409 still untouched.
 - Tests cover newly introduced shared behavior.
+- Radius roles follow the structural scale; no production CSS introduces a hard-coded non-zero radius.
+- Copy-bearing semantic and disabled states meet 4.5:1 contrast in light and dark themes.
+- Buttons, tabs, headers, dialog actions and narrow-viewport action groups are visibly centered,
+  balanced and free of page-level horizontal overflow.
 - `scripts/verify-architecture.mjs` accepts the dependency graph with no unplanned exception.
 - `scripts/check-all.sh` and Compose config pass.
 - Required independent review is complete or its blocker is reported.

@@ -63,3 +63,41 @@ test('rejects common raw unknown-error rendering paths', async (t) => {
   const result = await scanUiContract({ root });
   assert.deepEqual(result.violations.map((violation) => violation.rule), ['unsafe-error-message']);
 });
+
+test('rejects undeclared custom properties in production CSS', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.css': '.orders-page { color: var(--missing-color); }\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), ['undeclared-custom-property']);
+});
+
+test('accepts token and local custom-property declarations plus explicit fallbacks in production CSS', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/tokens/tokens.css': ':root { --color-accent: #123456; --radius-md: 12px; }\n',
+    'frontend/src/features/orders/Page.css':
+      '.orders-page { --local-surface: #ffffff; color: var(--color-accent); background: var(--local-surface); border-color: var(--inherited-border, currentColor); border-radius: var(--radius-md); }\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations, []);
+});
+
+test('rejects hard-coded border radii in production CSS while allowing zero and radius tokens in shorthands', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/tokens/tokens.css': ':root { --radius-sm: 8px; --radius-md: 12px; }\n',
+    'frontend/src/features/orders/Page.css':
+      '.orders-page { border-radius: 0 var(--radius-md) var(--radius-md) 0; }\n.orders-page__rounded { border-radius: calc(var(--radius-md) / 2); }\n.orders-page__fallback { border-radius: var(--radius-md, var(--radius-sm)); }\n.orders-page__card { border-radius: max(var(--radius-md), 12px); }\n.orders-page__literal-fallback { border-radius: var(--radius-md, 12px); }\n.orders-page__logical-corner { border-start-start-radius: 10px; }\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'raw-border-radius',
+    'raw-border-radius',
+    'raw-border-radius'
+  ]);
+});

@@ -31,7 +31,7 @@
 .dealer-price-panel__form {
   background: var(--color-surface-sunken);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-xs);
   display: grid;
   gap: 12px;
@@ -94,7 +94,7 @@
 .dealer-price-panel__import-counts span {
   background: var(--color-surface-sunken);
   border: 1px solid var(--color-border-subtle);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   padding: 6px 10px;
 }
 

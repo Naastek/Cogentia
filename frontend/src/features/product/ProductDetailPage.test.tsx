@@ -731,7 +731,7 @@ describe('ProductListPage price display modes', () => {
 
     expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
+    fireEvent.change(await screen.findByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
     await confirmProductImport();
@@ -774,7 +774,7 @@ describe('ProductListPage price display modes', () => {
 
     expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
+    fireEvent.change(await screen.findByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
     const dialog = await screen.findByRole('dialog', { name: '确认导入产品资料' });
@@ -816,7 +816,7 @@ describe('ProductListPage price display modes', () => {
 
     expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
+    fireEvent.change(await screen.findByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
     await confirmProductImport();
@@ -902,7 +902,7 @@ describe('ProductListPage price display modes', () => {
 
     expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
+    fireEvent.change(await screen.findByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
 
@@ -937,7 +937,7 @@ describe('ProductListPage price display modes', () => {
 
     expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
+    fireEvent.change(await screen.findByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
     await confirmProductImport();
@@ -960,7 +960,7 @@ describe('ProductListPage price display modes', () => {
 
     expect(await screen.findByRole('heading', { name: '货品基础与核算资料（兼容）' })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('上传产品资料 XLSX'), {
+    fireEvent.change(await screen.findByLabelText('上传产品资料 XLSX'), {
       target: { files: [new File(['workbook'], 'products.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
     await confirmProductImport();

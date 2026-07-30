@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const sourceExtensions = new Set(['.js', '.jsx', '.mjs', '.ts', '.tsx']);
+const stylesheetExtensions = new Set(['.css']);
 const tableAllowances = new Map([
   [
     'frontend/src/features/product/ProductDetailPage.tsx',
@@ -21,11 +22,15 @@ function slash(value) {
 
 function productionSource(relativePath) {
   return (
-    sourceExtensions.has(path.extname(relativePath)) &&
+    (sourceExtensions.has(path.extname(relativePath)) || stylesheetExtensions.has(path.extname(relativePath))) &&
     !relativePath.includes('/__tests__/') &&
     !/\.test\.[^.]+$/.test(relativePath) &&
     !/\.spec\.[^.]+$/.test(relativePath)
   );
+}
+
+function stylesheet(relativePath) {
+  return stylesheetExtensions.has(path.extname(relativePath));
 }
 
 async function listFiles(root, directory) {
@@ -51,13 +56,120 @@ function matches(source, pattern) {
   return [...source.matchAll(pattern)];
 }
 
+function stripCssComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+function declaredCustomProperties(source) {
+  const declarations = new Set();
+  for (const match of matches(source, /(^|[;{\s])(--[A-Za-z0-9_-]+)\s*:/gm)) {
+    declarations.add(match[2]);
+  }
+  for (const match of matches(source, /@property\s+(--[A-Za-z0-9_-]+)\b/g)) {
+    declarations.add(match[1]);
+  }
+  return declarations;
+}
+
+function isRadiusVariable(name) {
+  return /(?:^|-)radius(?:-|$)/.test(name.slice(2));
+}
+
+function containsHardCodedRadius(value) {
+  const normalized = value.trim().replace(/\s*!important\s*$/i, '');
+  const radiusVariables = matches(normalized, /var\(\s*(--[A-Za-z0-9_-]+)/g);
+  if (radiusVariables.some((match) => !isRadiusVariable(match[1]))) {
+    return true;
+  }
+  if (
+    /(?:^|[^A-Za-z0-9_.-])[+-]?(?!(?:0+\.?0*|\.0+)(?:[a-z%]+)?(?=$|[^A-Za-z0-9_-]))(?:(?:\d*\.\d+)|(?:\d+\.?\d*))(?:[a-z%]+)(?=$|[^A-Za-z0-9_-])/i.test(
+      normalized
+    )
+  ) {
+    return true;
+  }
+
+  let withoutVariables = normalized;
+  let previousValue;
+  do {
+    previousValue = withoutVariables;
+    withoutVariables = withoutVariables.replace(/var\([^()]*\)/g, '');
+  } while (withoutVariables !== previousValue);
+  withoutVariables = withoutVariables.trim();
+  if (!withoutVariables) {
+    return false;
+  }
+
+  if (/[A-Za-z-]+\(/.test(withoutVariables)) {
+    if (radiusVariables.length === 0) {
+      return true;
+    }
+    return /(?:^|[^A-Za-z0-9_.-])[+-]?(?:(?:\d*\.\d+)|(?:\d+\.?\d*))(?:[a-z%]+)(?=$|[^A-Za-z0-9_-])/i.test(
+      withoutVariables
+    );
+  }
+
+  const values = withoutVariables.split(/[\s/]+/).filter(Boolean);
+  return values.some(
+    (item) =>
+      item !== 'inherit' &&
+      !/^[+-]?(?:0+\.?0*|\.0+)(?:[a-z%]+)?$/i.test(item)
+  );
+}
+
+function scanStylesheet({ relativePath, source, customProperties, violations }) {
+  const css = stripCssComments(source);
+  for (const match of matches(css, /var\(\s*(--[A-Za-z0-9_-]+)\s*(,)?/g)) {
+    const [, name, fallback] = match;
+    if (customProperties.has(name) || fallback === ',') {
+      continue;
+    }
+    violations.push({
+      file: relativePath,
+      line: lineNumber(css, match.index ?? 0),
+      message: `Declare ${name} in production CSS or provide an explicit fallback before using it.`,
+      rule: 'undeclared-custom-property'
+    });
+  }
+
+  for (const match of matches(
+    css,
+    /\b(border-radius|border-(?:top|right|bottom|left)-(?:left|right)-radius|border-(?:start|end)-(?:start|end)-radius)\s*:\s*([^;{}]+)(?:;|(?=\}))/g
+  )) {
+    if (!containsHardCodedRadius(match[2])) {
+      continue;
+    }
+    violations.push({
+      file: relativePath,
+      line: lineNumber(css, match.index ?? 0),
+      message: 'Use a radius custom property instead of a hard-coded border-radius value.',
+      rule: 'raw-border-radius'
+    });
+  }
+}
+
 export async function scanUiContract({ root }) {
   const files = (await listFiles(root, 'frontend/src')).sort();
   const violations = [];
   const trackedDebt = [];
+  const sources = new Map(
+    await Promise.all(
+      files.map(async (relativePath) => [relativePath, await readFile(path.join(root, relativePath), 'utf8')])
+    )
+  );
+  const customProperties = new Set();
+  for (const relativePath of files.filter(stylesheet)) {
+    for (const property of declaredCustomProperties(stripCssComments(sources.get(relativePath)))) {
+      customProperties.add(property);
+    }
+  }
 
   for (const relativePath of files) {
-    const source = await readFile(path.join(root, relativePath), 'utf8');
+    const source = sources.get(relativePath);
+    if (stylesheet(relativePath)) {
+      scanStylesheet({ relativePath, source, customProperties, violations });
+      continue;
+    }
     const outsideDesignSystem = !relativePath.startsWith('frontend/src/design-system/');
     if (!outsideDesignSystem) {
       continue;

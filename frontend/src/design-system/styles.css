@@ -329,6 +329,7 @@ button:disabled {
   color: var(--color-text-primary);
   font-weight: var(--font-weight-medium);
   padding: var(--space-2) var(--space-4);
+  text-align: center;
   transition:
     background var(--motion-duration-fast) var(--motion-easing-standard),
     border-color var(--motion-duration-fast) var(--motion-easing-standard),
@@ -400,8 +401,16 @@ button:disabled {
 }
 
 .ds-button:disabled {
+  border-color: var(--color-border-subtle);
   color: var(--color-text-disabled);
   background: var(--color-surface-sunken);
+}
+
+.ds-button > svg,
+.ds-button__spinner,
+.ds-operation-button__icon {
+  display: block;
+  flex: none;
 }
 
 .ds-button__spinner {
@@ -666,7 +675,7 @@ button:disabled {
   max-width: 100%;
   min-width: 0;
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-card);
   box-shadow: var(--shadow-xs);
   overflow: hidden;
@@ -699,7 +708,7 @@ button:disabled {
   min-width: 0;
   min-height: var(--space-10);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-card);
   box-shadow: var(--shadow-xs);
   padding: var(--space-3) var(--space-4);
@@ -851,7 +860,7 @@ button:disabled {
   align-items: center;
   width: min(260px, calc(100vw - var(--space-8)));
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-sm);
   background: var(--color-surface-overlay);
   box-shadow: var(--shadow-lg);
   padding: var(--space-2);
@@ -1130,7 +1139,7 @@ button:disabled {
   display: grid;
   gap: var(--space-2);
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-sm);
   background: var(--color-surface-overlay);
   box-shadow: var(--shadow-lg);
   padding: var(--space-3);
@@ -1148,7 +1157,7 @@ button:disabled {
   display: grid;
   width: min(220px, calc(100vw - var(--space-6)));
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-sm);
   background: var(--color-surface-overlay);
   box-shadow: var(--shadow-lg);
   padding: var(--space-1);
@@ -1204,7 +1213,7 @@ button:disabled {
 }
 
 .ds-table-row-action-menu button:disabled {
-  background: transparent;
+  background: var(--color-surface-sunken);
   color: var(--color-text-disabled);
   cursor: not-allowed;
 }
@@ -1362,7 +1371,7 @@ button:disabled {
   min-width: 0;
   gap: var(--space-3);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-card);
   box-shadow: var(--shadow-xs);
   padding: var(--space-4);
@@ -1389,7 +1398,7 @@ button:disabled {
   gap: var(--space-1);
   min-height: var(--space-8);
   border: 1px solid var(--color-segmented-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-segmented-bg);
   padding: var(--space-1);
 }
@@ -1433,8 +1442,9 @@ button:disabled {
 }
 
 .ds-segmented-control__item:disabled {
+  background: var(--color-surface-sunken);
+  color: var(--color-text-disabled);
   cursor: not-allowed;
-  opacity: 0.52;
 }
 
 .ds-input,
@@ -1451,6 +1461,14 @@ button:disabled {
     background-color var(--motion-duration-fast) var(--motion-easing-standard);
 }
 
+.ds-input:disabled,
+.ds-select:disabled {
+  border-color: var(--color-border-subtle);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
+}
+
 .ds-select {
   display: inline-flex;
   align-items: center;
@@ -1460,11 +1478,6 @@ button:disabled {
   gap: var(--space-2);
   text-align: left;
   cursor: pointer;
-}
-
-.ds-select:disabled {
-  cursor: not-allowed;
-  opacity: 0.58;
 }
 
 .ds-input:focus-visible,
@@ -1501,7 +1514,7 @@ button:disabled {
   display: flex;
   overflow: hidden;
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-sm);
   background: var(--color-surface-overlay);
   box-shadow: var(--shadow-lg);
 }
@@ -1545,8 +1558,9 @@ button:disabled {
 
 .ds-select__option:disabled,
 .ds-select__option[aria-disabled='true'] {
+  background: var(--color-surface-sunken);
+  color: var(--color-text-disabled);
   cursor: not-allowed;
-  opacity: 0.52;
 }
 
 .ds-select__option span {
@@ -1574,8 +1588,10 @@ button:disabled {
 }
 
 .ds-datepicker:disabled {
+  border-color: var(--color-border-subtle);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-disabled);
   cursor: not-allowed;
-  opacity: 0.58;
 }
 
 .ds-datepicker[aria-readonly='true'] {
@@ -1755,8 +1771,9 @@ button:disabled {
 
 .ds-datepicker__cell[aria-disabled='true'],
 .ds-datepicker__month[aria-disabled='true'] {
+  background: var(--color-surface-sunken);
+  color: var(--color-text-disabled);
   cursor: not-allowed;
-  opacity: 0.42;
 }
 
 .ds-datepicker__month-grid {
@@ -1849,11 +1866,15 @@ button:disabled {
 
 .ds-modal__header,
 .ds-modal__footer,
+.ds-dialog__header,
 .ds-dialog__footer {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--space-4);
+  min-width: 0;
+  overflow-wrap: anywhere;
   border-bottom: 1px solid var(--color-border-subtle);
   padding: var(--space-5);
 }
@@ -1863,6 +1884,19 @@ button:disabled {
   justify-content: flex-end;
   border-top: 1px solid var(--color-border-subtle);
   border-bottom: 0;
+}
+
+.ds-modal__header > *,
+.ds-modal__footer > *,
+.ds-dialog__header > *,
+.ds-dialog__footer > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ds-modal__footer .ds-button,
+.ds-dialog__footer .ds-button {
+  white-space: normal;
 }
 
 .ds-modal__content {
@@ -1912,8 +1946,9 @@ button:disabled {
 }
 
 .ds-combobox__toggle:disabled {
+  background: var(--color-surface-sunken);
+  color: var(--color-text-disabled);
   cursor: not-allowed;
-  opacity: 0.5;
 }
 
 .ds-combobox__list {
@@ -1923,7 +1958,7 @@ button:disabled {
   display: flex;
   overflow: hidden;
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-sm);
   background: var(--color-surface-overlay);
   box-shadow: var(--shadow-lg);
 }
@@ -2132,7 +2167,7 @@ button:disabled {
   max-width: min(420px, calc(100vw - var(--space-5)));
   overflow: auto;
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-sm);
   background: var(--color-surface-overlay);
   box-shadow: var(--shadow-md);
   color: var(--color-text-primary);
@@ -2188,14 +2223,18 @@ button:disabled {
   max-width: 100%;
   gap: var(--space-1);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-sunken);
   overflow-x: auto;
   padding: var(--space-1);
 }
 
 .ds-tab {
+  display: inline-flex;
   flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
   border: 1px solid transparent;
   border-bottom: 2px solid transparent;
   border-radius: var(--radius-md);
@@ -2759,7 +2798,7 @@ button:disabled {
   align-items: center;
   gap: var(--space-1);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-surface-sunken);
   padding: var(--space-1);
 }
@@ -3388,6 +3427,10 @@ button:disabled {
     white-space: normal;
   }
 
+  .ds-table-toolbar__actions > .ds-button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
   .ds-filter-bar__controls,
   .ds-filter-bar__chips {
     display: grid;
@@ -3419,6 +3462,9 @@ button:disabled {
     min-width: 0;
   }
 
+}
+
+@media (max-width: 720px) {
   .ds-page-header__main {
     flex-direction: column;
     gap: var(--space-3);
@@ -3440,11 +3486,16 @@ button:disabled {
 
   .ds-page-header__actions {
     flex-wrap: wrap;
+    align-items: stretch;
     width: 100%;
   }
 
-  .ds-page-header__actions .ds-button {
+  .ds-page-header__actions > * {
     flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .ds-page-header__actions .ds-button {
     justify-content: center;
   }
 }

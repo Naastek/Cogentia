@@ -16,10 +16,17 @@
   gap: var(--space-4);
 }
 
-.sales-data-import-page__flow-card,
-.sales-data-import-page__history {
+.sales-data-import-page__flow-card {
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-lg);
+  background: var(--color-surface-card);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-5);
+}
+
+.sales-data-import-page__history {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
   background: var(--color-surface-card);
   box-shadow: var(--shadow-sm);
   padding: var(--space-5);
@@ -112,7 +119,7 @@
   align-items: center;
   padding: var(--space-4);
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-surface-selected) 58%, var(--color-surface-card));
 }
 
@@ -168,5 +175,14 @@
 
   .sales-data-import-page__dealer-exception {
     grid-template-columns: 1fr;
+  }
+
+  .sales-data-import-page__platform-actions {
+    justify-content: stretch;
+  }
+
+  .sales-data-import-page__platform-actions .ds-button {
+    flex: 1 1 0;
+    justify-content: center;
   }
 }

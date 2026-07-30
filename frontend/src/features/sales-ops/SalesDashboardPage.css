@@ -67,7 +67,7 @@
   display: grid;
   gap: var(--space-2);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-surface-selected) 74%, var(--color-surface-card));
   box-shadow: var(--shadow-xs);
   padding: var(--space-4);
@@ -103,7 +103,7 @@
   display: grid;
   gap: var(--space-3);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--color-bg-subtle);
   padding: var(--space-4);
 }
@@ -252,6 +252,11 @@
   }
 
   .sales-dashboard__pager {
-    justify-content: flex-start;
+    justify-content: stretch;
+  }
+
+  .sales-dashboard__pager .ds-button {
+    flex: 1 1 0;
+    justify-content: center;
   }
 }

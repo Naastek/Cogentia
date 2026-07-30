@@ -27,9 +27,20 @@ function cssRule(selector: string, filePath = 'src/design-system/styles.css') {
   return css.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[^}]+)\\}`))?.groups?.body ?? '';
 }
 
-function cssAtRule(name: string, filePath = 'src/design-system/styles.css') {
+function cssAtRule(name: string, filePath = 'src/design-system/styles.css', occurrence = 0) {
   const css = readFileSync(filePath, 'utf8');
-  const start = css.indexOf(name);
+  if (occurrence === -1) {
+    return cssAtRule(name, filePath, [...css.matchAll(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))].length - 1);
+  }
+  let start = -1;
+  let searchStart = 0;
+  for (let index = 0; index <= occurrence; index += 1) {
+    start = css.indexOf(name, searchStart);
+    if (start === -1) {
+      return '';
+    }
+    searchStart = start + name.length;
+  }
   if (start === -1) {
     return '';
   }
@@ -517,7 +528,7 @@ describe('design-system foundation', () => {
     expect(lightTokenRule).toContain('--color-scroll-edge-shadow: color-mix(in srgb, var(--color-text-primary) 16%, transparent)');
     expect(darkTokenRule).toContain('--color-scroll-edge-shadow: rgba(255, 255, 255, 0.14)');
     expect(listRule).toContain('z-index: var(--z-tooltip)');
-    expect(listRule).toContain('border-radius: var(--radius-lg)');
+    expect(listRule).toContain('border-radius: var(--radius-sm)');
     expect(listRule).toContain('display: flex');
     expect(listRule).toContain('overflow: hidden');
     expect(listRule).toContain('background: var(--color-surface-overlay)');
@@ -559,7 +570,7 @@ describe('design-system foundation', () => {
     expect(lightTokenRule).toContain('--color-sidebar-bg: #14202B');
     expect(lightTokenRule).toContain('--color-nav-current-bg: #493238');
     expect(lightTokenRule).toContain('--color-option-current-bg: #FFF0ED');
-    expect(lightTokenRule).toContain('--radius-xl: 20px');
+    expect(lightTokenRule).toContain('--radius-xl: 16px');
     expect(lightTokenRule).toContain('--shadow-card: 0 10px 28px');
     expect(darkTokenRule).toContain('--color-nav-current-rail: #FF7A70');
     expect(darkTokenRule).toContain('--color-segmented-current-bg: #3A2528');
@@ -570,6 +581,11 @@ describe('design-system foundation', () => {
     expect(tabsRule).toContain('min-width: 0');
     expect(tabsRule).toContain('max-width: 100%');
     expect(tabsRule).toContain('overflow-x: auto');
+    expect(tabsRule).toContain('border-radius: var(--radius-md)');
+    expect(tabRule).toContain('display: inline-flex');
+    expect(tabRule).toContain('align-items: center');
+    expect(tabRule).toContain('justify-content: center');
+    expect(tabRule).toContain('gap: var(--space-2)');
     expect(tabRule).toContain('flex: 0 0 auto');
     expect(currentTabRule).toContain('border-bottom-color: var(--color-tab-indicator)');
     expect(currentTabRule).toContain('background: var(--color-tab-current-bg)');
@@ -582,6 +598,72 @@ describe('design-system foundation', () => {
     expect(mobileRule).toContain('.ds-segmented-control');
     expect(mobileRule).toContain('display: inline-flex');
     expect(mobileRule).toContain('overflow-x: auto');
+  });
+
+  it('keeps secondary control chrome compact, accessible, and responsive', () => {
+    const compactContainers = [
+      '.ds-table-shell',
+      '.ds-table-control-bar',
+      '.ds-filter-bar',
+      '.ds-segmented-control',
+      '.ds-tabs',
+      '.ds-sidebar__account-actions'
+    ];
+    const compactLayers = [
+      '.ds-table-quick-search__panel',
+      '.ds-table-filter-layer',
+      '.ds-table-row-action-menu',
+      '.ds-select__list',
+      '.ds-combobox__list',
+      '.ds-floating-layer',
+      '.ds-info-tooltip__content'
+    ];
+    const disabledControls = [
+      '.ds-button:disabled',
+      '.ds-segmented-control__item:disabled',
+      '.ds-input:disabled,\n.ds-select:disabled',
+      ".ds-select__option:disabled,\n.ds-select__option[aria-disabled='true']",
+      '.ds-datepicker:disabled',
+      ".ds-datepicker__cell[aria-disabled='true'],\n.ds-datepicker__month[aria-disabled='true']",
+      '.ds-combobox__toggle:disabled'
+    ];
+    const mobileTableStyles = cssAtRule('@media (max-width: 640px)');
+    const compactHeaderStyles = cssAtRule('@media (max-width: 720px)', 'src/design-system/styles.css', -1);
+    const modalChrome = cssRule('.ds-modal__header,\n.ds-modal__footer,\n.ds-dialog__header,\n.ds-dialog__footer');
+    const styles = readFileSync('src/design-system/styles.css', 'utf8');
+
+    compactContainers.forEach((selector) => expect(cssRule(selector)).toContain('border-radius: var(--radius-md)'));
+    compactLayers.forEach((selector) => expect(cssRule(selector)).toContain('border-radius: var(--radius-sm)'));
+    ['.ds-card,\n.ds-kpi-card,\n.ds-panel', '.ds-loading-state'].forEach((selector) =>
+      expect(cssRule(selector)).toContain('border-radius: var(--radius-lg)')
+    );
+    ['.ds-modal', '.ds-dialog', '.ds-overlay-surface--modal'].forEach((selector) => {
+      const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      expect(styles).toMatch(new RegExp(`${escapedSelector}\\s*\\{[^}]*border-radius: var\\(--radius-xl\\)`));
+    });
+
+    disabledControls.forEach((selector) => {
+      const rule = cssRule(selector);
+      expect(rule).toContain('color: var(--color-text-disabled)');
+      expect(rule).not.toContain('opacity:');
+    });
+    expect(cssRule('.ds-button:disabled')).toContain('background: var(--color-surface-sunken)');
+    expect(cssRule('.ds-button > svg,\n.ds-button__spinner,\n.ds-operation-button__icon')).toContain('display: block');
+    expect(cssRule('.ds-button')).toContain('justify-content: center');
+    expect(cssRule('.ds-button')).toContain('text-align: center');
+
+    expect(modalChrome).toContain('flex-wrap: wrap');
+    expect(modalChrome).toContain('min-width: 0');
+    expect(modalChrome).toContain('overflow-wrap: anywhere');
+    expect(cssRule('.ds-modal__header > *,\n.ds-modal__footer > *,\n.ds-dialog__header > *,\n.ds-dialog__footer > *')).toContain('min-width: 0');
+    expect(cssRule('.ds-modal__footer .ds-button,\n.ds-dialog__footer .ds-button')).toContain('white-space: normal');
+
+    expect(mobileTableStyles).toContain('.ds-table-toolbar__actions > .ds-button:last-child:nth-child(odd)');
+    expect(mobileTableStyles).toContain('grid-column: 1 / -1');
+    expect(compactHeaderStyles).toContain('.ds-page-header__main');
+    expect(compactHeaderStyles).toContain('flex-direction: column');
+    expect(compactHeaderStyles).toContain('.ds-page-header__actions > *');
+    expect(compactHeaderStyles).toContain('flex: 1 1 100%');
   });
 
   it('keeps the documented and runtime modern-card tokens synchronized', () => {
@@ -703,43 +785,78 @@ describe('design-system foundation', () => {
     expect(runtimeTokens.radius.role.dialog).toBe(runtimeTokens.radius.xl);
   });
 
-  it('keeps readable tertiary and value semantics on light and dark card surfaces', () => {
+  it('keeps the complete light and dark semantic contrast matrix readable', () => {
     const tokens = JSON.parse(readFileSync('src/design-system/tokens/tokens.json', 'utf8')) as {
       color: {
-        bg: { default: string; subtle: string };
-        surface: { card: string; subtle: string };
-        text: { tertiary: string; muted: string };
+        brand: { primary: string; primaryHover: string; primaryActive: string; onPrimary: string };
+        bg: Record<string, string>;
+        surface: Record<string, string>;
+        text: Record<string, string>;
         workspace: { background: string };
+        interaction: Record<string, string>;
+        status: Record<string, { text: string; bg: string }>;
+        profit: Record<string, string>;
+        trend: Record<string, string>;
       };
       themes: {
         dark: {
           color: {
-            surface: { card: string };
+            brand: { primary: string; primaryHover: string; primaryActive: string; onPrimary: string };
+            bg: Record<string, string>;
+            surface: Record<string, string>;
+            text: Record<string, string>;
+            workspace: { background: string };
+            interaction: Record<string, string>;
+            status: Record<string, { text: string; bg: string }>;
             profit: Record<string, string>;
             trend: Record<string, string>;
-            status: Record<string, { text: string; bg: string }>;
           };
         };
       };
     };
-    const lightForegrounds = [tokens.color.text.tertiary, tokens.color.text.muted];
-    const darkForegrounds = [
-      ...Object.values(tokens.themes.dark.color.profit),
-      ...Object.values(tokens.themes.dark.color.trend)
-    ];
+    const themes = [tokens.color, tokens.themes.dark.color];
 
-    lightForegrounds.forEach((foreground) => {
-      expect(contrastRatio(foreground, tokens.color.surface.card)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(foreground, tokens.color.bg.default)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(foreground, tokens.color.workspace.background)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(foreground, tokens.color.bg.subtle)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(foreground, tokens.color.surface.subtle)).toBeGreaterThanOrEqual(4.5);
-    });
-    darkForegrounds.forEach((foreground) => {
-      expect(contrastRatio(foreground, tokens.themes.dark.color.surface.card)).toBeGreaterThanOrEqual(4.5);
-    });
-    Object.values(tokens.themes.dark.color.status).forEach((status) => {
-      expect(contrastRatio(status.text, status.bg)).toBeGreaterThanOrEqual(4.5);
+    themes.forEach((color) => {
+      const readableSurfaces = [
+        color.bg.default,
+        color.bg.subtle,
+        color.surface.card,
+        color.surface.subtle,
+        color.workspace.background
+      ];
+      const readableForegrounds = Object.entries(color.text)
+        .filter(([name]) => name !== 'disabled' && name !== 'inverse')
+        .map(([, value]) => value);
+
+      readableForegrounds.forEach((foreground) => {
+        readableSurfaces.forEach((background) => {
+          expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
+        });
+      });
+
+      [...Object.entries(color.profit).filter(([name]) => name !== 'muted').map(([, value]) => value), ...Object.values(color.trend)].forEach(
+        (foreground) => expect(contrastRatio(foreground, color.surface.card)).toBeGreaterThanOrEqual(4.5)
+      );
+
+      [color.brand.primary, color.brand.primaryHover, color.brand.primaryActive].forEach((background) => {
+        expect(contrastRatio(color.brand.onPrimary, background)).toBeGreaterThanOrEqual(4.5);
+      });
+      expect(contrastRatio(color.text.disabled, color.surface.sunken)).toBeGreaterThanOrEqual(4.5);
+
+      [
+        ['selectedText', 'selected'],
+        ['navCurrentText', 'navCurrentBg'],
+        ['tabCurrentText', 'tabCurrentBg'],
+        ['segmentedCurrentText', 'segmentedCurrentBg'],
+        ['optionCurrentText', 'optionCurrentBg'],
+        ['rowSelectedText', 'rowSelectedBg']
+      ].forEach(([foreground, background]) => {
+        expect(contrastRatio(color.interaction[foreground], color.interaction[background])).toBeGreaterThanOrEqual(4.5);
+      });
+
+      Object.values(color.status).forEach((status) => {
+        expect(contrastRatio(status.text, status.bg)).toBeGreaterThanOrEqual(4.5);
+      });
     });
   });
 
@@ -2019,6 +2136,19 @@ describe('design-system foundation', () => {
     expect(cssRule('.product-detail__sheet-reference-cell--number', 'src/features/product/ProductDetailPage.css')).toContain('justify-content: flex-end');
     expect(cssRule('.product-detail__sheet-source-indicator', 'src/features/product/ProductDetailPage.css')).toContain('width: var(--space-4)');
     expect(cssRule('.product-detail__sheet-cell-lock-button', 'src/features/product/ProductDetailPage.css')).toContain('width: var(--space-5)');
+  });
+
+  it('keeps feature-owned disabled copy readable and compact layers on their radius roles', () => {
+    const productCss = 'src/features/product/ProductDetailPage.css';
+    const disabledMaintenanceButton = cssRule('.product-detail__sheet-maintenance-confirm:disabled', productCss);
+
+    expect(disabledMaintenanceButton).toContain('color: var(--color-text-disabled)');
+    expect(disabledMaintenanceButton).toContain('background: var(--color-surface-muted)');
+    expect(disabledMaintenanceButton).not.toContain('opacity:');
+    expect(cssRule('.product-detail__sheet-shell', productCss)).toContain('border-radius: var(--radius-md)');
+    expect(cssRule('.product-detail__row-action-menu', productCss)).toContain('border-radius: var(--radius-sm)');
+    expect(cssRule('.core-page__row-action-menu', 'src/features/core/CorePages.css')).toContain('border-radius: var(--radius-sm)');
+    expect(cssRule('.sales-exception-page__detail dl', 'src/features/sales-ops/SalesExceptionPage.css')).toContain('margin: 0');
   });
 
   it('keeps workspace modal shell sizing centralized in DetailDrawer styles', () => {
