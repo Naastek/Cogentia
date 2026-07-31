@@ -504,6 +504,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             </div>
             <SegmentedControl
               ariaLabel="统计周期"
+              className="outbound-page__granularity-control"
               onValueChange={changeGranularity}
               options={granularityOptions}
               value={granularity}

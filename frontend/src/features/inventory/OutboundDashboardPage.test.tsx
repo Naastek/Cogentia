@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
@@ -157,6 +158,22 @@ describe('OutboundDashboardPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '每周' }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'week' })).toBe(true));
     expect(await screen.findByText('2026-06-01 至 2026-06-07')).toBeInTheDocument();
+  });
+
+  it('uses container-aware balanced layouts for the statistics granularity control', async () => {
+    installOutboundDashboardFetch();
+
+    render(<OutboundDashboardPage />);
+
+    const granularityControl = await screen.findByRole('group', { name: '统计周期' });
+    const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
+
+    expect(granularityControl).toHaveClass('outbound-page__granularity-control');
+    expect(css).toContain('container-type: inline-size');
+    expect(css).toContain('@container (max-width: 920px)');
+    expect(css).toContain('grid-template-columns: repeat(6, minmax(0, 1fr))');
+    expect(css).toContain('@container (max-width: 560px)');
+    expect(css).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
   });
 
   it('renders goods and shop-by-goods variants against their own endpoints', async () => {
