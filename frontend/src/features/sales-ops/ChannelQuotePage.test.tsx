@@ -106,12 +106,14 @@ function dateCellName(value: string) {
 
 function chooseDateRange(from: string, to: string) {
   fireEvent.click(screen.getByRole('button', { name: /生效日期，选择日期范围/ }));
+  fireEvent.click(screen.getByRole('button', { name: '选择具体日期' }));
   fireEvent.click(screen.getByRole('gridcell', { name: dateCellName(from) }));
   fireEvent.click(screen.getByRole('gridcell', { name: dateCellName(to) }));
 }
 
 function chooseOpenEndedDateRangeFrom(from: string) {
   fireEvent.click(screen.getByRole('button', { name: /生效日期，选择日期范围/ }));
+  fireEvent.click(screen.getByRole('button', { name: '选择具体日期' }));
   fireEvent.click(screen.getByRole('gridcell', { name: dateCellName(from) }));
   fireEvent.click(screen.getByRole('button', { name: '应用' }));
 }
