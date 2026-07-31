@@ -666,6 +666,26 @@ describe('design-system foundation', () => {
     expect(compactHeaderStyles).toContain('flex: 1 1 100%');
   });
 
+  it('keeps single-line form controls and aligned form-row companions on one height contract', () => {
+    const styles = readFileSync('src/design-system/styles.css', 'utf8');
+    const sharedControlRule = cssRule('.ds-input,\n.ds-select,\n.ds-datepicker');
+    const datePickerLayoutRule = styles.match(/\n\n\.ds-datepicker\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? '';
+    const refundControlRule = cssRule(
+      '.refund-workbench-page input, .refund-workbench-page select, .refund-workbench-page textarea',
+      'src/features/sales-ops/RefundWorkbenchPage.css'
+    );
+    const ownerCheckboxRule = cssRule('.sales-owner-rules__checkbox', 'src/features/sales-ops/SalesOwnerRulesPage.css');
+    const ownerActionsRule = cssRule('.sales-owner-rules__form-actions', 'src/features/sales-ops/SalesOwnerRulesPage.css');
+
+    expect(sharedControlRule).toContain('min-height: var(--space-9)');
+    expect(sharedControlRule).toContain('border-radius: var(--radius-md)');
+    expect(datePickerLayoutRule).not.toContain('min-height:');
+    expect(datePickerLayoutRule).not.toContain('border-radius:');
+    expect(refundControlRule).toContain('min-height: var(--space-9)');
+    expect(ownerCheckboxRule).toContain('min-height: var(--space-9)');
+    expect(ownerActionsRule).toContain('min-height: var(--space-9)');
+  });
+
   it('keeps the documented and runtime modern-card tokens synchronized', () => {
     const runtimeTokens = JSON.parse(readFileSync('src/design-system/tokens/tokens.json', 'utf8')) as {
       color: {
