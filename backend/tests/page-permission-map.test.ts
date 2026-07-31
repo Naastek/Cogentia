@@ -41,16 +41,15 @@ describe('page permission suppression map', () => {
             'sales.sales-data-import',
             'sales.sales-exceptions',
             'sales.sales-refunds',
-            'inventory.outbound-import',
-            'inventory.outbound-dashboard'
+            'sales.sales-volume'
         ]);
-        expect(pagePermissionMap['salesData.import']).toEqual(['sales.sales-data-import', 'sales.sales-exceptions', 'inventory.outbound-import', 'inventory.outbound-dashboard']);
-        expect(pagePermissionMap['inventory.manage']).toContain('inventory.outbound-import');
-        expect(pagePermissionMap['inventory.manage']).toContain('inventory.outbound-dashboard');
+        expect(pagePermissionMap['salesData.import']).toEqual(['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-volume']);
+        expect(pagePermissionMap['inventory.manage']).toContain('sales.sales-volume');
         expect(effectivePermissionsForPages(['salesData.view', 'salesData.import'], ['inventory.outbound-dashboard'])).toEqual([
             'salesData.view',
             'salesData.import'
         ]);
+        expect(effectivePermissionsForPages(['outbound.view'], ['sales.sales-data-import'])).toEqual(['outbound.view']);
         expect(pagePermissionMap['dealerPrice.manage']).toContain('sales.sales-data-import');
         expect(pagePermissionMap['salesRefund.manage']).toEqual(['sales.sales-refunds']);
         expect(pagePermissionMap['salesRefund.approve']).toEqual(['sales.sales-refunds']);
@@ -64,9 +63,9 @@ describe('page permission suppression map', () => {
             'salesException.manage'
         ]));
     });
-    it('owns outbound import audit activity under the dedicated inventory page while preserving task labels', () => {
+    it('owns outbound import audit activity under sales volume while preserving task labels', () => {
         for (const action of ['预览仓库出库导入', '检查仓库出库文件', '重新检查仓库出库文件', '确认仓库出库导入']) {
-            expect(resolveAuditActionPage(action)).toEqual({ pageKey: 'inventory.outbound-dashboard', fallbackLabel: '出库销售数据' });
+            expect(resolveAuditActionPage(action)).toEqual({ pageKey: 'sales.sales-volume', fallbackLabel: '销量数据' });
         }
         expect(auditActionDisplayLabel('预览仓库出库导入')).toBe('检查仓库出库文件');
         expect(resolveAuditActionPage('导入经销商价格')).toEqual({ pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' });

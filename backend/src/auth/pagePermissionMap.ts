@@ -18,17 +18,17 @@ export const pagePermissionMap = {
     'inventory.inventory',
     'sales.sales-shops'
   ],
-  'inventory.manage': ['inventory.inventory', 'inventory.outbound-import', 'inventory.outbound-dashboard', 'sales.sales-shops'],
+  'inventory.manage': ['inventory.inventory', 'sales.sales-volume', 'sales.sales-shops'],
   'inventory.view': [
     'product.products',
     'inventory.inventory',
-    'inventory.outbound-dashboard',
+    'sales.sales-volume',
     'sales.sales-shops'
   ],
   'monthClose.lock': ['month-close.month-close'],
   'monthClose.view': ['month-close.month-close', 'sales.sales-quotes'],
-  'outbound.import': ['inventory.outbound-import', 'inventory.outbound-dashboard'],
-  'outbound.view': ['inventory.outbound-import', 'inventory.outbound-dashboard'],
+  'outbound.import': ['sales.sales-volume'],
+  'outbound.view': ['sales.sales-volume'],
   'performance.edit': ['workbench.performance'],
   'performance.view': [
     'workbench.performance',
@@ -56,8 +56,8 @@ export const pagePermissionMap = {
   'role.manage': ['system.system-roles'],
   'sales.rule.manage': ['sales.sales-owner-rules'],
   'sales.import': [],
-  'salesData.view': ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-refunds', 'inventory.outbound-import', 'inventory.outbound-dashboard'],
-  'salesData.import': ['sales.sales-data-import', 'sales.sales-exceptions', 'inventory.outbound-import', 'inventory.outbound-dashboard'],
+  'salesData.view': ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-refunds', 'sales.sales-volume'],
+  'salesData.import': ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-volume'],
   'dealerPrice.manage': ['sales.sales-data-import', 'sales.sales-shops'],
   'salesRefund.manage': ['sales.sales-refunds'],
   'salesRefund.approve': ['sales.sales-refunds'],
@@ -128,11 +128,11 @@ export const permissionMetadata = {
   },
   'inventory.view': {
     label: '库存查看',
-    description: '查看库存、出库看板和店铺库存相关页面。'
+    description: '查看库存、库存快照和店铺库存相关页面；销量数据按原有授权继续可见。'
   },
   'inventory.manage': {
     label: '库存管理',
-    description: '管理库存快照、仓库出库导入和店铺库存操作。'
+    description: '管理库存快照、仓库资料，并按原有授权处理仓库出库导入。'
   },
   'outbound.view': {
     label: '出库数据查看',
@@ -356,10 +356,10 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '停用或恢复销售单元', pageKey: 'goods.sales-units', fallbackLabel: '货品中心' },
   { prefix: '确认货品编号导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '确认销售单元仓库编码导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
-  { prefix: '预览仓库出库导入', pageKey: 'inventory.outbound-dashboard', fallbackLabel: '出库销售数据' },
-  { prefix: '检查仓库出库文件', pageKey: 'inventory.outbound-dashboard', fallbackLabel: '出库销售数据' },
-  { prefix: '重新检查仓库出库文件', pageKey: 'inventory.outbound-dashboard', fallbackLabel: '出库销售数据' },
-  { prefix: '确认仓库出库导入', pageKey: 'inventory.outbound-dashboard', fallbackLabel: '出库销售数据' },
+  { prefix: '预览仓库出库导入', pageKey: 'sales.sales-volume', fallbackLabel: '销量数据' },
+  { prefix: '检查仓库出库文件', pageKey: 'sales.sales-volume', fallbackLabel: '销量数据' },
+  { prefix: '重新检查仓库出库文件', pageKey: 'sales.sales-volume', fallbackLabel: '销量数据' },
+  { prefix: '确认仓库出库导入', pageKey: 'sales.sales-volume', fallbackLabel: '销量数据' },
   { prefix: '确认平台订单导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '自动对账销售订单', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '确认自营销售入账', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
@@ -443,10 +443,22 @@ export function mappedPagesForPermission(permission: string) {
 }
 
 export function effectivePermissionsForPages(permissions: string[], visiblePages?: string[] | null) {
+  function normalizeVisiblePageKey(page: string) {
+    if (page === 'inventory.sales-shops') {
+      return 'sales.sales-shops';
+    }
+    if (page === 'inventory.outbound-import' || page === 'inventory.outbound-dashboard') {
+      return 'sales.sales-volume';
+    }
+    return page;
+  }
   const visiblePageSet =
     visiblePages == null
       ? null
-      : new Set(visiblePages.map((page) => (page === 'inventory.sales-shops' ? 'sales.sales-shops' : page)));
+      : new Set(visiblePages.map(normalizeVisiblePageKey));
+  if (visiblePageSet?.has('sales.sales-data-import')) {
+    visiblePageSet.add('sales.sales-volume');
+  }
   const effective = new Set(
     permissions.filter((permission) => {
       if (visiblePageSet === null || permission === 'role.manage') {

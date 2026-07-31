@@ -90,7 +90,7 @@ describe('Sidebar', () => {
       '产品中心',
       '货品中心',
       '销售运营中心',
-      '库存与出库中心',
+      '库存中心',
       '系统管理'
     ]);
     expect(screen.queryByText(/(?:1\.0|development|2\.0|3\.0|4\.0) 版本/)).not.toBeInTheDocument();
@@ -326,20 +326,20 @@ describe('Sidebar', () => {
   it('lets users manually collapse the active nested page group', () => {
     render(
       <Sidebar
-        activeCenter="inventory"
-        activePage="outbound-dashboard"
+        activeCenter="sales"
+        activePage="sales-volume"
         centers={reservedCenters}
         permissions={adminPermissions}
         user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
       />
     );
 
-    expect(screen.getByRole('link', { name: '出库销售数据' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: '销量数据' })).toHaveAttribute('aria-current', 'page');
 
-    fireEvent.click(screen.getByRole('button', { name: '折叠库存与出库中心页面' }));
+    fireEvent.click(screen.getByRole('button', { name: '折叠销售运营中心页面' }));
 
-    expect(screen.queryByRole('link', { name: '出库销售数据' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '展开库存与出库中心页面' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('link', { name: '销量数据' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '展开销售运营中心页面' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('uses the row highlight as the only active nested-page indicator', () => {
@@ -386,7 +386,7 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: 'API 密钥' })).not.toBeInTheDocument();
   });
 
-  it('gives inventory operators one outbound sales-data page with import inside the page', () => {
+  it('keeps inventory separate while placing outbound volume inside sales operations', () => {
     const { rerender } = render(
       <Sidebar
         centers={reservedCenters}
@@ -395,12 +395,12 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '库存与出库中心' })).toHaveAttribute('href', '/inventory');
-    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/shops');
-    fireEvent.click(screen.getByRole('button', { name: '展开库存与出库中心页面' }));
+    expect(screen.getByRole('link', { name: '库存中心' })).toHaveAttribute('href', '/inventory');
+    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/volume');
+    fireEvent.click(screen.getByRole('button', { name: '展开销售运营中心页面' }));
     expect(screen.queryByRole('link', { name: '出库导入' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '出库销售数据' })).toHaveAttribute('href', '/inventory/outbound/dashboard');
-    expect(screen.queryByRole('link', { name: '店铺管理' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '销量数据' })).toHaveAttribute('href', '/sales/volume');
+    expect(screen.getByRole('link', { name: '店铺管理' })).toHaveAttribute('href', '/sales/shops');
     expect(screen.queryByRole('link', { name: '店铺 x SKU 销量' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'SKU 销量' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '产品出库数量' })).not.toBeInTheDocument();
@@ -415,12 +415,11 @@ describe('Sidebar', () => {
     );
 
     expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/dashboard');
-    expect(screen.queryByRole('link', { name: '销售看板' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '店铺管理' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '展开销售运营中心页面' }));
-    expect(screen.queryByRole('link', { name: '销售数据导入中心' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '销售看板' })).toHaveAttribute('href', '/sales/dashboard');
     expect(screen.getByRole('link', { name: '店铺管理' })).toHaveAttribute('href', '/sales/shops');
+    expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '销售数据导入中心' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '销量数据' })).toHaveAttribute('href', '/sales/volume');
     expect(screen.queryByRole('link', { name: '业绩归属配置' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '业务来源配置' })).not.toBeInTheDocument();
   });
@@ -517,7 +516,20 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '库存与出库中心' })).toHaveAttribute('href', '/inventory/outbound/dashboard');
+    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/volume');
+  });
+
+  it('keeps legacy inventory outbound page assignments compatible after moving volume to sales', () => {
+    render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={['outbound.view']}
+        user={{ name: '历史出库查看员', role: '供应链', visiblePages: ['inventory.outbound-dashboard'] }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/volume');
+    expect(screen.getByRole('link', { name: '库存中心' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('portals nav tooltips outside the scroll container', () => {

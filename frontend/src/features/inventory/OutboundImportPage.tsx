@@ -379,7 +379,7 @@ export type OutboundImportWorkspaceProps = {
 
 export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded = false, onConfirmed }: OutboundImportWorkspaceProps) {
   const viewPermission = route?.permission ?? 'outbound.view';
-  const importRoot = '/inventory/outbound/import';
+  const importRoot = '/sales/volume/import';
   const canImport = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
   const canView = canImport || hasAnyPermission(['outbound.view', 'inventory.view', 'salesData.view']);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -712,7 +712,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
 export function OutboundImportPage({ route }: { route?: RouteDefinition }) {
   const restoreBatchId = new URLSearchParams(window.location.search).get('batchId')?.trim() ?? '';
   return (
-    <AppShell activeCenter={route?.centerId ?? 'inventory'} activePage={route?.pageId ?? 'outbound-import'} navModel={appNavCenters} permissions={getRuntimePermissions()}>
+    <AppShell activeCenter={route?.centerId ?? 'sales'} activePage={route?.pageId ?? 'sales-volume'} navModel={appNavCenters} permissions={getRuntimePermissions()}>
       <OutboundImportWorkspace key={restoreBatchId || '__new__'} restoreBatchId={restoreBatchId} route={route} />
     </AppShell>
   );

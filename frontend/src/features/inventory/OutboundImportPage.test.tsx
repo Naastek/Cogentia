@@ -359,14 +359,14 @@ describe('OutboundImportPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
 
-    await waitFor(() => expect(href).toBe('/inventory/outbound/import/conflicts?batchId=OBI-PREVIEW-01'));
+    await waitFor(() => expect(href).toBe('/sales/volume/import/conflicts?batchId=OBI-PREVIEW-01'));
     expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/outbound-import/confirm'))).toBe(false);
     window.removeEventListener('rbos:navigate', listener);
   });
 
   it('restores a confirmable allowlisted batch from the query parameter and opens confirmation', async () => {
-    window.history.pushState({}, '', '/inventory/outbound/import?batchId=OBI-PREVIEW-01');
+    window.history.pushState({}, '', '/sales/volume?import=1&batchId=OBI-PREVIEW-01');
     const restoredBatch = previewPayload({
       confirmable: true,
       unmatchedSkuCodes: [],
@@ -434,7 +434,7 @@ describe('OutboundImportPage', () => {
   });
 
   it('redirects a restored blocked batch to its conflict center', async () => {
-    window.history.pushState({}, '', '/inventory/outbound/import?batchId=OBI-PREVIEW-01');
+    window.history.pushState({}, '', '/sales/volume?import=1&batchId=OBI-PREVIEW-01');
     installOutboundImportFetch([], { restoredBatch: previewPayload() });
     let href = '';
     const listener = (event: Event) => {
@@ -444,13 +444,13 @@ describe('OutboundImportPage', () => {
 
     render(<OutboundImportPage />);
 
-    await waitFor(() => expect(href).toBe('/inventory/outbound/import/conflicts?batchId=OBI-PREVIEW-01'));
+    await waitFor(() => expect(href).toBe('/sales/volume/import/conflicts?batchId=OBI-PREVIEW-01'));
     expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
     window.removeEventListener('rbos:navigate', listener);
   });
 
   it('requires the source file instead of restoring confirmation for a legacy batch without source rows', async () => {
-    window.history.pushState({}, '', '/inventory/outbound/import?batchId=OBI-PREVIEW-01');
+    window.history.pushState({}, '', '/sales/volume?import=1&batchId=OBI-PREVIEW-01');
     installOutboundImportFetch([], {
       restoredBatch: confirmablePreview({ recheckable: false, sourceFileRequired: true })
     });
@@ -469,7 +469,7 @@ describe('OutboundImportPage', () => {
   });
 
   it('routes a recovered voided batch to the read-only conflict state even if stale summary data says confirmable', async () => {
-    window.history.pushState({}, '', '/inventory/outbound/import?batchId=OBI-PREVIEW-01');
+    window.history.pushState({}, '', '/sales/volume?import=1&batchId=OBI-PREVIEW-01');
     installOutboundImportFetch([], {
       restoredBatch: confirmablePreview({ status: 'voided', recheckable: false })
     });
@@ -481,7 +481,7 @@ describe('OutboundImportPage', () => {
 
     render(<OutboundImportPage />);
 
-    await waitFor(() => expect(href).toBe('/inventory/outbound/import/conflicts?batchId=OBI-PREVIEW-01'));
+    await waitFor(() => expect(href).toBe('/sales/volume/import/conflicts?batchId=OBI-PREVIEW-01'));
     expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
     window.removeEventListener('rbos:navigate', listener);
   });
@@ -491,11 +491,11 @@ describe('OutboundImportPage', () => {
     const calls = installOutboundImportFetch([], {
       restoredBatches: { 'OBI-A': { batch: batchA }, 'OBI-B': { status: 404 } }
     });
-    window.history.pushState({}, '', '/inventory/outbound/import?batchId=OBI-A');
+    window.history.pushState({}, '', '/sales/volume?import=1&batchId=OBI-A');
     const view = render(<OutboundImportPage />);
     expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
 
-    window.history.pushState({}, '', '/inventory/outbound/import?batchId=OBI-B');
+    window.history.pushState({}, '', '/sales/volume?import=1&batchId=OBI-B');
     view.rerender(<OutboundImportPage />);
     expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
     expect(await screen.findByText('找不到这次导入。')).toBeInTheDocument();

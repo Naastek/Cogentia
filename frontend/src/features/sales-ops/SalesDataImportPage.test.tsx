@@ -91,7 +91,7 @@ describe('SalesDataImportPage', () => {
 
     expect(await screen.findByRole('button', { name: '开始平台订单导入' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: '前往独立出库导入' }));
-    expect(navigations).toEqual(['/inventory/outbound/import']);
+    expect(navigations).toEqual(['/sales/volume?import=1']);
     window.removeEventListener('rbos:navigate', onNavigate);
   });
 

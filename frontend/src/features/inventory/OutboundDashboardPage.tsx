@@ -213,7 +213,7 @@ function initialKind(): OutboundDashboardKind {
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
-    <AppShell activeCenter="inventory" activePage="outbound-dashboard" navModel={appNavCenters} permissions={getRuntimePermissions()}>
+    <AppShell activeCenter="sales" activePage="sales-volume" navModel={appNavCenters} permissions={getRuntimePermissions()}>
       {children}
     </AppShell>
   );
@@ -224,7 +224,7 @@ function StatePage({ state }: { state: string | null }) {
     return (
       <DashboardShell>
         <div className="outbound-page">
-          <LoadingState label="正在加载出库销售数据" description="正在读取已确认的仓库出库记录。" skeleton={{ rows: 8, variant: 'table' }} />
+          <LoadingState label="正在加载销量数据" description="正在读取已确认的仓库出库记录。" skeleton={{ rows: 8, variant: 'table' }} />
         </div>
       </DashboardShell>
     );
@@ -232,14 +232,14 @@ function StatePage({ state }: { state: string | null }) {
   if (state === 'error') {
     return (
       <DashboardShell>
-        <ErrorState description="出库销售数据加载失败" errorCode="OUTBOUND_DASHBOARD_ERROR" />
+        <ErrorState description="销量数据加载失败" errorCode="OUTBOUND_DASHBOARD_ERROR" />
       </DashboardShell>
     );
   }
   if (state === 'empty') {
     return (
       <DashboardShell>
-        <EmptyState description="当前筛选条件下没有已确认的仓库出库记录。" title="暂无出库销售数据" />
+        <EmptyState description="当前筛选条件下没有已确认的仓库出库记录。" title="暂无销量数据" />
       </DashboardShell>
     );
   }
@@ -256,7 +256,7 @@ function FilterPanel({
   options: OptionState;
 }) {
   return (
-    <div className="outbound-page__filters" aria-label="出库销售数据筛选">
+    <div className="outbound-page__filters" aria-label="销量数据筛选">
       <label className="outbound-page__field">
         <span>发货开始</span>
         <DatePicker ariaLabel="发货开始" max={filters.dateTo ?? undefined} onValueChange={(value) => onChange('dateFrom', value)} value={filters.dateFrom ?? ''} />
@@ -358,14 +358,14 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         if (active) {
           setResource({ loading: false, loaded: true, error: null, rows: response.data });
           if (refreshOperation.current) {
-            refreshOperation.current.update({ message: '出库销售数据已刷新。', tone: 'success' });
+            refreshOperation.current.update({ message: '销量数据已刷新。', tone: 'success' });
             refreshOperation.current = null;
           }
         }
       })
       .catch((error: unknown) => {
         if (active) {
-          const message = '出库销售数据加载失败，请稍后重试。';
+          const message = '销量数据加载失败，请稍后重试。';
           setResource({ loading: false, loaded: true, error: message, rows: [] });
           if (refreshOperation.current) {
             refreshOperation.current.dismiss();
@@ -399,7 +399,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
 
   function refreshDashboard() {
     refreshOperation.current?.dismiss();
-    refreshOperation.current = beginAppOperation('正在刷新出库销售数据', { dedupeKey: 'outbound-dashboard-refresh' });
+    refreshOperation.current = beginAppOperation('正在刷新销量数据', { dedupeKey: 'outbound-dashboard-refresh' });
     setReloadToken((value) => value + 1);
   }
 
@@ -451,7 +451,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   if (!canView) {
     return (
       <DashboardShell>
-        <NoPermissionState description="当前角色不能查看出库销售数据" requiredPermission="outbound.view" />
+        <NoPermissionState description="当前角色不能查看销量数据" requiredPermission="outbound.view" />
       </DashboardShell>
     );
   }
@@ -464,8 +464,8 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     return (
       <DashboardShell>
         <div className="outbound-page">
-          <PageHeader description="按发货日期、仓库、店铺和货品查看已确认的出库销量。" title={route?.title ?? '出库销售数据'} />
-          <LoadingState label="正在加载出库销售数据" description="正在计算当前筛选条件下的出库销量。" skeleton={{ rows: 8, variant: 'table' }} />
+          <PageHeader description="按发货日期、仓库、店铺和货品查看已确认的出库销量。" title={route?.title ?? '销量数据'} />
+          <LoadingState label="正在加载销量数据" description="正在计算当前筛选条件下的出库销量。" skeleton={{ rows: 8, variant: 'table' }} />
         </div>
       </DashboardShell>
     );
@@ -493,7 +493,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             onClick: openImport
           }}
           secondaryActions={[{ key: 'refresh', label: '刷新数据', icon: <RefreshCw aria-hidden size={16} />, onClick: refreshDashboard }]}
-          title={route?.title ?? '出库销售数据'}
+          title={route?.title ?? '销量数据'}
         />
         <Tabs active={activeKind} items={dashboardTabs} onChange={changeKind} />
         <section className="outbound-page__panel outbound-page__analysis-controls" aria-label="统计范围">
@@ -525,7 +525,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
               <p>{granularityLabel(granularity)}聚合，按发货日期归入对应周期。</p>
             </div>
           </div>
-          {resource.loading && resource.loaded ? <LoadingState label="正在更新出库销售数据" description="保留当前筛选条件，正在请求最新聚合结果。" /> : null}
+          {resource.loading && resource.loaded ? <LoadingState label="正在更新销量数据" description="保留当前筛选条件，正在请求最新聚合结果。" /> : null}
           <DataTable
             columns={columnsForKind(activeKind, granularity)}
             density="compact"

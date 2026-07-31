@@ -116,7 +116,7 @@ describe('OutboundImportConflictPage', () => {
     resetNotificationsForTests();
     configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
     setRuntimePermissions(['inventory.manage', 'platformShop.manage', 'salesUnit.edit']);
-    window.history.pushState({}, '', '/inventory/outbound/import/conflicts?batchId=OBI-123');
+    window.history.pushState({}, '', '/sales/volume/import/conflicts?batchId=OBI-123');
   });
 
   afterEach(() => {
@@ -151,7 +151,7 @@ describe('OutboundImportConflictPage', () => {
   });
 
   it('requires a batch ID before making any API request', () => {
-    window.history.pushState({}, '', '/inventory/outbound/import/conflicts');
+    window.history.pushState({}, '', '/sales/volume/import/conflicts');
     const calls = installFetch();
 
     render(<OutboundImportConflictPage />);
@@ -514,7 +514,7 @@ describe('OutboundImportConflictPage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '重新检查' }));
 
-    await waitFor(() => expect(href).toBe('/inventory/outbound/import?batchId=OBI-123'));
+    await waitFor(() => expect(href).toBe('/sales/volume?import=1&batchId=OBI-123'));
     expect(getNotifications().filter((notification) => notification.open && notification.tone === 'loading')).toEqual([]);
     expect(getNotifications().some((notification) => notification.open && notification.tone === 'success' && notification.message === '重新检查完成，正在返回导入。')).toBe(true);
     expect(calls.some((call) => call.url.endsWith('/outbound-import/confirm'))).toBe(false);
@@ -537,7 +537,7 @@ describe('OutboundImportConflictPage', () => {
     expect(screen.queryByLabelText(/订单号|数量|日期/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '替换文件 第 5 行 quantity' }));
 
-    expect(href).toBe('/inventory/outbound/import');
+    expect(href).toBe('/sales/volume?import=1');
     window.removeEventListener('rbos:navigate', listener);
   });
 
@@ -552,12 +552,12 @@ describe('OutboundImportConflictPage', () => {
         rows: [{ previewSignature: 'sig-a', rowId: 'a', rowNo: 1, action: 'create', productName: '花生酱抹刀', shippingCode: 'HSJMD', warehouseName: '安徽滁州润佳仓', errors: [], next: { salesUnitId: 'SU-A' } }]
       }
     });
-    window.history.pushState({}, '', '/inventory/outbound/import/conflicts?batchId=OBI-A');
+    window.history.pushState({}, '', '/sales/volume/import/conflicts?batchId=OBI-A');
     const view = render(<OutboundImportConflictPage />);
     fireEvent.click(await screen.findByRole('button', { name: '检查货品编号 HSJMD' }));
     expect(await screen.findByRole('button', { name: '绑定现有货品 HSJMD' })).toBeInTheDocument();
 
-    window.history.pushState({}, '', '/inventory/outbound/import/conflicts?batchId=OBI-B');
+    window.history.pushState({}, '', '/sales/volume/import/conflicts?batchId=OBI-B');
     view.rerender(<OutboundImportConflictPage />);
     expect(screen.queryByRole('button', { name: '绑定现有货品 HSJMD' })).not.toBeInTheDocument();
     expect(await screen.findByText('找不到这次导入')).toBeInTheDocument();

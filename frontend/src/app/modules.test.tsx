@@ -73,9 +73,9 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'sales-import')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard')).toEqual(
       expect.objectContaining({
-        path: '/inventory/outbound/dashboard',
-        centerId: 'inventory',
-        pageId: 'outbound-dashboard',
+        path: '/sales/volume',
+        centerId: 'sales',
+        pageId: 'sales-volume',
         permission: 'outbound.view',
         anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view'],
         type: 'analytics'
@@ -84,10 +84,10 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'outbound-import')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-import-conflicts')).toEqual(
       expect.objectContaining({
-        path: '/inventory/outbound/import/conflicts',
-        centerId: 'inventory',
-        pageId: 'outbound-dashboard',
-        visibilityPageKey: 'inventory.outbound-dashboard',
+        path: '/sales/volume/import/conflicts',
+        centerId: 'sales',
+        pageId: 'sales-volume',
+        visibilityPageKey: 'sales.sales-volume',
         permission: 'outbound.view',
         type: 'workflow',
         releaseStatus: 'released'
@@ -181,11 +181,11 @@ describe('Cogentia module registry', () => {
     expect(matchRoute('/settings/platform-brands')).toEqual({ from: '/settings/platform-brands', to: '/sales/shops', replace: true });
     expect(matchRoute('/sales-import')).toBeNull();
     expect(matchRoute('/sales/import')).toBeNull();
-    expect(matchRoute('/sales/data-import/outbound')).toEqual({ from: '/sales/data-import/outbound', to: '/inventory/outbound/dashboard?import=1', replace: true });
-    expect(matchRoute('/sales/data-import/outbound/conflicts')).toEqual({ from: '/sales/data-import/outbound/conflicts', to: '/inventory/outbound/import/conflicts', replace: true });
-    expect(matchRoute('/inventory/outbound/shop-sku')).toEqual({ from: '/inventory/outbound/shop-sku', to: '/inventory/outbound/dashboard?tab=shop-sku', replace: true });
-    expect(matchRoute('/inventory/outbound/sku')).toEqual({ from: '/inventory/outbound/sku', to: '/inventory/outbound/dashboard?tab=sku', replace: true });
-    expect(matchRoute('/inventory/outbound/product')).toEqual({ from: '/inventory/outbound/product', to: '/inventory/outbound/dashboard?tab=product', replace: true });
+    expect(matchRoute('/sales/data-import/outbound')).toEqual({ from: '/sales/data-import/outbound', to: '/sales/volume?import=1', replace: true });
+    expect(matchRoute('/sales/data-import/outbound/conflicts')).toEqual({ from: '/sales/data-import/outbound/conflicts', to: '/sales/volume/import/conflicts', replace: true });
+    expect(matchRoute('/inventory/outbound/shop-sku')).toEqual({ from: '/inventory/outbound/shop-sku', to: '/sales/volume?tab=shop-sku', replace: true });
+    expect(matchRoute('/inventory/outbound/sku')).toEqual({ from: '/inventory/outbound/sku', to: '/sales/volume?tab=sku', replace: true });
+    expect(matchRoute('/inventory/outbound/product')).toEqual({ from: '/inventory/outbound/product', to: '/sales/volume?tab=product', replace: true });
     expect(matchRoute('/system/users-roles')).toEqual({ from: '/system/users-roles', to: '/system/roles', replace: true });
     expect(isLegacyRedirect(matchRoute('/profit-dashboard'))).toBe(true);
   });

@@ -78,6 +78,8 @@ export const cogentiaModules: CogentiaModule[] = [
     permissions: ['sales.view', 'salesData.view', 'salesData.import', 'sales.rule.manage', 'quote.view', 'performance.view'],
     pages: [
       { id: 'sales-dashboard', path: '/sales/dashboard', title: zhCN.nav.salesDashboard, centerId: 'sales', pageId: 'sales-dashboard', type: 'analytics', permission: 'sales.view', releaseStatus: 'released' },
+      { id: 'outbound-dashboard', path: '/sales/volume', title: zhCN.nav.outboundDashboard, centerId: 'sales', pageId: 'sales-volume', type: 'analytics', permission: 'outbound.view', anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view'], releaseStatus: 'released' },
+      { id: 'outbound-import-conflicts', path: '/sales/volume/import/conflicts', title: '处理导入冲突', centerId: 'sales', pageId: 'sales-volume', visibilityPageKey: 'sales.sales-volume', type: 'workflow', permission: 'outbound.view', anyPermissions: ['inventory.manage', 'salesData.view'], releaseStatus: 'released' },
       { id: 'sales-data-import', path: '/sales/data-import', title: zhCN.nav.salesDataImport, centerId: 'sales', pageId: 'sales-data-import', type: 'workflow', permission: 'salesData.view', releaseStatus: 'preview' },
       { id: 'sales-exceptions', path: '/sales/exceptions', title: '销售异常中心', centerId: 'sales', pageId: 'sales-exceptions', type: 'workflow', permission: 'salesData.view', releaseStatus: 'released' },
       { id: 'sales-refunds', path: '/sales/refunds', title: '退款处理', centerId: 'sales', pageId: 'sales-refunds', type: 'workflow', permission: 'salesData.view', releaseStatus: 'released' },
@@ -92,23 +94,21 @@ export const cogentiaModules: CogentiaModule[] = [
       { from: '/sales-owner-rules', to: '/sales/owner-rules', replace: true },
       { from: '/channel-quotes', to: '/sales/quotes', replace: true },
       { from: '/settings/platform-brands', to: '/sales/shops', replace: true },
-      { from: '/sales/data-import/outbound', to: '/inventory/outbound/dashboard?import=1', replace: true },
-      { from: '/sales/data-import/outbound/conflicts', to: '/inventory/outbound/import/conflicts', replace: true }
+      { from: '/sales/data-import/outbound', to: '/sales/volume?import=1', replace: true },
+      { from: '/sales/data-import/outbound/conflicts', to: '/sales/volume/import/conflicts', replace: true }
     ]
   },
   {
     center: center('inventory'),
-    permissions: ['inventory.view', 'inventory.manage', 'outbound.view', 'outbound.import', 'salesData.view'],
-    pages: [
-      { id: 'inventory', path: '/inventory', title: zhCN.nav.inventory, centerId: 'inventory', pageId: 'inventory', type: 'list', permission: 'inventory.view', releaseStatus: 'released' },
-      { id: 'outbound-import-conflicts', path: '/inventory/outbound/import/conflicts', title: '处理导入冲突', centerId: 'inventory', pageId: 'outbound-dashboard', visibilityPageKey: 'inventory.outbound-dashboard', type: 'workflow', permission: 'outbound.view', anyPermissions: ['inventory.manage', 'salesData.view'], releaseStatus: 'released' },
-      { id: 'outbound-dashboard', path: '/inventory/outbound/dashboard', title: zhCN.nav.outboundDashboard, centerId: 'inventory', pageId: 'outbound-dashboard', type: 'analytics', permission: 'outbound.view', anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view'], releaseStatus: 'released' }
-    ],
+    permissions: ['inventory.view', 'inventory.manage'],
+    pages: [{ id: 'inventory', path: '/inventory', title: zhCN.nav.inventory, centerId: 'inventory', pageId: 'inventory', type: 'list', permission: 'inventory.view', releaseStatus: 'released' }],
     legacyRedirects: [
-      { from: '/inventory/outbound/import', to: '/inventory/outbound/dashboard?import=1', replace: true },
-      { from: '/inventory/outbound/shop-sku', to: '/inventory/outbound/dashboard?tab=shop-sku', replace: true },
-      { from: '/inventory/outbound/sku', to: '/inventory/outbound/dashboard?tab=sku', replace: true },
-      { from: '/inventory/outbound/product', to: '/inventory/outbound/dashboard?tab=product', replace: true }
+      { from: '/inventory/outbound/dashboard', to: '/sales/volume', replace: true },
+      { from: '/inventory/outbound/import', to: '/sales/volume?import=1', replace: true },
+      { from: '/inventory/outbound/import/conflicts', to: '/sales/volume/import/conflicts', replace: true },
+      { from: '/inventory/outbound/shop-sku', to: '/sales/volume?tab=shop-sku', replace: true },
+      { from: '/inventory/outbound/sku', to: '/sales/volume?tab=sku', replace: true },
+      { from: '/inventory/outbound/product', to: '/sales/volume?tab=product', replace: true }
     ]
   },
   {

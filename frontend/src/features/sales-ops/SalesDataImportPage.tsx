@@ -101,7 +101,7 @@ const taskHistoryColumns: Array<Column<SalesDataTaskHistoryItem>> = [
     title: '操作',
     width: 100,
     render: (row) => row.taskType === 'warehouse_outbound' ? (
-      <button className="ds-button" onClick={() => navigateTo(`/inventory/outbound/import?batchId=${encodeURIComponent(row.batchId)}`)} type="button">
+      <button className="ds-button" onClick={() => navigateTo(`/sales/volume?import=1&batchId=${encodeURIComponent(row.batchId)}`)} type="button">
         查看
       </button>
     ) : '—'
@@ -296,12 +296,12 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
             </div>
             <div className="sales-data-import-page__flow-copy">
               <h2>仓库出库</h2>
-              <p>出库文件在库存与出库中心独立办理；这里继续汇总确认后的销售任务与对账状态。</p>
+              <p>在销售运营中心完成仓库出库导入；确认后的出库量会进入销量数据和销售对账。</p>
             </div>
             <Button
               disabled={!canImport}
               disabledReason={!canImport ? writePermissionDisabledReason : undefined}
-              onClick={() => navigateTo('/inventory/outbound/import')}
+              onClick={() => navigateTo('/sales/volume?import=1')}
             >
               前往独立出库导入
             </Button>

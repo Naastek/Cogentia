@@ -241,7 +241,7 @@ describe('login records and audit logs', () => {
             };
         }>;
         expect(apiRows.map((row) => row.action)).toEqual(['检查仓库出库文件', '检查仓库出库文件']);
-        expect(apiRows.map((row) => row.page.pageKey)).toEqual(['inventory.outbound-dashboard', 'inventory.outbound-dashboard']);
+        expect(apiRows.map((row) => row.page.pageKey)).toEqual(['sales.sales-volume', 'sales.sales-volume']);
         const filteredResponse = await request(app)
             .get('/api/audit-logs')
             .query({ action: '检查仓库出库文件' })
@@ -266,8 +266,8 @@ describe('login records and audit logs', () => {
         }>;
         expect(legacyFilteredRows.map((row) => row.action)).toEqual(['检查仓库出库文件', '检查仓库出库文件']);
         expect(legacyFilteredResponse.body.meta.total).toBe(2);
-        expect(resolveAuditActionPage('预览仓库出库导入').pageKey).toBe('inventory.outbound-dashboard');
-        expect(resolveAuditActionPage('检查仓库出库文件').pageKey).toBe('inventory.outbound-dashboard');
+        expect(resolveAuditActionPage('预览仓库出库导入').pageKey).toBe('sales.sales-volume');
+        expect(resolveAuditActionPage('检查仓库出库文件').pageKey).toBe('sales.sales-volume');
         const storedLegacy = await db.prepare('SELECT action FROM audit_logs WHERE id = ?').get('AUDIT-OUTBOUND-LEGACY') as {
             action: string;
         };

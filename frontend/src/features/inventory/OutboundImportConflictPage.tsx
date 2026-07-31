@@ -139,7 +139,7 @@ function batchIdFromLocation() {
 
 function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteDefinition; batchId: string }) {
   const viewPermission = route?.permission ?? 'outbound.view';
-  const importRoot = '/inventory/outbound/import';
+  const importRoot = '/sales/volume';
   const canManage = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
   const canView = canManage || hasAnyPermission(['outbound.view', 'inventory.view', 'salesData.view']);
   const canResolveSku = usePermission('salesUnit.edit');
@@ -388,6 +388,14 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
     window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
   }
 
+  function importHref(batchIdValue = '') {
+    const search = new URLSearchParams({ import: '1' });
+    if (batchIdValue) {
+      search.set('batchId', batchIdValue);
+    }
+    return `${importRoot}?${search.toString()}`;
+  }
+
   async function runRecheck() {
     if (!batch || !writable) {
       return;
@@ -399,7 +407,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
       const response = await recheckOutboundImport(batch.batchId);
       if (response.data.confirmable) {
         operation.update({ message: '重新检查完成，正在返回导入。', tone: 'success' });
-        navigateToImport(`${importRoot}?batchId=${encodeURIComponent(response.data.batchId)}`);
+        navigateToImport(importHref(response.data.batchId));
         return;
       }
       setBatch(response.data);
@@ -487,7 +495,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             </div>
           );
         }
-        return <Button aria-label={`替换文件 ${row.subject.replace(' /', '')}`} onClick={() => navigateToImport(importRoot)}>替换文件</Button>;
+        return <Button aria-label={`替换文件 ${row.subject.replace(' /', '')}`} onClick={() => navigateToImport(importHref())}>替换文件</Button>;
       }
     }
   ];
@@ -589,7 +597,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             已处理 {resolvedRows.size} 项 / 剩余 {Math.max(rows.length - resolvedRows.size, 0)} 项
           </span>
           <div className="outbound-conflict-page__taskbar-actions">
-            <Button onClick={() => navigateToImport(importRoot)}>返回导入设置</Button>
+            <Button onClick={() => navigateToImport(importHref())}>返回导入设置</Button>
             {writable ? (
               <Button loading={rechecking} loadingLabel="正在检查" onClick={() => void runRecheck()} variant="primary">重新检查</Button>
             ) : null}
@@ -669,8 +677,8 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
 
   return (
     <AppShell
-      activeCenter={route?.centerId ?? 'inventory'}
-      activePage="outbound-import"
+      activeCenter={route?.centerId ?? 'sales'}
+      activePage={route?.pageId ?? 'sales-volume'}
       navModel={appNavCenters}
       permissions={permissions}
     >

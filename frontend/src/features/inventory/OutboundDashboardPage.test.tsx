@@ -108,17 +108,17 @@ describe('OutboundDashboardPage', () => {
 
     render(<OutboundDashboardPage />);
 
-    expect(screen.getByText('当前角色不能查看出库销售数据')).toBeInTheDocument();
+    expect(screen.getByText('当前角色不能查看销量数据')).toBeInTheDocument();
     expect(calls).toHaveLength(0);
   });
 
   it('renders a labeled shared loading state before dashboard data is available', () => {
-    window.history.pushState({}, '', '/inventory/outbound/dashboard?state=loading');
+    window.history.pushState({}, '', '/sales/volume?state=loading');
 
     render(<OutboundDashboardPage />);
 
-    expect(screen.getByText('正在加载出库销售数据').closest('[role="status"]')).toHaveTextContent('正在加载出库销售数据');
-    expect(screen.getByLabelText('正在加载出库销售数据')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText('正在加载销量数据').closest('[role="status"]')).toHaveTextContent('正在加载销量数据');
+    expect(screen.getByLabelText('正在加载销量数据')).toHaveAttribute('aria-busy', 'true');
   });
 
   it('defaults to each-product daily sales and reloads when filters or granularity change', async () => {
@@ -126,7 +126,7 @@ describe('OutboundDashboardPage', () => {
 
     render(<OutboundDashboardPage />);
 
-    expect(await screen.findByRole('heading', { name: '出库销售数据' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '销量数据' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '各组成产品销量' })).toBeInTheDocument();
     expect(await screen.findByText('山药米饮')).toBeInTheDocument();
     expect(screen.getByText('YM-001')).toBeInTheDocument();
@@ -162,11 +162,11 @@ describe('OutboundDashboardPage', () => {
   it('renders goods and shop-by-goods variants against their own endpoints', async () => {
     const calls = installOutboundDashboardFetch();
 
-    window.history.pushState({}, '', '/inventory/outbound/dashboard?tab=sku');
+    window.history.pushState({}, '', '/sales/volume?tab=sku');
 
     render(<OutboundDashboardPage />);
 
-    expect(await screen.findByRole('heading', { name: '出库销售数据' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '销量数据' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '各货品销量' })).toBeInTheDocument();
     expect(await screen.findByText('SKU-YM-BOX')).toBeInTheDocument();
     expect(screen.getByText('山药米饮箱装')).toBeInTheDocument();
@@ -178,7 +178,7 @@ describe('OutboundDashboardPage', () => {
     expect(await screen.findByText('馥植抖音店')).toBeInTheDocument();
     expect(screen.getByText('店铺数')).toBeInTheDocument();
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/shop-sku', {})).toBe(true));
-    expect(window.location.pathname).toBe('/inventory/outbound/dashboard');
+    expect(window.location.pathname).toBe('/sales/volume');
   });
 
   it('does not call sales or product endpoints when loading filter options', async () => {
@@ -198,7 +198,7 @@ describe('OutboundDashboardPage', () => {
     setRuntimePermissions(['inventory.manage']);
     const view = render(<OutboundDashboardPage />);
 
-    expect(await screen.findByRole('heading', { name: '出库销售数据' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '销量数据' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '导入出库数据' }));
 
     expect(await screen.findByRole('dialog', { name: '导入出库数据' })).toBeInTheDocument();
@@ -212,7 +212,7 @@ describe('OutboundDashboardPage', () => {
     view.unmount();
     setRuntimePermissions(['salesData.view']);
     render(<OutboundDashboardPage />);
-    expect(await screen.findByRole('heading', { name: '出库销售数据' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '销量数据' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '导入出库数据' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '导入出库数据' })).toHaveAttribute('title', expect.stringContaining('只有查看权限'));
   });
