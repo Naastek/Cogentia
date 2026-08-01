@@ -166,7 +166,7 @@ describe('OutboundDashboardPage', () => {
 
     const rangeTrigger = await screen.findByRole('button', { name: /统计日期/ });
     fireEvent.click(rangeTrigger);
-    expect(screen.getByRole('tab', { name: '精确范围' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: '周期选择' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Week 21，2026-05-18 至 2026-05-24' }));
 
     await waitFor(() => {

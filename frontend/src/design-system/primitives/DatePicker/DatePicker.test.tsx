@@ -200,7 +200,7 @@ describe('DatePicker', () => {
     }
   });
 
-  it('defaults range analytics to precise options and emits the matching weekly range', () => {
+  it('defaults range analytics to cycle selection and emits the matching weekly range', () => {
     const onValueChange = vi.fn();
     const onPrecisionChange = vi.fn();
 
@@ -217,7 +217,7 @@ describe('DatePicker', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /统计日期.*2026-05-01 至 2026-05-31/ }));
-    expect(screen.getByRole('tab', { name: '精确范围' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: '周期选择' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('button', { name: 'Week 21，2026-05-18 至 2026-05-24' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Week 21，2026-05-18 至 2026-05-24' }));
@@ -291,13 +291,12 @@ describe('DatePicker', () => {
     expect(screen.getByRole('button', { name: 'Week 1，2025-12-29 至 2026-01-04' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('keeps the calendar option and auto-completes a week when Monday is selected', () => {
+  it('opens exact range dates directly and applies only after both endpoints are selected', () => {
     const onValueChange = vi.fn();
 
     render(
       <DatePicker
         ariaLabel="统计日期"
-        autoCompleteWeek
         mode="range"
         onValueChange={onValueChange}
         precision="week"
@@ -307,11 +306,76 @@ describe('DatePicker', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
-    fireEvent.click(screen.getByRole('tab', { name: '日历选择' }));
-    fireEvent.click(screen.getByRole('gridcell', { name: '2026年5月' }));
-    fireEvent.click(screen.getByRole('button', { name: '选择具体日期' }));
+    fireEvent.click(screen.getByRole('tab', { name: '精确范围' }));
+
+    expect(screen.getByRole('grid', { name: '2026年5月' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '选择具体日期' })).not.toBeInTheDocument();
+    const apply = screen.getByRole('button', { name: '应用' });
+    expect(apply).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年5月12日' }));
+    expect(apply).toBeDisabled();
+    expect(onValueChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年5月20日' }));
+    expect(apply).toBeEnabled();
+    expect(onValueChange).not.toHaveBeenCalled();
+
+    fireEvent.click(apply);
+    expect(onValueChange).toHaveBeenCalledWith({ from: '2026-05-12', to: '2026-05-20' });
+  });
+
+  it('does not stage an exact range containing a disabled interior date', () => {
+    const onValueChange = vi.fn();
+
+    render(
+      <DatePicker
+        ariaLabel="统计日期"
+        disabledDate={(value) => value === '2026-05-15'}
+        mode="range"
+        onValueChange={onValueChange}
+        precision="week"
+        precisionSelection
+        value={{ from: '2026-05-01', to: '2026-05-31' }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
+    fireEvent.click(screen.getByRole('tab', { name: '精确范围' }));
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年5月12日' }));
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年5月20日' }));
+
+    expect(screen.getByRole('button', { name: '应用' })).toBeDisabled();
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it('stages Monday week completion until exact range is applied', () => {
+    const onValueChange = vi.fn();
+    const onPrecisionChange = vi.fn();
+
+    render(
+      <DatePicker
+        ariaLabel="统计日期"
+        autoCompleteWeek
+        mode="range"
+        onPrecisionChange={onPrecisionChange}
+        onValueChange={onValueChange}
+        precision="week"
+        precisionSelection
+        value={{ from: '2026-05-01', to: '2026-05-31' }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
+    fireEvent.click(screen.getByRole('tab', { name: '精确范围' }));
     fireEvent.click(screen.getByRole('gridcell', { name: '2026年5月18日' }));
 
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onPrecisionChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('gridcell', { name: '2026年5月18日' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('gridcell', { name: '2026年5月24日' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('button', { name: '应用' }));
     expect(onValueChange).toHaveBeenCalledWith({ from: '2026-05-18', to: '2026-05-24' });
+    expect(onPrecisionChange).toHaveBeenCalledWith('week');
   });
 });

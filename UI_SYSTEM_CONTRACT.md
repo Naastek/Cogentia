@@ -124,6 +124,9 @@ Alignment is owned by the shared component:
   final DataTable action spans the full row instead of leaving an unbalanced half row.
 - Dialog and drawer chrome must wrap long titles and actions without clipping or horizontal page
   overflow.
+- Every scrollable Design System surface must use the shared `ds-scrollarea` treatment. Do not
+  expose an unstyled browser-native scrollbar; new scroll containers must adopt the shared
+  scrollbar contract before they are used by a feature.
 
 Every semantic foreground/background pair used for normal-size text must meet WCAG AA 4.5:1 in
 both themes. Disabled controls remain readable: use native `disabled`/`aria-disabled`, cursor and
@@ -382,6 +385,8 @@ A change is not done unless all applicable items are true:
 - Copy-bearing semantic and disabled states meet 4.5:1 contrast in light and dark themes.
 - Buttons, tabs, headers, dialog actions and narrow-viewport action groups are visibly centered,
   balanced and free of page-level horizontal overflow.
+- Scrollable popovers, menus, calendars, tables and overlays use `ds-scrollarea`; no unstyled
+  browser-native scrollbar is visible.
 - Sidebar current pages use one row-level highlight without a competing dot or luminous marker.
 - Temporal values are selected through `DatePicker`; no production caller uses a browser-native
   date/month/week/time/datetime-local picker or imports below the public `@ds` interface.

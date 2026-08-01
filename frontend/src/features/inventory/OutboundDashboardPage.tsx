@@ -520,7 +520,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           <div className="outbound-page__section-header">
             <div>
               <h2>统计范围</h2>
-              <p>可直接选择周、双周、月、季度或年度范围，也可切换到日历自定义日期；聚合口径会与精确范围同步。</p>
+              <p>可通过周期选择直接选择周、双周、月、季度或年度，也可在精确范围中自定义开始和结束日期。</p>
             </div>
             <SegmentedControl
               ariaLabel="统计周期"

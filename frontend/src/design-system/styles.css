@@ -1694,7 +1694,7 @@ button:disabled {
 .ds-datepicker__precision-list {
   display: grid;
   gap: var(--space-1);
-  max-height: min(360px, calc(100vh - 240px));
+  max-height: min(272px, calc(100vh - 240px));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: var(--space-1);
@@ -1702,7 +1702,7 @@ button:disabled {
 
 .ds-datepicker__precision-option {
   display: grid;
-  grid-template-columns: minmax(130px, 0.7fr) minmax(210px, 1.3fr);
+  grid-template-columns: minmax(104px, 0.7fr) minmax(168px, 1.3fr);
   align-items: center;
   gap: var(--space-3);
   width: 100%;
@@ -1809,6 +1809,20 @@ button:disabled {
 .ds-datepicker__date-section {
   border-top: 1px solid var(--color-border-subtle);
   padding-top: var(--space-2);
+}
+
+.ds-datepicker__panel[data-exact-range='true'] .ds-datepicker__month-grid,
+.ds-datepicker__panel[data-exact-range='true'] .ds-datepicker__date-toggle {
+  display: none;
+}
+
+.ds-datepicker__panel[data-exact-range='true'] .ds-datepicker__date-section {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.ds-datepicker__panel[data-exact-range='true'] .ds-datepicker__date-content {
+  padding-top: 0;
 }
 
 .ds-datepicker__date-toggle {
