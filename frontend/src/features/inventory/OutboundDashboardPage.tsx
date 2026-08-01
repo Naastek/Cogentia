@@ -12,7 +12,6 @@ import {
   LoadingState,
   NoPermissionState,
   PageHeader,
-  SegmentedControl,
   Select,
   Tabs,
   writePermissionDisabledReason
@@ -66,15 +65,6 @@ const dashboardTabs = [
   { key: 'product', label: '组成产品销量' },
   { key: 'sku', label: '货品销量' },
   { key: 'shop-sku', label: '店铺 × 货品' }
-];
-
-const granularityOptions = [
-  { value: 'day', label: '每天' },
-  { value: 'week', label: '每周' },
-  { value: 'biweek', label: '每两周' },
-  { value: 'month', label: '每月' },
-  { value: 'quarter', label: '每季度' },
-  { value: 'year', label: '每年' }
 ];
 
 function queryState() {
@@ -274,6 +264,7 @@ function FilterPanel({
           ariaLabel="统计日期"
           autoCompleteWeek
           mode="range"
+          onExactRangeApply={() => onGranularityChange('day')}
           onPrecisionChange={onGranularityChange}
           onValueChange={onRangeChange}
           precision={precision}
@@ -522,13 +513,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
               <h2>统计范围</h2>
               <p>可通过周期选择直接选择周、双周、月、季度或年度，也可在精确范围中自定义开始和结束日期。</p>
             </div>
-            <SegmentedControl
-              ariaLabel="统计周期"
-              className="outbound-page__granularity-control"
-              onValueChange={changeGranularity}
-              options={granularityOptions}
-              value={granularity}
-            />
           </div>
           {optionsError ? <FeedbackNotice tone="warning" title="筛选条件暂不可用">{optionsError}</FeedbackNotice> : null}
           {optionsLoading ? <LoadingState label="正在加载筛选条件" description="正在读取仓库、店铺和商品选项。" /> : (

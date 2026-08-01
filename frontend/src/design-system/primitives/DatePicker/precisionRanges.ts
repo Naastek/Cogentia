@@ -83,3 +83,23 @@ export function precisionRangeOptions(year: number, precision: DateRangePrecisio
     };
   });
 }
+
+export function precisionRangeLabel(value: DateRangeValue, precision: DateRangePrecision) {
+  if (!value.from || !value.to) {
+    return null;
+  }
+  const fromYear = Number(value.from.slice(0, 4));
+  const toYear = Number(value.to.slice(0, 4));
+  if (!Number.isInteger(fromYear) || !Number.isInteger(toYear)) {
+    return null;
+  }
+  for (let year = Math.min(fromYear, toYear) - 1; year <= Math.max(fromYear, toYear) + 1; year += 1) {
+    const match = precisionRangeOptions(year, precision).find(
+      (option) => option.range.from === value.from && option.range.to === value.to
+    );
+    if (match) {
+      return match.label;
+    }
+  }
+  return null;
+}

@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
@@ -122,7 +121,7 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByLabelText('正在加载销量数据')).toHaveAttribute('aria-busy', 'true');
   });
 
-  it('defaults to each-product daily sales and reloads when filters or granularity change', async () => {
+  it('defaults to each-product daily sales and reloads when filters or dates change', async () => {
     const calls = installOutboundDashboardFetch();
 
     render(<OutboundDashboardPage />);
@@ -154,9 +153,6 @@ describe('OutboundDashboardPage', () => {
       ).toBe(true);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '每周' }));
-    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'week' })).toBe(true));
-    expect(await screen.findByText('2026-06-01 至 2026-06-07')).toBeInTheDocument();
   });
 
   it('selects an exact week range and keeps aggregation aligned', async () => {
@@ -176,23 +172,30 @@ describe('OutboundDashboardPage', () => {
         granularity: 'week'
       })).toBe(true);
     });
-    expect(screen.getByRole('button', { name: '每周' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /统计日期，当前 Week 21/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /统计日期，当前 Week 21/ }));
+    fireEvent.click(screen.getByRole('tab', { name: '精确范围' }));
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年5月12日' }));
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年5月20日' }));
+    fireEvent.click(screen.getByRole('button', { name: '应用' }));
+
+    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/product', {
+      dateFrom: '2026-05-12',
+      dateTo: '2026-05-20',
+      granularity: 'day'
+    })).toBe(true));
+    expect(screen.getByRole('button', { name: /统计日期，当前 2026-05-12 至 2026-05-20/ })).toBeInTheDocument();
   });
 
-  it('uses container-aware balanced layouts for the statistics granularity control', async () => {
+  it('keeps cycle selection in the date control without a duplicate page-level granularity control', async () => {
     installOutboundDashboardFetch();
 
     render(<OutboundDashboardPage />);
 
-    const granularityControl = await screen.findByRole('group', { name: '统计周期' });
-    const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
-
-    expect(granularityControl).toHaveClass('outbound-page__granularity-control');
-    expect(css).toContain('container-type: inline-size');
-    expect(css).toContain('@container (max-width: 920px)');
-    expect(css).toContain('grid-template-columns: repeat(6, minmax(0, 1fr))');
-    expect(css).toContain('@container (max-width: 560px)');
-    expect(css).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
+    expect(await screen.findByRole('button', { name: /统计日期/ })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: '统计周期' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '每周' })).not.toBeInTheDocument();
   });
 
   it('renders goods and shop-by-goods variants against their own endpoints', async () => {

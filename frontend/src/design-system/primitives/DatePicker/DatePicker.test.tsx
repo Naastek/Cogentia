@@ -255,6 +255,59 @@ describe('DatePicker', () => {
     expect(onValueChange).toHaveBeenCalledWith({ from: '2026-01-01', to: '2026-12-31' });
   });
 
+  it('shows the selected cycle label in the closed range control', () => {
+    const { rerender } = render(
+      <DatePicker
+        ariaLabel="统计日期"
+        mode="range"
+        onValueChange={() => undefined}
+        precision="week"
+        precisionSelection
+        value={{ from: '2026-05-18', to: '2026-05-24' }}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: '统计日期，当前 Week 21' })).toBeInTheDocument();
+
+    rerender(<DatePicker ariaLabel="统计日期" mode="range" onValueChange={() => undefined} precision="week" precisionSelection value={{ from: '2020-12-28', to: '2021-01-03' }} />);
+    expect(screen.getByRole('button', { name: '统计日期，当前 Week 53' })).toBeInTheDocument();
+
+    rerender(<DatePicker ariaLabel="统计日期" mode="range" onValueChange={() => undefined} precision="biweek" precisionSelection value={{ from: '2026-05-18', to: '2026-05-31' }} />);
+    expect(screen.getByRole('button', { name: '统计日期，当前 Week 21 - Week 22' })).toBeInTheDocument();
+
+    rerender(<DatePicker ariaLabel="统计日期" mode="range" onValueChange={() => undefined} precision="month" precisionSelection value={{ from: '2026-06-01', to: '2026-06-30' }} />);
+    expect(screen.getByRole('button', { name: '统计日期，当前 2026年6月' })).toBeInTheDocument();
+
+    rerender(<DatePicker ariaLabel="统计日期" mode="range" onValueChange={() => undefined} precision="quarter" precisionSelection value={{ from: '2026-01-01', to: '2026-03-31' }} />);
+    expect(screen.getByRole('button', { name: '统计日期，当前 2026年 Q1' })).toBeInTheDocument();
+
+    rerender(<DatePicker ariaLabel="统计日期" mode="range" onValueChange={() => undefined} precision="year" precisionSelection value={{ from: '2026-01-01', to: '2026-12-31' }} />);
+    expect(screen.getByRole('button', { name: '统计日期，当前 2026年' })).toBeInTheDocument();
+
+    rerender(<DatePicker ariaLabel="统计日期" mode="range" onValueChange={() => undefined} precision="week" precisionSelection value={{ from: '2026-05-19', to: '2026-05-23' }} />);
+    expect(screen.getByRole('button', { name: '统计日期，当前 2026-05-19 至 2026-05-23' })).toBeInTheDocument();
+  });
+
+  it('keeps the open cycle tab aligned with controlled precision changes', () => {
+    const { rerender } = render(
+      <DatePicker
+        ariaLabel="统计日期"
+        mode="range"
+        onValueChange={() => undefined}
+        precision="week"
+        precisionSelection
+        value={{ from: '2026-05-18', to: '2026-05-24' }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
+    expect(screen.getByRole('tab', { name: '周度' })).toHaveAttribute('aria-selected', 'true');
+
+    rerender(<DatePicker ariaLabel="统计日期" mode="range" onValueChange={() => undefined} precision="year" precisionSelection value={{ from: '2026-01-01', to: '2026-12-31' }} />);
+    expect(screen.getByRole('tab', { name: '年度' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: '2026年，2026-01-01 至 2026-12-31' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('disables an exact range when any date inside it is unavailable', () => {
     render(
       <DatePicker
@@ -293,11 +346,13 @@ describe('DatePicker', () => {
 
   it('opens exact range dates directly and applies only after both endpoints are selected', () => {
     const onValueChange = vi.fn();
+    const onExactRangeApply = vi.fn();
 
     render(
       <DatePicker
         ariaLabel="统计日期"
         mode="range"
+        onExactRangeApply={onExactRangeApply}
         onValueChange={onValueChange}
         precision="week"
         precisionSelection
@@ -323,6 +378,7 @@ describe('DatePicker', () => {
 
     fireEvent.click(apply);
     expect(onValueChange).toHaveBeenCalledWith({ from: '2026-05-12', to: '2026-05-20' });
+    expect(onExactRangeApply).toHaveBeenCalledOnce();
   });
 
   it('does not stage an exact range containing a disabled interior date', () => {

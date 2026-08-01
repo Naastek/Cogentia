@@ -2,7 +2,7 @@ import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } fr
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CSSProperties, KeyboardEvent } from 'react';
-import { precisionRangeOptions, type PrecisionRangeOption } from './precisionRanges';
+import { precisionRangeLabel, precisionRangeOptions, type PrecisionRangeOption } from './precisionRanges';
 import type { DatePickerProps, DatePickerRangeProps, DateRangePrecision, DateRangeValue } from './types';
 
 const panelGap = 4;
@@ -237,13 +237,20 @@ export function DatePicker(props: DatePickerProps) {
   const { canUseDom, panelStyle, updatePanelPosition } = usePanelPosition(open, triggerRef, panelRef, precisionSelection);
   const today = localToday();
   const currentMonth = thisMonth();
+  const selectedPrecisionLabel = mode === 'range' && precisionSelection
+    ? precisionRangeLabel(props.value as DateRangeValue, rangeProps?.precision ?? 'week')
+    : null;
   const displayValue = mode === 'range'
-    ? rangeLabel(props.value as DateRangeValue, placeholder ?? '请选择日期范围')
+    ? selectedPrecisionLabel ?? rangeLabel(props.value as DateRangeValue, placeholder ?? '请选择日期范围')
     : (props.value as string) || placeholder || (mode === 'month' ? '请选择月份' : '请选择日期');
   const hasValue = mode === 'range' ? Boolean((props.value as DateRangeValue).from || (props.value as DateRangeValue).to) : Boolean(props.value);
   const triggerAriaLabel = ariaLabel
     ? `${ariaLabel}，${hasValue ? `当前 ${displayValue}` : displayValue || '未选择'}`
     : undefined;
+
+  useEffect(() => {
+    setPrecisionValue(rangeProps?.precision ?? 'week');
+  }, [rangeProps?.precision]);
 
   const isValueDisabled = useCallback((value: string) => {
     if (props.min && compareRange(value, props.min) < 0) {
@@ -450,6 +457,8 @@ export function DatePicker(props: DatePickerProps) {
     );
     if (draftPrecision) {
       rangeProps?.onPrecisionChange?.(draftPrecision);
+    } else if (precisionSelection) {
+      rangeProps?.onExactRangeApply?.();
     }
     close();
     focusTrigger();

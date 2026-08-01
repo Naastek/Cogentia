@@ -47,6 +47,7 @@ export interface DatePickerRangeProps extends DatePickerBaseProps {
   onValueChange?: (value: DateRangeValue) => void;
   precision?: DateRangePrecision;
   precisionSelection?: boolean;
+  onExactRangeApply?: () => void;
   onPrecisionChange?: (value: DateRangePrecision) => void;
   value: DateRangeValue;
 }

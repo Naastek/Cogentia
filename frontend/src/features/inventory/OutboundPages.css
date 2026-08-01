@@ -329,40 +329,7 @@
 }
 
 .outbound-page__analysis-controls {
-  container-type: inline-size;
   gap: var(--space-5);
-}
-
-.outbound-page__granularity-control {
-  flex: 0 0 auto;
-}
-
-@container (max-width: 920px) {
-  .outbound-page__analysis-controls .outbound-page__section-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .outbound-page__analysis-controls .outbound-page__granularity-control {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    justify-self: start;
-    width: min(100%, 520px);
-  }
-
-  .outbound-page__analysis-controls .outbound-page__granularity-control .ds-segmented-control__item {
-    min-width: 0;
-    justify-content: center;
-    padding-inline: var(--space-2);
-    white-space: nowrap;
-  }
-}
-
-@container (max-width: 560px) {
-  .outbound-page__analysis-controls .outbound-page__granularity-control {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    width: 100%;
-  }
 }
 
 .outbound-page--embedded {
