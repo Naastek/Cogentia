@@ -1069,7 +1069,9 @@ describe('app routing', () => {
       window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/month-close' } }));
     });
 
-    await waitFor(() => expect(screen.getByRole('button', { name: /月份.*2026-07/ })).toHaveAttribute('value', '2026-07'));
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    await waitFor(() => expect(screen.getByRole('button', { name: new RegExp(`月份.*${currentMonth}`) })).toHaveAttribute('value', currentMonth));
     expect(window.location.pathname).toBe('/month-close');
   });
 

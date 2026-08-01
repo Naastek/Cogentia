@@ -27,6 +27,18 @@ export interface NetSalesDashboardFilters {
     dateFrom?: unknown;
     dateTo?: unknown;
 }
+export interface SalesFilterOption {
+    value: string;
+    label: string;
+    platform?: string;
+}
+export interface NetSalesFilterOptions {
+    platforms: SalesFilterOption[];
+    shops: SalesFilterOption[];
+    salesUnits: SalesFilterOption[];
+    combinations: SalesFilterOption[];
+    warehouses: SalesFilterOption[];
+}
 type DashboardLine = {
     id: string;
     stagedOrderId: string;
@@ -234,6 +246,20 @@ async function dashboardLines(db: StagingDatabase) {
         });
     }
     return result;
+}
+function uniqueOptions(options: SalesFilterOption[]) {
+    return Array.from(new Map(options.filter((option) => option.value).map((option) => [option.value, option])).values())
+        .sort((left, right) => left.label.localeCompare(right.label, 'zh-CN') || left.value.localeCompare(right.value));
+}
+export async function listNetSalesFilterOptions(db: StagingDatabase): Promise<NetSalesFilterOptions> {
+    const lines = await dashboardLines(db);
+    return {
+        platforms: uniqueOptions(lines.map((line) => ({ label: line.platform, value: line.platform }))),
+        shops: uniqueOptions(lines.map((line) => ({ label: line.shopName || line.shopId, value: line.shopId, platform: line.platform }))),
+        salesUnits: uniqueOptions(lines.filter((line) => !line.combination).map((line) => ({ label: `${line.salesUnitName} · ${line.salesUnitCode}`, value: line.salesUnitCode }))),
+        combinations: uniqueOptions(lines.filter((line) => line.combination).map((line) => ({ label: `${line.salesUnitName} · ${line.salesUnitCode}`, value: line.salesUnitCode }))),
+        warehouses: uniqueOptions(lines.map((line) => ({ label: line.warehouseName || line.warehouseId, value: line.warehouseId })))
+    };
 }
 function matchesFilter(line: DashboardLine, filters: NetSalesDashboardFilters) {
     const platform = queryText(filters.platform);

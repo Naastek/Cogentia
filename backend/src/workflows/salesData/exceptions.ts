@@ -276,6 +276,21 @@ export async function listSalesExceptions(db: StagingDatabase, filters: SalesExc
         }
     };
 }
+type ExceptionFilterOption = { value: string; label: string; platform?: string };
+function uniqueFilterOptions(options: ExceptionFilterOption[]) {
+    return Array.from(new Map(options.filter((option) => option.value).map((option) => [option.value, option])).values())
+        .sort((left, right) => left.label.localeCompare(right.label, 'zh-CN') || left.value.localeCompare(right.value));
+}
+export async function listSalesExceptionFilterOptions(db: StagingDatabase, canViewAmounts: boolean) {
+    const items = await collect(db, canViewAmounts);
+    return {
+        states: uniqueFilterOptions(items.map((item) => ({ value: item.state, label: item.title }))),
+        platforms: uniqueFilterOptions(items.map((item) => ({ value: item.platform, label: item.platform }))),
+        shops: uniqueFilterOptions(items.map((item) => ({ value: item.shopId, label: item.shopName || item.shopId, platform: item.platform }))),
+        salesUnits: uniqueFilterOptions(items.flatMap((item) => item.skuCodes.map((value) => ({ value, label: value })))),
+        warehouses: uniqueFilterOptions(items.flatMap((item) => item.warehouses.map((value) => ({ value, label: value }))))
+    };
+}
 export async function getSalesException(db: StagingDatabase, id: string, canViewAmounts: boolean) {
     const item = (await collect(db, canViewAmounts)).find((candidate) => candidate.id === id);
     if (!item)

@@ -16,6 +16,15 @@ function installFetch() {
     const url = String(input);
     requests.push(url);
     const parsed = new URL(url);
+    if (parsed.pathname.endsWith('/sales-dashboard-v2/filter-options')) {
+      return jsonResponse({ data: {
+        platforms: [{ label: '抖音', value: '抖音' }],
+        shops: [{ label: '自营旗舰店', value: 'SHOP-SELF', platform: '抖音' }],
+        salesUnits: [{ label: '山药米饮 · SKU-A', value: 'SKU-A' }],
+        combinations: [{ label: '早餐组合 · SU-SKU-COMBO', value: 'SU-SKU-COMBO' }],
+        warehouses: [{ label: '华东仓', value: 'WH-A' }]
+      } });
+    }
     if (parsed.pathname.endsWith('/sales-dashboard-v2/summary')) {
       return jsonResponse({ data: {
         grossSalesCents: 26500, grossQuantity: 6, confirmedRefundCents: 4000,
@@ -102,12 +111,12 @@ describe('SalesDashboardPage v2', () => {
     expect(await screen.findByText('早餐组合')).toBeInTheDocument();
     expect(screen.getByText('价格权限受限')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('平台'), { target: { value: '抖音' } });
-    fireEvent.change(screen.getByLabelText('店铺'), { target: { value: 'SHOP-SELF' } });
+    chooseSelectOption('平台', '抖音');
+    chooseSelectOption('店铺', '自营旗舰店');
     chooseSelectOption('店铺类型', '自营店铺');
-    fireEvent.change(screen.getByLabelText('货品'), { target: { value: 'SKU-A' } });
-    fireEvent.change(screen.getByLabelText('组合货品'), { target: { value: 'SU-SKU-COMBO' } });
-    fireEvent.change(screen.getByLabelText('仓库'), { target: { value: 'WH-A' } });
+    chooseSelectOption('货品', '山药米饮 · SKU-A');
+    chooseSelectOption('组合货品', '早餐组合 · SU-SKU-COMBO');
+    chooseSelectOption('仓库', '华东仓');
     fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: '2026-06-01' } });
     fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2026-06-30' } });
     chooseSelectOption('分析维度', '货品');

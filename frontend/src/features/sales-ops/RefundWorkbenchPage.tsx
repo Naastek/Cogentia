@@ -9,6 +9,7 @@ import {
   approveSalesRefundAdjustment,
   confirmSalesRefundRecord,
   correctSalesRefundRecord,
+  getSalesDashboardV2FilterOptions,
   getRefundWorkbenchOrder,
   listRefundWorkbenchOrders,
   reverseSalesRefundRecord,
@@ -18,6 +19,7 @@ import {
   type RefundWorkbenchLine,
   type RefundWorkbenchOrder,
   type RefundWorkbenchOrderDetail,
+  type NetSalesFilterOptions,
   type SalesRefundRecord,
   type SalesRefundType,
   type SaveSalesRefundDraftInput
@@ -56,6 +58,7 @@ type ReasonPrompt =
   | { kind: 'correction'; recordId: string; input: SaveSalesRefundDraftInput; reason: string }
   | { kind: 'approve-adjustment'; adjustmentId: string; reason: string }
   | { kind: 'reverse'; recordId: string; reason: string };
+const emptyFilterOptions: NetSalesFilterOptions = { platforms: [], shops: [], salesUnits: [], combinations: [], warehouses: [] };
 
 export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?: RouteDefinition; futureWriteApis?: boolean }) {
   const canManage = usePermission('salesRefund.manage');
@@ -65,6 +68,8 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
   const [filters, setFilters] = useState<RefundWorkbenchFilters>({ page: 1, pageSize: 20 });
   const [draftFilters, setDraftFilters] = useState<RefundWorkbenchFilters>({});
   const [loading, setLoading] = useState(true);
+  const [filterOptions, setFilterOptions] = useState<NetSalesFilterOptions>(emptyFilterOptions);
+  const [filterOptionsLoading, setFilterOptionsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<RefundWorkbenchOrderDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -99,6 +104,15 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
     // Filters are replaced atomically by search and pagination actions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters]);
+
+  useEffect(() => {
+    let active = true;
+    getSalesDashboardV2FilterOptions()
+      .then((response) => { if (active) setFilterOptions({ ...emptyFilterOptions, ...response.data }); })
+      .catch(() => { if (active) setFilterOptions(emptyFilterOptions); })
+      .finally(() => { if (active) setFilterOptionsLoading(false); });
+    return () => { active = false; };
+  }, []);
 
   function resetDraft() {
     setSelectedLineIds(new Set());
@@ -335,8 +349,8 @@ export function RefundWorkbenchPage({ route, futureWriteApis = false }: { route?
 
         <section aria-label="退款订单筛选" className="refund-workbench-page__filters">
           <label>搜索<input aria-label="订单或货品搜索" value={draftFilters.keyword ?? ''} onChange={(event) => setDraftFilters((current) => ({ ...current, keyword: event.target.value }))} placeholder="订单号、快递单、店铺或货品编号" /></label>
-          <label>平台<input aria-label="退款平台筛选" value={draftFilters.platform ?? ''} onChange={(event) => setDraftFilters((current) => ({ ...current, platform: event.target.value }))} /></label>
-          <label>店铺<input aria-label="退款店铺筛选" value={draftFilters.shopId ?? ''} onChange={(event) => setDraftFilters((current) => ({ ...current, shopId: event.target.value }))} /></label>
+          <label>平台<Select ariaLabel="退款平台筛选" loading={filterOptionsLoading} value={draftFilters.platform ?? ''} onValueChange={(value) => setDraftFilters((current) => ({ ...current, platform: value, shopId: '' }))} options={filterOptions.platforms} placeholder="全部平台" /></label>
+          <label>店铺<Select ariaLabel="退款店铺筛选" loading={filterOptionsLoading} value={draftFilters.shopId ?? ''} onValueChange={(value) => setDraftFilters((current) => ({ ...current, shopId: value }))} options={draftFilters.platform ? filterOptions.shops.filter((option) => option.platform === draftFilters.platform) : filterOptions.shops} placeholder="全部店铺" /></label>
           <label>月份<DatePicker ariaLabel="退款月份筛选" mode="month" value={draftFilters.month ?? ''} onValueChange={(value) => setDraftFilters((current) => ({ ...current, month: value }))} /></label>
           <label>进度<Select ariaLabel="退款进度筛选" value={draftFilters.refundStatus ?? ''} onValueChange={(value) => setDraftFilters((current) => ({ ...current, refundStatus: value as RefundWorkbenchFilters['refundStatus'] }))} options={[{ label: '全部', value: '' }, { label: '未退款', value: 'none' }, { label: '草稿', value: 'draft' }, { label: '待核实', value: 'pending' }, { label: '已确认', value: 'confirmed' }, { label: '已冲销', value: 'reversed' }]} /></label>
           <button className="ds-button ds-button--primary" onClick={() => setFilters({ ...draftFilters, page: 1, pageSize: meta.pageSize })} type="button">查询订单</button>

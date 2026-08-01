@@ -77,6 +77,17 @@ describe('sales exception center', () => {
             .set('Authorization', `Bearer ${admin}`).expect(200);
         expect(first.body.meta).toMatchObject({ total: 3, page: 1, pageSize: 2 });
         expect(first.body.summary).toEqual({ total: 3, blocking: 1, warning: 2 });
+        const options = await request(app).get('/api/sales-exceptions/filter-options')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(options.body.data.platforms).toEqual(expect.arrayContaining([
+            { label: '京东', value: '京东' }, { label: '抖音', value: '抖音' }, { label: '天猫', value: '天猫' }
+        ]));
+        expect(options.body.data.shops).toEqual(expect.arrayContaining([
+            { label: '华东经销商', value: 'SHOP-D', platform: '抖音' },
+            { label: '自营旗舰店', value: 'SHOP-S', platform: '天猫' }
+        ]));
+        expect(options.body.data.salesUnits).toContainEqual({ label: 'SKU-SECRET', value: 'SKU-SECRET' });
+        expect(options.body.data.warehouses).toContainEqual({ label: '湖南郴州景发仓', value: '湖南郴州景发仓' });
         const filtered = await request(app).get('/api/sales-exceptions?severity=blocking&platform=%E6%8A%96%E9%9F%B3&shopId=SHOP-D&orderNo=BLOCK&sku=SKU-SECRET&month=2026-06')
             .set('Authorization', `Bearer ${admin}`).expect(200);
         expect(filtered.body.data).toHaveLength(1);

@@ -24,8 +24,8 @@ import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer } from './
 import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
 import { checkPlatformOrderImport, confirmPlatformOrderImport, getPlatformOrder, listPlatformOrderBatches, parsePlatformOrderWorkbookBuffer, PlatformOrderImportError } from './workflows/salesData/platformOrders.js';
 import { listSalesReconciliationHistory, listSalesReconciliationOrders, reaggregateAffectedOrders, reconcileSalesOrder, SalesReconciliationError, sanitizeSalesReconciliationOrder } from './workflows/salesData/reconciliation.js';
-import { getSalesException, listSalesExceptions, recalculateSalesException, SalesExceptionError } from './workflows/salesData/exceptions.js';
-import { getNetSalesDataQuality, getNetSalesSummary, listNetSalesDimensions, listNetSalesTrend } from './workflows/salesData/dashboard.js';
+import { getSalesException, listSalesExceptionFilterOptions, listSalesExceptions, recalculateSalesException, SalesExceptionError } from './workflows/salesData/exceptions.js';
+import { getNetSalesDataQuality, getNetSalesSummary, listNetSalesDimensions, listNetSalesFilterOptions, listNetSalesTrend } from './workflows/salesData/dashboard.js';
 import { confirmRefundRecord, correctRefundRecord, approveRefundAdjustment, createRefundDraft, getRefundWorkbenchOrder, listRefundWorkbenchOrders, reverseRefundRecord, SalesRefundError, submitRefundDraft, updateRefundDraft } from './workflows/salesData/refunds.js';
 import {
     createIntegrationConnector,
@@ -1739,6 +1739,12 @@ export async function createApp(options: CreateAppOptions = {}) {
             summary: result.summary
         });
     });
+    app.get('/api/sales-exceptions/filter-options', requirePermission('salesData.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        sendData(response, await listSalesExceptionFilterOptions(database, hasApiPermission(response, 'quote.field.view')));
+    });
     app.get('/api/sales-exceptions/:id', requirePermission('salesData.view'), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database)
@@ -3198,6 +3204,12 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!database)
             return;
         sendData(response, await getNetSalesSummary(database, request.query as Record<string, unknown>));
+    });
+    app.get('/api/sales-dashboard-v2/filter-options', requireAnyPermission(['sales.view', 'salesData.view']), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database)
+            return;
+        sendData(response, await listNetSalesFilterOptions(database));
     });
     app.get('/api/sales-dashboard-v2/trend', requirePermission('sales.view'), async (request, response) => {
         const database = requireDatabase(initialized.database, response);

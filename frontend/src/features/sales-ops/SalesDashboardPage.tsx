@@ -19,6 +19,7 @@ import { getApiErrorMessage } from '../../api/errorGuidance';
 import { appNavCenters } from '../../app/routes';
 import {
   getSalesDashboardV2DataQuality,
+  getSalesDashboardV2FilterOptions,
   getSalesDashboardV2Summary,
   listSalesDashboardV2Dimensions,
   listSalesDashboardV2Trend,
@@ -26,6 +27,7 @@ import {
   type NetSalesDimensionRow,
   type NetSalesSummary,
   type NetSalesTrendRow,
+  type NetSalesFilterOptions,
   type SalesDashboardDimension,
   type SalesDashboardSort,
   type SalesDashboardV2Filters
@@ -82,6 +84,9 @@ const emptyResource: DashboardResource = {
   loaded: false,
   error: null
 };
+const emptyFilterOptions: NetSalesFilterOptions = {
+  platforms: [], shops: [], salesUnits: [], combinations: [], warehouses: []
+};
 
 function SalesDashboardShell({ children }: { children: React.ReactNode }) {
   return <AppShell activeCenter="sales" activePage="sales-dashboard" navModel={appNavCenters}>{children}</AppShell>;
@@ -132,17 +137,18 @@ function DataQuality({ quality }: { quality: NetSalesDataQuality }) {
   );
 }
 
-function Filters({ filters, onChange }: { filters: DashboardFilters; onChange: (key: keyof DashboardFilters, value: string) => void }) {
-  const input = (label: string, key: keyof DashboardFilters, placeholder: string) => (
+function Filters({ filters, loading, onChange, options }: { filters: DashboardFilters; loading: boolean; onChange: (key: keyof DashboardFilters, value: string) => void; options: NetSalesFilterOptions }) {
+  const select = (label: string, key: keyof DashboardFilters, placeholder: string, selectOptions: NetSalesFilterOptions['platforms']) => (
     <label className="sales-dashboard__filter-field">
       <span>{label}</span>
-      <input aria-label={label} className="ds-input" onChange={(event) => onChange(key, event.target.value)} placeholder={placeholder} value={filters[key]} />
+      <Select ariaLabel={label} loading={loading} onValueChange={(value) => onChange(key, value)} options={selectOptions} placeholder={placeholder} value={filters[key]} />
     </label>
   );
+  const shops = filters.platform ? options.shops.filter((option) => option.platform === filters.platform) : options.shops;
   return (
     <section aria-label="销售看板筛选" className="sales-dashboard__panel sales-dashboard__filters">
-      {input('平台', 'platform', '全部平台')}
-      {input('店铺', 'shopId', '店铺名称或 ID')}
+      {select('平台', 'platform', '全部平台', options.platforms)}
+      {select('店铺', 'shopId', '全部店铺', shops)}
       <label className="sales-dashboard__filter-field">
         <span>店铺类型</span>
         <Select
@@ -153,9 +159,9 @@ function Filters({ filters, onChange }: { filters: DashboardFilters; onChange: (
           value={filters.shopType}
         />
       </label>
-      {input('货品', 'sku', '货品编号')}
-      {input('组合货品', 'combination', '组合编码')}
-      {input('仓库', 'warehouse', '仓库名称或 ID')}
+      {select('货品', 'sku', '全部货品', options.salesUnits)}
+      {select('组合货品', 'combination', '全部组合货品', options.combinations)}
+      {select('仓库', 'warehouse', '全部仓库', options.warehouses)}
       <label className="sales-dashboard__filter-field">
         <span>开始日期</span>
         <DatePicker ariaLabel="开始日期" max={filters.dateTo || undefined} onValueChange={(value) => onChange('dateFrom', value)} value={filters.dateFrom} />
@@ -244,6 +250,19 @@ export function SalesDashboardPage() {
   const [page, setPage] = useState(1);
   const [reloadToken, setReloadToken] = useState(0);
   const [resource, setResource] = useState<DashboardResource>(emptyResource);
+  const [filterOptions, setFilterOptions] = useState<NetSalesFilterOptions>(emptyFilterOptions);
+  const [filterOptionsLoading, setFilterOptionsLoading] = useState(true);
+
+  useEffect(() => {
+    if (!canView || previewState) return undefined;
+    let active = true;
+    setFilterOptionsLoading(true);
+    getSalesDashboardV2FilterOptions()
+      .then((response) => { if (active) setFilterOptions({ ...emptyFilterOptions, ...response.data }); })
+      .catch(() => { if (active) setFilterOptions(emptyFilterOptions); })
+      .finally(() => { if (active) setFilterOptionsLoading(false); });
+    return () => { active = false; };
+  }, [canView, previewState, reloadToken]);
 
   useEffect(() => {
     if (!canView || previewState) return undefined;
@@ -280,7 +299,7 @@ export function SalesDashboardPage() {
 
   function updateFilter(key: keyof DashboardFilters, value: string) {
     setPage(1);
-    setFilters((current) => ({ ...current, [key]: value }));
+    setFilters((current) => ({ ...current, [key]: value, ...(key === 'platform' ? { shopId: '' } : {}) }));
   }
 
   const totalPages = Math.max(1, Math.ceil(resource.total / pageSize));
@@ -292,7 +311,7 @@ export function SalesDashboardPage() {
           secondaryActions={[{ key: 'refresh', label: '刷新数据', onClick: () => setReloadToken((value) => value + 1) }]}
           title="销售看板"
         />
-        <Filters filters={filters} onChange={updateFilter} />
+        <Filters filters={filters} loading={filterOptionsLoading} onChange={updateFilter} options={filterOptions} />
         {!resource.loaded && resource.loading ? <LoadingState label="正在加载销售看板数据" skeleton={{ rows: 4, variant: 'kpi' }} /> : null}
         {resource.error ? <ErrorState description={resource.error} errorCode="SALES_DASHBOARD_V2_API_ERROR" onRetry={() => setReloadToken((value) => value + 1)} /> : null}
         {resource.loaded && !resource.error ? (

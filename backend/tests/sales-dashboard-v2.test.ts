@@ -150,6 +150,24 @@ describe('net sales dashboard v2', () => {
         const { app } = await setup();
         const admin = await token(app, 'junyu', 'Admin123321');
         const salesViewer = await activatedToken(app, 'chenbinghong', 'Sales123!');
+        const options = await request(app).get('/api/sales-dashboard-v2/filter-options')
+            .set('Authorization', `Bearer ${salesViewer}`).expect(200);
+        expect(options.body.data).toMatchObject({
+            platforms: [{ label: '抖音', value: '抖音' }, { label: '天猫', value: '天猫' }],
+            shops: expect.arrayContaining([
+                { label: '自营旗舰店', value: 'SHOP-SELF', platform: '抖音' },
+                { label: '华东经销商', value: 'SHOP-DEALER', platform: '天猫' }
+            ]),
+            combinations: [{ label: '早餐组合 · SKU-COMBO', value: 'SKU-COMBO' }]
+        });
+        expect(options.body.data.salesUnits).toEqual(expect.arrayContaining([
+            { label: '山药米饮 · SKU-A', value: 'SKU-A' },
+            { label: '鹰嘴豆奶 · SKU-B', value: 'SKU-B' }
+        ]));
+        expect(options.body.data.warehouses).toEqual(expect.arrayContaining([
+            { label: '安徽滁州润佳仓', value: 'WH-A' },
+            { label: '湖南郴州景发仓', value: 'WH-B' }
+        ]));
         const filterCases = [
             'platform=%E6%8A%96%E9%9F%B3',
             'shopId=SHOP-SELF',

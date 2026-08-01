@@ -6,14 +6,17 @@ import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { getRuntimePermissions, usePermission } from '../../lib/permission';
 import {
   getSalesException,
+  getSalesExceptionFilterOptions,
   listSalesExceptions,
   recalculateSalesException,
   type SalesExceptionFilters,
+  type SalesExceptionFilterOptions,
   type SalesExceptionItem
 } from '../../api/services/salesData';
 import './SalesExceptionPage.css';
 
 const emptySummary = { total: 0, blocking: 0, warning: 0 };
+const emptyFilterOptions: SalesExceptionFilterOptions = { states: [], platforms: [], shops: [], salesUnits: [], warehouses: [] };
 
 function navigateTo(href: string) {
   window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
@@ -35,6 +38,8 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
   const [filters, setFilters] = useState<SalesExceptionFilters>({ page: 1, pageSize: 20 });
   const [draft, setDraft] = useState<SalesExceptionFilters>({});
   const [loading, setLoading] = useState(true);
+  const [filterOptions, setFilterOptions] = useState<SalesExceptionFilterOptions>(emptyFilterOptions);
+  const [filterOptionsLoading, setFilterOptionsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<SalesExceptionItem | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -60,6 +65,15 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
     // The server query is replaced atomically through applyFilters/page actions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters]);
+
+  useEffect(() => {
+    let active = true;
+    getSalesExceptionFilterOptions()
+      .then((response) => { if (active) setFilterOptions({ ...emptyFilterOptions, ...response.data }); })
+      .catch(() => { if (active) setFilterOptions(emptyFilterOptions); })
+      .finally(() => { if (active) setFilterOptionsLoading(false); });
+    return () => { active = false; };
+  }, []);
 
   async function openDetail(row: SalesExceptionItem) {
     setSelected(row);
@@ -125,12 +139,12 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
 
         <section aria-label="异常筛选" className="sales-exception-page__filters">
           <label>级别<Select ariaLabel="级别筛选" value={draft.severity ?? ''} onValueChange={(value) => setDraftField('severity', value)} options={[{ label: '全部', value: '' }, { label: '阻断', value: 'blocking' }, { label: '提示', value: 'warning' }]} /></label>
-          <label>状态<input aria-label="状态筛选" value={draft.state ?? ''} onChange={(event) => setDraftField('state', event.target.value)} /></label>
-          <label>平台<input aria-label="平台条件" value={draft.platform ?? ''} onChange={(event) => setDraftField('platform', event.target.value)} /></label>
-          <label>店铺<input aria-label="店铺筛选" value={draft.shopId ?? ''} onChange={(event) => setDraftField('shopId', event.target.value)} /></label>
+          <label>状态<Select ariaLabel="状态筛选" loading={filterOptionsLoading} value={draft.state ?? ''} onValueChange={(value) => setDraftField('state', value)} options={filterOptions.states} placeholder="全部状态" /></label>
+          <label>平台<Select ariaLabel="平台条件" loading={filterOptionsLoading} value={draft.platform ?? ''} onValueChange={(value) => setDraft((current) => ({ ...current, platform: value, shopId: '' }))} options={filterOptions.platforms} placeholder="全部平台" /></label>
+          <label>店铺<Select ariaLabel="店铺筛选" loading={filterOptionsLoading} value={draft.shopId ?? ''} onValueChange={(value) => setDraftField('shopId', value)} options={draft.platform ? filterOptions.shops.filter((option) => option.platform === draft.platform) : filterOptions.shops} placeholder="全部店铺" /></label>
           <label>订单<input aria-label="订单筛选" value={draft.orderNo ?? ''} onChange={(event) => setDraftField('orderNo', event.target.value)} /></label>
-          <label>货品编号<input aria-label="货品编号筛选" value={draft.sku ?? ''} onChange={(event) => setDraftField('sku', event.target.value)} /></label>
-          <label>仓库<input aria-label="仓库筛选" value={draft.warehouse ?? ''} onChange={(event) => setDraftField('warehouse', event.target.value)} /></label>
+          <label>货品编号<Select ariaLabel="货品编号筛选" loading={filterOptionsLoading} value={draft.sku ?? ''} onValueChange={(value) => setDraftField('sku', value)} options={filterOptions.salesUnits} placeholder="全部货品" /></label>
+          <label>仓库<Select ariaLabel="仓库筛选" loading={filterOptionsLoading} value={draft.warehouse ?? ''} onValueChange={(value) => setDraftField('warehouse', value)} options={filterOptions.warehouses} placeholder="全部仓库" /></label>
           <label>月份<DatePicker ariaLabel="月份筛选" mode="month" value={draft.month ?? ''} onValueChange={(value) => setDraftField('month', value)} /></label>
           <button className="ds-button ds-button--primary" onClick={applyFilters} type="button">查询</button>
         </section>

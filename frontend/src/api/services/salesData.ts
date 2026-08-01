@@ -476,6 +476,25 @@ export interface SalesDashboardV2Filters extends Record<string, string | number 
   dateFrom?: string;
   dateTo?: string;
 }
+export interface SalesFilterOption extends Record<string, unknown> {
+  value: string;
+  label: string;
+  platform?: string;
+}
+export interface NetSalesFilterOptions extends Record<string, unknown> {
+  platforms: SalesFilterOption[];
+  shops: SalesFilterOption[];
+  salesUnits: SalesFilterOption[];
+  combinations: SalesFilterOption[];
+  warehouses: SalesFilterOption[];
+}
+export interface SalesExceptionFilterOptions extends Record<string, unknown> {
+  states: SalesFilterOption[];
+  platforms: SalesFilterOption[];
+  shops: SalesFilterOption[];
+  salesUnits: SalesFilterOption[];
+  warehouses: SalesFilterOption[];
+}
 
 export interface SalesDashboardDimensionQuery extends SalesDashboardV2Filters {
   dimension: SalesDashboardDimension;
@@ -496,6 +515,14 @@ function dashboardQuery(filters: Record<string, string | number | undefined>) {
 
 export function getSalesDashboardV2Summary(filters: SalesDashboardV2Filters = {}): Promise<ApiResponse<NetSalesSummary>> {
   return apiGet(`/sales-dashboard-v2/summary${dashboardQuery(filters)}`);
+}
+
+export function getSalesDashboardV2FilterOptions(): Promise<ApiResponse<NetSalesFilterOptions>> {
+  return apiGet('/sales-dashboard-v2/filter-options');
+}
+
+export function getSalesExceptionFilterOptions(): Promise<ApiResponse<SalesExceptionFilterOptions>> {
+  return apiGet('/sales-exceptions/filter-options');
 }
 
 export function listSalesDashboardV2Trend(filters: SalesDashboardV2Filters = {}): Promise<ApiResponse<NetSalesTrendRow[]>> {

@@ -6,6 +6,11 @@ import { SalesExceptionPage } from './SalesExceptionPage';
 
 const originalFetch = globalThis.fetch;
 
+function chooseSelectOption(label: string, option: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: label }));
+  fireEvent.click(screen.getByRole('option', { name: option }));
+}
+
 describe('SalesExceptionPage', () => {
   beforeEach(() => {
     configureApiClient({ baseUrl: 'http://sales-exception.test/api' });
@@ -23,6 +28,15 @@ describe('SalesExceptionPage', () => {
     globalThis.fetch = vi.fn(async (input, init) => {
       const url = String(input);
       calls.push(`${init?.method ?? 'GET'} ${url}`);
+      if (url.endsWith('/sales-exceptions/filter-options')) {
+        return new Response(JSON.stringify({ data: {
+          states: [{ label: '经销商价格缺失', value: 'price_missing' }],
+          platforms: [{ label: '抖音', value: '抖音' }, { label: '天猫', value: '天猫' }],
+          shops: [{ label: '华东经销商', value: 'SHOP-1', platform: '抖音' }],
+          salesUnits: [{ label: 'SKU-A', value: 'SKU-A' }],
+          warehouses: [{ label: '湖南仓', value: '湖南仓' }]
+        } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
       if (url.includes('/sales-exceptions/exception%3ASDE-1/recalculate')) {
         afterRecalculate = true;
         return new Response(JSON.stringify({ data: { authoritative: true, outcome: 'resolved', exception: null } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -51,7 +65,7 @@ describe('SalesExceptionPage', () => {
     expect(await screen.findByRole('heading', { name: '销售异常中心' })).toBeInTheDocument();
     expect(screen.getByText('阻断异常')).toBeInTheDocument();
     expect(screen.getByText('提示异常')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('平台条件'), { target: { value: '抖音' } });
+    chooseSelectOption('平台条件', '抖音');
     fireEvent.click(screen.getByRole('button', { name: '查询' }));
     await waitFor(() => expect(calls.some((call) => call.includes('platform=%E6%8A%96%E9%9F%B3'))).toBe(true));
 

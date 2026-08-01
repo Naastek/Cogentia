@@ -33,6 +33,11 @@ async function openOrderDetail() {
   return screen.findByRole('dialog', { name: '订单退款详情' });
 }
 
+function chooseSelectOption(label: string, option: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: label }));
+  fireEvent.click(screen.getByRole('option', { name: option }));
+}
+
 describe('RefundWorkbenchPage', () => {
   beforeEach(() => {
     configureApiClient({ baseUrl: 'http://refund.test/api' });
@@ -50,6 +55,11 @@ describe('RefundWorkbenchPage', () => {
     globalThis.fetch = vi.fn(async (input, init) => {
       const url = String(input);
       calls.push(`${init?.method ?? 'GET'} ${url}`);
+      if (url.endsWith('/sales-dashboard-v2/filter-options')) return new Response(JSON.stringify({ data: {
+        platforms: [{ label: '天猫', value: '天猫' }],
+        shops: [{ label: '凝识旗舰店', value: 'SHOP-1', platform: '天猫' }],
+        salesUnits: [], combinations: [], warehouses: []
+      } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       if (url.endsWith('/refund-workbench/orders/ORDER-1')) return new Response(JSON.stringify({ data: detail() }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       return new Response(JSON.stringify({ data: [order], meta: { total: 1, page: 1, pageSize: 20 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }) as typeof fetch;
@@ -57,9 +67,11 @@ describe('RefundWorkbenchPage', () => {
     render(<RefundWorkbenchPage futureWriteApis />);
     expect(await screen.findByRole('heading', { name: '退款处理' })).toBeInTheDocument();
     expect(screen.getByText('TM-001')).toBeInTheDocument();
+    chooseSelectOption('退款平台筛选', '天猫');
+    chooseSelectOption('退款店铺筛选', '凝识旗舰店');
     fireEvent.change(screen.getByLabelText('订单或货品搜索'), { target: { value: 'SKU-A' } });
     fireEvent.click(screen.getByRole('button', { name: '查询订单' }));
-    await waitFor(() => expect(calls.some((call) => call.includes('keyword=SKU-A'))).toBe(true));
+    await waitFor(() => expect(calls.some((call) => call.includes('keyword=SKU-A') && call.includes('platform=%E5%A4%A9%E7%8C%AB') && call.includes('shopId=SHOP-1'))).toBe(true));
 
     const drawer = await openOrderDetail();
     expect(within(drawer).getByText('SKU-A')).toBeInTheDocument();
