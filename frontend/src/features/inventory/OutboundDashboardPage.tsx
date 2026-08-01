@@ -18,6 +18,7 @@ import {
   writePermissionDisabledReason
 } from '@ds';
 import type { Column } from '@ds';
+import type { DateRangePrecision, DateRangeValue } from '@ds';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
@@ -249,21 +250,36 @@ function StatePage({ state }: { state: string | null }) {
 function FilterPanel({
   filters,
   onChange,
+  onGranularityChange,
+  onRangeChange,
   options
 }: {
   filters: OutboundDashboardFilters;
   onChange: (key: keyof OutboundDashboardFilters, value: string) => void;
+  onGranularityChange: (value: string) => void;
+  onRangeChange: (value: DateRangeValue) => void;
   options: OptionState;
 }) {
+  const precision: DateRangePrecision = filters.granularity === 'biweek'
+    || filters.granularity === 'month'
+    || filters.granularity === 'quarter'
+    || filters.granularity === 'year'
+    ? filters.granularity
+    : 'week';
   return (
     <div className="outbound-page__filters" aria-label="销量数据筛选">
-      <label className="outbound-page__field">
-        <span>发货开始</span>
-        <DatePicker ariaLabel="发货开始" max={filters.dateTo ?? undefined} onValueChange={(value) => onChange('dateFrom', value)} value={filters.dateFrom ?? ''} />
-      </label>
-      <label className="outbound-page__field">
-        <span>发货结束</span>
-        <DatePicker ariaLabel="发货结束" min={filters.dateFrom ?? undefined} onValueChange={(value) => onChange('dateTo', value)} value={filters.dateTo ?? ''} />
+      <label className="outbound-page__field outbound-page__field--date-range">
+        <span>统计日期</span>
+        <DatePicker
+          ariaLabel="统计日期"
+          autoCompleteWeek
+          mode="range"
+          onPrecisionChange={onGranularityChange}
+          onValueChange={onRangeChange}
+          precision={precision}
+          precisionSelection
+          value={{ from: filters.dateFrom ?? '', to: filters.dateTo ?? '' }}
+        />
       </label>
       <label className="outbound-page__field">
         <span>仓库</span>
@@ -383,6 +399,10 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     setFilters((current) => ({ ...current, [key]: value }));
   }
 
+  function updateDateRange(value: DateRangeValue) {
+    setFilters((current) => ({ ...current, dateFrom: value.from, dateTo: value.to }));
+  }
+
   function changeKind(nextKind: string) {
     if (!isDashboardKind(nextKind) || nextKind === activeKind) {
       return;
@@ -500,7 +520,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           <div className="outbound-page__section-header">
             <div>
               <h2>统计范围</h2>
-              <p>切换日、周、双周或月后，后台会按同一口径重新聚合每个货品的销量。</p>
+              <p>可直接选择周、双周、月、季度或年度范围，也可切换到日历自定义日期；聚合口径会与精确范围同步。</p>
             </div>
             <SegmentedControl
               ariaLabel="统计周期"
@@ -511,7 +531,15 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             />
           </div>
           {optionsError ? <FeedbackNotice tone="warning" title="筛选条件暂不可用">{optionsError}</FeedbackNotice> : null}
-          {optionsLoading ? <LoadingState label="正在加载筛选条件" description="正在读取仓库、店铺和商品选项。" /> : <FilterPanel filters={filters} onChange={updateFilter} options={options} />}
+          {optionsLoading ? <LoadingState label="正在加载筛选条件" description="正在读取仓库、店铺和商品选项。" /> : (
+            <FilterPanel
+              filters={filters}
+              onChange={updateFilter}
+              onGranularityChange={changeGranularity}
+              onRangeChange={updateDateRange}
+              options={options}
+            />
+          )}
         </section>
         <div className="outbound-page__kpis">
           <KpiCard title="出库销量" value={totalQuantity} format="quantity" unit="件" />

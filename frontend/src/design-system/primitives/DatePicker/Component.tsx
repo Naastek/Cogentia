@@ -2,7 +2,8 @@ import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } fr
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CSSProperties, KeyboardEvent } from 'react';
-import type { DatePickerProps, DateRangeValue } from './types';
+import { precisionRangeOptions, type PrecisionRangeOption } from './precisionRanges';
+import type { DatePickerProps, DatePickerRangeProps, DateRangePrecision, DateRangeValue } from './types';
 
 const panelGap = 4;
 const weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
@@ -111,14 +112,14 @@ function normalizeRange(from: string, to: string): DateRangeValue {
   return compareRange(from, to) <= 0 ? { from, to } : { from: to, to: from };
 }
 
-function panelPositionStyle(trigger: HTMLElement | null, panelHeight = 392): CSSProperties | null {
+function panelPositionStyle(trigger: HTMLElement | null, panelHeight = 392, wide = false): CSSProperties | null {
   if (!trigger || typeof document === 'undefined' || typeof window === 'undefined') {
     return null;
   }
   const rect = trigger.getBoundingClientRect();
   const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
   const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
-  const panelWidth = Math.max(304, Math.min(360, viewportWidth - panelGap * 2));
+  const panelWidth = Math.max(304, Math.min(wide ? 520 : 360, viewportWidth - panelGap * 2));
   const availableBelow = viewportHeight - rect.bottom - panelGap;
   const shouldFlip = availableBelow < panelHeight && rect.top > availableBelow;
   const desiredTop = shouldFlip ? rect.top - panelGap - panelHeight : rect.bottom + panelGap;
@@ -130,7 +131,8 @@ function panelPositionStyle(trigger: HTMLElement | null, panelHeight = 392): CSS
 function usePanelPosition(
   open: boolean,
   triggerRef: React.RefObject<HTMLElement | null>,
-  panelRef: React.RefObject<HTMLElement | null>
+  panelRef: React.RefObject<HTMLElement | null>,
+  wide = false
 ) {
   const [panelStyle, setPanelStyle] = useState<CSSProperties>({});
   const canUseDom = typeof document !== 'undefined';
@@ -142,11 +144,11 @@ function usePanelPosition(
     if (!canUseDom) {
       return;
     }
-    const nextStyle = panelPositionStyle(target, panelHeight);
+    const nextStyle = panelPositionStyle(target, panelHeight, wide);
     if (nextStyle) {
       setPanelStyle(nextStyle);
     }
-  }, [canUseDom, panelRef, triggerRef]);
+  }, [canUseDom, panelRef, triggerRef, wide]);
 
   useLayoutEffect(() => {
     if (!open || !canUseDom) {
@@ -208,6 +210,7 @@ export function DatePicker(props: DatePickerProps) {
     style
   } = props;
   const mode = props.mode ?? 'date';
+  const rangeProps = mode === 'range' ? props as DatePickerRangeProps : null;
   const generatedId = useId();
   const dialogId = `${generatedId}-dialog`;
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -215,6 +218,10 @@ export function DatePicker(props: DatePickerProps) {
   const [open, setOpen] = useState(false);
   const [panelView, setPanelView] = useState<'months' | 'years'>('months');
   const [datesExpanded, setDatesExpanded] = useState(false);
+  const [rangeView, setRangeView] = useState<'precise' | 'calendar'>('calendar');
+  const [precisionValue, setPrecisionValue] = useState<DateRangePrecision>(
+    rangeProps?.precision ?? 'week'
+  );
   const initialDate = mode === 'month'
     ? parseMonth(props.value as string)
     : parseDate(mode === 'range' ? ((props.value as DateRangeValue).from || (props.value as DateRangeValue).to || localToday()) : (props.value as string || localToday()));
@@ -224,7 +231,8 @@ export function DatePicker(props: DatePickerProps) {
   const [hoverValue, setHoverValue] = useState<string | null>(null);
   const [focusedYear, setFocusedYear] = useState(initialDate.getFullYear());
   const [yearPageStart, setYearPageStart] = useState(initialDate.getFullYear() - 5);
-  const { canUseDom, panelStyle, updatePanelPosition } = usePanelPosition(open, triggerRef, panelRef);
+  const precisionSelection = Boolean(rangeProps?.precisionSelection);
+  const { canUseDom, panelStyle, updatePanelPosition } = usePanelPosition(open, triggerRef, panelRef, precisionSelection);
   const today = localToday();
   const currentMonth = thisMonth();
   const displayValue = mode === 'range'
@@ -245,10 +253,23 @@ export function DatePicker(props: DatePickerProps) {
     return disabledDate?.(value) ?? false;
   }, [disabledDate, props.max, props.min]);
 
+  const isRangeDisabled = useCallback((range: DateRangeValue) => {
+    if (!range.from || !range.to) {
+      return false;
+    }
+    for (let value = range.from; compareRange(value, range.to) <= 0; value = addDays(value, 1)) {
+      if (isValueDisabled(value)) {
+        return true;
+      }
+    }
+    return false;
+  }, [isValueDisabled]);
+
   const close = useCallback(() => {
     setOpen(false);
     setPanelView('months');
     setDatesExpanded(false);
+    setRangeView('calendar');
     setDraftFrom(null);
     setHoverValue(null);
   }, []);
@@ -261,18 +282,24 @@ export function DatePicker(props: DatePickerProps) {
     if (disabled || readOnly) {
       return;
     }
+    const selectedRangeStart = mode === 'range' ? (props.value as DateRangeValue).from : '';
+    const rangeBase = selectedRangeStart && (rangeProps?.precision === 'week' || rangeProps?.precision === 'biweek')
+      ? addDays(selectedRangeStart, 3)
+      : selectedRangeStart || (mode === 'range' ? (props.value as DateRangeValue).to : '');
     const nextBase = mode === 'month'
       ? parseMonth((props.value as string) || currentMonth)
-      : parseDate(mode === 'range' ? ((props.value as DateRangeValue).from || (props.value as DateRangeValue).to || today) : ((props.value as string) || today));
+      : parseDate(mode === 'range' ? (rangeBase || today) : ((props.value as string) || today));
     setPanelMonth(new Date(nextBase.getFullYear(), nextBase.getMonth(), 1));
     setFocusValue(formatMonth(nextBase));
     setFocusedYear(nextBase.getFullYear());
     setYearPageStart(nextBase.getFullYear() - 5);
     setPanelView('months');
     setDatesExpanded(false);
+    setRangeView(precisionSelection ? 'precise' : 'calendar');
+    setPrecisionValue(rangeProps?.precision ?? 'week');
     updatePanelPosition(target ?? triggerRef.current);
     setOpen(true);
-  }, [currentMonth, disabled, mode, props.value, readOnly, today, updatePanelPosition]);
+  }, [currentMonth, disabled, mode, precisionSelection, props, rangeProps?.precision, readOnly, today, updatePanelPosition]);
 
   useLayoutEffect(() => {
     if (!open || typeof document === 'undefined') {
@@ -302,14 +329,14 @@ export function DatePicker(props: DatePickerProps) {
       ? panelRef.current.querySelector<HTMLElement>(`[data-datepicker-year="${focusedYear}"]`)
       : panelRef.current.querySelector<HTMLElement>(`[data-datepicker-value="${focusValue}"]`);
     target?.focus();
-  }, [datesExpanded, focusedYear, focusValue, open, panelMonth, panelView]);
+  }, [datesExpanded, focusedYear, focusValue, open, panelMonth, panelView, rangeView]);
 
   useLayoutEffect(() => {
     if (!open || !panelRef.current) {
       return;
     }
     updatePanelPosition(triggerRef.current, panelRef.current.offsetHeight);
-  }, [datesExpanded, open, panelView, updatePanelPosition]);
+  }, [datesExpanded, open, panelView, rangeView, updatePanelPosition]);
 
   useLayoutEffect(() => {
     const trigger = triggerRef.current;
@@ -346,6 +373,17 @@ export function DatePicker(props: DatePickerProps) {
       return;
     }
     if (mode === 'range') {
+      if (rangeProps?.autoCompleteWeek && parseDate(value).getDay() === 1) {
+        const weekEnd = addDays(value, 6);
+        const hasDisabledDate = Array.from({ length: 7 }, (_, index) => addDays(value, index)).some(isValueDisabled);
+        if (!hasDisabledDate) {
+          rangeProps.onPrecisionChange?.('week');
+          rangeProps.onValueChange?.({ from: value, to: weekEnd });
+          close();
+          focusTrigger();
+          return;
+        }
+      }
       if (!draftFrom) {
         setDraftFrom(value);
         setFocusValue(value);
@@ -399,6 +437,16 @@ export function DatePicker(props: DatePickerProps) {
 
   function movePanel(amount: number) {
     setPanelMonth((current) => addMonths(current, amount));
+  }
+
+  function commitPrecisionRange(option: PrecisionRangeOption) {
+    if (mode !== 'range') {
+      return;
+    }
+    rangeProps?.onPrecisionChange?.(precisionValue);
+    rangeProps?.onValueChange?.(option.range);
+    close();
+    focusTrigger();
   }
 
   function selectYear(year: number) {
@@ -531,6 +579,25 @@ export function DatePicker(props: DatePickerProps) {
 
   const selectedRange = mode === 'range' ? props.value as DateRangeValue : { from: '', to: '' };
   const hoverRange = draftFrom && hoverValue ? normalizeRange(draftFrom, hoverValue) : null;
+  const preciseOptions = useMemo(
+    () => precisionRangeOptions(panelMonth.getFullYear(), precisionValue),
+    [panelMonth, precisionValue]
+  );
+
+  useLayoutEffect(() => {
+    if (!open || rangeView !== 'precise' || !panelRef.current) {
+      return;
+    }
+    const exact = preciseOptions.find((option) => option.range.from === selectedRange.from && option.range.to === selectedRange.to);
+    const anchor = selectedRange.from || today;
+    const closest = preciseOptions.find((option) => compareRange(anchor, option.range.from) >= 0 && compareRange(anchor, option.range.to) <= 0);
+    const targetKey = exact?.key ?? closest?.key;
+    if (!targetKey) {
+      return;
+    }
+    const target = panelRef.current.querySelector<HTMLElement>(`[data-datepicker-precision-key="${targetKey}"]`);
+    target?.scrollIntoView?.({ block: 'center' });
+  }, [open, preciseOptions, rangeView, selectedRange.from, selectedRange.to, today]);
 
   const panel = open ? (
     <div
@@ -542,6 +609,66 @@ export function DatePicker(props: DatePickerProps) {
       role="dialog"
       style={panelStyle}
     >
+      {precisionSelection ? (
+        <div aria-label="日期范围选择方式" className="ds-datepicker__range-tabs" role="tablist">
+          <button aria-selected={rangeView === 'precise'} onClick={() => setRangeView('precise')} role="tab" type="button">精确范围</button>
+          <button aria-selected={rangeView === 'calendar'} onClick={() => setRangeView('calendar')} role="tab" type="button">日历选择</button>
+        </div>
+      ) : null}
+      {precisionSelection && rangeView === 'precise' ? (
+        <>
+          <div className="ds-datepicker__header">
+            <button aria-label="上一年" className="ds-datepicker__nav" onClick={() => movePanel(-12)} type="button">
+              <ChevronLeft aria-hidden size={16} />
+            </button>
+            <strong className="ds-datepicker__precision-year">{panelMonth.getFullYear()}年</strong>
+            <button aria-label="下一年" className="ds-datepicker__nav" onClick={() => movePanel(12)} type="button">
+              <ChevronRight aria-hidden size={16} />
+            </button>
+          </div>
+          <div aria-label="精确范围类型" className="ds-datepicker__precision-tabs" role="tablist">
+            {([
+              ['week', '周度'],
+              ['biweek', '双周'],
+              ['month', '月度'],
+              ['quarter', '季度'],
+              ['year', '年度']
+            ] as Array<[DateRangePrecision, string]>).map(([value, label]) => (
+              <button
+                aria-selected={precisionValue === value}
+                key={value}
+                onClick={() => setPrecisionValue(value)}
+                role="tab"
+                type="button"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div aria-label={`${panelMonth.getFullYear()}年${precisionValue === 'week' ? '周度' : precisionValue === 'biweek' ? '双周' : precisionValue === 'month' ? '月度' : precisionValue === 'quarter' ? '季度' : '年度'}范围`} className="ds-datepicker__precision-list">
+            {preciseOptions.map((option) => {
+              const disabledOption = isRangeDisabled(option.range);
+              const selected = selectedRange.from === option.range.from && selectedRange.to === option.range.to;
+              return (
+                <button
+                  aria-label={`${option.label}，${option.range.from} 至 ${option.range.to}`}
+                  aria-pressed={selected}
+                  className={classNames('ds-datepicker__precision-option', selected && 'ds-datepicker__precision-option--selected')}
+                  data-datepicker-precision-key={option.key}
+                  disabled={disabledOption}
+                  key={option.key}
+                  onClick={() => commitPrecisionRange(option)}
+                  type="button"
+                >
+                  <strong>{option.label}</strong>
+                  <span>{option.range.from} 至 {option.range.to}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <>
       <div className="ds-datepicker__header">
         <button
           aria-label={panelView === 'years' ? '前十二年' : '上一年'}
@@ -688,9 +815,11 @@ export function DatePicker(props: DatePickerProps) {
           ) : null}
         </>
       )}
+        </>
+      )}
       <div className="ds-datepicker__footer">
-        <button className="ds-button ds-button--secondary" onClick={chooseToday} type="button">{mode === 'month' ? '本月' : '今天'}</button>
-        {mode === 'range' ? (
+        {rangeView === 'calendar' ? <button className="ds-button ds-button--secondary" onClick={chooseToday} type="button">{mode === 'month' ? '本月' : '今天'}</button> : null}
+        {mode === 'range' && rangeView === 'calendar' ? (
           <button className="ds-button ds-button--primary" disabled={!draftFrom} onClick={applyRangeDraft} type="button">
             应用
           </button>

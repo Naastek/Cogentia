@@ -320,6 +320,14 @@
   gap: var(--space-3);
 }
 
+.outbound-page__field--date-range {
+  grid-column: span 2;
+}
+
+.outbound-page__field--date-range .ds-datepicker {
+  width: 100%;
+}
+
 .outbound-page__analysis-controls {
   container-type: inline-size;
   gap: var(--space-5);

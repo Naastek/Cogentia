@@ -1648,6 +1648,14 @@ function addUtcDays(value: Date, days: number) {
     result.setUTCDate(result.getUTCDate() + days);
     return result;
 }
+function isoWeekIdentity(weekStart: Date) {
+    const thursday = addUtcDays(weekStart, 3);
+    const isoYear = thursday.getUTCFullYear();
+    const januaryFourth = new Date(Date.UTC(isoYear, 0, 4));
+    const weekOneStart = addUtcDays(januaryFourth, -((januaryFourth.getUTCDay() + 6) % 7));
+    const week = Math.floor((weekStart.getTime() - weekOneStart.getTime()) / (7 * 86_400_000)) + 1;
+    return { isoYear, week };
+}
 function outboundDashboardPeriod(outboundDate: string, granularity: Exclude<OutboundDashboardGranularity, 'total'>): Required<OutboundDashboardPeriod> | undefined {
     const date = utcDate(outboundDate);
     if (!date) {
@@ -1675,11 +1683,11 @@ function outboundDashboardPeriod(outboundDate: string, granularity: Exclude<Outb
     if (granularity === 'week') {
         return { periodStart: isoDate(weekStart), periodEnd: isoDate(addUtcDays(weekStart, 6)) };
     }
-    // 1970-01-05 was a Monday. This keeps every biweekly bucket stable and continuous across years.
-    const biweekAnchor = Date.UTC(1970, 0, 5);
-    const weekStartDays = Math.floor((weekStart.getTime() - biweekAnchor) / 86_400_000);
-    const start = addUtcDays(weekStart, -((Math.floor(weekStartDays / 7) % 2 + 2) % 2) * 7);
-    return { periodStart: isoDate(start), periodEnd: isoDate(addUtcDays(start, 13)) };
+    const { week } = isoWeekIdentity(weekStart);
+    const start = week % 2 === 0 ? addUtcDays(weekStart, -7) : weekStart;
+    // ISO years with Week 53 leave it as a final single-week bucket before the next year's Week 1.
+    const duration = week === 53 ? 6 : 13;
+    return { periodStart: isoDate(start), periodEnd: isoDate(addUtcDays(start, duration)) };
 }
 function clippedOutboundDashboardPeriod(period: Required<OutboundDashboardPeriod>, filters: OutboundDashboardFilters): Required<OutboundDashboardPeriod> {
     return {
@@ -1693,7 +1701,7 @@ function outboundDashboardPeriodStartSql(dateSql: string, granularity: Exclude<O
     if (granularity === 'month') return `TO_CHAR(date_trunc('month', ${dateSql}::date), 'YYYY-MM-DD')`;
     if (granularity === 'quarter') return `TO_CHAR(date_trunc('quarter', ${dateSql}::date), 'YYYY-MM-DD')`;
     if (granularity === 'year') return `TO_CHAR(date_trunc('year', ${dateSql}::date), 'YYYY-MM-DD')`;
-    return `TO_CHAR(DATE '1970-01-05' + FLOOR((${dateSql}::date - DATE '1970-01-05') / 14.0)::integer * 14, 'YYYY-MM-DD')`;
+    return `TO_CHAR(date_trunc('week', ${dateSql}::date) - CASE WHEN MOD(EXTRACT(WEEK FROM ${dateSql}::date)::integer, 2) = 0 THEN INTERVAL '7 days' ELSE INTERVAL '0 days' END, 'YYYY-MM-DD')`;
 }
 async function productRecord(db: StagingDatabase, productId: string | null) {
     return parseJson<Record<string, unknown>>(productId ? (await db.database.prepare('SELECT data_json FROM products WHERE product_id = ?').get(productId) as JsonRow | undefined) : undefined);

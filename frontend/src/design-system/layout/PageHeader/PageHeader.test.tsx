@@ -3,6 +3,19 @@ import { describe, expect, it, vi } from 'vitest';
 import { PageHeader } from './Component';
 
 describe('PageHeader permissions', () => {
+  it('wraps header action icons in the shared centered icon slot', () => {
+    render(
+      <PageHeader
+        primaryAction={{ key: 'import', label: '导入出库数据', icon: <svg data-testid="import-icon" />, onClick: vi.fn() }}
+        secondaryActions={[{ key: 'refresh', label: '刷新数据', icon: <svg data-testid="refresh-icon" />, onClick: vi.fn() }]}
+        title="销量数据"
+      />
+    );
+
+    expect(screen.getByTestId('refresh-icon').parentElement).toHaveClass('ds-button__icon');
+    expect(screen.getByTestId('import-icon').parentElement).toHaveClass('ds-button__icon');
+  });
+
   it('keeps a denied primary action visible and explains why it is disabled', () => {
     render(
       <PageHeader

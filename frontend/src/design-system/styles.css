@@ -407,9 +407,18 @@ button:disabled {
 
 .ds-button > svg,
 .ds-button__spinner,
-.ds-operation-button__icon {
+.ds-operation-button__icon,
+.ds-button__icon,
+.ds-button__icon > svg {
   display: block;
   flex: none;
+}
+
+.ds-button__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
 }
 
 .ds-button__spinner {
@@ -1598,7 +1607,10 @@ button:disabled {
 .ds-datepicker__year:focus-visible,
 .ds-datepicker__nav:focus-visible,
 .ds-datepicker__title:focus-visible,
-.ds-datepicker__date-toggle:focus-visible {
+.ds-datepicker__date-toggle:focus-visible,
+.ds-datepicker__range-tabs button:focus-visible,
+.ds-datepicker__precision-tabs button:focus-visible,
+.ds-datepicker__precision-option:focus-visible {
   outline: 2px solid var(--color-brand-primary);
   outline-offset: 2px;
 }
@@ -1636,6 +1648,97 @@ button:disabled {
   max-height: calc(100vh - var(--space-2));
   overflow-y: auto;
   padding: var(--space-3);
+}
+
+.ds-datepicker__range-tabs,
+.ds-datepicker__precision-tabs {
+  display: grid;
+  gap: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  padding: var(--space-1);
+}
+
+.ds-datepicker__range-tabs {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ds-datepicker__precision-tabs {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.ds-datepicker__range-tabs button,
+.ds-datepicker__precision-tabs button {
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-weight: var(--font-weight-medium);
+  padding: var(--space-2);
+}
+
+.ds-datepicker__range-tabs button[aria-selected='true'],
+.ds-datepicker__precision-tabs button[aria-selected='true'] {
+  border-color: var(--color-brand-primary-border);
+  background: var(--color-option-current-bg);
+  color: var(--color-option-current-fg);
+}
+
+.ds-datepicker__precision-year {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.ds-datepicker__precision-list {
+  display: grid;
+  gap: var(--space-1);
+  max-height: min(360px, calc(100vh - 240px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: var(--space-1);
+}
+
+.ds-datepicker__precision-option {
+  display: grid;
+  grid-template-columns: minmax(130px, 0.7fr) minmax(210px, 1.3fr);
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+}
+
+.ds-datepicker__precision-option:hover {
+  background: var(--color-surface-hover);
+}
+
+.ds-datepicker__precision-option--selected {
+  border-color: var(--color-brand-primary-border);
+  background: var(--color-option-current-bg);
+  color: var(--color-option-current-fg);
+}
+
+.ds-datepicker__precision-option span {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  text-align: right;
+}
+
+.ds-datepicker__precision-option:disabled {
+  background: var(--color-surface-sunken);
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
+}
+
+.ds-datepicker__precision-option:disabled span {
+  color: var(--color-text-disabled);
 }
 
 .ds-datepicker__header,
@@ -1826,6 +1929,21 @@ button:disabled {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
+}
+
+@media (max-width: 560px) {
+  .ds-datepicker__precision-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ds-datepicker__precision-option {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+
+  .ds-datepicker__precision-option span {
+    text-align: left;
+  }
 }
 
 .ds-chip {
@@ -3438,6 +3556,10 @@ button:disabled {
   gap: var(--space-5);
 }
 
+.ds-page-header__main > :first-child {
+  min-width: 0;
+}
+
 .ds-page-header__title {
   display: flex;
   flex-wrap: wrap;
@@ -3455,7 +3577,10 @@ button:disabled {
 
 .ds-page-header__actions {
   display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-3);
 }
 

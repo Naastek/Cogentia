@@ -94,6 +94,7 @@ describe('DatePicker', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /发货范围.*请选择日期范围/ }));
     expect(screen.getByRole('button', { name: '应用' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年7月' }));
     fireEvent.click(screen.getByRole('button', { name: '选择具体日期' }));
     fireEvent.click(screen.getByRole('gridcell', { name: '2026年7月12日' }));
     fireEvent.click(screen.getByRole('button', { name: '应用' }));
@@ -108,6 +109,7 @@ describe('DatePicker', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /发货范围.*请选择日期范围/ }));
     const dialog = screen.getByRole('dialog', { name: '发货范围' });
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年7月' }));
     fireEvent.click(screen.getByRole('button', { name: '选择具体日期' }));
     fireEvent.click(screen.getByRole('gridcell', { name: '2026年7月12日' }));
     fireEvent.keyDown(dialog, { key: 'Escape' });
@@ -196,5 +198,120 @@ describe('DatePicker', () => {
         Object.defineProperty(window, 'innerHeight', originalInnerHeight);
       }
     }
+  });
+
+  it('defaults range analytics to precise options and emits the matching weekly range', () => {
+    const onValueChange = vi.fn();
+    const onPrecisionChange = vi.fn();
+
+    render(
+      <DatePicker
+        ariaLabel="统计日期"
+        mode="range"
+        onPrecisionChange={onPrecisionChange}
+        onValueChange={onValueChange}
+        precision="week"
+        precisionSelection
+        value={{ from: '2026-05-01', to: '2026-05-31' }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /统计日期.*2026-05-01 至 2026-05-31/ }));
+    expect(screen.getByRole('tab', { name: '精确范围' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: 'Week 21，2026-05-18 至 2026-05-24' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Week 21，2026-05-18 至 2026-05-24' }));
+
+    expect(onPrecisionChange).toHaveBeenCalledWith('week');
+    expect(onValueChange).toHaveBeenCalledWith({ from: '2026-05-18', to: '2026-05-24' });
+  });
+
+  it('offers biweekly, monthly, quarterly, and yearly exact ranges', () => {
+    const onValueChange = vi.fn();
+
+    render(
+      <DatePicker
+        ariaLabel="统计日期"
+        mode="range"
+        onValueChange={onValueChange}
+        precision="week"
+        precisionSelection
+        value={{ from: '2026-05-18', to: '2026-05-24' }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
+    fireEvent.click(screen.getByRole('tab', { name: '双周' }));
+    expect(screen.getByRole('button', { name: 'Week 21 - Week 22，2026-05-18 至 2026-05-31' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: '月度' }));
+    expect(screen.getByRole('button', { name: '2026年6月，2026-06-01 至 2026-06-30' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: '季度' }));
+    expect(screen.getByRole('button', { name: '2026年 Q1，2026-01-01 至 2026-03-31' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: '年度' }));
+    fireEvent.click(screen.getByRole('button', { name: '2026年，2026-01-01 至 2026-12-31' }));
+    expect(onValueChange).toHaveBeenCalledWith({ from: '2026-01-01', to: '2026-12-31' });
+  });
+
+  it('disables an exact range when any date inside it is unavailable', () => {
+    render(
+      <DatePicker
+        ariaLabel="统计日期"
+        disabledDate={(value) => value === '2026-05-20'}
+        mode="range"
+        onValueChange={() => undefined}
+        precision="week"
+        precisionSelection
+        value={{ from: '2026-05-01', to: '2026-05-31' }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
+
+    expect(screen.getByRole('button', { name: 'Week 21，2026-05-18 至 2026-05-24' })).toBeDisabled();
+  });
+
+  it('reopens an ISO Week 1 selection in its ISO year', () => {
+    render(
+      <DatePicker
+        ariaLabel="统计日期"
+        mode="range"
+        onValueChange={() => undefined}
+        precision="week"
+        precisionSelection
+        value={{ from: '2025-12-29', to: '2026-01-04' }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
+
+    expect(screen.getByText('2026年')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Week 1，2025-12-29 至 2026-01-04' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps the calendar option and auto-completes a week when Monday is selected', () => {
+    const onValueChange = vi.fn();
+
+    render(
+      <DatePicker
+        ariaLabel="统计日期"
+        autoCompleteWeek
+        mode="range"
+        onValueChange={onValueChange}
+        precision="week"
+        precisionSelection
+        value={{ from: '2026-05-01', to: '2026-05-31' }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
+    fireEvent.click(screen.getByRole('tab', { name: '日历选择' }));
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年5月' }));
+    fireEvent.click(screen.getByRole('button', { name: '选择具体日期' }));
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年5月18日' }));
+
+    expect(onValueChange).toHaveBeenCalledWith({ from: '2026-05-18', to: '2026-05-24' });
   });
 });

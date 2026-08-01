@@ -648,9 +648,13 @@ describe('design-system foundation', () => {
       expect(rule).not.toContain('opacity:');
     });
     expect(cssRule('.ds-button:disabled')).toContain('background: var(--color-surface-sunken)');
-    expect(cssRule('.ds-button > svg,\n.ds-button__spinner,\n.ds-operation-button__icon')).toContain('display: block');
+    expect(cssRule('.ds-button > svg,\n.ds-button__spinner,\n.ds-operation-button__icon,\n.ds-button__icon,\n.ds-button__icon > svg')).toContain('display: block');
+    expect(cssRule('.ds-button__icon')).toContain('align-items: center');
+    expect(cssRule('.ds-button__icon')).toContain('line-height: 0');
     expect(cssRule('.ds-button')).toContain('justify-content: center');
     expect(cssRule('.ds-button')).toContain('text-align: center');
+    expect(cssRule('.ds-page-header__actions')).toContain('justify-content: flex-end');
+    expect(cssRule('.ds-page-header__actions')).toContain('flex: 0 0 auto');
 
     expect(modalChrome).toContain('flex-wrap: wrap');
     expect(modalChrome).toContain('min-width: 0');

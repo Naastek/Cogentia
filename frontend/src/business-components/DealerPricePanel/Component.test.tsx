@@ -82,6 +82,7 @@ describe('DealerPricePanel', () => {
     fireEvent.click(screen.getByRole('option', { name: 'SKU-002 / 鹰嘴豆奶组合装' }));
     fireEvent.change(screen.getByLabelText('价格（元）'), { target: { value: '44.90' } });
     fireEvent.click(screen.getByRole('button', { name: /^生效日期/ }));
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年7月' }));
     fireEvent.click(screen.getByRole('button', { name: '选择具体日期' }));
     fireEvent.click(screen.getByRole('gridcell', { name: '2026年7月1日' }));
     fireEvent.change(screen.getByLabelText('价格原因'), { target: { value: '季度协议价' } });

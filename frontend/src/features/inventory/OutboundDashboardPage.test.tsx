@@ -139,8 +139,7 @@ describe('OutboundDashboardPage', () => {
     chooseSelectOption('仓库', '安徽滁州润佳仓');
     chooseSelectOption('店铺', '馥植抖音店');
     chooseSelectOption('产品', '山药米饮');
-    fireEvent.change(screen.getByLabelText('发货开始'), { target: { value: '2026-06-01' } });
-    fireEvent.change(screen.getByLabelText('发货结束'), { target: { value: '2026-06-30' } });
+    fireEvent.change(screen.getByLabelText('统计日期'), { target: { value: '2026-06-01 2026-06-30' } });
 
     await waitFor(() => {
       expect(
@@ -158,6 +157,26 @@ describe('OutboundDashboardPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '每周' }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'week' })).toBe(true));
     expect(await screen.findByText('2026-06-01 至 2026-06-07')).toBeInTheDocument();
+  });
+
+  it('selects an exact week range and keeps aggregation aligned', async () => {
+    const calls = installOutboundDashboardFetch();
+
+    render(<OutboundDashboardPage />);
+
+    const rangeTrigger = await screen.findByRole('button', { name: /统计日期/ });
+    fireEvent.click(rangeTrigger);
+    expect(screen.getByRole('tab', { name: '精确范围' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Week 21，2026-05-18 至 2026-05-24' }));
+
+    await waitFor(() => {
+      expect(hasRequest(calls, '/outbound-dashboard/product', {
+        dateFrom: '2026-05-18',
+        dateTo: '2026-05-24',
+        granularity: 'week'
+      })).toBe(true);
+    });
+    expect(screen.getByRole('button', { name: '每周' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('uses container-aware balanced layouts for the statistics granularity control', async () => {

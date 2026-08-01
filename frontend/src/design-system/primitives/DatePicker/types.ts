@@ -2,6 +2,8 @@ import type { CSSProperties } from 'react';
 
 export type DatePickerMode = 'date' | 'month' | 'range';
 
+export type DateRangePrecision = 'week' | 'biweek' | 'month' | 'quarter' | 'year';
+
 export interface DateRangeValue {
   from: string;
   to: string;
@@ -38,10 +40,14 @@ export interface DatePickerMonthProps extends DatePickerBaseProps {
 }
 
 export interface DatePickerRangeProps extends DatePickerBaseProps {
+  autoCompleteWeek?: boolean;
   max?: string;
   min?: string;
   mode: 'range';
   onValueChange?: (value: DateRangeValue) => void;
+  precision?: DateRangePrecision;
+  precisionSelection?: boolean;
+  onPrecisionChange?: (value: DateRangePrecision) => void;
   value: DateRangeValue;
 }
 

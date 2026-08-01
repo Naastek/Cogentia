@@ -51,9 +51,9 @@ export function Button({
         </>
       ) : (
         <>
-          {leadingIcon ? <span aria-hidden="true">{leadingIcon}</span> : null}
+          {leadingIcon ? <span aria-hidden="true" className="ds-button__icon">{leadingIcon}</span> : null}
           <span>{children}</span>
-          {trailingIcon ? <span aria-hidden="true">{trailingIcon}</span> : null}
+          {trailingIcon ? <span aria-hidden="true" className="ds-button__icon">{trailingIcon}</span> : null}
         </>
       )}
     </button>
