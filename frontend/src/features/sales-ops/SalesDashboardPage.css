@@ -31,6 +31,14 @@
   min-width: 0;
 }
 
+.sales-dashboard__filter-field--date-range {
+  grid-column: span 2;
+}
+
+.sales-dashboard__filter-field--date-range .ds-datepicker {
+  width: 100%;
+}
+
 .sales-dashboard__filter-field span,
 .sales-dashboard__metric-label {
   color: var(--color-text-secondary);
@@ -249,6 +257,10 @@
   .sales-dashboard__refund-kpis,
   .sales-dashboard__dimension-controls {
     grid-template-columns: 1fr;
+  }
+
+  .sales-dashboard__filter-field--date-range {
+    grid-column: span 1;
   }
 
   .sales-dashboard__pager {

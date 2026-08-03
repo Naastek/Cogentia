@@ -13,7 +13,7 @@ import {
   Select,
   StatusBadge
 } from '@ds';
-import type { Column } from '@ds';
+import type { Column, DateRangePrecision, DateRangeValue } from '@ds';
 import { usePermission } from '@lib/permission';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import { appNavCenters } from '../../app/routes';
@@ -137,7 +137,17 @@ function DataQuality({ quality }: { quality: NetSalesDataQuality }) {
   );
 }
 
-function Filters({ filters, loading, onChange, options }: { filters: DashboardFilters; loading: boolean; onChange: (key: keyof DashboardFilters, value: string) => void; options: NetSalesFilterOptions }) {
+function Filters({ dateDefaultView, datePrecision, filters, loading, onChange, onDateDefaultView, onDatePrecision, onDateRangeChange, options }: {
+  dateDefaultView: 'period' | 'exact';
+  datePrecision: DateRangePrecision;
+  filters: DashboardFilters;
+  loading: boolean;
+  onChange: (key: keyof DashboardFilters, value: string) => void;
+  onDateDefaultView: (value: 'period' | 'exact') => void;
+  onDatePrecision: (value: DateRangePrecision) => void;
+  onDateRangeChange: (value: DateRangeValue) => void;
+  options: NetSalesFilterOptions;
+}) {
   const select = (label: string, key: keyof DashboardFilters, placeholder: string, selectOptions: NetSalesFilterOptions['platforms']) => (
     <label className="sales-dashboard__filter-field">
       <span>{label}</span>
@@ -162,13 +172,23 @@ function Filters({ filters, loading, onChange, options }: { filters: DashboardFi
       {select('货品', 'sku', '全部货品', options.salesUnits)}
       {select('组合货品', 'combination', '全部组合货品', options.combinations)}
       {select('仓库', 'warehouse', '全部仓库', options.warehouses)}
-      <label className="sales-dashboard__filter-field">
-        <span>开始日期</span>
-        <DatePicker ariaLabel="开始日期" max={filters.dateTo || undefined} onValueChange={(value) => onChange('dateFrom', value)} value={filters.dateFrom} />
-      </label>
-      <label className="sales-dashboard__filter-field">
-        <span>结束日期</span>
-        <DatePicker ariaLabel="结束日期" min={filters.dateFrom || undefined} onValueChange={(value) => onChange('dateTo', value)} value={filters.dateTo} />
+      <label className="sales-dashboard__filter-field sales-dashboard__filter-field--date-range">
+        <span>统计日期</span>
+        <DatePicker
+          ariaLabel="统计日期"
+          defaultView={dateDefaultView}
+          mode="range"
+          onExactRangeApply={() => onDateDefaultView('exact')}
+          onPrecisionChange={(value) => {
+            onDateDefaultView('period');
+            onDatePrecision(value);
+          }}
+          onValueChange={onDateRangeChange}
+          precision={datePrecision}
+          precisionOptions={['month', 'quarter', 'halfyear', 'year']}
+          precisionSelection
+          value={{ from: filters.dateFrom, to: filters.dateTo }}
+        />
       </label>
     </section>
   );
@@ -252,6 +272,8 @@ export function SalesDashboardPage() {
   const [resource, setResource] = useState<DashboardResource>(emptyResource);
   const [filterOptions, setFilterOptions] = useState<NetSalesFilterOptions>(emptyFilterOptions);
   const [filterOptionsLoading, setFilterOptionsLoading] = useState(true);
+  const [datePrecision, setDatePrecision] = useState<DateRangePrecision>('month');
+  const [dateDefaultView, setDateDefaultView] = useState<'period' | 'exact'>('period');
 
   useEffect(() => {
     if (!canView || previewState) return undefined;
@@ -302,6 +324,11 @@ export function SalesDashboardPage() {
     setFilters((current) => ({ ...current, [key]: value, ...(key === 'platform' ? { shopId: '' } : {}) }));
   }
 
+  function updateDateRange(value: DateRangeValue) {
+    setPage(1);
+    setFilters((current) => ({ ...current, dateFrom: value.from, dateTo: value.to }));
+  }
+
   const totalPages = Math.max(1, Math.ceil(resource.total / pageSize));
   return (
     <SalesDashboardShell>
@@ -311,7 +338,17 @@ export function SalesDashboardPage() {
           secondaryActions={[{ key: 'refresh', label: '刷新数据', onClick: () => setReloadToken((value) => value + 1) }]}
           title="销售看板"
         />
-        <Filters filters={filters} loading={filterOptionsLoading} onChange={updateFilter} options={filterOptions} />
+        <Filters
+          dateDefaultView={dateDefaultView}
+          datePrecision={datePrecision}
+          filters={filters}
+          loading={filterOptionsLoading}
+          onChange={updateFilter}
+          onDateDefaultView={setDateDefaultView}
+          onDatePrecision={setDatePrecision}
+          onDateRangeChange={updateDateRange}
+          options={filterOptions}
+        />
         {!resource.loaded && resource.loading ? <LoadingState label="正在加载销售看板数据" skeleton={{ rows: 4, variant: 'kpi' }} /> : null}
         {resource.error ? <ErrorState description={resource.error} errorCode="SALES_DASHBOARD_V2_API_ERROR" onRetry={() => setReloadToken((value) => value + 1)} /> : null}
         {resource.loaded && !resource.error ? (

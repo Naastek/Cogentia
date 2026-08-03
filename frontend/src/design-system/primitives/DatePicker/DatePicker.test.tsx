@@ -1,7 +1,18 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { DatePicker } from './Component';
+import { precisionRangeOptions } from './precisionRanges';
 
 describe('DatePicker', () => {
+  it('resolves complete months to 28, 29, 30, or 31 days as the calendar requires', () => {
+    const regularYear = precisionRangeOptions(2025, 'month');
+    const leapYear = precisionRangeOptions(2024, 'month');
+
+    expect(regularYear[0].range).toEqual({ from: '2025-01-01', to: '2025-01-31' });
+    expect(regularYear[1].range).toEqual({ from: '2025-02-01', to: '2025-02-28' });
+    expect(leapYear[1].range).toEqual({ from: '2024-02-01', to: '2024-02-29' });
+    expect(regularYear[3].range).toEqual({ from: '2025-04-01', to: '2025-04-30' });
+  });
+
   it('emits normalized values for date, month, and range modes', () => {
     const onDateChange = vi.fn();
     const onMonthChange = vi.fn();
@@ -211,6 +222,7 @@ describe('DatePicker', () => {
         onPrecisionChange={onPrecisionChange}
         onValueChange={onValueChange}
         precision="week"
+        precisionOptions={['week', 'biweek', 'month', 'quarter', 'halfyear', 'year']}
         precisionSelection
         value={{ from: '2026-05-01', to: '2026-05-31' }}
       />
@@ -226,7 +238,39 @@ describe('DatePicker', () => {
     expect(onValueChange).toHaveBeenCalledWith({ from: '2026-05-18', to: '2026-05-24' });
   });
 
-  it('offers biweekly, monthly, quarterly, and yearly exact ranges', () => {
+  it('links range tabs to their panels and supports arrow-key tab navigation', () => {
+    render(
+      <DatePicker
+        ariaLabel="统计日期"
+        mode="range"
+        onValueChange={() => undefined}
+        precision="month"
+        precisionOptions={['month', 'quarter', 'halfyear', 'year']}
+        precisionSelection
+        value={{ from: '', to: '' }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
+    const periodTab = screen.getByRole('tab', { name: '周期选择' });
+    const exactTab = screen.getByRole('tab', { name: '精确范围' });
+    expect(periodTab).toHaveAttribute('aria-controls');
+    expect(periodTab).toHaveAttribute('tabindex', '0');
+    expect(exactTab).toHaveAttribute('tabindex', '-1');
+
+    fireEvent.keyDown(screen.getByRole('tablist', { name: '日期范围选择方式' }), { key: 'ArrowRight' });
+    expect(exactTab).toHaveAttribute('aria-selected', 'true');
+    expect(exactTab).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('tabpanel', { name: '精确范围' })).toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole('tablist', { name: '日期范围选择方式' }), { key: 'ArrowLeft' });
+    const precisionTabs = screen.getByRole('tablist', { name: '周期类型' });
+    fireEvent.keyDown(precisionTabs, { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: '季度' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: '季度' })).toBeInTheDocument();
+  });
+
+  it('offers biweekly, monthly, quarterly, half-yearly, and yearly exact ranges', () => {
     const onValueChange = vi.fn();
 
     render(
@@ -235,6 +279,7 @@ describe('DatePicker', () => {
         mode="range"
         onValueChange={onValueChange}
         precision="week"
+        precisionOptions={['week', 'biweek', 'month', 'quarter', 'halfyear', 'year']}
         precisionSelection
         value={{ from: '2026-05-18', to: '2026-05-24' }}
       />
@@ -249,6 +294,10 @@ describe('DatePicker', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: '季度' }));
     expect(screen.getByRole('button', { name: '2026年 Q1，2026-01-01 至 2026-03-31' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: '半年度' }));
+    expect(screen.getByRole('button', { name: '2026年上半年，2026-01-01 至 2026-06-30' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '2026年下半年，2026-07-01 至 2026-12-31' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: '年度' }));
     fireEvent.click(screen.getByRole('button', { name: '2026年，2026-01-01 至 2026-12-31' }));
@@ -280,6 +329,9 @@ describe('DatePicker', () => {
 
     rerender(<DatePicker ariaLabel="统计日期" mode="range" onValueChange={() => undefined} precision="quarter" precisionSelection value={{ from: '2026-01-01', to: '2026-03-31' }} />);
     expect(screen.getByRole('button', { name: '统计日期，当前 2026年 Q1' })).toBeInTheDocument();
+
+    rerender(<DatePicker ariaLabel="统计日期" mode="range" onValueChange={() => undefined} precision="halfyear" precisionSelection value={{ from: '2026-07-01', to: '2026-12-31' }} />);
+    expect(screen.getByRole('button', { name: '统计日期，当前 2026年下半年' })).toBeInTheDocument();
 
     rerender(<DatePicker ariaLabel="统计日期" mode="range" onValueChange={() => undefined} precision="year" precisionSelection value={{ from: '2026-01-01', to: '2026-12-31' }} />);
     expect(screen.getByRole('button', { name: '统计日期，当前 2026年' })).toBeInTheDocument();
@@ -379,6 +431,27 @@ describe('DatePicker', () => {
     fireEvent.click(apply);
     expect(onValueChange).toHaveBeenCalledWith({ from: '2026-05-12', to: '2026-05-20' });
     expect(onExactRangeApply).toHaveBeenCalledOnce();
+  });
+
+  it('reopens directly in the exact calendar when exact is the preferred view', () => {
+    render(
+      <DatePicker
+        ariaLabel="统计日期"
+        defaultView="exact"
+        mode="range"
+        onValueChange={() => undefined}
+        precision="month"
+        precisionOptions={['month', 'quarter', 'halfyear', 'year']}
+        precisionSelection
+        value={{ from: '2026-05-12', to: '2026-05-20' }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
+
+    expect(screen.getByRole('tab', { name: '精确范围' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('grid', { name: '2026年5月' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '选择具体日期' })).not.toBeInTheDocument();
   });
 
   it('does not stage an exact range containing a disabled interior date', () => {

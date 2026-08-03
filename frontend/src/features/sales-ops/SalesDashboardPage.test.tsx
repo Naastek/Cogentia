@@ -117,8 +117,13 @@ describe('SalesDashboardPage v2', () => {
     chooseSelectOption('货品', '山药米饮 · SKU-A');
     chooseSelectOption('组合货品', '早餐组合 · SU-SKU-COMBO');
     chooseSelectOption('仓库', '华东仓');
-    fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: '2026-06-01' } });
-    fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2026-06-30' } });
+    fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
+    expect(screen.getByRole('tab', { name: '月度' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tab', { name: '周度' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '季度' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '半年度' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '年度' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '2026年6月，2026-06-01 至 2026-06-30' }));
     chooseSelectOption('分析维度', '货品');
     chooseSelectOption('排序指标', '净销量');
     chooseSelectOption('排序方向', '升序');

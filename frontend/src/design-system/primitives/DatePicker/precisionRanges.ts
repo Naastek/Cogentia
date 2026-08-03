@@ -4,6 +4,7 @@ export interface PrecisionRangeOption {
   key: string;
   label: string;
   range: DateRangeValue;
+  shortLabel?: string;
 }
 
 function formatDate(date: Date) {
@@ -62,7 +63,7 @@ export function precisionRangeOptions(year: number, precision: DateRangePrecisio
     return Array.from({ length: 12 }, (_, index) => {
       const from = new Date(year, index, 1);
       const to = new Date(year, index + 1, 0);
-      return { key: `${year}-${index + 1}`, label: `${year}年${index + 1}月`, range: dateRange(from, to) };
+      return { key: `${year}-${index + 1}`, label: `${year}年${index + 1}月`, range: dateRange(from, to), shortLabel: `${index + 1}月` };
     });
   }
 
@@ -70,8 +71,25 @@ export function precisionRangeOptions(year: number, precision: DateRangePrecisio
     return Array.from({ length: 4 }, (_, index) => {
       const from = new Date(year, index * 3, 1);
       const to = new Date(year, index * 3 + 3, 0);
-      return { key: `${year}-Q${index + 1}`, label: `${year}年 Q${index + 1}`, range: dateRange(from, to) };
+      return { key: `${year}-Q${index + 1}`, label: `${year}年 Q${index + 1}`, range: dateRange(from, to), shortLabel: `Q${index + 1}` };
     });
+  }
+
+  if (precision === 'halfyear') {
+    return [
+      {
+        key: `${year}-H1`,
+        label: `${year}年上半年`,
+        range: dateRange(new Date(year, 0, 1), new Date(year, 6, 0)),
+        shortLabel: '上半年'
+      },
+      {
+        key: `${year}-H2`,
+        label: `${year}年下半年`,
+        range: dateRange(new Date(year, 6, 1), new Date(year, 12, 0)),
+        shortLabel: '下半年'
+      }
+    ];
   }
 
   return Array.from({ length: 9 }, (_, index) => {
@@ -79,7 +97,8 @@ export function precisionRangeOptions(year: number, precision: DateRangePrecisio
     return {
       key: String(optionYear),
       label: `${optionYear}年`,
-      range: dateRange(new Date(optionYear, 0, 1), new Date(optionYear, 11, 31))
+      range: dateRange(new Date(optionYear, 0, 1), new Date(optionYear, 11, 31)),
+      shortLabel: `${optionYear}年`
     };
   });
 }

@@ -127,6 +127,11 @@ Alignment is owned by the shared component:
 - Every scrollable Design System surface must use the shared `ds-scrollarea` treatment. Do not
   expose an unstyled browser-native scrollbar; new scroll containers must adopt the shared
   scrollbar contract before they are used by a feature.
+- Date ranges with complete-period shortcuts use the shared `DatePicker` range contract. A workflow
+  may expose its relevant period set; supported complete periods include month, quarter, half-year
+  and year, and every selection resolves to the exact first and last calendar day. Exact-range mode
+  opens the calendar directly without an additional collapsed date layer. Compact period grids keep
+  their full date boundaries in accessible names even when the visible option is abbreviated.
 
 Every semantic foreground/background pair used for normal-size text must meet WCAG AA 4.5:1 in
 both themes. Disabled controls remain readable: use native `disabled`/`aria-disabled`, cursor and
