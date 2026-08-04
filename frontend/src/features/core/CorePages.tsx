@@ -1393,7 +1393,17 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   const skuColumns: Column<CoreRow>[] = [
     { key: 'salesUnitId', sortable: true, title: '货品编号', width: 132 },
     { key: 'name', sortable: true, title: '货品名称', width: 220 },
-    { key: 'componentsSummary', title: '组成产品', width: 260 },
+    {
+      key: 'componentsSummary',
+      title: '组成产品',
+      render: (row) => {
+        const summary = String(row.componentsSummary ?? '').trim();
+        return summary && summary !== '未配置组成产品'
+          ? summary
+          : <StatusBadge label="还未配置" size="sm" status="warning" />;
+      },
+      width: 260
+    },
     {
       key: 'codeReviewLabel',
       sortable: true,

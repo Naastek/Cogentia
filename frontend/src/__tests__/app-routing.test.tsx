@@ -1841,7 +1841,7 @@ describe('app routing', () => {
               productId: '',
               productCode: 'ORPHAN-CODE-01',
               productName: '',
-              componentsSummary: '',
+              componentsSummary: '未配置组成产品',
               externalCodes: '',
               owner: '',
               listingStatus: '暂停销售',
@@ -1887,6 +1887,9 @@ describe('app routing', () => {
     render(<SkuChannelPage route={route} />);
 
     expect(await screen.findByText('SU-ORPHAN-ROW')).toBeInTheDocument();
+    const unconfiguredRow = screen.getByText('SU-ORPHAN-ROW').closest('tr');
+    const unconfiguredBadge = within(unconfiguredRow as HTMLElement).getByText('还未配置').closest('[data-testid="status-badge"]');
+    expect(unconfiguredBadge).toHaveAttribute('data-status', 'warning');
     fireEvent.click(screen.getByRole('button', { name: '新增货品' }));
     const createDialog = screen.getByRole('dialog');
     fireEvent.change(within(createDialog).getByLabelText('货品编号'), { target: { value: 'SU-ORPHAN-COPY' } });
