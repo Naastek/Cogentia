@@ -77,8 +77,7 @@ export const cogentiaModules: CogentiaModule[] = [
     center: center('sales'),
     permissions: ['sales.view', 'salesData.view', 'salesData.import', 'sales.rule.manage', 'quote.view', 'performance.view'],
     pages: [
-      { id: 'sales-dashboard', path: '/sales/dashboard', title: zhCN.nav.salesDashboard, centerId: 'sales', pageId: 'sales-dashboard', type: 'analytics', permission: 'sales.view', releaseStatus: 'released' },
-      { id: 'outbound-dashboard', path: '/sales/volume', title: zhCN.nav.outboundDashboard, centerId: 'sales', pageId: 'sales-volume', type: 'analytics', permission: 'outbound.view', anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view'], releaseStatus: 'released' },
+      { id: 'outbound-dashboard', path: '/sales/volume', title: zhCN.nav.outboundDashboard, centerId: 'sales', pageId: 'sales-volume', type: 'analytics', permission: 'outbound.view', anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view', 'sales.view'], releaseStatus: 'released' },
       { id: 'outbound-mappings', path: '/sales/volume/mappings', title: '货品匹配管理', centerId: 'sales', pageId: 'sales-volume', visibilityPageKey: 'sales.sales-volume', type: 'workflow', permission: 'outbound.view', anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view'], releaseStatus: 'released' },
       { id: 'outbound-import-conflicts', path: '/sales/volume/import/conflicts', title: '处理导入冲突', centerId: 'sales', pageId: 'sales-volume', visibilityPageKey: 'sales.sales-volume', type: 'workflow', permission: 'outbound.view', anyPermissions: ['inventory.manage', 'salesData.view'], releaseStatus: 'released' },
       { id: 'sales-data-import', path: '/sales/data-import', title: zhCN.nav.salesDataImport, centerId: 'sales', pageId: 'sales-data-import', type: 'workflow', permission: 'salesData.view', releaseStatus: 'preview' },
@@ -91,7 +90,8 @@ export const cogentiaModules: CogentiaModule[] = [
       { id: 'sources-business-source', path: '/sources/business-source', title: zhCN.nav.businessSource, centerId: 'sales', pageId: 'sources-business-source', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: center('sales').pages?.find((page) => page.id === 'sources-business-source')?.allowedRoleIds, releaseStatus: 'reserved' }
     ],
     legacyRedirects: [
-      { from: '/sales-dashboard', to: '/sales/dashboard', replace: true },
+      { from: '/sales-dashboard', to: '/sales/volume?view=overview', replace: true },
+      { from: '/sales/dashboard', to: '/sales/volume?view=overview', replace: true },
       { from: '/sales-owner-rules', to: '/sales/owner-rules', replace: true },
       { from: '/channel-quotes', to: '/sales/quotes', replace: true },
       { from: '/settings/platform-brands', to: '/sales/shops', replace: true },

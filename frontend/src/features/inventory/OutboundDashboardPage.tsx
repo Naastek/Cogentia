@@ -1,78 +1,124 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, FileUp, RefreshCw } from 'lucide-react';
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  LabelList,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis
+} from 'recharts';
+import {
   AppShell,
+  Button,
   DataTable,
   DatePicker,
   DetailDrawer,
   EmptyState,
   ErrorState,
   FeedbackNotice,
-  KpiCard,
   LoadingState,
   NoPermissionState,
   PageHeader,
+  SegmentedControl,
   Select,
   Tabs,
   writePermissionDisabledReason
 } from '@ds';
-import type { Column } from '@ds';
-import type { DateRangePrecision, DateRangeValue } from '@ds';
+import type { Column, DateRangeValue } from '@ds';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import {
+  getOutboundDashboardSummary,
   listOutboundDashboardFilters,
   listOutboundDashboardProduct,
   listOutboundDashboardShopSku,
   listOutboundDashboardSku,
-  type OutboundDashboardGranularity,
-  type OutboundDashboardFilterOption,
+  listOutboundDashboardWarehouse,
+  type OutboundDashboardFilterOptions,
   type OutboundDashboardFilters,
+  type OutboundDashboardGranularity,
+  type OutboundDashboardSummary,
   type OutboundImportPreview,
   type OutboundProductRow,
   type OutboundShopSkuRow,
-  type OutboundSkuRow
+  type OutboundSkuRow,
+  type OutboundWarehouseRow
 } from '../../api/services/outbound';
 import { OutboundImportWorkspace } from './OutboundImportPage';
 import './OutboundPages.css';
 
 export type OutboundDashboardKind = 'shop-sku' | 'sku' | 'product';
-
+type WorkspaceView = 'overview' | 'details';
+type RankingKind = 'sku' | 'shop' | 'warehouse';
 type DashboardRow = OutboundShopSkuRow | OutboundSkuRow | OutboundProductRow;
 
-type ResourceState = {
+type WorkspaceResource = {
   loading: boolean;
   loaded: boolean;
   error: string | null;
-  rows: DashboardRow[];
+  summary: OutboundDashboardSummary;
+  trendRows: OutboundSkuRow[];
+  skuRows: OutboundSkuRow[];
+  shopRows: OutboundShopSkuRow[];
+  warehouseRows: OutboundWarehouseRow[];
+  detailRows: DashboardRow[];
 };
 
-function navigateOutboundPage(href: string) {
-  window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
-}
+type RankingRow = { id: string; name: string; quantity: number };
+type TrendRow = { id: string; periodLabel: string; periodStart: string; quantity: number };
 
-type OptionState = {
-  warehouses: OutboundDashboardFilterOption[];
-  shops: OutboundDashboardFilterOption[];
-  products: OutboundDashboardFilterOption[];
+const emptySummary: OutboundDashboardSummary = {
+  totalQuantity: 0,
+  goodsCount: 0,
+  shopsCount: 0,
+  warehousesCount: 0,
+  latestOutboundDate: '',
+  latestConfirmedAt: ''
 };
 
-const defaultResource: ResourceState = {
+const emptyResource: WorkspaceResource = {
   loading: true,
   loaded: false,
   error: null,
-  rows: []
+  summary: emptySummary,
+  trendRows: [],
+  skuRows: [],
+  shopRows: [],
+  warehouseRows: [],
+  detailRows: []
 };
 
-const dashboardTabs = [
-  { key: 'product', label: '组成产品销量' },
-  { key: 'sku', label: '货品销量' },
-  { key: 'shop-sku', label: '店铺 × 货品' }
+const workspaceTabs = [
+  { key: 'overview', label: '概览' },
+  { key: 'details', label: '明细' }
 ];
 
-function queryState() {
-  return new URLSearchParams(window.location.search).get('state');
+const dimensionOptions = [
+  { value: 'sku', label: '货品' },
+  { value: 'product', label: '组成产品' },
+  { value: 'shop-sku', label: '店铺 × 货品' }
+];
+
+const rankingOptions = [
+  { value: 'sku', label: '货品' },
+  { value: 'shop', label: '店铺' },
+  { value: 'warehouse', label: '仓库' }
+];
+
+const granularityOptions = [
+  { value: 'day', label: '按日' },
+  { value: 'week', label: '按周' },
+  { value: 'month', label: '按月' }
+];
+
+function navigateOutboundPage(href: string) {
+  window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
 }
 
 function currentDateValue(offsetDays = 0) {
@@ -81,17 +127,53 @@ function currentDateValue(offsetDays = 0) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
+function isDashboardKind(value: string | null): value is OutboundDashboardKind {
+  return value === 'shop-sku' || value === 'sku' || value === 'product';
+}
+
+function isWorkspaceView(value: string | null): value is WorkspaceView {
+  return value === 'overview' || value === 'details';
+}
+
+function isRankingKind(value: string | null): value is RankingKind {
+  return value === 'sku' || value === 'shop' || value === 'warehouse';
+}
+
+function isOverviewGranularity(value: string | null): value is Extract<OutboundDashboardGranularity, 'day' | 'week' | 'month'> {
+  return value === 'day' || value === 'week' || value === 'month';
+}
+
 function initialFilters(): OutboundDashboardFilters {
   const params = new URLSearchParams(window.location.search);
-  const requestedGranularity = params.get('granularity');
+  const granularity = params.get('granularity');
   return {
     dateFrom: params.get('dateFrom') ?? currentDateValue(-30),
     dateTo: params.get('dateTo') ?? currentDateValue(0),
     warehouseId: params.get('warehouseId') ?? '',
     shopId: params.get('shopId') ?? '',
-    productId: params.get('productId') ?? '',
-    granularity: isGranularity(requestedGranularity) && requestedGranularity !== 'total' ? requestedGranularity : 'day'
+    salesUnitId: params.get('salesUnitId') ?? '',
+    granularity: isOverviewGranularity(granularity) ? granularity : 'week'
   };
+}
+
+function initialView(): WorkspaceView {
+  const view = new URLSearchParams(window.location.search).get('view');
+  return isWorkspaceView(view) ? view : 'overview';
+}
+
+function initialKind(): OutboundDashboardKind {
+  const params = new URLSearchParams(window.location.search);
+  const dimension = params.get('dimension') ?? params.get('tab');
+  return isDashboardKind(dimension) ? dimension : 'sku';
+}
+
+function initialRanking(): RankingKind {
+  const value = new URLSearchParams(window.location.search).get('ranking');
+  return isRankingKind(value) ? value : 'sku';
+}
+
+function queryState() {
+  return new URLSearchParams(window.location.search).get('state');
 }
 
 function numberValue(value: unknown) {
@@ -102,108 +184,68 @@ function textValue(value: unknown, fallback = '未关联') {
   return typeof value === 'string' && value.trim() ? value.trim() : fallback;
 }
 
-function rowId(row: DashboardRow, index: number) {
-  const period = row.periodStart ?? 'total';
-  if ('shopId' in row) {
-    return `${period}-${row.shopId ?? 'shop'}-${row.salesUnitId ?? 'sku'}-${index}`;
-  }
-  if ('productId' in row) {
-    return `${period}-${row.productId}-${index}`;
-  }
-  return `${period}-${row.salesUnitId ?? 'sku'}-${index}`;
+function formatQuantity(value: number) {
+  return value.toLocaleString('zh-CN');
 }
 
-function titleForKind(kind: OutboundDashboardKind) {
-  if (kind === 'sku') {
-    return '各货品销量';
-  }
-  if (kind === 'product') {
-    return '各组成产品销量';
-  }
-  return '各店铺 × 货品销量';
+function formatDateTime(value: string) {
+  if (!value) return '尚无确认记录';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+  }).format(parsed);
 }
 
-function endpointForKind(kind: OutboundDashboardKind, filters: OutboundDashboardFilters) {
-  if (kind === 'sku') {
-    return listOutboundDashboardSku(filters);
-  }
-  if (kind === 'product') {
-    return listOutboundDashboardProduct(filters);
-  }
-  return listOutboundDashboardShopSku(filters);
-}
-
-function granularityLabel(granularity: OutboundDashboardGranularity) {
-  if (granularity === 'week') return '每周';
-  if (granularity === 'biweek') return '每两周';
-  if (granularity === 'month') return '每月';
-  if (granularity === 'quarter') return '每季度';
-  if (granularity === 'year') return '每年';
-  if (granularity === 'total') return '所选区间合计';
-  return '每天';
-}
-
-function periodLabel(row: DashboardRow, granularity: OutboundDashboardGranularity) {
-  if (!row.periodStart) {
-    return '所选区间';
-  }
-  if (granularity === 'day') {
-    return row.periodStart;
-  }
-  if (granularity === 'month') {
-    return row.periodStart.slice(0, 7);
-  }
-  if (granularity === 'quarter') {
-    return `${row.periodStart.slice(0, 4)} 年第 ${Math.floor(Number(row.periodStart.slice(5, 7)) / 3) + 1} 季度`;
-  }
-  if (granularity === 'year') {
-    return `${row.periodStart.slice(0, 4)} 年`;
-  }
+function periodLabel(row: { periodStart?: string; periodEnd?: string }, granularity: OutboundDashboardGranularity) {
+  if (!row.periodStart) return '所选区间';
+  if (granularity === 'day') return row.periodStart;
+  if (granularity === 'month') return row.periodStart.slice(0, 7);
   return row.periodEnd && row.periodEnd !== row.periodStart
-    ? `${row.periodStart} 至 ${row.periodEnd}`
+    ? `${row.periodStart.slice(5)} 至 ${row.periodEnd.slice(5)}`
     : row.periodStart;
 }
 
+function rowId(row: DashboardRow, index: number) {
+  const period = row.periodStart ?? 'total';
+  if ('shopId' in row) return `${period}-${row.shopId ?? 'shop'}-${row.salesUnitId ?? 'sku'}-${index}`;
+  if ('productId' in row) return `${period}-${row.productId}-${index}`;
+  return `${period}-${row.salesUnitId ?? 'sku'}-${index}`;
+}
+
+function endpointForKind(kind: OutboundDashboardKind, filters: OutboundDashboardFilters) {
+  if (kind === 'product') return listOutboundDashboardProduct(filters);
+  if (kind === 'shop-sku') return listOutboundDashboardShopSku(filters);
+  return listOutboundDashboardSku(filters);
+}
+
 function columnsForKind(kind: OutboundDashboardKind, granularity: OutboundDashboardGranularity): Array<Column<DashboardRow & { id: string }>> {
-  const periodColumn: Array<Column<DashboardRow & { id: string }>> = granularity === 'total'
-    ? []
-    : [{ key: 'periodStart', title: granularity === 'day' ? '日期' : '统计周期', width: ['day', 'month', 'quarter', 'year'].includes(granularity) ? 120 : 220, render: (row) => periodLabel(row, granularity) }];
+  const periodColumn: Array<Column<DashboardRow & { id: string }>> = [
+    { key: 'periodStart', title: granularity === 'day' ? '日期' : '统计周期', width: granularity === 'day' || granularity === 'month' ? 132 : 188, render: (row) => periodLabel(row, granularity) }
+  ];
   if (kind === 'product') {
     return [
       ...periodColumn,
-      { key: 'productCode', title: '组成产品编码', width: 160, render: (row) => textValue((row as OutboundProductRow).productCode) },
+      { key: 'productCode', title: '组成产品编码', width: 168, render: (row) => textValue((row as OutboundProductRow).productCode) },
       { key: 'productName', title: '组成产品', render: (row) => textValue((row as OutboundProductRow).productName) },
-      { key: 'quantity', title: '销量', type: 'quantity', sortable: true, width: 132 }
+      { key: 'quantity', title: '组成产品出库量', type: 'quantity', sortable: true, width: 156 }
     ];
   }
-  if (kind === 'sku') {
+  if (kind === 'shop-sku') {
     return [
       ...periodColumn,
-      { key: 'salesUnitCode', title: '货品编号', render: (row) => textValue((row as OutboundSkuRow).salesUnitCode), sortable: true },
-      { key: 'salesUnitName', title: '货品名称', render: (row) => textValue((row as OutboundSkuRow).salesUnitName) },
-      { key: 'quantity', title: '销量', type: 'quantity', sortable: true, width: 132 }
+      { key: 'shop', title: '店铺', render: (row) => textValue((row as OutboundShopSkuRow).shop), sortable: true },
+      { key: 'salesUnitCode', title: '货品编号', width: 160, render: (row) => textValue((row as OutboundShopSkuRow).salesUnitCode), sortable: true },
+      { key: 'salesUnitName', title: '货品名称', render: (row) => textValue((row as OutboundShopSkuRow).salesUnitName) },
+      { key: 'quantity', title: '出库量', type: 'quantity', sortable: true, width: 132 }
     ];
   }
   return [
     ...periodColumn,
-    { key: 'shop', title: '店铺', render: (row) => textValue((row as OutboundShopSkuRow).shop), sortable: true },
-    { key: 'salesUnitCode', title: '货品编号', render: (row) => textValue((row as OutboundShopSkuRow).salesUnitCode), sortable: true },
-    { key: 'salesUnitName', title: '货品名称', render: (row) => textValue((row as OutboundShopSkuRow).salesUnitName) },
-    { key: 'quantity', title: '销量', type: 'quantity', sortable: true, width: 132 }
+    { key: 'salesUnitCode', title: '货品编号', width: 168, render: (row) => textValue((row as OutboundSkuRow).salesUnitCode), sortable: true },
+    { key: 'salesUnitName', title: '货品名称', render: (row) => textValue((row as OutboundSkuRow).salesUnitName) },
+    { key: 'quantity', title: '出库量', type: 'quantity', sortable: true, width: 132 }
   ];
-}
-
-function isDashboardKind(value: string | null): value is OutboundDashboardKind {
-  return value === 'shop-sku' || value === 'sku' || value === 'product';
-}
-
-function isGranularity(value: string | null): value is OutboundDashboardGranularity {
-  return value === 'total' || value === 'day' || value === 'week' || value === 'biweek' || value === 'month' || value === 'quarter' || value === 'year';
-}
-
-function initialKind(): OutboundDashboardKind {
-  const tab = new URLSearchParams(window.location.search).get('tab');
-  return isDashboardKind(tab) ? tab : 'product';
 }
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
@@ -216,205 +258,243 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
 function StatePage({ state }: { state: string | null }) {
   if (state === 'loading') {
-    return (
-      <DashboardShell>
-        <div className="outbound-page">
-          <LoadingState label="正在加载销量数据" description="正在读取已确认的仓库出库记录。" skeleton={{ rows: 8, variant: 'table' }} />
-        </div>
-      </DashboardShell>
-    );
+    return <DashboardShell><div className="outbound-page"><LoadingState label="正在加载销量数据" description="正在读取已确认的仓库出库记录。" skeleton={{ rows: 8, variant: 'table' }} /></div></DashboardShell>;
   }
-  if (state === 'error') {
-    return (
-      <DashboardShell>
-        <ErrorState description="销量数据加载失败" errorCode="OUTBOUND_DASHBOARD_ERROR" />
-      </DashboardShell>
-    );
-  }
-  if (state === 'empty') {
-    return (
-      <DashboardShell>
-        <EmptyState description="当前筛选条件下没有已确认的仓库出库记录。" title="暂无销量数据" />
-      </DashboardShell>
-    );
-  }
+  if (state === 'error') return <DashboardShell><ErrorState description="销量数据加载失败" errorCode="OUTBOUND_DASHBOARD_ERROR" /></DashboardShell>;
+  if (state === 'empty') return <DashboardShell><EmptyState description="当前筛选条件下没有已确认的仓库出库记录。" title="暂无销量数据" /></DashboardShell>;
   return null;
 }
 
 function FilterPanel({
   filters,
   onChange,
-  onGranularityChange,
+  onClear,
   onRangeChange,
   options
 }: {
   filters: OutboundDashboardFilters;
   onChange: (key: keyof OutboundDashboardFilters, value: string) => void;
-  onGranularityChange: (value: string) => void;
+  onClear: () => void;
   onRangeChange: (value: DateRangeValue) => void;
-  options: OptionState;
+  options: OutboundDashboardFilterOptions;
 }) {
-  const precision: DateRangePrecision = filters.granularity === 'biweek'
-    || filters.granularity === 'month'
-    || filters.granularity === 'quarter'
-    || filters.granularity === 'year'
-    ? filters.granularity
-    : 'week';
   return (
-    <div className="outbound-page__filters" aria-label="销量数据筛选">
+    <section className="sales-volume__filter-bar" aria-label="销量数据筛选">
       <label className="outbound-page__field outbound-page__field--date-range">
-        <span>统计日期</span>
+        <span className="ds-visually-hidden">统计日期</span>
         <DatePicker
           ariaLabel="统计日期"
-          autoCompleteWeek
           mode="range"
-          onExactRangeApply={() => onGranularityChange('day')}
-          onPrecisionChange={onGranularityChange}
           onValueChange={onRangeChange}
-          precision={precision}
-          precisionSelection
           value={{ from: filters.dateFrom ?? '', to: filters.dateTo ?? '' }}
         />
       </label>
-      <label className="outbound-page__field">
-        <span>仓库</span>
-        <Select
-          ariaLabel="仓库"
-          onValueChange={(value) => onChange('warehouseId', value)}
-          options={options.warehouses.map((warehouse) => ({ label: warehouse.name, value: warehouse.id }))}
-          placeholder="全部仓库"
-          value={filters.warehouseId ?? ''}
-        />
-      </label>
-      <label className="outbound-page__field">
-        <span>店铺</span>
-        <Select
-          ariaLabel="店铺"
-          onValueChange={(value) => onChange('shopId', value)}
-          options={options.shops.map((shop) => ({ label: shop.name, value: shop.id }))}
-          placeholder="全部店铺"
-          value={filters.shopId ?? ''}
-        />
-      </label>
-      <label className="outbound-page__field">
-        <span>产品</span>
-        <Select
-          ariaLabel="产品"
-          onValueChange={(value) => onChange('productId', value)}
-          options={options.products.map((product) => ({ label: product.name, value: product.id }))}
-          placeholder="全部产品"
-          value={filters.productId ?? ''}
-        />
-      </label>
-    </div>
+      <Select ariaLabel="仓库" onValueChange={(value) => onChange('warehouseId', value)} options={options.warehouses.map((item) => ({ label: item.name, value: item.id }))} placeholder="全部仓库" value={filters.warehouseId ?? ''} />
+      <Select ariaLabel="店铺" onValueChange={(value) => onChange('shopId', value)} options={options.shops.map((item) => ({ label: item.name, value: item.id }))} placeholder="全部店铺" value={filters.shopId ?? ''} />
+      <Select ariaLabel="货品" onValueChange={(value) => onChange('salesUnitId', value)} options={options.salesUnits.map((item) => ({ label: item.name, value: item.id }))} placeholder="全部货品" value={filters.salesUnitId ?? ''} />
+      <Button onClick={onClear} variant="ghost">清空筛选</Button>
+    </section>
+  );
+}
+
+function SummaryBand({ summary }: { summary: OutboundDashboardSummary }) {
+  const items = [
+    { label: '货品数', value: formatQuantity(summary.goodsCount) },
+    { label: '店铺数', value: formatQuantity(summary.shopsCount) },
+    { label: '仓库数', value: formatQuantity(summary.warehousesCount) },
+    { label: '最近确认', value: formatDateTime(summary.latestConfirmedAt) }
+  ];
+  return (
+    <section className="sales-volume__summary" aria-label="销量数据汇总">
+      <div className="sales-volume__summary-primary">
+        <span>出库量（件）</span>
+        <strong>{formatQuantity(summary.totalQuantity)}</strong>
+      </div>
+      {items.map((item) => <div className="sales-volume__summary-item" key={item.label}><span>{item.label}</span><strong>{item.value}</strong></div>)}
+    </section>
+  );
+}
+
+function VolumeTrend({ data, granularity, onGranularity }: { data: TrendRow[]; granularity: string; onGranularity: (value: string) => void }) {
+  return (
+    <section className="sales-volume__panel sales-volume__trend-panel">
+      <div className="sales-volume__panel-header">
+        <div><h2>出库量趋势</h2><p>已确认出库量（件），按出库日期归入统计周期。</p></div>
+        <SegmentedControl ariaLabel="趋势统计粒度" onValueChange={onGranularity} options={granularityOptions} value={granularity} />
+      </div>
+      <div className="sales-volume__chart" role="img" aria-label="所选范围的出库量趋势折线图">
+        <ResponsiveContainer height="100%" width="100%">
+          <LineChart accessibilityLayer data={data} margin={{ bottom: 4, left: 8, right: 18, top: 16 }}>
+            <CartesianGrid stroke="var(--color-border-subtle)" vertical={false} />
+            <XAxis axisLine={false} dataKey="periodLabel" fontSize={12} tickLine={false} />
+            <YAxis axisLine={false} fontSize={12} tickFormatter={(value) => Number(value).toLocaleString('zh-CN')} tickLine={false} width={54} />
+            <Tooltip formatter={(value) => [`${Number(value).toLocaleString('zh-CN')} 件`, '出库量']} labelFormatter={(value) => `统计周期：${String(value)}`} />
+            <Line activeDot={{ r: 5 }} dataKey="quantity" dot={{ r: 3 }} name="出库量" stroke="var(--color-brand-primary)" strokeWidth={2.5} type="monotone" />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </section>
+  );
+}
+
+function ContributionRanking({ data, kind, onKind }: { data: RankingRow[]; kind: RankingKind; onKind: (value: string) => void }) {
+  return (
+    <section className="sales-volume__panel sales-volume__ranking-panel">
+      <div className="sales-volume__panel-header sales-volume__panel-header--ranking">
+        <h2>贡献排行</h2>
+        <SegmentedControl ariaLabel="贡献排行维度" onValueChange={onKind} options={rankingOptions} value={kind} />
+      </div>
+      <div className="sales-volume__ranking-chart" role="img" aria-label={`${rankingOptions.find((item) => item.value === kind)?.label ?? ''}出库量贡献排行`}>
+        <ResponsiveContainer height="100%" width="100%">
+          <BarChart accessibilityLayer data={data} layout="vertical" margin={{ bottom: 4, left: 0, right: 58, top: 4 }}>
+            <XAxis hide type="number" />
+            <YAxis axisLine={false} dataKey="name" fontSize={12} tickLine={false} type="category" width={112} />
+            <Tooltip formatter={(value) => [`${Number(value).toLocaleString('zh-CN')} 件`, '出库量']} />
+            <Bar dataKey="quantity" fill="var(--color-brand-primary)" maxBarSize={12} radius={[0, 3, 3, 0]}>
+              <LabelList dataKey="quantity" formatter={(value: unknown) => Number(value).toLocaleString('zh-CN')} position="right" />
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </section>
   );
 }
 
 export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
-  const [activeKind, setActiveKind] = useState<OutboundDashboardKind>(() => initialKind());
   const statePage = StatePage({ state: queryState() });
-  const canView = hasAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']);
+  const canView = hasAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']);
   const canImport = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
   const initialParams = new URLSearchParams(window.location.search);
+  const [view, setView] = useState<WorkspaceView>(() => initialView());
+  const [dimension, setDimension] = useState<OutboundDashboardKind>(() => initialKind());
+  const [ranking, setRanking] = useState<RankingKind>(() => initialRanking());
+  const [filters, setFilters] = useState<OutboundDashboardFilters>(() => initialFilters());
+  const [options, setOptions] = useState<OutboundDashboardFilterOptions>({ warehouses: [], shops: [], products: [], salesUnits: [] });
+  const [optionsLoading, setOptionsLoading] = useState(false);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
+  const [resource, setResource] = useState<WorkspaceResource>(emptyResource);
+  const [reloadToken, setReloadToken] = useState(0);
   const [importBatchId, setImportBatchId] = useState(() => initialParams.get('batchId')?.trim() ?? '');
   const [importOpen, setImportOpen] = useState(() => initialParams.get('import') === '1' || Boolean(initialParams.get('batchId')));
   const [importSession, setImportSession] = useState(0);
-  const [filters, setFilters] = useState<OutboundDashboardFilters>(() => initialFilters());
-  const [resource, setResource] = useState<ResourceState>(defaultResource);
-  const [options, setOptions] = useState<OptionState>({ warehouses: [], shops: [], products: [] });
-  const [optionsLoading, setOptionsLoading] = useState(false);
-  const [optionsError, setOptionsError] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
   const refreshOperation = useRef<ReturnType<typeof beginAppOperation> | null>(null);
 
-  useEffect(() => {
-    if (!canView || statePage) {
-      return undefined;
+  function syncQuery(next: { view?: WorkspaceView; dimension?: OutboundDashboardKind; ranking?: RankingKind; filters?: OutboundDashboardFilters }) {
+    const url = new URL(window.location.href);
+    const nextView = next.view ?? view;
+    const nextDimension = next.dimension ?? dimension;
+    const nextRanking = next.ranking ?? ranking;
+    const nextFilters = next.filters ?? filters;
+    url.searchParams.set('view', nextView);
+    url.searchParams.set('dimension', nextDimension);
+    url.searchParams.set('ranking', nextRanking);
+    for (const key of ['dateFrom', 'dateTo', 'warehouseId', 'shopId', 'salesUnitId', 'granularity'] as const) {
+      const value = nextFilters[key];
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
     }
+    url.searchParams.delete('tab');
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  useEffect(() => {
+    if (!canView || statePage) return undefined;
     let active = true;
     setOptionsLoading(true);
     setOptionsError(null);
     listOutboundDashboardFilters()
-      .then((response) => {
-        if (active) {
-          setOptions(response.data);
-        }
-      })
+      .then((response) => { if (active) setOptions(response.data); })
       .catch((error) => {
-        if (active) {
-          setOptions({ warehouses: [], shops: [], products: [] });
-          const message = '筛选条件加载失败，仍可按日期查看全部数据。';
-          setOptionsError(message);
-          notifyApiError(error, message, { dedupeKey: 'outbound-dashboard-filter-options' });
-        }
+        if (!active) return;
+        setOptions({ warehouses: [], shops: [], products: [], salesUnits: [] });
+        setOptionsError('筛选条件暂不可用，仍可按日期查看全部数据。');
+        notifyApiError(error, '筛选条件加载失败。', { dedupeKey: 'sales-volume-filter-options' });
       })
-      .finally(() => {
-        if (active) {
-          setOptionsLoading(false);
-        }
-      });
-    return () => {
-      active = false;
-    };
+      .finally(() => { if (active) setOptionsLoading(false); });
+    return () => { active = false; };
   }, [canView, statePage]);
 
   useEffect(() => {
-    if (!canView || statePage) {
-      return undefined;
-    }
+    if (!canView || statePage) return undefined;
     let active = true;
+    const totalFilters = { ...filters, granularity: 'total' as const };
     setResource((current) => ({ ...current, loading: true, error: null }));
-    endpointForKind(activeKind, filters)
-      .then((response) => {
-        if (active) {
-          setResource({ loading: false, loaded: true, error: null, rows: response.data });
-          if (refreshOperation.current) {
-            refreshOperation.current.update({ message: '销量数据已刷新。', tone: 'success' });
-            refreshOperation.current = null;
-          }
-        }
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          const message = '销量数据加载失败，请稍后重试。';
-          setResource({ loading: false, loaded: true, error: message, rows: [] });
-          if (refreshOperation.current) {
-            refreshOperation.current.dismiss();
-            refreshOperation.current = null;
-          }
-          notifyApiError(error, message, { dedupeKey: 'outbound-dashboard-load' });
-        }
+    Promise.all([
+      getOutboundDashboardSummary(filters),
+      listOutboundDashboardSku(filters),
+      listOutboundDashboardSku(totalFilters),
+      listOutboundDashboardShopSku(totalFilters),
+      listOutboundDashboardWarehouse(totalFilters),
+      endpointForKind(dimension, filters)
+    ]).then(([summary, trend, sku, shop, warehouse, detail]) => {
+      if (!active) return;
+      setResource({
+        loading: false,
+        loaded: true,
+        error: null,
+        summary: summary.data,
+        trendRows: trend.data,
+        skuRows: sku.data,
+        shopRows: shop.data,
+        warehouseRows: warehouse.data,
+        detailRows: detail.data
       });
-    return () => {
-      active = false;
-    };
-  }, [activeKind, canView, filters, reloadToken, statePage]);
+      refreshOperation.current?.update({ message: '销量数据已刷新。', tone: 'success' });
+      refreshOperation.current = null;
+    }).catch((error) => {
+      if (!active) return;
+      setResource((current) => ({ ...current, loading: false, loaded: true, error: '销量数据加载失败，请稍后重试。' }));
+      refreshOperation.current?.dismiss();
+      refreshOperation.current = null;
+      notifyApiError(error, '销量数据加载失败，请稍后重试。', { dedupeKey: 'sales-volume-load' });
+    });
+    return () => { active = false; };
+  }, [canView, dimension, filters, reloadToken, statePage]);
+
+  function changeView(next: string) {
+    if (!isWorkspaceView(next) || next === view) return;
+    setView(next);
+    syncQuery({ view: next });
+  }
+
+  function changeDimension(next: string) {
+    if (!isDashboardKind(next) || next === dimension) return;
+    setDimension(next);
+    syncQuery({ dimension: next });
+  }
+
+  function changeRanking(next: string) {
+    if (!isRankingKind(next) || next === ranking) return;
+    setRanking(next);
+    syncQuery({ ranking: next });
+  }
 
   function updateFilter(key: keyof OutboundDashboardFilters, value: string) {
-    setFilters((current) => ({ ...current, [key]: value }));
+    const next = { ...filters, [key]: value };
+    setFilters(next);
+    syncQuery({ filters: next });
   }
 
   function updateDateRange(value: DateRangeValue) {
-    setFilters((current) => ({ ...current, dateFrom: value.from, dateTo: value.to }));
+    const next = { ...filters, dateFrom: value.from, dateTo: value.to };
+    setFilters(next);
+    syncQuery({ filters: next });
   }
 
-  function changeKind(nextKind: string) {
-    if (!isDashboardKind(nextKind) || nextKind === activeKind) {
-      return;
-    }
-    setActiveKind(nextKind);
+  function clearFilters() {
+    const next = { dateFrom: currentDateValue(-30), dateTo: currentDateValue(0), warehouseId: '', shopId: '', salesUnitId: '', granularity: filters.granularity ?? 'week' };
+    setFilters(next);
+    syncQuery({ filters: next });
   }
 
-  function changeGranularity(value: string) {
-    if (!isGranularity(value) || value === 'total') {
-      return;
-    }
-    setFilters((current) => ({ ...current, granularity: value }));
+  function changeGranularity(next: string) {
+    if (!isOverviewGranularity(next) || next === filters.granularity) return;
+    updateFilter('granularity', next);
   }
 
   function refreshDashboard() {
     refreshOperation.current?.dismiss();
-    refreshOperation.current = beginAppOperation('正在刷新销量数据', { dedupeKey: 'outbound-dashboard-refresh' });
+    refreshOperation.current = beginAppOperation('正在刷新销量数据', { dedupeKey: 'sales-volume-refresh' });
     setReloadToken((value) => value + 1);
   }
 
@@ -422,9 +502,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     const url = new URL(window.location.href);
     if (open) {
       url.searchParams.set('import', '1');
-      if (batchId) {
-        url.searchParams.set('batchId', batchId);
-      }
+      if (batchId) url.searchParams.set('batchId', batchId);
     } else {
       url.searchParams.delete('import');
       url.searchParams.delete('batchId');
@@ -446,131 +524,101 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   }
 
   function handleImportConfirmed(preview: OutboundImportPreview) {
-    setActiveKind('product');
-    setFilters((current) => ({
-      ...current,
-      dateFrom: preview.period.start ?? current.dateFrom,
-      dateTo: preview.period.end ?? current.dateTo
-    }));
+    const next = { ...filters, dateFrom: preview.period.start ?? filters.dateFrom, dateTo: preview.period.end ?? filters.dateTo };
+    setFilters(next);
     setReloadToken((value) => value + 1);
+    syncQuery({ filters: next });
     closeImport();
   }
 
-  const rows = useMemo(() => resource.rows.map((row, index) => ({ ...row, id: rowId(row, index) })), [resource.rows]);
-  const totalQuantity = rows.reduce((sum, row) => sum + numberValue(row.quantity), 0);
-  const distinctPrimary = new Set(rows.map((row) => ('productId' in row ? row.productId : row.salesUnitId)).filter(Boolean)).size;
-  const distinctShops = new Set(rows.map((row) => ('shopId' in row ? row.shopId : '')).filter(Boolean)).size;
-  const distinctPeriods = new Set(rows.map((row) => row.periodStart).filter(Boolean)).size;
-  const granularity = filters.granularity ?? 'day';
+  const trendData = useMemo<TrendRow[]>(() => {
+    const grouped = new Map<string, TrendRow>();
+    for (const row of resource.trendRows) {
+      const periodStart = row.periodStart ?? 'total';
+      const current = grouped.get(periodStart);
+      grouped.set(periodStart, {
+        id: periodStart,
+        periodStart,
+        periodLabel: periodLabel(row, filters.granularity ?? 'week'),
+        quantity: (current?.quantity ?? 0) + numberValue(row.quantity)
+      });
+    }
+    return Array.from(grouped.values()).sort((a, b) => a.periodStart.localeCompare(b.periodStart));
+  }, [filters.granularity, resource.trendRows]);
 
-  if (!canView) {
-    return (
-      <DashboardShell>
-        <NoPermissionState description="当前角色不能查看销量数据" requiredPermission="outbound.view" />
-      </DashboardShell>
-    );
-  }
+  const rankingData = useMemo<RankingRow[]>(() => {
+    if (ranking === 'warehouse') {
+      return resource.warehouseRows.map((row) => ({ id: row.warehouseId, name: row.warehouseName, quantity: numberValue(row.quantity) })).slice(0, 8);
+    }
+    if (ranking === 'shop') {
+      const grouped = new Map<string, RankingRow>();
+      for (const row of resource.shopRows) {
+        const id = row.shopId ?? row.shop;
+        const current = grouped.get(id);
+        grouped.set(id, { id, name: textValue(row.shop), quantity: (current?.quantity ?? 0) + numberValue(row.quantity) });
+      }
+      return Array.from(grouped.values()).sort((a, b) => b.quantity - a.quantity).slice(0, 8);
+    }
+    return resource.skuRows
+      .map((row) => ({ id: row.salesUnitId ?? row.salesUnitCode, name: textValue(row.salesUnitName, row.salesUnitCode), quantity: numberValue(row.quantity) }))
+      .sort((a, b) => b.quantity - a.quantity)
+      .slice(0, 8);
+  }, [ranking, resource.shopRows, resource.skuRows, resource.warehouseRows]);
 
-  if (statePage) {
-    return statePage;
-  }
+  const detailRows = useMemo(() => resource.detailRows.map((row, index) => ({ ...row, id: rowId(row, index) })), [resource.detailRows]);
+  const previewRows = detailRows.slice(0, 5);
+  const granularity = filters.granularity ?? 'week';
 
-  if (!resource.loaded && resource.loading) {
-    return (
-      <DashboardShell>
-        <div className="outbound-page">
-          <PageHeader description="按发货日期、仓库、店铺和货品查看已确认的出库销量。" title={route?.title ?? '销量数据'} />
-          <LoadingState label="正在加载销量数据" description="正在计算当前筛选条件下的出库销量。" skeleton={{ rows: 8, variant: 'table' }} />
-        </div>
-      </DashboardShell>
-    );
-  }
-
-  if (resource.error && rows.length === 0) {
-    return (
-      <DashboardShell>
-        <ErrorState description={resource.error} errorCode="OUTBOUND_DASHBOARD_API_ERROR" onRetry={() => setReloadToken((value) => value + 1)} />
-      </DashboardShell>
-    );
-  }
+  if (!canView) return <DashboardShell><NoPermissionState description="当前角色不能查看销量数据" requiredPermission="outbound.view" /></DashboardShell>;
+  if (statePage) return statePage;
+  if (!resource.loaded && resource.loading) return <DashboardShell><div className="outbound-page"><PageHeader description="以已确认仓库出库量为唯一统计口径。" title={route?.title ?? '销量数据'} /><LoadingState label="正在加载销量数据" description="正在汇总概览与明细。" skeleton={{ rows: 8, variant: 'table' }} /></div></DashboardShell>;
+  if (resource.error && resource.summary.totalQuantity === 0) return <DashboardShell><ErrorState description={resource.error} errorCode="SALES_VOLUME_API_ERROR" onRetry={() => setReloadToken((value) => value + 1)} /></DashboardShell>;
 
   return (
     <DashboardShell>
-      <div className="outbound-page">
+      <div className="outbound-page sales-volume">
         <PageHeader
-          description="以已确认的仓库出库记录为准；这里展示销量，销售额、退款和正式净销售请到销售看板查看。"
-          primaryAction={{
-            key: 'import',
-            label: '导入出库数据',
-            icon: <FileUp aria-hidden size={16} />,
-            disabled: !canImport,
-            disabledReason: !canImport ? writePermissionDisabledReason : undefined,
-            onClick: openImport
-          }}
+          description="以已确认仓库出库量为唯一统计口径。"
+          primaryAction={{ key: 'import', label: '导入出库数据', icon: <FileUp aria-hidden size={16} />, disabled: !canImport, disabledReason: !canImport ? writePermissionDisabledReason : undefined, onClick: openImport }}
           secondaryActions={[
-            { key: 'mappings', label: '货品匹配管理', icon: <Eye aria-hidden size={16} />, onClick: () => navigateOutboundPage('/sales/volume/mappings') },
-            { key: 'refresh', label: '刷新数据', icon: <RefreshCw aria-hidden size={16} />, onClick: refreshDashboard }
+            { key: 'mappings', label: '货品匹配', icon: <Eye aria-hidden size={16} />, onClick: () => navigateOutboundPage('/sales/volume/mappings') },
+            { key: 'refresh', label: '刷新', icon: <RefreshCw aria-hidden size={16} />, onClick: refreshDashboard }
           ]}
           title={route?.title ?? '销量数据'}
         />
-        <Tabs active={activeKind} items={dashboardTabs} onChange={changeKind} />
-        <section className="outbound-page__panel outbound-page__analysis-controls" aria-label="统计范围">
-          <div className="outbound-page__section-header">
-            <div>
-              <h2>统计范围</h2>
-              <p>可通过周期选择直接选择周、双周、月、季度或年度，也可在精确范围中自定义开始和结束日期。</p>
+        <Tabs active={view} items={workspaceTabs} onChange={changeView} />
+        {optionsError ? <FeedbackNotice tone="warning" title="部分筛选暂不可用">{optionsError}</FeedbackNotice> : null}
+        {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : <FilterPanel filters={filters} onChange={updateFilter} onClear={clearFilters} onRangeChange={updateDateRange} options={options} />}
+        <SummaryBand summary={resource.summary} />
+        {resource.error ? <FeedbackNotice tone="warning" title="刷新未完成">{resource.error} 当前仍保留上一次成功结果。</FeedbackNotice> : null}
+        {view === 'overview' ? (
+          <>
+            {resource.summary.totalQuantity === 0 ? <EmptyState description="当前筛选范围内没有已确认的仓库出库记录。" title="暂无销量数据" /> : (
+              <div className="sales-volume__analysis-grid">
+                <VolumeTrend data={trendData} granularity={granularity} onGranularity={changeGranularity} />
+                <ContributionRanking data={rankingData} kind={ranking} onKind={changeRanking} />
+              </div>
+            )}
+            <section className="sales-volume__panel sales-volume__detail-preview">
+              <div className="sales-volume__panel-header">
+                <div className="sales-volume__dimension-heading"><h2>明细预览</h2><span>维度</span><SegmentedControl ariaLabel="明细维度" onValueChange={changeDimension} options={dimensionOptions} value={dimension} /></div>
+                <Button onClick={() => changeView('details')} variant="ghost">进入完整明细</Button>
+              </div>
+              {previewRows.length === 0 ? <EmptyState description="当前维度暂无记录。" title="暂无明细" /> : <DataTable columns={columnsForKind(dimension, granularity)} density="compact" preferenceKey={`sales-volume.preview.${dimension}.${granularity}`} rowKey="id" rows={previewRows} />}
+            </section>
+          </>
+        ) : (
+          <section className="sales-volume__panel sales-volume__details">
+            <div className="sales-volume__panel-header">
+              <div><h2>完整明细</h2><p>{dimension === 'product' ? '组成产品出库量按确认时组成数量展开，不与货品出库量混为同一总数。' : '按出库日期和当前筛选条件查看已确认记录。'}</p></div>
+              <SegmentedControl ariaLabel="明细维度" onValueChange={changeDimension} options={dimensionOptions} value={dimension} />
             </div>
-          </div>
-          {optionsError ? <FeedbackNotice tone="warning" title="筛选条件暂不可用">{optionsError}</FeedbackNotice> : null}
-          {optionsLoading ? <LoadingState label="正在加载筛选条件" description="正在读取仓库、店铺和商品选项。" /> : (
-            <FilterPanel
-              filters={filters}
-              onChange={updateFilter}
-              onGranularityChange={changeGranularity}
-              onRangeChange={updateDateRange}
-              options={options}
-            />
-          )}
-        </section>
-        <div className="outbound-page__kpis">
-          <KpiCard title="出库销量" value={totalQuantity} format="quantity" unit="件" />
-          <KpiCard title={activeKind === 'product' ? '组成产品数' : '货品数'} value={distinctPrimary} format="quantity" />
-          <KpiCard title={activeKind === 'shop-sku' ? '店铺数' : '统计周期'} value={activeKind === 'shop-sku' ? distinctShops : distinctPeriods} format="quantity" />
-          <KpiCard title="周期记录" value={rows.length} format="quantity" />
-        </div>
-        <section className="outbound-page__panel">
-          <div className="outbound-page__section-header">
-            <div>
-              <h2>{titleForKind(activeKind)}</h2>
-              <p>{granularityLabel(granularity)}聚合，按发货日期归入对应周期。</p>
-            </div>
-          </div>
-          {resource.loading && resource.loaded ? <LoadingState label="正在更新销量数据" description="保留当前筛选条件，正在请求最新聚合结果。" /> : null}
-          <DataTable
-            columns={columnsForKind(activeKind, granularity)}
-            density="compact"
-            emptyState={{ title: '暂无销售数据', description: '当前筛选范围内没有已确认的仓库出库记录，可先导入数据或调整日期。' }}
-            loading={resource.loading}
-            preferenceKey={`outbound-dashboard.${activeKind}.${granularity}`}
-            quickSearch
-            rowKey="id"
-            rows={rows}
-            toolbar={{ densityToggle: true }}
-          />
-        </section>
-        <DetailDrawer
-          onClose={closeImport}
-          open={importOpen}
-          subtitle="确认成功后会自动回到货品视图，并刷新导入日期范围。"
-          title="导入出库数据"
-          width="xl"
-        >
-          <OutboundImportWorkspace
-            embedded
-            key={`${importBatchId || 'new'}-${importSession}`}
-            onConfirmed={handleImportConfirmed}
-            restoreBatchId={importBatchId}
-          />
+            {resource.loading && resource.loaded ? <LoadingState label="正在更新销量明细" /> : null}
+            <DataTable columns={columnsForKind(dimension, granularity)} density="compact" emptyState={{ title: '暂无销量明细', description: '请调整日期、仓库、店铺或货品筛选。' }} loading={resource.loading} preferenceKey={`sales-volume.details.${dimension}.${granularity}`} quickSearch rowKey="id" rows={detailRows} toolbar={{ densityToggle: true }} />
+          </section>
+        )}
+        <DetailDrawer onClose={closeImport} open={importOpen} subtitle="确认成功后会自动刷新导入日期范围。" title="导入出库数据" width="xl">
+          <OutboundImportWorkspace embedded key={`${importBatchId || 'new'}-${importSession}`} onConfirmed={handleImportConfirmed} restoreBatchId={importBatchId} />
         </DetailDrawer>
       </div>
     </DashboardShell>

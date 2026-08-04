@@ -77,7 +77,7 @@ describe('Cogentia module registry', () => {
         centerId: 'sales',
         pageId: 'sales-volume',
         permission: 'outbound.view',
-        anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view'],
+        anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view', 'sales.view'],
         type: 'analytics'
       })
     );
@@ -247,12 +247,12 @@ describe('AppShell layout contract', () => {
     });
 
     render(
-      <AppShell activeCenter="sales" activePage="sales-dashboard" navModel={appNavCenters}>
+      <AppShell activeCenter="sales" activePage="sales-volume" navModel={appNavCenters}>
         <div>content</div>
       </AppShell>
     );
 
-    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/dashboard');
+    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/volume');
     expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '负责人规则' })).toHaveAttribute('aria-disabled', 'true');
   });

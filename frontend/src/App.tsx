@@ -50,7 +50,6 @@ import { OutboundImportConflictPage } from './features/inventory/OutboundImportC
 import { OutboundMappingsPage } from './features/inventory/OutboundMappingsPage';
 import { ChannelQuotePage } from './features/sales-ops/ChannelQuotePage';
 import { DataImportSettingsPage } from './features/sales-ops/DataImportSettingsPage';
-import { SalesDashboardPage } from './features/sales-ops/SalesDashboardPage';
 import { SalesDataImportPage } from './features/sales-ops/SalesDataImportPage';
 import { SalesExceptionPage } from './features/sales-ops/SalesExceptionPage';
 import { SalesOwnerRulesPage } from './features/sales-ops/SalesOwnerRulesPage';
@@ -497,6 +496,9 @@ function AppContent() {
     if (!legacyRedirect) {
       return;
     }
+    if (stripAppBasePath(window.location.pathname) !== legacyRedirect.from) {
+      return;
+    }
     const preservedSearch = window.location.search ? (legacyRedirect.to.includes('?') ? `&${window.location.search.slice(1)}` : window.location.search) : '';
     window.history.replaceState({}, '', toAppHistoryPath(`${legacyRedirect.to}${preservedSearch}${window.location.hash}`));
     setRouteVersion((version) => version + 1);
@@ -744,10 +746,6 @@ function AppContent() {
 
   if (route?.id === 'goods') {
     return renderAuthenticatedPage(<SkuChannelPage route={route} />);
-  }
-
-  if (route?.id === 'sales-dashboard') {
-    return renderAuthenticatedPage(<SalesDashboardPage />);
   }
 
   if (route?.id === 'sales-data-import') {

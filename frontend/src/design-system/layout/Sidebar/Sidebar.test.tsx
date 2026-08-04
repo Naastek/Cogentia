@@ -414,8 +414,8 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/dashboard');
-    expect(screen.getByRole('link', { name: '销售看板' })).toHaveAttribute('href', '/sales/dashboard');
+    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/volume');
+    expect(screen.queryByRole('link', { name: '销售看板' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '店铺管理' })).toHaveAttribute('href', '/sales/shops');
     expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '销售数据导入中心' })).not.toBeInTheDocument();

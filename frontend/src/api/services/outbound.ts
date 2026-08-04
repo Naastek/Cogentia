@@ -90,6 +90,7 @@ export interface OutboundDashboardFilters {
   warehouseId?: string;
   shopId?: string;
   productId?: string;
+  salesUnitId?: string;
   granularity?: OutboundDashboardGranularity;
 }
 
@@ -102,6 +103,22 @@ export interface OutboundDashboardFilterOptions extends Record<string, unknown> 
   warehouses: OutboundDashboardFilterOption[];
   shops: OutboundDashboardFilterOption[];
   products: OutboundDashboardFilterOption[];
+  salesUnits: OutboundDashboardFilterOption[];
+}
+
+export interface OutboundDashboardSummary extends Record<string, unknown> {
+  totalQuantity: number;
+  goodsCount: number;
+  shopsCount: number;
+  warehousesCount: number;
+  latestOutboundDate: string;
+  latestConfirmedAt: string;
+}
+
+export interface OutboundWarehouseRow extends Record<string, unknown> {
+  warehouseId: string;
+  warehouseName: string;
+  quantity: number;
 }
 
 export interface OutboundShopSkuRow extends Record<string, unknown> {
@@ -155,6 +172,9 @@ function queryString(filters: OutboundDashboardFilters) {
   }
   if (filters.productId) {
     params.set('productId', filters.productId);
+  }
+  if (filters.salesUnitId) {
+    params.set('salesUnitId', filters.salesUnitId);
   }
   if (filters.granularity) {
     params.set('granularity', filters.granularity);
@@ -235,6 +255,14 @@ export function listOutboundDashboardShopSku(filters: OutboundDashboardFilters):
 
 export function listOutboundDashboardSku(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundSkuRow[]>> {
   return apiGet(`/outbound-dashboard/sku${queryString(filters)}`);
+}
+
+export function getOutboundDashboardSummary(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundDashboardSummary>> {
+  return apiGet(`/outbound-dashboard/summary${queryString(filters)}`);
+}
+
+export function listOutboundDashboardWarehouse(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundWarehouseRow[]>> {
+  return apiGet(`/outbound-dashboard/warehouse${queryString(filters)}`);
 }
 
 export function listOutboundDashboardProduct(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundProductRow[]>> {

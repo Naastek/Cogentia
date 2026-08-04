@@ -19,7 +19,7 @@ import { requireAnyPermission, requirePermission } from './middleware/rbac.js';
 import { sendData, sendError } from './types.js';
 import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
-import { confirmOutboundImport, getOutboundImportBatch, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, previewOutboundImport, readOnlyOutboundImportBatch, recheckOutboundImport, sanitizeOutboundImportBatch } from './workflows/outboundImport.js';
+import { confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, previewOutboundImport, readOnlyOutboundImportBatch, recheckOutboundImport, sanitizeOutboundImportBatch } from './workflows/outboundImport.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer } from './workflows/outboundXlsx.js';
 import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
 import { checkPlatformOrderImport, confirmPlatformOrderImport, getPlatformOrder, listPlatformOrderBatches, parsePlatformOrderWorkbookBuffer, PlatformOrderImportError } from './workflows/salesData/platformOrders.js';
@@ -3160,7 +3160,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    app.get('/api/outbound-dashboard/shop-sku', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']), async (request, response) => {
+    app.get('/api/outbound-dashboard/shop-sku', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -3168,7 +3168,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         const rows = await listOutboundDashboardShopSku(database, request.query as Record<string, unknown>);
         sendData(response, rows, { total: rows.length });
     });
-    app.get('/api/outbound-dashboard/sku', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']), async (request, response) => {
+    app.get('/api/outbound-dashboard/sku', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -3176,7 +3176,22 @@ export async function createApp(options: CreateAppOptions = {}) {
         const rows = await listOutboundDashboardSku(database, request.query as Record<string, unknown>);
         sendData(response, rows, { total: rows.length });
     });
-    app.get('/api/outbound-dashboard/product', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']), async (request, response) => {
+    app.get('/api/outbound-dashboard/summary', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        sendData(response, await getOutboundDashboardSummary(database, request.query as Record<string, unknown>));
+    });
+    app.get('/api/outbound-dashboard/warehouse', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) {
+            return;
+        }
+        const rows = await listOutboundDashboardWarehouse(database, request.query as Record<string, unknown>);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/outbound-dashboard/product', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -3184,7 +3199,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         const rows = await listOutboundDashboardProduct(database, request.query as Record<string, unknown>);
         sendData(response, rows, { total: rows.length });
     });
-    app.get('/api/outbound-dashboard/filters', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']), async (_request, response) => {
+    app.get('/api/outbound-dashboard/filters', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (_request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;

@@ -230,15 +230,7 @@ describe('app routing', () => {
   });
 
   it('routes sales operations pages and moved store management with their own permissions', () => {
-    expect(routeDefinitions.find((route) => route.id === 'sales-dashboard')).toEqual(
-      expect.objectContaining({
-        path: '/sales/dashboard',
-        centerId: 'sales',
-        pageId: 'sales-dashboard',
-        permission: 'sales.view',
-        title: '销售看板'
-      })
-    );
+    expect(routeDefinitions.find((route) => route.id === 'sales-dashboard')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'sales-import')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'sales-shops')).toEqual(
       expect.objectContaining({
@@ -257,7 +249,7 @@ describe('app routing', () => {
         centerId: 'sales',
         pageId: 'sales-volume',
         permission: 'outbound.view',
-        anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view'],
+        anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view', 'sales.view'],
         title: '销量数据'
       })
     );
@@ -275,14 +267,14 @@ describe('app routing', () => {
     );
     expect(routeDefinitions.some((route) => route.centerId === 'channel')).toBe(false);
     expect(routeDefinitions.find((route) => route.id === 'sales-commission-rules')).toBeUndefined();
-    expect(matchRoute('/sales-dashboard')).toEqual({ from: '/sales-dashboard', to: '/sales/dashboard', replace: true });
+    expect(matchRoute('/sales-dashboard')).toEqual({ from: '/sales-dashboard', to: '/sales/volume?view=overview', replace: true });
     expect(matchRoute('/sales-import')).toBeNull();
     expect(matchRoute('/sales/import')).toBeNull();
     expect(matchRoute('/inventory/outbound/shop-sku')).toEqual({ from: '/inventory/outbound/shop-sku', to: '/sales/volume?tab=shop-sku', replace: true });
     expect(matchRoute('/inventory/outbound/sku')).toEqual({ from: '/inventory/outbound/sku', to: '/sales/volume?tab=sku', replace: true });
     expect(matchRoute('/inventory/outbound/product')).toEqual({ from: '/inventory/outbound/product', to: '/sales/volume?tab=product', replace: true });
     expect(matchRoute('/sales-owner-rules')).toEqual({ from: '/sales-owner-rules', to: '/sales/owner-rules', replace: true });
-    expect(matchRoute('/sales/dashboard')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-dashboard' }));
+    expect(matchRoute('/sales/dashboard')).toEqual({ from: '/sales/dashboard', to: '/sales/volume?view=overview', replace: true });
     expect(matchRoute('/settings/platform-brands')).toEqual({ from: '/settings/platform-brands', to: '/sales/shops', replace: true });
     expect(matchRoute('/sales/owner-rules')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-owner-rules' }));
   });
@@ -338,7 +330,7 @@ describe('app routing', () => {
           id: 'sales-volume',
           href: '/sales/volume',
           permission: 'outbound.view',
-          anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view']
+          anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']
         })
       ])
     );
@@ -402,58 +394,9 @@ describe('app routing', () => {
     );
   });
 
-  it('renders the sales dashboard route through App and calls the net-sales read models', async () => {
-    window.history.pushState({}, '', '/sales/dashboard');
-    setApiAuthToken('sales-token');
-    const requests: Array<{ method: string; url: string }> = [];
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? 'GET';
-      requests.push({ method, url });
-      if (url.endsWith('/auth/me')) {
-        return jsonResponse({
-          data: {
-            id: 'U-SA-01',
-            loginAccount: 'sales01',
-            name: '销售同事',
-            roleId: 'sales_assistant',
-            roleLabel: '销售助理',
-            permissions: ['sales.view'],
-            passwordSet: true,
-            passwordResetRequired: false
-          }
-        });
-      }
-      if (url.includes('/sales-dashboard-v2/summary')) {
-        return jsonResponse({ data: {
-          grossSalesCents: 0, grossQuantity: 0, confirmedRefundCents: 0,
-          returnedQuantity: 0, netSalesCents: 0, netQuantity: 0
-        } });
-      }
-      if (url.includes('/sales-dashboard-v2/trend')) {
-        return jsonResponse({ data: [], meta: { total: 0 } });
-      }
-      if (url.includes('/sales-dashboard-v2/dimensions')) {
-        return jsonResponse({ data: [], meta: { total: 0, page: 1, pageSize: 2 } });
-      }
-      if (url.includes('/sales-dashboard-v2/data-quality')) {
-        return jsonResponse({ data: {
-          missingPriceOrders: 0, missingPriceSkus: 0, blockingOrders: 0,
-          fallbackDateOrders: 0, excludedGrossQuantity: 0
-        } });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<App />);
-
-    expect(await screen.findByRole('heading', { name: '销售看板' })).toBeInTheDocument();
-    await waitFor(() => {
-      expect(requests.some((request) => request.url.includes('/sales-dashboard-v2/summary'))).toBe(true);
-      expect(requests.some((request) => request.url.includes('/sales-dashboard-v2/trend'))).toBe(true);
-      expect(requests.some((request) => request.url.includes('/sales-dashboard-v2/dimensions'))).toBe(true);
-      expect(requests.some((request) => request.url.includes('/sales-dashboard-v2/data-quality'))).toBe(true);
-    });
+  it('redirects both historical sales-dashboard URLs into the unified volume overview', () => {
+    expect(matchRoute('/sales/dashboard')).toEqual({ from: '/sales/dashboard', to: '/sales/volume?view=overview', replace: true });
+    expect(matchRoute('/sales-dashboard')).toEqual({ from: '/sales-dashboard', to: '/sales/volume?view=overview', replace: true });
   });
 
   it('blocks direct access to a route hidden by role page visibility', async () => {
@@ -1307,7 +1250,7 @@ describe('app routing', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: '业绩归属配置' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/dashboard');
+    expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/volume');
     expect(screen.queryByText('无权限查看')).not.toBeInTheDocument();
   });
 
@@ -3758,6 +3701,15 @@ describe('app routing', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/sales/quotes'));
     expect(window.location.search).toBe('?state=edit');
     expect(window.location.hash).toBe('#draft');
+  });
+
+  it('applies query-bearing legacy redirects once under strict effects', async () => {
+    window.history.pushState({}, '', '/sales/dashboard');
+
+    render(<App />);
+
+    await waitFor(() => expect(window.location.pathname).toBe('/sales/volume'));
+    expect(window.location.search).toBe('?view=overview');
   });
 
   it('clears stale hash state when in-app navigation targets the same path without a fragment', async () => {

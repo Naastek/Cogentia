@@ -63,7 +63,7 @@ export const pagePermissionMap = {
   'salesRefund.approve': ['sales.sales-refunds'],
   'salesException.manage': ['sales.sales-exceptions'],
   'sales.view': [
-    'sales.sales-dashboard',
+    'sales.sales-volume',
     'sales.sales-shops',
     'sales.sources-attribution',
     'sales.sources-business-source'
@@ -450,15 +450,15 @@ export function effectivePermissionsForPages(permissions: string[], visiblePages
     if (page === 'inventory.outbound-import' || page === 'inventory.outbound-dashboard') {
       return 'sales.sales-volume';
     }
+    if (page === 'sales.sales-dashboard') {
+      return 'sales.sales-volume';
+    }
     return page;
   }
   const visiblePageSet =
     visiblePages == null
       ? null
       : new Set(visiblePages.map(normalizeVisiblePageKey));
-  if (visiblePageSet?.has('sales.sales-data-import')) {
-    visiblePageSet.add('sales.sales-volume');
-  }
   const effective = new Set(
     permissions.filter((permission) => {
       if (visiblePageSet === null || permission === 'role.manage') {
@@ -466,6 +466,9 @@ export function effectivePermissionsForPages(permissions: string[], visiblePages
       }
       const mappedPages: readonly string[] = mappedPagesForPermission(permission);
       if (mappedPages.length === 0) {
+        return true;
+      }
+      if (permission === 'outbound.view' && visiblePageSet.has('sales.sales-data-import')) {
         return true;
       }
       return mappedPages.some((page) => visiblePageSet.has(page));

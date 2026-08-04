@@ -27,6 +27,7 @@ describe('page permission suppression map', () => {
         ]);
     });
     it('keeps store management owned by the sales center across permission mappings', () => {
+        expect(pagePermissionMap['sales.view']).toContain('sales.sales-volume');
         expect(pagePermissionMap['sales.view']).toContain('sales.sales-shops');
         expect(pagePermissionMap['platformShop.manage']).toContain('sales.sales-shops');
         expect(pagePermissionMap['inventory.manage']).toContain('sales.sales-shops');
@@ -35,6 +36,10 @@ describe('page permission suppression map', () => {
             'sales.view',
             'platformShop.manage'
         ]);
+    });
+    it('normalizes the retired sales dashboard visibility key to the unified volume workspace', () => {
+        expect(effectivePermissionsForPages(['sales.view'], ['sales.sales-dashboard'])).toEqual(['sales.view']);
+        expect(effectivePermissionsForPages(['sales.view'], ['sales.sales-data-import'])).toEqual([]);
     });
     it('registers sales data, exception, and refund pages with separate read and write permissions', () => {
         expect(pagePermissionMap['salesData.view']).toEqual([

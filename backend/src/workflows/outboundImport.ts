@@ -153,6 +153,7 @@ type OutboundDashboardFilters = {
     warehouseId?: string;
     shopId?: string;
     productId?: string;
+    salesUnitId?: string;
     includeGifts?: boolean;
     granularity?: OutboundDashboardGranularity;
 };
@@ -1568,6 +1569,7 @@ function filtersFromQuery(query: Record<string, unknown>): OutboundDashboardFilt
         warehouseId: text(query.warehouseId ?? query.warehouse_id),
         shopId: text(query.shopId ?? query.shop_id),
         productId: text(query.productId ?? query.product_id ?? query.product),
+        salesUnitId: text(query.salesUnitId ?? query.sales_unit_id ?? query.salesUnit),
         includeGifts: query.includeGifts !== false && query.includeGifts !== 'false',
         granularity
     };
@@ -1590,6 +1592,10 @@ function lineFilters(filters: OutboundDashboardFilters): SqlFilter {
     if (filters.shopId) {
         where.push('line.shop_id = ?');
         params.push(filters.shopId);
+    }
+    if (filters.salesUnitId) {
+        where.push('line.sales_unit_id = ?');
+        params.push(filters.salesUnitId);
     }
     if (filters.productId) {
         where.push(`EXISTS (
@@ -1993,6 +1999,59 @@ export async function listOutboundDashboardProduct(db: StagingDatabase, query: R
         };
     }));
 }
+export async function getOutboundDashboardSummary(db: StagingDatabase, query: Record<string, unknown>) {
+    const filters = filtersFromQuery(query);
+    const sqlFilter = lineFilters(filters);
+    const row = await db.database.prepare(`SELECT
+         COALESCE(SUM(line.quantity), 0) AS total_quantity,
+         COUNT(DISTINCT NULLIF(line.sales_unit_id, '')) AS goods_count,
+         COUNT(DISTINCT NULLIF(line.shop_id, '')) AS shops_count,
+         COUNT(DISTINCT NULLIF(line.warehouse_id, '')) AS warehouses_count,
+         COALESCE(MAX(line.outbound_date), '') AS latest_outbound_date,
+         COALESCE(MAX(batch.posted_at)::text, '') AS latest_confirmed_at
+       FROM warehouse_outbound_lines line
+       LEFT JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
+       ${sqlFilter.whereSql}`)
+        .get(...sqlFilter.params) as {
+        total_quantity: number | string;
+        goods_count: number | string;
+        shops_count: number | string;
+        warehouses_count: number | string;
+        latest_outbound_date: string | null;
+        latest_confirmed_at: string | null;
+    };
+    return {
+        totalQuantity: Number(row.total_quantity),
+        goodsCount: Number(row.goods_count),
+        shopsCount: Number(row.shops_count),
+        warehousesCount: Number(row.warehouses_count),
+        latestOutboundDate: text(row.latest_outbound_date),
+        latestConfirmedAt: text(row.latest_confirmed_at)
+    };
+}
+export async function listOutboundDashboardWarehouse(db: StagingDatabase, query: Record<string, unknown>) {
+    const filters = filtersFromQuery(query);
+    const sqlFilter = lineFilters(filters);
+    const rows = await db.database.prepare(`SELECT
+         line.warehouse_id,
+         COALESCE(warehouse.name, line.warehouse_id) AS warehouse_name,
+         SUM(line.quantity) AS quantity
+       FROM warehouse_outbound_lines line
+       LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
+       ${sqlFilter.whereSql}
+       GROUP BY line.warehouse_id, warehouse.name
+       ORDER BY quantity DESC, warehouse_name, line.warehouse_id`)
+        .all(...sqlFilter.params) as Array<{
+        warehouse_id: string;
+        warehouse_name: string;
+        quantity: number | string;
+    }>;
+    return rows.map((row) => ({
+        warehouseId: row.warehouse_id,
+        warehouseName: row.warehouse_name,
+        quantity: Number(row.quantity)
+    }));
+}
 export async function listOutboundDashboardFilters(db: StagingDatabase) {
     const warehouses = sortedOptions(await db.database
         .prepare(`SELECT DISTINCT line.warehouse_id AS id, COALESCE(warehouse.name, line.warehouse_id) AS name
@@ -2022,6 +2081,14 @@ export async function listOutboundDashboardFilters(db: StagingDatabase) {
          WHERE outbound_products.product_id IS NOT NULL AND outbound_products.product_id <> ''
          ORDER BY name, id`)
         .all() as NamedOption[]);
-    return { warehouses, shops, products };
+    const salesUnits = sortedOptions(await db.database
+        .prepare(`SELECT DISTINCT line.sales_unit_id AS id,
+           COALESCE(unit.data_json ->> 'name', unit.sales_unit_code, line.sales_unit_id) AS name
+         FROM warehouse_outbound_lines line
+         LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
+         WHERE line.status = 'active' AND line.sales_unit_id IS NOT NULL AND line.sales_unit_id <> ''
+         ORDER BY name, id`)
+        .all() as NamedOption[]);
+    return { warehouses, shops, products, salesUnits };
 }
 export { identifyWarehouseFromFilename, normalizeLookupValue };

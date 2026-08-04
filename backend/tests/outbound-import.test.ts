@@ -1571,8 +1571,8 @@ describe('warehouse outbound import stage 1 backend', () => {
             .set('Authorization', `Bearer ${salesAssistantToken}`)
             .send({ batchId: preview.body.data.batchId })
             .expect(200);
-        for (const path of ['/api/outbound-dashboard/product', '/api/outbound-dashboard/sku', '/api/outbound-dashboard/shop-sku', '/api/outbound-dashboard/filters']) {
-            await request(app).get(path).set('Authorization', `Bearer ${salesToken}`).expect(403);
+        for (const path of ['/api/outbound-dashboard/product', '/api/outbound-dashboard/sku', '/api/outbound-dashboard/shop-sku', '/api/outbound-dashboard/summary', '/api/outbound-dashboard/warehouse', '/api/outbound-dashboard/filters']) {
+            await request(app).get(path).set('Authorization', `Bearer ${salesToken}`).expect(200);
             await request(app).get(path).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
             await request(app).get(path).set('Authorization', `Bearer ${salesAssistantToken}`).expect(200);
         }
@@ -1583,7 +1583,8 @@ describe('warehouse outbound import stage 1 backend', () => {
             products: [
                 { id: 'PROD-A', name: '组合成分A' },
                 { id: 'PROD-B', name: '组合成分B' }
-            ]
+            ],
+            salesUnits: [{ id: 'SU-COMBO', name: '组合装测试品' }]
         });
     });
     it('does not return or store price fields, raw recipient PII, or raw row payloads', async () => {
@@ -2291,6 +2292,23 @@ describe('warehouse outbound import stage 1 backend', () => {
                 quantity: 3,
                 warehouses: [{ id: 'WH-RUNJIA', name: '安徽滁州润佳仓' }]
             })
+        ]);
+        const summary = await request(app).get('/api/outbound-dashboard/summary').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(summary.body.data).toEqual(expect.objectContaining({
+            totalQuantity: 3,
+            goodsCount: 1,
+            shopsCount: 1,
+            warehousesCount: 1,
+            latestOutboundDate: '2026-06-02'
+        }));
+        expect(summary.body.data.latestConfirmedAt).toEqual(expect.any(String));
+        const warehouses = await request(app).get('/api/outbound-dashboard/warehouse').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(warehouses.body.data).toEqual([
+            expect.objectContaining({ warehouseId: 'WH-RUNJIA', warehouseName: '安徽滁州润佳仓', quantity: 3 })
+        ]);
+        const filteredSkuRows = await request(app).get('/api/outbound-dashboard/sku?salesUnitId=SU-COMBO').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(filteredSkuRows.body.data).toEqual([
+            expect.objectContaining({ salesUnitId: 'SU-COMBO', quantity: 3 })
         ]);
         const filteredProductRows = await request(app).get('/api/outbound-dashboard/product?productId=PROD-A').set('Authorization', `Bearer ${token}`).expect(200);
         expect(filteredProductRows.body.data).toEqual([expect.objectContaining({ productId: 'PROD-A', quantity: 6 })]);
