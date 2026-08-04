@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { cloneElement, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { GripVertical, ListFilter, Pin, PinOff, Search, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import writeExcelFile from 'write-excel-file/browser';
@@ -42,10 +42,20 @@ type FrozenColumnSelection = {
 
 type RowActionMenuState<T> = { row: T; left: number; top: number; trigger: HTMLTableRowElement };
 
+type ColumnResizeGesture = {
+  key: string;
+  maxWidth: number;
+  minWidth: number;
+  startWidth: number;
+  startX: number;
+};
+
 const tableHeaderActionSize = 24;
 const tableHeaderActionGap = 4;
 const tableHeaderTitleActionGap = 8;
 const tableHeaderSortIndicatorWidth = 22;
+const tableColumnManualMinWidth = 48;
+const tableColumnManualMaxWidth = 1200;
 
 function rowKeyValue<T>(row: T, key: keyof T & string) {
   return row[key] as string | number;
@@ -360,7 +370,9 @@ function constrainWidth(value: number, min: number, max: number) {
 }
 
 function positiveWidth(value: unknown) {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? clampWidth(value, tableColumnManualMinWidth, tableColumnManualMaxWidth)
+    : undefined;
 }
 
 function displayUnits(value: unknown) {
@@ -529,12 +541,12 @@ function columnSizing<T extends Record<string, unknown>>(column: Column<T>, rows
     : Math.max(explicitMinWidth ?? 0, minHeaderWidth);
 
   if (typeof column.width === 'number') {
-    const preferredWidth = maxWidth ? clampWidth(column.width, baseMinWidth, maxWidth) : Math.max(column.width, baseMinWidth);
+    const preferredWidth = clampWidth(column.width, baseMinWidth, maxWidth ?? tableColumnManualMaxWidth);
     return { align, maxWidth, minWidth: baseMinWidth, preferredWidth };
   }
 
-  const autoMinWidth = maxWidth ? Math.min(Math.max(baseMinWidth, minContentWidth), maxWidth) : Math.max(baseMinWidth, minContentWidth);
-  return { align, maxWidth, minWidth: autoMinWidth };
+  const preferredWidth = maxWidth ? Math.min(Math.max(baseMinWidth, minContentWidth), maxWidth) : Math.max(baseMinWidth, minContentWidth);
+  return { align, maxWidth, minWidth: baseMinWidth, preferredWidth };
 }
 
 function cellSizingStyle(sizing: ColumnSizing) {
@@ -547,6 +559,14 @@ function cellSizingStyle(sizing: ColumnSizing) {
 
 function resolvedColumnWidth(sizing: ColumnSizing) {
   return sizing.preferredWidth ?? sizing.minWidth;
+}
+
+function withManualColumnWidth(sizing: ColumnSizing, manualWidth: number | undefined): ColumnSizing {
+  if (!manualWidth) {
+    return sizing;
+  }
+  const maxWidth = sizing.maxWidth ?? tableColumnManualMaxWidth;
+  return { ...sizing, preferredWidth: clampWidth(Math.round(manualWidth), sizing.minWidth, maxWidth) };
 }
 
 function frozenSideForColumn<T extends Record<string, unknown>>(
@@ -580,7 +600,8 @@ function frozenCellPlacements<T extends Record<string, unknown>>(
   columnSizings: ColumnSizing[],
   frozenLeft = 0,
   frozenRight = 0,
-  frozenColumnSides?: ReadonlyMap<string, FrozenCellPlacement['side']>
+  frozenColumnSides?: ReadonlyMap<string, FrozenCellPlacement['side']>,
+  renderedColumnWidths: Readonly<Record<string, number>> = {}
 ) {
   const placements: Array<FrozenCellPlacement | undefined> = [];
   let leftOffset = 0;
@@ -591,7 +612,7 @@ function frozenCellPlacements<T extends Record<string, unknown>>(
       return;
     }
     placements[index] = { offset: leftOffset, side };
-    leftOffset += resolvedColumnWidth(columnSizings[index]);
+    leftOffset += renderedColumnWidths[column.key] ?? resolvedColumnWidth(columnSizings[index]);
   });
 
   let rightOffset = 0;
@@ -601,7 +622,7 @@ function frozenCellPlacements<T extends Record<string, unknown>>(
       continue;
     }
     placements[index] = { offset: rightOffset, side };
-    rightOffset += resolvedColumnWidth(columnSizings[index]);
+    rightOffset += renderedColumnWidths[columns[index].key] ?? resolvedColumnWidth(columnSizings[index]);
   }
 
   return placements;
@@ -1025,6 +1046,8 @@ export function DataTable<T extends Record<string, unknown>>({
 }: DataTableProps<T>) {
   const [internalSorts, setInternalSorts] = useState<SortState[]>(sorts ?? (sort ? [sort] : []));
   const [internalColumnOrder, setInternalColumnOrder] = useState<string[]>(() => normalizeColumnOrder(columns, defaultColumnOrder));
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
+  const [renderedColumnWidths, setRenderedColumnWidths] = useState<Record<string, number>>({});
   const [internalFilterValue, setInternalFilterValue] = useState<DataTableFilterValue>(defaultFilterValue);
   const [draftFilterValue, setDraftFilterValue] = useState<DataTableFilterValue>(filterValue ?? defaultFilterValue);
   const [openFilterKey, setOpenFilterKey] = useState<string | null>(null);
@@ -1045,6 +1068,7 @@ export function DataTable<T extends Record<string, unknown>>({
   const [customFrozenColumns, setCustomFrozenColumns] = useState<FrozenColumnSelection[]>(() => defaultFrozenColumns(displayColumns, frozenLeft, frozenRight));
   const [rowActionMenu, setRowActionMenu] = useState<RowActionMenuState<T> | null>(null);
   const tableShellRef = useRef<HTMLDivElement | null>(null);
+  const columnHeaderRefs = useRef<Record<string, HTMLTableCellElement | null>>({});
   const filterLayerRef = useRef<HTMLDivElement | null>(null);
   const quickSearchRef = useRef<HTMLDivElement | null>(null);
   const quickSearchInputRef = useRef<HTMLInputElement | null>(null);
@@ -1058,17 +1082,22 @@ export function DataTable<T extends Record<string, unknown>>({
   const lastColumnDragTargetRef = useRef<string | null>(null);
   const draggingColumnOrderRef = useRef<string[] | null>(null);
   const columnDragPreviewRef = useRef<HTMLDivElement | null>(null);
+  const columnResizeGestureRef = useRef<ColumnResizeGesture | null>(null);
   const [draggingColumnKey, setDraggingColumnKey] = useState<string | null>(null);
+  const [resizingColumnKey, setResizingColumnKey] = useState<string | null>(null);
   const [columnDropIndicator, setColumnDropIndicator] = useState<{ key: string; placement: 'before' | 'after' } | null>(null);
   const activeSorts = useMemo(() => (sortMode === 'single' ? sorts ?? (sort ? [sort] : internalSorts) : sorts ?? internalSorts), [internalSorts, sort, sortMode, sorts]);
   const tablePreferences = useTablePreferences({
     columns,
     currentColumnOrder: normalizedColumnOrder,
+    currentColumnWidths: columnWidths,
     currentSorts: activeSorts,
     defaultColumnOrder: normalizeColumnOrder(columns, defaultColumnOrder ?? columnOrder),
+    defaultColumnWidths: {},
     defaultSorts: sorts ?? (sort ? [sort] : []),
     enabled: !noPermission,
     onApplyColumnOrder: commitColumnOrder,
+    onApplyColumnWidths: setColumnWidths,
     onApplySorts: commitSorts,
     preferenceKey,
     rowKey,
@@ -1092,14 +1121,20 @@ export function DataTable<T extends Record<string, unknown>>({
   );
   const visibleRows = useMemo(() => sortRows(filteredRows, activeSorts), [activeSorts, filteredRows]);
   const columnSizings = useMemo(
-    () => displayColumns.map((column) => columnSizing(column, rows, headerActionCountForColumn(resolvedFilters, column, freezePinsEnabled))),
-    [displayColumns, freezePinsEnabled, resolvedFilters, rows]
+    () => displayColumns.map((column) => withManualColumnWidth(
+      columnSizing(column, visibleRows, headerActionCountForColumn(resolvedFilters, column, freezePinsEnabled)),
+      columnWidths[column.key]
+    )),
+    [columnWidths, displayColumns, freezePinsEnabled, resolvedFilters, visibleRows]
   );
   const defaultFrozenColumnSignature = useMemo(() => frozenColumnSelectionSignature(defaultFrozenColumns(displayColumns, frozenLeft, frozenRight)), [displayColumns, frozenLeft, frozenRight]);
   const defaultFrozenColumnSelection = useMemo(() => JSON.parse(defaultFrozenColumnSignature) as FrozenColumnSelection[], [defaultFrozenColumnSignature]);
   const activeFrozenColumnSides = useMemo(() => (freezePinsEnabled ? new Map(customFrozenColumns.map((selection) => [selection.key, selection.side])) : undefined), [customFrozenColumns, freezePinsEnabled]);
-  const frozenPlacements = useMemo(() => frozenCellPlacements(displayColumns, columnSizings, frozenLeft, frozenRight, activeFrozenColumnSides), [activeFrozenColumnSides, columnSizings, displayColumns, frozenLeft, frozenRight]);
-  const tableMinWidth = columnSizings.reduce((sum, sizing) => sum + sizing.minWidth, selection ? 48 : 0);
+  const frozenPlacements = useMemo(
+    () => frozenCellPlacements(displayColumns, columnSizings, frozenLeft, frozenRight, activeFrozenColumnSides, renderedColumnWidths),
+    [activeFrozenColumnSides, columnSizings, displayColumns, frozenLeft, frozenRight, renderedColumnWidths]
+  );
+  const tableMinWidth = columnSizings.reduce((sum, sizing) => sum + resolvedColumnWidth(sizing), selection ? 48 : 0);
   const tableStyle = { '--ds-table-min-width': `${tableMinWidth}px` } as CSSProperties;
   const hasFilters = quickSearch || resolvedFilters.length > 0;
   const hasTableHeaderControls = resolvedFilters.length > 0 || displayColumns.some((column) => column.sortable) || freezePinsEnabled || columnReorderingEnabled;
@@ -1167,6 +1202,37 @@ export function DataTable<T extends Record<string, unknown>>({
   useEffect(() => {
     setCustomFrozenColumns(defaultFrozenColumnSelection);
   }, [defaultFrozenColumnSelection]);
+
+  useLayoutEffect(() => {
+    const headerCells = displayColumns.flatMap((column) => {
+      const cell = columnHeaderRefs.current[column.key];
+      return cell ? [[column.key, cell] as const] : [];
+    });
+
+    const measure = () => {
+      const nextWidths = Object.fromEntries(
+        headerCells.flatMap(([key, cell]) => {
+          const width = cell.getBoundingClientRect().width;
+          return Number.isFinite(width) && width > 0 ? [[key, width] as const] : [];
+        })
+      );
+      setRenderedColumnWidths((current) => {
+        const nextKeys = Object.keys(nextWidths);
+        const currentKeys = Object.keys(current);
+        const unchanged = nextKeys.length === currentKeys.length
+          && nextKeys.every((key) => Math.abs((current[key] ?? 0) - nextWidths[key]) < 0.5);
+        return unchanged ? current : nextWidths;
+      });
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+    const observer = new ResizeObserver(measure);
+    headerCells.forEach(([, cell]) => observer.observe(cell));
+    return () => observer.disconnect();
+  }, [displayColumns]);
 
   useEffect(() => {
     if (!rowActionMenu) return undefined;
@@ -1881,7 +1947,7 @@ export function DataTable<T extends Record<string, unknown>>({
               {tablePreferences.canWrite ? (
                 <>
                   <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.savePersonal()} type="button">
-                    本表排序个性化保存
+                    保存本表个性化设置
                   </button>
                   <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.restoreSystem()} type="button">
                     恢复系统默认
@@ -1938,7 +2004,7 @@ export function DataTable<T extends Record<string, unknown>>({
               <colgroup>
                 {selection ? <col style={{ width: 48 }} /> : null}
                 {displayColumns.map((column, index) => (
-                  <col data-column-key={column.key} key={column.key} style={{ width: columnSizings[index].preferredWidth }} />
+                  <col data-column-key={column.key} key={column.key} style={{ width: resolvedColumnWidth(columnSizings[index]) }} />
                 ))}
               </colgroup>
               <thead>
@@ -1965,6 +2031,9 @@ export function DataTable<T extends Record<string, unknown>>({
                         key={column.key}
                         onDragEnter={(event) => hasColumnDragCoordinates(event.clientX, event.clientY) ? reorderColumnAtGap(event.clientX, event.clientY) : reorderColumnToward(column.key)}
                         onPointerEnter={(event) => hasColumnDragCoordinates(event.clientX, event.clientY) ? reorderColumnAtGap(event.clientX, event.clientY) : reorderColumnToward(column.key)}
+                        ref={(cell) => {
+                          columnHeaderRefs.current[column.key] = cell;
+                        }}
                         style={frozenCellStyle(sizing, frozenPlacement)}
                       >
                         {hasTableHeaderControls ? (
@@ -2069,6 +2138,90 @@ export function DataTable<T extends Record<string, unknown>>({
                         ) : (
                           column.title
                         )}
+                        <span
+                          aria-label={`调整${column.title}列宽`}
+                          aria-orientation="vertical"
+                          aria-valuemax={sizing.maxWidth ?? tableColumnManualMaxWidth}
+                          aria-valuemin={sizing.minWidth}
+                          aria-valuenow={resolvedColumnWidth(sizing)}
+                          className="ds-table-column-resizer"
+                          data-resizing={resizingColumnKey === column.key || undefined}
+                          onDoubleClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setColumnWidths((current) => {
+                              if (!(column.key in current)) {
+                                return current;
+                              }
+                              const next = { ...current };
+                              delete next[column.key];
+                              return next;
+                            });
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Home') {
+                              event.preventDefault();
+                              setColumnWidths((current) => {
+                                const next = { ...current };
+                                delete next[column.key];
+                                return next;
+                              });
+                              return;
+                            }
+                            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+                              return;
+                            }
+                            event.preventDefault();
+                            const delta = (event.shiftKey ? 32 : 8) * (event.key === 'ArrowLeft' ? -1 : 1);
+                            const nextWidth = clampWidth(
+                              resolvedColumnWidth(sizing) + delta,
+                              sizing.minWidth,
+                              sizing.maxWidth ?? tableColumnManualMaxWidth
+                            );
+                            setColumnWidths((current) => ({ ...current, [column.key]: nextWidth }));
+                          }}
+                          onPointerCancel={(event) => {
+                            if (columnResizeGestureRef.current?.key === column.key) {
+                              columnResizeGestureRef.current = null;
+                              setResizingColumnKey(null);
+                              event.currentTarget.releasePointerCapture?.(event.pointerId);
+                            }
+                          }}
+                          onPointerDown={(event) => {
+                            if (event.button !== 0) {
+                              return;
+                            }
+                            event.preventDefault();
+                            event.stopPropagation();
+                            columnResizeGestureRef.current = {
+                              key: column.key,
+                              maxWidth: sizing.maxWidth ?? tableColumnManualMaxWidth,
+                              minWidth: sizing.minWidth,
+                              startWidth: resolvedColumnWidth(sizing),
+                              startX: event.clientX
+                            };
+                            setResizingColumnKey(column.key);
+                            event.currentTarget.setPointerCapture?.(event.pointerId);
+                          }}
+                          onPointerMove={(event) => {
+                            const gesture = columnResizeGestureRef.current;
+                            if (!gesture || gesture.key !== column.key) {
+                              return;
+                            }
+                            const nextWidth = clampWidth(gesture.startWidth + event.clientX - gesture.startX, gesture.minWidth, gesture.maxWidth);
+                            setColumnWidths((current) => current[column.key] === nextWidth ? current : { ...current, [column.key]: nextWidth });
+                          }}
+                          onPointerUp={(event) => {
+                            if (columnResizeGestureRef.current?.key === column.key) {
+                              columnResizeGestureRef.current = null;
+                              setResizingColumnKey(null);
+                              event.currentTarget.releasePointerCapture?.(event.pointerId);
+                            }
+                          }}
+                          role="separator"
+                          tabIndex={0}
+                          title={`拖动调整${column.title}列宽；按 Home 或双击恢复自动列宽`}
+                        />
                       </th>
                     );
                   })}

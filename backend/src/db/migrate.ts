@@ -315,6 +315,23 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
   )`,
+  `CREATE TABLE IF NOT EXISTS master_data_correction_tasks (
+    id TEXT PRIMARY KEY,
+    task_type TEXT NOT NULL,
+    parent_task_id TEXT,
+    source_goods_id TEXT,
+    source_batch_id TEXT,
+    product_id TEXT,
+    status TEXT NOT NULL,
+    assignee_role TEXT NOT NULL,
+    requested_by TEXT NOT NULL,
+    data_json JSONB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at TEXT,
+    FOREIGN KEY (parent_task_id) REFERENCES master_data_correction_tasks(id),
+    FOREIGN KEY (product_id) REFERENCES products(product_id)
+  )`,
   `CREATE TABLE IF NOT EXISTS platform_shop_aliases (
     id TEXT PRIMARY KEY,
     shop_id TEXT NOT NULL,
@@ -576,6 +593,12 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_sales_units_product ON sales_units(product_id)',
   'CREATE INDEX IF NOT EXISTS idx_sales_units_optional_product ON sales_units_optional(product_id)',
   'CREATE INDEX IF NOT EXISTS idx_sales_units_optional_code ON sales_units_optional(sales_unit_code)',
+  'CREATE INDEX IF NOT EXISTS idx_master_data_correction_tasks_type_status ON master_data_correction_tasks(task_type, status, created_at)',
+  'CREATE INDEX IF NOT EXISTS idx_master_data_correction_tasks_parent ON master_data_correction_tasks(parent_task_id)',
+  'CREATE INDEX IF NOT EXISTS idx_master_data_correction_tasks_goods ON master_data_correction_tasks(source_goods_id)',
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_master_data_correction_tasks_active_goods_unique
+   ON master_data_correction_tasks(source_goods_id)
+   WHERE task_type = 'goods_correction' AND status IN ('pending', 'blocked', 'ready')`,
   'CREATE INDEX IF NOT EXISTS idx_product_relations_product ON product_relations(product_id)',
   'CREATE INDEX IF NOT EXISTS idx_product_relations_related_product ON product_relations(related_product_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouses_status ON warehouses(status)',
@@ -679,6 +702,7 @@ const jsonDataTables = [
   'sales_import_batches',
   'warehouse_outbound_import_batches',
   'warehouse_outbound_lines',
+  'master_data_correction_tasks',
   'platform_shop_aliases',
   'sales_orders',
   'owner_assignment_rules',

@@ -2930,8 +2930,8 @@ describe('app routing', () => {
     expect((await screen.findAllByText('滁州库存产品')).length).toBeGreaterThan(0);
     expect(screen.getByText('货品编号映射')).toBeInTheDocument();
     expect(screen.getByText('SHIP-CODE-ONLY')).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: '当前成本' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: '剩余货值' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^当前成本/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^剩余货值/ })).toBeInTheDocument();
 
     fireEvent.click(warehouseRow);
     fireEvent.click(screen.getByRole('button', { name: '导入设置' }));

@@ -120,6 +120,15 @@ Alignment is owned by the shared component:
 - Buttons, button icons, tabs and segmented options center their content without page-local fixes.
 - Numeric table columns remain right-aligned and descriptive columns follow the DataTable column
   contract; visual centering must not erase business-data alignment.
+- DataTable columns use content-driven automatic preferred widths by default, based on the header,
+  header controls, semantic value type and sampled visible values. Feature screens may set a
+  numeric `width`, `minWidth` or `maxWidth` only when the business meaning requires a stable bound;
+  they must not recreate automatic sizing with page-local table CSS.
+- Every DataTable header exposes the shared column-width resizer. Pointer drag and keyboard arrows
+  set a manual width, double-click or Home restores that column's automatic width, and authenticated
+  table personalization persists manual widths together with column order and sorting.
+- Frozen DataTable offsets follow the columns' rendered border-box widths, including browser layout,
+  manual resizing and viewport changes; consecutive frozen columns must never overlap or leave gaps.
 - At 720px and below, PageHeader actions stack to equal-width rows. At 640px and below, an odd
   final DataTable action spans the full row instead of leaving an unbalanced half row.
 - Dialog and drawer chrome must wrap long titles and actions without clipping or horizontal page

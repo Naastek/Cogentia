@@ -196,7 +196,20 @@ function validatedTablePreferenceValue(value: unknown): TablePreferenceValue {
     if (new Set(sorts.map((sort) => sort.field)).size !== sorts.length) {
         throw new Error('INVALID_TABLE_PREFERENCE');
     }
-    return { columnOrder, sorts };
+    if (record.columnWidths === undefined) {
+        return { columnOrder, sorts };
+    }
+    const rawColumnWidths = plainRecord(record.columnWidths);
+    if (!rawColumnWidths || Object.keys(rawColumnWidths).length > 200) {
+        throw new Error('INVALID_TABLE_PREFERENCE');
+    }
+    const columnWidths = Object.fromEntries(Object.entries(rawColumnWidths).map(([column, width]) => {
+        if (!tableColumnKeyPattern.test(column) || typeof width !== 'number' || !Number.isFinite(width) || width < 48 || width > 1200) {
+            throw new Error('INVALID_TABLE_PREFERENCE');
+        }
+        return [column, Math.round(width)];
+    }));
+    return { columnOrder, columnWidths, sorts };
 }
 function parseStoredTablePreference(valueJson: string) {
     try {

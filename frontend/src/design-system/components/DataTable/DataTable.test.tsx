@@ -593,6 +593,7 @@ describe('DataTable account-backed preferences', () => {
           tableKey: 'quotes-table',
           value: {
             columnOrder: ['status', 'name', 'amount', 'action'],
+            columnWidths: { name: 360 },
             sorts: [{ field: 'amount', direction: 'desc' }]
           }
         }
@@ -604,10 +605,11 @@ describe('DataTable account-backed preferences', () => {
     );
 
     await waitFor(() => expect(headerKeys(container)).toEqual(['status', 'name', 'amount']));
+    expect(container.querySelector('col[data-column-key="name"]')).toHaveStyle({ width: '360px' });
     expect(rowTexts(container)[0]).toContain('报价 B');
   });
 
-  it('saves current column order and every active sort without other table state', async () => {
+  it('saves current column order, manual widths, and every active sort', async () => {
     setRuntimeUser(runtimeUser());
     const calls = installFetch((_input, init) =>
       init?.method === 'GET'
@@ -630,7 +632,10 @@ describe('DataTable account-backed preferences', () => {
     fireDragEnterWithoutCoordinates(screen.getByRole('button', { name: '移动名称列顺序' }));
     fireEvent.click(screen.getByRole('button', { name: '名称' }));
     fireEvent.click(screen.getByRole('button', { name: '金额' }));
-    fireEvent.click(screen.getByRole('button', { name: '本表排序个性化保存' }));
+    const nameResizer = screen.getByRole('separator', { name: '调整名称列宽' });
+    fireEvent.keyDown(nameResizer, { key: 'ArrowRight' });
+    const savedNameWidth = Number(nameResizer.getAttribute('aria-valuenow'));
+    fireEvent.click(screen.getByRole('button', { name: '保存本表个性化设置' }));
 
     await waitFor(() => expect(calls).toHaveLength(2));
     expect(calls[1]).toEqual([
@@ -638,6 +643,7 @@ describe('DataTable account-backed preferences', () => {
       expect.objectContaining({
         body: JSON.stringify({
           columnOrder: ['status', 'name', 'amount', 'action'],
+          columnWidths: { name: savedNameWidth },
           sorts: [
             { field: 'name', direction: 'asc' },
             { field: 'amount', direction: 'asc' }
@@ -736,7 +742,7 @@ describe('DataTable account-backed preferences', () => {
     fireEvent.dragStart(screen.getByRole('button', { name: '移动状态列顺序' }));
     fireDragEnterWithoutCoordinates(screen.getByRole('button', { name: '移动名称列顺序' }));
     expect(headerKeys(container)[0]).toBe('status');
-    fireEvent.click(screen.getByRole('button', { name: '本表排序个性化保存' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存本表个性化设置' }));
     await waitFor(() => expect(calls).toHaveLength(2));
 
     await act(async () => {
@@ -761,14 +767,14 @@ describe('DataTable account-backed preferences', () => {
     const { rerender } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
 
     expect(await screen.findByRole('button', { name: '设为系统默认' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '本表排序个性化保存' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '保存本表个性化设置' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '恢复系统默认' })).toBeInTheDocument();
 
     setRuntimeUser(runtimeUser({ impersonation: { active: true, readOnly: true } }));
     rerender(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
 
     expect(screen.queryByRole('button', { name: '设为系统默认' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '本表排序个性化保存' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '保存本表个性化设置' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '恢复系统默认' })).not.toBeInTheDocument();
   });
 
@@ -797,7 +803,7 @@ describe('DataTable account-backed preferences', () => {
       />
     );
 
-    await waitFor(() => expect(screen.getByRole('button', { name: '本表排序个性化保存' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: '保存本表个性化设置' })).toBeInTheDocument());
     expect(headerKeys(container)).toEqual(['amount', 'name', 'status']);
     expect(rowTexts(container)[0]).toContain('报价 B');
   });
@@ -947,7 +953,7 @@ describe('DataTable account-backed preferences', () => {
     await Promise.resolve();
 
     expect(calls).toHaveLength(0);
-    expect(screen.queryByRole('button', { name: '本表排序个性化保存' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '保存本表个性化设置' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '恢复系统默认' })).not.toBeInTheDocument();
   });
 
@@ -964,7 +970,7 @@ describe('DataTable account-backed preferences', () => {
       />
     );
 
-    expect(await screen.findByRole('button', { name: '本表排序个性化保存' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '保存本表个性化设置' })).toBeInTheDocument();
     expect(screen.getByText('暂无报价')).toBeInTheDocument();
     expect(screen.getByText('创建后会显示在这里。')).toBeInTheDocument();
   });

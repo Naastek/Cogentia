@@ -128,7 +128,7 @@ describe('SalesOwnerRulesPage', () => {
 
     expect(await screen.findByRole('heading', { name: '销售负责人规则' })).toBeInTheDocument();
     for (const columnName of ['平台', '店铺', '货品编号', '关键词', '负责人', '启用状态']) {
-      expect(screen.getByRole('columnheader', { name: columnName })).toBeInTheDocument();
+      expect(screen.getByRole('columnheader', { name: new RegExp(`^${columnName}`) })).toBeInTheDocument();
     }
     expect(screen.getByRole('columnheader', { name: /^优先级/ })).toBeInTheDocument();
     expect(screen.getByText('SU-GIFT-001')).toBeInTheDocument();

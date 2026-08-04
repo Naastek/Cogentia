@@ -460,11 +460,11 @@ describe('ProductListPage price display modes', () => {
 
     expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '线上版' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('columnheader', { name: '线上测算成本' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: '线上建议零售价' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: '预计成交价' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: '总利润（建议零售价版）' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: '总利润（预计成交价版）' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^线上测算成本/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^线上建议零售价/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^预计成交价/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^总利润（建议零售价版）/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^总利润（预计成交价版）/ })).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '供货价' })).not.toBeInTheDocument();
     expect(screen.getByText('¥42.30')).toBeInTheDocument();
     expect(screen.getByText('75.1%')).toBeInTheDocument();
@@ -472,10 +472,10 @@ describe('ProductListPage price display modes', () => {
     fireEvent.click(screen.getByRole('button', { name: '线下版' }));
 
     expect(screen.getByRole('button', { name: '线下版' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('columnheader', { name: '出厂成本' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: '建议线上零售价' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: '供货价' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: '总利润（线下版）' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^出厂成本/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^建议线上零售价/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^供货价/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^总利润（线下版）/ })).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '线上测算成本' })).not.toBeInTheDocument();
     expect(screen.getByText('¥35.30')).toBeInTheDocument();
     expect(screen.getByText('76.5%')).toBeInTheDocument();

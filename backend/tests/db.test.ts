@@ -186,10 +186,12 @@ describe('SQLite staging persistence', () => {
         const repos = createPostgresRepositories(db);
         const systemValue = {
             columnOrder: ['productCode', 'productName', 'createdAt', 'action'],
+            columnWidths: { productCode: 168, productName: 280 },
             sorts: [{ field: 'createdAt', direction: 'asc' as const }]
         };
         const personalValue = {
             columnOrder: ['productName', 'productCode', 'createdAt', 'action'],
+            columnWidths: { productName: 320 },
             sorts: [
                 { field: 'productName', direction: 'asc' as const },
                 { field: 'createdAt', direction: 'desc' as const }

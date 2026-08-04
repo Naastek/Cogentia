@@ -165,10 +165,10 @@ describe('admin interaction shell', () => {
       .getAllByRole('columnheader')
       .map((header) => (header.textContent?.replace(/\s+/g, '') ?? '').replace(/[↑↓]\d*$/, ''));
     expect(shopHeaders.slice(0, 6)).toEqual(['店铺', '店铺别名', '店铺类型', '平台', '编码', '负责人']);
-    expect(shopList.getByRole('columnheader', { name: '店铺类型' })).toBeInTheDocument();
+    expect(shopList.getByRole('columnheader', { name: /^店铺类型/ })).toBeInTheDocument();
     expect(shopList.getAllByText('自营店铺').length).toBeGreaterThan(0);
     expect(shopList.getByText('待确认类型')).toBeInTheDocument();
-    expect(shopList.getByRole('columnheader', { name: '编码' })).toBeInTheDocument();
+    expect(shopList.getByRole('columnheader', { name: /^编码/ })).toBeInTheDocument();
     expect(shopList.getByText('SHOP-WEIXIN-VIDEO')).toBeInTheDocument();
     expect(shopList.getByText('SHOP-PDD')).toBeInTheDocument();
     expect(shopList.getByText('SHOP-TMALL')).toBeInTheDocument();

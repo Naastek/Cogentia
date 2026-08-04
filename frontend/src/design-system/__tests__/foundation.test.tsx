@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import {
   MoneyText,
@@ -99,6 +99,16 @@ function openSelectOptions(label: string) {
   if (trigger.getAttribute('aria-expanded') !== 'true') {
     fireEvent.click(trigger);
   }
+}
+
+function firePointerEvent(target: Element, type: 'pointerdown' | 'pointermove' | 'pointerup', clientX: number) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    button: { value: 0 },
+    clientX: { value: clientX },
+    pointerId: { value: 1 }
+  });
+  fireEvent(target, event);
 }
 
 function chooseSelectOption(label: string, option: string) {
@@ -1144,6 +1154,47 @@ describe('design-system foundation', () => {
     expect(productNameHeader).not.toHaveAttribute('data-frozen');
   });
 
+  it('keeps adjacent frozen columns aligned to their rendered widths', async () => {
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const width = this.dataset.columnKey === 'status' ? 130 : this.dataset.columnKey === 'code' ? 230 : 160;
+      return { bottom: 48, height: 48, left: 0, right: width, top: 0, width, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    const originalResizeObserver = globalThis.ResizeObserver;
+    class ImmediateResizeObserver implements ResizeObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      disconnect() {}
+      observe(target: Element) {
+        this.callback([{ target, contentRect: target.getBoundingClientRect() } as ResizeObserverEntry], this);
+      }
+      unobserve() {}
+    }
+    globalThis.ResizeObserver = ImmediateResizeObserver;
+
+    try {
+      const { container } = render(
+        <DataTable
+          columns={[
+            { key: 'status' as const, title: '状态', type: 'status' as const, width: 120 },
+            { key: 'code' as const, title: '货品编号', width: 220 },
+            { key: 'name' as const, title: '货品名称', width: 160 }
+          ]}
+          rowKey="id"
+          rows={[{ id: '1', status: '启用', code: 'FZ-HMR-3BOX+1BAG', name: '黑米奶' }]}
+          toolbar={{ columnToggle: true }}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: '冻结状态列' }));
+      fireEvent.click(screen.getByRole('button', { name: '冻结货品编号列' }));
+
+      const codeHeader = container.querySelector('th[data-column-key="code"]') as HTMLElement;
+      await waitFor(() => expect(codeHeader).toHaveStyle({ left: '130px' }));
+    } finally {
+      rectSpy.mockRestore();
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
+
   it('keeps operation columns out of the table and freezes the last data column instead', () => {
     const columns = [
       { key: 'name' as const, title: '名称', width: 120 },
@@ -1257,7 +1308,7 @@ describe('design-system foundation', () => {
     expect(screen.getByRole('button', { name: '移除筛选 负责人: 蔡燕' })).toBeInTheDocument();
   });
 
-  it('keeps explicit auto DataTable columns free of fixed col widths while applying table alignment rules', () => {
+  it('applies content-driven preferred widths to auto DataTable columns while preserving alignment rules', () => {
     const columns = [
       { align: 'left' as const, key: 'name' as const, title: '名称', width: 'auto' as const },
       { align: 'right' as const, key: 'amount' as const, title: '金额', type: 'money' as const, width: 120 }
@@ -1267,12 +1318,119 @@ describe('design-system foundation', () => {
     const cols = container.querySelectorAll('col');
 
     expect(container.querySelector('.ds-table')).toHaveClass('ds-table--fit-content');
-    expect(cols[0]).not.toHaveAttribute('style', expect.stringContaining('width'));
+    expect(Number.parseInt((cols[0] as HTMLElement).style.width, 10)).toBeGreaterThan(120);
     expect(cols[1]).toHaveAttribute('style', expect.stringContaining('width: 120px'));
     expect(container.querySelectorAll('th')[0]).toHaveAttribute('data-align', 'center');
     expect(container.querySelectorAll('th')[1]).toHaveAttribute('data-align', 'right');
     expect(screen.getByText('高蛋白海盐花生酱').closest('td')).toHaveAttribute('data-align', 'center');
     expect(screen.getByText('¥69.00').closest('td')).toHaveAttribute('data-align', 'right');
+  });
+
+  it('automatically gives longer default column content more width', () => {
+    const columns = [
+      { key: 'status' as const, title: '状态', type: 'status' as const },
+      { key: 'name' as const, title: '商品名称' }
+    ];
+
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        rowKey="id"
+        rows={[{ id: '1', status: '启用', name: '高蛋白海盐花生酱家庭分享装' }]}
+      />
+    );
+
+    const cols = container.querySelectorAll('col');
+    const statusWidth = Number.parseInt((cols[0] as HTMLElement).style.width, 10);
+    const nameWidth = Number.parseInt((cols[1] as HTMLElement).style.width, 10);
+    const tableMinWidth = Number.parseInt(
+      (container.querySelector('.ds-table') as HTMLElement).style.getPropertyValue('--ds-table-min-width'),
+      10
+    );
+
+    expect(nameWidth).toBeGreaterThan(statusWidth);
+    expect(tableMinWidth).toBe(statusWidth + nameWidth);
+  });
+
+  it('recomputes automatic widths from rows that remain visible after filtering', () => {
+    const columns = [
+      { key: 'name' as const, title: '商品名称' },
+      { key: 'status' as const, title: '状态', type: 'status' as const }
+    ];
+    const { container } = render(
+      <DataTable
+        columns={columns}
+        filters={[{ key: 'status', label: '状态', options: [{ label: '启用', value: '启用' }, { label: '停用', value: '停用' }], type: 'select' }]}
+        rowKey="id"
+        rows={[
+          { id: '1', name: '超长商品名称家庭分享装限定版', status: '停用' },
+          { id: '2', name: '黑米奶', status: '启用' }
+        ]}
+      />
+    );
+    const nameColumn = container.querySelector('col[data-column-key="name"]') as HTMLElement;
+    const initialWidth = Number.parseInt(nameColumn.style.width, 10);
+
+    fireEvent.click(screen.getByRole('button', { name: '状态筛选' }));
+    chooseSelectOption('状态', '启用');
+
+    expect(Number.parseInt(nameColumn.style.width, 10)).toBeLessThan(initialWidth);
+  });
+
+  it('supports keyboard column resizing, frozen offsets, and restoring automatic width', () => {
+    const columns = [
+      { key: 'name' as const, title: '商品名称', width: 'auto' as const },
+      { key: 'owner' as const, title: '负责人', width: 'auto' as const },
+      { key: 'status' as const, title: '状态', type: 'status' as const }
+    ];
+    const { container } = render(
+      <DataTable columns={columns} fit="content" frozenLeft={2} rowKey="id" rows={[{ id: '1', name: '黑米奶', owner: '蔡燕', status: '启用' }]} />
+    );
+    const nameColumn = container.querySelector('col[data-column-key="name"]') as HTMLElement;
+    const ownerHeader = container.querySelector('th[data-column-key="owner"]') as HTMLElement;
+    const resizer = screen.getByRole('separator', { name: '调整商品名称列宽' });
+    const automaticWidth = Number.parseInt(nameColumn.style.width, 10);
+
+    expect(ownerHeader).toHaveStyle({ left: `${automaticWidth}px` });
+    firePointerEvent(resizer, 'pointerdown', 100);
+    firePointerEvent(resizer, 'pointermove', 140);
+    firePointerEvent(resizer, 'pointerup', 140);
+
+    expect(Number.parseInt(nameColumn.style.width, 10)).toBe(automaticWidth + 40);
+    expect(ownerHeader).toHaveStyle({ left: `${automaticWidth + 40}px` });
+
+    fireEvent.doubleClick(resizer);
+    expect(Number.parseInt(nameColumn.style.width, 10)).toBe(automaticWidth);
+    fireEvent.keyDown(resizer, { key: 'ArrowRight' });
+
+    expect(Number.parseInt(nameColumn.style.width, 10)).toBe(automaticWidth + 8);
+    expect(ownerHeader).toHaveStyle({ left: `${automaticWidth + 8}px` });
+
+    fireEvent.doubleClick(resizer);
+    expect(Number.parseInt(nameColumn.style.width, 10)).toBe(automaticWidth);
+    expect(ownerHeader).toHaveStyle({ left: `${automaticWidth}px` });
+  });
+
+  it('keeps code and manual column widths inside the persisted preference bounds', () => {
+    render(
+      <DataTable
+        columns={[
+          { key: 'wide' as const, minWidth: 1600, title: '超宽列', width: 2000 },
+          { key: 'narrow' as const, maxWidth: 40, title: '窄列', width: 'auto' as const }
+        ]}
+        rowKey="id"
+        rows={[{ id: '1', wide: '宽', narrow: '窄' }]}
+      />
+    );
+
+    const wideResizer = screen.getByRole('separator', { name: '调整超宽列列宽' });
+    const narrowResizer = screen.getByRole('separator', { name: '调整窄列列宽' });
+    expect(wideResizer).toHaveAttribute('aria-valuemin', '1200');
+    expect(wideResizer).toHaveAttribute('aria-valuemax', '1200');
+    expect(wideResizer).toHaveAttribute('aria-valuenow', '1200');
+    expect(narrowResizer).toHaveAttribute('aria-valuemin', '48');
+    expect(narrowResizer).toHaveAttribute('aria-valuemax', '48');
+    expect(narrowResizer).toHaveAttribute('aria-valuenow', '48');
   });
 
   it('treats explicit DataTable numeric widths as preferred widths instead of content-driven minimums', () => {
@@ -1346,7 +1504,7 @@ describe('design-system foundation', () => {
     const cols = container.querySelectorAll('col');
 
     expect(cols[0]).toHaveAttribute('style', expect.stringContaining('width: 140px'));
-    expect(cols[1]).not.toHaveAttribute('style', expect.stringContaining('width'));
+    expect(cols[1]).toHaveAttribute('style', expect.stringContaining('width: 150px'));
     expect(headers[0]).toHaveAttribute('style', expect.stringContaining('max-width: 140px'));
     expect(headers[1]).toHaveAttribute('style', expect.stringContaining('max-width: 150px'));
     expect(Number.parseInt((headers[1] as HTMLElement).style.minWidth, 10)).toBeLessThanOrEqual(150);

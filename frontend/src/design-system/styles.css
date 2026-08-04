@@ -949,6 +949,45 @@ button:disabled {
   line-height: var(--table-part-header-line-height);
 }
 
+.ds-table-column-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 3;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.ds-table-column-resizer::after {
+  position: absolute;
+  top: 20%;
+  right: 0;
+  width: 1px;
+  height: 60%;
+  background: var(--color-border-strong);
+  content: '';
+  opacity: 0;
+  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard), background-color var(--motion-duration-fast) var(--motion-easing-standard);
+}
+
+.ds-table th:hover .ds-table-column-resizer::after,
+.ds-table-column-resizer:focus-visible::after,
+.ds-table-column-resizer[data-resizing='true']::after {
+  opacity: 1;
+}
+
+.ds-table-column-resizer:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.ds-table-column-resizer[data-resizing='true']::after {
+  width: 2px;
+  background: var(--color-border-focus);
+}
+
 .ds-table .ds-table__cell--frozen {
   position: sticky;
   z-index: var(--z-sticky);
