@@ -1266,6 +1266,13 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     setSkuWorkspace(pendingSkuCount > 0 ? 'pending' : 'active');
     skuWorkspaceInitializedRef.current = true;
   }, [pendingSkuCount, skuRowsLoaded]);
+  useEffect(() => {
+    if (skuWorkspace !== 'archived' || archivedSkuRows.length > 0) {
+      return;
+    }
+    setSkuWorkspace(pendingSkuCount > 0 ? 'pending' : 'active');
+    setSelectedSkuId('');
+  }, [archivedSkuRows.length, pendingSkuCount, skuWorkspace]);
   const selectedSku = filteredSkuRows.find((row) => String(row.salesUnitId) === selectedSkuId) ?? filteredSkuRows[0] ?? skuRows[0];
   useEffect(() => {
     if (initialSalesUnitId) {
@@ -1672,7 +1679,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           items={[
             { key: 'pending', label: `待维护 (${pendingSkuCount})` },
             { key: 'active', label: `全部货品 (${activeSkuRows.length})` },
-            { key: 'archived', label: `已归档 (${archivedSkuRows.length})` }
+            ...(archivedSkuRows.length > 0 ? [{ key: 'archived', label: `已归档 (${archivedSkuRows.length})` }] : [])
           ]}
           onChange={(key) => {
             setSkuWorkspace(key as GoodsWorkspace);

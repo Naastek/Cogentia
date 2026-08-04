@@ -182,6 +182,7 @@ describe('app routing', () => {
     expect(await screen.findByText('权限兼容货品')).toBeInTheDocument();
     expect(requests.some((url) => url.endsWith('/products'))).toBe(false);
     expect(screen.queryByRole('button', { name: '产品中心' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: '已归档 (0)' })).not.toBeInTheDocument();
   });
 
   it('uses shared loading and retryable error states while the goods list is unavailable', async () => {
