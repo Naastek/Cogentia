@@ -89,7 +89,7 @@ describe('core write workflows', () => {
         }) => row.productId === productId)?.status).toBe('已归档');
         expect(salesUnits.body.data.find((row: {
             salesUnitId: string;
-        }) => row.salesUnitId === salesUnit.body.data.salesUnitId)?.status).toBe('已归档');
+        }) => row.salesUnitId === salesUnit.body.data.salesUnitId)).toMatchObject({ status: '已归档', listingStatus: '停用' });
         expect(detail.body.data.product.status).toBe('已归档');
         expect(detail.body.data.costVersions).toHaveLength(1);
         expect(detail.body.data.priceVersions).toHaveLength(1);
@@ -578,7 +578,7 @@ describe('core write workflows', () => {
         expect(updated.body.data).toMatchObject({
             salesUnitCode: 'SU-ARCHIVED-STATUS',
             name: '归档商品已编辑',
-            listingStatus: '启用',
+            listingStatus: '停用',
             status: '已归档'
         });
         const stored = await app.locals.stagingDatabase.database
@@ -588,7 +588,7 @@ describe('core write workflows', () => {
             data_json: string;
         };
         expect(stored.status).toBe('已归档');
-        expect(JSON.parse(stored.data_json)).toMatchObject({ listingStatus: '启用', status: '已归档' });
+        expect(JSON.parse(stored.data_json)).toMatchObject({ listingStatus: '停用', status: '已归档' });
         await app.locals.stagingDatabase.close();
     });
     it('preserves legacy disabled sales units on unrelated edits without normalizing them to enabled', async () => {

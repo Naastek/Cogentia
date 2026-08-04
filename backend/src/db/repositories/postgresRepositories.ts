@@ -514,7 +514,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         const status = canonicalSalesUnitStatus(row.status, '启用');
         const salesStatus = status === archivedStatus ? archivedStatus : normalizedSalesUnitStatus(status, row.listingStatus, '启用');
         const listingStatus = salesStatus === archivedStatus
-            ? canonicalSalesUnitListingStatus(row.listingStatus, '启用')
+            ? '停用'
             : listingStatusForSalesUnitStatus(salesStatus, canonicalSalesUnitListingStatus(row.listingStatus, '启用'));
         const codeReviewStatus = text(row.codeReviewStatus) === 'pending' ? 'pending' : 'confirmed';
         return {
@@ -3264,7 +3264,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         if (!lockedSalesUnit) continue;
                         const lockedComponents = await salesUnitComponentsForRecord(lockedSalesUnit);
                         if (!lockedComponents.some((component) => component.productId === productId) && text(lockedSalesUnit.productId) !== productId) continue;
-                        const archivedSalesUnit = { ...lockedSalesUnit, status: archivedStatus, archivedAt, archivedBy: operator };
+                        const archivedSalesUnit = { ...lockedSalesUnit, listingStatus: '停用', status: archivedStatus, archivedAt, archivedBy: operator };
                         await db.database
                             .prepare(`UPDATE ${table} SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
                             .run(archivedStatus, json(archivedSalesUnit), salesUnitId);
@@ -3644,7 +3644,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         await audit(db, operator, '彻底删除销售单元', `销售单元 ${salesUnitId}`, { salesUnitId, previousStatus: row.status });
                         return { ...row, deleteMode: 'hard_deleted', canHardDelete: true };
                     }
-                    const archivedRow = { ...row, status: archivedStatus, archivedAt: nowIso(), archivedBy: operator };
+                    const archivedRow = { ...row, listingStatus: '停用', status: archivedStatus, archivedAt: nowIso(), archivedBy: operator };
                     await db.database
                         .prepare(`UPDATE ${table} SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
                         .run(archivedStatus, json(archivedRow), storedId);

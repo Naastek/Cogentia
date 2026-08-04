@@ -1110,8 +1110,9 @@ describe('ProductListPage price display modes', () => {
     expect(state.requests.some((request) => request.method === 'POST' && request.url.endsWith('/sales-units'))).toBe(false);
   });
 
-  it('keeps archived sales unit rows visually archived after sales status unification', async () => {
+  it('keeps archived rows visually archived while sales status remains limited to enabled or disabled', async () => {
     const state = installProductFetch();
+    setRuntimePermissions(['product.view', 'product.field.view', 'salesUnit.view', 'salesUnit.edit']);
     state.salesUnits.push({
       salesUnitId: 'SU-ARCHIVED-001',
       salesUnitCode: 'SU-ARCHIVED-001',
@@ -1134,12 +1135,16 @@ describe('ProductListPage price display modes', () => {
     const archivedCell = await screen.findByText('已归档商品');
     const archivedRow = archivedCell.closest('tr') as HTMLElement;
     expect(archivedRow).toHaveAttribute('data-status', 'archived');
-    expect(within(archivedRow).getByText('已归档')).toBeInTheDocument();
+    expect(within(archivedRow).getByText('停用')).toBeInTheDocument();
 
     fireEvent.click(archivedRow);
     fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
     const archivedDrawer = await screen.findByRole('dialog', { name: '已归档商品' });
-    expect(within(archivedDrawer).getAllByTestId('status-badge').some((badge) => badge.getAttribute('data-status') === 'archived')).toBe(true);
+    expect(within(archivedDrawer).getByTestId('status-badge')).toHaveTextContent('停用');
+    const salesStatusSelect = within(archivedDrawer).getByLabelText('销售状态');
+    expect(salesStatusSelect).toHaveValue('停用');
+    openSelect(salesStatusSelect);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['启用', '停用']);
   });
 
   it('marks legacy disabled sales units as warning even when their listing status is still listed', async () => {

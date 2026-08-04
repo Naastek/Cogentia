@@ -829,7 +829,7 @@ function salesUnitStatusFromListingStatus(listingStatus: unknown, fallback = '�
 function normalizeSalesUnitListingStatus(listingStatus: unknown, status?: unknown) {
   const normalizedStatus = canonicalSalesUnitStatus(status);
   if (normalizedStatus === '已归档') {
-    return '已归档';
+    return '停用';
   }
   const normalizedListingStatus = canonicalSalesUnitListingStatus(listingStatus);
   if (normalizedListingStatus === '停用') {
@@ -868,7 +868,7 @@ function salesUnitFormInput<T extends InlineSkuForm | { owner: string; listingSt
 function salesUnitFormStatusState(listingStatus: unknown, status: unknown, fallback = '停用') {
   if (ownerText(status) === '已归档') {
     return {
-      listingStatus: '已归档',
+      listingStatus: '停用',
       status: '已归档'
     };
   }
@@ -883,12 +883,9 @@ function salesUnitDisplayStatus(row?: Record<string, unknown>) {
   if (!row) {
     return '';
   }
-  if (row?.status === '已归档') {
-    return '已归档';
-  }
   const salesStatus = salesUnitFormStatusState(row.listingStatus, row.status, '启用');
-  if (salesStatus.status === '启用' || salesStatus.status === '停用') {
-    return salesStatus.status;
+  if (salesStatus.listingStatus === '启用' || salesStatus.listingStatus === '停用') {
+    return salesStatus.listingStatus;
   }
   return canonicalSalesUnitListingStatus(row.listingStatus, '');
 }
@@ -5324,8 +5321,7 @@ function formulaCellId(productId: string, key: string) {
                 label: '销售状态',
                 options: [
                   { label: '启用', value: '启用' },
-                  { label: '停用', value: '停用' },
-                  { label: '已归档', value: '已归档' }
+                  { label: '停用', value: '停用' }
                 ],
                 type: 'select'
               }
@@ -5933,7 +5929,6 @@ function formulaCellId(productId: string, key: string) {
                 }));
               }}
               options={[
-                ...(inlineSkuForm.status === '已归档' ? [{ label: '已归档', value: '已归档' }] : []),
                 { label: '启用', value: '启用' },
                 { label: '停用', value: '停用' }
               ]}
@@ -6839,7 +6834,6 @@ function SalesUnitDrawerContent({
                 setMessage(null);
               }}
               options={[
-                ...(form.status === '已归档' ? [{ label: '已归档', value: '已归档' }] : []),
                 { label: '启用', value: '启用' },
                 { label: '停用', value: '停用' }
               ]}
