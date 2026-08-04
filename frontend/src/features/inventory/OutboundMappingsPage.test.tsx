@@ -29,6 +29,7 @@ describe('OutboundMappingsPage', () => {
             warehouseId: 'WH-RJ',
             warehouseName: '安徽滁州润佳',
             salesUnitId: 'SU-OLD',
+            goodsCode: 'YM-OLD',
             salesUnitName: '山药米饮旧包装',
             salesUnitKind: 'formal',
             mappingStatus: '已匹配',
@@ -90,12 +91,16 @@ describe('OutboundMappingsPage', () => {
     expect(await screen.findByRole('heading', { name: '货品匹配管理' })).toBeInTheDocument();
     expect(screen.getByText('SHIP-YM-01')).toBeInTheDocument();
     expect(screen.getByText('山药米饮旧包装')).toBeInTheDocument();
+    expect(screen.getByText('YM-OLD')).toBeInTheDocument();
+    expect(screen.queryByText('SU-OLD')).not.toBeInTheDocument();
     expect(screen.getByText('未关联货品')).toBeInTheDocument();
     expect(screen.getByText('3 行不同')).toBeInTheDocument();
     expect(screen.queryByText('OBI-20260708')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('row', { name: /SHIP-YM-01/ }));
     fireEvent.click(screen.getByRole('button', { name: /修改/ }));
+    expect(screen.getByRole('dialog', { name: '修改货品匹配' })).toHaveTextContent('YM-OLD');
+    expect(screen.getByRole('dialog', { name: '修改货品匹配' })).not.toHaveTextContent('SU-OLD');
     fireEvent.click(screen.getByRole('combobox', { name: '选择新的匹配货品' }));
     fireEvent.click(screen.getByRole('option', { name: 'YM-NEW · 山药米饮新包装' }));
     fireEvent.click(screen.getByRole('button', { name: '保存匹配' }));

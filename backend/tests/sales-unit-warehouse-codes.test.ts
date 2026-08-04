@@ -186,6 +186,7 @@ describe('sales-unit warehouse code import API', () => {
             expect.objectContaining({
                 shippingCode: 'SHIP-SELECTED-GOODS',
                 salesUnitId: selectedSalesUnit.salesUnitId,
+                goodsCode: 'SU-WHC-SELECTED-NEW',
                 activeRecordCount: 1,
                 historicalRecordCount: 1,
                 historicalDifferentCount: 1,
@@ -1157,6 +1158,7 @@ describe('sales-unit warehouse code import API', () => {
                     warehouseId: 'WH-AH-CZ',
                     warehouseName: '安徽滁州润佳',
                     salesUnitId: salesUnit.salesUnitId,
+                    goodsCode: 'SU-WHC-MAP',
                     salesUnitName: '仓编映射商品',
                     salesUnitKind: 'formal',
                     mappingStatus: '已匹配',
@@ -1171,6 +1173,7 @@ describe('sales-unit warehouse code import API', () => {
                     warehouseId: 'WH-AH-CZ',
                     warehouseName: '安徽滁州润佳',
                     salesUnitId: archivedSalesUnit.salesUnitId,
+                    goodsCode: 'SU-WHC-MAP-ARCHIVED',
                     salesUnitName: '仓编映射归档商品',
                     salesUnitKind: 'archived',
                     mappingStatus: '货品已归档',
@@ -1185,6 +1188,7 @@ describe('sales-unit warehouse code import API', () => {
                     warehouseId: 'WH-AH-CZ',
                     warehouseName: '安徽滁州润佳',
                     salesUnitId: 'SUO-WHC-MAP-OPTIONAL',
+                    goodsCode: 'SUO-WHC-MAP-OPTIONAL',
                     salesUnitName: '仓编备选单元',
                     salesUnitKind: 'optional',
                     mappingStatus: '待校正组成产品',
@@ -1199,6 +1203,7 @@ describe('sales-unit warehouse code import API', () => {
                     warehouseId: 'WH-AH-CZ',
                     warehouseName: '安徽滁州润佳',
                     salesUnitId: '',
+                    goodsCode: '',
                     salesUnitName: '未关联导入商品',
                     salesUnitKind: 'unmatched',
                     mappingStatus: '未关联货品',
@@ -1210,7 +1215,7 @@ describe('sales-unit warehouse code import API', () => {
                 }
             ]);
         expect(Object.keys(listed.body.data[0]).sort()).toEqual([
-                'activeRecordCount', 'historicalDifferentCount', 'historicalRecordCount', 'latestBatchId', 'latestImportedAt',
+                'activeRecordCount', 'goodsCode', 'historicalDifferentCount', 'historicalRecordCount', 'latestBatchId', 'latestImportedAt',
                 'mappingStatus', 'salesUnitId', 'salesUnitKind', 'salesUnitName', 'shippingCode', 'warehouseId', 'warehouseName'
             ].sort());
     });

@@ -445,6 +445,7 @@ export interface SalesUnitWarehouseCodeMappingRecord extends Record<string, unkn
   warehouseId: string;
   warehouseName: string;
   salesUnitId: string;
+  goodsCode: string;
   salesUnitName: string;
   salesUnitKind?: 'formal' | 'optional' | 'unmatched' | 'archived';
   mappingStatus?: string;

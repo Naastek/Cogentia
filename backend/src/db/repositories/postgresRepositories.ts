@@ -3801,13 +3801,13 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             async listMappings() {
                 const rows = await db.database
                     .prepare(`WITH unit_candidates AS (
-               SELECT id, data_json ->> 'name' AS unit_name, status, 'formal' AS unit_type, 0 AS unit_priority
+               SELECT id, sales_unit_code AS unit_code, data_json ->> 'name' AS unit_name, status, 'formal' AS unit_type, 0 AS unit_priority
                FROM sales_units
                UNION ALL
-               SELECT id, data_json ->> 'name' AS unit_name, status, 'optional' AS unit_type, 1 AS unit_priority
+               SELECT id, sales_unit_code AS unit_code, data_json ->> 'name' AS unit_name, status, 'optional' AS unit_type, 1 AS unit_priority
                FROM sales_units_optional
              ), all_units AS (
-               SELECT DISTINCT ON (id) id, unit_name, status, unit_type
+               SELECT DISTINCT ON (id) id, unit_code, unit_name, status, unit_type
                FROM unit_candidates
                ORDER BY id, unit_priority
              )
@@ -3815,6 +3815,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     codes.warehouse_id AS "warehouseId",
                     warehouses.name AS "warehouseName",
                     COALESCE(codes.sales_unit_id, '') AS "salesUnitId",
+                    COALESCE(unit.unit_code, '') AS "goodsCode",
                     COALESCE(unit.unit_name, codes.product_name, '') AS "salesUnitName",
                     CASE
                       WHEN unit.id IS NULL THEN 'unmatched'
@@ -3845,13 +3846,14 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
              WHERE codes.status <> 'archived'
                AND codes.status <> '已归档'
              GROUP BY codes.shipping_code, codes.warehouse_id, warehouses.name, codes.sales_unit_id,
-                      codes.product_name, unit.id, unit.unit_name, unit.status, unit.unit_type
+                      codes.product_name, unit.id, unit.unit_code, unit.unit_name, unit.status, unit.unit_type
              ORDER BY codes.shipping_code`)
                     .all() as Array<{
                     shippingCode: string;
                     warehouseId: string;
                     warehouseName: string | null;
                     salesUnitId: string;
+                    goodsCode: string | null;
                     salesUnitName: string | null;
                     salesUnitKind: 'formal' | 'optional' | 'unmatched' | 'archived';
                     mappingStatus: string;
@@ -3866,6 +3868,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     warehouseId: row.warehouseId,
                     warehouseName: text(row.warehouseName),
                     salesUnitId: row.salesUnitId,
+                    goodsCode: text(row.goodsCode),
                     salesUnitName: text(row.salesUnitName),
                     salesUnitKind: row.salesUnitKind,
                     mappingStatus: row.mappingStatus,

@@ -354,6 +354,7 @@ export interface SalesUnitWarehouseCodeRepository {
         warehouseId: string;
         warehouseName: string;
         salesUnitId: string;
+        goodsCode: string;
         salesUnitName: string;
         salesUnitKind: 'formal' | 'optional' | 'unmatched' | 'archived';
         mappingStatus: string;

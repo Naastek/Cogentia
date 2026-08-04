@@ -122,7 +122,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
       if (statusFilter === 'pending' && row.salesUnitKind === 'formal') return false;
       if (statusFilter === 'different' && row.historicalDifferentCount === 0) return false;
       if (!normalizedKeyword) return true;
-      return [row.shippingCode, row.warehouseName, row.salesUnitName, row.salesUnitId, row.latestBatchId]
+      return [row.shippingCode, row.warehouseName, row.salesUnitName, row.goodsCode, row.latestBatchId]
         .some((value) => text(value).toLocaleLowerCase().includes(normalizedKeyword));
     });
   }, [keyword, rows, statusFilter, warehouseId]);
@@ -140,7 +140,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
       render: (row) => (
         <div className="outbound-mappings__goods-cell">
           <strong>{row.salesUnitName}</strong>
-          <span>{row.salesUnitId}</span>
+          <span>{row.goodsCode || '尚未关联货品编号'}</span>
         </div>
       )
     },
@@ -316,7 +316,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
             <div className="outbound-mappings__editor-summary">
               <span>当前匹配</span>
               <strong>{editing.salesUnitName}</strong>
-              <small>{editing.salesUnitId} · 当前销量 {editing.activeRecordCount} 行</small>
+              <small>{editing.goodsCode || '尚未关联货品编号'} · 当前销量 {editing.activeRecordCount} 行</small>
             </div>
             <label className="ds-field">
               <span>改为货品中心货品</span>
