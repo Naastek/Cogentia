@@ -116,7 +116,13 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByRole('heading', { name: '贡献排行' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '明细预览' })).toBeInTheDocument();
     expect(await screen.findByText('SKU-YM-BOX')).toBeInTheDocument();
-    expect(hasRequest(calls, '/outbound-dashboard/summary', { granularity: 'week' })).toBe(true);
+    const reportingDate = screen.getByRole('button', { name: '统计日期，当前 2026年7月' });
+    expect(reportingDate).toHaveAttribute('value', '2026-07-01 2026-07-31');
+    fireEvent.click(reportingDate);
+    expect(screen.getByRole('tab', { name: '月度' })).toHaveAttribute('aria-selected', 'true');
+    expect(hasRequest(calls, '/outbound-dashboard/summary', {
+      dateFrom: '2026-07-01', dateTo: '2026-07-31', granularity: 'month'
+    })).toBe(true);
     expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'total' })).toBe(true);
   });
 
@@ -163,7 +169,7 @@ describe('OutboundDashboardPage', () => {
     expect(await screen.findByRole('heading', { name: '完整明细' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '组成产品' }));
     expect(await screen.findByText('YM-001')).toBeInTheDocument();
-    expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'week' })).toBe(true);
+    expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'month' })).toBe(true);
     expect(window.location.pathname).toBe('/sales/volume');
     expect(new URLSearchParams(window.location.search).get('view')).toBe('details');
   });

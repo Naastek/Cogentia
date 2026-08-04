@@ -126,10 +126,19 @@ function navigateOutboundPage(href: string) {
   window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
 }
 
-function currentDateValue(offsetDays = 0) {
-  const date = new Date();
-  date.setDate(date.getDate() + offsetDays);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+function formatLocalDate(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function currentMonthRange(): DateRangeValue {
+  const now = new Date();
+  return {
+    from: formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 1)),
+    to: formatLocalDate(new Date(now.getFullYear(), now.getMonth() + 1, 0))
+  };
 }
 
 function isDashboardKind(value: string | null): value is OutboundDashboardKind {
@@ -151,13 +160,14 @@ function isOverviewGranularity(value: string | null): value is Exclude<OutboundD
 function initialFilters(): OutboundDashboardFilters {
   const params = new URLSearchParams(window.location.search);
   const granularity = params.get('granularity');
+  const monthRange = currentMonthRange();
   return {
-    dateFrom: params.get('dateFrom') ?? currentDateValue(-30),
-    dateTo: params.get('dateTo') ?? currentDateValue(0),
+    dateFrom: params.get('dateFrom') ?? monthRange.from,
+    dateTo: params.get('dateTo') ?? monthRange.to,
     warehouseId: params.get('warehouseId') ?? '',
     shopId: params.get('shopId') ?? '',
     salesUnitId: params.get('salesUnitId') ?? '',
-    granularity: isOverviewGranularity(granularity) ? granularity : 'week'
+    granularity: isOverviewGranularity(granularity) ? granularity : 'month'
   };
 }
 
@@ -511,7 +521,8 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   }
 
   function clearFilters() {
-    replaceFilters({ dateFrom: currentDateValue(-30), dateTo: currentDateValue(0), warehouseId: '', shopId: '', salesUnitId: '', granularity: filtersRef.current.granularity ?? 'week' });
+    const monthRange = currentMonthRange();
+    replaceFilters({ dateFrom: monthRange.from, dateTo: monthRange.to, warehouseId: '', shopId: '', salesUnitId: '', granularity: 'month' });
   }
 
   function changeGranularity(next: string) {
