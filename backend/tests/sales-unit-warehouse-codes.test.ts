@@ -1093,6 +1093,17 @@ describe('sales-unit warehouse code import API', () => {
             name: '仓编备选单元',
             status: '启用'
         }));
+        await app.locals.stagingDatabase.database
+            .prepare(`INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json)
+         VALUES (?, ?, ?, ?, ?)`)
+            .run('SUO-WHC-MAP-PENDING', '', 'SUO-WHC-MAP-PENDING', '停用', JSON.stringify({
+            salesUnitId: 'SUO-WHC-MAP-PENDING',
+            salesUnitCode: 'SUO-WHC-MAP-PENDING',
+            name: '仓编待校正货品',
+            status: '停用',
+            codeReviewStatus: 'pending',
+            codeReviewLabel: '待校正货品编号与组成产品'
+        }));
         await insertWarehouseCode(app, {
             id: 'SUWC-MAPPING-01',
             productName: '导入商品名',
@@ -1116,6 +1127,14 @@ describe('sales-unit warehouse code import API', () => {
             warehouseId: 'WH-AH-CZ',
             warehouseName: '安徽滁州润佳',
             salesUnitId: 'SUO-WHC-MAP-OPTIONAL'
+        });
+        await insertWarehouseCode(app, {
+            id: 'SUWC-MAPPING-PENDING',
+            productName: '待校正导入商品',
+            shippingCode: 'SHIP-MAPPING-PENDING',
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '安徽滁州润佳',
+            salesUnitId: 'SUO-WHC-MAP-PENDING'
         });
         await insertWarehouseCode(app, {
             id: 'SUWC-MAPPING-UNMATCHED',
@@ -1151,7 +1170,7 @@ describe('sales-unit warehouse code import API', () => {
         await request(app).get('/api/sales-units/warehouse-codes').set('Authorization', `Bearer ${salesToken}`).expect(403);
         await request(app).get('/api/sales-units/warehouse-codes').set('Authorization', `Bearer ${salesUnitViewer}`).expect(403);
         const listed = await request(app).get('/api/sales-units/warehouse-codes').set('Authorization', `Bearer ${inventoryViewer}`).expect(200);
-        expect(listed.body.meta.total).toBe(4);
+        expect(listed.body.meta.total).toBe(5);
         expect(listed.body.data).toEqual([
                 {
                     shippingCode: 'SHIP-MAPPING-01',
@@ -1161,6 +1180,7 @@ describe('sales-unit warehouse code import API', () => {
                     goodsCode: 'SU-WHC-MAP',
                     salesUnitName: '仓编映射商品',
                     salesUnitKind: 'formal',
+                    codeReviewStatus: 'confirmed',
                     mappingStatus: '已匹配',
                     activeRecordCount: 0,
                     historicalRecordCount: 0,
@@ -1176,6 +1196,7 @@ describe('sales-unit warehouse code import API', () => {
                     goodsCode: 'SU-WHC-MAP-ARCHIVED',
                     salesUnitName: '仓编映射归档商品',
                     salesUnitKind: 'archived',
+                    codeReviewStatus: 'confirmed',
                     mappingStatus: '货品已归档',
                     activeRecordCount: 0,
                     historicalRecordCount: 0,
@@ -1191,7 +1212,24 @@ describe('sales-unit warehouse code import API', () => {
                     goodsCode: 'SUO-WHC-MAP-OPTIONAL',
                     salesUnitName: '仓编备选单元',
                     salesUnitKind: 'optional',
-                    mappingStatus: '待校正组成产品',
+                    codeReviewStatus: 'confirmed',
+                    mappingStatus: '已匹配',
+                    activeRecordCount: 0,
+                    historicalRecordCount: 0,
+                    historicalDifferentCount: 0,
+                    latestImportedAt: '',
+                    latestBatchId: ''
+                },
+                {
+                    shippingCode: 'SHIP-MAPPING-PENDING',
+                    warehouseId: 'WH-AH-CZ',
+                    warehouseName: '安徽滁州润佳',
+                    salesUnitId: 'SUO-WHC-MAP-PENDING',
+                    goodsCode: 'SUO-WHC-MAP-PENDING',
+                    salesUnitName: '仓编待校正货品',
+                    salesUnitKind: 'optional',
+                    codeReviewStatus: 'pending',
+                    mappingStatus: '待校正货品',
                     activeRecordCount: 0,
                     historicalRecordCount: 0,
                     historicalDifferentCount: 0,
@@ -1206,6 +1244,7 @@ describe('sales-unit warehouse code import API', () => {
                     goodsCode: '',
                     salesUnitName: '未关联导入商品',
                     salesUnitKind: 'unmatched',
+                    codeReviewStatus: '',
                     mappingStatus: '未关联货品',
                     activeRecordCount: 0,
                     historicalRecordCount: 0,
@@ -1214,8 +1253,11 @@ describe('sales-unit warehouse code import API', () => {
                     latestBatchId: ''
                 }
             ]);
+        const goods = await request(app).get('/api/goods').set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(goods.body.data.find((row: { goodsCode: string }) => row.goodsCode === 'SUO-WHC-MAP-OPTIONAL')).toMatchObject({ codeReviewStatus: 'confirmed' });
+        expect(goods.body.data.find((row: { goodsCode: string }) => row.goodsCode === 'SUO-WHC-MAP-PENDING')).toMatchObject({ codeReviewStatus: 'pending' });
         expect(Object.keys(listed.body.data[0]).sort()).toEqual([
-                'activeRecordCount', 'goodsCode', 'historicalDifferentCount', 'historicalRecordCount', 'latestBatchId', 'latestImportedAt',
+                'activeRecordCount', 'codeReviewStatus', 'goodsCode', 'historicalDifferentCount', 'historicalRecordCount', 'latestBatchId', 'latestImportedAt',
                 'mappingStatus', 'salesUnitId', 'salesUnitKind', 'salesUnitName', 'shippingCode', 'warehouseId', 'warehouseName'
             ].sort());
     });

@@ -516,12 +516,15 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         const listingStatus = salesStatus === archivedStatus
             ? canonicalSalesUnitListingStatus(row.listingStatus, '启用')
             : listingStatusForSalesUnitStatus(salesStatus, canonicalSalesUnitListingStatus(row.listingStatus, '启用'));
+        const codeReviewStatus = text(row.codeReviewStatus) === 'pending' ? 'pending' : 'confirmed';
         return {
             ...salesUnitRow,
             listingStatus,
             status: salesStatus,
             productId: firstComponent?.productId ?? text(row.productId),
             salesUnitCode: text(row.salesUnitCode),
+            codeReviewStatus,
+            codeReviewLabel: text(row.codeReviewLabel, codeReviewStatus === 'pending' ? '待校正货品编号与组成产品' : '已人工校正'),
             productCode: firstComponent?.productCode ?? text(row.productCode, text(row.productId)),
             productName: firstComponent?.productName ?? text(row.productName, ''),
             components,
@@ -3801,13 +3804,17 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             async listMappings() {
                 const rows = await db.database
                     .prepare(`WITH unit_candidates AS (
-               SELECT id, sales_unit_code AS unit_code, data_json ->> 'name' AS unit_name, status, 'formal' AS unit_type, 0 AS unit_priority
+               SELECT id, sales_unit_code AS unit_code, data_json ->> 'name' AS unit_name,
+                      data_json ->> 'codeReviewStatus' AS code_review_status,
+                      status, 'formal' AS unit_type, 0 AS unit_priority
                FROM sales_units
                UNION ALL
-               SELECT id, sales_unit_code AS unit_code, data_json ->> 'name' AS unit_name, status, 'optional' AS unit_type, 1 AS unit_priority
+               SELECT id, sales_unit_code AS unit_code, data_json ->> 'name' AS unit_name,
+                      data_json ->> 'codeReviewStatus' AS code_review_status,
+                      status, 'optional' AS unit_type, 1 AS unit_priority
                FROM sales_units_optional
              ), all_units AS (
-               SELECT DISTINCT ON (id) id, unit_code, unit_name, status, unit_type
+               SELECT DISTINCT ON (id) id, unit_code, unit_name, code_review_status, status, unit_type
                FROM unit_candidates
                ORDER BY id, unit_priority
              )
@@ -3818,6 +3825,11 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     COALESCE(unit.unit_code, '') AS "goodsCode",
                     COALESCE(unit.unit_name, codes.product_name, '') AS "salesUnitName",
                     CASE
+                      WHEN unit.id IS NULL THEN ''
+                      WHEN unit.code_review_status = 'pending' THEN 'pending'
+                      ELSE 'confirmed'
+                    END AS "codeReviewStatus",
+                    CASE
                       WHEN unit.id IS NULL THEN 'unmatched'
                       WHEN unit.status = 'archived' OR unit.status = '已归档' THEN 'archived'
                       ELSE unit.unit_type
@@ -3825,7 +3837,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     CASE
                       WHEN unit.id IS NULL THEN '未关联货品'
                       WHEN unit.status = 'archived' OR unit.status = '已归档' THEN '货品已归档'
-                      WHEN unit.unit_type = 'optional' THEN '待校正组成产品'
+                      WHEN unit.code_review_status = 'pending' THEN '待校正货品'
                       ELSE '已匹配'
                     END AS "mappingStatus",
                     COUNT(line.id) FILTER (WHERE line.status = 'active') AS "activeRecordCount",
@@ -3846,7 +3858,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
              WHERE codes.status <> 'archived'
                AND codes.status <> '已归档'
              GROUP BY codes.shipping_code, codes.warehouse_id, warehouses.name, codes.sales_unit_id,
-                      codes.product_name, unit.id, unit.unit_code, unit.unit_name, unit.status, unit.unit_type
+                      codes.product_name, unit.id, unit.unit_code, unit.unit_name, unit.code_review_status, unit.status, unit.unit_type
              ORDER BY codes.shipping_code`)
                     .all() as Array<{
                     shippingCode: string;
@@ -3856,6 +3868,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     goodsCode: string | null;
                     salesUnitName: string | null;
                     salesUnitKind: 'formal' | 'optional' | 'unmatched' | 'archived';
+                    codeReviewStatus: 'pending' | 'confirmed' | '';
                     mappingStatus: string;
                     activeRecordCount: number;
                     historicalRecordCount: number;
@@ -3871,6 +3884,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     goodsCode: text(row.goodsCode),
                     salesUnitName: text(row.salesUnitName),
                     salesUnitKind: row.salesUnitKind,
+                    codeReviewStatus: row.codeReviewStatus,
                     mappingStatus: row.mappingStatus,
                     activeRecordCount: Number(row.activeRecordCount),
                     historicalRecordCount: Number(row.historicalRecordCount),

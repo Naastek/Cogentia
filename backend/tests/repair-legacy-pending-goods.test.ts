@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { accessSync, constants, mkdtempSync, rmSync } from 'node:fs';
+import { accessSync, constants, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,6 +42,20 @@ describe('legacy pending goods repair script', () => {
     const result = spawnSync(process.execPath, [scriptPath], { encoding: 'utf8', env: { ...process.env } });
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('after a verified PostgreSQL backup');
+  });
+
+  it('uses the application lock order for explicit status backfills', () => {
+    const source = readFileSync(scriptPath, 'utf8');
+    const domainLock = source.indexOf("sales-unit-warehouse-code-import', 0");
+    const goodsLock = source.indexOf('`sales-unit:${id}`', domainLock);
+    const codeLock = source.indexOf('`sales-unit-code:${code}`', goodsLock);
+    const warehouseCodeLock = source.indexOf('`sales-unit-warehouse-code:${code}`', codeLock);
+    const lockedValidation = source.indexOf('FOR UPDATE OF legacy, mapping', warehouseCodeLock);
+    expect([domainLock, goodsLock, codeLock, warehouseCodeLock, lockedValidation].every((index) => index >= 0)).toBe(true);
+    expect(domainLock).toBeLessThan(goodsLock);
+    expect(goodsLock).toBeLessThan(codeLock);
+    expect(codeLock).toBeLessThan(warehouseCodeLock);
+    expect(warehouseCodeLock).toBeLessThan(lockedValidation);
   });
 
   it('merges duplicate SU placeholders, repairs standalone codes and names, and is idempotent', async () => {
@@ -87,11 +101,21 @@ describe('legacy pending goods repair script', () => {
       ).run(id, id, goodsData({ id, code: id, name: importedName, status: '停用' }));
     }
     await db.database.prepare(
+      `INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json)
+       VALUES ('SU-LEGACY-STATUS', '', 'FZ-LEGACY-STATUS', '停用', ?)`
+    ).run(goodsData({ id: 'SU-LEGACY-STATUS', code: 'FZ-LEGACY-STATUS', name: '历史待校正货品', status: '停用' }));
+    await db.database.prepare(
+      `INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json)
+       VALUES ('SU-NORMAL', '', 'FZ-NORMAL', '启用', ?)`
+    ).run(goodsData({ id: 'SU-NORMAL', code: 'FZ-NORMAL', name: '普通启用货品' }));
+    await db.database.prepare(
       `INSERT INTO sales_unit_warehouse_codes
        (id, shipping_code, product_name, warehouse_id, sales_unit_id, status, data_json)
        VALUES
        ('SUWC-HMR2', 'FZ-HMR-1BAG*2', '馥植黑米奶180g*2袋', 'WH-1', 'SU-059B70DE', '有效', '{}'),
-       ('SUWC-NEW', 'FZ-NEW-2BAG', '导入的新货品名称', 'WH-1', 'SU-ABCDEF12', '有效', '{}')`
+       ('SUWC-NEW', 'FZ-NEW-2BAG', '导入的新货品名称', 'WH-1', 'SU-ABCDEF12', '有效', '{}'),
+       ('SUWC-LEGACY-STATUS', 'FZ-LEGACY-STATUS', '历史待校正货品', 'WH-1', 'SU-LEGACY-STATUS', '有效', '{}'),
+       ('SUWC-NORMAL', 'FZ-NORMAL', '普通启用货品', 'WH-1', 'SU-NORMAL', '有效', '{}')`
     ).run();
     await db.database.prepare(
       `INSERT INTO warehouse_outbound_lines
@@ -100,10 +124,17 @@ describe('legacy pending goods repair script', () => {
     ).run();
     await db.close();
 
-    const env = { ...process.env, DATABASE_URL: databaseUrl, CONFIRM_PENDING_GOODS_REPAIR: 'YES' };
+    const env = {
+      ...process.env,
+      DATABASE_URL: databaseUrl,
+      CONFIRM_PENDING_GOODS_REPAIR: 'YES',
+      PENDING_STATUS_BACKFILL_CODES: 'FZ-LEGACY-STATUS',
+      EXPECTED_PENDING_STATUS_BACKFILL_COUNT: '1'
+    };
     const firstOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
     expect(firstOutput).toContain('merged into existing goods: 1');
     expect(firstOutput).toContain('repaired as pending goods: 1');
+    expect(firstOutput).toContain('backfilled missing pending status: 1');
 
     const repaired = openStagingDatabase(databaseUrl);
     expect(await repaired.database.prepare(
@@ -136,9 +167,25 @@ describe('legacy pending goods repair script', () => {
       importedSourceCode: 'FZ-NEW-2BAG',
       createdFrom: 'legacy_warehouse_code_repair'
     });
+    const statusBackfill = await repaired.database.prepare(
+      "SELECT status, data_json FROM sales_units_optional WHERE id = 'SU-LEGACY-STATUS'"
+    ).get() as { status: string; data_json: string };
+    expect(statusBackfill.status).toBe('停用');
+    expect(typeof statusBackfill.data_json === 'string' ? JSON.parse(statusBackfill.data_json) : statusBackfill.data_json).toMatchObject({
+      salesUnitId: 'SU-LEGACY-STATUS',
+      salesUnitCode: 'FZ-LEGACY-STATUS',
+      name: '历史待校正货品',
+      codeReviewStatus: 'pending',
+      codeReviewLabel: '待校正货品编号与组成产品'
+    });
+    const normal = await repaired.database.prepare(
+      "SELECT status, data_json FROM sales_units_optional WHERE id = 'SU-NORMAL'"
+    ).get() as { status: string; data_json: string };
+    expect(normal.status).toBe('启用');
+    expect(typeof normal.data_json === 'string' ? JSON.parse(normal.data_json) : normal.data_json).not.toHaveProperty('codeReviewStatus');
     expect(await repaired.database.prepare(
       "SELECT COUNT(*)::integer AS count FROM audit_logs WHERE action = '修正历史待维护货品'"
-    ).get()).toEqual({ count: 2 });
+    ).get()).toEqual({ count: 3 });
     await repaired.close();
 
     const secondOutput = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8', env });
@@ -146,7 +193,7 @@ describe('legacy pending goods repair script', () => {
     const afterSecond = openStagingDatabase(databaseUrl);
     expect(await afterSecond.database.prepare(
       "SELECT COUNT(*)::integer AS count FROM audit_logs WHERE action = '修正历史待维护货品'"
-    ).get()).toEqual({ count: 2 });
+    ).get()).toEqual({ count: 3 });
     await afterSecond.close();
   });
 });

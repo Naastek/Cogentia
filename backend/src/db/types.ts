@@ -357,6 +357,7 @@ export interface SalesUnitWarehouseCodeRepository {
         goodsCode: string;
         salesUnitName: string;
         salesUnitKind: 'formal' | 'optional' | 'unmatched' | 'archived';
+        codeReviewStatus: 'pending' | 'confirmed' | '';
         mappingStatus: string;
         activeRecordCount: number;
         historicalRecordCount: number;

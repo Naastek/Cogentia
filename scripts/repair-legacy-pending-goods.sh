@@ -16,4 +16,6 @@ fi
   -f "$ROOT/docker-compose.staging.yml" \
   exec -T \
   -e CONFIRM_PENDING_GOODS_REPAIR=YES \
+  -e PENDING_STATUS_BACKFILL_CODES="${PENDING_STATUS_BACKFILL_CODES:-}" \
+  -e EXPECTED_PENDING_STATUS_BACKFILL_COUNT="${EXPECTED_PENDING_STATUS_BACKFILL_COUNT:-}" \
   backend npm run maintenance:repair-legacy-pending-goods

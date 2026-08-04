@@ -67,7 +67,7 @@ function formatDateTime(value: string) {
 function mappingStatus(row: SalesUnitWarehouseCodeMappingRecord) {
   if (row.salesUnitKind === 'unmatched') return { label: '未关联货品', status: 'warning' as const };
   if (row.salesUnitKind === 'archived') return { label: '货品已归档', status: 'locked' as const };
-  if (row.salesUnitKind === 'optional') return { label: '待校正货品', status: 'pending' as const };
+  if (row.codeReviewStatus === 'pending') return { label: '待校正货品', status: 'pending' as const };
   return { label: '已匹配', status: 'success' as const };
 }
 
@@ -118,8 +118,9 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
     const normalizedKeyword = keyword.trim().toLocaleLowerCase();
     return rows.filter((row) => {
       if (warehouseId && row.warehouseId !== warehouseId) return false;
-      if (statusFilter === 'matched' && row.salesUnitKind !== 'formal') return false;
-      if (statusFilter === 'pending' && row.salesUnitKind === 'formal') return false;
+      const status = mappingStatus(row);
+      if (statusFilter === 'matched' && status.status !== 'success') return false;
+      if (statusFilter === 'pending' && status.status === 'success') return false;
       if (statusFilter === 'different' && row.historicalDifferentCount === 0) return false;
       if (!normalizedKeyword) return true;
       return [row.shippingCode, row.warehouseName, row.salesUnitName, row.goodsCode, row.latestBatchId]
@@ -128,7 +129,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
   }, [keyword, rows, statusFilter, warehouseId]);
 
   const activeRecordCount = rows.reduce((sum, row) => sum + row.activeRecordCount, 0);
-  const pendingCount = rows.filter((row) => row.salesUnitKind !== 'formal').length;
+  const pendingCount = rows.filter((row) => mappingStatus(row).status !== 'success').length;
   const historicalDifferentCount = rows.reduce((sum, row) => sum + row.historicalDifferentCount, 0);
 
   const columns = useMemo<Array<Column<SalesUnitWarehouseCodeMappingRecord>>>(() => [

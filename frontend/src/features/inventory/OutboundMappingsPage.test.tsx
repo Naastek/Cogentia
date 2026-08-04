@@ -32,6 +32,7 @@ describe('OutboundMappingsPage', () => {
             goodsCode: 'YM-OLD',
             salesUnitName: '山药米饮旧包装',
             salesUnitKind: 'formal',
+            codeReviewStatus: 'confirmed',
             mappingStatus: '已匹配',
             activeRecordCount: 12,
             historicalRecordCount: 15,
@@ -40,18 +41,51 @@ describe('OutboundMappingsPage', () => {
             latestBatchId: 'OBI-20260708'
           },
           {
+            shippingCode: 'SHIP-CONFIRMED-OPTIONAL',
+            warehouseId: 'WH-RJ',
+            warehouseName: '安徽滁州润佳',
+            salesUnitId: 'SU-CONFIRMED-OPTIONAL',
+            goodsCode: 'CONFIRMED-OPTIONAL',
+            salesUnitName: '已确认历史货品',
+            salesUnitKind: 'optional',
+            codeReviewStatus: 'confirmed',
+            mappingStatus: '已匹配',
+            activeRecordCount: 1,
+            historicalRecordCount: 1,
+            historicalDifferentCount: 0,
+            latestImportedAt: '2026-07-08T08:30:00.000Z',
+            latestBatchId: 'OBI-CONFIRMED'
+          },
+          {
             shippingCode: 'SHIP-UNMATCHED',
             warehouseId: 'WH-RJ',
             warehouseName: '安徽滁州润佳',
             salesUnitId: '',
             salesUnitName: '未关联导入商品',
             salesUnitKind: 'unmatched',
+            codeReviewStatus: '',
             mappingStatus: '未关联货品',
             activeRecordCount: 0,
             historicalRecordCount: 0,
             historicalDifferentCount: 0,
             latestImportedAt: '',
             latestBatchId: ''
+          },
+          {
+            shippingCode: 'SHIP-PENDING',
+            warehouseId: 'WH-RJ',
+            warehouseName: '安徽滁州润佳',
+            salesUnitId: 'SU-PENDING',
+            goodsCode: 'PENDING-GOODS',
+            salesUnitName: '待校正货品',
+            salesUnitKind: 'optional',
+            codeReviewStatus: 'pending',
+            mappingStatus: '待校正货品',
+            activeRecordCount: 1,
+            historicalRecordCount: 1,
+            historicalDifferentCount: 0,
+            latestImportedAt: '2026-07-08T08:30:00.000Z',
+            latestBatchId: 'OBI-PENDING'
           }
         ] });
       }
@@ -93,9 +127,28 @@ describe('OutboundMappingsPage', () => {
     expect(screen.getByText('山药米饮旧包装')).toBeInTheDocument();
     expect(screen.getByText('YM-OLD')).toBeInTheDocument();
     expect(screen.queryByText('SU-OLD')).not.toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /SHIP-CONFIRMED-OPTIONAL/ })).toHaveTextContent('已匹配');
+    expect(screen.getByRole('row', { name: /SHIP-CONFIRMED-OPTIONAL/ })).not.toHaveTextContent('待校正货品');
+    expect(screen.getByRole('row', { name: /SHIP-PENDING/ })).toHaveTextContent('待校正货品');
     expect(screen.getByText('未关联货品')).toBeInTheDocument();
+    expect(screen.getByText('需校正匹配').parentElement).toHaveTextContent('2');
     expect(screen.getByText('3 行不同')).toBeInTheDocument();
     expect(screen.queryByText('OBI-20260708')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('combobox', { name: '筛选匹配状态' }));
+    fireEvent.click(screen.getByRole('option', { name: '已匹配' }));
+    expect(screen.getByRole('row', { name: /SHIP-CONFIRMED-OPTIONAL/ })).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /SHIP-PENDING/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /SHIP-UNMATCHED/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('combobox', { name: '筛选匹配状态' }));
+    fireEvent.click(screen.getByRole('option', { name: '需校正匹配' }));
+    expect(screen.getByRole('row', { name: /SHIP-PENDING/ })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /SHIP-UNMATCHED/ })).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /SHIP-CONFIRMED-OPTIONAL/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('combobox', { name: '筛选匹配状态' }));
+    fireEvent.click(screen.getByRole('option', { name: '全部状态' }));
 
     fireEvent.click(screen.getByRole('row', { name: /SHIP-YM-01/ }));
     fireEvent.click(screen.getByRole('button', { name: /修改/ }));

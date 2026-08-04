@@ -6,6 +6,13 @@ const { Client } = pg;
 const databaseUrl = process.env.DATABASE_URL;
 const discreteKeys = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'];
 const missingDiscreteKeys = discreteKeys.filter((key) => !process.env[key]);
+const pendingStatusBackfillCodes = Array.from(new Set(
+  (process.env.PENDING_STATUS_BACKFILL_CODES || '')
+    .split(',')
+    .map((code) => code.trim().toLocaleUpperCase())
+    .filter(Boolean)
+)).sort();
+const expectedPendingStatusBackfillCount = Number(process.env.EXPECTED_PENDING_STATUS_BACKFILL_COUNT || 0);
 
 if (process.env.CONFIRM_PENDING_GOODS_REPAIR !== 'YES') {
   console.error('Set CONFIRM_PENDING_GOODS_REPAIR=YES only after a verified PostgreSQL backup.');
@@ -13,6 +20,12 @@ if (process.env.CONFIRM_PENDING_GOODS_REPAIR !== 'YES') {
 }
 if (!databaseUrl && missingDiscreteKeys.length > 0) {
   console.error(`Set DATABASE_URL or complete PostgreSQL connection variables; missing: ${missingDiscreteKeys.join(', ')}.`);
+  process.exit(2);
+}
+if (pendingStatusBackfillCodes.length > 0
+  && (!Number.isInteger(expectedPendingStatusBackfillCount)
+    || expectedPendingStatusBackfillCount !== pendingStatusBackfillCodes.length)) {
+  console.error('EXPECTED_PENDING_STATUS_BACKFILL_COUNT must equal the number of explicit PENDING_STATUS_BACKFILL_CODES.');
   process.exit(2);
 }
 
@@ -233,12 +246,103 @@ try {
     console.log(`${candidate.id}: repaired as ${candidate.shipping_code}`);
   }
 
+  let missingStatusCandidates = [];
+  if (pendingStatusBackfillCodes.length > 0) {
+    // Match the application's sales-unit edit lock order before validating the exact,
+    // operator-supplied historical set. This branch intentionally cannot discover
+    // candidates on its own: an explicit allowlist and expected count are required.
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('sales-unit-warehouse-code-import', 0))");
+    const targetIds = (await client.query(
+      `SELECT id
+         FROM sales_units_optional
+        WHERE upper(sales_unit_code) = ANY($1::text[])
+        ORDER BY id`,
+      [pendingStatusBackfillCodes]
+    )).rows.map((row) => row.id);
+    for (const id of targetIds) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`sales-unit:${id}`]);
+    }
+    for (const code of pendingStatusBackfillCodes) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`sales-unit-code:${code}`]);
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`sales-unit-warehouse-code:${code}`]);
+    }
+    const explicitTargets = (await client.query(
+      `SELECT legacy.id,
+              legacy.sales_unit_code,
+              legacy.sales_unit_code AS shipping_code,
+              legacy.status,
+              legacy.product_id,
+              legacy.data_json,
+              mapping.id AS mapping_id,
+              mapping.shipping_code AS mapping_shipping_code,
+              mapping.status AS mapping_status,
+              (SELECT COUNT(*)::integer
+                 FROM sales_unit_components component
+                WHERE component.sales_unit_id = legacy.id) AS component_count
+         FROM sales_units_optional legacy
+         JOIN sales_unit_warehouse_codes mapping ON mapping.sales_unit_id = legacy.id
+        WHERE upper(legacy.sales_unit_code) = ANY($1::text[])
+          AND mapping.status NOT IN ('archived', '已归档')
+        ORDER BY legacy.sales_unit_code, mapping.id
+        FOR UPDATE OF legacy, mapping`,
+      [pendingStatusBackfillCodes]
+    )).rows;
+    const resolvedCodes = explicitTargets.map((row) => row.sales_unit_code.toLocaleUpperCase());
+    const uniqueResolvedCodes = new Set(resolvedCodes);
+    const invalidTargets = explicitTargets.filter((row) => row.status !== '停用'
+      || row.product_id
+      || Number(row.component_count) !== 0
+      || row.mapping_shipping_code.toLocaleUpperCase() !== row.sales_unit_code.toLocaleUpperCase()
+      || !['', 'pending'].includes(String(record(row.data_json, `${row.id}.data_json`).codeReviewStatus || '')));
+    if (explicitTargets.length !== expectedPendingStatusBackfillCount
+      || uniqueResolvedCodes.size !== expectedPendingStatusBackfillCount
+      || pendingStatusBackfillCodes.some((code) => !uniqueResolvedCodes.has(code))
+      || invalidTargets.length > 0) {
+      throw new Error(`Explicit pending-status backfill set failed validation; expected ${expectedPendingStatusBackfillCount}, resolved ${explicitTargets.length}, invalid ${invalidTargets.map((row) => row.sales_unit_code).join(', ') || 'none'}.`);
+    }
+    missingStatusCandidates = explicitTargets.filter((row) => !record(row.data_json, `${row.id}.data_json`).codeReviewStatus);
+  }
+
+  let statusBackfillCount = 0;
+  for (const candidate of missingStatusCandidates) {
+    const currentData = record(candidate.data_json, `${candidate.id}.data_json`);
+    const repairedData = {
+      ...currentData,
+      codeReviewStatus: 'pending',
+      codeReviewLabel: '待校正货品编号与组成产品'
+    };
+    await client.query(
+      `UPDATE sales_units_optional
+          SET data_json = $1::jsonb,
+              updated_at = CURRENT_TIMESTAMP
+        WHERE id = $2`,
+      [JSON.stringify(repairedData), candidate.id]
+    );
+    const mappingResult = await client.query(
+      `UPDATE sales_unit_warehouse_codes
+          SET data_json = jsonb_set(
+                COALESCE(data_json, '{}'::jsonb),
+                '{reviewStatus}',
+                '"pending"'::jsonb,
+                true
+              ),
+              updated_at = CURRENT_TIMESTAMP
+        WHERE sales_unit_id = $1
+          AND status NOT IN ('archived', '已归档')`,
+      [candidate.id]
+    );
+    await audit(candidate, 'backfilled_pending_status', { updatedWarehouseCodeMappings: mappingResult.rowCount });
+    statusBackfillCount += 1;
+    console.log(`${candidate.id}: backfilled pending status for ${candidate.sales_unit_code}`);
+  }
+
   await client.query('COMMIT');
-  if (candidates.length === 0) {
+  if (candidates.length === 0 && missingStatusCandidates.length === 0) {
     console.log('all legacy pending goods already current');
   } else {
     console.log(`merged into existing goods: ${mergedCount}`);
     console.log(`repaired as pending goods: ${repairedCount}`);
+    console.log(`backfilled missing pending status: ${statusBackfillCount}`);
   }
 } catch (error) {
   await client.query('ROLLBACK').catch(() => undefined);
