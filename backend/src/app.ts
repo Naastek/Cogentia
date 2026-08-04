@@ -2730,7 +2730,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         sendData(response, sanitizeSalesUnitRecord(canonicalGoodsRecord(deleted), canViewProductFinancials(response)));
     });
-    app.get('/api/sales-units/warehouse-codes', requireAnyPermission(['salesData.view', 'outbound.view', 'salesUnit.view', 'inventory.view', 'inventory.manage']), async (_request, response) => {
+    app.get('/api/sales-units/warehouse-codes', requireAnyPermission(['salesData.view', 'outbound.view', 'inventory.view', 'inventory.manage']), async (_request, response) => {
         const rows = await repositories.salesUnitWarehouseCodes.listMappings();
         sendData(response, rows, { total: rows.length });
     });

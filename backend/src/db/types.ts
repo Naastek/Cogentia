@@ -329,6 +329,7 @@ export interface SalesUnitWarehouseCodePreviewRow {
     productName: string;
     shippingCode: string;
     warehouseName: string;
+    salesUnitId?: string;
     warehouseId?: string;
     errors: string[];
     warnings?: string[];
@@ -354,8 +355,13 @@ export interface SalesUnitWarehouseCodeRepository {
         warehouseName: string;
         salesUnitId: string;
         salesUnitName: string;
-        salesUnitKind: 'formal' | 'optional';
+        salesUnitKind: 'formal' | 'optional' | 'unmatched' | 'archived';
         mappingStatus: string;
+        activeRecordCount: number;
+        historicalRecordCount: number;
+        historicalDifferentCount: number;
+        latestImportedAt: string;
+        latestBatchId: string;
     }>>;
     previewImport: (input: Record<string, unknown>) => Promise<SalesUnitWarehouseCodePreview>;
     confirmImport: (input: Record<string, unknown>, operator: string) => Promise<{

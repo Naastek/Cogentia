@@ -597,6 +597,7 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_shop ON warehouse_outbound_lines(shop_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_sales_unit ON warehouse_outbound_lines(sales_unit_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_batch ON warehouse_outbound_lines(batch_id)',
+  'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_warehouse_source_sku_upper ON warehouse_outbound_lines(warehouse_id, upper(source_sku_code))',
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_platform_shop_aliases_normalized ON platform_shop_aliases(normalized_raw_shop_name)',
   'CREATE INDEX IF NOT EXISTS idx_platform_shop_aliases_shop ON platform_shop_aliases(shop_id)',
   'CREATE INDEX IF NOT EXISTS idx_sales_orders_order_no ON sales_orders(order_no)',

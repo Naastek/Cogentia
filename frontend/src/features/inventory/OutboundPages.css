@@ -313,6 +313,52 @@
   line-height: var(--line-height-relaxed);
 }
 
+.outbound-mappings__filters {
+  display: grid;
+  grid-template-columns: minmax(240px, 1.4fr) minmax(180px, 0.8fr) minmax(180px, 0.8fr);
+  gap: var(--space-4);
+  align-items: end;
+  min-width: 0;
+}
+
+.outbound-mappings__goods-cell,
+.outbound-mappings__editor,
+.outbound-mappings__editor-summary {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.outbound-mappings__goods-cell strong,
+.outbound-mappings__editor-summary strong {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.outbound-mappings__goods-cell span,
+.outbound-mappings__editor-summary span,
+.outbound-mappings__editor-summary small {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.outbound-mappings__editor {
+  gap: var(--space-5);
+}
+
+.outbound-mappings__editor-summary {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  padding: var(--space-4);
+}
+
+.outbound-mappings__editor .ds-modal__footer {
+  margin: 0 calc(var(--space-6) * -1) calc(var(--space-6) * -1);
+}
+
 .outbound-page__filters {
   display: grid;
   grid-template-columns: repeat(5, minmax(140px, 1fr));
@@ -422,6 +468,7 @@
   .outbound-page__section-header,
   .outbound-page__batch-grid,
   .outbound-page__filters,
+  .outbound-mappings__filters,
   .outbound-page__kpis,
   .outbound-page__resolver-row,
   .outbound-page__resolver-row--sku {

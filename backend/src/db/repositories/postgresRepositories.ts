@@ -2252,7 +2252,22 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             const existing = existingRow ? await warehouseCodeMappingFromRow(existingRow) : undefined;
             const warehouseId = text(warehouse?.id);
             const resolvedWarehouseName = text(warehouse?.name ?? warehouseName);
-            const salesUnitResolution = productName ? await warehouseCodeImportSalesUnitResolution(productName) : {};
+            const requestedSalesUnitId = text(record?.salesUnitId);
+            const requestedSalesUnit = requestedSalesUnitId ? await findSalesUnitStorage(requestedSalesUnitId, false, false) : undefined;
+            if (requestedSalesUnitId && (!requestedSalesUnit || text(requestedSalesUnit.row.status) === archivedStatus)) {
+                errors.push('选择的货品不存在或已归档。');
+            }
+            const requestedSalesUnitRow = requestedSalesUnit && text(requestedSalesUnit.row.status) !== archivedStatus ? requestedSalesUnit.row : undefined;
+            const requestedSalesUnitName = requestedSalesUnitRow ? text(requestedSalesUnitRow.name) : '';
+            if (requestedSalesUnitId && requestedSalesUnitName && requestedSalesUnitName !== productName) {
+                errors.push('选择的货品与货品名称不一致，请重新选择。');
+            }
+            const salesUnitResolution = requestedSalesUnit
+                ? {
+                    salesUnitId: requestedSalesUnitId,
+                    ...(requestedSalesUnit.table === 'sales_units' ? { formalSalesUnit: true } : {})
+                }
+                : productName ? await warehouseCodeImportSalesUnitResolution(productName) : {};
             const salesUnitId = salesUnitResolution.salesUnitId;
             const formalSalesUnit = salesUnitResolution.formalSalesUnit === true;
             const createSalesUnit = salesUnitResolution.createSalesUnit === true;
@@ -2298,6 +2313,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                 productName,
                 shippingCode,
                 warehouseName: resolvedWarehouseName || warehouseName,
+                ...(requestedSalesUnitId ? { salesUnitId: requestedSalesUnitId } : {}),
                 ...(warehouseId ? { warehouseId } : {}),
                 errors,
                 ...(warnings.length > 0 ? { warnings } : {}),
@@ -3784,30 +3800,52 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         salesUnitWarehouseCodes: {
             async listMappings() {
                 const rows = await db.database
-                    .prepare(`WITH active_units AS (
-               SELECT id, data_json, 'formal' AS unit_type
+                    .prepare(`WITH unit_candidates AS (
+               SELECT id, data_json ->> 'name' AS unit_name, status, 'formal' AS unit_type, 0 AS unit_priority
                FROM sales_units
-               WHERE status <> 'archived' AND status <> '已归档'
                UNION ALL
-               SELECT id, data_json, 'optional' AS unit_type
+               SELECT id, data_json ->> 'name' AS unit_name, status, 'optional' AS unit_type, 1 AS unit_priority
                FROM sales_units_optional
-               WHERE status <> 'archived' AND status <> '已归档'
+             ), all_units AS (
+               SELECT DISTINCT ON (id) id, unit_name, status, unit_type
+               FROM unit_candidates
+               ORDER BY id, unit_priority
              )
              SELECT codes.shipping_code AS "shippingCode",
                     codes.warehouse_id AS "warehouseId",
                     warehouses.name AS "warehouseName",
                     COALESCE(codes.sales_unit_id, '') AS "salesUnitId",
-                    COALESCE(unit.data_json ->> 'name', codes.product_name, '') AS "salesUnitName",
-                    unit.unit_type AS "salesUnitKind",
+                    COALESCE(unit.unit_name, codes.product_name, '') AS "salesUnitName",
                     CASE
+                      WHEN unit.id IS NULL THEN 'unmatched'
+                      WHEN unit.status = 'archived' OR unit.status = '已归档' THEN 'archived'
+                      ELSE unit.unit_type
+                    END AS "salesUnitKind",
+                    CASE
+                      WHEN unit.id IS NULL THEN '未关联货品'
+                      WHEN unit.status = 'archived' OR unit.status = '已归档' THEN '货品已归档'
                       WHEN unit.unit_type = 'optional' THEN '待校正组成产品'
                       ELSE '已匹配'
-                    END AS "mappingStatus"
+                    END AS "mappingStatus",
+                    COUNT(line.id) FILTER (WHERE line.status = 'active') AS "activeRecordCount",
+                    COUNT(line.id) AS "historicalRecordCount",
+                    COUNT(line.id) FILTER (
+                      WHERE line.status = 'active'
+                        AND line.sales_unit_id IS DISTINCT FROM codes.sales_unit_id
+                    ) AS "historicalDifferentCount",
+                    COALESCE(MAX(line.created_at), '') AS "latestImportedAt",
+                    COALESCE((ARRAY_AGG(line.batch_id ORDER BY line.created_at DESC, line.id DESC)
+                      FILTER (WHERE line.id IS NOT NULL))[1], '') AS "latestBatchId"
              FROM sales_unit_warehouse_codes codes
              LEFT JOIN warehouses ON warehouses.id = codes.warehouse_id
-             JOIN active_units unit ON unit.id = codes.sales_unit_id
+             LEFT JOIN all_units unit ON unit.id = codes.sales_unit_id
+             LEFT JOIN warehouse_outbound_lines line
+               ON line.warehouse_id = codes.warehouse_id
+              AND upper(line.source_sku_code) = upper(codes.shipping_code)
              WHERE codes.status <> 'archived'
                AND codes.status <> '已归档'
+             GROUP BY codes.shipping_code, codes.warehouse_id, warehouses.name, codes.sales_unit_id,
+                      codes.product_name, unit.id, unit.unit_name, unit.status, unit.unit_type
              ORDER BY codes.shipping_code`)
                     .all() as Array<{
                     shippingCode: string;
@@ -3815,8 +3853,13 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     warehouseName: string | null;
                     salesUnitId: string;
                     salesUnitName: string | null;
-                    salesUnitKind: 'formal' | 'optional';
+                    salesUnitKind: 'formal' | 'optional' | 'unmatched' | 'archived';
                     mappingStatus: string;
+                    activeRecordCount: number;
+                    historicalRecordCount: number;
+                    historicalDifferentCount: number;
+                    latestImportedAt: string | null;
+                    latestBatchId: string | null;
                 }>;
                 return rows.map((row) => ({
                     shippingCode: row.shippingCode,
@@ -3825,7 +3868,12 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     salesUnitId: row.salesUnitId,
                     salesUnitName: text(row.salesUnitName),
                     salesUnitKind: row.salesUnitKind,
-                    mappingStatus: row.mappingStatus
+                    mappingStatus: row.mappingStatus,
+                    activeRecordCount: Number(row.activeRecordCount),
+                    historicalRecordCount: Number(row.historicalRecordCount),
+                    historicalDifferentCount: Number(row.historicalDifferentCount),
+                    latestImportedAt: text(row.latestImportedAt),
+                    latestBatchId: text(row.latestBatchId)
                 }));
             },
             async previewImport(input: Record<string, unknown>) {

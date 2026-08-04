@@ -137,6 +137,64 @@ describe('sales-unit warehouse code import API', () => {
         expect(rows[7].errors.join('\n')).toContain('货品编号在导入文件中重复');
         expect(rows[8].errors.join('\n')).toContain('缺列');
     });
+    it('uses the selected goods id and reports how confirmed outbound rows relate to the current mapping', async () => {
+        const app = await appForTest();
+        const admin = await adminToken(app);
+        const oldSalesUnit = await createSalesUnit(app, admin, 'SELECTED-OLD', '同名货品');
+        const selectedSalesUnit = await createSalesUnit(app, admin, 'SELECTED-NEW', '同名货品');
+        await insertWarehouseCode(app, {
+            id: 'SUWC-SELECTED-GOODS',
+            productName: '同名货品',
+            shippingCode: 'SHIP-SELECTED-GOODS',
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '安徽滁州润佳',
+            salesUnitId: oldSalesUnit.salesUnitId
+        });
+        await app.locals.stagingDatabase.database.prepare(`INSERT INTO warehouse_outbound_lines
+          (id, batch_id, warehouse_id, sales_unit_id, source_sku_code, quantity, outbound_date, status, data_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)`)
+            .run('WOL-SELECTED-GOODS', 'OBI-SELECTED-GOODS', 'WH-AH-CZ', oldSalesUnit.salesUnitId, 'SHIP-SELECTED-GOODS', 3, '2026-07-08', '{}');
+
+        const preview = await request(app)
+            .post('/api/sales-units/warehouse-codes/preview')
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ rows: [{
+                rowNo: 1,
+                productName: '同名货品',
+                shippingCode: 'SHIP-SELECTED-GOODS',
+                warehouseName: '安徽滁州润佳',
+                salesUnitId: selectedSalesUnit.salesUnitId
+            }] })
+            .expect(200);
+        expect(preview.body.data.rows[0]).toMatchObject({
+            action: 'update',
+            salesUnitId: selectedSalesUnit.salesUnitId,
+            next: { salesUnitId: selectedSalesUnit.salesUnitId }
+        });
+
+        await request(app)
+            .post('/api/sales-units/warehouse-codes/confirm')
+            .set('Authorization', `Bearer ${admin}`)
+            .send({ rows: preview.body.data.rows })
+            .expect(200);
+
+        const mappings = await request(app)
+            .get('/api/sales-units/warehouse-codes')
+            .set('Authorization', `Bearer ${admin}`)
+            .expect(200);
+        expect(mappings.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({
+                shippingCode: 'SHIP-SELECTED-GOODS',
+                salesUnitId: selectedSalesUnit.salesUnitId,
+                activeRecordCount: 1,
+                historicalRecordCount: 1,
+                historicalDifferentCount: 1,
+                latestBatchId: 'OBI-SELECTED-GOODS'
+            })
+        ]));
+        expect(await app.locals.stagingDatabase.database.prepare('SELECT sales_unit_id FROM warehouse_outbound_lines WHERE id = ?').get('WOL-SELECTED-GOODS'))
+            .toEqual({ sales_unit_id: oldSalesUnit.salesUnitId });
+    });
     it('confirms selected valid rows atomically', async () => {
         const app = await appForTest();
         const admin = await adminToken(app);
@@ -1011,7 +1069,7 @@ describe('sales-unit warehouse code import API', () => {
             .expect(403);
         await request(app).get('/api/sales-units/warehouse-codes/export').set('Authorization', `Bearer ${admin}`).expect(404);
     });
-    it('lists matched warehouse-code mappings for sales-unit or inventory viewers only', async () => {
+    it('lists correctable warehouse-code mappings for outbound or inventory viewers only', async () => {
         const app = await appForTest();
         const admin = await adminToken(app);
         const salesUnit = await createSalesUnit(app, admin, 'MAP', '仓编映射商品');
@@ -1058,6 +1116,14 @@ describe('sales-unit warehouse code import API', () => {
             warehouseName: '安徽滁州润佳',
             salesUnitId: 'SUO-WHC-MAP-OPTIONAL'
         });
+        await insertWarehouseCode(app, {
+            id: 'SUWC-MAPPING-UNMATCHED',
+            productName: '未关联导入商品',
+            shippingCode: 'SHIP-MAPPING-UNMATCHED',
+            warehouseId: 'WH-AH-CZ',
+            warehouseName: '安徽滁州润佳',
+            salesUnitId: null
+        });
         await request(app)
             .post('/api/roles')
             .set('Authorization', `Bearer ${admin}`)
@@ -1082,10 +1148,10 @@ describe('sales-unit warehouse code import API', () => {
         const inventoryViewer = await activatedTokenFor(app, 'inventorymappingview', 'InventoryMappingView123!');
         const salesToken = await activatedTokenFor(app, 'chenbinghong', 'SalesMappingView123!');
         await request(app).get('/api/sales-units/warehouse-codes').set('Authorization', `Bearer ${salesToken}`).expect(403);
-        for (const token of [salesUnitViewer, inventoryViewer]) {
-            const listed = await request(app).get('/api/sales-units/warehouse-codes').set('Authorization', `Bearer ${token}`).expect(200);
-            expect(listed.body.meta.total).toBe(2);
-            expect(listed.body.data).toEqual([
+        await request(app).get('/api/sales-units/warehouse-codes').set('Authorization', `Bearer ${salesUnitViewer}`).expect(403);
+        const listed = await request(app).get('/api/sales-units/warehouse-codes').set('Authorization', `Bearer ${inventoryViewer}`).expect(200);
+        expect(listed.body.meta.total).toBe(4);
+        expect(listed.body.data).toEqual([
                 {
                     shippingCode: 'SHIP-MAPPING-01',
                     warehouseId: 'WH-AH-CZ',
@@ -1093,7 +1159,26 @@ describe('sales-unit warehouse code import API', () => {
                     salesUnitId: salesUnit.salesUnitId,
                     salesUnitName: '仓编映射商品',
                     salesUnitKind: 'formal',
-                    mappingStatus: '已匹配'
+                    mappingStatus: '已匹配',
+                    activeRecordCount: 0,
+                    historicalRecordCount: 0,
+                    historicalDifferentCount: 0,
+                    latestImportedAt: '',
+                    latestBatchId: ''
+                },
+                {
+                    shippingCode: 'SHIP-MAPPING-ARCHIVED',
+                    warehouseId: 'WH-AH-CZ',
+                    warehouseName: '安徽滁州润佳',
+                    salesUnitId: archivedSalesUnit.salesUnitId,
+                    salesUnitName: '仓编映射归档商品',
+                    salesUnitKind: 'archived',
+                    mappingStatus: '货品已归档',
+                    activeRecordCount: 0,
+                    historicalRecordCount: 0,
+                    historicalDifferentCount: 0,
+                    latestImportedAt: '',
+                    latestBatchId: ''
                 },
                 {
                     shippingCode: 'SHIP-MAPPING-OPTIONAL',
@@ -1102,11 +1187,32 @@ describe('sales-unit warehouse code import API', () => {
                     salesUnitId: 'SUO-WHC-MAP-OPTIONAL',
                     salesUnitName: '仓编备选单元',
                     salesUnitKind: 'optional',
-                    mappingStatus: '待校正组成产品'
+                    mappingStatus: '待校正组成产品',
+                    activeRecordCount: 0,
+                    historicalRecordCount: 0,
+                    historicalDifferentCount: 0,
+                    latestImportedAt: '',
+                    latestBatchId: ''
+                },
+                {
+                    shippingCode: 'SHIP-MAPPING-UNMATCHED',
+                    warehouseId: 'WH-AH-CZ',
+                    warehouseName: '安徽滁州润佳',
+                    salesUnitId: '',
+                    salesUnitName: '未关联导入商品',
+                    salesUnitKind: 'unmatched',
+                    mappingStatus: '未关联货品',
+                    activeRecordCount: 0,
+                    historicalRecordCount: 0,
+                    historicalDifferentCount: 0,
+                    latestImportedAt: '',
+                    latestBatchId: ''
                 }
             ]);
-            expect(Object.keys(listed.body.data[0]).sort()).toEqual(['mappingStatus', 'salesUnitId', 'salesUnitKind', 'salesUnitName', 'shippingCode', 'warehouseId', 'warehouseName'].sort());
-        }
+        expect(Object.keys(listed.body.data[0]).sort()).toEqual([
+                'activeRecordCount', 'historicalDifferentCount', 'historicalRecordCount', 'latestBatchId', 'latestImportedAt',
+                'mappingStatus', 'salesUnitId', 'salesUnitKind', 'salesUnitName', 'shippingCode', 'warehouseId', 'warehouseName'
+            ].sort());
     });
     it('lets ecommerce managers maintain goods while supply-chain users view goods and measured cost', async () => {
         const app = await appForTest();

@@ -82,6 +82,17 @@ describe('Cogentia module registry', () => {
       })
     );
     expect(routeDefinitions.find((route) => route.id === 'outbound-import')).toBeUndefined();
+    expect(routeDefinitions.find((route) => route.id === 'outbound-mappings')).toEqual(
+      expect.objectContaining({
+        path: '/sales/volume/mappings',
+        centerId: 'sales',
+        pageId: 'sales-volume',
+        visibilityPageKey: 'sales.sales-volume',
+        permission: 'outbound.view',
+        type: 'workflow',
+        releaseStatus: 'released'
+      })
+    );
     expect(routeDefinitions.find((route) => route.id === 'outbound-import-conflicts')).toEqual(
       expect.objectContaining({
         path: '/sales/volume/import/conflicts',

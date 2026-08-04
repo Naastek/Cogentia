@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileUp, RefreshCw } from 'lucide-react';
+import { Eye, FileUp, RefreshCw } from 'lucide-react';
 import {
   AppShell,
   DataTable,
@@ -47,6 +47,10 @@ type ResourceState = {
   error: string | null;
   rows: DashboardRow[];
 };
+
+function navigateOutboundPage(href: string) {
+  window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href } }));
+}
 
 type OptionState = {
   warehouses: OutboundDashboardFilterOption[];
@@ -503,7 +507,10 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             disabledReason: !canImport ? writePermissionDisabledReason : undefined,
             onClick: openImport
           }}
-          secondaryActions={[{ key: 'refresh', label: '刷新数据', icon: <RefreshCw aria-hidden size={16} />, onClick: refreshDashboard }]}
+          secondaryActions={[
+            { key: 'mappings', label: '货品匹配管理', icon: <Eye aria-hidden size={16} />, onClick: () => navigateOutboundPage('/sales/volume/mappings') },
+            { key: 'refresh', label: '刷新数据', icon: <RefreshCw aria-hidden size={16} />, onClick: refreshDashboard }
+          ]}
           title={route?.title ?? '销量数据'}
         />
         <Tabs active={activeKind} items={dashboardTabs} onChange={changeKind} />

@@ -1,65 +1,51 @@
-# Cogentia 现代卡片界面 Design QA
+# 货品匹配管理 Design QA
 
-## 验证基线
+- source visual truth: `/Users/junyu/.codex/generated_images/019fc81a-b910-71f2-86f0-e09d7fb5e48c/exec-0a2f7027-9b5c-4e58-bd52-e47d233b9196.png`
+- implementation screenshot: `/Users/junyu/.codex/visualizations/2026/08/03/019fc81a-b910-71f2-86f0-e09d7fb5e48c/cogentia-mappings-qa/implementation-desktop.jpg`
+- focused edit-state screenshot: `/Users/junyu/.codex/visualizations/2026/08/03/019fc81a-b910-71f2-86f0-e09d7fb5e48c/cogentia-mappings-qa/edit-modal.jpg`
+- combined comparison: `/Users/junyu/.codex/visualizations/2026/08/03/019fc81a-b910-71f2-86f0-e09d7fb5e48c/cogentia-mappings-qa/comparison.jpg`
+- viewport: desktop browser viewport requested at 1487 x 1058; implementation capture reported 1386 x 1058 pixels at device scale 1. Source is 1487 x 1058 pixels. The combined comparison normalizes both to equal column width.
+- state: authenticated system administrator, three realistic mapping rows, one pending good, one historical binding difference; edit modal and successful save were exercised.
 
-- 视觉目标：`/Users/junyu/.codex/generated_images/019face0-49e2-7960-a0fd-1e69aa1e5d64/call_sMenMAjCJIUSuNEbzZuoCcRn.png`
-- 桌面基准：1487 × 1058 CSS px，浅色主题，系统管理员登录态
-- 响应式基准：640 × 900 CSS px
-- 方向：深色圆角侧栏、暖灰工作区、柔和白色卡片、低对比分隔、朱红主操作与淡玫瑰选中态
+## Full-view comparison evidence
 
-## 同屏对照
+The selected visual direction and implementation retain the same dark navigation, warm neutral canvas, compact enterprise table, red active navigation, restrained semantic badges, and source-to-goods relationship hierarchy. The implementation intentionally uses the current Cogentia information architecture: `/sales/volume/mappings` is a module subpage highlighted under `销量数据`, not a fourth dashboard tab. It also uses the project-owned `DataTable`, `Select`, `Input`, `Modal`, badges, KPI cards, spacing tokens, and scroll treatment.
 
-视觉目标与货品中心实现已在同一 1487 × 1058 浏览器画布中并排检查。
+## Focused region comparison evidence
 
-- 侧栏均使用深色背景、圆润外轮廓与低饱和红色选中卡片，不依赖硬质左侧色条。
-- 工作区均使用暖灰底色，由单层白色浮卡组织主要内容。
-- 表单、页签、工具栏、表格壳和按钮均使用 9–16px 的圆角层级。
-- 红色只用于主操作、当前选择与必要强调；业务成功、警告和危险语义继续使用独立语义色。
-- Cogentia 保留现有中文导航层级、权限入口和 DataTable 能力，因此数据密度与参考图不完全相同，但视觉语言一致。
+The edit-state capture verifies that a row action opens a Design System modal, shows the immutable source code and warehouse, identifies the current target, provides an exact goods selector, explains the historical-data boundary, and disables save until the target changes. Browser interaction selected another goods ID, saved it, closed the modal, refreshed the row, and produced no console warnings or errors.
 
-## 逐页验证
+## Required fidelity surfaces
 
-以下页面均以真实本地 API、真实路由和生产组件完成浏览器检查：
+- Fonts and typography: passed. Existing Cogentia font stack, heading scale, compact table text, muted identifiers, and badge weights are used consistently; no custom display font was introduced.
+- Spacing and layout rhythm: passed. Page header, notice, four KPI cards, filter grid, table panel, and modal follow existing spacing and radius tokens. The table remains in the shared scroll area.
+- Colors and visual tokens: passed. All surfaces, borders, shadows, active navigation, warning, pending, and success colors come from Design System tokens.
+- Image quality and asset fidelity: passed. This workflow contains no product imagery or custom decorative assets. The existing Cogentia logo and icon library are preserved; no CSS art, emoji, or handcrafted SVG was added.
+- Copy and content: passed. Copy distinguishes future matching rules from confirmed historical bindings and identifies the safe route for historical corrections.
+- Accessibility and behavior: passed. Inputs have accessible labels, row actions are keyboard reachable through the shared table action menu, the modal uses focus trapping and escape handling, read-only permission state is explicit, and search/filter/save paths were tested.
 
-- `/goods`：页面卡片、表格工具栏、真实货品行、新增货品弹窗、提交中状态与统一成功通知。
-- `/products`：核算资料外壳、价格口径分段控件、空状态与新增核算资料大弹窗。
-- `/sales/dashboard`：筛选卡、经营指标卡、数据完整性卡、维度和趋势空状态。
-- `/sales/quotes`：概览 KPI、报价表单和动作按钮。
-- `/sales/refunds`：原生输入、选择器、查询动作和空表格卡片。
-- `/sales/exceptions`：异常指标、筛选区、查询动作和空状态。
-- `/inventory/outbound/dashboard`：页签、周期分段控件、指标卡与出库表格。
-- `/system/audit-logs`：日期筛选、操作明细选中页签、13 行高密度表格与分页。
-- `/account/me`：账号卡、密码表单、主题、密度与减少动效设置。
+## Findings
 
-## 状态与可访问性
+No actionable P0, P1, or P2 findings remain.
 
-- 加载、错误、空状态和通知继续复用设计系统统一模块。
-- 新增货品操作已验证加载锁定、成功通知与数据刷新。
-- 深色主题已实测：工作区、卡片、表单、侧栏、选中态和按钮均保持清晰层级；销售看板与报价概览使用主题感知状态面。
-- 深色状态卡主/次文字对比度为 8.07–12.50:1，选中行文字为 8.51:1，当前导航图标为 11.63:1。
-- 深色金额与趋势语义色对比度为 8.40–15.24:1；浅色三级文字在卡片、默认背景、工作区与弱表面上为 4.74–5.49:1。
-- “减少动效”已实测：开启后根节点 `data-reduce-motion` 生效，关闭后恢复。
-- 640px 窄屏下卡片转为单列，输入框满宽，文档 `scrollWidth` 与 `clientWidth` 均为 640，无页面级横向溢出。
-- 浏览器 console 的 error/warning 检查结果为空。
+The mock's top-level fourth tab, bulk staged footer, and direct inline action links were intentionally not copied because the later unified-sales-volume decision and current Design System require a module subpage, per-row signed save, and the shared table action menu. A short instruction was added above the table so the row action is discoverable.
 
-## 设计系统完整性
+## Comparison history
 
-- 文档 token、运行时 JSON token 与 CSS token 已同步更新。
-- 浅色与深色的工作区、侧栏、交互、状态、金额、趋势和阴影令牌均已纳入 JSON → CSS 同步断言。
-- 生产 CSS 增加未声明 `--color-*` 变量守卫，避免页面因缺失 token 静默退化为透明背景。
-- 卡片、控件、表格、模态、抽屉、通知、页签、侧栏选中态均消费语义 token。
-- 业务页面遗留的硬左色条、强描边、直角嵌套框和旧变量已收敛到共享的圆角、边界、阴影与选中状态。
-- 表格行状态不再绘制贯穿整行的彩色轨迹，业务状态由状态标签表达；选中行继续使用独立的淡玫瑰背景与高对比文字。
-- 高密度财务和核算表格保留必要的单元格分隔，但降低对比度并软化冻结列阴影；这是可读性约束，不是旧视觉残留。
+- Initial comparison: the shared `DataTable` collapses the operation column into its row action menu, which was less explicit than the mock's inline links.
+- Fix: added “选择一行可打开修改操作” to the section description.
+- Post-fix evidence: the row opened one `修改` action, the action opened the modal, a new target was selected, and the save completed successfully.
 
-## 工程门禁
+## Primary interactions and console
 
-- 独立发布复核：没有剩余 P0、P1 或 P2 问题。
-- `bash scripts/check-all.sh`：架构扫描、UI 契约、前端 588 项测试、后端 507 项测试、双端 typecheck/build/lint 与 `npm audit` 全部通过。
-- `docker compose -f docker-compose.staging.yml config --quiet`：通过。
+- Opened `/sales/volume/mappings` through an authenticated local environment.
+- Loaded mapping counts and realistic history-difference data.
+- Opened a row action, opened the edit modal, changed the exact goods ID, and saved.
+- Confirmed the modal closed and the target row refreshed.
+- Browser console warnings/errors: none.
 
-## 结论
+## Follow-up polish
 
-没有剩余的 P0、P1 或 P2 视觉、交互或响应式问题。
+- P3: a future shared DataTable option could support always-visible row actions on very wide operational tables, but the current shared action-menu behavior is consistent with the product.
 
 final result: passed
