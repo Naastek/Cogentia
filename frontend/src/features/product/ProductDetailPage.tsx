@@ -109,6 +109,7 @@ import {
   type OwnerSelectOption
 } from '@bc/SalesUnitFormControls';
 import { OwnerSelect, QuantityStepper } from '@bc/SalesUnitFormControls';
+import { ProductCreationRequestsPanel } from './ProductCreationRequestsPanel';
 import './ProductDetailPage.css';
 
 const productImportOperationLimit = 1000;
@@ -5030,6 +5031,7 @@ function formulaCellId(productId: string, key: string) {
             </ul>
           </FeedbackNotice>
         ) : null}
+        {canCreateProduct ? <ProductCreationRequestsPanel onResolved={() => void reloadProductList()} /> : null}
         <section className="product-detail__panel product-detail__panel--product-list">
           <PanelHeader
             action={

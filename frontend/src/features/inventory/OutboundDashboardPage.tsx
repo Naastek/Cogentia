@@ -51,10 +51,11 @@ import {
   type OutboundWarehouseRow
 } from '../../api/services/outbound';
 import { OutboundImportWorkspace } from './OutboundImportPage';
+import { GoodsCorrectionWorkspace } from './GoodsCorrectionWorkspace';
 import './OutboundPages.css';
 
 export type OutboundDashboardKind = 'shop-sku' | 'sku' | 'product';
-type WorkspaceView = 'overview' | 'details';
+type WorkspaceView = 'overview' | 'details' | 'corrections';
 type RankingKind = 'sku' | 'shop' | 'warehouse';
 type DashboardRow = OutboundShopSkuRow | OutboundSkuRow | OutboundProductRow;
 
@@ -96,7 +97,8 @@ const emptyResource: WorkspaceResource = {
 
 const workspaceTabs = [
   { key: 'overview', label: '概览' },
-  { key: 'details', label: '明细' }
+  { key: 'details', label: '明细' },
+  { key: 'corrections', label: '待校正' }
 ];
 
 const dimensionOptions = [
@@ -135,7 +137,7 @@ function isDashboardKind(value: string | null): value is OutboundDashboardKind {
 }
 
 function isWorkspaceView(value: string | null): value is WorkspaceView {
-  return value === 'overview' || value === 'details';
+  return value === 'overview' || value === 'details' || value === 'corrections';
 }
 
 function isRankingKind(value: string | null): value is RankingKind {
@@ -611,36 +613,42 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           ]}
           title={route?.title ?? '销量数据'}
         />
-        <Tabs active={view} items={workspaceTabs} onChange={changeView} />
-        {optionsError ? <FeedbackNotice tone="warning" title="部分筛选暂不可用">{optionsError}</FeedbackNotice> : null}
-        {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : <FilterPanel filters={filters} onChange={updateFilter} onClear={clearFilters} onGranularityChange={changeGranularity} onRangeChange={updateDateRange} options={options} />}
-        <SummaryBand summary={resource.summary} />
-        {resource.error ? <FeedbackNotice tone="warning" title="刷新未完成">{resource.error} 当前仍保留上一次成功结果。</FeedbackNotice> : null}
-        {view === 'overview' ? (
-          <>
-            {resource.summary.totalQuantity === 0 ? <EmptyState description="当前筛选范围内没有已确认的仓库出库记录。" title="暂无销量数据" /> : (
-              <div className="sales-volume__analysis-grid">
-                <VolumeTrend data={trendData} granularity={granularity} onGranularity={changeGranularity} />
-                <ContributionRanking data={rankingData} kind={ranking} onKind={changeRanking} />
-              </div>
-            )}
-            <section className="sales-volume__panel sales-volume__detail-preview">
-              <div className="sales-volume__panel-header">
-                <div className="sales-volume__dimension-heading"><h2>明细预览</h2><span>维度</span><SegmentedControl ariaLabel="明细维度" onValueChange={changeDimension} options={dimensionOptions} value={dimension} /></div>
-                <Button onClick={() => changeView('details')} variant="ghost">进入完整明细</Button>
-              </div>
-              {previewRows.length === 0 ? <EmptyState description="当前维度暂无记录。" title="暂无明细" /> : <DataTable columns={columnsForKind(dimension, granularity)} density="compact" preferenceKey={`sales-volume.preview.${dimension}.${granularity}`} rowKey="id" rows={previewRows} />}
-            </section>
-          </>
+        <Tabs active={view} items={canImport ? workspaceTabs : workspaceTabs.filter((item) => item.key !== 'corrections')} onChange={changeView} />
+        {view === 'corrections' ? (
+          canImport ? <GoodsCorrectionWorkspace onCompleted={refreshDashboard} /> : <NoPermissionState description="当前角色不能处理待校正货品" requiredPermission="outbound.import" />
         ) : (
-          <section className="sales-volume__panel sales-volume__details">
-            <div className="sales-volume__panel-header">
-              <div><h2>完整明细</h2><p>{dimension === 'product' ? '组成产品出库量按确认时组成数量展开，不与货品出库量混为同一总数。' : '按出库日期和当前筛选条件查看已确认记录。'}</p></div>
-              <SegmentedControl ariaLabel="明细维度" onValueChange={changeDimension} options={dimensionOptions} value={dimension} />
-            </div>
-            {resource.loading && resource.loaded ? <LoadingState label="正在更新销量明细" /> : null}
-            <DataTable columns={columnsForKind(dimension, granularity)} density="compact" emptyState={{ title: '暂无销量明细', description: '请调整日期、仓库、店铺或货品筛选。' }} loading={resource.loading} preferenceKey={`sales-volume.details.${dimension}.${granularity}`} quickSearch rowKey="id" rows={detailRows} toolbar={{ densityToggle: true }} />
-          </section>
+          <>
+            {optionsError ? <FeedbackNotice tone="warning" title="部分筛选暂不可用">{optionsError}</FeedbackNotice> : null}
+            {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : <FilterPanel filters={filters} onChange={updateFilter} onClear={clearFilters} onGranularityChange={changeGranularity} onRangeChange={updateDateRange} options={options} />}
+            <SummaryBand summary={resource.summary} />
+            {resource.error ? <FeedbackNotice tone="warning" title="刷新未完成">{resource.error} 当前仍保留上一次成功结果。</FeedbackNotice> : null}
+            {view === 'overview' ? (
+              <>
+                {resource.summary.totalQuantity === 0 ? <EmptyState description="当前筛选范围内没有已确认的仓库出库记录。" title="暂无销量数据" /> : (
+                  <div className="sales-volume__analysis-grid">
+                    <VolumeTrend data={trendData} granularity={granularity} onGranularity={changeGranularity} />
+                    <ContributionRanking data={rankingData} kind={ranking} onKind={changeRanking} />
+                  </div>
+                )}
+                <section className="sales-volume__panel sales-volume__detail-preview">
+                  <div className="sales-volume__panel-header">
+                    <div className="sales-volume__dimension-heading"><h2>明细预览</h2><span>维度</span><SegmentedControl ariaLabel="明细维度" onValueChange={changeDimension} options={dimensionOptions} value={dimension} /></div>
+                    <Button onClick={() => changeView('details')} variant="ghost">进入完整明细</Button>
+                  </div>
+                  {previewRows.length === 0 ? <EmptyState description="当前维度暂无记录。" title="暂无明细" /> : <DataTable columns={columnsForKind(dimension, granularity)} density="compact" preferenceKey={`sales-volume.preview.${dimension}.${granularity}`} rowKey="id" rows={previewRows} />}
+                </section>
+              </>
+            ) : (
+              <section className="sales-volume__panel sales-volume__details">
+                <div className="sales-volume__panel-header">
+                  <div><h2>完整明细</h2><p>{dimension === 'product' ? '组成产品出库量按当前已确认组成数量展开，不与货品出库量混为同一总数。' : '按出库日期和当前筛选条件查看已确认记录。'}</p></div>
+                  <SegmentedControl ariaLabel="明细维度" onValueChange={changeDimension} options={dimensionOptions} value={dimension} />
+                </div>
+                {resource.loading && resource.loaded ? <LoadingState label="正在更新销量明细" /> : null}
+                <DataTable columns={columnsForKind(dimension, granularity)} density="compact" emptyState={{ title: '暂无销量明细', description: '请调整日期、仓库、店铺或货品筛选。' }} loading={resource.loading} preferenceKey={`sales-volume.details.${dimension}.${granularity}`} quickSearch rowKey="id" rows={detailRows} toolbar={{ densityToggle: true }} />
+              </section>
+            )}
+          </>
         )}
         <DetailDrawer onClose={closeImport} open={importOpen} subtitle="确认成功后会自动刷新导入日期范围。" title="导入出库数据" width="xl">
           <OutboundImportWorkspace embedded key={`${importBatchId || 'new'}-${importSession}`} onConfirmed={handleImportConfirmed} restoreBatchId={importBatchId} />

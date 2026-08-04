@@ -51,7 +51,7 @@ npm run typecheck && npm test && npm run build && npm run lint && npm audit
 - 页面-权限抑制：`backend/src/auth/pagePermissionMap.ts` 是权威映射；每请求按角色 `visiblePages` 计算生效权限，`role.manage` 永不抑制，未映射权限不会被页面可见性收回。新增页面或权限时必须同步更新该映射。
 - 迁移与种子：`backend/src/db/migrate.ts` 只做加法式表/列/索引迁移；`backend/src/db/seed.ts` 幂等补齐角色、权限和两条基础仓库主数据，使用 `ON CONFLICT DO NOTHING` 保留已有业务值。
 - 产品与货品：产品是产品中心维护的实际产品，成本、价格、单位和库存绑定均关联到产品；货品是产品在仓库履约时对应的出库身份，由一个或多个产品及数量组成。两者分别使用各自的维护负责人。
-- 编号与导入：货品的正式标识是货品编号，不存在店铺专属 SKU。`/api/products` 与 `/api/goods` 分别维护产品和货品。出库导入遇到未知编号时，使用仓库提供的同一个货品编号自动建立停用的待校正货品，等待货品中心的维护负责人补齐组成产品等资料。
+- 编号与导入：货品的正式标识是货品编号，不存在店铺专属 SKU。`/api/products` 与 `/api/goods` 分别维护产品和货品。出库导入遇到未知编号时，使用仓库提供的同一个货品编号建立待校正货品和持久化校正任务；销售侧可继续查看货品销量并维护组成。若缺少产品，销售侧只生成内部申请编号，产品经理必须在产品中心分配正式产品编码；申请编号不得写入产品、库存或成本事实。
 - 架构守卫：`scripts/verify-architecture.mjs` 使用 TypeScript AST 检查静态/动态导入、字面量 `require`、跨层依赖和文件循环；豁免默认必须为 0。
 
 ## 4. 硬约束（不可违反）

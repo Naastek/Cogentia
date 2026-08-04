@@ -1,0 +1,57 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { configureApiClient } from '../../api/client';
+import { GoodsCorrectionWorkspace } from './GoodsCorrectionWorkspace';
+
+const originalFetch = globalThis.fetch;
+
+function jsonResponse(data: unknown, status = 200) {
+  return new Response(JSON.stringify({ data }), { headers: { 'Content-Type': 'application/json' }, status });
+}
+
+describe('GoodsCorrectionWorkspace', () => {
+  beforeEach(() => {
+    configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' });
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it('keeps product creation as a request without asking sales for a formal product code', async () => {
+    const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined;
+      calls.push({ method, url, body });
+      if (url.endsWith('/master-data-corrections/goods') && method === 'GET') {
+        return jsonResponse([{
+          taskId: '', persisted: false, goodsId: 'SU-NEW', goodsCode: 'NEW-001', goodsName: '仓库新货品',
+          sourceBatchId: 'OBI-001', status: 'pending', components: [], productRequests: [], createdAt: '2026-08-04', updatedAt: '2026-08-04'
+        }]);
+      }
+      if (url.endsWith('/goods/product-options')) {
+        return jsonResponse([{ productId: 'P-OLD', productCode: 'OLD-001', productName: '已有产品', status: '启用' }]);
+      }
+      if (url.endsWith('/master-data-corrections/goods/SU-NEW') && method === 'PATCH') {
+        return jsonResponse({ goodsId: 'SU-NEW', status: 'pending' });
+      }
+      if (url.endsWith('/master-data-corrections/goods/SU-NEW/product-requests') && method === 'POST') {
+        return jsonResponse({ requestId: 'PCR-001', requestedName: body?.requestedName }, 201);
+      }
+      throw new Error(`Unexpected request: ${method} ${url}`);
+    }) as typeof fetch;
+
+    render(<GoodsCorrectionWorkspace />);
+    fireEvent.click(await screen.findByRole('row', { name: /NEW-001/ }));
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    expect(screen.getByText('销量不会丢失')).toBeInTheDocument();
+    expect(screen.getByText('这里只提交产品创建申请，不生成临时产品编码。')).toBeInTheDocument();
+    expect(screen.queryByLabelText('正式产品编码')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('拟创建产品名称'), { target: { value: '山药米饮单瓶' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交产品中心' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.body?.requestedName === '山药米饮单瓶' && !('productCode' in (call.body ?? {})))).toBe(true));
+  });
+});

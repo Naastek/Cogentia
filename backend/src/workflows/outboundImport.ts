@@ -4,6 +4,7 @@ import type { StagingDatabase } from '../db/connection.js';
 import { WorkflowError } from './trialWorkflows.js';
 import type { OutboundTemplateType, StandardOutboundImportRow } from './outboundXlsx.js';
 import { moneyFromDecimal } from './salesData/domain.js';
+import { ensureGoodsCorrectionTask } from './masterDataCorrections.js';
 type WarehouseResolution = {
     warehouseId: string;
     warehouseName: string;
@@ -761,6 +762,7 @@ function autoCreatableSkuCodes(validation: PreviewValidation) {
 async function provisionPendingGoodsForOutbound(
     db: StagingDatabase,
     warehouseId: string,
+    sourceBatchId: string,
     mappings: PreviewValidation['unmatchedSkuMappings'],
     operator: string
 ) {
@@ -833,6 +835,13 @@ async function provisionPendingGoodsForOutbound(
                 reviewStatus: 'pending'
             })
         );
+        await ensureGoodsCorrectionTask(db, {
+            goodsId: salesUnitId,
+            sourceBatchId,
+            goodsCode,
+            goodsName,
+            requestedBy: operator
+        });
         created.push({ salesUnitId, goodsCode });
     }
     if (created.length > 0) {
@@ -1441,6 +1450,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             await provisionPendingGoodsForOutbound(
                 db,
                 stored.warehouse_id,
+                id,
                 current.validation.unmatchedSkuMappings.filter((mapping) => autoCreateCodes.has(mapping.skuCode)),
                 operator
             );

@@ -20,6 +20,7 @@ import { sendData, sendError } from './types.js';
 import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
 import { confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, previewOutboundImport, readOnlyOutboundImportBatch, recheckOutboundImport, sanitizeOutboundImportBatch } from './workflows/outboundImport.js';
+import { completeProductCreationRequest, createProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer } from './workflows/outboundXlsx.js';
 import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
 import { checkPlatformOrderImport, confirmPlatformOrderImport, getPlatformOrder, listPlatformOrderBatches, parsePlatformOrderWorkbookBuffer, PlatformOrderImportError } from './workflows/salesData/platformOrders.js';
@@ -2498,6 +2499,77 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         sendData(response, shop);
+    });
+    app.get('/api/master-data-corrections/goods', requireAnyPermission(['outbound.import', 'salesData.import', 'salesUnit.edit']), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        sendData(response, await listGoodsCorrectionTasks(database));
+    });
+    app.patch('/api/master-data-corrections/goods/:goodsId', requireAnyPermission(['outbound.import', 'salesData.import', 'salesUnit.edit']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            const result = await saveGoodsCorrectionTask(
+                database,
+                request.params.goodsId,
+                request.body as Record<string, unknown>,
+                operatorName(response),
+                (goodsId, input, operator) => repositories.products.updateSalesUnit(goodsId, input, operator, false)
+            );
+            sendData(response, result);
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            throw error;
+        }
+    });
+    app.post('/api/master-data-corrections/goods/:goodsId/product-requests', requireAnyPermission(['outbound.import', 'salesData.import', 'salesUnit.edit']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            const result = await createProductCreationRequest(database, request.params.goodsId, request.body as Record<string, unknown>, operatorName(response));
+            response.status(201);
+            sendData(response, result);
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            throw error;
+        }
+    });
+    app.get('/api/master-data-corrections/product-requests', requirePermission('product.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        sendData(response, await listProductCreationRequests(database));
+    });
+    app.post('/api/master-data-corrections/product-requests/:requestId/complete', requirePermission('product.create'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            const result = await completeProductCreationRequest(
+                database,
+                request.params.requestId,
+                request.body as Record<string, unknown>,
+                operatorName(response),
+                (input, operator) => repositories.products.createProduct(input, operator),
+                (goodsId, input, operator) => repositories.products.updateSalesUnit(goodsId, input, operator, false)
+            );
+            sendData(response, result);
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            throw error;
+        }
+    });
+    app.post('/api/master-data-corrections/product-requests/:requestId/reject', requirePermission('product.edit'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await rejectProductCreationRequest(database, request.params.requestId, text(request.body?.reason), operatorName(response)));
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            throw error;
+        }
     });
     app.post('/api/products', requirePermission('product.create'), async (request, response) => {
         const product = await repositories.products.createProduct(request.body as Record<string, unknown>, operatorName(response));

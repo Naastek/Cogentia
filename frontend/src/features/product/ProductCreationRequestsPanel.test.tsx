@@ -1,0 +1,54 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { configureApiClient } from '../../api/client';
+import { ProductCreationRequestsPanel } from './ProductCreationRequestsPanel';
+
+const originalFetch = globalThis.fetch;
+
+function jsonResponse(data: unknown) {
+  return new Response(JSON.stringify({ data }), { headers: { 'Content-Type': 'application/json' }, status: 200 });
+}
+
+describe('ProductCreationRequestsPanel', () => {
+  beforeEach(() => configureApiClient({ baseUrl: 'http://127.0.0.1:8787/api' }));
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it('requires the product manager to assign a formal code before completing the request', async () => {
+    const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined;
+      calls.push({ method, url, body });
+      if (url.endsWith('/master-data-corrections/product-requests') && method === 'GET') {
+        return jsonResponse([{ requestId: 'PCR-001', goodsId: 'SU-NEW', goodsCode: 'NEW-001', goodsName: '仓库新货品', requestedName: '山药米饮单瓶', quantity: 1, status: 'pending', requestedBy: '销售助理', createdAt: '2026-08-04' }]);
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          brands: [{ id: 'BR-1', name: '馥植', code: 'FZ', status: '启用' }],
+          categories: [{ id: 'CAT-1', name: '饮品', code: 'YP', status: '启用' }],
+          specifications: [{ id: 'SPEC-1', name: '单瓶', code: '1B', status: '启用' }],
+          lifecycleStages: [{ id: 'LIFE-1', name: '准备上市', code: 'READY', status: '启用' }],
+          owners: [{ id: 'U-PM-01', name: '蔡燕', label: 'U-PM-01 / 蔡燕' }], salesUnitOwners: []
+        });
+      }
+      if (url.endsWith('/master-data-corrections/product-requests/PCR-001/complete') && method === 'POST') {
+        return jsonResponse({ product: { productCode: body?.productCode }, goodsCorrectionCompleted: true });
+      }
+      throw new Error(`Unexpected request: ${method} ${url}`);
+    }) as typeof fetch;
+
+    render(<ProductCreationRequestsPanel />);
+    fireEvent.click(await screen.findByRole('row', { name: /PCR-001/ }));
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    expect(screen.getByText('申请编号不是产品编码')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '创建正式产品' }));
+    expect(screen.getByText('请先分配正式产品编码。')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('正式产品编码'), { target: { value: 'FZ-YMSY-001' } });
+    fireEvent.click(screen.getByRole('button', { name: '创建正式产品' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.body?.productCode === 'FZ-YMSY-001')).toBe(true));
+  });
+});

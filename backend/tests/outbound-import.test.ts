@@ -1834,6 +1834,17 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect((await app.locals.stagingDatabase.database
             .prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE sales_unit_id = ?')
             .get(pendingGood?.id) as { count: number }).count).toBe(1);
+        expect(await app.locals.stagingDatabase.database
+            .prepare(`SELECT task_type, source_goods_id, source_batch_id, status, assignee_role
+                FROM master_data_correction_tasks
+                WHERE source_goods_id = ?`)
+            .get(pendingGood?.id)).toEqual({
+            task_type: 'goods_correction',
+            source_goods_id: pendingGood?.id,
+            source_batch_id: preview.body.data.batchId,
+            status: 'pending',
+            assignee_role: 'ecommerce_manager'
+        });
         const auditRow = await app.locals.stagingDatabase.database
             .prepare("SELECT data_json FROM audit_logs WHERE action = '自动创建待校正货品' ORDER BY at DESC LIMIT 1")
             .get() as { data_json: Record<string, unknown> } | undefined;
