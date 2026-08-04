@@ -29,7 +29,7 @@ import {
   Tabs,
   writePermissionDisabledReason
 } from '@ds';
-import type { Column, DateRangeValue } from '@ds';
+import type { Column, DateRangePrecision, DateRangeValue } from '@ds';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
@@ -114,7 +114,10 @@ const rankingOptions = [
 const granularityOptions = [
   { value: 'day', label: '按日' },
   { value: 'week', label: '按周' },
-  { value: 'month', label: '按月' }
+  { value: 'biweek', label: '按双周' },
+  { value: 'month', label: '按月' },
+  { value: 'quarter', label: '按季度' },
+  { value: 'year', label: '按年' }
 ];
 
 function navigateOutboundPage(href: string) {
@@ -139,8 +142,8 @@ function isRankingKind(value: string | null): value is RankingKind {
   return value === 'sku' || value === 'shop' || value === 'warehouse';
 }
 
-function isOverviewGranularity(value: string | null): value is Extract<OutboundDashboardGranularity, 'day' | 'week' | 'month'> {
-  return value === 'day' || value === 'week' || value === 'month';
+function isOverviewGranularity(value: string | null): value is Exclude<OutboundDashboardGranularity, 'total'> {
+  return value === 'day' || value === 'week' || value === 'biweek' || value === 'month' || value === 'quarter' || value === 'year';
 }
 
 function initialFilters(): OutboundDashboardFilters {
@@ -201,6 +204,8 @@ function periodLabel(row: { periodStart?: string; periodEnd?: string }, granular
   if (!row.periodStart) return '所选区间';
   if (granularity === 'day') return row.periodStart;
   if (granularity === 'month') return row.periodStart.slice(0, 7);
+  if (granularity === 'quarter') return `${row.periodStart.slice(0, 4)} 年第 ${Math.floor((Number(row.periodStart.slice(5, 7)) - 1) / 3) + 1} 季度`;
+  if (granularity === 'year') return `${row.periodStart.slice(0, 4)} 年`;
   return row.periodEnd && row.periodEnd !== row.periodStart
     ? `${row.periodStart.slice(5)} 至 ${row.periodEnd.slice(5)}`
     : row.periodStart;
@@ -269,23 +274,37 @@ function FilterPanel({
   filters,
   onChange,
   onClear,
+  onGranularityChange,
   onRangeChange,
   options
 }: {
   filters: OutboundDashboardFilters;
   onChange: (key: keyof OutboundDashboardFilters, value: string) => void;
   onClear: () => void;
+  onGranularityChange: (value: string) => void;
   onRangeChange: (value: DateRangeValue) => void;
   options: OutboundDashboardFilterOptions;
 }) {
+  const precision: DateRangePrecision = filters.granularity === 'biweek'
+    || filters.granularity === 'month'
+    || filters.granularity === 'quarter'
+    || filters.granularity === 'year'
+    ? filters.granularity
+    : 'week';
   return (
     <section className="sales-volume__filter-bar" aria-label="销量数据筛选">
       <label className="outbound-page__field outbound-page__field--date-range">
         <span className="ds-visually-hidden">统计日期</span>
         <DatePicker
           ariaLabel="统计日期"
+          autoCompleteWeek
           mode="range"
+          onExactRangeApply={() => onGranularityChange('day')}
+          onPrecisionChange={onGranularityChange}
           onValueChange={onRangeChange}
+          precision={precision}
+          precisionOptions={['week', 'biweek', 'month', 'quarter', 'year']}
+          precisionSelection
           value={{ from: filters.dateFrom ?? '', to: filters.dateTo ?? '' }}
         />
       </label>
@@ -369,6 +388,8 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const [dimension, setDimension] = useState<OutboundDashboardKind>(() => initialKind());
   const [ranking, setRanking] = useState<RankingKind>(() => initialRanking());
   const [filters, setFilters] = useState<OutboundDashboardFilters>(() => initialFilters());
+  const filtersRef = useRef(filters);
+  filtersRef.current = filters;
   const [options, setOptions] = useState<OutboundDashboardFilterOptions>({ warehouses: [], shops: [], products: [], salesUnits: [] });
   const [optionsLoading, setOptionsLoading] = useState(false);
   const [optionsError, setOptionsError] = useState<string | null>(null);
@@ -469,27 +490,31 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     syncQuery({ ranking: next });
   }
 
-  function updateFilter(key: keyof OutboundDashboardFilters, value: string) {
-    const next = { ...filters, [key]: value };
+  function replaceFilters(next: OutboundDashboardFilters) {
+    filtersRef.current = next;
     setFilters(next);
     syncQuery({ filters: next });
+  }
+
+  function patchFilters(patch: Partial<OutboundDashboardFilters>) {
+    replaceFilters({ ...filtersRef.current, ...patch });
+  }
+
+  function updateFilter(key: keyof OutboundDashboardFilters, value: string) {
+    patchFilters({ [key]: value });
   }
 
   function updateDateRange(value: DateRangeValue) {
-    const next = { ...filters, dateFrom: value.from, dateTo: value.to };
-    setFilters(next);
-    syncQuery({ filters: next });
+    patchFilters({ dateFrom: value.from, dateTo: value.to });
   }
 
   function clearFilters() {
-    const next = { dateFrom: currentDateValue(-30), dateTo: currentDateValue(0), warehouseId: '', shopId: '', salesUnitId: '', granularity: filters.granularity ?? 'week' };
-    setFilters(next);
-    syncQuery({ filters: next });
+    replaceFilters({ dateFrom: currentDateValue(-30), dateTo: currentDateValue(0), warehouseId: '', shopId: '', salesUnitId: '', granularity: filtersRef.current.granularity ?? 'week' });
   }
 
   function changeGranularity(next: string) {
-    if (!isOverviewGranularity(next) || next === filters.granularity) return;
-    updateFilter('granularity', next);
+    if (!isOverviewGranularity(next) || next === filtersRef.current.granularity) return;
+    patchFilters({ granularity: next });
   }
 
   function refreshDashboard() {
@@ -524,10 +549,10 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   }
 
   function handleImportConfirmed(preview: OutboundImportPreview) {
-    const next = { ...filters, dateFrom: preview.period.start ?? filters.dateFrom, dateTo: preview.period.end ?? filters.dateTo };
-    setFilters(next);
+    const current = filtersRef.current;
+    const next = { ...current, dateFrom: preview.period.start ?? current.dateFrom, dateTo: preview.period.end ?? current.dateTo };
+    replaceFilters(next);
     setReloadToken((value) => value + 1);
-    syncQuery({ filters: next });
     closeImport();
   }
 
@@ -588,7 +613,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         />
         <Tabs active={view} items={workspaceTabs} onChange={changeView} />
         {optionsError ? <FeedbackNotice tone="warning" title="部分筛选暂不可用">{optionsError}</FeedbackNotice> : null}
-        {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : <FilterPanel filters={filters} onChange={updateFilter} onClear={clearFilters} onRangeChange={updateDateRange} options={options} />}
+        {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : <FilterPanel filters={filters} onChange={updateFilter} onClear={clearFilters} onGranularityChange={changeGranularity} onRangeChange={updateDateRange} options={options} />}
         <SummaryBand summary={resource.summary} />
         {resource.error ? <FeedbackNotice tone="warning" title="刷新未完成">{resource.error} 当前仍保留上一次成功结果。</FeedbackNotice> : null}
         {view === 'overview' ? (

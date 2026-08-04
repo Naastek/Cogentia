@@ -135,6 +135,25 @@ describe('OutboundDashboardPage', () => {
     expect(new URLSearchParams(window.location.search).get('salesUnitId')).toBe('SU-YM');
   });
 
+  it('selects a reporting cycle and keeps the matching trend granularity', async () => {
+    const calls = installOutboundDashboardFetch();
+    render(<OutboundDashboardPage />);
+    await screen.findAllByText('1,286');
+
+    fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
+    expect(screen.getByRole('tab', { name: '周期选择' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: '月度' }));
+    fireEvent.click(screen.getByRole('button', { name: '2026年7月，2026-07-01 至 2026-07-31' }));
+
+    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/summary', {
+      dateFrom: '2026-07-01', dateTo: '2026-07-31', granularity: 'month'
+    })).toBe(true));
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get('dateFrom')).toBe('2026-07-01');
+    expect(params.get('dateTo')).toBe('2026-07-31');
+    expect(params.get('granularity')).toBe('month');
+  });
+
   it('switches between analysis and full editable dimensions without a second dashboard route', async () => {
     const calls = installOutboundDashboardFetch();
     render(<OutboundDashboardPage />);
