@@ -164,11 +164,11 @@ describe('admin interaction shell', () => {
     const shopHeaders = within(shopListSection.querySelector('table') as HTMLTableElement)
       .getAllByRole('columnheader')
       .map((header) => (header.textContent?.replace(/\s+/g, '') ?? '').replace(/[↑↓]\d*$/, ''));
-    expect(shopHeaders.slice(0, 6)).toEqual(['店铺', '店铺别名', '店铺类型', '平台', '编码', '负责人']);
+    expect(shopHeaders.slice(0, 6)).toEqual(['店铺', '其他匹配编码', '店铺类型', '平台', '主编码', '负责人']);
     expect(shopList.getByRole('columnheader', { name: /^店铺类型/ })).toBeInTheDocument();
     expect(shopList.getAllByText('自营店铺').length).toBeGreaterThan(0);
     expect(shopList.getByText('待确认类型')).toBeInTheDocument();
-    expect(shopList.getByRole('columnheader', { name: /^编码/ })).toBeInTheDocument();
+    expect(shopList.getByRole('columnheader', { name: /^主编码/ })).toBeInTheDocument();
     expect(shopList.getByText('SHOP-WEIXIN-VIDEO')).toBeInTheDocument();
     expect(shopList.getByText('SHOP-PDD')).toBeInTheDocument();
     expect(shopList.getByText('SHOP-TMALL')).toBeInTheDocument();
@@ -557,7 +557,9 @@ describe('admin interaction shell', () => {
 
     render(<PlatformBrandPage route={route} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: '新增店铺' }));
+    const createShopButton = await screen.findByRole('button', { name: '新增店铺' });
+    await waitFor(() => expect(createShopButton).toBeEnabled());
+    fireEvent.click(createShopButton);
 
     const ownerSelect = screen.getByRole('combobox', { name: '负责人' });
     expect(ownerSelect).toHaveValue('U-ECM-01 / 陈君权');
@@ -612,7 +614,9 @@ describe('admin interaction shell', () => {
 
     render(<PlatformBrandPage futureWriteApis route={route} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: '新增店铺' }));
+    const createShopButton = await screen.findByRole('button', { name: '新增店铺' });
+    await waitFor(() => expect(createShopButton).toBeEnabled());
+    fireEvent.click(createShopButton);
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('店铺编码'), { target: { value: 'SHOP-NEW-REAL' } });
     fireEvent.change(within(dialog).getByLabelText('店铺名称'), { target: { value: '新增测试店铺' } });

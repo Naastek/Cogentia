@@ -170,14 +170,14 @@ describe('platform shop row action menu', () => {
     expect(await screen.findAllByText('旧原始店')).not.toHaveLength(0);
     expect(screen.getByRole('combobox', { name: '选择规范店铺' })).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('原始店铺名'), { target: { value: '新原始店' } });
-    fireEvent.click(screen.getByRole('button', { name: '新增别名' }));
+    fireEvent.change(screen.getByLabelText('仓库店铺编码或原始名'), { target: { value: '新原始店' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增匹配编码' }));
     expect(await screen.findAllByText('新原始店')).not.toHaveLength(0);
 
     const aliasRow = screen.getAllByRole('row').find((row) => row.getAttribute('data-clickable') === 'true' && within(row).queryAllByText('旧原始店').length > 0);
     expect(aliasRow).toBeDefined();
     fireEvent.click(aliasRow!);
-    fireEvent.click(screen.getByRole('button', { name: '删除别名 旧原始店' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除匹配编码 旧原始店' }));
     await waitFor(() => expect(screen.queryByText('旧原始店')).not.toBeInTheDocument());
     expect(calls).toContainEqual({
       method: 'POST',
@@ -246,10 +246,12 @@ describe('platform shop row action menu', () => {
     render(<PlatformBrandPage route={route} />);
 
     expect(await screen.findAllByText('旧原始店')).not.toHaveLength(0);
+    expect(screen.getByText('店铺多编码匹配')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^其他匹配编码/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: '选择规范店铺' }));
     fireEvent.click(await screen.findByRole('option', { name: /馥植广荟官方旗舰店/ }));
-    fireEvent.change(screen.getByLabelText('原始店铺名'), { target: { value: '新原始店' } });
-    fireEvent.click(screen.getByRole('button', { name: '新增别名' }));
+    fireEvent.change(screen.getByLabelText('仓库店铺编码或原始名'), { target: { value: '新原始店' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增匹配编码' }));
 
     expect(await screen.findAllByText('新原始店')).not.toHaveLength(0);
     expect(calls).toContainEqual({
@@ -261,7 +263,7 @@ describe('platform shop row action menu', () => {
     const aliasRow = screen.getAllByRole('row').find((row) => row.getAttribute('data-clickable') === 'true' && within(row).queryAllByText('旧原始店').length > 0);
     expect(aliasRow).toBeDefined();
     fireEvent.click(aliasRow!);
-    fireEvent.click(screen.getByRole('button', { name: '删除别名 旧原始店' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除匹配编码 旧原始店' }));
     await waitFor(() => expect(screen.queryByText('旧原始店')).not.toBeInTheDocument());
     expect(calls).toContainEqual({
       method: 'DELETE',

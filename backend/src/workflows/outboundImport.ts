@@ -567,37 +567,56 @@ async function preloadOutboundRowLookups(db: StagingDatabase, sourceRows: Standa
          AND shop.status <> 'archived'
          AND shop.status <> '已归档'
        UNION ALL
-       SELECT 'exact' AS match_type, shop.shop AS lookup_key, shop.id AS shop_id
+       SELECT 'code' AS match_type,
+              lower(regexp_replace(COALESCE(shop.data_json ->> 'shopCode', shop.id), '[[:space:]]+', '', 'g')) AS lookup_key,
+              shop.id AS shop_id
+       FROM platform_shops shop
+       WHERE lower(regexp_replace(COALESCE(shop.data_json ->> 'shopCode', shop.id), '[[:space:]]+', '', 'g')) IN (${placeholders(normalizedShopNames)})
+         AND shop.status <> 'archived'
+         AND shop.status <> '已归档'
+       UNION ALL
+       SELECT 'exact' AS match_type,
+              shop.shop AS lookup_key,
+              shop.id AS shop_id
        FROM platform_shops shop
        WHERE shop.shop IN (${placeholders(rawShopNames)})
          AND shop.status <> 'archived'
          AND shop.status <> '已归档'
-       ORDER BY match_type, lookup_key, shop_id`)
-            .all(...normalizedShopNames, ...rawShopNames) as Array<{
-            match_type: 'alias' | 'exact';
+       ORDER BY lookup_key, shop_id`)
+            .all(...normalizedShopNames, ...normalizedShopNames, ...rawShopNames) as Array<{
+            match_type: 'alias' | 'code' | 'exact';
             lookup_key: string;
             shop_id: string;
         }>;
-        const aliasByNormalizedName = new Map<string, string>();
-        const exactByRawName = new Map<string, string[]>();
+        const aliasCandidatesByNormalizedName = new Map<string, string[]>();
+        const codeCandidatesByNormalizedValue = new Map<string, string[]>();
+        const exactCandidatesByRawName = new Map<string, string[]>();
         for (const row of rows) {
             if (row.match_type === 'alias') {
-                if (!aliasByNormalizedName.has(row.lookup_key)) {
-                    aliasByNormalizedName.set(row.lookup_key, row.shop_id);
-                }
+                const matches = aliasCandidatesByNormalizedName.get(row.lookup_key) ?? [];
+                matches.push(row.shop_id);
+                aliasCandidatesByNormalizedName.set(row.lookup_key, matches);
                 continue;
             }
-            const matches = exactByRawName.get(row.lookup_key) ?? [];
+            const target = row.match_type === 'code' ? codeCandidatesByNormalizedValue : exactCandidatesByRawName;
+            const matches = target.get(row.lookup_key) ?? [];
             matches.push(row.shop_id);
-            exactByRawName.set(row.lookup_key, matches);
+            target.set(row.lookup_key, matches);
         }
         for (const rawShopName of rawShopNames) {
-            const aliasShopId = aliasByNormalizedName.get(normalizeLookupValue(rawShopName));
-            if (aliasShopId) {
-                shopIdsByRawName.set(rawShopName, aliasShopId);
+            const normalizedValue = normalizeLookupValue(rawShopName);
+            const normalizedMatches = uniqueSorted([
+                ...(aliasCandidatesByNormalizedName.get(normalizedValue) ?? []),
+                ...(codeCandidatesByNormalizedValue.get(normalizedValue) ?? [])
+            ]);
+            if (normalizedMatches.length === 1) {
+                shopIdsByRawName.set(rawShopName, normalizedMatches[0]);
                 continue;
             }
-            const exactMatches = exactByRawName.get(rawShopName) ?? [];
+            if (normalizedMatches.length > 1) {
+                continue;
+            }
+            const exactMatches = uniqueSorted(exactCandidatesByRawName.get(rawShopName) ?? []);
             if (exactMatches.length === 1) {
                 shopIdsByRawName.set(rawShopName, exactMatches[0]);
             }

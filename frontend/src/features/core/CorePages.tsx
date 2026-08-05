@@ -5133,8 +5133,8 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
   async function createAliasMapping() {
     const rawShopName = aliasRawShopName.trim();
     if (!aliasShopId || !rawShopName) {
-      setMessage('请选择规范店铺并填写原始店铺名。');
-      notification.error('请选择规范店铺并填写原始店铺名。');
+      setMessage('请选择规范店铺并填写仓库店铺编码或原始名。');
+      notification.error('请选择规范店铺并填写仓库店铺编码或原始名。');
       return;
     }
     setAliasSaving(true);
@@ -5142,10 +5142,10 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
       const response = await createPlatformShopAlias({ shopId: aliasShopId, rawShopName });
       await refreshPlatformShopAliases();
       setAliasRawShopName('');
-      setMessage(`已新增店铺别名 ${response.data.rawShopName} -> ${response.data.shop}`);
-      notification.success(`已新增店铺别名 ${response.data.rawShopName}`);
+      setMessage(`已新增店铺匹配编码 ${response.data.rawShopName} -> ${response.data.shop}`);
+      notification.success(`已新增店铺匹配编码 ${response.data.rawShopName}`);
     } catch (error) {
-      const errorMessage = getApiErrorMessage(error, '店铺别名新增失败，请检查是否重复或权限不足。');
+      const errorMessage = getApiErrorMessage(error, '店铺匹配编码新增失败，请检查是否重复或权限不足。');
       setMessage(errorMessage);
       notification.error(errorMessage);
     } finally {
@@ -5158,10 +5158,10 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
     try {
       await deletePlatformShopAlias(alias.id);
       setShopAliases((rows) => rows.filter((row) => row.id !== alias.id));
-      setMessage(`已删除店铺别名 ${alias.rawShopName}`);
-      notification.success(`已删除店铺别名 ${alias.rawShopName}`);
+      setMessage(`已删除店铺匹配编码 ${alias.rawShopName}`);
+      notification.success(`已删除店铺匹配编码 ${alias.rawShopName}`);
     } catch (error) {
-      const errorMessage = getApiErrorMessage(error, '店铺别名删除失败，请检查登录状态和权限。');
+      const errorMessage = getApiErrorMessage(error, '店铺匹配编码删除失败，请检查登录状态和权限。');
       setMessage(errorMessage);
       notification.error(errorMessage);
     } finally {
@@ -5170,7 +5170,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
   }
 
   return (
-    <PageFrame description="统一管理各店铺档案、别名、销售导入路径、店铺报价归属和销售报表口径。" route={route}>
+    <PageFrame description="统一管理各店铺档案、主编码与多个仓库匹配编码、销售导入路径、店铺报价归属和销售报表口径。" route={route}>
       {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
       {canManageShopProfiles ? <ShopOwnerOptionsNotice state={shopOwnerOptionsState} /> : null}
       <Section title="店铺管理总览">
@@ -5186,9 +5186,9 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
             <span className="ds-value ds-value--muted">用于销售导入和店铺报价归属。</span>
           </div>
           <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">店铺别名</span>
+            <span className="ds-value ds-value--muted">仓库匹配编码</span>
             <strong>{shopAliases.filter((alias) => alias.status !== '已归档' && alias.status !== 'archived').length}</strong>
-            <span className="ds-value ds-value--muted">同一店铺编码可维护多个导入原始名。</span>
+            <span className="ds-value ds-value--muted">同一店铺可维护多个仓库店铺编号或导入原始名。</span>
           </div>
         </div>
       </Section>
@@ -5211,10 +5211,10 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
           <DataTable<CoreRow>
             columns={[
               { key: 'shop', title: '店铺', sortable: true, width: 180 },
-              { key: 'aliases', title: '店铺别名', sortable: true, width: 240 },
+              { key: 'aliases', title: '其他匹配编码', sortable: true, width: 240 },
               { key: 'shopTypeLabel', title: '店铺类型', sortable: true, width: 120 },
               { key: 'platform', title: '平台', sortable: true, width: 132 },
-              { key: 'shopCode', title: '编码', sortable: true, width: 164 },
+              { key: 'shopCode', title: '主编码', sortable: true, width: 164 },
               { key: 'owner', title: '负责人', sortable: true },
               statusColumn,
               createdAtColumn,
@@ -5281,8 +5281,8 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
         )}
       </Section>
       <Section
-        description="出库导入会读取这些映射，把仓库原档中的原始店铺名解析为系统中已维护的规范店铺。"
-        title="店铺别名 / 原始名映射"
+        description="同一店铺可以维护多个仓库店铺编码或导入原始名；出库导入命中任意一个值时，都会匹配到同一个规范店铺。"
+        title="店铺多编码匹配"
       >
         {canManageAliases ? (
           <div className="core-page__component-row">
@@ -5295,12 +5295,12 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
               value={aliasShopId}
             />
             <label className="core-page__form-field">
-              <span>原始店铺名</span>
+              <span>仓库店铺编码 / 原始名</span>
               <input
-                aria-label="原始店铺名"
+                aria-label="仓库店铺编码或原始名"
                 className="ds-input"
                 onChange={(event) => setAliasRawShopName(event.target.value)}
-                placeholder="仓库原档中的店铺名"
+                placeholder="例如不同仓库使用的店铺编码"
                 type="text"
                 value={aliasRawShopName}
               />
@@ -5312,17 +5312,17 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
               onClick={() => void createAliasMapping()}
               variant="primary"
             >
-              新增别名
+              新增匹配编码
             </Button>
           </div>
         ) : null}
         <DataTable<PlatformShopAliasRecord>
           columns={[
-            { key: 'rawShopName', title: '原始店铺名', sortable: true },
+            { key: 'rawShopName', title: '匹配编码 / 名称', sortable: true },
             { key: 'shop', title: '规范店铺', sortable: true },
-            { key: 'shopCode', title: '规范编码', sortable: true, width: 168 },
+            { key: 'shopCode', title: '店铺主编码', sortable: true, width: 168 },
             { key: 'platform', title: '平台', sortable: true, width: 132 },
-            { key: 'normalizedRawShopName', title: '归一化键', sortable: true },
+            { key: 'normalizedRawShopName', title: '归一化匹配键', sortable: true },
             ...(canManageAliases
               ? [
                   {
@@ -5332,14 +5332,14 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
                     width: 96,
                     render: (alias: PlatformShopAliasRecord) => (
                       <button
-                        aria-label={`删除别名 ${alias.rawShopName}`}
+                        aria-label={`删除匹配编码 ${alias.rawShopName}`}
                         className="core-page__row-action-trigger"
                         disabled={aliasDeletingId === alias.id}
                         onClick={(event) => {
                           event.stopPropagation();
                           void deleteAliasMapping(alias);
                         }}
-                        title="删除别名"
+                        title="删除匹配编码"
                         type="button"
                       >
                         <Trash2 aria-hidden="true" size={16} />
@@ -5350,7 +5350,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
               : [])
           ]}
           density="compact"
-          emptyState={{ title: '暂无店铺别名', description: canManageAliases ? '新增原始店铺名后，出库导入检查会用同一归一化规则匹配。' : '当前没有店铺别名映射。' }}
+          emptyState={{ title: '暂无店铺匹配编码', description: canManageAliases ? '可为同一店铺连续新增多个仓库店铺编号或导入原始名。' : '当前没有店铺匹配编码。' }}
           preferenceKey="platform-shops.aliases"
           rowKey="id"
           rows={shopAliases}
@@ -5539,7 +5539,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
         confirmText={shopDeleteTargetIsArchived && shopDeleteTargetCanHardDelete ? '永久删除店铺' : '归档店铺'}
         description={
           shopDeleteTargetIsArchived && shopDeleteTargetCanHardDelete
-            ? `二次确认后将永久删除 ${String(shopDeleteTarget?.shop ?? '')} 及其店铺别名；仅已归档且无业务引用的店铺允许执行此操作。`
+            ? `二次确认后将永久删除 ${String(shopDeleteTarget?.shop ?? '')} 及其店铺匹配编码；仅已归档且无业务引用的店铺允许执行此操作。`
             : `归档后 ${String(shopDeleteTarget?.shop ?? '')} 会保留历史资料和业务引用，不会物理删除，也不再参与新的销售导入和历史货品映射。`
         }
         onCancel={() => setShopDeleteTarget(null)}

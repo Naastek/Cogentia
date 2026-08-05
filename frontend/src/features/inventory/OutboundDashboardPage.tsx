@@ -440,6 +440,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const canView = hasAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']);
   const canViewAmounts = hasAnyPermission(['sales.view']);
   const canImport = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
+  const canCorrectGoods = hasAnyPermission(['outbound.import', 'salesData.import', 'salesUnit.edit']);
   const initialParams = new URLSearchParams(window.location.search);
   const [view, setView] = useState<WorkspaceView>(() => initialView());
   const [dimension, setDimension] = useState<OutboundDashboardKind>(() => initialKind());
@@ -708,9 +709,9 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           ]}
           title={route?.title ?? '销售数据'}
         />
-        <Tabs active={view} items={canImport ? workspaceTabs : workspaceTabs.filter((item) => item.key !== 'corrections')} onChange={changeView} />
+        <Tabs active={view} items={canCorrectGoods ? workspaceTabs : workspaceTabs.filter((item) => item.key !== 'corrections')} onChange={changeView} />
         {view === 'corrections' ? (
-          canImport ? <GoodsCorrectionWorkspace onCompleted={refreshDashboard} /> : <NoPermissionState description="当前角色不能处理待校正货品" requiredPermission="outbound.import" />
+          canCorrectGoods ? <GoodsCorrectionWorkspace onCompleted={refreshDashboard} /> : <NoPermissionState description="当前角色不能处理待校正货品" requiredPermission="salesUnit.edit" />
         ) : (
           <>
             {optionsError ? <FeedbackNotice tone="warning" title="部分筛选暂不可用">{optionsError}</FeedbackNotice> : null}

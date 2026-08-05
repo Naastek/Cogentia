@@ -1259,6 +1259,63 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(afterAlias.body.data.unmatchedShops).toEqual([]);
         expect(afterAlias.body.data.matched.shops).toBe(1);
     });
+    it('resolves a shop main code and multiple warehouse matching codes to the same shop', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        await request(app)
+            .post('/api/platform-shop-aliases')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ shopId: 'SHOP-TEST', rawShopName: 'WH-RUNJIA-SHOP-01' })
+            .expect(201);
+        await request(app)
+            .post('/api/platform-shop-aliases')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ shopId: 'SHOP-TEST', rawShopName: 'WH-JINGFA-SHOP-09' })
+            .expect(201);
+        const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const rows = ['  shop-test  ', 'WH-RUNJIA-SHOP-01', 'WH-JINGFA-SHOP-09'].map((shopName, index) => ({
+            ...baseRow,
+            shopName,
+            orderNo: `${baseRow.orderNo}-${index + 1}`,
+            expressNo: `${baseRow.expressNo}-${index + 1}`
+        }));
+
+        const preview = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows });
+
+        expect(preview.status, JSON.stringify(preview.body)).toBe(201);
+        expect(preview.body.data.unmatchedShops).toEqual([]);
+        expect(preview.body.data.matched.shops).toBe(3);
+        expect(preview.body.data.confirmable).toBe(true);
+    });
+    it('fails closed when a shop matching code conflicts with another active shop main code', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        await app.locals.stagingDatabase.database
+            .prepare(`INSERT INTO platform_shops (id, channel, platform, shop, status, data_json)
+       VALUES (?, ?, ?, ?, ?, ?)`)
+            .run('SHOP-SECOND', 'jd', '京东店铺', '第二测试店铺', '启用', json({
+                id: 'SHOP-SECOND', shopCode: 'SHOP-SECOND', channel: 'jd', platform: '京东店铺', shop: '第二测试店铺', status: '启用'
+            }));
+        await request(app)
+            .post('/api/platform-shop-aliases')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ shopId: 'SHOP-SECOND', rawShopName: 'SHOP-TEST' })
+            .expect(201);
+        const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({ ...row, shopName: 'SHOP-TEST' }));
+
+        const preview = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+            .expect(201);
+
+        expect(preview.body.data.confirmable).toBe(false);
+        expect(preview.body.data.unmatchedShops).toEqual(['SHOP-TEST']);
+        expect(preview.body.data.matched.shops).toBe(0);
+    });
     it('creates a platform shop from an unmatched outbound shop name and matches it on re-preview', async () => {
         const app = await appForTest();
         const token = await adminToken(app);

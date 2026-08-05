@@ -204,4 +204,31 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
     expect(await screen.findByRole('button', { name: '导入出库数据' })).toBeDisabled();
   });
+
+  it('lets ecommerce managers open pending-goods correction without outbound import permission', async () => {
+    installOutboundDashboardFetch();
+    setRuntimePermissions(['sales.view', 'salesUnit.edit']);
+    render(<OutboundDashboardPage />);
+
+    expect(await screen.findByRole('tab', { name: '待校正' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '导入出库数据' })).toBeDisabled();
+  });
+
+  it('keeps pending-goods correction available to outbound import operators', async () => {
+    installOutboundDashboardFetch();
+    setRuntimePermissions(['sales.view', 'outbound.import']);
+    render(<OutboundDashboardPage />);
+
+    expect(await screen.findByRole('tab', { name: '待校正' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '导入出库数据' })).toBeEnabled();
+  });
+
+  it('does not expose pending-goods correction to inventory managers without a correction API permission', async () => {
+    installOutboundDashboardFetch();
+    setRuntimePermissions(['sales.view', 'inventory.manage']);
+    render(<OutboundDashboardPage />);
+
+    await screen.findByRole('heading', { name: '销售数据' });
+    expect(screen.queryByRole('tab', { name: '待校正' })).not.toBeInTheDocument();
+  });
 });
