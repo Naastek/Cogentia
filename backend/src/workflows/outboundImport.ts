@@ -3,7 +3,7 @@ import { insertAuditLog } from '../audit/requestAuditContext.js';
 import type { StagingDatabase } from '../db/connection.js';
 import { WorkflowError } from './trialWorkflows.js';
 import type { OutboundTemplateType, StandardOutboundImportRow } from './outboundXlsx.js';
-import { moneyFromDecimal } from './salesData/domain.js';
+import { nonNegativeMoneyFromDecimal } from './salesData/domain.js';
 import { ensureGoodsCorrectionTask } from './masterDataCorrections.js';
 type WarehouseResolution = {
     warehouseId: string;
@@ -25,6 +25,7 @@ type MatchedOutboundRow = {
     shopId: string | null;
     salesUnitId: string | null;
     sourceAmountCents?: number;
+    sourceAmountDecimal?: string;
     sourceAmountField?: string;
     amountGranularity?: 'line' | 'package';
     warehouseSalesRuleId?: string;
@@ -721,15 +722,14 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
         const orderNo = text(row.orderNo);
         const expressNo = text(row.expressNo);
         const warehouseRule = lookupContext.warehouseRulesByDate.get(outboundDate);
-        let amountSnapshot: Pick<MatchedOutboundRow, 'sourceAmountCents' | 'sourceAmountField' | 'amountGranularity' | 'warehouseSalesRuleId'> = {};
+        let amountSnapshot: Pick<MatchedOutboundRow, 'sourceAmountCents' | 'sourceAmountDecimal' | 'sourceAmountField' | 'amountGranularity' | 'warehouseSalesRuleId'> = {};
         const amountGranularity = mappingSnapshot?.amountGranularity ?? warehouseRule?.amount_granularity;
         if (amountSelected && amountGranularity) {
             try {
-                const cents = moneyFromDecimal(row.salesAmount, '仓库销售金额');
-                if (cents < 0)
-                    throw new Error('negative');
+                const amount = nonNegativeMoneyFromDecimal(row.salesAmount, '仓库销售金额');
                 amountSnapshot = {
-                    sourceAmountCents: cents,
+                    sourceAmountCents: amount.cents,
+                    sourceAmountDecimal: amount.sourceDecimal,
                     sourceAmountField: mappingSnapshot!.fields!.salesAmount,
                     amountGranularity,
                     ...(warehouseRule ? { warehouseSalesRuleId: warehouseRule.id } : {})
@@ -740,7 +740,7 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
                     rowNo,
                     field: 'salesAmount',
                     code: 'WAREHOUSE_SALES_AMOUNT_INVALID',
-                    message: `已选择的销售金额列「${mappingSnapshot!.fields!.salesAmount}」必须是非负数且最多两位小数。`,
+                    message: `已选择的销售金额列「${mappingSnapshot!.fields!.salesAmount}」必须是非负有效数字。`,
                     value: row.salesAmount
                 });
             }
@@ -1640,6 +1640,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
         for (const row of rows) {
             await insertStatement.run(lineId(), id, stored.warehouse_id, row.shopId, row.salesUnitId, row.shopName, row.skuCode, row.productName, row.quantity, row.outboundDate, row.paidDate, row.orderNo, normalizedOrderIdentity(row.orderNo), row.expressNo, json({
                 ...(row.sourceAmountCents !== undefined ? { sourceAmountCents: row.sourceAmountCents } : {}),
+                ...(row.sourceAmountDecimal !== undefined ? { sourceAmountDecimal: row.sourceAmountDecimal } : {}),
                 ...(row.sourceAmountField ? { sourceAmountField: row.sourceAmountField } : {}),
                 ...(row.amountGranularity ? { amountGranularity: row.amountGranularity } : {}),
                 ...(row.warehouseSalesRuleId ? { warehouseSalesRuleId: row.warehouseSalesRuleId } : {})

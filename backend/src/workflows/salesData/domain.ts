@@ -34,6 +34,26 @@ export function moneyFromDecimal(value: unknown, label: string): MoneyCents {
   return result;
 }
 
+export function nonNegativeMoneyFromDecimal(value: unknown, label: string): { cents: MoneyCents; sourceDecimal: string } {
+  const sourceDecimal = typeof value === 'number' && Number.isFinite(value) ? String(value) : typeof value === 'string' ? value.trim() : '';
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(sourceDecimal);
+  if (!match) {
+    invalidNumber(label);
+  }
+  const whole = match[2];
+  const decimals = match[3] ?? '';
+  if (match[1] === '-' && /[1-9]/.test(`${whole}${decimals}`)) {
+    throw new Error(`${label}不能为负数`);
+  }
+  const fractionalCents = BigInt(decimals.slice(0, 2).padEnd(2, '0') || '0');
+  const cents = BigInt(whole) * 100n + fractionalCents + (decimals[2] !== undefined && decimals[2] >= '5' ? 1n : 0n);
+  const result = Number(cents);
+  if (!Number.isSafeInteger(result)) {
+    throw new Error(`${label}超出安全金额范围`);
+  }
+  return { cents: result, sourceDecimal };
+}
+
 export function decimalFromMoney(cents: MoneyCents): number {
   return moneyCents(cents, '金额') / 100;
 }

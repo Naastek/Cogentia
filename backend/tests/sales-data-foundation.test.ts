@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { moneyCents, moneyFromDecimal, decimalFromMoney, assertNonNegativeQuantity } from '../src/workflows/salesData/domain.js';
+import { moneyCents, moneyFromDecimal, nonNegativeMoneyFromDecimal, decimalFromMoney, assertNonNegativeQuantity } from '../src/workflows/salesData/domain.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 describe('sales data foundation', () => {
@@ -49,6 +49,11 @@ describe('sales data foundation', () => {
         expect(decimalFromMoney(5940)).toBe(59.4);
         expect(() => moneyFromDecimal('59.405', '订单金额')).toThrow('订单金额最多保留两位小数');
         expect(() => moneyCents(59.4, '订单金额')).toThrow('订单金额必须是整数分');
+    });
+    it('rounds high-precision non-negative source amounts to cents while retaining the source decimal', () => {
+        expect(nonNegativeMoneyFromDecimal('12.345678', '仓库销售金额')).toEqual({ cents: 1235, sourceDecimal: '12.345678' });
+        expect(nonNegativeMoneyFromDecimal('12.344999', '仓库销售金额')).toEqual({ cents: 1234, sourceDecimal: '12.344999' });
+        expect(() => nonNegativeMoneyFromDecimal('-0.000001', '仓库销售金额')).toThrow('仓库销售金额不能为负数');
     });
     it('validates non-negative quantities', () => {
         expect(assertNonNegativeQuantity('2.5', '销售数量')).toBe(2.5);

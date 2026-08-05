@@ -442,7 +442,7 @@ describe('warehouse outbound import stage 1 backend', () => {
                 rowNo: 1,
                 field: 'salesAmount',
                 code: 'WAREHOUSE_SALES_AMOUNT_INVALID',
-                message: '已选择的销售金额列「货品成交总价」必须是非负数且最多两位小数。',
+                message: '已选择的销售金额列「货品成交总价」必须是非负有效数字。',
                 value: '非法金额'
             })
         ]);
@@ -473,6 +473,40 @@ describe('warehouse outbound import stage 1 backend', () => {
             warehouseSalesRuleId: 'WSR-SNAPSHOT'
         });
         expect(await db.database.prepare('SELECT status FROM staged_sales_orders WHERE order_no = ?').get('A-ORDER-1')).toEqual({ status: 'waiting_platform' });
+    });
+    it('accepts high-precision warehouse sales amounts and rounds them to cents without losing the source decimal', async () => {
+        const app = await appForTest('rbos-outbound-high-precision-amount-', true);
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        const token = await adminToken(app);
+        await db.database.prepare(`INSERT INTO warehouse_sales_rules
+       (id, warehouse_id, template_type, amount_field, amount_granularity, effective_from, version_no, status, data_json)
+       VALUES ('WSR-HIGH-PRECISION', 'WH-RUNJIA', 'runjia_chuzhou', '货品成交总价', 'line', '2026-01-01', 1, 'active', ?)`).run(json({
+            id: 'WSR-HIGH-PRECISION',
+            warehouseId: 'WH-RUNJIA',
+            templateType: 'runjia_chuzhou',
+            amountField: '货品成交总价',
+            amountGranularity: 'line',
+            effectiveFrom: '2026-01-01',
+            version: 1,
+            status: 'active'
+        }));
+        const rows = matchedRowsWithAmount(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({
+            ...row,
+            salesAmount: '12.345678'
+        }));
+        const preview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows, mappingSnapshot: amountMappingSnapshot() }).expect(201);
+        expect(preview.body.data.validationErrors).toEqual([]);
+        expect(preview.body.data.confirmable).toBe(true);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: preview.body.data.batchId }).expect(200);
+        const stored = await db.database.prepare('SELECT data_json FROM warehouse_outbound_lines WHERE batch_id = ?').get(preview.body.data.batchId) as { data_json: string };
+        expect(jsonRecord(stored.data_json)).toMatchObject({
+            sourceAmountCents: 1235,
+            sourceAmountDecimal: '12.345678',
+            sourceAmountField: '货品成交总价',
+            amountGranularity: 'line'
+        });
     });
     it('keeps automatic sales reconciliation writes behind the future capability', async () => {
         const app = await appForTest('rbos-outbound-future-off-', false);
