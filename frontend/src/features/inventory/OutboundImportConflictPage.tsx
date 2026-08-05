@@ -175,7 +175,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
     () =>
       shops
         .filter((shop) => shop.status !== '已归档' && shop.status !== 'archived')
-        .map((shop) => ({ label: `${shop.shop} / ${shop.shopCode}`, value: shop.id })),
+        .map((shop) => ({ label: `${shop.platform} / ${shop.shop} / ${shop.shopCode}`, value: shop.id })),
     [shops]
   );
 

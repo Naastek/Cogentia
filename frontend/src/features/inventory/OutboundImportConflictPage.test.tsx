@@ -397,7 +397,7 @@ describe('OutboundImportConflictPage', () => {
     const shopSelect = await screen.findByRole('combobox', { name: '选择 润佳旗舰店 的规范店铺' });
     await waitFor(() => expect(shopSelect).not.toBeDisabled());
     fireEvent.click(shopSelect);
-    fireEvent.click(await screen.findByRole('option', { name: /馥植广荟官方旗舰店/ }));
+    fireEvent.click(await screen.findByRole('option', { name: '抖音店铺 / 馥植广荟官方旗舰店 / SHOP-FZGH' }));
     fireEvent.click(screen.getByRole('button', { name: '匹配到现有店铺 润佳旗舰店' }));
     expect(calls.some((call) => call.url.endsWith('/platform-shop-aliases') && call.method === 'POST')).toBe(false);
     fireEvent.click(await screen.findByRole('button', { name: '确认匹配' }));
