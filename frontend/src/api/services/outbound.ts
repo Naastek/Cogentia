@@ -125,7 +125,7 @@ export interface OutboundDashboardFilters {
   granularity?: OutboundDashboardGranularity;
 }
 
-export type OutboundAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict';
+export type OutboundAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict' | 'merged';
 export interface OutboundDashboardLine extends Record<string, unknown> {
   id: string;
   batchId: string;
@@ -149,6 +149,8 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
   amountIssueId?: string;
   amountIssueType?: 'missing_amount' | 'missing_identity' | 'duplicate_identity' | 'invalid_granularity' | 'package_amount_mismatch';
   amountIssueMessage?: string;
+  amountIssueResolution?: 'merge' | 'independent';
+  canonicalLineId?: string;
   amountIssuePeers?: Array<{
     id: string;
     batchId: string;
@@ -161,6 +163,9 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
     salesUnitCode: string;
     salesUnitName: string;
     quantity: number;
+    paidDate?: string;
+    sourceSkuCode?: string;
+    sourceProductName?: string;
     amountCents?: number;
     amountStatus?: OutboundAmountStatus;
   }>;
@@ -404,6 +409,15 @@ export function listOutboundDashboardFilters(): Promise<ApiResponse<OutboundDash
 
 export function listOutboundDashboardLines(filters: OutboundDashboardLineFilters): Promise<ApiResponse<OutboundDashboardLine[]>> {
   return apiGet(`/outbound-dashboard/lines${queryString(filters)}`);
+}
+
+export function resolveOutboundDuplicateIssue(issueId: string, input: { decision: 'merge' | 'independent'; canonicalLineId?: string }): Promise<ApiResponse<{
+  issueId: string;
+  decision: 'merge' | 'independent';
+  canonicalLineId: string | null;
+  lineIds: string[];
+}>> {
+  return apiPost(`/outbound-dashboard/duplicate-issues/${encodeURIComponent(issueId)}/resolve`, input);
 }
 
 export function getSalesDataWorkspaceAmounts(filters: OutboundDashboardFilters): Promise<ApiResponse<SalesDataWorkspaceAmounts>> {

@@ -984,6 +984,47 @@
   margin-top: var(--space-1);
 }
 
+.sales-volume__difference-list,
+.sales-volume__duplicate-actions {
+  background: var(--color-bg-subtle);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.sales-volume__difference-list h4,
+.sales-volume__duplicate-actions h4,
+.sales-volume__duplicate-actions p {
+  margin: 0;
+}
+
+.sales-volume__difference-row {
+  align-items: start;
+  border-top: 1px solid var(--color-border-subtle);
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: minmax(110px, 0.6fr) repeat(2, minmax(0, 1fr));
+  padding-top: var(--space-3);
+}
+
+.sales-volume__difference-row span {
+  overflow-wrap: anywhere;
+}
+
+.sales-volume__duplicate-actions > label {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sales-volume__duplicate-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
 @media (max-width: 1280px) {
   .outbound-page__filters {
     grid-template-columns: repeat(3, minmax(150px, 1fr));
@@ -1140,6 +1181,15 @@
 
   .sales-volume__line-fields {
     grid-template-columns: 1fr;
+  }
+
+  .sales-volume__difference-row {
+    grid-template-columns: 1fr;
+  }
+
+  .sales-volume__duplicate-buttons {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .sales-volume__line-search {

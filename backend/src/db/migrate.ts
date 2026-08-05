@@ -315,6 +315,16 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
   )`,
+  `CREATE TABLE IF NOT EXISTS outbound_line_duplicate_resolutions (
+    issue_id TEXT PRIMARY KEY,
+    decision TEXT NOT NULL CHECK (decision IN ('merge', 'independent')),
+    canonical_line_id TEXT,
+    line_ids_json TEXT NOT NULL,
+    resolved_by TEXT NOT NULL,
+    resolved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK ((decision = 'merge' AND canonical_line_id IS NOT NULL) OR (decision = 'independent' AND canonical_line_id IS NULL))
+  )`,
   `CREATE TABLE IF NOT EXISTS master_data_correction_tasks (
     id TEXT PRIMARY KEY,
     task_type TEXT NOT NULL,

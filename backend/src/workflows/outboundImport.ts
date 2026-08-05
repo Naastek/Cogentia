@@ -197,7 +197,7 @@ type SalesAmountContribution = {
     salesUnitId: string | null;
     salesUnitName: string;
 };
-type OutboundDetailAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict';
+type OutboundDetailAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict' | 'merged';
 type OutboundDetailSourceRow = {
     id: string;
     batch_id: string;
@@ -225,6 +225,14 @@ type OutboundDetailAmountState = {
     issueType?: 'missing_amount' | 'missing_identity' | 'duplicate_identity' | 'invalid_granularity' | 'package_amount_mismatch';
     issueMessage?: string;
     peerIds?: string[];
+    resolution?: 'merge' | 'independent';
+    canonicalLineId?: string;
+};
+type OutboundDuplicateResolution = {
+    issue_id: string;
+    decision: 'merge' | 'independent';
+    canonical_line_id: string | null;
+    line_ids_json: unknown;
 };
 type SqlFilter = {
     whereSql: string;
@@ -1764,9 +1772,17 @@ function filtersFromQuery(query: Record<string, unknown>): OutboundDashboardFilt
         granularity
     };
 }
-function lineFilters(filters: OutboundDashboardFilters): SqlFilter {
+function lineFilters(filters: OutboundDashboardFilters, options: { includeMerged?: boolean } = {}): SqlFilter {
     const where = ["line.status = 'active'"];
     const params: Array<string | number> = [];
+    if (!options.includeMerged) {
+        where.push(`NOT EXISTS (
+         SELECT 1 FROM outbound_line_duplicate_resolutions duplicate_resolution
+         WHERE duplicate_resolution.decision = 'merge'
+           AND duplicate_resolution.canonical_line_id <> line.id
+           AND line.id IN (SELECT jsonb_array_elements_text(duplicate_resolution.line_ids_json::jsonb))
+       )`);
+    }
     if (filters.dateFrom) {
         where.push('line.outbound_date >= ?');
         params.push(filters.dateFrom);
@@ -2231,7 +2247,11 @@ function detailAmountSnapshot(row: OutboundDetailSourceRow) {
         granularity: text(data.amountGranularity)
     };
 }
-function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[]) {
+function resolutionLineIds(resolution: OutboundDuplicateResolution) {
+    const value = typeof resolution.line_ids_json === 'string' ? JSON.parse(resolution.line_ids_json) as unknown : resolution.line_ids_json;
+    return Array.isArray(value) ? value.map((item) => text(item)).filter(Boolean).sort() : [];
+}
+function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[], resolutions: Map<string, OutboundDuplicateResolution> = new Map()) {
     const states = new Map<string, OutboundDetailAmountState>();
     const lineIdentityGroups = new Map<string, OutboundDetailSourceRow[]>();
     const packageGroups = new Map<string, OutboundDetailSourceRow[]>();
@@ -2256,23 +2276,9 @@ function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[]) {
             });
             continue;
         }
-        const identity = [row.warehouse_id, row.shop_id, normalizedOrder, normalizedExpress, normalizedSku].join('\u001f');
-        const identityRows = lineIdentityGroups.get(identity) ?? [];
-        identityRows.push(row);
-        lineIdentityGroups.set(identity, identityRows);
-        if (identityRows.length > 1) {
-            const issueId = amountIssueId('duplicate_identity', identity);
-            const peerIds = identityRows.map((item) => item.id);
-            for (const peer of identityRows) {
-                const peerSnapshot = detailAmountSnapshot(peer);
-                const existing = states.get(peer.id);
-                states.set(peer.id, peer === identityRows[0]
-                    ? { ...(existing ?? { status: peerSnapshot.granularity === 'package' ? 'package_shared' : 'included' }), amountCents: peerSnapshot.amountCents, issueId, issueType: 'duplicate_identity', peerIds, issueMessage: '多行记录具有相同的仓库、店铺、订单号、快递单号和货品编号。系统只保留第一行金额，其余行金额暂不计入；所有出库数量均保留。' }
-                    : { status: 'conflict', amountCents: peerSnapshot.amountCents, issueId, issueType: 'duplicate_identity', peerIds, issueMessage: '多行记录具有相同的仓库、店铺、订单号、快递单号和货品编号。系统只保留第一行金额，其余行金额暂不计入；所有出库数量均保留。' });
-            }
-            continue;
-        }
         if (snapshot.granularity === 'line') {
+            const identity = [row.warehouse_id, row.shop_id, normalizedOrder, normalizedExpress, normalizedSku].join('\u001f');
+            lineIdentityGroups.set(identity, [...(lineIdentityGroups.get(identity) ?? []), row]);
             states.set(row.id, { status: 'included', amountCents: snapshot.amountCents });
             continue;
         }
@@ -2284,6 +2290,8 @@ function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[]) {
             });
             continue;
         }
+        const identity = [row.warehouse_id, row.shop_id, normalizedOrder, normalizedExpress, normalizedSku].join('\u001f');
+        lineIdentityGroups.set(identity, [...(lineIdentityGroups.get(identity) ?? []), row]);
         states.set(row.id, { status: 'package_shared', amountCents: snapshot.amountCents });
         const packageIdentity = [row.warehouse_id, row.shop_id, normalizedOrder, normalizedExpress].join('\u001f');
         packageGroups.set(packageIdentity, [...(packageGroups.get(packageIdentity) ?? []), row]);
@@ -2300,7 +2308,109 @@ function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[]) {
             });
         }
     }
+    for (const [identity, group] of lineIdentityGroups) {
+        if (group.length <= 1 || group.some((row) => states.get(row.id)?.issueType === 'package_amount_mismatch')) continue;
+        const issueId = amountIssueId('duplicate_identity', identity);
+        const peerIds = group.map((row) => row.id);
+        const storedResolution = resolutions.get(issueId);
+        const resolution = storedResolution
+            && resolutionLineIds(storedResolution).join('\u001f') === [...peerIds].sort().join('\u001f')
+            ? storedResolution
+            : undefined;
+        if (resolution?.decision === 'independent') {
+            for (const row of group) {
+                const existing = states.get(row.id);
+                if (!existing) continue;
+                states.set(row.id, {
+                    ...existing, issueId, issueType: 'duplicate_identity', peerIds,
+                    resolution: 'independent', issueMessage: '这组记录已经确认是同一快递中的独立发货单位，数量和金额分别计入。'
+                });
+            }
+            continue;
+        }
+        if (resolution?.decision === 'merge') {
+            for (const row of group) {
+                const existing = states.get(row.id);
+                if (!existing) continue;
+                states.set(row.id, row.id === resolution.canonical_line_id
+                    ? { ...existing, resolution: 'merge', canonicalLineId: resolution.canonical_line_id ?? undefined }
+                    : {
+                        ...existing, status: 'merged', issueId, issueType: 'duplicate_identity', peerIds,
+                        resolution: 'merge', canonicalLineId: resolution.canonical_line_id ?? undefined,
+                        issueMessage: '这条记录已合并到保留记录中。原始行仍保留，但数量和金额不再参与统计。'
+                    });
+            }
+            continue;
+        }
+        for (const [index, row] of group.entries()) {
+            const existing = states.get(row.id);
+            if (!existing) continue;
+            states.set(row.id, index === 0
+                ? { ...existing, issueId, issueType: 'duplicate_identity', peerIds }
+                : {
+                    ...existing, status: 'conflict', issueId, issueType: 'duplicate_identity', peerIds,
+                    issueMessage: '这些行具有相同的仓库、店铺、订单号、快递单号和货品编号。请对照后决定合并保留一条，或作为独立数据全部计入。'
+                });
+        }
+    }
     return states;
+}
+function findResolvableDuplicateGroup(rows: OutboundDetailSourceRow[], issueId: string) {
+    const states = analyzeOutboundDetailAmounts(rows);
+    const group = rows.filter((row) => states.get(row.id)?.issueId === issueId
+        && states.get(row.id)?.issueType === 'duplicate_identity');
+    return group.length > 1 ? group : undefined;
+}
+export async function resolveOutboundDuplicateIssue(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
+    const issueId = text(input.issueId);
+    const decision = text(input.decision) as 'merge' | 'independent';
+    const canonicalLineId = text(input.canonicalLineId);
+    if (!issueId || !['merge', 'independent'].includes(decision)) {
+        fail(400, 'INVALID_DUPLICATE_RESOLUTION', '请选择“合并保留一条”或“作为独立数据”。');
+    }
+    const sourceSql = `SELECT line.id, line.batch_id, '' AS source_filename,
+       line.warehouse_id, line.warehouse_id AS warehouse_name, COALESCE(line.shop_id, '') AS shop_id,
+       COALESCE(line.raw_shop_name, line.shop_id, '') AS shop_name, line.sales_unit_id,
+       COALESCE(line.source_sku_code, '') AS sales_unit_code, COALESCE(line.source_product_name, line.source_sku_code, '') AS sales_unit_name,
+       COALESCE(line.source_sku_code, '') AS source_sku_code, COALESCE(line.source_product_name, '') AS source_product_name,
+       line.quantity, line.outbound_date, line.paid_date, line.order_no, line.express_no, line.data_json
+     FROM warehouse_outbound_lines line WHERE line.status = 'active'`;
+    const initialRows = await db.database.prepare(`${sourceSql} ORDER BY line.id`).all() as OutboundDetailSourceRow[];
+    const initialGroup = findResolvableDuplicateGroup(initialRows, issueId);
+    if (!initialGroup) fail(409, 'DUPLICATE_ISSUE_CHANGED', '这组疑似重复记录已发生变化，请刷新后重新处理。');
+    const warehouseId = initialGroup[0]!.warehouse_id;
+    return withTransaction(db, async () => {
+        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-outbound:${warehouseId}`]);
+        const warehouseRows = await db.database.prepare(`${sourceSql} AND line.warehouse_id = ? ORDER BY line.id`).all(warehouseId) as OutboundDetailSourceRow[];
+        const group = findResolvableDuplicateGroup(warehouseRows, issueId);
+        if (!group) fail(409, 'DUPLICATE_ISSUE_CHANGED', '这组疑似重复记录已发生变化，请刷新后重新处理。');
+        for (const settlementMonth of new Set(group.map((row) => row.outbound_date.slice(0, 7)))) {
+            await lockOpenSettlementMonth(db, settlementMonth);
+        }
+        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`outbound-duplicate:${issueId}`]);
+        const placeholders = group.map(() => '?').join(', ');
+        const lockedRows = await db.database.prepare(`${sourceSql} AND line.id IN (${placeholders}) ORDER BY line.id FOR UPDATE`)
+            .all(...group.map((row) => row.id)) as OutboundDetailSourceRow[];
+        const lockedGroup = findResolvableDuplicateGroup(lockedRows, issueId);
+        if (!lockedGroup || lockedGroup.length !== group.length) {
+            fail(409, 'DUPLICATE_ISSUE_CHANGED', '这组疑似重复记录已发生变化，请刷新后重新处理。');
+        }
+        const lineIds = group.map((row) => row.id);
+        if (decision === 'merge' && !lineIds.includes(canonicalLineId)) {
+            fail(400, 'CANONICAL_LINE_REQUIRED', '合并前请选择要保留的记录。');
+        }
+        await db.database.prepare(`INSERT INTO outbound_line_duplicate_resolutions
+          (issue_id, decision, canonical_line_id, line_ids_json, resolved_by, resolved_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+          ON CONFLICT (issue_id) DO UPDATE SET decision = EXCLUDED.decision,
+            canonical_line_id = EXCLUDED.canonical_line_id, line_ids_json = EXCLUDED.line_ids_json,
+            resolved_by = EXCLUDED.resolved_by, resolved_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP`)
+            .run(issueId, decision, decision === 'merge' ? canonicalLineId : null, JSON.stringify(lineIds), operator);
+        await audit(db, operator, decision === 'merge' ? '合并疑似重复出库记录' : '确认独立出库记录', `金额冲突 ${issueId}`, {
+            issueId, decision, canonicalLineId: decision === 'merge' ? canonicalLineId : null, lineIds
+        });
+        return { issueId, decision, canonicalLineId: decision === 'merge' ? canonicalLineId : null, lineIds };
+    });
 }
 function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAmountState | undefined, states: Map<string, OutboundDetailAmountState>, rowsById: Map<string, OutboundDetailSourceRow>, canViewAmounts: boolean) {
     const peerRows = canViewAmounts && state?.peerIds ? state.peerIds.map((id) => rowsById.get(id)).filter((peer): peer is OutboundDetailSourceRow => Boolean(peer)).map((peer) => {
@@ -2309,7 +2419,8 @@ function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAm
             id: peer.id, batchId: peer.batch_id, sourceFilename: peer.source_filename, outboundDate: peer.outbound_date,
             warehouseName: peer.warehouse_name, shopName: peer.shop_name, orderNo: text(peer.order_no), expressNo: text(peer.express_no),
             salesUnitCode: peer.sales_unit_code, salesUnitName: peer.sales_unit_name, quantity: Number(peer.quantity),
-            amountCents: peerState?.amountCents, amountStatus: peerState?.status
+            amountCents: peerState?.amountCents, amountStatus: peerState?.status,
+            paidDate: text(peer.paid_date), sourceSkuCode: peer.source_sku_code, sourceProductName: peer.source_product_name
         };
     }) : undefined;
     return {
@@ -2322,13 +2433,14 @@ function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAm
         orderNo: text(row.order_no), expressNo: text(row.express_no),
         ...(canViewAmounts ? {
             amountCents: state?.amountCents, amountStatus: state?.status ?? 'missing', amountIssueId: state?.issueId,
-            amountIssueType: state?.issueType, amountIssueMessage: state?.issueMessage, amountIssuePeers: peerRows
+            amountIssueType: state?.issueType, amountIssueMessage: state?.issueMessage, amountIssuePeers: peerRows,
+            amountIssueResolution: state?.resolution, canonicalLineId: state?.canonicalLineId
         } : {})
     };
 }
 export async function listOutboundDashboardLines(db: StagingDatabase, query: Record<string, unknown>, canViewAmounts: boolean) {
     const filters = filtersFromQuery(query);
-    const baseFilter = lineFilters({ ...filters, productId: '', salesUnitId: '' });
+    const baseFilter = lineFilters({ ...filters, productId: '', salesUnitId: '' }, { includeMerged: true });
     const baseRows = await db.database.prepare(`SELECT line.id, line.batch_id, batch.source_filename,
          line.warehouse_id, COALESCE(warehouse.name, line.warehouse_id) AS warehouse_name,
          COALESCE(line.shop_id, '') AS shop_id, COALESCE(shop.shop, line.raw_shop_name, line.shop_id, '未关联店铺') AS shop_name,
@@ -2343,8 +2455,10 @@ export async function listOutboundDashboardLines(db: StagingDatabase, query: Rec
        LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
        ${baseFilter.whereSql}
        ORDER BY line.outbound_date, line.id`).all(...baseFilter.params) as OutboundDetailSourceRow[];
-    const states = canViewAmounts ? analyzeOutboundDetailAmounts(baseRows) : new Map<string, OutboundDetailAmountState>();
-    const selectedFilter = lineFilters(filters);
+    const resolutionRows = canViewAmounts ? await db.database.prepare(`SELECT issue_id, decision, canonical_line_id, line_ids_json
+      FROM outbound_line_duplicate_resolutions`).all() as OutboundDuplicateResolution[] : [];
+    const states = canViewAmounts ? analyzeOutboundDetailAmounts(baseRows, new Map(resolutionRows.map((row) => [row.issue_id, row]))) : new Map<string, OutboundDetailAmountState>();
+    const selectedFilter = lineFilters(filters, { includeMerged: true });
     const selectedRows = filters.productId || filters.salesUnitId
         ? await db.database.prepare(`SELECT line.id FROM warehouse_outbound_lines line ${selectedFilter.whereSql}`).all(...selectedFilter.params) as Array<{ id: string }>
         : baseRows.map((row) => ({ id: row.id }));
@@ -2373,74 +2487,58 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
     // Package-level amounts must be grouped before a goods filter is applied, otherwise
     // the full package amount could be attributed to one line in a mixed-goods package.
     const sqlFilter = lineFilters({ ...filters, productId: '', salesUnitId: '' });
-    const rows = await db.database.prepare(`SELECT line.id, line.warehouse_id,
+    const rows = await db.database.prepare(`SELECT line.id, line.batch_id, COALESCE(batch.source_filename, '') AS source_filename, line.warehouse_id,
          COALESCE(warehouse.name, line.warehouse_id) AS warehouse_name,
          COALESCE(line.shop_id, '') AS shop_id,
          COALESCE(shop.shop, line.raw_shop_name, line.shop_id, '未关联店铺') AS shop_name,
-         line.sales_unit_id, COALESCE(unit.data_json ->> 'name', unit.sales_unit_code, line.source_sku_code, '未关联货品') AS sales_unit_name,
-         line.outbound_date, line.order_no, line.express_no, line.source_sku_code, line.data_json
+         line.sales_unit_id, COALESCE(unit.sales_unit_code, line.source_sku_code, '') AS sales_unit_code,
+         COALESCE(unit.data_json ->> 'name', unit.sales_unit_code, line.source_sku_code, '未关联货品') AS sales_unit_name,
+         COALESCE(line.source_sku_code, '') AS source_sku_code, COALESCE(line.source_product_name, '') AS source_product_name,
+         line.quantity, line.outbound_date, line.paid_date, line.order_no, line.express_no, line.data_json
        FROM warehouse_outbound_lines line
+       LEFT JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
        LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
        LEFT JOIN platform_shops shop ON shop.id = line.shop_id
        LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
        ${sqlFilter.whereSql}
-       ORDER BY line.outbound_date, line.id`).all(...sqlFilter.params) as Array<{
-        id: string; warehouse_id: string; warehouse_name: string; shop_id: string; shop_name: string;
-        sales_unit_id: string | null; sales_unit_name: string; outbound_date: string;
-        order_no: string | null; express_no: string | null; source_sku_code: string | null; data_json: unknown;
-    }>;
+       ORDER BY line.outbound_date, line.id`).all(...sqlFilter.params) as OutboundDetailSourceRow[];
+    const resolutionRows = await db.database.prepare(`SELECT issue_id, decision, canonical_line_id, line_ids_json
+      FROM outbound_line_duplicate_resolutions`).all() as OutboundDuplicateResolution[];
+    const states = analyzeOutboundDetailAmounts(rows, new Map(resolutionRows.map((row) => [row.issue_id, row])));
     const contributions: SalesAmountContribution[] = [];
     const packageGroups = new Map<string, typeof rows>();
     let amountMissingRows = 0;
     let amountIdentityConflict = 0;
-    const seenLineIdentities = new Set<string>();
     for (const row of rows) {
-        const data = parseJson<Record<string, unknown>>({ data_json: row.data_json }) ?? {};
-        const amount = data.sourceAmountCents;
-        const granularity = text(data.amountGranularity);
-        if (!Number.isSafeInteger(amount) || Number(amount) < 0 || !text(data.sourceAmountField)) {
+        const state = states.get(row.id);
+        if (state?.status === 'missing') {
             amountMissingRows += 1;
             continue;
         }
-        const sourceIdentity = [row.warehouse_id, row.shop_id, normalizedOrderIdentity(row.order_no), normalizedOrderIdentity(row.express_no), normalizedOrderIdentity(row.source_sku_code)].join('\u001f');
-        if (!row.shop_id || !normalizedOrderIdentity(row.order_no) || !normalizedOrderIdentity(row.express_no) || !normalizedOrderIdentity(row.source_sku_code)) {
+        if (state?.status === 'conflict') {
             amountIdentityConflict += 1;
             continue;
         }
-        if (seenLineIdentities.has(sourceIdentity)) {
-            amountIdentityConflict += 1;
-            continue;
-        }
-        seenLineIdentities.add(sourceIdentity);
-        if (granularity === 'line') {
+        if (state?.status === 'included') {
             contributions.push({
-                amountCents: Number(amount), outboundDate: row.outbound_date,
+                amountCents: Number(state.amountCents), outboundDate: row.outbound_date,
                 warehouseId: row.warehouse_id, warehouseName: row.warehouse_name,
                 shopId: row.shop_id, shopName: row.shop_name, salesUnitId: row.sales_unit_id,
                 salesUnitName: row.sales_unit_name
             });
             continue;
         }
-        if (granularity !== 'package') {
-            amountIdentityConflict += 1;
-            continue;
-        }
+        if (state?.status !== 'package_shared') continue;
         const packageKey = [row.warehouse_id, row.shop_id, normalizedOrderIdentity(row.order_no), normalizedOrderIdentity(row.express_no)].join('\u001f');
         const group = packageGroups.get(packageKey) ?? [];
         group.push(row);
         packageGroups.set(packageKey, group);
     }
     for (const group of packageGroups.values()) {
-        const snapshots = group.map((row) => parseJson<Record<string, unknown>>({ data_json: row.data_json }) ?? {});
-        const amounts = new Set(snapshots.map((data) => data.sourceAmountCents));
-        if (amounts.size !== 1) {
-            amountIdentityConflict += group.length;
-            continue;
-        }
         const salesUnitIds = new Set(group.map((row) => row.sales_unit_id).filter(Boolean));
         const first = group[0]!;
         contributions.push({
-            amountCents: Number(snapshots[0]!.sourceAmountCents),
+            amountCents: Number(states.get(first.id)?.amountCents),
             outboundDate: group.map((row) => row.outbound_date).sort()[0]!,
             warehouseId: first.warehouse_id, warehouseName: first.warehouse_name,
             shopId: first.shop_id, shopName: first.shop_name,

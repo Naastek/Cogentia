@@ -1,10 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { setRuntimePermissions } from '../../lib/permission';
 import { OutboundDashboardPage } from './OutboundDashboardPage';
 
-type FetchCall = { method: string; url: string };
+type FetchCall = { body?: string; method: string; url: string };
 const originalFetch = globalThis.fetch;
 
 function jsonResponse(payload: unknown, status = 200) {
@@ -16,7 +16,11 @@ function installOutboundDashboardFetch(amountSummary: { salesAmountCents: number
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
     const parsed = new URL(url);
-    calls.push({ method: init?.method ?? 'GET', url });
+    calls.push({ body: typeof init?.body === 'string' ? init.body : undefined, method: init?.method ?? 'GET', url });
+
+    if (parsed.pathname.includes('/outbound-dashboard/duplicate-issues/') && parsed.pathname.endsWith('/resolve')) {
+      return jsonResponse({ data: { issueId: 'AMT-1', decision: 'independent', canonicalLineId: null, lineIds: ['OBL-0', 'OBL-1'] } });
+    }
 
     if (parsed.pathname.endsWith('/outbound-dashboard/filters')) {
       return jsonResponse({ data: {
@@ -251,18 +255,26 @@ describe('OutboundDashboardPage', () => {
     expect(screen.queryByRole('tab', { name: '待校正' })).not.toBeInTheDocument();
   });
 
-  it('explains that amount identity conflicts prevent double-counting without removing outbound quantity', async () => {
-    setRuntimePermissions(['inventory.view', 'sales.view']);
-    installOutboundDashboardFetch({ salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 1 });
+  it('opens an actionable duplicate comparison and lets an operator confirm both rows as independent', async () => {
+    setRuntimePermissions(['inventory.view', 'sales.view', 'outbound.import']);
+    const calls = installOutboundDashboardFetch({ salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 1 });
     render(<OutboundDashboardPage />);
 
     expect(await screen.findByText('部分金额未计入')).toBeInTheDocument();
-    expect(screen.getByText(/1 条存在金额身份冲突/)).toBeInTheDocument();
+    expect(screen.getByText(/1 条记录需要确认金额归属或是否重复/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '查看并处理' }));
     expect(await screen.findByRole('heading', { name: '逐行明细' })).toBeInTheDocument();
     expect(await screen.findByRole('dialog', { name: '出库记录详情' })).toBeInTheDocument();
-    expect(screen.getByText('冲突对照')).toBeInTheDocument();
-    expect(screen.getByText(/不会删除或合并出库记录/)).toBeInTheDocument();
+    expect(screen.getByText('疑似重复对照')).toBeInTheDocument();
+    expect(screen.getByText('关键字段完全一致')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '合并时保留的记录' })).toBeInTheDocument();
+    expect(screen.getByText(/确认前，系统不会删除或合并任何出库记录/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '作为独立数据' }));
+    const confirm = screen.getByRole('dialog', { name: '确认两条都是独立数据？' });
+    fireEvent.click(within(confirm).getByRole('button', { name: '确认作为独立数据' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST'
+      && call.url.includes('/outbound-dashboard/duplicate-issues/AMT-1/resolve')
+      && call.body === JSON.stringify({ decision: 'independent' }))).toBe(true));
     expect(new URLSearchParams(window.location.search).get('amountIssue')).toBe('any');
   });
 
@@ -279,4 +291,5 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByText('已计入')).toBeInTheDocument();
     expect(hasRequest(calls, '/outbound-dashboard/lines', { page: '1', pageSize: '50' })).toBe(true);
   });
+
 });
