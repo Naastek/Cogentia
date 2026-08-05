@@ -54,6 +54,28 @@ type PreviewValidation = {
     validationErrors: ValidationError[];
     matched: PreviewMatched;
 };
+type ImportMappingSnapshot = {
+    sheetName?: string;
+    headerRow?: number;
+    fields?: Record<string, string>;
+    workbookFingerprint?: string;
+    detectedAmountColumns?: string[];
+    quantityOnly?: boolean;
+    amountGranularity?: 'line' | 'package';
+};
+type PublicImportMappingSummary = {
+    sheetName?: string;
+    headerRow?: number;
+    fields: Record<string, string>;
+    quantityOnly?: boolean;
+    amount: {
+        mapped: boolean;
+        sourceColumn?: string;
+        granularity?: 'line' | 'package';
+        snapshotRows: number;
+        missingRows: number;
+    };
+};
 type PreviewMatched = {
     rows: number;
     skuCodes: number;
@@ -106,6 +128,7 @@ export type OutboundImportBatchPublic = {
     confirmable: boolean;
     recheckable: boolean;
     sourceFileRequired: boolean;
+    mapping?: PublicImportMappingSummary;
     insertedRows?: number;
     supersededRows?: number;
     postedAt?: string;
@@ -598,6 +621,43 @@ async function preloadOutboundRowLookups(db: StagingDatabase, sourceRows: Standa
     }
     return { salesUnitIdsBySkuCode, knownSkuCodes, shopIdsByRawName, warehouseRulesByDate };
 }
+function importMappingSnapshotFromInput(input: Record<string, unknown>): ImportMappingSnapshot {
+    const raw = plainRecord(input.mappingSnapshot) ?? plainRecord(input.mapping_snapshot) ?? {};
+    const rawFields = plainRecord(raw.fields);
+    const fields = rawFields ? Object.fromEntries(Object.entries(rawFields).map(([key, value]) => [key, text(value)]).filter(([, value]) => value)) : undefined;
+    return {
+        ...(text(raw.sheetName) ? { sheetName: text(raw.sheetName) } : {}),
+        ...(Number.isInteger(numberValue(raw.headerRow)) && Number(raw.headerRow) > 0 ? { headerRow: Number(raw.headerRow) } : {}),
+        ...(fields ? { fields } : {}),
+        ...(text(input.workbookFingerprint ?? input.workbook_fingerprint) ? { workbookFingerprint: text(input.workbookFingerprint ?? input.workbook_fingerprint) } : {}),
+        ...(Array.isArray(raw.detectedAmountColumns) ? { detectedAmountColumns: raw.detectedAmountColumns.map((value) => text(value)).filter(Boolean) } : {}),
+        ...(raw.quantityOnly === true ? { quantityOnly: true } : {}),
+        ...(raw.amountGranularity === 'line' || raw.amountGranularity === 'package' ? { amountGranularity: raw.amountGranularity } : {}),
+    };
+}
+function publicMappingSummary(snapshot: ImportMappingSnapshot | undefined, matchedRows: unknown[], totalRows: number): PublicImportMappingSummary | undefined {
+    if (!snapshot?.fields) return undefined;
+    const rows = matchedRows.map((value) => plainRecord(value) ?? {});
+    const snapshotRows = rows.filter((row) => Number.isSafeInteger(row.sourceAmountCents) && Number(row.sourceAmountCents) >= 0).length;
+    const granularities = Array.from(new Set(rows.map((row) => text(row.amountGranularity)).filter((value): value is 'line' | 'package' => value === 'line' || value === 'package')));
+    const sourceColumn = text(snapshot.fields.salesAmount);
+    return {
+        ...(snapshot.sheetName ? { sheetName: snapshot.sheetName } : {}),
+        ...(snapshot.headerRow ? { headerRow: snapshot.headerRow } : {}),
+        fields: { ...snapshot.fields },
+        ...(snapshot.quantityOnly ? { quantityOnly: true } : {}),
+        amount: {
+            mapped: Boolean(sourceColumn) && !snapshot.quantityOnly,
+            ...(sourceColumn ? { sourceColumn } : {}),
+            ...(granularities.length === 1 ? { granularity: granularities[0] } : snapshot.amountGranularity ? { granularity: snapshot.amountGranularity } : {}),
+            snapshotRows: snapshot.quantityOnly ? 0 : snapshotRows,
+            missingRows: snapshot.quantityOnly ? 0 : sourceColumn ? Math.max(totalRows - snapshotRows, 0) : totalRows
+        }
+    };
+}
+function hasEffectiveMappingSnapshot(snapshot: ImportMappingSnapshot | undefined) {
+    return Boolean(snapshot?.sheetName && snapshot.headerRow && snapshot.fields?.shopName && snapshot.fields?.skuCode && snapshot.fields?.quantity && snapshot.fields?.orderNo && snapshot.fields?.shippedAt);
+}
 function sourceRowsFromInput(input: Record<string, unknown>): StandardOutboundImportRow[] {
     const rawRows = Array.isArray(input.rows) ? input.rows : [];
     return rawRows.map((rawRow, index) => {
@@ -635,7 +695,7 @@ function dataRowsFromSourceRows(sourceRows: StandardOutboundImportRow[]) {
     }
     return { rows, skipped };
 }
-async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundImportRow[], warehouseId: string, settlementMonth = '', templateType?: OutboundTemplateType) {
+async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOutboundImportRow[], warehouseId: string, settlementMonth = '', templateType?: OutboundTemplateType, mappingSnapshot?: ImportMappingSnapshot) {
     const validationErrors: ValidationError[] = [];
     const matchedRows: MatchedOutboundRow[] = [];
     const unmatchedSkuCodes: string[] = [];
@@ -647,7 +707,9 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
     const unmatchedShops: string[] = [];
     let matchedSkuCodes = 0;
     let matchedShops = 0;
+    let missingAmountGranularity = false;
     const lookupContext = await preloadOutboundRowLookups(db, sourceRows, warehouseId, templateType);
+    const amountSelected = Boolean(mappingSnapshot?.fields?.salesAmount) && !mappingSnapshot?.quantityOnly;
     for (const row of sourceRows) {
         const rowNo = row.rowNo;
         const shopName = text(row.shopName);
@@ -661,16 +723,17 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
         const expressNo = text(row.expressNo);
         const warehouseRule = lookupContext.warehouseRulesByDate.get(outboundDate);
         let amountSnapshot: Pick<MatchedOutboundRow, 'sourceAmountCents' | 'sourceAmountField' | 'amountGranularity' | 'warehouseSalesRuleId'> = {};
-        if (warehouseRule) {
+        const amountGranularity = mappingSnapshot?.amountGranularity ?? warehouseRule?.amount_granularity;
+        if (amountSelected && amountGranularity) {
             try {
                 const cents = moneyFromDecimal(row.salesAmount, '仓库销售金额');
                 if (cents < 0)
                     throw new Error('negative');
                 amountSnapshot = {
                     sourceAmountCents: cents,
-                    sourceAmountField: warehouseRule.amount_field,
-                    amountGranularity: warehouseRule.amount_granularity,
-                    warehouseSalesRuleId: warehouseRule.id
+                    sourceAmountField: mappingSnapshot!.fields!.salesAmount,
+                    amountGranularity,
+                    ...(warehouseRule ? { warehouseSalesRuleId: warehouseRule.id } : {})
                 };
             }
             catch {
@@ -678,10 +741,13 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
                     rowNo,
                     field: 'salesAmount',
                     code: 'WAREHOUSE_SALES_AMOUNT_INVALID',
-                    message: `已配置的销售金额字段「${warehouseRule.amount_field}」必须是非负数且最多两位小数。`,
+                    message: `已选择的销售金额列「${mappingSnapshot!.fields!.salesAmount}」必须是非负数且最多两位小数。`,
                     value: row.salesAmount
                 });
             }
+        }
+        else if (amountSelected) {
+            missingAmountGranularity = true;
         }
         if (!shopName) {
             validationErrors.push({ rowNo, field: 'shopName', code: 'SHOP_REQUIRED', message: '店铺不能为空。' });
@@ -745,6 +811,23 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
             shopId: shopId ?? null,
             salesUnitId: salesUnitId ?? null,
             ...amountSnapshot
+        });
+    }
+    const detectedAmountColumns = mappingSnapshot?.detectedAmountColumns ?? [];
+    if (missingAmountGranularity) {
+        validationErrors.push({
+            rowNo: mappingSnapshot?.headerRow ?? 1,
+            field: 'salesAmount',
+            code: 'SALES_AMOUNT_GRANULARITY_REQUIRED',
+            message: '已映射销售金额列，请明确选择金额按每行记录还是按订单包裹计算。'
+        });
+    }
+    if (!mappingSnapshot?.quantityOnly && !mappingSnapshot?.fields?.salesAmount && detectedAmountColumns.length > 0) {
+        validationErrors.push({
+            rowNo: mappingSnapshot?.headerRow ?? 1,
+            field: 'salesAmount',
+            code: 'SALES_AMOUNT_MAPPING_REQUIRED',
+            message: `文件包含金额列“${detectedAmountColumns.join('、')}”，请映射销售金额列，或明确选择仅导入出库数量。`
         });
     }
     return {
@@ -1062,6 +1145,7 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
     const sourceType = text(summary.sourceType);
     const sourceLabel = text(summary.sourceLabel);
     const settlementMonth = text(summary.settlementMonth);
+    const mapping = plainRecord(summary.mapping) as PublicImportMappingSummary | undefined;
     const sourceRowsAvailable = Array.isArray(storedData.sourceRows);
     const previewed = stored.status === 'previewed';
     return {
@@ -1094,6 +1178,7 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
         confirmable: summary.confirmable === true && previewed && sourceRowsAvailable,
         recheckable: previewed && sourceRowsAvailable,
         sourceFileRequired: previewed && !sourceRowsAvailable,
+        ...(mapping ? { mapping } : {}),
         ...(insertedRows !== undefined ? { insertedRows } : {}),
         ...(supersededRows !== undefined ? { supersededRows } : {}),
         ...(outboundDates.length > 0 ? { outboundDates } : {})
@@ -1125,11 +1210,21 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
     const settlementMonth = settlementMonthFromInput(input);
     const warehouse = await resolveWarehouse(db, input, sourceFilename);
     const sourceRows = sourceRowsFromInput(input);
+    const mappingSnapshot = importMappingSnapshotFromInput(input);
+    if (mappingSnapshot.quantityOnly && !hasEffectiveMappingSnapshot(mappingSnapshot)) {
+        fail(422, 'OUTBOUND_IMPORT_MAPPING_SNAPSHOT_REQUIRED', '仅导入数量也必须提供完整的工作表、表头行和必填字段映射，请重新读取工作簿。');
+    }
+    if (mappingSnapshot.quantityOnly && mappingSnapshot.fields?.salesAmount) {
+        fail(422, 'OUTBOUND_IMPORT_QUANTITY_ONLY_CONFLICT', '仅导入数量不能同时映射销售金额列，请取消金额映射后重新检查。');
+    }
     if (sourceRows.length === 0) {
         fail(400, 'OUTBOUND_IMPORT_ROWS_REQUIRED', '导入行不能为空。');
     }
     const { rows, skipped } = dataRowsFromSourceRows(sourceRows);
-    const { matchedRows, validation } = await validateAndMatchRows(db, rows, warehouse.warehouseId, settlementMonth, warehouse.templateType);
+    const { matchedRows, validation } = await validateAndMatchRows(db, rows, warehouse.warehouseId, settlementMonth, warehouse.templateType, mappingSnapshot);
+    if (!mappingSnapshot.quantityOnly && sourceRows.some((row) => row.salesAmount !== undefined && text(row.salesAmount)) && !mappingSnapshot.fields?.salesAmount) {
+        validation.validationErrors.push({ rowNo: mappingSnapshot.headerRow ?? 1, field: 'salesAmount', code: 'SALES_AMOUNT_MAPPING_REQUIRED', message: '包含销售金额的导入必须提供有效金额字段映射并通过仓库金额规则检查。' });
+    }
     const { periodStart, periodEnd } = periodFromRows(matchedRows);
     const overwriteImpact = await overwriteImpactForRows(db, warehouse.warehouseId, matchedRows);
     const id = batchId();
@@ -1160,6 +1255,7 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
         validationErrors: validation.validationErrors,
         matched: validation.matched,
         overwriteImpact,
+        ...(publicMappingSummary(mappingSnapshot, matchedRows, rows.length) ? { mapping: publicMappingSummary(mappingSnapshot, matchedRows, rows.length) } : {}),
         confirmable: confirmable(validation),
         recheckable: true,
         sourceFileRequired: false
@@ -1167,7 +1263,8 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
     const data = {
         summary: preview,
         rows: matchedRows,
-        sourceRows: sourceRows.map((row) => ({ ...row }))
+        sourceRows: sourceRows.map((row) => ({ ...row })),
+        mappingSnapshot
     };
     await withTransaction(db, async () => {
         await db.database
@@ -1187,7 +1284,8 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
             overwriteRows: overwriteImpact.totalRows,
             overwriteQuantity: overwriteImpact.totalQuantity,
             sourceType,
-            settlementMonth: settlementMonth || undefined
+            settlementMonth: settlementMonth || undefined,
+            mappingSnapshot
         });
     });
     ;
@@ -1221,11 +1319,15 @@ export function sanitizeOutboundImportBatch(batch: OutboundImportBatchPublic, ca
     }
     return {
         ...batch,
+        ...(batch.mapping ? (() => {
+            const amount = Object.fromEntries(Object.entries(batch.mapping.amount).filter(([key]) => key !== 'sourceColumn')) as PublicImportMappingSummary['amount'];
+            return { mapping: { ...batch.mapping, fields: Object.fromEntries(Object.entries(batch.mapping.fields).filter(([key]) => key !== 'salesAmount')), amount } };
+        })() : {}),
         validationErrors: batch.validationErrors.map((error) => {
             if (error.field !== 'salesAmount') {
                 return error;
             }
-            const sanitized = { ...error };
+            const sanitized = { ...error, ...(error.code.startsWith('WAREHOUSE_SALES_') ? { message: '销售金额字段或仓库金额规则校验未通过，请联系具备金额权限的管理员处理。' } : {}) };
             delete sanitized.value;
             return sanitized;
         })
@@ -1302,9 +1404,16 @@ export async function recheckOutboundImport(db: StagingDatabase, id: string, ope
         fail(409, 'OUTBOUND_IMPORT_SOURCE_FILE_REQUIRED', '这次历史导入缺少原始文件行，请重新上传文件。');
     }
     const sourceRows = sourceRowsFromInput({ rows: storedData.sourceRows });
+    if (!hasEffectiveMappingSnapshot(importMappingSnapshotFromInput({ mappingSnapshot: plainRecord(storedData.mappingSnapshot) })) && sourceRows.some((row) => row.salesAmount !== undefined && text(row.salesAmount))) {
+        fail(409, 'OUTBOUND_IMPORT_MAPPING_SNAPSHOT_REQUIRED', '这次历史导入缺少金额字段映射快照，请重新上传并读取工作簿。');
+    }
+    const mappingSnapshot = importMappingSnapshotFromInput({
+        mappingSnapshot: plainRecord(storedData.mappingSnapshot),
+        workbookFingerprint: plainRecord(storedData.mappingSnapshot)?.workbookFingerprint
+    });
     const { rows, skipped } = dataRowsFromSourceRows(sourceRows);
     const previous = publicBatchFromStored(stored);
-    const { matchedRows, validation } = await validateAndMatchRows(db, rows, stored.warehouse_id, previous.settlementMonth, stored.template_type as OutboundTemplateType);
+    const { matchedRows, validation } = await validateAndMatchRows(db, rows, stored.warehouse_id, previous.settlementMonth, stored.template_type as OutboundTemplateType, mappingSnapshot);
     const { periodStart, periodEnd } = periodFromRows(matchedRows);
     const overwriteImpact = await overwriteImpactForRows(db, stored.warehouse_id, matchedRows);
     const summary: OutboundImportBatchPublic = {
@@ -1325,10 +1434,13 @@ export async function recheckOutboundImport(db: StagingDatabase, id: string, ope
         recheckable: true,
         sourceFileRequired: false
     };
+    const refreshedMapping = publicMappingSummary(mappingSnapshot, matchedRows, rows.length);
+    if (refreshedMapping) summary.mapping = refreshedMapping;
     const data = {
         summary,
         rows: matchedRows,
-        sourceRows: sourceRows.map((row) => ({ ...row }))
+        sourceRows: sourceRows.map((row) => ({ ...row })),
+        mappingSnapshot
     };
     const validationJson = json(validation);
     const dataJson = json(data);
@@ -1407,6 +1519,9 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
         fail(422, 'OUTBOUND_IMPORT_UNMATCHED', '这次导入存在未匹配或校验错误，不能确认。');
     }
     const sourceRows = sourceRowsFromInput({ rows: storedData.sourceRows });
+    if (!hasEffectiveMappingSnapshot(importMappingSnapshotFromInput({ mappingSnapshot: plainRecord(storedData.mappingSnapshot) })) && sourceRows.some((row) => row.salesAmount !== undefined && text(row.salesAmount))) {
+        fail(409, 'OUTBOUND_IMPORT_MAPPING_SNAPSHOT_REQUIRED', '这次历史导入缺少金额字段映射快照，不能重新检查或确认。请重新上传并读取工作簿。');
+    }
     let { rows: sourceDataRows } = dataRowsFromSourceRows(sourceRows);
     const confirmedAt = nowIso();
     let supersededRows = 0;
@@ -1449,9 +1564,13 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             fail(422, 'OUTBOUND_IMPORT_UNMATCHED', '这次导入存在未匹配或校验错误，不能确认。');
         }
         sourceDataRows = dataRowsFromSourceRows(sourceRowsFromInput({ rows: lockedData.sourceRows })).rows;
+        const mappingSnapshot = importMappingSnapshotFromInput({
+            mappingSnapshot: plainRecord(lockedData.mappingSnapshot),
+            workbookFingerprint: plainRecord(lockedData.mappingSnapshot)?.workbookFingerprint
+        });
         previewSummary = outboundImportBatchSummary(lockedData);
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-outbound:${stored.warehouse_id}`]);
-        let current = await validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth), stored.template_type as OutboundTemplateType);
+        let current = await validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth), stored.template_type as OutboundTemplateType, mappingSnapshot);
         if (current.validation.unmatchedSkuMappings.length > 0) {
             const autoCreateCodes = new Set(lockedValidation.unmatchedSkuCodes);
             const staleUnmatchedCodes = current.validation.unmatchedSkuCodes.filter((code) => !autoCreateCodes.has(code));
@@ -1465,7 +1584,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
                 current.validation.unmatchedSkuMappings.filter((mapping) => autoCreateCodes.has(mapping.skuCode)),
                 operator
             );
-            current = await validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth), stored.template_type as OutboundTemplateType);
+            current = await validateAndMatchRows(db, sourceDataRows, stored.warehouse_id, text(previewSummary.settlementMonth), stored.template_type as OutboundTemplateType, mappingSnapshot);
         }
         if (!confirmable(current.validation)) {
             fail(422, 'OUTBOUND_IMPORT_STALE', staleImportMessage(current.validation));
@@ -1474,6 +1593,8 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             fail(422, 'OUTBOUND_IMPORT_PENDING_GOODS_CREATE_FAILED', '自动创建待校正货品失败，请重新检查后再确认。');
         }
         rows = current.matchedRows;
+        const refreshedMapping = publicMappingSummary(mappingSnapshot, rows, sourceDataRows.length);
+        if (refreshedMapping) previewSummary.mapping = refreshedMapping;
         insertedRows = rows.length;
         outboundDates = uniqueSorted(rows.map((row) => text(row.outboundDate)));
         for (const month of uniqueSorted(outboundDates.map((date) => date.slice(0, 7))))
@@ -1539,7 +1660,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             outboundDates,
             affectedOrders: affectedOrdersFromRows(rows)
         };
-        const confirmedData = { summary: confirmedSummary, rows };
+        const confirmedData = { summary: confirmedSummary, rows, mappingSnapshot };
         await db.database
             .prepare('UPDATE warehouse_outbound_import_batches SET status = ?, data_json = ?, posted_at = CURRENT_TIMESTAMP WHERE id = ?')
             .run('confirmed', json(confirmedData), id);

@@ -77,9 +77,40 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   confirmable: boolean;
   recheckable: boolean;
   sourceFileRequired: boolean;
+  mapping?: {
+    sheetName?: string;
+    headerRow?: number;
+    quantityOnly?: boolean;
+    fields: Record<string, string>;
+    amount: {
+      mapped: boolean;
+      sourceColumn?: string;
+      granularity?: 'line' | 'package';
+      snapshotRows: number;
+      missingRows: number;
+    };
+  };
   insertedRows?: number;
   supersededRows?: number;
   outboundDates?: string[];
+}
+
+export type OutboundImportFieldKey = 'shopName' | 'skuCode' | 'productName' | 'quantity' | 'orderNo' | 'expressNo' | 'paidAt' | 'shippedAt' | 'salesAmount';
+export interface OutboundWorkbookInspection extends Record<string, unknown> {
+  sourceFilename: string;
+  fingerprint: string;
+  sheets: Array<{
+    name: string;
+    headerCandidates: Array<{
+      rowNo: number;
+      columns: string[];
+      sampleRows: Array<Record<string, string | number | boolean | null>>;
+      recommendedFields: Partial<Record<OutboundImportFieldKey, string>>;
+      detectedAmountColumns: string[];
+      matchLevel: 'recommended' | 'manual';
+      recommendedAmountGranularity?: 'line' | 'package';
+    }>;
+  }>;
 }
 
 export type OutboundDashboardGranularity = 'total' | 'day' | 'week' | 'biweek' | 'month' | 'quarter' | 'year';
@@ -246,6 +277,13 @@ export async function previewOutboundImportFile(input: {
   sourceType?: string;
   settlementMonth?: string;
   warehouseId?: string;
+  sheetName?: string;
+  headerRow?: number;
+  fields?: Partial<Record<OutboundImportFieldKey, string>>;
+  quantityOnly?: boolean;
+  amountGranularity?: 'line' | 'package';
+  workbookFingerprint?: string;
+  detectedAmountColumns?: string[];
   file: File;
 }): Promise<ApiResponse<OutboundImportPreview>> {
   const body = await fileArrayBuffer(input.file);
@@ -259,11 +297,25 @@ export async function previewOutboundImportFile(input: {
   if (input.sourceType) {
     params.set('sourceType', input.sourceType);
   }
+  if (input.sheetName) params.set('sheetName', input.sheetName);
+  if (input.headerRow) params.set('headerRow', String(input.headerRow));
+  if (input.fields && Object.keys(input.fields).length > 0) params.set('fields', JSON.stringify(input.fields));
+  if (input.quantityOnly) params.set('quantityOnly', 'true');
+  if (input.amountGranularity) params.set('amountGranularity', input.amountGranularity);
+  if (input.workbookFingerprint) params.set('workbookFingerprint', input.workbookFingerprint);
+  if (input.detectedAmountColumns?.length) params.set('detectedAmountColumns', JSON.stringify(input.detectedAmountColumns));
   return apiPostBinary(
     `/outbound-import/preview-file?${params.toString()}`,
     body,
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   );
+}
+
+export async function inspectOutboundImportFile(input: { sourceFilename: string; warehouseId?: string; file: File }): Promise<ApiResponse<OutboundWorkbookInspection>> {
+  const body = await fileArrayBuffer(input.file);
+  const params = new URLSearchParams({ sourceFilename: input.sourceFilename });
+  if (input.warehouseId) params.set('warehouseId', input.warehouseId);
+  return apiPostBinary(`/outbound-import/inspect-file?${params.toString()}`, body, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 
 export function confirmOutboundImport(batchId: string): Promise<ApiResponse<OutboundImportPreview>> {

@@ -26,6 +26,42 @@ type WarehouseCodePreviewRequestBody = {
 
 type WarehouseCodePreviewFactory = (body: WarehouseCodePreviewRequestBody) => Record<string, unknown>;
 
+function workbookInspectionPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    sourceFilename: '润佳仓出库.xlsx',
+    fingerprint: 'sha256:workbook-fixture',
+    sheets: [
+      {
+        name: '出库明细',
+        headerCandidates: [
+          {
+            rowNo: 3,
+            matchLevel: 'recommended',
+            recommendedAmountGranularity: 'package',
+            columns: ['店铺名称', '货品编码', '货品数量', '订单编号', '发货日期', '实付金额'],
+            sampleRows: [{ 店铺名称: '原始抖音店', 货品编码: 'SKU-UNKNOWN', 货品数量: 1, 订单编号: 'SO-1', 发货日期: '2026-06-03', 实付金额: 99 }],
+            recommendedFields: { shopName: '店铺名称', skuCode: '货品编码', quantity: '货品数量', orderNo: '订单编号', shippedAt: '发货日期', salesAmount: '实付金额' },
+            detectedAmountColumns: ['实付金额']
+          },
+          {
+            rowNo: 5,
+            matchLevel: 'recommended',
+            columns: ['店铺', '货品编号', '数量', '订单号', '出库日期'],
+            sampleRows: [],
+            recommendedFields: { shopName: '店铺', skuCode: '货品编号', quantity: '数量', orderNo: '订单号', shippedAt: '出库日期' },
+            detectedAmountColumns: []
+          }
+        ]
+      },
+      {
+        name: '补充数据',
+        headerCandidates: [{ rowNo: 1, matchLevel: 'recommended', columns: ['店铺', '货品编号', '数量', '订单号', '出库日期'], sampleRows: [], recommendedFields: { shopName: '店铺', skuCode: '货品编号', quantity: '数量', orderNo: '订单号', shippedAt: '出库日期' }, detectedAmountColumns: [] }]
+      }
+    ],
+    ...overrides
+  };
+}
+
 const originalFetch = globalThis.fetch;
 
 function jsonResponse(payload: unknown, status = 200) {
@@ -106,9 +142,12 @@ function installOutboundImportFetch(
     platformShopCreate?: { status: number; payload: unknown };
     previewFileFailureAtCall?: number;
     previewFileFailurePayload?: unknown;
+    previewFileResponse?: Promise<Response> | ((callNumber: number) => Promise<Response>);
     restoredBatch?: Record<string, unknown>;
     restoredBatches?: Record<string, { status?: number; batch?: Record<string, unknown> }>;
     warehouseCodePreview?: WarehouseCodePreviewFactory;
+    inspection?: Record<string, unknown>;
+    inspectionResponse?: Promise<Response>;
   } = {}
 ) {
   const calls: FetchCall[] = [];
@@ -145,12 +184,22 @@ function installOutboundImportFetch(
       return jsonResponse({ data: configured?.batch ?? options.restoredBatch ?? previewPayload({ batchId }) });
     }
 
+    if (url.includes('/outbound-import/inspect-file')) {
+      if (options.inspectionResponse) return options.inspectionResponse;
+      return jsonResponse({ data: options.inspection ?? workbookInspectionPayload() }, 201);
+    }
+
     if (url.endsWith('/outbound-import/preview')) {
       return jsonResponse({ data: previews.shift() ?? previewPayload() }, 201);
     }
 
     if (url.includes('/outbound-import/preview-file')) {
       previewFileCallCount += 1;
+      if (options.previewFileResponse) {
+        return typeof options.previewFileResponse === 'function'
+          ? options.previewFileResponse(previewFileCallCount)
+          : options.previewFileResponse;
+      }
       if (options.previewFileFailureAtCall === previewFileCallCount) {
         return jsonResponse(
           options.previewFileFailurePayload ?? { error: { code: 'OUTBOUND_PREVIEW_FAILED', message: '出库导入检查失败。' } },
@@ -267,6 +316,14 @@ async function fillBatchContext(input: { month?: string; warehouseName?: string 
   fireEvent.click(await screen.findByRole('option', { name: input.warehouseName ?? '安徽滁州润佳仓' }));
 }
 
+async function selectFileAndInspect(name = '润佳仓出库.xlsx') {
+  fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+    target: { files: [new File(['xlsx'], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '读取工作簿' }));
+  await screen.findByLabelText('工作簿字段映射');
+}
+
 function selectDataMonth(month: string) {
   const [year, monthNumber] = month.split('-').map(Number);
   fireEvent.click(screen.getByRole('button', { name: /数据月份/ }));
@@ -275,6 +332,11 @@ function selectDataMonth(month: string) {
 
 function outboundPreviewFileCall(calls: FetchCall[]) {
   return calls.find((call) => call.url.includes('/outbound-import/preview-file'));
+}
+
+function outboundPreviewFileParams(calls: FetchCall[]) {
+  const call = outboundPreviewFileCall(calls);
+  return call ? new URL(call.url).searchParams : undefined;
 }
 
 function outboundSheetRows() {
@@ -306,7 +368,7 @@ describe('OutboundImportPage', () => {
     render(<OutboundImportPage />);
 
     expect(screen.getByText('当前角色不能查看仓库出库导入')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '检查文件' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '检查数据' })).not.toBeInTheDocument();
   });
 
   it('renders an embedded workspace without a nested app shell or confirmation dialog', async () => {
@@ -318,10 +380,8 @@ describe('OutboundImportPage', () => {
     expect(view.container.querySelector('.ds-app-shell')).toBeNull();
 
     await fillBatchContext();
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     expect(await screen.findByRole('heading', { name: '检查并确认', level: 3 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '确认导入' })).not.toBeDisabled();
@@ -334,10 +394,8 @@ describe('OutboundImportPage', () => {
     render(<OutboundImportWorkspace embedded onConfirmed={onConfirmed} />);
 
     await fillBatchContext();
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
 
     await waitFor(() => expect(calls.some((call) => call.url.endsWith('/outbound-import/confirm'))).toBe(true));
@@ -353,11 +411,9 @@ describe('OutboundImportPage', () => {
     window.addEventListener('rbos:navigate', listener);
     render(<OutboundImportPage />);
     await fillBatchContext();
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
-    });
+    await selectFileAndInspect();
 
-    fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     await waitFor(() => expect(href).toBe('/sales/volume/import/conflicts?batchId=OBI-PREVIEW-01'));
     expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
@@ -422,15 +478,46 @@ describe('OutboundImportPage', () => {
     expect(screen.getAllByText(/六月出库\.xlsx/).length).toBeGreaterThan(0);
     expect(screen.getByText('已恢复历史导入；当前角色不能重新检查或确认导入。')).toBeInTheDocument();
     expect(screen.queryByText('当前角色不能上传或确认仓库出库导入')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '检查文件' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '检查数据' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
+    const historicalSnapshot = screen.getByLabelText('本次字段与金额快照');
+    expect(historicalSnapshot).toHaveTextContent('工作表：历史批次');
+    expect(historicalSnapshot).toHaveTextContent('表头：历史批次');
+    expect(historicalSnapshot).toHaveTextContent('历史批次未保存字段映射');
+    expect(historicalSnapshot).toHaveTextContent('金额未进入本批次');
+    expect(historicalSnapshot).not.toHaveTextContent('金额快照');
     expect(calls).toContainEqual({
       method: 'GET',
       url: 'http://127.0.0.1:8787/api/outbound-import/batches/OBI-HISTORY-01',
       contentType: '',
       body: undefined
     });
+  });
+
+  it('restores a historical quantity-only batch from its mapping snapshot without reporting a missing amount mapping', async () => {
+    window.history.pushState({}, '', '/sales/volume?import=1&batchId=OBI-QUANTITY-ONLY');
+    installOutboundImportFetch([], {
+      restoredBatch: confirmablePreview({
+        batchId: 'OBI-QUANTITY-ONLY',
+        status: 'confirmed',
+        recheckable: false,
+        mapping: {
+          sheetName: '出库明细',
+          headerRow: 3,
+          quantityOnly: true,
+          fields: { shopName: '店铺名称', quantity: '货品数量' },
+          amount: { mapped: false, snapshotRows: 0, missingRows: 0 }
+        }
+      })
+    });
+
+    render(<OutboundImportPage />);
+
+    const snapshot = await screen.findByLabelText('本次字段与金额快照');
+    expect(snapshot).toHaveTextContent('工作表：出库明细');
+    expect(snapshot).toHaveTextContent('本次仅导入数量');
+    expect(snapshot).not.toHaveTextContent('金额：未映射/历史批次');
   });
 
   it('redirects a restored blocked batch to its conflict center', async () => {
@@ -512,7 +599,7 @@ describe('OutboundImportPage', () => {
     expect(screen.getByRole('button', { name: '数据月份，请选择月份' })).toBeInTheDocument();
     expect(screen.getByLabelText('月份起止时间')).toHaveTextContent('选择月份后自动显示');
     expect(screen.getByRole('combobox', { name: '导入仓库' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '检查文件' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '检查数据' })).not.toBeInTheDocument();
 
     selectDataMonth('2026-05');
     expect(screen.getByLabelText('月份起止时间')).toHaveTextContent('2026-05-01 至 2026-05-31');
@@ -520,19 +607,204 @@ describe('OutboundImportPage', () => {
     await fillBatchContext({ warehouseName: '湖南郴州景发仓' });
     expect(screen.getByLabelText('月份起止时间')).toHaveTextContent('2026-06-01 至 2026-06-30');
 
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '郴州豆奶.xlsx', { type: 'application/zip' })] }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
+    await selectFileAndInspect('郴州豆奶.xlsx');
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     await screen.findByRole('dialog', { name: '出库导入确认' });
     expect(screen.getByLabelText('出库导入检查结果')).toHaveTextContent('导入设定');
     expect(screen.getByRole('button', { name: '导入手工订单' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '线下店铺' })).toHaveAttribute('aria-pressed', 'false');
-    const previewCall = outboundPreviewFileCall(calls);
-    expect(previewCall?.url).toBe(
-      'http://127.0.0.1:8787/api/outbound-import/preview-file?sourceFilename=%E9%83%B4%E5%B7%9E%E8%B1%86%E5%A5%B6.xlsx&warehouseId=WH-JF&settlementMonth=2026-06&sourceType=manual_order'
-    );
+    const previewParams = outboundPreviewFileParams(calls);
+    expect(previewParams?.get('sourceFilename')).toBe('郴州豆奶.xlsx');
+    expect(previewParams?.get('warehouseId')).toBe('WH-JF');
+    expect(previewParams?.get('settlementMonth')).toBe('2026-06');
+    expect(previewParams?.get('sourceType')).toBe('manual_order');
+    expect(previewParams?.get('sheetName')).toBe('出库明细');
+    expect(previewParams?.get('headerRow')).toBe('3');
+    expect(previewParams?.get('workbookFingerprint')).toBe('sha256:workbook-fixture');
+    expect(JSON.parse(previewParams?.get('fields') ?? '{}')).toMatchObject({ shopName: '店铺名称', skuCode: '货品编码', salesAmount: '实付金额' });
+  });
+
+  it('requires reading the workbook before preview, applies its recommended mapping, and keeps amount detection visible', async () => {
+    const calls = installOutboundImportFetch([confirmablePreview()]);
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '六月出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+
+    expect(screen.queryByRole('button', { name: '检查数据' })).not.toBeInTheDocument();
+    expect(calls.some((call) => call.url.includes('/outbound-import/preview-file'))).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: '读取工作簿' }));
+    expect(await screen.findByLabelText('工作簿字段映射')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '工作表' })).toHaveValue('出库明细');
+    expect(screen.getByRole('combobox', { name: '表头行' })).toHaveValue('3');
+    expect(screen.getAllByText('系统建议，已确认').length).toBeGreaterThan(0);
+    expect(screen.getByText('金额映射已就绪')).toBeInTheDocument();
+    expect(screen.getAllByText(/实付金额/).length).toBeGreaterThan(0);
+    expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file?sourceFilename=%E5%85%AD%E6%9C%88%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ'))).toBe(true);
+
+    fireEvent.click(screen.getByRole('combobox', { name: '店铺' }));
+    fireEvent.click(screen.getByRole('option', { name: '不匹配' }));
+    expect(screen.getByText('需要选择')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '检查数据' })).toBeDisabled();
+  });
+
+  it('clears the stale workbook-reading message when its scope changes before inspection finishes', async () => {
+    let resolveInspection!: (response: Response) => void;
+    const inspectionResponse = new Promise<Response>((resolve) => { resolveInspection = resolve; });
+    installOutboundImportFetch([], { inspectionResponse });
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
+      target: { files: [new File(['xlsx'], '六月出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '读取工作簿' }));
+    expect(await screen.findByText('正在读取工作簿结构；不会写入任何出库记录。')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('combobox', { name: '导入仓库' }));
+    fireEvent.click(await screen.findByRole('option', { name: '湖南郴州景发仓' }));
+    expect(screen.queryByText('正在读取工作簿结构；不会写入任何出库记录。')).not.toBeInTheDocument();
+
+    resolveInspection(jsonResponse({ data: workbookInspectionPayload() }, 201));
+    await waitFor(() => expect(screen.queryByLabelText('工作簿字段映射')).not.toBeInTheDocument());
+  });
+
+  it('invalidates a checked preview when its workbook sheet, header, or mapping changes', async () => {
+    const calls = installOutboundImportFetch([confirmablePreview()]);
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+    expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+
+    fireEvent.click(screen.getByRole('combobox', { name: '表头行' }));
+    fireEvent.click(screen.getByRole('option', { name: /第 5 行/ }));
+
+    expect(screen.getByText('导入范围、文件或字段映射已变更，请重新检查。')).toBeInTheDocument();
+    expect(screen.queryByText('最近导入')).not.toBeInTheDocument();
+    expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(1);
+  });
+
+  it('shows the checked workbook mapping and amount snapshot before confirmation', async () => {
+    installOutboundImportFetch([
+      confirmablePreview({
+        mapping: {
+          sheetName: '出库明细',
+          headerRow: 3,
+          fields: { shopName: '店铺名称', skuCode: '货品编码', quantity: '货品数量', orderNo: '订单编号', shippedAt: '发货日期', salesAmount: '实付金额' },
+          amount: { mapped: true, sourceColumn: '实付金额', granularity: 'package', snapshotRows: 7, missingRows: 1 }
+        }
+      })
+    ]);
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+
+    const snapshot = await screen.findByLabelText('本次字段与金额快照');
+    expect(snapshot).toHaveTextContent('工作表：出库明细');
+    expect(snapshot).toHaveTextContent('表头：第 3 行');
+    expect(snapshot).toHaveTextContent('字段映射：店铺→店铺名称；货品编号→货品编码；出库数量→货品数量；订单号→订单编号；出库日期→发货日期；销售金额→实付金额');
+    expect(snapshot).toHaveTextContent('金额快照 7/8 行');
+    expect(screen.getByText('金额可导入 7 行')).toBeInTheDocument();
+    expect(screen.getAllByText(/来源列“实付金额”，同一订单\/包裹只计算一次/).length).toBeGreaterThan(0);
+  });
+
+  it('keeps a sanitized amount snapshot useful without rendering an undefined source column', async () => {
+    installOutboundImportFetch([
+      confirmablePreview({
+        mapping: {
+          sheetName: '出库明细',
+          headerRow: 3,
+          fields: { shopName: '店铺名称', quantity: '货品数量' },
+          amount: { mapped: true, granularity: 'line', snapshotRows: 6, missingRows: 2 }
+        }
+      })
+    ]);
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+
+    const snapshot = await screen.findByLabelText('本次字段与金额快照');
+    expect(snapshot).toHaveTextContent('金额快照 6/8 行');
+    expect(screen.getByText(/金额来源列已脱敏，按每行记录计算/)).toBeInTheDocument();
+    expect(snapshot).not.toHaveTextContent('undefined');
+  });
+
+  it('clears the amount mapping, sends quantityOnly, and makes an existing preview stale when quantity-only is selected', async () => {
+    const calls = installOutboundImportFetch([
+      confirmablePreview(),
+      confirmablePreview({
+        mapping: { sheetName: '出库明细', headerRow: 3, quantityOnly: true, fields: {}, amount: { mapped: false, snapshotRows: 0, missingRows: 0 } }
+      })
+    ]);
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+    expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '仅导入数量' }));
+    expect(screen.getByText('本次不会导入金额')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '销售金额' })).toBeDisabled();
+    expect(screen.getByText('导入范围、文件或字段映射已变更，请重新检查。')).toBeInTheDocument();
+    expect(screen.queryByText('最近导入')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+    await waitFor(() => expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(2));
+    const params = new URL(calls.filter((call) => call.url.includes('/outbound-import/preview-file')).at(-1)?.url ?? 'http://test').searchParams;
+    expect(params.get('quantityOnly')).toBe('true');
+    expect(JSON.parse(params.get('fields') ?? '{}')).toMatchObject({ salesAmount: '' });
+    expect((await screen.findByLabelText('本次字段与金额快照'))).toHaveTextContent('本次仅导入数量');
+  });
+
+  it('dismisses the preview operation when a stale preview response arrives after mapping changes', async () => {
+    let resolvePreview!: (response: Response) => void;
+    const pendingPreview = new Promise<Response>((resolve) => { resolvePreview = resolve; });
+    installOutboundImportFetch([], { previewFileResponse: pendingPreview });
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+    await waitFor(() => expect(getNotifications().some((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toBe(true));
+
+    fireEvent.click(screen.getByRole('combobox', { name: '店铺' }));
+    fireEvent.click(screen.getByRole('option', { name: '不匹配' }));
+    resolvePreview(jsonResponse({ data: confirmablePreview() }, 201));
+
+    await waitFor(() => expect(getNotifications().filter((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toEqual([]));
+    expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
+  });
+
+  it('does not let an old stale preview dismiss the operation started by a newer preview', async () => {
+    let resolveOldPreview!: (response: Response) => void;
+    let resolveNewPreview!: (response: Response) => void;
+    const oldPreview = new Promise<Response>((resolve) => { resolveOldPreview = resolve; });
+    const newPreview = new Promise<Response>((resolve) => { resolveNewPreview = resolve; });
+    installOutboundImportFetch([], { previewFileResponse: (callNumber) => callNumber === 1 ? oldPreview : newPreview });
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
+
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+    await waitFor(() => expect(getNotifications().some((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toBe(true));
+    fireEvent.click(screen.getByRole('combobox', { name: '店铺' }));
+    fireEvent.click(screen.getByRole('option', { name: '不匹配' }));
+    fireEvent.click(screen.getByRole('combobox', { name: '店铺' }));
+    fireEvent.click(screen.getByRole('option', { name: '店铺名称' }));
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+    await waitFor(() => expect(getNotifications().some((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toBe(true));
+
+    resolveOldPreview(jsonResponse({ data: confirmablePreview() }, 201));
+    await waitFor(() => expect(getNotifications().some((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toBe(true));
+    resolveNewPreview(jsonResponse({ data: confirmablePreview() }, 201));
+    await waitFor(() => expect(getNotifications().filter((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toEqual([]));
   });
 
   it('opens matched mapping drawer without selecting an import file', async () => {
@@ -540,7 +812,7 @@ describe('OutboundImportPage', () => {
 
     render(<OutboundImportPage />);
 
-    fireEvent.click(screen.getByRole('button', { name: '查看已匹配映射' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看系统已有映射' }));
 
     expect(await screen.findByRole('dialog', { name: '已匹配映射' })).toBeInTheDocument();
     expect(await screen.findByText('SHIP-MAP-01')).toBeInTheDocument();
@@ -574,10 +846,8 @@ describe('OutboundImportPage', () => {
     expect(screen.queryByRole('button', { name: '线下店铺' })).not.toBeInTheDocument();
     await fillBatchContext();
 
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/zip' })] }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     await screen.findByRole('dialog', { name: '出库导入确认' });
     expect(screen.getByRole('group', { name: '导入设定' })).toBeInTheDocument();
@@ -588,9 +858,7 @@ describe('OutboundImportPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
 
     await waitFor(() => expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(2));
-    expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file')).at(-1)?.url).toBe(
-      'http://127.0.0.1:8787/api/outbound-import/preview-file?sourceFilename=%E6%B6%A6%E4%BD%B3%E4%BB%93%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ&settlementMonth=2026-06&sourceType=offline_shop'
-    );
+    expect(new URL(calls.filter((call) => call.url.includes('/outbound-import/preview-file')).at(-1)?.url ?? 'http://test').searchParams.get('sourceType')).toBe('offline_shop');
   });
 
   it('requires re-preview before confirming after the drawer source type changes', async () => {
@@ -609,10 +877,8 @@ describe('OutboundImportPage', () => {
     render(<OutboundImportPage />);
     await fillBatchContext();
 
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/zip' })] }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     expect(await screen.findByRole('button', { name: '确认导入' })).not.toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: '线下店铺' }));
@@ -642,10 +908,8 @@ describe('OutboundImportPage', () => {
     render(<OutboundImportPage />);
     await fillBatchContext();
 
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     expect(await screen.findByRole('button', { name: '确认导入' })).not.toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
@@ -666,24 +930,20 @@ describe('OutboundImportPage', () => {
     render(<OutboundImportPage />);
     await fillBatchContext();
 
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/zip' })] }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     await screen.findByRole('dialog', { name: '出库导入确认' });
     fireEvent.click(screen.getByRole('button', { name: '线下店铺' }));
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
 
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '下一批.xlsx', { type: 'application/zip' })] }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
+    await selectFileAndInspect('下一批.xlsx');
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     await waitFor(() => expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(2));
-    expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file')).at(-1)?.url).toBe(
-      'http://127.0.0.1:8787/api/outbound-import/preview-file?sourceFilename=%E4%B8%8B%E4%B8%80%E6%89%B9.xlsx&warehouseId=WH-RJ&settlementMonth=2026-06&sourceType=manual_order'
-    );
+    const secondPreviewParams = new URL(calls.filter((call) => call.url.includes('/outbound-import/preview-file')).at(-1)?.url ?? 'http://test').searchParams;
+    expect(secondPreviewParams.get('sourceFilename')).toBe('下一批.xlsx');
+    expect(secondPreviewParams.get('sourceType')).toBe('manual_order');
   });
 
   it('wraps batch settings before the sidebar can clip the import form', () => {
@@ -698,10 +958,8 @@ describe('OutboundImportPage', () => {
 
     render(<OutboundImportPage />);
     await fillBatchContext();
-    fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
-      target: { files: [new File(['xlsx'], '润佳仓出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '检查文件' }));
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     const confirmButton = await screen.findByRole('button', { name: '确认导入' });
     expect(confirmButton).not.toBeDisabled();
@@ -715,7 +973,7 @@ describe('OutboundImportPage', () => {
         body: { batchId: 'OBI-PREVIEW-01' }
       })
     );
-    expect(await screen.findByText('出库导入完成：新增 8 行，覆盖 4 行。')).toBeInTheDocument();
+    expect(await screen.findByText(/出库导入完成：新增 8 行，覆盖 4 行/)).toBeInTheDocument();
     expect(getNotifications()).toEqual(expect.arrayContaining([expect.objectContaining({ dedupeKey: 'outbound-import-confirm', tone: 'success' })]));
   });
 

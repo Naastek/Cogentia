@@ -21,7 +21,7 @@ import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerf
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
 import { confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, previewOutboundImport, readOnlyOutboundImportBatch, recheckOutboundImport, sanitizeOutboundImportBatch } from './workflows/outboundImport.js';
 import { completeProductCreationRequest, createProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
-import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer } from './workflows/outboundXlsx.js';
+import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, inspectOutboundWorkbookBuffer, parseOutboundWorkbookBuffer, type OutboundWorkbookSelection } from './workflows/outboundXlsx.js';
 import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
 import { checkPlatformOrderImport, confirmPlatformOrderImport, getPlatformOrder, listPlatformOrderBatches, parsePlatformOrderWorkbookBuffer, PlatformOrderImportError } from './workflows/salesData/platformOrders.js';
 import { listSalesReconciliationHistory, listSalesReconciliationOrders, reaggregateAffectedOrders, reconcileSalesOrder, SalesReconciliationError, sanitizeSalesReconciliationOrder } from './workflows/salesData/reconciliation.js';
@@ -3084,7 +3084,59 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    app.post('/api/outbound-import/preview-file', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' }), async (request, response) => {
+    const outboundImportFileBody = express.raw({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], limit: '20mb' });
+    function outboundWorkbookSelection(request: express.Request): OutboundWorkbookSelection {
+        const fieldsJson = text(request.query.fields ?? request.header('x-outbound-fields'));
+        let fields: OutboundWorkbookSelection['fields'];
+        if (fieldsJson) {
+            try {
+                const parsed = JSON.parse(fieldsJson);
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length === 0) throw new Error('invalid');
+                const allowed = new Set(['shopName', 'skuCode', 'productName', 'quantity', 'orderNo', 'expressNo', 'paidAt', 'shippedAt', 'salesAmount']);
+                if (Object.keys(parsed).some((key) => !allowed.has(key)) || Object.values(parsed).some((value) => typeof value !== 'string')) throw new Error('invalid');
+                fields = parsed as OutboundWorkbookSelection['fields'];
+            }
+            catch {
+                throw new Error('XLSX 字段映射格式无效。');
+            }
+        }
+        const headerRowRaw = text(request.query.headerRow ?? request.query.header_row ?? request.header('x-outbound-header-row'));
+        const headerRow = headerRowRaw ? Number(headerRowRaw) : undefined;
+        if (headerRowRaw && (!Number.isInteger(headerRow) || headerRow! < 1)) {
+            throw new Error('XLSX 表头行必须是正整数。');
+        }
+        return { sheetName: text(request.query.sheetName ?? request.query.sheet_name ?? request.header('x-outbound-sheet-name')), headerRow, fields };
+    }
+    app.post('/api/outbound-import/inspect-file', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), outboundImportFileBody, async (request, response) => {
+        const sourceFilename = text(request.query.sourceFilename ?? request.header('x-source-filename'));
+        if (!sourceFilename || !Buffer.isBuffer(request.body) || request.body.length === 0) {
+            sendError(response, 400, !sourceFilename ? 'OUTBOUND_IMPORT_FILENAME_REQUIRED' : 'OUTBOUND_IMPORT_FILE_REQUIRED', !sourceFilename ? 'source_filename 不能为空。' : '请上传 xlsx 文件。');
+            return;
+        }
+        try {
+            const warehouseId = text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id'));
+            const storedSettings = warehouseId ? await repositories.inventory.getWarehouseImportSettings(warehouseId) : undefined;
+            const importSettings = storedSettings && Object.keys(storedSettings).length > 0 ? storedSettings as Parameters<typeof inspectOutboundWorkbookBuffer>[3] : undefined;
+            const inspection = inspectOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings);
+            const visibleInspection = hasApiPermission(response, 'quote.field.view') ? inspection : {
+                ...inspection,
+                sheets: inspection.sheets.map((sheet) => ({
+                    ...sheet,
+                    headerCandidates: sheet.headerCandidates.map((candidate) => ({
+                        ...candidate,
+                        recommendedFields: Object.fromEntries(Object.entries(candidate.recommendedFields).filter(([key]) => key !== 'salesAmount')),
+                        sampleRows: candidate.sampleRows.map((sample) => Object.fromEntries(Object.entries(sample).map(([key, value]) => [key, candidate.detectedAmountColumns.includes(key) ? null : value])))
+                    }))
+                }))
+            };
+            sendData(response, visibleInspection);
+        }
+        catch (error) {
+            const message = error instanceof Error && error.message.startsWith('XLSX ') ? error.message : 'XLSX 文件读取失败，请确认文件格式为有效的 xlsx。';
+            sendError(response, 422, 'OUTBOUND_IMPORT_XLSX_INVALID', message);
+        }
+    });
+    app.post('/api/outbound-import/preview-file', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), outboundImportFileBody, async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) {
             return;
@@ -3105,7 +3157,38 @@ export async function createApp(options: CreateAppOptions = {}) {
             const importSettings = storedSettings && Object.keys(storedSettings).length > 0
                 ? storedSettings as Parameters<typeof parseOutboundWorkbookBuffer>[3]
                 : undefined;
-            parsed = parseOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings);
+            const selection = outboundWorkbookSelection(request);
+            const inspection = inspectOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings);
+            const clientFingerprint = text(request.query.workbookFingerprint ?? request.header('x-workbook-fingerprint'));
+            if (clientFingerprint && clientFingerprint !== inspection.fingerprint) {
+                sendError(response, 409, 'OUTBOUND_IMPORT_WORKBOOK_CHANGED', '上传文件已变化，请重新读取工作簿并确认字段映射。');
+                return;
+            }
+            if (selection.fields && (!selection.sheetName || !selection.headerRow)) {
+                sendError(response, 422, 'OUTBOUND_IMPORT_SELECTION_INVALID', '字段映射必须同时指定工作表和表头行，请重新读取工作簿。');
+                return;
+            }
+            const selectedSheet = inspection.sheets.find((sheet) => sheet.name === selection.sheetName);
+            const selectedHeader = selectedSheet?.headerCandidates.find((candidate) => candidate.rowNo === selection.headerRow);
+            if (selection.fields && (!selectedSheet || !selectedHeader)) {
+                sendError(response, 422, 'OUTBOUND_IMPORT_SELECTION_INVALID', '所选工作表或表头行不在当前上传文件中，请重新读取工作簿。');
+                return;
+            }
+            const fallbackSheet = inspection.sheets.find((sheet) => sheet.name === importSettings?.sheetName) ?? inspection.sheets[0];
+            const fallbackHeader = fallbackSheet?.headerCandidates[0];
+            const effectiveSelection: OutboundWorkbookSelection = selection.fields
+                ? selection
+                : { sheetName: fallbackSheet?.name, headerRow: fallbackHeader?.rowNo, fields: importSettings?.fields ?? fallbackHeader?.recommendedFields };
+            if (!effectiveSelection.sheetName || !effectiveSelection.headerRow || !effectiveSelection.fields) {
+                sendError(response, 422, 'OUTBOUND_IMPORT_MAPPING_REQUIRED', '无法从工作簿识别完整字段映射，请读取工作簿后选择工作表、表头行和必填字段。');
+                return;
+            }
+            // Let the existing warehouse template retain its established missing-header semantics;
+            // only a user-supplied selection is treated as a strict one-off mapping.
+            const parserSelection = selection.fields ? effectiveSelection : { sheetName: effectiveSelection.sheetName, headerRow: effectiveSelection.headerRow };
+            parsed = parseOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings, parserSelection);
+            (parsed as typeof parsed & { workbookInspection?: typeof inspection; selection?: OutboundWorkbookSelection }).workbookInspection = inspection;
+            (parsed as typeof parsed & { workbookInspection?: typeof inspection; selection?: OutboundWorkbookSelection }).selection = effectiveSelection;
         }
         catch (error) {
             const message = error instanceof Error && error.message.startsWith('XLSX ')
@@ -3115,13 +3198,28 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         try {
+            const amountGranularityRaw = text(request.query.amountGranularity ?? request.header('x-outbound-amount-granularity'));
+            if (amountGranularityRaw && amountGranularityRaw !== 'line' && amountGranularityRaw !== 'package') {
+                sendError(response, 422, 'OUTBOUND_IMPORT_AMOUNT_GRANULARITY_INVALID', '金额口径必须选择按行或按订单包裹。');
+                return;
+            }
             const batch = await previewOutboundImport(database, {
                 sourceFilename,
                 templateType: parsed.templateType,
                 warehouseId: text(request.query.warehouseId ?? request.query.warehouse_id ?? request.header('x-warehouse-id')),
                 settlementMonth: text(request.query.settlementMonth ?? request.query.settlement_month ?? request.header('x-settlement-month')),
                 sourceType: text(request.query.sourceType ?? request.query.source_type ?? request.header('x-source-type')),
-                rows: parsed.rows
+                rows: parsed.rows,
+                workbookFingerprint: (parsed as typeof parsed & { workbookInspection?: { fingerprint: string } }).workbookInspection?.fingerprint,
+                mappingSnapshot: {
+                    ...(parsed as typeof parsed & { selection?: OutboundWorkbookSelection }).selection,
+                    detectedAmountColumns: (() => {
+                        const inspected = parsed as typeof parsed & { workbookInspection?: Awaited<ReturnType<typeof inspectOutboundWorkbookBuffer>>; selection?: OutboundWorkbookSelection };
+                        return inspected.workbookInspection?.sheets.find((sheet) => sheet.name === inspected.selection?.sheetName)?.headerCandidates.find((candidate) => candidate.rowNo === inspected.selection?.headerRow)?.detectedAmountColumns ?? [];
+                    })(),
+                    quantityOnly: text(request.query.quantityOnly ?? request.header('x-outbound-quantity-only')) === 'true',
+                    ...(amountGranularityRaw === 'line' || amountGranularityRaw === 'package' ? { amountGranularity: amountGranularityRaw } : {})
+                }
             }, operatorName(response));
             response.status(201);
             sendData(response, sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')));

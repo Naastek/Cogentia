@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, posix } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
@@ -42,6 +43,29 @@ export type WarehouseOutboundImportSettings = {
   templateType: OutboundTemplateType;
   sheetName: string;
   fields: OutboundImportFieldMapping;
+};
+
+export type OutboundWorkbookSelection = {
+  sheetName?: string;
+  headerRow?: number;
+  fields?: Partial<OutboundImportFieldMapping>;
+};
+
+export type OutboundWorkbookInspection = {
+  sourceFilename: string;
+  fingerprint: string;
+  sheets: Array<{
+    name: string;
+    headerCandidates: Array<{
+      rowNo: number;
+      columns: string[];
+      sampleRows: Array<Record<string, string | number | boolean | null>>;
+      recommendedFields: Partial<OutboundImportFieldMapping>;
+      detectedAmountColumns: string[];
+      matchLevel: 'recommended' | 'manual';
+      recommendedAmountGranularity?: 'line' | 'package';
+    }>;
+  }>;
 };
 
 export type OutboundWorkbookParseOptions = {
@@ -334,6 +358,14 @@ function worksheetPathForSheet(files: Record<string, Uint8Array>, sheetName: str
   return targetPath('xl/workbook.xml', target);
 }
 
+function worksheetNames(files: Record<string, Uint8Array>) {
+  const workbook = readXml(files, 'xl/workbook.xml');
+  const sheetsNode = workbook.workbook as Record<string, unknown>;
+  return asArray((sheetsNode.sheets as Record<string, unknown> | undefined)?.sheet as unknown[] | unknown)
+    .map((item) => text((item as Record<string, unknown>)['@_name']))
+    .filter(Boolean);
+}
+
 function workbookUsesDate1904(files: Record<string, Uint8Array>) {
   const workbook = readXml(files, 'xl/workbook.xml');
   const workbookNode = workbook.workbook as Record<string, unknown>;
@@ -407,6 +439,97 @@ function templateForHeaders(headers: string[]) {
   return templateConfigs.find((template) => template.requiredHeaders.every((header) => headerSet.has(header)));
 }
 
+const aliases: Record<OutboundImportFieldKey, string[]> = {
+  shopName: ['店铺', '店铺名称', '店铺名'],
+  skuCode: ['货品编号', '商品编码', 'sku', 'sku编码', '货号'],
+  productName: ['货品名称', '规格名称', '商品标题'],
+  quantity: ['货品数量', '商品数量', '数量', '出库数量'],
+  orderNo: ['原始单号', '平台订单号', '订单号', '订单编号'],
+  expressNo: ['物流单号', '快递单号', '运单号', '出库单号'],
+  paidAt: ['付款时间', '支付时间', '付款日期'],
+  shippedAt: ['发货时间', '出库时间', '发货日期', '出库日期'],
+  salesAmount: ['货品成交总价', '买家实付', '成交金额', '销售金额', '实付金额']
+};
+
+function recommendedFields(headers: string[], importSettings?: WarehouseOutboundImportSettings) {
+  const configured: Partial<OutboundImportFieldMapping> = importSettings?.fields ?? {};
+  const fields: Partial<OutboundImportFieldMapping> = {};
+  for (const key of Object.keys(aliases) as OutboundImportFieldKey[]) {
+    const configuredHeader = configured[key];
+    const header = configuredHeader && headers.includes(configuredHeader)
+      ? configuredHeader
+      : headers.find((candidate) => aliases[key].some((alias) => candidate.trim().toLocaleLowerCase() === alias.toLocaleLowerCase()));
+    if (header) fields[key] = header;
+  }
+  return fields;
+}
+
+function isAmountHeader(header: string) {
+  return /金额|实付|成交|支付金额|应收/i.test(header);
+}
+
+function recommendedAmountGranularity(columns: string[], recommendations: Partial<OutboundImportFieldMapping>): 'line' | 'package' | undefined {
+  const amountColumn = recommendations.salesAmount ?? columns.find(isAmountHeader);
+  if (!amountColumn) return undefined;
+  return /买家实付|实付金额|支付金额/i.test(amountColumn) ? 'package' : 'line';
+}
+
+function looksLikeManualHeader(cells: WorksheetCell[]) {
+  const values = cells.map((cell) => text(cell)).filter(Boolean);
+  if (values.length < 2 || new Set(values).size !== values.length) return false;
+  const dataLike = values.filter((value) => /^-?\d+(?:\.\d+)?$/.test(value) || /^\d{4}[-/.年]\d{1,2}/.test(value));
+  return dataLike.length <= Math.max(1, Math.floor(values.length * 0.2)) && values.every((value) => value.length <= 48);
+}
+
+export function inspectOutboundWorkbookBuffer(
+  buffer: Buffer | Uint8Array,
+  sourceFilename: string,
+  options: OutboundWorkbookParseOptions = {},
+  importSettings?: WarehouseOutboundImportSettings
+): OutboundWorkbookInspection {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  assertZipInflatedSize(bytes, options);
+  const files = unzipSync(bytes);
+  return {
+    sourceFilename,
+    fingerprint: createHash('sha256').update(bytes).digest('hex'),
+    sheets: worksheetNames(files).map((name) => {
+      const rows = worksheetRows(files, name);
+      const headerCandidates = rows.slice(0, 30)
+        .filter((row) => row.cells.filter((cell) => text(cell)).length >= 3)
+        .map((headerRow) => {
+          const columns = headerRow.cells.map((cell) => text(cell));
+          const nonEmptyColumns = columns.filter(Boolean);
+          const sampleRows = rows.slice(rows.indexOf(headerRow) + 1, rows.indexOf(headerRow) + 4).map((row) => {
+            const sample: Record<string, string | number | boolean | null> = {};
+            columns.forEach((column, index) => {
+              if (column) sample[column] = row.cells[index] ?? null;
+            });
+            return sample;
+          });
+          const recommendations = recommendedFields(nonEmptyColumns, importSettings);
+          const configuredAmountColumn = importSettings?.fields.salesAmount;
+          const keys = Object.keys(recommendations) as OutboundImportFieldKey[];
+          const hasBusinessIdentity = keys.some((key) => key === 'shopName' || key === 'skuCode' || key === 'orderNo' || key === 'quantity' || key === 'shippedAt');
+          const recommended = keys.length >= 2 && hasBusinessIdentity;
+          return {
+            rowNo: headerRow.rowNo,
+            columns: nonEmptyColumns,
+            sampleRows,
+            recommendedFields: recommendations,
+            detectedAmountColumns: nonEmptyColumns.filter((column) => isAmountHeader(column) || column === recommendations.salesAmount || column === configuredAmountColumn),
+            matchLevel: recommended ? 'recommended' as const : 'manual' as const,
+            recommendedAmountGranularity: recommendedAmountGranularity(nonEmptyColumns, recommendations)
+          };
+        })
+        .filter((candidate) => candidate.matchLevel === 'recommended' || looksLikeManualHeader(candidate.columns))
+        .sort((left, right) => Number(right.matchLevel === 'recommended') - Number(left.matchLevel === 'recommended') || left.rowNo - right.rowNo)
+        .slice(0, 12);
+      return { name, headerCandidates };
+    })
+  };
+}
+
 function cellByHeader(row: WorksheetCell[], headerIndexes: Map<string, number>, header: string) {
   const index = headerIndexes.get(header);
   return index === undefined ? undefined : row[index];
@@ -416,21 +539,45 @@ export function parseOutboundWorkbookBuffer(
   buffer: Buffer | Uint8Array,
   sourceFilename: string,
   options: OutboundWorkbookParseOptions = {},
-  importSettings?: WarehouseOutboundImportSettings
+  importSettings?: WarehouseOutboundImportSettings,
+  selection: OutboundWorkbookSelection = {}
 ): ParsedOutboundWorkbook {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   assertZipInflatedSize(bytes, options);
   const files = unzipSync(bytes);
   const date1904 = workbookUsesDate1904(files);
-  const sheetName = importSettings?.sheetName || '原档';
+  const sheetName = selection.sheetName || importSettings?.sheetName || '原档';
   const rows = worksheetRows(files, sheetName);
-  const headerRowIndex = rows.findIndex((row) => row.cells.some((cell) => text(cell)));
+  const headerRowIndex = selection.headerRow
+    ? rows.findIndex((row) => row.rowNo === selection.headerRow)
+    : rows.findIndex((row) => row.cells.some((cell) => text(cell)));
   if (headerRowIndex < 0) {
     throw new Error(`XLSX 文件中的"${sheetName}"工作表为空`);
   }
   const headerRow = rows[headerRowIndex];
   const headers = headerRow.cells.map((cell) => text(cell));
-  const template = importSettings
+  const explicitFields = selection.fields;
+  if (explicitFields) {
+    const required = ['shopName', 'skuCode', 'quantity', 'orderNo', 'shippedAt'] as const;
+    const missing = required.filter((key) => !text(explicitFields[key]));
+    if (missing.length > 0) {
+      throw new Error(`XLSX 必填字段尚未映射：${missing.join('、')}`);
+    }
+    const selected = Object.entries(explicitFields)
+      .map(([key, value]) => ({ key, value: text(value) }))
+      .filter((item) => item.value);
+    const duplicate = selected.find((item, index) => selected.findIndex((other) => other.value === item.value) !== index);
+    if (duplicate) {
+      throw new Error(`XLSX 列“${duplicate.value}”不能重复映射到多个字段。`);
+    }
+  }
+  const template = explicitFields
+    ? {
+        type: (importSettings?.templateType ?? templateForHeaders(headers)?.type ?? 'runjia_chuzhou') as OutboundTemplateType,
+        mapping: explicitFields as OutboundImportFieldMapping,
+        requiredHeaders: [explicitFields.shopName, explicitFields.skuCode, explicitFields.quantity, explicitFields.orderNo, explicitFields.shippedAt]
+      }
+    : importSettings
     ? {
         type: importSettings.templateType,
         mapping: importSettings.fields,
@@ -445,6 +592,12 @@ export function parseOutboundWorkbookBuffer(
     : templateForHeaders(headers);
   if (!template) {
     throw new Error(`XLSX 文件中的"${sheetName}"工作表不符合支持的出库模板`);
+  }
+  if (explicitFields) {
+    const unknown = Array.from(new Set(Object.values(explicitFields).map((value) => text(value)).filter((header) => header && !headers.includes(header))));
+    if (unknown.length > 0) {
+      throw new Error(`XLSX 字段映射不存在于表头：${unknown.join('、')}`);
+    }
   }
   const missingHeaders = template.requiredHeaders.filter((header) => header && !headers.includes(header));
   if (missingHeaders.length > 0) {
