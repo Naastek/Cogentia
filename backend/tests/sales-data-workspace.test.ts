@@ -49,30 +49,22 @@ describe('sales data workspace amounts', () => {
         const packageSnapshot = JSON.stringify({ sourceAmountCents: 12000, sourceAmountField: '包裹金额', amountGranularity: 'package', warehouseSalesRuleId: 'RULE-A' });
         await insertLine.run('OUT-PACKAGE-A', 'SU-A', 'SKU-A', '2026-07-03', 'ORDER-2', 'order-2', 'EXP-2', packageSnapshot);
         await insertLine.run('OUT-PACKAGE-B', 'SU-B', 'SKU-B', '2026-07-03', 'ORDER-2', 'order-2', 'EXP-2', packageSnapshot);
-        await db.database.prepare(`INSERT INTO staged_sales_orders
-          (id, platform, shop_id, order_no, normalized_order_no, version_no, status, data_json)
-          VALUES ('SSO-A', '天猫', 'SHOP-A', 'ORDER-1', 'order-1', 1, 'posted', '{}')`).run();
-        await db.database.prepare(`INSERT INTO posted_sales_lines
-          (id, staged_order_id, sales_unit_id, settlement_month, version_no, status, data_json)
-          VALUES ('PSL-A', 'SSO-A', 'SU-A', '2026-07', 1, 'active', ?)`).run(JSON.stringify({ sourceOutboundLineIds: ['OUT-LINE'] }));
         return app;
     }
 
-    it('uses imported amount snapshots, deduplicates packages, partitions confirmation, and enforces sales permission', async () => {
+    it('uses the latest active imported amount snapshots, deduplicates packages, and enforces sales permission', async () => {
         const app = await setup();
         const admin = await login(app, 'junyu', 'Admin123321');
         const response = await request(app).get('/api/sales-data-workspace/amounts?dateFrom=2026-07-01&dateTo=2026-07-31&granularity=day')
             .set('Authorization', `Bearer ${admin}`).expect(200);
         expect(response.body.data.summary).toEqual({
             salesAmountCents: 22000,
-            confirmedAmountCents: 10000,
-            pendingAmountCents: 12000,
             amountMissingRows: 0,
             amountIdentityConflict: 0
         });
         expect(response.body.data.trend).toEqual([
-            expect.objectContaining({ periodStart: '2026-07-02', salesAmountCents: 10000, confirmedAmountCents: 10000 }),
-            expect.objectContaining({ periodStart: '2026-07-03', salesAmountCents: 12000, pendingAmountCents: 12000 })
+            expect.objectContaining({ periodStart: '2026-07-02', salesAmountCents: 10000 }),
+            expect.objectContaining({ periodStart: '2026-07-03', salesAmountCents: 12000 })
         ]);
         expect(response.body.data.dimensions.salesUnits).toEqual([
             expect.objectContaining({ id: 'SU-A', salesAmountCents: 10000 })

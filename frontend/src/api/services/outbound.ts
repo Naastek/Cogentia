@@ -148,8 +148,6 @@ export interface OutboundDashboardSummary extends Record<string, unknown> {
 
 export interface SalesDataAmountSummary extends Record<string, unknown> {
   salesAmountCents: number;
-  confirmedAmountCents: number;
-  pendingAmountCents: number;
   amountMissingRows: number;
   amountIdentityConflict: number;
 }
@@ -160,8 +158,6 @@ export interface SalesDataAmountRow extends Record<string, unknown> {
   periodStart?: string;
   periodEnd?: string;
   salesAmountCents: number;
-  confirmedAmountCents: number;
-  pendingAmountCents: number;
 }
 
 export interface SalesDataWorkspaceAmounts extends Record<string, unknown> {

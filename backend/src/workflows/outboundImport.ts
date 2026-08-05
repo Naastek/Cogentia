@@ -188,7 +188,6 @@ type OutboundDashboardPeriod = {
 };
 type SalesAmountContribution = {
     amountCents: number;
-    sourceIds: string[];
     outboundDate: string;
     warehouseId: string;
     warehouseName: string;
@@ -2217,7 +2216,7 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
         seenLineIdentities.add(sourceIdentity);
         if (granularity === 'line') {
             contributions.push({
-                amountCents: Number(amount), sourceIds: [row.id], outboundDate: row.outbound_date,
+                amountCents: Number(amount), outboundDate: row.outbound_date,
                 warehouseId: row.warehouse_id, warehouseName: row.warehouse_name,
                 shopId: row.shop_id, shopName: row.shop_name, salesUnitId: row.sales_unit_id,
                 salesUnitName: row.sales_unit_name
@@ -2243,24 +2242,13 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
         const salesUnitIds = new Set(group.map((row) => row.sales_unit_id).filter(Boolean));
         const first = group[0]!;
         contributions.push({
-            amountCents: Number(snapshots[0]!.sourceAmountCents), sourceIds: group.map((row) => row.id).sort(),
+            amountCents: Number(snapshots[0]!.sourceAmountCents),
             outboundDate: group.map((row) => row.outbound_date).sort()[0]!,
             warehouseId: first.warehouse_id, warehouseName: first.warehouse_name,
             shopId: first.shop_id, shopName: first.shop_name,
             salesUnitId: salesUnitIds.size === 1 ? Array.from(salesUnitIds)[0]! : null,
             salesUnitName: salesUnitIds.size === 1 ? first.sales_unit_name : '多货品包裹'
         });
-    }
-    const postedRows = await db.database.prepare(`SELECT posted.data_json
-       FROM posted_sales_lines posted
-       JOIN staged_sales_orders staged ON staged.id = posted.staged_order_id
-       WHERE posted.status = 'active' AND staged.status = 'posted'`).all() as JsonRow[];
-    const postedSourceIds = new Set<string>();
-    for (const row of postedRows) {
-        const data = parseJson<Record<string, unknown>>(row) ?? {};
-        if (Array.isArray(data.sourceOutboundLineIds)) {
-            for (const id of data.sourceOutboundLineIds) if (typeof id === 'string' && id) postedSourceIds.add(id);
-        }
     }
     const selected = contributions.filter((item) => {
         if (filters.salesUnitId && item.salesUnitId !== filters.salesUnitId) return false;
@@ -2274,11 +2262,8 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
         const allowed = new Set(unitRows.map((row) => row.id));
         selected.splice(0, selected.length, ...selected.filter((item) => item.salesUnitId && allowed.has(item.salesUnitId)));
     }
-    const isConfirmed = (item: SalesAmountContribution) => item.sourceIds.every((id) => postedSourceIds.has(id));
     const aggregate = (items: SalesAmountContribution[]) => ({
-        salesAmountCents: items.reduce((sum, item) => sum + item.amountCents, 0),
-        confirmedAmountCents: items.filter(isConfirmed).reduce((sum, item) => sum + item.amountCents, 0),
-        pendingAmountCents: items.filter((item) => !isConfirmed(item)).reduce((sum, item) => sum + item.amountCents, 0)
+        salesAmountCents: items.reduce((sum, item) => sum + item.amountCents, 0)
     });
     const dimension = (key: 'warehouse' | 'shop' | 'salesUnit' | 'shopSalesUnit') => {
         const groups = new Map<string, SalesAmountContribution[]>();

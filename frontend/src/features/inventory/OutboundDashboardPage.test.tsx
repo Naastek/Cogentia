@@ -34,13 +34,13 @@ function installOutboundDashboardFetch() {
     }
     if (parsed.pathname.endsWith('/sales-data-workspace/amounts')) {
       return jsonResponse({ data: {
-        summary: { salesAmountCents: 36852000, confirmedAmountCents: 32000000, pendingAmountCents: 4852000, amountMissingRows: 0, amountIdentityConflict: 0 },
-        trend: [{ periodStart: '2026-07-01', periodEnd: '2026-07-31', salesAmountCents: 36852000, confirmedAmountCents: 32000000, pendingAmountCents: 4852000 }],
+        summary: { salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 0 },
+        trend: [{ periodStart: '2026-07-01', periodEnd: '2026-07-31', salesAmountCents: 36852000 }],
         dimensions: {
-          warehouses: [{ id: 'WH-RJ', name: '安徽滁州润佳仓', periodStart: '2026-07-01', salesAmountCents: 36852000, confirmedAmountCents: 32000000, pendingAmountCents: 4852000 }],
-          shops: [{ id: 'SHOP-DY', name: '馥植抖音店', periodStart: '2026-07-01', salesAmountCents: 36852000, confirmedAmountCents: 32000000, pendingAmountCents: 4852000 }],
-          salesUnits: [{ id: 'SU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 36852000, confirmedAmountCents: 32000000, pendingAmountCents: 4852000 }],
-          shopSalesUnits: [{ id: 'SHOP-DY\u001eSU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 36852000, confirmedAmountCents: 32000000, pendingAmountCents: 4852000 }]
+          warehouses: [{ id: 'WH-RJ', name: '安徽滁州润佳仓', periodStart: '2026-07-01', salesAmountCents: 36852000 }],
+          shops: [{ id: 'SHOP-DY', name: '馥植抖音店', periodStart: '2026-07-01', salesAmountCents: 36852000 }],
+          salesUnits: [{ id: 'SU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 36852000 }],
+          shopSalesUnits: [{ id: 'SHOP-DY\u001eSU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 36852000 }]
         }
       } });
     }
@@ -125,6 +125,8 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByRole('tab', { name: '概览' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getAllByText('1,286').length).toBeGreaterThan(0);
     expect(screen.getByText('货品数')).toBeInTheDocument();
+    expect(screen.queryByText('已对账金额')).not.toBeInTheDocument();
+    expect(screen.queryByText('待确认金额')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '销售趋势' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '贡献排行' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '明细预览' })).toBeInTheDocument();

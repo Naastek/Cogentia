@@ -79,7 +79,7 @@ type WorkspaceResource = {
 
 type RankingRow = { id: string; name: string; quantity: number; amountCents: number };
 type TrendRow = { id: string; periodLabel: string; periodStart: string; quantity: number; amountCents: number };
-type EnrichedDashboardRow = DashboardRow & { id: string; salesAmount?: number; reconciliationStatus?: string };
+type EnrichedDashboardRow = DashboardRow & { id: string; salesAmount?: number };
 
 const emptySummary: OutboundDashboardSummary = {
   totalQuantity: 0,
@@ -279,8 +279,7 @@ function columnsForKind(kind: OutboundDashboardKind, granularity: OutboundDashbo
       { key: 'salesUnitName', title: '货品名称', render: (row) => textValue((row as OutboundShopSkuRow).salesUnitName) },
       { key: 'quantity', title: '销量', type: 'quantity', sortable: true, width: 112 },
       ...(canViewAmounts ? [
-        { key: 'salesAmount', title: '销售金额', type: 'money' as const, sortable: true, width: 148 },
-        { key: 'reconciliationStatus', title: '金额状态', width: 116, render: (row: EnrichedDashboardRow) => row.reconciliationStatus ?? '—' }
+        { key: 'salesAmount', title: '销售金额', type: 'money' as const, sortable: true, width: 148 }
       ] : [])
     ];
   }
@@ -290,8 +289,7 @@ function columnsForKind(kind: OutboundDashboardKind, granularity: OutboundDashbo
     { key: 'salesUnitName', title: '货品名称', render: (row) => textValue((row as OutboundSkuRow).salesUnitName) },
     { key: 'quantity', title: '销量', type: 'quantity', sortable: true, width: 112 },
     ...(canViewAmounts ? [
-      { key: 'salesAmount', title: '销售金额', type: 'money' as const, sortable: true, width: 148 },
-      { key: 'reconciliationStatus', title: '金额状态', width: 116, render: (row: EnrichedDashboardRow) => row.reconciliationStatus ?? '—' }
+      { key: 'salesAmount', title: '销售金额', type: 'money' as const, sortable: true, width: 148 }
     ] : [])
   ];
 }
@@ -361,10 +359,10 @@ function FilterPanel({
 
 function SummaryBand({ summary, amounts, canViewAmounts }: { summary: OutboundDashboardSummary; amounts: SalesDataWorkspaceAmounts | null; canViewAmounts: boolean }) {
   const items = [
-    { label: '已对账金额', value: canViewAmounts && amounts ? <MoneyText value={amounts.summary.confirmedAmountCents / 100} /> : '—' },
-    { label: '待确认金额', value: canViewAmounts && amounts ? <MoneyText value={amounts.summary.pendingAmountCents / 100} /> : '—' },
     { label: '货品数', value: formatQuantity(summary.goodsCount) },
-    { label: '店铺数', value: formatQuantity(summary.shopsCount) }
+    { label: '店铺数', value: formatQuantity(summary.shopsCount) },
+    { label: '仓库数', value: formatQuantity(summary.warehousesCount) },
+    { label: '最近导入', value: formatDateTime(summary.latestConfirmedAt) }
   ];
   return (
     <section className="sales-volume__summary" aria-label="销售数据汇总">
@@ -376,7 +374,7 @@ function SummaryBand({ summary, amounts, canViewAmounts }: { summary: OutboundDa
       <div className="sales-volume__summary-primary sales-volume__summary-primary--amount">
         <span>销售金额</span>
         <strong>{canViewAmounts && amounts ? <MoneyText value={amounts.summary.salesAmountCents / 100} /> : '权限受限'}</strong>
-        <small>{canViewAmounts && amounts ? '来自导入文件中的有效金额快照' : '需要 sales.view 权限'}</small>
+        <small>{canViewAmounts && amounts ? '当前筛选范围内最新导入的有效金额' : '需要 sales.view 权限'}</small>
       </div>
       {items.map((item) => <div className="sales-volume__summary-item" key={item.label}><span>{item.label}</span><strong>{item.value}</strong></div>)}
     </section>
@@ -387,7 +385,7 @@ function SalesTrend({ data, granularity, metric, canViewAmounts, onGranularity, 
   return (
     <section className="sales-volume__panel sales-volume__trend-panel">
       <div className="sales-volume__panel-header">
-        <div><h2>销售趋势</h2><p>销量按出库日期统计；金额来自导入文件并区分对账状态。</p></div>
+        <div><h2>销售趋势</h2><p>销量按出库日期统计；金额采用当前有效的最新导入数据。</p></div>
         <div className="sales-volume__panel-actions">
           {canViewAmounts ? <SegmentedControl ariaLabel="趋势指标" onValueChange={onMetric} options={trendMetricOptions} value={metric} /> : null}
           <SegmentedControl ariaLabel="趋势统计粒度" onValueChange={onGranularity} options={granularityOptions} value={granularity} />
@@ -681,13 +679,11 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       const amountId = dimension === 'shop-sku' && 'shopId' in row ? `${row.shopId ?? ''}\u001e${salesUnitId ?? ''}` : salesUnitId;
       const matches = amountRows?.filter((item) => item.id === amountId && (item.periodStart ?? 'total') === periodStart) ?? [];
       const salesAmountCents = matches.reduce((sum, item) => sum + item.salesAmountCents, 0);
-      const confirmedAmountCents = matches.reduce((sum, item) => sum + item.confirmedAmountCents, 0);
       return {
         ...row,
         id: rowId(row, index),
         ...(canViewAmounts && dimension !== 'product' ? {
-          salesAmount: salesAmountCents / 100,
-          reconciliationStatus: salesAmountCents === 0 ? '暂无金额' : confirmedAmountCents === salesAmountCents ? '已对账' : confirmedAmountCents === 0 ? '待确认' : '部分对账'
+          salesAmount: salesAmountCents / 100
         } : {})
       };
     });
@@ -697,14 +693,14 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
 
   if (!canView) return <DashboardShell><NoPermissionState description="当前角色不能查看销售数据" requiredPermission="outbound.view" /></DashboardShell>;
   if (statePage) return statePage;
-  if (!resource.loaded && resource.loading) return <DashboardShell><div className="outbound-page"><PageHeader description="统一查看出库销量、导入销售金额与对账状态。" title={route?.title ?? '销售数据'} /><LoadingState label="正在加载销售数据" description="正在汇总销量、金额与明细。" skeleton={{ rows: 8, variant: 'table' }} /></div></DashboardShell>;
+  if (!resource.loaded && resource.loading) return <DashboardShell><div className="outbound-page"><PageHeader description="统一查看出库销量与最新导入的销售金额。" title={route?.title ?? '销售数据'} /><LoadingState label="正在加载销售数据" description="正在汇总销量、金额与明细。" skeleton={{ rows: 8, variant: 'table' }} /></div></DashboardShell>;
   if (resource.error && resource.summary.totalQuantity === 0) return <DashboardShell><ErrorState description={resource.error} errorCode="SALES_VOLUME_API_ERROR" onRetry={() => setReloadToken((value) => value + 1)} /></DashboardShell>;
 
   return (
     <DashboardShell>
       <div className="outbound-page sales-volume">
         <PageHeader
-          description="统一查看出库销量、导入销售金额与对账状态。"
+          description="统一查看出库销量与最新导入的销售金额。"
           primaryAction={{ key: 'import', label: '导入出库数据', icon: <FileUp aria-hidden size={16} />, disabled: !canImport, disabledReason: !canImport ? writePermissionDisabledReason : undefined, onClick: openImport }}
           secondaryActions={[
             { key: 'mappings', label: '货品匹配', icon: <Eye aria-hidden size={16} />, onClick: () => navigateOutboundPage('/sales/volume/mappings') },
