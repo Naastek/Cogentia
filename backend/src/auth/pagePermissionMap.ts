@@ -128,7 +128,7 @@ export const permissionMetadata = {
   },
   'inventory.view': {
     label: '库存查看',
-    description: '查看库存、库存快照和店铺库存相关页面；销量数据按原有授权继续可见。'
+    description: '查看库存、库存快照和店铺库存相关页面；销售数据中的销量按原有授权继续可见，金额仍需销售查看权限。'
   },
   'inventory.manage': {
     label: '库存管理',
@@ -356,10 +356,10 @@ export const auditActionPageMappings: readonly AuditActionPageMapping[] = [
   { prefix: '停用或恢复销售单元', pageKey: 'goods.sales-units', fallbackLabel: '货品中心' },
   { prefix: '确认货品编号导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '确认销售单元仓库编码导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
-  { prefix: '预览仓库出库导入', pageKey: 'sales.sales-volume', fallbackLabel: '销量数据' },
-  { prefix: '检查仓库出库文件', pageKey: 'sales.sales-volume', fallbackLabel: '销量数据' },
-  { prefix: '重新检查仓库出库文件', pageKey: 'sales.sales-volume', fallbackLabel: '销量数据' },
-  { prefix: '确认仓库出库导入', pageKey: 'sales.sales-volume', fallbackLabel: '销量数据' },
+  { prefix: '预览仓库出库导入', pageKey: 'sales.sales-volume', fallbackLabel: '销售数据' },
+  { prefix: '检查仓库出库文件', pageKey: 'sales.sales-volume', fallbackLabel: '销售数据' },
+  { prefix: '重新检查仓库出库文件', pageKey: 'sales.sales-volume', fallbackLabel: '销售数据' },
+  { prefix: '确认仓库出库导入', pageKey: 'sales.sales-volume', fallbackLabel: '销售数据' },
   { prefix: '确认平台订单导入', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '自动对账销售订单', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },
   { prefix: '确认自营销售入账', pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' },

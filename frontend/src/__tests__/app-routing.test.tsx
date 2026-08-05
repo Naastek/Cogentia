@@ -251,7 +251,7 @@ describe('app routing', () => {
         pageId: 'sales-volume',
         permission: 'outbound.view',
         anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view', 'sales.view'],
-        title: '销量数据'
+        title: '销售数据'
       })
     );
     expect(routeDefinitions.find((route) => route.id === 'sales-owner-rules')).toEqual(

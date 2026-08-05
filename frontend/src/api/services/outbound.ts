@@ -115,6 +115,35 @@ export interface OutboundDashboardSummary extends Record<string, unknown> {
   latestConfirmedAt: string;
 }
 
+export interface SalesDataAmountSummary extends Record<string, unknown> {
+  salesAmountCents: number;
+  confirmedAmountCents: number;
+  pendingAmountCents: number;
+  amountMissingRows: number;
+  amountIdentityConflict: number;
+}
+
+export interface SalesDataAmountRow extends Record<string, unknown> {
+  id?: string;
+  name?: string;
+  periodStart?: string;
+  periodEnd?: string;
+  salesAmountCents: number;
+  confirmedAmountCents: number;
+  pendingAmountCents: number;
+}
+
+export interface SalesDataWorkspaceAmounts extends Record<string, unknown> {
+  summary: SalesDataAmountSummary;
+  trend: SalesDataAmountRow[];
+  dimensions: {
+    warehouses: SalesDataAmountRow[];
+    shops: SalesDataAmountRow[];
+    salesUnits: SalesDataAmountRow[];
+    shopSalesUnits: SalesDataAmountRow[];
+  };
+}
+
 export interface OutboundWarehouseRow extends Record<string, unknown> {
   warehouseId: string;
   warehouseName: string;
@@ -271,4 +300,8 @@ export function listOutboundDashboardProduct(filters: OutboundDashboardFilters):
 
 export function listOutboundDashboardFilters(): Promise<ApiResponse<OutboundDashboardFilterOptions>> {
   return apiGet('/outbound-dashboard/filters');
+}
+
+export function getSalesDataWorkspaceAmounts(filters: OutboundDashboardFilters): Promise<ApiResponse<SalesDataWorkspaceAmounts>> {
+  return apiGet(`/sales-data-workspace/amounts${queryString(filters)}`);
 }

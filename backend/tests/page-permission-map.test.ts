@@ -70,7 +70,7 @@ describe('page permission suppression map', () => {
     });
     it('owns outbound import audit activity under sales volume while preserving task labels', () => {
         for (const action of ['预览仓库出库导入', '检查仓库出库文件', '重新检查仓库出库文件', '确认仓库出库导入']) {
-            expect(resolveAuditActionPage(action)).toEqual({ pageKey: 'sales.sales-volume', fallbackLabel: '销量数据' });
+            expect(resolveAuditActionPage(action)).toEqual({ pageKey: 'sales.sales-volume', fallbackLabel: '销售数据' });
         }
         expect(auditActionDisplayLabel('预览仓库出库导入')).toBe('检查仓库出库文件');
         expect(resolveAuditActionPage('导入经销商价格')).toEqual({ pageKey: 'sales.sales-shops', fallbackLabel: '店铺管理' });

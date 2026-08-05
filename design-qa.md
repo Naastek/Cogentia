@@ -1,74 +1,43 @@
-# 统一销量工作区 Design QA
+# Sales data workspace design QA
 
-**Source visual truth**
+## Evidence
 
-- `/Users/junyu/.codex/generated_images/019fc81a-b910-71f2-86f0-e09d7fb5e48c/exec-e45fcde5-4447-4ae9-88d3-f96398efaba8.png`
-- Selected direction: option 3, analysis-canvas layout.
+- Source visual truth: `/Users/junyu/.codex/generated_images/019fcd42-e453-7f11-97c1-1c4579f57537/exec-e08386fa-43b7-4372-b927-7644d6f5f87a.png`
+- Final implementation screenshot: `/Users/junyu/.codex/visualizations/2026/08/04/019fcd42-e453-7f11-97c1-1c4579f57537/sales-data-implementation-final.png`
+- Full-view comparison: `/Users/junyu/.codex/visualizations/2026/08/04/019fcd42-e453-7f11-97c1-1c4579f57537/sales-data-comparison-final.png`
+- Focused KPI/trend comparison: `/Users/junyu/.codex/visualizations/2026/08/04/019fcd42-e453-7f11-97c1-1c4579f57537/sales-data-focused-comparison-final.png`
+- Viewport: desktop CSS viewport `1600 × 1000`; responsive checks at `1120 × 900` and `720 × 900`.
+- Pixels and normalization: source `1487 × 1058`; implementation capture `1417 × 1000` at device scale 1. The full comparison scales both to 1000 px high; the focused comparison uses matched KPI/trend crops scaled to 700 px high. The in-app browser capture excludes 183 px of its outer host surface while the page itself reported a 1600 px CSS viewport.
+- State: authenticated sales administrator; August 2026; overview with amount access; realistic quantity, amount, confirmation, warehouse, shop, and goods data.
 
-**Rendered implementation**
+## Findings
 
-- Local route: `http://127.0.0.1:4173/sales/volume`
-- Screenshot: `/Users/junyu/.codex/visualizations/2026/08/03/019fc81a-b910-71f2-86f0-e09d7fb5e48c/cogentia-unified-sales-volume-implementation.png`
-- Full comparison: `/Users/junyu/.codex/visualizations/2026/08/03/019fc81a-b910-71f2-86f0-e09d7fb5e48c/cogentia-unified-sales-volume-comparison.png`
-- Focused comparison: `/Users/junyu/.codex/visualizations/2026/08/03/019fc81a-b910-71f2-86f0-e09d7fb5e48c/cogentia-unified-sales-volume-focused-comparison.png`
+- No actionable P0, P1, or P2 mismatch remains.
+- Typography: the implementation retains Cogentia's existing Chinese system font stack, weights, and compact information hierarchy. KPI emphasis, supporting copy, control text, and table text remain readable without broken wrapping.
+- Spacing and layout: the selected hierarchy is preserved: shared filters, dual primary KPIs, confirmed/pending supporting KPIs, combined trend, contribution ranking, then sales details. The implementation deliberately uses the existing Cogentia sidebar, page header, spacing, radii, borders, and shadows rather than importing the concept image's separate visual system.
+- Colors and tokens: the concept's blue accent is mapped to Cogentia's existing brand/status tokens. This is an intentional product-system constraint, not a fidelity defect. Amount status semantics remain text-backed and do not rely on color alone.
+- Image quality and assets: the target contains no product photography, illustrations, or non-standard raster assets. Existing Lucide and Design System icons are preserved; no placeholder, CSS-art, emoji, inline-SVG, or generated-image substitute was introduced.
+- Copy and content: “销量数据” is consistently renamed to “销售数据”. Copy distinguishes quantity by outbound date, amount from imported snapshots, and confirmed versus pending reconciliation state.
+- Accessibility and interaction: filters and segmented controls retain semantic labels; quantity and currency axes are separately described; amount access is permission-gated. Trend metric, ranking metric/dimension, details tab, and shop × goods dimension were exercised. No browser console errors were observed.
+- Responsiveness: document scroll width matched viewport width at 1120 px and 720 px. Summary and analysis grids collapsed without horizontal page overflow.
 
-**Capture normalization**
+## Comparison history
 
-- Source pixels: `1487 x 1058`.
-- Implementation pixels: `1487 x 1058`.
-- CSS viewport: `1487 x 1058`.
-- Device density: `1x`; no density resampling was required for the full comparison.
-- State: authenticated desktop, light theme, unified `/sales/volume` overview, 30-day range, no active business filters, weekly trend, goods ranking, goods detail preview.
+1. Pass 1 found a P2 ranking-header wrap: “贡献排行” broke across two lines because two segmented controls competed for the narrow panel header.
+2. Fix: stacked the ranking title and controls, kept the title non-wrapping, and moved confirmed/pending amounts into independent KPI cells to better match the selected hierarchy.
+3. Pass 2 evidence: `sales-data-implementation-final.png`, `sales-data-comparison-final.png`, and `sales-data-focused-comparison-final.png`. The title is stable, controls remain usable, KPI scanning order matches the target, and no P0/P1/P2 issue remains.
 
-**Full-view comparison evidence**
+## Primary interactions tested
 
-- The implementation preserves the selected composition: one sales-volume entry, overview/details tabs, one shared filter row, summary band, large trend chart, narrow contribution ranking, and detail preview beneath.
-- Major-region proportions, hierarchy, card density, sidebar relationship, and above-the-fold task flow match the source direction.
-- The implementation intentionally uses Cogentia Design System red tokens for data emphasis instead of the concept image's blue chart accent.
+- Login and permission-protected workspace entry.
+- Switch combined trend to sales-amount-only.
+- Switch from overview to full details.
+- Switch details to shop × goods and confirm sales amount/status columns.
+- Render at desktop, tablet, and narrow responsive widths.
+- Check browser console errors: none.
 
-**Focused-region comparison evidence**
+## Follow-up polish
 
-- The focused comparison covers the summary, chart controls, trend, ranking, and detail-preview boundary at matched scale.
-- Typography hierarchy, control density, chart labels, borders, radii, shadows, table transition, and action placement remain readable and consistent with the existing product.
-
-**Required fidelity surfaces**
-
-- Fonts and typography: existing Cogentia system font stack, weights, line heights, tab hierarchy, KPI numerals, and compact table copy are consistent; no actionable wrapping or truncation drift.
-- Spacing and layout rhythm: matched horizontal filter row, KPI band, two-column analysis grid, and detail-preview rhythm; all persistent controls remain visible at the target viewport.
-- Colors and visual tokens: all surfaces, borders, shadows, states, and chart emphasis use project Design System tokens. The red chart accent is an intentional product constraint, not unresolved drift.
-- Image quality and asset fidelity: the existing Cogentia logo asset remains sharp; charts are rendered by the chart library rather than raster placeholders or handcrafted SVG art. No concept-specific imagery was omitted.
-- Copy and content: labels use current domain language (`货品`, `出库量`, `组成产品`, `店铺 × 货品`) and clearly state the confirmed-outbound metric boundary.
-
-**Primary interactions tested**
-
-- Overview and full-details tab switching.
-- Contribution ranking switch from goods to warehouse.
-- Detail dimension switch from goods to component products, including refreshed data and URL state.
-- Historical `/sales/dashboard` route redirect to the single `/sales/volume?view=overview` entry.
-- Import and goods-matching actions remain present; write availability continues to follow runtime permissions.
-
-**Console errors checked**
-
-- Browser console error log: empty in the final overview state.
-
-**Findings**
-
-- No actionable P0, P1, or P2 visual or interaction findings remain.
-- P3 acceptable deviation: concept blue data marks were mapped to Cogentia's established red brand token to stay consistent with the live Design System.
-
-**Comparison history**
-
-1. Initial comparison found a P2 filter-layout mismatch: the shared date field inherited a two-column span and pushed `清空筛选` onto a second row. The sales-volume filter scope now overrides that inherited span; the post-fix implementation screenshot shows all filters and the clear action in one row.
-2. Interaction QA found a P2 compatibility issue: Strict Effects could apply a query-bearing legacy redirect twice and produce duplicate `view` parameters. The redirect effect now verifies the current legacy pathname before replacing history; browser evidence confirms the exact final URL is `/sales/volume?view=overview`.
-3. Post-fix full-view and focused comparisons found no remaining P0/P1/P2 differences.
-
-**Implementation checklist**
-
-- [x] One sidebar entry and one canonical sales-volume route.
-- [x] Shared filters drive summary, trend, ranking, and detail data.
-- [x] Overview and editable detail dimensions remain in the same workspace.
-- [x] Legacy dashboard URLs redirect once to the unified overview.
-- [x] Design System controls and tokens are used throughout.
-- [x] Browser-rendered comparison and console checks are complete.
+- P3: production data with multiple periods will make the line series visually richer than the single-period QA fixture. This does not affect layout or interaction acceptance.
 
 final result: passed

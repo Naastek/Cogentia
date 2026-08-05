@@ -334,11 +334,11 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: '销量数据' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: '销售数据' })).toHaveAttribute('aria-current', 'page');
 
     fireEvent.click(screen.getByRole('button', { name: '折叠销售运营中心页面' }));
 
-    expect(screen.queryByRole('link', { name: '销量数据' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '销售数据' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '展开销售运营中心页面' })).toHaveAttribute('aria-expanded', 'false');
   });
 
@@ -399,7 +399,7 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/volume');
     fireEvent.click(screen.getByRole('button', { name: '展开销售运营中心页面' }));
     expect(screen.queryByRole('link', { name: '出库导入' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '销量数据' })).toHaveAttribute('href', '/sales/volume');
+    expect(screen.getByRole('link', { name: '销售数据' })).toHaveAttribute('href', '/sales/volume');
     expect(screen.getByRole('link', { name: '店铺管理' })).toHaveAttribute('href', '/sales/shops');
     expect(screen.queryByRole('link', { name: '店铺 x SKU 销量' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'SKU 销量' })).not.toBeInTheDocument();
@@ -419,7 +419,7 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: '店铺管理' })).toHaveAttribute('href', '/sales/shops');
     expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '销售数据导入中心' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '销量数据' })).toHaveAttribute('href', '/sales/volume');
+    expect(screen.getByRole('link', { name: '销售数据' })).toHaveAttribute('href', '/sales/volume');
     expect(screen.queryByRole('link', { name: '业绩归属配置' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '业务来源配置' })).not.toBeInTheDocument();
   });

@@ -241,7 +241,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
       <PageHeader
         description="查看已导入货品编号当前匹配到哪个货品，并维护后续导入使用的匹配规则。"
         secondaryActions={[
-          { key: 'back', label: '返回销量数据', icon: <ArrowLeft aria-hidden size={16} />, onClick: () => navigate('/sales/volume') },
+          { key: 'back', label: '返回销售数据', icon: <ArrowLeft aria-hidden size={16} />, onClick: () => navigate('/sales/volume') },
           { key: 'refresh', label: '刷新', icon: <RefreshCw aria-hidden size={16} />, onClick: () => setReloadToken((value) => value + 1) }
         ]}
         title={route?.title ?? '货品匹配管理'}

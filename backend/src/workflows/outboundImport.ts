@@ -163,6 +163,17 @@ type OutboundDashboardPeriod = {
     periodStart?: string;
     periodEnd?: string;
 };
+type SalesAmountContribution = {
+    amountCents: number;
+    sourceIds: string[];
+    outboundDate: string;
+    warehouseId: string;
+    warehouseName: string;
+    shopId: string;
+    shopName: string;
+    salesUnitId: string | null;
+    salesUnitName: string;
+};
 type SqlFilter = {
     whereSql: string;
     params: Array<string | number>;
@@ -2037,6 +2048,158 @@ export async function getOutboundDashboardSummary(db: StagingDatabase, query: Re
         warehousesCount: Number(row.warehouses_count),
         latestOutboundDate: text(row.latest_outbound_date),
         latestConfirmedAt: text(row.latest_confirmed_at)
+    };
+}
+export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: Record<string, unknown>) {
+    const filters = filtersFromQuery(query);
+    // Package-level amounts must be grouped before a goods filter is applied, otherwise
+    // the full package amount could be attributed to one line in a mixed-goods package.
+    const sqlFilter = lineFilters({ ...filters, productId: '', salesUnitId: '' });
+    const rows = await db.database.prepare(`SELECT line.id, line.warehouse_id,
+         COALESCE(warehouse.name, line.warehouse_id) AS warehouse_name,
+         COALESCE(line.shop_id, '') AS shop_id,
+         COALESCE(shop.shop, line.raw_shop_name, line.shop_id, '未关联店铺') AS shop_name,
+         line.sales_unit_id, COALESCE(unit.data_json ->> 'name', unit.sales_unit_code, line.source_sku_code, '未关联货品') AS sales_unit_name,
+         line.outbound_date, line.order_no, line.express_no, line.source_sku_code, line.data_json
+       FROM warehouse_outbound_lines line
+       LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
+       LEFT JOIN platform_shops shop ON shop.id = line.shop_id
+       LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
+       ${sqlFilter.whereSql}
+       ORDER BY line.outbound_date, line.id`).all(...sqlFilter.params) as Array<{
+        id: string; warehouse_id: string; warehouse_name: string; shop_id: string; shop_name: string;
+        sales_unit_id: string | null; sales_unit_name: string; outbound_date: string;
+        order_no: string | null; express_no: string | null; source_sku_code: string | null; data_json: unknown;
+    }>;
+    const contributions: SalesAmountContribution[] = [];
+    const packageGroups = new Map<string, typeof rows>();
+    let amountMissingRows = 0;
+    let amountIdentityConflict = 0;
+    const seenLineIdentities = new Set<string>();
+    for (const row of rows) {
+        const data = parseJson<Record<string, unknown>>({ data_json: row.data_json }) ?? {};
+        const amount = data.sourceAmountCents;
+        const granularity = text(data.amountGranularity);
+        if (!Number.isSafeInteger(amount) || Number(amount) < 0 || !text(data.sourceAmountField)) {
+            amountMissingRows += 1;
+            continue;
+        }
+        const sourceIdentity = [row.warehouse_id, row.shop_id, normalizedOrderIdentity(row.order_no), normalizedOrderIdentity(row.express_no), normalizedOrderIdentity(row.source_sku_code)].join('\u001f');
+        if (!row.shop_id || !normalizedOrderIdentity(row.order_no) || !normalizedOrderIdentity(row.express_no) || !normalizedOrderIdentity(row.source_sku_code)) {
+            amountIdentityConflict += 1;
+            continue;
+        }
+        if (seenLineIdentities.has(sourceIdentity)) {
+            amountIdentityConflict += 1;
+            continue;
+        }
+        seenLineIdentities.add(sourceIdentity);
+        if (granularity === 'line') {
+            contributions.push({
+                amountCents: Number(amount), sourceIds: [row.id], outboundDate: row.outbound_date,
+                warehouseId: row.warehouse_id, warehouseName: row.warehouse_name,
+                shopId: row.shop_id, shopName: row.shop_name, salesUnitId: row.sales_unit_id,
+                salesUnitName: row.sales_unit_name
+            });
+            continue;
+        }
+        if (granularity !== 'package') {
+            amountIdentityConflict += 1;
+            continue;
+        }
+        const packageKey = [row.warehouse_id, row.shop_id, normalizedOrderIdentity(row.order_no), normalizedOrderIdentity(row.express_no)].join('\u001f');
+        const group = packageGroups.get(packageKey) ?? [];
+        group.push(row);
+        packageGroups.set(packageKey, group);
+    }
+    for (const group of packageGroups.values()) {
+        const snapshots = group.map((row) => parseJson<Record<string, unknown>>({ data_json: row.data_json }) ?? {});
+        const amounts = new Set(snapshots.map((data) => data.sourceAmountCents));
+        if (amounts.size !== 1) {
+            amountIdentityConflict += group.length;
+            continue;
+        }
+        const salesUnitIds = new Set(group.map((row) => row.sales_unit_id).filter(Boolean));
+        const first = group[0]!;
+        contributions.push({
+            amountCents: Number(snapshots[0]!.sourceAmountCents), sourceIds: group.map((row) => row.id).sort(),
+            outboundDate: group.map((row) => row.outbound_date).sort()[0]!,
+            warehouseId: first.warehouse_id, warehouseName: first.warehouse_name,
+            shopId: first.shop_id, shopName: first.shop_name,
+            salesUnitId: salesUnitIds.size === 1 ? Array.from(salesUnitIds)[0]! : null,
+            salesUnitName: salesUnitIds.size === 1 ? first.sales_unit_name : '多货品包裹'
+        });
+    }
+    const postedRows = await db.database.prepare(`SELECT posted.data_json
+       FROM posted_sales_lines posted
+       JOIN staged_sales_orders staged ON staged.id = posted.staged_order_id
+       WHERE posted.status = 'active' AND staged.status = 'posted'`).all() as JsonRow[];
+    const postedSourceIds = new Set<string>();
+    for (const row of postedRows) {
+        const data = parseJson<Record<string, unknown>>(row) ?? {};
+        if (Array.isArray(data.sourceOutboundLineIds)) {
+            for (const id of data.sourceOutboundLineIds) if (typeof id === 'string' && id) postedSourceIds.add(id);
+        }
+    }
+    const selected = contributions.filter((item) => {
+        if (filters.salesUnitId && item.salesUnitId !== filters.salesUnitId) return false;
+        if (!filters.productId) return true;
+        return item.salesUnitId !== null;
+    });
+    if (filters.productId) {
+        const unitRows = await db.database.prepare(`SELECT DISTINCT unit.id
+          FROM sales_units unit LEFT JOIN sales_unit_components component ON component.sales_unit_id = unit.id
+          WHERE unit.product_id = ? OR component.product_id = ?`).all(filters.productId, filters.productId) as Array<{ id: string }>;
+        const allowed = new Set(unitRows.map((row) => row.id));
+        selected.splice(0, selected.length, ...selected.filter((item) => item.salesUnitId && allowed.has(item.salesUnitId)));
+    }
+    const isConfirmed = (item: SalesAmountContribution) => item.sourceIds.every((id) => postedSourceIds.has(id));
+    const aggregate = (items: SalesAmountContribution[]) => ({
+        salesAmountCents: items.reduce((sum, item) => sum + item.amountCents, 0),
+        confirmedAmountCents: items.filter(isConfirmed).reduce((sum, item) => sum + item.amountCents, 0),
+        pendingAmountCents: items.filter((item) => !isConfirmed(item)).reduce((sum, item) => sum + item.amountCents, 0)
+    });
+    const dimension = (key: 'warehouse' | 'shop' | 'salesUnit' | 'shopSalesUnit') => {
+        const groups = new Map<string, SalesAmountContribution[]>();
+        for (const item of selected) {
+            const id = key === 'warehouse' ? item.warehouseId
+                : key === 'shop' ? item.shopId
+                    : key === 'shopSalesUnit' && item.salesUnitId ? `${item.shopId}\u001e${item.salesUnitId}` : item.salesUnitId;
+            if (!id) continue;
+            const period = filters.granularity && filters.granularity !== 'total'
+                ? outboundDashboardPeriod(item.outboundDate, filters.granularity)
+                : undefined;
+            const clipped = period ? clippedOutboundDashboardPeriod(period, filters) : undefined;
+            const groupKey = `${clipped?.periodStart ?? 'total'}\u001f${id}`;
+            groups.set(groupKey, [...(groups.get(groupKey) ?? []), item]);
+        }
+        return Array.from(groups, ([groupKey, items]) => ({
+            periodStart: groupKey.split('\u001f')[0] === 'total' ? undefined : groupKey.split('\u001f')[0],
+            periodEnd: filters.granularity && filters.granularity !== 'total'
+                ? clippedOutboundDashboardPeriod(outboundDashboardPeriod(items[0]!.outboundDate, filters.granularity)!, filters).periodEnd
+                : undefined,
+            id: groupKey.split('\u001f')[1]!,
+            name: key === 'warehouse' ? items[0]!.warehouseName : key === 'shop' ? items[0]!.shopName : items[0]!.salesUnitName,
+            ...aggregate(items)
+        })).sort((left, right) => right.salesAmountCents - left.salesAmountCents || left.name.localeCompare(right.name, 'zh-Hans-CN'));
+    };
+    const trendGroups = new Map<string, SalesAmountContribution[]>();
+    if (filters.granularity && filters.granularity !== 'total') {
+        for (const item of selected) {
+            const period = outboundDashboardPeriod(item.outboundDate, filters.granularity);
+            if (!period) continue;
+            const clipped = clippedOutboundDashboardPeriod(period, filters);
+            trendGroups.set(clipped.periodStart, [...(trendGroups.get(clipped.periodStart) ?? []), item]);
+        }
+    }
+    const trend = Array.from(trendGroups, ([periodStart, items]) => {
+        const period = clippedOutboundDashboardPeriod(outboundDashboardPeriod(items[0]!.outboundDate, filters.granularity as Exclude<OutboundDashboardGranularity, 'total'>)!, filters);
+        return { periodStart, periodEnd: period.periodEnd, ...aggregate(items) };
+    }).sort((left, right) => left.periodStart.localeCompare(right.periodStart));
+    return {
+        summary: { ...aggregate(selected), amountMissingRows, amountIdentityConflict },
+        trend,
+        dimensions: { warehouses: dimension('warehouse'), shops: dimension('shop'), salesUnits: dimension('salesUnit'), shopSalesUnits: dimension('shopSalesUnit') }
     };
 }
 export async function listOutboundDashboardWarehouse(db: StagingDatabase, query: Record<string, unknown>) {

@@ -32,6 +32,18 @@ function installOutboundDashboardFetch() {
         latestOutboundDate: '2026-07-06', latestConfirmedAt: '2026-07-07T08:30:00.000Z'
       } });
     }
+    if (parsed.pathname.endsWith('/sales-data-workspace/amounts')) {
+      return jsonResponse({ data: {
+        summary: { salesAmountCents: 36852000, confirmedAmountCents: 32000000, pendingAmountCents: 4852000, amountMissingRows: 0, amountIdentityConflict: 0 },
+        trend: [{ periodStart: '2026-07-01', periodEnd: '2026-07-31', salesAmountCents: 36852000, confirmedAmountCents: 32000000, pendingAmountCents: 4852000 }],
+        dimensions: {
+          warehouses: [{ id: 'WH-RJ', name: '安徽滁州润佳仓', periodStart: '2026-07-01', salesAmountCents: 36852000, confirmedAmountCents: 32000000, pendingAmountCents: 4852000 }],
+          shops: [{ id: 'SHOP-DY', name: '馥植抖音店', periodStart: '2026-07-01', salesAmountCents: 36852000, confirmedAmountCents: 32000000, pendingAmountCents: 4852000 }],
+          salesUnits: [{ id: 'SU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 36852000, confirmedAmountCents: 32000000, pendingAmountCents: 4852000 }],
+          shopSalesUnits: [{ id: 'SHOP-DY\u001eSU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 36852000, confirmedAmountCents: 32000000, pendingAmountCents: 4852000 }]
+        }
+      } });
+    }
     if (parsed.pathname.endsWith('/outbound-dashboard/warehouse')) {
       return jsonResponse({ data: [{ warehouseId: 'WH-RJ', warehouseName: '安徽滁州润佳仓', quantity: 1286 }], meta: { total: 1 } });
     }
@@ -92,7 +104,7 @@ describe('OutboundDashboardPage', () => {
     const calls = installOutboundDashboardFetch();
     setRuntimePermissions([]);
     render(<OutboundDashboardPage />);
-    expect(screen.getByText('当前角色不能查看销量数据')).toBeInTheDocument();
+    expect(screen.getByText('当前角色不能查看销售数据')).toBeInTheDocument();
     expect(calls).toHaveLength(0);
   });
 
@@ -100,19 +112,20 @@ describe('OutboundDashboardPage', () => {
     installOutboundDashboardFetch();
     setRuntimePermissions(['sales.view']);
     render(<OutboundDashboardPage />);
-    expect(await screen.findByRole('heading', { name: '销量数据' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '销售数据' })).toBeInTheDocument();
     expect((await screen.findAllByText('1,286')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('¥368,520.00')).toBeInTheDocument();
   });
 
   it('renders one overview with summaries, trend, ranking, and detail preview', async () => {
     const calls = installOutboundDashboardFetch();
     render(<OutboundDashboardPage />);
 
-    expect(await screen.findByRole('heading', { name: '销量数据' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '销售数据' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '概览' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getAllByText('1,286').length).toBeGreaterThan(0);
     expect(screen.getByText('货品数')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '出库量趋势' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '销售趋势' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '贡献排行' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '明细预览' })).toBeInTheDocument();
     expect(await screen.findByText('SKU-YM-BOX')).toBeInTheDocument();
@@ -124,6 +137,7 @@ describe('OutboundDashboardPage', () => {
       dateFrom: '2026-07-01', dateTo: '2026-07-31', granularity: 'month'
     })).toBe(true);
     expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'total' })).toBe(true);
+    expect(calls.some((call) => call.url.includes('/sales-data-workspace/amounts'))).toBe(false);
   });
 
   it('applies shared filters to every read model and persists them in the URL', async () => {
@@ -178,7 +192,7 @@ describe('OutboundDashboardPage', () => {
     installOutboundDashboardFetch();
     setRuntimePermissions(['inventory.manage']);
     const view = render(<OutboundDashboardPage />);
-    await screen.findByRole('heading', { name: '销量数据' });
+    await screen.findByRole('heading', { name: '销售数据' });
     fireEvent.click(screen.getByRole('button', { name: '导入出库数据' }));
     expect(await screen.findByRole('dialog', { name: '导入出库数据' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
