@@ -8,7 +8,7 @@
 .refund-workbench-page__drawer { display: grid; gap: var(--space-5); }
 .refund-workbench-page__order-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
 .refund-workbench-page__order-summary > div { display: grid; gap: var(--space-1); padding: var(--space-4); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-surface-selected) 52%, var(--color-surface-card)); }
-.refund-workbench-page__order-summary span { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.refund-workbench-page__order-summary > div > span { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .refund-workbench-page__order-summary strong { font-size: var(--font-size-xl); }
 .refund-workbench-page__remaining { margin: calc(var(--space-4) * -1) 0 0; color: var(--color-text-secondary); }
 .refund-workbench-page__editor, .refund-workbench-page__history { display: grid; gap: var(--space-3); }
@@ -20,9 +20,9 @@
 .refund-workbench-page__line.is-selected { border-color: var(--color-border-focus); background: var(--color-surface-selected); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand-primary) 10%, transparent); }
 .refund-workbench-page__line-select { display: grid; grid-template-columns: auto auto 1fr; gap: var(--space-2); align-items: center; }
 .refund-workbench-page__line-select input { min-height: auto; padding: 0; }
-.refund-workbench-page__line-select span { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.refund-workbench-page__line-select > span { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .refund-workbench-page__line-amounts { display: grid; justify-items: end; gap: 2px; color: var(--color-text-secondary); font-size: var(--font-size-sm); white-space: nowrap; }
-.refund-workbench-page__line-amounts span:first-child { color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
+.refund-workbench-page__line-amounts > span:first-child { color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
 .refund-workbench-page__line-fields { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .refund-workbench-page__form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .refund-workbench-page__notes { grid-column: 1 / -1; }

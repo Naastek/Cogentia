@@ -117,7 +117,7 @@ function containsHardCodedRadius(value) {
   );
 }
 
-function scanStylesheet({ relativePath, source, customProperties, violations }) {
+function scanStylesheet({ relativePath, source, customProperties, designSystemRootClasses, violations }) {
   const css = stripCssComments(source);
   for (const match of matches(css, /var\(\s*(--[A-Za-z0-9_-]+)\s*(,)?/g)) {
     const [, name, fallback] = match;
@@ -146,6 +146,71 @@ function scanStylesheet({ relativePath, source, customProperties, violations }) 
       rule: 'raw-border-radius'
     });
   }
+
+  if (relativePath.startsWith('frontend/src/features/')) {
+    for (const match of matches(css, /([^{}]+)\{([^{}]*)\}/g)) {
+      const [, selectorList, declarations] = match;
+      if (!/(?:^|;)\s*(?:color|fill|stroke)\s*:/m.test(declarations)) {
+        continue;
+      }
+      for (const selector of selectorList.split(',')) {
+        const normalized = selector.replace(/\s+/g, ' ').trim();
+        let designSystemRootLeak = false;
+        for (const className of designSystemRootClasses) {
+          const escapedClassName = className.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const classPattern = new RegExp(`\\.${escapedClassName}(?=[.:\\[\\s>+~),]|$)`);
+          if (!classPattern.test(normalized)) {
+            continue;
+          }
+          const nativeLabelPattern = new RegExp(`(?:^|[\\s>+~,(])label\\.${escapedClassName}(?=[.:\\[\\s>+~),]|$)`);
+          if (nativeLabelPattern.test(normalized)) {
+            continue;
+          }
+          violations.push({
+            file: relativePath,
+            line: lineNumber(css, (match.index ?? 0) + selectorList.indexOf(selector)),
+            message: `The .${className} class is attached to a Design System FormField root; feature CSS must not recolor its label, hint or error descendants.`,
+            rule: 'feature-design-system-root-color-override'
+          });
+          designSystemRootLeak = true;
+          break;
+        }
+        if (designSystemRootLeak) {
+          continue;
+        }
+        if (/(?:^|[^A-Za-z0-9_-])\.ds-[A-Za-z0-9_-]+/.test(normalized)) {
+          violations.push({
+            file: relativePath,
+            line: lineNumber(css, (match.index ?? 0) + selectorList.indexOf(selector)),
+            message: 'Feature CSS must not change color, fill or stroke through a Design System class; the component owns its foreground/background pairing.',
+            rule: 'feature-design-system-color-override'
+          });
+          continue;
+        }
+        if (!/(?:^|\s)(?:span|svg|path)(?=[.:\[]|\s|$)/.test(normalized)) {
+          continue;
+        }
+        const target = normalized.match(/(?:^|\s)((?:span|svg|path)(?:[.:\[][\w\W]*)?)$/)?.[1];
+        if (!target) {
+          continue;
+        }
+        const targetClasses = [...target.matchAll(/\.([A-Za-z][A-Za-z0-9_-]*)/g)].map((classMatch) => classMatch[1]);
+        if (targetClasses.some((className) => !className.startsWith('ds-'))) {
+          continue;
+        }
+        const targetIndex = normalized.lastIndexOf(target);
+        if (normalized.slice(0, targetIndex).trimEnd().endsWith('>')) {
+          continue;
+        }
+        violations.push({
+          file: relativePath,
+          line: lineNumber(css, (match.index ?? 0) + selectorList.indexOf(selector)),
+          message: 'Feature CSS must target a direct child or a feature-owned class before changing text or icon color; broad descendant selectors can recolor Design System internals.',
+          rule: 'feature-descendant-color-leak'
+        });
+      }
+    }
+  }
 }
 
 export async function scanUiContract({ root }) {
@@ -157,6 +222,17 @@ export async function scanUiContract({ root }) {
       files.map(async (relativePath) => [relativePath, await readFile(path.join(root, relativePath), 'utf8')])
     )
   );
+  const designSystemRootClasses = new Set();
+  for (const [relativePath, source] of sources) {
+    if (stylesheet(relativePath)) {
+      continue;
+    }
+    for (const match of matches(source, /<FormField\b[^>]*\bclassName\s*=\s*["']([^"']+)["'][^>]*>/g)) {
+      for (const className of match[1].split(/\s+/).filter(Boolean)) {
+        designSystemRootClasses.add(className);
+      }
+    }
+  }
   const customProperties = new Set();
   for (const relativePath of files.filter(stylesheet)) {
     for (const property of declaredCustomProperties(stripCssComments(sources.get(relativePath)))) {
@@ -167,7 +243,7 @@ export async function scanUiContract({ root }) {
   for (const relativePath of files) {
     const source = sources.get(relativePath);
     if (stylesheet(relativePath)) {
-      scanStylesheet({ relativePath, source, customProperties, violations });
+      scanStylesheet({ relativePath, source, customProperties, designSystemRootClasses, violations });
       continue;
     }
     const outsideDesignSystem = !relativePath.startsWith('frontend/src/design-system/');

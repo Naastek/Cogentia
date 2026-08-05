@@ -147,6 +147,14 @@ both themes. Disabled controls remain readable: use native `disabled`/`aria-disa
 behavior to communicate unavailability; do not lower copy opacity. Status text and status
 background tokens are a tested pair and must not be mixed independently.
 
+Foreground ownership stops at component boundaries. Feature and page styles must not use broad
+descendant element selectors such as `.feature-card span` or `.feature-actions svg` to set
+`color`, `fill` or `stroke`: those selectors can recolor the labels and icons rendered inside
+Button and other Design System controls. Target a direct structural child or a feature-owned class
+instead. Filled interactive surfaces must keep their Design System foreground/background pair in
+default, hover, focus, active, loading and disabled states; page CSS must not override either half
+of that pair. Feature CSS must never use a `.ds-*` selector to set `color`, `fill` or `stroke`.
+
 ## 5. Overlay And Motion Contract
 
 Overlay behavior is centralized infrastructure; feature screens must consume it rather than recreate it.

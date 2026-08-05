@@ -953,6 +953,13 @@ describe('OutboundImportPage', () => {
     expect(batchBreakpoint).toContain('grid-template-columns: minmax(220px, 1fr) minmax(150px, 0.8fr);');
   });
 
+  it('does not let check-bar copy colors override the shared primary button', () => {
+    const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
+
+    expect(css).toContain('.outbound-page__check-bar > div:first-child > span');
+    expect(css).not.toMatch(/\.outbound-page__check-bar\s+span\s*[{,]/);
+  });
+
   it('confirms a fully matched preview through the formal confirm endpoint', async () => {
     const calls = installOutboundImportFetch([confirmablePreview()]);
 

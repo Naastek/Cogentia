@@ -39,7 +39,7 @@
   width: 100%;
 }
 
-.sales-dashboard__filter-field span,
+.sales-dashboard__filter-field > span,
 .sales-dashboard__metric-label {
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
@@ -89,7 +89,7 @@
   background: color-mix(in srgb, var(--color-status-danger-dot) 14%, var(--color-surface-card));
 }
 
-.sales-dashboard__quality-card span,
+.sales-dashboard__quality-card > span,
 .sales-dashboard__quality-card small {
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
@@ -212,7 +212,7 @@
   overflow-wrap: anywhere;
 }
 
-.sales-dashboard__unit-cell span {
+.sales-dashboard__unit-cell > span {
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
   overflow-wrap: anywhere;

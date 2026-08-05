@@ -585,8 +585,8 @@
 }
 
 .core-page__warehouse-row-head strong,
-.core-page__warehouse-row-values span,
-.core-page__warehouse-diff span,
+.core-page__warehouse-row-values > span,
+.core-page__warehouse-diff > span,
 .core-page__warehouse-diff strong {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -597,7 +597,7 @@
   font-size: var(--font-size-sm);
 }
 
-.core-page__warehouse-row-values span:not(:last-child)::after {
+.core-page__warehouse-row-values > span:not(:last-child)::after {
   content: '/';
   margin-left: var(--space-2);
   color: var(--color-text-tertiary);
@@ -757,8 +757,8 @@
   line-height: var(--line-height-tight);
 }
 
-.core-page__catalog-editor-header span,
-.core-page__catalog-list-header span {
+.core-page__catalog-editor-header > div:first-child > span,
+.core-page__catalog-list-header > div:first-child > span {
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
   line-height: var(--line-height-snug);
@@ -1088,7 +1088,7 @@
   font-size: var(--font-size-sm);
 }
 
-.core-page__visibility-impact span {
+.core-page__visibility-impact > span {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-relaxed);
@@ -1132,7 +1132,8 @@
   font-size: var(--font-size-xs);
 }
 
-.core-page__write-field span {
+label.core-page__write-field > span,
+.core-page__write-field-label {
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
 }
@@ -1312,7 +1313,7 @@
   white-space: nowrap;
 }
 
-.core-page__dashboard-ranking-label span {
+.core-page__dashboard-ranking-label > span {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-sm);
 }

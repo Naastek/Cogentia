@@ -3701,7 +3701,7 @@ export function UserListPage({ route }: { route: RouteDefinition }) {
             />
           </label>
           <div className="core-page__write-field">
-            <span>初始密码</span>
+            <span className="core-page__write-field-label">初始密码</span>
             <div className="core-page__initial-password">
               <code>{newUserForm.initialPassword}</code>
             </div>

@@ -136,7 +136,7 @@
   gap: var(--space-1);
 }
 
-.goods-correction__component span,
+.goods-correction__component > div:first-child > span,
 .goods-correction__component label > span {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
@@ -266,14 +266,14 @@
   min-width: 0;
 }
 
-.outbound-page__resolver-copy span,
+.outbound-page__resolver-copy > span,
 .outbound-page__resolver-meta small {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);
 }
 
 .outbound-page__resolver-copy strong,
-.outbound-page__resolver-meta span {
+.outbound-page__resolver-meta > span {
   min-width: 0;
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);
@@ -422,8 +422,8 @@
   overflow-wrap: anywhere;
 }
 
-.outbound-mappings__goods-cell span,
-.outbound-mappings__editor-summary span,
+.outbound-mappings__goods-cell > span,
+.outbound-mappings__editor-summary > span,
 .outbound-mappings__editor-summary small {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);
@@ -590,8 +590,8 @@
   overflow-wrap: anywhere;
 }
 
-.outbound-page__file-card span,
-.outbound-page__check-bar span {
+.outbound-page__file-card > div:first-child > span,
+.outbound-page__check-bar > div:first-child > span {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
@@ -776,7 +776,8 @@
   border-left: 1px solid var(--color-border-subtle);
 }
 
-.sales-volume__summary span {
+.sales-volume__summary-item > span,
+.sales-volume__summary-primary > span {
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
 }

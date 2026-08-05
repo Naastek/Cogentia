@@ -37,8 +37,7 @@
 }
 
 .sales-exception-page__filters input,
-.sales-exception-page__filters select,
-.sales-exception-page__filters .ds-select {
+.sales-exception-page__filters select {
   box-sizing: border-box;
   width: 100%;
   border: 1px solid var(--color-border-default);

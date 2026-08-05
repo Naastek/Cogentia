@@ -128,3 +128,44 @@ test('rejects hard-coded border radii in production CSS while allowing zero and 
     'raw-border-radius'
   ]);
 });
+
+test('rejects feature color rules that can leak into Design System text and icons', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/tokens/tokens.css': ':root { --color-text-secondary: #555555; }\n',
+    'frontend/src/features/orders/Page.css':
+      '.orders-page__summary span, .orders-page__actions svg { color: var(--color-text-secondary); }\n' +
+      '.orders-page__summary > span, svg.orders-page__icon { color: var(--color-text-secondary); }\n' +
+      '.orders-page .ds-button *, .orders-page :where(.ds-button span) { color: var(--color-text-secondary); }\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(
+    result.violations.map((violation) => violation.rule),
+    [
+      'feature-descendant-color-leak',
+      'feature-descendant-color-leak',
+      'feature-design-system-color-override',
+      'feature-design-system-color-override'
+    ]
+  );
+});
+
+test('rejects descendant colors on classes attached to FormField roots while allowing native labels', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/tokens/tokens.css': ':root { --color-text-secondary: #555555; }\n',
+    'frontend/src/features/orders/Page.tsx':
+      '<FormField className="orders-page__field" error="失败" label="订单"><input /></FormField>\n',
+    'frontend/src/features/orders/Page.css':
+      '.orders-page__field > span { color: var(--color-text-secondary); }\n' +
+      '.orders-page :where(.orders-page__field) > span { color: var(--color-text-secondary); }\n' +
+      'label.orders-page__field > span { color: var(--color-text-secondary); }\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'feature-design-system-root-color-override',
+    'feature-design-system-root-color-override'
+  ]);
+});

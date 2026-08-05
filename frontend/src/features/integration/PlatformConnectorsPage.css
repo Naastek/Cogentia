@@ -36,7 +36,7 @@
   gap: var(--space-1);
 }
 
-.platform-connectors__setup-heading span {
+.platform-connectors__setup-heading > div:first-child > span {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);
 }
@@ -47,7 +47,7 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.platform-connectors__setup-heading svg {
+.platform-connectors__setup-heading > svg {
   color: var(--color-status-active-fg);
 }
 
@@ -150,7 +150,9 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.platform-connectors__summary span {
+.platform-connectors__summary-group > div > span,
+.platform-connectors__summary-latest > div > span,
+.platform-connectors__summary-coverage > span {
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
 }
@@ -170,7 +172,7 @@
   padding: var(--space-6);
 }
 
-.platform-connectors__summary-latest svg {
+.platform-connectors__summary-latest > svg {
   color: var(--color-status-success-dot);
 }
 
@@ -259,7 +261,7 @@
 
 .platform-connectors__status > span:last-child,
 .platform-connectors__sync small,
-.platform-connectors__path span {
+.platform-connectors__path > span {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);
 }
@@ -291,7 +293,7 @@
   padding: 3px 6px;
 }
 
-.platform-connectors__capability span {
+.platform-connectors__capability > span {
   color: inherit;
 }
 
@@ -348,7 +350,6 @@
 }
 
 .platform-connectors__form .ds-field > label {
-  color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
 }
@@ -375,7 +376,7 @@
   gap: var(--space-1);
 }
 
-.platform-connectors__profile-heading span {
+.platform-connectors__profile-heading > div:first-child > span {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);
 }
@@ -387,7 +388,7 @@
   margin: 0;
 }
 
-.platform-connectors__profile-heading svg {
+.platform-connectors__profile-heading > svg {
   color: var(--color-status-active-fg);
   flex: 0 0 auto;
 }
@@ -481,7 +482,7 @@
   gap: var(--space-2);
 }
 
-.platform-connectors__requirement-list svg {
+.platform-connectors__requirement-list article > div:first-child > svg {
   color: var(--color-status-active-fg);
   flex: 0 0 auto;
 }
@@ -492,7 +493,7 @@
   font-size: var(--font-size-sm);
 }
 
-.platform-connectors__requirement-list article span,
+.platform-connectors__requirement-list article > div:first-child > span,
 .platform-connectors__alternate-routes article > span {
   background: var(--color-status-active-bg);
   border-radius: var(--radius-pill);
@@ -520,7 +521,7 @@
   border-color: var(--color-status-warning-border);
 }
 
-.platform-connectors__alternate-routes svg,
+.platform-connectors__alternate-routes article > div:first-child > svg,
 .platform-connectors__alternate-routes article > span {
   color: var(--color-status-warning-fg);
 }
@@ -564,7 +565,7 @@
   gap: var(--space-2);
 }
 
-.platform-connectors__connector-row span {
+.platform-connectors__connector-row > div:first-child > span {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);
 }
@@ -779,7 +780,7 @@
   gap: var(--space-2);
 }
 
-.platform-connectors__domain > header svg {
+.platform-connectors__domain > header > div:first-child > svg {
   color: var(--color-status-active-fg);
   flex: 0 0 auto;
 }
@@ -797,7 +798,7 @@
   justify-content: flex-end;
 }
 
-.platform-connectors__domain-badges span {
+.platform-connectors__domain-badges > span {
   background: var(--color-status-disabled-bg);
   border-radius: var(--radius-pill);
   color: var(--color-status-disabled-fg);
@@ -866,13 +867,11 @@
 }
 
 .platform-connectors__credential-form .ds-field > label {
-  color: var(--color-text-primary);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
 }
 
 .platform-connectors__credential-form .ds-field .ds-value:not(.ds-value--danger) {
-  color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);
 }
 
@@ -922,7 +921,7 @@
   font-size: var(--font-size-sm);
 }
 
-.platform-connectors__permission-grid span {
+.platform-connectors__permission-grid > article > div:first-child > span {
   background: var(--color-status-active-bg);
   border-radius: var(--radius-pill);
   color: var(--color-status-active-fg);
@@ -1060,7 +1059,7 @@
   gap: var(--space-1);
 }
 
-.platform-connectors__official-action-card > div span,
+.platform-connectors__official-action-card > div > span,
 .platform-connectors__official-action-card small {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);

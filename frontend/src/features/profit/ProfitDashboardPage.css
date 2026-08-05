@@ -99,7 +99,7 @@
   gap: var(--space-4);
 }
 
-.profit-dashboard__write-field span {
+.profit-dashboard__write-field > span {
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
 }
