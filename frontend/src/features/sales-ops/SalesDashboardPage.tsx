@@ -357,7 +357,7 @@ export function SalesDashboardPage() {
             <DataQuality quality={resource.quality} />
             <section className="sales-dashboard__panel">
               <div className="sales-dashboard__section-header">
-                <div><h2>经营维度</h2><p>筛选、排序与分页均由服务端执行；组合保留自身销售价格。</p></div>
+                <div><h2>经营维度</h2><p>按所选条件展示经营结果；组合货品保留自身销售价格。</p></div>
                 <DimensionControls
                   dimension={dimension}
                   onDimension={(value) => { setPage(1); setDimension(value); }}

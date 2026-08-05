@@ -171,7 +171,7 @@ export function OutboundMappingsPage({ route }: { route?: RouteDefinition }) {
       render: (row) => (
         <Button
           disabled={!canEdit}
-          disabledReason={!canEdit ? '需要 salesUnit.edit 权限' : undefined}
+          disabledReason={!canEdit ? '当前账号只能查看货品匹配，不能保存修改。' : undefined}
           leadingIcon={<Pencil aria-hidden size={15} />}
           onClick={() => {
             setEditing(row);

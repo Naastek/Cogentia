@@ -1138,7 +1138,7 @@ export function PlatformConnectorsPage({
               <div className="platform-connectors__summary-latest">
                 <RefreshCw size={17} />
                 <div>
-                  <span>服务端已验证店铺</span>
+                  <span>已验证店铺</span>
                   <strong>{summary.shops} 家</strong>
                 </div>
               </div>
@@ -1400,7 +1400,7 @@ export function PlatformConnectorsPage({
             <FeedbackNotice tone="info">
               {authorizationView === 'credentials'
                 ? '应用密钥仅在本次填写时可见，提交后加密保存；响应、列表和操作日志都不会回显原值。'
-                : '按平台官方路径逐步完成配置；人工确认只记录后台操作进度，店铺授权、数据同步和分析就绪必须由服务端真实验权。'}
+                : '按平台官方路径逐步完成配置；人工确认只记录操作进度，店铺授权、数据同步和分析就绪仍需完成平台校验。'}
             </FeedbackNotice>
             {authorization.setupProfile
               && authorization.connector.authMode !== authorization.setupProfile.recommendedAuthMode ? (
@@ -1417,7 +1417,7 @@ export function PlatformConnectorsPage({
                   <div className="platform-connectors__section-heading">
                     <div>
                       <h3 id="authorization-progress-title">逐步配置与验收</h3>
-                      <p>系统会将进度保存到服务端；返回后会从上次步骤继续。</p>
+                      <p>操作进度会自动保存；返回后可从上次步骤继续。</p>
                     </div>
                     <span>{authorization.steps.filter((step) => step.status === 'completed').length} / {authorization.steps.length}</span>
                   </div>

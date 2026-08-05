@@ -16,7 +16,7 @@ describe('getApiErrorGuidance', () => {
 
   it('includes the missing permission code for forbidden errors', () => {
     expect(getApiErrorGuidance(new ApiError(403, 'PERMISSION_DENIED', 'forbidden', { requiredPermission: 'quote.create' })).message).toBe(
-      '当前账号缺少所需权限（quote.create），请联系系统管理员开通'
+      '当前账号不能执行此操作，请联系系统管理员调整角色权限'
     );
   });
 

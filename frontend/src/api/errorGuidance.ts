@@ -5,19 +5,6 @@ export interface ApiErrorGuidance {
   actionHint?: string;
 }
 
-function detailsObject(details: unknown): Record<string, unknown> | null {
-  return typeof details === 'object' && details !== null && !Array.isArray(details) ? (details as Record<string, unknown>) : null;
-}
-
-function stringField(value: unknown) {
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
-}
-
-function permissionCode(error: ApiError) {
-  const details = detailsObject(error.details);
-  return stringField(details?.permission) ?? stringField(details?.requiredPermission) ?? stringField(details?.permissionCode) ?? stringField(error.code);
-}
-
 function isPermissionError(error: ApiError) {
   const code = error.code.toUpperCase();
   return ['FORBIDDEN', 'ACCESS_DENIED', 'PERMISSION_DENIED', 'MISSING_PERMISSION', 'INSUFFICIENT_PERMISSION'].includes(code);
@@ -72,9 +59,8 @@ export function getApiErrorGuidance(error: ApiError): ApiErrorGuidance {
   }
 
   if (isPermissionError(error)) {
-    const code = permissionCode(error);
     return {
-      message: code ? `当前账号缺少所需权限（${code}），请联系系统管理员开通` : '当前账号缺少所需权限，请联系系统管理员开通'
+      message: '当前账号不能执行此操作，请联系系统管理员调整角色权限'
     };
   }
 

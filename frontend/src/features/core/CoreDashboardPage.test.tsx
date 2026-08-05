@@ -105,8 +105,8 @@ describe('CoreDashboardPage', () => {
 
     render(<DashboardPage route={dashboardRoute} />);
 
-    const productCountCard = (await screen.findByText('核算资料总数')).closest('.ds-kpi-card');
-    const completenessCard = screen.getByText('核算资料完整度').closest('.ds-kpi-card');
+    const productCountCard = (await screen.findByText('产品总数')).closest('.ds-kpi-card');
+    const completenessCard = screen.getByText('产品资料完整度').closest('.ds-kpi-card');
     const versionGapCard = screen.getByText('缺失成本 / 价格').closest('.ds-kpi-card');
     const unlinkedCard = screen.getByText('待补组成资料货品').closest('.ds-kpi-card');
     expect(productCountCard).not.toBeNull();
@@ -118,7 +118,7 @@ describe('CoreDashboardPage', () => {
     expect(within(versionGapCard as HTMLElement).getByText('1 / 1')).toBeInTheDocument();
     expect(within(unlinkedCard as HTMLElement).getByText('1 个')).toBeInTheDocument();
 
-    expect(screen.getByRole('heading', { name: '待补齐资料' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '资料待办' })).toBeInTheDocument();
     expect(screen.getAllByText('山药米饮').length).toBeGreaterThan(0);
     expect(screen.getByText('缺失价格版本')).toBeInTheDocument();
     expect(screen.getAllByText('黑豆豆奶').length).toBeGreaterThan(0);
@@ -155,9 +155,9 @@ describe('CoreDashboardPage', () => {
 
     render(<DashboardPage route={dashboardRoute} />);
 
-    const visibilityNotice = (await screen.findByText('数据权限受限')).closest('[role="status"]') as HTMLElement;
-    expect(within(visibilityNotice).getByText(/product\.view.*salesUnit\.view/)).toBeInTheDocument();
-    expect(screen.queryByText('核算资料加载失败')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '经营总览' })).toBeInTheDocument();
+    expect(screen.queryByText('产品总数')).not.toBeInTheDocument();
+    expect(screen.queryByText('资料待办')).not.toBeInTheDocument();
     expect(fetchStub).not.toHaveBeenCalled();
   });
 
@@ -181,8 +181,8 @@ describe('CoreDashboardPage', () => {
 
     render(<DashboardPage route={dashboardRoute} />);
 
-    expect(await screen.findByText('版本准备度暂不可用')).toBeInTheDocument();
-    const productCountCard = screen.getByText('核算资料总数').closest('.ds-kpi-card');
+    expect(await screen.findByText('产品完整度暂不可用')).toBeInTheDocument();
+    const productCountCard = screen.getByText('产品总数').closest('.ds-kpi-card');
     expect(within(productCountCard as HTMLElement).getByText('1 个')).toBeInTheDocument();
     expect(screen.getAllByText('UTC 产品').length).toBeGreaterThan(0);
   });

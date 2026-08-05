@@ -46,8 +46,8 @@ describe('ProfitDashboardPage', () => {
     expect(await screen.findByRole('heading', { name: '成本与利润' })).toBeInTheDocument();
     expect(screen.getAllByText('¥••••').length).toBeGreaterThan(0);
     expect(screen.queryByText('¥0.00')).not.toBeInTheDocument();
-    expect(screen.getByText('利润瀑布暂不可用')).toBeInTheDocument();
-    expect(screen.getByText(/尚未接入 sales_orders，退款口径不完整/)).toBeInTheDocument();
+    expect(screen.getByText('利润拆解暂不可用')).toBeInTheDocument();
+    expect(screen.getByText(/退款口径尚未完整纳入/)).toBeInTheDocument();
   });
 
   it('labels each loading surface instead of leaving skeletons unexplained', () => {

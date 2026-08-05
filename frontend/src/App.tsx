@@ -1,7 +1,7 @@
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { AuthenticatedShell } from './app/AuthenticatedShell';
 import { stripAppBasePath, toAppHistoryPath, withAppBasePath } from './app/basePath';
-import { appNavCenters, isLegacyRedirect, matchRoute, type RouteDefinition } from './app/routes';
+import { appNavCenters, isLegacyRedirect, matchRoute, routeDefinitions, type RouteDefinition } from './app/routes';
 import {
   AppNavigationProvider,
   AppShell,
@@ -67,6 +67,43 @@ function currentPath() {
   return stripAppBasePath(window.location.pathname);
 }
 
+const roleLandingPaths: Record<string, string> = {
+  product_manager: '/products',
+  ecommerce_manager: '/goods',
+  sales: '/sales/volume',
+  sales_assistant: '/sales/volume',
+  marketing_manager: '/sales/quotes',
+  supply_chain: '/inventory',
+  supervisor: '/workbench',
+  finance: '/month-close',
+  system_admin: '/workbench'
+};
+
+function canUserAccessRoute(user: CurrentUserDto, route: RouteDefinition) {
+  const routeCenter = appNavCenters.find((center) => center.id === route.centerId);
+  return resolveAccessDecision(
+    { ...route, allowedRoleIds: route.allowedRoleIds ?? routeCenter?.allowedRoleIds },
+    {
+      permissions: resolveRuntimePermissions(user),
+      user,
+      page: route
+    }
+  ).allowed;
+}
+
+function firstAccessiblePath(user: CurrentUserDto) {
+  const preferredPath = roleLandingPaths[user.roleId];
+  const candidates = [
+    preferredPath,
+    '/workbench',
+    ...routeDefinitions.filter((route) => route.releaseStatus === 'released').map((route) => route.path)
+  ].filter((path): path is string => Boolean(path));
+  return candidates.find((path) => {
+    const matched = matchRoute(path);
+    return Boolean(matched && !isLegacyRedirect(matched) && canUserAccessRoute(user, matched));
+  }) ?? '/account/me';
+}
+
 type SessionState =
   | { status: 'loading' }
   | { status: 'unauthenticated' }
@@ -122,7 +159,7 @@ function LoginPage({
       <section className="auth-panel" aria-labelledby="login-title">
         <div className="auth-panel__header">
           <h1 id="login-title">登录{zhCN.appName}</h1>
-          <p>使用内部账号进入 Cogentia。</p>
+          <p>使用公司内部账号登录。</p>
         </div>
         <form className="auth-form" onSubmit={submit}>
           <label className="auth-field">
@@ -339,7 +376,7 @@ function FutureWriteUnavailablePage({ route }: { route: RouteDefinition }) {
 function FutureWriteCapabilityLoadingPage({ route }: { route: RouteDefinition }) {
   return (
     <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters}>
-      <PageHeader description="正在读取后端能力状态。" title={route.title} />
+      <PageHeader description="正在确认当前页面是否可用。" title={route.title} />
       <LoadingState
         description="正在确认当前环境是否开放写入能力。"
         label={`正在加载${route.title}`}
@@ -354,7 +391,7 @@ function FutureWriteCapabilityErrorPage({ route, onRetry }: { route: RouteDefini
     <AppShell activeCenter={route.centerId} activePage={route.pageId} navModel={appNavCenters}>
       <PageHeader description="无法确认当前环境是否开放写接口。" title={route.title} />
       <ErrorState
-        description="后端能力状态读取失败。为避免误开放或误报只读，当前未加载该页面。"
+        description="暂时无法确认页面状态，请稍后重试。"
         errorCode="CAPABILITIES_LOAD_FAILED"
         onRetry={onRetry}
       />
@@ -396,7 +433,7 @@ function GuardedNoPermission({ access, route, user }: { access: AccessDecision; 
             返回工作台
           </button>
         }
-        description={access.message ?? '当前角色不能进入该路由'}
+        description={access.message ?? '当前角色不能使用此功能'}
         requiredPermission={route.permission}
       />
     </AppShell>
@@ -456,6 +493,16 @@ function AppContent() {
     route?.id === 'month-close' ||
     route?.id === 'month-close-workspace' ||
     route?.id === 'performance';
+
+  const redirectAfterAuthentication = useCallback((user: CurrentUserDto) => {
+    const matched = matchRoute(currentPath());
+    const landingPath = firstAccessiblePath(user);
+    if (matched && !isLegacyRedirect(matched) && canUserAccessRoute(user, matched) && (matched.path !== '/workbench' || landingPath === '/workbench')) {
+      return;
+    }
+    window.history.replaceState({}, '', toAppHistoryPath(landingPath));
+    setRouteVersion((version) => version + 1);
+  }, []);
 
   syncRuntimeUser(session);
 
@@ -546,6 +593,11 @@ function AppContent() {
       try {
         const response = await getAuthenticatedUser();
         if (!cancelled) {
+          const landingPath = firstAccessiblePath(response.data);
+          if (currentPath() === '/workbench' && landingPath !== '/workbench') {
+            window.history.replaceState({}, '', toAppHistoryPath(landingPath));
+            setRouteVersion((version) => version + 1);
+          }
           setSession({ status: 'authenticated', user: response.data });
         }
       } catch (error: unknown) {
@@ -572,6 +624,7 @@ function AppContent() {
     setLoginError(undefined);
     try {
       const response = await loginRequest(loginAccount, password);
+      redirectAfterAuthentication(response.data.user);
       setSession({ status: 'authenticated', user: response.data.user });
     } catch (error) {
       setLoginError(getApiErrorMessage(error, '登录账号或密码不正确，请重新输入。'));
@@ -590,6 +643,7 @@ function AppContent() {
     setSwitchError(undefined);
     try {
       const response = await switchAuthenticatedUser(userId);
+      redirectAfterAuthentication(response.data.user);
       setSession({ status: 'authenticated', user: response.data.user });
       setSwitchDialogOpen(false);
     } catch (error) {
@@ -602,6 +656,7 @@ function AppContent() {
   async function handleExitAccountSwitch() {
     const response = await exitAuthenticatedUserSwitch();
     setSwitchDialogOpen(false);
+    redirectAfterAuthentication(response.data.user);
     setSession({ status: 'authenticated', user: response.data.user });
   }
 

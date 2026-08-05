@@ -301,9 +301,9 @@ function statusFor(row: CoreRow) {
   return 'active' as const;
 }
 
-function table(preferenceKey: string, rows: CoreRow[], columns: Column<CoreRow>[]) {
+function table(preferenceKey: string, rows: CoreRow[], columns: Column<CoreRow>[], emptyState?: { title: string; description: string }) {
   const sortableColumns = columns.map((column) => ({ ...column, sortable: column.sortable ?? !column.render }));
-  return <DataTable columns={sortableColumns} density="compact" preferenceKey={preferenceKey} rowKey="id" rowStatus={statusFor} rows={rows} toolbar={{ densityToggle: true }} />;
+  return <DataTable columns={sortableColumns} density="compact" emptyState={emptyState} preferenceKey={preferenceKey} rowKey="id" rowStatus={statusFor} rows={rows} toolbar={{ densityToggle: true }} />;
 }
 
 const statusColumn: Column<CoreRow> = { key: 'status', title: '状态', type: 'status', width: 112 };
@@ -566,7 +566,7 @@ function warehouseErrorMessage(error: unknown) {
   const code = typeof (error as { code?: unknown })?.code === 'string' ? String((error as { code: string }).code) : '';
   const messages: Record<string, string> = {
     WAREHOUSE_NAME_REQUIRED: '仓库名称必填。',
-    WAREHOUSE_NAME_TOO_LONG: '仓库名称过长，请控制在后端允许的长度内。',
+    WAREHOUSE_NAME_TOO_LONG: '仓库名称过长，请缩短后重试。',
     WAREHOUSE_CODE_INVALID: '仓库编号格式不正确，请使用字母、数字或连接符。',
     WAREHOUSE_CODE_DUPLICATE: '仓库编号已存在，请换一个编号。',
     WAREHOUSE_NAME_DUPLICATE: '仓库名称已存在，请使用不同名称。',
@@ -876,7 +876,7 @@ function dashboardRecentChangeRows(snapshot: DashboardSnapshot): CoreRow[] {
     ]);
     return timestamp === null
       ? []
-      : [{ id: `product-change-${product.productId}`, objectType: '核算资料', objectName: product.productName, changedAt: new Date(timestamp).toISOString().slice(0, 10), status: '已维护', timestamp }];
+      : [{ id: `product-change-${product.productId}`, objectType: '产品资料', objectName: product.productName, changedAt: new Date(timestamp).toISOString().slice(0, 10), status: '已维护', timestamp }];
   });
   const salesUnitRows = snapshot.salesUnits.flatMap((salesUnit, index) => {
     const timestamp = latestDashboardTimestamp(dashboardRecordDates(salesUnit));
@@ -977,7 +977,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
       .catch((error) => {
         if (active) {
           setSnapshot({ products: [], salesUnits: [], productReadiness: new Map(), readinessUnavailable: false });
-          setLoadError(getApiErrorMessage(error, '核算资料加载失败，请检查权限或稍后重试。'));
+          setLoadError(getApiErrorMessage(error, '产品资料加载失败，请检查权限或稍后重试。'));
         }
       })
       .finally(() => {
@@ -993,7 +993,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
 
   if (loading) {
     return (
-      <PageFrame description="基于真实货品与兼容核算资料展示准备度。" route={route}>
+      <PageFrame description="汇总产品与货品资料准备情况。" route={route}>
         <LoadingState
           description="正在汇总货品、组成资料与版本准备度。"
           label="正在加载运营工作台"
@@ -1005,7 +1005,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
 
   if (loadError) {
     return (
-      <PageFrame description="基于真实货品与兼容核算资料展示准备度。" route={route}>
+      <PageFrame description="汇总产品与货品资料准备情况。" route={route}>
         <ErrorState description={loadError} errorCode="PRODUCT_DOMAIN_DASHBOARD_LOAD_FAILED" onRetry={() => setReloadVersion((value) => value + 1)} />
       </PageFrame>
     );
@@ -1022,8 +1022,8 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
   );
   const unlinkedSalesUnits = salesUnits.filter((salesUnit) => !dashboardSalesUnitIsLinked(salesUnit));
   const issueRows: CoreRow[] = [
-    ...missingCostProducts.map((product) => ({ id: `missing-cost-${product.productId}`, objectType: '核算资料', objectName: product.productName, issue: '缺失成本版本', status: '待维护' })),
-    ...missingPriceProducts.map((product) => ({ id: `missing-price-${product.productId}`, objectType: '核算资料', objectName: product.productName, issue: '缺失价格版本', status: '待维护' })),
+    ...missingCostProducts.map((product) => ({ id: `missing-cost-${product.productId}`, objectType: '产品资料', objectName: product.productName, issue: '缺失成本版本', status: '待维护' })),
+    ...missingPriceProducts.map((product) => ({ id: `missing-price-${product.productId}`, objectType: '产品资料', objectName: product.productName, issue: '缺失价格版本', status: '待维护' })),
     ...unlinkedSalesUnits.map((salesUnit, index) => ({
       id: `unlinked-sales-unit-${dashboardText(salesUnit.salesUnitId ?? salesUnit.salesUnitCode ?? salesUnit.id) || index}`,
       objectType: '货品',
@@ -1081,66 +1081,53 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
           </>
         ) : null}
       </Section>
-      {!canViewProducts || !canViewSalesUnits ? (
-        <FeedbackNotice className="core-page__visibility-impact" title="数据权限受限" tone="warning">
-          <span>
-            当前工作台只读取已授权数据；缺少
-            {!canViewProducts && !canViewSalesUnits
-              ? ' product.view 与 salesUnit.view'
-              : !canViewProducts
-                ? ' product.view'
-                : ' salesUnit.view'}
-            ，对应指标显示为空且不会发起越权请求。
-          </span>
-        </FeedbackNotice>
+      {canViewProducts || canViewSalesUnits ? (
+        <>
+          {snapshot.readinessUnavailable ? (
+            <FeedbackNotice className="core-page__visibility-impact" title="产品完整度暂不可用" tone="warning">
+              成本与价格版本暂时无法汇总，请稍后刷新；其他产品和货品信息不受影响。
+            </FeedbackNotice>
+          ) : null}
+          <div className="core-page__kpis">
+            {canViewProducts ? <KpiCard format="quantity" title="产品总数" unit="个" value={products.length} /> : null}
+            {canViewProducts ? <KpiCard format="percent" noData={products.length === 0} title="产品资料完整度" value={products.length === 0 ? null : (completeProductCount / products.length) * 100} /> : null}
+            {canViewProducts ? <KpiCard noData={snapshot.readinessUnavailable} title="缺失成本 / 价格" value={!snapshot.readinessUnavailable ? `${missingCostProducts.length} / ${missingPriceProducts.length}` : null} /> : null}
+            {canViewSalesUnits ? <KpiCard format="quantity" title="待补组成资料货品" unit="个" value={unlinkedSalesUnits.length} /> : null}
+          </div>
+          <Section description="只显示当前角色负责的产品与货品资料待办。" title="资料待办">
+            <DataTable
+              columns={[
+                { key: 'objectType', title: '对象类型', width: 112 },
+                { key: 'objectName', title: '名称' },
+                { key: 'issue', title: '待补齐项' },
+                statusColumn
+              ]}
+              density="compact"
+              emptyState={{ title: '暂无资料待办', description: '当前负责范围内没有需要补齐的资料。' }}
+              preferenceKey="workbench.missing-data"
+              rowKey="id"
+              rowStatus={statusFor}
+              rows={issueRows}
+            />
+          </Section>
+          <Section description="展示当前负责范围内最近更新的产品和货品。" title="最近变更">
+            <DataTable
+              columns={[
+                { key: 'changedAt', title: '变更日期', sortable: true, width: 140 },
+                { key: 'objectType', title: '对象类型', width: 112 },
+                { key: 'objectName', title: '名称' },
+                statusColumn
+              ]}
+              density="compact"
+              emptyState={{ title: '暂无最近变更', description: '当前负责范围内还没有可展示的变更记录。' }}
+              preferenceKey="workbench.recent-changes"
+              rowKey="id"
+              rowStatus={statusFor}
+              rows={recentChangeRows}
+            />
+          </Section>
+        </>
       ) : null}
-      {snapshot.readinessUnavailable ? (
-        <FeedbackNotice className="core-page__visibility-impact" title="版本准备度暂不可用" tone="warning">
-          <span>版本聚合接口加载失败；货品与兼容核算资料的基础指标仍保留，缺失成本 / 价格暂不下结论，请刷新后重试。</span>
-        </FeedbackNotice>
-      ) : null}
-      <div className="core-page__kpis">
-        <KpiCard format="quantity" noData={!canViewProducts} title="核算资料总数" unit="个" value={canViewProducts ? products.length : null} />
-        <KpiCard format="percent" noData={!canViewProducts || products.length === 0} title="核算资料完整度" value={!canViewProducts || products.length === 0 ? null : (completeProductCount / products.length) * 100} />
-        <KpiCard noData={!canViewProducts || snapshot.readinessUnavailable} title="缺失成本 / 价格" value={canViewProducts && !snapshot.readinessUnavailable ? `${missingCostProducts.length} / ${missingPriceProducts.length}` : null} />
-        <KpiCard format="quantity" noData={!canViewSalesUnits} title="待补组成资料货品" unit="个" value={canViewSalesUnits ? unlinkedSalesUnits.length : null} />
-      </div>
-      <Section description="只列出真实核算版本缺口和待补组成资料的货品。" title="待补齐资料">
-        <DataTable
-          columns={[
-            { key: 'objectType', title: '对象类型', width: 112 },
-            { key: 'objectName', title: '名称' },
-            { key: 'issue', title: '待补齐项' },
-            statusColumn
-          ]}
-          density="compact"
-          emptyState={{ title: '暂无待补齐资料', description: '当前货品与兼容核算资料没有检测到版本或关联缺口。' }}
-          noPermission={!canViewProducts && !canViewSalesUnits}
-          preferenceKey="workbench.missing-data"
-          requiredPermission="product.view 或 salesUnit.view"
-          rowKey="id"
-          rowStatus={statusFor}
-          rows={issueRows}
-        />
-      </Section>
-      <Section description="按接口返回的创建或更新时间排序，不把版本生效日期伪装成变更时间。" title="最近变更">
-        <DataTable
-          columns={[
-            { key: 'changedAt', title: '变更日期', sortable: true, width: 140 },
-            { key: 'objectType', title: '对象类型', width: 112 },
-            { key: 'objectName', title: '名称' },
-            statusColumn
-          ]}
-          density="compact"
-          emptyState={{ title: '暂无变更时间记录', description: '当前接口没有返回可用于排序的真实变更时间。' }}
-          noPermission={!canViewProducts && !canViewSalesUnits}
-          preferenceKey="workbench.recent-changes"
-          requiredPermission="product.view 或 salesUnit.view"
-          rowKey="id"
-          rowStatus={statusFor}
-          rows={recentChangeRows}
-        />
-      </Section>
     </PageFrame>
   );
 }
@@ -1671,16 +1658,11 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       </Section>
       <Section
         action={
-          <div className="core-page__section-actions">
-            <Button
-              disabled={!canEditSku || Boolean(skuMutationPending)}
-              disabledReason={!canEditSku ? writePermissionDisabledReason : undefined}
-              onClick={openCreateSkuDrawer}
-              variant="primary"
-            >
-              新增货品
-            </Button>
-          </div>
+          canEditSku && workspaceSkuRows.length > 0 ? (
+            <div className="core-page__section-actions">
+              <Button disabled={Boolean(skuMutationPending)} onClick={openCreateSkuDrawer} variant="primary">新增货品</Button>
+            </div>
+          ) : null
         }
         title={skuWorkspace === 'pending' ? '待维护货品' : skuWorkspace === 'archived' ? '已归档货品' : '全部货品'}
       >
@@ -1713,6 +1695,15 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           <DataTable
             columns={skuColumns}
             density="standard"
+            emptyState={{
+              title: skuWorkspace === 'pending' ? '暂无待校正货品' : skuWorkspace === 'archived' ? '暂无已归档货品' : '暂无货品',
+              description: skuWorkspace === 'pending'
+                ? '出库导入发现新货品编号时，会在这里生成校正任务。'
+                : canEditSku
+                  ? '新增货品后，可维护货品编号和组成产品。'
+                  : '当前还没有可查看的货品资料。',
+              action: skuWorkspace === 'active' && canEditSku ? { label: '新增货品', onClick: openCreateSkuDrawer } : undefined
+            }}
             filters={[
               {
                 key: 'codeReviewStatus',
@@ -1958,7 +1949,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       <ConfirmDialog
         confirmText="归档货品"
         cancelDisabled={skuMutationPending === 'archive'}
-        description={`归档货品：${String(skuDeleteTarget?.salesUnitId ?? '')} 不再出现在默认货品列表，历史销售、库存、报价和兼容映射引用会保留；若后端判定无引用，可能直接物理删除。`}
+        description={`归档货品：${String(skuDeleteTarget?.salesUnitId ?? '')} 不再出现在默认货品列表，历史销售、库存、报价和兼容映射引用会保留；确认没有历史引用时，系统可能直接删除记录。`}
         loading={skuMutationPending === 'archive'}
         onCancel={() => {
           if (skuMutationPending !== 'archive') {
@@ -1979,6 +1970,8 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
 }
 export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) {
   const canManageInventory = usePermission('inventory.manage');
+  const canViewInventoryValue = hasAnyPermission(['product.field.view', 'cost.field.view']);
+  const [inventoryWorkspace, setInventoryWorkspace] = useState<'overview' | 'warehouses' | 'import'>('overview');
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'productCode', direction: 'asc' });
   const [previewSort, setPreviewSort] = useState<SortState>({ field: 'productName', direction: 'asc' });
@@ -2408,6 +2401,17 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
 
   return (
     <PageFrame description="按产品维度查看每日库存快照，并按仓库校正覆盖。" route={route}>
+      <Tabs
+        active={inventoryWorkspace}
+        items={[
+          { key: 'overview', label: '库存概览' },
+          { key: 'warehouses', label: '仓库与映射' },
+          ...(canManageInventory ? [{ key: 'import', label: '每日导入' }] : [])
+        ]}
+        onChange={(key) => setInventoryWorkspace(key as 'overview' | 'warehouses' | 'import')}
+      />
+      {inventoryWorkspace === 'overview' ? (
+      <>
       <Section title="库存状态总览">
         <div className="core-page__import-summary">
           <div className="core-page__template-card">
@@ -2418,7 +2422,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">覆盖产品</span>
             <strong>{productCount}</strong>
-            <span className="ds-value ds-value--muted">核算编码来自兼容基础资料。</span>
+            <span className="ds-value ds-value--muted">产品编码来自产品中心。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">散件 / 箱数</span>
@@ -2427,11 +2431,77 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">剩余货值</span>
-            <strong>{valueRows.length > 0 ? `¥${totalValue.toFixed(2)}` : '无权限'}</strong>
-            <span className="ds-value ds-value--muted">按当前成本版本估算。</span>
+            <strong>{canViewInventoryValue ? `¥${totalValue.toFixed(2)}` : '无权限'}</strong>
+            <span className="ds-value ds-value--muted">{canViewInventoryValue ? '按当前成本版本估算。' : '需要成本查看权限。'}</span>
           </div>
         </div>
       </Section>
+      <Section
+        action={
+          <div className="core-page__inline">
+            <label className="core-page__inline-control">
+              <span className="ds-value ds-value--muted">截止日期</span>
+              <DatePicker ariaLabel="截止日期" onValueChange={updateCutoffDate} value={cutoffDate} />
+            </label>
+            <label className="core-page__inline-control">
+              <span className="ds-value ds-value--muted">仓库</span>
+              <Select ariaLabel="仓库" onValueChange={setWarehouseId} options={warehouseOptions} value={warehouseId} />
+            </label>
+            {inventoryMessage ? <FeedbackNotice tone={feedbackToneForText(inventoryMessage)}>{inventoryMessage}</FeedbackNotice> : null}
+          </div>
+        }
+        title="库存明细"
+      >
+        <DataTable
+          columns={[
+            { key: 'productCode', sortable: true, title: '产品编码' },
+            { key: 'productName', sortable: true, title: '产品' },
+            { key: 'warehouseName', sortable: true, title: '仓库' },
+            { key: 'pieceQuantity', sortable: true, title: '散件数', type: 'quantity' },
+            { key: 'boxQuantity', sortable: true, title: '箱数', type: 'quantity' },
+            { key: 'unitsPerBox', sortable: true, title: '箱规', type: 'quantity' },
+            { key: 'expiryDate', sortable: true, title: '有效期' },
+            { key: 'productionDate', sortable: true, title: '生产日期' },
+            { key: 'remainingValue', sensitive: !canViewInventoryValue, sortable: true, title: '剩余货值', type: 'money' },
+            { key: 'remark', title: '备注' },
+            { key: 'status', sortable: true, title: '状态', type: 'status' }
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无库存记录', description: '所选日期和仓库还没有库存快照。' }}
+          filters={[
+            {
+              key: 'warehouseName',
+              label: '仓库',
+              type: 'select',
+              options: warehouseOptions.filter((option) => option.value !== 'all').map((option) => ({ label: option.label, value: option.label }))
+            },
+            {
+              key: 'status',
+              label: '状态',
+              type: 'select',
+              options: [
+                { label: '启用', value: '启用' },
+                { label: '库存预警', value: '库存预警' }
+              ]
+            }
+          ]}
+          filterValue={filters}
+          manualFiltering
+          onFilterChange={setFilters}
+          onSortChange={setSort}
+          preferenceKey="inventory.snapshots"
+          quickSearch
+          rowKey="id"
+          rowStatus={(row) => (String(row.status ?? '') === '库存预警' ? 'warning' : 'active')}
+          rows={inventoryRows}
+          sort={sort}
+          toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'inventory_products', permission: 'export.excel' } }}
+        />
+      </Section>
+      </>
+      ) : null}
+      {inventoryWorkspace === 'warehouses' ? (
+      <>
       <Section
         action={
           <div className="core-page__inline">
@@ -2439,14 +2509,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               <input checked={showArchivedWarehouses} onChange={(event) => setShowArchivedWarehouses(event.target.checked)} type="checkbox" />
               <span>显示已归档</span>
             </label>
-            <Button
-              disabled={!canManageInventory}
-              disabledReason={!canManageInventory ? writePermissionDisabledReason : undefined}
-              onClick={openCreateWarehouse}
-              variant="primary"
-            >
-              新增仓库
-            </Button>
+            {canManageInventory ? <Button onClick={openCreateWarehouse} variant="primary">新增仓库</Button> : null}
             {warehouseMessage ? <FeedbackNotice tone={feedbackToneForText(warehouseMessage)}>{warehouseMessage}</FeedbackNotice> : null}
           </div>
         }
@@ -2455,7 +2518,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         <DataTable
           columns={warehouseColumns}
           density="compact"
-          emptyState={{ title: '暂无仓库', description: '当前权限或筛选下没有可查看的仓库主数据。' }}
+          emptyState={{ title: '暂无仓库', description: '当前还没有可查看的仓库资料。' }}
           filters={[
             {
               key: 'status',
@@ -2519,6 +2582,9 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           toolbar={{ columnToggle: true, densityToggle: true }}
         />
       </Section>
+      </>
+      ) : null}
+      {inventoryWorkspace === 'import' ? (
       <Section
         action={
           <div className="core-page__inline">
@@ -2526,74 +2592,17 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               <span className="ds-value ds-value--muted">截止日期</span>
               <DatePicker ariaLabel="截止日期" onValueChange={updateCutoffDate} value={cutoffDate} />
             </label>
-            <label className="core-page__inline-control">
-              <span className="ds-value ds-value--muted">仓库</span>
-              <Select ariaLabel="仓库" onValueChange={setWarehouseId} options={warehouseOptions} value={warehouseId} />
-            </label>
-            {inventoryMessage ? <FeedbackNotice tone={feedbackToneForText(inventoryMessage)}>{inventoryMessage}</FeedbackNotice> : null}
-          </div>
-        }
-        title="库存"
-      >
-        <DataTable
-          columns={[
-            { key: 'productCode', sortable: true, title: '产品编码' },
-            { key: 'productName', sortable: true, title: '产品' },
-            { key: 'warehouseName', sortable: true, title: '仓库' },
-            { key: 'pieceQuantity', sortable: true, title: '散件数', type: 'quantity' },
-            { key: 'boxQuantity', sortable: true, title: '箱数', type: 'quantity' },
-            { key: 'unitsPerBox', sortable: true, title: '箱规', type: 'quantity' },
-            { key: 'expiryDate', sortable: true, title: '有效期' },
-            { key: 'productionDate', sortable: true, title: '生产日期' },
-            { key: 'remainingValue', sensitive: snapshotRows.some((row) => !('remainingValue' in row)), sortable: true, title: '剩余货值', type: 'money' },
-            { key: 'remark', title: '备注' },
-            { key: 'status', sortable: true, title: '状态', type: 'status' }
-          ]}
-          density="compact"
-          emptyState={{ title: '暂无库存记录', description: '当前筛选没有命中产品库存。' }}
-          filters={[
-            {
-              key: 'warehouseName',
-              label: '仓库',
-              type: 'select',
-              options: warehouseOptions.filter((option) => option.value !== 'all').map((option) => ({ label: option.label, value: option.label }))
-            },
-            {
-              key: 'status',
-              label: '状态',
-              type: 'select',
-              options: [
-                { label: '启用', value: '启用' },
-                { label: '库存预警', value: '库存预警' }
-              ]
-            }
-          ]}
-          filterValue={filters}
-          manualFiltering
-          onFilterChange={setFilters}
-          onSortChange={setSort}
-          preferenceKey="inventory.snapshots"
-          quickSearch
-          rowKey="id"
-          rowStatus={(row) => (String(row.status ?? '') === '库存预警' ? 'warning' : 'active')}
-          rows={inventoryRows}
-          sort={sort}
-          toolbar={{ columnToggle: true, densityToggle: true, export: { scope: 'inventory_products', permission: 'export.excel' } }}
-        />
-      </Section>
-      <Section
-        action={
-          <div className="core-page__inline">
-            <button className="ds-button ds-button--secondary" disabled={!canManageInventory} onClick={() => void previewInventoryRows()} type="button">
-              开始导入
-            </button>
-            <button className="ds-button ds-button--primary" disabled={!canManageInventory} onClick={() => void confirmPreviewRows()} type="button">
+            <Button disabled={!canManageInventory || !pasteText.trim()} disabledReason={!pasteText.trim() ? '请先粘贴库存表格行' : undefined} onClick={() => void previewInventoryRows()}>
+              检查数据
+            </Button>
+            <Button disabled={!canManageInventory || previewRows.length === 0} disabledReason={previewRows.length === 0 ? '请先检查数据' : undefined} onClick={() => void confirmPreviewRows()} variant="primary">
               确认导入
-            </button>
+            </Button>
           </div>
         }
         title="每日库存粘贴导入"
       >
+        {inventoryMessage ? <FeedbackNotice tone={feedbackToneForText(inventoryMessage)}>{inventoryMessage}</FeedbackNotice> : null}
         <textarea
           aria-label="每日库存粘贴导入内容"
           className="ds-input"
@@ -2647,7 +2656,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             { key: 'matchStatus', sortable: true, title: '匹配状态', type: 'status' }
           ]}
           density="compact"
-          emptyState={{ title: '暂无检查结果', description: '粘贴库存表格行后开始导入。' }}
+          emptyState={{ title: '暂无检查结果', description: '粘贴库存表格行后检查数据。' }}
           onSortChange={setPreviewSort}
           preferenceKey="inventory.import-preview"
           rowKey="previewRowId"
@@ -2657,6 +2666,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           toolbar={{ densityToggle: true }}
         />
       </Section>
+      ) : null}
       <Modal
         closeOnBackdrop={!warehouseSaving}
         closeOnEscape={!warehouseSaving}
@@ -2673,7 +2683,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           <div className="core-page__modal-header">
             <h2>{warehouseFormMode === 'edit' ? '编辑仓库' : '新增仓库'}</h2>
             <span className="ds-value ds-value--muted">
-              {warehouseFormMode === 'edit' ? '仓库资料会直接影响库存筛选与仓库清单展示。' : '仓库编号可留空；保存后由后端做唯一性校验。'}
+              {warehouseFormMode === 'edit' ? '仓库资料会直接影响库存筛选与仓库清单展示。' : '仓库编号可留空；如有重复，保存时会提示。'}
             </span>
           </div>
           <div className="core-page__modal-body ds-scrollarea">
@@ -2857,13 +2867,13 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
           )}
         </div>
       </Section>
-      <Section title="校正批次列表">{table('corrections.batches', correctionBatchRows, [{ key: 'batchType', title: '批次类型' }, { key: 'records', title: '记录数', type: 'quantity' }, { key: 'amount', title: '金额', type: 'money' }, { key: 'settlementMonth', title: '月份' }, statusColumn])}</Section>
-      <Section title="销售校正">{table('corrections.sales', salesCorrectionRows, [{ key: 'orderNo', title: '订单' }, { key: 'fieldName', title: '字段' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn])}</Section>
-      <Section title="退款校正">{table('corrections.refunds', refundCorrectionRows, [{ key: 'orderNo', title: '订单' }, { key: 'fieldName', title: '字段' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn])}</Section>
-      <Section title="快递成本校正">{table('corrections.express-costs', expressCorrectionRows, [{ key: 'packageNo', title: '包裹' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn])}</Section>
+      <Section title="校正批次列表">{table('corrections.batches', correctionBatchRows, [{ key: 'batchType', title: '批次类型' }, { key: 'records', title: '记录数', type: 'quantity' }, { key: 'amount', title: '金额', type: 'money' }, { key: 'settlementMonth', title: '月份' }, statusColumn], { title: '暂无校正批次', description: '创建月结批次或发起校正后，会显示在这里。' })}</Section>
+      <Section title="销售校正">{table('corrections.sales', salesCorrectionRows, [{ key: 'orderNo', title: '订单' }, { key: 'fieldName', title: '字段' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn], { title: '暂无销售校正', description: '当前月份没有销售数据调整记录。' })}</Section>
+      <Section title="退款校正">{table('corrections.refunds', refundCorrectionRows, [{ key: 'orderNo', title: '订单' }, { key: 'fieldName', title: '字段' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn], { title: '暂无退款校正', description: '当前月份没有退款数据调整记录。' })}</Section>
+      <Section title="快递成本校正">{table('corrections.express-costs', expressCorrectionRows, [{ key: 'packageNo', title: '包裹' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn], { title: '暂无快递成本校正', description: '当前月份没有快递成本调整记录。' })}</Section>
       <ConfirmDialog
         confirmText="确认锁定"
-        description={`确认锁定 ${settlementMonth}？锁定后该月的报价、费用、校正、归因等写入将被拒绝，相关接口会返回锁账错误。`}
+        description={`确认锁定 ${settlementMonth}？锁定后不能再修改该月的报价、费用、校正和归因数据。`}
         loading={lockSaving}
         onCancel={() => {
           if (!lockSaving) {
@@ -2922,7 +2932,7 @@ export function PerformanceCommissionPage({ route }: { route: RouteDefinition })
         <Button disabled={!canEditPerformance} loading={attributionSaving} loadingLabel="正在保存" onClick={saveAttribution} variant="primary">保存归因</Button>
       </Section>
       <Section title="提成试算">
-        <EmptyState description="真实提成方案与版本尚未接入，当前不提供手工费率试算或结算快照写入。" title="提成试算暂未开放" />
+        <EmptyState description="提成方案尚未配置，当前不能进行试算或生成结算快照。" title="提成试算暂未开放" />
         {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
       </Section>
       <Section title="个人业绩">{table('commission.personal-performance', personalPerformanceRows, [{ key: 'owner', title: '人员' }, { key: 'role', title: '角色' }, { key: 'netSales', title: '净销售额', type: 'money' }, { key: 'contributionProfit', title: '店铺贡献利润', type: 'money' }, { key: 'commissionEstimate', title: '预估提成', type: 'money' }, statusColumn])}</Section>
@@ -4427,7 +4437,7 @@ export function RoleManagementPage({ route }: { route: RouteDefinition }) {
       >
         <div className="core-page__visibility-impact" role="note">
           <strong>统一业务档位</strong>
-          <span>所有人都能看到已发布模块；无权限模块和操作会显示为灰色，直接输入网址或调用接口仍会由后端拒绝。</span>
+          <span>侧栏只显示当前角色可用的已发布页面；直接输入网址或调用接口仍会校验权限。</span>
         </div>
         <PermissionMatrix
           capabilities={accessCapabilities}
@@ -5558,7 +5568,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
 
 export function ApiKeysPage({ route }: { route: RouteDefinition }) {
   return (
-    <PageFrame description="展示 API 密钥标识、授权范围和访问日志的信息架构；当前未接入真实密钥管理后端。" route={route}>
+    <PageFrame description="查看 API 密钥标识、授权范围和访问记录；真实密钥管理功能尚未开放。" route={route}>
       <div className="core-page__visibility-impact" role="note">
         <strong>尚未开放编辑</strong>
         <span>当前页面不创建、不展示也不保存真实密钥；正式密钥管理 API 开放后再启用写入口。</span>

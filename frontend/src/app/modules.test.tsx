@@ -108,7 +108,7 @@ describe('Cogentia module registry', () => {
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-shop-sku')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-sku')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard-product')).toBeUndefined();
-    expect(routeDefinitions.find((route) => route.id === 'month-close')?.releaseStatus).toBe('preview');
+    expect(routeDefinitions.find((route) => route.id === 'month-close')?.releaseStatus).toBe('released');
     expect(routeDefinitions.find((route) => route.id === 'workbench-alerts')?.releaseStatus).toBe('reserved');
     expect(cogentiaModules.find((module) => module.center.id === 'goods')?.pages).toHaveLength(2);
     expect(routeDefinitions.find((route) => route.id === 'sales-unit-external-codes')).toBeUndefined();
@@ -149,6 +149,14 @@ describe('Cogentia module registry', () => {
     expect(appNavCenters.flatMap((center) => center.pages ?? []).every((page) => validStatuses.has(page.releaseStatus))).toBe(true);
   });
 
+  it('keeps navigation release status aligned with the route at the same path', () => {
+    for (const page of appNavCenters.flatMap((center) => center.pages ?? [])) {
+      if (!page.href) continue;
+      const route = routeDefinitions.find((candidate) => candidate.path === page.href);
+      if (route) expect(page.releaseStatus).toBe(route.releaseStatus);
+    }
+  });
+
   it('keeps every released navigation entry on a dedicated App page', () => {
     const appSource = readFileSync(`${process.cwd()}/src/App.tsx`, 'utf8');
     const releasedPages = appNavCenters.flatMap((center) => (center.pages ?? []).filter((page) => page.releaseStatus === 'released').map((page) => ({ centerId: center.id, page })));
@@ -176,9 +184,10 @@ describe('Cogentia module registry', () => {
     expect(conflictPageSource).toContain("href: '/goods'");
   });
 
-  it('keeps preview and reserved routes addressable without exposing them as released navigation', () => {
-    expect(matchRoute('/profit')).toEqual(expect.objectContaining({ id: 'profit-dashboard', releaseStatus: 'preview' }));
-    expect(matchRoute('/month-close')).toEqual(expect.objectContaining({ id: 'month-close', releaseStatus: 'preview' }));
+  it('keeps released, preview, and reserved routes addressable with accurate navigation status', () => {
+    expect(matchRoute('/profit')).toEqual(expect.objectContaining({ id: 'profit-dashboard', releaseStatus: 'released' }));
+    expect(matchRoute('/month-close')).toEqual(expect.objectContaining({ id: 'month-close', releaseStatus: 'released' }));
+    expect(matchRoute('/integration/api-keys')).toEqual(expect.objectContaining({ id: 'integration-api-keys', releaseStatus: 'preview' }));
     expect(matchRoute('/workbench/alerts')).toEqual(expect.objectContaining({ id: 'workbench-alerts', releaseStatus: 'reserved' }));
     expect(matchRoute('/integration/connectors')).toEqual(expect.objectContaining({ id: 'integration-connectors', releaseStatus: 'reserved' }));
   });
@@ -216,6 +225,8 @@ describe('AppShell layout contract', () => {
 
     expect(screen.getByRole('complementary')).toHaveClass('ds-sidebar');
     expect(screen.getByRole('main')).toHaveClass('ds-app-content');
+    expect(screen.getByRole('link', { name: '跳至主要内容' })).toHaveAttribute('href', '#main-content');
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '打开月结仪表盘' })).not.toBeInTheDocument();
     expect(screen.queryByText('同步中')).not.toBeInTheDocument();
@@ -254,7 +265,7 @@ describe('AppShell layout contract', () => {
 
     expect(screen.getByRole('link', { name: '销售运营中心' })).toHaveAttribute('href', '/sales/volume');
     expect(screen.queryByRole('link', { name: '数据导入' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '负责人规则' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('link', { name: '负责人规则' })).not.toBeInTheDocument();
   });
 
   it('resolves shell-owned account links through the application navigation adapter', () => {

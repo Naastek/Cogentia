@@ -436,7 +436,7 @@ describe('ProductListPage price display modes', () => {
     expect(screen.queryByRole('button', { name: '新增产品' })).not.toBeInTheDocument();
 
     await act(async () => {
-      firstListResponse.resolve(jsonResponse({ error: { code: 'PRODUCTS_DOWN', message: '核算资料暂时不可用。' } }, 503));
+      firstListResponse.resolve(jsonResponse({ error: { code: 'PRODUCTS_DOWN', message: '产品资料暂时不可用。' } }, 503));
     });
 
     expect(await screen.findByText('PRODUCT_LIST_API_ERROR')).toBeInTheDocument();
@@ -488,18 +488,18 @@ describe('ProductListPage price display modes', () => {
     fireEvent.click(productCell.closest('tr') as HTMLElement);
 
     const actionMenu = await screen.findByRole('menu', { name: '价格口径测试产品 操作选单' });
-    expect(within(actionMenu).getByRole('menuitem', { name: '查看核算资料' })).toBeInTheDocument();
-    expect(within(actionMenu).getByRole('menuitem', { name: '编辑核算资料' })).toBeEnabled();
-    expect(within(actionMenu).getByRole('menuitem', { name: '归档核算资料' })).toBeInTheDocument();
+    expect(within(actionMenu).getByRole('menuitem', { name: '查看产品资料' })).toBeInTheDocument();
+    expect(within(actionMenu).getByRole('menuitem', { name: '编辑产品资料' })).toBeEnabled();
+    expect(within(actionMenu).getByRole('menuitem', { name: '归档产品资料' })).toBeInTheDocument();
 
     fireEvent.scroll(window);
     await waitFor(() => expect(screen.queryByRole('menu', { name: '价格口径测试产品 操作选单' })).not.toBeInTheDocument());
 
     fireEvent.click(productCell.closest('tr') as HTMLElement);
     const reopenedMenu = await screen.findByRole('menu', { name: '价格口径测试产品 操作选单' });
-    fireEvent.click(within(reopenedMenu).getByRole('menuitem', { name: '编辑核算资料' }));
+    fireEvent.click(within(reopenedMenu).getByRole('menuitem', { name: '编辑产品资料' }));
 
-    expect(await screen.findByRole('dialog', { name: '编辑核算资料' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: '编辑产品资料' })).toBeInTheDocument();
     expect(screen.queryByRole('menu', { name: '价格口径测试产品 操作选单' })).not.toBeInTheDocument();
   });
 
@@ -634,8 +634,8 @@ describe('ProductListPage price display modes', () => {
     expect(await screen.findByText('MANUAL-CODE-01')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('MANUAL-CODE-01'));
-    fireEvent.click(screen.getByRole('menuitem', { name: '查看核算资料' }));
-    const detailDrawer = await screen.findByRole('dialog', { name: '核算资料详情' });
+    fireEvent.click(screen.getByRole('menuitem', { name: '查看产品资料' }));
+    const detailDrawer = await screen.findByRole('dialog', { name: '产品资料详情' });
     expect(within(detailDrawer).getByText('新输入分类')).toBeInTheDocument();
     expect(within(detailDrawer).getByText('新输入规格')).toBeInTheDocument();
   });
@@ -1254,11 +1254,11 @@ describe('ProductListPage price display modes', () => {
 
     const productCell = await screen.findByText('价格口径测试产品');
     fireEvent.click(productCell.closest('tr') as HTMLElement);
-    fireEvent.click(screen.getByRole('menuitem', { name: '查看核算资料' }));
-    const productDrawer = await screen.findByRole('dialog', { name: '核算资料详情' });
+    fireEvent.click(screen.getByRole('menuitem', { name: '查看产品资料' }));
+    const productDrawer = await screen.findByRole('dialog', { name: '产品资料详情' });
     fireEvent.click(within(productDrawer).getByRole('button', { name: '查看关联货品' }));
 
-    const skuListDrawer = await screen.findByRole('dialog', { name: '核算资料关联货品' });
+    const skuListDrawer = await screen.findByRole('dialog', { name: '产品资料关联货品' });
     const disabledCell = await within(skuListDrawer).findByText('行内存量停用商品');
     const disabledRow = disabledCell.closest('tr') as HTMLElement;
     expect(disabledRow).toHaveAttribute('data-status', 'warning');
@@ -1309,11 +1309,11 @@ describe('ProductListPage price display modes', () => {
 
     const productCell = await screen.findByText('价格口径测试产品');
     fireEvent.click(productCell.closest('tr') as HTMLElement);
-    fireEvent.click(screen.getByRole('menuitem', { name: '查看核算资料' }));
-    const productDrawer = await screen.findByRole('dialog', { name: '核算资料详情' });
+    fireEvent.click(screen.getByRole('menuitem', { name: '查看产品资料' }));
+    const productDrawer = await screen.findByRole('dialog', { name: '产品资料详情' });
     fireEvent.click(within(productDrawer).getByRole('button', { name: '查看关联货品' }));
 
-    const skuListDrawer = await screen.findByRole('dialog', { name: '核算资料关联货品' });
+    const skuListDrawer = await screen.findByRole('dialog', { name: '产品资料关联货品' });
     const pendingCell = await within(skuListDrawer).findByText('待发布商品');
     const pendingRow = pendingCell.closest('tr') as HTMLElement;
     expect(within(pendingRow).getByText('启用')).toBeInTheDocument();
@@ -1339,23 +1339,23 @@ describe('ProductListPage price display modes', () => {
     expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '编辑资料' }));
-    let drawer = await screen.findByRole('dialog', { name: '核算资料' });
+    let drawer = await screen.findByRole('dialog', { name: '产品资料' });
     await waitFor(() => expect(state.requests.filter((request) => request.url.endsWith('/product-catalog/options'))).toHaveLength(3));
-    const productCodeInput = within(drawer).getByLabelText('核算编码（兼容）');
+    const productCodeInput = within(drawer).getByLabelText('产品编码');
 
     expect(productCodeInput).toHaveValue('TB-TC-PRICE-001');
     expect(productCodeInput).toHaveAttribute('readonly');
-    expect(within(drawer).getByRole('button', { name: '保存核算资料' })).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: '保存产品资料' })).toBeInTheDocument();
     expect(within(drawer).queryByRole('button', { name: '新建产品' })).not.toBeInTheDocument();
 
     fireEvent.click(within(drawer).getByRole('button', { name: '取消' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '核算资料' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '产品资料' })).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: '编辑资料' }));
-    drawer = await screen.findByRole('dialog', { name: '核算资料' });
+    drawer = await screen.findByRole('dialog', { name: '产品资料' });
     await waitFor(() => expect(state.requests.filter((request) => request.url.endsWith('/product-catalog/options')).length).toBeGreaterThanOrEqual(5));
 
     fireEvent.change(within(drawer).getByLabelText('货品名称'), { target: { value: '保存后产品名' } });
-    fireEvent.click(within(drawer).getByRole('button', { name: '保存核算资料' }));
+    fireEvent.click(within(drawer).getByRole('button', { name: '保存产品资料' }));
 
     await waitFor(() =>
       expect(state.requests).toContainEqual(
@@ -1370,7 +1370,7 @@ describe('ProductListPage price display modes', () => {
       )
     );
     expect(await screen.findByRole('heading', { name: '保存后产品名' })).toBeInTheDocument();
-    expect(screen.queryByRole('dialog', { name: '核算资料' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '产品资料' })).not.toBeInTheDocument();
   });
 
   it('keeps canonical product saves single-flight and exposes the shared loading state', async () => {
@@ -1380,19 +1380,19 @@ describe('ProductListPage price display modes', () => {
 
     expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '编辑资料' }));
-    const drawer = await screen.findByRole('dialog', { name: '核算资料' });
+    const drawer = await screen.findByRole('dialog', { name: '产品资料' });
     await waitFor(() => {
       expect(state.requests.filter((request) => request.url.endsWith('/product-catalog/options')).length).toBeGreaterThanOrEqual(3);
     });
     const catalogRequestCountBeforeSave = state.requests.filter((request) => request.url.endsWith('/product-catalog/options')).length;
 
-    const saveButton = within(drawer).getByRole('button', { name: '保存核算资料' });
+    const saveButton = within(drawer).getByRole('button', { name: '保存产品资料' });
     fireEvent.click(saveButton);
     fireEvent.click(saveButton);
 
     await waitFor(() => {
       expect(state.requests.filter((request) => request.method === 'PATCH' && request.url.endsWith(`/products/${product.productId}`))).toHaveLength(1);
-      expect(within(drawer).getByRole('button', { name: '保存核算资料' })).toHaveAttribute('aria-busy', 'true');
+      expect(within(drawer).getByRole('button', { name: '保存产品资料' })).toHaveAttribute('aria-busy', 'true');
       expect(within(drawer).getByRole('button', { name: '取消' })).toBeDisabled();
     });
 
@@ -1401,7 +1401,7 @@ describe('ProductListPage price display modes', () => {
     });
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: '核算资料' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: '产品资料' })).not.toBeInTheDocument();
     });
     await waitFor(() => {
       expect(state.requests.filter((request) => request.method === 'GET' && request.url.endsWith(`/products/${product.productId}`))).toHaveLength(2);
@@ -1420,7 +1420,7 @@ describe('ProductListPage price display modes', () => {
     render(<ProductDetailPage productId={product.productId} />);
 
     expect(await screen.findByText('无权限查看')).toBeInTheDocument();
-    expect(screen.getByText('inventory.view')).toBeInTheDocument();
+    expect(screen.getByText('如需使用，请联系系统管理员调整角色权限。')).toBeInTheDocument();
   });
 
   it('does not fetch or present empty sales-unit data when salesUnit.view is missing', async () => {
@@ -1431,7 +1431,7 @@ describe('ProductListPage price display modes', () => {
     render(<ProductDetailPage productId={product.productId} />);
 
     expect(await screen.findByText('无权限查看')).toBeInTheDocument();
-    expect(screen.getByText('salesUnit.view')).toBeInTheDocument();
+    expect(screen.getByText('如需使用，请联系系统管理员调整角色权限。')).toBeInTheDocument();
     expect(state.requests.some((request) => request.url.includes('/sales-units?productId='))).toBe(false);
   });
 
@@ -1465,7 +1465,7 @@ describe('ProductListPage price display modes', () => {
 
     render(<ProductDetailPage productId={product.productId} />);
 
-    expect((await screen.findAllByText(/产品月结状态尚未接入/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/当前还没有可显示的月结状态/)).length).toBeGreaterThan(0);
     expect(screen.getByText('18 件')).toBeInTheDocument();
     expect(screen.queryByText('18 箱')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '导出' }));

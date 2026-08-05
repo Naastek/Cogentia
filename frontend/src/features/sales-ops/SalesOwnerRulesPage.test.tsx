@@ -105,7 +105,7 @@ describe('SalesOwnerRulesPage', () => {
     render(<SalesOwnerRulesPage />);
 
     expect(screen.getByText('无权限查看')).toBeInTheDocument();
-    expect(screen.getByText('sales.rule.manage')).toBeInTheDocument();
+    expect(screen.getByText('如需使用，请联系系统管理员调整角色权限。')).toBeInTheDocument();
     expect(requests).toEqual([]);
   });
 

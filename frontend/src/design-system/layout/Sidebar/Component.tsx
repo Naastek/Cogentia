@@ -97,7 +97,7 @@ export function Sidebar({
   onSwitchAccount
 }: SidebarProps) {
   function releasedPages(center: NavCenter) {
-    return center.pages?.filter((page) => page.releaseStatus === 'released') ?? [];
+    return center.pages?.filter((page) => page.releaseStatus === 'released' && page.id !== 'my-account') ?? [];
   }
 
   function pageAccess(center: NavCenter, page: NavPage) {
@@ -114,7 +114,16 @@ export function Sidebar({
     );
   }
 
-  const visible = centers.filter((center) => releasedPages(center).length > 0 || !center.pages || center.pages.length === 0);
+  const visible = centers.filter((center) => {
+    const pages = releasedPages(center);
+    if (pages.length > 0) {
+      return pages.some((page) => pageAccess(center, page).allowed);
+    }
+    if (center.pages && center.pages.length > 0) {
+      return false;
+    }
+    return resolveAccessDecision(center, { permissions, user }).allowed;
+  });
   const orderedVisible = visible;
   const primaryCenters = orderedVisible.filter((center) => !deferredCenterIds.has(center.id));
   const deferredCenters = orderedVisible.filter((center) => deferredCenterIds.has(center.id));
@@ -464,17 +473,17 @@ export function Sidebar({
 
   function renderCenter(center: NavCenter) {
     const pages = releasedPages(center);
-    const pageStates = pages.map((page) => ({ page, access: pageAccess(center, page) }));
-    const firstAllowed = pageStates.find(({ access, page }) => access.allowed && page.href);
-    const firstPage = firstAllowed ?? pageStates.find(({ page }) => page.href);
+    const pageStates = pages.map((page) => ({ page, access: pageAccess(center, page) })).filter(({ access }) => access.allowed);
+    const firstAllowed = pageStates.find(({ page }) => page.href);
+    const firstPage = firstAllowed;
     const firstHref = firstPage?.page.href;
     const standaloneCenterAccess = resolveAccessDecision(center, { permissions, user });
     const centerAllowed = pages.length > 0 ? Boolean(firstAllowed) : standaloneCenterAccess.allowed;
     const centerReason = centerAllowed ? undefined : firstPage?.access.message ?? standaloneCenterAccess.message;
-    const canTogglePages = !collapsed && pages.length > 1;
+    const canTogglePages = !collapsed && pageStates.length > 1;
     const pagesExpanded = canTogglePages && expandedCenterIds.has(center.id);
     const showPages = canTogglePages && pagesExpanded;
-    const activePageVisible = pages.some((page) => page.id === activePage);
+    const activePageVisible = pageStates.some(({ page }) => page.id === activePage);
     const centerCurrent = center.id === activeCenter && (!activePage || !showPages || !activePageVisible);
     const CenterIcon = centerIcons[center.id as keyof typeof centerIcons] ?? Boxes;
     const tooltipId = `nav-tooltip-${center.id}`;

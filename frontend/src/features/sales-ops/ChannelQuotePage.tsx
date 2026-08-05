@@ -981,7 +981,7 @@ function InfluencerCommissionTable({
     <DataTable
       columns={columns}
       density="compact"
-      emptyState={{ title: '暂无达人佣金规则', description: '后端尚未返回达人佣金规则。' }}
+      emptyState={{ title: '暂无达人佣金规则', description: '当前还没有可查看的达人佣金规则。' }}
       preferenceKey="channel-quotes.influencer-commissions"
       rowKey="id"
       rowStatus={(row) => (row.status === '已生效' ? 'active' : 'pending')}
@@ -1087,11 +1087,11 @@ function QuoteDrawerContent({
       </div>
 
       <div className="channel-quotes__panel channel-quotes__panel--flat">
-        <SectionHeader description="真实审批和 OA 日志尚未接入，不生成占位操作记录。" title="操作记录" />
+        <SectionHeader description="展示报价的审批与变更记录。" title="操作记录" />
         {quote.auditLog ? (
           <AuditLogTimeline entries={quote.auditLog} />
         ) : (
-          <EmptyState description="报价操作记录尚未接入真实操作日志。" title="操作记录尚未接入" />
+          <EmptyState description="当前还没有可查看的报价操作记录。" title="暂无操作记录" />
         )}
       </div>
     </div>
@@ -1311,7 +1311,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
         ) : null}
 
         {futureWriteApis && canCreate && !canViewSalesUnits ? (
-          <FeedbackNotice tone="warning" title="缺少关联数据权限">新增报价需要 salesUnit.view 权限，以便从货品主数据选择真实货品。</FeedbackNotice>
+          <FeedbackNotice tone="warning" title="当前不能新增报价">当前账号不能读取货品资料，请联系系统管理员调整角色权限。</FeedbackNotice>
         ) : null}
 
         <div className="channel-quotes__panel">
@@ -1346,7 +1346,7 @@ export function ChannelQuotePage({ futureWriteApis = false }: { futureWriteApis?
         </div>
 
         <div className="channel-quotes__panel">
-          <SectionHeader description="规则来自达人佣金只读接口；未开放写能力时不提供新增或编辑入口。" title="达人佣金规则" />
+          <SectionHeader description="查看当前生效的达人佣金规则；没有编辑权限时仅可查看。" title="达人佣金规则" />
           <InfluencerCommissionTable canViewSensitive={canViewSensitive} rows={quoteData.influencerCommissions} />
         </div>
 

@@ -126,10 +126,19 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
     setFilters({ ...draft, page: 1, pageSize: meta.pageSize });
   }
 
+  function clearFilters() {
+    setDraft({});
+    setFilters({ page: 1, pageSize: meta.pageSize });
+  }
+
+  const hasActiveFilters = Object.entries(filters).some(([key, value]) => (
+    key !== 'page' && key !== 'pageSize' && String(value ?? '').trim().length > 0
+  ));
+
   return (
     <AppShell activeCenter={route?.centerId ?? 'sales'} activePage={route?.pageId ?? 'sales-exceptions'} navModel={appNavCenters} permissions={getRuntimePermissions()}>
       <div className="sales-exception-page">
-        <PageHeader title={route?.title ?? '销售异常中心'} description="集中查看销售数据阻断与提示；异常状态由服务端根据来源事实计算，不能人工关闭。" meta={<StatusBadge label="服务端状态" size="sm" status="active" />} />
+        <PageHeader title={route?.title ?? '销售异常中心'} description="集中查看需要处理的销售数据问题；修正来源数据后，状态会自动更新。" meta={<StatusBadge label="系统自动更新" size="sm" status="active" />} />
 
         <section aria-label="异常摘要" className="sales-exception-page__summary">
           <KpiCard format="quantity" title="全部异常" value={summary.total} />
@@ -147,12 +156,13 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
           <label>仓库<Select ariaLabel="仓库筛选" loading={filterOptionsLoading} value={draft.warehouse ?? ''} onValueChange={(value) => setDraftField('warehouse', value)} options={filterOptions.warehouses} placeholder="全部仓库" /></label>
           <label>月份<DatePicker ariaLabel="月份筛选" mode="month" value={draft.month ?? ''} onValueChange={(value) => setDraftField('month', value)} /></label>
           <button className="ds-button ds-button--primary" onClick={applyFilters} type="button">查询</button>
+          {hasActiveFilters ? <button className="ds-button" onClick={clearFilters} type="button">清空筛选</button> : null}
         </section>
 
         {error ? <ErrorState description={error} onRetry={() => void load(filters)} title="销售异常暂时不可用" /> : null}
         {loading ? <LoadingState label="正在加载销售异常" skeleton={{ rows: 6, variant: 'table' }} /> : (
           <>
-            <DataTable columns={columns} density="compact" emptyState={{ title: '当前筛选范围内没有异常', description: '异常解决后会由服务器自动从列表移除。' }} pagination={{ ...meta, mode: 'paged' }} preferenceKey="sales-ops.sales-exceptions" rowKey="id" rows={rows} />
+            <DataTable columns={columns} density="compact" emptyState={{ title: hasActiveFilters ? '当前筛选没有异常' : '暂无销售异常', description: hasActiveFilters ? '可以清空筛选查看全部记录。' : '出现需要处理的数据问题时，会显示在这里。' }} pagination={{ ...meta, mode: 'paged' }} preferenceKey="sales-ops.sales-exceptions" rowKey="id" rows={rows} />
             {meta.total > meta.pageSize ? <nav aria-label="异常列表分页" className="sales-exception-page__pagination">
               <button className="ds-button" disabled={meta.page <= 1} onClick={() => setFilters((current) => ({ ...current, page: Math.max(1, meta.page - 1) }))} type="button">上一页</button>
               <span>第 {meta.page} 页</span>
@@ -177,7 +187,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
             <StatusBadge label={selected.severity === 'blocking' ? '阻断异常' : '提示异常'} status={selected.severity === 'blocking' ? 'danger' : 'warning'} />
             <h3>{selected.title}</h3>
             <dl><dt>店铺</dt><dd>{selected.shopName || selected.shopId || '—'}</dd><dt>平台订单号</dt><dd>{selected.orderNo}</dd><dt>货品编号</dt><dd>{selected.skuCodes.join('、') || '—'}</dd><dt>仓库</dt><dd>{selected.warehouses.join('、') || '—'}</dd><dt>结算月份</dt><dd>{selected.settlementMonth || '—'}</dd><dt>来源</dt><dd>{sourceLabel(selected)}</dd></dl>
-            <FeedbackNotice tone="warning">异常只能通过维护来源数据并重新计算解决，不提供人工“标记已解决”。</FeedbackNotice>
+            <FeedbackNotice tone="warning">请先维护来源数据，再重新计算；系统会根据最新数据更新状态。</FeedbackNotice>
           </div> : null}
         </DetailDrawer>
       </div>

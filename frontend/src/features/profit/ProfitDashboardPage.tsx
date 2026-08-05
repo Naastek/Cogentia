@@ -687,7 +687,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
     <ProfitDashboardShell>
       <div className="profit-dashboard">
         <PageHeader
-          description="经营口径数据来自后端接口；老板视角的销售和产品运转先在工作台查看。"
+          description="查看成本、费用与贡献利润；销售和产品运转可在工作台查看。"
           locked={Boolean(profitData.monthClose?.locked)}
           primaryAction={canExport ? { key: 'export', label: '导出数据', onClick: () => void exportProfitDashboardWorkbook(profitData) } : undefined}
           secondaryActions={[{
@@ -706,12 +706,12 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
           </FeedbackNotice>
         ) : (
           <FeedbackNotice title="月结状态未接入" tone="info">
-            利润看板尚未接入真实月结状态；写入是否允许由后端接口校验。
+            当前还没有可显示的月结状态；系统会按实际月结状态决定是否允许写入。
           </FeedbackNotice>
         )}
 
         <FeedbackNotice title="试算口径" tone="warning">
-          当前利润预览由 active quote 与费用台账 / 归因数据派生；尚未接入 sales_orders，退款口径不完整，不可作为正式经营利润。
+          当前为试算数据，退款口径尚未完整纳入，不能用于正式结算。
         </FeedbackNotice>
 
         {!futureWriteApis ? (
@@ -725,7 +725,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
           {profitData.waterfall.length > 0 ? (
             <ProfitWaterfall sensitive={!canViewSensitive} steps={profitData.waterfall} />
           ) : (
-            <EmptyState description="后端数据缺失或已脱敏，当前无法生成真实利润瀑布。" title="利润瀑布暂不可用" />
+            <EmptyState description="当前数据不完整或部分金额不可见，暂时无法生成利润拆解。" title="利润拆解暂不可用" />
           )}
         </section>
 
@@ -734,7 +734,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
             action={
               reportingMonth ? <span className="ds-value ds-value--muted">数据月份：{reportingMonth}</span> : undefined
             }
-            description="店铺贡献利润不是法定净利润；费用来自后端费用台账和调整记录。"
+            description="店铺贡献利润不是法定净利润；费用来自费用台账和调整记录。"
             title="店铺贡献利润明细"
           />
           <ChannelContributionTable allRows={profitData.channelContribution} canViewSensitive={canViewSensitive} filters={filters} rows={filteredChannels} onFilterChange={setFilters} onOpen={setSelectedChannel} />
@@ -751,7 +751,7 @@ export function ProfitDashboardPage({ futureWriteApis = false }: { futureWriteAp
         </section>
 
         <section className="profit-dashboard__panel">
-          <SectionHeader description="费用台账来自后端接口，第三方账单接入后会在同表合并。" title="费用台账" />
+          <SectionHeader description="统一查看已录入费用；后续接入的第三方账单也会合并到这里。" title="费用台账" />
           <ExpenseWritePanel canEdit={canEditExpense && futureWriteApis} onSaved={() => setReloadToken((value) => value + 1)} />
           <ExpenseLedgerTable canViewSensitive={canViewSensitive} rows={profitData.expenseLedger} />
         </section>

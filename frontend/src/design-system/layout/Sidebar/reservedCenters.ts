@@ -16,9 +16,9 @@ export const reservedCenters: NavCenter[] = [
     pages: [
       { id: 'workbench', label: zhCN.nav.dashboardOverview, href: '/workbench', permission: 'dashboard.view', releaseStatus: 'released' },
       { id: 'workbench-alerts', label: zhCN.nav.alertCenter, href: '/workbench/alerts', permission: 'dashboard.view', releaseStatus: 'reserved' },
-      { id: 'profit-dashboard', label: zhCN.nav.profit, href: '/profit', permission: 'profit.view', releaseStatus: 'preview' },
+      { id: 'profit-dashboard', label: zhCN.nav.profit, href: '/profit', permission: 'profit.view', releaseStatus: 'released' },
       { id: 'profit-expenses', label: zhCN.nav.expenses, href: '/profit/expenses', permission: 'profit.view', releaseStatus: 'reserved' },
-      { id: 'performance', label: zhCN.nav.performance, href: '/performance', permission: 'performance.view', releaseStatus: 'preview' },
+      { id: 'performance', label: zhCN.nav.performance, href: '/performance', permission: 'performance.view', releaseStatus: 'released' },
       { id: 'performance-attribution', label: zhCN.nav.performanceAttribution, href: '/performance/attribution', permission: 'performance.view', releaseStatus: 'reserved' },
       { id: 'performance-commission-plans', label: zhCN.nav.commissionPlans, href: '/performance/commission-plans', permission: 'performance.view', releaseStatus: 'reserved' },
       { id: 'performance-settlements', label: zhCN.nav.commissionSettlements, href: '/performance/settlements', permission: 'performance.view', releaseStatus: 'reserved' }
@@ -56,7 +56,7 @@ export const reservedCenters: NavCenter[] = [
       { id: 'sales-refunds', label: '退款处理', href: '/sales/refunds', permission: 'salesData.view', releaseStatus: 'released' },
       { id: 'sales-shops', label: zhCN.nav.storeManagement, href: '/sales/shops', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], releaseStatus: 'released' },
       { id: 'sales-owner-rules', label: zhCN.nav.salesOwnerRules, href: '/sales/owner-rules', permission: 'sales.rule.manage', releaseStatus: 'released' },
-      { id: 'sales-quotes', label: zhCN.nav.channelQuotes, href: '/sales/quotes', permission: 'quote.view', releaseStatus: 'preview' },
+      { id: 'sales-quotes', label: zhCN.nav.channelQuotes, href: '/sales/quotes', permission: 'quote.view', releaseStatus: 'released' },
       { id: 'sources-attribution', label: zhCN.nav.sourceAttribution, href: '/sources/attribution', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: sourceCenterRoleIds, releaseStatus: 'reserved' },
       { id: 'sources-business-source', label: zhCN.nav.businessSource, href: '/sources/business-source', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: sourceCenterRoleIds, releaseStatus: 'reserved' }
     ]
@@ -76,7 +76,7 @@ export const reservedCenters: NavCenter[] = [
     developmentStage: '1.0',
     developmentOrder: 6,
     permission: 'monthClose.view',
-    pages: [{ id: 'month-close', label: zhCN.nav.monthClose, href: '/month-close', permission: 'monthClose.view', releaseStatus: 'preview' }]
+    pages: [{ id: 'month-close', label: zhCN.nav.monthClose, href: '/month-close', permission: 'monthClose.view', releaseStatus: 'released' }]
   },
   {
     id: 'integration',

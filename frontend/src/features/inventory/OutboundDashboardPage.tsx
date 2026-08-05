@@ -383,6 +383,11 @@ function FilterPanel({
     || filters.granularity === 'year'
     ? filters.granularity
     : 'week';
+  const defaultRange = currentMonthRange();
+  const canClear = Boolean(
+    filters.warehouseId || filters.shopId || filters.salesUnitId ||
+    filters.granularity !== 'month' || filters.dateFrom !== defaultRange.from || filters.dateTo !== defaultRange.to
+  );
   return (
     <section className="sales-volume__filter-bar" aria-label="销售数据筛选">
       <label className="outbound-page__field outbound-page__field--date-range">
@@ -403,7 +408,7 @@ function FilterPanel({
       <Select ariaLabel="仓库" onValueChange={(value) => onChange('warehouseId', value)} options={options.warehouses.map((item) => ({ label: item.name, value: item.id }))} placeholder="全部仓库" value={filters.warehouseId ?? ''} />
       <Select ariaLabel="店铺" onValueChange={(value) => onChange('shopId', value)} options={options.shops.map((item) => ({ label: item.name, value: item.id }))} placeholder="全部店铺" value={filters.shopId ?? ''} />
       <Select ariaLabel="货品" onValueChange={(value) => onChange('salesUnitId', value)} options={options.salesUnits.map((item) => ({ label: item.name, value: item.id }))} placeholder="全部货品" value={filters.salesUnitId ?? ''} />
-      <Button onClick={onClear} variant="ghost">清空筛选</Button>
+      {canClear ? <Button onClick={onClear} variant="ghost">清空筛选</Button> : null}
     </section>
   );
 }
@@ -425,7 +430,7 @@ function SummaryBand({ summary, amounts, canViewAmounts }: { summary: OutboundDa
       <div className="sales-volume__summary-primary sales-volume__summary-primary--amount">
         <span>销售金额</span>
         <strong>{canViewAmounts && amounts ? <MoneyText value={amounts.summary.salesAmountCents / 100} /> : '权限受限'}</strong>
-        <small>{canViewAmounts && amounts ? '当前筛选范围内最新导入的有效金额' : '需要 sales.view 权限'}</small>
+        <small>{canViewAmounts && amounts ? '当前筛选范围内最新导入的有效金额' : '当前账号仅可查看出库数量'}</small>
       </div>
       {items.map((item) => <div className="sales-volume__summary-item" key={item.label}><span>{item.label}</span><strong>{item.value}</strong></div>)}
     </section>

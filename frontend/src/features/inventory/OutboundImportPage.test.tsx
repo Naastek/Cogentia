@@ -375,7 +375,7 @@ describe('OutboundImportPage', () => {
     installOutboundImportFetch([confirmablePreview()]);
     const view = render(<OutboundImportWorkspace embedded />);
 
-    expect(screen.getByLabelText('出库导入说明')).toHaveTextContent('选择月份、仓库和 xlsx 原档后检查');
+    expect(screen.getByLabelText('出库导入说明')).toHaveTextContent('选择月份、仓库和 xlsx 原档后开始检查。');
     expect(screen.queryByRole('heading', { name: '仓库出库导入' })).not.toBeInTheDocument();
     expect(view.container.querySelector('.ds-app-shell')).toBeNull();
 
@@ -826,7 +826,7 @@ describe('OutboundImportPage', () => {
     expect(screen.getAllByText('馥植广荟官方旗舰店').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: '仓库匹配' }));
-    expect(await screen.findByText(/导入时以页面选择的仓库优先/)).toBeInTheDocument();
+    expect(await screen.findByText(/页面选择的仓库优先/)).toBeInTheDocument();
     expect(screen.getByText('WH-RJ')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('关键字过滤'), { target: { value: '景发' } });
     expect(screen.queryByText('安徽滁州润佳仓')).not.toBeInTheDocument();

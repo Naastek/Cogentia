@@ -30,6 +30,7 @@ export function AppShell({ children, activeCenter, activePage, navModel, user, p
 
   return (
     <div className={`ds-app-shell${sidebarCollapsed ? ' ds-app-shell--collapsed' : ''}`} style={shellStyle}>
+      <a className="ds-skip-link" href="#main-content">跳至主要内容</a>
       <Sidebar
         activeCenter={activeCenter}
         activePage={activePage}
@@ -47,7 +48,7 @@ export function AppShell({ children, activeCenter, activePage, navModel, user, p
         user={effectiveUser}
         width={effectiveSidebarWidth}
       />
-      <main className="ds-app-content ds-scrollarea">{children}</main>
+      <main className="ds-app-content ds-scrollarea" id="main-content" tabIndex={-1}>{children}</main>
     </div>
   );
 }

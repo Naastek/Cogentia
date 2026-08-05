@@ -1054,6 +1054,7 @@ export function DataTable<T extends Record<string, unknown>>({
   const [filterLayerPosition, setFilterLayerPosition] = useState<FilterLayerPosition | null>(null);
   const [filterPriority, setFilterPriority] = useState<string[]>([]);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+  const [sortSummaryVisible, setSortSummaryVisible] = useState(false);
   const normalizedColumnOrder = useMemo(() => normalizeColumnOrder(columns, columnOrder ?? internalColumnOrder), [columnOrder, columns, internalColumnOrder]);
   const actionColumn = useMemo(() => columns.find(isOperationColumn), [columns]);
   const orderedColumns = useMemo(() => {
@@ -1424,6 +1425,7 @@ export function DataTable<T extends Record<string, unknown>>({
   }
 
   function commitSorts(next: SortState[]) {
+    setSortSummaryVisible(true);
     if (!sorts && (sortMode === 'multiple' || !sort)) {
       setInternalSorts(next);
     }
@@ -1687,9 +1689,9 @@ export function DataTable<T extends Record<string, unknown>>({
     return <NoPermissionState requiredPermission={requiredPermission} />;
   }
 
-  const hasNoSourceRows = rows.length === 0 && !hasFilters;
+  const hasNoSourceRows = rows.length === 0 && activeFilterChips.length === 0;
   if (hasNoSourceRows && !tablePreferences.canWrite) {
-    return <EmptyState title={emptyState?.title ?? '暂无数据'} description={emptyState?.description} />;
+    return <EmptyState title={emptyState?.title ?? '暂无数据'} description={emptyState?.description} action={emptyState?.action} />;
   }
 
   const selectedKeys = selection?.selectedKeys ?? [];
@@ -1699,8 +1701,9 @@ export function DataTable<T extends Record<string, unknown>>({
       {hasFilters ? (
         <div className="ds-table-control-bar">
           <div className="ds-table-control-main">
+            {sortSummaryVisible || activeFilterChips.length > 0 ? (
             <div className="ds-table-control-summary" aria-label="表格筛选摘要">
-              {sortChips.length > 0 ? (
+              {sortSummaryVisible && sortChips.length > 0 ? (
                 <>
                   <span className="ds-table-state-label">排序</span>
                   {sortChips.map((item) => (
@@ -1796,7 +1799,7 @@ export function DataTable<T extends Record<string, unknown>>({
                   ))}
                 </>
               ) : null}
-              <span className="ds-table-state-label">筛选</span>
+              {activeFilterChips.length > 0 ? <span className="ds-table-state-label">筛选</span> : null}
               {activeFilterChips.length > 0 ? (
                 activeFilterChips.map(([key, item]) => {
                   const filter = resolvedFilters.find((candidate) => candidate.key === key);
@@ -1891,10 +1894,9 @@ export function DataTable<T extends Record<string, unknown>>({
                     </span>
                   );
                 })
-              ) : (
-                <span className="ds-table-state-chip ds-table-state-chip--empty">无</span>
-              )}
+              ) : null}
             </div>
+            ) : null}
           </div>
           <div className="ds-table-control-actions">
             {quickSearch ? (
@@ -1947,14 +1949,14 @@ export function DataTable<T extends Record<string, unknown>>({
               {tablePreferences.canWrite ? (
                 <>
                   <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.savePersonal()} type="button">
-                    保存本表个性化设置
+                    保存视图
                   </button>
                   <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.restoreSystem()} type="button">
-                    恢复系统默认
+                    恢复默认
                   </button>
                   {tablePreferences.canSetSystem ? (
                     <button className="ds-button" disabled={tablePreferences.pending} onClick={() => void tablePreferences.saveSystem()} type="button">
-                      设为系统默认
+                      设为默认
                     </button>
                   ) : null}
                 </>
@@ -1972,6 +1974,7 @@ export function DataTable<T extends Record<string, unknown>>({
             <EmptyState
               title={hasNoSourceRows ? emptyState?.title ?? '暂无数据' : '无匹配数据'}
               description={hasNoSourceRows ? emptyState?.description : '调整筛选条件后可查看其他记录。'}
+              action={hasNoSourceRows ? emptyState?.action : undefined}
             />
           </div>
         ) : (

@@ -416,7 +416,7 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
         {activeTab === 'warehouse' ? (
           <section className="outbound-page__mapping-section" aria-label="仓库匹配">
             <div className="outbound-page__mapping-note">
-              导入时以页面选择的仓库优先；未选择仓库时，后端会按文件名识别模板和仓库。当前文件名识别关键字包括“润佳/山药米饮”和“郴州/豆奶/景发”，仓库主数据用于确认最终仓库名称。
+              页面选择的仓库优先；未选择时，系统会按文件名识别模板和仓库。当前可识别“润佳/山药米饮”和“郴州/豆奶/景发”，最终名称以仓库资料为准。
             </div>
             <DataTable
               columns={warehouseMappingColumns}
@@ -842,7 +842,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     <div className={`outbound-page${embedded ? ' outbound-page--embedded' : ''}`}>
       {embedded ? (
         <div aria-label="出库导入说明" className="outbound-page__section-header">
-          <p>{canImport ? '选择月份、仓库和 xlsx 原档后检查；确认前不会写入正式出库记录。' : '当前仅可查看已恢复的出库导入。'}</p>
+          <p>{canImport ? '选择月份、仓库和 xlsx 原档后开始检查。' : '当前仅可查看已恢复的出库导入。'}</p>
           {!canImport ? <StatusBadge label="历史只读" status="locked" size="sm" /> : null}
         </div>
       ) : (
@@ -858,9 +858,9 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         <div className="outbound-page__section-header">
           <div>
             <h2>上传并匹配出库工作簿</h2>
-            <p>自动匹配只负责预填；每次上传都可以重新选择工作表、表头和来源列，确认前不会写入正式数据。</p>
+            <p>系统会预填工作表、表头和来源列，你可以在检查前逐项调整。</p>
           </div>
-          <StatusBadge label="未匹配不可导入" status="locked" size="sm" />
+          <StatusBadge label="确认后写入" status="locked" size="sm" />
         </div>
         <ol aria-label="导入步骤" className="outbound-page__steps">
           <li className={sourceFile && settlementMonth && warehouseId ? 'is-complete' : 'is-current'}><span>1</span><div><strong>上传范围</strong><small>月份、仓库、文件</small></div></li>
@@ -880,7 +880,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             <label className="outbound-page__field"><span>导入仓库</span><Select ariaLabel="导入仓库" loading={warehouseLoading} loadingLabel="加载仓库中" onValueChange={changeWarehouse} options={warehouseOptions} placeholder={warehouseError ? '仓库加载失败' : '选择导入仓库'} value={warehouseId} /></label>
           </div>
           <div className="outbound-page__file-card">
-            <div><strong>{sourceFilename || '尚未选择工作簿'}</strong><span>{sourceFilename ? '文件已选择；读取后仍需确认工作表与字段。' : '支持 .xlsx；系统不会因为无法自动匹配而阻止手动选择。'}</span></div>
+            <div><strong>{sourceFilename || '选择出库工作簿'}</strong><span>{sourceFilename ? '文件已选择，下一步读取并核对字段。' : '支持 .xlsx，自动匹配后仍可手动调整。'}</span></div>
             <div className="outbound-page__upload-row">
               <Button leadingIcon={<FileUp aria-hidden size={16} />} onClick={() => inputRef.current?.click()}>{sourceFile ? '更换 xlsx 文件' : '选择 xlsx 文件'}</Button>
               <input accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="选择仓库出库 xlsx 文件" className="outbound-page__file-input" onChange={(event) => void readWorkbook(event)} ref={inputRef} type="file" />
@@ -925,7 +925,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             <h3>样例数据</h3>
             <DataTable columns={sampleColumns} density="compact" emptyState={{ title: '没有样例数据', description: '所选表头行之后没有数据行。' }} preferenceKey="outbound-import.workbook-sample" rowKey="_sampleId" rows={selectedHeader.sampleRows.map((row, index) => ({ ...row, _sampleId: `sample-${index}` })) as Array<Record<string, unknown>>} />
           </section> : null}
-          <div className="outbound-page__check-bar"><div><strong>4. 检查并确认</strong><span>{canGeneratePreview ? '字段和金额决策已完整，可以检查数据。' : '完成必填字段、销售金额和金额口径后才能检查。'}</span></div><Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && Boolean(inspection)} loadingLabel="正在检查数据" onClick={() => void runPreview()} variant="primary">检查数据</Button></div>
+          <div className="outbound-page__check-bar"><div><strong>4. 检查并确认</strong><span>{canGeneratePreview ? '检查只生成核对结果；在确认窗口提交后才会写入正式数据。' : '完成必填字段与金额设置后即可检查。'}</span></div><Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && Boolean(inspection)} loadingLabel="正在检查数据" onClick={() => void runPreview()} variant="primary">检查数据</Button></div>
         </div> : null}
       </section> : (
         <section className="outbound-page__panel">
@@ -951,12 +951,12 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             ) : null}
           </div>
         </section>
-      ) : (
+      ) : !canImport ? (
         <EmptyState
-          description={canImport ? '完成数据月份、月份起止时间、仓库和 xlsx 文件选择后，会展示仓库、发货日期、跳过行、覆盖影响和未匹配清单。' : '请返回销售数据导入中心，从历史导入中选择一次导入查看。'}
-          title={canImport ? '等待检查文件' : '尚未选择历史导入'}
+          description="请返回销售数据导入中心，从历史导入中选择一次导入查看。"
+          title="尚未选择历史导入"
         />
-      )}
+      ) : null}
 
       <ImportPreviewWindow
         canRepreview={Boolean(sourceFile)}

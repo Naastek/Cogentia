@@ -635,7 +635,7 @@ describe('DataTable account-backed preferences', () => {
     const nameResizer = screen.getByRole('separator', { name: '调整名称列宽' });
     fireEvent.keyDown(nameResizer, { key: 'ArrowRight' });
     const savedNameWidth = Number(nameResizer.getAttribute('aria-valuenow'));
-    fireEvent.click(screen.getByRole('button', { name: '保存本表个性化设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存视图' }));
 
     await waitFor(() => expect(calls).toHaveLength(2));
     expect(calls[1]).toEqual([
@@ -683,7 +683,7 @@ describe('DataTable account-backed preferences', () => {
     const { container } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
     await waitFor(() => expect(headerKeys(container)[0]).toBe('status'));
 
-    fireEvent.click(screen.getByRole('button', { name: '恢复系统默认' }));
+    fireEvent.click(screen.getByRole('button', { name: '恢复默认' }));
 
     await waitFor(() => expect(calls.some(([, init]) => init?.method === 'DELETE')).toBe(true));
     await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status']));
@@ -707,7 +707,7 @@ describe('DataTable account-backed preferences', () => {
     const { container } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
 
     await waitFor(() => expect(calls).toHaveLength(1));
-    fireEvent.click(screen.getByRole('button', { name: '恢复系统默认' }));
+    fireEvent.click(screen.getByRole('button', { name: '恢复默认' }));
     await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status']));
 
     await act(async () => {
@@ -742,7 +742,7 @@ describe('DataTable account-backed preferences', () => {
     fireEvent.dragStart(screen.getByRole('button', { name: '移动状态列顺序' }));
     fireDragEnterWithoutCoordinates(screen.getByRole('button', { name: '移动名称列顺序' }));
     expect(headerKeys(container)[0]).toBe('status');
-    fireEvent.click(screen.getByRole('button', { name: '保存本表个性化设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存视图' }));
     await waitFor(() => expect(calls).toHaveLength(2));
 
     await act(async () => {
@@ -766,16 +766,16 @@ describe('DataTable account-backed preferences', () => {
     setRuntimeUser(runtimeUser({ roleId: 'system_admin' }));
     const { rerender } = render(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
 
-    expect(await screen.findByRole('button', { name: '设为系统默认' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '保存本表个性化设置' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '恢复系统默认' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '设为默认' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '保存视图' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '恢复默认' })).toBeInTheDocument();
 
     setRuntimeUser(runtimeUser({ impersonation: { active: true, readOnly: true } }));
     rerender(<DataTable columns={columns} preferenceKey="quotes-table" rowKey="id" rows={rows} />);
 
-    expect(screen.queryByRole('button', { name: '设为系统默认' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '保存本表个性化设置' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '恢复系统默认' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '设为默认' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '保存视图' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '恢复默认' })).not.toBeInTheDocument();
   });
 
   it('keeps rows usable and emits a toast when preference loading fails', async () => {
@@ -803,7 +803,7 @@ describe('DataTable account-backed preferences', () => {
       />
     );
 
-    await waitFor(() => expect(screen.getByRole('button', { name: '保存本表个性化设置' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: '保存视图' })).toBeInTheDocument());
     expect(headerKeys(container)).toEqual(['amount', 'name', 'status']);
     expect(rowTexts(container)[0]).toContain('报价 B');
   });
@@ -838,7 +838,7 @@ describe('DataTable account-backed preferences', () => {
 
     const { container } = render(<ControlledTable />);
     await waitFor(() => expect(headerKeys(container)[0]).toBe('status'));
-    fireEvent.click(screen.getByRole('button', { name: '恢复系统默认' }));
+    fireEvent.click(screen.getByRole('button', { name: '恢复默认' }));
 
     await waitFor(() => expect(headerKeys(container)).toEqual(['amount', 'name', 'status']));
   });
@@ -953,8 +953,8 @@ describe('DataTable account-backed preferences', () => {
     await Promise.resolve();
 
     expect(calls).toHaveLength(0);
-    expect(screen.queryByRole('button', { name: '保存本表个性化设置' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '恢复系统默认' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '保存视图' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '恢复默认' })).not.toBeInTheDocument();
   });
 
   it('keeps preference controls available when an authenticated table is empty', async () => {
@@ -970,9 +970,23 @@ describe('DataTable account-backed preferences', () => {
       />
     );
 
-    expect(await screen.findByRole('button', { name: '保存本表个性化设置' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '保存视图' })).toBeInTheDocument();
     expect(screen.getByText('暂无报价')).toBeInTheDocument();
     expect(screen.getByText('创建后会显示在这里。')).toBeInTheDocument();
+  });
+
+  it('distinguishes a truly empty data set from an empty filtered result', () => {
+    const emptyState = { title: '暂无报价', description: '创建后会显示在这里。' };
+    const filters: Array<DataTableFilterDef<Record<string, unknown>>> = [{ key: 'status', label: '状态', type: 'select', options: [{ label: '生效', value: 'active' }] }];
+    const { rerender } = render(<DataTable columns={columns} emptyState={emptyState} filters={filters} rowKey="id" rows={[]} />);
+
+    expect(screen.getByText('暂无报价')).toBeInTheDocument();
+    expect(screen.queryByText('无匹配数据')).not.toBeInTheDocument();
+
+    rerender(<DataTable columns={columns} emptyState={emptyState} filterValue={{ status: 'active' }} filters={filters} rowKey="id" rows={[]} />);
+
+    expect(screen.getByText('无匹配数据')).toBeInTheDocument();
+    expect(screen.getByText('调整筛选条件后可查看其他记录。')).toBeInTheDocument();
   });
 
   it('stretches nested business action groups across the built-in row action menu', () => {

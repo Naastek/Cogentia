@@ -332,7 +332,7 @@ export function SalesOwnerRulesPage() {
     <SalesOwnerRulesShell>
       <div className="sales-owner-rules">
         <PageHeader
-          description="配置平台、店铺、货品和关键词到销售负责人的归属规则；后端权限 sales.rule.manage 是写入边界。"
+          description="配置平台、店铺、货品和关键词对应的销售负责人。只有具备维护权限的账号可以保存修改。"
           meta={
             <div className="sales-owner-rules__meta-row">
               <span className="ds-chip">全部 {rules.length}</span>
@@ -358,7 +358,7 @@ export function SalesOwnerRulesPage() {
         />
 
         <section className="sales-owner-rules__panel" ref={createPanelRef}>
-          <PanelHeader description="规则越具体、优先级越高，越适合放在前面。保存后立即使用后端创建接口。" title="新增规则" />
+          <PanelHeader description="规则越具体、优先级越高，越适合放在前面；保存后立即生效。" title="新增规则" />
           <form className="sales-owner-rules__form" noValidate onSubmit={(event) => void submitRule(event)}>
             <label className="sales-owner-rules__field">
               <span>规则平台</span>

@@ -46,9 +46,9 @@ export const cogentiaModules: CogentiaModule[] = [
     pages: [
       { id: 'workbench', path: '/workbench', title: zhCN.nav.workbench, centerId: 'workbench', pageId: 'workbench', type: 'analytics', permission: 'dashboard.view', releaseStatus: 'released' },
       { id: 'workbench-alerts', path: '/workbench/alerts', title: zhCN.nav.alertCenter, centerId: 'workbench', pageId: 'workbench-alerts', type: 'list', permission: 'dashboard.view', releaseStatus: 'reserved' },
-      { id: 'profit-dashboard', path: '/profit', title: zhCN.nav.profit, centerId: 'workbench', pageId: 'profit-dashboard', type: 'analytics', permission: 'profit.view', releaseStatus: 'preview' },
+      { id: 'profit-dashboard', path: '/profit', title: zhCN.nav.profit, centerId: 'workbench', pageId: 'profit-dashboard', type: 'analytics', permission: 'profit.view', releaseStatus: 'released' },
       { id: 'profit-expenses', path: '/profit/expenses', title: zhCN.nav.expenses, centerId: 'workbench', pageId: 'profit-expenses', type: 'list', permission: 'profit.view', releaseStatus: 'reserved' },
-      { id: 'performance', path: '/performance', title: zhCN.nav.performance, centerId: 'workbench', pageId: 'performance', type: 'analytics', permission: 'performance.view', releaseStatus: 'preview' },
+      { id: 'performance', path: '/performance', title: zhCN.nav.performance, centerId: 'workbench', pageId: 'performance', type: 'analytics', permission: 'performance.view', releaseStatus: 'released' },
       { id: 'performance-attribution', path: '/performance/attribution', title: zhCN.nav.performanceAttribution, centerId: 'workbench', pageId: 'performance-attribution', type: 'workflow', permission: 'performance.view', releaseStatus: 'reserved' },
       { id: 'performance-commission-plans', path: '/performance/commission-plans', title: zhCN.nav.commissionPlans, centerId: 'workbench', pageId: 'performance-commission-plans', type: 'settings', permission: 'performance.view', releaseStatus: 'reserved' },
       { id: 'performance-settlements', path: '/performance/settlements', title: zhCN.nav.commissionSettlements, centerId: 'workbench', pageId: 'performance-settlements', type: 'workflow', permission: 'performance.view', releaseStatus: 'reserved' }
@@ -85,7 +85,7 @@ export const cogentiaModules: CogentiaModule[] = [
       { id: 'sales-refunds', path: '/sales/refunds', title: '退款处理', centerId: 'sales', pageId: 'sales-refunds', type: 'workflow', permission: 'salesData.view', releaseStatus: 'released' },
       { id: 'sales-shops', path: '/sales/shops', title: zhCN.nav.storeManagement, centerId: 'sales', pageId: 'sales-shops', type: 'settings', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], releaseStatus: 'released' },
       { id: 'sales-owner-rules', path: '/sales/owner-rules', title: zhCN.nav.salesOwnerRules, centerId: 'sales', pageId: 'sales-owner-rules', type: 'settings', permission: 'sales.rule.manage', releaseStatus: 'released' },
-      { id: 'sales-quotes', path: '/sales/quotes', title: zhCN.nav.channelQuotes, centerId: 'sales', pageId: 'sales-quotes', type: 'list', permission: 'quote.view', releaseStatus: 'preview' },
+      { id: 'sales-quotes', path: '/sales/quotes', title: zhCN.nav.channelQuotes, centerId: 'sales', pageId: 'sales-quotes', type: 'list', permission: 'quote.view', releaseStatus: 'released' },
       { id: 'sources-attribution', path: '/sources/attribution', title: zhCN.nav.sourceAttribution, centerId: 'sales', pageId: 'sources-attribution', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: center('sales').pages?.find((page) => page.id === 'sources-attribution')?.allowedRoleIds, releaseStatus: 'reserved' },
       { id: 'sources-business-source', path: '/sources/business-source', title: zhCN.nav.businessSource, centerId: 'sales', pageId: 'sources-business-source', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: center('sales').pages?.find((page) => page.id === 'sources-business-source')?.allowedRoleIds, releaseStatus: 'reserved' }
     ],
@@ -115,7 +115,7 @@ export const cogentiaModules: CogentiaModule[] = [
   {
     center: center('month-close'),
     permissions: ['monthClose.view'],
-    pages: [{ id: 'month-close', path: '/month-close', title: zhCN.nav.monthClose, centerId: 'month-close', pageId: 'month-close', type: 'workflow', permission: 'monthClose.view', releaseStatus: 'preview' }]
+    pages: [{ id: 'month-close', path: '/month-close', title: zhCN.nav.monthClose, centerId: 'month-close', pageId: 'month-close', type: 'workflow', permission: 'monthClose.view', releaseStatus: 'released' }]
   },
   {
     center: center('integration'),

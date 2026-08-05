@@ -114,7 +114,7 @@ export interface DataTableProps<T = Record<string, unknown>> {
   error?: { message: string; code?: string } | null;
   noPermission?: boolean;
   requiredPermission?: string;
-  emptyState?: { title: string; description?: string };
+  emptyState?: { title: string; description?: string; action?: { label: string; onClick: () => void } };
   rowStatus?: (row: T) => StatusSemantic | undefined;
   toolbar?: {
     accessory?: ReactNode;

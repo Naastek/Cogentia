@@ -261,7 +261,7 @@ describe('ChannelQuotePage', () => {
     render(<ChannelQuotePage />);
 
     expect(screen.getByText('无权限查看')).toBeInTheDocument();
-    expect(screen.getByText('quote.view')).toBeInTheDocument();
+    expect(screen.getByText('如需使用，请联系系统管理员调整角色权限。')).toBeInTheDocument();
     expect(requests).toEqual([]);
   });
 
@@ -417,7 +417,7 @@ describe('ChannelQuotePage', () => {
     render(<ChannelQuotePage futureWriteApis={false} />);
 
     expect(await screen.findByText('CQ-001')).toBeInTheDocument();
-    expect(screen.getByText('当前环境未开放未来写入接口，本页仅显示已接入的真实只读数据。')).toBeInTheDocument();
+    expect(screen.getByText('当前仅支持查看，编辑功能尚未开放。')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '新增报价' })).toBeDisabled();
     expect(screen.queryByRole('heading', { name: '新增报价' })).not.toBeInTheDocument();
   });

@@ -785,7 +785,7 @@ describe('app routing', () => {
     render(<App />);
 
     expect(await screen.findByText('当前角色没有所需权限，请联系系统管理员。')).toBeInTheDocument();
-    expect(screen.getByText('sales.rule.manage')).toBeInTheDocument();
+    expect(screen.getByText('如需使用，请联系系统管理员调整角色权限。')).toBeInTheDocument();
     expect(requests.some((request) => request.url.includes('/sales-owner-rules'))).toBe(false);
   });
 
@@ -1118,7 +1118,7 @@ describe('app routing', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: '月结与校正' })).toBeInTheDocument();
-    expect(screen.getByText('当前环境未开放未来写入接口，本页仅显示已接入的真实只读数据。')).toBeInTheDocument();
+    expect(screen.getByText('当前仅支持查看，编辑功能尚未开放。')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '锁定月份' })).not.toBeInTheDocument();
 
     act(() => {
@@ -1158,11 +1158,11 @@ describe('app routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByText(/后端能力状态读取失败/)).toBeInTheDocument();
-    expect(screen.queryByText('当前环境未开放未来写入接口，本页仅显示已接入的真实只读数据。')).not.toBeInTheDocument();
+    expect(await screen.findByText(/暂时无法确认页面状态/)).toBeInTheDocument();
+    expect(screen.queryByText('当前仅支持查看，编辑功能尚未开放。')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
 
-    expect(await screen.findByText('当前环境未开放未来写入接口，本页仅显示已接入的真实只读数据。')).toBeInTheDocument();
+    expect(await screen.findByText('当前仅支持查看，编辑功能尚未开放。')).toBeInTheDocument();
     expect(capabilityCalls).toBe(2);
   });
 
@@ -1193,7 +1193,7 @@ describe('app routing', () => {
 
     expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/month-close/2026-07/lock'))).toBe(false);
     const dialog = screen.getByRole('dialog', { name: '锁定月份 2026-07' });
-    expect(within(dialog).getByText(/报价、费用、校正、归因等写入将被拒绝/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/不能再修改该月的报价、费用、校正和归因数据/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: '确认锁定' }));
 
     await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/month-close/2026-07/lock'))).toBe(true));
@@ -1281,7 +1281,7 @@ describe('app routing', () => {
 
     expect(await screen.findByText('无权限查看')).toBeInTheDocument();
     expect(screen.getByText('当前角色没有所需权限，请联系系统管理员。')).toBeInTheDocument();
-    expect(screen.getByText('api.view')).toBeInTheDocument();
+    expect(screen.getByText('如需使用，请联系系统管理员调整角色权限。')).toBeInTheDocument();
   });
 
   it('renders the data import settings route for integration viewers', async () => {
@@ -2405,14 +2405,16 @@ describe('app routing', () => {
 
     await screen.findByText('库存状态总览');
     setInventoryCutoffDate();
-    await screen.findAllByText('滁州润佳');
-    chooseSelectOption(screen.getAllByRole('combobox', { name: '仓库' })[0], '滁州润佳');
+    await waitFor(() => expect(requests.some((request) => request.method === 'GET' && request.url.endsWith('/inventory/warehouses'))).toBe(true));
+    fireEvent.click(screen.getByRole('combobox', { name: '仓库' }));
+    fireEvent.click(await screen.findByRole('option', { name: '滁州润佳' }));
     await screen.findByText('滁州库存产品');
+    fireEvent.click(screen.getByRole('tab', { name: '每日导入' }));
 
     fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
       target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
     });
-    fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     await screen.findByText('匹配产品编码');
     fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
 
@@ -2421,6 +2423,7 @@ describe('app routing', () => {
         requests.filter((request) => request.method === 'GET' && request.url.includes('/inventory/snapshots?cutoffDate=2026-06-28&warehouseId=WH-AH-CZ')).length
       ).toBeGreaterThanOrEqual(2)
     );
+    fireEvent.click(screen.getByRole('tab', { name: '库存概览' }));
     expect(screen.getByText('滁州库存产品')).toBeInTheDocument();
     expect(screen.queryByText('湖南库存产品')).not.toBeInTheDocument();
   });
@@ -2578,11 +2581,12 @@ describe('app routing', () => {
     render(<InventoryFulfillmentPage route={route} />);
 
     await screen.findByText('库存状态总览');
+    fireEvent.click(screen.getByRole('tab', { name: '每日导入' }));
     setInventoryCutoffDate();
     fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
       target: { value: '1\t滁州润佳\t未知报表品名\t12\t12\t1\t20271128\t测试\n2\t滁州润佳\t跳过报表品名\t12\t6\t0\t20271128\t测试' }
     });
-    fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     await waitFor(() => expect(screen.getAllByText('未知报表品名').length).toBeGreaterThan(0));
 
     fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
@@ -2652,11 +2656,12 @@ describe('app routing', () => {
     render(<InventoryFulfillmentPage route={route} />);
 
     await screen.findByText('库存状态总览');
+    fireEvent.click(screen.getByRole('tab', { name: '每日导入' }));
     setInventoryCutoffDate();
     fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
       target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
     });
-    fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     await screen.findByText('匹配产品编码');
     fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
 
@@ -2713,18 +2718,17 @@ describe('app routing', () => {
     render(<InventoryFulfillmentPage route={route} />);
 
     await screen.findByText('库存状态总览');
+    fireEvent.click(screen.getByRole('tab', { name: '每日导入' }));
     setInventoryCutoffDate('2026-06-28');
     fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
       target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
     });
-    fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
     await screen.findByText('匹配产品编码');
 
     setInventoryCutoffDate('2026-06-29');
     expect(await screen.findByText('截止日期已变更，请重新检查。')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
-
-    expect(await screen.findByText('请先开始导入并完成检查。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
     expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))).toBe(false);
   });
 
@@ -2757,10 +2761,11 @@ describe('app routing', () => {
     render(<InventoryFulfillmentPage route={route} />);
 
     await screen.findByText('库存状态总览');
+    fireEvent.click(screen.getByRole('tab', { name: '每日导入' }));
     fireEvent.change(screen.getByLabelText('截止日期'), { target: { value: '2026-06-28' } });
     const pasteInput = screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注');
     fireEvent.change(pasteInput, { target: { value: '1\t滁州润佳\t滁州库存产品\tN/A\toops\tbad\t20271128\t测试' } });
-    fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     expect(await screen.findByText('库存导入检查失败：库存截止日期必须是有效日期。 请检查列格式。')).toBeInTheDocument();
     expect(pasteInput).toHaveValue('1\t滁州润佳\t滁州库存产品\tN/A\toops\tbad\t20271128\t测试');
@@ -2920,6 +2925,8 @@ describe('app routing', () => {
 
     render(<InventoryFulfillmentPage route={route} />);
 
+    await screen.findByText('库存状态总览');
+    fireEvent.click(screen.getByRole('tab', { name: '仓库与映射' }));
     await screen.findByText('仓库管理');
     const unknownStatusRow = await findTableRowByText('未知状态仓');
     expect(within(unknownStatusRow).getByText('未知')).toBeInTheDocument();
@@ -3079,8 +3086,10 @@ describe('app routing', () => {
 
     render(<InventoryFulfillmentPage route={route} />);
 
+    await screen.findByText('库存状态总览');
+    fireEvent.click(screen.getByRole('tab', { name: '仓库与映射' }));
     await screen.findByText('仓库管理');
-    expect(screen.getByRole('button', { name: '新增仓库' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '新增仓库' })).not.toBeInTheDocument();
     const warehouseRow = getTableRowByText('滁州润佳');
     expect(within(warehouseRow).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument();
     expect(within(warehouseRow).queryByRole('button', { name: '归档' })).not.toBeInTheDocument();
@@ -3126,6 +3135,83 @@ describe('app routing', () => {
     fireEvent.click(screen.getByRole('button', { name: '登录' }));
 
     expect(await screen.findByText('登录失败次数过多，请稍后再试。')).toBeInTheDocument();
+  });
+
+  it('takes a newly signed-in user to the first page their role can use', async () => {
+    window.history.pushState({}, '', '/workbench');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/login')) {
+        return jsonResponse({
+          data: {
+            token: 'product-manager-token',
+            user: {
+              id: 'U-PM-LOGIN',
+              loginAccount: 'product-manager',
+              name: '产品经理',
+              roleId: 'product_manager',
+              roleLabel: '产品经理',
+              permissions: ['dashboard.view', 'product.view'],
+              visiblePages: null,
+              passwordSet: true,
+              passwordResetRequired: false
+            }
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({ data: { brands: [], categories: [], specifications: [], lifecycleStages: [], owners: [] } });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<App />);
+
+    fireEvent.change(screen.getByRole('textbox', { name: '登录账号' }), { target: { value: 'product-manager' } });
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'Product123!' } });
+    fireEvent.click(screen.getByRole('button', { name: '登录' }));
+
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/products');
+    expect(screen.queryByText('无权限查看')).not.toBeInTheDocument();
+  });
+
+  it('takes a restored session from the generic workbench to the role landing page', async () => {
+    window.history.pushState({}, '', '/workbench');
+    setApiAuthToken('restored-product-manager-token');
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          data: {
+            id: 'U-PM-RESTORED',
+            loginAccount: 'product-manager',
+            name: '产品经理',
+            roleId: 'product_manager',
+            roleLabel: '产品经理',
+            permissions: ['dashboard.view', 'product.view'],
+            visiblePages: null,
+            passwordSet: true,
+            passwordResetRequired: false
+          }
+        });
+      }
+      if (url.endsWith('/products')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({ data: { brands: [], categories: [], specifications: [], lifecycleStages: [], owners: [] } });
+      }
+      return jsonResponse({ data: [] });
+    }) as typeof fetch;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/products');
   });
 
   it('renders a not-found page for unknown authenticated routes', async () => {
@@ -4651,13 +4737,13 @@ describe('app routing', () => {
 
     expect(await screen.findByText('产品列表')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /清单/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '核算资料' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '产品资料' })).not.toBeInTheDocument();
 
     fireEvent.click(await screen.findByText('鹰嘴豆奶'));
-    fireEvent.click(screen.getByRole('menuitem', { name: '查看核算资料' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '查看产品资料' }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('核算资料详情')).toBeInTheDocument();
+    expect(within(dialog).getByText('产品资料详情')).toBeInTheDocument();
     expect(within(dialog).getAllByText('BR-RTD-CP-BOX-001').length).toBeGreaterThan(0);
     expect(within(dialog).getByRole('button', { name: '基础资料' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(dialog).getByRole('button', { name: '成本版本' })).toBeInTheDocument();
@@ -4669,9 +4755,9 @@ describe('app routing', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '价格体系' }));
     expect(within(dialog).getByRole('button', { name: '价格体系' })).toHaveAttribute('aria-pressed', 'true');
 
-    fireEvent.click(within(dialog).getByRole('button', { name: '编辑核算资料' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '编辑产品资料' }));
     const editDialog = await screen.findByRole('dialog');
-    expect(within(editDialog).getByText('编辑核算资料')).toBeInTheDocument();
+    expect(within(editDialog).getByText('编辑产品资料')).toBeInTheDocument();
     expect(within(editDialog).getByRole('button', { name: '价格体系' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(editDialog).getByText('待维护项')).toBeInTheDocument();
     expect(within(editDialog).getByText('成本未维护、价格体系未维护')).toBeInTheDocument();
@@ -4795,7 +4881,7 @@ describe('app routing', () => {
     render(<App />);
 
     fireEvent.click((await screen.findByText('鹰嘴豆奶')).closest('tr')!);
-    fireEvent.click(await screen.findByRole('menuitem', { name: '编辑核算资料' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '编辑产品资料' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('产品备注'), { target: { value: '售卖型试喝装备注' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '成本版本' }));
@@ -5016,8 +5102,8 @@ describe('app routing', () => {
     render(<App />);
 
     await waitFor(() => expect(screen.getByRole('heading', { name: '成本与利润' })).toBeInTheDocument());
-    expect(screen.getByText('当前环境未开放未来写入接口，本页仅显示已接入的真实只读数据。')).toBeInTheDocument();
-    expect(screen.getByText(/尚未接入 sales_orders，退款口径不完整/)).toBeInTheDocument();
+    expect(screen.getByText('当前仅支持查看，编辑功能尚未开放。')).toBeInTheDocument();
+    expect(screen.getByText(/退款口径尚未完整纳入/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '新增费用记录' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '刷新数据' }));
 

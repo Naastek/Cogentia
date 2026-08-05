@@ -68,6 +68,11 @@ describe('SalesExceptionPage', () => {
     chooseSelectOption('平台条件', '抖音');
     fireEvent.click(screen.getByRole('button', { name: '查询' }));
     await waitFor(() => expect(calls.some((call) => call.includes('platform=%E6%8A%96%E9%9F%B3'))).toBe(true));
+    chooseSelectOption('平台条件', '全部平台');
+    expect(screen.getByRole('button', { name: '清空筛选' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '清空筛选' }));
+    await waitFor(() => expect(calls.at(-1)).not.toContain('platform='));
+    expect(screen.queryByRole('button', { name: '清空筛选' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText('ORDER-1').closest('tr')!);
     fireEvent.click(screen.getByRole('button', { name: '查看 ORDER-1' }));
