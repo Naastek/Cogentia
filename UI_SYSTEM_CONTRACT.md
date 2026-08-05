@@ -2,7 +2,7 @@
 
 > Status: Current living contract after the UI System 2.0 convergence.
 > Audience: Codex agents, frontend engineers, reviewers.
-> Authority: This file governs how new UI is planned and extended. It complements the frozen design baseline in `docs/design/*` and the IA plan in `docs/ux-v2/*`; it does not replace backend security, RBAC, masking, audit, or month-close lock rules.
+> Authority: This file governs Design System ownership, interaction and UI acceptance. The implementation workflow, review and release process lives in `docs/development-standards.md`; backend security, RBAC, masking, audit and month-close rules remain governed by `AGENTS.md` and runtime tests.
 
 ## 1. Purpose
 
@@ -34,11 +34,13 @@ Rule: if a page needs a UI element that already exists at a lower layer, it must
 
 ## 3. Shell And Routing Contract
 
-The authenticated application must converge on a thin shell plus a module registry:
+The authenticated application uses a thin shell plus declarative route and navigation projections:
 
 - `AppShell` owns only layout chrome: Topbar, Sidebar, content outlet, overlay slot, responsive/collapsed layout.
 - `AuthenticatedShell` owns session context, runtime permissions, account dialogs, password reset dialogs, global alerts, and month-close runtime display.
-- A module registry is the single source for centers, pages, permissions, page type, route matching, legacy redirects, and URL state contracts.
+- `frontend/src/app/routes.ts` is authoritative for paths, page type, permissions, release status,
+  route matching and legacy redirects. `reservedCenters.ts` is the Sidebar projection; tests must
+  keep its released-page metadata aligned with the route registry.
 - Topbar month-close status is always visible after login; pages do not decide whether it exists.
 - Old routes use client-side replace redirects. Do not claim HTTP 301 unless server config is separately changed.
 - Unknown route renders NotFound. Direct URL without permission renders NoPermissionState.
@@ -319,75 +321,11 @@ No other feature may add raw table markup. A third sheet or reuse on another pag
 extracting a tested Business Component with keyboard, validation, permission, loading and narrow
 viewport contracts.
 
-### Files with high conflict risk
+Implementation sequencing, high-conflict files, independent review and release gates are centralized
+in [`docs/development-standards.md`](docs/development-standards.md). They are intentionally not
+duplicated in this UI contract.
 
-Only the top-level integrator should edit these during one multi-worker change set:
-
-- `frontend/src/App.tsx`
-- `frontend/src/app/routes.ts`
-- `frontend/src/design-system/layout/Sidebar/reservedCenters.ts`
-- `frontend/src/design-system/layout/Sidebar/Component.tsx`
-- `frontend/src/design-system/index.ts`
-- `frontend/src/design-system/components/index.ts`
-- `frontend/src/design-system/primitives/index.ts`
-- `frontend/src/design-system/styles.css`
-- `frontend/src/design-system/tokens/tokens.css`
-- `frontend/src/features/core/CorePages.tsx`
-- `frontend/src/features/product/ProductDetailPage.tsx`
-
-Parallel workers may edit disjoint feature directories only after the top-level integrator has
-identified shared files and merge points.
-
-## 10. Multi-Agent Execution Rules
-
-The repository-level orchestration rules in `AGENTS.md` are authoritative. Parallel work is optional
-and only justified for independent workstreams whose write sets are disjoint.
-
-Recommended pattern per multi-worker change:
-
-1. Main agent owns branch, shared exports, global styles, route registry, and final integration.
-2. Explorer agents are read-only and can run in parallel before implementation.
-3. Worker agents receive a narrow write scope and must state changed files in their final report.
-4. Workers must not revert or overwrite other changes.
-5. After worker completion, main agent reviews diffs before running tests.
-6. Material, risky or multi-file changes receive a fresh independent review when practical.
-
-Do not run concurrent workers against the same large file. Workers must not spawn nested workers.
-Model/provider names are not part of this UI contract.
-
-## 11. Review, Commit, And Deployment Gates
-
-Every implementation change must finish with:
-
-```bash
-bash scripts/check-all.sh
-POSTGRES_PASSWORD=verification-only-password \
-AUTH_SECRET=verification-only-auth-secret-32-characters-minimum \
-docker compose -f docker-compose.staging.yml config --quiet
-```
-
-Additional gates:
-
-- Dependency, Docker, or runtime changes require `bash scripts/staging-build.sh`.
-- `npm audit` must remain 0 vulnerabilities.
-- Architecture scan must report zero unplanned exceptions and zero dependency cycles.
-- UI contract verification must reject native browser dialogs, browser-native temporal pickers,
-  Design System deep imports, feature-owned portals, direct ToastStore imports and any newly
-  introduced tracked legacy primitive.
-- Material shell, routing, overlay, permission, sensitive-data, month-close or deployment changes
-  require independent review under `AGENTS.md`.
-- Review findings must be addressed before commit unless explicitly documented as non-issues.
-
-Commit and deployment:
-
-- Do not deploy unreviewed commits.
-- Pre-staging deployment is Git based: push reviewed code, fast-forward the existing deployment
-  branch, then fast-forward the server checkout and run `bash scripts/staging-up.sh`.
-- Backend, database or live data-flow changes require a verified PostgreSQL custom-format backup
-  (`scripts/backup-postgres.sh`) before restart. Pure frontend changes do not create a database backup.
-- Do not write server addresses, secrets, ports, Nginx snippets, or private server notes into this repository.
-
-## 12. Acceptance Checklist
+## 10. Acceptance Checklist
 
 A change is not done unless all applicable items are true:
 

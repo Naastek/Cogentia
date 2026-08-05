@@ -167,6 +167,7 @@ docker compose -f docker-compose.staging.yml config --quiet
 ## 文档层级
 
 - `AGENTS.md`：不可违反的工程与安全契约。
+- `docs/development-standards.md`：日常开发、评审、验收和发布的统一执行流程。
 - `CLAUDE.md`：长期项目背景、已知边界和工作指南。
 - `README.md`：开发、运行、部署与当前产品入口。
 - `UI_SYSTEM_CONTRACT.md`：当前 UI 分层和交互约束。

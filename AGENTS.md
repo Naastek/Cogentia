@@ -3,7 +3,7 @@
 适用于本仓库（凝识零售业务操作系统）的所有自动化代理与贡献者。详细背景见 [CLAUDE.md](CLAUDE.md)；本文件是不可违反的硬约束清单。
 
 ## 文档与事实来源
-- 当前架构见 [docs/architecture.md](docs/architecture.md)；UI 分层见 [UI_SYSTEM_CONTRACT.md](UI_SYSTEM_CONTRACT.md)。
+- 日常开发、评审和发布流程统一见 [docs/development-standards.md](docs/development-standards.md)；当前架构见 [docs/architecture.md](docs/architecture.md)；UI 分层见 [UI_SYSTEM_CONTRACT.md](UI_SYSTEM_CONTRACT.md)。
 - `frontend/src/app/routes.ts` 是前端声明式路径、路由元数据和发布状态的权威来源；页面可见性/访问还必须结合角色 `visiblePages`、路由角色门和 `backend/src/auth/pagePermissionMap.ts` 的有效权限投影。`backend/src/app.ts` 与后端测试是运行时 HTTP 契约和最终授权边界。
 - `docs/reports/`、`docs/superpowers/` 与 `.superpowers/` 是历史证据，可能包含旧 SQLite、旧路由或阶段性计划；不得把它们当作当前运行指令。
 

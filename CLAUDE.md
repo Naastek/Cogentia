@@ -10,10 +10,11 @@
 - 持久化：PostgreSQL。承载**真实生产数据**，必须按正式系统做备份与数据保护（见第 6 节）。
 - 部署：单机 Docker Compose（`docker-compose.staging.yml`，文件名沿用 staging 仅为部署环境命名），前端 Nginx 提供静态文件并反代 `/api`。
 - 架构形态：单体仓库中的模块化单体，不是多 App / 微服务。当前模块、依赖方向和 Adapter seam 见 [docs/architecture.md](docs/architecture.md)。
+- 日常修改放置、用户旅程复查、评审和发布顺序统一见 [docs/development-standards.md](docs/development-standards.md)。
 
 **模块开放状态：**
-- **已发布业务面**：工作台、产品中心、货品中心、销售看板/导入/异常/退款/店铺/规则/报价、库存与出库看板、平台连接中心、账户/用户/角色/审计。产品中心仅对产品经理和系统管理员开放；页面可见仍受 RBAC 和角色页面配置控制。
-- **预览或保留业务面**：利润、业绩、月结、API Key、导入模板等。部分读取链路已有真实实现，但受 `ENABLE_FUTURE_WRITE_APIS=false` 保护的写入不能据此视为正式开放。具体状态以 `frontend/src/app/routes.ts` 为准。
+- **已发布业务面**：工作台、利润、业绩、产品中心、货品中心、销售数据/异常/退款/店铺/规则/报价、库存、月结、账户/用户/角色/审计。产品中心仅对产品经理、供应链和系统管理员开放；页面可见仍受 RBAC 和角色页面配置控制。
+- **预览或保留业务面**：销售数据独立导入页、API Key、导入模板和平台连接中心等。已发布读取页面中受 `ENABLE_FUTURE_WRITE_APIS=false` 保护的操作也不能据此视为写能力已经正式开放。具体状态以 `frontend/src/app/routes.ts` 为准。
 
 ## 2. 必跑校验命令（每次改动后）
 

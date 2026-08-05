@@ -1,0 +1,141 @@
+# Cogentia 开发规范
+
+本文是日常开发、评审和发布的统一执行入口。它不重复定义业务规则，而是说明修改应放在哪里、按什么顺序验证，以及完成标准是什么。
+
+## 1. 事实来源与优先级
+
+发生冲突时，按下列顺序判断：
+
+1. [`AGENTS.md`](../AGENTS.md)：不可违反的数据安全、鉴权、架构和发布硬约束。
+2. 运行时代码与测试：后端授权、事务、脱敏和 HTTP 行为的最终事实。
+3. [`frontend/src/app/routes.ts`](../frontend/src/app/routes.ts)、角色 `visiblePages`、路由角色门与 [`backend/src/auth/pagePermissionMap.ts`](../backend/src/auth/pagePermissionMap.ts)：页面发布状态和有效权限投影。
+4. [`docs/architecture.md`](architecture.md)：当前模块、依赖方向和运行拓扑。
+5. [`UI_SYSTEM_CONTRACT.md`](../UI_SYSTEM_CONTRACT.md)：Design System、页面模式、交互、状态和视觉验收规则。
+6. [`README.md`](../README.md) 与 [`CLAUDE.md`](../CLAUDE.md)：开发运行说明、长期背景和已知边界。
+
+`docs/reports/`、`docs/superpowers/` 和 `.superpowers/` 是历史证据，不是当前开发规范。
+
+## 2. 修改放置规则
+
+先确定模块和 seam，再写代码。一个调用方只应学习完成任务所需的最小接口。
+
+| 变化类型 | 所属模块 | 规则 |
+|---|---|---|
+| 通用视觉、控件、布局、覆盖层、反馈、表格能力 | `frontend/src/design-system` | 从公共 `@ds` seam 导出；不得依赖 `features`、`app` 或 `api` |
+| 跨页面复用且带业务语义的交互 | `frontend/src/business-components` | 可以依赖 `@ds`，不得依赖 Feature 实现 |
+| 单一业务中心的页面编排 | `frontend/src/features` | 组合公共模块；不得建立页面私有 Design System |
+| 路由、会话、base path、全局能力注入 | `frontend/src/app` | 保持薄组合；应用行为通过 Adapter 注入 Design System seam |
+| HTTP 调用和错误归一化 | `frontend/src/api`、`frontend/src/app/feedbackAdapter.ts` | API 错误不得直接进入 Design System |
+| 跨表业务流程、锁与事务 | `backend/src/workflows` | 不得依赖 Express；一个业务写入在一个事务内完成 |
+| 参数化 SQL 和数据投影 | `backend/src/db/repositories` | 不得反向依赖 `app.ts` 或 middleware |
+| HTTP 路由、权限门、响应与脱敏 | `backend/src/app.ts`、middleware | 后端是授权、校验、脱敏和月结锁的最终边界 |
+
+若同一能力会被多个调用方重复实现，应把复杂度下沉到共享模块；若只有一个实现且没有真实变化点，不增加假想 Adapter。
+
+## 3. 标准开发流程
+
+### 3.1 修改前
+
+1. 检查工作树，识别并保留用户已有修改。
+2. 阅读本次涉及的事实来源和相邻实现；路由或角色问题必须同时检查前端路由、侧栏配置、`visiblePages` 和后端权限投影。
+3. 明确数据安全边界：是否涉及真实业务数据、敏感字段、月结月份、迁移、种子、导入或批量修复。
+4. 写清用户旅程：谁进入、从哪里进入、看见什么、可以做什么、失败后如何恢复。
+5. 选择已有 Design System 模块和页面模式；缺少公共能力时先扩展 seam，再由 Feature 调用。
+
+### 3.2 实现中
+
+- 保持改动局部，不顺手重写无关模块。
+- 业务规则不得只存在于前端；金额、数量、比例、权限、脱敏、事务和月结锁必须由后端保证。
+- 页面不得复制通用控件、表格、覆盖层、状态徽标、数值格式化或反馈实现。
+- 新增接口时同时定义成功、空结果、校验失败、权限失败、冲突和重试语义。
+- 写操作必须可防止重复提交；长任务必须有稳定的 loading、成功和失败闭环。
+- 数据迁移默认只允许加法式 schema；一次性修复必须默认关闭、先备份、可核数、可审计。
+
+### 3.3 测试与评审
+
+1. 先跑最小回归测试，覆盖问题的失败路径和修复后的行为。
+2. Critical、High、Medium 问题必须有回归测试；不得通过放宽权限、校验或脱敏让测试转绿。
+3. Material、风险较高或多文件改动需要独立评审；评审结论必须在提交前处理或明确证明为非问题。
+4. 最终必须运行：
+
+```bash
+bash scripts/check-all.sh
+
+POSTGRES_PASSWORD=verification-only-password \
+AUTH_SECRET=verification-only-auth-secret-32-characters-minimum \
+docker compose -f docker-compose.staging.yml config --quiet
+```
+
+依赖、Dockerfile、Node、PostgreSQL 或运行时变更还必须运行 `bash scripts/staging-build.sh`。
+
+## 4. 前端与 Design System 验收
+
+每个触及的已发布页面至少复查以下状态：
+
+- 初始加载、空数据、筛选无结果、加载失败与重试。
+- 字段校验、提交中、成功、失败、重复点击。
+- 只读权限、无权限、敏感字段遮罩、月结锁定。
+- 弹窗、抽屉、菜单、标签页的键盘操作与焦点返回。
+- 窄屏、浅色/深色主题、减少动态效果。
+
+同时检查：
+
+- 页面只有一个明确主操作；空状态操作不与页头重复。
+- 提示语说明“发生了什么、下一步做什么”，不暴露接口名、权限码、表名或实现细节。
+- 可处理的问题必须提供邻近操作入口；不能只显示计数或临时通知。
+- 已提交筛选与尚未提交的输入分开表达；空状态必须基于真实查询条件。
+- `DataTable`、`DatePicker`、反馈、覆盖层、状态和数值展示遵守 UI Contract。
+- 所有可滚动公共表面使用 `ds-scrollarea`，不得暴露未统一的浏览器原生滚动条。
+
+完整 UI 规则与验收清单见 [`UI_SYSTEM_CONTRACT.md`](../UI_SYSTEM_CONTRACT.md)。
+
+## 5. 高冲突文件
+
+以下文件承担全局组合或公共 seam，同一变更中只由主集成人维护：
+
+- `frontend/src/App.tsx`
+- `frontend/src/app/routes.ts`
+- `frontend/src/design-system/layout/Sidebar/reservedCenters.ts`
+- `frontend/src/design-system/layout/Sidebar/Component.tsx`
+- `frontend/src/design-system/index.ts`
+- `frontend/src/design-system/components/index.ts`
+- `frontend/src/design-system/primitives/index.ts`
+- `frontend/src/design-system/styles.css`
+- `frontend/src/design-system/tokens/tokens.css`
+- `frontend/src/features/core/CorePages.tsx`
+- `frontend/src/features/product/ProductDetailPage.tsx`
+- `backend/src/app.ts`
+- `backend/src/db/repositories/postgresRepositories.ts`
+
+并行工作仅用于写集不相交的独立工作流。探索和评审可以只读并行；不得让多个实现者同时修改同一高冲突文件。
+
+## 6. 提交与发布矩阵
+
+| 改动范围 | 数据库备份 | 发布前附加验证 |
+|---|---|---|
+| 仅文档 | 不需要 | 文档链接、事实来源与 `check-all.sh` |
+| 纯前端 | 不需要 | 角色旅程、本地浏览器验收、生产 bundle 标记 |
+| 后端但不改 schema/数据流 | 视风险决定 | 受保护接口 401/403、健康检查、关键 API 冒烟 |
+| schema、数据修复、导入或实时数据流 | 必须 | `pg_dump -Fc` 且 `pg_restore --list` 验证，变更前后核数 |
+| 依赖、Docker 或运行时 | 视数据影响决定 | `staging-build.sh`、Compose 配置、容器和数据库健康 |
+
+发布使用 Git checkout：精确暂存目标文件、提交、推送部署仓库、服务器 `git pull --ff-only`，然后运行环境预检和 `bash scripts/staging-up.sh`。发布后分别验证：
+
+1. 本地、远端和服务器提交一致。
+2. PostgreSQL、backend、frontend 容器状态正确。
+3. 内部与公网健康检查成功。
+4. 公共页面返回 200，受保护接口未登录返回 401。
+5. 变更后的静态资源或 API 行为已实际生效。
+
+服务器地址、密钥、端口、Nginx 片段和私有运维记录不得写入仓库。
+
+## 7. 完成定义
+
+只有同时满足以下条件，任务才算完成：
+
+- 修改位于正确模块，公共复杂度没有泄漏到调用方。
+- 用户旅程完整，角色入口、权限、状态、反馈和恢复动作一致。
+- 前后端安全边界未被弱化，真实数据未被无授权改写或删除。
+- 最小回归与整库门禁通过，必要的独立评审已完成。
+- 提交只包含本次范围；部署请求已完成线上提交、健康和行为验证。
+- 活文档与当前实现一致，历史报告没有被改写成运行指令。

@@ -242,28 +242,27 @@ bash scripts/staging-up.sh
 
 已发布：
 
-- `/workbench`
+- `/workbench`、`/profit`、`/performance`
 - `/goods`（货品中心，维护货品编号与组成产品）
-- `/sales-units`、`/sales-units/:salesUnitId`（旧商品路径，兼容已有链接）
 - `/products`、`/products/:productId`（产品中心，仅产品经理与系统管理员进入）
-- `/sales/dashboard`
-- `/sales/data-import`、`/sales/data-import/outbound`
+- `/sales/volume`、`/sales/volume/mappings`、`/sales/volume/import/conflicts`
 - `/sales/exceptions`、`/sales/refunds`
 - `/sales/shops`、`/sales/owner-rules`、`/sales/quotes`
-- `/inventory`、`/inventory/outbound/dashboard`
-- `/integration/connectors`
+- `/inventory`
+- `/month-close`、`/month-close/:settlementMonth`
 - `/account/me`
 - `/system/users`、`/system/roles`、`/system/audit-logs`
 
 预览：
 
-- `/profit`
-- `/performance`
-- `/month-close`、`/month-close/:settlementMonth`
+- `/sales/data-import`
 - `/integration/api-keys`
 - `/integration/import-templates`
 
-`/`、`/dashboard`、`/channel-quotes`、`/profit-dashboard`、
+平台连接中心 `/integration/connectors` 当前为 `reserved`，不进入业务导航。
+
+`/`、`/dashboard`、`/sales-units`、`/sales/dashboard`、`/sales/data-import/outbound`、
+`/inventory/outbound/dashboard`、`/channel-quotes`、`/profit-dashboard`、
 `/data-integration/api-keys` 等旧地址由前端执行 replace 重定向。完整路由、权限和
 `released` / `preview` / `reserved` 状态以
 [`frontend/src/app/routes.ts`](frontend/src/app/routes.ts) 为准。
@@ -276,12 +275,13 @@ bash scripts/staging-up.sh
   可中断续接草稿和版本化加密凭据基础上继续实施真实同步 Adapter。
 - 连接凭据只通过独立权限和 `INTEGRATION_CREDENTIALS_KEY` 加密保存，绝不回显；`.env` 不应提交。
 - 产品中心与货品中心已作为正式系统使用：产品承载成本/价格/单位/库存绑定，货品承载货品编号及组成产品；底层旧销售单元命名仍在兼容期，必须按 [CLAUDE.md](CLAUDE.md) 的“正式使用须知”执行备份与数据保护。
-- 利润、业绩和月结仍是预览能力；相关未来写接口默认由 `ENABLE_FUTURE_WRITE_APIS=false` 封口。正式开放前必须完成口径确认、端到端 UAT、恢复演练和发布决策（见 [CLAUDE.md](CLAUDE.md)“财务写能力正式开放前必做”）。
+- 利润、业绩和月结读取页面已经发布；其中受控写操作仍由 `ENABLE_FUTURE_WRITE_APIS=false` 默认封口。正式开放这些写能力前必须完成口径确认、端到端 UAT、恢复演练和发布决策（见 [CLAUDE.md](CLAUDE.md)“财务写能力正式开放前必做”）。
 - 报价单 / OA 深度审批流程仍不在本阶段实现。
 
 ## 文档导航
 
 - [AGENTS.md](AGENTS.md)：强制工程与数据安全契约。
+- [docs/development-standards.md](docs/development-standards.md)：日常开发、评审、验收与发布的统一执行入口。
 - [CLAUDE.md](CLAUDE.md)：长期背景、已知边界和开放前清单。
 - [docs/architecture.md](docs/architecture.md)：当前模块、依赖方向和 Adapter seam。
 - [UI_SYSTEM_CONTRACT.md](UI_SYSTEM_CONTRACT.md)：UI 分层、交互和验收规则。
