@@ -384,7 +384,7 @@ describe('OutboundImportPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     expect(await screen.findByRole('heading', { name: '检查并确认', level: 3 })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '确认导入' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: /^确认导入/ })).not.toBeDisabled();
     expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
   });
 
@@ -436,7 +436,7 @@ describe('OutboundImportPage', () => {
     render(<OutboundImportPage />);
 
     expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '确认导入' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: /^确认导入/ })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: '导入手工订单' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '线下店铺' })).toBeDisabled();
     expect(calls).toContainEqual({
@@ -642,7 +642,9 @@ describe('OutboundImportPage', () => {
     expect(screen.getByRole('combobox', { name: '工作表' })).toHaveValue('出库明细');
     expect(screen.getByRole('combobox', { name: '表头行' })).toHaveValue('3');
     expect(screen.getAllByText('系统建议，已确认').length).toBeGreaterThan(0);
-    expect(screen.getByText('金额映射已就绪')).toBeInTheDocument();
+    expect(screen.getByText('金额已设置')).toBeInTheDocument();
+    expect(screen.getByText('“实付金额”按包裹计入。')).toBeInTheDocument();
+    expect(screen.queryByText(/检查后会显示可导入和缺失行数/)).not.toBeInTheDocument();
     expect(screen.getAllByText(/实付金额/).length).toBeGreaterThan(0);
     expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file?sourceFilename=%E5%85%AD%E6%9C%88%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ'))).toBe(true);
 
@@ -751,7 +753,7 @@ describe('OutboundImportPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
 
     fireEvent.click(screen.getByRole('button', { name: '仅导入数量' }));
-    expect(screen.getByText('本次不会导入金额')).toBeInTheDocument();
+    expect(screen.getAllByText('仅导入数量')).toHaveLength(2);
     expect(screen.getByRole('combobox', { name: '销售金额' })).toBeDisabled();
     expect(screen.getByText('导入范围、文件或字段映射已变更，请重新检查。')).toBeInTheDocument();
     expect(screen.queryByText('最近导入')).not.toBeInTheDocument();
@@ -880,10 +882,10 @@ describe('OutboundImportPage', () => {
     await selectFileAndInspect();
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
-    expect(await screen.findByRole('button', { name: '确认导入' })).not.toBeDisabled();
+    expect(await screen.findByRole('button', { name: /^确认导入/ })).not.toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: '线下店铺' }));
 
-    expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^确认导入/ })).toBeDisabled();
     expect(screen.getByText('导入设定已变更，需重新检查')).toBeInTheDocument();
     expect(screen.getByText('导入设定变更后必须重新检查；确认前不会使用旧批次写入。')).toBeInTheDocument();
   });
@@ -911,12 +913,12 @@ describe('OutboundImportPage', () => {
     await selectFileAndInspect();
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
-    expect(await screen.findByRole('button', { name: '确认导入' })).not.toBeDisabled();
+    expect(await screen.findByRole('button', { name: /^确认导入/ })).not.toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
 
     expect(await screen.findByText('重新检查失败，旧检查结果已失效。')).toBeInTheDocument();
     expect(getNotifications()).toEqual(expect.arrayContaining([expect.objectContaining({ dedupeKey: 'outbound-import-preview', tone: 'error' })]));
-    await waitFor(() => expect(screen.queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^确认导入/ })).not.toBeInTheDocument());
     expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(2);
     expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/outbound-import/confirm')).toBe(false);
   });
@@ -958,6 +960,31 @@ describe('OutboundImportPage', () => {
 
     expect(css).toContain('.outbound-page__check-bar > div:first-child > span');
     expect(css).not.toMatch(/\.outbound-page__check-bar\s+span\s*[{,]/);
+  });
+
+  it('keeps the amount mode control content-sized and right aligned', () => {
+    const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
+    const amountModeRule = css.match(/\.outbound-page__amount-decision\s*>\s*\.ds-segmented-control\s*{[^}]+}/)?.[0] ?? '';
+
+    expect(amountModeRule).toContain('justify-self: end;');
+    expect(amountModeRule).toContain('width: max-content;');
+  });
+
+  it('makes pending-goods creation explicit in the final import confirmation', async () => {
+    const pendingGoodsPreview = confirmablePreview({
+      unmatchedSkuCodes: ['SKU-UNKNOWN'],
+      autoCreatableSkuCodes: ['SKU-UNKNOWN'],
+      unmatchedSkuMappings: [{ skuCode: 'SKU-UNKNOWN', productName: '山药米饮' }]
+    });
+    installOutboundImportFetch([pendingGoodsPreview]);
+    render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
+    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
+
+    expect(await screen.findByText('将创建 1 个待校正货品')).toBeInTheDocument();
+    expect(screen.getByText(/货品编号：SKU-UNKNOWN/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认导入并创建 1 个待校正货品' })).not.toBeDisabled();
   });
 
   it('confirms a fully matched preview through the formal confirm endpoint', async () => {

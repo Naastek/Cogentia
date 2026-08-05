@@ -661,6 +661,12 @@
   align-self: center;
 }
 
+.outbound-page__amount-decision > .ds-segmented-control {
+  justify-self: end;
+  width: max-content;
+  max-width: 100%;
+}
+
 .outbound-page__amount-decision p {
   margin: var(--space-1) 0 0;
   color: var(--color-text-secondary);
@@ -912,6 +918,72 @@
   box-shadow: none;
 }
 
+.sales-volume__pagination {
+  align-items: center;
+  color: var(--color-text-secondary);
+  display: flex;
+  gap: var(--space-3);
+  justify-content: flex-end;
+}
+
+.sales-volume__line-search {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.sales-volume__line-search .ds-input {
+  min-width: 260px;
+}
+
+.sales-volume__line-detail {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.sales-volume__line-fields {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+
+.sales-volume__line-fields > div {
+  background: var(--color-bg-subtle);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3);
+}
+
+.sales-volume__line-fields dt {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.sales-volume__line-fields dd {
+  color: var(--color-text-primary);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sales-volume__issue-comparison {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sales-volume__issue-comparison h3,
+.sales-volume__issue-comparison p {
+  margin: 0;
+}
+
+.sales-volume__issue-comparison p {
+  color: var(--color-text-secondary);
+  margin-top: var(--space-1);
+}
+
 @media (max-width: 1280px) {
   .outbound-page__filters {
     grid-template-columns: repeat(3, minmax(150px, 1fr));
@@ -993,6 +1065,11 @@
     grid-column: auto;
   }
 
+  .outbound-page__amount-decision > .ds-segmented-control {
+    justify-self: stretch;
+    width: 100%;
+  }
+
   .outbound-page__file-card,
   .outbound-page__check-bar {
     align-items: stretch;
@@ -1059,6 +1136,19 @@
 
   .sales-volume__panel-header {
     display: grid;
+  }
+
+  .sales-volume__line-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .sales-volume__line-search {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .sales-volume__line-search .ds-input {
+    min-width: 0;
   }
 
   .sales-volume__chart,

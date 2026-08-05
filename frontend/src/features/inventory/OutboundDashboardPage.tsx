@@ -21,6 +21,7 @@ import {
   EmptyState,
   ErrorState,
   FeedbackNotice,
+  Input,
   LoadingState,
   MoneyText,
   NoPermissionState,
@@ -28,6 +29,7 @@ import {
   SegmentedControl,
   Select,
   Tabs,
+  StatusBadge,
   writePermissionDisabledReason
 } from '@ds';
 import type { Column, DateRangePrecision, DateRangeValue } from '@ds';
@@ -38,6 +40,7 @@ import {
   getOutboundDashboardSummary,
   getSalesDataWorkspaceAmounts,
   listOutboundDashboardFilters,
+  listOutboundDashboardLines,
   listOutboundDashboardProduct,
   listOutboundDashboardShopSku,
   listOutboundDashboardSku,
@@ -45,6 +48,7 @@ import {
   type OutboundDashboardFilterOptions,
   type OutboundDashboardFilters,
   type OutboundDashboardGranularity,
+  type OutboundDashboardLine,
   type OutboundDashboardSummary,
   type OutboundImportPreview,
   type OutboundProductRow,
@@ -58,7 +62,7 @@ import { GoodsCorrectionWorkspace } from './GoodsCorrectionWorkspace';
 import './OutboundPages.css';
 
 export type OutboundDashboardKind = 'shop-sku' | 'sku' | 'product';
-type WorkspaceView = 'overview' | 'details' | 'corrections';
+type WorkspaceView = 'overview' | 'details' | 'dimensions' | 'corrections';
 type RankingKind = 'sku' | 'shop' | 'warehouse';
 type RankingMetric = 'quantity' | 'amount';
 type TrendMetric = 'all' | 'quantity' | 'amount';
@@ -80,6 +84,7 @@ type WorkspaceResource = {
 type RankingRow = { id: string; name: string; quantity: number; amountCents: number };
 type TrendRow = { id: string; periodLabel: string; periodStart: string; quantity: number; amountCents: number };
 type EnrichedDashboardRow = DashboardRow & { id: string; salesAmount?: number };
+type AmountIssuePeer = NonNullable<OutboundDashboardLine['amountIssuePeers']>[number] & Record<string, unknown>;
 
 const emptySummary: OutboundDashboardSummary = {
   totalQuantity: 0,
@@ -105,7 +110,8 @@ const emptyResource: WorkspaceResource = {
 
 const workspaceTabs = [
   { key: 'overview', label: '概览' },
-  { key: 'details', label: '明细' },
+  { key: 'details', label: '逐行明细' },
+  { key: 'dimensions', label: '维度统计' },
   { key: 'corrections', label: '待校正' }
 ];
 
@@ -165,7 +171,7 @@ function isDashboardKind(value: string | null): value is OutboundDashboardKind {
 }
 
 function isWorkspaceView(value: string | null): value is WorkspaceView {
-  return value === 'overview' || value === 'details' || value === 'corrections';
+  return value === 'overview' || value === 'details' || value === 'dimensions' || value === 'corrections';
 }
 
 function isRankingKind(value: string | null): value is RankingKind {
@@ -293,6 +299,47 @@ function columnsForKind(kind: OutboundDashboardKind, granularity: OutboundDashbo
     ] : [])
   ];
 }
+
+function amountStatusLabel(status?: OutboundDashboardLine['amountStatus']) {
+  if (status === 'included') return '已计入';
+  if (status === 'package_shared') return '包裹计入一次';
+  if (status === 'conflict') return '待处理冲突';
+  return '缺少金额';
+}
+
+function amountStatusSemantic(status?: OutboundDashboardLine['amountStatus']) {
+  if (status === 'included' || status === 'package_shared') return 'active';
+  if (status === 'conflict') return 'warning';
+  return 'pending';
+}
+
+function columnsForOutboundLines(canViewAmounts: boolean): Array<Column<OutboundDashboardLine>> {
+  return [
+    { key: 'outboundDate', title: '出库日期', type: 'date', width: 124, frozen: 'left', sortable: true },
+    { key: 'shopName', title: '店铺', minWidth: 150, sortable: true },
+    { key: 'warehouseName', title: '仓库', minWidth: 150, sortable: true },
+    { key: 'orderNo', title: '订单号', minWidth: 180, render: (row) => textValue(row.orderNo, '未填写') },
+    { key: 'expressNo', title: '快递单号', minWidth: 180, render: (row) => textValue(row.expressNo, '未填写') },
+    { key: 'salesUnitCode', title: '货品编号', minWidth: 150, render: (row) => textValue(row.salesUnitCode, row.sourceSkuCode) },
+    { key: 'salesUnitName', title: '货品名称', minWidth: 180, render: (row) => textValue(row.salesUnitName, row.sourceProductName) },
+    { key: 'quantity', title: '数量', type: 'quantity', width: 96, sortable: true },
+    ...(canViewAmounts ? [
+      { key: 'amountStatus', title: '金额状态', width: 132, frozen: 'right' as const, render: (row: OutboundDashboardLine) => <StatusBadge label={amountStatusLabel(row.amountStatus)} size="sm" status={amountStatusSemantic(row.amountStatus)} /> },
+      { key: 'amountCents', title: '导入金额', type: 'money' as const, width: 136, sensitive: true, render: (row: OutboundDashboardLine) => row.amountCents === undefined ? '—' : <MoneyText value={row.amountCents / 100} /> }
+    ] : []),
+    { key: 'sourceFilename', title: '来源文件', minWidth: 220, render: (row) => textValue(row.sourceFilename) }
+  ];
+}
+
+const amountIssuePeerColumns: Array<Column<AmountIssuePeer>> = [
+  { key: 'outboundDate', title: '出库日期', type: 'date', width: 120 },
+  { key: 'orderNo', title: '订单号', minWidth: 168 },
+  { key: 'expressNo', title: '快递单号', minWidth: 168 },
+  { key: 'salesUnitCode', title: '货品编号', minWidth: 140 },
+  { key: 'quantity', title: '数量', type: 'quantity', width: 88 },
+  { key: 'amountCents', title: '导入金额', width: 132, render: (row) => row.amountCents === undefined ? '—' : <MoneyText value={row.amountCents / 100} /> },
+  { key: 'amountStatus', title: '系统处理', width: 132, render: (row) => <StatusBadge label={amountStatusLabel(row.amountStatus)} size="sm" status={amountStatusSemantic(row.amountStatus)} /> }
+];
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
@@ -458,9 +505,18 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const [importBatchId, setImportBatchId] = useState(() => initialParams.get('batchId')?.trim() ?? '');
   const [importOpen, setImportOpen] = useState(() => initialParams.get('import') === '1' || Boolean(initialParams.get('batchId')));
   const [importSession, setImportSession] = useState(0);
+  const [lineIssueFilter, setLineIssueFilter] = useState<'' | 'any' | 'missing' | 'conflict'>(() => {
+    const value = initialParams.get('amountIssue');
+    return value === 'any' || value === 'missing' || value === 'conflict' ? value : '';
+  });
+  const [linePage, setLinePage] = useState(1);
+  const [lineSearchDraft, setLineSearchDraft] = useState('');
+  const [lineSearch, setLineSearch] = useState('');
+  const [lineResource, setLineResource] = useState<{ loading: boolean; error: string | null; rows: OutboundDashboardLine[]; total: number; pageSize: number }>({ loading: false, error: null, rows: [], total: 0, pageSize: 50 });
+  const [selectedLine, setSelectedLine] = useState<OutboundDashboardLine | null>(null);
   const refreshOperation = useRef<ReturnType<typeof beginAppOperation> | null>(null);
 
-  function syncQuery(next: { view?: WorkspaceView; dimension?: OutboundDashboardKind; ranking?: RankingKind; filters?: OutboundDashboardFilters }) {
+  function syncQuery(next: { view?: WorkspaceView; dimension?: OutboundDashboardKind; ranking?: RankingKind; filters?: OutboundDashboardFilters; amountIssue?: '' | 'any' | 'missing' | 'conflict' }) {
     const url = new URL(window.location.href);
     const nextView = next.view ?? view;
     const nextDimension = next.dimension ?? dimension;
@@ -475,6 +531,9 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       else url.searchParams.delete(key);
     }
     url.searchParams.delete('tab');
+    const amountIssue = next.amountIssue ?? lineIssueFilter;
+    if (nextView === 'details' && amountIssue) url.searchParams.set('amountIssue', amountIssue);
+    else url.searchParams.delete('amountIssue');
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
   }
 
@@ -534,10 +593,53 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     return () => { active = false; };
   }, [canView, canViewAmounts, dimension, filters, reloadToken, statePage]);
 
+  useEffect(() => {
+    if (!canView || statePage || view !== 'details') return undefined;
+    let active = true;
+    setLineResource((current) => ({ ...current, loading: true, error: null }));
+    listOutboundDashboardLines({ ...filters, page: linePage, pageSize: 50, ...(lineIssueFilter ? { amountIssue: lineIssueFilter } : {}), ...(lineSearch ? { search: lineSearch } : {}) })
+      .then((response) => {
+        if (!active) return;
+        setLineResource({
+          loading: false,
+          error: null,
+          rows: response.data,
+          total: response.meta?.total ?? response.data.length,
+          pageSize: response.meta?.pageSize ?? 50
+        });
+        if (lineIssueFilter && response.data.length > 0) setSelectedLine((current) => current ?? response.data[0]!);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setLineResource((current) => ({ ...current, loading: false, error: '逐行明细加载失败，请稍后重试。' }));
+        notifyApiError(error, '逐行明细加载失败，请稍后重试。', { dedupeKey: 'sales-volume-lines' });
+      });
+    return () => { active = false; };
+  }, [canView, filters, lineIssueFilter, linePage, lineSearch, reloadToken, statePage, view]);
+
   function changeView(next: string) {
     if (!isWorkspaceView(next) || next === view) return;
+    if (next === 'details') {
+      setLineIssueFilter('');
+      setLinePage(1);
+    }
     setView(next);
-    syncQuery({ view: next });
+    syncQuery({ view: next, amountIssue: next === 'details' ? '' : lineIssueFilter });
+  }
+
+  function showAmountIssues() {
+    setLineIssueFilter('any');
+    setLinePage(1);
+    setSelectedLine(null);
+    setView('details');
+    syncQuery({ view: 'details', amountIssue: 'any' });
+  }
+
+  function clearAmountIssueFilter() {
+    setLineIssueFilter('');
+    setLinePage(1);
+    setSelectedLine(null);
+    syncQuery({ view: 'details', amountIssue: '' });
   }
 
   function changeDimension(next: string) {
@@ -563,6 +665,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   function replaceFilters(next: OutboundDashboardFilters) {
     filtersRef.current = next;
     setFilters(next);
+    setLinePage(1);
     syncQuery({ filters: next });
   }
 
@@ -718,7 +821,11 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : <FilterPanel filters={filters} onChange={updateFilter} onClear={clearFilters} onGranularityChange={changeGranularity} onRangeChange={updateDateRange} options={options} />}
             <SummaryBand amounts={resource.amounts} canViewAmounts={canViewAmounts} summary={resource.summary} />
             {canViewAmounts && resource.amounts && (resource.amounts.summary.amountMissingRows > 0 || resource.amounts.summary.amountIdentityConflict > 0) ? (
-              <FeedbackNotice tone="warning" title="部分金额未计入">{resource.amounts.summary.amountMissingRows} 条记录缺少有效金额，{resource.amounts.summary.amountIdentityConflict} 条记录存在金额身份冲突。请检查仓库销售规则和原始导入文件。</FeedbackNotice>
+              <FeedbackNotice action={{ label: '查看并处理', onClick: showAmountIssues }} tone="warning" title="部分金额未计入">
+                {resource.amounts.summary.amountMissingRows > 0 ? `${resource.amounts.summary.amountMissingRows} 条缺少有效金额。` : ''}
+                {resource.amounts.summary.amountIdentityConflict > 0 ? `${resource.amounts.summary.amountIdentityConflict} 条存在金额身份冲突。` : ''}
+                {' '}出库数量均已保留。
+              </FeedbackNotice>
             ) : null}
             {resource.error ? <FeedbackNotice tone="warning" title="刷新未完成">{resource.error} 当前仍保留上一次成功结果。</FeedbackNotice> : null}
             {view === 'overview' ? (
@@ -731,24 +838,92 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                 )}
                 <section className="sales-volume__panel sales-volume__detail-preview">
                   <div className="sales-volume__panel-header">
-                    <div className="sales-volume__dimension-heading"><h2>明细预览</h2><span>维度</span><SegmentedControl ariaLabel="明细维度" onValueChange={changeDimension} options={dimensionOptions} value={dimension} /></div>
-                    <Button onClick={() => changeView('details')} variant="ghost">进入完整明细</Button>
+                    <div className="sales-volume__dimension-heading"><h2>维度统计预览</h2><span>维度</span><SegmentedControl ariaLabel="统计维度" onValueChange={changeDimension} options={dimensionOptions} value={dimension} /></div>
+                    <div className="sales-volume__panel-actions"><Button onClick={() => changeView('dimensions')} variant="ghost">查看全部统计</Button><Button onClick={() => changeView('details')} variant="ghost">查看逐行明细</Button></div>
                   </div>
                   {previewRows.length === 0 ? <EmptyState description="当前维度暂无记录。" title="暂无明细" /> : <DataTable columns={columnsForKind(dimension, granularity, canViewAmounts)} density="compact" preferenceKey={`sales-volume.preview.${dimension}.${granularity}`} rowKey="id" rows={previewRows} />}
                 </section>
               </>
+            ) : view === 'dimensions' ? (
+              <section className="sales-volume__panel sales-volume__details">
+                <div className="sales-volume__panel-header">
+                  <div><h2>维度统计</h2><p>{dimension === 'product' ? '组成产品出库量按当前已确认组成数量展开，不与货品出库量混为同一总数。' : '用于按周期、店铺和货品分析汇总，不代表原始逐行记录。'}</p></div>
+                  <SegmentedControl ariaLabel="统计维度" onValueChange={changeDimension} options={dimensionOptions} value={dimension} />
+                </div>
+                {resource.loading && resource.loaded ? <LoadingState label="正在更新销售明细" /> : null}
+                <DataTable columns={columnsForKind(dimension, granularity, canViewAmounts)} density="compact" emptyState={{ title: '暂无维度统计', description: '请调整日期、仓库、店铺或货品筛选。' }} loading={resource.loading} preferenceKey={`sales-volume.dimensions.${dimension}.${granularity}`} quickSearch rowKey="id" rows={detailRows} toolbar={{ densityToggle: true }} />
+              </section>
             ) : (
               <section className="sales-volume__panel sales-volume__details">
                 <div className="sales-volume__panel-header">
-                  <div><h2>完整明细</h2><p>{dimension === 'product' ? '组成产品出库量按当前已确认组成数量展开，不与货品出库量混为同一总数。' : '按出库日期和当前筛选条件查看已确认记录。'}</p></div>
-                  <SegmentedControl ariaLabel="明细维度" onValueChange={changeDimension} options={dimensionOptions} value={dimension} />
+                  <div><h2>逐行明细</h2><p>保留服务器中的每一条已确认出库记录；同一订单拆到多个仓库或多个快递单号时会分别显示，不会因订单号相同而合并。</p></div>
+                  {lineIssueFilter ? <Button onClick={clearAmountIssueFilter} variant="ghost">查看全部记录</Button> : null}
                 </div>
-                {resource.loading && resource.loaded ? <LoadingState label="正在更新销售明细" /> : null}
-                <DataTable columns={columnsForKind(dimension, granularity, canViewAmounts)} density="compact" emptyState={{ title: '暂无销售明细', description: '请调整日期、仓库、店铺或货品筛选。' }} loading={resource.loading} preferenceKey={`sales-volume.details.${dimension}.${granularity}`} quickSearch rowKey="id" rows={detailRows} toolbar={{ densityToggle: true }} />
+                {lineIssueFilter ? <FeedbackNotice tone="info" title="正在查看金额待处理记录">点击任一行可查看冲突原因、对照记录和安全处理方式。</FeedbackNotice> : null}
+                <DataTable
+                  columns={columnsForOutboundLines(canViewAmounts)}
+                  density="compact"
+                  emptyState={{ title: lineIssueFilter ? '没有待处理金额记录' : '暂无逐行明细', description: lineIssueFilter ? '当前筛选范围内没有缺失金额或金额身份冲突。' : '请调整日期、仓库、店铺或货品筛选。' }}
+                  error={lineResource.error ? { message: lineResource.error } : null}
+                  loading={lineResource.loading}
+                  onRowClick={(row) => setSelectedLine(row)}
+                  pagination={{ page: linePage, pageSize: lineResource.pageSize, total: lineResource.total, mode: 'paged' }}
+                  preferenceKey="sales-volume.lines"
+                  rowActivationDescription={(row) => `查看订单 ${row.orderNo || '未填写'} 的逐行明细`}
+                  rowActivationHasPopup="dialog"
+                  rowKey="id"
+                  rows={lineResource.rows}
+                  toolbar={{ densityToggle: true, columnToggle: true, accessory: <form className="sales-volume__line-search" onSubmit={(event) => { event.preventDefault(); setLinePage(1); setLineSearch(lineSearchDraft.trim()); }}><Input aria-label="搜索逐行明细" onChange={(event) => setLineSearchDraft(event.target.value)} placeholder="搜索订单号、快递单号或货品" value={lineSearchDraft} /><Button type="submit" variant="ghost">搜索</Button>{lineSearch ? <Button onClick={() => { setLineSearch(''); setLineSearchDraft(''); setLinePage(1); }} type="button" variant="ghost">清除</Button> : null}</form> }}
+                />
+                {lineResource.total > lineResource.pageSize ? <nav aria-label="逐行明细分页" className="sales-volume__pagination"><Button disabled={linePage <= 1} onClick={() => setLinePage((page) => Math.max(1, page - 1))} variant="ghost">上一页</Button><span>第 {linePage} / {Math.ceil(lineResource.total / lineResource.pageSize)} 页</span><Button disabled={linePage * lineResource.pageSize >= lineResource.total} onClick={() => setLinePage((page) => page + 1)} variant="ghost">下一页</Button></nav> : null}
               </section>
             )}
           </>
         )}
+        <DetailDrawer
+          footerActions={selectedLine ? [
+            { key: 'close', label: selectedLine.amountStatus === 'conflict' || selectedLine.amountStatus === 'missing' ? '暂不处理' : '关闭', onClick: () => setSelectedLine(null), variant: 'ghost' },
+            ...(selectedLine.amountStatus === 'conflict' || selectedLine.amountStatus === 'missing' ? [{ key: 'reimport', label: '重新导入修正文件', onClick: () => { setSelectedLine(null); openImport(); } }] : [])
+          ] : []}
+          onClose={() => setSelectedLine(null)}
+          open={Boolean(selectedLine)}
+          subtitle={selectedLine ? `${selectedLine.outboundDate} · ${selectedLine.sourceFilename}` : undefined}
+          title="出库记录详情"
+          width="xl"
+        >
+          {selectedLine ? (
+            <div className="sales-volume__line-detail">
+              {(selectedLine.amountStatus === 'conflict' || selectedLine.amountStatus === 'missing') ? (
+                <FeedbackNotice tone="warning" title={selectedLine.amountStatus === 'conflict' ? '这条金额需要处理' : '这条记录缺少金额'}>
+                  {selectedLine.amountIssueMessage ?? '该行金额暂未计入。'} 这不会删除或合并出库记录。
+                </FeedbackNotice>
+              ) : <FeedbackNotice tone="success" title="金额处理正常">{selectedLine.amountStatus === 'package_shared' ? '该金额按包裹只计入一次，包裹内各行数量分别保留。' : '该行金额和数量均已计入。'}</FeedbackNotice>}
+              <dl className="sales-volume__line-fields">
+                <div><dt>订单号</dt><dd>{textValue(selectedLine.orderNo, '未填写')}</dd></div>
+                <div><dt>快递单号</dt><dd>{textValue(selectedLine.expressNo, '未填写')}</dd></div>
+                <div><dt>店铺</dt><dd>{selectedLine.shopName}</dd></div>
+                <div><dt>仓库</dt><dd>{selectedLine.warehouseName}</dd></div>
+                <div><dt>货品编号</dt><dd>{textValue(selectedLine.salesUnitCode, selectedLine.sourceSkuCode)}</dd></div>
+                <div><dt>货品名称</dt><dd>{textValue(selectedLine.salesUnitName, selectedLine.sourceProductName)}</dd></div>
+                <div><dt>数量</dt><dd>{formatQuantity(selectedLine.quantity)}</dd></div>
+                {canViewAmounts ? <div><dt>导入金额</dt><dd>{selectedLine.amountCents === undefined ? '未提供' : formatCurrency(selectedLine.amountCents)}</dd></div> : null}
+                <div><dt>导入记录编号</dt><dd>{selectedLine.batchId}</dd></div>
+                <div><dt>来源文件</dt><dd>{selectedLine.sourceFilename}</dd></div>
+              </dl>
+              {selectedLine.amountIssuePeers && selectedLine.amountIssuePeers.length > 1 ? (
+                <section className="sales-volume__issue-comparison">
+                  <div><h3>冲突对照</h3><p>这些行使用了同一组金额身份。第一行金额已计入，其余重复金额暂不计入。</p></div>
+                  <DataTable columns={amountIssuePeerColumns} density="compact" preferenceKey="sales-volume.amount-issue-peers" rowKey="id" rows={selectedLine.amountIssuePeers as AmountIssuePeer[]} />
+                </section>
+              ) : null}
+              {(selectedLine.amountStatus === 'conflict' || selectedLine.amountStatus === 'missing') ? (
+                <FeedbackNotice tone="info" title="怎么处理">
+                  如果这些行确实是重复金额，当前结果已经安全地只计入一次；可以暂不处理。如果它们是两笔真实金额，请补全或区分订单号、快递单号、货品编号后重新导入修正文件。系统不会提供“直接忽略并隐藏”操作，以免掩盖未计入金额。
+                </FeedbackNotice>
+              ) : null}
+            </div>
+          ) : null}
+        </DetailDrawer>
         <DetailDrawer onClose={closeImport} open={importOpen} subtitle="确认成功后会自动刷新导入日期范围。" title="导入出库数据" width="xl">
           <OutboundImportWorkspace embedded key={`${importBatchId || 'new'}-${importSession}`} onConfirmed={handleImportConfirmed} restoreBatchId={importBatchId} />
         </DetailDrawer>

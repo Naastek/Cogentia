@@ -64,10 +64,10 @@ const importFieldDefinitions: Array<{ key: OutboundImportFieldKey; label: string
   { key: 'shopName', label: '店铺', description: '用于匹配系统店铺', required: true },
   { key: 'skuCode', label: '货品编号', description: '用于匹配货品主数据', required: true },
   { key: 'quantity', label: '出库数量', description: '进入销量统计', required: true },
-  { key: 'orderNo', label: '订单号', description: '用于识别订单与防重复', required: true },
+  { key: 'orderNo', label: '订单号', description: '识别业务订单；拆单不会只按订单号合并', required: true },
   { key: 'shippedAt', label: '出库日期', description: '决定数据月份与锁账范围', required: true },
   { key: 'productName', label: '货品名称', description: '辅助核对，可不匹配' },
-  { key: 'expressNo', label: '快递单号', description: '用于包裹去重，建议匹配' },
+  { key: 'expressNo', label: '快递单号', description: '与仓库、订单号共同识别包裹；跨仓或不同快递单都会保留' },
   { key: 'paidAt', label: '付款日期', description: '用于销售时间核对，可不匹配' },
   { key: 'salesAmount', label: '销售金额', description: '进入销售金额看板；不匹配就不会导入金额' }
 ];
@@ -236,6 +236,11 @@ function ImportPreviewWindow({
               ? '确认导入时会自动建立停用的待校正货品，并保留原始货品编号；电商负责人需在货品中心校正货品编号和组成产品。'
               : '当前批次已全部匹配。最终确认是唯一会正式写入出库记录的操作。'}
       </div>
+      {autoCreatableSkuCount > 0 ? (
+        <FeedbackNotice tone="warning" title={`将创建 ${autoCreatableSkuCount} 个待校正货品`}>
+          货品编号：{preview.autoCreatableSkuCodes.slice(0, 8).join('、')}{autoCreatableSkuCount > 8 ? ` 等 ${autoCreatableSkuCount} 个` : ''}。只有点击下方确认按钮后，才会随本次导入创建并进入货品中心待校正。
+        </FeedbackNotice>
+      ) : null}
       <div className="outbound-page__summary-strip" aria-label="本次字段与金额快照">
         <span>工作表：{preview.mapping?.sheetName ?? '历史批次'}</span>
         <span>表头：{preview.mapping?.headerRow ? `第 ${preview.mapping.headerRow} 行` : '历史批次'}</span>
@@ -249,7 +254,7 @@ function ImportPreviewWindow({
       <div className="outbound-page__actions">
         {canWrite && canRepreview ? <Button leadingIcon={<RefreshCw aria-hidden size={16} />} loading={repreviewing} loadingLabel="正在重新检查" onClick={onRepreview}>重新检查</Button> : null}
         {canWrite ? (
-          <Button disabled={preview.status === 'confirmed' || !preview.confirmable || sourceTypeChanged} leadingIcon={<CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={onConfirm} variant="primary">确认导入</Button>
+          <Button disabled={preview.status === 'confirmed' || !preview.confirmable || sourceTypeChanged} leadingIcon={<CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={onConfirm} variant="primary">{autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
         ) : null}
       </div>
     </div>
@@ -907,14 +912,14 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             </div>
           </section> : <FeedbackNotice tone="warning" title="请选择表头行">所选工作表没有自动建议，但仍可从表头行列表中手动选择。</FeedbackNotice>}
           <div className="outbound-page__amount-decision" aria-label="金额导入方式">
-            <div><h3>金额如何进入系统</h3><p>必须明确选择一种方式；金额映射和口径会随本次批次保存。</p></div>
+            <div><h3>金额导入</h3><p>本次选择会随导入记录保存。</p></div>
             <SegmentedControl ariaLabel="金额导入方式" onValueChange={changeAmountImportMode} options={amountImportModeOptions} value={amountImportMode} />
             {!quantityOnly ? <label className="outbound-page__field"><span>金额口径</span><Select ariaLabel="金额口径" onValueChange={(value) => { setAmountGranularity(value as AmountGranularity); invalidatePreview(); }} options={amountGranularityOptions} placeholder="请选择金额口径" value={amountGranularity} /></label> : null}
             {quantityOnly
-              ? <FeedbackNotice tone="warning" title="本次不会导入金额">已经清空销售金额来源列；确认后销售数据看板只增加数量。</FeedbackNotice>
+              ? <FeedbackNotice tone="warning" title="仅导入数量">销售数据只增加出库量。</FeedbackNotice>
               : fields.salesAmount && amountGranularity
-                ? <FeedbackNotice tone="success" title="金额映射已就绪">来源列“{fields.salesAmount}”，{amountGranularity === 'package' ? '同一订单/包裹只计算一次' : '每一行都是独立金额'}。检查后会显示可导入和缺失行数。</FeedbackNotice>
-                : <FeedbackNotice tone="warning" title="金额尚未就绪">请选择销售金额来源列和金额口径；否则不能进入检查步骤。</FeedbackNotice>}
+                ? <FeedbackNotice tone="success" title="金额已设置">“{fields.salesAmount}”{amountGranularity === 'package' ? '按包裹计入' : '按行计入'}。</FeedbackNotice>
+                : <FeedbackNotice tone="warning" title="金额未设置">选择来源列与口径后继续。</FeedbackNotice>}
           </div>
           {selectedHeader?.sampleRows.length ? <section className="outbound-page__mapping-section" aria-label="工作表样例">
             <h3>样例数据</h3>

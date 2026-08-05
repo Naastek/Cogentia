@@ -125,6 +125,54 @@ export interface OutboundDashboardFilters {
   granularity?: OutboundDashboardGranularity;
 }
 
+export type OutboundAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict';
+export interface OutboundDashboardLine extends Record<string, unknown> {
+  id: string;
+  batchId: string;
+  sourceFilename: string;
+  warehouseId: string;
+  warehouseName: string;
+  shopId: string;
+  shopName: string;
+  salesUnitId: string | null;
+  salesUnitCode: string;
+  salesUnitName: string;
+  sourceSkuCode: string;
+  sourceProductName: string;
+  quantity: number;
+  outboundDate: string;
+  paidDate: string;
+  orderNo: string;
+  expressNo: string;
+  amountCents?: number;
+  amountStatus?: OutboundAmountStatus;
+  amountIssueId?: string;
+  amountIssueType?: 'missing_amount' | 'missing_identity' | 'duplicate_identity' | 'invalid_granularity' | 'package_amount_mismatch';
+  amountIssueMessage?: string;
+  amountIssuePeers?: Array<{
+    id: string;
+    batchId: string;
+    sourceFilename: string;
+    outboundDate: string;
+    warehouseName: string;
+    shopName: string;
+    orderNo: string;
+    expressNo: string;
+    salesUnitCode: string;
+    salesUnitName: string;
+    quantity: number;
+    amountCents?: number;
+    amountStatus?: OutboundAmountStatus;
+  }>;
+}
+
+export interface OutboundDashboardLineFilters extends OutboundDashboardFilters {
+  page?: number;
+  pageSize?: number;
+  amountIssue?: 'any' | 'missing' | 'conflict';
+  search?: string;
+}
+
 export interface OutboundDashboardFilterOption extends Record<string, unknown> {
   id: string;
   name: string;
@@ -212,7 +260,7 @@ export interface OutboundProductRow extends Record<string, unknown> {
   quantity: number;
 }
 
-function queryString(filters: OutboundDashboardFilters) {
+function queryString(filters: OutboundDashboardLineFilters) {
   const params = new URLSearchParams();
   if (filters.dateFrom) {
     params.set('dateFrom', filters.dateFrom);
@@ -235,6 +283,10 @@ function queryString(filters: OutboundDashboardFilters) {
   if (filters.granularity) {
     params.set('granularity', filters.granularity);
   }
+  if (filters.page) params.set('page', String(filters.page));
+  if (filters.pageSize) params.set('pageSize', String(filters.pageSize));
+  if (filters.amountIssue) params.set('amountIssue', filters.amountIssue);
+  if (filters.search) params.set('search', filters.search);
   const query = params.toString();
   return query ? `?${query}` : '';
 }
@@ -348,6 +400,10 @@ export function listOutboundDashboardProduct(filters: OutboundDashboardFilters):
 
 export function listOutboundDashboardFilters(): Promise<ApiResponse<OutboundDashboardFilterOptions>> {
   return apiGet('/outbound-dashboard/filters');
+}
+
+export function listOutboundDashboardLines(filters: OutboundDashboardLineFilters): Promise<ApiResponse<OutboundDashboardLine[]>> {
+  return apiGet(`/outbound-dashboard/lines${queryString(filters)}`);
 }
 
 export function getSalesDataWorkspaceAmounts(filters: OutboundDashboardFilters): Promise<ApiResponse<SalesDataWorkspaceAmounts>> {

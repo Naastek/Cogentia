@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { insertAuditLog } from '../audit/requestAuditContext.js';
 import type { StagingDatabase } from '../db/connection.js';
 import { WorkflowError } from './trialWorkflows.js';
@@ -196,6 +196,35 @@ type SalesAmountContribution = {
     shopName: string;
     salesUnitId: string | null;
     salesUnitName: string;
+};
+type OutboundDetailAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict';
+type OutboundDetailSourceRow = {
+    id: string;
+    batch_id: string;
+    source_filename: string;
+    warehouse_id: string;
+    warehouse_name: string;
+    shop_id: string;
+    shop_name: string;
+    sales_unit_id: string | null;
+    sales_unit_code: string;
+    sales_unit_name: string;
+    source_sku_code: string;
+    source_product_name: string;
+    quantity: number | string;
+    outbound_date: string;
+    paid_date: string | null;
+    order_no: string | null;
+    express_no: string | null;
+    data_json: unknown;
+};
+type OutboundDetailAmountState = {
+    status: OutboundDetailAmountStatus;
+    amountCents?: number;
+    issueId?: string;
+    issueType?: 'missing_amount' | 'missing_identity' | 'duplicate_identity' | 'invalid_granularity' | 'package_amount_mismatch';
+    issueMessage?: string;
+    peerIds?: string[];
 };
 type SqlFilter = {
     whereSql: string;
@@ -2188,6 +2217,155 @@ export async function getOutboundDashboardSummary(db: StagingDatabase, query: Re
         warehousesCount: Number(row.warehouses_count),
         latestOutboundDate: text(row.latest_outbound_date),
         latestConfirmedAt: text(row.latest_confirmed_at)
+    };
+}
+function amountIssueId(type: NonNullable<OutboundDetailAmountState['issueType']>, identity: string) {
+    return `AMT-${createHash('sha256').update(`${type}\u001f${identity}`).digest('hex').slice(0, 16).toUpperCase()}`;
+}
+function detailAmountSnapshot(row: OutboundDetailSourceRow) {
+    const data = parseJson<Record<string, unknown>>({ data_json: row.data_json }) ?? {};
+    const amount = data.sourceAmountCents;
+    return {
+        amountCents: Number.isSafeInteger(amount) && Number(amount) >= 0 ? Number(amount) : undefined,
+        sourceAmountField: text(data.sourceAmountField),
+        granularity: text(data.amountGranularity)
+    };
+}
+function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[]) {
+    const states = new Map<string, OutboundDetailAmountState>();
+    const lineIdentityGroups = new Map<string, OutboundDetailSourceRow[]>();
+    const packageGroups = new Map<string, OutboundDetailSourceRow[]>();
+    for (const row of rows) {
+        const snapshot = detailAmountSnapshot(row);
+        if (snapshot.amountCents === undefined || !snapshot.sourceAmountField) {
+            const issueId = amountIssueId('missing_amount', row.id);
+            states.set(row.id, {
+                status: 'missing', issueId, issueType: 'missing_amount', peerIds: [row.id],
+                issueMessage: '该行没有可用的导入金额快照。数量已保留，金额未计入。'
+            });
+            continue;
+        }
+        const normalizedOrder = normalizedOrderIdentity(row.order_no);
+        const normalizedExpress = normalizedOrderIdentity(row.express_no);
+        const normalizedSku = normalizedOrderIdentity(row.source_sku_code);
+        if (!row.shop_id || !normalizedOrder || !normalizedExpress || !normalizedSku) {
+            const issueId = amountIssueId('missing_identity', row.id);
+            states.set(row.id, {
+                status: 'conflict', amountCents: snapshot.amountCents, issueId, issueType: 'missing_identity', peerIds: [row.id],
+                issueMessage: '店铺、订单号、快递单号或货品编号不完整，系统无法确定金额属于哪条出库记录。'
+            });
+            continue;
+        }
+        const identity = [row.warehouse_id, row.shop_id, normalizedOrder, normalizedExpress, normalizedSku].join('\u001f');
+        const identityRows = lineIdentityGroups.get(identity) ?? [];
+        identityRows.push(row);
+        lineIdentityGroups.set(identity, identityRows);
+        if (identityRows.length > 1) {
+            const issueId = amountIssueId('duplicate_identity', identity);
+            const peerIds = identityRows.map((item) => item.id);
+            for (const peer of identityRows) {
+                const peerSnapshot = detailAmountSnapshot(peer);
+                const existing = states.get(peer.id);
+                states.set(peer.id, peer === identityRows[0]
+                    ? { ...(existing ?? { status: peerSnapshot.granularity === 'package' ? 'package_shared' : 'included' }), amountCents: peerSnapshot.amountCents, issueId, issueType: 'duplicate_identity', peerIds, issueMessage: '多行记录具有相同的仓库、店铺、订单号、快递单号和货品编号。系统只保留第一行金额，其余行金额暂不计入；所有出库数量均保留。' }
+                    : { status: 'conflict', amountCents: peerSnapshot.amountCents, issueId, issueType: 'duplicate_identity', peerIds, issueMessage: '多行记录具有相同的仓库、店铺、订单号、快递单号和货品编号。系统只保留第一行金额，其余行金额暂不计入；所有出库数量均保留。' });
+            }
+            continue;
+        }
+        if (snapshot.granularity === 'line') {
+            states.set(row.id, { status: 'included', amountCents: snapshot.amountCents });
+            continue;
+        }
+        if (snapshot.granularity !== 'package') {
+            const issueId = amountIssueId('invalid_granularity', row.id);
+            states.set(row.id, {
+                status: 'conflict', amountCents: snapshot.amountCents, issueId, issueType: 'invalid_granularity', peerIds: [row.id],
+                issueMessage: '该行缺少可识别的金额口径，系统无法判断金额应按行还是按包裹计入。'
+            });
+            continue;
+        }
+        states.set(row.id, { status: 'package_shared', amountCents: snapshot.amountCents });
+        const packageIdentity = [row.warehouse_id, row.shop_id, normalizedOrder, normalizedExpress].join('\u001f');
+        packageGroups.set(packageIdentity, [...(packageGroups.get(packageIdentity) ?? []), row]);
+    }
+    for (const [identity, group] of packageGroups) {
+        const amounts = new Set(group.map((row) => detailAmountSnapshot(row).amountCents));
+        if (amounts.size <= 1) continue;
+        const issueId = amountIssueId('package_amount_mismatch', identity);
+        const peerIds = group.map((row) => row.id);
+        for (const row of group) {
+            states.set(row.id, {
+                status: 'conflict', amountCents: detailAmountSnapshot(row).amountCents, issueId, issueType: 'package_amount_mismatch', peerIds,
+                issueMessage: '同一仓库、店铺、订单号和快递单号下出现了不同的包裹金额，系统无法选择其中一个金额。'
+            });
+        }
+    }
+    return states;
+}
+function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAmountState | undefined, states: Map<string, OutboundDetailAmountState>, rowsById: Map<string, OutboundDetailSourceRow>, canViewAmounts: boolean) {
+    const peerRows = canViewAmounts && state?.peerIds ? state.peerIds.map((id) => rowsById.get(id)).filter((peer): peer is OutboundDetailSourceRow => Boolean(peer)).map((peer) => {
+        const peerState = states.get(peer.id);
+        return {
+            id: peer.id, batchId: peer.batch_id, sourceFilename: peer.source_filename, outboundDate: peer.outbound_date,
+            warehouseName: peer.warehouse_name, shopName: peer.shop_name, orderNo: text(peer.order_no), expressNo: text(peer.express_no),
+            salesUnitCode: peer.sales_unit_code, salesUnitName: peer.sales_unit_name, quantity: Number(peer.quantity),
+            amountCents: peerState?.amountCents, amountStatus: peerState?.status
+        };
+    }) : undefined;
+    return {
+        id: row.id, batchId: row.batch_id, sourceFilename: row.source_filename,
+        warehouseId: row.warehouse_id, warehouseName: row.warehouse_name,
+        shopId: row.shop_id, shopName: row.shop_name,
+        salesUnitId: row.sales_unit_id, salesUnitCode: row.sales_unit_code, salesUnitName: row.sales_unit_name,
+        sourceSkuCode: row.source_sku_code, sourceProductName: row.source_product_name,
+        quantity: Number(row.quantity), outboundDate: row.outbound_date, paidDate: text(row.paid_date),
+        orderNo: text(row.order_no), expressNo: text(row.express_no),
+        ...(canViewAmounts ? {
+            amountCents: state?.amountCents, amountStatus: state?.status ?? 'missing', amountIssueId: state?.issueId,
+            amountIssueType: state?.issueType, amountIssueMessage: state?.issueMessage, amountIssuePeers: peerRows
+        } : {})
+    };
+}
+export async function listOutboundDashboardLines(db: StagingDatabase, query: Record<string, unknown>, canViewAmounts: boolean) {
+    const filters = filtersFromQuery(query);
+    const baseFilter = lineFilters({ ...filters, productId: '', salesUnitId: '' });
+    const baseRows = await db.database.prepare(`SELECT line.id, line.batch_id, batch.source_filename,
+         line.warehouse_id, COALESCE(warehouse.name, line.warehouse_id) AS warehouse_name,
+         COALESCE(line.shop_id, '') AS shop_id, COALESCE(shop.shop, line.raw_shop_name, line.shop_id, '未关联店铺') AS shop_name,
+         line.sales_unit_id, COALESCE(unit.sales_unit_code, line.source_sku_code, '') AS sales_unit_code,
+         COALESCE(unit.data_json ->> 'name', unit.sales_unit_code, line.source_sku_code, '未关联货品') AS sales_unit_name,
+         COALESCE(line.source_sku_code, '') AS source_sku_code, COALESCE(line.source_product_name, '') AS source_product_name,
+         line.quantity, line.outbound_date, line.paid_date, line.order_no, line.express_no, line.data_json
+       FROM warehouse_outbound_lines line
+       LEFT JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
+       LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
+       LEFT JOIN platform_shops shop ON shop.id = line.shop_id
+       LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
+       ${baseFilter.whereSql}
+       ORDER BY line.outbound_date, line.id`).all(...baseFilter.params) as OutboundDetailSourceRow[];
+    const states = canViewAmounts ? analyzeOutboundDetailAmounts(baseRows) : new Map<string, OutboundDetailAmountState>();
+    const selectedFilter = lineFilters(filters);
+    const selectedRows = filters.productId || filters.salesUnitId
+        ? await db.database.prepare(`SELECT line.id FROM warehouse_outbound_lines line ${selectedFilter.whereSql}`).all(...selectedFilter.params) as Array<{ id: string }>
+        : baseRows.map((row) => ({ id: row.id }));
+    const selectedIds = new Set(selectedRows.map((row) => row.id));
+    const issueFilter = text(query.amountIssue ?? query.amount_issue).toLowerCase();
+    let visibleRows = baseRows.filter((row) => selectedIds.has(row.id));
+    const search = text(query.search).toLocaleLowerCase();
+    if (search) visibleRows = visibleRows.filter((row) => [row.order_no, row.express_no, row.source_sku_code, row.source_product_name, row.sales_unit_code, row.sales_unit_name, row.shop_name, row.warehouse_name, row.source_filename]
+        .some((value) => text(value).toLocaleLowerCase().includes(search)));
+    if (canViewAmounts && issueFilter === 'conflict') visibleRows = visibleRows.filter((row) => states.get(row.id)?.status === 'conflict');
+    if (canViewAmounts && issueFilter === 'missing') visibleRows = visibleRows.filter((row) => states.get(row.id)?.status === 'missing');
+    if (canViewAmounts && issueFilter === 'any') visibleRows = visibleRows.filter((row) => ['missing', 'conflict'].includes(states.get(row.id)?.status ?? ''));
+    visibleRows.sort((left, right) => right.outbound_date.localeCompare(left.outbound_date) || right.id.localeCompare(left.id));
+    const page = Math.max(1, Math.trunc(Number(query.page) || 1));
+    const pageSize = Math.min(100, Math.max(10, Math.trunc(Number(query.pageSize ?? query.page_size) || 50)));
+    const total = visibleRows.length;
+    const pageRows = visibleRows.slice((page - 1) * pageSize, page * pageSize);
+    const rowsById = new Map(baseRows.map((row) => [row.id, row]));
+    return {
+        rows: pageRows.map((row) => outboundDetailRow(row, states.get(row.id), states, rowsById, canViewAmounts)),
+        total, page, pageSize
     };
 }
 export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: Record<string, unknown>) {

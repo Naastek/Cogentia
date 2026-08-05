@@ -30,6 +30,7 @@ import {
   confirmOutboundImport,
   getOutboundImportBatch,
   listOutboundDashboardFilters,
+  listOutboundDashboardLines,
   listOutboundDashboardProduct,
   listOutboundDashboardShopSku,
   listOutboundDashboardSku,
@@ -591,6 +592,7 @@ describe('API services', () => {
     await listOutboundDashboardShopSku({ dateFrom: '2026-06-01', dateTo: '2026-06-30', warehouseId: 'WH-1', shopId: 'SHOP-1', productId: 'P-1' });
     await listOutboundDashboardSku({});
     await listOutboundDashboardProduct({ productId: 'P-1', granularity: 'biweek' });
+    await listOutboundDashboardLines({ dateFrom: '2026-06-01', page: 2, pageSize: 50, amountIssue: 'conflict' });
     await listOutboundDashboardFilters();
 
     expect(calls).toContainEqual([
@@ -615,6 +617,7 @@ describe('API services', () => {
     ]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/outbound-dashboard/sku', expect.objectContaining({ method: 'GET' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/outbound-dashboard/product?productId=P-1&granularity=biweek', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/outbound-dashboard/lines?dateFrom=2026-06-01&page=2&pageSize=50&amountIssue=conflict', expect.objectContaining({ method: 'GET' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/outbound-dashboard/filters', expect.objectContaining({ method: 'GET' })]);
   });
 

@@ -1872,7 +1872,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             .set('Authorization', `Bearer ${salesAssistantToken}`)
             .send({ batchId: preview.body.data.batchId })
             .expect(200);
-        for (const path of ['/api/outbound-dashboard/product', '/api/outbound-dashboard/sku', '/api/outbound-dashboard/shop-sku', '/api/outbound-dashboard/summary', '/api/outbound-dashboard/warehouse', '/api/outbound-dashboard/filters']) {
+        for (const path of ['/api/outbound-dashboard/product', '/api/outbound-dashboard/sku', '/api/outbound-dashboard/shop-sku', '/api/outbound-dashboard/summary', '/api/outbound-dashboard/warehouse', '/api/outbound-dashboard/filters', '/api/outbound-dashboard/lines']) {
             await request(app).get(path).set('Authorization', `Bearer ${salesToken}`).expect(200);
             await request(app).get(path).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
             await request(app).get(path).set('Authorization', `Bearer ${salesAssistantToken}`).expect(200);

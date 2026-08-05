@@ -73,8 +73,54 @@ describe('sales data workspace amounts', () => {
             .set('Authorization', `Bearer ${admin}`).expect(200);
         expect(goodsFiltered.body.data.summary.salesAmountCents).toBe(10000);
 
-        const supplyToken = await login(app, 'liuxiaoyang', 'Demo123!');
+        const initialSupplyToken = await login(app, 'liuxiaoyang', 'Demo123!');
+        await request(app).post('/api/auth/password').set('Authorization', `Bearer ${initialSupplyToken}`)
+            .send({ currentPassword: 'Demo123!', newPassword: 'SalesDetailSupply123!' }).expect(200);
+        const supplyToken = await login(app, 'liuxiaoyang', 'SalesDetailSupply123!');
         await request(app).get('/api/sales-data-workspace/amounts')
             .set('Authorization', `Bearer ${supplyToken}`).expect(403);
+    });
+
+    it('returns server-backed row details and identifies the exact amount-conflict rows without hiding quantity records', async () => {
+        const app = await setup();
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        await db.database.prepare(`INSERT INTO warehouse_outbound_lines
+          (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
+           outbound_date, order_no, normalized_order_no, express_no, status, data_json)
+          VALUES ('OUT-LINE-DUP', 'OBI-A', 'WH-A', 'SHOP-A', 'SU-A', '品牌旗舰店', 'SKU-A', 1,
+           '2026-07-02', 'ORDER-1', 'order-1', 'EXP-1', 'active', ?)`)
+            .run(JSON.stringify({ sourceAmountCents: 10000, sourceAmountField: '销售金额', amountGranularity: 'line', warehouseSalesRuleId: 'RULE-A' }));
+        const admin = await login(app, 'junyu', 'Admin123321');
+        const amountResponse = await request(app).get('/api/sales-data-workspace/amounts?dateFrom=2026-07-01&dateTo=2026-07-31')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(amountResponse.body.data.summary).toEqual(expect.objectContaining({
+            salesAmountCents: 22000,
+            amountIdentityConflict: 1
+        }));
+
+        const detailResponse = await request(app).get('/api/outbound-dashboard/lines?dateFrom=2026-07-01&dateTo=2026-07-31&amountIssue=conflict&page=1&pageSize=50')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(detailResponse.body.meta).toEqual(expect.objectContaining({ total: 1, page: 1, pageSize: 50 }));
+        expect(detailResponse.body.data).toEqual([
+            expect.objectContaining({
+                amountStatus: 'conflict',
+                amountIssueType: 'duplicate_identity',
+                orderNo: 'ORDER-1',
+                expressNo: 'EXP-1',
+                quantity: 1
+            })
+        ]);
+        expect(detailResponse.body.data[0].amountIssuePeers).toHaveLength(2);
+        expect(detailResponse.body.data[0].amountIssuePeers.map((row: { amountStatus: string }) => row.amountStatus).sort()).toEqual(['conflict', 'included']);
+
+        const initialSupplyToken = await login(app, 'liuxiaoyang', 'Demo123!');
+        await request(app).post('/api/auth/password').set('Authorization', `Bearer ${initialSupplyToken}`)
+            .send({ currentPassword: 'Demo123!', newPassword: 'SalesDetailSupply123!' }).expect(200);
+        const supplyToken = await login(app, 'liuxiaoyang', 'SalesDetailSupply123!');
+        const supplyResponse = await request(app).get('/api/outbound-dashboard/lines?dateFrom=2026-07-01&dateTo=2026-07-31')
+            .set('Authorization', `Bearer ${supplyToken}`).expect(200);
+        expect(supplyResponse.body.data).toHaveLength(4);
+        expect(supplyResponse.body.data[0]).not.toHaveProperty('amountCents');
+        expect(supplyResponse.body.data[0]).not.toHaveProperty('amountStatus');
     });
 });

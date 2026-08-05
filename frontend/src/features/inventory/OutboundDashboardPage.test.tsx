@@ -11,7 +11,7 @@ function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), { headers: { 'Content-Type': 'application/json' }, status });
 }
 
-function installOutboundDashboardFetch() {
+function installOutboundDashboardFetch(amountSummary: { salesAmountCents: number; amountMissingRows: number; amountIdentityConflict: number } = { salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 0 }) {
   const calls: FetchCall[] = [];
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
@@ -34,7 +34,7 @@ function installOutboundDashboardFetch() {
     }
     if (parsed.pathname.endsWith('/sales-data-workspace/amounts')) {
       return jsonResponse({ data: {
-        summary: { salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 0 },
+        summary: amountSummary,
         trend: [{ periodStart: '2026-07-01', periodEnd: '2026-07-31', salesAmountCents: 36852000 }],
         dimensions: {
           warehouses: [{ id: 'WH-RJ', name: '安徽滁州润佳仓', periodStart: '2026-07-01', salesAmountCents: 36852000 }],
@@ -43,6 +43,25 @@ function installOutboundDashboardFetch() {
           shopSalesUnits: [{ id: 'SHOP-DY\u001eSU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 36852000 }]
         }
       } });
+    }
+    if (parsed.pathname.endsWith('/outbound-dashboard/lines')) {
+      const conflict = amountSummary.amountIdentityConflict > 0;
+      const baseRow = {
+        id: 'OBL-1', batchId: 'OBI-1', sourceFilename: '6月润佳出库.xlsx', warehouseId: 'WH-RJ', warehouseName: '安徽滁州润佳仓',
+        shopId: 'SHOP-DY', shopName: '馥植抖音店', salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装',
+        sourceSkuCode: 'SKU-YM-BOX', sourceProductName: '山药米饮箱装', quantity: 1, outboundDate: '2026-07-02', paidDate: '2026-07-01',
+        orderNo: 'ORDER-1001', expressNo: 'EXP-1001', amountCents: 19900,
+        amountStatus: conflict ? 'conflict' : 'included',
+        ...(conflict ? {
+          amountIssueId: 'AMT-1', amountIssueType: 'duplicate_identity',
+          amountIssueMessage: '多行记录具有相同的仓库、店铺、订单号、快递单号和货品编号。系统只保留第一行金额，其余行金额暂不计入；所有出库数量均保留。',
+          amountIssuePeers: [
+            { id: 'OBL-0', batchId: 'OBI-1', sourceFilename: '6月润佳出库.xlsx', outboundDate: '2026-07-02', warehouseName: '安徽滁州润佳仓', shopName: '馥植抖音店', orderNo: 'ORDER-1001', expressNo: 'EXP-1001', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 1, amountCents: 19900, amountStatus: 'included' },
+            { id: 'OBL-1', batchId: 'OBI-1', sourceFilename: '6月润佳出库.xlsx', outboundDate: '2026-07-02', warehouseName: '安徽滁州润佳仓', shopName: '馥植抖音店', orderNo: 'ORDER-1001', expressNo: 'EXP-1001', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 1, amountCents: 19900, amountStatus: 'conflict' }
+          ]
+        } : {})
+      };
+      return jsonResponse({ data: [baseRow], meta: { total: 1, page: 1, pageSize: 50 } });
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/warehouse')) {
       return jsonResponse({ data: [{ warehouseId: 'WH-RJ', warehouseName: '安徽滁州润佳仓', quantity: 1286 }], meta: { total: 1 } });
@@ -129,7 +148,7 @@ describe('OutboundDashboardPage', () => {
     expect(screen.queryByText('待确认金额')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '销售趋势' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '贡献排行' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '明细预览' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '维度统计预览' })).toBeInTheDocument();
     expect(await screen.findByText('SKU-YM-BOX')).toBeInTheDocument();
     const reportingDate = screen.getByRole('button', { name: '统计日期，当前 2026年7月' });
     expect(reportingDate).toHaveAttribute('value', '2026-07-01 2026-07-31');
@@ -176,18 +195,18 @@ describe('OutboundDashboardPage', () => {
     expect(params.get('granularity')).toBe('month');
   });
 
-  it('switches between analysis and full editable dimensions without a second dashboard route', async () => {
+  it('separates row-level details from aggregate dimension statistics without a second dashboard route', async () => {
     const calls = installOutboundDashboardFetch();
     render(<OutboundDashboardPage />);
     await screen.findByText('SKU-YM-BOX');
 
-    fireEvent.click(screen.getByRole('tab', { name: '明细' }));
-    expect(await screen.findByRole('heading', { name: '完整明细' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: '维度统计' }));
+    expect(await screen.findByRole('heading', { name: '维度统计' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '组成产品' }));
     expect(await screen.findByText('YM-001')).toBeInTheDocument();
     expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'month' })).toBe(true);
     expect(window.location.pathname).toBe('/sales/volume');
-    expect(new URLSearchParams(window.location.search).get('view')).toBe('details');
+    expect(new URLSearchParams(window.location.search).get('view')).toBe('dimensions');
   });
 
   it('opens the existing import workflow as a drawer and disables it for read-only users', async () => {
@@ -230,5 +249,34 @@ describe('OutboundDashboardPage', () => {
 
     await screen.findByRole('heading', { name: '销售数据' });
     expect(screen.queryByRole('tab', { name: '待校正' })).not.toBeInTheDocument();
+  });
+
+  it('explains that amount identity conflicts prevent double-counting without removing outbound quantity', async () => {
+    setRuntimePermissions(['inventory.view', 'sales.view']);
+    installOutboundDashboardFetch({ salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 1 });
+    render(<OutboundDashboardPage />);
+
+    expect(await screen.findByText('部分金额未计入')).toBeInTheDocument();
+    expect(screen.getByText(/1 条存在金额身份冲突/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看并处理' }));
+    expect(await screen.findByRole('heading', { name: '逐行明细' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: '出库记录详情' })).toBeInTheDocument();
+    expect(screen.getByText('冲突对照')).toBeInTheDocument();
+    expect(screen.getByText(/不会删除或合并出库记录/)).toBeInTheDocument();
+    expect(new URLSearchParams(window.location.search).get('amountIssue')).toBe('any');
+  });
+
+  it('shows the original server rows with order, express, warehouse, source file, and amount status', async () => {
+    setRuntimePermissions(['inventory.view', 'sales.view']);
+    const calls = installOutboundDashboardFetch();
+    render(<OutboundDashboardPage />);
+    await screen.findByRole('heading', { name: '销售数据' });
+    fireEvent.click(screen.getByRole('tab', { name: '逐行明细' }));
+    expect(await screen.findByRole('heading', { name: '逐行明细' })).toBeInTheDocument();
+    expect(await screen.findByText('ORDER-1001')).toBeInTheDocument();
+    expect(screen.getByText('EXP-1001')).toBeInTheDocument();
+    expect(screen.getByText('6月润佳出库.xlsx')).toBeInTheDocument();
+    expect(screen.getByText('已计入')).toBeInTheDocument();
+    expect(hasRequest(calls, '/outbound-dashboard/lines', { page: '1', pageSize: '50' })).toBe(true);
   });
 });
