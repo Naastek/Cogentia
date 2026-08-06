@@ -196,6 +196,9 @@ type SalesAmountContribution = {
     shopName: string;
     salesUnitId: string | null;
     salesUnitName: string;
+    attributedUserId: string;
+    attributedUserName: string;
+    attributedUserRole: string;
 };
 type OutboundDetailAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict' | 'merged';
 type OutboundDetailSourceRow = {
@@ -217,6 +220,9 @@ type OutboundDetailSourceRow = {
     paid_date: string | null;
     order_no: string | null;
     express_no: string | null;
+    attributed_user_id?: string | null;
+    attributed_user_name?: string | null;
+    attributed_user_role?: string | null;
     data_json: unknown;
 };
 type OutboundDetailAmountState = {
@@ -2439,6 +2445,7 @@ function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAm
         sourceSkuCode: row.source_sku_code, sourceProductName: row.source_product_name,
         quantity: Number(row.quantity), outboundDate: row.outbound_date, paidDate: text(row.paid_date),
         orderNo: text(row.order_no), expressNo: text(row.express_no),
+        attributedUserId: text(row.attributed_user_id), attributedUserName: text(row.attributed_user_name), attributedUserRole: text(row.attributed_user_role),
         ...(canViewAmounts ? {
             amountCents: state?.amountCents, amountStatus: state?.status ?? 'missing', amountIssueId: state?.issueId,
             amountIssueType: state?.issueType, amountIssueMessage: state?.issueMessage, amountIssuePeers: peerRows,
@@ -2456,11 +2463,17 @@ export async function listOutboundDashboardLines(db: StagingDatabase, query: Rec
          line.sales_unit_id, COALESCE(unit.sales_unit_code, line.source_sku_code, '') AS sales_unit_code,
          COALESCE(unit.data_json ->> 'name', unit.sales_unit_code, line.source_sku_code, '未关联货品') AS sales_unit_name,
          COALESCE(line.source_sku_code, '') AS source_sku_code, COALESCE(line.source_product_name, '') AS source_product_name,
-         line.quantity, line.outbound_date, line.paid_date, line.order_no, line.express_no, line.data_json
+         line.quantity, line.outbound_date, line.paid_date, line.order_no, line.express_no,
+         attribution.attributed_user_id, attribution.attributed_user_name, attribution.attributed_user_role, line.data_json
        FROM warehouse_outbound_lines line
        LEFT JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
        LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
        LEFT JOIN platform_shops shop ON shop.id = line.shop_id
+       LEFT JOIN sales_order_attributions attribution
+         ON attribution.settlement_month = LEFT(line.outbound_date, 7)
+        AND attribution.shop_id = line.shop_id
+        AND attribution.normalized_order_no = line.normalized_order_no
+        AND attribution.status = 'active'
        LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
        ${baseFilter.whereSql}
        ORDER BY line.outbound_date, line.id`).all(...baseFilter.params) as OutboundDetailSourceRow[];
@@ -2475,7 +2488,7 @@ export async function listOutboundDashboardLines(db: StagingDatabase, query: Rec
     const issueFilter = text(query.amountIssue ?? query.amount_issue).toLowerCase();
     let visibleRows = baseRows.filter((row) => selectedIds.has(row.id));
     const search = text(query.search).toLocaleLowerCase();
-    if (search) visibleRows = visibleRows.filter((row) => [row.order_no, row.express_no, row.source_sku_code, row.source_product_name, row.sales_unit_code, row.sales_unit_name, row.shop_name, row.warehouse_name, row.source_filename]
+    if (search) visibleRows = visibleRows.filter((row) => [row.order_no, row.express_no, row.source_sku_code, row.source_product_name, row.sales_unit_code, row.sales_unit_name, row.shop_name, row.warehouse_name, row.source_filename, row.attributed_user_name, row.attributed_user_role]
         .some((value) => text(value).toLocaleLowerCase().includes(search)));
     if (canViewAmounts && issueFilter === 'conflict') visibleRows = visibleRows.filter((row) => states.get(row.id)?.status === 'conflict');
     if (canViewAmounts && issueFilter === 'missing') visibleRows = visibleRows.filter((row) => states.get(row.id)?.status === 'missing');
@@ -2506,11 +2519,17 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
          line.sales_unit_id, COALESCE(unit.sales_unit_code, line.source_sku_code, '') AS sales_unit_code,
          COALESCE(unit.data_json ->> 'name', unit.sales_unit_code, line.source_sku_code, '未关联货品') AS sales_unit_name,
          COALESCE(line.source_sku_code, '') AS source_sku_code, COALESCE(line.source_product_name, '') AS source_product_name,
-         line.quantity, line.outbound_date, line.paid_date, line.order_no, line.express_no, line.data_json
+         line.quantity, line.outbound_date, line.paid_date, line.order_no, line.express_no,
+         attribution.attributed_user_id, attribution.attributed_user_name, attribution.attributed_user_role, line.data_json
        FROM warehouse_outbound_lines line
        LEFT JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
        LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
        LEFT JOIN platform_shops shop ON shop.id = line.shop_id
+       LEFT JOIN sales_order_attributions attribution
+         ON attribution.settlement_month = LEFT(line.outbound_date, 7)
+        AND attribution.shop_id = line.shop_id
+        AND attribution.normalized_order_no = line.normalized_order_no
+        AND attribution.status = 'active'
        LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
        ${sqlFilter.whereSql}
        ORDER BY line.outbound_date, line.id`).all(...sqlFilter.params) as OutboundDetailSourceRow[];
@@ -2536,7 +2555,8 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
                 amountCents: Number(state.amountCents), outboundDate: row.outbound_date,
                 warehouseId: row.warehouse_id, warehouseName: row.warehouse_name,
                 shopId: row.shop_id, shopName: row.shop_name, salesUnitId: row.sales_unit_id,
-                salesUnitName: row.sales_unit_name
+                salesUnitName: row.sales_unit_name, attributedUserId: text(row.attributed_user_id),
+                attributedUserName: text(row.attributed_user_name), attributedUserRole: text(row.attributed_user_role)
             });
             continue;
         }
@@ -2555,7 +2575,8 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
             warehouseId: first.warehouse_id, warehouseName: first.warehouse_name,
             shopId: first.shop_id, shopName: first.shop_name,
             salesUnitId: salesUnitIds.size === 1 ? Array.from(salesUnitIds)[0]! : null,
-            salesUnitName: salesUnitIds.size === 1 ? first.sales_unit_name : '多货品包裹'
+            salesUnitName: salesUnitIds.size === 1 ? first.sales_unit_name : '多货品包裹',
+            attributedUserId: text(first.attributed_user_id), attributedUserName: text(first.attributed_user_name), attributedUserRole: text(first.attributed_user_role)
         });
     }
     const selected = contributions.filter((item) => {
@@ -2573,11 +2594,12 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
     const aggregate = (items: SalesAmountContribution[]) => ({
         salesAmountCents: items.reduce((sum, item) => sum + item.amountCents, 0)
     });
-    const dimension = (key: 'warehouse' | 'shop' | 'salesUnit' | 'shopSalesUnit') => {
+    const dimension = (key: 'warehouse' | 'shop' | 'salesUnit' | 'shopSalesUnit' | 'salesAttribution') => {
         const groups = new Map<string, SalesAmountContribution[]>();
         for (const item of selected) {
             const id = key === 'warehouse' ? item.warehouseId
                 : key === 'shop' ? item.shopId
+                    : key === 'salesAttribution' ? item.attributedUserId
                     : key === 'shopSalesUnit' && item.salesUnitId ? `${item.shopId}\u001e${item.salesUnitId}` : item.salesUnitId;
             if (!id) continue;
             const period = filters.granularity && filters.granularity !== 'total'
@@ -2593,7 +2615,8 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
                 ? clippedOutboundDashboardPeriod(outboundDashboardPeriod(items[0]!.outboundDate, filters.granularity)!, filters).periodEnd
                 : undefined,
             id: groupKey.split('\u001f')[1]!,
-            name: key === 'warehouse' ? items[0]!.warehouseName : key === 'shop' ? items[0]!.shopName : items[0]!.salesUnitName,
+            name: key === 'warehouse' ? items[0]!.warehouseName : key === 'shop' ? items[0]!.shopName : key === 'salesAttribution' ? items[0]!.attributedUserName : items[0]!.salesUnitName,
+            ...(key === 'salesAttribution' ? { roleLabel: items[0]!.attributedUserRole } : {}),
             ...aggregate(items)
         })).sort((left, right) => right.salesAmountCents - left.salesAmountCents || left.name.localeCompare(right.name, 'zh-Hans-CN'));
     };
@@ -2613,7 +2636,7 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
     return {
         summary: { ...aggregate(selected), amountMissingRows, amountIdentityConflict },
         trend,
-        dimensions: { warehouses: dimension('warehouse'), shops: dimension('shop'), salesUnits: dimension('salesUnit'), shopSalesUnits: dimension('shopSalesUnit') }
+        dimensions: { warehouses: dimension('warehouse'), shops: dimension('shop'), salesUnits: dimension('salesUnit'), shopSalesUnits: dimension('shopSalesUnit'), salesAttributions: dimension('salesAttribution') }
     };
 }
 export async function listOutboundDashboardWarehouse(db: StagingDatabase, query: Record<string, unknown>) {

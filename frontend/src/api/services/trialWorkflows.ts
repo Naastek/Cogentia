@@ -13,6 +13,24 @@ export function getMonthCloseBatch(settlementMonth: string): Promise<ApiResponse
   return apiGet(`/month-close/${encodeURIComponent(settlementMonth)}`);
 }
 
+export interface MonthClosePreflight {
+  settlementMonth: string;
+  locked: boolean;
+  canClose: boolean;
+  confirmedImportBatches: number;
+  pendingImportBatches: number;
+  totalOrders: number;
+  assignedOrders: number;
+  unassignedOrders: number;
+  missingOrderNumberLines: number;
+  latestConfirmedAt: string | null;
+  blockers: string[];
+}
+
+export function getMonthClosePreflight(settlementMonth: string): Promise<ApiResponse<MonthClosePreflight>> {
+  return apiGet(`/month-close/${encodeURIComponent(settlementMonth)}/preflight`);
+}
+
 export function lockMonthClose(settlementMonth: string): Promise<ApiResponse<Record<string, unknown>>> {
   return apiPost(`/month-close/${encodeURIComponent(settlementMonth)}/lock`, {});
 }

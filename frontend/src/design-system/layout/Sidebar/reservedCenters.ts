@@ -46,7 +46,7 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'sales',
     label: zhCN.nav.sales,
-    description: '查看销售额与销量，管理销售数据、店铺、负责人规则和店铺报价',
+    description: '查看销售额与销量，管理销售数据、销售归属、店铺和店铺报价',
     developmentStage: '1.0',
     developmentOrder: 4,
     pages: [
@@ -55,7 +55,7 @@ export const reservedCenters: NavCenter[] = [
       { id: 'sales-exceptions', label: '销售异常中心', href: '/sales/exceptions', permission: 'salesData.view', releaseStatus: 'released' },
       { id: 'sales-refunds', label: '退款处理', href: '/sales/refunds', permission: 'salesData.view', releaseStatus: 'released' },
       { id: 'sales-shops', label: zhCN.nav.storeManagement, href: '/sales/shops', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], releaseStatus: 'released' },
-      { id: 'sales-owner-rules', label: zhCN.nav.salesOwnerRules, href: '/sales/owner-rules', permission: 'sales.rule.manage', releaseStatus: 'released' },
+      { id: 'sales-attribution', label: zhCN.nav.salesAttribution, href: '/sales/attribution', permission: 'sales.attribution.view', releaseStatus: 'released' },
       { id: 'sales-quotes', label: zhCN.nav.channelQuotes, href: '/sales/quotes', permission: 'quote.view', releaseStatus: 'released' },
       { id: 'sources-attribution', label: zhCN.nav.sourceAttribution, href: '/sources/attribution', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: sourceCenterRoleIds, releaseStatus: 'reserved' },
       { id: 'sources-business-source', label: zhCN.nav.businessSource, href: '/sources/business-source', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: sourceCenterRoleIds, releaseStatus: 'reserved' }

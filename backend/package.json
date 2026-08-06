@@ -10,6 +10,7 @@
     "db:bootstrap-admin": "tsx src/db/bootstrapAdmin.ts",
     "db:backup": "bash ../scripts/backup-postgres.sh",
     "maintenance:apply-mvp-role-profiles": "node scripts/apply-mvp-role-profiles.mjs",
+    "maintenance:apply-sales-attribution-roles": "node scripts/apply-sales-attribution-roles.mjs",
     "maintenance:repair-legacy-pending-goods": "node scripts/repair-legacy-pending-goods.mjs",
     "maintenance:grant-integration-roles": "node scripts/grant-integration-roles.mjs",
     "typecheck": "tsc -p tsconfig.json --pretty false",

@@ -75,7 +75,7 @@ export const cogentiaModules: CogentiaModule[] = [
   },
   {
     center: center('sales'),
-    permissions: ['sales.view', 'salesData.view', 'salesData.import', 'sales.rule.manage', 'quote.view', 'performance.view'],
+    permissions: ['sales.view', 'salesData.view', 'salesData.import', 'sales.attribution.view', 'sales.attribution.manage', 'quote.view', 'performance.view'],
     pages: [
       { id: 'outbound-dashboard', path: '/sales/volume', title: zhCN.nav.outboundDashboard, centerId: 'sales', pageId: 'sales-volume', type: 'analytics', permission: 'outbound.view', anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view', 'sales.view'], releaseStatus: 'released' },
       { id: 'outbound-mappings', path: '/sales/volume/mappings', title: '货品匹配管理', centerId: 'sales', pageId: 'sales-volume', visibilityPageKey: 'sales.sales-volume', type: 'workflow', permission: 'outbound.view', anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view'], releaseStatus: 'released' },
@@ -84,7 +84,7 @@ export const cogentiaModules: CogentiaModule[] = [
       { id: 'sales-exceptions', path: '/sales/exceptions', title: '销售异常中心', centerId: 'sales', pageId: 'sales-exceptions', type: 'workflow', permission: 'salesData.view', releaseStatus: 'released' },
       { id: 'sales-refunds', path: '/sales/refunds', title: '退款处理', centerId: 'sales', pageId: 'sales-refunds', type: 'workflow', permission: 'salesData.view', releaseStatus: 'released' },
       { id: 'sales-shops', path: '/sales/shops', title: zhCN.nav.storeManagement, centerId: 'sales', pageId: 'sales-shops', type: 'settings', permission: 'sales.view', anyPermissions: ['platformShop.manage', 'inventory.view', 'inventory.manage'], releaseStatus: 'released' },
-      { id: 'sales-owner-rules', path: '/sales/owner-rules', title: zhCN.nav.salesOwnerRules, centerId: 'sales', pageId: 'sales-owner-rules', type: 'settings', permission: 'sales.rule.manage', releaseStatus: 'released' },
+      { id: 'sales-attribution', path: '/sales/attribution', title: zhCN.nav.salesAttribution, centerId: 'sales', pageId: 'sales-attribution', type: 'workflow', permission: 'sales.attribution.view', releaseStatus: 'released' },
       { id: 'sales-quotes', path: '/sales/quotes', title: zhCN.nav.channelQuotes, centerId: 'sales', pageId: 'sales-quotes', type: 'list', permission: 'quote.view', releaseStatus: 'released' },
       { id: 'sources-attribution', path: '/sources/attribution', title: zhCN.nav.sourceAttribution, centerId: 'sales', pageId: 'sources-attribution', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: center('sales').pages?.find((page) => page.id === 'sources-attribution')?.allowedRoleIds, releaseStatus: 'reserved' },
       { id: 'sources-business-source', path: '/sources/business-source', title: zhCN.nav.businessSource, centerId: 'sales', pageId: 'sources-business-source', type: 'settings', permission: 'performance.view', anyPermissions: ['sales.view', 'customer.view'], allowedRoleIds: center('sales').pages?.find((page) => page.id === 'sources-business-source')?.allowedRoleIds, releaseStatus: 'reserved' }
@@ -92,7 +92,8 @@ export const cogentiaModules: CogentiaModule[] = [
     legacyRedirects: [
       { from: '/sales-dashboard', to: '/sales/volume?view=overview', replace: true },
       { from: '/sales/dashboard', to: '/sales/volume?view=overview', replace: true },
-      { from: '/sales-owner-rules', to: '/sales/owner-rules', replace: true },
+      { from: '/sales-owner-rules', to: '/sales/attribution', replace: true },
+      { from: '/sales/owner-rules', to: '/sales/attribution', replace: true },
       { from: '/channel-quotes', to: '/sales/quotes', replace: true },
       { from: '/settings/platform-brands', to: '/sales/shops', replace: true },
       { from: '/sales/data-import/outbound', to: '/sales/volume?import=1', replace: true },

@@ -31,11 +31,7 @@ import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type R
 import { useMonthCloseLock } from '@lib/month-close';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
-import {
-  createMonthCloseBatch,
-  createPerformanceAttribution,
-  lockMonthClose
-} from '../../api/services/trialWorkflows';
+import { createPerformanceAttribution, getMonthClosePreflight, lockMonthClose, type MonthClosePreflight } from '../../api/services/trialWorkflows';
 import {
   createAccountRole,
   createAccountUser,
@@ -2782,8 +2778,9 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
   const [monthCloseResult, setMonthCloseResult] = useState<Record<string, unknown> | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [lockConfirmOpen, setLockConfirmOpen] = useState(false);
-  const [batchSaving, setBatchSaving] = useState(false);
   const [lockSaving, setLockSaving] = useState(false);
+  const [preflight, setPreflight] = useState<MonthClosePreflight | null>(null);
+  const [preflightLoading, setPreflightLoading] = useState(true);
   const monthLock = useMonthCloseLock(settlementMonth);
   useEffect(() => {
     setSettlementMonth(initialSettlementMonth || defaultSettlementMonth);
@@ -2791,26 +2788,24 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
     setMessage(null);
     setLockConfirmOpen(false);
   }, [initialSettlementMonth]);
+  useEffect(() => {
+    let active = true;
+    setPreflightLoading(true);
+    getMonthClosePreflight(settlementMonth)
+      .then((response) => active && setPreflight(response.data))
+      .catch((error) => {
+        if (active) {
+          setPreflight(null);
+          setMessage(getApiErrorMessage(error, '月结检查失败。'));
+        }
+      })
+      .finally(() => active && setPreflightLoading(false));
+    return () => { active = false; };
+  }, [monthCloseResult, settlementMonth]);
   // A fresh create/lock action is authoritative for the month the user just acted on;
   // otherwise fall back to the backend state fetched for the queried month.
   const lockedForView =
     monthCloseResult && monthCloseResult.settlementMonth === settlementMonth ? Boolean(monthCloseResult.locked) : monthLock.locked;
-
-  async function createBatch() {
-    if (batchSaving) {
-      return;
-    }
-    setBatchSaving(true);
-    try {
-      const response = await createMonthCloseBatch(settlementMonth);
-      setMonthCloseResult(response.data);
-      setMessage('月结批次已创建。');
-    } catch (error) {
-      setMessage(getApiErrorMessage(error, '月结批次创建失败。'));
-    } finally {
-      setBatchSaving(false);
-    }
-  }
 
   async function lockBatch() {
     setLockSaving(true);
@@ -2828,20 +2823,15 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
 
   return (
     <PageFrame description="查看月结锁账状态和各类校正批次。" route={route}>
-      <Section title="月结试运行">
+      <Section title="月结">
         <div className="core-page__write-grid">
           <label className="core-page__write-field">
             <span>月份</span>
             <DatePicker ariaLabel="月份" mode="month" onValueChange={setSettlementMonth} value={settlementMonth} />
           </label>
-          <div className="core-page__inline">
-            <Button disabled={!canLockMonth || lockSaving} loading={batchSaving} loadingLabel="正在创建" onClick={createBatch}>
-              创建月结批次
-            </Button>
-            <Button disabled={!canLockMonth || batchSaving} loading={lockSaving} loadingLabel="正在锁定" onClick={() => setLockConfirmOpen(true)} variant="primary">
-              锁定月份
-            </Button>
-          </div>
+          <Button disabled={!canLockMonth || lockSaving || preflightLoading || !preflight?.canClose} loading={lockSaving} loadingLabel="正在月结" onClick={() => setLockConfirmOpen(true)} variant="primary">
+            确认月结
+          </Button>
         </div>
         {monthCloseResult ? (
           <div className="core-page__inline">
@@ -2850,6 +2840,17 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
           </div>
         ) : null}
         {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
+      </Section>
+      <Section title="月结前检查">
+        {preflightLoading ? <FeedbackNotice tone="loading">正在检查本月销售数据和销售归属…</FeedbackNotice> : preflight ? (
+          <div className="core-page__stack">
+            <div className="core-page__inline">
+              <StatusBadge status={preflight.locked ? '已锁账' : preflight.canClose ? '校验通过' : '待复核'} />
+              <span>已确认导入 {preflight.confirmedImportBatches} 个 · 订单 {preflight.totalOrders} 个 · 已归属 {preflight.assignedOrders} 个 · 未归属 {preflight.unassignedOrders} 个</span>
+            </div>
+            {preflight.blockers.length > 0 ? <FeedbackNotice tone="warning">{preflight.blockers.join('；')}。</FeedbackNotice> : <FeedbackNotice tone="success">本月销售数据已完成导入，所有订单均已设置销售归属，可以月结。</FeedbackNotice>}
+          </div>
+        ) : null}
       </Section>
       <Section title="锁账状态">
         <div className="core-page__inline">
@@ -2872,8 +2873,8 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
       <Section title="退款校正">{table('corrections.refunds', refundCorrectionRows, [{ key: 'orderNo', title: '订单' }, { key: 'fieldName', title: '字段' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn], { title: '暂无退款校正', description: '当前月份没有退款数据调整记录。' })}</Section>
       <Section title="快递成本校正">{table('corrections.express-costs', expressCorrectionRows, [{ key: 'packageNo', title: '包裹' }, { key: 'before', title: '调整前' }, { key: 'after', title: '调整后' }, statusColumn], { title: '暂无快递成本校正', description: '当前月份没有快递成本调整记录。' })}</Section>
       <ConfirmDialog
-        confirmText="确认锁定"
-        description={`确认锁定 ${settlementMonth}？锁定后不能再修改该月的报价、费用、校正和归因数据。`}
+        confirmText="确认月结"
+        description={`确认对 ${settlementMonth} 执行月结？月结后该月销售数据和销售归属不能直接修改，差异只能通过校正记录处理。`}
         loading={lockSaving}
         onCancel={() => {
           if (!lockSaving) {
@@ -2883,7 +2884,7 @@ export function MonthClosePage({ route, initialSettlementMonth }: { route: Route
         onConfirm={() => void lockBatch()}
         open={lockConfirmOpen}
         risk="danger"
-        title={`锁定月份 ${settlementMonth}`}
+        title={`确认月结 ${settlementMonth}`}
       />
     </PageFrame>
   );

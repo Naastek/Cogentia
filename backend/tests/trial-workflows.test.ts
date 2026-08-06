@@ -27,6 +27,12 @@ describe('sales import, month close, and commission trial workflows', () => {
     async function adminToken(app: Awaited<ReturnType<typeof createApp>>) {
         return (await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200)).body.data.token as string;
     }
+    async function seedConfirmedMonth(app: Awaited<ReturnType<typeof createApp>>, settlementMonth: string) {
+        await app.locals.stagingDatabase.database.prepare(`INSERT INTO warehouse_outbound_import_batches
+          (id, warehouse_id, source_filename, template_type, settlement_month, status, period_start, period_end, row_count, validation_json, data_json, posted_at)
+          VALUES (?, 'WH-AH-CZ', 'month-close-test.xlsx', 'standard', ?, 'confirmed', ?, ?, 0, '{}', '{}', CURRENT_TIMESTAMP)`)
+          .run(`BATCH-CLOSE-${settlementMonth}`, settlementMonth, `${settlementMonth}-01`, `${settlementMonth}-28`);
+    }
     async function installFailingAuditTrigger(database: Awaited<ReturnType<typeof createApp>>['locals']['stagingDatabase']['database'], name: string, action: string) {
         const safeName = name.replace(/[^a-z0-9_]/gi, '');
         const safeAction = action.replace(/'/g, "''");
@@ -84,6 +90,7 @@ describe('sales import, month close, and commission trial workflows', () => {
             .send({ orderNo: 'SO-002', partialRefundAmount: 120, reason: '客户部分退款', settlementMonth: '2026-06' })
             .expect(201);
         expect(correction.body.data.reason).toBe('客户部分退款');
+        await seedConfirmedMonth(app, '2026-06');
         await request(app).post('/api/month-close').set('Authorization', `Bearer ${token}`).send({ settlementMonth: '2026-06' }).expect(201);
         const locked = await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${token}`).send({}).expect(200);
         expect(locked.body.data.locked).toBe(true);
@@ -455,6 +462,7 @@ describe('sales import, month close, and commission trial workflows', () => {
         const app = await appForTest({ futureWriteApisEnabled: true });
         const token = await adminToken(app);
         const database = app.locals.stagingDatabase.database;
+        await seedConfirmedMonth(app, '2026-06');
         await request(app).post('/api/month-close').set('Authorization', `Bearer ${token}`).send({ settlementMonth: '2026-06' }).expect(201);
         await installFailingAuditTrigger(database, 'fail_month_close_lock_audit', '锁定月结');
         await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${token}`).send({}).expect(500);

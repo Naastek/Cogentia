@@ -7,6 +7,7 @@ export type AccessCapabilityId =
   | 'productPrice'
   | 'goods'
   | 'salesAnalytics'
+  | 'salesAttribution'
   | 'outbound'
   | 'inventory'
   | 'shops'
@@ -89,6 +90,15 @@ export const accessCapabilities: AccessCapability[] = [
     levels: ['none', 'read', 'manage'],
     readPermissions: ['outbound.view'],
     managePermissions: ['outbound.import']
+  },
+  {
+    id: 'salesAttribution',
+    group: '销售运营',
+    label: '销售归属',
+    description: '查看或维护订单按月份归属的系统用户。',
+    levels: ['none', 'read', 'manage'],
+    readPermissions: ['sales.attribution.view'],
+    managePermissions: ['sales.attribution.manage']
   },
   {
     id: 'inventory',

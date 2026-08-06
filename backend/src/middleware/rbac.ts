@@ -39,3 +39,19 @@ export function requireAnyPermission(permissions: string[]) {
     next();
   };
 }
+
+export function requireRoleIds(roleIds: string[]) {
+  const allowed = new Set(roleIds);
+  return (_request: Request, response: Response, next: NextFunction) => {
+    const user = response.locals.user as AuthenticatedUser | undefined;
+    if (!user) {
+      sendError(response, 401, 'UNAUTHENTICATED', '请先登录后再访问此接口。');
+      return;
+    }
+    if (!allowed.has(user.roleId)) {
+      sendError(response, 403, 'ROLE_REQUIRED', '该操作仅允许销售助理或系统管理员执行。');
+      return;
+    }
+    next();
+  };
+}

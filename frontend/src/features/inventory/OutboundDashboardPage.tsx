@@ -335,6 +335,7 @@ function columnsForOutboundLines(canViewAmounts: boolean): Array<Column<Outbound
     { key: 'shopName', title: '店铺 · 平台', minWidth: 180, render: (row) => shopDisplayName(row.shopName, row.shopPlatform), sortable: true },
     { key: 'warehouseName', title: '仓库', minWidth: 150, sortable: true },
     { key: 'orderNo', title: '订单号', minWidth: 180, render: (row) => textValue(row.orderNo, '未填写') },
+    { key: 'attributedUserName', title: '销售归属', minWidth: 140, render: (row) => textValue(row.attributedUserName, '未分配'), sortable: true },
     { key: 'expressNo', title: '快递单号', minWidth: 180, render: (row) => textValue(row.expressNo, '未填写') },
     { key: 'salesUnitCode', title: '货品编号', minWidth: 150, render: (row) => textValue(row.salesUnitCode, row.sourceSkuCode) },
     { key: 'salesUnitName', title: '货品名称', minWidth: 180, render: (row) => textValue(row.salesUnitName, row.sourceProductName) },
@@ -1048,6 +1049,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
               ) : <FeedbackNotice tone="success" title="金额处理正常">{selectedLine.amountStatus === 'package_shared' ? '该金额按包裹只计入一次，包裹内各行数量分别保留。' : '该行金额和数量均已计入。'}</FeedbackNotice>}
               <dl className="sales-volume__line-fields">
                 <div><dt>订单号</dt><dd>{textValue(selectedLine.orderNo, '未填写')}</dd></div>
+                <div><dt>销售归属</dt><dd>{selectedLine.attributedUserName ? `${selectedLine.attributedUserName}${selectedLine.attributedUserRole ? ` · ${selectedLine.attributedUserRole}` : ''}` : '未分配'}</dd></div>
                 <div><dt>快递单号</dt><dd>{textValue(selectedLine.expressNo, '未填写')}</dd></div>
                 <div><dt>店铺 · 平台</dt><dd>{shopDisplayName(selectedLine.shopName, selectedLine.shopPlatform)}</dd></div>
                 <div><dt>仓库</dt><dd>{selectedLine.warehouseName}</dd></div>

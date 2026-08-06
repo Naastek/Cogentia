@@ -145,6 +145,9 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
   paidDate: string;
   orderNo: string;
   expressNo: string;
+  attributedUserId?: string;
+  attributedUserName?: string;
+  attributedUserRole?: string;
   amountCents?: number;
   amountStatus?: OutboundAmountStatus;
   amountIssueId?: string;
@@ -215,6 +218,7 @@ export interface SalesDataAmountRow extends Record<string, unknown> {
   periodStart?: string;
   periodEnd?: string;
   salesAmountCents: number;
+  roleLabel?: string;
 }
 
 export interface SalesDataWorkspaceAmounts extends Record<string, unknown> {
@@ -225,6 +229,7 @@ export interface SalesDataWorkspaceAmounts extends Record<string, unknown> {
     shops: SalesDataAmountRow[];
     salesUnits: SalesDataAmountRow[];
     shopSalesUnits: SalesDataAmountRow[];
+    salesAttributions: SalesDataAmountRow[];
   };
 }
 

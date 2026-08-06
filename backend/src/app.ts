@@ -15,10 +15,11 @@ import { seedStagingDatabase } from './db/seed.js';
 import type { AuthenticatedUser, PlatformShopType, ProductCatalogKind, RepositoryBundle } from './db/types.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestContext } from './middleware/requestContext.js';
-import { requireAnyPermission, requirePermission } from './middleware/rbac.js';
+import { requireAnyPermission, requirePermission, requireRoleIds } from './middleware/rbac.js';
 import { sendData, sendError } from './types.js';
 import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
+import { assignSalesAttributions, getSalesMonthClosePreflight, listSalesAttributions, listSalesAttributionUsers, previewSalesAttributions, SalesAttributionError } from './workflows/salesAttribution.js';
 import { confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, previewOutboundImport, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, sanitizeOutboundImportBatch } from './workflows/outboundImport.js';
 import { completeProductCreationRequest, createProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, inspectOutboundWorkbookBuffer, parseOutboundWorkbookBuffer, type OutboundWorkbookSelection } from './workflows/outboundXlsx.js';
@@ -989,6 +990,10 @@ function sendWorkflowError(response: Response, error: unknown) {
         return true;
     }
     if (error instanceof SalesOperationError) {
+        sendError(response, error.statusCode, error.code, error.publicMessage);
+        return true;
+    }
+    if (error instanceof SalesAttributionError) {
         sendError(response, error.statusCode, error.code, error.publicMessage);
         return true;
     }
@@ -3545,7 +3550,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         response.status(201);
         sendData(response, row);
     });
-    app.post('/api/month-close', requirePermission('monthClose.lock'), async (request, response) => {
+    app.post('/api/month-close', requirePermission('monthClose.lock'), requireRoleIds(['sales_assistant', 'system_admin']), async (request, response) => {
         if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
             return;
         }
@@ -3569,7 +3574,16 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         sendData(response, batch);
     });
-    app.post('/api/month-close/:settlementMonth/lock', requirePermission('monthClose.lock'), async (request, response) => {
+    app.get('/api/month-close/:settlementMonth/preflight', requirePermission('monthClose.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await getSalesMonthClosePreflight(database, request.params.settlementMonth));
+        } catch (error) {
+            if (!sendWorkflowError(response, error)) throw error;
+        }
+    });
+    app.post('/api/month-close/:settlementMonth/lock', requirePermission('monthClose.lock'), requireRoleIds(['sales_assistant', 'system_admin']), async (request, response) => {
         if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {
             return;
         }
@@ -3577,7 +3591,43 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!database) {
             return;
         }
-        sendData(response, await lockMonthClose(database, request.params.settlementMonth, operatorName(response)));
+        try {
+            sendData(response, await lockMonthClose(database, request.params.settlementMonth, operatorName(response)));
+        } catch (error) {
+            if (!sendWorkflowError(response, error)) throw error;
+        }
+    });
+    app.get('/api/sales-attributions/user-options', requirePermission('sales.attribution.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        sendData(response, await listSalesAttributionUsers(database));
+    });
+    app.get('/api/sales-attributions', requirePermission('sales.attribution.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await listSalesAttributions(database, request.query.month));
+        } catch (error) {
+            if (!sendWorkflowError(response, error)) throw error;
+        }
+    });
+    app.post('/api/sales-attributions/preview', requirePermission('sales.attribution.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await previewSalesAttributions(database, request.body as Record<string, unknown>));
+        } catch (error) {
+            if (!sendWorkflowError(response, error)) throw error;
+        }
+    });
+    app.post('/api/sales-attributions/assign', requirePermission('sales.attribution.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await assignSalesAttributions(database, request.body as Record<string, unknown>, operatorName(response)));
+        } catch (error) {
+            if (!sendWorkflowError(response, error)) throw error;
+        }
     });
     app.post('/api/performance-attributions', requirePermission('performance.edit'), async (request, response) => {
         if (!requireFutureWriteApi(response, futureWriteApisEnabled)) {

@@ -20,6 +20,7 @@ export const zhCN = {
     salesDataImport: '销售数据导入中心',
     storeManagement: '店铺管理',
     salesOwnerRules: '负责人规则',
+    salesAttribution: '销售归属',
     importBatches: '导入',
     salesOrders: '销售订单',
     salesOrderItems: '销售明细',

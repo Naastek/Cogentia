@@ -54,7 +54,9 @@ export const pagePermissionMap = {
   'quote.void': ['sales.sales-quotes'],
   'quote.view': ['sales.sales-quotes'],
   'role.manage': ['system.system-roles'],
-  'sales.rule.manage': ['sales.sales-owner-rules'],
+  'sales.rule.manage': [],
+  'sales.attribution.view': ['sales.sales-attribution'],
+  'sales.attribution.manage': ['sales.sales-attribution'],
   'sales.import': [],
   'salesData.view': ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-refunds', 'sales.sales-volume'],
   'salesData.import': ['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-volume'],
@@ -190,6 +192,14 @@ export const permissionMetadata = {
     label: '销售负责人规则管理',
     description: '维护销售负责人归属规则和自动分配配置。'
   },
+  'sales.attribution.view': {
+    label: '销售归属查看',
+    description: '查看订单在结算月份内的销售归属和分配进度。'
+  },
+  'sales.attribution.manage': {
+    label: '销售归属管理',
+    description: '按结算月份批量把订单归属到指定系统用户。'
+  },
   'salesData.view': {
     label: '销售数据运营查看',
     description: '查看销售数据导入、异常和退款工作台。'
@@ -305,6 +315,7 @@ export const permissionDependencies = {
   'profit.field.view': ['profit.view'],
   'sales.import': ['sales.view'],
   'sales.rule.manage': ['sales.view'],
+  'sales.attribution.manage': ['sales.attribution.view'],
   'salesData.import': ['salesData.view'],
   'dealerPrice.manage': ['salesData.view', 'salesUnit.view'],
   'salesRefund.manage': ['salesData.view'],

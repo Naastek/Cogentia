@@ -254,13 +254,13 @@ describe('app routing', () => {
         title: '销售数据'
       })
     );
-    expect(routeDefinitions.find((route) => route.id === 'sales-owner-rules')).toEqual(
+    expect(routeDefinitions.find((route) => route.id === 'sales-attribution')).toEqual(
       expect.objectContaining({
-        path: '/sales/owner-rules',
+        path: '/sales/attribution',
         centerId: 'sales',
-        pageId: 'sales-owner-rules',
-        permission: 'sales.rule.manage',
-        title: '负责人规则'
+        pageId: 'sales-attribution',
+        permission: 'sales.attribution.view',
+        title: '销售归属'
       })
     );
     expect(routeDefinitions.find((route) => route.id === 'sales-quotes')).toEqual(
@@ -274,10 +274,11 @@ describe('app routing', () => {
     expect(matchRoute('/inventory/outbound/shop-sku')).toEqual({ from: '/inventory/outbound/shop-sku', to: '/sales/volume?tab=shop-sku', replace: true });
     expect(matchRoute('/inventory/outbound/sku')).toEqual({ from: '/inventory/outbound/sku', to: '/sales/volume?tab=sku', replace: true });
     expect(matchRoute('/inventory/outbound/product')).toEqual({ from: '/inventory/outbound/product', to: '/sales/volume?tab=product', replace: true });
-    expect(matchRoute('/sales-owner-rules')).toEqual({ from: '/sales-owner-rules', to: '/sales/owner-rules', replace: true });
+    expect(matchRoute('/sales-owner-rules')).toEqual({ from: '/sales-owner-rules', to: '/sales/attribution', replace: true });
     expect(matchRoute('/sales/dashboard')).toEqual({ from: '/sales/dashboard', to: '/sales/volume?view=overview', replace: true });
     expect(matchRoute('/settings/platform-brands')).toEqual({ from: '/settings/platform-brands', to: '/sales/shops', replace: true });
-    expect(matchRoute('/sales/owner-rules')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-owner-rules' }));
+    expect(matchRoute('/sales/owner-rules')).toEqual({ from: '/sales/owner-rules', to: '/sales/attribution', replace: true });
+    expect(matchRoute('/sales/attribution')).toEqual(expect.objectContaining({ centerId: 'sales', pageId: 'sales-attribution' }));
   });
 
   it('keeps sales data workflows and owns outbound volume inside sales operations', () => {
@@ -757,8 +758,8 @@ describe('app routing', () => {
     await waitFor(() => expect(rowTexts()[0]).toContain('较新店铺'));
   });
 
-  it('guards the owner rules route with sales.rule.manage before page fetches', async () => {
-    window.history.pushState({}, '', '/sales/owner-rules');
+  it('guards the sales attribution route with sales.attribution.view before page fetches', async () => {
+    window.history.pushState({}, '', '/sales/attribution');
     setApiAuthToken('sales-token');
     const requests: Array<{ method: string; url: string }> = [];
     globalThis.fetch = (async (input, init) => {
@@ -786,7 +787,7 @@ describe('app routing', () => {
 
     expect(await screen.findByText('当前角色没有所需权限，请联系系统管理员。')).toBeInTheDocument();
     expect(screen.getByText('如需使用，请联系系统管理员调整角色权限。')).toBeInTheDocument();
-    expect(requests.some((request) => request.url.includes('/sales-owner-rules'))).toBe(false);
+    expect(requests.some((request) => request.url.includes('/sales-attributions'))).toBe(false);
   });
 
   it('opens goods detail deep links in the goods detail drawer', async () => {
@@ -1180,6 +1181,9 @@ describe('app routing', () => {
       if (url.endsWith('/month-close/2026-07') && method === 'GET') {
         return jsonResponse({ data: { settlementMonth: '2026-07', locked: false, status: 'open' } });
       }
+      if (url.endsWith('/month-close/2026-07/preflight') && method === 'GET') {
+        return jsonResponse({ data: { settlementMonth: '2026-07', locked: false, canClose: true, confirmedImportBatches: 1, pendingImportBatches: 0, totalOrders: 2, assignedOrders: 2, unassignedOrders: 0, missingOrderNumberLines: 0, latestConfirmedAt: '2026-07-31T08:00:00Z', blockers: [] } });
+      }
       if (url.endsWith('/month-close/2026-07/lock') && method === 'POST') {
         return jsonResponse({ data: { settlementMonth: '2026-07', locked: true, status: 'locked' } });
       }
@@ -1189,12 +1193,14 @@ describe('app routing', () => {
     render(<MonthClosePage initialSettlementMonth="2026-07" route={route} />);
 
     await screen.findByText('2026-07 未锁账，可正常写入。');
-    fireEvent.click(screen.getByRole('button', { name: '锁定月份' }));
+    const closeButton = await screen.findByRole('button', { name: '确认月结' });
+    await waitFor(() => expect(closeButton).toBeEnabled());
+    fireEvent.click(closeButton);
 
     expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/month-close/2026-07/lock'))).toBe(false);
-    const dialog = screen.getByRole('dialog', { name: '锁定月份 2026-07' });
-    expect(within(dialog).getByText(/不能再修改该月的报价、费用、校正和归因数据/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: '确认锁定' }));
+    const dialog = screen.getByRole('dialog', { name: '确认月结 2026-07' });
+    expect(within(dialog).getByText(/销售数据和销售归属不能直接修改/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认月结' }));
 
     await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/month-close/2026-07/lock'))).toBe(true));
     expect(await screen.findByText('月份已锁账。')).toBeInTheDocument();

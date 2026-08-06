@@ -129,6 +129,15 @@ docker compose -f docker-compose.staging.yml config --quiet
 
 服务器地址、密钥、端口、Nginx 片段和私有运维记录不得写入仓库。
 
+销售归属功能首次发布到已有数据库时，普通种子不会覆盖现有角色权限。完成并校验 PostgreSQL 备份后，必须对精确目标库显式执行：
+
+```bash
+CONFIRM_SALES_ATTRIBUTION_ROLE_UPDATE=YES \
+bash scripts/apply-sales-attribution-roles.sh
+```
+
+该事务仅为销售助理、系统管理员、财务和销售角色追加或移除销售归属/月结权限，并写入操作日志；重复执行不会重复改写。
+
 ## 7. 完成定义
 
 只有同时满足以下条件，任务才算完成：

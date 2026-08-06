@@ -74,6 +74,12 @@ describe('backend API foundation', () => {
         const response = await request(app).post('/api/auth/login').send({ loginAccount: 'junyu', password: 'Admin123321' }).expect(200);
         return response.body.data.token as string;
     }
+    async function seedConfirmedMonth(app: TestApp, settlementMonth: string) {
+        await app.locals.stagingDatabase.database.prepare(`INSERT INTO warehouse_outbound_import_batches
+          (id, warehouse_id, source_filename, template_type, settlement_month, status, period_start, period_end, row_count, validation_json, data_json, posted_at)
+          VALUES (?, 'WH-AH-CZ', 'month-close-test.xlsx', 'standard', ?, 'confirmed', ?, ?, 0, '{}', '{}', CURRENT_TIMESTAMP)`)
+          .run(`BATCH-CLOSE-${settlementMonth}`, settlementMonth, `${settlementMonth}-01`, `${settlementMonth}-28`);
+    }
     async function tokenFor(app: TestApp, loginAccount: string, password = 'Demo123!') {
         const response = await request(app).post('/api/auth/login').send({ loginAccount, password }).expect(200);
         return response.body.data.token as string;
@@ -2726,6 +2732,7 @@ describe('backend API foundation', () => {
             ownerUser: '系统管理员'
         })
             .expect(201);
+        await seedConfirmedMonth(app, '2026-06');
         await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${token}`).send({}).expect(200);
         await request(app)
             .patch('/api/platform-shops/SHOP-LOCKED')
@@ -3481,6 +3488,7 @@ describe('backend API foundation', () => {
             .set('Authorization', `Bearer ${admin}`)
             .send({ expenseDate: '2026-06-03', category: '平台服务费', amount: -1200, settlementMonth: '2026-06', source: '接口测试', owner: '系统管理员' })
             .expect(400);
+        await seedConfirmedMonth(app, '2026-06');
         await request(app).post('/api/month-close/2026-06/lock').set('Authorization', `Bearer ${admin}`).send({}).expect(200);
         await request(app)
             .post('/api/channel-quotes')
@@ -3527,6 +3535,7 @@ describe('backend API foundation', () => {
         const app = await appForTest('rbos-api-', { futureWriteApisEnabled: true });
         const admin = await adminToken(app);
         const fixture = await createProductFixture(app, admin);
+        await seedConfirmedMonth(app, '2026-07');
         await request(app).post('/api/month-close/2026-07/lock').set('Authorization', `Bearer ${admin}`).send({}).expect(200);
         await request(app)
             .post('/api/inventory/snapshots/confirm')

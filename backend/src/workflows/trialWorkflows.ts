@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { insertAuditLog } from '../audit/requestAuditContext.js';
 import type { StagingDatabase } from '../db/connection.js';
 import { loadOwnerResolutionContext, materializeImportedSalesOrders, resolveOwnerForImportRowFromContext } from './salesOperations.js';
+import { getSalesMonthClosePreflight } from './salesAttribution.js';
 function json(value: unknown) {
     return JSON.stringify(value);
 }
@@ -333,17 +334,23 @@ export async function lockMonthClose(db: StagingDatabase, settlementMonth: strin
     const normalizedSettlementMonth = requireSettlementMonth(settlementMonth);
     return await withTransaction(db, async () => {
         // Serialize month-close creation and locking on the same month-scoped advisory/status-row locks.
-        await lockSettlementMonthState(db, normalizedSettlementMonth);
+        const alreadyLocked = await lockSettlementMonthState(db, normalizedSettlementMonth);
+        if (alreadyLocked) {
+            return (await getMonthCloseBatch(db, normalizedSettlementMonth)) ?? { settlementMonth: normalizedSettlementMonth, locked: true, status: '已锁账' };
+        }
+        const preflight = await getSalesMonthClosePreflight(db, normalizedSettlementMonth);
+        if (!preflight.canClose) {
+            fail(409, 'MONTH_CLOSE_NOT_READY', `本月尚不能月结：${preflight.blockers.join('；')}`);
+        }
         const batch = await createMonthCloseBatchInTransaction(db, normalizedSettlementMonth, operator);
-        const locked = { ...batch, locked: true, status: '已锁账', lockedAt: nowIso(), lockedBy: operator };
+        const locked = { ...batch, locked: true, status: '已锁账', lockedAt: nowIso(), lockedBy: operator, preflight };
         await db.database
             .prepare('UPDATE month_close_batches SET locked = 1, status = ?, data_json = ?, locked_at = CURRENT_TIMESTAMP WHERE settlement_month = ?')
             .run('已锁账', json(locked), normalizedSettlementMonth);
         await db.database
             .prepare(`INSERT INTO month_close_snapshots (id, settlement_month, locked, snapshot_type, data_json)
          VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (id) DO UPDATE SET settlement_month = EXCLUDED.settlement_month,
-           locked = EXCLUDED.locked, snapshot_type = EXCLUDED.snapshot_type, data_json = EXCLUDED.data_json`)
+         ON CONFLICT (id) DO NOTHING`)
             .run(`month-close-${normalizedSettlementMonth}`, normalizedSettlementMonth, 1, 'month_close', json(locked));
         await audit(db, operator, '锁定月结', `月结 ${normalizedSettlementMonth}`, { settlementMonth: normalizedSettlementMonth });
         return locked;

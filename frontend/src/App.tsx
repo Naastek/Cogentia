@@ -52,7 +52,7 @@ import { ChannelQuotePage } from './features/sales-ops/ChannelQuotePage';
 import { DataImportSettingsPage } from './features/sales-ops/DataImportSettingsPage';
 import { SalesDataImportPage } from './features/sales-ops/SalesDataImportPage';
 import { SalesExceptionPage } from './features/sales-ops/SalesExceptionPage';
-import { SalesOwnerRulesPage } from './features/sales-ops/SalesOwnerRulesPage';
+import { SalesAttributionPage } from './features/sales-ops/SalesAttributionPage';
 import { RefundWorkbenchPage } from './features/sales-ops/RefundWorkbenchPage';
 import { SystemAuditLogsPage } from './features/system/SystemAuditLogsPage';
 import { zhCN } from './i18n/zhCN';
@@ -815,8 +815,8 @@ function AppContent() {
     return renderAuthenticatedPage(<RefundWorkbenchPage futureWriteApis={capabilities.status === 'ready' && capabilities.futureWriteApis} route={route} />);
   }
 
-  if (route?.id === 'sales-owner-rules') {
-    return renderAuthenticatedPage(<SalesOwnerRulesPage />);
+  if (route?.id === 'sales-attribution') {
+    return renderAuthenticatedPage(<SalesAttributionPage />);
   }
 
   if (route?.id === 'sales-quotes') {
