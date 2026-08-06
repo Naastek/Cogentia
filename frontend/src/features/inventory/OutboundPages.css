@@ -917,8 +917,7 @@
   min-width: 0;
 }
 
-.sales-volume__panel-header h2,
-.sales-volume__dimension-heading h2 {
+.sales-volume__panel-header h2 {
   margin: 0;
   color: var(--color-text-primary);
   font-size: var(--font-size-lg);
@@ -972,7 +971,7 @@
   color: var(--color-text-primary);
 }
 
-.sales-volume__dimension-heading {
+.sales-volume__trend-dimension {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -980,17 +979,22 @@
   min-width: 0;
 }
 
-.sales-volume__dimension-heading > span {
+.sales-volume__trend-dimension > span {
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
 }
 
-.sales-volume__detail-preview,
+.sales-volume__trend-note {
+  margin: calc(var(--space-2) * -1) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-relaxed);
+}
+
 .sales-volume__details {
   gap: var(--space-3);
 }
 
-.sales-volume__detail-preview .ds-table-shell,
 .sales-volume__details .ds-table-shell {
   box-shadow: none;
 }

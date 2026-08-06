@@ -76,7 +76,7 @@ type WorkspaceResource = {
   loaded: boolean;
   error: string | null;
   summary: OutboundDashboardSummary;
-  trendRows: OutboundSkuRow[];
+  trendRows: DashboardRow[];
   skuRows: OutboundSkuRow[];
   shopRows: OutboundShopSkuRow[];
   warehouseRows: OutboundWarehouseRow[];
@@ -457,17 +457,23 @@ function SummaryBand({ summary, amounts, canViewAmounts }: { summary: OutboundDa
   );
 }
 
-function SalesTrend({ data, granularity, metric, canViewAmounts, onGranularity, onMetric }: { data: TrendRow[]; granularity: string; metric: TrendMetric; canViewAmounts: boolean; onGranularity: (value: string) => void; onMetric: (value: string) => void }) {
+function SalesTrend({ data, dimension, granularity, loading, metric, canViewAmounts, onDimension, onGranularity, onMetric }: { data: TrendRow[]; dimension: OutboundDashboardKind; granularity: string; loading: boolean; metric: TrendMetric; canViewAmounts: boolean; onDimension: (value: string) => void; onGranularity: (value: string) => void; onMetric: (value: string) => void }) {
+  const dimensionLabel = dimensionOptions.find((item) => item.value === dimension)?.label ?? '货品';
   return (
     <section className="sales-volume__panel sales-volume__trend-panel">
       <div className="sales-volume__panel-header">
-        <div><h2>销售趋势</h2><p>销量按出库日期统计；金额采用当前有效的最新导入数据。</p></div>
+        <div><h2>销售趋势</h2><p>当前按{dimensionLabel}口径汇总销量；金额采用当前有效的最新导入数据。</p></div>
         <div className="sales-volume__panel-actions">
           {canViewAmounts ? <SegmentedControl ariaLabel="趋势指标" onValueChange={onMetric} options={trendMetricOptions} value={metric} /> : null}
           <SegmentedControl ariaLabel="趋势统计粒度" onValueChange={onGranularity} options={granularityOptions} value={granularity} />
         </div>
       </div>
-      <div className="sales-volume__chart" data-amount-series={metric === 'amount' ? 'bar' : metric === 'all' ? 'line' : 'hidden'} data-bar-labels="visible" role="img" aria-label="所选范围的销量与销售金额趋势图">
+      <div className="sales-volume__trend-dimension">
+        <span>统计维度</span>
+        <SegmentedControl ariaLabel="销售趋势统计维度" onValueChange={onDimension} options={dimensionOptions} value={dimension} />
+      </div>
+      {dimension === 'product' ? <p className="sales-volume__trend-note">产品销量按货品中心的当前组成数量展开；销售金额仍为所选范围的有效金额总额，不按产品行重复相加。</p> : null}
+      {loading ? <LoadingState label="正在更新销售趋势" /> : <div className="sales-volume__chart" data-amount-series={metric === 'amount' ? 'bar' : metric === 'all' ? 'line' : 'hidden'} data-bar-labels="visible" data-dimension={dimension} role="img" aria-label={`所选范围按${dimensionLabel}统计的销量与销售金额趋势图`}>
         <ResponsiveContainer height="100%" width="100%">
           <ComposedChart accessibilityLayer data={data} margin={{ bottom: 4, left: 8, right: 18, top: 28 }}>
             <CartesianGrid stroke="var(--color-border-subtle)" vertical={false} />
@@ -488,7 +494,7 @@ function SalesTrend({ data, granularity, metric, canViewAmounts, onGranularity, 
             {canViewAmounts && metric === 'all' ? <Line activeDot={{ r: 5 }} dataKey="amountCents" dot={{ r: 3 }} name="销售金额" stroke="var(--color-status-success)" strokeWidth={2.5} type="monotone" yAxisId="amount" /> : null}
           </ComposedChart>
         </ResponsiveContainer>
-      </div>
+      </div>}
     </section>
   );
 }
@@ -610,7 +616,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     setResource((current) => ({ ...current, loading: true, error: null }));
     Promise.all([
       getOutboundDashboardSummary(filters),
-      listOutboundDashboardSku(trendFilters),
+      endpointForKind(dimension, trendFilters),
       listOutboundDashboardSku(totalFilters),
       listOutboundDashboardShopSku(totalFilters),
       listOutboundDashboardWarehouse(totalFilters),
@@ -915,7 +921,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       };
     });
   }, [canViewAmounts, dimension, resource.detailRows, resource.dimensionAmounts?.dimensions]);
-  const previewRows = detailRows.slice(0, 5);
   const granularity = filters.granularity ?? 'week';
   const duplicateIssueRows = lineIssueFilter
     ? Array.from(new Map(lineResource.rows
@@ -965,18 +970,10 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
               <>
                 {resource.summary.totalQuantity === 0 ? <EmptyState description="当前筛选范围内没有仓库出库记录。" title="暂无销售数据" /> : (
                   <div className="sales-volume__analysis-grid">
-                    <SalesTrend canViewAmounts={canViewAmounts} data={trendData} granularity={trendGranularity} metric={trendMetric} onGranularity={changeTrendGranularity} onMetric={changeTrendMetric} />
+                    <SalesTrend canViewAmounts={canViewAmounts} data={trendData} dimension={dimension} granularity={trendGranularity} loading={resource.loading} metric={trendMetric} onDimension={changeDimension} onGranularity={changeTrendGranularity} onMetric={changeTrendMetric} />
                     <ContributionRanking canViewAmounts={canViewAmounts} data={rankingData} kind={ranking} metric={rankingMetric} onKind={changeRanking} onMetric={changeRankingMetric} />
                   </div>
                 )}
-                <section className="sales-volume__panel sales-volume__detail-preview">
-                  <div className="sales-volume__panel-header">
-                    <div className="sales-volume__dimension-heading"><h2>维度统计预览</h2><span>维度</span><SegmentedControl ariaLabel="统计维度" onValueChange={changeDimension} options={dimensionOptions} value={dimension} /></div>
-                    <div className="sales-volume__panel-actions"><Button onClick={() => changeView('dimensions')} variant="ghost">查看全部统计</Button><Button onClick={() => changeView('details')} variant="ghost">查看逐行明细</Button></div>
-                  </div>
-                  {dimension === 'product' && canViewAmounts ? <FeedbackNotice tone="info" title="产品视角口径">产品销量按货品组成数量展开；关联销售额表示该产品参与的货品所带动的最新有效金额，多产品货品会关联到多行，产品行金额不可再次相加。</FeedbackNotice> : null}
-                  {previewRows.length === 0 ? <EmptyState description="当前维度暂无记录。" title="暂无明细" /> : <DataTable columns={columnsForKind(dimension, granularity, canViewAmounts)} density="compact" preferenceKey={`sales-volume.preview.${dimension}.${granularity}`} rowKey="id" rows={previewRows} />}
-                </section>
               </>
             ) : view === 'dimensions' ? (
               <section className="sales-volume__panel sales-volume__details">

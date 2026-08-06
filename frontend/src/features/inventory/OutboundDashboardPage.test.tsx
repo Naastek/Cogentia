@@ -190,7 +190,7 @@ describe('OutboundDashboardPage', () => {
     expect(await screen.findByText('¥368,520.00')).toBeInTheDocument();
   });
 
-  it('renders one overview with summaries, trend, ranking, and detail preview', async () => {
+  it('renders one overview with summaries, trend, ranking, and trend dimension controls', async () => {
     const calls = installOutboundDashboardFetch();
     render(<OutboundDashboardPage />);
 
@@ -202,10 +202,12 @@ describe('OutboundDashboardPage', () => {
     expect(screen.queryByText('待确认金额')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '销售趋势' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '贡献排行' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '维度统计预览' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '维度统计预览' })).not.toBeInTheDocument();
+    const trendPanel = screen.getByRole('heading', { name: '销售趋势' }).closest('section')!;
+    expect(within(trendPanel).getByRole('button', { name: '货品' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '按日' })).toHaveAttribute('aria-pressed', 'true');
     expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'day' })).toBe(true);
-    expect(await screen.findByText('SKU-YM-BOX')).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: '所选范围按货品统计的销量与销售金额趋势图' })).toBeInTheDocument();
     const reportingDate = screen.getByRole('button', { name: '统计日期，当前 2026年7月' });
     expect(reportingDate).toHaveAttribute('value', '2026-07-01 2026-07-31');
     fireEvent.click(reportingDate);
@@ -215,6 +217,35 @@ describe('OutboundDashboardPage', () => {
     })).toBe(true);
     expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'total' })).toBe(true);
     expect(calls.some((call) => call.url.includes('/sales-data-workspace/amounts'))).toBe(false);
+  });
+
+  it('switches the sales trend data source when its dimension changes', async () => {
+    const calls = installOutboundDashboardFetch();
+    const installedFetch = globalThis.fetch;
+    let resolveProductTrend!: (response: Response) => void;
+    const productTrend = new Promise<Response>((resolve) => { resolveProductTrend = resolve; });
+    globalThis.fetch = (async (input, init) => {
+      const parsed = new URL(String(input), window.location.origin);
+      if (parsed.pathname.endsWith('/outbound-dashboard/product') && parsed.searchParams.get('granularity') === 'day') {
+        calls.push({ body: typeof init?.body === 'string' ? init.body : undefined, method: init?.method ?? 'GET', url: String(input) });
+        return productTrend;
+      }
+      return installedFetch(input, init);
+    }) as typeof fetch;
+    setRuntimePermissions(['sales.view']);
+    render(<OutboundDashboardPage />);
+
+    const trendPanel = (await screen.findByRole('heading', { name: '销售趋势' })).closest('section')!;
+    fireEvent.click(within(trendPanel).getByRole('button', { name: '产品中心产品' }));
+
+    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'day' })).toBe(true));
+    expect(within(trendPanel).getByText(/当前按产品中心产品口径汇总销量/)).toBeInTheDocument();
+    expect(within(trendPanel).getByText(/销售金额仍为所选范围的有效金额总额/)).toBeInTheDocument();
+    expect(within(trendPanel).getByText('正在更新销售趋势')).toBeInTheDocument();
+    expect(within(trendPanel).queryByRole('img')).not.toBeInTheDocument();
+    resolveProductTrend(jsonResponse({ data: [{ periodStart: '2026-07-01', periodEnd: '2026-07-31', productId: 'P-YM', productCode: 'YM-001', productName: '山药米饮', quantity: 1286 }] }));
+    expect(await within(trendPanel).findByRole('img', { name: '所选范围按产品中心产品统计的销量与销售金额趋势图' })).toHaveAttribute('data-dimension', 'product');
+    expect(screen.queryByRole('heading', { name: '维度统计预览' })).not.toBeInTheDocument();
   });
 
   it('opens the accessible region workspace with a map, ranking, table, and unmatched disclosure', async () => {
@@ -289,7 +320,7 @@ describe('OutboundDashboardPage', () => {
     fireEvent.click(amountMetric);
     expect(amountMetric).toHaveAttribute('aria-pressed', 'true');
 
-    const trendChart = screen.getByRole('img', { name: '所选范围的销量与销售金额趋势图' });
+    const trendChart = screen.getByRole('img', { name: '所选范围按货品统计的销量与销售金额趋势图' });
     expect(trendChart).toHaveAttribute('data-amount-series', 'bar');
   });
 
@@ -297,7 +328,7 @@ describe('OutboundDashboardPage', () => {
     const calls = installOutboundDashboardFetch();
     setRuntimePermissions(['inventory.view', 'sales.view']);
     render(<OutboundDashboardPage />);
-    await screen.findByText('SKU-YM-BOX');
+    await screen.findByRole('heading', { name: '销售趋势' });
 
     fireEvent.click(screen.getByRole('tab', { name: '维度统计' }));
     expect(await screen.findByRole('heading', { name: '维度统计' })).toBeInTheDocument();
