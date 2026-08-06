@@ -1880,7 +1880,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         const filters = await request(app).get('/api/outbound-dashboard/filters').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
         expect(filters.body.data).toEqual({
             warehouses: [{ id: 'WH-RUNJIA', name: '安徽滁州润佳仓' }],
-            shops: [{ id: 'SHOP-TEST', name: '测试旗舰店' }],
+            shops: [{ id: 'SHOP-TEST', name: '测试旗舰店', platform: '抖音' }],
             products: [
                 { id: 'PROD-A', name: '组合成分A' },
                 { id: 'PROD-B', name: '组合成分B' }

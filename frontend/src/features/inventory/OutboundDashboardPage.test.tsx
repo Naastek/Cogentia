@@ -13,24 +13,33 @@ function jsonResponse(payload: unknown, status = 200) {
 
 function installOutboundDashboardFetch(
   amountSummary: { salesAmountCents: number; amountMissingRows: number; amountIdentityConflict: number } = { salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 0 },
-  remainingConflictAfterResolution = false
+  remainingConflictAfterResolution = false,
+  duplicatePeerCount = 2,
+  rejectIssueOnce = '',
+  issueTotal = 0
 ) {
   const calls: FetchCall[] = [];
-  let duplicateResolved = false;
+  const resolvedIssues = new Set<string>();
+  let rejectedIssue = false;
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
     const parsed = new URL(url);
     calls.push({ body: typeof init?.body === 'string' ? init.body : undefined, method: init?.method ?? 'GET', url });
 
     if (parsed.pathname.includes('/outbound-dashboard/duplicate-issues/') && parsed.pathname.endsWith('/resolve')) {
-      duplicateResolved = true;
-      return jsonResponse({ data: { issueId: 'AMT-1', decision: 'independent', canonicalLineId: null, lineIds: ['OBL-0', 'OBL-1'] } });
+      const issueId = parsed.pathname.split('/duplicate-issues/')[1]!.split('/')[0]!;
+      if (issueId === rejectIssueOnce && !rejectedIssue) {
+        rejectedIssue = true;
+        return jsonResponse({ error: { code: 'TEST_RESOLUTION_FAILED', message: '测试保存失败' } }, 409);
+      }
+      resolvedIssues.add(issueId);
+      return jsonResponse({ data: { issueId, decision: 'independent', canonicalLineId: null, lineIds: issueId === 'AMT-2' ? ['OBL-2-A', 'OBL-2'] : ['OBL-0', 'OBL-1'] } });
     }
 
     if (parsed.pathname.endsWith('/outbound-dashboard/filters')) {
       return jsonResponse({ data: {
         warehouses: [{ id: 'WH-RJ', name: '安徽滁州润佳仓' }],
-        shops: [{ id: 'SHOP-DY', name: '馥植抖音店' }],
+        shops: [{ id: 'SHOP-DY', name: '馥植抖音店', platform: '抖音' }],
         products: [{ id: 'P-YM', name: '山药米饮' }],
         salesUnits: [{ id: 'SU-YM', name: '山药米饮箱装' }]
       } });
@@ -54,20 +63,19 @@ function installOutboundDashboardFetch(
       } });
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/lines')) {
-      const conflict = amountSummary.amountIdentityConflict > 0 && !duplicateResolved;
+      const conflict = amountSummary.amountIdentityConflict > 0;
       const baseRow = {
         id: 'OBL-1', batchId: 'OBI-1', sourceFilename: '6月润佳出库.xlsx', warehouseId: 'WH-RJ', warehouseName: '安徽滁州润佳仓',
-        shopId: 'SHOP-DY', shopName: '馥植抖音店', salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装',
+        shopId: 'SHOP-DY', shopName: '馥植抖音店', shopPlatform: '抖音', salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装',
         sourceSkuCode: 'SKU-YM-BOX', sourceProductName: '山药米饮箱装', quantity: 1, outboundDate: '2026-07-02', paidDate: '2026-07-01',
         orderNo: 'ORDER-1001', expressNo: 'EXP-1001', amountCents: 19900,
         amountStatus: conflict ? 'conflict' : 'included',
         ...(conflict ? {
           amountIssueId: 'AMT-1', amountIssueType: 'duplicate_identity',
           amountIssueMessage: '多行记录具有相同的仓库、店铺、订单号、快递单号和货品编号。系统只保留第一行金额，其余行金额暂不计入；所有出库数量均保留。',
-          amountIssuePeers: [
-            { id: 'OBL-0', batchId: 'OBI-1', sourceFilename: '6月润佳出库.xlsx', outboundDate: '2026-07-02', warehouseName: '安徽滁州润佳仓', shopName: '馥植抖音店', orderNo: 'ORDER-1001', expressNo: 'EXP-1001', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 1, amountCents: 19900, amountStatus: 'included' },
-            { id: 'OBL-1', batchId: 'OBI-1', sourceFilename: '6月润佳出库.xlsx', outboundDate: '2026-07-02', warehouseName: '安徽滁州润佳仓', shopName: '馥植抖音店', orderNo: 'ORDER-1001', expressNo: 'EXP-1001', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 1, amountCents: 19900, amountStatus: 'conflict' }
-          ]
+          amountIssuePeers: Array.from({ length: duplicatePeerCount }, (_, index) => ({
+            id: `OBL-${index}`, batchId: 'OBI-1', sourceFilename: '6月润佳出库.xlsx', outboundDate: '2026-07-02', warehouseName: '安徽滁州润佳仓', shopName: '馥植抖音店', shopPlatform: '抖音', orderNo: 'ORDER-1001', expressNo: 'EXP-1001', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 1, amountCents: 19900, amountStatus: index === 0 ? 'included' : 'conflict'
+          }))
         } : {})
       };
       const remainingRow = {
@@ -84,18 +92,22 @@ function installOutboundDashboardFetch(
           { ...baseRow, id: 'OBL-2', orderNo: 'ORDER-2002', expressNo: 'EXP-2002', amountStatus: 'conflict' }
         ]
       };
-      const candidateRows = duplicateResolved && remainingConflictAfterResolution ? [remainingRow] : [baseRow];
+      const candidateRows = conflict
+        ? [baseRow, ...(duplicatePeerCount > 2 ? [{ ...baseRow, id: 'OBL-2' }] : []), ...(remainingConflictAfterResolution ? [remainingRow] : [])]
+        : [baseRow];
       const search = parsed.searchParams.get('search')?.toLocaleLowerCase();
       const searchedRows = search ? candidateRows.filter((row) => row.orderNo.toLocaleLowerCase().includes(search)) : candidateRows;
-      const rows = parsed.searchParams.get('amountIssue') && !conflict && !remainingConflictAfterResolution ? [] : searchedRows;
-      return jsonResponse({ data: rows, meta: { total: rows.length, page: 1, pageSize: 50 } });
+      const rows = parsed.searchParams.get('amountIssue')
+        ? searchedRows.filter((row) => row.amountIssueId && !resolvedIssues.has(row.amountIssueId))
+        : searchedRows;
+      return jsonResponse({ data: rows, meta: { total: issueTotal || rows.length, page: Number(parsed.searchParams.get('page') ?? 1), pageSize: issueTotal ? 100 : 50 } });
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/warehouse')) {
       return jsonResponse({ data: [{ warehouseId: 'WH-RJ', warehouseName: '安徽滁州润佳仓', quantity: 1286 }], meta: { total: 1 } });
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/shop-sku')) {
       return jsonResponse({ data: [{
-        periodStart: '2026-06-30', periodEnd: '2026-07-06', shopId: 'SHOP-DY', shop: '馥植抖音店',
+        periodStart: '2026-06-30', periodEnd: '2026-07-06', shopId: 'SHOP-DY', shop: '馥植抖音店', platform: '抖音',
         salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 486
       }], meta: { total: 1 } });
     }
@@ -176,6 +188,8 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByRole('heading', { name: '销售趋势' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '贡献排行' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '维度统计预览' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '按日' })).toHaveAttribute('aria-pressed', 'true');
+    expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'day' })).toBe(true);
     expect(await screen.findByText('SKU-YM-BOX')).toBeInTheDocument();
     const reportingDate = screen.getByRole('button', { name: '统计日期，当前 2026年7月' });
     expect(reportingDate).toHaveAttribute('value', '2026-07-01 2026-07-31');
@@ -194,7 +208,7 @@ describe('OutboundDashboardPage', () => {
     await screen.findAllByText('1,286');
 
     chooseSelectOption('仓库', '安徽滁州润佳仓');
-    chooseSelectOption('店铺', '馥植抖音店');
+    chooseSelectOption('店铺', '馥植抖音店 · 抖音');
     chooseSelectOption('货品', '山药米饮箱装');
 
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/summary', {
@@ -203,7 +217,7 @@ describe('OutboundDashboardPage', () => {
     expect(new URLSearchParams(window.location.search).get('salesUnitId')).toBe('SU-YM');
   });
 
-  it('selects a reporting cycle and keeps the matching trend granularity', async () => {
+  it('selects a reporting cycle without overriding the daily trend default', async () => {
     const calls = installOutboundDashboardFetch();
     render(<OutboundDashboardPage />);
     await screen.findAllByText('1,286');
@@ -220,6 +234,20 @@ describe('OutboundDashboardPage', () => {
     expect(params.get('dateFrom')).toBe('2026-07-01');
     expect(params.get('dateTo')).toBe('2026-07-31');
     expect(params.get('granularity')).toBe('month');
+    expect(screen.getByRole('button', { name: '按日' })).toHaveAttribute('aria-pressed', 'true');
+    expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'day' })).toBe(true);
+  });
+
+  it('shows bar values by default and removes the redundant ranking tooltip', async () => {
+    installOutboundDashboardFetch();
+    const view = render(<OutboundDashboardPage />);
+
+    await screen.findByRole('heading', { name: '贡献排行' });
+    fireEvent.click(screen.getByRole('button', { name: '店铺' }));
+
+    const rankingChart = screen.getByRole('img', { name: '店铺销量贡献排行' });
+    expect(rankingChart.querySelector('.recharts-tooltip-wrapper')).toBeNull();
+    expect(view.container.querySelectorAll('[data-bar-labels="visible"]')).toHaveLength(2);
   });
 
   it('separates row-level details from aggregate dimension statistics without a second dashboard route', async () => {
@@ -278,28 +306,33 @@ describe('OutboundDashboardPage', () => {
     expect(screen.queryByRole('tab', { name: '待校正' })).not.toBeInTheDocument();
   });
 
-  it('opens an actionable duplicate comparison and lets an operator confirm both rows as independent', async () => {
+  it('shows every row in a duplicate group inline and saves the group as independent without opening a drawer', async () => {
     setRuntimePermissions(['inventory.view', 'sales.view', 'outbound.import']);
-    const calls = installOutboundDashboardFetch({ salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 1 });
+    const calls = installOutboundDashboardFetch({ salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 1 }, false, 3);
     render(<OutboundDashboardPage />);
 
     expect(await screen.findByText('部分金额未计入')).toBeInTheDocument();
     expect(screen.getByText(/1 条记录需要确认金额归属或是否重复/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '查看并处理' }));
     expect(await screen.findByRole('heading', { name: '逐行明细' })).toBeInTheDocument();
-    expect(await screen.findByRole('dialog', { name: '出库记录详情' })).toBeInTheDocument();
-    expect(screen.getByText('疑似重复对照')).toBeInTheDocument();
-    expect(screen.getByText('关键字段完全一致')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: '合并时保留的记录' })).toBeInTheDocument();
-    expect(screen.getByText(/确认前，系统不会删除或合并任何出库记录/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '作为独立数据' }));
-    const confirm = screen.getByRole('dialog', { name: '确认两条都是独立数据？' });
-    fireEvent.click(within(confirm).getByRole('button', { name: '确认作为独立数据' }));
+    expect(screen.queryByRole('dialog', { name: '出库记录详情' })).not.toBeInTheDocument();
+    expect(screen.getByText('1 组待确认')).toBeInTheDocument();
+    expect(screen.getByText(/共 3 条原始记录/)).toBeInTheDocument();
+    expect(screen.getByText(/订单号和快递单号相同不代表记录重复/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '全部作为 3 条独立数据' })).toHaveAttribute('aria-pressed', 'true');
+    expect(calls.some((call) => {
+      const url = new URL(call.url);
+      return url.pathname.endsWith('/outbound-dashboard/lines') && url.searchParams.get('allIssues') === 'true';
+    })).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '保存全部处理结果' }));
+    const confirm = screen.getByRole('dialog', { name: '保存全部处理结果？' });
+    fireEvent.click(within(confirm).getByRole('button', { name: '确认并保存全部' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'POST'
       && call.url.includes('/outbound-dashboard/duplicate-issues/AMT-1/resolve')
       && call.body === JSON.stringify({ decision: 'independent' }))).toBe(true));
-    await waitFor(() => expect(new URLSearchParams(window.location.search).has('amountIssue')).toBe(false));
-    expect(await screen.findByText('ORDER-1001')).toBeInTheDocument();
+    expect(calls.filter((call) => call.method === 'POST' && call.url.includes('/duplicate-issues/AMT-1/resolve'))).toHaveLength(1);
+    expect(new URLSearchParams(window.location.search).get('amountIssue')).toBe('any');
+    expect(await screen.findByText('没有待处理金额记录')).toBeInTheDocument();
   });
 
   it('shows the original server rows with order, express, warehouse, source file, and amount status', async () => {
@@ -316,29 +349,79 @@ describe('OutboundDashboardPage', () => {
     expect(hasRequest(calls, '/outbound-dashboard/lines', { page: '1', pageSize: '50' })).toBe(true);
   });
 
-  it('resets a narrowed issue view and continues with the next pending group after resolution', async () => {
+  it('shows multiple groups together and saves mixed inline decisions in one action', async () => {
     setRuntimePermissions(['inventory.view', 'sales.view', 'outbound.import']);
     const calls = installOutboundDashboardFetch({ salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 2 }, true);
     render(<OutboundDashboardPage />);
 
     fireEvent.click(await screen.findByRole('button', { name: '查看并处理' }));
-    expect(await screen.findByRole('dialog', { name: '出库记录详情' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '暂不处理' }));
-    fireEvent.change(screen.getByRole('textbox', { name: '搜索逐行明细' }), { target: { value: 'ORDER-1001' } });
-    fireEvent.click(screen.getByRole('button', { name: '搜索' }));
-    expect(await screen.findByRole('dialog', { name: '出库记录详情' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '作为独立数据' }));
-    fireEvent.click(within(screen.getByRole('dialog', { name: '确认两条都是独立数据？' })).getByRole('button', { name: '确认作为独立数据' }));
+    expect(await screen.findByText('2 组待确认')).toBeInTheDocument();
+    expect(screen.getByText(/共 4 条原始记录/)).toBeInTheDocument();
+    expect(screen.getByText(/ORDER-1001 · EXP-1001/)).toBeInTheDocument();
+    expect(screen.getByText(/ORDER-2002 · EXP-2002/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: '全部作为 2 条独立数据' })).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole('button', { name: '确认重复并合并' })[0]!);
+    chooseSelectOption('第 1 组合并时保留的记录', '记录 1 · 6月润佳出库.xlsx · 数量 1');
+    fireEvent.click(screen.getByRole('button', { name: '保存全部处理结果' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '保存全部处理结果？' })).getByRole('button', { name: '确认并保存全部' }));
 
-    expect((await screen.findAllByText('ORDER-2002')).length).toBeGreaterThan(0);
+    await waitFor(() => expect(calls.filter((call) => call.method === 'POST' && call.url.includes('/outbound-dashboard/duplicate-issues/')).length).toBe(2));
+    expect(await screen.findByText('没有待处理金额记录')).toBeInTheDocument();
     expect(new URLSearchParams(window.location.search).get('amountIssue')).toBe('any');
-    expect(calls.some((call) => {
+    expect(calls.some((call) => call.body === JSON.stringify({ decision: 'merge', canonicalLineId: 'OBL-0' }))).toBe(true);
+    expect(calls.filter((call) => call.body === JSON.stringify({ decision: 'independent' }))).toHaveLength(1);
+  });
+
+  it('keeps later bounded issue batches reachable through pagination', async () => {
+    setRuntimePermissions(['inventory.view', 'sales.view', 'outbound.import']);
+    const calls = installOutboundDashboardFetch({ salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 1 }, false, 2, '', 105);
+    render(<OutboundDashboardPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '查看并处理' }));
+    expect(await screen.findByText('待处理记录已分页加载')).toBeInTheDocument();
+    expect(screen.getByText('第 1 / 2 页')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+
+    await waitFor(() => expect(calls.some((call) => {
       const url = new URL(call.url);
-      return url.pathname.endsWith('/outbound-dashboard/lines')
-        && url.searchParams.get('amountIssue') === 'any'
-        && !url.searchParams.has('search')
-        && url.searchParams.get('page') === '1';
-    })).toBe(true);
+      return url.pathname.endsWith('/outbound-dashboard/lines') && url.searchParams.get('page') === '2' && url.searchParams.get('allIssues') === 'true';
+    })).toBe(true));
+  });
+
+  it('keeps duplicate decisions read-only when the user lacks an import permission', async () => {
+    setRuntimePermissions(['inventory.view', 'sales.view']);
+    const calls = installOutboundDashboardFetch({ salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 1 });
+    render(<OutboundDashboardPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '查看并处理' }));
+    expect(await screen.findByText('当前角色只能查看')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '保存全部处理结果' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '全部作为 2 条独立数据' })).toBeDisabled();
+    expect(calls.some((call) => call.method === 'POST' && call.url.includes('/duplicate-issues/'))).toBe(false);
+  });
+
+  it('removes successful groups, preserves a failed draft, and retries it on the same page', async () => {
+    setRuntimePermissions(['inventory.view', 'sales.view', 'outbound.import']);
+    const calls = installOutboundDashboardFetch({ salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 2 }, true, 2, 'AMT-2');
+    render(<OutboundDashboardPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '查看并处理' }));
+    expect(await screen.findByText('2 组待确认')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: '确认重复并合并' })[1]!);
+    chooseSelectOption('第 2 组合并时保留的记录', '记录 1 · 6月润佳出库.xlsx · 数量 1');
+    fireEvent.click(screen.getByRole('button', { name: '保存全部处理结果' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '保存全部处理结果？' })).getByRole('button', { name: '确认并保存全部' }));
+
+    expect(await screen.findByText('1 组保存失败；已成功的组会从清单移除，请核对剩余项目后重试。')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/ORDER-1001 · EXP-1001/)).not.toBeInTheDocument());
+    expect(screen.getByText(/ORDER-2002 · EXP-2002/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认重复并合并' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('combobox', { name: '第 1 组合并时保留的记录' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: '保存全部处理结果' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '保存全部处理结果？' })).getByRole('button', { name: '确认并保存全部' }));
+    expect(await screen.findByText('没有待处理金额记录')).toBeInTheDocument();
+    expect(calls.filter((call) => call.method === 'POST' && call.url.includes('/duplicate-issues/AMT-2/resolve'))).toHaveLength(2);
   });
 
 });

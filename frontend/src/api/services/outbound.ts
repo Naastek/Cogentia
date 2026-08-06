@@ -134,6 +134,7 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
   warehouseName: string;
   shopId: string;
   shopName: string;
+  shopPlatform?: string;
   salesUnitId: string | null;
   salesUnitCode: string;
   salesUnitName: string;
@@ -158,6 +159,7 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
     outboundDate: string;
     warehouseName: string;
     shopName: string;
+    shopPlatform?: string;
     orderNo: string;
     expressNo: string;
     salesUnitCode: string;
@@ -174,6 +176,7 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
 export interface OutboundDashboardLineFilters extends OutboundDashboardFilters {
   page?: number;
   pageSize?: number;
+  allIssues?: boolean;
   amountIssue?: 'any' | 'missing' | 'conflict';
   search?: string;
 }
@@ -181,6 +184,7 @@ export interface OutboundDashboardLineFilters extends OutboundDashboardFilters {
 export interface OutboundDashboardFilterOption extends Record<string, unknown> {
   id: string;
   name: string;
+  platform?: string;
 }
 
 export interface OutboundDashboardFilterOptions extends Record<string, unknown> {
@@ -236,6 +240,7 @@ export interface OutboundShopSkuRow extends Record<string, unknown> {
   periodEnd?: string;
   shopId: string | null;
   shop: string;
+  platform?: string;
   salesUnitId: string | null;
   salesUnitCode: string;
   salesUnitName?: string;
@@ -290,6 +295,7 @@ function queryString(filters: OutboundDashboardLineFilters) {
   }
   if (filters.page) params.set('page', String(filters.page));
   if (filters.pageSize) params.set('pageSize', String(filters.pageSize));
+  if (filters.allIssues) params.set('allIssues', 'true');
   if (filters.amountIssue) params.set('amountIssue', filters.amountIssue);
   if (filters.search) params.set('search', filters.search);
   const query = params.toString();

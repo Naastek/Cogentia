@@ -179,6 +179,46 @@ describe('sales data workspace amounts', () => {
         expect(supplyResponse.body.data[0]).not.toHaveProperty('amountStatus');
     });
 
+    it('treats every row in a group of three as independent when the operator confirms the group', async () => {
+        const app = await setup();
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        for (const id of ['OUT-LINE-DUP-A', 'OUT-LINE-DUP-B']) {
+            await db.database.prepare(`INSERT INTO warehouse_outbound_lines
+              (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
+               outbound_date, order_no, normalized_order_no, express_no, status, data_json)
+              VALUES (?, 'OBI-A', 'WH-A', 'SHOP-A', 'SU-A', '品牌旗舰店', 'SKU-A', 1,
+               '2026-07-02', 'ORDER-1', 'order-1', 'EXP-1', 'active', ?)`).run(id, JSON.stringify({
+                sourceAmountCents: 10000, sourceAmountField: '销售金额', amountGranularity: 'line', warehouseSalesRuleId: 'RULE-A'
+            }));
+        }
+        const admin = await login(app, 'junyu', 'Admin123321');
+        const conflicts = await request(app).get('/api/outbound-dashboard/lines?amountIssue=conflict&page=1&pageSize=10&allIssues=true')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(conflicts.body.meta).toEqual(expect.objectContaining({ total: 2, page: 1, pageSize: 2 }));
+        expect(conflicts.body.data).toHaveLength(2);
+        expect(conflicts.body.data[0].amountIssuePeers).toHaveLength(3);
+        expect(conflicts.body.data[0].amountIssueMessage).toContain('这组 3 条记录');
+        expect(conflicts.body.data[0].amountIssueMessage).toContain('默认应将全部记录作为独立数据分别计入');
+        const unsupportedAllIssues = await request(app).get('/api/outbound-dashboard/lines?amountIssue=unknown&page=2&pageSize=10&allIssues=true')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(unsupportedAllIssues.body.meta).toEqual(expect.objectContaining({ total: 5, page: 2, pageSize: 10 }));
+        expect(unsupportedAllIssues.body.data).toHaveLength(0);
+
+        const issueId = conflicts.body.data[0].amountIssueId as string;
+        const resolved = await request(app).post(`/api/outbound-dashboard/duplicate-issues/${issueId}/resolve`)
+            .set('Authorization', `Bearer ${admin}`).send({ decision: 'independent' }).expect(200);
+        expect(resolved.body.data.lineIds).toHaveLength(3);
+
+        const amounts = await request(app).get('/api/sales-data-workspace/amounts?dateFrom=2026-07-01&dateTo=2026-07-31')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(amounts.body.data.summary).toEqual(expect.objectContaining({ salesAmountCents: 42000, amountIdentityConflict: 0 }));
+        const details = await request(app).get('/api/outbound-dashboard/lines?dateFrom=2026-07-01&dateTo=2026-07-31&page=1&pageSize=100')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(details.body.data.filter((row: { orderNo: string }) => row.orderNo === 'ORDER-1')).toHaveLength(3);
+        expect(details.body.data.filter((row: { orderNo: string }) => row.orderNo === 'ORDER-1')
+            .every((row: { amountIssueResolution?: string }) => row.amountIssueResolution === 'independent')).toBe(true);
+    });
+
     it('keeps different package-level amounts for the same package as an actionable conflict', async () => {
         const app = await setup();
         const db = app.locals.stagingDatabase as StagingDatabase;
@@ -197,5 +237,30 @@ describe('sales data workspace amounts', () => {
         ]));
         await request(app).post(`/api/outbound-dashboard/duplicate-issues/${detailResponse.body.data[0].amountIssueId}/resolve`)
             .set('Authorization', `Bearer ${admin}`).send({ decision: 'independent' }).expect(409);
+    });
+
+    it('bounds the all-issues review batch to one hundred rows', async () => {
+        const app = await setup();
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        const insert = db.database.prepare(`INSERT INTO warehouse_outbound_lines
+          (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, quantity,
+           outbound_date, order_no, normalized_order_no, express_no, status, data_json)
+          VALUES (?, 'OBI-A', 'WH-A', 'SHOP-A', 'SU-A', '品牌旗舰店', 'SKU-A', 1,
+           '2026-07-03', ?, ?, ?, 'active', '{}')`);
+        for (let index = 0; index < 105; index += 1) {
+            const orderNo = `MISSING-${String(index).padStart(3, '0')}`;
+            await insert.run(`OUT-LINE-MISSING-${index}`, orderNo, orderNo.toLowerCase(), `EXP-MISSING-${index}`);
+        }
+
+        const admin = await login(app, 'junyu', 'Admin123321');
+        const response = await request(app).get('/api/outbound-dashboard/lines?amountIssue=missing&allIssues=true&page=1&pageSize=500')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+
+        expect(response.body.meta).toEqual(expect.objectContaining({ total: 105, page: 1, pageSize: 100 }));
+        expect(response.body.data).toHaveLength(100);
+        const secondPage = await request(app).get('/api/outbound-dashboard/lines?amountIssue=missing&allIssues=true&page=2&pageSize=500')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(secondPage.body.meta).toEqual(expect.objectContaining({ total: 105, page: 2, pageSize: 100 }));
+        expect(secondPage.body.data).toHaveLength(5);
     });
 });

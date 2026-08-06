@@ -1005,7 +1005,7 @@
   border-top: 1px solid var(--color-border-subtle);
   display: grid;
   gap: var(--space-2);
-  grid-template-columns: minmax(110px, 0.6fr) repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(110px, 0.6fr) repeat(auto-fit, minmax(180px, 1fr));
   padding-top: var(--space-3);
 }
 
@@ -1023,6 +1023,75 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   justify-content: flex-end;
+}
+
+.sales-volume__duplicate-workspace,
+.sales-volume__duplicate-list {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.sales-volume__duplicate-taskbar {
+  position: sticky;
+  top: var(--space-2);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-card);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-4);
+}
+
+.sales-volume__duplicate-taskbar > div,
+.sales-volume__duplicate-group-header > div {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.sales-volume__duplicate-taskbar > div > span,
+.sales-volume__duplicate-group-header > div > span,
+.sales-volume__duplicate-group-header > div > p {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.sales-volume__duplicate-group {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-card);
+  padding: var(--space-4);
+}
+
+.sales-volume__duplicate-group-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, auto);
+  align-items: end;
+  gap: var(--space-4);
+}
+
+.sales-volume__duplicate-group-header h3,
+.sales-volume__duplicate-group-header p {
+  margin: 0;
+}
+
+.sales-volume__duplicate-canonical {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 560px;
+}
+
+.sales-volume__duplicate-canonical > span {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
 }
 
 @media (max-width: 1280px) {
@@ -1190,6 +1259,14 @@
   .sales-volume__duplicate-buttons {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .sales-volume__duplicate-taskbar,
+  .sales-volume__duplicate-group-header {
+    position: static;
+    display: grid;
+    grid-template-columns: 1fr;
+    align-items: stretch;
   }
 
   .sales-volume__line-search {

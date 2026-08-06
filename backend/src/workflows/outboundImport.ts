@@ -206,6 +206,7 @@ type OutboundDetailSourceRow = {
     warehouse_name: string;
     shop_id: string;
     shop_name: string;
+    shop_platform?: string | null;
     sales_unit_id: string | null;
     sales_unit_code: string;
     sales_unit_name: string;
@@ -244,6 +245,7 @@ type JsonRow = {
 type NamedOption = {
     id: string;
     name: string;
+    platform?: string;
 };
 const sourceTypeLabels: Record<OutboundSourceType, string> = {
     manual_order: '导入手工订单',
@@ -1939,6 +1941,7 @@ async function listOutboundDashboardShopSkuByPeriod(db: StagingDatabase, filters
          ${periodSql} AS period_start,
          line.shop_id,
          shop.shop AS shop_name,
+         shop.platform AS shop_platform,
          line.sales_unit_id,
          unit.sales_unit_code,
          unit.data_json AS unit_data_json,
@@ -1949,11 +1952,12 @@ async function listOutboundDashboardShopSkuByPeriod(db: StagingDatabase, filters
        LEFT JOIN platform_shops shop ON shop.id = line.shop_id
        LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
        ${sqlFilter.whereSql}
-       GROUP BY ${periodSql}, line.shop_id, shop.shop, line.sales_unit_id, unit.sales_unit_code, unit.data_json
+       GROUP BY ${periodSql}, line.shop_id, shop.shop, shop.platform, line.sales_unit_id, unit.sales_unit_code, unit.data_json
        ORDER BY period_start, line.shop_id, line.sales_unit_id`).all(...sqlFilter.params) as Array<{
         period_start: string;
         shop_id: string | null;
         shop_name: string | null;
+        shop_platform: string | null;
         sales_unit_id: string | null;
         sales_unit_code: string | null;
         unit_data_json: string | null;
@@ -1968,6 +1972,7 @@ async function listOutboundDashboardShopSkuByPeriod(db: StagingDatabase, filters
             ...clippedOutboundDashboardPeriod(naturalPeriod, filters),
             shopId: row.shop_id,
             shop: row.shop_name ? row.shop_name : text((await shopRecord(db, row.shop_id))?.shop),
+            platform: text(row.shop_platform),
             salesUnitId: row.sales_unit_id,
             salesUnitCode,
             salesUnitName: text(parseJson<Record<string, unknown>>(row.unit_data_json ? { data_json: row.unit_data_json } : undefined)?.name, salesUnitCode),
@@ -1986,6 +1991,7 @@ export async function listOutboundDashboardShopSku(db: StagingDatabase, query: R
         .prepare(`SELECT
          line.shop_id,
          shop.shop AS shop_name,
+         shop.platform AS shop_platform,
          line.sales_unit_id,
          unit.sales_unit_code,
          unit.data_json AS unit_data_json,
@@ -1996,11 +2002,12 @@ export async function listOutboundDashboardShopSku(db: StagingDatabase, query: R
        LEFT JOIN platform_shops shop ON shop.id = line.shop_id
        LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
        ${sqlFilter.whereSql}
-       GROUP BY line.shop_id, shop.shop, line.sales_unit_id, unit.sales_unit_code, unit.data_json
+       GROUP BY line.shop_id, shop.shop, shop.platform, line.sales_unit_id, unit.sales_unit_code, unit.data_json
        ORDER BY line.shop_id, line.sales_unit_id`)
         .all(...sqlFilter.params) as Array<{
         shop_id: string | null;
         shop_name: string | null;
+        shop_platform: string | null;
         sales_unit_id: string | null;
         sales_unit_code: string | null;
         unit_data_json: string | null;
@@ -2015,6 +2022,7 @@ export async function listOutboundDashboardShopSku(db: StagingDatabase, query: R
         return {
             shopId: row.shop_id,
             shop,
+            platform: text(row.shop_platform),
             salesUnitId: row.sales_unit_id,
             salesUnitCode,
             salesUnitName: text(parseJson<Record<string, unknown>>(row.unit_data_json ? { data_json: row.unit_data_json } : undefined)?.name, salesUnitCode),
@@ -2349,7 +2357,7 @@ function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[], resolutio
                 ? { ...existing, issueId, issueType: 'duplicate_identity', peerIds }
                 : {
                     ...existing, status: 'conflict', issueId, issueType: 'duplicate_identity', peerIds,
-                    issueMessage: '这些行具有相同的仓库、店铺、订单号、快递单号和货品编号。请对照后决定合并保留一条，或作为独立数据全部计入。'
+                    issueMessage: `这组 ${group.length} 条记录具有相同的仓库、店铺、订单号、快递单号和货品编号。订单号和快递单号相同不代表记录重复；默认应将全部记录作为独立数据分别计入，只有确认属于重复导入时才合并。`
                 });
         }
     }
@@ -2417,7 +2425,7 @@ function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAm
         const peerState = states.get(peer.id);
         return {
             id: peer.id, batchId: peer.batch_id, sourceFilename: peer.source_filename, outboundDate: peer.outbound_date,
-            warehouseName: peer.warehouse_name, shopName: peer.shop_name, orderNo: text(peer.order_no), expressNo: text(peer.express_no),
+            warehouseName: peer.warehouse_name, shopName: peer.shop_name, shopPlatform: text(peer.shop_platform), orderNo: text(peer.order_no), expressNo: text(peer.express_no),
             salesUnitCode: peer.sales_unit_code, salesUnitName: peer.sales_unit_name, quantity: Number(peer.quantity),
             amountCents: peerState?.amountCents, amountStatus: peerState?.status,
             paidDate: text(peer.paid_date), sourceSkuCode: peer.source_sku_code, sourceProductName: peer.source_product_name
@@ -2426,7 +2434,7 @@ function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAm
     return {
         id: row.id, batchId: row.batch_id, sourceFilename: row.source_filename,
         warehouseId: row.warehouse_id, warehouseName: row.warehouse_name,
-        shopId: row.shop_id, shopName: row.shop_name,
+        shopId: row.shop_id, shopName: row.shop_name, shopPlatform: text(row.shop_platform),
         salesUnitId: row.sales_unit_id, salesUnitCode: row.sales_unit_code, salesUnitName: row.sales_unit_name,
         sourceSkuCode: row.source_sku_code, sourceProductName: row.source_product_name,
         quantity: Number(row.quantity), outboundDate: row.outbound_date, paidDate: text(row.paid_date),
@@ -2444,6 +2452,7 @@ export async function listOutboundDashboardLines(db: StagingDatabase, query: Rec
     const baseRows = await db.database.prepare(`SELECT line.id, line.batch_id, batch.source_filename,
          line.warehouse_id, COALESCE(warehouse.name, line.warehouse_id) AS warehouse_name,
          COALESCE(line.shop_id, '') AS shop_id, COALESCE(shop.shop, line.raw_shop_name, line.shop_id, '未关联店铺') AS shop_name,
+         shop.platform AS shop_platform,
          line.sales_unit_id, COALESCE(unit.sales_unit_code, line.source_sku_code, '') AS sales_unit_code,
          COALESCE(unit.data_json ->> 'name', unit.sales_unit_code, line.source_sku_code, '未关联货品') AS sales_unit_name,
          COALESCE(line.source_sku_code, '') AS source_sku_code, COALESCE(line.source_product_name, '') AS source_product_name,
@@ -2472,9 +2481,12 @@ export async function listOutboundDashboardLines(db: StagingDatabase, query: Rec
     if (canViewAmounts && issueFilter === 'missing') visibleRows = visibleRows.filter((row) => states.get(row.id)?.status === 'missing');
     if (canViewAmounts && issueFilter === 'any') visibleRows = visibleRows.filter((row) => ['missing', 'conflict'].includes(states.get(row.id)?.status ?? ''));
     visibleRows.sort((left, right) => right.outbound_date.localeCompare(left.outbound_date) || right.id.localeCompare(left.id));
-    const page = Math.max(1, Math.trunc(Number(query.page) || 1));
-    const pageSize = Math.min(100, Math.max(10, Math.trunc(Number(query.pageSize ?? query.page_size) || 50)));
     const total = visibleRows.length;
+    const allIssues = canViewAmounts
+        && ['any', 'missing', 'conflict'].includes(issueFilter)
+        && text(query.allIssues ?? query.all_issues).toLowerCase() === 'true';
+    const page = Math.max(1, Math.trunc(Number(query.page) || 1));
+    const pageSize = allIssues ? Math.min(100, Math.max(1, total)) : Math.min(100, Math.max(10, Math.trunc(Number(query.pageSize ?? query.page_size) || 50)));
     const pageRows = visibleRows.slice((page - 1) * pageSize, page * pageSize);
     const rowsById = new Map(baseRows.map((row) => [row.id, row]));
     return {
@@ -2636,7 +2648,8 @@ export async function listOutboundDashboardFilters(db: StagingDatabase) {
          ORDER BY name, id`)
         .all() as NamedOption[]);
     const shops = sortedOptions(await db.database
-        .prepare(`SELECT DISTINCT line.shop_id AS id, COALESCE(shop.shop, line.shop_id) AS name
+        .prepare(`SELECT DISTINCT line.shop_id AS id, COALESCE(shop.shop, line.shop_id) AS name,
+           COALESCE(shop.platform, '') AS platform
          FROM warehouse_outbound_lines line
          LEFT JOIN platform_shops shop ON shop.id = line.shop_id
          WHERE line.status = 'active' AND line.shop_id IS NOT NULL AND line.shop_id <> ''
