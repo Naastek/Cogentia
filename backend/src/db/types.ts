@@ -290,6 +290,7 @@ export interface AuditRepository {
     listLoginRecords: (options?: {
         limit: number;
         offset: number;
+        user?: string;
     }) => Promise<{
         rows: LoginRecord[];
         total: number;

@@ -68,7 +68,7 @@ describe('Cogentia module registry', () => {
       })
     );
     expect(routeDefinitions.find((route) => route.id === 'system-audit-logs')).toEqual(
-      expect.objectContaining({ path: '/system/audit-logs', centerId: 'system', pageId: 'system-audit-logs', permission: 'audit.view', type: 'list' })
+      expect.objectContaining({ path: '/system/audit-logs', centerId: 'system', pageId: 'system-audit-logs', permission: 'audit.view', allowedRoleIds: ['system_admin'], type: 'list' })
     );
     expect(routeDefinitions.find((route) => route.id === 'sales-import')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-dashboard')).toEqual(

@@ -40,7 +40,7 @@ export function requireAnyPermission(permissions: string[]) {
   };
 }
 
-export function requireRoleIds(roleIds: string[]) {
+export function requireRoleIds(roleIds: string[], forbiddenMessage = '该操作仅允许销售助理或系统管理员执行。') {
   const allowed = new Set(roleIds);
   return (_request: Request, response: Response, next: NextFunction) => {
     const user = response.locals.user as AuthenticatedUser | undefined;
@@ -49,7 +49,7 @@ export function requireRoleIds(roleIds: string[]) {
       return;
     }
     if (!allowed.has(user.roleId)) {
-      sendError(response, 403, 'ROLE_REQUIRED', '该操作仅允许销售助理或系统管理员执行。');
+      sendError(response, 403, 'ROLE_REQUIRED', forbiddenMessage);
       return;
     }
     next();

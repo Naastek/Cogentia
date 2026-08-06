@@ -44,6 +44,7 @@ export interface AuditLogFilters {
   to?: string;
   operator?: string;
   action?: string;
+  user?: string;
 }
 
 function queryString(params: AuditLogFilters = {}) {
@@ -61,7 +62,7 @@ export function listAuditLogs(filters: AuditLogFilters = {}): Promise<ApiRespons
   return apiGet(`/audit-logs${queryString(filters)}`);
 }
 
-export function listLoginRecords(filters: Pick<AuditLogFilters, 'limit' | 'offset'> = {}): Promise<ApiResponse<LoginRecordDto[]>> {
+export function listLoginRecords(filters: Pick<AuditLogFilters, 'limit' | 'offset' | 'user'> = {}): Promise<ApiResponse<LoginRecordDto[]>> {
   return apiGet(`/login-records${queryString(filters)}`);
 }
 

@@ -99,6 +99,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginReloadToken, setLoginReloadToken] = useState(0);
+  const [loginUserFilter, setLoginUserFilter] = useState('');
   const [expandedLoginId, setExpandedLoginId] = useState<string | null>(null);
   const [auditRows, setAuditRows] = useState<AuditLogDto[]>([]);
   const [auditTotal, setAuditTotal] = useState(0);
@@ -141,7 +142,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
     let cancelled = false;
     setLoginLoading(true);
     setLoginError(null);
-    listLoginRecords({ limit: pageSize, offset: loginOffset })
+    listLoginRecords({ limit: pageSize, offset: loginOffset, user: loginUserFilter })
       .then((response) => {
         if (!cancelled) {
           setLoginRows(response.data);
@@ -161,7 +162,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
     return () => {
       cancelled = true;
     };
-  }, [view, loginOffset, loginReloadToken]);
+  }, [view, loginOffset, loginReloadToken, loginUserFilter]);
 
   useEffect(() => {
     if (view !== 'audit-actions') {
@@ -280,6 +281,19 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
 
       {view === 'login-records' ? (
         <section className="core-page__panel audit-page__section">
+          <div className="audit-page__filters">
+            <label className="core-page__write-field">
+              <span>用户（姓名或账号）</span>
+              <input
+                className="ds-input"
+                onChange={(event) => {
+                  setLoginOffset(0);
+                  setLoginUserFilter(event.target.value);
+                }}
+                value={loginUserFilter}
+              />
+            </label>
+          </div>
           {loginError ? <ErrorState description={loginError} onRetry={() => setLoginReloadToken((value) => value + 1)} title="无法加载登录记录" /> : null}
           {loginLoading ? <LoadingState label="正在加载登录记录" description="正在读取登录、账号切换和会话写操作摘要。" skeleton={{ rows: 5, variant: 'table' }} /> : null}
           {!loginLoading && !loginError ? (

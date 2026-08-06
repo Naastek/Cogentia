@@ -98,6 +98,18 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('link', { name: '数据开放与集成' })).not.toBeInTheDocument();
   });
 
+  it('hides operation logs from non-admin roles even when audit.view is assigned', () => {
+    render(
+      <Sidebar
+        centers={reservedCenters}
+        permissions={['audit.view']}
+        user={{ name: '审计查看员', role: '审计查看员', roleId: 'audit_reader' }}
+      />
+    );
+
+    expect(screen.queryByRole('link', { name: '操作日志' })).not.toBeInTheDocument();
+  });
+
   it('keeps the Cogentia logo and icon navigation available when collapsed', () => {
     const { container } = render(
       <Sidebar

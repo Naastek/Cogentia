@@ -138,7 +138,7 @@ export const cogentiaModules: CogentiaModule[] = [
       { id: 'my-account', path: '/account/me', title: zhCN.nav.myAccount, centerId: 'system', pageId: 'my-account', type: 'settings', releaseStatus: 'released' },
       { id: 'system-users', path: '/system/users', title: zhCN.nav.userList, centerId: 'system', pageId: 'users', type: 'settings', permission: 'system.view', releaseStatus: 'released' },
       { id: 'system-roles', path: '/system/roles', title: zhCN.nav.roles, centerId: 'system', pageId: 'system-roles', type: 'settings', permission: 'system.view', releaseStatus: 'released' },
-      { id: 'system-audit-logs', path: '/system/audit-logs', title: zhCN.nav.auditLogs, centerId: 'system', pageId: 'system-audit-logs', type: 'list', permission: 'audit.view', releaseStatus: 'released' },
+      { id: 'system-audit-logs', path: '/system/audit-logs', title: zhCN.nav.auditLogs, centerId: 'system', pageId: 'system-audit-logs', type: 'list', permission: 'audit.view', allowedRoleIds: ['system_admin'], releaseStatus: 'released' },
       { id: 'system-backups', path: '/system/backups', title: zhCN.nav.backups, centerId: 'system', pageId: 'system-backups', type: 'settings', permission: 'system.view', releaseStatus: 'reserved' }
     ],
     legacyRedirects: [

@@ -14,7 +14,8 @@ const route: RouteDefinition = {
   pageId: 'system-audit-logs',
   releaseStatus: 'released',
   type: 'list',
-  permission: 'audit.view'
+  permission: 'audit.view',
+  allowedRoleIds: ['system_admin']
 };
 
 function jsonResponse(payload: unknown) {
@@ -263,6 +264,33 @@ describe('SystemAuditLogsPage', () => {
       expect(calls.some((url) => {
         const params = new URL(url).searchParams;
         return params.get('from') === minuteFromDate.toISOString() && params.get('to') === minuteToDate.toISOString() && params.get('offset') === '0';
+      })).toBe(true);
+    });
+  });
+
+  it('filters login records by user and resets login pagination', async () => {
+    const calls: string[] = [];
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes('/login-records')) {
+        return jsonResponse({ data: [], meta: { total: 75 } });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }) as typeof fetch;
+
+    render(<SystemAuditLogsPage route={route} />);
+    await waitFor(() => expect(calls.some((url) => url.includes('/login-records'))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    await waitFor(() => {
+      expect(calls.some((url) => new URL(url).searchParams.get('offset') === '50')).toBe(true);
+    });
+
+    fireEvent.change(screen.getByLabelText('用户（姓名或账号）'), { target: { value: 'junyu' } });
+    await waitFor(() => {
+      expect(calls.some((url) => {
+        const params = new URL(url).searchParams;
+        return params.get('user') === 'junyu' && params.get('offset') === '0';
       })).toBe(true);
     });
   });

@@ -3974,7 +3974,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             ...metadataForPermission(permission)
         })), { total: permissions.length, permissionPageMap });
     });
-    app.get('/api/audit-logs', requirePermission('audit.view'), async (request, response) => {
+    app.get('/api/audit-logs', requirePermission('audit.view'), requireRoleIds(['system_admin'], '只有系统管理员可以查看操作日志。'), async (request, response) => {
         const limit = boundedQueryInt(request.query.limit, 200, 500, 1);
         const offset = boundedQueryInt(request.query.offset, 0, Number.MAX_SAFE_INTEGER);
         const from = normalizedAuditTimeFilter(request.query.from, 'from');
@@ -3998,13 +3998,13 @@ export async function createApp(options: CreateAppOptions = {}) {
         }));
         sendData(response, rows, { total: result.total, pageSize: limit, page: Math.floor(offset / limit) + 1 });
     });
-    app.get('/api/login-records', requirePermission('audit.view'), async (request, response) => {
+    app.get('/api/login-records', requirePermission('audit.view'), requireRoleIds(['system_admin'], '只有系统管理员可以查看操作日志。'), async (request, response) => {
         const limit = boundedQueryInt(request.query.limit, 200, 500, 1);
         const offset = boundedQueryInt(request.query.offset, 0, Number.MAX_SAFE_INTEGER);
-        const result = await repositories.audit.listLoginRecords({ limit, offset });
+        const result = await repositories.audit.listLoginRecords({ limit, offset, user: queryText(request.query.user) });
         sendData(response, result.rows, { total: result.total, pageSize: limit, page: Math.floor(offset / limit) + 1 });
     });
-    app.get('/api/login-records/:jti/actions', requirePermission('audit.view'), async (request, response) => {
+    app.get('/api/login-records/:jti/actions', requirePermission('audit.view'), requireRoleIds(['system_admin'], '只有系统管理员可以查看操作日志。'), async (request, response) => {
         const sessionJti = request.params.jti.trim();
         if (!sessionJti) {
             sendError(response, 400, 'INVALID_SESSION_JTI', '会话标识不能为空。');

@@ -169,7 +169,7 @@ describe('login records and audit logs', () => {
             page: { pageKey: 'product.products', fallbackLabel: '产品中心' }
         }));
     });
-    it('enforces audit.view and sanitizes session action payloads', async () => {
+    it('allows only system administrators and sanitizes session action payloads', async () => {
         const app = await freshApp();
         const admin = await login(app);
         const claims = verifyAuthToken(admin.token, loadConfig().authSecret);
@@ -197,16 +197,38 @@ describe('login records and audit logs', () => {
         const assistant = await activateSeedUser(app, 'wangjiaojiao', 'AssistantAudit123!');
         await request(app).get('/api/login-records').set('Authorization', `Bearer ${assistant.token}`).expect(403);
         const reader = await login(app, 'audit-reader', 'AuditReader123!');
-        const actions = await request(app).get(`/api/login-records/${claims?.jti}/actions`).set('Authorization', `Bearer ${reader.token}`).expect(200);
+        await request(app).get('/api/audit-logs').set('Authorization', `Bearer ${reader.token}`).expect(403);
+        await request(app).get('/api/login-records').set('Authorization', `Bearer ${reader.token}`).expect(403);
+        await request(app).get(`/api/login-records/${claims?.jti}/actions`).set('Authorization', `Bearer ${reader.token}`).expect(403);
+        const actions = await request(app).get(`/api/login-records/${claims?.jti}/actions`).set('Authorization', `Bearer ${admin.token}`).expect(200);
         const sensitive = actions.body.data.find((row: {
             id: string;
         }) => row.id === 'AUDIT-SENSITIVE');
-        expect(sensitive.payload.estimatedBomCost).toBeNull();
+        expect(sensitive.payload.estimatedBomCost).toBe(88);
         expect(sensitive.payload.productName).toBe('敏感产品');
         expect(sensitive.payload.appSecret).toBe('[redacted]');
         expect(sensitive.payload.verification_token).toBe('[redacted]');
         expect(sensitive.payload.nested.clientSecret).toBe('[redacted]');
         expect(JSON.stringify(sensitive)).not.toContain('never-return');
+    });
+    it('filters login records by user name or login account and keeps pagination totals scoped', async () => {
+        const app = await freshApp();
+        await request(app).post('/api/auth/login').send({ loginAccount: 'caiyan', password: 'wrong-password' }).expect(401);
+        const admin = await login(app);
+        const byAccount = await request(app)
+            .get('/api/login-records')
+            .query({ user: 'CAI', limit: 10, offset: 0 })
+            .set('Authorization', `Bearer ${admin.token}`)
+            .expect(200);
+        expect(byAccount.body.meta.total).toBe(1);
+        expect(byAccount.body.data).toEqual([expect.objectContaining({ account: 'caiyan', action: 'auth.login.failed' })]);
+        const byName = await request(app)
+            .get('/api/login-records')
+            .query({ user: '王钧宇', limit: 10, offset: 0 })
+            .set('Authorization', `Bearer ${admin.token}`)
+            .expect(200);
+        expect(byName.body.meta.total).toBeGreaterThanOrEqual(1);
+        expect(byName.body.data.every((row: { operator: string }) => row.operator === '王钧宇')).toBe(true);
     });
     it('filters and paginates audit logs', async () => {
         const app = await freshApp();

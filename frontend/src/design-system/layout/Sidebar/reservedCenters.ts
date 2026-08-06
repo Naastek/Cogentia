@@ -100,7 +100,7 @@ export const reservedCenters: NavCenter[] = [
     pages: [
       { id: 'users', label: zhCN.nav.userList, href: '/system/users', permission: 'system.view', releaseStatus: 'released' },
       { id: 'system-roles', label: zhCN.nav.roles, href: '/system/roles', permission: 'system.view', releaseStatus: 'released' },
-      { id: 'system-audit-logs', label: zhCN.nav.auditLogs, href: '/system/audit-logs', permission: 'audit.view', releaseStatus: 'released' },
+      { id: 'system-audit-logs', label: zhCN.nav.auditLogs, href: '/system/audit-logs', permission: 'audit.view', allowedRoleIds: ['system_admin'], releaseStatus: 'released' },
       { id: 'system-backups', label: zhCN.nav.backups, href: '/system/backups', permission: 'system.view', releaseStatus: 'reserved' }
     ]
   }

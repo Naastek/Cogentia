@@ -3423,14 +3423,9 @@ describe('backend API foundation', () => {
             .send({ role: '不应更新', code: 'SYSRO', permissions: ['system.view'], status: '启用' })
             .expect(403);
     });
-    it('redacts sensitive audit payload values for audit viewers without field permissions', async () => {
-        const app = await appForTest('rbos-api-', { futureWriteApisEnabled: true });
+    it('restricts audit logs to system administrators even when audit.view is assigned', async () => {
+        const app = await appForTest('rbos-api-');
         const admin = await adminToken(app);
-        await request(app)
-            .post('/api/profit-dashboard/expense-ledger')
-            .set('Authorization', `Bearer ${admin}`)
-            .send({ expenseDate: '2026-06-03', category: '平台服务费', amount: 1200, settlementMonth: '2026-06', source: '接口测试', owner: '系统管理员' })
-            .expect(201);
         await request(app)
             .post('/api/roles')
             .set('Authorization', `Bearer ${admin}`)
@@ -3448,8 +3443,11 @@ describe('backend API foundation', () => {
             .send({ currentPassword: 'Audit123!', newPassword: 'Audit456!' })
             .expect(200);
         const auditViewer = await tokenFor(app, 'auditviewer', 'Audit456!');
-        const auditLogs = await request(app).get('/api/audit-logs').set('Authorization', `Bearer ${auditViewer}`).expect(200);
-        expect(JSON.stringify(auditLogs.body.data)).not.toContain('1200');
+        const blocked = await request(app).get('/api/audit-logs').set('Authorization', `Bearer ${auditViewer}`).expect(403);
+        expect(blocked.body.error).toEqual(expect.objectContaining({
+            code: 'ROLE_REQUIRED',
+            message: '只有系统管理员可以查看操作日志。'
+        }));
     });
     it('rejects locked-month writes and invalid numeric values on financial APIs', async () => {
         const app = await appForTest('rbos-api-', { futureWriteApisEnabled: true });
@@ -3874,13 +3872,9 @@ describe('backend API foundation', () => {
             .expect(200);
         expect(updated.body.data.role).toBe('无页面权限角色已更新');
     });
-    it('uses suppressed field permissions in audit payload redaction', async () => {
+    it('does not let a visible audit page assignment bypass the system administrator role gate', async () => {
         const app = await appForTest('rbos-api-');
         const admin = await adminToken(app);
-        await app.locals.stagingDatabase.database
-            .prepare(`INSERT INTO audit_logs (id, at, operator, action, target, data_json)
-         VALUES (?, ?, ?, ?, ?, ?)`)
-            .run('AUDIT-VISIBLE-QUOTE', '2026-07-08T00:00:00.000Z', '系统管理员', '测试报价脱敏', '报价 Q-VISIBLE', JSON.stringify({ quoteId: 'Q-VISIBLE', quotePrice: 120, floorPrice: 99 }));
         const auditViewer = await createSettledUserWithRole(app, admin, {
             role: '页面抑制审计员',
             code: 'VPAUD',
@@ -3888,12 +3882,8 @@ describe('backend API foundation', () => {
             permissions: ['audit.view', 'quote.view', 'quote.field.view'],
             visiblePages: ['system.system-audit-logs']
         });
-        const auditLogs = await request(app).get('/api/audit-logs').set('Authorization', `Bearer ${auditViewer.token}`).expect(200);
-        const quoteAudit = auditLogs.body.data.find((row: {
-            id: string;
-        }) => row.id === 'AUDIT-VISIBLE-QUOTE');
-        expect(quoteAudit.payload.quotePrice).toBeNull();
-        expect(quoteAudit.payload.floorPrice).toBeNull();
+        const blocked = await request(app).get('/api/audit-logs').set('Authorization', `Bearer ${auditViewer.token}`).expect(403);
+        expect(blocked.body.error.code).toBe('ROLE_REQUIRED');
     });
     it('does not retain system.view through the outbound import page', async () => {
         const app = await appForTest();

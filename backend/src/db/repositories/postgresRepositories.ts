@@ -5047,18 +5047,23 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             },
             async listLoginRecords(options = { limit: 200, offset: 0 }) {
                 const sessionStartActions = "('auth.login', 'auth.login.failed', 'auth.switch-user', 'auth.exit-switch')";
+                const userFilter = options.user?.trim();
+                const whereSql = userFilter
+                    ? `WHERE action IN ${sessionStartActions} AND (lower(operator) LIKE lower(?) OR lower(target) LIKE lower(?))`
+                    : `WHERE action IN ${sessionStartActions}`;
+                const filterParams = userFilter ? [`%${userFilter}%`, `%${userFilter}%`] : [];
                 const total = Number((await db.database
-                    .prepare(`SELECT COUNT(*) AS count FROM audit_logs WHERE action IN ${sessionStartActions}`)
-                    .get() as {
+                    .prepare(`SELECT COUNT(*) AS count FROM audit_logs ${whereSql}`)
+                    .get(...filterParams) as {
                     count: number;
                 }).count);
                 const rows = await db.database
                     .prepare(`SELECT id, at, operator, action, target, data_json, session_jti
              FROM audit_logs
-             WHERE action IN ${sessionStartActions}
+             ${whereSql}
              ORDER BY at DESC, id DESC
              LIMIT ? OFFSET ?`)
-                    .all(options.limit, options.offset) as AuditLogRow[];
+                    .all(...filterParams, options.limit, options.offset) as AuditLogRow[];
                 const pageSummariesByJti = await sessionPageSummariesByJti(db, rows
                     .map((row) => row.session_jti)
                     .filter((sessionJti): sessionJti is string => Boolean(sessionJti)));
