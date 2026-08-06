@@ -957,7 +957,7 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
             rowNo: mappingSnapshot?.headerRow ?? 1,
             field: 'salesAmount',
             code: 'SALES_AMOUNT_MAPPING_REQUIRED',
-            message: `文件包含金额列“${detectedAmountColumns.join('、')}”，请映射销售金额列，或明确选择仅导入出库数量。`
+            message: `文件包含金额列“${detectedAmountColumns.join('、')}”，请映射销售金额列。`
         });
     }
     return {
@@ -1193,8 +1193,21 @@ async function legacyMissingKeyReplacementScopesForRows(db: StagingDatabase, war
     })))
         .filter((scope) => scope.rowCount > 0);
 }
-async function overwriteImpactForRows(db: StagingDatabase, warehouseId: string, rows: MatchedOutboundRow[]): Promise<OverwriteImpact> {
-    const scopes = [...await existingReplacementScopesForRows(db, warehouseId, rows), ...await legacyMissingKeyReplacementScopesForRows(db, warehouseId, rows)];
+async function monthlyReplacementScopes(db: StagingDatabase, warehouseId: string, settlementMonth: string) {
+    return await db.database.prepare(`SELECT outbound_date AS "outboundDate", COUNT(*) AS "rowCount", COALESCE(SUM(quantity), 0) AS quantity
+     FROM warehouse_outbound_lines
+     WHERE warehouse_id = ? AND outbound_date LIKE ? AND status = 'active'
+     GROUP BY outbound_date
+     ORDER BY outbound_date`).all(warehouseId, `${settlementMonth}-%`) as Array<{
+        outboundDate: string;
+        rowCount: number;
+        quantity: number;
+    }>;
+}
+async function overwriteImpactForRows(db: StagingDatabase, warehouseId: string, rows: MatchedOutboundRow[], settlementMonth = ''): Promise<OverwriteImpact> {
+    const scopes = settlementMonth
+        ? (await monthlyReplacementScopes(db, warehouseId, settlementMonth)).map((scope) => ({ ...scope, warehouseId }))
+        : [...await existingReplacementScopesForRows(db, warehouseId, rows), ...await legacyMissingKeyReplacementScopesForRows(db, warehouseId, rows)];
     return {
         totalRows: scopes.reduce((sum, scope) => sum + scope.rowCount, 0),
         totalQuantity: scopes.reduce((sum, scope) => sum + scope.quantity, 0),
@@ -1375,7 +1388,7 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
         validation.validationErrors.push({ rowNo: mappingSnapshot.headerRow ?? 1, field: 'salesAmount', code: 'SALES_AMOUNT_MAPPING_REQUIRED', message: '包含销售金额的导入必须提供有效金额字段映射并通过仓库金额规则检查。' });
     }
     const { periodStart, periodEnd } = periodFromRows(matchedRows);
-    const overwriteImpact = await overwriteImpactForRows(db, warehouse.warehouseId, matchedRows);
+    const overwriteImpact = await overwriteImpactForRows(db, warehouse.warehouseId, matchedRows, settlementMonth);
     const id = batchId();
     const preview = {
         batchId: id,
@@ -1565,7 +1578,7 @@ export async function recheckOutboundImport(db: StagingDatabase, id: string, ope
     const previous = publicBatchFromStored(stored);
     const { matchedRows, validation } = await validateAndMatchRows(db, rows, stored.warehouse_id, previous.settlementMonth, stored.template_type as OutboundTemplateType, mappingSnapshot);
     const { periodStart, periodEnd } = periodFromRows(matchedRows);
-    const overwriteImpact = await overwriteImpactForRows(db, stored.warehouse_id, matchedRows);
+    const overwriteImpact = await overwriteImpactForRows(db, stored.warehouse_id, matchedRows, text(previous.settlementMonth));
     const summary: OutboundImportBatchPublic = {
         ...previous,
         status: 'previewed',
@@ -1751,25 +1764,35 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
         outboundDates = uniqueSorted(rows.map((row) => text(row.outboundDate)));
         for (const month of uniqueSorted(outboundDates.map((date) => date.slice(0, 7))))
             await lockOpenSettlementMonth(db, month);
-        overwriteImpact = await overwriteImpactForRows(db, stored.warehouse_id, rows);
+        const settlementMonth = text(previewSummary.settlementMonth);
+        overwriteImpact = await overwriteImpactForRows(db, stored.warehouse_id, rows, settlementMonth);
         for (const month of uniqueSorted(overwriteImpact.scopes.map((scope) => text(scope.outboundDate).slice(0, 7)).filter(Boolean)))
             await lockOpenSettlementMonth(db, month);
         const dateRange = {
             start: outboundDates[0] ?? null,
             end: outboundDates[outboundDates.length - 1] ?? null
         };
-        const supersedeStatement = db.database.prepare(`UPDATE warehouse_outbound_lines
+        if (settlementMonth) {
+            const result = await db.database.prepare(`UPDATE warehouse_outbound_lines
+       SET status = 'superseded',
+           superseded_by_batch_id = ?,
+           superseded_at = ?
+       WHERE warehouse_id = ? AND outbound_date LIKE ? AND status = 'active'`)
+                .run(id, confirmedAt, stored.warehouse_id, `${settlementMonth}-%`) as { changes?: number };
+            supersededRows = result.changes ?? 0;
+        } else {
+            const supersedeStatement = db.database.prepare(`UPDATE warehouse_outbound_lines
        SET status = 'superseded',
            superseded_by_batch_id = ?,
            superseded_at = ?
        WHERE warehouse_id = ? AND order_no = ? AND express_no = ? AND status = 'active'`);
-        for (const replacementKey of replacementKeysForRows(stored.warehouse_id, rows)) {
-            const result = await supersedeStatement.run(id, confirmedAt, replacementKey.warehouseId, replacementKey.orderNo, replacementKey.expressNo) as {
-                changes?: number;
-            };
-            supersededRows += result.changes ?? 0;
-        }
-        const legacySupersedeStatement = db.database.prepare(`UPDATE warehouse_outbound_lines
+            for (const replacementKey of replacementKeysForRows(stored.warehouse_id, rows)) {
+                const result = await supersedeStatement.run(id, confirmedAt, replacementKey.warehouseId, replacementKey.orderNo, replacementKey.expressNo) as {
+                    changes?: number;
+                };
+                supersededRows += result.changes ?? 0;
+            }
+            const legacySupersedeStatement = db.database.prepare(`UPDATE warehouse_outbound_lines
        SET status = 'superseded',
            superseded_by_batch_id = ?,
            superseded_at = ?
@@ -1780,11 +1803,12 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
            order_no IS NULL OR TRIM(order_no) = ''
            OR express_no IS NULL OR TRIM(express_no) = ''
          )`);
-        for (const outboundDate of replacementDatesForRows(rows)) {
-            const result = await legacySupersedeStatement.run(id, confirmedAt, stored.warehouse_id, outboundDate) as {
-                changes?: number;
-            };
-            supersededRows += result.changes ?? 0;
+            for (const outboundDate of replacementDatesForRows(rows)) {
+                const result = await legacySupersedeStatement.run(id, confirmedAt, stored.warehouse_id, outboundDate) as {
+                    changes?: number;
+                };
+                supersededRows += result.changes ?? 0;
+            }
         }
         const insertStatement = db.database.prepare(`INSERT INTO warehouse_outbound_lines
          (id, batch_id, warehouse_id, shop_id, sales_unit_id, raw_shop_name, source_sku_code, source_product_name,

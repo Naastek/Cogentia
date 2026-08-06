@@ -381,7 +381,6 @@ export async function previewOutboundImportFile(input: {
   sheetName?: string;
   headerRow?: number;
   fields?: Partial<Record<OutboundImportFieldKey, string>>;
-  quantityOnly?: boolean;
   amountGranularity?: 'line' | 'package';
   workbookFingerprint?: string;
   detectedAmountColumns?: string[];
@@ -401,7 +400,6 @@ export async function previewOutboundImportFile(input: {
   if (input.sheetName) params.set('sheetName', input.sheetName);
   if (input.headerRow) params.set('headerRow', String(input.headerRow));
   if (input.fields && Object.keys(input.fields).length > 0) params.set('fields', JSON.stringify(input.fields));
-  if (input.quantityOnly) params.set('quantityOnly', 'true');
   if (input.amountGranularity) params.set('amountGranularity', input.amountGranularity);
   if (input.workbookFingerprint) params.set('workbookFingerprint', input.workbookFingerprint);
   if (input.detectedAmountColumns?.length) params.set('detectedAmountColumns', JSON.stringify(input.detectedAmountColumns));

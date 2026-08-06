@@ -3222,7 +3222,6 @@ export async function createApp(options: CreateAppOptions = {}) {
                         const inspected = parsed as typeof parsed & { workbookInspection?: Awaited<ReturnType<typeof inspectOutboundWorkbookBuffer>>; selection?: OutboundWorkbookSelection };
                         return inspected.workbookInspection?.sheets.find((sheet) => sheet.name === inspected.selection?.sheetName)?.headerCandidates.find((candidate) => candidate.rowNo === inspected.selection?.headerRow)?.detectedAmountColumns ?? [];
                     })(),
-                    quantityOnly: text(request.query.quantityOnly ?? request.header('x-outbound-quantity-only')) === 'true',
                     ...(amountGranularityRaw === 'line' || amountGranularityRaw === 'package' ? { amountGranularity: amountGranularityRaw } : {})
                 }
             }, operatorName(response));

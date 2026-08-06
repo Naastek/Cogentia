@@ -679,12 +679,6 @@
   align-self: center;
 }
 
-.outbound-page__amount-decision > .ds-segmented-control {
-  justify-self: end;
-  width: max-content;
-  max-width: 100%;
-}
-
 .outbound-page__amount-decision p {
   margin: var(--space-1) 0 0;
   color: var(--color-text-secondary);
@@ -1256,11 +1250,6 @@
 
   .outbound-page__field-mapping-row .ds-status-badge {
     grid-column: auto;
-  }
-
-  .outbound-page__amount-decision > .ds-segmented-control {
-    justify-self: stretch;
-    width: 100%;
   }
 
   .outbound-page__file-card,

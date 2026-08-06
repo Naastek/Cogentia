@@ -964,6 +964,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         const fields = { shopName: '店铺', skuCode: '货品编号', quantity: '货品数量', orderNo: '原始单号', shippedAt: '发货时间', salesAmount: '货品成交总价' };
         const selection = await inspectOriginalWorkbook(app, token, 'rule-required.xlsx', 'WH-RUNJIA', readFileSync(runjiaFixture));
         const blockedQuery = new URLSearchParams({ sourceFilename: 'rule-required.xlsx', warehouseId: 'WH-RUNJIA', settlementMonth: '2026-06', sheetName: selection.sheetName, headerRow: String(selection.headerRow), fields: JSON.stringify(fields), workbookFingerprint: selection.fingerprint });
+        blockedQuery.set('quantityOnly', 'true');
         const blocked = await request(app)
             .post(`/api/outbound-import/preview-file?${blockedQuery}`)
             .set('Authorization', `Bearer ${token}`)
@@ -1936,7 +1937,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         expectNoSensitiveOutboundData(jsonRecord(storedBatch.data_json));
         expectNoSensitiveOutboundData(lineRows);
     });
-    it('overwrites only active rows with the same warehouse, order number, and express number', async () => {
+    it('replaces every active row in the selected warehouse month, including rows omitted from the new file', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
         const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
@@ -1947,7 +1948,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         const firstPreview = await request(app)
             .post('/api/outbound-import/preview')
             .set('Authorization', `Bearer ${token}`)
-            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: firstRows })
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', settlementMonth: '2026-06', rows: firstRows })
             .expect(201);
         await request(app)
             .post('/api/outbound-import/confirm')
@@ -1958,15 +1959,15 @@ describe('warehouse outbound import stage 1 backend', () => {
         const refreshPreview = await request(app)
             .post('/api/outbound-import/preview')
             .set('Authorization', `Bearer ${token}`)
-            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: refreshRows })
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', settlementMonth: '2026-06', rows: refreshRows })
             .expect(201);
-        expect(refreshPreview.body.data.overwriteImpact).toMatchObject({ totalRows: 1, totalQuantity: 3 });
+        expect(refreshPreview.body.data.overwriteImpact).toMatchObject({ totalRows: 2, totalQuantity: 5 });
         const refreshed = await request(app)
             .post('/api/outbound-import/confirm')
             .set('Authorization', `Bearer ${token}`)
             .send({ batchId: refreshPreview.body.data.batchId })
             .expect(200);
-        expect(refreshed.body.data.supersededRows).toBe(1);
+        expect(refreshed.body.data.supersededRows).toBe(2);
         expect(refreshed.body.data.insertedRows).toBe(1);
         const activeRows = await app.locals.stagingDatabase.database
             .prepare(`SELECT order_no, express_no, quantity, status
@@ -1975,7 +1976,6 @@ describe('warehouse outbound import stage 1 backend', () => {
          ORDER BY order_no`)
             .all();
         expect(activeRows).toEqual([
-            { order_no: 'ORDER-KEEP', express_no: 'EXP-KEEP', quantity: 2, status: 'active' },
             { order_no: 'ORDER-UPDATE', express_no: 'EXP-UPDATE', quantity: 8, status: 'active' }
         ]);
     });
@@ -2170,6 +2170,35 @@ describe('warehouse outbound import stage 1 backend', () => {
             .get() as { data_json: Record<string, unknown> } | undefined;
         expect(jsonRecord(auditRow?.data_json ?? '')).toMatchObject({ goodsCodes: ['SKU-NEW-INLINE'] });
         expect(jsonRecord(auditRow?.data_json ?? '')).not.toHaveProperty('goodsIds');
+
+        const replacementPreview = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '6.01-30润佳山药米饮-replacement.xlsx',
+                settlementMonth: '2026-06',
+                rows: [{ ...baseRow, orderNo: 'ORDER-MONTH-REPLACEMENT', expressNo: 'EXP-MONTH-REPLACEMENT' }]
+            })
+            .expect(201);
+        await request(app)
+            .post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ batchId: replacementPreview.body.data.batchId })
+            .expect(200);
+
+        expect(await app.locals.stagingDatabase.database
+            .prepare('SELECT sales_unit_code, status FROM sales_units_optional WHERE id = ?')
+            .get(pendingGood?.id)).toEqual({ sales_unit_code: 'SKU-NEW-INLINE', status: '停用' });
+        expect(await app.locals.stagingDatabase.database
+            .prepare('SELECT shipping_code, warehouse_id, sales_unit_id FROM sales_unit_warehouse_codes WHERE sales_unit_id = ?')
+            .get(pendingGood?.id)).toEqual({
+            shipping_code: 'SKU-NEW-INLINE',
+            warehouse_id: 'WH-RUNJIA',
+            sales_unit_id: pendingGood?.id
+        });
+        expect(await app.locals.stagingDatabase.database
+            .prepare('SELECT status FROM warehouse_outbound_lines WHERE batch_id = ?')
+            .get(preview.body.data.batchId)).toEqual({ status: 'superseded' });
     });
     it('rejects invalid calendar dates from Chinese and numeric date formats before writing lines', async () => {
         const app = await appForTest();

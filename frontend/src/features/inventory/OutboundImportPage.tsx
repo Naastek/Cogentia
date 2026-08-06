@@ -27,7 +27,6 @@ import './OutboundPages.css';
 
 type OutboundSourceType = 'manual_order' | 'offline_shop';
 type MappingTabKey = 'sku' | 'shop' | 'warehouse';
-type AmountImportMode = 'amount' | 'quantity_only';
 type AmountGranularity = '' | 'line' | 'package';
 
 interface ShopMappingRow extends Record<string, unknown> {
@@ -50,11 +49,6 @@ const mappingTabOptions = [
   { label: '仓库匹配', value: 'warehouse' }
 ];
 
-const amountImportModeOptions = [
-  { label: '导入金额', value: 'amount' },
-  { label: '仅导入数量', value: 'quantity_only' }
-];
-
 const amountGranularityOptions = [
   { label: '每一行都是独立金额', value: 'line' },
   { label: '同一订单/包裹只计算一次', value: 'package' }
@@ -69,7 +63,7 @@ const importFieldDefinitions: Array<{ key: OutboundImportFieldKey; label: string
   { key: 'productName', label: '货品名称', description: '辅助核对，可不匹配' },
   { key: 'expressNo', label: '快递单号', description: '与仓库、订单号共同识别包裹；跨仓或不同快递单都会保留' },
   { key: 'paidAt', label: '付款日期', description: '用于销售时间核对，可不匹配' },
-  { key: 'salesAmount', label: '销售金额', description: '进入销售金额看板；不匹配就不会导入金额' },
+  { key: 'salesAmount', label: '销售金额', description: '与出库数量一同进入销售数据', required: true },
   { key: 'shippingAddress', label: '收货详细地址', description: '仅在检查时用于地域匹配，原始地址不会保存' },
   { key: 'shippingProvince', label: '收货省份', description: '有独立省份列时优先用于地域匹配' },
   { key: 'shippingCity', label: '收货城市', description: '有独立城市列时优先用于地域匹配' },
@@ -223,8 +217,8 @@ function ImportPreviewWindow({
       <div className="outbound-page__kpis">
         <KpiCard title="有效行数" value={preview.rowCount} format="quantity" unit="行" />
         <KpiCard title="已跳过" value={preview.skippedRows.total} format="quantity" status={preview.skippedRows.total > 0 ? 'warning' : 'normal'} unit="行" />
-        <KpiCard title="覆盖已有记录" value={preview.overwriteImpact.totalRows} format="quantity" status={preview.overwriteImpact.totalRows > 0 ? 'warning' : 'normal'} unit="行" />
-        <KpiCard title="覆盖数量" value={preview.overwriteImpact.totalQuantity} format="quantity" unit="件" />
+        <KpiCard title="将替换原记录" value={preview.overwriteImpact.totalRows} format="quantity" status={preview.overwriteImpact.totalRows > 0 ? 'warning' : 'normal'} unit="行" />
+        <KpiCard title="原数据数量" value={preview.overwriteImpact.totalQuantity} format="quantity" unit="件" />
       </div>
       <div className="outbound-page__summary-strip" aria-label="出库导入检查结果">
         <div className="outbound-page__summary-setting">
@@ -253,6 +247,9 @@ function ImportPreviewWindow({
               ? '请逐条确认每个新货品编号。全部确认后，导入才会建立停用的待校正货品，并保留原始货品编号。'
               : '当前批次已全部匹配。最终确认是唯一会正式写入出库记录的操作。'}
       </div>
+      {preview.settlementMonth ? <FeedbackNotice tone={preview.overwriteImpact.totalRows > 0 ? 'warning' : 'info'} title={`${preview.settlementMonth} 月度数据将整体替换`}>
+        确认后，本仓库该月原有销量和销售金额会退出当前有效数据，再写入本文件；货品中心中已经生成或校正的货品编号不会删除。
+      </FeedbackNotice> : null}
       {pendingGoodsRequireConfirmation ? (
         <FeedbackNotice tone="warning" title={`将创建 ${autoCreatableSkuCount} 个待校正货品`}>
           每个编码都需要由你手动确认；未全部确认时不会创建货品，也不会写入本次销售数据。
@@ -500,7 +497,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const [sheetName, setSheetName] = useState('');
   const [headerRow, setHeaderRow] = useState<number | undefined>();
   const [fields, setFields] = useState<Partial<Record<OutboundImportFieldKey, string>>>({});
-  const [amountImportMode, setAmountImportMode] = useState<AmountImportMode>('amount');
   const [amountGranularity, setAmountGranularity] = useState<AmountGranularity>('');
   const [preview, setPreview] = useState<OutboundImportPreview | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -520,8 +516,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const sampleColumns = useMemo<Array<Column<Record<string, unknown>>>>(() => (selectedHeader?.columns ?? []).slice(0, 8).map((column) => ({ key: column, title: selectedHeader?.detectedAmountColumns.includes(column) ? '金额样例' : column, render: (row) => String(row[column] ?? '—') })), [selectedHeader]);
   const requiredMappingComplete = importFieldDefinitions.filter((field) => field.required).every((field) => Boolean(fields[field.key]));
   const hasDuplicateMapping = Object.values(fields).filter(Boolean).some((value, index, values) => values.indexOf(value) !== index);
-  const quantityOnly = amountImportMode === 'quantity_only';
-  const amountMappingComplete = quantityOnly || Boolean(fields.salesAmount && amountGranularity);
+  const amountMappingComplete = Boolean(fields.salesAmount && amountGranularity);
   const canGeneratePreview = Boolean(sourceFile && settlementMonth && warehouseId && inspection && selectedHeader && requiredMappingComplete && !hasDuplicateMapping && amountMappingComplete) && !loading;
 
   function invalidatePreview() {
@@ -543,18 +538,16 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     const candidate = nextSheet?.headerCandidates[0];
     setSheetName(nextSheetName);
     setHeaderRow(candidate?.rowNo);
-    const recommendedFields = candidate?.recommendedFields ?? {};
-    setFields(quantityOnly ? { ...recommendedFields, salesAmount: '' } : recommendedFields);
-    setAmountGranularity(quantityOnly ? '' : candidate?.recommendedAmountGranularity ?? '');
+    setFields(candidate?.recommendedFields ?? {});
+    setAmountGranularity(candidate?.recommendedAmountGranularity ?? '');
     invalidatePreview();
   }
 
   function selectHeaderRow(value: string) {
     const nextHeader = selectedSheet?.headerCandidates.find((candidate) => candidate.rowNo === Number(value));
     setHeaderRow(nextHeader?.rowNo);
-    const recommendedFields = nextHeader?.recommendedFields ?? {};
-    setFields(quantityOnly ? { ...recommendedFields, salesAmount: '' } : recommendedFields);
-    setAmountGranularity(quantityOnly ? '' : nextHeader?.recommendedAmountGranularity ?? '');
+    setFields(nextHeader?.recommendedFields ?? {});
+    setAmountGranularity(nextHeader?.recommendedAmountGranularity ?? '');
     invalidatePreview();
   }
 
@@ -566,27 +559,12 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     invalidatePreview();
   }
 
-  function changeAmountImportMode(value: string) {
-    const nextMode = value as AmountImportMode;
-    if (nextMode === amountImportMode) return;
-    setAmountImportMode(nextMode);
-    if (nextMode === 'quantity_only') {
-      setFields((current) => ({ ...current, salesAmount: '' }));
-      setAmountGranularity('');
-    } else {
-      setFields((current) => ({ ...current, salesAmount: selectedHeader?.recommendedFields.salesAmount ?? '' }));
-      setAmountGranularity(selectedHeader?.recommendedAmountGranularity ?? '');
-    }
-    invalidatePreview();
-  }
-
   function changeWarehouse(value: string) {
     setWarehouseId(value);
     setInspection(null);
     setSheetName('');
     setHeaderRow(undefined);
     setFields({});
-    setAmountImportMode('amount');
     setAmountGranularity('');
     invalidatePreview();
   }
@@ -636,7 +614,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         const restored = response.data;
         setPreview(restored);
         setSourceType(previewSourceType(restored));
-        setAmountImportMode(restored.mapping?.quantityOnly ? 'quantity_only' : 'amount');
         setAmountGranularity(restored.mapping?.amount.granularity ?? '');
         setSettlementMonth(restored.settlementMonth ?? '');
         setWarehouseId(restored.warehouse.id);
@@ -701,7 +678,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     setSheetName('');
     setHeaderRow(undefined);
     setFields({});
-    setAmountImportMode('amount');
     setAmountGranularity('');
     setSourceFilename(file.name);
     setSourceFile(file);
@@ -737,7 +713,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       setSheetName(firstSheet?.name ?? '');
       setHeaderRow(firstHeader?.rowNo);
       setFields(firstHeader?.recommendedFields ?? {});
-      setAmountImportMode('amount');
       setAmountGranularity(firstHeader?.recommendedAmountGranularity ?? '');
       setMessage(firstHeader ? '已读取工作簿，请确认工作表、表头行和字段映射后检查数据。' : '工作簿中没有可识别的表头行，请更换文件。');
     } catch (error) {
@@ -766,12 +741,12 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       notification.warning('请先选择仓库出库 xlsx 文件。', { dedupeKey: 'outbound-import-file-required' });
       return;
     }
-    if (!quantityOnly && !fields.salesAmount) {
-      setMessage('请为系统字段“销售金额”选择来源列，或者明确选择“仅导入数量”。');
+    if (!fields.salesAmount) {
+      setMessage('请为系统字段“销售金额”选择来源列。');
       notification.warning('请完成销售金额匹配。', { dedupeKey: 'outbound-import-amount-mapping-required' });
       return;
     }
-    if (!quantityOnly && !amountGranularity) {
+    if (!amountGranularity) {
       setMessage('请确认金额口径：每行独立金额，或同一订单/包裹只计算一次。');
       notification.warning('请确认金额口径。', { dedupeKey: 'outbound-import-amount-granularity-required' });
       return;
@@ -793,8 +768,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         sheetName,
         headerRow,
         fields,
-        quantityOnly,
-        amountGranularity: quantityOnly ? undefined : amountGranularity || undefined,
+        amountGranularity: amountGranularity || undefined,
         workbookFingerprint: inspection?.fingerprint,
         detectedAmountColumns: selectedHeader?.detectedAmountColumns
       });
@@ -805,7 +779,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         }
         return;
       }
-      setAmountImportMode(response.data.mapping?.quantityOnly ? 'quantity_only' : 'amount');
       setPreview(response.data);
       setPreviewOpen(response.data.confirmable);
       setMessage(response.data.confirmable ? '检查通过，可打开确认窗口确认导入。' : `发现待处理问题，先解决 ${unresolvedCount(response.data)} 个问题。`);
@@ -856,7 +829,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       const response = await confirmOutboundImport(preview.batchId, confirmedPendingGoodsCodes);
       setPreview(response.data);
       const receipt = amountReceipt(response.data);
-      const completedMessage = `出库导入完成：新增 ${response.data.insertedRows ?? 0} 行，覆盖 ${response.data.supersededRows ?? 0} 行；${receipt.title}。`;
+      const completedMessage = `出库导入完成：写入 ${response.data.insertedRows ?? 0} 行，替换原数据 ${response.data.supersededRows ?? 0} 行；${receipt.title}。`;
       setMessage(completedMessage);
       operation.update({ message: completedMessage, tone: 'success' });
       confirmedPreview = response.data;
@@ -945,21 +918,18 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
                 const automatic = value && selectedHeader.recommendedFields[field.key] === value;
                 return <div className={`outbound-page__field-mapping-row${field.key === 'salesAmount' ? ' is-amount' : ''}`} key={field.key}>
                   <div><strong>{field.label}{field.required || field.key === 'salesAmount' ? <span aria-hidden className="outbound-page__required"> *</span> : null}</strong><small>{field.description}</small></div>
-                  <Select ariaLabel={field.label} disabled={field.key === 'salesAmount' && quantityOnly} onValueChange={(nextValue) => changeField(field.key, nextValue)} options={[{ label: '不匹配', value: '' }, ...selectedHeader.columns.map((column) => ({ label: column, value: column }))]} placeholder="请选择来源列" value={value} />
-                  <StatusBadge label={value ? automatic ? '系统建议，已确认' : '手动选择' : field.required || field.key === 'salesAmount' && !quantityOnly ? '需要选择' : '本次不导入'} status={value ? 'success' : field.required || field.key === 'salesAmount' && !quantityOnly ? 'warning' : 'disabled'} size="sm" />
+                  <Select ariaLabel={field.label} onValueChange={(nextValue) => changeField(field.key, nextValue)} options={[{ label: '不匹配', value: '' }, ...selectedHeader.columns.map((column) => ({ label: column, value: column }))]} placeholder="请选择来源列" value={value} />
+                  <StatusBadge label={value ? automatic ? '系统建议，已确认' : '手动选择' : field.required ? '需要选择' : '本次不导入'} status={value ? 'success' : field.required ? 'warning' : 'disabled'} size="sm" />
                 </div>;
               })}
             </div>
           </section> : <FeedbackNotice tone="warning" title="请选择表头行">所选工作表没有自动建议，但仍可从表头行列表中手动选择。</FeedbackNotice>}
-          <div className="outbound-page__amount-decision" aria-label="金额导入方式">
-            <div><h3>金额导入</h3><p>本次选择会随导入记录保存。</p></div>
-            <SegmentedControl ariaLabel="金额导入方式" onValueChange={changeAmountImportMode} options={amountImportModeOptions} value={amountImportMode} />
-            {!quantityOnly ? <label className="outbound-page__field"><span>金额口径</span><Select ariaLabel="金额口径" onValueChange={(value) => { setAmountGranularity(value as AmountGranularity); invalidatePreview(); }} options={amountGranularityOptions} placeholder="请选择金额口径" value={amountGranularity} /></label> : null}
-            {quantityOnly
-              ? <FeedbackNotice tone="warning" title="仅导入数量">销售数据只增加出库量。</FeedbackNotice>
-              : fields.salesAmount && amountGranularity
-                ? <FeedbackNotice tone="success" title="金额已设置">“{fields.salesAmount}”{amountGranularity === 'package' ? '按包裹计入' : '按行计入'}。</FeedbackNotice>
-                : <FeedbackNotice tone="warning" title="金额未设置">选择来源列与口径后继续。</FeedbackNotice>}
+          <div className="outbound-page__amount-decision" aria-label="金额设置">
+            <div><h3>金额设置</h3><p>销量和销售金额会在同一次月度替换中写入。</p></div>
+            <label className="outbound-page__field"><span>金额口径</span><Select ariaLabel="金额口径" onValueChange={(value) => { setAmountGranularity(value as AmountGranularity); invalidatePreview(); }} options={amountGranularityOptions} placeholder="请选择金额口径" value={amountGranularity} /></label>
+            {fields.salesAmount && amountGranularity
+              ? <FeedbackNotice tone="success" title="金额已设置">“{fields.salesAmount}”{amountGranularity === 'package' ? '按包裹计入' : '按行计入'}。</FeedbackNotice>
+              : <FeedbackNotice tone="warning" title="金额未设置">选择来源列与口径后继续。</FeedbackNotice>}
           </div>
           {selectedHeader?.sampleRows.length ? <section className="outbound-page__mapping-section" aria-label="工作表样例">
             <h3>样例数据</h3>

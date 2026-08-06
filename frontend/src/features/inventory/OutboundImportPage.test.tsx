@@ -739,32 +739,28 @@ describe('OutboundImportPage', () => {
     expect(snapshot).not.toHaveTextContent('undefined');
   });
 
-  it('clears the amount mapping, sends quantityOnly, and makes an existing preview stale when quantity-only is selected', async () => {
-    const calls = installOutboundImportFetch([
-      confirmablePreview(),
-      confirmablePreview({
-        mapping: { sheetName: '出库明细', headerRow: 3, quantityOnly: true, fields: {}, amount: { mapped: false, snapshotRows: 0, missingRows: 0 } }
-      })
-    ]);
+  it('always imports quantity and amount without exposing a quantity-only mode', async () => {
+    const calls = installOutboundImportFetch([confirmablePreview({
+      mapping: {
+        sheetName: '出库明细',
+        headerRow: 3,
+        fields: { salesAmount: '实付金额' },
+        amount: { mapped: true, sourceColumn: '实付金额', granularity: 'line', snapshotRows: 8, missingRows: 0 }
+      }
+    })]);
     render(<OutboundImportPage />);
     await fillBatchContext();
     await selectFileAndInspect();
-    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
-    expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
-
-    fireEvent.click(screen.getByRole('button', { name: '仅导入数量' }));
-    expect(screen.getAllByText('仅导入数量')).toHaveLength(2);
-    expect(screen.getByRole('combobox', { name: '销售金额' })).toBeDisabled();
-    expect(screen.getByText('导入范围、文件或字段映射已变更，请重新检查。')).toBeInTheDocument();
-    expect(screen.queryByText('最近导入')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '导入金额' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '仅导入数量' })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '销售金额' })).toBeEnabled();
 
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
-    await waitFor(() => expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(2));
+    await waitFor(() => expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(1));
     const params = new URL(calls.filter((call) => call.url.includes('/outbound-import/preview-file')).at(-1)?.url ?? 'http://test').searchParams;
-    expect(params.get('quantityOnly')).toBe('true');
-    expect(JSON.parse(params.get('fields') ?? '{}')).toMatchObject({ salesAmount: '' });
-    expect((await screen.findByLabelText('本次字段与金额快照'))).toHaveTextContent('本次仅导入数量');
+    expect(params.has('quantityOnly')).toBe(false);
+    expect(JSON.parse(params.get('fields') ?? '{}')).toMatchObject({ salesAmount: '实付金额' });
+    expect((await screen.findByLabelText('本次字段与金额快照'))).toHaveTextContent('金额快照');
   });
 
   it('dismisses the preview operation when a stale preview response arrives after mapping changes', async () => {
@@ -965,12 +961,10 @@ describe('OutboundImportPage', () => {
     expect(css).not.toMatch(/\.outbound-page__check-bar\s+span\s*[{,]/);
   });
 
-  it('keeps the amount mode control content-sized and right aligned', () => {
+  it('does not retain styling for the removed amount mode control', () => {
     const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
-    const amountModeRule = css.match(/\.outbound-page__amount-decision\s*>\s*\.ds-segmented-control\s*{[^}]+}/)?.[0] ?? '';
 
-    expect(amountModeRule).toContain('justify-self: end;');
-    expect(amountModeRule).toContain('width: max-content;');
+    expect(css).not.toContain('.outbound-page__amount-decision > .ds-segmented-control');
   });
 
   it('requires every pending good to be manually confirmed before final import confirmation', async () => {
@@ -1024,7 +1018,7 @@ describe('OutboundImportPage', () => {
         body: { batchId: 'OBI-PREVIEW-01', confirmedPendingGoodsCodes: [] }
       })
     );
-    expect(await screen.findByText(/出库导入完成：新增 8 行，覆盖 4 行/)).toBeInTheDocument();
+    expect(await screen.findByText(/出库导入完成：写入 8 行，替换原数据 4 行/)).toBeInTheDocument();
     expect(getNotifications()).toEqual(expect.arrayContaining([expect.objectContaining({ dedupeKey: 'outbound-import-confirm', tone: 'success' })]));
   });
 
