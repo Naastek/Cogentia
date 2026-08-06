@@ -218,6 +218,12 @@ function queryState() {
   return new URLSearchParams(window.location.search).get('state');
 }
 
+function clearAmountIssueQuery() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('amountIssue');
+  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
 function numberValue(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
@@ -528,6 +534,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const [resolutionPending, setResolutionPending] = useState(false);
   const [resolutionError, setResolutionError] = useState<string | null>(null);
   const refreshOperation = useRef<ReturnType<typeof beginAppOperation> | null>(null);
+  const revealFullDetailsWhenIssueQueueEmpties = useRef(false);
 
   function syncQuery(next: { view?: WorkspaceView; dimension?: OutboundDashboardKind; ranking?: RankingKind; filters?: OutboundDashboardFilters; amountIssue?: '' | 'any' | 'missing' | 'conflict' }) {
     const url = new URL(window.location.href);
@@ -613,6 +620,14 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     listOutboundDashboardLines({ ...filters, page: linePage, pageSize: 50, ...(lineIssueFilter ? { amountIssue: lineIssueFilter } : {}), ...(lineSearch ? { search: lineSearch } : {}) })
       .then((response) => {
         if (!active) return;
+        const shouldRevealFullDetails = revealFullDetailsWhenIssueQueueEmpties.current;
+        revealFullDetailsWhenIssueQueueEmpties.current = false;
+        if (shouldRevealFullDetails && lineIssueFilter && response.data.length === 0) {
+          setLineIssueFilter('');
+          setLinePage(1);
+          clearAmountIssueQuery();
+          return;
+        }
         setLineResource({
           loading: false,
           error: null,
@@ -728,6 +743,10 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       });
       setDuplicateDecision(null);
       setSelectedLine(null);
+      setLinePage(1);
+      setLineSearch('');
+      setLineSearchDraft('');
+      revealFullDetailsWhenIssueQueueEmpties.current = true;
       setReloadToken((value) => value + 1);
     } catch (error) {
       setResolutionError('处理失败，请刷新后重试。');

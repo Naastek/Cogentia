@@ -11,14 +11,19 @@ function jsonResponse(payload: unknown, status = 200) {
   return new Response(JSON.stringify(payload), { headers: { 'Content-Type': 'application/json' }, status });
 }
 
-function installOutboundDashboardFetch(amountSummary: { salesAmountCents: number; amountMissingRows: number; amountIdentityConflict: number } = { salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 0 }) {
+function installOutboundDashboardFetch(
+  amountSummary: { salesAmountCents: number; amountMissingRows: number; amountIdentityConflict: number } = { salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 0 },
+  remainingConflictAfterResolution = false
+) {
   const calls: FetchCall[] = [];
+  let duplicateResolved = false;
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
     const parsed = new URL(url);
     calls.push({ body: typeof init?.body === 'string' ? init.body : undefined, method: init?.method ?? 'GET', url });
 
     if (parsed.pathname.includes('/outbound-dashboard/duplicate-issues/') && parsed.pathname.endsWith('/resolve')) {
+      duplicateResolved = true;
       return jsonResponse({ data: { issueId: 'AMT-1', decision: 'independent', canonicalLineId: null, lineIds: ['OBL-0', 'OBL-1'] } });
     }
 
@@ -49,7 +54,7 @@ function installOutboundDashboardFetch(amountSummary: { salesAmountCents: number
       } });
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/lines')) {
-      const conflict = amountSummary.amountIdentityConflict > 0;
+      const conflict = amountSummary.amountIdentityConflict > 0 && !duplicateResolved;
       const baseRow = {
         id: 'OBL-1', batchId: 'OBI-1', sourceFilename: '6月润佳出库.xlsx', warehouseId: 'WH-RJ', warehouseName: '安徽滁州润佳仓',
         shopId: 'SHOP-DY', shopName: '馥植抖音店', salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装',
@@ -65,7 +70,25 @@ function installOutboundDashboardFetch(amountSummary: { salesAmountCents: number
           ]
         } : {})
       };
-      return jsonResponse({ data: [baseRow], meta: { total: 1, page: 1, pageSize: 50 } });
+      const remainingRow = {
+        ...baseRow,
+        id: 'OBL-2',
+        orderNo: 'ORDER-2002',
+        expressNo: 'EXP-2002',
+        amountStatus: 'conflict',
+        amountIssueId: 'AMT-2',
+        amountIssueType: 'duplicate_identity',
+        amountIssueMessage: '另一组记录仍需处理。',
+        amountIssuePeers: [
+          { ...baseRow, id: 'OBL-2-A', orderNo: 'ORDER-2002', expressNo: 'EXP-2002', amountStatus: 'included' },
+          { ...baseRow, id: 'OBL-2', orderNo: 'ORDER-2002', expressNo: 'EXP-2002', amountStatus: 'conflict' }
+        ]
+      };
+      const candidateRows = duplicateResolved && remainingConflictAfterResolution ? [remainingRow] : [baseRow];
+      const search = parsed.searchParams.get('search')?.toLocaleLowerCase();
+      const searchedRows = search ? candidateRows.filter((row) => row.orderNo.toLocaleLowerCase().includes(search)) : candidateRows;
+      const rows = parsed.searchParams.get('amountIssue') && !conflict && !remainingConflictAfterResolution ? [] : searchedRows;
+      return jsonResponse({ data: rows, meta: { total: rows.length, page: 1, pageSize: 50 } });
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/warehouse')) {
       return jsonResponse({ data: [{ warehouseId: 'WH-RJ', warehouseName: '安徽滁州润佳仓', quantity: 1286 }], meta: { total: 1 } });
@@ -275,7 +298,8 @@ describe('OutboundDashboardPage', () => {
     await waitFor(() => expect(calls.some((call) => call.method === 'POST'
       && call.url.includes('/outbound-dashboard/duplicate-issues/AMT-1/resolve')
       && call.body === JSON.stringify({ decision: 'independent' }))).toBe(true));
-    expect(new URLSearchParams(window.location.search).get('amountIssue')).toBe('any');
+    await waitFor(() => expect(new URLSearchParams(window.location.search).has('amountIssue')).toBe(false));
+    expect(await screen.findByText('ORDER-1001')).toBeInTheDocument();
   });
 
   it('shows the original server rows with order, express, warehouse, source file, and amount status', async () => {
@@ -290,6 +314,31 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByText('6月润佳出库.xlsx')).toBeInTheDocument();
     expect(screen.getByText('已计入')).toBeInTheDocument();
     expect(hasRequest(calls, '/outbound-dashboard/lines', { page: '1', pageSize: '50' })).toBe(true);
+  });
+
+  it('resets a narrowed issue view and continues with the next pending group after resolution', async () => {
+    setRuntimePermissions(['inventory.view', 'sales.view', 'outbound.import']);
+    const calls = installOutboundDashboardFetch({ salesAmountCents: 36852000, amountMissingRows: 0, amountIdentityConflict: 2 }, true);
+    render(<OutboundDashboardPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '查看并处理' }));
+    expect(await screen.findByRole('dialog', { name: '出库记录详情' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '暂不处理' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索逐行明细' }), { target: { value: 'ORDER-1001' } });
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+    expect(await screen.findByRole('dialog', { name: '出库记录详情' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '作为独立数据' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '确认两条都是独立数据？' })).getByRole('button', { name: '确认作为独立数据' }));
+
+    expect((await screen.findAllByText('ORDER-2002')).length).toBeGreaterThan(0);
+    expect(new URLSearchParams(window.location.search).get('amountIssue')).toBe('any');
+    expect(calls.some((call) => {
+      const url = new URL(call.url);
+      return url.pathname.endsWith('/outbound-dashboard/lines')
+        && url.searchParams.get('amountIssue') === 'any'
+        && !url.searchParams.has('search')
+        && url.searchParams.get('page') === '1';
+    })).toBe(true);
   });
 
 });
