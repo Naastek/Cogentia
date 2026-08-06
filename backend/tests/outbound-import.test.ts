@@ -2100,7 +2100,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             count: number;
         }).count).toBe(0);
     });
-    it('automatically creates and highlights a pending good for an unknown outbound SKU', async () => {
+    it('requires an explicit per-code confirmation before creating a pending good for an unknown outbound SKU', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
         const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
@@ -2119,6 +2119,17 @@ describe('warehouse outbound import stage 1 backend', () => {
             .post('/api/outbound-import/confirm')
             .set('Authorization', `Bearer ${token}`)
             .send({ batchId: preview.body.data.batchId })
+            .expect(422)
+            .expect((response) => {
+                expect(response.body.error.code).toBe('OUTBOUND_IMPORT_PENDING_GOODS_CONFIRMATION_REQUIRED');
+            });
+        expect((await app.locals.stagingDatabase.database
+            .prepare('SELECT COUNT(*) AS count FROM sales_units_optional WHERE sales_unit_code = ?')
+            .get('SKU-NEW-INLINE') as { count: number }).count).toBe(0);
+        await request(app)
+            .post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ batchId: preview.body.data.batchId, confirmedPendingGoodsCodes: ['SKU-NEW-INLINE'] })
             .expect(200);
         const pendingGood = await app.locals.stagingDatabase.database
             .prepare(`SELECT id, sales_unit_code, status, data_json
@@ -2155,7 +2166,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             assignee_role: 'ecommerce_manager'
         });
         const auditRow = await app.locals.stagingDatabase.database
-            .prepare("SELECT data_json FROM audit_logs WHERE action = '自动创建待校正货品' ORDER BY at DESC LIMIT 1")
+            .prepare("SELECT data_json FROM audit_logs WHERE action = '确认创建待校正货品' ORDER BY at DESC LIMIT 1")
             .get() as { data_json: Record<string, unknown> } | undefined;
         expect(jsonRecord(auditRow?.data_json ?? '')).toMatchObject({ goodsCodes: ['SKU-NEW-INLINE'] });
         expect(jsonRecord(auditRow?.data_json ?? '')).not.toHaveProperty('goodsIds');
@@ -2537,7 +2548,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             request(app)
                 .post('/api/outbound-import/confirm')
                 .set('Authorization', `Bearer ${token}`)
-                .send({ batchId: preview.body.data.batchId }),
+                .send({ batchId: preview.body.data.batchId, confirmedPendingGoodsCodes: ['SKU-CONCURRENT-CODE'] }),
             request(app)
                 .post('/api/sales-units/warehouse-codes/confirm')
                 .set('Authorization', `Bearer ${token}`)

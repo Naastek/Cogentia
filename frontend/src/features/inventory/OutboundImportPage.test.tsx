@@ -426,6 +426,7 @@ describe('OutboundImportPage', () => {
     const restoredBatch = previewPayload({
       confirmable: true,
       unmatchedSkuCodes: [],
+      autoCreatableSkuCodes: [],
       unmatchedSkuMappings: [],
       unmatchedShops: [],
       validationErrors: [],
@@ -870,6 +871,7 @@ describe('OutboundImportPage', () => {
         sourceType: 'manual_order',
         sourceLabel: '导入手工订单',
         unmatchedSkuCodes: [],
+        autoCreatableSkuCodes: [],
         unmatchedSkuMappings: [],
         unmatchedShops: [],
         matched: { rows: 8, skuCodes: 8, shops: 8 }
@@ -896,6 +898,7 @@ describe('OutboundImportPage', () => {
         previewPayload({
           confirmable: true,
           unmatchedSkuCodes: [],
+          autoCreatableSkuCodes: [],
           unmatchedSkuMappings: [],
           unmatchedShops: [],
           matched: { rows: 8, skuCodes: 8, shops: 8 }
@@ -970,21 +973,35 @@ describe('OutboundImportPage', () => {
     expect(amountModeRule).toContain('width: max-content;');
   });
 
-  it('makes pending-goods creation explicit in the final import confirmation', async () => {
+  it('requires every pending good to be manually confirmed before final import confirmation', async () => {
     const pendingGoodsPreview = confirmablePreview({
-      unmatchedSkuCodes: ['SKU-UNKNOWN'],
-      autoCreatableSkuCodes: ['SKU-UNKNOWN'],
-      unmatchedSkuMappings: [{ skuCode: 'SKU-UNKNOWN', productName: '山药米饮' }]
+      unmatchedSkuCodes: ['SKU-SECOND', 'SKU-UNKNOWN'],
+      autoCreatableSkuCodes: ['SKU-SECOND', 'SKU-UNKNOWN'],
+      unmatchedSkuMappings: [
+        { skuCode: 'SKU-UNKNOWN', productName: '山药米饮' },
+        { skuCode: 'SKU-SECOND', productName: '豆奶' }
+      ]
     });
-    installOutboundImportFetch([pendingGoodsPreview]);
+    const calls = installOutboundImportFetch([pendingGoodsPreview]);
     render(<OutboundImportPage />);
     await fillBatchContext();
     await selectFileAndInspect();
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
-    expect(await screen.findByText('将创建 1 个待校正货品')).toBeInTheDocument();
-    expect(screen.getByText(/货品编号：SKU-UNKNOWN/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '确认导入并创建 1 个待校正货品' })).not.toBeDisabled();
+    expect(await screen.findByText('将创建 2 个待校正货品')).toBeInTheDocument();
+    const confirmButton = screen.getByRole('button', { name: '确认导入并创建 2 个待校正货品' });
+    expect(confirmButton).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /确认创建货品编号 SKU-UNKNOWN/ }));
+    expect(confirmButton).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /确认创建货品编号 SKU-SECOND/ }));
+    expect(confirmButton).not.toBeDisabled();
+    fireEvent.click(confirmButton);
+
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({
+      method: 'POST',
+      url: 'http://127.0.0.1:8787/api/outbound-import/confirm',
+      body: { batchId: 'OBI-PREVIEW-01', confirmedPendingGoodsCodes: ['SKU-UNKNOWN', 'SKU-SECOND'] }
+    })));
   });
 
   it('confirms a fully matched preview through the formal confirm endpoint', async () => {
@@ -1004,7 +1021,7 @@ describe('OutboundImportPage', () => {
         method: 'POST',
         url: 'http://127.0.0.1:8787/api/outbound-import/confirm',
         contentType: 'application/json',
-        body: { batchId: 'OBI-PREVIEW-01' }
+        body: { batchId: 'OBI-PREVIEW-01', confirmedPendingGoodsCodes: [] }
       })
     );
     expect(await screen.findByText(/出库导入完成：新增 8 行，覆盖 4 行/)).toBeInTheDocument();

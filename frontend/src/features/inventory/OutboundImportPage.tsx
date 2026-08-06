@@ -1,6 +1,6 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Eye, FileUp, RefreshCw } from 'lucide-react';
-import { AppShell, Button, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, KpiCard, LoadingState, NoPermissionState, PageHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
+import { AppShell, Button, Checkbox, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, KpiCard, LoadingState, NoPermissionState, PageHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
 import type { Column } from '@ds';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
@@ -194,16 +194,29 @@ function ImportPreviewWindow({
   onSourceTypeChange: (value: OutboundSourceType) => void;
   open: boolean;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: (confirmedPendingGoodsCodes: string[]) => void;
   onRepreview: () => void;
   preview: OutboundImportPreview | null;
   repreviewing: boolean;
   sourceType: OutboundSourceType;
   quantityOnly: boolean;
 }) {
+  const [confirmedPendingGoodsCodes, setConfirmedPendingGoodsCodes] = useState<string[]>([]);
   const sourceTypeChanged = preview ? previewSourceType(preview) !== sourceType : false;
   const autoCreatableSkuCount = preview?.autoCreatableSkuCodes?.length ?? 0;
   const blockedSkuCount = preview?.blockedSkuCodes?.length ?? 0;
+  const pendingGoodsRequireConfirmation = preview?.status !== 'confirmed' && autoCreatableSkuCount > 0;
+  const allPendingGoodsConfirmed = !pendingGoodsRequireConfirmation || Boolean(preview?.autoCreatableSkuCodes.every((code) => confirmedPendingGoodsCodes.includes(code)));
+
+  useEffect(() => {
+    setConfirmedPendingGoodsCodes([]);
+  }, [preview?.batchId]);
+
+  function togglePendingGoodsConfirmation(code: string, checked: boolean) {
+    setConfirmedPendingGoodsCodes((current) => checked
+      ? current.includes(code) ? current : [...current, code]
+      : current.filter((item) => item !== code));
+  }
   const previewContent = preview ? (
     <div className={`outbound-page__preview${repreviewing ? ' outbound-page__preview--loading' : ''}`}>
       {repreviewing ? <LoadingState className="outbound-page__preview-loading" label="正在重新检查" description="系统正在使用当前设定重新校验原始文件。" /> : null}
@@ -224,7 +237,7 @@ function ImportPreviewWindow({
         <span>发货日期：{periodText(preview)}</span>
         <span>空行 {preview.skippedRows.byReason.empty} / 无效值 {preview.skippedRows.byReason.na}</span>
         <StatusBadge
-          label={sourceTypeChanged ? '导入设定已变更，需重新检查' : preview.status === 'confirmed' ? '批次已确认' : blockedSkuCount > 0 ? `${blockedSkuCount} 个货品编号需人工处理` : autoCreatableSkuCount > 0 ? `将自动创建 ${autoCreatableSkuCount} 个待校正货品` : '全部匹配，可导入'}
+          label={sourceTypeChanged ? '导入设定已变更，需重新检查' : preview.status === 'confirmed' ? '批次已确认' : blockedSkuCount > 0 ? `${blockedSkuCount} 个货品编号需人工处理` : autoCreatableSkuCount > 0 ? `${confirmedPendingGoodsCodes.length}/${autoCreatableSkuCount} 个待创建货品已确认` : '全部匹配，可导入'}
           status={preview.status === 'confirmed' ? 'locked' : sourceTypeChanged || blockedSkuCount > 0 ? 'danger' : autoCreatableSkuCount > 0 ? 'warning' : 'success'}
           size="sm"
         />
@@ -237,13 +250,30 @@ function ImportPreviewWindow({
             : blockedSkuCount > 0
               ? '当前存在跨仓、归档或身份歧义的货品编号，不能自动创建；请先到货品中心核对货品编号及历史映射。'
               : autoCreatableSkuCount > 0
-              ? '确认导入时会自动建立停用的待校正货品，并保留原始货品编号；电商负责人需在货品中心校正货品编号和组成产品。'
+              ? '请逐条确认每个新货品编号。全部确认后，导入才会建立停用的待校正货品，并保留原始货品编号。'
               : '当前批次已全部匹配。最终确认是唯一会正式写入出库记录的操作。'}
       </div>
-      {autoCreatableSkuCount > 0 ? (
+      {pendingGoodsRequireConfirmation ? (
         <FeedbackNotice tone="warning" title={`将创建 ${autoCreatableSkuCount} 个待校正货品`}>
-          货品编号：{preview.autoCreatableSkuCodes.slice(0, 8).join('、')}{autoCreatableSkuCount > 8 ? ` 等 ${autoCreatableSkuCount} 个` : ''}。只有点击下方确认按钮后，才会随本次导入创建并进入货品中心待校正。
+          每个编码都需要由你手动确认；未全部确认时不会创建货品，也不会写入本次销售数据。
         </FeedbackNotice>
+      ) : null}
+      {pendingGoodsRequireConfirmation ? (
+        <section aria-label="逐条确认待创建货品" className="outbound-page__pending-goods-confirmations">
+          {preview.autoCreatableSkuCodes.map((code, index) => {
+            const mapping = preview.unmatchedSkuMappings.find((item) => item.skuCode === code);
+            return (
+              <Checkbox
+                checked={confirmedPendingGoodsCodes.includes(code)}
+                description={mapping?.productName || '文件中未提供货品名称'}
+                id={`pending-good-confirmation-${index}`}
+                key={code}
+                label={`确认创建货品编号 ${code}`}
+                onChange={(event) => togglePendingGoodsConfirmation(code, event.target.checked)}
+              />
+            );
+          })}
+        </section>
       ) : null}
       <div className="outbound-page__summary-strip" aria-label="本次字段与金额快照">
         <span>工作表：{preview.mapping?.sheetName ?? '历史批次'}</span>
@@ -264,7 +294,7 @@ function ImportPreviewWindow({
       <div className="outbound-page__actions">
         {canWrite && canRepreview ? <Button leadingIcon={<RefreshCw aria-hidden size={16} />} loading={repreviewing} loadingLabel="正在重新检查" onClick={onRepreview}>重新检查</Button> : null}
         {canWrite ? (
-          <Button disabled={preview.status === 'confirmed' || !preview.confirmable || sourceTypeChanged} leadingIcon={<CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={onConfirm} variant="primary">{autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
+          <Button disabled={preview.status === 'confirmed' || !preview.confirmable || sourceTypeChanged || !allPendingGoodsConfirmed} leadingIcon={<CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={() => onConfirm(confirmedPendingGoodsCodes)} variant="primary">{preview.status === 'confirmed' ? '已确认导入' : autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
         ) : null}
       </div>
     </div>
@@ -812,7 +842,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     }
   }
 
-  async function runConfirm() {
+  async function runConfirm(confirmedPendingGoodsCodes: string[]) {
     if (!preview?.confirmable) {
       setMessage(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先检查文件并完成检查。');
       notification.warning(preview ? `先解决 ${unresolvedCount(preview)} 个未匹配。` : '请先检查文件并完成检查。', { dedupeKey: 'outbound-import-confirm-blocked' });
@@ -823,7 +853,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     const operation = beginAppOperation('正在确认出库导入', { dedupeKey: 'outbound-import-confirm' });
     let confirmedPreview: OutboundImportPreview | null = null;
     try {
-      const response = await confirmOutboundImport(preview.batchId);
+      const response = await confirmOutboundImport(preview.batchId, confirmedPendingGoodsCodes);
       setPreview(response.data);
       const receipt = amountReceipt(response.data);
       const completedMessage = `出库导入完成：新增 ${response.data.insertedRows ?? 0} 行，覆盖 ${response.data.supersededRows ?? 0} 行；${receipt.title}。`;
@@ -974,7 +1004,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         confirming={confirming}
         embedded={embedded}
         onClose={closePreviewWindow}
-        onConfirm={() => void runConfirm()}
+        onConfirm={(confirmedPendingGoodsCodes) => void runConfirm(confirmedPendingGoodsCodes)}
         onRepreview={() => void runPreview()}
         onSourceTypeChange={setSourceType}
         open={previewOpen}

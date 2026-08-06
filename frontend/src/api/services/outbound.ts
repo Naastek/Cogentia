@@ -419,8 +419,8 @@ export async function inspectOutboundImportFile(input: { sourceFilename: string;
   return apiPostBinary(`/outbound-import/inspect-file?${params.toString()}`, body, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 
-export function confirmOutboundImport(batchId: string): Promise<ApiResponse<OutboundImportPreview>> {
-  return apiPost('/outbound-import/confirm', { batchId });
+export function confirmOutboundImport(batchId: string, confirmedPendingGoodsCodes: string[] = []): Promise<ApiResponse<OutboundImportPreview>> {
+  return apiPost('/outbound-import/confirm', { batchId, confirmedPendingGoodsCodes });
 }
 
 export function getOutboundImportBatch(batchId: string): Promise<ApiResponse<OutboundImportPreview>> {

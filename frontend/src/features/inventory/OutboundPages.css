@@ -234,6 +234,24 @@
   line-height: var(--line-height-relaxed);
 }
 
+.outbound-page__pending-goods-confirmations {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+
+.outbound-page__pending-goods-confirmations .ds-field {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
+
+.outbound-page__pending-goods-confirmations .ds-value {
+  grid-column: 2;
+}
+
 .outbound-page__resolver-list {
   display: grid;
   gap: var(--space-2);
