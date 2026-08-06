@@ -459,7 +459,7 @@ function SalesTrend({ data, granularity, metric, canViewAmounts, onGranularity, 
           <SegmentedControl ariaLabel="趋势统计粒度" onValueChange={onGranularity} options={granularityOptions} value={granularity} />
         </div>
       </div>
-      <div className="sales-volume__chart" data-bar-labels="visible" role="img" aria-label="所选范围的销量与销售金额趋势图">
+      <div className="sales-volume__chart" data-amount-series={metric === 'amount' ? 'bar' : metric === 'all' ? 'line' : 'hidden'} data-bar-labels="visible" role="img" aria-label="所选范围的销量与销售金额趋势图">
         <ResponsiveContainer height="100%" width="100%">
           <ComposedChart accessibilityLayer data={data} margin={{ bottom: 4, left: 8, right: 18, top: 28 }}>
             <CartesianGrid stroke="var(--color-border-subtle)" vertical={false} />
@@ -472,7 +472,12 @@ function SalesTrend({ data, granularity, metric, canViewAmounts, onGranularity, 
                 <LabelList dataKey="quantity" formatter={(value: unknown) => Number(value).toLocaleString('zh-CN')} position="top" />
               </Bar>
             ) : null}
-            {canViewAmounts && metric !== 'quantity' ? <Line activeDot={{ r: 5 }} dataKey="amountCents" dot={{ r: 3 }} name="销售金额" stroke="var(--color-status-success)" strokeWidth={2.5} type="monotone" yAxisId="amount" /> : null}
+            {canViewAmounts && metric === 'amount' ? (
+              <Bar dataKey="amountCents" fill="var(--color-status-success)" maxBarSize={28} name="销售金额" radius={[4, 4, 0, 0]} yAxisId="amount">
+                <LabelList dataKey="amountCents" formatter={(value: unknown) => formatCurrency(Number(value))} position="top" />
+              </Bar>
+            ) : null}
+            {canViewAmounts && metric === 'all' ? <Line activeDot={{ r: 5 }} dataKey="amountCents" dot={{ r: 3 }} name="销售金额" stroke="var(--color-status-success)" strokeWidth={2.5} type="monotone" yAxisId="amount" /> : null}
           </ComposedChart>
         </ResponsiveContainer>
       </div>

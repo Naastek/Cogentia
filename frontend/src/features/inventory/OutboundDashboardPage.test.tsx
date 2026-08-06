@@ -250,6 +250,21 @@ describe('OutboundDashboardPage', () => {
     expect(view.container.querySelectorAll('[data-bar-labels="visible"]')).toHaveLength(2);
   });
 
+  it('renders sales amount as bars when the amount trend metric is selected', async () => {
+    installOutboundDashboardFetch();
+    setRuntimePermissions(['sales.view']);
+    render(<OutboundDashboardPage />);
+
+    await screen.findByText('¥368,520.00');
+    const trendPanel = screen.getByRole('heading', { name: '销售趋势' }).closest('section')!;
+    const amountMetric = within(trendPanel).getByRole('button', { name: '销售金额' });
+    fireEvent.click(amountMetric);
+    expect(amountMetric).toHaveAttribute('aria-pressed', 'true');
+
+    const trendChart = screen.getByRole('img', { name: '所选范围的销量与销售金额趋势图' });
+    expect(trendChart).toHaveAttribute('data-amount-series', 'bar');
+  });
+
   it('separates row-level details from aggregate dimension statistics without a second dashboard route', async () => {
     const calls = installOutboundDashboardFetch();
     render(<OutboundDashboardPage />);
