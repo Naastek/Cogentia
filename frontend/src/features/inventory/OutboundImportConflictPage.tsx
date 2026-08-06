@@ -435,7 +435,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
       key: 'actions',
       reorderable: false,
       title: '处理',
-      width: 390,
+      width: 700,
       render: (row) => {
         if (!writable) {
           return <span className="ds-value ds-value--muted">只读</span>;

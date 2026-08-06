@@ -45,5 +45,11 @@ describe('table personalization policy', () => {
   it('keeps the outbound conflict processing column fixed at the right edge', () => {
     const source = readFileSync(resolve(featuresRoot, 'inventory/OutboundImportConflictPage.tsx'), 'utf8');
     expect(source).toMatch(/key:\s*'actions',[\s\S]*?reorderable:\s*false,[\s\S]*?title:\s*'处理'/);
+    expect(source).toMatch(/key:\s*'actions',[\s\S]*?width:\s*700/);
+  });
+
+  it('keeps the outbound shop selector wide enough to identify platform, shop, and code', () => {
+    const styles = readFileSync(resolve(featuresRoot, 'inventory/OutboundPages.css'), 'utf8');
+    expect(styles).toMatch(/\.outbound-conflict-page__shop-actions\s*\{[^}]*grid-template-columns:\s*minmax\(440px,\s*1fr\)\s+auto\s+auto;/);
   });
 });

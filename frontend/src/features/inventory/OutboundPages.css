@@ -297,7 +297,7 @@
 
 .outbound-conflict-page__shop-actions {
   display: grid;
-  grid-template-columns: minmax(190px, 1fr) auto auto;
+  grid-template-columns: minmax(440px, 1fr) auto auto;
   gap: var(--space-2);
   align-items: center;
   min-width: 0;
