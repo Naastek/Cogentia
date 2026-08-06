@@ -8,8 +8,19 @@ if (process.env.CONFIRM_SALES_ATTRIBUTION_ROLE_UPDATE !== 'YES') {
   console.error('Set CONFIRM_SALES_ATTRIBUTION_ROLE_UPDATE=YES only after a verified PostgreSQL backup.');
   process.exit(2);
 }
-if (!databaseUrl) {
-  console.error('Set DATABASE_URL to the exact PostgreSQL database to update.');
+const discreteDatabaseConfig = {
+  host: process.env.PGHOST,
+  port: process.env.PGPORT ? Number(process.env.PGPORT) : 5432,
+  user: process.env.PGUSER,
+  password: process.env.PGPASSWORD,
+  database: process.env.PGDATABASE
+};
+if (!databaseUrl && (!discreteDatabaseConfig.host || !discreteDatabaseConfig.user || !discreteDatabaseConfig.password || !discreteDatabaseConfig.database)) {
+  console.error('Set DATABASE_URL or the exact PGHOST, PGUSER, PGPASSWORD, and PGDATABASE target to update.');
+  process.exit(2);
+}
+if (!databaseUrl && (!Number.isInteger(discreteDatabaseConfig.port) || discreteDatabaseConfig.port < 1 || discreteDatabaseConfig.port > 65535)) {
+  console.error('PGPORT must be a valid PostgreSQL port.');
   process.exit(2);
 }
 
@@ -32,7 +43,7 @@ function parsePermissions(value, label) {
   return parsed;
 }
 
-const client = new Client({ connectionString: databaseUrl });
+const client = new Client(databaseUrl ? { connectionString: databaseUrl } : discreteDatabaseConfig);
 await client.connect();
 try {
   await client.query('BEGIN');

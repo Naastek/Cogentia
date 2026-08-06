@@ -31,8 +31,19 @@ describe('sales attribution role maintenance', () => {
         .run(role.id, role.id, role.id, JSON.stringify(role.permissions), JSON.stringify({ id: role.id, permissions: role.permissions, ...(role.id === 'sales_assistant' ? { visiblePages: ['sales.sales-volume'] } : {}) }));
     }
     await db.close();
+    const parsedDatabaseUrl = new URL(databaseUrl);
+    const discreteEnv = {
+      ...process.env,
+      DATABASE_URL: '',
+      PGHOST: parsedDatabaseUrl.hostname,
+      PGPORT: parsedDatabaseUrl.port || '5432',
+      PGUSER: decodeURIComponent(parsedDatabaseUrl.username),
+      PGPASSWORD: decodeURIComponent(parsedDatabaseUrl.password),
+      PGDATABASE: decodeURIComponent(parsedDatabaseUrl.pathname.slice(1)),
+      CONFIRM_SALES_ATTRIBUTION_ROLE_UPDATE: 'YES'
+    };
+    expect(execFileSync(process.execPath, [script], { encoding: 'utf8', env: discreteEnv })).toContain('updated target roles: 4');
     const env = { ...process.env, DATABASE_URL: databaseUrl, CONFIRM_SALES_ATTRIBUTION_ROLE_UPDATE: 'YES' };
-    expect(execFileSync(process.execPath, [script], { encoding: 'utf8', env })).toContain('updated target roles: 4');
     expect(execFileSync(process.execPath, [script], { encoding: 'utf8', env })).toContain('all target roles already current');
     const after = openStagingDatabase(databaseUrl);
     const assistant = await after.database.prepare("SELECT permissions_json FROM roles WHERE id = 'sales_assistant'").get<{ permissions_json: string }>();
