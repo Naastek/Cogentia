@@ -72,6 +72,7 @@ function installOutboundDashboardFetch(
           warehouses: [{ id: 'WH-RJ', name: '安徽滁州润佳仓', periodStart: '2026-07-01', salesAmountCents: 36852000 }],
           shops: [{ id: 'SHOP-DY', name: '馥植抖音店', periodStart: '2026-07-01', salesAmountCents: 36852000 }],
           salesUnits: [{ id: 'SU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 36852000 }],
+          products: [{ id: 'P-YM', code: 'YM-001', name: '山药米饮', periodStart: '2026-07-01', salesAmountCents: 36852000, salesAmountMode: 'associated' }],
           shopSalesUnits: [{ id: 'SHOP-DY\u001eSU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 36852000 }]
         }
       } });
@@ -133,7 +134,7 @@ function installOutboundDashboardFetch(
       }], meta: { total: 1 } });
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/product')) {
-      return jsonResponse({ data: [{ periodStart: '2026-06-30', periodEnd: '2026-07-06', productId: 'P-YM', productCode: 'YM-001', productName: '山药米饮', quantity: 1286 }], meta: { total: 1 } });
+      return jsonResponse({ data: [{ periodStart: '2026-07-01', periodEnd: '2026-07-31', productId: 'P-YM', productCode: 'YM-001', productName: '山药米饮', quantity: 1286 }], meta: { total: 1 } });
     }
     if (parsed.pathname.endsWith('/inventory/warehouses')) {
       return jsonResponse({ data: [{ id: 'WH-RJ', name: '安徽滁州润佳仓', code: 'WH-RJ', region: '华东', type: '第三方仓', status: '启用' }] });
@@ -294,13 +295,18 @@ describe('OutboundDashboardPage', () => {
 
   it('separates row-level details from aggregate dimension statistics without a second dashboard route', async () => {
     const calls = installOutboundDashboardFetch();
+    setRuntimePermissions(['inventory.view', 'sales.view']);
     render(<OutboundDashboardPage />);
     await screen.findByText('SKU-YM-BOX');
 
     fireEvent.click(screen.getByRole('tab', { name: '维度统计' }));
     expect(await screen.findByRole('heading', { name: '维度统计' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '组成产品' }));
+    fireEvent.click(screen.getByRole('button', { name: '产品中心产品' }));
     expect(await screen.findByText('YM-001')).toBeInTheDocument();
+    expect(screen.getByText('关联销售额')).toBeInTheDocument();
+    expect(screen.getByText('产品视角口径')).toBeInTheDocument();
+    expect(screen.getByText(/产品行金额不可再次相加/)).toBeInTheDocument();
+    expect(screen.getAllByText('¥368,520.00').length).toBeGreaterThan(1);
     expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'month' })).toBe(true);
     expect(window.location.pathname).toBe('/sales/volume');
     expect(new URLSearchParams(window.location.search).get('view')).toBe('dimensions');

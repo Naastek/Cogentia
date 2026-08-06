@@ -82,6 +82,7 @@ type WorkspaceResource = {
   warehouseRows: OutboundWarehouseRow[];
   detailRows: DashboardRow[];
   amounts: SalesDataWorkspaceAmounts | null;
+  dimensionAmounts: SalesDataWorkspaceAmounts | null;
 };
 
 type RankingRow = { id: string; name: string; quantity: number; amountCents: number };
@@ -109,7 +110,8 @@ const emptyResource: WorkspaceResource = {
   shopRows: [],
   warehouseRows: [],
   detailRows: [],
-  amounts: null
+  amounts: null,
+  dimensionAmounts: null
 };
 
 const workspaceTabs = [
@@ -122,7 +124,7 @@ const workspaceTabs = [
 
 const dimensionOptions = [
   { value: 'sku', label: '货品' },
-  { value: 'product', label: '组成产品' },
+  { value: 'product', label: '产品中心产品' },
   { value: 'shop-sku', label: '店铺 × 货品' }
 ];
 
@@ -288,9 +290,12 @@ function columnsForKind(kind: OutboundDashboardKind, granularity: OutboundDashbo
   if (kind === 'product') {
     return [
       ...periodColumn,
-      { key: 'productCode', title: '组成产品编码', width: 168, render: (row) => textValue((row as OutboundProductRow).productCode) },
-      { key: 'productName', title: '组成产品', render: (row) => textValue((row as OutboundProductRow).productName) },
-      { key: 'quantity', title: '组成产品出库量', type: 'quantity', sortable: true, width: 156 }
+      { key: 'productCode', title: '产品编码', width: 168, render: (row) => textValue((row as OutboundProductRow).productCode) },
+      { key: 'productName', title: '产品中心产品', render: (row) => textValue((row as OutboundProductRow).productName) },
+      { key: 'quantity', title: '产品销量', type: 'quantity', sortable: true, width: 128 },
+      ...(canViewAmounts ? [
+        { key: 'salesAmount', title: '关联销售额', type: 'money' as const, sortable: true, width: 148 }
+      ] : [])
     ];
   }
   if (kind === 'shop-sku') {
@@ -598,6 +603,10 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     let active = true;
     const totalFilters = { ...filters, granularity: 'total' as const };
     const trendFilters = { ...filters, granularity: trendGranularity };
+    const trendAmountsRequest = canViewAmounts ? getSalesDataWorkspaceAmounts(trendFilters) : Promise.resolve(null);
+    const dimensionAmountsRequest = canViewAmounts
+      ? (trendGranularity === filters.granularity ? trendAmountsRequest : getSalesDataWorkspaceAmounts(filters))
+      : Promise.resolve(null);
     setResource((current) => ({ ...current, loading: true, error: null }));
     Promise.all([
       getOutboundDashboardSummary(filters),
@@ -606,8 +615,9 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       listOutboundDashboardShopSku(totalFilters),
       listOutboundDashboardWarehouse(totalFilters),
       endpointForKind(dimension, filters),
-      canViewAmounts ? getSalesDataWorkspaceAmounts(trendFilters) : Promise.resolve(null)
-    ]).then(([summary, trend, sku, shop, warehouse, detail, amountResponse]) => {
+      trendAmountsRequest,
+      dimensionAmountsRequest
+    ]).then(([summary, trend, sku, shop, warehouse, detail, amountResponse, dimensionAmountResponse]) => {
       if (!active) return;
       setResource({
         loading: false,
@@ -619,7 +629,8 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         shopRows: shop.data,
         warehouseRows: warehouse.data,
         detailRows: detail.data,
-        amounts: amountResponse?.data ?? null
+        amounts: amountResponse?.data ?? null,
+        dimensionAmounts: dimensionAmountResponse?.data ?? null
       });
       refreshOperation.current?.update({ message: '销售数据已刷新。', tone: 'success' });
       refreshOperation.current = null;
@@ -879,22 +890,31 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   }, [ranking, rankingMetric, resource.amounts?.dimensions, resource.shopRows, resource.skuRows, resource.warehouseRows]);
 
   const detailRows = useMemo<EnrichedDashboardRow[]>(() => {
-    const amountRows = dimension === 'shop-sku' ? resource.amounts?.dimensions.shopSalesUnits : dimension === 'sku' ? resource.amounts?.dimensions.salesUnits : [];
+    const amountRows = dimension === 'shop-sku'
+      ? resource.dimensionAmounts?.dimensions.shopSalesUnits
+      : dimension === 'sku'
+        ? resource.dimensionAmounts?.dimensions.salesUnits
+        : dimension === 'product'
+          ? resource.dimensionAmounts?.dimensions.products
+          : [];
     return resource.detailRows.map((row, index) => {
       const salesUnitId = 'salesUnitId' in row ? row.salesUnitId : null;
+      const productId = 'productId' in row ? row.productId : null;
       const periodStart = row.periodStart ?? 'total';
-      const amountId = dimension === 'shop-sku' && 'shopId' in row ? `${row.shopId ?? ''}\u001e${salesUnitId ?? ''}` : salesUnitId;
+      const amountId = dimension === 'shop-sku' && 'shopId' in row
+        ? `${row.shopId ?? ''}\u001e${salesUnitId ?? ''}`
+        : dimension === 'product' ? productId : salesUnitId;
       const matches = amountRows?.filter((item) => item.id === amountId && (item.periodStart ?? 'total') === periodStart) ?? [];
       const salesAmountCents = matches.reduce((sum, item) => sum + item.salesAmountCents, 0);
       return {
         ...row,
         id: rowId(row, index),
-        ...(canViewAmounts && dimension !== 'product' ? {
+        ...(canViewAmounts ? {
           salesAmount: salesAmountCents / 100
         } : {})
       };
     });
-  }, [canViewAmounts, dimension, resource.amounts?.dimensions, resource.detailRows]);
+  }, [canViewAmounts, dimension, resource.detailRows, resource.dimensionAmounts?.dimensions]);
   const previewRows = detailRows.slice(0, 5);
   const granularity = filters.granularity ?? 'week';
   const duplicateIssueRows = lineIssueFilter
@@ -954,16 +974,18 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                     <div className="sales-volume__dimension-heading"><h2>维度统计预览</h2><span>维度</span><SegmentedControl ariaLabel="统计维度" onValueChange={changeDimension} options={dimensionOptions} value={dimension} /></div>
                     <div className="sales-volume__panel-actions"><Button onClick={() => changeView('dimensions')} variant="ghost">查看全部统计</Button><Button onClick={() => changeView('details')} variant="ghost">查看逐行明细</Button></div>
                   </div>
+                  {dimension === 'product' && canViewAmounts ? <FeedbackNotice tone="info" title="产品视角口径">产品销量按货品组成数量展开；关联销售额表示该产品参与的货品所带动的最新有效金额，多产品货品会关联到多行，产品行金额不可再次相加。</FeedbackNotice> : null}
                   {previewRows.length === 0 ? <EmptyState description="当前维度暂无记录。" title="暂无明细" /> : <DataTable columns={columnsForKind(dimension, granularity, canViewAmounts)} density="compact" preferenceKey={`sales-volume.preview.${dimension}.${granularity}`} rowKey="id" rows={previewRows} />}
                 </section>
               </>
             ) : view === 'dimensions' ? (
               <section className="sales-volume__panel sales-volume__details">
                 <div className="sales-volume__panel-header">
-                  <div><h2>维度统计</h2><p>{dimension === 'product' ? '组成产品出库量按当前已确认组成数量展开，不与货品出库量混为同一总数。' : '用于按周期、店铺和货品分析汇总，不代表原始逐行记录。'}</p></div>
+                  <div><h2>维度统计</h2><p>{dimension === 'product' ? '产品销量按货品中心的当前组成数量展开，并关联产品参与货品所带动的销售额。' : '用于按周期、店铺和货品分析汇总，不代表原始逐行记录。'}</p></div>
                   <SegmentedControl ariaLabel="统计维度" onValueChange={changeDimension} options={dimensionOptions} value={dimension} />
                 </div>
                 {resource.loading && resource.loaded ? <LoadingState label="正在更新销售明细" /> : null}
+                {dimension === 'product' && canViewAmounts ? <FeedbackNotice tone="info" title="产品视角口径">关联销售额只包含能够明确归属到单一货品的最新有效金额；多产品货品会关联到多个产品，因此产品行金额不可再次相加。</FeedbackNotice> : null}
                 <DataTable columns={columnsForKind(dimension, granularity, canViewAmounts)} density="compact" emptyState={{ title: '暂无维度统计', description: '请调整日期、仓库、店铺或货品筛选。' }} loading={resource.loading} preferenceKey={`sales-volume.dimensions.${dimension}.${granularity}`} quickSearch rowKey="id" rows={detailRows} toolbar={{ densityToggle: true }} />
               </section>
             ) : (

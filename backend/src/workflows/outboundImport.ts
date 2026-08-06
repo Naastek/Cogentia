@@ -2710,6 +2710,25 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
     const aggregate = (items: SalesAmountContribution[]) => ({
         salesAmountCents: items.reduce((sum, item) => sum + item.amountCents, 0)
     });
+    const productRows = await db.database.prepare(`SELECT unit.id AS sales_unit_id,
+         COALESCE(component.product_id, unit.product_id) AS product_id,
+         COALESCE(product.product_code, COALESCE(component.product_id, unit.product_id)) AS product_code,
+         COALESCE(product.product_name, COALESCE(component.product_id, unit.product_id)) AS product_name
+       FROM sales_units unit
+       LEFT JOIN sales_unit_components component ON component.sales_unit_id = unit.id
+       LEFT JOIN products product ON product.product_id = COALESCE(component.product_id, unit.product_id)
+       WHERE COALESCE(component.product_id, unit.product_id) IS NOT NULL
+         AND COALESCE(component.product_id, unit.product_id) <> ''
+       ORDER BY unit.id, product_name, product_id`).all() as Array<{
+        sales_unit_id: string;
+        product_id: string;
+        product_code: string;
+        product_name: string;
+    }>;
+    const productsBySalesUnit = new Map<string, typeof productRows>();
+    for (const row of productRows) {
+        productsBySalesUnit.set(row.sales_unit_id, [...(productsBySalesUnit.get(row.sales_unit_id) ?? []), row]);
+    }
     const requestedRegionLevel = ['province', 'city', 'district'].includes(text(query.regionLevel ?? query.region_level))
         ? text(query.regionLevel ?? query.region_level) as 'province' | 'city' | 'district'
         : 'province';
@@ -2755,6 +2774,37 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
             ...aggregate(items)
         })).sort((left, right) => right.salesAmountCents - left.salesAmountCents || left.name.localeCompare(right.name, 'zh-Hans-CN'));
     };
+    const productDimension = () => {
+        const groups = new Map<string, Array<{ item: SalesAmountContribution; product: typeof productRows[number] }>>();
+        for (const item of selected) {
+            if (!item.salesUnitId) continue;
+            for (const product of productsBySalesUnit.get(item.salesUnitId) ?? []) {
+                if (filters.productId && product.product_id !== filters.productId) continue;
+                const period = filters.granularity && filters.granularity !== 'total'
+                    ? outboundDashboardPeriod(item.outboundDate, filters.granularity)
+                    : undefined;
+                const clipped = period ? clippedOutboundDashboardPeriod(period, filters) : undefined;
+                const groupKey = `${clipped?.periodStart ?? 'total'}\u001f${product.product_id}`;
+                groups.set(groupKey, [...(groups.get(groupKey) ?? []), { item, product }]);
+            }
+        }
+        return Array.from(groups, ([groupKey, entries]) => {
+            const first = entries[0]!;
+            const period = filters.granularity && filters.granularity !== 'total'
+                ? clippedOutboundDashboardPeriod(outboundDashboardPeriod(first.item.outboundDate, filters.granularity)!, filters)
+                : undefined;
+            return {
+                periodStart: groupKey.split('\u001f')[0] === 'total' ? undefined : groupKey.split('\u001f')[0],
+                periodEnd: period?.periodEnd,
+                id: first.product.product_id,
+                code: first.product.product_code,
+                name: first.product.product_name,
+                salesAmountCents: entries.reduce((sum, entry) => sum + entry.item.amountCents, 0),
+                associatedSalesUnitCount: new Set(entries.map((entry) => entry.item.salesUnitId)).size,
+                salesAmountMode: 'associated' as const
+            };
+        }).sort((left, right) => right.salesAmountCents - left.salesAmountCents || left.name.localeCompare(right.name, 'zh-Hans-CN'));
+    };
     const trendGroups = new Map<string, SalesAmountContribution[]>();
     if (filters.granularity && filters.granularity !== 'total') {
         for (const item of selected) {
@@ -2775,6 +2825,7 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
             warehouses: dimension('warehouse'),
             shops: dimension('shop'),
             salesUnits: dimension('salesUnit'),
+            products: productDimension(),
             shopSalesUnits: dimension('shopSalesUnit'),
             salesAttributions: dimension('salesAttribution'),
             regions: dimension('region')

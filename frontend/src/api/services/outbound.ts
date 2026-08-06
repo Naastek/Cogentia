@@ -231,6 +231,9 @@ export interface SalesDataAmountRow extends Record<string, unknown> {
   periodEnd?: string;
   salesAmountCents: number;
   roleLabel?: string;
+  code?: string;
+  associatedSalesUnitCount?: number;
+  salesAmountMode?: 'associated';
 }
 
 export interface SalesDataWorkspaceAmounts extends Record<string, unknown> {
@@ -240,6 +243,7 @@ export interface SalesDataWorkspaceAmounts extends Record<string, unknown> {
     warehouses: SalesDataAmountRow[];
     shops: SalesDataAmountRow[];
     salesUnits: SalesDataAmountRow[];
+    products: SalesDataAmountRow[];
     shopSalesUnits: SalesDataAmountRow[];
     salesAttributions: SalesDataAmountRow[];
     regions: SalesDataAmountRow[];

@@ -36,6 +36,12 @@ describe('sales data workspace amounts', () => {
             await db.database.prepare('INSERT INTO sales_units (id, product_id, sales_unit_code, status, data_json) VALUES (?, ?, ?, ?, ?)')
                 .run(id, productId, code, '启用', JSON.stringify({ name }));
         }
+        await db.database.prepare('INSERT INTO products (product_id, product_code, product_name, status, data_json) VALUES (?, ?, ?, ?, ?)')
+            .run('P-INGREDIENT', 'INGREDIENT-A', '谷物饮原料', '启用', JSON.stringify({ productId: 'P-INGREDIENT', productCode: 'INGREDIENT-A', productName: '谷物饮原料' }));
+        await db.database.prepare('INSERT INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json) VALUES (?, ?, ?, ?, ?)')
+            .run('COMP-SU-A-1', 'SU-A', 'P-SU-A', 1, '{}');
+        await db.database.prepare('INSERT INTO sales_unit_components (id, sales_unit_id, product_id, quantity, data_json) VALUES (?, ?, ?, ?, ?)')
+            .run('COMP-SU-A-2', 'SU-A', 'P-INGREDIENT', 2, '{}');
         await db.database.prepare(`INSERT INTO warehouse_outbound_import_batches
           (id, warehouse_id, source_filename, template_type, status, row_count, validation_json, data_json)
           VALUES ('OBI-A', 'WH-A', 'amounts.xlsx', 'test', 'confirmed', 3, '{}', '{}')`).run();
@@ -69,6 +75,11 @@ describe('sales data workspace amounts', () => {
         expect(response.body.data.dimensions.salesUnits).toEqual([
             expect.objectContaining({ id: 'SU-A', salesAmountCents: 10000 })
         ]);
+        expect(response.body.data.dimensions.products).toEqual(expect.arrayContaining([
+            expect.objectContaining({ id: 'P-SU-A', code: 'SKU-A', name: '谷物饮', salesAmountCents: 10000, salesAmountMode: 'associated' }),
+            expect.objectContaining({ id: 'P-INGREDIENT', code: 'INGREDIENT-A', name: '谷物饮原料', salesAmountCents: 10000, salesAmountMode: 'associated' })
+        ]));
+        expect(response.body.data.summary.salesAmountCents).toBe(22000);
         const goodsFiltered = await request(app).get('/api/sales-data-workspace/amounts?salesUnitId=SU-A')
             .set('Authorization', `Bearer ${admin}`).expect(200);
         expect(goodsFiltered.body.data.summary.salesAmountCents).toBe(10000);
