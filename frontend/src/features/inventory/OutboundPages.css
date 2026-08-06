@@ -821,6 +821,71 @@
   min-width: 0;
 }
 
+.sales-region {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.sales-region__breadcrumbs,
+.sales-region__breadcrumbs > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.sales-region__visual-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(300px, .9fr);
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.sales-region__ranking {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sales-region__ranking li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sales-region__ranking li > span {
+  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.sales-region__ranking button {
+  position: relative;
+  display: grid;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  padding: 2px 0;
+  text-align: left;
+}
+
+.sales-region__ranking button:disabled { cursor: default; opacity: 1; }
+.sales-region__ranking button:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 3px; }
+.sales-region__ranking button i { display: block; height: 6px; border-radius: var(--radius-pill); background: #0891b2; transition: width 180ms ease; }
+.sales-region__ranking button:not(:disabled):hover strong { color: #0e7490; }
+.sales-region__ranking em { color: var(--color-text-secondary); font-style: normal; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sales-region__source { margin: 0; color: var(--color-text-tertiary); font-size: var(--font-size-xs); line-height: var(--line-height-relaxed); }
+
+@media (prefers-reduced-motion: reduce) {
+  .sales-region__ranking button i { transition: none; }
+}
+
 .sales-volume__panel {
   display: grid;
   gap: var(--space-4);
@@ -1230,7 +1295,8 @@
 
   .sales-volume__filter-bar,
   .sales-volume__summary,
-  .sales-volume__analysis-grid {
+  .sales-volume__analysis-grid,
+  .sales-region__visual-grid {
     grid-template-columns: 1fr;
   }
 

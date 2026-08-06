@@ -1015,6 +1015,9 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
   await db.query('ALTER TABLE staged_sales_orders ADD COLUMN IF NOT EXISTS source_fingerprint TEXT');
   await db.query('CREATE INDEX IF NOT EXISTS idx_platform_orders_normalized_identity ON platform_orders(platform, shop_id, normalized_order_no, status)');
   await db.query('CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_normalized_identity ON warehouse_outbound_lines(shop_id, normalized_order_no, status)');
+  await db.query("CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_region_province ON warehouse_outbound_lines ((data_json #>> '{region,provinceCode}'))");
+  await db.query("CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_region_city ON warehouse_outbound_lines ((data_json #>> '{region,cityCode}'))");
+  await db.query("CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_region_district ON warehouse_outbound_lines ((data_json #>> '{region,districtCode}'))");
   await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_sales_orders_normalized_version_unique
     ON staged_sales_orders(platform, shop_id, normalized_order_no, version_no) WHERE normalized_order_no IS NOT NULL`);
   await db.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_sales_orders_fingerprint_status_unique

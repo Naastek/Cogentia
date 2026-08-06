@@ -61,10 +61,11 @@ import {
 } from '../../api/services/outbound';
 import { OutboundImportWorkspace } from './OutboundImportPage';
 import { GoodsCorrectionWorkspace } from './GoodsCorrectionWorkspace';
+import { RegionAnalysisPanel } from './RegionAnalysisPanel';
 import './OutboundPages.css';
 
 export type OutboundDashboardKind = 'shop-sku' | 'sku' | 'product';
-type WorkspaceView = 'overview' | 'details' | 'dimensions' | 'corrections';
+type WorkspaceView = 'overview' | 'regions' | 'details' | 'dimensions' | 'corrections';
 type RankingKind = 'sku' | 'shop' | 'warehouse';
 type RankingMetric = 'quantity' | 'amount';
 type TrendMetric = 'all' | 'quantity' | 'amount';
@@ -113,6 +114,7 @@ const emptyResource: WorkspaceResource = {
 
 const workspaceTabs = [
   { key: 'overview', label: '概览' },
+  { key: 'regions', label: '地域分析' },
   { key: 'details', label: '逐行明细' },
   { key: 'dimensions', label: '维度统计' },
   { key: 'corrections', label: '待校正' }
@@ -174,7 +176,7 @@ function isDashboardKind(value: string | null): value is OutboundDashboardKind {
 }
 
 function isWorkspaceView(value: string | null): value is WorkspaceView {
-  return value === 'overview' || value === 'details' || value === 'dimensions' || value === 'corrections';
+  return value === 'overview' || value === 'regions' || value === 'details' || value === 'dimensions' || value === 'corrections';
 }
 
 function isRankingKind(value: string | null): value is RankingKind {
@@ -939,7 +941,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
               </FeedbackNotice>
             ) : null}
             {resource.error ? <FeedbackNotice tone="warning" title="刷新未完成">{resource.error} 当前仍保留上一次成功结果。</FeedbackNotice> : null}
-            {view === 'overview' ? (
+            {view === 'regions' ? <RegionAnalysisPanel canViewAmounts={canViewAmounts} filters={filters} reloadToken={reloadToken} /> : view === 'overview' ? (
               <>
                 {resource.summary.totalQuantity === 0 ? <EmptyState description="当前筛选范围内没有仓库出库记录。" title="暂无销售数据" /> : (
                   <div className="sales-volume__analysis-grid">

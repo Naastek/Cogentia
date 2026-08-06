@@ -20,7 +20,7 @@ import { sendData, sendError } from './types.js';
 import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
 import { assignSalesAttributions, getSalesMonthClosePreflight, listSalesAttributions, listSalesAttributionUsers, previewSalesAttributions, SalesAttributionError } from './workflows/salesAttribution.js';
-import { confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, previewOutboundImport, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, sanitizeOutboundImportBatch } from './workflows/outboundImport.js';
+import { confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, previewOutboundImport, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, sanitizeOutboundImportBatch } from './workflows/outboundImport.js';
 import { completeProductCreationRequest, createProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, inspectOutboundWorkbookBuffer, parseOutboundWorkbookBuffer, type OutboundWorkbookSelection } from './workflows/outboundXlsx.js';
 import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
@@ -3357,6 +3357,15 @@ export async function createApp(options: CreateAppOptions = {}) {
             return;
         }
         sendData(response, await getOutboundDashboardSummary(database, request.query as Record<string, unknown>));
+    });
+    app.get('/api/outbound-dashboard/regions', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        sendData(response, await listOutboundDashboardRegions(
+            database,
+            request.query as Record<string, unknown>,
+            hasApiPermission(response, 'sales.view')
+        ));
     });
     app.get('/api/outbound-dashboard/warehouse', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);

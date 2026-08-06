@@ -24,7 +24,11 @@ const fieldDefinitions: FieldDefinition[] = [
   { key: 'expressNo', label: '快递单号', description: '用于包裹级金额去重', required: false },
   { key: 'paidAt', label: '付款日期', description: '作为销售日期的辅助依据', required: false },
   { key: 'shippedAt', label: '出库日期', description: '归属出库期间与结算月份', required: true },
-  { key: 'salesAmount', label: '销售金额', description: '仅在仓库销售额规则启用时读取', required: false }
+  { key: 'salesAmount', label: '销售金额', description: '仅在仓库销售额规则启用时读取', required: false },
+  { key: 'shippingAddress', label: '收货详细地址', description: '只用于匹配省市区，不保存原始地址', required: false },
+  { key: 'shippingProvince', label: '收货省份', description: '可选的结构化省份列', required: false },
+  { key: 'shippingCity', label: '收货城市', description: '可选的结构化城市列', required: false },
+  { key: 'shippingDistrict', label: '收货区县', description: '可选的结构化区县列', required: false }
 ];
 
 const templateOptions = [
@@ -50,7 +54,11 @@ const settingsByTemplate: Record<WarehouseOutboundImportSettings['templateType']
       expressNo: '物流单号',
       paidAt: '付款时间',
       shippedAt: '发货时间',
-      salesAmount: '货品成交总价'
+      salesAmount: '货品成交总价',
+      shippingAddress: '',
+      shippingProvince: '',
+      shippingCity: '',
+      shippingDistrict: ''
     }
   },
   jingfa_chenzhou: {
@@ -65,7 +73,11 @@ const settingsByTemplate: Record<WarehouseOutboundImportSettings['templateType']
       expressNo: '快递单号',
       paidAt: '付款时间',
       shippedAt: '发货时间',
-      salesAmount: '买家实付'
+      salesAmount: '买家实付',
+      shippingAddress: '',
+      shippingProvince: '',
+      shippingCity: '',
+      shippingDistrict: ''
     }
   }
 };

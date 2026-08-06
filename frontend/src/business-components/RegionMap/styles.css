@@ -1,0 +1,14 @@
+.region-map { min-height: 360px; display: grid; align-content: center; gap: var(--space-3); }
+.region-map svg { width: 100%; min-height: 320px; max-height: 520px; overflow: visible; }
+.region-map__shape { stroke: #fff; stroke-width: .8; vector-effect: non-scaling-stroke; transition: fill 180ms ease, stroke 180ms ease; }
+.region-map__shape.is-selectable { cursor: pointer; }
+.region-map__shape.is-selectable:hover { stroke: var(--ds-color-primary-700, #0f766e); stroke-width: 2; }
+.region-map__shape:focus-visible { outline: none; stroke: var(--ds-color-focus, #2563eb); stroke-width: 3; }
+.region-map__legend { display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--color-text-secondary); font-size: 12px; }
+.region-map__legend i { width: 30px; height: 8px; border-radius: var(--radius-xs); }
+.region-map__legend i:nth-of-type(1) { background: #cffafe; }
+.region-map__legend i:nth-of-type(2) { background: #67e8f9; }
+.region-map__legend i:nth-of-type(3) { background: #0891b2; }
+.region-map__legend i:nth-of-type(4) { background: #0e7490; }
+.region-map__legend i:nth-of-type(5) { background: #155e75; }
+@media (prefers-reduced-motion: reduce) { .region-map__shape { transition: none; } }

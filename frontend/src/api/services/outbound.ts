@@ -11,6 +11,10 @@ export interface StandardOutboundImportRow extends Record<string, unknown> {
   expressNo?: string;
   paidAt?: unknown;
   shippedAt?: unknown;
+  shippingAddress?: unknown;
+  shippingProvince?: unknown;
+  shippingCity?: unknown;
+  shippingDistrict?: unknown;
 }
 
 export interface OutboundSkippedRows {
@@ -90,12 +94,20 @@ export interface OutboundImportPreview extends Record<string, unknown> {
       missingRows: number;
     };
   };
+  region?: {
+    datasetVersion: string;
+    exact: number;
+    partial: number;
+    ambiguous: number;
+    missing: number;
+    unmatched: number;
+  };
   insertedRows?: number;
   supersededRows?: number;
   outboundDates?: string[];
 }
 
-export type OutboundImportFieldKey = 'shopName' | 'skuCode' | 'productName' | 'quantity' | 'orderNo' | 'expressNo' | 'paidAt' | 'shippedAt' | 'salesAmount';
+export type OutboundImportFieldKey = 'shopName' | 'skuCode' | 'productName' | 'quantity' | 'orderNo' | 'expressNo' | 'paidAt' | 'shippedAt' | 'salesAmount' | 'shippingAddress' | 'shippingProvince' | 'shippingCity' | 'shippingDistrict';
 export interface OutboundWorkbookInspection extends Record<string, unknown> {
   sourceFilename: string;
   fingerprint: string;
@@ -230,6 +242,31 @@ export interface SalesDataWorkspaceAmounts extends Record<string, unknown> {
     salesUnits: SalesDataAmountRow[];
     shopSalesUnits: SalesDataAmountRow[];
     salesAttributions: SalesDataAmountRow[];
+    regions: SalesDataAmountRow[];
+  };
+}
+
+export type OutboundRegionLevel = 'province' | 'city' | 'district';
+export interface OutboundRegionGroup extends Record<string, unknown> {
+  code: string;
+  name: string;
+  quantity: number;
+  orderCount: number;
+  rowCount: number;
+  matchRate: number;
+  salesAmountCents?: number;
+}
+export interface OutboundRegionDashboard extends Record<string, unknown> {
+  datasetVersion: string;
+  level: OutboundRegionLevel;
+  parentCode?: string;
+  groups: OutboundRegionGroup[];
+  summary: {
+    quantity: number;
+    orderCount: number;
+    recognizedRows: number;
+    unknownRows: number;
+    salesAmountCents?: number;
   };
 }
 
@@ -404,6 +441,14 @@ export function listOutboundDashboardSku(filters: OutboundDashboardFilters): Pro
 
 export function getOutboundDashboardSummary(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundDashboardSummary>> {
   return apiGet(`/outbound-dashboard/summary${queryString(filters)}`);
+}
+
+export function listOutboundDashboardRegions(filters: OutboundDashboardFilters & { level?: OutboundRegionLevel; parentCode?: string }): Promise<ApiResponse<OutboundRegionDashboard>> {
+  const params = new URLSearchParams(queryString(filters).replace(/^\?/, ''));
+  if (filters.level) params.set('level', filters.level);
+  if (filters.parentCode) params.set('parentCode', filters.parentCode);
+  const query = params.toString();
+  return apiGet(`/outbound-dashboard/regions${query ? `?${query}` : ''}`);
 }
 
 export function listOutboundDashboardWarehouse(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundWarehouseRow[]>> {

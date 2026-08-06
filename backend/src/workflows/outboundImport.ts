@@ -5,6 +5,7 @@ import { WorkflowError } from './trialWorkflows.js';
 import type { OutboundTemplateType, StandardOutboundImportRow } from './outboundXlsx.js';
 import { nonNegativeMoneyFromDecimal } from './salesData/domain.js';
 import { ensureGoodsCorrectionTask } from './masterDataCorrections.js';
+import { isSalesRegionMatch, matchSalesRegion, SALES_REGION_DATASET_VERSION, type SalesRegionMatch } from './salesRegions.js';
 type WarehouseResolution = {
     warehouseId: string;
     warehouseName: string;
@@ -29,6 +30,7 @@ type MatchedOutboundRow = {
     sourceAmountField?: string;
     amountGranularity?: 'line' | 'package';
     warehouseSalesRuleId?: string;
+    region: SalesRegionMatch;
 };
 type ValidationError = {
     rowNo: number;
@@ -82,6 +84,14 @@ type PreviewMatched = {
     skuCodes: number;
     shops: number;
 };
+type PublicRegionMatchSummary = {
+    datasetVersion: string;
+    exact: number;
+    partial: number;
+    ambiguous: number;
+    missing: number;
+    unmatched: number;
+};
 type OverwriteImpactScope = {
     warehouseId: string;
     outboundDate: string;
@@ -130,6 +140,7 @@ export type OutboundImportBatchPublic = {
     recheckable: boolean;
     sourceFileRequired: boolean;
     mapping?: PublicImportMappingSummary;
+    region?: PublicRegionMatchSummary;
     insertedRows?: number;
     supersededRows?: number;
     postedAt?: string;
@@ -199,6 +210,7 @@ type SalesAmountContribution = {
     attributedUserId: string;
     attributedUserName: string;
     attributedUserRole: string;
+    region?: SalesRegionMatch;
 };
 type OutboundDetailAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict' | 'merged';
 type OutboundDetailSourceRow = {
@@ -263,6 +275,15 @@ function json(value: unknown) {
 }
 function jsonValue<T>(value: unknown): T {
     return (typeof value === 'string' ? JSON.parse(value) : value) as T;
+}
+function regionFromDataJson(value: unknown): SalesRegionMatch | undefined {
+    try {
+        const data = plainRecord(jsonValue<unknown>(value));
+        return isSalesRegionMatch(data?.region) ? data.region : undefined;
+    }
+    catch {
+        return undefined;
+    }
 }
 function nowIso() {
     return new Date().toISOString();
@@ -736,9 +757,47 @@ function sourceRowsFromInput(input: Record<string, unknown>): StandardOutboundIm
             expressNo: text(row.expressNo),
             paidAt: row.paidAt,
             shippedAt: row.shippedAt,
-            salesAmount: row.salesAmount
+            salesAmount: row.salesAmount,
+            shippingAddress: row.shippingAddress,
+            shippingProvince: row.shippingProvince,
+            shippingCity: row.shippingCity,
+            shippingDistrict: row.shippingDistrict,
+            ...(isSalesRegionMatch(row.regionMatch) ? { regionMatch: row.regionMatch } : {})
         };
     });
+}
+function sanitizedSourceRows(rows: StandardOutboundImportRow[]) {
+    return rows.map((row) => ({
+        rowNo: row.rowNo,
+        shopName: row.shopName,
+        skuCode: row.skuCode,
+        productName: row.productName,
+        quantity: row.quantity,
+        orderNo: row.orderNo,
+        expressNo: row.expressNo,
+        paidAt: row.paidAt,
+        shippedAt: row.shippedAt,
+        salesAmount: row.salesAmount,
+        regionMatch: matchSalesRegion({
+            address: row.shippingAddress,
+            province: row.shippingProvince,
+            city: row.shippingCity,
+            district: row.shippingDistrict,
+            snapshot: row.regionMatch
+        })
+    } satisfies StandardOutboundImportRow));
+}
+function publicRegionSummary(rows: MatchedOutboundRow[]): PublicRegionMatchSummary {
+    const summary: PublicRegionMatchSummary = {
+        datasetVersion: SALES_REGION_DATASET_VERSION,
+        exact: 0,
+        partial: 0,
+        ambiguous: 0,
+        missing: 0,
+        unmatched: 0
+    };
+    for (const row of rows) summary[row.region.status] += 1;
+    return summary;
 }
 type EffectiveWarehouseSalesRule = {
     id: string;
@@ -786,6 +845,13 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
         const orderNo = text(row.orderNo);
         const expressNo = text(row.expressNo);
         const warehouseRule = lookupContext.warehouseRulesByDate.get(outboundDate);
+        const region = matchSalesRegion({
+            address: row.shippingAddress,
+            province: row.shippingProvince,
+            city: row.shippingCity,
+            district: row.shippingDistrict,
+            snapshot: row.regionMatch
+        });
         let amountSnapshot: Pick<MatchedOutboundRow, 'sourceAmountCents' | 'sourceAmountDecimal' | 'sourceAmountField' | 'amountGranularity' | 'warehouseSalesRuleId'> = {};
         const amountGranularity = mappingSnapshot?.amountGranularity ?? warehouseRule?.amount_granularity;
         if (amountSelected && amountGranularity) {
@@ -873,6 +939,7 @@ async function validateAndMatchRows(db: StagingDatabase, sourceRows: StandardOut
             outboundDate,
             shopId: shopId ?? null,
             salesUnitId: salesUnitId ?? null,
+            region,
             ...amountSnapshot
         });
     }
@@ -1209,6 +1276,7 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
     const sourceLabel = text(summary.sourceLabel);
     const settlementMonth = text(summary.settlementMonth);
     const mapping = plainRecord(summary.mapping) as PublicImportMappingSummary | undefined;
+    const region = plainRecord(summary.region) as PublicRegionMatchSummary | undefined;
     const sourceRowsAvailable = Array.isArray(storedData.sourceRows);
     const previewed = stored.status === 'previewed';
     return {
@@ -1237,6 +1305,7 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
         unmatchedShops: validation.unmatchedShops,
         validationErrors: validation.validationErrors,
         matched: validation.matched,
+        ...(region ? { region } : {}),
         overwriteImpact: overwriteImpactFromSummary(summary),
         confirmable: summary.confirmable === true && previewed && sourceRowsAvailable,
         recheckable: previewed && sourceRowsAvailable,
@@ -1317,6 +1386,7 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
         unmatchedShops: validation.unmatchedShops,
         validationErrors: validation.validationErrors,
         matched: validation.matched,
+        region: publicRegionSummary(matchedRows),
         overwriteImpact,
         ...(publicMappingSummary(mappingSnapshot, matchedRows, rows.length) ? { mapping: publicMappingSummary(mappingSnapshot, matchedRows, rows.length) } : {}),
         confirmable: confirmable(validation),
@@ -1326,7 +1396,7 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
     const data = {
         summary: preview,
         rows: matchedRows,
-        sourceRows: sourceRows.map((row) => ({ ...row })),
+        sourceRows: sanitizedSourceRows(sourceRows),
         mappingSnapshot
     };
     await withTransaction(db, async () => {
@@ -1492,6 +1562,7 @@ export async function recheckOutboundImport(db: StagingDatabase, id: string, ope
         unmatchedShops: validation.unmatchedShops,
         validationErrors: validation.validationErrors,
         matched: validation.matched,
+        region: publicRegionSummary(matchedRows),
         overwriteImpact,
         confirmable: confirmable(validation),
         recheckable: true,
@@ -1502,7 +1573,7 @@ export async function recheckOutboundImport(db: StagingDatabase, id: string, ope
     const data = {
         summary,
         rows: matchedRows,
-        sourceRows: sourceRows.map((row) => ({ ...row })),
+        sourceRows: sanitizedSourceRows(sourceRows),
         mappingSnapshot
     };
     const validationJson = json(validation);
@@ -1707,7 +1778,8 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
                 ...(row.sourceAmountDecimal !== undefined ? { sourceAmountDecimal: row.sourceAmountDecimal } : {}),
                 ...(row.sourceAmountField ? { sourceAmountField: row.sourceAmountField } : {}),
                 ...(row.amountGranularity ? { amountGranularity: row.amountGranularity } : {}),
-                ...(row.warehouseSalesRuleId ? { warehouseSalesRuleId: row.warehouseSalesRuleId } : {})
+                ...(row.warehouseSalesRuleId ? { warehouseSalesRuleId: row.warehouseSalesRuleId } : {}),
+                region: row.region
             }));
         }
         const confirmedSummary = {
@@ -2556,7 +2628,8 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
                 warehouseId: row.warehouse_id, warehouseName: row.warehouse_name,
                 shopId: row.shop_id, shopName: row.shop_name, salesUnitId: row.sales_unit_id,
                 salesUnitName: row.sales_unit_name, attributedUserId: text(row.attributed_user_id),
-                attributedUserName: text(row.attributed_user_name), attributedUserRole: text(row.attributed_user_role)
+                attributedUserName: text(row.attributed_user_name), attributedUserRole: text(row.attributed_user_role),
+                region: regionFromDataJson(row.data_json)
             });
             continue;
         }
@@ -2576,7 +2649,8 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
             shopId: first.shop_id, shopName: first.shop_name,
             salesUnitId: salesUnitIds.size === 1 ? Array.from(salesUnitIds)[0]! : null,
             salesUnitName: salesUnitIds.size === 1 ? first.sales_unit_name : '多货品包裹',
-            attributedUserId: text(first.attributed_user_id), attributedUserName: text(first.attributed_user_name), attributedUserRole: text(first.attributed_user_role)
+            attributedUserId: text(first.attributed_user_id), attributedUserName: text(first.attributed_user_name), attributedUserRole: text(first.attributed_user_role),
+            region: regionFromDataJson(first.data_json)
         });
     }
     const selected = contributions.filter((item) => {
@@ -2594,13 +2668,29 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
     const aggregate = (items: SalesAmountContribution[]) => ({
         salesAmountCents: items.reduce((sum, item) => sum + item.amountCents, 0)
     });
-    const dimension = (key: 'warehouse' | 'shop' | 'salesUnit' | 'shopSalesUnit' | 'salesAttribution') => {
+    const requestedRegionLevel = ['province', 'city', 'district'].includes(text(query.regionLevel ?? query.region_level))
+        ? text(query.regionLevel ?? query.region_level) as 'province' | 'city' | 'district'
+        : 'province';
+    const requestedRegionParent = text(query.regionParentCode ?? query.region_parent_code);
+    const regionIdentity = (item: SalesAmountContribution) => {
+        const region = item.region;
+        if (requestedRegionLevel === 'city' && requestedRegionParent && region?.provinceCode !== requestedRegionParent) return undefined;
+        if (requestedRegionLevel === 'district' && requestedRegionParent && region?.cityCode !== requestedRegionParent) return undefined;
+        if (!region) return { id: '__unknown__', name: '待识别地域' };
+        if (requestedRegionLevel === 'district') return region.districtCode && region.districtName ? { id: region.districtCode, name: region.districtName } : { id: '__unknown__', name: '待识别区县' };
+        if (requestedRegionLevel === 'city') return region.cityCode && region.cityName ? { id: region.cityCode, name: region.cityName } : { id: '__unknown__', name: '待识别城市' };
+        return region.provinceCode && region.provinceName ? { id: region.provinceCode, name: region.provinceName } : { id: '__unknown__', name: '待识别省份' };
+    };
+    const dimension = (key: 'warehouse' | 'shop' | 'salesUnit' | 'shopSalesUnit' | 'salesAttribution' | 'region') => {
         const groups = new Map<string, SalesAmountContribution[]>();
         for (const item of selected) {
+            const region = key === 'region' ? regionIdentity(item) : undefined;
+            if (key === 'region' && !region) continue;
             const id = key === 'warehouse' ? item.warehouseId
                 : key === 'shop' ? item.shopId
                     : key === 'salesAttribution' ? item.attributedUserId
-                    : key === 'shopSalesUnit' && item.salesUnitId ? `${item.shopId}\u001e${item.salesUnitId}` : item.salesUnitId;
+                    : key === 'shopSalesUnit' && item.salesUnitId ? `${item.shopId}\u001e${item.salesUnitId}`
+                        : key === 'region' ? region!.id : item.salesUnitId;
             if (!id) continue;
             const period = filters.granularity && filters.granularity !== 'total'
                 ? outboundDashboardPeriod(item.outboundDate, filters.granularity)
@@ -2615,7 +2705,10 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
                 ? clippedOutboundDashboardPeriod(outboundDashboardPeriod(items[0]!.outboundDate, filters.granularity)!, filters).periodEnd
                 : undefined,
             id: groupKey.split('\u001f')[1]!,
-            name: key === 'warehouse' ? items[0]!.warehouseName : key === 'shop' ? items[0]!.shopName : key === 'salesAttribution' ? items[0]!.attributedUserName : items[0]!.salesUnitName,
+            name: key === 'warehouse' ? items[0]!.warehouseName
+                : key === 'shop' ? items[0]!.shopName
+                    : key === 'salesAttribution' ? items[0]!.attributedUserName
+                        : key === 'region' ? regionIdentity(items[0]!)!.name : items[0]!.salesUnitName,
             ...(key === 'salesAttribution' ? { roleLabel: items[0]!.attributedUserRole } : {}),
             ...aggregate(items)
         })).sort((left, right) => right.salesAmountCents - left.salesAmountCents || left.name.localeCompare(right.name, 'zh-Hans-CN'));
@@ -2636,7 +2729,101 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
     return {
         summary: { ...aggregate(selected), amountMissingRows, amountIdentityConflict },
         trend,
-        dimensions: { warehouses: dimension('warehouse'), shops: dimension('shop'), salesUnits: dimension('salesUnit'), shopSalesUnits: dimension('shopSalesUnit'), salesAttributions: dimension('salesAttribution') }
+        dimensions: {
+            warehouses: dimension('warehouse'),
+            shops: dimension('shop'),
+            salesUnits: dimension('salesUnit'),
+            shopSalesUnits: dimension('shopSalesUnit'),
+            salesAttributions: dimension('salesAttribution'),
+            regions: dimension('region')
+        }
+    };
+}
+export async function listOutboundDashboardRegions(db: StagingDatabase, query: Record<string, unknown>, canViewAmounts: boolean) {
+    const filters = filtersFromQuery(query);
+    const level = ['province', 'city', 'district'].includes(text(query.level))
+        ? text(query.level) as 'province' | 'city' | 'district'
+        : 'province';
+    const parentCode = text(query.parentCode ?? query.parent_code);
+    const sqlFilter = lineFilters(filters);
+    const rows = await db.database.prepare(`SELECT line.id, line.shop_id, line.quantity, line.order_no, line.normalized_order_no, line.express_no, line.data_json
+      FROM warehouse_outbound_lines line
+      ${sqlFilter.whereSql}
+      ORDER BY line.id`).all(...sqlFilter.params) as Array<{
+        id: string;
+        shop_id: string | null;
+        quantity: number | string;
+        order_no: string | null;
+        normalized_order_no: string | null;
+        data_json: unknown;
+    }>;
+    const prepared: Array<typeof rows[number] & { identity: { code: string; name: string }; orderKey: string }> = [];
+    for (const row of rows) {
+        const region = regionFromDataJson(row.data_json);
+        if (level === 'city' && parentCode && region?.provinceCode && region.provinceCode !== parentCode) continue;
+        if (level === 'district' && parentCode && region?.cityCode && region.cityCode !== parentCode) continue;
+        if (level !== 'province' && parentCode && !region) continue;
+        const identity = level === 'district'
+            ? region?.districtCode && region.districtName ? { code: region.districtCode, name: region.districtName } : { code: '__unknown__', name: '待识别区县' }
+            : level === 'city'
+                ? region?.cityCode && region.cityName ? { code: region.cityCode, name: region.cityName } : { code: '__unknown__', name: '待识别城市' }
+                : region?.provinceCode && region.provinceName ? { code: region.provinceCode, name: region.provinceName } : { code: '__unknown__', name: '待识别省份' };
+        const orderKey = [text(row.shop_id), text(row.normalized_order_no) || normalizedOrderIdentity(row.order_no)].filter(Boolean).join('\u001f') || row.id;
+        prepared.push({ ...row, identity, orderKey });
+    }
+    const orderIdentities = new Map<string, Map<string, { code: string; name: string }>>();
+    for (const row of prepared) {
+        if (row.identity.code === '__unknown__') continue;
+        const identities = orderIdentities.get(row.orderKey) ?? new Map<string, { code: string; name: string }>();
+        identities.set(row.identity.code, row.identity);
+        orderIdentities.set(row.orderKey, identities);
+    }
+    const groups = new Map<string, { code: string; name: string; quantity: number; orderKeys: Set<string>; matchedRows: number; totalRows: number }>();
+    for (const row of prepared) {
+        const knownOrderIdentities = orderIdentities.get(row.orderKey);
+        const identity = knownOrderIdentities?.size === 1
+            ? [...knownOrderIdentities.values()][0]!
+            : knownOrderIdentities && knownOrderIdentities.size > 1
+                ? { code: '__unknown__', name: '待确认地域冲突' }
+                : row.identity;
+        const group = groups.get(identity.code) ?? { ...identity, quantity: 0, orderKeys: new Set<string>(), matchedRows: 0, totalRows: 0 };
+        group.quantity += Number(row.quantity);
+        group.orderKeys.add(row.orderKey);
+        group.totalRows += 1;
+        if (identity.code !== '__unknown__') group.matchedRows += 1;
+        groups.set(identity.code, group);
+    }
+    const amountRows = canViewAmounts
+        ? (await getSalesDataWorkspaceAmounts(db, {
+            ...query,
+            regionLevel: level,
+            regionParentCode: parentCode
+        })).dimensions.regions as Array<{ id: string; name: string; salesAmountCents: number }>
+        : [];
+    const amounts = new Map(amountRows.map((row) => [row.id, row.salesAmountCents]));
+    const result = Array.from(groups.values(), (group) => ({
+        code: group.code,
+        name: group.name,
+        quantity: group.quantity,
+        orderCount: group.orderKeys.size,
+        rowCount: group.totalRows,
+        matchRate: group.totalRows ? group.matchedRows / group.totalRows : 0,
+        ...(canViewAmounts ? { salesAmountCents: amounts.get(group.code) ?? 0 } : {})
+    })).sort((left, right) => right.quantity - left.quantity || left.name.localeCompare(right.name, 'zh-Hans-CN'));
+    const unknown = result.find((row) => row.code === '__unknown__');
+    const recognized = result.filter((row) => row.code !== '__unknown__');
+    return {
+        datasetVersion: SALES_REGION_DATASET_VERSION,
+        level,
+        parentCode: parentCode || undefined,
+        groups: [...recognized, ...(unknown ? [unknown] : [])],
+        summary: {
+            quantity: result.reduce((sum, row) => sum + row.quantity, 0),
+            orderCount: result.reduce((sum, row) => sum + row.orderCount, 0),
+            recognizedRows: recognized.reduce((sum, row) => sum + row.rowCount, 0),
+            unknownRows: unknown?.rowCount ?? 0,
+            ...(canViewAmounts ? { salesAmountCents: result.reduce((sum, row) => sum + (row.salesAmountCents ?? 0), 0) } : {})
+        }
     };
 }
 export async function listOutboundDashboardWarehouse(db: StagingDatabase, query: Record<string, unknown>) {

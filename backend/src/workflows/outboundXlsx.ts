@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, posix } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { XMLParser } from 'fast-xml-parser';
+import type { SalesRegionMatch } from './salesRegions.js';
 
 export type OutboundTemplateType = 'runjia_chuzhou' | 'jingfa_chenzhou';
 
@@ -18,6 +19,12 @@ export interface StandardOutboundImportRow {
   shippedAt?: unknown;
   /** Canonical amount cell selected by the supported warehouse template. */
   salesAmount?: unknown;
+  shippingAddress?: unknown;
+  shippingProvince?: unknown;
+  shippingCity?: unknown;
+  shippingDistrict?: unknown;
+  /** Safe normalized snapshot; raw recipient addresses are never persisted in import history. */
+  regionMatch?: SalesRegionMatch;
 }
 
 export interface ParsedOutboundWorkbook {
@@ -35,7 +42,11 @@ export type OutboundImportFieldKey =
   | 'expressNo'
   | 'paidAt'
   | 'shippedAt'
-  | 'salesAmount';
+  | 'salesAmount'
+  | 'shippingAddress'
+  | 'shippingProvince'
+  | 'shippingCity'
+  | 'shippingDistrict';
 
 export type OutboundImportFieldMapping = Record<OutboundImportFieldKey, string>;
 
@@ -93,6 +104,10 @@ type TemplateConfig = {
     paidAt: string;
     shippedAt: string;
     salesAmount: string;
+    shippingAddress: string;
+    shippingProvince: string;
+    shippingCity: string;
+    shippingDistrict: string;
   };
 };
 
@@ -117,7 +132,11 @@ const templateConfigs: TemplateConfig[] = [
       expressNo: '物流单号',
       paidAt: '付款时间',
       shippedAt: '发货时间',
-      salesAmount: '货品成交总价'
+      salesAmount: '货品成交总价',
+      shippingAddress: '',
+      shippingProvince: '',
+      shippingCity: '',
+      shippingDistrict: ''
     }
   },
   {
@@ -132,7 +151,11 @@ const templateConfigs: TemplateConfig[] = [
       expressNo: '快递单号',
       paidAt: '付款时间',
       shippedAt: '发货时间',
-      salesAmount: '买家实付'
+      salesAmount: '买家实付',
+      shippingAddress: '',
+      shippingProvince: '',
+      shippingCity: '',
+      shippingDistrict: ''
     }
   }
 ];
@@ -448,7 +471,11 @@ const aliases: Record<OutboundImportFieldKey, string[]> = {
   expressNo: ['物流单号', '快递单号', '运单号', '出库单号'],
   paidAt: ['付款时间', '支付时间', '付款日期'],
   shippedAt: ['发货时间', '出库时间', '发货日期', '出库日期'],
-  salesAmount: ['货品成交总价', '买家实付', '成交金额', '销售金额', '实付金额']
+  salesAmount: ['货品成交总价', '买家实付', '成交金额', '销售金额', '实付金额'],
+  shippingAddress: ['收货地址', '详细地址', '买家收货地址', '地址', '收件地址'],
+  shippingProvince: ['收货省', '收货省份', '省', '省份'],
+  shippingCity: ['收货市', '收货城市', '市', '城市'],
+  shippingDistrict: ['收货区县', '收货区', '区县', '县区', '区']
 };
 
 function recommendedFields(headers: string[], importSettings?: WarehouseOutboundImportSettings) {
@@ -621,7 +648,11 @@ export function parseOutboundWorkbookBuffer(
       expressNo: text(cellByHeader(row.cells, headerIndexes, template.mapping.expressNo)),
       paidAt: normalizeXlsxDateCell(cellByHeader(row.cells, headerIndexes, template.mapping.paidAt), date1904),
       shippedAt: normalizeXlsxDateCell(cellByHeader(row.cells, headerIndexes, template.mapping.shippedAt), date1904),
-      salesAmount: cellByHeader(row.cells, headerIndexes, template.mapping.salesAmount)
+      salesAmount: cellByHeader(row.cells, headerIndexes, template.mapping.salesAmount),
+      shippingAddress: cellByHeader(row.cells, headerIndexes, template.mapping.shippingAddress),
+      shippingProvince: cellByHeader(row.cells, headerIndexes, template.mapping.shippingProvince),
+      shippingCity: cellByHeader(row.cells, headerIndexes, template.mapping.shippingCity),
+      shippingDistrict: cellByHeader(row.cells, headerIndexes, template.mapping.shippingDistrict)
     } satisfies StandardOutboundImportRow;
   });
 

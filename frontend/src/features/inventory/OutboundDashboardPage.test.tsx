@@ -23,8 +23,12 @@ function installOutboundDashboardFetch(
   let rejectedIssue = false;
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
-    const parsed = new URL(url);
+    const parsed = new URL(url, window.location.origin);
     calls.push({ body: typeof init?.body === 'string' ? init.body : undefined, method: init?.method ?? 'GET', url });
+
+    if (parsed.pathname.includes('/geo/chn-level-')) {
+      return jsonResponse({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: { gb: '156440000', full_name: '广东省' }, geometry: { type: 'Polygon', coordinates: [[[110, 20], [116, 20], [116, 25], [110, 25], [110, 20]]] } }] });
+    }
 
     if (parsed.pathname.includes('/outbound-dashboard/duplicate-issues/') && parsed.pathname.endsWith('/resolve')) {
       const issueId = parsed.pathname.split('/duplicate-issues/')[1]!.split('/')[0]!;
@@ -48,6 +52,16 @@ function installOutboundDashboardFetch(
       return jsonResponse({ data: {
         totalQuantity: 1286, goodsCount: 8, shopsCount: 3, warehousesCount: 2,
         latestOutboundDate: '2026-07-06', latestConfirmedAt: '2026-07-07T08:30:00.000Z'
+      } });
+    }
+    if (parsed.pathname.endsWith('/outbound-dashboard/regions')) {
+      return jsonResponse({ data: {
+        datasetVersion: 'cn-division-2026.0.0+hmt-2024', level: parsed.searchParams.get('level') ?? 'province',
+        groups: [
+          { code: '44', name: '广东省', quantity: 886, orderCount: 80, rowCount: 90, matchRate: 1, salesAmountCents: 26852000 },
+          { code: '__unknown__', name: '待识别省份', quantity: 400, orderCount: 20, rowCount: 10, matchRate: 0, salesAmountCents: 10000000 }
+        ],
+        summary: { quantity: 1286, orderCount: 100, recognizedRows: 90, unknownRows: 10, salesAmountCents: 36852000 }
       } });
     }
     if (parsed.pathname.endsWith('/sales-data-workspace/amounts')) {
@@ -137,7 +151,7 @@ function chooseSelectOption(label: string, option: string) {
 
 function hasRequest(calls: FetchCall[], path: string, params: Record<string, string>) {
   return calls.some((request) => {
-    const url = new URL(request.url);
+    const url = new URL(request.url, window.location.origin);
     return url.pathname.endsWith(path) && Object.entries(params).every(([key, value]) => url.searchParams.get(key) === value);
   });
 }
@@ -200,6 +214,19 @@ describe('OutboundDashboardPage', () => {
     })).toBe(true);
     expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'total' })).toBe(true);
     expect(calls.some((call) => call.url.includes('/sales-data-workspace/amounts'))).toBe(false);
+  });
+
+  it('opens the accessible region workspace with a map, ranking, table, and unmatched disclosure', async () => {
+    const calls = installOutboundDashboardFetch();
+    setRuntimePermissions(['sales.view']);
+    render(<OutboundDashboardPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: '地域分析' }));
+    expect(await screen.findByRole('heading', { name: '全国地域分布' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '地域 Top 10' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '地域明细' })).toBeInTheDocument();
+    expect(screen.getByText('10 行暂未识别到当前层级')).toBeInTheDocument();
+    expect(screen.getAllByText('广东省').length).toBeGreaterThan(0);
+    expect(hasRequest(calls, '/outbound-dashboard/regions', { level: 'province' })).toBe(true);
   });
 
   it('applies shared filters to every read model and persists them in the URL', async () => {

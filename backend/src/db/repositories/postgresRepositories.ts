@@ -1916,7 +1916,11 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         'expressNo',
         'paidAt',
         'shippedAt',
-        'salesAmount'
+        'salesAmount',
+        'shippingAddress',
+        'shippingProvince',
+        'shippingCity',
+        'shippingDistrict'
     ] as const;
     const requiredWarehouseImportFieldKeys = ['shopName', 'skuCode', 'quantity', 'orderNo', 'shippedAt'] as const;
     function normalizeWarehouseImportSettings(value: unknown) {
@@ -1930,7 +1934,9 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             throw new Error('WAREHOUSE_IMPORT_SHEET_NAME_INVALID');
         }
         const inputFields = plainRecord(input.fields) ?? {};
-        const fields = Object.fromEntries(warehouseImportFieldKeys.map((key) => [key, text(inputFields[key])])) as Record<(typeof warehouseImportFieldKeys)[number], string>;
+        const fields = Object.fromEntries(warehouseImportFieldKeys
+            .filter((key) => Object.prototype.hasOwnProperty.call(inputFields, key))
+            .map((key) => [key, text(inputFields[key])])) as Record<(typeof warehouseImportFieldKeys)[number], string>;
         if (requiredWarehouseImportFieldKeys.some((key) => !fields[key])) {
             throw new Error('WAREHOUSE_IMPORT_REQUIRED_FIELD_MISSING');
         }

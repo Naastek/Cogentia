@@ -457,8 +457,13 @@ describe('warehouse outbound import stage 1 backend', () => {
        VALUES ('WSR-SNAPSHOT', 'WH-RUNJIA', 'runjia_chuzhou', '货品成交总价', 'line', '2026-01-01', 1, 'active', ?)`).run(json({ id: 'WSR-SNAPSHOT', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', amountField: '货品成交总价', amountGranularity: 'line', effectiveFrom: '2026-01-01', version: 1, status: 'active' }));
         const parsed = matchedRowsWithAmount(parseOutboundWorkbookFile(runjiaFixture).rows);
         expect(parsed[0]).toMatchObject({ salesAmount: '99' });
+        parsed[0]!.shippingAddress = '广东省深圳市南山区科技园科苑路 15 号 6 楼';
         const preview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
             .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: parsed, mappingSnapshot: amountMappingSnapshot() }).expect(201);
+        expect(preview.body.data.region).toMatchObject({ exact: 1, missing: 0, unmatched: 0 });
+        const storedPreview = await db.database.prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?').get(preview.body.data.batchId) as { data_json: string };
+        expect(storedPreview.data_json).not.toContain('科苑路');
+        expect(jsonRecord(storedPreview.data_json)).toMatchObject({ sourceRows: [{ regionMatch: { status: 'exact', provinceCode: '44', cityCode: '4403', districtCode: '440305' } }] });
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
             .send({ batchId: preview.body.data.batchId }).expect(200);
         const stored = await db.database.prepare('SELECT normalized_order_no, data_json FROM warehouse_outbound_lines WHERE batch_id = ?').get(preview.body.data.batchId) as {
@@ -470,8 +475,11 @@ describe('warehouse outbound import stage 1 backend', () => {
             sourceAmountCents: 9900,
             sourceAmountField: '货品成交总价',
             amountGranularity: 'line',
-            warehouseSalesRuleId: 'WSR-SNAPSHOT'
+            warehouseSalesRuleId: 'WSR-SNAPSHOT',
+            region: { status: 'exact', provinceCode: '44', cityCode: '4403', districtCode: '440305' }
         });
+        const regions = await request(app).get('/api/outbound-dashboard/regions?level=province').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(regions.body.data.groups).toEqual(expect.arrayContaining([expect.objectContaining({ code: '44', name: '广东省', quantity: 3, orderCount: 1 })]));
         expect(await db.database.prepare('SELECT status FROM staged_sales_orders WHERE order_no = ?').get('A-ORDER-1')).toEqual({ status: 'waiting_platform' });
     });
     it('accepts high-precision warehouse sales amounts and rounds them to cents without losing the source decimal', async () => {
