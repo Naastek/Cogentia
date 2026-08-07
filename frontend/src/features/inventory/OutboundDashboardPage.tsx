@@ -706,6 +706,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           ...(analysisDimension === 'product' ? { productId: analysisSelection.entityId } : { salesUnitId: analysisSelection.entityId })
         }
       : filters;
+    const selectedTotalFilters = { ...selectedFilters, granularity: 'total' as const };
     const trendFilters = { ...selectedFilters, granularity: trendGranularity };
     const amountsRequest = canViewAmounts ? getSalesDataWorkspaceAmounts(totalFilters) : Promise.resolve(null);
     const trendAmountsRequest = canViewAmounts && analysisDimension === 'sku'
@@ -718,7 +719,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     const rankingRequest = endpointForKind(currentAnalysisKind, totalFilters);
     const detailRequest = endpointForKind(currentAnalysisKind, filters);
     const shopTrendRequest = currentAnalysisKind === shopAnalysisKind ? trendRequest : endpointForKind(shopAnalysisKind, trendFilters);
-    const shopRankingRequest = currentAnalysisKind === shopAnalysisKind ? rankingRequest : endpointForKind(shopAnalysisKind, totalFilters);
+    const shopRankingRequest = endpointForKind(shopAnalysisKind, selectedTotalFilters);
     setResource((current) => ({ ...current, loading: true, error: null }));
     Promise.all([
       getOutboundDashboardSummary(filters),

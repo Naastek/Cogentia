@@ -2101,7 +2101,17 @@ const salesUnitLookupSql = `(
   UNION ALL
   SELECT id, product_id, sales_unit_code, data_json
   FROM sales_units_optional
-)`;
+ )`;
+const UNMAINTAINED_PRODUCT_ID = '__unmaintained__';
+
+function outboundDashboardProductIdentity(row: { product_id: string; product_code: string | null; product_name: string | null }) {
+    const unmaintained = row.product_id === UNMAINTAINED_PRODUCT_ID;
+    return {
+        productId: row.product_id,
+        productCode: unmaintained ? '' : row.product_code ?? row.product_id,
+        productName: unmaintained ? '未维护' : row.product_name ?? row.product_id
+    };
+}
 function isoDate(value: Date) {
     return value.toISOString().slice(0, 10);
 }
@@ -2376,7 +2386,7 @@ async function listOutboundDashboardProductByPeriod(db: StagingDatabase, filters
            line.outbound_date,
            line.warehouse_id,
            line.quantity,
-           COALESCE(component.product_id, unit.product_id, '__unmaintained__') AS product_id,
+           COALESCE(component.product_id, unit.product_id, '${UNMAINTAINED_PRODUCT_ID}') AS product_id,
            COALESCE(component.quantity, 1) AS component_quantity
          FROM warehouse_outbound_lines line
          LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
@@ -2409,9 +2419,7 @@ async function listOutboundDashboardProductByPeriod(db: StagingDatabase, filters
         if (!naturalPeriod) return [];
         return [{
             ...clippedOutboundDashboardPeriod(naturalPeriod, filters),
-            productId: row.product_id,
-            productCode: row.product_id === '__unmaintained__' ? '' : row.product_code ?? row.product_id,
-            productName: row.product_id === '__unmaintained__' ? '未维护' : row.product_name ?? row.product_id,
+            ...outboundDashboardProductIdentity(row),
             warehouses: groupedOptions(row.warehouses),
             quantity: Number(row.quantity)
         }];
@@ -2430,7 +2438,7 @@ export async function listOutboundDashboardProduct(db: StagingDatabase, query: R
          SELECT
            line.warehouse_id,
            line.quantity,
-           COALESCE(component.product_id, unit.product_id, '__unmaintained__') AS product_id,
+           COALESCE(component.product_id, unit.product_id, '${UNMAINTAINED_PRODUCT_ID}') AS product_id,
            COALESCE(component.quantity, 1) AS component_quantity
          FROM warehouse_outbound_lines line
          LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
@@ -2458,11 +2466,14 @@ export async function listOutboundDashboardProduct(db: StagingDatabase, query: R
         quantity: number;
     }>;
     return Promise.all(rows.map(async (row) => {
-        const fallback = row.product_id === '__unmaintained__' || (row.product_code && row.product_name) ? undefined : await productRecord(db, row.product_id);
+        const fallback = row.product_id === UNMAINTAINED_PRODUCT_ID || (row.product_code && row.product_name) ? undefined : await productRecord(db, row.product_id);
+        const identity = outboundDashboardProductIdentity({
+            ...row,
+            product_code: row.product_code || text(fallback?.productCode) || null,
+            product_name: row.product_name || text(fallback?.productName) || null
+        });
         return {
-            productId: row.product_id,
-            productCode: row.product_id === '__unmaintained__' ? '' : row.product_code || text(fallback?.productCode),
-            productName: row.product_id === '__unmaintained__' ? '未维护' : row.product_name || text(fallback?.productName),
+            ...identity,
             warehouses: groupedOptions(row.warehouses),
             quantity: Number(row.quantity)
         };
@@ -2481,7 +2492,7 @@ async function listOutboundDashboardShopProductByPeriod(db: StagingDatabase, fil
            line.warehouse_id,
            line.shop_id,
            line.quantity,
-           COALESCE(component.product_id, unit.product_id, '__unmaintained__') AS product_id,
+           COALESCE(component.product_id, unit.product_id, '${UNMAINTAINED_PRODUCT_ID}') AS product_id,
            COALESCE(component.quantity, 1) AS component_quantity
          FROM warehouse_outbound_lines line
          LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
@@ -2524,9 +2535,7 @@ async function listOutboundDashboardShopProductByPeriod(db: StagingDatabase, fil
             shopId: row.shop_id,
             shop: text(row.shop_name, row.shop_id ?? ''),
             platform: text(row.shop_platform),
-            productId: row.product_id,
-            productCode: row.product_id === '__unmaintained__' ? '' : row.product_code ?? row.product_id,
-            productName: row.product_id === '__unmaintained__' ? '未维护' : row.product_name ?? row.product_id,
+            ...outboundDashboardProductIdentity(row),
             warehouses: groupedOptions(row.warehouses),
             quantity: Number(row.quantity)
         }];
@@ -2545,7 +2554,7 @@ export async function listOutboundDashboardShopProduct(db: StagingDatabase, quer
            line.warehouse_id,
            line.shop_id,
            line.quantity,
-           COALESCE(component.product_id, unit.product_id, '__unmaintained__') AS product_id,
+           COALESCE(component.product_id, unit.product_id, '${UNMAINTAINED_PRODUCT_ID}') AS product_id,
            COALESCE(component.quantity, 1) AS component_quantity
          FROM warehouse_outbound_lines line
          LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
@@ -2582,9 +2591,7 @@ export async function listOutboundDashboardShopProduct(db: StagingDatabase, quer
         shopId: row.shop_id,
         shop: text(row.shop_name, row.shop_id ?? ''),
         platform: text(row.shop_platform),
-        productId: row.product_id,
-        productCode: row.product_id === '__unmaintained__' ? '' : row.product_code ?? row.product_id,
-        productName: row.product_id === '__unmaintained__' ? '未维护' : row.product_name ?? row.product_id,
+        ...outboundDashboardProductIdentity(row),
         warehouses: groupedOptions(row.warehouses),
         quantity: Number(row.quantity)
     }));

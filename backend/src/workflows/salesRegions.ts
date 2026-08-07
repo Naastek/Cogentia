@@ -96,6 +96,9 @@ function nameMatches(node: RegionNode, value: string) {
 
 function containedCandidates(nodes: RegionNode[], value: string) {
   if (!value) return [];
+  const normalized = compact(value);
+  const completeNameMatches = nodes.filter((node) => normalized.includes(compact(node.name)));
+  if (completeNameMatches.length > 0) return completeNameMatches;
   return nodes.filter((node) => nameMatches(node, value));
 }
 
@@ -168,7 +171,11 @@ export function matchSalesRegion(input: SalesRegionInput): SalesRegionMatch {
   }
   const province = provinceCandidates[0];
 
-  const cityCandidates = containedCandidates(province.children, cityText || combined);
+  let cityCandidates = containedCandidates(province.children, cityText || combined);
+  if (cityCandidates.length > 1) {
+    const specificCities = cityCandidates.filter((candidate) => compact(candidate.name) !== compact(province.name));
+    if (specificCities.length > 0) cityCandidates = specificCities;
+  }
   let city = cityCandidates.length === 1 ? cityCandidates[0] : undefined;
   if (!city && province.children.length === 1 && nameMatches(province.children[0], province.name)) city = province.children[0];
   if (cityCandidates.length > 1) return matchResult('ambiguous', addressFingerprint, province, undefined, undefined, '市级名称存在多个候选');

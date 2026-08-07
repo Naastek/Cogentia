@@ -400,6 +400,7 @@ describe('OutboundDashboardPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 786/ }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/shop-sku', { granularity: 'day', salesUnitId: 'SU-YM' })).toBe(true));
+    expect(hasRequest(calls, '/outbound-dashboard/shop-sku', { granularity: 'total', salesUnitId: 'SU-YM' })).toBe(true);
     expect(screen.getByRole('img', { name: /内的SKU-YM-BOX · 山药米饮箱装的销量/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '产品' }));

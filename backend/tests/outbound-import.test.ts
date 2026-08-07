@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { identifyWarehouseFromFilename, listOutboundDashboardProduct, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, normalizeLookupValue } from '../src/workflows/outboundImport.js';
-import { inspectOutboundWorkbookBuffer, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookFile, type StandardOutboundImportRow } from '../src/workflows/outboundXlsx.js';
+import { inspectOutboundWorkbookBuffer, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookFile, type StandardOutboundImportRow, type WarehouseOutboundImportSettings } from '../src/workflows/outboundXlsx.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 type TestApp = Awaited<ReturnType<typeof createApp>>;
@@ -391,6 +391,16 @@ describe('warehouse outbound import stage 1 backend', () => {
         const header = inspection.sheets[0]?.headerCandidates.find((candidate) => candidate.columns.includes('收货地区'));
         expect(header?.recommendedFields.shippingAddress).toBe('收货地区');
         expect(header?.sampleRows[0]).toMatchObject({ 收货地区: '合成地区', 收货地址: '合成地址' });
+    });
+    it('replaces a persisted protected-address recommendation when a regional hierarchy column is present', () => {
+        const inspection = inspectOutboundWorkbookBuffer(
+            readFileSync(runjiaFixture),
+            '7.01-31润佳山药米饮-豆粉.xlsx',
+            {},
+            { fields: { shippingAddress: '收货地址' } } as WarehouseOutboundImportSettings
+        );
+        const header = inspection.sheets[0]?.headerCandidates.find((candidate) => candidate.columns.includes('收货地区'));
+        expect(header?.recommendedFields.shippingAddress).toBe('收货地区');
     });
     it('preloads outbound row lookups with constant queries and preserves validation output', async () => {
         const app = await appForTest('rbos-outbound-batch-lookups-', true);

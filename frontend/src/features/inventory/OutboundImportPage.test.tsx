@@ -38,9 +38,9 @@ function workbookInspectionPayload(overrides: Record<string, unknown> = {}) {
             rowNo: 3,
             matchLevel: 'recommended',
             recommendedAmountGranularity: 'package',
-            columns: ['店铺名称', '货品编码', '货品数量', '订单编号', '发货日期', '实付金额'],
-            sampleRows: [{ 店铺名称: '原始抖音店', 货品编码: 'SKU-UNKNOWN', 货品数量: 1, 订单编号: 'SO-1', 发货日期: '2026-06-03', 实付金额: 99 }],
-            recommendedFields: { shopName: '店铺名称', skuCode: '货品编码', quantity: '货品数量', orderNo: '订单编号', shippedAt: '发货日期', salesAmount: '实付金额' },
+            columns: ['店铺名称', '货品编码', '货品数量', '订单编号', '发货日期', '实付金额', '收货地区', '收货地址'],
+            sampleRows: [{ 店铺名称: '原始抖音店', 货品编码: 'SKU-UNKNOWN', 货品数量: 1, 订单编号: 'SO-1', 发货日期: '2026-06-03', 实付金额: 99, 收货地区: '广东省 深圳市 南山区', 收货地址: '21' }],
+            recommendedFields: { shopName: '店铺名称', skuCode: '货品编码', quantity: '货品数量', orderNo: '订单编号', shippedAt: '发货日期', salesAmount: '实付金额', shippingAddress: '收货地区' },
             detectedAmountColumns: ['实付金额']
           },
           {
@@ -672,6 +672,8 @@ describe('OutboundImportPage', () => {
     expect(screen.getByText('“实付金额”按包裹计入。')).toBeInTheDocument();
     expect(screen.queryByText(/检查后会显示可导入和缺失行数/)).not.toBeInTheDocument();
     expect(screen.getAllByText(/实付金额/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('combobox', { name: '收货地域（省/市/区）' })).toHaveValue('收货地区');
+    expect(screen.getByText('优先选择收货地区/地域列；没有时再选择可用的收货地址')).toBeInTheDocument();
     expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file?sourceFilename=%E5%85%AD%E6%9C%88%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ'))).toBe(true);
 
     fireEvent.click(screen.getByRole('combobox', { name: '店铺' }));

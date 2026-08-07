@@ -20,6 +20,18 @@ describe('sales region matching', () => {
     });
   });
 
+  it('prefers complete administrative names when a combined region also contains shorter aliases', () => {
+    expect(matchSalesRegion({ address: '湖北省 武汉市 武昌区' })).toMatchObject({
+      status: 'exact', provinceCode: '42', cityCode: '4201', districtCode: '420106'
+    });
+    expect(matchSalesRegion({ address: '河北省 承德市 双桥区' })).toMatchObject({
+      status: 'exact', provinceCode: '13', cityCode: '1308', districtCode: '130802'
+    });
+    expect(matchSalesRegion({ address: '天津 天津市 河北区' })).toMatchObject({
+      status: 'exact', provinceCode: '12', cityCode: '1201', districtCode: '120105'
+    });
+  });
+
   it('returns partial matches for a level unavailable from the source and never keeps the raw address', () => {
     const result = matchSalesRegion({ address: '台湾省台北市信义路五段' });
     expect(result).toMatchObject({ status: 'partial', provinceCode: '71', cityCode: '710009' });

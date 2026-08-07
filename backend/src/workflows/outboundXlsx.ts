@@ -133,7 +133,7 @@ const templateConfigs: TemplateConfig[] = [
       paidAt: '付款时间',
       shippedAt: '发货时间',
       salesAmount: '货品成交总价',
-      shippingAddress: '',
+      shippingAddress: '收货地区',
       shippingProvince: '',
       shippingCity: '',
       shippingDistrict: ''
@@ -472,7 +472,7 @@ const aliases: Record<OutboundImportFieldKey, string[]> = {
   paidAt: ['付款时间', '支付时间', '付款日期'],
   shippedAt: ['发货时间', '出库时间', '发货日期', '出库日期'],
   salesAmount: ['货品成交总价', '买家实付', '成交金额', '销售金额', '实付金额'],
-  shippingAddress: ['收货地址', '详细地址', '买家收货地址', '地址', '收件地址'],
+  shippingAddress: ['收货地区', '收货地域', '收货地址', '详细地址', '买家收货地址', '地址', '收件地址'],
   shippingProvince: ['收货省', '收货省份', '省', '省份'],
   shippingCity: ['收货市', '收货城市', '市', '城市'],
   shippingDistrict: ['收货区县', '收货区', '区县', '县区', '区']
@@ -483,9 +483,16 @@ function recommendedFields(headers: string[], importSettings?: WarehouseOutbound
   const fields: Partial<OutboundImportFieldMapping> = {};
   for (const key of Object.keys(aliases) as OutboundImportFieldKey[]) {
     const configuredHeader = configured[key];
-    const header = configuredHeader && headers.includes(configuredHeader)
+    const preferredRegionHeader = key === 'shippingAddress'
+      ? aliases[key]
+          .slice(0, 2)
+          .map((alias) => headers.find((candidate) => candidate.trim().toLocaleLowerCase() === alias.toLocaleLowerCase()))
+          .find(Boolean)
+      : undefined;
+    const suggestedHeader = headers.find((candidate) => aliases[key].some((alias) => candidate.trim().toLocaleLowerCase() === alias.toLocaleLowerCase()));
+    const header = preferredRegionHeader ?? (configuredHeader && headers.includes(configuredHeader)
       ? configuredHeader
-      : headers.find((candidate) => aliases[key].some((alias) => candidate.trim().toLocaleLowerCase() === alias.toLocaleLowerCase()));
+      : suggestedHeader);
     if (header) fields[key] = header;
   }
   return fields;
