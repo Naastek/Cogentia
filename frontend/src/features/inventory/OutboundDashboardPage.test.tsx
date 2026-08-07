@@ -405,7 +405,8 @@ describe('OutboundDashboardPage', () => {
     setRuntimePermissions(['sales.view']);
     render(<OutboundDashboardPage />);
 
-    expect(await screen.findByRole('combobox', { name: '趋势对比店铺' })).toHaveValue('SHOP-DY,SHOP-JD');
+    const shopPicker = await screen.findByRole('combobox', { name: '趋势对比店铺' });
+    await waitFor(() => expect(shopPicker).toHaveValue('SHOP-DY,SHOP-JD'));
     expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual(['SHOP-DY', 'SHOP-JD']);
     expect(hasRequest(calls, '/outbound-dashboard/shop-sku', { granularity: 'day' })).toBe(true);
     expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 786/ })).toHaveAccessibleName(/销售金额 ¥368,520\.00/);
@@ -417,7 +418,8 @@ describe('OutboundDashboardPage', () => {
     setRuntimePermissions(['sales.view']);
     render(<OutboundDashboardPage />);
 
-    expect(await screen.findByRole('combobox', { name: '趋势对比店铺' })).toHaveValue('SHOP-DY,SHOP-JD');
+    const shopPicker = await screen.findByRole('combobox', { name: '趋势对比店铺' });
+    await waitFor(() => expect(shopPicker).toHaveValue('SHOP-DY,SHOP-JD'));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/shop-sku', { granularity: 'day' })).toBe(true));
     expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual(['SHOP-DY', 'SHOP-JD']);
     expect(new URLSearchParams(window.location.search).has('tab')).toBe(false);
