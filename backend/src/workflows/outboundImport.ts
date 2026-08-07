@@ -143,15 +143,10 @@ export type OutboundImportBatchPublic = {
     region?: PublicRegionMatchSummary;
     insertedRows?: number;
     supersededRows?: number;
-    removedRows?: number;
-    replacedBatchCount?: number;
-    replacedByBatchId?: string;
-    replacedAt?: string;
     postedAt?: string;
     postedBy?: string;
     outboundDates?: string[];
     affectedOrders?: Array<{
-        platform: string;
         shopId: string;
         orderNo: string;
     }>;

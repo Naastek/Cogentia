@@ -1955,12 +1955,6 @@ describe('warehouse outbound import stage 1 backend', () => {
             .set('Authorization', `Bearer ${token}`)
             .send({ batchId: firstPreview.body.data.batchId })
             .expect(200);
-        const firstLine = await app.locals.stagingDatabase.database
-            .prepare("SELECT id FROM warehouse_outbound_lines WHERE order_no = 'ORDER-KEEP'")
-            .get() as { id: string };
-        await app.locals.stagingDatabase.database.prepare(`INSERT INTO outbound_line_duplicate_resolutions
-          (issue_id, decision, canonical_line_id, line_ids_json, resolved_by)
-          VALUES (?, 'independent', NULL, ?, 'junyu')`).run('OLD-MONTH-RESOLUTION', JSON.stringify([firstLine.id]));
         const refreshRows = [{ ...baseRow, rowNo: 1, orderNo: 'ORDER-UPDATE', expressNo: 'EXP-UPDATE', quantity: 8, shippedAt: '2026-06-03' }];
         const refreshPreview = await request(app)
             .post('/api/outbound-import/preview')
@@ -1974,37 +1968,16 @@ describe('warehouse outbound import stage 1 backend', () => {
             .send({ batchId: refreshPreview.body.data.batchId })
             .expect(200);
         expect(refreshed.body.data.supersededRows).toBe(2);
-        expect(refreshed.body.data.removedRows).toBe(2);
-        expect(refreshed.body.data.replacedBatchCount).toBe(1);
         expect(refreshed.body.data.insertedRows).toBe(1);
-        const retainedRows = await app.locals.stagingDatabase.database
+        const activeRows = await app.locals.stagingDatabase.database
             .prepare(`SELECT order_no, express_no, quantity, status
          FROM warehouse_outbound_lines
+         WHERE status = 'active'
          ORDER BY order_no`)
             .all();
-        expect(retainedRows).toEqual([
+        expect(activeRows).toEqual([
             { order_no: 'ORDER-UPDATE', express_no: 'EXP-UPDATE', quantity: 8, status: 'active' }
         ]);
-        expect(await app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM outbound_line_duplicate_resolutions').get()).toEqual({ count: 0 });
-        const replacedBatch = await app.locals.stagingDatabase.database
-            .prepare('SELECT status, data_json FROM warehouse_outbound_import_batches WHERE id = ?')
-            .get(firstPreview.body.data.batchId) as { status: string; data_json: string };
-        expect(replacedBatch.status).toBe('replaced');
-        expect(jsonRecord(replacedBatch.data_json)).toEqual({
-            summary: expect.objectContaining({
-                batchId: firstPreview.body.data.batchId,
-                status: 'replaced',
-                rowCount: 2,
-                replacedByBatchId: refreshPreview.body.data.batchId
-            })
-        });
-        expect(replacedBatch.data_json).not.toContain('ORDER-KEEP');
-        expect(replacedBatch.data_json).not.toContain('mappingSnapshot');
-        const restoredReplaced = await request(app)
-            .get(`/api/outbound-import/batches/${firstPreview.body.data.batchId}`)
-            .set('Authorization', `Bearer ${token}`)
-            .expect(200);
-        expect(restoredReplaced.body.data).toMatchObject({ status: 'replaced', confirmable: false, recheckable: false, sourceFileRequired: false });
     });
     it('supersedes legacy active rows missing order or express keys within the same warehouse date scope', async () => {
         const app = await appForTest();
