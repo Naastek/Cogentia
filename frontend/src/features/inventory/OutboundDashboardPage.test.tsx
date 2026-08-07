@@ -411,6 +411,18 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 786/ })).toHaveAccessibleName(/销售金额 ¥368,520\.00/);
   });
 
+  it('migrates the legacy shop trend URL to the available shop comparison selection', async () => {
+    window.history.pushState({}, '', '/sales/volume?tab=shop-sku');
+    const calls = installOutboundDashboardFetch();
+    setRuntimePermissions(['sales.view']);
+    render(<OutboundDashboardPage />);
+
+    expect(await screen.findByRole('combobox', { name: '趋势对比店铺' })).toHaveValue('SHOP-DY,SHOP-JD');
+    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/shop-sku', { granularity: 'day' })).toBe(true));
+    expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual(['SHOP-DY', 'SHOP-JD']);
+    expect(new URLSearchParams(window.location.search).has('tab')).toBe(false);
+  });
+
   it('makes the chart shop picker override the page-level single-shop filter', async () => {
     const calls = installOutboundDashboardFetch();
     render(<OutboundDashboardPage />);

@@ -219,6 +219,23 @@ function initialAnalysisShopIds() {
   return Array.from(new Set(params.getAll('analysisShopId').map((value) => value.trim()).filter(Boolean))).slice(0, MAX_COMPARISON_SHOPS);
 }
 
+function initialLegacyAnalysisShopsRequested() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('analysisShopId')) return false;
+  const legacyDimension = params.get('dimension') ?? params.get('tab');
+  return params.get('analysisShop') === '1' || legacyDimension === 'shop-sku' || legacyDimension === 'shop-product';
+}
+
+function migrateLegacyAnalysisShopQuery(shopIds: string[]) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('analysisShop');
+  url.searchParams.delete('analysisShopId');
+  for (const shopId of shopIds) url.searchParams.append('analysisShopId', shopId);
+  url.searchParams.delete('dimension');
+  url.searchParams.delete('tab');
+  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
 function queryState() {
   return new URLSearchParams(window.location.search).get('state');
 }
@@ -572,6 +589,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const [view, setView] = useState<WorkspaceView>(() => initialView());
   const [analysisDimension, setAnalysisDimension] = useState<AnalysisDimension>(() => initialAnalysisDimension());
   const [analysisShopIds, setAnalysisShopIds] = useState<string[]>(() => initialAnalysisShopIds());
+  const legacyAnalysisShopsRequested = useRef(initialLegacyAnalysisShopsRequested());
   const [analysisSelection, setAnalysisSelection] = useState<AnalysisSelection | null>(null);
   const [trendMetric, setTrendMetric] = useState<TrendMetric>('all');
   const [trendGranularity, setTrendGranularity] = useState<Exclude<OutboundDashboardGranularity, 'total'>>(() => initialTrendGranularity());
@@ -644,6 +662,15 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       .finally(() => { if (active) setOptionsLoading(false); });
     return () => { active = false; };
   }, [canView, statePage]);
+
+  useEffect(() => {
+    if (!legacyAnalysisShopsRequested.current || analysisShopIds.length > 0 || options.shops.length === 0) return;
+    legacyAnalysisShopsRequested.current = false;
+    const nextShopIds = options.shops.slice(0, MAX_COMPARISON_SHOPS).map((shop) => shop.id);
+    setAnalysisShopIds(nextShopIds);
+    setAnalysisSelection(null);
+    migrateLegacyAnalysisShopQuery(nextShopIds);
+  }, [analysisShopIds.length, options.shops]);
 
   useEffect(() => {
     if (!canView || statePage) return undefined;
