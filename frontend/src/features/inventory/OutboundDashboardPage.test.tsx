@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { setRuntimePermissions } from '../../lib/permission';
 import { OutboundDashboardPage } from './OutboundDashboardPage';
-import { COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS, trendTooltipItemSortKey } from './salesTrendPresentation';
+import { COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS, trendTotalLabelStep, trendTotalLabelText, trendTooltipItemSortKey } from './salesTrendPresentation';
 
 type FetchCall = { body?: string; method: string; url: string };
 const originalFetch = globalThis.fetch;
@@ -167,6 +167,24 @@ function hasRequest(calls: FetchCall[], path: string, params: Record<string, str
 }
 
 describe('OutboundDashboardPage', () => {
+  it('sparsifies stacked-bar total labels when slots are narrower than the label text', () => {
+    const quantitySamples = ['1,286', '972', '1,040'];
+    expect(trendTotalLabelStep({ availableWidth: 900, categoryCount: 12, samples: quantitySamples })).toBe(1);
+    expect(trendTotalLabelStep({ availableWidth: 900, categoryCount: 31, samples: quantitySamples })).toBe(2);
+    expect(trendTotalLabelStep({ availableWidth: 900, categoryCount: 31, samples: ['¥16,891.67', '¥13,653.66'] })).toBe(4);
+    expect(trendTotalLabelStep({ availableWidth: 0, categoryCount: 31, samples: quantitySamples })).toBe(1);
+    expect(trendTotalLabelStep({ availableWidth: 900, categoryCount: 1, samples: quantitySamples })).toBe(1);
+    expect(trendTotalLabelStep({ availableWidth: 900, categoryCount: 0, samples: [] })).toBe(1);
+
+    const formatQuantity = (value: number) => value.toLocaleString('zh-CN');
+    const formatAmount = (value: number) => `¥${(value / 100).toFixed(2)}`;
+    expect(trendTotalLabelText({ payload: { quantity: 1286 } }, 0, 2, formatQuantity, 'quantity')).toBe('1,286');
+    expect(trendTotalLabelText({ payload: { quantity: 972 } }, 1, 2, formatQuantity, 'quantity')).toBe('');
+    expect(trendTotalLabelText({ payload: { quantity: 1040 } }, 2, 2, formatQuantity, 'quantity')).toBe('1,040');
+    expect(trendTotalLabelText({ payload: { amountCents: 1689167 } }, 1, 1, formatAmount, 'amount')).toBe('¥16891.67');
+    expect(trendTotalLabelText({}, 0, 1, formatQuantity, 'quantity')).toBe('0');
+  });
+
   it('uses a color-vision-accessible shop palette and sorts tooltip quantities descending', () => {
     expect(COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS).toHaveLength(12);
     expect(new Set(COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS).size).toBe(12);

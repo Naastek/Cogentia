@@ -68,3 +68,11 @@
 
 - 架构扫描、`verify-ui-contract`（含 6 条新规则、15 个测试）、前端 typecheck/test/build/lint、npm audit 全绿。
 - 后端未改动。
+
+## 六、补充修复（同日追加）：柱状图数据标签遮挡
+
+- 销售趋势在按日粒度（30+ 根柱）下，堆叠柱顶的总计标签（如 ¥16,891.67）比柱距宽，相邻标签互相遮挡。
+- 修复：`salesTrendPresentation.ts` 新增 `trendTotalLabelStep`（按容器实测宽度与最长标签样本计算稀疏步长）与 `trendTotalLabelText`（非步长倍数索引返回空串）；4 处 LabelList 改走 `valueAccessor`；容器用 ResizeObserver 实测宽度，jsdom/首帧回退为全量显示（保持原行为）。
+- 实测：31 柱 + 820px 可用宽 → step=4，渲染 8 个标签（索引 0/4/8…），回归测试 `trendLabelCollision.test.tsx` 锁定 recharts valueAccessor 契约。
+- 同类排查结论：全仓仅销售趋势使用 recharts LabelList；利润瀑布为固定步数自定义组件无此风险；X 轴刻度由 recharts 自动间抽不重叠。
+- 契约补充：图表数值标签不得碰撞——槽位窄于标签时必须稀疏或交给 tooltip（UI_SYSTEM_CONTRACT.md 对齐一节）。
