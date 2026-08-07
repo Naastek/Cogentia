@@ -2096,10 +2096,10 @@ async function salesUnitRecord(db: StagingDatabase, salesUnitId: string | null) 
         : undefined);
 }
 const salesUnitLookupSql = `(
-  SELECT id, sales_unit_code, data_json
+  SELECT id, product_id, sales_unit_code, data_json
   FROM sales_units
   UNION ALL
-  SELECT id, sales_unit_code, data_json
+  SELECT id, product_id, sales_unit_code, data_json
   FROM sales_units_optional
 )`;
 function isoDate(value: Date) {
@@ -2376,10 +2376,10 @@ async function listOutboundDashboardProductByPeriod(db: StagingDatabase, filters
            line.outbound_date,
            line.warehouse_id,
            line.quantity,
-           COALESCE(component.product_id, unit.product_id) AS product_id,
+           COALESCE(component.product_id, unit.product_id, '__unmaintained__') AS product_id,
            COALESCE(component.quantity, 1) AS component_quantity
          FROM warehouse_outbound_lines line
-         JOIN sales_units unit ON unit.id = line.sales_unit_id
+         LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
          LEFT JOIN sales_unit_components component ON component.sales_unit_id = line.sales_unit_id
          ${sqlFilter.whereSql}
        )
@@ -2393,7 +2393,7 @@ async function listOutboundDashboardProductByPeriod(db: StagingDatabase, filters
        FROM expanded
        LEFT JOIN products product ON product.product_id = expanded.product_id
        LEFT JOIN warehouses warehouse ON warehouse.id = expanded.warehouse_id
-       WHERE expanded.product_id IS NOT NULL AND expanded.product_id <> ''
+       WHERE 1 = 1
          ${productWhere}
        GROUP BY ${periodSql}, expanded.product_id, product.product_code, product.product_name
        ORDER BY period_start, expanded.product_id`).all(...params) as Array<{
@@ -2410,8 +2410,8 @@ async function listOutboundDashboardProductByPeriod(db: StagingDatabase, filters
         return [{
             ...clippedOutboundDashboardPeriod(naturalPeriod, filters),
             productId: row.product_id,
-            productCode: row.product_code ?? row.product_id,
-            productName: row.product_name ?? row.product_id,
+            productCode: row.product_id === '__unmaintained__' ? '' : row.product_code ?? row.product_id,
+            productName: row.product_id === '__unmaintained__' ? '未维护' : row.product_name ?? row.product_id,
             warehouses: groupedOptions(row.warehouses),
             quantity: Number(row.quantity)
         }];
@@ -2430,10 +2430,10 @@ export async function listOutboundDashboardProduct(db: StagingDatabase, query: R
          SELECT
            line.warehouse_id,
            line.quantity,
-           COALESCE(component.product_id, unit.product_id) AS product_id,
+           COALESCE(component.product_id, unit.product_id, '__unmaintained__') AS product_id,
            COALESCE(component.quantity, 1) AS component_quantity
          FROM warehouse_outbound_lines line
-         JOIN sales_units unit ON unit.id = line.sales_unit_id
+         LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
          LEFT JOIN sales_unit_components component ON component.sales_unit_id = line.sales_unit_id
          ${sqlFilter.whereSql}
        )
@@ -2446,7 +2446,7 @@ export async function listOutboundDashboardProduct(db: StagingDatabase, query: R
        FROM expanded
        LEFT JOIN products product ON product.product_id = expanded.product_id
        LEFT JOIN warehouses warehouse ON warehouse.id = expanded.warehouse_id
-       WHERE expanded.product_id IS NOT NULL AND expanded.product_id <> ''
+       WHERE 1 = 1
          ${productWhere}
        GROUP BY expanded.product_id, product.product_code, product.product_name
        ORDER BY expanded.product_id`)
@@ -2458,11 +2458,11 @@ export async function listOutboundDashboardProduct(db: StagingDatabase, query: R
         quantity: number;
     }>;
     return Promise.all(rows.map(async (row) => {
-        const fallback = row.product_code && row.product_name ? undefined : await productRecord(db, row.product_id);
+        const fallback = row.product_id === '__unmaintained__' || (row.product_code && row.product_name) ? undefined : await productRecord(db, row.product_id);
         return {
             productId: row.product_id,
-            productCode: row.product_code || text(fallback?.productCode),
-            productName: row.product_name || text(fallback?.productName),
+            productCode: row.product_id === '__unmaintained__' ? '' : row.product_code || text(fallback?.productCode),
+            productName: row.product_id === '__unmaintained__' ? '未维护' : row.product_name || text(fallback?.productName),
             warehouses: groupedOptions(row.warehouses),
             quantity: Number(row.quantity)
         };
@@ -2481,10 +2481,10 @@ async function listOutboundDashboardShopProductByPeriod(db: StagingDatabase, fil
            line.warehouse_id,
            line.shop_id,
            line.quantity,
-           COALESCE(component.product_id, unit.product_id) AS product_id,
+           COALESCE(component.product_id, unit.product_id, '__unmaintained__') AS product_id,
            COALESCE(component.quantity, 1) AS component_quantity
          FROM warehouse_outbound_lines line
-         JOIN sales_units unit ON unit.id = line.sales_unit_id
+         LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
          LEFT JOIN sales_unit_components component ON component.sales_unit_id = line.sales_unit_id
          ${sqlFilter.whereSql}
        )
@@ -2502,7 +2502,7 @@ async function listOutboundDashboardShopProductByPeriod(db: StagingDatabase, fil
        LEFT JOIN platform_shops shop ON shop.id = expanded.shop_id
        LEFT JOIN products product ON product.product_id = expanded.product_id
        LEFT JOIN warehouses warehouse ON warehouse.id = expanded.warehouse_id
-       WHERE expanded.product_id IS NOT NULL AND expanded.product_id <> ''
+       WHERE 1 = 1
          ${productWhere}
        GROUP BY ${periodSql}, expanded.shop_id, shop.shop, shop.platform, expanded.product_id, product.product_code, product.product_name
        ORDER BY period_start, expanded.shop_id, expanded.product_id`).all(...params) as Array<{
@@ -2525,8 +2525,8 @@ async function listOutboundDashboardShopProductByPeriod(db: StagingDatabase, fil
             shop: text(row.shop_name, row.shop_id ?? ''),
             platform: text(row.shop_platform),
             productId: row.product_id,
-            productCode: row.product_code ?? row.product_id,
-            productName: row.product_name ?? row.product_id,
+            productCode: row.product_id === '__unmaintained__' ? '' : row.product_code ?? row.product_id,
+            productName: row.product_id === '__unmaintained__' ? '未维护' : row.product_name ?? row.product_id,
             warehouses: groupedOptions(row.warehouses),
             quantity: Number(row.quantity)
         }];
@@ -2545,10 +2545,10 @@ export async function listOutboundDashboardShopProduct(db: StagingDatabase, quer
            line.warehouse_id,
            line.shop_id,
            line.quantity,
-           COALESCE(component.product_id, unit.product_id) AS product_id,
+           COALESCE(component.product_id, unit.product_id, '__unmaintained__') AS product_id,
            COALESCE(component.quantity, 1) AS component_quantity
          FROM warehouse_outbound_lines line
-         JOIN sales_units unit ON unit.id = line.sales_unit_id
+         LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
          LEFT JOIN sales_unit_components component ON component.sales_unit_id = line.sales_unit_id
          ${sqlFilter.whereSql}
        )
@@ -2565,7 +2565,7 @@ export async function listOutboundDashboardShopProduct(db: StagingDatabase, quer
        LEFT JOIN platform_shops shop ON shop.id = expanded.shop_id
        LEFT JOIN products product ON product.product_id = expanded.product_id
        LEFT JOIN warehouses warehouse ON warehouse.id = expanded.warehouse_id
-       WHERE expanded.product_id IS NOT NULL AND expanded.product_id <> ''
+       WHERE 1 = 1
          ${productWhere}
        GROUP BY expanded.shop_id, shop.shop, shop.platform, expanded.product_id, product.product_code, product.product_name
        ORDER BY expanded.shop_id, expanded.product_id`).all(...params) as Array<{
@@ -2583,8 +2583,8 @@ export async function listOutboundDashboardShopProduct(db: StagingDatabase, quer
         shop: text(row.shop_name, row.shop_id ?? ''),
         platform: text(row.shop_platform),
         productId: row.product_id,
-        productCode: row.product_code ?? row.product_id,
-        productName: row.product_name ?? row.product_id,
+        productCode: row.product_id === '__unmaintained__' ? '' : row.product_code ?? row.product_id,
+        productName: row.product_id === '__unmaintained__' ? '未维护' : row.product_name ?? row.product_id,
         warehouses: groupedOptions(row.warehouses),
         quantity: Number(row.quantity)
     }));

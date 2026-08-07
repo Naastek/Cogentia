@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { identifyWarehouseFromFilename, listOutboundDashboardProduct, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, normalizeLookupValue } from '../src/workflows/outboundImport.js';
-import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookFile, type StandardOutboundImportRow } from '../src/workflows/outboundXlsx.js';
+import { inspectOutboundWorkbookBuffer, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookFile, type StandardOutboundImportRow } from '../src/workflows/outboundXlsx.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 type TestApp = Awaited<ReturnType<typeof createApp>>;
@@ -378,13 +378,19 @@ describe('warehouse outbound import stage 1 backend', () => {
         const jingfa = parseOutboundWorkbookFile(jingfaFixture, '6.01-6.30郴州豆奶.xlsx');
         expect(runjia.templateType).toBe('runjia_chuzhou');
         expect(runjia.rows).toHaveLength(3);
-        expect(runjia.rows[0]).toMatchObject({ shopName: '测试旗舰店', skuCode: 'SKU-COMBO', productName: '组合装测试品', quantity: 3, orderNo: 'A-ORDER-1' });
+        expect(runjia.rows[0]).toMatchObject({ shopName: '测试旗舰店', skuCode: 'SKU-COMBO', productName: '组合装测试品', quantity: 3, orderNo: 'A-ORDER-1', shippingAddress: '合成地区' });
         expect('raw' in runjia.rows[0]).toBe(false);
         expectNoSensitiveOutboundData(runjia.rows);
         expect(jingfa.templateType).toBe('jingfa_chenzhou');
         expect(jingfa.rows[0]).toMatchObject({ shopName: '测试旗舰店', skuCode: 'SKU-COMBO', productName: '组合装测试规格', quantity: 2, orderNo: 'B-ORDER-1' });
         expect('raw' in jingfa.rows[0]).toBe(false);
         expectNoSensitiveOutboundData(jingfa.rows);
+    });
+    it('prefers the regional hierarchy column over a protected address column', () => {
+        const inspection = inspectOutboundWorkbookBuffer(readFileSync(runjiaFixture), '7.01-31润佳山药米饮-豆粉.xlsx');
+        const header = inspection.sheets[0]?.headerCandidates.find((candidate) => candidate.columns.includes('收货地区'));
+        expect(header?.recommendedFields.shippingAddress).toBe('收货地区');
+        expect(header?.sampleRows[0]).toMatchObject({ 收货地区: '合成地区', 收货地址: '合成地址' });
     });
     it('preloads outbound row lookups with constant queries and preserves validation output', async () => {
         const app = await appForTest('rbos-outbound-batch-lookups-', true);
@@ -2514,7 +2520,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             expect(response.body.error.code).toBe('OUTBOUND_IMPORT_UNMATCHED');
         });
     });
-    it('matches a SKU explicitly bound to an active optional sales unit and counts it in SKU dashboards only', async () => {
+    it('matches a SKU explicitly bound to an active optional sales unit and groups its product quantity as unmaintained', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
         const db = app.locals.stagingDatabase.database;
@@ -2545,7 +2551,13 @@ describe('warehouse outbound import stage 1 backend', () => {
             expect.objectContaining({ shopId: 'SHOP-TEST', salesUnitId: 'SU-OPTIONAL-ONLY', salesUnitName: '待完善出库单元', quantity: 3 })
         ]);
         const productRows = await request(app).get('/api/outbound-dashboard/product').set('Authorization', `Bearer ${token}`).expect(200);
-        expect(productRows.body.data).toEqual([]);
+        expect(productRows.body.data).toEqual([
+            expect.objectContaining({ productId: '__unmaintained__', productCode: '', productName: '未维护', quantity: 3 })
+        ]);
+        const shopProductRows = await request(app).get('/api/outbound-dashboard/shop-product').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(shopProductRows.body.data).toEqual([
+            expect.objectContaining({ shopId: 'SHOP-TEST', productId: '__unmaintained__', productCode: '', productName: '未维护', quantity: 3 })
+        ]);
     });
     it('matches active optional goods by shared code and fails closed for archived goods or mappings', async () => {
         const app = await appForTest();
@@ -2788,6 +2800,22 @@ describe('warehouse outbound import stage 1 backend', () => {
         ]);
         const formerShopProducts = await request(app).get('/api/outbound-dashboard/shop-product?productId=PROD-A&shopId=SHOP-TEST').set('Authorization', `Bearer ${token}`).expect(200);
         expect(formerShopProducts.body.data).toEqual([]);
+        await database.database.prepare("DELETE FROM sales_unit_components WHERE sales_unit_id = 'SU-COMBO'").run();
+        await database.database.prepare(`INSERT INTO sales_units_optional (id, product_id, sales_unit_code, status, data_json)
+          SELECT id, NULL, sales_unit_code, status, data_json FROM sales_units WHERE id = 'SU-COMBO'`).run();
+        await database.database.prepare("DELETE FROM sales_units WHERE id = 'SU-COMBO'").run();
+        const unmaintainedProducts = await request(app).get('/api/outbound-dashboard/product').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(unmaintainedProducts.body.data).toEqual([
+            expect.objectContaining({ productId: '__unmaintained__', productCode: '', productName: '未维护', quantity: 3 })
+        ]);
+        const unmaintainedProductTrend = await request(app).get('/api/outbound-dashboard/product?granularity=day').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(unmaintainedProductTrend.body.data).toEqual([
+            expect.objectContaining({ productId: '__unmaintained__', productCode: '', productName: '未维护', quantity: 3 })
+        ]);
+        const unmaintainedShopProducts = await request(app).get('/api/outbound-dashboard/shop-product?productId=__unmaintained__&shopId=__unlinked__').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(unmaintainedShopProducts.body.data).toEqual([
+            expect.objectContaining({ shopId: null, productId: '__unmaintained__', productCode: '', productName: '未维护', quantity: 3 })
+        ]);
     });
     it('groups outbound quantities by server-owned day, Monday week, ISO week-pair biweek, and product periods without changing total results', async () => {
         const app = await appForTest();

@@ -841,6 +841,12 @@
   flex: 1 1 520px;
 }
 
+.sales-volume__trend-panel .sales-volume__combination-control {
+  border-color: var(--color-border-subtle);
+  background: var(--color-surface-subtle);
+  box-shadow: none;
+}
+
 .sales-volume__granularity-control {
   display: grid;
   grid-template-columns: repeat(6, minmax(max-content, 1fr));
@@ -1049,18 +1055,46 @@
 }
 
 .sales-volume__shop-legend {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
 }
 
-.sales-volume__shop-legend > span {
-  display: inline-flex;
+.sales-volume__shop-legend > button {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+}
+
+.sales-volume__shop-legend > button:hover {
+  background: var(--color-surface-hover);
+}
+
+.sales-volume__shop-legend > button[aria-pressed='true'] {
+  border-color: var(--color-brand-primary-border);
+  background: var(--color-brand-primary-subtle);
+}
+
+.sales-volume__shop-legend > button:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sales-volume__shop-legend > button > span {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-1);
+  min-width: 0;
 }
 
 .sales-volume__shop-legend i {
@@ -1068,6 +1102,28 @@
   height: 9px;
   border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   border-radius: var(--radius-xs);
+}
+
+.sales-volume__shop-legend strong {
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sales-volume__shop-legend em {
+  color: var(--color-text-tertiary);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sales-volume__shop-legend b {
+  display: block;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  min-width: 2px;
 }
 
 .sales-volume__chart .recharts-text {
@@ -1539,6 +1595,10 @@
 
   .sales-volume__chart {
     height: 260px;
+  }
+
+  .sales-volume__shop-legend {
+    grid-template-columns: 1fr;
   }
 
   .sales-volume__ranking-list {
