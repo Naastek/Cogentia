@@ -1,4 +1,4 @@
-import { Select } from '@ds';
+import { Input, Select } from '@ds';
 import {
   normalizedQuantityValue,
   ownerOptionsWithCurrentValue,
@@ -48,10 +48,9 @@ export function QuantityStepper({
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="ds-quantity-stepper">
-      <input
+    <div className="sales-unit-form-controls__quantity-stepper">
+      <Input
         aria-label="件数"
-        className="ds-input"
         inputMode="numeric"
         min={String(min)}
         onChange={(event) => onChange(normalizedQuantityValue(event.target.value, min))}

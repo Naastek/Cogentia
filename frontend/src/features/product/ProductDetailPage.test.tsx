@@ -404,7 +404,7 @@ describe('ProductListPage price display modes', () => {
   it('keeps sales unit composition rows in separate product choice and quantity columns', () => {
     const componentRowRule = cssRule('.product-detail__component-row');
     const componentChoiceRule = cssRule('.product-detail__component-choice');
-    const quantityStepperRule = cssRule('.ds-quantity-stepper', 'src/business-components/SalesUnitFormControls/styles.css');
+    const quantityStepperRule = cssRule('.sales-unit-form-controls__quantity-stepper', 'src/business-components/SalesUnitFormControls/styles.css');
 
     expect(componentRowRule).toContain('grid-template-columns: minmax(0, 1fr) minmax(120px, max-content)');
     expect(componentChoiceRule).toContain('display: inline-flex');

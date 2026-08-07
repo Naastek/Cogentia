@@ -52,6 +52,12 @@
   justify-content: flex-end;
 }
 
+@media (max-width: 1280px) {
+  .audit-page__filters {
+    grid-template-columns: repeat(3, minmax(160px, 1fr));
+  }
+}
+
 @media (max-width: 900px) {
   .audit-page__filters {
     grid-template-columns: 1fr;

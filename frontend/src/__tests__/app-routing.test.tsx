@@ -1500,7 +1500,7 @@ describe('app routing', () => {
     expect(cssRule('.core-page__component-row')).toContain('grid-template-columns: minmax(220px, 360px) max-content');
     expect(cssRule('.core-page__component-row')).toContain('justify-content: start');
     expect(cssRule('.core-page__component-row')).toContain('gap: var(--space-2)');
-    expect(componentRow?.querySelector('.ds-quantity-stepper')).toBeInTheDocument();
+    expect(componentRow?.querySelector('.sales-unit-form-controls__quantity-stepper')).toBeInTheDocument();
     expect(within(componentRow as HTMLElement).getByRole('spinbutton', { name: '件数' })).toHaveValue(2);
     expect(within(componentRow as HTMLElement).getByRole('spinbutton', { name: '件数' })).toHaveAttribute('step', '1');
     expect(within(componentRow as HTMLElement).queryByRole('button', { name: '减少件数' })).not.toBeInTheDocument();

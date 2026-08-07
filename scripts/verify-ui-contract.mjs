@@ -147,8 +147,7 @@ function scanStylesheet({ relativePath, source, customProperties, designSystemRo
     });
   }
 
-  if (relativePath.startsWith('frontend/src/features/')) {
-    for (const match of matches(css, /([^{}]+)\{([^{}]*)\}/g)) {
+  if (relativePath.startsWith('frontend/src/features/')) {    for (const match of matches(css, /([^{}]+)\{([^{}]*)\}/g)) {
       const [, selectorList, declarations] = match;
       if (!/(?:^|;)\s*(?:color|fill|stroke)\s*:/m.test(declarations)) {
         continue;
@@ -213,8 +212,120 @@ function scanStylesheet({ relativePath, source, customProperties, designSystemRo
   }
 }
 
-export async function scanUiContract({ root }) {
-  const files = (await listFiles(root, 'frontend/src')).sort();
+const colorValueProperties = /^(?:color|background|background-color|fill|stroke|border-color|border-(?:top|right|bottom|left)-color|outline-color)$/;
+const hardcodedColorValue = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(/;
+const motionProperties = /^(?:transition|transition-duration|transition-timing-function|animation|animation-duration|animation-timing-function)$/;
+const motionLiteralValue = /\d+(?:\.\d+)?m?s\b|\bease(?:-in-out|-in|-out)?\b|\blinear\b|cubic-bezier\(/;
+const shellLayoutClasses = /\.(?:ds-app-shell|ds-sidebar|ds-app-content)\b/;
+
+function stripReducedMotionBlocks(css) {
+  return css.replace(/@media\s*\(prefers-reduced-motion[^)]*\)\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
+}
+
+function stripVarReferences(value) {
+  let result = value;
+  let previous;
+  do {
+    previous = result;
+    result = result.replace(/var\([^()]*\)/g, '');
+  } while (result !== previous);
+  return result;
+}
+
+function splitSelectorList(selectorList) {
+  const placeholder = '\u0001';
+  const protectedList = selectorList.replace(/\(([^()]*)\)/g, (group) => group.replace(/,/g, placeholder));
+  return protectedList.split(',').map((selector) => selector.replaceAll(placeholder, ','));
+}
+
+function scanFeatureSurfaceStylesheet({ relativePath, source, violations }) {
+  const css = stripReducedMotionBlocks(stripCssComments(source));
+  for (const match of matches(css, /([^{}]+)\{([^{}]*)\}/g)) {
+    const [, selectorList, declarations] = match;
+    const ruleOffset = match.index ?? 0;
+
+    for (const selector of splitSelectorList(selectorList)) {
+      const normalized = selector.replace(/\s+/g, ' ').trim();
+      if (!normalized || normalized.startsWith('@')) {
+        continue;
+      }
+      if (shellLayoutClasses.test(normalized)) {
+        violations.push({
+          file: relativePath,
+          line: lineNumber(css, ruleOffset + selectorList.indexOf(selector)),
+          message: 'App Shell layout (sidebar, content frame, shell grid) is owned by Design System; feature CSS must not restyle .ds-app-shell, .ds-sidebar or .ds-app-content.',
+          rule: 'feature-shell-layout-override'
+        });
+        continue;
+      }
+      const firstCompound = normalized.split(/[\s>+~]/)[0] ?? '';
+      if (/^\.ds-[A-Za-z0-9_-]+/.test(firstCompound)) {
+        violations.push({
+          file: relativePath,
+          line: lineNumber(css, ruleOffset + selectorList.indexOf(selector)),
+          message: 'Scope overrides of Design System classes under a feature-owned class; a root-level .ds-* selector leaks to every instance app-wide.',
+          rule: 'feature-unscoped-design-system-class'
+        });
+      }
+    }
+
+    for (const declaration of declarations.split(';')) {
+      const colonIndex = declaration.indexOf(':');
+      if (colonIndex < 0) {
+        continue;
+      }
+      const property = declaration.slice(0, colonIndex).trim().toLowerCase();
+      const value = declaration.slice(colonIndex + 1).trim();
+      if (!property || !value) {
+        continue;
+      }
+      const declarationLine = lineNumber(css, ruleOffset + selectorList.length + 1 + declarations.indexOf(declaration));
+
+      if (colorValueProperties.test(property) && hardcodedColorValue.test(value)) {
+        violations.push({
+          file: relativePath,
+          line: declarationLine,
+          message: 'Use a color token (or a declared chart/status custom property) instead of a hard-coded color value so both themes stay in sync.',
+          rule: 'feature-hardcoded-color'
+        });
+        continue;
+      }
+      if (property === 'font-size' && /\d+(?:\.\d+)?px\b/.test(stripVarReferences(value))) {
+        violations.push({
+          file: relativePath,
+          line: declarationLine,
+          message: 'Use a --font-size-* token instead of a hard-coded px font size.',
+          rule: 'feature-raw-font-size'
+        });
+        continue;
+      }
+      if (motionProperties.test(property) && motionLiteralValue.test(stripVarReferences(value))) {
+        violations.push({
+          file: relativePath,
+          line: declarationLine,
+          message: 'Use --motion-duration-*/--motion-easing-* tokens instead of hard-coded timing values; reduced-motion is handled globally.',
+          rule: 'feature-motion-literal'
+        });
+        continue;
+      }
+      if (property === 'z-index') {
+        const withoutVariables = stripVarReferences(value).replace(/!important/g, '').trim();
+        const varFallbackLiteral = /\bvar\(\s*--[A-Za-z0-9_-]+\s*,[^)]*\d/.test(value);
+        const literalMatch = withoutVariables.match(/-?\d+/);
+        if (varFallbackLiteral || (literalMatch && Math.abs(Number(literalMatch[0])) >= 10)) {
+          violations.push({
+            file: relativePath,
+            line: declarationLine,
+            message: 'Use the --z-* layering scale for z-index; single-digit literals are reserved for local stacking inside one component.',
+            rule: 'feature-z-index-scale'
+          });
+        }
+      }
+    }
+  }
+}
+
+export async function scanUiContract({ root }) {  const files = (await listFiles(root, 'frontend/src')).sort();
   const violations = [];
   const trackedDebt = [];
   const sources = new Map(
@@ -244,6 +355,9 @@ export async function scanUiContract({ root }) {
     const source = sources.get(relativePath);
     if (stylesheet(relativePath)) {
       scanStylesheet({ relativePath, source, customProperties, designSystemRootClasses, violations });
+      if (relativePath.startsWith('frontend/src/features/') || relativePath.startsWith('frontend/src/business-components/')) {
+        scanFeatureSurfaceStylesheet({ relativePath, source, violations });
+      }
       continue;
     }
     const outsideDesignSystem = !relativePath.startsWith('frontend/src/design-system/');

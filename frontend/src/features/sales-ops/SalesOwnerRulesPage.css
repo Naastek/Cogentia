@@ -89,21 +89,6 @@ label.sales-owner-rules__field > span,
 }
 
 @media (max-width: 720px) {
-  body:has(.sales-owner-rules) .ds-app-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-  }
-
-  body:has(.sales-owner-rules) .ds-sidebar {
-    display: none;
-  }
-
-  body:has(.sales-owner-rules) .ds-app-content {
-    padding: var(--space-4);
-  }
-
-  body:has(.sales-owner-rules) .ds-page-header__main,
-  body:has(.sales-owner-rules) .ds-page-header__actions,
   .sales-owner-rules__section-header {
     display: grid;
   }

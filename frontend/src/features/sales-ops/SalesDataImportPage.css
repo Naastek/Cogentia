@@ -154,19 +154,10 @@
 }
 
 @media (max-width: 720px) {
-  body:has(.sales-data-import-page) .ds-sidebar {
-    display: none;
-  }
-
-  body:has(.sales-data-import-page) .ds-app-content {
-    padding: var(--space-4);
-  }
-
   .sales-data-import-page__kpis,
   .sales-data-import-page__flows {
     grid-template-columns: 1fr;
   }
-
 
   .sales-data-import-page__platform-fields,
   .sales-data-import-page__platform-flow .sales-data-import-page__section-header {

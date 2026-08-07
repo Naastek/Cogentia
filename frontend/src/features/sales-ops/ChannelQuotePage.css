@@ -190,23 +190,8 @@
 }
 
 @media (max-width: 720px) {
-  body:has(.channel-quotes) .ds-app-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-  }
-
-  body:has(.channel-quotes) .ds-sidebar {
-    display: none;
-  }
-
-  body:has(.channel-quotes) .ds-page-header__main,
-  body:has(.channel-quotes) .ds-page-header__actions,
   .channel-quotes__section-header {
     display: grid;
-  }
-
-  body:has(.channel-quotes) .ds-app-content {
-    padding: var(--space-4);
   }
 
   .channel-quotes__kpis {

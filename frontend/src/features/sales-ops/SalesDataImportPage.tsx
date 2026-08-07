@@ -128,6 +128,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
   const [reconciliationOrders, setReconciliationOrders] = useState<SalesReconciliationOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const [platformTaskStarted, setPlatformTaskStarted] = useState(false);
   const [platform, setPlatform] = useState('');
   const [shopId, setShopId] = useState('');
@@ -238,7 +239,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [reloadToken]);
 
   return (
     <AppShell
@@ -257,7 +258,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
         {loading ? (
           <LoadingState label="正在加载销售数据准备状态" skeleton={{ rows: 4, variant: 'kpi' }} />
         ) : error ? (
-          <ErrorState description={error} errorCode="SALES_DATA_READINESS_LOAD_FAILED" title="准备状态加载失败" />
+          <ErrorState description={error} errorCode="SALES_DATA_READINESS_LOAD_FAILED" onRetry={() => setReloadToken((value) => value + 1)} title="准备状态加载失败" />
         ) : (
           <section aria-label="销售数据准备状态" className="sales-data-import-page__kpis">
             <KpiCard format="quantity" title="平台订单" value={readiness.platformOrders} />

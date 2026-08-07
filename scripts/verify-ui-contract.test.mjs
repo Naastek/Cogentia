@@ -169,3 +169,89 @@ test('rejects descendant colors on classes attached to FormField roots while all
     'feature-design-system-root-color-override'
   ]);
 });
+
+test('rejects hard-coded colors and px font sizes in feature and business-component CSS', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/tokens/tokens.css': ':root { --color-accent: #123456; --chart-map-3: #0891B2; --font-size-xs: 12px; }\n',
+    'frontend/src/features/orders/Page.css':
+      '.orders-page { color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 20%, transparent); }\n' +
+      '.orders-page__bar { background: #0891b2; }\n' +
+      '.orders-page__hint { color: rgb(10, 20, 30); }\n' +
+      '.orders-page__tag { font-size: var(--font-size-xs); }\n' +
+      '.orders-page__badge { font-size: 10px; }\n',
+    'frontend/src/business-components/Widget/styles.css':
+      '.widget__legend { fill: hsl(200, 50%, 50%); }\n' +
+      '.widget__legend-label { font-size: 12px; }\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'feature-hardcoded-color',
+    'feature-raw-font-size',
+    'feature-hardcoded-color',
+    'feature-hardcoded-color',
+    'feature-raw-font-size'
+  ]);
+});
+
+test('rejects hard-coded motion timing outside reduced-motion blocks', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/tokens/tokens.css': ':root { --motion-duration-base: 160ms; --motion-easing-standard: ease; }\n',
+    'frontend/src/features/orders/Page.css':
+      '.orders-page__bar { transition: width var(--motion-duration-base) var(--motion-easing-standard); }\n' +
+      '.orders-page__chip { transition: opacity 180ms ease; }\n' +
+      '.orders-page__card { animation: enter 0.2s cubic-bezier(0.2, 0, 0, 1); }\n' +
+      '@media (prefers-reduced-motion: reduce) { .orders-page * { transition-duration: 0.01ms !important; } }\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'feature-motion-literal',
+    'feature-motion-literal'
+  ]);
+});
+
+test('rejects off-scale z-index values while allowing local single-digit stacking', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/tokens/tokens.css': ':root { --z-raised: 10; --z-tooltip: 1400; }\n',
+    'frontend/src/features/orders/Page.css':
+      '.orders-page__sticky { z-index: 2; }\n' +
+      '.orders-page__hint { z-index: var(--z-tooltip); }\n' +
+      '.orders-page__popover { z-index: var(--z-raised); }\n' +
+      '.orders-page__overlay { z-index: 1400; }\n' +
+      '.orders-page__fallback { z-index: var(--z-tooltip, 1400); }\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'feature-z-index-scale',
+    'feature-z-index-scale'
+  ]);
+});
+
+test('rejects feature overrides of app shell layout and root-level Design System class selectors', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/tokens/tokens.css': ':root { --space-4: 12px; }\n',
+    'frontend/src/features/orders/Page.css':
+      'body:has(.orders-page) .ds-app-shell { grid-template-columns: 1fr; }\n' +
+      'body:has(.orders-page) .ds-sidebar { display: none; }\n' +
+      '.orders-page .ds-app-content { padding: var(--space-4); }\n' +
+      '.orders-page .ds-button { justify-content: center; }\n',
+    'frontend/src/business-components/Widget/styles.css':
+      '.ds-widget-frame { display: block; }\n' +
+      '.widget .ds-input { width: 100%; }\n' +
+      '.widget :is(.ds-select, .ds-datepicker) { width: 100%; }\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'feature-unscoped-design-system-class',
+    'feature-shell-layout-override',
+    'feature-shell-layout-override',
+    'feature-shell-layout-override'
+  ]);
+});

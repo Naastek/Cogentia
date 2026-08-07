@@ -233,23 +233,8 @@
 }
 
 @media (max-width: 720px) {
-  body:has(.sales-dashboard) .ds-app-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-  }
-
-  body:has(.sales-dashboard) .ds-sidebar {
-    display: none;
-  }
-
-  body:has(.sales-dashboard) .ds-page-header__main,
-  body:has(.sales-dashboard) .ds-page-header__actions,
   .sales-dashboard__section-header {
     display: grid;
-  }
-
-  body:has(.sales-dashboard) .ds-app-content {
-    padding: var(--space-4);
   }
 
   .sales-dashboard__filters,

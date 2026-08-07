@@ -581,7 +581,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           <DataTable
             columns={columns}
             density="compact"
-            emptyState={{ title: filter === 'all' ? '当前批次没有待处理冲突' : '当前分类没有待处理冲突' }}
+            emptyState={{ title: filter === 'all' ? '当前批次没有待处理冲突' : '当前分类没有待处理冲突', description: filter === 'all' ? '该批次的冲突已全部处理，可以返回导入页继续确认。' : '切换到其他分类查看剩余冲突。' }}
             preferenceKey="outbound-import.conflicts"
             rowKey="id"
             rows={visibleRows}

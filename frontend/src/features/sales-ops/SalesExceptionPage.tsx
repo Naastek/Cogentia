@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppShell, DataTable, DatePicker, DetailDrawer, ErrorState, FeedbackNotice, KpiCard, LoadingState, PageHeader, Select, StatusBadge } from '@ds';
+import { AppShell, Button, DataTable, DatePicker, DetailDrawer, ErrorState, FeedbackNotice, Input, KpiCard, LoadingState, PageHeader, Select, StatusBadge } from '@ds';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import type { Column } from '@ds';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
@@ -115,7 +115,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
     { key: 'skuCodes', title: '货品编号', width: 160, render: (row) => row.skuCodes.join('、') || '—' },
     { key: 'warehouses', title: '仓库', width: 160, render: (row) => row.warehouses.join('、') || '—' },
     { key: 'settlementMonth', title: '月份', width: 100 },
-    { key: 'actions', title: '操作', width: 110, render: (row) => <button className="ds-button" aria-label={`查看 ${row.orderNo}`} onClick={() => void openDetail(row)} type="button">查看</button> }
+    { key: 'actions', title: '操作', width: 110, render: (row) => <Button aria-label={`查看 ${row.orderNo}`} onClick={() => void openDetail(row)} variant="secondary">查看</Button> }
   ], []);
 
   function setDraftField(key: keyof SalesExceptionFilters, value: string) {
@@ -151,12 +151,14 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
           <label>状态<Select ariaLabel="状态筛选" loading={filterOptionsLoading} value={draft.state ?? ''} onValueChange={(value) => setDraftField('state', value)} options={filterOptions.states} placeholder="全部状态" /></label>
           <label>平台<Select ariaLabel="平台条件" loading={filterOptionsLoading} value={draft.platform ?? ''} onValueChange={(value) => setDraft((current) => ({ ...current, platform: value, shopId: '' }))} options={filterOptions.platforms} placeholder="全部平台" /></label>
           <label>店铺<Select ariaLabel="店铺筛选" loading={filterOptionsLoading} value={draft.shopId ?? ''} onValueChange={(value) => setDraftField('shopId', value)} options={draft.platform ? filterOptions.shops.filter((option) => option.platform === draft.platform) : filterOptions.shops} placeholder="全部店铺" /></label>
-          <label>订单<input aria-label="订单筛选" value={draft.orderNo ?? ''} onChange={(event) => setDraftField('orderNo', event.target.value)} /></label>
+          <label>订单<Input aria-label="订单筛选" value={draft.orderNo ?? ''} onChange={(event) => setDraftField('orderNo', event.target.value)} /></label>
           <label>货品编号<Select ariaLabel="货品编号筛选" loading={filterOptionsLoading} value={draft.sku ?? ''} onValueChange={(value) => setDraftField('sku', value)} options={filterOptions.salesUnits} placeholder="全部货品" /></label>
           <label>仓库<Select ariaLabel="仓库筛选" loading={filterOptionsLoading} value={draft.warehouse ?? ''} onValueChange={(value) => setDraftField('warehouse', value)} options={filterOptions.warehouses} placeholder="全部仓库" /></label>
           <label>月份<DatePicker ariaLabel="月份筛选" mode="month" value={draft.month ?? ''} onValueChange={(value) => setDraftField('month', value)} /></label>
-          <button className="ds-button ds-button--primary" onClick={applyFilters} type="button">查询</button>
-          {hasActiveFilters ? <button className="ds-button" onClick={clearFilters} type="button">清空筛选</button> : null}
+          <div className="sales-exception-page__filters-actions">
+            <Button onClick={applyFilters} variant="primary">查询</Button>
+            {hasActiveFilters ? <Button onClick={clearFilters} variant="ghost">清空筛选</Button> : null}
+          </div>
         </section>
 
         {error ? <ErrorState description={error} onRetry={() => void load(filters)} title="销售异常暂时不可用" /> : null}
@@ -164,9 +166,9 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
           <>
             <DataTable columns={columns} density="compact" emptyState={{ title: hasActiveFilters ? '当前筛选没有异常' : '暂无销售异常', description: hasActiveFilters ? '可以清空筛选查看全部记录。' : '出现需要处理的数据问题时，会显示在这里。' }} pagination={{ ...meta, mode: 'paged' }} preferenceKey="sales-ops.sales-exceptions" rowKey="id" rows={rows} />
             {meta.total > meta.pageSize ? <nav aria-label="异常列表分页" className="sales-exception-page__pagination">
-              <button className="ds-button" disabled={meta.page <= 1} onClick={() => setFilters((current) => ({ ...current, page: Math.max(1, meta.page - 1) }))} type="button">上一页</button>
+              <Button disabled={meta.page <= 1} onClick={() => setFilters((current) => ({ ...current, page: Math.max(1, meta.page - 1) }))} variant="secondary">上一页</Button>
               <span>第 {meta.page} 页</span>
-              <button className="ds-button" disabled={meta.page * meta.pageSize >= meta.total} onClick={() => setFilters((current) => ({ ...current, page: meta.page + 1 }))} type="button">下一页</button>
+              <Button disabled={meta.page * meta.pageSize >= meta.total} onClick={() => setFilters((current) => ({ ...current, page: meta.page + 1 }))} variant="secondary">下一页</Button>
             </nav> : null}
           </>
         )}
@@ -180,7 +182,7 @@ export function SalesExceptionPage({ route, futureWriteApis = false }: { route?:
           onClose={() => setSelected(null)}
           footerActions={selected ? [
             ...(selected.resolutionTarget ? [{ key: 'target', label: `前往${selected.resolutionTarget.label}`, onClick: () => navigateTo(selected.resolutionTarget.href), variant: 'secondary' as const }] : []),
-            ...(canRecalculate && futureWriteApis && selected.recalculable ? [{ key: 'recalculate', label: recalculating ? '正在重新计算…' : '重新计算', onClick: () => void recalculate(), disabled: recalculating, variant: 'primary' as const }] : [])
+            ...(canRecalculate && futureWriteApis && selected.recalculable ? [{ key: 'recalculate', label: '重新计算', loading: recalculating, loadingLabel: '正在重新计算', onClick: () => void recalculate(), variant: 'primary' as const }] : [])
           ] : []}
         >
           {selected ? <div className="sales-exception-page__detail">

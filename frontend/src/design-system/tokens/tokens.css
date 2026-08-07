@@ -241,6 +241,15 @@
   --chart-waterfall-subtotal: #3F4A63;
   --chart-waterfall-connector: #C4CAD6;
 
+  --chart-map-empty: #EEF2F4;
+  --chart-map-border: #FFFEFC;
+  --chart-map-1: #CFFAFE;
+  --chart-map-2: #67E8F9;
+  --chart-map-3: #0891B2;
+  --chart-map-4: #0E7490;
+  --chart-map-5: #155E75;
+  --chart-map-hover: #0F766E;
+
   --motion-duration-instant: 0ms;
   --motion-duration-fast: 120ms;
   --motion-duration-base: 160ms;
@@ -372,6 +381,16 @@
   --color-value-trend-up: #86EFAC;
   --color-value-trend-down: #FCA5A5;
   --color-value-trend-flat: #CBD5E1;
+
+  /* Dark map scale runs dim-to-bright so higher values stay legible on dark surfaces. */
+  --chart-map-empty: #1C2836;
+  --chart-map-border: #0F1624;
+  --chart-map-1: #164053;
+  --chart-map-2: #155E75;
+  --chart-map-3: #0E7490;
+  --chart-map-4: #0891B2;
+  --chart-map-5: #22D3EE;
+  --chart-map-hover: #2DD4BF;
 
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);

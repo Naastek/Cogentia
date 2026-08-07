@@ -1074,8 +1074,8 @@
 
 .sales-region__ranking button:disabled { cursor: default; opacity: 1; }
 .sales-region__ranking button:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 3px; }
-.sales-region__ranking button i { display: block; height: 6px; border-radius: var(--radius-pill); background: #0891b2; transition: width 180ms ease; }
-.sales-region__ranking button:not(:disabled):hover strong { color: #0e7490; }
+.sales-region__ranking button i { display: block; height: 6px; border-radius: var(--radius-pill); background: var(--chart-map-3); transition: width var(--motion-duration-base) var(--motion-easing-standard); }
+.sales-region__ranking button:not(:disabled):hover strong { color: var(--chart-map-4); }
 .sales-region__ranking em { color: var(--color-text-secondary); font-style: normal; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sales-region__source { margin: 0; color: var(--color-text-tertiary); font-size: var(--font-size-xs); line-height: var(--line-height-relaxed); }
 
@@ -1589,19 +1589,6 @@
 }
 
 @media (max-width: 720px) {
-  body:has(.outbound-page) .ds-app-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-  }
-
-  body:has(.outbound-page) .ds-sidebar {
-    display: none;
-  }
-
-  body:has(.outbound-page) .ds-app-content {
-    padding: var(--space-4);
-  }
-
   .outbound-page__section-header,
   .outbound-page__batch-grid,
   .outbound-page__workbook-grid,

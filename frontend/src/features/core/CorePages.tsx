@@ -19,6 +19,7 @@ import {
   Modal,
   NoPermissionState,
   PageHeader,
+  SegmentedControl,
   Select,
   notification,
   StatusBadge,
@@ -1988,6 +1989,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const [cutoffDate, setCutoffDate] = useState(() => todayDateInputValue());
   const [snapshotRows, setSnapshotRows] = useState<ProductTableRow[]>([]);
   const [previewRows, setPreviewRows] = useState<ProductTableRow[]>([]);
+  const [inventorySubmitting, setInventorySubmitting] = useState<'preview' | 'confirm' | null>(null);
   const [pasteText, setPasteText] = useState('');
   const [inventoryMessage, setInventoryMessage] = useState<string | null>(null);
   const [warehouseMessage, setWarehouseMessage] = useState<string | null>(null);
@@ -2289,6 +2291,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       setInventoryMessage('请先粘贴库存表格行。');
       return;
     }
+    setInventorySubmitting('preview');
     try {
       const response = await previewInventorySnapshot({ cutoffDate, rows });
       setPreviewRows(
@@ -2305,6 +2308,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     } catch (error) {
       setPreviewRows([]);
       setInventoryMessage(`库存导入检查失败：${getApiErrorMessage(error, '请检查库存表格列格式和权限。')} 请检查列格式。`);
+    } finally {
+      setInventorySubmitting(null);
     }
   }
 
@@ -2385,6 +2390,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       setInventoryMessage(`还有 ${unresolvedRows.length} 行未处理，请补全匹配产品或将这些行标记为跳过后再确认。`);
       return;
     }
+    setInventorySubmitting('confirm');
     try {
       await confirmInventorySnapshot({ cutoffDate, rows: previewRows });
       await reloadInventory();
@@ -2392,6 +2398,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       setInventoryMessage(`${cutoffDate} 库存快照已确认；同仓同日数据已按本次检查结果整体校正。`);
     } catch (error) {
       setInventoryMessage(`库存写入失败：${getApiErrorMessage(error, '请检查待导入行和权限。')}`);
+    } finally {
+      setInventorySubmitting(null);
     }
   }
 
@@ -2588,10 +2596,10 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               <span className="ds-value ds-value--muted">截止日期</span>
               <DatePicker ariaLabel="截止日期" onValueChange={updateCutoffDate} value={cutoffDate} />
             </label>
-            <Button disabled={!canManageInventory || !pasteText.trim()} disabledReason={!pasteText.trim() ? '请先粘贴库存表格行' : undefined} onClick={() => void previewInventoryRows()}>
+            <Button disabled={!canManageInventory || !pasteText.trim()} disabledReason={!pasteText.trim() ? '请先粘贴库存表格行' : undefined} loading={inventorySubmitting === 'preview'} loadingLabel="正在检查" onClick={() => void previewInventoryRows()}>
               检查数据
             </Button>
-            <Button disabled={!canManageInventory || previewRows.length === 0} disabledReason={previewRows.length === 0 ? '请先检查数据' : undefined} onClick={() => void confirmPreviewRows()} variant="primary">
+            <Button disabled={!canManageInventory || previewRows.length === 0} disabledReason={previewRows.length === 0 ? '请先检查数据' : undefined} loading={inventorySubmitting === 'confirm'} loadingLabel="正在导入" onClick={() => void confirmPreviewRows()} variant="primary">
               确认导入
             </Button>
           </div>
@@ -3089,41 +3097,27 @@ export function MyAccountPage({
               <strong>主题</strong>
               <span className="ds-value ds-value--muted">选择浅色、深色或跟随系统。</span>
             </div>
-            <div className="core-page__segmented core-page__segmented--3" role="group" aria-label="主题">
-              {themeOptions.map((option) => (
-                <button
-                  aria-pressed={preferences.theme === option.value}
-                  aria-selected={preferences.theme === option.value}
-                  className="core-page__segment"
-                  key={option.value}
-                  onClick={() => updatePreference({ theme: option.value })}
-                  type="button"
-                >
-                  {option.icon}
-                  <span>{option.label}</span>
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              ariaLabel="主题"
+              onValueChange={(value) => updatePreference({ theme: value as UiThemePreference })}
+              options={themeOptions.map((option) => ({
+                label: <span className="core-page__segment-label">{option.icon}{option.label}</span>,
+                value: option.value
+              }))}
+              value={preferences.theme}
+            />
           </div>
           <div className="core-page__preference-row">
             <div>
               <strong>信息密度</strong>
               <span className="ds-value ds-value--muted">控制个人偏好的界面松紧度。</span>
             </div>
-            <div className="core-page__segmented core-page__segmented--3" role="group" aria-label="信息密度">
-              {densityOptions.map((option) => (
-                <button
-                  aria-pressed={preferences.density === option.value}
-                  aria-selected={preferences.density === option.value}
-                  className="core-page__segment"
-                  key={option.value}
-                  onClick={() => updatePreference({ density: option.value })}
-                  type="button"
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              ariaLabel="信息密度"
+              onValueChange={(value) => updatePreference({ density: value as UiDensityPreference })}
+              options={densityOptions.map((option) => ({ label: option.label, value: option.value }))}
+              value={preferences.density}
+            />
           </div>
           <label className="core-page__preference-toggle">
             <input
@@ -5218,6 +5212,8 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
       >
         {shopsError ? (
           <ErrorState description={shopsError.message} errorCode={shopsError.code} onRetry={() => void refreshPlatformShops().then(() => setShopsError(null)).catch((error) => setShopsError({ message: getApiErrorMessage(error, '店铺主数据加载失败，请检查登录状态和权限。'), code: 'PLATFORM_SHOPS_LOAD_FAILED' }))} />
+        ) : !canViewShopList ? (
+          <NoPermissionState description="当前角色不能查看店铺平台列表" />
         ) : (
           <DataTable<CoreRow>
             columns={[

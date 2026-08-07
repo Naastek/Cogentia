@@ -111,23 +111,8 @@
 }
 
 @media (max-width: 720px) {
-  body:has(.profit-dashboard) .ds-app-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-  }
-
-  body:has(.profit-dashboard) .ds-sidebar {
-    display: none;
-  }
-
-  body:has(.profit-dashboard) .ds-page-header__main,
-  body:has(.profit-dashboard) .ds-page-header__actions,
   .profit-dashboard__section-header {
     display: grid;
-  }
-
-  body:has(.profit-dashboard) .ds-app-content {
-    padding: var(--space-4);
   }
 
   .profit-dashboard__kpis {

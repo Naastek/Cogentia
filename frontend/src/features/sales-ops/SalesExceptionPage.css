@@ -10,9 +10,9 @@
 }
 
 .sales-exception-page__filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
@@ -23,33 +23,17 @@
 
 .sales-exception-page__filters label {
   display: grid;
-  min-width: 0;
+  flex: 0 1 200px;
+  min-width: 160px;
   gap: var(--space-1);
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
 
-.sales-exception-page__filters input,
-.sales-exception-page__filters select,
-.sales-exception-page__filters .ds-select,
-.sales-exception-page__filters .ds-button {
-  min-height: var(--space-9);
-}
-
-.sales-exception-page__filters input,
-.sales-exception-page__filters select {
-  box-sizing: border-box;
-  width: 100%;
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-surface);
-  color: var(--color-text-primary);
-  padding: 0 var(--space-2);
-}
-
-.sales-exception-page__filters .ds-button {
-  justify-content: center;
-  align-self: end;
+.sales-exception-page__filters-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .sales-exception-page__detail {
@@ -92,12 +76,15 @@
 }
 
 @media (max-width: 720px) {
-  .sales-exception-page__filters {
-    grid-template-columns: 1fr;
+  .sales-exception-page__filters label,
+  .sales-exception-page__filters-actions {
+    flex: 1 1 100%;
+    min-width: 0;
   }
 
-  .sales-exception-page__filters .ds-button {
-    width: 100%;
+  .sales-exception-page__filters-actions .ds-button {
+    flex: 1 1 0;
+    justify-content: center;
   }
 
   .sales-exception-page__pagination {

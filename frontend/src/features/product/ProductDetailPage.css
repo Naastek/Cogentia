@@ -742,7 +742,7 @@
   background: var(--color-surface-card);
   color: var(--color-text-tertiary);
   font-family: var(--font-family-mono);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   font-weight: var(--font-weight-semibold);
   line-height: 1;
 }
@@ -782,7 +782,7 @@
   position: absolute;
   right: calc(100% - var(--space-6));
   bottom: calc(100% + 2px);
-  z-index: 12;
+  z-index: var(--z-raised);
   opacity: 0;
   pointer-events: none;
   transform: translateY(1px);
@@ -1422,7 +1422,7 @@
   position: absolute;
   top: calc(100% + var(--space-1));
   left: var(--space-3);
-  z-index: var(--z-tooltip, 1400);
+  z-index: var(--z-tooltip);
   width: max-content;
   min-width: 128px;
   max-width: min(260px, 70vw);
@@ -1821,29 +1821,16 @@
 }
 
 @media (max-width: 720px) {
-  body:has(.product-detail) .ds-app-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-  }
-
-  body:has(.product-detail) .ds-page-header__actions {
+  .product-detail .ds-page-header__actions {
     flex-wrap: wrap;
   }
 
-  body:has(.product-detail) .ds-sidebar {
-    display: none;
-  }
-
-  body:has(.product-detail) .ds-app-content {
-    padding: var(--space-4);
-  }
-
-  body:has(.product-detail) .ds-tabs {
+  .product-detail .ds-tabs {
     max-width: calc(100vw - var(--space-8));
     overflow-x: auto;
   }
 
-  body:has(.product-detail) .ds-tab {
+  .product-detail .ds-tab {
     flex: 0 0 auto;
   }
 

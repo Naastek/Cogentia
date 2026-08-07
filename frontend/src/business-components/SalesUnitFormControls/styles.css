@@ -1,4 +1,4 @@
-.ds-quantity-stepper {
+.sales-unit-form-controls__quantity-stepper {
   display: block;
   width: 72px;
   border: 1px solid var(--color-border-default);
@@ -8,7 +8,7 @@
   overflow: hidden;
 }
 
-.ds-quantity-stepper .ds-input {
+.sales-unit-form-controls__quantity-stepper .ds-input {
   width: 100%;
   min-height: var(--space-8);
   border: 0;
@@ -17,7 +17,7 @@
   text-align: center;
 }
 
-.ds-quantity-stepper .ds-input[type='number']::-webkit-inner-spin-button,
-.ds-quantity-stepper .ds-input[type='number']::-webkit-outer-spin-button {
+.sales-unit-form-controls__quantity-stepper .ds-input[type='number']::-webkit-inner-spin-button,
+.sales-unit-form-controls__quantity-stepper .ds-input[type='number']::-webkit-outer-spin-button {
   opacity: 1;
 }

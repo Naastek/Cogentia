@@ -300,7 +300,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
             <>
               <DataTable<LoginRecordDto>
                 columns={loginColumns}
-                emptyState={{ title: '暂无登录记录' }}
+                emptyState={{ title: '暂无登录记录', description: '账号登录、切换和会话写操作发生后会显示在这里。' }}
                 pagination={{ page: Math.floor(loginOffset / pageSize) + 1, pageSize, total: loginTotal }}
                 preferenceKey="system-audit.login-records"
                 rowKey="id"
@@ -380,7 +380,7 @@ export function SystemAuditLogsPage({ route }: { route: RouteDefinition }) {
             <>
               <DataTable<AuditLogDto>
                 columns={auditColumns}
-                emptyState={{ title: '暂无操作日志' }}
+                emptyState={{ title: '暂无操作日志', description: '当前筛选条件下没有写操作记录，可调整时间范围或操作类型。' }}
                 pagination={{ page: Math.floor(auditOffset / pageSize) + 1, pageSize, total: auditTotal }}
                 preferenceKey="system-audit.actions"
                 rowKey="id"

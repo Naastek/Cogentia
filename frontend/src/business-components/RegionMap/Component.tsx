@@ -33,13 +33,13 @@ function belongsToParent(feature: GeoFeature, level: RegionMapLevel, parentCode?
 }
 
 function fillFor(value: number, maximum: number) {
-  if (value <= 0 || maximum <= 0) return '#eef2f7';
+  if (value <= 0 || maximum <= 0) return 'var(--chart-map-empty)';
   const ratio = value / maximum;
-  if (ratio > 0.75) return '#155e75';
-  if (ratio > 0.5) return '#0e7490';
-  if (ratio > 0.25) return '#0891b2';
-  if (ratio > 0.1) return '#67e8f9';
-  return '#cffafe';
+  if (ratio > 0.75) return 'var(--chart-map-5)';
+  if (ratio > 0.5) return 'var(--chart-map-4)';
+  if (ratio > 0.25) return 'var(--chart-map-3)';
+  if (ratio > 0.1) return 'var(--chart-map-2)';
+  return 'var(--chart-map-1)';
 }
 
 export function RegionMap({

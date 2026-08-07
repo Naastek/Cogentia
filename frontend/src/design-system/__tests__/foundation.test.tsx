@@ -2299,7 +2299,7 @@ describe('design-system foundation', () => {
 
     const coreComponentRowRule = cssRule('.core-page__component-row', 'src/features/core/CorePages.css');
     const coreComponentChoiceRule = cssRule('.core-page__component-choice', 'src/features/core/CorePages.css');
-    const quantityStepperRule = cssRule('.ds-quantity-stepper', 'src/business-components/SalesUnitFormControls/styles.css');
+    const quantityStepperRule = cssRule('.sales-unit-form-controls__quantity-stepper', 'src/business-components/SalesUnitFormControls/styles.css');
     expect(coreComponentRowRule).toContain('grid-template-columns: minmax(220px, 360px) max-content');
     expect(coreComponentRowRule).toContain('justify-content: start');
     expect(coreComponentRowRule).toContain('gap: var(--space-2)');
@@ -2388,7 +2388,8 @@ describe('design-system foundation', () => {
     expect(navItemRule).toContain("grid-template-areas: 'label meta'");
     expect(navItemRule).toContain('min-height: 48px');
     expect(navHintRule).toContain('position: absolute');
-    expect(navHintRule).toContain('z-index: var(--z-tooltip, 1400)');
+    expect(navHintRule).toContain('z-index: var(--z-tooltip)');
+    expect(navHintRule).not.toContain('1400');
   });
 
   it('keeps product detail maintenance dialogs aligned with parameter management sizing', () => {

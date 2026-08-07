@@ -117,6 +117,49 @@ The radius scale is structural, not decorative:
 - Production CSS must not contain hard-coded non-zero `border-radius` values. The UI contract
   scanner enforces token use.
 
+Color, type, motion and layering are likewise structural and scanner-enforced in feature and
+business-component CSS:
+
+- Color-bearing properties (`color`, `background*`, `fill`, `stroke`, `border-*-color`,
+  `outline-color`) must reference tokens or declared custom properties. Hard-coded `#hex`,
+  `rgb()` and `hsl()` values are rejected (`feature-hardcoded-color`). Sequential chart palettes
+  (for example the region map scale) live in `tokens.css` as `--chart-map-*` with light and dark
+  variants; components consume them through `var()` so both themes stay in sync.
+- `font-size` uses `--font-size-*` tokens only (`feature-raw-font-size`). Off-scale micro text
+  (below `--font-size-2xs`) is not allowed.
+- `transition` and `animation` timing uses `--motion-duration-*` and `--motion-easing-*` tokens
+  (`feature-motion-literal`). Hard-coded durations, easing keywords and `cubic-bezier()` values
+  are rejected outside `prefers-reduced-motion` blocks.
+- `z-index` uses the `--z-*` layering scale (`feature-z-index-scale`). Single-digit literals are
+  reserved for local stacking inside one component; anything at page scope or above uses tokens,
+  and `var()` fallbacks must never smuggle in a literal layer.
+- Grid containers whose height can exceed their content (for example a panel beside a taller
+  sibling in a shared grid row) must declare `align-content: start` (or an intentional
+  alternative). The default `stretch` silently inflates auto rows and produces phantom whitespace.
+
+Shell layout ownership is absolute:
+
+- Feature and business-component CSS must not select `.ds-app-shell`, `.ds-sidebar` or
+  `.ds-app-content` (`feature-shell-layout-override`). Narrow-viewport shell behavior (sidebar
+  hidden at 720px and below, single-column content, content padding) is owned globally by the
+  shell; pages must not re-declare it per page.
+- Overrides of Design System classes must be nested under a feature- or business-component-owned
+  class (`feature-unscoped-design-system-class`). A root-level `.ds-*` selector leaks to every
+  instance of that control app-wide. The `ds-` prefix is the Design System namespace: feature and
+  business components must not assign `ds-*` classes to their own markup.
+
+Filter bars and toolbars compose controls, they do not stretch them:
+
+- Hug-content controls (SegmentedControl, Chip groups) keep their natural width; never force them
+  into `1fr` grid tracks or `width: 100%`. Filter toolbars use a wrapping flex row with
+  `align-items: flex-end` so labels sit above controls and every control rests on one baseline.
+- Text inputs, selects, date pickers and buttons in one toolbar share the standard field height
+  (`--space-9`); segmented controls align to the same height. Action buttons (apply/clear) sit in
+  a dedicated trailing group that hugs content instead of stretching across a grid column.
+- Raw `<button className="ds-button">` and unclassed `<input>`/`<select>` elements are not allowed
+  in feature markup; use `Button`, `Input` and `Select` so loading, disabledReason and focus
+  behavior stay consistent.
+
 Alignment is owned by the shared component:
 
 - Buttons, button icons, tabs and segmented options center their content without page-local fixes.
@@ -285,6 +328,10 @@ change touches the owning area and focused regression coverage can be added.
 | Bare skeleton, disabled-only or Chip-only loading | LoadingState, Progress or Button loading | When the owning async state changes |
 | Direct feature import of ToastStore, `createPortal`, or low-level `Portal` | Feedback public API or Design System overlay | Immediately |
 | Page-local segmented controls or mode switches | `SegmentedControl` primitive | When the owning form changes |
+| Page CSS mutating app-shell layout (`body:has(...) .ds-app-shell/.ds-sidebar/.ds-app-content`) | Shell-owned narrow-viewport behavior | Immediately |
+| Hard-coded color, px font-size, motion timing or off-scale z-index in feature/business CSS | Tokens and declared chart/status custom properties | Immediately |
+| Root-level `.ds-*` selectors in feature/business CSS, or `ds-*` classes on feature markup | Scope overrides under a feature-owned class; `ds-` is the DS namespace | Immediately |
+| Raw `<button className="ds-button">` or unclassed `<input>`/`<select>` in feature markup | `Button`, `Input`, `Select` primitives | Immediately |
 | Page-local table markup for business data | `DataTable` | When the owning list changes |
 | Page-local money/percent/date/quantity formatting | value primitives | When the owning value display changes |
 | Page-local status colors or custom badges | `StatusBadge` + status map | When the owning status changes |
@@ -350,6 +397,15 @@ A change is not done unless all applicable items are true:
 - Month-close locked writes are disabled in UI, with backend 409 still untouched.
 - Tests cover newly introduced shared behavior.
 - Radius roles follow the structural scale; no production CSS introduces a hard-coded non-zero radius.
+- Feature and business CSS introduces no hard-coded color, px font-size, motion timing or off-scale
+  z-index; the scanner rules `feature-hardcoded-color`, `feature-raw-font-size`,
+  `feature-motion-literal` and `feature-z-index-scale` pass.
+- No feature or business CSS selects `.ds-app-shell`, `.ds-sidebar` or `.ds-app-content`, and no
+  root-level `.ds-*` selector or feature-owned `ds-*` class is introduced
+  (`feature-shell-layout-override`, `feature-unscoped-design-system-class`).
+- Multi-row grid containers that can be stretched by a taller sibling declare `align-content: start`.
+- Filter bars and toolbars keep hug-content controls at natural width on one baseline, with action
+  buttons grouped at the trailing edge.
 - Copy-bearing semantic and disabled states meet 4.5:1 contrast in light and dark themes.
 - Buttons, tabs, headers, dialog actions and narrow-viewport action groups are visibly centered,
   balanced and free of page-level horizontal overflow.
