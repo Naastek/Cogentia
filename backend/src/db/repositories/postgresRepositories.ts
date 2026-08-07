@@ -1940,6 +1940,10 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         if (requiredWarehouseImportFieldKeys.some((key) => !fields[key])) {
             throw new Error('WAREHOUSE_IMPORT_REQUIRED_FIELD_MISSING');
         }
+        const regionFieldKeys = ['shippingAddress', 'shippingProvince', 'shippingCity', 'shippingDistrict'] as const;
+        if (!regionFieldKeys.some((key) => fields[key])) {
+            throw new Error('WAREHOUSE_IMPORT_REGION_FIELD_MISSING');
+        }
         if (Object.values(fields).some((header) => header.length > 120)) {
             throw new Error('WAREHOUSE_IMPORT_FIELD_TOO_LONG');
         }

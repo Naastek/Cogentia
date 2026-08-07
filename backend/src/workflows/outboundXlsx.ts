@@ -153,9 +153,9 @@ const templateConfigs: TemplateConfig[] = [
       shippedAt: '发货时间',
       salesAmount: '买家实付',
       shippingAddress: '',
-      shippingProvince: '',
-      shippingCity: '',
-      shippingDistrict: ''
+      shippingProvince: '收件人省份',
+      shippingCity: '收件人城市',
+      shippingDistrict: '收件人区县'
     }
   }
 ];
@@ -462,9 +462,7 @@ function templateForHeaders(headers: string[]) {
   return templateConfigs.find((template) => template.requiredHeaders.every((header) => headerSet.has(header)));
 }
 
-type RecommendedOutboundImportFieldKey = Exclude<OutboundImportFieldKey, 'shippingProvince' | 'shippingCity' | 'shippingDistrict'>;
-
-const aliases: Record<RecommendedOutboundImportFieldKey, string[]> = {
+const aliases: Record<OutboundImportFieldKey, string[]> = {
   shopName: ['店铺', '店铺名称', '店铺名'],
   skuCode: ['货品编号', '商品编码', 'sku', 'sku编码', '货号'],
   productName: ['货品名称', '规格名称', '商品标题'],
@@ -474,13 +472,16 @@ const aliases: Record<RecommendedOutboundImportFieldKey, string[]> = {
   paidAt: ['付款时间', '支付时间', '付款日期'],
   shippedAt: ['发货时间', '出库时间', '发货日期', '出库日期'],
   salesAmount: ['货品成交总价', '买家实付', '成交金额', '销售金额', '实付金额'],
-  shippingAddress: ['收货地区', '收货地域', '收货地址', '详细地址', '买家收货地址', '地址', '收件地址']
+  shippingAddress: ['收货地区', '收货地域', '收货地址', '收件人详细地址', '详细地址', '买家收货地址', '地址', '收件地址'],
+  shippingProvince: ['收件人省份', '收货省份', '收货省', '省份', '省'],
+  shippingCity: ['收件人城市', '收货城市', '收货市', '城市', '市'],
+  shippingDistrict: ['收件人区县', '收货区县', '收货区', '区县', '县区', '区']
 };
 
 function recommendedFields(headers: string[], importSettings?: WarehouseOutboundImportSettings) {
   const configured: Partial<OutboundImportFieldMapping> = importSettings?.fields ?? {};
   const fields: Partial<OutboundImportFieldMapping> = {};
-  for (const key of Object.keys(aliases) as RecommendedOutboundImportFieldKey[]) {
+  for (const key of Object.keys(aliases) as OutboundImportFieldKey[]) {
     const configuredHeader = configured[key];
     const preferredRegionHeader = key === 'shippingAddress'
       ? aliases[key]
@@ -493,6 +494,9 @@ function recommendedFields(headers: string[], importSettings?: WarehouseOutbound
       ? configuredHeader
       : suggestedHeader);
     if (header) fields[key] = header;
+  }
+  if (fields.shippingProvince || fields.shippingCity || fields.shippingDistrict) {
+    delete fields.shippingAddress;
   }
   return fields;
 }
@@ -619,7 +623,11 @@ export function parseOutboundWorkbookBuffer(
           importSettings.fields.skuCode,
           importSettings.fields.quantity,
           importSettings.fields.orderNo,
-          importSettings.fields.shippedAt
+          importSettings.fields.shippedAt,
+          importSettings.fields.shippingAddress,
+          importSettings.fields.shippingProvince,
+          importSettings.fields.shippingCity,
+          importSettings.fields.shippingDistrict
         ]
       }
     : templateForHeaders(headers);

@@ -2958,14 +2958,25 @@ describe('app routing', () => {
     const skuColumnSelect = within(importSettingsDialog).getByRole('combobox', { name: '货品编号对应列名' });
     const productNameColumnSelect = within(importSettingsDialog).getByRole('combobox', { name: '货品名称对应列名' });
     const presetSelect = within(importSettingsDialog).getByRole('combobox', { name: '列名预设' });
+    const combinedRegionSelect = within(importSettingsDialog).getByRole('combobox', { name: '合并地域对应列名' });
+    const provinceSelect = within(importSettingsDialog).getByRole('combobox', { name: '收货省份对应列名' });
+    const citySelect = within(importSettingsDialog).getByRole('combobox', { name: '收货城市对应列名' });
+    const districtSelect = within(importSettingsDialog).getByRole('combobox', { name: '收货区县对应列名' });
     expect(within(importSettingsDialog).queryByRole('textbox', { name: /^货品编号对应列名/ })).not.toBeInTheDocument();
 
     fireEvent.change(within(importSettingsDialog).getByRole('textbox', { name: '补充仓库表格列名' }), {
       target: { value: '仓库商品编码' }
     });
     fireEvent.click(within(importSettingsDialog).getByRole('button', { name: '添加到下拉选单' }));
-    chooseSelectOption(presetSelect, '景发类出库表');
-    chooseSelectOption(presetSelect, '润佳类出库表');
+    chooseSelectOption(presetSelect, '郴州景发 · 省市区分列 / 包裹金额');
+    expect(await within(importSettingsDialog).findByText('结构化地域模式')).toBeInTheDocument();
+    expect(provinceSelect).toHaveTextContent('收件人省份');
+    expect(citySelect).toHaveTextContent('收件人城市');
+    expect(districtSelect).toHaveTextContent('收件人区县');
+    expect(combinedRegionSelect).toHaveTextContent('不读取此列');
+    chooseSelectOption(presetSelect, '润佳 · 合并地域 / 行金额');
+    expect(await within(importSettingsDialog).findByText('合并地域模式')).toBeInTheDocument();
+    expect(combinedRegionSelect).toHaveTextContent('收货地区');
 
     fireEvent.click(productNameColumnSelect);
     fireEvent.click(screen.getByRole('option', { name: '不读取此列' }));
@@ -2974,7 +2985,11 @@ describe('app routing', () => {
     expect(screen.queryByRole('option', { name: '不读取此列' })).not.toBeInTheDocument();
     expect(screen.getByRole('option', { name: '店铺' })).toBeDisabled();
     fireEvent.click(screen.getByRole('option', { name: '仓库商品编码' }));
-    expect(importSettingsDialog.querySelector('.core-page__ignored-source-columns')).toHaveTextContent('仓库、货品编号、货品名称');
+    const ignoredColumns = importSettingsDialog.querySelector('.core-page__ignored-source-columns');
+    expect(ignoredColumns).toHaveTextContent('仓库');
+    expect(ignoredColumns).toHaveTextContent('货品编号');
+    expect(ignoredColumns).toHaveTextContent('货品名称');
+    expect(ignoredColumns).toHaveTextContent('收货地址');
     fireEvent.click(within(importSettingsDialog).getByRole('button', { name: '保存导入设置' }));
     await waitFor(() =>
       expect(requests.find((request) =>
@@ -2987,7 +3002,11 @@ describe('app routing', () => {
           sheetName: '原档',
           fields: {
             productName: '',
-            skuCode: '仓库商品编码'
+            skuCode: '仓库商品编码',
+            shippingAddress: '收货地区',
+            shippingProvince: '',
+            shippingCity: '',
+            shippingDistrict: ''
           }
         }
       })

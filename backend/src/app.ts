@@ -2874,6 +2874,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 WAREHOUSE_IMPORT_TEMPLATE_INVALID: '请选择受支持的仓库导入模板。',
                 WAREHOUSE_IMPORT_SHEET_NAME_INVALID: '工作表名称不能超过 80 个字符。',
                 WAREHOUSE_IMPORT_REQUIRED_FIELD_MISSING: '店铺、货品编号、数量、订单号和出库日期必须完成字段匹配。',
+                WAREHOUSE_IMPORT_REGION_FIELD_MISSING: '请匹配合并地域列，或至少匹配省、市、区中的一个字段。',
                 WAREHOUSE_IMPORT_FIELD_TOO_LONG: '表格字段名不能超过 120 个字符。',
                 WAREHOUSE_IMPORT_FIELD_DUPLICATE: '同一个表格字段不能重复匹配到多个系统字段。'
             };
@@ -3097,7 +3098,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             try {
                 const parsed = JSON.parse(fieldsJson);
                 if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length === 0) throw new Error('invalid');
-                const allowed = new Set(['shopName', 'skuCode', 'productName', 'quantity', 'orderNo', 'expressNo', 'paidAt', 'shippedAt', 'salesAmount', 'shippingAddress']);
+                const allowed = new Set(['shopName', 'skuCode', 'productName', 'quantity', 'orderNo', 'expressNo', 'paidAt', 'shippedAt', 'salesAmount', 'shippingAddress', 'shippingProvince', 'shippingCity', 'shippingDistrict']);
                 if (Object.keys(parsed).some((key) => !allowed.has(key)) || Object.values(parsed).some((value) => typeof value !== 'string')) throw new Error('invalid');
                 fields = parsed as OutboundWorkbookSelection['fields'];
             }
@@ -3192,6 +3193,11 @@ export async function createApp(options: CreateAppOptions = {}) {
             // only a user-supplied selection is treated as a strict one-off mapping.
             const parserSelection = selection.fields ? effectiveSelection : { sheetName: effectiveSelection.sheetName, headerRow: effectiveSelection.headerRow };
             parsed = parseOutboundWorkbookBuffer(request.body, sourceFilename, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, importSettings, parserSelection);
+            const regionFieldKeys = ['shippingAddress', 'shippingProvince', 'shippingCity', 'shippingDistrict'] as const;
+            if (!regionFieldKeys.some((key) => text(effectiveSelection.fields?.[key]))) {
+                sendError(response, 422, 'OUTBOUND_IMPORT_REGION_MAPPING_REQUIRED', '请在仓库导入设置中匹配合并地域列，或分别匹配省、市、区列。');
+                return;
+            }
             (parsed as typeof parsed & { workbookInspection?: typeof inspection; selection?: OutboundWorkbookSelection }).workbookInspection = inspection;
             (parsed as typeof parsed & { workbookInspection?: typeof inspection; selection?: OutboundWorkbookSelection }).selection = effectiveSelection;
         }

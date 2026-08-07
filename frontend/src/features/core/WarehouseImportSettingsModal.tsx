@@ -25,17 +25,33 @@ const fieldDefinitions: FieldDefinition[] = [
   { key: 'paidAt', label: '付款日期', description: '作为销售日期的辅助依据', required: false },
   { key: 'shippedAt', label: '出库日期', description: '归属出库期间与结算月份', required: true },
   { key: 'salesAmount', label: '销售金额', description: '仅在仓库销售额规则启用时读取', required: false },
-  { key: 'shippingAddress', label: '收货地域（省/市/区）', description: '优先匹配收货地区或地域列；没有时可选择完整地址', required: false }
+  { key: 'shippingAddress', label: '合并地域', description: '适用于一个字段同时包含省市区，由服务器拆分和标准化', required: false },
+  { key: 'shippingProvince', label: '收货省份', description: '结构化省份列，由服务器标准化为省级快照', required: false },
+  { key: 'shippingCity', label: '收货城市', description: '结构化城市列，由服务器在所属省份内匹配', required: false },
+  { key: 'shippingDistrict', label: '收货区县', description: '结构化区县列，用于精确到区县', required: false }
 ];
+
+const regionFieldKeys: WarehouseOutboundImportFieldKey[] = ['shippingAddress', 'shippingProvince', 'shippingCity', 'shippingDistrict'];
 
 const templateOptions = [
-  { label: '润佳类出库表', value: 'runjia_chuzhou' },
-  { label: '景发类出库表', value: 'jingfa_chenzhou' }
+  { label: '润佳 · 合并地域 / 行金额', value: 'runjia_chuzhou' },
+  { label: '郴州景发 · 省市区分列 / 包裹金额', value: 'jingfa_chenzhou' }
 ];
 
+const templateProfiles = {
+  runjia_chuzhou: {
+    title: '合并地域模式',
+    description: '读取“收货地区”并在服务器拆分省、市、区；“收货地址”不作为默认来源。金额来源为“货品成交总价”，按行计算。'
+  },
+  jingfa_chenzhou: {
+    title: '结构化地域模式',
+    description: '服务器组合“收件人省份 / 城市 / 区县”识别地域；“收件人详细地址”默认忽略，不参与地域识别或写入正式数据。金额来源为“买家实付”，按订单或包裹计算一次。'
+  }
+} satisfies Record<WarehouseOutboundImportSettings['templateType'], { title: string; description: string }>;
+
 const sourceColumnsByTemplate: Record<WarehouseOutboundImportSettings['templateType'], string[]> = {
-  runjia_chuzhou: ['原始单号', '仓库', '店铺', '货品编号', '货品名称', '货品数量', '物流单号', '付款时间', '发货时间', '货品成交总价'],
-  jingfa_chenzhou: ['序号', '店铺', '平台订单号', '付款时间', '发货时间', '快递单号', '货品编号', '规格名称', '货品数量', '买家实付']
+  runjia_chuzhou: ['原始单号', '仓库', '店铺', '商家编码', '货品编号', '货品名称', '规格名称', '货品数量', '货品成交总价', '收件人', '收货地区', '收货地址', '物流单号', '付款时间', '发货时间'],
+  jingfa_chenzhou: ['序号', '店铺', '平台订单号', '客服备注', '付款时间', '发货时间', '买家实付', '快递单号', '收件人姓名', '收件人电话', '收件人省份', '收件人城市', '收件人区县', '收件人详细地址', '货品编号', '规格名称', '货品数量']
 };
 
 const settingsByTemplate: Record<WarehouseOutboundImportSettings['templateType'], WarehouseOutboundImportSettings> = {
@@ -52,7 +68,10 @@ const settingsByTemplate: Record<WarehouseOutboundImportSettings['templateType']
       paidAt: '付款时间',
       shippedAt: '发货时间',
       salesAmount: '货品成交总价',
-      shippingAddress: ''
+      shippingAddress: '收货地区',
+      shippingProvince: '',
+      shippingCity: '',
+      shippingDistrict: ''
     }
   },
   jingfa_chenzhou: {
@@ -68,7 +87,10 @@ const settingsByTemplate: Record<WarehouseOutboundImportSettings['templateType']
       paidAt: '付款时间',
       shippedAt: '发货时间',
       salesAmount: '买家实付',
-      shippingAddress: ''
+      shippingAddress: '',
+      shippingProvince: '收件人省份',
+      shippingCity: '收件人城市',
+      shippingDistrict: '收件人区县'
     }
   }
 };
@@ -76,9 +98,14 @@ const settingsByTemplate: Record<WarehouseOutboundImportSettings['templateType']
 function defaultSettings(warehouse: WarehouseRecord) {
   if (warehouse.outboundImportSettings) {
     const stored = structuredClone(warehouse.outboundImportSettings);
+    const preset = settingsByTemplate[stored.templateType];
+    const hasStoredRegion = regionFieldKeys.some((key) => Boolean(stored.fields[key]?.trim()));
     return {
       ...stored,
-      fields: Object.fromEntries(fieldDefinitions.map((field) => [field.key, stored.fields[field.key] ?? ''])) as WarehouseOutboundImportSettings['fields']
+      fields: Object.fromEntries(fieldDefinitions.map((field) => [
+        field.key,
+        stored.fields[field.key] ?? (!hasStoredRegion ? preset.fields[field.key] : '')
+      ])) as WarehouseOutboundImportSettings['fields']
     };
   }
   const templateType = /湖南|郴州|景发/.test(warehouse.name) ? 'jingfa_chenzhou' : 'runjia_chuzhou';
@@ -117,6 +144,7 @@ export function WarehouseImportSettingsModal({
     if (!settings) return null;
     const missing = fieldDefinitions.filter((field) => field.required && !settings.fields[field.key].trim());
     if (missing.length > 0) return `请完成必填匹配：${missing.map((field) => field.label).join('、')}。`;
+    if (!regionFieldKeys.some((key) => settings.fields[key].trim())) return '请匹配合并地域列，或至少匹配省、市、区中的一个字段。';
     const configured = fieldDefinitions.map((field) => settings.fields[field.key].trim()).filter(Boolean);
     if (new Set(configured).size !== configured.length) return '同一个表格字段不能重复匹配到多个系统字段。';
     if (!settings.sheetName.trim()) return '请填写工作表名称。';
@@ -251,6 +279,9 @@ export function WarehouseImportSettingsModal({
                 />
               </FormField>
             </div>
+            <FeedbackNotice tone="info" title={templateProfiles[settings.templateType].title}>
+              {templateProfiles[settings.templateType].description}
+            </FeedbackNotice>
             {canManage ? (
               <div className="core-page__source-column-setup">
                 <FormField label="补充仓库表格列名">

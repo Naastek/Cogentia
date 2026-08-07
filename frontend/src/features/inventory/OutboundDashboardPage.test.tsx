@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { setRuntimePermissions } from '../../lib/permission';
 import { OutboundDashboardPage } from './OutboundDashboardPage';
+import { COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS, trendTooltipItemSortKey } from './salesTrendPresentation';
 
 type FetchCall = { body?: string; method: string; url: string };
 const originalFetch = globalThis.fetch;
@@ -191,6 +192,27 @@ function hasRequest(calls: FetchCall[], path: string, params: Record<string, str
 }
 
 describe('OutboundDashboardPage', () => {
+  it('uses a color-vision-accessible shop palette and sorts tooltip quantities descending', () => {
+    expect(COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS).toHaveLength(12);
+    expect(new Set(COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS).size).toBe(12);
+
+    const tooltipItems = [
+      { name: '店铺 A', value: 66 },
+      { name: '店铺 B', value: 114 },
+      { name: '销售金额', value: 1_710_125 },
+      { name: '店铺 C', value: 4 },
+      { name: '店铺 D', value: 85 }
+    ];
+
+    expect([...tooltipItems].sort((left, right) => trendTooltipItemSortKey(left) - trendTooltipItemSortKey(right)).map((item) => item.name)).toEqual([
+      '店铺 B',
+      '店铺 D',
+      '店铺 A',
+      '店铺 C',
+      '销售金额'
+    ]);
+  });
+
   it('keeps trend granularity readable across panel widths without native scrolling', () => {
     const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
 
@@ -250,7 +272,22 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByRole('button', { name: '货品' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText('时间轴固定为横轴，按需组合业务口径。')).not.toBeInTheDocument();
     expect(screen.queryByText(/当前查看：/)).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: '趋势统计粒度' })).toHaveClass('sales-volume__granularity-control');
+    const trendFilters = screen.getByRole('region', { name: '销售趋势筛选' });
+    expect(within(trendFilters).getByRole('group', { name: '趋势指标' })).toHaveTextContent('销量');
+    expect(within(trendFilters).queryByRole('button', { name: '全部' })).not.toBeInTheDocument();
+    expect(within(trendFilters).getByRole('button', { name: '销量' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(trendFilters).getByRole('group', { name: '趋势统计粒度' })).toHaveClass('sales-volume__granularity-control');
+    expect(within(trendFilters).getByRole('group', { name: '销售趋势主体口径' })).toBeInTheDocument();
+    expect(within(trendFilters).getByRole('combobox', { name: '趋势对比店铺' })).toBeInTheDocument();
+    const filterGuidance = screen.getByText('选择货品或产品口径；可选 1–6 个店铺进行重点对比。不选店铺时按全部店铺逐店展示。销售金额仅支持货品口径。');
+    expect(filterGuidance).not.toHaveClass('ds-info-tooltip__content--visible');
+    fireEvent.mouseEnter(within(trendFilters).getByRole('button', { name: '销售趋势筛选说明' }));
+    expect(filterGuidance).toHaveClass('ds-info-tooltip__content--visible');
+    const legendTrigger = screen.getByRole('button', { name: '店铺图例（2）' });
+    expect(legendTrigger).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByLabelText('店铺销量占比图例')).not.toBeInTheDocument();
+    fireEvent.click(legendTrigger);
+    expect(await screen.findByRole('dialog', { name: '店铺销量图例' })).toBeInTheDocument();
     expect(screen.getByLabelText('店铺销量占比图例')).toHaveTextContent('馥植抖音店 · 抖音');
     expect(screen.getByRole('button', { name: /馥植抖音店 · 抖音，销量 486 件，占比 61\.8%/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 1,286/ })).toBeInTheDocument();
@@ -386,13 +423,14 @@ describe('OutboundDashboardPage', () => {
     fireEvent.click(screen.getByRole('option', { name: '馥植抖音店 · 抖音' }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/shop-sku', { granularity: 'day' })).toBe(true));
     expect(shopPicker).toHaveValue('SHOP-DY');
-    expect(screen.getByText('正在查看所选店铺')).toBeInTheDocument();
+    expect(screen.queryByText('正在查看所选店铺')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 486/ })).toBeInTheDocument();
     expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual(['SHOP-DY']);
 
     fireEvent.click(screen.getByRole('option', { name: '馥植京东店 · 京东' }));
     await waitFor(() => expect(shopPicker).toHaveValue('SHOP-DY,SHOP-JD'));
-    expect(screen.getByText('同一时间柱按店铺分色')).toBeInTheDocument();
+    expect(screen.queryByText('同一时间柱按店铺分色')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '店铺图例（2）' }));
     expect(screen.getByLabelText('店铺销量占比图例')).toHaveTextContent('馥植抖音店 · 抖音');
     expect(screen.getByLabelText('店铺销量占比图例')).toHaveTextContent('馥植京东店 · 京东');
     expect(screen.getByRole('img', { name: /店铺分色为馥植抖音店 · 抖音、馥植京东店 · 京东/ })).toHaveAttribute('data-dimension', 'shop-sku');
@@ -413,12 +451,14 @@ describe('OutboundDashboardPage', () => {
     installOutboundDashboardFetch();
     render(<OutboundDashboardPage />);
 
+    fireEvent.click(await screen.findByRole('button', { name: '店铺图例（2）' }));
     const allShopsEntry = await screen.findByRole('button', { name: /馥植抖音店 · 抖音，销量 486 件，占比 61\.8%，点击只看该店铺/ });
     fireEvent.click(allShopsEntry);
     const shopPicker = screen.getByRole('combobox', { name: '趋势对比店铺' });
     await waitFor(() => expect(shopPicker).toHaveValue('SHOP-DY'));
     expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual(['SHOP-DY']);
 
+    fireEvent.click(await screen.findByRole('button', { name: '店铺图例（1）' }));
     fireEvent.click(await screen.findByRole('button', { name: /馥植抖音店 · 抖音，销量 486 件，占比 100\.0%，点击恢复全部店铺/ }));
     await waitFor(() => expect(shopPicker).toHaveValue(''));
     expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual([]);
@@ -482,10 +522,11 @@ describe('OutboundDashboardPage', () => {
     await screen.findAllByText('¥368,520.00');
     const trendPanel = screen.getByRole('heading', { name: '销售趋势' }).closest('section')!;
     const amountMetric = within(trendPanel).getByRole('button', { name: '销售金额' });
+    expect(within(trendPanel).queryByRole('button', { name: '全部' })).not.toBeInTheDocument();
     fireEvent.click(amountMetric);
     expect(amountMetric).toHaveAttribute('aria-pressed', 'true');
 
-    const trendChart = screen.getByRole('img', { name: '全部货品的销量与销售金额时间趋势图' });
+    const trendChart = screen.getByRole('img', { name: '全部货品的销售金额时间趋势图' });
     expect(trendChart).toHaveAttribute('data-amount-series', 'bar');
   });
 

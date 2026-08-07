@@ -138,6 +138,14 @@ Alignment is owned by the shared component:
 - Every scrollable Design System surface must use the shared `ds-scrollarea` treatment. Do not
   expose an unstyled browser-native scrollbar; new scroll containers must adopt the shared
   scrollbar contract before they are used by a feature.
+- Persistent page copy is reserved for business definitions, current state, consequences,
+  validation, permission limits, recovery guidance, and information required to complete the
+  task. Do not permanently occupy page or panel space with instructions that merely restate
+  adjacent controls, describe an obvious interaction, or explain an optional shortcut. Put that
+  secondary guidance in the shared `InfoTooltip` attached to the relevant heading or field label;
+  it must open on both hover and keyboard focus. Required warnings, destructive consequences,
+  validation errors, and information needed to choose safely must remain visible and must never
+  be hidden only in a tooltip.
 - Date ranges with complete-period shortcuts use the shared `DatePicker` range contract. A workflow
   may expose its relevant period set; supported complete periods include month, quarter, half-year
   and year, and every selection resolves to the exact first and last calendar day. Exact-range mode

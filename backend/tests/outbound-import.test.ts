@@ -402,17 +402,20 @@ describe('warehouse outbound import stage 1 backend', () => {
         const header = inspection.sheets[0]?.headerCandidates.find((candidate) => candidate.columns.includes('收货地区'));
         expect(header?.recommendedFields.shippingAddress).toBe('收货地区');
     });
-    it('does not expose separate province, city, or district fields as workbook mapping recommendations', () => {
+    it('recommends separate province, city, and district fields for structured warehouse exports', () => {
         const workbook = join(fixtureDir, `split-regions-${randomUUID()}.xlsx`);
         writeWorkbook(workbook, [
-            ['店铺', '货品编号', '货品数量', '原始单号', '发货时间', '省份', '城市', '区县'],
+            ['店铺', '货品编号', '货品数量', '原始单号', '发货时间', '收件人省份', '收件人城市', '收件人区县', '收件人详细地址'],
             ['测试旗舰店', 'SKU-COMBO', 1, 'ORDER-1', '2026-06-01', '广东省', '深圳市', '南山区']
         ]);
         const inspection = inspectOutboundWorkbookBuffer(readFileSync(workbook), 'split-regions.xlsx');
         const header = inspection.sheets[0]?.headerCandidates[0];
-        expect(header?.recommendedFields).not.toHaveProperty('shippingProvince');
-        expect(header?.recommendedFields).not.toHaveProperty('shippingCity');
-        expect(header?.recommendedFields).not.toHaveProperty('shippingDistrict');
+        expect(header?.recommendedFields).toMatchObject({
+            shippingProvince: '收件人省份',
+            shippingCity: '收件人城市',
+            shippingDistrict: '收件人区县'
+        });
+        expect(header?.recommendedFields.shippingAddress).toBeUndefined();
     });
     it('preloads outbound row lookups with constant queries and preserves validation output', async () => {
         const app = await appForTest('rbos-outbound-batch-lookups-', true);
@@ -910,8 +913,8 @@ describe('warehouse outbound import stage 1 backend', () => {
             { name: '导入数据', rows: [
                 ['景发仓出库数据'],
                 ['请勿修改表头'],
-                ['门店', '仓库编码', '数量', '订单', '出库日期', '金额', '运单'],
-                ['测试旗舰店', 'SKU-COMBO', 2, 'SELECTED-ORDER-1', '2026-06-04', 199, 'SELECTED-EXP-1']
+                ['门店', '仓库编码', '数量', '订单', '出库日期', '金额', '运单', '地域'],
+                ['测试旗舰店', 'SKU-COMBO', 2, 'SELECTED-ORDER-1', '2026-06-04', 199, 'SELECTED-EXP-1', '广东省深圳市南山区']
             ] }
         ]);
         await db.prepare(`INSERT INTO warehouse_sales_rules
@@ -942,7 +945,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         const redactedCandidate = redactedSheet.headerCandidates.find((candidate: { rowNo: number }) => candidate.rowNo === 3);
         expect(redactedCandidate.sampleRows[0].金额).toBeNull();
         expect(JSON.stringify(redactedCandidate.sampleRows)).not.toContain('199');
-        const fields = { shopName: '门店', skuCode: '仓库编码', quantity: '数量', orderNo: '订单', shippedAt: '出库日期', salesAmount: '金额', expressNo: '运单' };
+        const fields = { shopName: '门店', skuCode: '仓库编码', quantity: '数量', orderNo: '订单', shippedAt: '出库日期', salesAmount: '金额', expressNo: '运单', shippingAddress: '地域' };
         const query = new URLSearchParams({
             sourceFilename: 'multiple-sheets.xlsx', warehouseId: 'WH-RUNJIA', settlementMonth: '2026-06', sheetName: '导入数据', headerRow: '3',
             fields: JSON.stringify(fields), workbookFingerprint: inspection.body.data.fingerprint, detectedAmountColumns: JSON.stringify(['金额']), amountGranularity: 'line'
@@ -995,7 +998,7 @@ describe('warehouse outbound import stage 1 backend', () => {
     it('requires an explicit amount granularity and persists that choice through recheck and confirm', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
-        const fields = { shopName: '店铺', skuCode: '货品编号', quantity: '货品数量', orderNo: '原始单号', shippedAt: '发货时间', salesAmount: '货品成交总价' };
+        const fields = { shopName: '店铺', skuCode: '货品编号', quantity: '货品数量', orderNo: '原始单号', shippedAt: '发货时间', salesAmount: '货品成交总价', shippingAddress: '收货地区' };
         const selection = await inspectOriginalWorkbook(app, token, 'rule-required.xlsx', 'WH-RUNJIA', readFileSync(runjiaFixture));
         const blockedQuery = new URLSearchParams({ sourceFilename: 'rule-required.xlsx', warehouseId: 'WH-RUNJIA', settlementMonth: '2026-06', sheetName: selection.sheetName, headerRow: String(selection.headerRow), fields: JSON.stringify(fields), workbookFingerprint: selection.fingerprint });
         blockedQuery.set('quantityOnly', 'true');
@@ -1055,8 +1058,8 @@ describe('warehouse outbound import stage 1 backend', () => {
         const token = await adminToken(app);
         const customWorkbook = join(fixtureDir, `custom-warehouse-${randomUUID()}.xlsx`);
         writeWorkbook(customWorkbook, [
-            ['门店名称', '仓库商品编码', '商品说明', '本次发货数', '业务单据号', '运单编号', '支付日期', '实际出库日', '订单实收'],
-            ['测试旗舰店', 'SKU-COMBO-B', '组合装测试品', 2, 'CUSTOM-ORDER-1', 'CUSTOM-EXP-1', '2026-06-03', '2026-06-04', 199]
+            ['门店名称', '仓库商品编码', '商品说明', '本次发货数', '业务单据号', '运单编号', '支付日期', '实际出库日', '订单实收', '收件人省份', '收件人城市', '收件人区县'],
+            ['测试旗舰店', 'SKU-COMBO-B', '组合装测试品', 2, 'CUSTOM-ORDER-1', 'CUSTOM-EXP-1', '2026-06-03', '2026-06-04', 199, '广东省', '深圳市', '南山区']
         ]);
         const outboundImportSettings = {
             templateType: 'jingfa_chenzhou',
@@ -1070,7 +1073,10 @@ describe('warehouse outbound import stage 1 backend', () => {
                 expressNo: '运单编号',
                 paidAt: '支付日期',
                 shippedAt: '实际出库日',
-                salesAmount: '订单实收'
+                salesAmount: '订单实收',
+                shippingProvince: '收件人省份',
+                shippingCity: '收件人城市',
+                shippingDistrict: '收件人区县'
             }
         };
         const updated = await request(app)
@@ -1089,7 +1095,8 @@ describe('warehouse outbound import stage 1 backend', () => {
             templateType: 'jingfa_chenzhou',
             warehouse: { id: 'WH-JINGFA', matchedBy: '页面选择' },
             rowCount: 1,
-            matched: { skuCodes: 1, shops: 1 }
+            matched: { skuCodes: 1, shops: 1 },
+            region: { exact: 1, partial: 0, missing: 0 }
         });
         const missingHeaderWorkbook = join(fixtureDir, `custom-warehouse-missing-${randomUUID()}.xlsx`);
         writeWorkbook(missingHeaderWorkbook, [
@@ -1106,6 +1113,21 @@ describe('warehouse outbound import stage 1 backend', () => {
                 expect(response.body.error.code).toBe('OUTBOUND_IMPORT_XLSX_INVALID');
                 expect(response.body.error.message).toMatch(/(?:缺少已配置字段|字段映射不存在于表头).*仓库商品编码/);
             });
+        const missingRegionWorkbook = join(fixtureDir, `custom-warehouse-region-missing-${randomUUID()}.xlsx`);
+        writeWorkbook(missingRegionWorkbook, [
+            ['门店名称', '仓库商品编码', '商品说明', '本次发货数', '业务单据号', '运单编号', '支付日期', '实际出库日', '订单实收'],
+            ['测试旗舰店', 'SKU-COMBO-B', '组合装测试品', 2, 'CUSTOM-ORDER-3', 'CUSTOM-EXP-3', '2026-06-03', '2026-06-04', 199]
+        ]);
+        await request(app)
+            .post('/api/outbound-import/preview-file?sourceFilename=custom-region-missing.xlsx&warehouseId=WH-JINGFA&settlementMonth=2026-06')
+            .set('Authorization', `Bearer ${token}`)
+            .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .send(readFileSync(missingRegionWorkbook))
+            .expect(422)
+            .expect((response) => {
+                expect(response.body.error.code).toBe('OUTBOUND_IMPORT_XLSX_INVALID');
+                expect(response.body.error.message).toMatch(/缺少已配置字段.*收件人省份/);
+            });
     });
     it('rejects incomplete, duplicate, and unknown warehouse import mappings', async () => {
         const app = await appForTest();
@@ -1119,12 +1141,14 @@ describe('warehouse outbound import stage 1 backend', () => {
             expressNo: '快递单号',
             paidAt: '付款时间',
             shippedAt: '发货时间',
-            salesAmount: '销售金额'
+            salesAmount: '销售金额',
+            shippingAddress: '收货地区'
         };
         for (const [settings, code] of [
             [{ templateType: 'unknown', sheetName: '原档', fields }, 'WAREHOUSE_IMPORT_TEMPLATE_INVALID'],
             [{ templateType: 'runjia_chuzhou', sheetName: '原档', fields: { ...fields, skuCode: '' } }, 'WAREHOUSE_IMPORT_REQUIRED_FIELD_MISSING'],
-            [{ templateType: 'runjia_chuzhou', sheetName: '原档', fields: { ...fields, skuCode: '店铺' } }, 'WAREHOUSE_IMPORT_FIELD_DUPLICATE']
+            [{ templateType: 'runjia_chuzhou', sheetName: '原档', fields: { ...fields, skuCode: '店铺' } }, 'WAREHOUSE_IMPORT_FIELD_DUPLICATE'],
+            [{ templateType: 'runjia_chuzhou', sheetName: '原档', fields: { ...fields, shippingAddress: '' } }, 'WAREHOUSE_IMPORT_REGION_FIELD_MISSING']
         ] as const) {
             await request(app)
                 .patch('/api/inventory/warehouses/WH-RUNJIA')

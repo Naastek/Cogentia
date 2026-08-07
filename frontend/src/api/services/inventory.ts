@@ -27,7 +27,10 @@ export type WarehouseOutboundImportFieldKey =
   | 'paidAt'
   | 'shippedAt'
   | 'salesAmount'
-  | 'shippingAddress';
+  | 'shippingAddress'
+  | 'shippingProvince'
+  | 'shippingCity'
+  | 'shippingDistrict';
 
 export type WarehouseOutboundImportSettings = {
   templateType: 'runjia_chuzhou' | 'jingfa_chenzhou';

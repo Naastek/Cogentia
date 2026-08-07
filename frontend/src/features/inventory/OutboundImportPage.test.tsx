@@ -313,7 +313,7 @@ function installOutboundImportFetch(
 }
 
 async function fillBatchContext(input: { month?: string; warehouseName?: string } = {}) {
-  selectDataMonth(input.month ?? '2026-06');
+  await selectDataMonth(input.month ?? '2026-06');
   fireEvent.click(await screen.findByRole('combobox', { name: '导入仓库' }));
   fireEvent.click(await screen.findByRole('option', { name: input.warehouseName ?? '安徽滁州润佳仓' }));
 }
@@ -326,10 +326,11 @@ async function selectFileAndInspect(name = '润佳仓出库.xlsx') {
   await screen.findByLabelText('工作簿字段映射');
 }
 
-function selectDataMonth(month: string) {
+async function selectDataMonth(month: string) {
   const [year, monthNumber] = month.split('-').map(Number);
   fireEvent.click(screen.getByRole('button', { name: /数据月份/ }));
   fireEvent.click(screen.getByRole('gridcell', { name: `${year}年${monthNumber}月` }));
+  await waitFor(() => expect(screen.queryByRole('gridcell', { name: `${year}年${monthNumber}月` })).not.toBeInTheDocument());
 }
 
 function outboundPreviewFileCall(calls: FetchCall[]) {
@@ -629,7 +630,7 @@ describe('OutboundImportPage', () => {
     expect(screen.getByRole('combobox', { name: '导入仓库' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '检查数据' })).not.toBeInTheDocument();
 
-    selectDataMonth('2026-05');
+    await selectDataMonth('2026-05');
     expect(screen.getByLabelText('月份起止时间')).toHaveTextContent('2026-05-01 至 2026-05-31');
 
     await fillBatchContext({ warehouseName: '湖南郴州景发仓' });
@@ -673,11 +674,11 @@ describe('OutboundImportPage', () => {
     expect(screen.getByText('“实付金额”按包裹计入。')).toBeInTheDocument();
     expect(screen.queryByText(/检查后会显示可导入和缺失行数/)).not.toBeInTheDocument();
     expect(screen.getAllByText(/实付金额/).length).toBeGreaterThan(0);
-    expect(screen.getByRole('combobox', { name: '收货地域（省/市/区）' })).toHaveValue('收货地区');
-    expect(screen.getByText('优先选择收货地区/地域列；没有时再选择可用的收货地址')).toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: '收货省份' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: '收货城市' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: '收货区县' })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '合并地域' })).toHaveValue('收货地区');
+    expect(screen.getByText('一个字段包含省市区时使用，由服务器拆分和标准化')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '收货省份' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: '收货城市' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: '收货区县' })).toHaveValue('');
     const sample = screen.getByLabelText('工作表样例');
     expect(within(sample).getByRole('columnheader', { name: /^收货地域/ })).toBeInTheDocument();
     expect(sample.querySelector('.ds-table-control-bar')).not.toBeInTheDocument();

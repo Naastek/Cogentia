@@ -111,7 +111,7 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   outboundDates?: string[];
 }
 
-export type OutboundImportFieldKey = 'shopName' | 'skuCode' | 'productName' | 'quantity' | 'orderNo' | 'expressNo' | 'paidAt' | 'shippedAt' | 'salesAmount' | 'shippingAddress';
+export type OutboundImportFieldKey = 'shopName' | 'skuCode' | 'productName' | 'quantity' | 'orderNo' | 'expressNo' | 'paidAt' | 'shippedAt' | 'salesAmount' | 'shippingAddress' | 'shippingProvince' | 'shippingCity' | 'shippingDistrict';
 export interface OutboundWorkbookInspection extends Record<string, unknown> {
   sourceFilename: string;
   fingerprint: string;

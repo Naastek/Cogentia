@@ -734,10 +734,12 @@ function publicMappingSummary(snapshot: ImportMappingSnapshot | undefined, match
     const snapshotRows = rows.filter((row) => Number.isSafeInteger(row.sourceAmountCents) && Number(row.sourceAmountCents) >= 0).length;
     const granularities = Array.from(new Set(rows.map((row) => text(row.amountGranularity)).filter((value): value is 'line' | 'package' => value === 'line' || value === 'package')));
     const sourceColumn = text(snapshot.fields.salesAmount);
+    const regionFieldKeys = new Set(['shippingAddress', 'shippingProvince', 'shippingCity', 'shippingDistrict']);
+    const publicFields = Object.fromEntries(Object.entries(snapshot.fields).filter(([key]) => !regionFieldKeys.has(key)));
     return {
         ...(snapshot.sheetName ? { sheetName: snapshot.sheetName } : {}),
         ...(snapshot.headerRow ? { headerRow: snapshot.headerRow } : {}),
-        fields: { ...snapshot.fields },
+        fields: publicFields,
         ...(snapshot.quantityOnly ? { quantityOnly: true } : {}),
         amount: {
             mapped: Boolean(sourceColumn) && !snapshot.quantityOnly,

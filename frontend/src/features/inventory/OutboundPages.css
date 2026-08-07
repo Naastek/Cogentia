@@ -871,16 +871,6 @@
   line-height: var(--line-height-relaxed);
 }
 
-.sales-volume__panel-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-  max-width: 100%;
-  min-width: 0;
-}
-
 .sales-volume__trend-panel .sales-volume__panel-header {
   align-items: center;
   flex-wrap: wrap;
@@ -890,21 +880,56 @@
   container-type: inline-size;
 }
 
-.sales-volume__trend-panel .sales-volume__panel-actions {
-  flex: 1 1 520px;
-}
-
-.sales-volume__trend-panel .sales-volume__combination-control {
+.sales-volume__trend-filters {
+  display: grid;
+  gap: var(--space-2);
   border-color: var(--color-border-subtle);
+  border-radius: var(--radius-md);
   background: var(--color-surface-subtle);
   box-shadow: none;
+  padding: var(--space-3);
+}
+
+.sales-volume__filter-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 28px;
+}
+
+.sales-volume__filter-heading > strong {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.sales-volume__trend-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(150px, .7fr) minmax(420px, 2fr) minmax(160px, .7fr) minmax(240px, 1fr);
+  align-items: end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sales-volume__trend-filter-field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.sales-volume__trend-filter-field > span {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.sales-volume__trend-filter-field .ds-select {
+  width: 100%;
 }
 
 .sales-volume__granularity-control {
   display: grid;
   grid-template-columns: repeat(6, minmax(max-content, 1fr));
-  flex: 1 1 520px;
-  width: min(100%, 640px);
+  width: 100%;
   max-width: 100%;
 }
 
@@ -912,14 +937,27 @@
   white-space: nowrap;
 }
 
+@container (max-width: 1080px) {
+  .sales-volume__trend-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sales-volume__trend-filter-field--granularity {
+    grid-column: 1 / -1;
+  }
+}
+
 @container (max-width: 620px) {
-  .sales-volume__trend-panel .sales-volume__panel-actions {
-    flex-basis: 100%;
+  .sales-volume__trend-filter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .sales-volume__trend-filter-field--granularity {
+    grid-column: auto;
   }
 
   .sales-volume__granularity-control {
     grid-template-columns: repeat(3, minmax(max-content, 1fr));
-    width: 100%;
   }
 }
 
@@ -953,22 +991,6 @@
   padding: var(--space-3) var(--space-4);
 }
 
-.sales-volume__combination-control > div:first-child {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.sales-volume__combination-control > div:first-child > strong {
-  color: var(--color-text-primary);
-  font-size: var(--font-size-sm);
-}
-
-.sales-volume__combination-control > div:first-child > span {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  line-height: var(--line-height-relaxed);
-}
-
 .sales-volume__combination-actions {
   display: flex;
   align-items: center;
@@ -977,21 +999,9 @@
   flex-wrap: wrap;
 }
 
-.sales-volume__shop-picker {
-  display: grid;
-  gap: var(--space-1);
+.sales-volume__combination-actions .ds-select {
   min-width: min(320px, 100%);
-}
-
-.sales-volume__shop-picker .ds-select {
-  width: 100%;
-}
-
-.sales-volume__shop-picker > small {
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-2xs);
-  line-height: var(--line-height-relaxed);
-  text-align: right;
+  width: min(360px, 100%);
 }
 
 .sales-region {
@@ -1105,6 +1115,18 @@
   height: 300px;
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+.sales-volume__shop-legend-control {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.sales-volume__shop-legend-popover {
+  width: min(680px, calc(100vw - 32px));
+  max-height: min(520px, 60vh);
+  overflow-y: auto;
+  padding: var(--space-2);
 }
 
 .sales-volume__shop-legend {
@@ -1608,12 +1630,8 @@
     justify-content: flex-start;
   }
 
-  .sales-volume__shop-picker {
+  .sales-volume__combination-actions .ds-select {
     width: 100%;
-  }
-
-  .sales-volume__shop-picker > small {
-    text-align: left;
   }
 
   .sales-volume__line-fields {
@@ -1650,7 +1668,7 @@
     height: 260px;
   }
 
-  .sales-volume__shop-legend {
+  .sales-volume__shop-legend-popover .sales-volume__shop-legend {
     grid-template-columns: 1fr;
   }
 

@@ -58,10 +58,14 @@ const importFieldDefinitions: Array<{ key: OutboundImportFieldKey; label: string
   { key: 'expressNo', label: '快递单号', description: '与仓库、订单号共同识别包裹；跨仓或不同快递单都会保留' },
   { key: 'paidAt', label: '付款日期', description: '用于销售时间核对，可不匹配' },
   { key: 'salesAmount', label: '销售金额', description: '与出库数量一同进入销售数据', required: true },
-  { key: 'shippingAddress', label: '收货地域（省/市/区）', description: '优先选择收货地区/地域列；没有时再选择可用的收货地址' }
+  { key: 'shippingAddress', label: '合并地域', description: '一个字段包含省市区时使用，由服务器拆分和标准化' },
+  { key: 'shippingProvince', label: '收货省份', description: '结构化省份列，由服务器标准化' },
+  { key: 'shippingCity', label: '收货城市', description: '结构化城市列，由服务器结合省份识别' },
+  { key: 'shippingDistrict', label: '收货区县', description: '结构化区县列，用于精确到区县' }
 ];
 
-const sampleFieldOrder: OutboundImportFieldKey[] = ['orderNo', 'shopName', 'shippingAddress', 'skuCode', 'productName', 'quantity', 'salesAmount', 'shippedAt'];
+const sampleFieldOrder: OutboundImportFieldKey[] = ['orderNo', 'shopName', 'skuCode', 'productName', 'quantity', 'salesAmount', 'shippedAt'];
+const regionFieldOrder: OutboundImportFieldKey[] = ['shippingProvince', 'shippingCity', 'shippingDistrict', 'shippingAddress'];
 
 
 const skuMappingColumns: Array<Column<SalesUnitWarehouseCodeMappingRecord>> = [
@@ -501,21 +505,31 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const selectedHeader = selectedSheet?.headerCandidates.find((candidate) => candidate.rowNo === headerRow);
   const sampleColumns = useMemo<Array<Column<Record<string, unknown>>>>(() => {
     if (!selectedHeader) return [];
-    const prioritized = sampleFieldOrder
+    const mappedColumns = sampleFieldOrder
       .map((key) => ({ key, column: fields[key] }))
-      .filter((item): item is { key: OutboundImportFieldKey; column: string } => Boolean(item.column));
-    const used = new Set(prioritized.map((item) => item.column));
-    const fallback = selectedHeader.columns.filter((column) => !used.has(column)).map((column) => ({ key: undefined, column }));
-    return [...prioritized, ...fallback].slice(0, 8).map(({ key, column }) => ({
+      .filter((item): item is { key: OutboundImportFieldKey; column: string } => Boolean(item.column))
+      .map(({ key, column }) => ({
       key: column,
-      title: key ? importFieldLabel(key) : column,
-      render: (row) => String(row[column] ?? '—')
+      title: importFieldLabel(key),
+      render: (row: Record<string, unknown>) => String(row[column] ?? '—')
     }));
+    const regionColumns = regionFieldOrder.map((key) => fields[key]).filter((column): column is string => Boolean(column));
+    const regionColumn: Column<Record<string, unknown>> | undefined = regionColumns.length > 0 ? {
+      key: '_regionPreview',
+      title: '收货地域',
+      render: (row) => regionColumns.map((column) => String(row[column] ?? '').trim()).filter(Boolean).join(' / ') || '—'
+    } : undefined;
+    return [
+      ...mappedColumns.slice(0, 2),
+      ...(regionColumn ? [regionColumn] : []),
+      ...mappedColumns.slice(2)
+    ].slice(0, 8);
   }, [fields, selectedHeader]);
   const requiredMappingComplete = importFieldDefinitions.filter((field) => field.required).every((field) => Boolean(fields[field.key]));
+  const regionMappingComplete = regionFieldOrder.some((key) => Boolean(fields[key]));
   const hasDuplicateMapping = Object.values(fields).filter(Boolean).some((value, index, values) => values.indexOf(value) !== index);
   const amountMappingComplete = Boolean(fields.salesAmount && amountGranularity);
-  const canGeneratePreview = Boolean(sourceFile && settlementMonth && warehouseId && inspection && selectedHeader && requiredMappingComplete && !hasDuplicateMapping && amountMappingComplete) && !loading;
+  const canGeneratePreview = Boolean(sourceFile && settlementMonth && warehouseId && inspection && selectedHeader && requiredMappingComplete && regionMappingComplete && !hasDuplicateMapping && amountMappingComplete) && !loading;
 
   function invalidatePreview() {
     requestRevision.current += 1;
@@ -738,6 +752,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       notification.warning('请先选择仓库出库 xlsx 文件。', { dedupeKey: 'outbound-import-file-required' });
       return;
     }
+    if (!regionMappingComplete) {
+      setMessage('请匹配合并地域列，或分别匹配省、市、区列。');
+      notification.warning('请完成收货地域匹配。', { dedupeKey: 'outbound-import-region-mapping-required' });
+      return;
+    }
     if (!fields.salesAmount) {
       setMessage('请为系统字段“销售金额”选择来源列。');
       notification.warning('请完成销售金额匹配。', { dedupeKey: 'outbound-import-amount-mapping-required' });
@@ -873,7 +892,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         <ol aria-label="导入步骤" className="outbound-page__steps">
           <li className={sourceFile && settlementMonth && warehouseId ? 'is-complete' : 'is-current'}><span>1</span><div><strong>上传范围</strong><small>月份、仓库、文件</small></div></li>
           <li className={inspection ? 'is-complete' : sourceFile ? 'is-current' : ''}><span>2</span><div><strong>选择工作表</strong><small>工作表与表头行</small></div></li>
-          <li className={requiredMappingComplete && !hasDuplicateMapping && amountMappingComplete ? 'is-complete' : inspection ? 'is-current' : ''}><span>3</span><div><strong>匹配字段</strong><small>系统字段与来源列</small></div></li>
+          <li className={requiredMappingComplete && regionMappingComplete && !hasDuplicateMapping && amountMappingComplete ? 'is-complete' : inspection ? 'is-current' : ''}><span>3</span><div><strong>匹配字段</strong><small>系统字段与来源列</small></div></li>
           <li className={preview ? 'is-complete' : canGeneratePreview ? 'is-current' : ''}><span>4</span><div><strong>检查并确认</strong><small>数量与金额回执</small></div></li>
         </ol>
 
@@ -899,7 +918,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         {inspection ? <div className="outbound-page__mapping-workspace" aria-label="工作簿字段映射">
           <div className="outbound-page__section-header">
             <div><h3>2. 选择工作表与表头</h3><p>系统优先展示建议表头，也会保留可手动选择的表头行。</p></div>
-            <StatusBadge label={hasDuplicateMapping ? '存在重复映射' : requiredMappingComplete ? '必填字段已映射' : '请完成必填映射'} status={hasDuplicateMapping ? 'danger' : requiredMappingComplete ? 'success' : 'warning'} size="sm" />
+            <StatusBadge label={hasDuplicateMapping ? '存在重复映射' : requiredMappingComplete && regionMappingComplete ? '业务与地域字段已映射' : '请完成必填与地域映射'} status={hasDuplicateMapping ? 'danger' : requiredMappingComplete && regionMappingComplete ? 'success' : 'warning'} size="sm" />
           </div>
           <div className="outbound-page__workbook-grid">
             <label className="outbound-page__field"><span>工作表</span><Select ariaLabel="工作表" onValueChange={selectSheet} options={inspection.sheets.map((sheet) => ({ label: sheet.name, value: sheet.name }))} value={sheetName} /></label>
@@ -930,7 +949,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             <div className="outbound-page__section-header"><div><h3>样例数据</h3><p>按已匹配的关键字段排序，便于在检查前快速核对。</p></div></div>
             <DataTable columns={sampleColumns} density="compact" emptyState={{ title: '没有样例数据', description: '所选表头行之后没有数据行。' }} preferenceKey="outbound-import.workbook-sample" rowKey="_sampleId" rows={selectedHeader.sampleRows.map((row, index) => ({ ...row, _sampleId: `sample-${index}` })) as Array<Record<string, unknown>>} />
           </section> : null}
-          <div className="outbound-page__check-bar"><div><strong>4. 检查并确认</strong><span>{canGeneratePreview ? '检查只生成核对结果；在确认窗口提交后才会写入正式数据。' : '完成必填字段与金额设置后即可检查。'}</span></div><Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && Boolean(inspection)} loadingLabel="正在检查数据" onClick={() => void runPreview()} variant="primary">检查数据</Button></div>
+          <div className="outbound-page__check-bar"><div><strong>4. 检查并确认</strong><span>{canGeneratePreview ? '检查只生成核对结果；在确认窗口提交后才会写入正式数据。' : '完成必填字段、地域与金额设置后即可检查。'}</span></div><Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && Boolean(inspection)} loadingLabel="正在检查数据" onClick={() => void runPreview()} variant="primary">检查数据</Button></div>
         </div> : null}
       </section> : (
         <section className="outbound-page__panel">
