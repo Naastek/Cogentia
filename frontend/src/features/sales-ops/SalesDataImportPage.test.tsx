@@ -42,6 +42,18 @@ describe('SalesDataImportPage', () => {
               rowCount: 18,
               issueCount: 0,
               createdAt: '2026-07-11T08:00:00.000Z'
+            },
+            {
+              batchId: 'OBI-REPLACED-01',
+              taskType: 'warehouse_outbound',
+              taskLabel: '仓库出库',
+              status: 'replaced',
+              sourceFilename: '五月出库.xlsx',
+              settlementMonth: '2026-05',
+              warehouseName: '安徽滁州润佳仓',
+              rowCount: 16,
+              issueCount: 0,
+              createdAt: '2026-06-11T08:00:00.000Z'
             }
           ]
         : { platformOrders: 12, stagedOrders: 7, postedOrders: 5, blockingExceptions: 2 };
@@ -67,8 +79,9 @@ describe('SalesDataImportPage', () => {
     expect(screen.getByText('源文件已隐藏')).toBeInTheDocument();
     expect(screen.getByText('抖音 · 自营旗舰店')).toBeInTheDocument();
     expect(screen.getByText('22')).toBeInTheDocument();
-    expect(screen.getByText('安徽滁州润佳仓')).toBeInTheDocument();
+    expect(screen.getAllByText('安徽滁州润佳仓')).toHaveLength(2);
     expect(screen.getByText('18')).toBeInTheDocument();
+    expect(screen.getByText('已被月度新版本替换')).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByText('12')).toBeInTheDocument();
       expect(screen.getByText('7')).toBeInTheDocument();

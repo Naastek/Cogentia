@@ -3316,15 +3316,16 @@ export async function createApp(options: CreateAppOptions = {}) {
                 sendError(response, 404, 'NOT_FOUND', '找不到这次导入。');
                 return;
             }
-            if (futureWriteApisEnabled) {
-                await reaggregateAffectedOrders(database, {
-                    type: 'outbound_batch',
-                    batchId: text((request.body as Record<string, unknown>).batchId ?? (request.body as Record<string, unknown>).batch_id)
-                }, {
-                    name: operatorName(response),
-                    id: (response.locals.user as AuthenticatedUser | undefined)?.id
-                });
-            }
+            // Outbound confirmation is already a live write path. Monthly replacement can
+            // physically remove orders that are absent from the new full snapshot, so their
+            // reconciliation projection must be refreshed regardless of the future-write gate.
+            await reaggregateAffectedOrders(database, {
+                type: 'outbound_batch',
+                batchId: text((request.body as Record<string, unknown>).batchId ?? (request.body as Record<string, unknown>).batch_id)
+            }, {
+                name: operatorName(response),
+                id: (response.locals.user as AuthenticatedUser | undefined)?.id
+            });
             sendData(response, sanitizeOutboundImportBatch(batch, hasApiPermission(response, 'quote.field.view')));
         }
         catch (error) {

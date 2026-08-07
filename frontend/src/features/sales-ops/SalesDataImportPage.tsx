@@ -37,6 +37,7 @@ function taskStatusLabel(status: string) {
   if (status === 'confirmed') return '已确认';
   if (status === 'checked') return '待确认';
   if (status === 'previewed') return '待确认';
+  if (status === 'replaced') return '已被月度新版本替换';
   if (status === 'voided') return '已作废';
   return status;
 }
@@ -94,7 +95,7 @@ const taskHistoryColumns: Array<Column<SalesDataTaskHistoryItem>> = [
     key: 'status',
     title: '状态',
     width: 110,
-    render: (row) => <StatusBadge label={taskStatusLabel(row.status)} size="sm" status={row.status === 'confirmed' ? 'success' : row.status === 'voided' ? 'locked' : 'pending'} />
+    render: (row) => <StatusBadge label={taskStatusLabel(row.status)} size="sm" status={row.status === 'confirmed' ? 'success' : row.status === 'voided' || row.status === 'replaced' ? 'locked' : 'pending'} />
   },
   {
     key: 'actions',
@@ -312,7 +313,7 @@ export function SalesDataImportPage({ route, futureWriteApis = false }: { route?
           <div className="sales-data-import-page__section-header">
             <div>
               <h2>历史导入</h2>
-              <p>查看已检查、待确认、已入账和阻断异常的销售数据导入。</p>
+              <p>同一仓库与月份只保留最后一次确认上传的完整明细；被替换批次仅保留审计摘要。</p>
             </div>
           </div>
           {platformTaskStarted ? (

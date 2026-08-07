@@ -218,7 +218,9 @@ function installOutboundImportFetch(
           unmatchedShops: [],
           matched: { rows: 8, skuCodes: 8, shops: 8 },
           insertedRows: 8,
-          supersededRows: 4
+          supersededRows: 4,
+          removedRows: 6,
+          replacedBatchCount: 2
         })
       });
     }
@@ -519,6 +521,29 @@ describe('OutboundImportPage', () => {
     expect(snapshot).toHaveTextContent('工作表：出库明细');
     expect(snapshot).toHaveTextContent('本次仅导入数量');
     expect(snapshot).not.toHaveTextContent('金额：未映射/历史批次');
+  });
+
+  it('opens a replaced monthly batch as a retained audit summary', async () => {
+    window.history.pushState({}, '', '/sales/volume?import=1&batchId=OBI-REPLACED');
+    installOutboundImportFetch([], {
+      restoredBatch: confirmablePreview({
+        batchId: 'OBI-REPLACED',
+        status: 'replaced',
+        confirmable: false,
+        recheckable: false,
+        sourceFileRequired: false,
+        replacedByBatchId: 'OBI-LATEST',
+        replacedAt: '2026-08-07T08:00:00.000Z',
+        mapping: undefined,
+        region: undefined
+      })
+    });
+
+    render(<OutboundImportPage />);
+
+    expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
+    expect(screen.getByText('该月明细已被后续上传替换；当前仅保留导入审计摘要。')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument();
   });
 
   it('redirects a restored blocked batch to its conflict center', async () => {
@@ -1018,7 +1043,7 @@ describe('OutboundImportPage', () => {
         body: { batchId: 'OBI-PREVIEW-01', confirmedPendingGoodsCodes: [] }
       })
     );
-    expect(await screen.findByText(/出库导入完成：写入 8 行，替换原数据 4 行/)).toBeInTheDocument();
+    expect(await screen.findByText(/出库导入完成：写入 8 行，覆盖当前有效数据 4 行，清理旧明细 6 行、旧批次 2 个/)).toBeInTheDocument();
     expect(getNotifications()).toEqual(expect.arrayContaining([expect.objectContaining({ dedupeKey: 'outbound-import-confirm', tone: 'success' })]));
   });
 

@@ -1106,19 +1106,130 @@ function periodFromRows(rows: MatchedOutboundRow[]) {
         periodEnd: dates[dates.length - 1] ?? null
     };
 }
-function affectedOrdersFromRows(rows: MatchedOutboundRow[]) {
-    const orders = new Map<string, {
-        shopId: string;
-        orderNo: string;
-    }>();
+type AffectedOutboundOrder = NonNullable<OutboundImportBatchPublic['affectedOrders']>[number];
+function uniqueAffectedOrders(rows: AffectedOutboundOrder[]) {
+    const orders = new Map<string, AffectedOutboundOrder>();
     for (const row of rows) {
+        const platform = text(row.platform);
         const shopId = text(row.shopId);
         const orderNo = text(row.orderNo);
-        if (!shopId || !orderNo)
+        if (!platform || !shopId || !orderNo)
             continue;
-        orders.set(`${shopId}\u001f${normalizedOrderIdentity(orderNo)}`, { shopId, orderNo });
+        orders.set(`${platform}\u001f${shopId}\u001f${normalizedOrderIdentity(orderNo)}`, { platform, shopId, orderNo });
     }
-    return Array.from(orders.values()).sort((left, right) => left.shopId.localeCompare(right.shopId) || left.orderNo.localeCompare(right.orderNo));
+    return Array.from(orders.values()).sort((left, right) => left.platform.localeCompare(right.platform) || left.shopId.localeCompare(right.shopId) || left.orderNo.localeCompare(right.orderNo));
+}
+async function affectedOrdersForConfirmation(db: StagingDatabase, rows: MatchedOutboundRow[], warehouseId: string, settlementMonth: string) {
+    const shopIds = uniqueSorted(rows.map((row) => text(row.shopId)).filter(Boolean));
+    const shops = shopIds.length > 0
+        ? await db.database.prepare(`SELECT id, platform FROM platform_shops WHERE id IN (${placeholders(shopIds)})`).all(...shopIds) as Array<{ id: string; platform: string }>
+        : [];
+    const platforms = new Map(shops.map((row) => [row.id, text(row.platform)]));
+    const incoming = rows.map((row) => ({
+        platform: platforms.get(text(row.shopId)) ?? '',
+        shopId: text(row.shopId),
+        orderNo: text(row.orderNo)
+    }));
+    const replaced = settlementMonth
+        ? await db.database.prepare(`SELECT DISTINCT shop.platform, line.shop_id AS "shopId", line.order_no AS "orderNo"
+          FROM warehouse_outbound_lines line
+          JOIN platform_shops shop ON shop.id = line.shop_id
+          WHERE line.warehouse_id = ? AND line.outbound_date LIKE ? AND line.status = 'active'
+            AND line.order_no IS NOT NULL AND TRIM(line.order_no) <> ''`).all(warehouseId, `${settlementMonth}-%`) as AffectedOutboundOrder[]
+        : [];
+    return uniqueAffectedOrders([...replaced, ...incoming]);
+}
+function compactedBatchAuditSummary(batch: OutboundImportBatchPublic, input: {
+    replacementBatchId: string;
+    replacedAt: string;
+    removedMonth: string;
+    fullyReplaced: boolean;
+}) {
+    return {
+        batchId: batch.batchId,
+        status: input.fullyReplaced ? 'replaced' : batch.status,
+        sourceFilename: batch.sourceFilename,
+        ...(batch.sourceType ? { sourceType: batch.sourceType } : {}),
+        ...(batch.sourceLabel ? { sourceLabel: batch.sourceLabel } : {}),
+        ...(batch.settlementMonth ? { settlementMonth: batch.settlementMonth } : {}),
+        templateType: batch.templateType,
+        warehouse: batch.warehouse,
+        period: batch.period,
+        rowCount: batch.rowCount,
+        skippedRows: batch.skippedRows,
+        matched: batch.matched,
+        overwriteImpact: {
+            totalRows: batch.overwriteImpact.totalRows,
+            totalQuantity: batch.overwriteImpact.totalQuantity,
+            scopes: []
+        },
+        confirmable: false,
+        recheckable: false,
+        sourceFileRequired: false,
+        ...(batch.insertedRows !== undefined ? { insertedRows: batch.insertedRows } : {}),
+        ...(batch.supersededRows !== undefined ? { supersededRows: batch.supersededRows } : {}),
+        ...(batch.postedAt ? { postedAt: batch.postedAt } : {}),
+        ...(batch.postedBy ? { postedBy: batch.postedBy } : {}),
+        ...(input.fullyReplaced ? {
+            replacedByBatchId: input.replacementBatchId,
+            replacedAt: input.replacedAt
+        } : {
+            monthlyDetailsRemoved: {
+                settlementMonth: input.removedMonth,
+                replacementBatchId: input.replacementBatchId,
+                removedAt: input.replacedAt
+            }
+        })
+    };
+}
+async function replaceMonthlyOutboundDetails(db: StagingDatabase, warehouseId: string, settlementMonth: string, replacementBatchId: string, replacedAt: string) {
+    const obsolete = await db.database.prepare(`SELECT id, batch_id, status
+      FROM warehouse_outbound_lines
+      WHERE warehouse_id = ? AND outbound_date LIKE ?
+      FOR UPDATE`).all(warehouseId, `${settlementMonth}-%`) as Array<{ id: string; batch_id: string; status: string }>;
+    if (obsolete.length === 0) {
+        return { supersededRows: 0, removedRows: 0, replacedBatchCount: 0 };
+    }
+    await db.database.prepare(`DELETE FROM outbound_line_duplicate_resolutions resolution
+      WHERE EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements_text(resolution.line_ids_json::jsonb) line_id(value)
+        JOIN warehouse_outbound_lines line ON line.id = line_id.value
+        WHERE line.warehouse_id = ? AND line.outbound_date LIKE ?
+      )`).run(warehouseId, `${settlementMonth}-%`);
+    await db.database.prepare('DELETE FROM warehouse_outbound_lines WHERE warehouse_id = ? AND outbound_date LIKE ?').run(warehouseId, `${settlementMonth}-%`);
+    let replacedBatchCount = 0;
+    for (const batchId of uniqueSorted(obsolete.map((row) => row.batch_id).filter((batchId) => batchId !== replacementBatchId))) {
+        const remaining = await db.database.prepare('SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE batch_id = ?').get(batchId) as { count: number };
+        const stored = await loadOutboundImportBatch(db, batchId, true);
+        if (!stored)
+            continue;
+        const fullyReplaced = Number(remaining.count) === 0;
+        const auditSummary = compactedBatchAuditSummary(publicBatchFromStored(stored), {
+            replacementBatchId,
+            replacedAt,
+            removedMonth: settlementMonth,
+            fullyReplaced
+        });
+        await db.database.prepare(`UPDATE warehouse_outbound_import_batches
+          SET status = ?, validation_json = ?, data_json = ?
+          WHERE id = ?`).run(fullyReplaced ? 'replaced' : stored.status, json({
+            unmatchedSkuCodes: [],
+            blockedSkuCodes: [],
+            unmatchedSkuMappings: [],
+            unmatchedShops: [],
+            validationErrors: [],
+            matched: auditSummary.matched
+        }), json({ summary: auditSummary }), batchId);
+        if (fullyReplaced) {
+            replacedBatchCount += 1;
+        }
+    }
+    return {
+        supersededRows: obsolete.filter((row) => row.status === 'active').length,
+        removedRows: obsolete.length,
+        replacedBatchCount
+    };
 }
 function replacementKeysForRows(warehouseId: string, rows: MatchedOutboundRow[]) {
     const seen = new Set<string>();
@@ -1306,6 +1417,10 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
     const validation = validationFromJson(stored.validation_json);
     const insertedRows = numberValue(summary.insertedRows);
     const supersededRows = numberValue(summary.supersededRows);
+    const removedRows = numberValue(summary.removedRows);
+    const replacedBatchCount = numberValue(summary.replacedBatchCount);
+    const replacedByBatchId = text(summary.replacedByBatchId);
+    const replacedAt = text(summary.replacedAt);
     const outboundDates = stringValues(summary.outboundDates);
     const sourceType = text(summary.sourceType);
     const sourceLabel = text(summary.sourceLabel);
@@ -1348,6 +1463,10 @@ function publicBatchFromStored(stored: StoredOutboundImportBatch): OutboundImpor
         ...(mapping ? { mapping } : {}),
         ...(insertedRows !== undefined ? { insertedRows } : {}),
         ...(supersededRows !== undefined ? { supersededRows } : {}),
+        ...(removedRows !== undefined ? { removedRows } : {}),
+        ...(replacedBatchCount !== undefined ? { replacedBatchCount } : {}),
+        ...(replacedByBatchId ? { replacedByBatchId } : {}),
+        ...(replacedAt ? { replacedAt } : {}),
         ...(outboundDates.length > 0 ? { outboundDates } : {})
     };
 }
@@ -1695,8 +1814,11 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
     let { rows: sourceDataRows } = dataRowsFromSourceRows(sourceRows);
     const confirmedAt = nowIso();
     let supersededRows = 0;
+    let removedRows = 0;
+    let replacedBatchCount = 0;
     let insertedRows = 0;
     let rows: MatchedOutboundRow[] = [];
+    let affectedOrders: AffectedOutboundOrder[] = [];
     let outboundDates: string[] = [];
     let overwriteImpact: OverwriteImpact = { totalRows: 0, totalQuantity: 0, scopes: [] };
     let previewSummary = outboundImportBatchSummary(storedData);
@@ -1771,6 +1893,7 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             await lockOpenSettlementMonth(db, month);
         const settlementMonth = text(previewSummary.settlementMonth);
         overwriteImpact = await overwriteImpactForRows(db, stored.warehouse_id, rows, settlementMonth);
+        affectedOrders = await affectedOrdersForConfirmation(db, rows, stored.warehouse_id, settlementMonth);
         for (const month of uniqueSorted(overwriteImpact.scopes.map((scope) => text(scope.outboundDate).slice(0, 7)).filter(Boolean)))
             await lockOpenSettlementMonth(db, month);
         const dateRange = {
@@ -1778,13 +1901,10 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             end: outboundDates[outboundDates.length - 1] ?? null
         };
         if (settlementMonth) {
-            const result = await db.database.prepare(`UPDATE warehouse_outbound_lines
-       SET status = 'superseded',
-           superseded_by_batch_id = ?,
-           superseded_at = ?
-       WHERE warehouse_id = ? AND outbound_date LIKE ? AND status = 'active'`)
-                .run(id, confirmedAt, stored.warehouse_id, `${settlementMonth}-%`) as { changes?: number };
-            supersededRows = result.changes ?? 0;
+            const replacement = await replaceMonthlyOutboundDetails(db, stored.warehouse_id, settlementMonth, id, confirmedAt);
+            supersededRows = replacement.supersededRows;
+            removedRows = replacement.removedRows;
+            replacedBatchCount = replacement.replacedBatchCount;
         } else {
             const supersedeStatement = db.database.prepare(`UPDATE warehouse_outbound_lines
        SET status = 'superseded',
@@ -1840,8 +1960,10 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             overwriteImpact,
             insertedRows,
             supersededRows,
+            removedRows,
+            replacedBatchCount,
             outboundDates,
-            affectedOrders: affectedOrdersFromRows(rows)
+            affectedOrders
         };
         const confirmedData = { summary: confirmedSummary, rows, mappingSnapshot };
         await db.database
@@ -1855,6 +1977,8 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
             outboundDates,
             supersededRows,
             overwrittenRows: supersededRows,
+            removedRows,
+            replacedBatchCount,
             overwrittenQuantity: overwriteImpact.totalQuantity,
             insertedRows,
             overwriteScopes: overwriteImpact.scopes,
@@ -1875,8 +1999,10 @@ export async function confirmOutboundImport(db: StagingDatabase, input: Record<s
         overwriteImpact,
         insertedRows,
         supersededRows,
+        removedRows,
+        replacedBatchCount,
         outboundDates,
-        affectedOrders: affectedOrdersFromRows(rows)
+        affectedOrders
     };
 }
 function dateFilterValue(query: Record<string, unknown>, camel: string, snake: string) {

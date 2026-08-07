@@ -114,6 +114,23 @@ describe('sales order reaggregation', () => {
             type: 'platform_orders', platform: '抖音', shopId: 'SHOP-SELF', orderNos: ['ORDER-PLATFORM-LATE']
         }, actor)).toEqual([expect.objectContaining({ status: 'posted', version: 3 })]);
     });
+    it('reaggregates orders removed by a monthly replacement from the retained batch summary', async () => {
+        const db = await database();
+        await addPlatform(db, 'ORDER-REMOVED-FROM-MONTH', 1000);
+        expect(await reconcileSalesOrder(db, key('ORDER-REMOVED-FROM-MONTH'), actor)).toMatchObject({ status: 'waiting_outbound' });
+        await db.database.prepare(`INSERT INTO warehouse_outbound_import_batches
+          (id, warehouse_id, source_filename, template_type, settlement_month, status, row_count, validation_json, data_json)
+          VALUES ('OBI-MONTHLY-REPLACEMENT', 'WH-A', 'replacement.xlsx', 'runjia_chuzhou', '2026-06', 'confirmed', 0, '{}', ?)`)
+            .run(JSON.stringify({
+                summary: {
+                    affectedOrders: [{ platform: '抖音', shopId: 'SHOP-SELF', orderNo: 'ORDER-REMOVED-FROM-MONTH' }]
+                }
+            }));
+        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE batch_id = 'OBI-MONTHLY-REPLACEMENT'").get()).toEqual({ count: 0 });
+        expect(await reaggregateAffectedOrders(db, { type: 'outbound_batch', batchId: 'OBI-MONTHLY-REPLACEMENT' }, actor)).toEqual([
+            expect.objectContaining({ orderNo: 'ORDER-REMOVED-FROM-MONTH', status: 'waiting_outbound' })
+        ]);
+    });
     it('supersedes prior active sales lines when a replacement batch changes source identities', async () => {
         const db = await database();
         await addPlatform(db, 'ORDER-SUPERSEDE', 1000);

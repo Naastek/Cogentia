@@ -237,7 +237,9 @@ function ImportPreviewWindow({
         />
       </div>
       <div className="outbound-page__fail-closed">
-        {preview.status === 'confirmed'
+        {preview.status === 'replaced'
+          ? '该月明细已被后续上传替换；当前仅保留导入审计摘要。'
+          : preview.status === 'confirmed'
           ? '该批次已经确认，当前仅展示最终结果。'
           : sourceTypeChanged
             ? '导入设定变更后必须重新检查；确认前不会使用旧批次写入。'
@@ -248,7 +250,7 @@ function ImportPreviewWindow({
               : '当前批次已全部匹配。最终确认是唯一会正式写入出库记录的操作。'}
       </div>
       {preview.settlementMonth ? <FeedbackNotice tone={preview.overwriteImpact.totalRows > 0 ? 'warning' : 'info'} title={`${preview.settlementMonth} 月度数据将整体替换`}>
-        确认后，本仓库该月原有销量和销售金额会退出当前有效数据，再写入本文件；货品中心中已经生成或校正的货品编号不会删除。
+        确认后，本仓库该月只保留本文件的逐行销量、金额和地域快照；此前上传的同月明细会永久清理，仅保留批次、文件、行数和操作时间等审计摘要。校验失败时不会覆盖现有数据，货品中心中已经生成或校正的货品编号也不会删除。
       </FeedbackNotice> : null}
       {pendingGoodsRequireConfirmation ? (
         <FeedbackNotice tone="warning" title={`将创建 ${autoCreatableSkuCount} 个待校正货品`}>
@@ -290,8 +292,8 @@ function ImportPreviewWindow({
       </FeedbackNotice> : null}
       <div className="outbound-page__actions">
         {canWrite && canRepreview ? <Button leadingIcon={<RefreshCw aria-hidden size={16} />} loading={repreviewing} loadingLabel="正在重新检查" onClick={onRepreview}>重新检查</Button> : null}
-        {canWrite ? (
-          <Button disabled={preview.status === 'confirmed' || !preview.confirmable || sourceTypeChanged || !allPendingGoodsConfirmed} leadingIcon={<CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={() => onConfirm(confirmedPendingGoodsCodes)} variant="primary">{preview.status === 'confirmed' ? '已确认导入' : autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
+        {canWrite && preview.status !== 'replaced' ? (
+          <Button disabled={preview.status === 'confirmed' || preview.status === 'replaced' || !preview.confirmable || sourceTypeChanged || !allPendingGoodsConfirmed} leadingIcon={<CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={() => onConfirm(confirmedPendingGoodsCodes)} variant="primary">{preview.status === 'confirmed' ? '已确认导入' : autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
         ) : null}
       </div>
     </div>
@@ -316,7 +318,7 @@ function ImportPreviewWindow({
     <DetailDrawer
       onClose={onClose}
       open={open && Boolean(preview)}
-      status={preview?.status === 'confirmed' ? '历史只读' : '待确认'}
+      status={preview?.status === 'replaced' || preview?.status === 'confirmed' ? '历史只读' : '待确认'}
       subtitle={preview ? `${preview.sourceFilename} / ${preview.batchId}` : undefined}
       title="出库导入确认"
       width="xl"
@@ -623,9 +625,9 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
           setMessage('已恢复历史导入；当前角色不能重新检查或确认导入。');
           return;
         }
-        if (restored.status === 'confirmed') {
+        if (restored.status === 'confirmed' || restored.status === 'replaced') {
           setPreviewOpen(true);
-          setMessage('已恢复已确认批次，仅供查看。');
+          setMessage(restored.status === 'replaced' ? '已恢复被后续月度上传替换的批次；当前仅保留审计摘要。' : '已恢复已确认批次，仅供查看。');
           return;
         }
         if (restored.status !== 'previewed') {
@@ -829,7 +831,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       const response = await confirmOutboundImport(preview.batchId, confirmedPendingGoodsCodes);
       setPreview(response.data);
       const receipt = amountReceipt(response.data);
-      const completedMessage = `出库导入完成：写入 ${response.data.insertedRows ?? 0} 行，替换原数据 ${response.data.supersededRows ?? 0} 行；${receipt.title}。`;
+      const completedMessage = `出库导入完成：写入 ${response.data.insertedRows ?? 0} 行，覆盖当前有效数据 ${response.data.supersededRows ?? 0} 行，清理旧明细 ${response.data.removedRows ?? 0} 行、旧批次 ${response.data.replacedBatchCount ?? 0} 个；${receipt.title}。`;
       setMessage(completedMessage);
       operation.update({ message: completedMessage, tone: 'success' });
       confirmedPreview = response.data;
@@ -956,8 +958,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
               <h2>最近导入</h2>
               <p>{preview.sourceFilename} / {preview.settlementMonth ?? '未选择月份'} / {preview.warehouse.name} / {periodText(preview)} / 有效 {preview.rowCount} 行。</p>
             </div>
-            {preview.status === 'confirmed' || (preview.status === 'previewed' && preview.confirmable) ? (
-              <Button onClick={() => setPreviewOpen(true)} variant="primary">{canImport && preview.status !== 'confirmed' ? '打开确认窗口' : '查看任务摘要'}</Button>
+            {preview.status === 'confirmed' || preview.status === 'replaced' || (preview.status === 'previewed' && preview.confirmable) ? (
+              <Button onClick={() => setPreviewOpen(true)} variant="primary">{canImport && preview.status === 'previewed' ? '打开确认窗口' : '查看任务摘要'}</Button>
             ) : null}
           </div>
         </section>

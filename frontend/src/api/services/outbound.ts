@@ -104,6 +104,10 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   };
   insertedRows?: number;
   supersededRows?: number;
+  removedRows?: number;
+  replacedBatchCount?: number;
+  replacedByBatchId?: string;
+  replacedAt?: string;
   outboundDates?: string[];
 }
 

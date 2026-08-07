@@ -516,14 +516,14 @@ describe('warehouse outbound import stage 1 backend', () => {
             amountGranularity: 'line'
         });
     });
-    it('keeps automatic sales reconciliation writes behind the future capability', async () => {
+    it('refreshes outbound reconciliation even when unrelated future write APIs are disabled', async () => {
         const app = await appForTest('rbos-outbound-future-off-', false);
         const token = await adminToken(app);
         const preview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
             .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows: matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows) }).expect(201);
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
             .send({ batchId: preview.body.data.batchId }).expect(200);
-        expect(await app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders').get()).toEqual({ count: 0 });
+        expect(await app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM staged_sales_orders').get()).toEqual({ count: 1 });
     });
     it('preserves identifier cells as exact strings when xlsx stores them as numeric values', () => {
         const dir = join(tmpdir(), `rbos-outbound-identifiers-${randomUUID()}`);
@@ -1940,11 +1940,28 @@ describe('warehouse outbound import stage 1 backend', () => {
     it('replaces every active row in the selected warehouse month, including rows omitted from the new file', async () => {
         const app = await appForTest();
         const token = await adminToken(app);
+        const db = app.locals.stagingDatabase.database;
+        await db.prepare("UPDATE platform_shops SET data_json = jsonb_set(data_json, '{shopType}', to_jsonb('self_operated'::text)) WHERE id = 'SHOP-TEST'").run();
         const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
         const firstRows = [
             { ...baseRow, rowNo: 1, orderNo: 'ORDER-KEEP', expressNo: 'EXP-KEEP', quantity: 2, shippedAt: '2026-06-03' },
             { ...baseRow, rowNo: 2, orderNo: 'ORDER-UPDATE', expressNo: 'EXP-UPDATE', quantity: 3, shippedAt: '2026-06-03' }
         ];
+        await db.prepare(`INSERT INTO platform_orders
+          (id, platform, shop_id, order_no, normalized_order_no, source_version, status, data_json)
+          VALUES ('PO-ORDER-KEEP', '抖音', 'SHOP-TEST', 'ORDER-KEEP', 'order-keep', 1, 'active', ?)`)
+            .run(json({
+                id: 'PO-ORDER-KEEP',
+                platform: '抖音',
+                shopId: 'SHOP-TEST',
+                orderNo: 'ORDER-KEEP',
+                paidDate: '2026-06-03',
+                settlementMonth: '2026-06',
+                amountField: '买家实付',
+                amountCents: 1000,
+                sourceVersion: 1,
+                status: 'active'
+            }));
         const firstPreview = await request(app)
             .post('/api/outbound-import/preview')
             .set('Authorization', `Bearer ${token}`)
@@ -1955,10 +1972,12 @@ describe('warehouse outbound import stage 1 backend', () => {
             .set('Authorization', `Bearer ${token}`)
             .send({ batchId: firstPreview.body.data.batchId })
             .expect(200);
-        const firstLine = await app.locals.stagingDatabase.database
+        expect(jsonRecord((await db.prepare(`SELECT data_json FROM staged_sales_orders
+          WHERE order_no = 'ORDER-KEEP' ORDER BY version_no DESC LIMIT 1`).get() as { data_json: string }).data_json).status).not.toBe('waiting_outbound');
+        const firstLine = await db
             .prepare("SELECT id FROM warehouse_outbound_lines WHERE order_no = 'ORDER-KEEP'")
             .get() as { id: string };
-        await app.locals.stagingDatabase.database.prepare(`INSERT INTO outbound_line_duplicate_resolutions
+        await db.prepare(`INSERT INTO outbound_line_duplicate_resolutions
           (issue_id, decision, canonical_line_id, line_ids_json, resolved_by)
           VALUES (?, 'independent', NULL, ?, 'junyu')`).run('OLD-MONTH-RESOLUTION', JSON.stringify([firstLine.id]));
         const refreshRows = [{ ...baseRow, rowNo: 1, orderNo: 'ORDER-UPDATE', expressNo: 'EXP-UPDATE', quantity: 8, shippedAt: '2026-06-03' }];
@@ -1977,7 +1996,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(refreshed.body.data.removedRows).toBe(2);
         expect(refreshed.body.data.replacedBatchCount).toBe(1);
         expect(refreshed.body.data.insertedRows).toBe(1);
-        const retainedRows = await app.locals.stagingDatabase.database
+        const retainedRows = await db
             .prepare(`SELECT order_no, express_no, quantity, status
          FROM warehouse_outbound_lines
          ORDER BY order_no`)
@@ -1985,8 +2004,13 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(retainedRows).toEqual([
             { order_no: 'ORDER-UPDATE', express_no: 'EXP-UPDATE', quantity: 8, status: 'active' }
         ]);
-        expect(await app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM outbound_line_duplicate_resolutions').get()).toEqual({ count: 0 });
-        const replacedBatch = await app.locals.stagingDatabase.database
+        expect(await db.prepare('SELECT COUNT(*) AS count FROM outbound_line_duplicate_resolutions').get()).toEqual({ count: 0 });
+        expect(jsonRecord((await db.prepare(`SELECT data_json FROM staged_sales_orders
+          WHERE order_no = 'ORDER-KEEP' ORDER BY version_no DESC LIMIT 1`).get() as { data_json: string }).data_json)).toMatchObject({
+            orderNo: 'ORDER-KEEP',
+            status: 'waiting_outbound'
+        });
+        const replacedBatch = await db
             .prepare('SELECT status, data_json FROM warehouse_outbound_import_batches WHERE id = ?')
             .get(firstPreview.body.data.batchId) as { status: string; data_json: string };
         expect(replacedBatch.status).toBe('replaced');
@@ -2005,6 +2029,50 @@ describe('warehouse outbound import stage 1 backend', () => {
             .set('Authorization', `Bearer ${token}`)
             .expect(200);
         expect(restoredReplaced.body.data).toMatchObject({ status: 'replaced', confirmable: false, recheckable: false, sourceFileRequired: false });
+    });
+    it('removes stored row details from a legacy cross-month batch while retaining its other-month facts', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const db = app.locals.stagingDatabase.database;
+        const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0];
+        const legacyRows = [
+            { ...baseRow, rowNo: 1, orderNo: 'LEGACY-JUNE', expressNo: 'EXP-JUNE', shippedAt: '2026-06-03' },
+            { ...baseRow, rowNo: 2, orderNo: 'LEGACY-JULY', expressNo: 'EXP-JULY', shippedAt: '2026-07-03' }
+        ];
+        const legacyPreview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: 'legacy-cross-month.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', rows: legacyRows }).expect(201);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: legacyPreview.body.data.batchId }).expect(200);
+        const replacementPreview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '2026-06-full.xlsx',
+                warehouseId: 'WH-RUNJIA',
+                templateType: 'runjia_chuzhou',
+                settlementMonth: '2026-06',
+                rows: [{ ...baseRow, rowNo: 1, orderNo: 'CURRENT-JUNE', expressNo: 'EXP-CURRENT-JUNE', shippedAt: '2026-06-04' }]
+            }).expect(201);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: replacementPreview.body.data.batchId }).expect(200);
+        expect(await db.prepare('SELECT order_no, outbound_date FROM warehouse_outbound_lines ORDER BY outbound_date').all()).toEqual([
+            { order_no: 'CURRENT-JUNE', outbound_date: '2026-06-04' },
+            { order_no: 'LEGACY-JULY', outbound_date: '2026-07-03' }
+        ]);
+        const compacted = await db.prepare('SELECT status, data_json FROM warehouse_outbound_import_batches WHERE id = ?')
+            .get(legacyPreview.body.data.batchId) as { status: string; data_json: string };
+        expect(compacted.status).toBe('confirmed');
+        expect(jsonRecord(compacted.data_json)).toEqual({
+            summary: expect.objectContaining({
+                batchId: legacyPreview.body.data.batchId,
+                status: 'confirmed',
+                monthlyDetailsRemoved: expect.objectContaining({
+                    settlementMonth: '2026-06',
+                    replacementBatchId: replacementPreview.body.data.batchId
+                })
+            })
+        });
+        expect(compacted.data_json).not.toContain('LEGACY-JUNE');
+        expect(compacted.data_json).not.toContain('LEGACY-JULY');
+        expect(compacted.data_json).not.toContain('mappingSnapshot');
     });
     it('supersedes legacy active rows missing order or express keys within the same warehouse date scope', async () => {
         const app = await appForTest();
@@ -2225,7 +2293,10 @@ describe('warehouse outbound import stage 1 backend', () => {
         });
         expect(await app.locals.stagingDatabase.database
             .prepare('SELECT status FROM warehouse_outbound_lines WHERE batch_id = ?')
-            .get(preview.body.data.batchId)).toEqual({ status: 'superseded' });
+            .get(preview.body.data.batchId)).toBeUndefined();
+        expect(await app.locals.stagingDatabase.database
+            .prepare('SELECT status FROM warehouse_outbound_import_batches WHERE id = ?')
+            .get(preview.body.data.batchId)).toEqual({ status: 'replaced' });
     });
     it('rejects invalid calendar dates from Chinese and numeric date formats before writing lines', async () => {
         const app = await appForTest();

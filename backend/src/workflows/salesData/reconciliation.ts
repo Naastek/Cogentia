@@ -1250,6 +1250,17 @@ export async function reconcileOutboundBatch(db: StagingDatabase, batchId: strin
 export async function reaggregateAffectedOrders(db: StagingDatabase, sourceChange: SalesSourceChange, actor: SalesReconciliationActor) {
     let keys: SalesOrderKey[];
     if (sourceChange.type === 'outbound_batch') {
+        const batchRow = await db.database.prepare('SELECT data_json FROM warehouse_outbound_import_batches WHERE id = ?').get(sourceChange.batchId) as { data_json: unknown } | undefined;
+        const batchData = parseObject(batchRow?.data_json);
+        const batchSummary = parseObject(batchData.summary);
+        const storedAffectedOrders = Array.isArray(batchSummary.affectedOrders) ? batchSummary.affectedOrders : [];
+        const storedKeys = storedAffectedOrders.flatMap((value): SalesOrderKey[] => {
+            const row = parseObject(value);
+            const platform = text(row.platform);
+            const shopId = text(row.shopId);
+            const orderNo = text(row.orderNo);
+            return platform && shopId && orderNo ? [{ platform, shopId, orderNo }] : [];
+        });
         const rows = await db.database.prepare(`SELECT DISTINCT line.shop_id, line.order_no, shop.platform
        FROM warehouse_outbound_lines AS line
        JOIN platform_shops AS shop ON shop.id = line.shop_id
@@ -1260,7 +1271,9 @@ export async function reaggregateAffectedOrders(db: StagingDatabase, sourceChang
             order_no: string;
             platform: string;
         }>;
-        keys = rows.map((row) => ({ platform: row.platform, shopId: row.shop_id, orderNo: row.order_no }));
+        keys = storedKeys.length > 0
+            ? storedKeys
+            : rows.map((row) => ({ platform: row.platform, shopId: row.shop_id, orderNo: row.order_no }));
     }
     else if (sourceChange.type === 'platform_orders') {
         keys = sourceChange.orderNos.map((orderNo) => ({
