@@ -20,7 +20,8 @@ import { sendData, sendError } from './types.js';
 import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerformanceAttribution, getMonthCloseBatch, lockMonthClose, previewCommission, previewSalesImport, snapshotCommission, WorkflowError } from './workflows/trialWorkflows.js';
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
 import { assignSalesAttributions, getSalesMonthClosePreflight, listSalesAttributions, listSalesAttributionUsers, previewSalesAttributions, SalesAttributionError } from './workflows/salesAttribution.js';
-import { confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, previewOutboundImport, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, sanitizeOutboundImportBatch } from './workflows/outboundImport.js';
+import { confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, listOutboundRegionCorrections, previewOutboundImport, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, sanitizeOutboundImportBatch, saveOutboundRegionCorrection } from './workflows/outboundImport.js';
+import { listSalesRegionOptions } from './workflows/salesRegions.js';
 import { completeProductCreationRequest, createProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, inspectOutboundWorkbookBuffer, parseOutboundWorkbookBuffer, type OutboundWorkbookSelection } from './workflows/outboundXlsx.js';
 import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
@@ -3372,6 +3373,31 @@ export async function createApp(options: CreateAppOptions = {}) {
             request.query as Record<string, unknown>,
             hasApiPermission(response, 'sales.view')
         ));
+    });
+    app.get('/api/outbound-dashboard/region-corrections', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const rows = await listOutboundRegionCorrections(database, request.query as Record<string, unknown>);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.patch('/api/outbound-dashboard/region-corrections/:lineId', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await saveOutboundRegionCorrection(database, request.params.lineId, request.body as Record<string, unknown>, operatorName(response)));
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            throw error;
+        }
+    });
+    app.get('/api/sales-regions/options', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), (request, response) => {
+        const level = text(request.query.level);
+        if (!['province', 'city', 'district'].includes(level)) {
+            sendError(response, 422, 'REGION_LEVEL_INVALID', '地域层级必须是省、市或区县。');
+            return;
+        }
+        sendData(response, listSalesRegionOptions(level as 'province' | 'city' | 'district', text(request.query.parentCode ?? request.query.parent_code)));
     });
     app.get('/api/outbound-dashboard/warehouse', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);

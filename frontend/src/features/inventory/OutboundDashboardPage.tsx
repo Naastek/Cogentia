@@ -14,7 +14,6 @@ import {
 import {
   AppShell,
   Button,
-  ConfirmDialog,
   DataTable,
   DatePicker,
   DetailDrawer,
@@ -48,7 +47,6 @@ import {
   listOutboundDashboardShopProduct,
   listOutboundDashboardShopSku,
   listOutboundDashboardSku,
-  resolveOutboundDuplicateIssue,
   type OutboundDashboardFilterOptions,
   type OutboundDashboardFilters,
   type OutboundDashboardGranularity,
@@ -94,7 +92,6 @@ type TrendRow = { id: string; periodLabel: string; periodStart: string; quantity
 type ShopSeries = { id: string; name: string; color: string; quantity: number };
 type EnrichedDashboardRow = DashboardRow & { id: string; salesAmount?: number };
 type AmountIssuePeer = NonNullable<OutboundDashboardLine['amountIssuePeers']>[number] & Record<string, unknown>;
-type DuplicateResolutionDraft = { decision: 'merge' | 'independent'; canonicalLineId: string };
 
 const UNLINKED_SHOP_FILTER = '__unlinked__';
 const MAX_COMPARISON_SHOPS = 6;
@@ -343,14 +340,12 @@ function amountStatusLabel(status?: OutboundDashboardLine['amountStatus']) {
   if (status === 'included') return '已计入';
   if (status === 'package_shared') return '包裹计入一次';
   if (status === 'conflict') return '待处理冲突';
-  if (status === 'merged') return '已合并，不计入';
   return '缺少金额';
 }
 
 function amountStatusSemantic(status?: OutboundDashboardLine['amountStatus']) {
   if (status === 'included' || status === 'package_shared') return 'active';
   if (status === 'conflict') return 'warning';
-  if (status === 'merged') return 'archived';
   return 'pending';
 }
 
@@ -678,10 +673,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const [lineSearch, setLineSearch] = useState('');
   const [lineResource, setLineResource] = useState<{ loading: boolean; error: string | null; rows: OutboundDashboardLine[]; total: number; pageSize: number }>({ loading: false, error: null, rows: [], total: 0, pageSize: 50 });
   const [selectedLine, setSelectedLine] = useState<OutboundDashboardLine | null>(null);
-  const [duplicateDrafts, setDuplicateDrafts] = useState<Record<string, DuplicateResolutionDraft>>({});
-  const [batchResolutionConfirmOpen, setBatchResolutionConfirmOpen] = useState(false);
-  const [resolutionPending, setResolutionPending] = useState(false);
-  const [resolutionError, setResolutionError] = useState<string | null>(null);
   const refreshOperation = useRef<ReturnType<typeof beginAppOperation> | null>(null);
 
   function syncQuery(next: { view?: WorkspaceView; analysisDimension?: AnalysisDimension; analysisShopIds?: string[]; trendGranularity?: Exclude<OutboundDashboardGranularity, 'total'>; trendMetric?: TrendMetric; filters?: OutboundDashboardFilters; amountIssue?: '' | 'any' | 'missing' | 'conflict' }) {
@@ -818,19 +809,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           total: response.meta?.total ?? response.data.length,
           pageSize: response.meta?.pageSize ?? 50
         });
-        if (lineIssueFilter) {
-          setDuplicateDrafts((current) => {
-            const next: Record<string, DuplicateResolutionDraft> = {};
-            for (const row of response.data) {
-              if (row.amountIssueType !== 'duplicate_identity' || !row.amountIssueId) continue;
-              next[row.amountIssueId] = current[row.amountIssueId] ?? {
-                decision: 'independent',
-                canonicalLineId: row.amountIssuePeers?.[0]?.id ?? row.id
-              };
-            }
-            return next;
-          });
-        }
       })
       .catch((error) => {
         if (!active) return;
@@ -962,47 +940,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
 
   function selectDetailLine(row: OutboundDashboardLine) {
     setSelectedLine(row);
-    setResolutionError(null);
-  }
-
-  function updateDuplicateDraft(issueId: string, patch: Partial<DuplicateResolutionDraft>) {
-    setDuplicateDrafts((current) => ({
-      ...current,
-      [issueId]: { ...current[issueId]!, ...patch }
-    }));
-  }
-
-  async function confirmDuplicateResolutions() {
-    const pendingRows = Array.from(new Map(lineResource.rows
-      .filter((row) => row.amountIssueType === 'duplicate_identity' && row.amountIssueId)
-      .map((row) => [row.amountIssueId!, row])).values());
-    if (pendingRows.length === 0) return;
-    setResolutionPending(true);
-    setResolutionError(null);
-    setBatchResolutionConfirmOpen(false);
-    const failures: unknown[] = [];
-    for (const row of pendingRows) {
-      const issueId = row.amountIssueId!;
-      const draft = duplicateDrafts[issueId] ?? {
-        decision: 'independent' as const,
-        canonicalLineId: row.amountIssuePeers?.[0]?.id ?? row.id
-      };
-      try {
-        await resolveOutboundDuplicateIssue(issueId, {
-          decision: draft.decision,
-          ...(draft.decision === 'merge' ? { canonicalLineId: draft.canonicalLineId } : {})
-        });
-      } catch (error) {
-        failures.push(error);
-      }
-    }
-    if (failures.length > 0) {
-      setResolutionError(`${failures.length} 组保存失败；已成功的组会从清单移除，请核对剩余项目后重试。`);
-      notifyApiError(failures[0], '部分疑似重复记录处理失败。', { dedupeKey: 'outbound-duplicate-resolution' });
-    }
-    setResolutionPending(false);
-    setLinePage(1);
-    setReloadToken((value) => value + 1);
   }
 
   function setImportQuery(open: boolean, batchId = '') {
@@ -1156,15 +1093,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   }, [analysisDimension, analysisShopIds.length, canViewAmounts, resource.detailRows, resource.dimensionAmounts?.dimensions, selectedShopSet]);
   const granularity = filters.granularity ?? 'week';
   const currentAnalysisKind = analysisKind(analysisDimension, analysisShopIds.length > 0);
-  const duplicateIssueRows = lineIssueFilter
-    ? Array.from(new Map(lineResource.rows
-      .filter((row) => row.amountIssueType === 'duplicate_identity' && row.amountIssueId && (row.amountIssuePeers?.length ?? 0) > 1)
-      .map((row) => [row.amountIssueId!, row])).values())
-    : [];
-  const otherIssueRows = duplicateIssueRows.length > 0
-    ? lineResource.rows.filter((row) => row.amountIssueType !== 'duplicate_identity')
-    : lineResource.rows;
-  const duplicateRecordCount = duplicateIssueRows.reduce((total, row) => total + (row.amountIssuePeers?.length ?? 0), 0);
   const issueBatchTruncated = Boolean(lineIssueFilter && lineResource.total > lineResource.rows.length);
 
   if (!canView) return <DashboardShell><NoPermissionState description="当前角色不能查看销售数据" requiredPermission="outbound.view" /></DashboardShell>;
@@ -1195,12 +1123,12 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             {canViewAmounts && resource.amounts && (resource.amounts.summary.amountMissingRows > 0 || resource.amounts.summary.amountIdentityConflict > 0) ? (
               <FeedbackNotice action={{ label: '查看并处理', onClick: showAmountIssues }} tone="warning" title="部分金额未计入">
                 {resource.amounts.summary.amountMissingRows > 0 ? `${resource.amounts.summary.amountMissingRows} 条缺少有效金额。` : ''}
-                {resource.amounts.summary.amountIdentityConflict > 0 ? `${resource.amounts.summary.amountIdentityConflict} 条记录需要确认金额归属或是否重复。` : ''}
+                {resource.amounts.summary.amountIdentityConflict > 0 ? `${resource.amounts.summary.amountIdentityConflict} 条记录需要补全金额身份或核对按包裹金额。` : ''}
                 {' '}出库数量均已保留。
               </FeedbackNotice>
             ) : null}
             {resource.error ? <FeedbackNotice tone="warning" title="刷新未完成">{resource.error} 当前仍保留上一次成功结果。</FeedbackNotice> : null}
-            {view === 'regions' ? <RegionAnalysisPanel canViewAmounts={canViewAmounts} filters={filters} reloadToken={reloadToken} /> : view === 'overview' ? (
+            {view === 'regions' ? <RegionAnalysisPanel canCorrect={canImport} canViewAmounts={canViewAmounts} filters={filters} reloadToken={reloadToken} /> : view === 'overview' ? (
               <>
                 {resource.summary.totalQuantity === 0 ? <EmptyState description="当前筛选范围内没有仓库出库记录。" title="暂无销售数据" /> : (
                   <section className="sales-volume__analysis" aria-label="销售趋势分析">
@@ -1243,60 +1171,23 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                   <div><h2>逐行明细</h2><p>保留服务器中的每一条已确认出库记录；同一订单拆到多个仓库或多个快递单号时会分别显示，不会因订单号相同而合并。</p></div>
                   {lineIssueFilter ? <Button onClick={clearAmountIssueFilter} variant="ghost">查看全部记录</Button> : null}
                 </div>
-                {lineIssueFilter ? <FeedbackNotice tone="info" title="同订单号、同快递单号仍是多条独立原始数据">每组会一次性展示全部 2 条或多条记录。系统默认按独立数据处理：每条数量分别保留，按行导入的金额也逐条计入；只有确认属于重复导入时，才改为合并。</FeedbackNotice> : null}
+                {lineIssueFilter ? <FeedbackNotice tone="info" title="每一行都按独立数据统计">订单号、快递号相同或备注为拆单发货都不会触发合并；当前清单只显示缺失金额或显式选择“按包裹计入”后出现的金额不一致。</FeedbackNotice> : null}
                 {issueBatchTruncated ? <FeedbackNotice tone="info" title="待处理记录已分页加载">每页最多展示 100 条待处理记录；可使用页底分页查看后续记录，保存处理结果后会回到第一页。</FeedbackNotice> : null}
-                {duplicateIssueRows.length > 0 ? (
-                  <div className="sales-volume__duplicate-workspace">
-                    <div className="sales-volume__duplicate-taskbar">
-                      <div><strong>{duplicateIssueRows.length} 组待确认</strong><span>共 {duplicateRecordCount} 条原始记录，所有组已在本页完整展示并默认选择“全部作为独立数据”。</span></div>
-                      <Button disabled={!canImport} disabledReason={!canImport ? writePermissionDisabledReason : undefined} loading={resolutionPending} onClick={() => setBatchResolutionConfirmOpen(true)} variant="primary">保存全部处理结果</Button>
-                    </div>
-                    {!canImport ? <FeedbackNotice tone="info" title="当前角色只能查看">需要出库导入或销售数据导入权限，才能保存这些处理结果。</FeedbackNotice> : null}
-                    {resolutionError ? <FeedbackNotice tone="error" title="部分结果未保存">{resolutionError}</FeedbackNotice> : null}
-                    <div className="sales-volume__duplicate-list">
-                      {duplicateIssueRows.map((row, groupIndex) => {
-                        const issueId = row.amountIssueId!;
-                        const peers = row.amountIssuePeers ?? [];
-                        const draft = duplicateDrafts[issueId] ?? { decision: 'independent' as const, canonicalLineId: peers[0]?.id ?? row.id };
-                        return (
-                          <section className="sales-volume__duplicate-group" key={issueId}>
-                            <div className="sales-volume__duplicate-group-header">
-                              <div><span>第 {groupIndex + 1} 组 · {peers.length} 条独立原始记录</span><h3>{textValue(row.orderNo, '未填写订单号')} · {textValue(row.expressNo, '未填写快递单号')}</h3><p>订单号和快递单号相同不代表记录重复。本组 {peers.length} 条数据会整体按所选方式处理。</p></div>
-                              <SegmentedControl
-                                ariaLabel={`第 ${groupIndex + 1} 组处理方式`}
-                                disabled={!canImport || resolutionPending}
-                                onValueChange={(value) => updateDuplicateDraft(issueId, { decision: value as DuplicateResolutionDraft['decision'] })}
-                                options={[{ value: 'independent', label: `全部作为 ${peers.length} 条独立数据` }, { value: 'merge', label: '确认重复并合并' }]}
-                                value={draft.decision}
-                              />
-                            </div>
-                            <DataTable columns={amountIssuePeerColumns} density="compact" preferenceKey="sales-volume.amount-issue-peers" rowKey="id" rows={peers as AmountIssuePeer[]} />
-                            {draft.decision === 'merge' ? (
-                              <label className="sales-volume__duplicate-canonical"><span>合并后保留哪一条参与统计</span><Select ariaLabel={`第 ${groupIndex + 1} 组合并时保留的记录`} disabled={!canImport || resolutionPending} onValueChange={(canonicalLineId) => updateDuplicateDraft(issueId, { canonicalLineId })} options={peers.map((peer, index) => ({ label: `记录 ${index + 1} · ${peer.sourceFilename} · 数量 ${formatQuantity(peer.quantity)}`, value: peer.id }))} value={draft.canonicalLineId} /></label>
-                            ) : <FeedbackNotice tone="success" title={`将保留全部 ${peers.length} 条独立数据`}>每一条原始记录都会保留并分别参与数量统计；按行导入的金额也会逐条计入。</FeedbackNotice>}
-                          </section>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : null}
-                {otherIssueRows.length > 0 || duplicateIssueRows.length === 0 ? (
-                  <DataTable
-                    columns={columnsForOutboundLines(canViewAmounts)}
-                    density="compact"
-                    emptyState={{ title: lineIssueFilter ? '没有待处理金额记录' : '暂无逐行明细', description: lineIssueFilter ? '当前筛选范围内没有缺失金额或金额身份冲突。' : '请调整日期、仓库、店铺或货品筛选。' }}
-                    error={lineResource.error ? { message: lineResource.error } : null}
-                    loading={lineResource.loading}
-                    onRowClick={selectDetailLine}
-                    pagination={{ page: linePage, pageSize: lineResource.pageSize, total: lineResource.total, mode: 'paged' }}
-                    preferenceKey="sales-volume.lines"
-                    rowActivationDescription={(row) => `查看订单 ${row.orderNo || '未填写'} 的逐行明细`}
-                    rowActivationHasPopup="dialog"
-                    rowKey="id"
-                    rows={otherIssueRows}
-                    toolbar={{ densityToggle: true, columnToggle: true, accessory: <form className="sales-volume__line-search" onSubmit={(event) => { event.preventDefault(); setLinePage(1); setLineSearch(lineSearchDraft.trim()); }}><Input aria-label="搜索逐行明细" onChange={(event) => setLineSearchDraft(event.target.value)} placeholder="搜索订单号、快递单号或货品" value={lineSearchDraft} /><Button type="submit" variant="ghost">搜索</Button>{lineSearch ? <Button onClick={() => { setLineSearch(''); setLineSearchDraft(''); setLinePage(1); }} type="button" variant="ghost">清除</Button> : null}</form> }}
-                  />
-                ) : null}
+                <DataTable
+                  columns={columnsForOutboundLines(canViewAmounts)}
+                  density="compact"
+                  emptyState={{ title: lineIssueFilter ? '没有待处理金额记录' : '暂无逐行明细', description: lineIssueFilter ? '当前筛选范围内没有缺失金额或按包裹口径产生的金额不一致。' : '请调整日期、仓库、店铺或货品筛选。' }}
+                  error={lineResource.error ? { message: lineResource.error } : null}
+                  loading={lineResource.loading}
+                  onRowClick={selectDetailLine}
+                  pagination={{ page: linePage, pageSize: lineResource.pageSize, total: lineResource.total, mode: 'paged' }}
+                  preferenceKey="sales-volume.lines"
+                  rowActivationDescription={(row) => `查看订单 ${row.orderNo || '未填写'} 的逐行明细`}
+                  rowActivationHasPopup="dialog"
+                  rowKey="id"
+                  rows={lineResource.rows}
+                  toolbar={{ densityToggle: true, columnToggle: true, accessory: <form className="sales-volume__line-search" onSubmit={(event) => { event.preventDefault(); setLinePage(1); setLineSearch(lineSearchDraft.trim()); }}><Input aria-label="搜索逐行明细" onChange={(event) => setLineSearchDraft(event.target.value)} placeholder="搜索订单号、快递单号或货品" value={lineSearchDraft} /><Button type="submit" variant="ghost">搜索</Button>{lineSearch ? <Button onClick={() => { setLineSearch(''); setLineSearchDraft(''); setLinePage(1); }} type="button" variant="ghost">清除</Button> : null}</form> }}
+                />
                 {lineResource.total > lineResource.pageSize ? <nav aria-label="逐行明细分页" className="sales-volume__pagination"><Button disabled={linePage <= 1} onClick={() => setLinePage((page) => Math.max(1, page - 1))} variant="ghost">上一页</Button><span>第 {linePage} / {Math.ceil(lineResource.total / lineResource.pageSize)} 页</span><Button disabled={linePage * lineResource.pageSize >= lineResource.total} onClick={() => setLinePage((page) => page + 1)} variant="ghost">下一页</Button></nav> : null}
               </section>
             )}
@@ -1317,7 +1208,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             <div className="sales-volume__line-detail">
               {(selectedLine.amountStatus === 'conflict' || selectedLine.amountStatus === 'missing') ? (
                 <FeedbackNotice tone="warning" title={selectedLine.amountStatus === 'conflict' ? '这条金额需要处理' : '这条记录缺少金额'}>
-                  {selectedLine.amountIssueMessage ?? '该行金额暂未计入。'} 在你确认前，系统不会删除或合并任何出库记录。
+                  {selectedLine.amountIssueMessage ?? '该行金额暂未计入。'} 每一条出库记录都会继续保留并参与数量统计。
                 </FeedbackNotice>
               ) : <FeedbackNotice tone="success" title="金额处理正常">{selectedLine.amountStatus === 'package_shared' ? '该金额按包裹只计入一次，包裹内各行数量分别保留。' : '该行金额和数量均已计入。'}</FeedbackNotice>}
               <dl className="sales-volume__line-fields">
@@ -1335,7 +1226,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
               </dl>
               {selectedLine.amountIssuePeers && selectedLine.amountIssuePeers.length > 1 ? (
                 <section className="sales-volume__issue-comparison">
-                  <div><h3>疑似重复对照</h3><p>先核对不同字段，再决定合并还是作为独立发货单位处理。</p></div>
+                  <div><h3>包裹金额对照</h3><p>这些行仍分别统计；请核对同一包裹为什么出现不同金额，并通过修正来源文件重新导入。</p></div>
                   {(() => {
                     const peers = selectedLine.amountIssuePeers ?? [];
                     const fields = [
@@ -1355,35 +1246,19 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                           </div>
                         ))}
                       </div>
-                    ) : <FeedbackNotice tone="info" title="关键字段完全一致">没有发现字段差异；它仍可能是重复导入，也可能是同一快递中的两个独立发货单位，请按实际业务选择。</FeedbackNotice>;
+                    ) : <FeedbackNotice tone="info" title="关键字段完全一致">这些行仍分别作为独立数据；如果选择的是按包裹金额口径，请修正来源金额后重新导入。</FeedbackNotice>;
                   })()}
                   <DataTable columns={amountIssuePeerColumns} density="compact" preferenceKey="sales-volume.amount-issue-peers" rowKey="id" rows={selectedLine.amountIssuePeers as AmountIssuePeer[]} />
-                  {selectedLine.amountIssueType === 'duplicate_identity' && canImport ? (
-                    <FeedbackNotice action={{ label: '进入同页批量处理', onClick: () => { setSelectedLine(null); showAmountIssues(); } }} tone="info" title={`${selectedLine.amountIssuePeers.length} 条记录应整组处理`}>系统会在待处理清单中一次性展示所有组，并默认将本组全部记录作为独立数据。</FeedbackNotice>
-                  ) : selectedLine.amountIssueResolution ? (
-                    <FeedbackNotice tone="success" title="这组记录已处理">{selectedLine.amountIssueResolution === 'independent' ? `已确认为独立数据，组内全部 ${selectedLine.amountIssuePeers.length} 条记录均参与统计。` : '已按所选记录合并，其他原始行只作为证据保留。'}</FeedbackNotice>
-                  ) : null}
                 </section>
               ) : null}
               {(selectedLine.amountStatus === 'conflict' || selectedLine.amountStatus === 'missing') ? (
                 <FeedbackNotice tone="info" title="怎么处理">
-                  {selectedLine.amountIssueType === 'duplicate_identity'
-                    ? '请在上方核对差异，然后选择“作为独立数据”或“合并，仅保留所选记录”。暂不处理也不会丢失原始行。'
-                    : '请补全或修正订单号、快递单号、货品编号或金额口径后重新导入。系统不会提供“直接忽略并隐藏”操作，以免掩盖未计入金额。'}
+                  请补全或修正订单号、快递单号、货品编号或金额口径后重新导入。系统不会提供“直接忽略并隐藏”操作，以免掩盖未计入金额。
                 </FeedbackNotice>
               ) : null}
             </div>
           ) : null}
         </DetailDrawer>
-        <ConfirmDialog
-          confirmText="确认并保存全部"
-          description={`将一次保存本页完整展示的 ${duplicateIssueRows.length} 组、共 ${duplicateRecordCount} 条原始记录的处理方式。选择独立数据的组会保留组内全部记录；选择合并的组只让所选记录参与统计。`}
-          loading={resolutionPending}
-          onCancel={() => setBatchResolutionConfirmOpen(false)}
-          onConfirm={() => void confirmDuplicateResolutions()}
-          open={batchResolutionConfirmOpen}
-          title="保存全部处理结果？"
-        />
         <DetailDrawer onClose={closeImport} open={importOpen} subtitle="确认成功后会自动刷新导入日期范围。" title="导入出库数据" width="xl">
           <OutboundImportWorkspace embedded key={`${importBatchId || 'new'}-${importSession}`} onConfirmed={handleImportConfirmed} restoreBatchId={importBatchId} />
         </DetailDrawer>

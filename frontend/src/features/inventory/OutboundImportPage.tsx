@@ -169,8 +169,7 @@ function ImportPreviewWindow({
   onConfirm,
   onRepreview,
   preview,
-  repreviewing,
-  quantityOnly
+  repreviewing
 }: {
   canRepreview: boolean;
   canWrite: boolean;
@@ -182,7 +181,6 @@ function ImportPreviewWindow({
   onRepreview: () => void;
   preview: OutboundImportPreview | null;
   repreviewing: boolean;
-  quantityOnly: boolean;
 }) {
   const [confirmedPendingGoodsCodes, setConfirmedPendingGoodsCodes] = useState<string[]>([]);
   const autoCreatableSkuCount = preview?.autoCreatableSkuCodes?.length ?? 0;
@@ -208,33 +206,39 @@ function ImportPreviewWindow({
         <KpiCard title="将替换原记录" value={preview.overwriteImpact.totalRows} format="quantity" status={preview.overwriteImpact.totalRows > 0 ? 'warning' : 'normal'} unit="行" />
         <KpiCard title="原数据数量" value={preview.overwriteImpact.totalQuantity} format="quantity" unit="件" />
       </div>
-      <div className="outbound-page__summary-strip" aria-label="出库导入检查结果">
-        <strong>检查范围</strong>
-        <span>数据月份：{preview.settlementMonth ?? '未选择'}</span>
-        <span>仓库：{preview.warehouse.name}</span>
-        <span>识别依据：{preview.warehouse.matchedBy}</span>
-        <span>发货日期：{periodText(preview)}</span>
-        <span>空行 {preview.skippedRows.byReason.empty} / 无效值 {preview.skippedRows.byReason.na}</span>
-        <StatusBadge
-          label={preview.status === 'confirmed' ? '批次已确认' : blockedSkuCount > 0 ? `${blockedSkuCount} 个货品编号需人工处理` : autoCreatableSkuCount > 0 ? `${confirmedPendingGoodsCodes.length}/${autoCreatableSkuCount} 个待创建货品已确认` : '全部匹配，可导入'}
-          status={preview.status === 'confirmed' ? 'locked' : blockedSkuCount > 0 ? 'danger' : autoCreatableSkuCount > 0 ? 'warning' : 'success'}
-          size="sm"
-        />
-      </div>
-      <div className="outbound-page__fail-closed">
-        {preview.status === 'replaced'
-          ? '该月明细已被后续上传替换；当前仅保留导入审计摘要。'
-          : preview.status === 'confirmed'
-          ? '该批次已经确认，当前仅展示最终结果。'
-          : blockedSkuCount > 0
-              ? '当前存在跨仓、归档或身份歧义的货品编号，不能自动创建；请先到货品中心核对货品编号及历史映射。'
-              : autoCreatableSkuCount > 0
-              ? '请逐条确认每个新货品编号。全部确认后，导入才会建立停用的待校正货品，并保留原始货品编号。'
-              : '当前批次已全部匹配。最终确认是唯一会正式写入出库记录的操作。'}
-      </div>
-      {preview.settlementMonth ? <FeedbackNotice tone={preview.overwriteImpact.totalRows > 0 ? 'warning' : 'info'} title={`${preview.warehouse.name} · ${preview.settlementMonth} 数据将整体替换`}>
-        确认后，本仓库该月只保留本文件的逐行销量、金额和地域快照；此前上传的同月明细会永久清理，仅保留批次、文件、行数和操作时间等审计摘要。校验失败时不会覆盖现有数据，货品中心中已经生成或校正的货品编号也不会删除。
-      </FeedbackNotice> : null}
+      <section className="outbound-page__check-card" aria-label="出库导入检查结果">
+        <div className="outbound-page__check-card-heading">
+          <div>
+            <h4>本次检查结果</h4>
+            <p>{preview.sourceFilename} / {preview.batchId}</p>
+          </div>
+          <StatusBadge
+            label={preview.status === 'replaced' ? '已被后续导入替换' : preview.status === 'confirmed' ? '批次已确认' : blockedSkuCount > 0 ? `${blockedSkuCount} 个货品编号需人工处理` : autoCreatableSkuCount > 0 ? `${confirmedPendingGoodsCodes.length}/${autoCreatableSkuCount} 个待创建货品已确认` : '全部匹配，可导入'}
+            status={preview.status === 'replaced' || preview.status === 'confirmed' ? 'locked' : blockedSkuCount > 0 ? 'danger' : autoCreatableSkuCount > 0 ? 'warning' : 'success'}
+            size="sm"
+          />
+        </div>
+        <dl className="outbound-page__check-details">
+          <div><dt>数据范围</dt><dd>{preview.settlementMonth ?? '未选择'} · {periodText(preview)}</dd></div>
+          <div><dt>仓库</dt><dd>{preview.warehouse.name}</dd></div>
+          <div><dt>工作表／表头</dt><dd>{preview.mapping?.sheetName ?? '历史批次'} · {preview.mapping?.headerRow ? `第 ${preview.mapping.headerRow} 行` : '未保留'}</dd></div>
+          <div className="outbound-page__check-details-wide"><dt>字段映射</dt><dd>{preview.mapping ? Object.entries(preview.mapping.fields).map(([key, value]) => `${importFieldLabel(key)}→${value}`).join('；') : '历史批次未保存字段映射'}</dd></div>
+          <div className="outbound-page__check-details-result"><dt>金额识别</dt><dd><strong>{amountReceipt(preview).title}</strong><span>{amountReceipt(preview).body}</span></dd></div>
+          {preview.region ? <div className="outbound-page__check-details-result"><dt>地域识别</dt><dd><strong>已识别 {preview.region.exact + preview.region.partial}/{preview.rowCount} 行</strong><span>精确到区县 {preview.region.exact} 行，识别到省市 {preview.region.partial} 行，待识别 {preview.region.ambiguous + preview.region.unmatched + preview.region.missing} 行；确认后只写入省市区快照（{preview.region.datasetVersion}）。</span></dd></div> : null}
+          <div className="outbound-page__check-details-wide"><dt>处理状态</dt><dd>{preview.status === 'replaced'
+            ? '该月明细已被后续上传替换，当前仅保留导入审计摘要。'
+            : preview.status === 'confirmed'
+            ? '该批次已确认，当前仅展示最终结果。'
+            : blockedSkuCount > 0
+                ? '存在跨仓、归档或身份歧义的货品编号，需先到货品中心处理。'
+                : autoCreatableSkuCount > 0
+                ? '逐条确认下方的新货品编号后，才能导入。'
+                : '当前批次已全部匹配，最终确认后才会写入正式数据。'}</dd></div>
+          {preview.settlementMonth ? <div className="outbound-page__check-details-wide"><dt>覆盖影响</dt><dd><strong>{preview.warehouse.name} · {preview.settlementMonth} 数据将整体替换</strong><span>确认后，该月只保留本文件的逐行销量、金额和地域事实；校验失败不会覆盖现有数据。</span></dd></div> : null}
+          <div><dt>已跳过</dt><dd>空行 {preview.skippedRows.byReason.empty} / 无效值 {preview.skippedRows.byReason.na}</dd></div>
+          <div><dt>仓库识别依据</dt><dd>{preview.warehouse.matchedBy}</dd></div>
+        </dl>
+      </section>
       {pendingGoodsRequireConfirmation ? (
         <FeedbackNotice tone="warning" title={`将创建 ${autoCreatableSkuCount} 个待校正货品`}>
           每个编码都需要由你手动确认；未全部确认时不会创建货品，也不会写入本次销售数据。
@@ -257,28 +261,6 @@ function ImportPreviewWindow({
           })}
         </section>
       ) : null}
-      <section className="outbound-page__check-card" aria-label="本次字段与金额快照">
-        <div className="outbound-page__check-card-heading">
-          <h4>工作簿与字段识别</h4>
-          <p>以下内容以本次检查实际使用的映射为准。</p>
-        </div>
-        <dl className="outbound-page__check-details">
-          <div><dt>工作表</dt><dd>{preview.mapping?.sheetName ?? '历史批次'}</dd></div>
-          <div><dt>表头</dt><dd>{preview.mapping?.headerRow ? `第 ${preview.mapping.headerRow} 行` : '历史批次'}</dd></div>
-          <div className="outbound-page__check-details-wide"><dt>字段映射</dt><dd>{preview.mapping ? Object.entries(preview.mapping.fields).map(([key, value]) => `${importFieldLabel(key)}→${value}`).join('；') : '历史批次未保存字段映射'}</dd></div>
-          <div><dt>金额</dt><dd>{quantityOnly ? '本次仅导入数量' : preview.mapping?.amount.mapped ? `已生成 ${preview.mapping.amount.snapshotRows}/${preview.rowCount} 行快照` : '未进入本批次'}</dd></div>
-        </dl>
-      </section>
-      {(() => {
-        const receipt = amountReceipt(preview);
-        return <FeedbackNotice tone={receipt.tone} title={receipt.title}>{receipt.body}</FeedbackNotice>;
-      })()}
-      {preview.region ? <FeedbackNotice
-        tone={preview.region.ambiguous + preview.region.unmatched + preview.region.missing > 0 ? 'warning' : 'success'}
-        title={`地域已识别 ${preview.region.exact + preview.region.partial}/${preview.rowCount} 行`}
-      >
-        精确到区县 {preview.region.exact} 行，识别到省市 {preview.region.partial} 行；待识别 {preview.region.ambiguous + preview.region.unmatched + preview.region.missing} 行。来源地域原文不会保存，确认后只写入省市区快照（{preview.region.datasetVersion}）。
-      </FeedbackNotice> : null}
       <div className="outbound-page__actions">
         {canWrite && canRepreview ? <Button leadingIcon={<RefreshCw aria-hidden size={16} />} loading={repreviewing} loadingLabel="正在重新检查" onClick={onRepreview}>重新检查</Button> : null}
         {canWrite && preview.status !== 'replaced' ? (
@@ -980,7 +962,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         onRepreview={() => void runPreview()}
         open={previewOpen}
         preview={preview}
-        quantityOnly={Boolean(preview?.mapping?.quantityOnly)}
         repreviewing={loading && previewOpen && Boolean(preview)}
       />
       {canImport ? <MatchedMappingsDrawer onClose={() => setMappingDrawerOpen(false)} open={mappingDrawerOpen} /> : null}

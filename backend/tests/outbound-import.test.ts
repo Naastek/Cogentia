@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { identifyWarehouseFromFilename, listOutboundDashboardProduct, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, normalizeLookupValue } from '../src/workflows/outboundImport.js';
+import { SALES_REGION_DATASET_VERSION } from '../src/workflows/salesRegions.js';
 import { inspectOutboundWorkbookBuffer, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookFile, type StandardOutboundImportRow, type WarehouseOutboundImportSettings } from '../src/workflows/outboundXlsx.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
@@ -497,7 +498,8 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(jsonRecord(storedPreview.data_json)).toMatchObject({ sourceRows: [{ regionMatch: { status: 'exact', provinceCode: '44', cityCode: '4403', districtCode: '440305' } }] });
         await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
             .send({ batchId: preview.body.data.batchId }).expect(200);
-        const stored = await db.database.prepare('SELECT normalized_order_no, data_json FROM warehouse_outbound_lines WHERE batch_id = ?').get(preview.body.data.batchId) as {
+        const stored = await db.database.prepare('SELECT id, normalized_order_no, data_json FROM warehouse_outbound_lines WHERE batch_id = ?').get(preview.body.data.batchId) as {
+            id: string;
             normalized_order_no: string;
             data_json: string;
         };
@@ -510,8 +512,108 @@ describe('warehouse outbound import stage 1 backend', () => {
             region: { status: 'exact', provinceCode: '44', cityCode: '4403', districtCode: '440305' }
         });
         const regions = await request(app).get('/api/outbound-dashboard/regions?level=province').set('Authorization', `Bearer ${token}`).expect(200);
-        expect(regions.body.data.groups).toEqual(expect.arrayContaining([expect.objectContaining({ code: '44', name: '广东省', quantity: 3, orderCount: 1 })]));
+        expect(regions.body.data.groups).toEqual(expect.arrayContaining([expect.objectContaining({ code: '44', name: '广东省', quantity: 3, recordCount: 1, orderCount: 1 })]));
+        await request(app).patch(`/api/outbound-dashboard/region-corrections/${stored.id}`).set('Authorization', `Bearer ${token}`)
+            .send({ provinceCode: '71', cityCode: '710009', reason: '按原始出库记录确认到数据源最末层级' }).expect(200);
+        const terminalCityRegions = await request(app).get('/api/outbound-dashboard/regions?level=district&parentCode=710009')
+            .set('Authorization', `Bearer ${token}`).expect(200);
+        expect(terminalCityRegions.body.data.groups).toEqual([
+            expect.objectContaining({ code: '710009', name: '台北市', salesAmountCents: 9900 })
+        ]);
         expect(await db.database.prepare('SELECT status FROM staged_sales_orders WHERE order_no = ?').get('A-ORDER-1')).toEqual({ status: 'waiting_platform' });
+    });
+    it('treats every outbound line as an independent regional fact even when order numbers repeat', async () => {
+        const app = await appForTest('rbos-outbound-line-regions-', true);
+        const token = await adminToken(app);
+        const base = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const rows = [
+            { ...base, rowNo: 1, orderNo: 'SPLIT-ORDER-1', expressNo: 'EXPRESS-A', quantity: 1, shippingAddress: '广东省深圳市南山区' },
+            { ...base, rowNo: 2, orderNo: 'SPLIT-ORDER-1', expressNo: 'EXPRESS-A', quantity: 2, shippingAddress: '四川省成都市武侯区' }
+        ];
+        const preview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows }).expect(201);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: preview.body.data.batchId }).expect(200);
+
+        const regions = await request(app).get('/api/outbound-dashboard/regions?level=province').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(regions.body.data.summary).toMatchObject({ recognizedRows: 2, unknownRows: 0, recordCount: 2, orderCount: 2, quantity: 3 });
+        expect(regions.body.data.groups).toEqual(expect.arrayContaining([
+            expect.objectContaining({ code: '44', name: '广东省', rowCount: 1, recordCount: 1, orderCount: 1, quantity: 1 }),
+            expect.objectContaining({ code: '51', name: '四川省', rowCount: 1, recordCount: 1, orderCount: 1, quantity: 2 })
+        ]));
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        const lineIds = await db.database.prepare('SELECT id FROM warehouse_outbound_lines WHERE batch_id = ? ORDER BY id').all(preview.body.data.batchId) as Array<{ id: string }>;
+        await db.database.prepare(`INSERT INTO outbound_line_duplicate_resolutions
+          (issue_id, decision, canonical_line_id, line_ids_json, resolved_by)
+          VALUES ('LEGACY-REGION-MERGE', 'merge', ?, ?, 'legacy-user')`)
+            .run(lineIds[0]!.id, json(lineIds.map((row) => row.id)));
+        const afterLegacyMerge = await request(app).get('/api/outbound-dashboard/regions?level=province').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(afterLegacyMerge.body.data.summary).toMatchObject({ recordCount: 2, quantity: 3 });
+        expect(afterLegacyMerge.body.data.groups).toEqual(expect.arrayContaining([
+            expect.objectContaining({ code: '44', recordCount: 1, quantity: 1 }),
+            expect.objectContaining({ code: '51', recordCount: 1, quantity: 2 })
+        ]));
+    });
+    it('lists and corrects a single unresolved regional line without rewriting its import snapshot', async () => {
+        const app = await appForTest('rbos-outbound-region-correction-', true);
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        const token = await adminToken(app);
+        const base = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const preview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '6.01-30润佳山药米饮.xlsx',
+                settlementMonth: '2026-06',
+                rows: [{ ...base, rowNo: 1, orderNo: 'REGION-FIX-1', expressNo: 'REGION-EXPRESS-1', shippingAddress: '朝阳区' }]
+            }).expect(201);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: preview.body.data.batchId }).expect(200);
+        const stored = await db.database.prepare('SELECT id, outbound_date, data_json FROM warehouse_outbound_lines WHERE batch_id = ?').get(preview.body.data.batchId) as { id: string; outbound_date: string; data_json: string };
+        await db.database.prepare(`UPDATE warehouse_outbound_lines
+          SET data_json = jsonb_set(data_json, '{region}', ?::jsonb)
+          WHERE id = ?`).run(json({ datasetVersion: SALES_REGION_DATASET_VERSION, status: 'ambiguous', reason: '省级名称存在多个候选' }), stored.id);
+        const originalSnapshot = (await db.database.prepare('SELECT data_json FROM warehouse_outbound_lines WHERE id = ?').get(stored.id) as { data_json: string }).data_json;
+
+        const pending = await request(app)
+            .get('/api/outbound-dashboard/region-corrections?level=province')
+            .set('Authorization', `Bearer ${token}`).expect(200);
+        expect(pending.body.data).toEqual([expect.objectContaining({ lineId: stored.id, status: 'ambiguous', reason: '省级名称存在多个候选' })]);
+        const viewerToken = await activatedTokenFor(app, 'liangpan', 'RegionViewer123!');
+        await request(app).get('/api/outbound-dashboard/region-corrections?level=province')
+            .set('Authorization', `Bearer ${viewerToken}`).expect(403);
+        await request(app).patch(`/api/outbound-dashboard/region-corrections/${stored.id}`).set('Authorization', `Bearer ${viewerToken}`)
+            .send({ provinceCode: '11', cityCode: '1101', districtCode: '110105', reason: '只读用户尝试修正' }).expect(403);
+
+        const provinces = await request(app).get('/api/sales-regions/options?level=province').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(provinces.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ code: '11', name: '北京市' })]));
+        await request(app).patch(`/api/outbound-dashboard/region-corrections/${stored.id}`)
+            .send({ provinceCode: '11', cityCode: '1101', districtCode: '110105', reason: '未授权尝试' }).expect(401);
+        await request(app).patch(`/api/outbound-dashboard/region-corrections/${stored.id}`).set('Authorization', `Bearer ${token}`)
+            .send({ provinceCode: '11', cityCode: '1101', districtCode: '110105', reason: '过长'.repeat(251) }).expect(422);
+        await request(app).patch(`/api/outbound-dashboard/region-corrections/${stored.id}`).set('Authorization', `Bearer ${token}`)
+            .send({ provinceCode: '11', cityCode: '1101', districtCode: '110105', reason: '按原始出库记录确认' }).expect(200);
+
+        const regions = await request(app).get('/api/outbound-dashboard/regions?level=district&parentCode=1101')
+            .set('Authorization', `Bearer ${token}`).expect(200);
+        expect(regions.body.data.summary).toMatchObject({ recognizedRows: 1, unknownRows: 0, recordCount: 1, orderCount: 1 });
+        expect(regions.body.data.groups).toEqual([expect.objectContaining({ code: '110105', name: '朝阳区' })]);
+        expect((await db.database.prepare('SELECT data_json FROM warehouse_outbound_lines WHERE id = ?').get(stored.id) as { data_json: string }).data_json).toBe(originalSnapshot);
+        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM outbound_line_region_corrections WHERE line_id = ?').get(stored.id)).toEqual({ count: 1 });
+        const settlementMonth = stored.outbound_date.slice(0, 7);
+        await db.database.prepare(`INSERT INTO month_close_batches
+          (id, settlement_month, locked, status, diff_json, data_json)
+          VALUES (?, ?, ?, ?, ?, ?)`).run(`MC-REGION-${settlementMonth}`, settlementMonth, 1, '已锁定', json({}), json({ settlementMonth, locked: true }));
+        await request(app).patch(`/api/outbound-dashboard/region-corrections/${stored.id}`).set('Authorization', `Bearer ${token}`)
+            .send({ provinceCode: '11', cityCode: '1101', districtCode: '110106', reason: '锁定后不允许修改' }).expect(409);
+        await db.database.prepare('DELETE FROM month_close_batches WHERE id = ?').run(`MC-REGION-${settlementMonth}`);
+        const replacementPreview = await request(app).post('/api/outbound-import/preview').set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '6.01-30润佳山药米饮.xlsx',
+                settlementMonth: '2026-06',
+                rows: [{ ...base, rowNo: 1, orderNo: 'REGION-FIX-2', expressNo: 'REGION-EXPRESS-2', shippingAddress: '北京市朝阳区' }]
+            }).expect(201);
+        await request(app).post('/api/outbound-import/confirm').set('Authorization', `Bearer ${token}`)
+            .send({ batchId: replacementPreview.body.data.batchId }).expect(200);
+        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM outbound_line_region_corrections WHERE line_id = ?').get(stored.id)).toEqual({ count: 0 });
     });
     it('accepts high-precision warehouse sales amounts and rounds them to cents without losing the source decimal', async () => {
         const app = await appForTest('rbos-outbound-high-precision-amount-', true);

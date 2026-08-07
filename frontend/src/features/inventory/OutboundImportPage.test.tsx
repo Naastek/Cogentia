@@ -487,12 +487,10 @@ describe('OutboundImportPage', () => {
     expect(screen.queryByRole('button', { name: '检查数据' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
-    const historicalSnapshot = screen.getByLabelText('本次字段与金额快照');
-    expect(historicalSnapshot).toHaveTextContent('工作表历史批次');
-    expect(historicalSnapshot).toHaveTextContent('表头历史批次');
+    const historicalSnapshot = screen.getByLabelText('出库导入检查结果');
+    expect(historicalSnapshot).toHaveTextContent('工作表／表头历史批次 · 未保留');
     expect(historicalSnapshot).toHaveTextContent('历史批次未保存字段映射');
-    expect(historicalSnapshot).toHaveTextContent('金额未进入本批次');
-    expect(historicalSnapshot).not.toHaveTextContent('金额快照');
+    expect(historicalSnapshot).toHaveTextContent('本批次没有金额快照');
     expect(calls).toContainEqual({
       method: 'GET',
       url: 'http://127.0.0.1:8787/api/outbound-import/batches/OBI-HISTORY-01',
@@ -520,9 +518,9 @@ describe('OutboundImportPage', () => {
 
     render(<OutboundImportPage />);
 
-    const snapshot = await screen.findByLabelText('本次字段与金额快照');
-    expect(snapshot).toHaveTextContent('工作表出库明细');
-    expect(snapshot).toHaveTextContent('本次仅导入数量');
+    const snapshot = await screen.findByLabelText('出库导入检查结果');
+    expect(snapshot).toHaveTextContent('工作表／表头出库明细 · 第 3 行');
+    expect(snapshot).toHaveTextContent('数量已导入，金额未导入');
     expect(snapshot).not.toHaveTextContent('金额：未映射/历史批次');
   });
 
@@ -545,7 +543,9 @@ describe('OutboundImportPage', () => {
     render(<OutboundImportPage />);
 
     expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
-    expect(screen.getByText('该月明细已被后续上传替换；当前仅保留导入审计摘要。')).toBeInTheDocument();
+    expect(screen.getByLabelText('出库导入检查结果')).toHaveTextContent('该月明细已被后续上传替换，当前仅保留导入审计摘要。');
+    expect(screen.getByText('已被后续导入替换')).toBeInTheDocument();
+    expect(screen.queryByText('全部匹配，可导入')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument();
   });
 
@@ -640,7 +640,7 @@ describe('OutboundImportPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     await screen.findByRole('dialog', { name: '出库导入确认' });
-    expect(screen.getByLabelText('出库导入检查结果')).toHaveTextContent('检查范围');
+    expect(screen.getByLabelText('出库导入检查结果')).toHaveTextContent('本次检查结果');
     expect(screen.queryByText('导入设定')).not.toBeInTheDocument();
     const previewParams = outboundPreviewFileParams(calls);
     expect(previewParams?.get('sourceFilename')).toBe('郴州豆奶.xlsx');
@@ -743,11 +743,12 @@ describe('OutboundImportPage', () => {
     await selectFileAndInspect();
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
-    const snapshot = await screen.findByLabelText('本次字段与金额快照');
-    expect(snapshot).toHaveTextContent('工作表出库明细');
-    expect(snapshot).toHaveTextContent('表头第 3 行');
+    const snapshot = await screen.findByLabelText('出库导入检查结果');
+    expect(screen.queryByText('工作簿与字段识别')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('.outbound-page__check-card')).toHaveLength(1);
+    expect(snapshot).toHaveTextContent('工作表／表头出库明细 · 第 3 行');
     expect(snapshot).toHaveTextContent('字段映射店铺→店铺名称；货品编号→货品编码；出库数量→货品数量；订单号→订单编号；出库日期→发货日期；销售金额→实付金额');
-    expect(snapshot).toHaveTextContent('金额已生成 7/8 行快照');
+    expect(snapshot).toHaveTextContent('金额可导入 7 行');
     expect(screen.getByText('金额可导入 7 行')).toBeInTheDocument();
     expect(screen.getAllByText(/来源列“实付金额”，同一订单\/包裹只计算一次/).length).toBeGreaterThan(0);
   });
@@ -768,8 +769,8 @@ describe('OutboundImportPage', () => {
     await selectFileAndInspect();
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
-    const snapshot = await screen.findByLabelText('本次字段与金额快照');
-    expect(snapshot).toHaveTextContent('金额已生成 6/8 行快照');
+    const snapshot = await screen.findByLabelText('出库导入检查结果');
+    expect(snapshot).toHaveTextContent('金额可导入 6 行');
     expect(screen.getByText(/金额来源列已脱敏，按每行记录计算/)).toBeInTheDocument();
     expect(snapshot).not.toHaveTextContent('undefined');
   });
@@ -795,7 +796,7 @@ describe('OutboundImportPage', () => {
     const params = new URL(calls.filter((call) => call.url.includes('/outbound-import/preview-file')).at(-1)?.url ?? 'http://test').searchParams;
     expect(params.has('quantityOnly')).toBe(false);
     expect(JSON.parse(params.get('fields') ?? '{}')).toMatchObject({ salesAmount: '实付金额' });
-    expect((await screen.findByLabelText('本次字段与金额快照'))).toHaveTextContent('金额已生成 8/8 行快照');
+    expect((await screen.findByLabelText('出库导入检查结果'))).toHaveTextContent('金额可导入 8 行');
   });
 
   it('dismisses the preview operation when a stale preview response arrives after mapping changes', async () => {

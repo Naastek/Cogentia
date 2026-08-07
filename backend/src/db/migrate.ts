@@ -365,6 +365,22 @@ const migrations = [
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CHECK ((decision = 'merge' AND canonical_line_id IS NOT NULL) OR (decision = 'independent' AND canonical_line_id IS NULL))
   )`,
+  `CREATE TABLE IF NOT EXISTS outbound_line_region_corrections (
+    line_id TEXT PRIMARY KEY,
+    dataset_version TEXT NOT NULL,
+    province_code TEXT NOT NULL,
+    province_name TEXT NOT NULL,
+    city_code TEXT NOT NULL,
+    city_name TEXT NOT NULL,
+    district_code TEXT,
+    district_name TEXT,
+    reason TEXT NOT NULL,
+    corrected_by TEXT NOT NULL,
+    corrected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    data_json JSONB NOT NULL,
+    FOREIGN KEY (line_id) REFERENCES warehouse_outbound_lines(id) ON DELETE CASCADE
+  )`,
   `CREATE TABLE IF NOT EXISTS master_data_correction_tasks (
     id TEXT PRIMARY KEY,
     task_type TEXT NOT NULL,
@@ -670,6 +686,9 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_shop ON warehouse_outbound_lines(shop_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_sales_unit ON warehouse_outbound_lines(sales_unit_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_batch ON warehouse_outbound_lines(batch_id)',
+  'CREATE INDEX IF NOT EXISTS idx_outbound_line_region_corrections_province ON outbound_line_region_corrections(province_code)',
+  'CREATE INDEX IF NOT EXISTS idx_outbound_line_region_corrections_city ON outbound_line_region_corrections(city_code)',
+  'CREATE INDEX IF NOT EXISTS idx_outbound_line_region_corrections_district ON outbound_line_region_corrections(district_code)',
   'CREATE INDEX IF NOT EXISTS idx_sales_order_attributions_month_user ON sales_order_attributions(settlement_month, attributed_user_id)',
   'CREATE INDEX IF NOT EXISTS idx_sales_order_attribution_revisions_identity ON sales_order_attribution_revisions(settlement_month, shop_id, normalized_order_no, version)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_warehouse_source_sku_upper ON warehouse_outbound_lines(warehouse_id, upper(source_sku_code))',

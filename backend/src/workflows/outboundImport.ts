@@ -5,7 +5,7 @@ import { WorkflowError } from './trialWorkflows.js';
 import type { OutboundTemplateType, StandardOutboundImportRow } from './outboundXlsx.js';
 import { nonNegativeMoneyFromDecimal } from './salesData/domain.js';
 import { ensureGoodsCorrectionTask } from './masterDataCorrections.js';
-import { isSalesRegionMatch, matchSalesRegion, SALES_REGION_DATASET_VERSION, type SalesRegionMatch } from './salesRegions.js';
+import { correctedSalesRegion, isSalesRegionMatch, isTerminalSalesRegion, matchSalesRegion, SALES_REGION_DATASET_VERSION, type SalesRegionMatch } from './salesRegions.js';
 type WarehouseResolution = {
     warehouseId: string;
     warehouseName: string;
@@ -217,7 +217,7 @@ type SalesAmountContribution = {
     attributedUserRole: string;
     region?: SalesRegionMatch;
 };
-type OutboundDetailAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict' | 'merged';
+type OutboundDetailAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict';
 type OutboundDetailSourceRow = {
     id: string;
     batch_id: string;
@@ -241,22 +241,15 @@ type OutboundDetailSourceRow = {
     attributed_user_name?: string | null;
     attributed_user_role?: string | null;
     data_json: unknown;
+    region_correction_json?: unknown;
 };
 type OutboundDetailAmountState = {
     status: OutboundDetailAmountStatus;
     amountCents?: number;
     issueId?: string;
-    issueType?: 'missing_amount' | 'missing_identity' | 'duplicate_identity' | 'invalid_granularity' | 'package_amount_mismatch';
+    issueType?: 'missing_amount' | 'missing_identity' | 'invalid_granularity' | 'package_amount_mismatch';
     issueMessage?: string;
     peerIds?: string[];
-    resolution?: 'merge' | 'independent';
-    canonicalLineId?: string;
-};
-type OutboundDuplicateResolution = {
-    issue_id: string;
-    decision: 'merge' | 'independent';
-    canonical_line_id: string | null;
-    line_ids_json: unknown;
 };
 type SqlFilter = {
     whereSql: string;
@@ -289,6 +282,9 @@ function regionFromDataJson(value: unknown): SalesRegionMatch | undefined {
     catch {
         return undefined;
     }
+}
+function effectiveRegion(dataJson: unknown, correctionJson?: unknown) {
+    return regionFromDataJson(correctionJson) ?? regionFromDataJson(dataJson);
 }
 function nowIso() {
     return new Date().toISOString();
@@ -2031,17 +2027,9 @@ function filtersFromQuery(query: Record<string, unknown>): OutboundDashboardFilt
         granularity
     };
 }
-function lineFilters(filters: OutboundDashboardFilters, options: { includeMerged?: boolean } = {}): SqlFilter {
+function lineFilters(filters: OutboundDashboardFilters): SqlFilter {
     const where = ["line.status = 'active'"];
     const params: Array<string | number> = [];
-    if (!options.includeMerged) {
-        where.push(`NOT EXISTS (
-         SELECT 1 FROM outbound_line_duplicate_resolutions duplicate_resolution
-         WHERE duplicate_resolution.decision = 'merge'
-           AND duplicate_resolution.canonical_line_id <> line.id
-           AND line.id IN (SELECT jsonb_array_elements_text(duplicate_resolution.line_ids_json::jsonb))
-       )`);
-    }
     if (filters.dateFrom) {
         where.push('line.outbound_date >= ?');
         params.push(filters.dateFrom);
@@ -2643,13 +2631,8 @@ function detailAmountSnapshot(row: OutboundDetailSourceRow) {
         granularity: text(data.amountGranularity)
     };
 }
-function resolutionLineIds(resolution: OutboundDuplicateResolution) {
-    const value = typeof resolution.line_ids_json === 'string' ? JSON.parse(resolution.line_ids_json) as unknown : resolution.line_ids_json;
-    return Array.isArray(value) ? value.map((item) => text(item)).filter(Boolean).sort() : [];
-}
-function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[], resolutions: Map<string, OutboundDuplicateResolution> = new Map()) {
+function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[]) {
     const states = new Map<string, OutboundDetailAmountState>();
-    const lineIdentityGroups = new Map<string, OutboundDetailSourceRow[]>();
     const packageGroups = new Map<string, OutboundDetailSourceRow[]>();
     for (const row of rows) {
         const snapshot = detailAmountSnapshot(row);
@@ -2673,8 +2656,6 @@ function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[], resolutio
             continue;
         }
         if (snapshot.granularity === 'line') {
-            const identity = [row.warehouse_id, row.shop_id, normalizedOrder, normalizedExpress, normalizedSku].join('\u001f');
-            lineIdentityGroups.set(identity, [...(lineIdentityGroups.get(identity) ?? []), row]);
             states.set(row.id, { status: 'included', amountCents: snapshot.amountCents });
             continue;
         }
@@ -2686,8 +2667,6 @@ function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[], resolutio
             });
             continue;
         }
-        const identity = [row.warehouse_id, row.shop_id, normalizedOrder, normalizedExpress, normalizedSku].join('\u001f');
-        lineIdentityGroups.set(identity, [...(lineIdentityGroups.get(identity) ?? []), row]);
         states.set(row.id, { status: 'package_shared', amountCents: snapshot.amountCents });
         const packageIdentity = [row.warehouse_id, row.shop_id, normalizedOrder, normalizedExpress].join('\u001f');
         packageGroups.set(packageIdentity, [...(packageGroups.get(packageIdentity) ?? []), row]);
@@ -2704,109 +2683,13 @@ function analyzeOutboundDetailAmounts(rows: OutboundDetailSourceRow[], resolutio
             });
         }
     }
-    for (const [identity, group] of lineIdentityGroups) {
-        if (group.length <= 1 || group.some((row) => states.get(row.id)?.issueType === 'package_amount_mismatch')) continue;
-        const issueId = amountIssueId('duplicate_identity', identity);
-        const peerIds = group.map((row) => row.id);
-        const storedResolution = resolutions.get(issueId);
-        const resolution = storedResolution
-            && resolutionLineIds(storedResolution).join('\u001f') === [...peerIds].sort().join('\u001f')
-            ? storedResolution
-            : undefined;
-        if (resolution?.decision === 'independent') {
-            for (const row of group) {
-                const existing = states.get(row.id);
-                if (!existing) continue;
-                states.set(row.id, {
-                    ...existing, issueId, issueType: 'duplicate_identity', peerIds,
-                    resolution: 'independent', issueMessage: '这组记录已经确认是同一快递中的独立发货单位，数量和金额分别计入。'
-                });
-            }
-            continue;
-        }
-        if (resolution?.decision === 'merge') {
-            for (const row of group) {
-                const existing = states.get(row.id);
-                if (!existing) continue;
-                states.set(row.id, row.id === resolution.canonical_line_id
-                    ? { ...existing, resolution: 'merge', canonicalLineId: resolution.canonical_line_id ?? undefined }
-                    : {
-                        ...existing, status: 'merged', issueId, issueType: 'duplicate_identity', peerIds,
-                        resolution: 'merge', canonicalLineId: resolution.canonical_line_id ?? undefined,
-                        issueMessage: '这条记录已合并到保留记录中。原始行仍保留，但数量和金额不再参与统计。'
-                    });
-            }
-            continue;
-        }
-        for (const [index, row] of group.entries()) {
-            const existing = states.get(row.id);
-            if (!existing) continue;
-            states.set(row.id, index === 0
-                ? { ...existing, issueId, issueType: 'duplicate_identity', peerIds }
-                : {
-                    ...existing, status: 'conflict', issueId, issueType: 'duplicate_identity', peerIds,
-                    issueMessage: `这组 ${group.length} 条记录具有相同的仓库、店铺、订单号、快递单号和货品编号。订单号和快递单号相同不代表记录重复；默认应将全部记录作为独立数据分别计入，只有确认属于重复导入时才合并。`
-                });
-        }
-    }
     return states;
 }
-function findResolvableDuplicateGroup(rows: OutboundDetailSourceRow[], issueId: string) {
-    const states = analyzeOutboundDetailAmounts(rows);
-    const group = rows.filter((row) => states.get(row.id)?.issueId === issueId
-        && states.get(row.id)?.issueType === 'duplicate_identity');
-    return group.length > 1 ? group : undefined;
-}
 export async function resolveOutboundDuplicateIssue(db: StagingDatabase, input: Record<string, unknown>, operator: string) {
-    const issueId = text(input.issueId);
-    const decision = text(input.decision) as 'merge' | 'independent';
-    const canonicalLineId = text(input.canonicalLineId);
-    if (!issueId || !['merge', 'independent'].includes(decision)) {
-        fail(400, 'INVALID_DUPLICATE_RESOLUTION', '请选择“合并保留一条”或“作为独立数据”。');
-    }
-    const sourceSql = `SELECT line.id, line.batch_id, '' AS source_filename,
-       line.warehouse_id, line.warehouse_id AS warehouse_name, COALESCE(line.shop_id, '') AS shop_id,
-       COALESCE(line.raw_shop_name, line.shop_id, '') AS shop_name, line.sales_unit_id,
-       COALESCE(line.source_sku_code, '') AS sales_unit_code, COALESCE(line.source_product_name, line.source_sku_code, '') AS sales_unit_name,
-       COALESCE(line.source_sku_code, '') AS source_sku_code, COALESCE(line.source_product_name, '') AS source_product_name,
-       line.quantity, line.outbound_date, line.paid_date, line.order_no, line.express_no, line.data_json
-     FROM warehouse_outbound_lines line WHERE line.status = 'active'`;
-    const initialRows = await db.database.prepare(`${sourceSql} ORDER BY line.id`).all() as OutboundDetailSourceRow[];
-    const initialGroup = findResolvableDuplicateGroup(initialRows, issueId);
-    if (!initialGroup) fail(409, 'DUPLICATE_ISSUE_CHANGED', '这组疑似重复记录已发生变化，请刷新后重新处理。');
-    const warehouseId = initialGroup[0]!.warehouse_id;
-    return withTransaction(db, async () => {
-        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-outbound:${warehouseId}`]);
-        const warehouseRows = await db.database.prepare(`${sourceSql} AND line.warehouse_id = ? ORDER BY line.id`).all(warehouseId) as OutboundDetailSourceRow[];
-        const group = findResolvableDuplicateGroup(warehouseRows, issueId);
-        if (!group) fail(409, 'DUPLICATE_ISSUE_CHANGED', '这组疑似重复记录已发生变化，请刷新后重新处理。');
-        for (const settlementMonth of new Set(group.map((row) => row.outbound_date.slice(0, 7)))) {
-            await lockOpenSettlementMonth(db, settlementMonth);
-        }
-        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`outbound-duplicate:${issueId}`]);
-        const placeholders = group.map(() => '?').join(', ');
-        const lockedRows = await db.database.prepare(`${sourceSql} AND line.id IN (${placeholders}) ORDER BY line.id FOR UPDATE`)
-            .all(...group.map((row) => row.id)) as OutboundDetailSourceRow[];
-        const lockedGroup = findResolvableDuplicateGroup(lockedRows, issueId);
-        if (!lockedGroup || lockedGroup.length !== group.length) {
-            fail(409, 'DUPLICATE_ISSUE_CHANGED', '这组疑似重复记录已发生变化，请刷新后重新处理。');
-        }
-        const lineIds = group.map((row) => row.id);
-        if (decision === 'merge' && !lineIds.includes(canonicalLineId)) {
-            fail(400, 'CANONICAL_LINE_REQUIRED', '合并前请选择要保留的记录。');
-        }
-        await db.database.prepare(`INSERT INTO outbound_line_duplicate_resolutions
-          (issue_id, decision, canonical_line_id, line_ids_json, resolved_by, resolved_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-          ON CONFLICT (issue_id) DO UPDATE SET decision = EXCLUDED.decision,
-            canonical_line_id = EXCLUDED.canonical_line_id, line_ids_json = EXCLUDED.line_ids_json,
-            resolved_by = EXCLUDED.resolved_by, resolved_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP`)
-            .run(issueId, decision, decision === 'merge' ? canonicalLineId : null, JSON.stringify(lineIds), operator);
-        await audit(db, operator, decision === 'merge' ? '合并疑似重复出库记录' : '确认独立出库记录', `金额冲突 ${issueId}`, {
-            issueId, decision, canonicalLineId: decision === 'merge' ? canonicalLineId : null, lineIds
-        });
-        return { issueId, decision, canonicalLineId: decision === 'merge' ? canonicalLineId : null, lineIds };
-    });
+    void db;
+    void input;
+    void operator;
+    fail(409, 'DUPLICATE_RESOLUTION_DISABLED', '当前口径按每一行独立统计，不再支持按订单号或快递号合并记录。');
 }
 function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAmountState | undefined, states: Map<string, OutboundDetailAmountState>, rowsById: Map<string, OutboundDetailSourceRow>, canViewAmounts: boolean) {
     const peerRows = canViewAmounts && state?.peerIds ? state.peerIds.map((id) => rowsById.get(id)).filter((peer): peer is OutboundDetailSourceRow => Boolean(peer)).map((peer) => {
@@ -2830,14 +2713,13 @@ function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAm
         attributedUserId: text(row.attributed_user_id), attributedUserName: text(row.attributed_user_name), attributedUserRole: text(row.attributed_user_role),
         ...(canViewAmounts ? {
             amountCents: state?.amountCents, amountStatus: state?.status ?? 'missing', amountIssueId: state?.issueId,
-            amountIssueType: state?.issueType, amountIssueMessage: state?.issueMessage, amountIssuePeers: peerRows,
-            amountIssueResolution: state?.resolution, canonicalLineId: state?.canonicalLineId
+            amountIssueType: state?.issueType, amountIssueMessage: state?.issueMessage, amountIssuePeers: peerRows
         } : {})
     };
 }
 export async function listOutboundDashboardLines(db: StagingDatabase, query: Record<string, unknown>, canViewAmounts: boolean) {
     const filters = filtersFromQuery(query);
-    const baseFilter = lineFilters({ ...filters, productId: '', salesUnitId: '' }, { includeMerged: true });
+    const baseFilter = lineFilters({ ...filters, productId: '', salesUnitId: '' });
     const baseRows = await db.database.prepare(`SELECT line.id, line.batch_id, batch.source_filename,
          line.warehouse_id, COALESCE(warehouse.name, line.warehouse_id) AS warehouse_name,
          COALESCE(line.shop_id, '') AS shop_id, COALESCE(shop.shop, line.raw_shop_name, line.shop_id, '未关联店铺') AS shop_name,
@@ -2846,7 +2728,8 @@ export async function listOutboundDashboardLines(db: StagingDatabase, query: Rec
          COALESCE(unit.data_json ->> 'name', unit.sales_unit_code, line.source_sku_code, '未关联货品') AS sales_unit_name,
          COALESCE(line.source_sku_code, '') AS source_sku_code, COALESCE(line.source_product_name, '') AS source_product_name,
          line.quantity, line.outbound_date, line.paid_date, line.order_no, line.express_no,
-         attribution.attributed_user_id, attribution.attributed_user_name, attribution.attributed_user_role, line.data_json
+         attribution.attributed_user_id, attribution.attributed_user_name, attribution.attributed_user_role, line.data_json,
+         region_correction.data_json AS region_correction_json
        FROM warehouse_outbound_lines line
        LEFT JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
        LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
@@ -2856,13 +2739,12 @@ export async function listOutboundDashboardLines(db: StagingDatabase, query: Rec
         AND attribution.shop_id = line.shop_id
         AND attribution.normalized_order_no = line.normalized_order_no
         AND attribution.status = 'active'
+       LEFT JOIN outbound_line_region_corrections region_correction ON region_correction.line_id = line.id
        LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
        ${baseFilter.whereSql}
        ORDER BY line.outbound_date, line.id`).all(...baseFilter.params) as OutboundDetailSourceRow[];
-    const resolutionRows = canViewAmounts ? await db.database.prepare(`SELECT issue_id, decision, canonical_line_id, line_ids_json
-      FROM outbound_line_duplicate_resolutions`).all() as OutboundDuplicateResolution[] : [];
-    const states = canViewAmounts ? analyzeOutboundDetailAmounts(baseRows, new Map(resolutionRows.map((row) => [row.issue_id, row]))) : new Map<string, OutboundDetailAmountState>();
-    const selectedFilter = lineFilters(filters, { includeMerged: true });
+    const states = canViewAmounts ? analyzeOutboundDetailAmounts(baseRows) : new Map<string, OutboundDetailAmountState>();
+    const selectedFilter = lineFilters(filters);
     const selectedRows = filters.productId || filters.salesUnitId
         ? await db.database.prepare(`SELECT line.id FROM warehouse_outbound_lines line ${selectedFilter.whereSql}`).all(...selectedFilter.params) as Array<{ id: string }>
         : baseRows.map((row) => ({ id: row.id }));
@@ -2902,7 +2784,8 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
          COALESCE(unit.data_json ->> 'name', unit.sales_unit_code, line.source_sku_code, '未关联货品') AS sales_unit_name,
          COALESCE(line.source_sku_code, '') AS source_sku_code, COALESCE(line.source_product_name, '') AS source_product_name,
          line.quantity, line.outbound_date, line.paid_date, line.order_no, line.express_no,
-         attribution.attributed_user_id, attribution.attributed_user_name, attribution.attributed_user_role, line.data_json
+         attribution.attributed_user_id, attribution.attributed_user_name, attribution.attributed_user_role, line.data_json,
+         region_correction.data_json AS region_correction_json
        FROM warehouse_outbound_lines line
        LEFT JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
        LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
@@ -2912,12 +2795,11 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
         AND attribution.shop_id = line.shop_id
         AND attribution.normalized_order_no = line.normalized_order_no
         AND attribution.status = 'active'
+       LEFT JOIN outbound_line_region_corrections region_correction ON region_correction.line_id = line.id
        LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
        ${sqlFilter.whereSql}
        ORDER BY line.outbound_date, line.id`).all(...sqlFilter.params) as OutboundDetailSourceRow[];
-    const resolutionRows = await db.database.prepare(`SELECT issue_id, decision, canonical_line_id, line_ids_json
-      FROM outbound_line_duplicate_resolutions`).all() as OutboundDuplicateResolution[];
-    const states = analyzeOutboundDetailAmounts(rows, new Map(resolutionRows.map((row) => [row.issue_id, row])));
+    const states = analyzeOutboundDetailAmounts(rows);
     const contributions: SalesAmountContribution[] = [];
     const packageGroups = new Map<string, typeof rows>();
     let amountMissingRows = 0;
@@ -2939,7 +2821,7 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
                 shopId: row.shop_id, shopName: row.shop_name, salesUnitId: row.sales_unit_id,
                 salesUnitName: row.sales_unit_name, attributedUserId: text(row.attributed_user_id),
                 attributedUserName: text(row.attributed_user_name), attributedUserRole: text(row.attributed_user_role),
-                region: regionFromDataJson(row.data_json)
+                region: effectiveRegion(row.data_json, row.region_correction_json)
             });
             continue;
         }
@@ -2960,7 +2842,7 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
             salesUnitId: salesUnitIds.size === 1 ? Array.from(salesUnitIds)[0]! : null,
             salesUnitName: salesUnitIds.size === 1 ? first.sales_unit_name : '多货品包裹',
             attributedUserId: text(first.attributed_user_id), attributedUserName: text(first.attributed_user_name), attributedUserRole: text(first.attributed_user_role),
-            region: regionFromDataJson(first.data_json)
+            region: effectiveRegion(first.data_json, first.region_correction_json)
         });
     }
     const selected = contributions.filter((item) => {
@@ -3006,7 +2888,11 @@ export async function getSalesDataWorkspaceAmounts(db: StagingDatabase, query: R
         if (requestedRegionLevel === 'city' && requestedRegionParent && region?.provinceCode !== requestedRegionParent) return undefined;
         if (requestedRegionLevel === 'district' && requestedRegionParent && region?.cityCode !== requestedRegionParent) return undefined;
         if (!region) return { id: '__unknown__', name: '待识别地域' };
-        if (requestedRegionLevel === 'district') return region.districtCode && region.districtName ? { id: region.districtCode, name: region.districtName } : { id: '__unknown__', name: '待识别区县' };
+        if (requestedRegionLevel === 'district') {
+            if (region.districtCode && region.districtName) return { id: region.districtCode, name: region.districtName };
+            if (isTerminalSalesRegion(region) && region.cityCode && region.cityName) return { id: region.cityCode, name: region.cityName };
+            return { id: '__unknown__', name: '待识别区县' };
+        }
         if (requestedRegionLevel === 'city') return region.cityCode && region.cityName ? { id: region.cityCode, name: region.cityName } : { id: '__unknown__', name: '待识别城市' };
         return region.provinceCode && region.provinceName ? { id: region.provinceCode, name: region.provinceName } : { id: '__unknown__', name: '待识别省份' };
     };
@@ -3107,49 +2993,33 @@ export async function listOutboundDashboardRegions(db: StagingDatabase, query: R
         : 'province';
     const parentCode = text(query.parentCode ?? query.parent_code);
     const sqlFilter = lineFilters(filters);
-    const rows = await db.database.prepare(`SELECT line.id, line.shop_id, line.quantity, line.order_no, line.normalized_order_no, line.express_no, line.data_json
+    const rows = await db.database.prepare(`SELECT line.id, line.quantity, line.data_json, correction.data_json AS correction_json
       FROM warehouse_outbound_lines line
+      LEFT JOIN outbound_line_region_corrections correction ON correction.line_id = line.id
       ${sqlFilter.whereSql}
       ORDER BY line.id`).all(...sqlFilter.params) as Array<{
         id: string;
-        shop_id: string | null;
         quantity: number | string;
-        order_no: string | null;
-        normalized_order_no: string | null;
         data_json: unknown;
+        correction_json?: unknown;
     }>;
-    const prepared: Array<typeof rows[number] & { identity: { code: string; name: string }; orderKey: string }> = [];
+    const groups = new Map<string, { code: string; name: string; quantity: number; matchedRows: number; totalRows: number }>();
     for (const row of rows) {
-        const region = regionFromDataJson(row.data_json);
+        const region = effectiveRegion(row.data_json, row.correction_json);
         if (level === 'city' && parentCode && region?.provinceCode && region.provinceCode !== parentCode) continue;
         if (level === 'district' && parentCode && region?.cityCode && region.cityCode !== parentCode) continue;
         if (level !== 'province' && parentCode && !region) continue;
         const identity = level === 'district'
-            ? region?.districtCode && region.districtName ? { code: region.districtCode, name: region.districtName } : { code: '__unknown__', name: '待识别区县' }
+            ? region?.districtCode && region.districtName
+                ? { code: region.districtCode, name: region.districtName }
+                : isTerminalSalesRegion(region) && region?.cityCode && region.cityName
+                    ? { code: region.cityCode, name: region.cityName }
+                    : { code: '__unknown__', name: '待识别区县' }
             : level === 'city'
                 ? region?.cityCode && region.cityName ? { code: region.cityCode, name: region.cityName } : { code: '__unknown__', name: '待识别城市' }
                 : region?.provinceCode && region.provinceName ? { code: region.provinceCode, name: region.provinceName } : { code: '__unknown__', name: '待识别省份' };
-        const orderKey = [text(row.shop_id), text(row.normalized_order_no) || normalizedOrderIdentity(row.order_no)].filter(Boolean).join('\u001f') || row.id;
-        prepared.push({ ...row, identity, orderKey });
-    }
-    const orderIdentities = new Map<string, Map<string, { code: string; name: string }>>();
-    for (const row of prepared) {
-        if (row.identity.code === '__unknown__') continue;
-        const identities = orderIdentities.get(row.orderKey) ?? new Map<string, { code: string; name: string }>();
-        identities.set(row.identity.code, row.identity);
-        orderIdentities.set(row.orderKey, identities);
-    }
-    const groups = new Map<string, { code: string; name: string; quantity: number; orderKeys: Set<string>; matchedRows: number; totalRows: number }>();
-    for (const row of prepared) {
-        const knownOrderIdentities = orderIdentities.get(row.orderKey);
-        const identity = knownOrderIdentities?.size === 1
-            ? [...knownOrderIdentities.values()][0]!
-            : knownOrderIdentities && knownOrderIdentities.size > 1
-                ? { code: '__unknown__', name: '待确认地域冲突' }
-                : row.identity;
-        const group = groups.get(identity.code) ?? { ...identity, quantity: 0, orderKeys: new Set<string>(), matchedRows: 0, totalRows: 0 };
+        const group = groups.get(identity.code) ?? { ...identity, quantity: 0, matchedRows: 0, totalRows: 0 };
         group.quantity += Number(row.quantity);
-        group.orderKeys.add(row.orderKey);
         group.totalRows += 1;
         if (identity.code !== '__unknown__') group.matchedRows += 1;
         groups.set(identity.code, group);
@@ -3166,7 +3036,9 @@ export async function listOutboundDashboardRegions(db: StagingDatabase, query: R
         code: group.code,
         name: group.name,
         quantity: group.quantity,
-        orderCount: group.orderKeys.size,
+        recordCount: group.totalRows,
+        // Backward-compatible alias for clients released before the row-level regional definition.
+        orderCount: group.totalRows,
         rowCount: group.totalRows,
         matchRate: group.totalRows ? group.matchedRows / group.totalRows : 0,
         ...(canViewAmounts ? { salesAmountCents: amounts.get(group.code) ?? 0 } : {})
@@ -3180,12 +3052,120 @@ export async function listOutboundDashboardRegions(db: StagingDatabase, query: R
         groups: [...recognized, ...(unknown ? [unknown] : [])],
         summary: {
             quantity: result.reduce((sum, row) => sum + row.quantity, 0),
+            recordCount: result.reduce((sum, row) => sum + row.recordCount, 0),
+            // Backward-compatible alias for clients released before the row-level regional definition.
             orderCount: result.reduce((sum, row) => sum + row.orderCount, 0),
             recognizedRows: recognized.reduce((sum, row) => sum + row.rowCount, 0),
             unknownRows: unknown?.rowCount ?? 0,
             ...(canViewAmounts ? { salesAmountCents: result.reduce((sum, row) => sum + (row.salesAmountCents ?? 0), 0) } : {})
         }
     };
+}
+
+function unresolvedRegionIdentity(region: SalesRegionMatch | undefined, level: 'province' | 'city' | 'district') {
+    if (level === 'province') return Boolean(region?.provinceCode && region.provinceName);
+    if (level === 'city') return Boolean(region?.cityCode && region.cityName);
+    return Boolean((region?.districtCode && region.districtName) || isTerminalSalesRegion(region));
+}
+
+export async function listOutboundRegionCorrections(db: StagingDatabase, query: Record<string, unknown>) {
+    const filters = filtersFromQuery(query);
+    const level = ['province', 'city', 'district'].includes(text(query.level))
+        ? text(query.level) as 'province' | 'city' | 'district'
+        : 'province';
+    const parentCode = text(query.parentCode ?? query.parent_code);
+    const sqlFilter = lineFilters(filters);
+    const rows = await db.database.prepare(`SELECT line.id, line.batch_id, batch.source_filename,
+         line.warehouse_id, COALESCE(warehouse.name, line.warehouse_id) AS warehouse_name,
+         COALESCE(line.shop_id, '') AS shop_id, COALESCE(shop.shop, line.raw_shop_name, line.shop_id, '未关联店铺') AS shop_name,
+         line.source_sku_code, line.source_product_name, line.quantity, line.outbound_date, line.order_no, line.express_no,
+         line.data_json, correction.data_json AS correction_json
+       FROM warehouse_outbound_lines line
+       LEFT JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
+       LEFT JOIN warehouses warehouse ON warehouse.id = line.warehouse_id
+       LEFT JOIN platform_shops shop ON shop.id = line.shop_id
+       LEFT JOIN outbound_line_region_corrections correction ON correction.line_id = line.id
+       ${sqlFilter.whereSql}
+       ORDER BY line.outbound_date DESC, line.id DESC`).all(...sqlFilter.params) as Array<{
+        id: string; batch_id: string; source_filename: string; warehouse_id: string; warehouse_name: string;
+        shop_id: string; shop_name: string; source_sku_code: string; source_product_name: string;
+        quantity: number | string; outbound_date: string; order_no: string | null; express_no: string | null;
+        data_json: unknown; correction_json?: unknown;
+    }>;
+    return rows.flatMap((row) => {
+        const sourceRegion = regionFromDataJson(row.data_json);
+        const region = effectiveRegion(row.data_json, row.correction_json);
+        if (level === 'city' && parentCode && region?.provinceCode !== parentCode) return [];
+        if (level === 'district' && parentCode && region?.cityCode !== parentCode) return [];
+        if (unresolvedRegionIdentity(region, level)) return [];
+        return [{
+            lineId: row.id,
+            batchId: row.batch_id,
+            sourceFilename: row.source_filename,
+            warehouseId: row.warehouse_id,
+            warehouseName: row.warehouse_name,
+            shopId: row.shop_id,
+            shopName: row.shop_name,
+            sourceSkuCode: row.source_sku_code,
+            sourceProductName: row.source_product_name,
+            quantity: Number(row.quantity),
+            outboundDate: row.outbound_date,
+            orderNo: text(row.order_no),
+            expressNo: text(row.express_no),
+            status: sourceRegion?.status ?? 'missing',
+            reason: sourceRegion?.reason ?? '未提供可用于地域匹配的字段',
+            region: region ?? null
+        }];
+    });
+}
+
+export async function saveOutboundRegionCorrection(db: StagingDatabase, lineIdValue: string, input: Record<string, unknown>, operator: string) {
+    const lineIdValueText = text(lineIdValue);
+    const provinceCode = text(input.provinceCode ?? input.province_code);
+    const cityCode = text(input.cityCode ?? input.city_code);
+    const districtCode = text(input.districtCode ?? input.district_code);
+    const reason = text(input.reason);
+    if (!lineIdValueText) fail(422, 'REGION_CORRECTION_LINE_REQUIRED', '请选择需要修正的出库行。');
+    if (!reason) fail(422, 'REGION_CORRECTION_REASON_REQUIRED', '请填写地域修正原因。');
+    if (reason.length > 500) fail(422, 'REGION_CORRECTION_REASON_TOO_LONG', '地域修正原因不能超过 500 个字符。');
+    const region = correctedSalesRegion({ provinceCode, cityCode, ...(districtCode ? { districtCode } : {}) });
+    if (!region) fail(422, 'REGION_CORRECTION_INVALID', '请选择同一行政层级中的有效省、市和区县。');
+    return await withTransaction(db, async () => {
+        const row = await db.database.prepare(`SELECT line.id, line.outbound_date, line.data_json,
+            (SELECT correction.data_json FROM outbound_line_region_corrections correction WHERE correction.line_id = line.id) AS correction_json
+          FROM warehouse_outbound_lines line WHERE line.id = ? AND line.status = 'active' FOR UPDATE`).get(lineIdValueText) as { id: string; outbound_date: string; data_json: unknown; correction_json?: unknown } | undefined;
+        if (!row) fail(404, 'REGION_CORRECTION_LINE_NOT_FOUND', '需要修正的出库行不存在或已被替换。');
+        await lockOpenSettlementMonth(db, row.outbound_date.slice(0, 7));
+        const sourceRegion = regionFromDataJson(row.data_json);
+        const previousRegion = effectiveRegion(row.data_json, row.correction_json);
+        const correctionData = { region, reason, sourceStatus: sourceRegion?.status, sourceReason: sourceRegion?.reason };
+        await db.database.prepare(`INSERT INTO outbound_line_region_corrections
+          (line_id, dataset_version, province_code, province_name, city_code, city_name, district_code, district_name,
+           reason, corrected_by, corrected_at, updated_at, data_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)
+          ON CONFLICT (line_id) DO UPDATE SET dataset_version = excluded.dataset_version,
+            province_code = excluded.province_code, province_name = excluded.province_name,
+            city_code = excluded.city_code, city_name = excluded.city_name,
+            district_code = excluded.district_code, district_name = excluded.district_name,
+            reason = excluded.reason, corrected_by = excluded.corrected_by,
+            corrected_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP, data_json = excluded.data_json`).run(
+            row.id, SALES_REGION_DATASET_VERSION, region.provinceCode, region.provinceName, region.cityCode, region.cityName,
+            region.districtCode ?? null, region.districtName ?? null, reason, operator, json(correctionData)
+        );
+        await audit(db, operator, '修正出库地域', `出库行 ${row.id}`, {
+            lineId: row.id,
+            settlementMonth: row.outbound_date.slice(0, 7),
+            fromStatus: sourceRegion?.status ?? 'missing',
+            fromProvinceCode: previousRegion?.provinceCode ?? null,
+            fromCityCode: previousRegion?.cityCode ?? null,
+            fromDistrictCode: previousRegion?.districtCode ?? null,
+            provinceCode: region.provinceCode,
+            cityCode: region.cityCode,
+            districtCode: region.districtCode ?? null,
+            reason
+        });
+        return { lineId: row.id, region, reason };
+    });
 }
 export async function listOutboundDashboardWarehouse(db: StagingDatabase, query: Record<string, unknown>) {
     const filters = filtersFromQuery(query);

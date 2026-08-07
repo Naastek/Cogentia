@@ -4,7 +4,7 @@ import { ErrorState, LoadingState } from '@ds';
 import './styles.css';
 
 export type RegionMapLevel = 'province' | 'city' | 'district';
-export type RegionMapGroup = { code: string; name: string; quantity: number; orderCount: number; salesAmountCents?: number };
+export type RegionMapGroup = { code: string; name: string; quantity: number; recordCount: number; salesAmountCents?: number };
 
 type GeoProperties = { gb?: string | number; full_name?: string; province?: string; city?: string };
 type GeoFeature = { type: 'Feature'; properties: GeoProperties; geometry: GeoJSON.Geometry };
@@ -51,7 +51,7 @@ export function RegionMap({
 }: {
   groups: RegionMapGroup[];
   level: RegionMapLevel;
-  metric: 'quantity' | 'orders' | 'amount';
+  metric: 'quantity' | 'records' | 'amount';
   onSelect: (group: RegionMapGroup) => void;
   parentCode?: string;
 }) {
@@ -76,7 +76,7 @@ export function RegionMap({
     ...collection,
     features: collection.features.filter((feature) => Boolean(feature.properties.gb) && belongsToParent(feature, level, parentCode))
   } satisfies GeoCollection : null, [collection, level, parentCode]);
-  const values = useMemo(() => new Map(groups.map((group) => [group.code, metric === 'orders' ? group.orderCount : metric === 'amount' ? (group.salesAmountCents ?? 0) : group.quantity])), [groups, metric]);
+  const values = useMemo(() => new Map(groups.map((group) => [group.code, metric === 'records' ? group.recordCount : metric === 'amount' ? (group.salesAmountCents ?? 0) : group.quantity])), [groups, metric]);
   const groupsByCode = useMemo(() => new Map(groups.map((group) => [group.code, group])), [groups]);
   const maximum = Math.max(0, ...values.values());
   const path = useMemo(() => {
@@ -98,7 +98,7 @@ export function RegionMap({
           const name = feature.properties.full_name ?? group?.name ?? code;
           const selectable = Boolean(group && code !== '__unknown__' && level !== 'district');
           return <path
-            aria-label={`${name}，${metric === 'orders' ? '订单' : metric === 'amount' ? '销售金额' : '销量'} ${value}`}
+            aria-label={`${name}，${metric === 'records' ? '记录' : metric === 'amount' ? '销售金额' : '销量'} ${value}`}
             className={selectable ? 'region-map__shape is-selectable' : 'region-map__shape'}
             d={path(feature as GeoJSON.Feature) ?? undefined}
             fill={fillFor(value, maximum)}

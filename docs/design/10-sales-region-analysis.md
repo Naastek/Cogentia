@@ -16,7 +16,7 @@ scope: "销售运营中心 / 销量数据 / 出库导入 / 地域分析"
 - 销售金额继续使用当前销售数据工作区的最新有效导入金额口径，并服从既有金额查看权限。
 - 地域优先从同一出库文件映射的收货地区/地域列识别；没有这类列时才使用可用的收货地址，或按店铺与规范订单号关联已导入的平台订单地址。
 - 系统默认安装一份版本化的中国省、市、区县行政区划数据，日常导入不得依赖外部网络。
-- 地址无法完整识别不阻断销量导入，但必须进入部分匹配、待确认、未识别或境外/其他状态，不能静默丢弃。
+- 地址无法完整识别不阻断销量导入，但必须进入部分匹配、歧义、缺失或无法识别状态，不能静默丢弃。
 - 地图、排行、明细和未识别数量使用同一个服务端投影；任一层级的已识别数量加未识别数量必须与当前销售事实总量相等。
 - 历史记录只有在受保护的原始导入证据中确实存在收货地址时才允许重新识别；不得根据仓库、店铺或客户名称猜测地域。
 
@@ -30,14 +30,14 @@ scope: "销售运营中心 / 销量数据 / 出库导入 / 地域分析"
 
 1. 导入销售数据时确认收货地区/地域列是否被正确映射。
 2. 看清当前筛选范围的地域覆盖率以及未识别规模。
-3. 从全国下钻到省、市、区县，比较销量、销售金额和订单数。
+3. 从全国下钻到省、市、区县，比较销量、销售金额和逐行记录数。
 4. 修正有歧义的地址，同时保留原始证据与修正记录。
 
 ### 1.2 角色与能力
 
 | 能力 | 建议沿用的权限边界 | 可见内容 |
 |---|---|---|
-| 查看聚合地域分析 | `/sales/volume` 当前有效查看权限 | 行政区划名称、聚合销量、获准时的聚合金额、订单数、覆盖率 |
+| 查看聚合地域分析 | `/sales/volume` 当前有效查看权限 | 行政区划名称、聚合销量、获准时的聚合金额、逐行记录数、覆盖率 |
 | 查看金额 | 当前销售金额敏感字段权限 | 金额指标、金额排行、金额表格列 |
 | 检查并确认导入 | `outbound.import`、`salesData.import` 或现有等价管理权限 | 字段映射、地址匹配摘要、脱敏原始地址、确认结果 |
 | 修正地域匹配 | 与导入管理相同的后端写权限 | 待确认记录、三级地域选择、修正原因 |
@@ -54,7 +54,7 @@ scope: "销售运营中心 / 销量数据 / 出库导入 / 地域分析"
 - `warehouse_outbound_lines.status = 'active'` 的数量参与销量汇总。
 - 月度全量导入只保留最后一次确认批次的逐行事实；兼容流程中被覆盖为 `superseded` 的记录不参与任何地域汇总。
 - 零数量记录保留为导入证据，但不进入地图、排行、KPI 或明细。
-- 金额继续使用当前有效的金额快照、包裹归属和重复处理结果；地域模块不得重新计算金额归属。
+- 金额继续使用当前有效的行级或包裹级金额快照；任何历史重复合并决定不再排除活动出库行，地域模块不得重新计算金额归属。
 - 地域匹配失败时，销量和已经有效的销售金额仍然保留，只进入未识别分组。
 
 ### 2.2 地域来源优先级
@@ -69,17 +69,17 @@ scope: "销售运营中心 / 销量数据 / 出库导入 / 地域分析"
 
 禁止使用仓库所在地、店铺所在地、销售负责人、客户简称或文件名推断收货地域。
 
-### 2.3 订单身份
+### 2.3 逐行地域事实
 
-地域是订单级属性，销量是出库行级事实。同一订单有多个货品行时：
+地域分析以每条活动出库行为独立事实，不按订单号或快递号合并：
 
-- 每条活动出库行继承同一份地域快照。
-- 销量按全部有效行求和。
-- 销售金额沿用既有行级或包裹级金额归属，不能因地域继承而重复计入。
-- 订单数按 `platform + shop_id + normalized_order_no` 去重；平台缺失时使用稳定的来源类型、店铺和规范订单号组合。
-- 同一订单跨仓拆分仍计为一个订单，但各出库行数量都保留。
+- 每一行使用该行导入时保存的地域事实，人工修正也只覆盖该行的分析地域。
+- 订单号相同、快递号相同、备注为“拆单发货”，或者同一订单分别发往不同地址，均属于允许的数据形态。
+- 销量按全部有效行求和，记录数等于参与当前地域投影的活动出库行数。
+- 只有同一行内部的结构化省市区与完整地址互相矛盾时，才进入地域歧义；不得因为其他行共享订单号或快递号而判定地域冲突。
+- 销售金额继续沿用既有行级或包裹级金额归属；包裹级金额去重不改变地域记录数，也不得反向合并出库行。
 
-后端必须生成稳定的 `orderIdentityKey`，不得由前端拼接或仅按原始订单号去重。
+后端必须使用稳定的 `warehouse_outbound_lines.id` 标识修正目标。订单号和快递号只作为人工核对证据，不作为地域事实的去重键。
 
 ## 3. 中国行政区划主数据
 
@@ -163,7 +163,6 @@ scope: "销售运营中心 / 销量数据 / 出库导入 / 地域分析"
 | 待确认 | 多候选、结构化字段冲突或规则冲突 |
 | 未提供地址 | 没有可用来源地址 |
 | 无法识别 | 有地址但无法匹配到有效行政区划 |
-| 境外/其他 | 明确不是当前中国行政区划匹配范围 |
 
 预览样例表只展示脱敏地址，例如保留省市区和详细地址前后少量字符；不得在通知、审计读取结果或普通错误信息中输出完整地址。
 
@@ -195,17 +194,13 @@ type RegionMatchStatus =
 地域分析位于：
 
 ```text
-销售运营中心 → 销量数据 → 维度统计 → 地域
+销售运营中心 → 销量数据 → 地域分析
 ```
 
 不新增路由定义；状态进入现有 `/sales/volume` query：
 
 ```text
-?view=dimensions
-&dimension=region
-&regionLevel=province|prefecture|county
-&regionCode=<父级行政代码>
-&metric=quantity|amount|orders
+?view=regions
 &dateFrom=YYYY-MM-DD
 &dateTo=YYYY-MM-DD
 &warehouseId=...
@@ -213,10 +208,9 @@ type RegionMatchStatus =
 &salesUnitId=...
 ```
 
-- 全国省级视图不传 `regionCode`。
-- 城市视图传省级代码，区县视图传地级代码。
-- 切换指标、层级或地域不清除日期、仓库、店铺和货品筛选。
-- 切换公共筛选后保留当前指标；如果当前地域不再有数据，回到其最近有效父级并给出说明。
+- 页面首次进入省级视图；省、市、区县下钻保存在组件状态中。
+- 切换销量、记录数或金额指标，不清除日期、仓库、店铺和货品筛选。
+- 切换公共筛选后回到全国省级视图，避免旧父级与新筛选范围不一致。
 
 ### 5.2 页面结构
 
@@ -229,9 +223,9 @@ type RegionMatchStatus =
 ├──────────────────────────────────────────────────────────────────┤
 │ 维度：[货品] [组成产品] [店铺×货品] [地域]                      │
 ├──────────────────────────────────────────────────────────────────┤
-│ 地域覆盖率 | 已识别订单 | 覆盖地域 | 待确认/未识别              │
+│ 地域识别率 | 已识别记录 | 覆盖地域 | 待确认/未识别              │
 ├──────────────────────────────────────────────────────────────────┤
-│ 全国 > 省 > 市                  指标：[销量] [销售金额] [订单数] │
+│ 全国 > 省 > 市                  指标：[销量] [销售金额] [记录数] │
 ├───────────────────────────────────┬──────────────────────────────┤
 │ 分级色彩地图                      │ 地域贡献 Top 10              │
 │                                   │ 数值 + 占比                  │
@@ -244,19 +238,19 @@ type RegionMatchStatus =
 
 | KPI | 定义 |
 |---|---|
-| 地域覆盖率 | 已至少确定到省级的不同订单数 ÷ 当前范围全部不同订单数 |
-| 已识别订单 | `exact + partial` 的不同订单数 |
+| 地域识别率 | 已识别到当前层级的活动出库行数 ÷ 当前范围全部活动出库行数 |
+| 已识别记录 | 当前层级可归入规范地域的活动出库行数 |
 | 覆盖地域 | 当前层级有正销量的不同地域数量 |
-| 待确认/未识别 | `ambiguous + missing + unmatched` 的不同订单数 |
+| 待确认/未识别 | 当前层级不能归入规范地域的活动出库行数 |
 
-境外/其他单独展示，不混入国内覆盖率分子；页面说明覆盖率为“国内行政区划识别覆盖率”。分母和境外处理必须由接口返回，前端不得自行推算。
+识别率以当前筛选范围的全部有效出库行为分母；当前层级有有效代码的行为分子。前端只使用响应中的已识别行数和待识别行数计算，不按订单号重新合并。
 
 ### 5.4 地图
 
 - 使用行政代码连接指标与地图要素。
 - 默认展示全国省级分级色彩地图，使用单色顺序色阶和清晰数值图例。
 - 点击省进入城市，点击城市进入区县；面包屑支持逐级返回。
-- 地图悬浮和键盘聚焦显示地域名、当前指标值、占上级比例和订单数。
+- 地图悬浮和键盘聚焦显示地域名、当前指标值、占上级比例和记录数。
 - 没有数据的地域使用中性底色，不与零值或未加载状态混淆。
 - `ambiguous`、`missing`、`unmatched` 不绘制到地图上，在相邻的“待确认/未识别”区域展示。
 - 区县地图资源按父级懒加载；加载失败时保留排行和表格，并提供重试，不让整页失效。
@@ -282,9 +276,9 @@ type RegionMatchStatus =
 | 行政代码 | 默认可隐藏，便于导出与核对 |
 | 销量 | 当前活动出库行数量合计 |
 | 销售金额 | 有权限时展示；沿用有效金额快照 |
-| 订单数 | 按稳定订单身份去重 |
+| 记录数 | 当前地域中的活动出库行数 |
 | 上级占比 | 当前指标值 ÷ 父级当前指标总值 |
-| 匹配订单 | `exact + partial` 订单数 |
+| 匹配记录 | 当前层级已识别的活动出库行数 |
 | 数据质量 | 完整、部分匹配、存在待确认等摘要 |
 
 表格必须使用公共 `DataTable`、服务端排序和分页，并使用独立的 `preferenceKey`。地图、排行和表格不得分别发出定义不同的汇总查询。
@@ -294,12 +288,12 @@ type RegionMatchStatus =
 点击“待确认/未识别”KPI 或提示条打开地域校正工作区：
 
 - 默认按 `ambiguous`、`unmatched`、`missing` 分组。
-- 展示来源批次、店铺、订单号、脱敏地址、候选地域、状态和原因。
+- 展示来源批次、仓库、店铺、订单号、快递号、货品、当前识别、状态和原因；不返回完整地址。
 - 使用项目自有的三个关联 `Select` 选择省、市、区县；不得使用浏览器原生控件。
-- 只选择到省或城市时可以保存为人工部分匹配，并明确低层级仍未知。
+- 省、市和区县按父子关系逐级选择；行政区划数据没有下一级时可以确认到城市末级。
 - 保存需要填写或选择修正原因，后端重新验证代码、父子关系、记录版本和写权限。
-- 修正只新增一个匹配版本并切换活动版本，不覆盖原匹配证据。
-- 一次修正可以影响同一稳定订单的多个出库行，但响应必须返回影响行数、数量和金额归属是否变化；地域修正本身不得修改数量或金额。
+- 修正写入独立的行级覆盖记录，不改写导入行保存的原始地域事实。
+- 一次修正只影响所选出库行；地域修正本身不得修改数量、金额、订单号、快递号或其他业务字段。
 
 首版不提供“根据当前选择批量覆盖所有相似地址”。后续若增加别名规则，必须单独预览命中范围、排除跨父级同名地址并审计确认。
 
@@ -316,7 +310,7 @@ type RegionMatchStatus =
 | 地域接口首次失败 | 地域面板 ErrorState | 重试 |
 | 后台刷新失败 | 保留上次成功结果并显示非阻断提示 | 重试 |
 | 行政区划版本失效 | 禁止新匹配确认；历史分析继续可读 | 管理员恢复有效版本 |
-| 无金额权限 | 完全移除金额指标与金额列 | 查看销量和订单数 |
+| 无金额权限 | 完全移除金额指标与金额列 | 查看销量和记录数 |
 | 无修正权限 | 可查看聚合质量，不返回地址样例和修正入口 | 联系有权限人员 |
 | 窄屏 | 地图、排行、表格纵向排列；不产生页面横向滚动 | 正常下钻与筛选 |
 
@@ -326,71 +320,17 @@ type RegionMatchStatus =
 
 ### 7.1 行政区划版本
 
-建议新增加法式表：
+- 行政区划由后端依赖 `cn-division` 随应用版本发布，并补充台湾、香港、澳门的末级数据。
+- 接口返回 `datasetVersion`，格式为 `cn-division-<版本>+hmt-<版本>`；导入行和人工修正都记录该版本。
+- 省、市、区县父子关系只在后端数据树中校验，前端不能提交任意名称或跨层级代码。
 
-```ts
-type AdministrativeDivisionVersion = {
-  id: string;
-  datasetVersion: string;
-  sourceLabel: string;
-  effectiveFrom: string;
-  status: 'staged' | 'active' | 'superseded' | 'failed';
-  checksum: string;
-  validationSummary: Record<string, number>;
-  createdAt: string;
-  activatedAt?: string;
-};
+### 7.2 逐行地域事实与修正覆盖层
 
-type AdministrativeDivision = {
-  versionId: string;
-  code: string;
-  parentCode?: string;
-  level: 'province' | 'prefecture' | 'county';
-  name: string;
-  shortName?: string;
-  aliases: string[];
-  validFrom?: string;
-  validTo?: string;
-  status: 'active' | 'historical';
-};
-```
-
-数据库约束必须保证同一版本内行政代码唯一、父级存在、层级只能逐级下降。种子只能补齐缺失的基础版本，不得覆盖已经激活的业务配置。
-
-### 7.2 地域匹配快照
-
-地域匹配使用独立、版本化快照，不把解析结果临时塞进页面响应：
-
-```ts
-type SalesRegionSnapshot = {
-  id: string;
-  orderIdentityKey: string;
-  sourceBatchId: string;
-  divisionVersionId: string;
-  sourceKind: 'split_fields' | 'full_address' | 'platform_order_link' | 'manual';
-  sourceAddressFingerprint?: string;
-  maskedAddress?: string;
-  provinceCode?: string;
-  provinceName?: string;
-  prefectureCode?: string;
-  prefectureName?: string;
-  countyCode?: string;
-  countyName?: string;
-  matchStatus: RegionMatchStatus;
-  matchReason: string;
-  candidateCount: number;
-  versionNo: number;
-  status: 'active' | 'superseded';
-  createdAt: string;
-  createdBy: string;
-};
-```
-
-- 原始完整地址不复制到分析表或确认批次；预览时完成匹配，确认后只保留省市区代码、状态和数据集版本。
-- `maskedAddress` 只用于有权限的校正工作区，不进入聚合接口或审计日志读取结果。
-- `sourceAddressFingerprint` 用于识别来源是否变化，不允许反推出原地址。
-- 活动出库行通过可空引用关联地域快照；历史无地址记录可以保持空引用。
-- 同一订单的新修正创建新版本，并把旧版本标记为 `superseded`，不物理删除。
+- 导入预览逐行完成匹配；确认后，解析结果随对应 `warehouse_outbound_lines.data_json.region` 保存，不建立订单级地域快照。
+- 人工修正写入 `outbound_line_region_corrections`，以 `line_id` 为唯一键，查询时覆盖该行的导入地域；原始导入快照保持不变。
+- 修正写入必须经过后端权限、月结锁、事务和审计。重复修正更新同一覆盖记录，审计日志保留每次操作。
+- 月度全量替换删除旧出库行时，关联修正通过外键级联删除；历史审计记录仍保留。
+- 聚合与金额地域投影都读取同一套“修正优先、原始地域兜底”逻辑，避免前后端或不同看板口径分叉。
 
 ### 7.3 导入映射快照
 
@@ -400,27 +340,30 @@ type SalesRegionSnapshot = {
 type RegionMappingSnapshot = {
   fields: {
     shippingAddress?: string;
+    shippingProvince?: string;
+    shippingCity?: string;
+    shippingDistrict?: string;
   };
-  divisionVersionId: string;
-  explicitNoAddress: boolean;
-  resultCounts: Record<RegionMatchStatus, number>;
+  amount: {
+    field: string;
+    granularity: 'line' | 'package';
+  };
 };
 ```
 
-用户必须明确选择统一地域字段或明确“本次文件没有收货地域”。系统不得把未选择视为同意忽略。
+用户必须至少映射统一地域字段，或映射省、市、区县中的一个字段；缺少地域映射时不能生成预览。金额来源与按行/按包裹口径也必须显式确认。
 
 ## 8. 深模块与服务接口
 
-HTTP、导入 Workflow 和前端不应各自实现地址匹配。建议建立 `salesRegion` 深模块：
+HTTP、导入 Workflow 和前端不应各自实现地址匹配。当前由 `salesRegions` 模块提供匹配、区划选项和修正校验能力，出库 Workflow 负责编排：
 
 ```ts
-matchImportRegions(input: MatchImportRegionsInput): Promise<RegionMatchPreview>;
-confirmRegionSnapshots(input: ConfirmRegionSnapshotsInput): Promise<ConfirmedRegionResult>;
-readSalesRegionAnalysis(input: SalesRegionAnalysisQuery): Promise<SalesRegionAnalysisProjection>;
-listRegionCorrectionItems(input: RegionCorrectionQuery): Promise<RegionCorrectionPage>;
-resolveRegionMatch(input: ResolveRegionMatchInput): Promise<ResolvedRegionResult>;
-stageAdministrativeDivisionVersion(input: StageDivisionVersionInput): Promise<DivisionValidationResult>;
-activateAdministrativeDivisionVersion(input: ActivateDivisionVersionInput): Promise<DivisionVersion>;
+matchSalesRegion(input: MatchSalesRegionInput): SalesRegionMatch;
+correctedSalesRegion(input: CorrectedSalesRegionInput): SalesRegionMatch | null;
+listSalesRegionOptions(level: RegionLevel, parentCode?: string): SalesRegionOption[];
+listOutboundDashboardRegions(input: SalesRegionAnalysisQuery): Promise<OutboundRegionDashboard>;
+listOutboundRegionCorrections(input: RegionCorrectionQuery): Promise<OutboundRegionCorrection[]>;
+saveOutboundRegionCorrection(lineId: string, input: RegionCorrectionInput): Promise<ResolvedRegionResult>;
 ```
 
 Repository 只负责参数化数据访问，Workflow 负责预览版本校验、月结边界、写事务与审计；两者都不得依赖 Express。
@@ -434,12 +377,8 @@ type SalesRegionAnalysisQuery = {
   warehouseId?: string;
   shopId?: string;
   salesUnitId?: string;
-  level: 'province' | 'prefecture' | 'county';
+  level: 'province' | 'city' | 'district';
   parentCode?: string;
-  metric: 'quantity' | 'amount' | 'orders';
-  sort?: string;
-  page?: number;
-  size?: number;
 };
 ```
 
@@ -448,56 +387,31 @@ type SalesRegionAnalysisQuery = {
 - 日期有效且 `dateFrom <= dateTo`。
 - `level` 与 `parentCode` 关系合法。
 - 地级查询的父级必须是省级，区县查询的父级必须是地级。
-- 分页和排序字段在允许列表中。
-- 金额指标只有在后端确认金额查看权限后才接受或返回。
+- 金额字段只有在后端确认 `sales.view` 后才返回。
 
 ### 8.2 查询投影
 
 ```ts
 type SalesRegionAnalysisProjection = {
-  scope: {
-    level: 'province' | 'prefecture' | 'county';
-    parentCode?: string;
-    parentName?: string;
-    divisionVersionId: string;
-  };
+  datasetVersion: string;
+  level: 'province' | 'city' | 'district';
+  parentCode?: string;
   summary: {
-    totalQuantity: number;
-    totalAmountCents?: number;
-    totalOrders: number;
-    matchedOrders: number;
-    domesticEligibleOrders: number;
-    coverageRate: number;
-    coveredRegionCount: number;
-    exactOrders: number;
-    partialOrders: number;
-    ambiguousOrders: number;
-    missingOrders: number;
-    unmatchedOrders: number;
-    overseasOrOtherOrders: number;
+    quantity: number;
+    recordCount: number;
+    recognizedRows: number;
+    unknownRows: number;
+    salesAmountCents?: number;
   };
-  regions: Array<{
+  groups: Array<{
     code: string;
     name: string;
-    level: 'province' | 'prefecture' | 'county';
-    hasChildren: boolean;
     quantity: number;
-    amountCents?: number;
-    orders: number;
-    share: number;
-    exactOrders: number;
-    partialOrders: number;
+    recordCount: number;
+    rowCount: number;
+    matchRate: number;
+    salesAmountCents?: number;
   }>;
-  unknown: {
-    quantity: number;
-    amountCents?: number;
-    orders: number;
-  };
-  page: {
-    total: number;
-    page: number;
-    size: number;
-  };
 };
 ```
 
@@ -508,7 +422,7 @@ sum(regions.quantity) + unknown.quantity = 当前范围全部有效销量
 sum(regions.amountCents) + unknown.amountCents = 当前范围全部有权可见的有效销售金额
 ```
 
-订单数在地域组间必须互斥；如果同一稳定订单出现互相冲突的多个活动地域快照，整单进入 `ambiguous`，不得在两个地域重复计数。
+记录数按活动出库行互斥归组；同一订单或快递号可以在多个地域出现，每一行各计一次。只有一行自身无法确定当前层级时，该行进入 `unknown`。
 
 ### 8.3 HTTP 边界
 
@@ -518,12 +432,10 @@ sum(regions.amountCents) + unknown.amountCents = 当前范围全部有权可见�
 |---|---|---|
 | `GET` | `/api/outbound-dashboard/regions` | KPI、地图、排行和表格的统一投影 |
 | `GET` | `/api/outbound-dashboard/region-corrections` | 有权限的待确认列表 |
-| `PATCH` | `/api/outbound-dashboard/region-corrections/:snapshotId` | 创建人工匹配新版本 |
-| `GET` | `/api/administrative-divisions/options` | 三级选择的按父级查询选项 |
-| `POST` | `/api/administrative-divisions/versions/stage` | 管理员上传并校验新版本 |
-| `POST` | `/api/administrative-divisions/versions/:versionId/activate` | 管理员激活已校验版本 |
+| `PATCH` | `/api/outbound-dashboard/region-corrections/:lineId` | 创建或更新该出库行的人工地域覆盖 |
+| `GET` | `/api/sales-regions/options` | 三级选择的按父级查询选项 |
 
-接口不得返回完整原始地址、未经授权的金额或其他订单敏感字段。写接口需要后端权限、参数校验、乐观版本校验、事务和审计。
+接口不得返回完整原始地址、未经授权的金额或其他订单敏感字段。写接口需要后端权限、参数校验、月结锁、事务和审计。
 
 ## 9. 写入、月结与审计
 
@@ -532,25 +444,25 @@ sum(regions.amountCents) + unknown.amountCents = 当前范围全部有权可见�
 出库导入确认在一个事务内完成：
 
 1. 锁定批次并验证预览未过期。
-2. 验证月份锁、映射快照、行政区划版本和金额规则。
-3. 按既有规则 supersede 被覆盖的活动出库行。
-4. 写入新的活动出库行与地域匹配快照引用。
+2. 验证月份锁、映射快照、逐行地域结果和金额规则。
+3. 对明确月份的全量导入，删除同仓同月旧逐行事实；旧地域覆盖随行级外键清理。
+4. 写入新的活动出库行及其 `data_json.region` 地域事实。
 5. 确认批次并写审计摘要。
 
-任一步骤失败都不得留下部分活动出库行或部分地域快照。
+任一步骤失败都不得留下部分活动出库行或部分地域事实。
 
 ### 9.2 人工修正
 
 - 地域修正不得修改订单号、销量、金额、仓库、店铺或货品。
-- 已锁定月份仍允许修正纯分析地域，前提是它不改变财务或销量事实；后端必须把动作标记为元数据修正并审计。
-- 如果产品决定月结后连分析地域也必须冻结，应改为返回 409，不能只在前端禁用。实施前必须通过一条明确产品决策固定该行为。
-- 修正事务写入新快照、切换活动引用和审计记录；旧快照只归档，不删除。
+- 已锁定月份的地域修正返回 409，与其他按月写入保持一致，不能只在前端禁用。
+- 修正事务按出库行 upsert 独立覆盖记录并写审计；原始导入地域事实保持不变。
+- 月度全量重导替换旧出库行时，旧行的覆盖记录随外键级联清理；原修正动作仍保留在审计日志中，新行使用新批次逐行生成的地域事实。
 
 ### 9.3 审计内容
 
 审计记录可以包含：
 
-- 操作者、时间、订单身份的不可逆摘要。
+- 操作者、时间和出库行标识。
 - 旧/新行政代码和匹配状态。
 - 数据集版本、修正原因和影响出库行数。
 
@@ -558,7 +470,7 @@ sum(regions.amountCents) + unknown.amountCents = 当前范围全部有权可见�
 
 ## 10. 历史数据与迁移
 
-迁移只允许加法式 schema：新增行政区划版本、行政区划、地域匹配快照和可空关联；不得删除或重写既有订单、出库、金额和导入数据。
+迁移只允许加法式 schema：新增行级地域修正表和索引；不得删除或重写既有订单、出库、金额和导入数据。
 
 ### 10.1 月度全量快照保留策略
 
@@ -566,25 +478,17 @@ sum(regions.amountCents) + unknown.amountCents = 当前范围全部有权可见�
 - 新批次必须先完成字段、主数据、金额、月份锁和地域校验；任一失败都不得改变当前有效批次。
 - 确认在同一事务中固化新批次、清理该仓库同月旧逐行事实及其重复判定，并把旧批次压缩为不含逐行数据、字段映射、地域明细或地址证据的审计摘要。
 - 审计摘要只保留批次、文件名、仓库、月份、期间、有效行数、操作人、确认时间和替换批次标识。
-- 替换前必须记录新旧批次全部受影响订单；即使订单未出现在新文件中，也必须触发销售汇总重算。
+- 替换前必须记录新旧批次全部受影响业务范围；即使旧行未出现在新文件中，也必须触发销售汇总重算。
 - 该策略只作用于明确选择月份并二次确认的全量导入，不由 schema 迁移静默清理历史业务数据。
 
 ### 10.2 历史地域识别
 
-历史识别分三类：
-
-| 历史证据 | 处理方式 |
-|---|---|
-| 仍有受保护地址证据 | 允许在默认关闭、先备份的显式任务中预览并生成快照 |
-| 可唯一关联的平台订单保留了地址 | 允许预览关联结果；确认后生成来源为 `platform_order_link` 的快照 |
-| 没有任何地址证据 | 保持未识别，不推断、不伪造、不要求物理回填 |
-
-历史处理必须先输出：可识别订单数、部分匹配数、歧义数、无地址数、涉及月份和预计影响出库行数。用户确认后才能写入，并在写入后按月份和状态核数。
+当前不提供静默历史回填。已经确认的历史行只读取其随导入保存的地域事实；缺失或歧义行由有写权限的用户在地域修正窗口逐行处理。任何未来批量回填都必须另行设计为默认关闭、先备份、可预览并需明确确认的一次性任务。
 
 ## 11. 性能与可访问性
 
 - 聚合、排序、分页在 PostgreSQL 完成，不允许前端拉取全部出库行后聚合。
-- 为活动地域引用、行政代码、父级代码、订单身份、出库日期和常用筛选建立必要索引。
+- 为活动地域覆盖、行政代码、父级代码、出库行、出库日期和常用筛选建立必要索引。
 - 全国省级和单省城市投影应在常规交互预算内返回；区县几何资源按父级懒加载并缓存。
 - 后台刷新保留旧结果，不闪回整页骨架。
 - 地图区域使用可读标题、图例和状态说明；地域列表提供完整等价操作。
@@ -597,28 +501,28 @@ sum(regions.amountCents) + unknown.amountCents = 当前范围全部有权可见�
 ### 12.1 导入
 
 - 自动推荐并允许显式映射完整地址或省、市、区县字段。
-- 没有地址时必须由用户明确选择“本次文件没有收货地址”。
-- 预览准确区分完整、部分、歧义、缺失、无法识别和境外/其他。
+- 缺少地域映射时不允许预览；来源单行缺少地域值时保留为待识别。
+- 预览准确区分完整、部分、歧义、缺失和无法识别。
 - 地域问题不导致销量或有效金额丢失。
-- 行政区划版本或映射变化后，旧预览不能直接确认。
+- 映射或来源文件变化后必须重新预览。
 - 确认失败不产生部分业务写入。
 
 ### 12.2 分析
 
 - 地图、排行、明细与 KPI 使用相同公共筛选和服务端投影。
 - 地域数量加未识别数量等于当前销售事实总量。
-- 同一订单多行不会重复计算订单数或包裹级金额。
+- 同一订单或快递号的多行分别计入记录数；包裹级金额仍按既有金额规则只计一次。
 - 点击地图、排行和表格可以执行一致的省、市、区县下钻。
-- URL 刷新后恢复视图、地域层级、指标和公共筛选。
+- URL 刷新后恢复地域分析视图和公共筛选；下钻层级与指标回到默认状态。
 - 无金额权限时接口响应和页面都不存在金额值。
-- 地图加载失败时排行和表格仍可使用。
+- 地图、排行和表格读取同一响应，不在前端再次合并订单或快递号。
 
 ### 12.3 修正与安全
 
 - 聚合查看者不能获得完整地址或修正接口能力。
 - 人工地域必须通过有效代码和父子关系校验。
 - 修正不改变销量、金额或其他业务字段。
-- 历史匹配和人工修正均保留版本与审计，不物理删除。
+- 原始导入地域事实保持不变；人工修正保留数据集版本与审计。月度全量替换旧行时，其修正覆盖随行级外键清理。
 - 审计、错误信息和导出不泄露完整地址。
 
 ### 12.4 UI Contract
@@ -628,15 +532,10 @@ sum(regions.amountCents) + unknown.amountCents = 当前范围全部有权可见�
 - 不使用 emoji、手绘占位地图、页面私有 SVG 或新的页面级视觉语言。
 - 键盘、焦点返回、浅深主题、减少动态效果和 WCAG AA 对比度通过验收。
 
-## 13. 建议实施顺序
+## 13. 发布校验顺序
 
-1. 固定行政区划数据源、版本格式、地图几何许可和校验规则。
-2. 增加行政区划与地域快照加法式 schema、Repository 和 Matcher 单元测试。
-3. 扩展工作簿字段检查、映射快照、导入预览和确认事务。
-4. 提供地域统一读投影、权限裁剪和查询回归测试。
-5. 在“维度统计”增加地域选项、地图、排行、明细和 URL 下钻。
-6. 增加有权限的待确认修正工作区与审计。
-7. 设计并预览历史识别任务；未经单独确认不得执行数据写入。
-8. 运行 focused tests、`bash scripts/check-all.sh` 与 Compose 配置校验，再进行角色和浏览器验收。
-
-实现应优先完成一条可核对的纵向闭环：一个新导入文件的地址映射、匹配快照、全国省级聚合、未识别对账和地图/表格展示。城市、区县下钻与人工修正建立在该闭环通过后继续扩展。
+1. 聚焦验证逐行地域匹配、重复订单/快递默认独立、地域修正、月结锁和月度替换级联。
+2. 验证查看权限、修正权限和金额字段裁剪。
+3. 验证 KPI、地图、排行、等价表格、三级下钻和修正抽屉的加载、空态、错误与键盘操作。
+4. 运行 `bash scripts/check-all.sh` 与 Compose 配置校验。
+5. 发布前执行 PostgreSQL 自定义格式备份并用 `pg_restore --list` 校验，发布后核对提交 SHA、容器、健康接口、受保护接口和前端资产。

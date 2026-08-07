@@ -1,4 +1,4 @@
-import { apiGet, apiPost, apiPostBinary } from '../client';
+import { apiGet, apiPatch, apiPost, apiPostBinary } from '../client';
 import type { ApiResponse } from '../types';
 
 export interface StandardOutboundImportRow extends Record<string, unknown> {
@@ -141,7 +141,7 @@ export interface OutboundDashboardFilters {
   granularity?: OutboundDashboardGranularity;
 }
 
-export type OutboundAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict' | 'merged';
+export type OutboundAmountStatus = 'included' | 'package_shared' | 'missing' | 'conflict';
 export interface OutboundDashboardLine extends Record<string, unknown> {
   id: string;
   batchId: string;
@@ -167,10 +167,8 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
   amountCents?: number;
   amountStatus?: OutboundAmountStatus;
   amountIssueId?: string;
-  amountIssueType?: 'missing_amount' | 'missing_identity' | 'duplicate_identity' | 'invalid_granularity' | 'package_amount_mismatch';
+  amountIssueType?: 'missing_amount' | 'missing_identity' | 'invalid_granularity' | 'package_amount_mismatch';
   amountIssueMessage?: string;
-  amountIssueResolution?: 'merge' | 'independent';
-  canonicalLineId?: string;
   amountIssuePeers?: Array<{
     id: string;
     batchId: string;
@@ -259,6 +257,8 @@ export interface OutboundRegionGroup extends Record<string, unknown> {
   code: string;
   name: string;
   quantity: number;
+  recordCount: number;
+  /** @deprecated Use recordCount. Retained for rolling-deploy compatibility. */
   orderCount: number;
   rowCount: number;
   matchRate: number;
@@ -271,11 +271,44 @@ export interface OutboundRegionDashboard extends Record<string, unknown> {
   groups: OutboundRegionGroup[];
   summary: {
     quantity: number;
+    recordCount: number;
+    /** @deprecated Use recordCount. Retained for rolling-deploy compatibility. */
     orderCount: number;
     recognizedRows: number;
     unknownRows: number;
     salesAmountCents?: number;
   };
+}
+
+export interface OutboundRegionCorrection extends Record<string, unknown> {
+  lineId: string;
+  batchId: string;
+  sourceFilename: string;
+  warehouseId: string;
+  warehouseName: string;
+  shopId: string;
+  shopName: string;
+  sourceSkuCode: string;
+  sourceProductName: string;
+  quantity: number;
+  outboundDate: string;
+  orderNo: string;
+  expressNo: string;
+  status: 'exact' | 'partial' | 'ambiguous' | 'missing' | 'unmatched';
+  reason: string;
+  region: {
+    provinceCode?: string;
+    provinceName?: string;
+    cityCode?: string;
+    cityName?: string;
+    districtCode?: string;
+    districtName?: string;
+  } | null;
+}
+
+export interface SalesRegionOption extends Record<string, unknown> {
+  code: string;
+  name: string;
 }
 
 export interface OutboundWarehouseRow extends Record<string, unknown> {
@@ -463,6 +496,29 @@ export function listOutboundDashboardRegions(filters: OutboundDashboardFilters &
   return apiGet(`/outbound-dashboard/regions${query ? `?${query}` : ''}`);
 }
 
+export function listOutboundRegionCorrections(filters: OutboundDashboardFilters & { level?: OutboundRegionLevel; parentCode?: string }): Promise<ApiResponse<OutboundRegionCorrection[]>> {
+  const params = new URLSearchParams(queryString(filters).replace(/^\?/, ''));
+  if (filters.level) params.set('level', filters.level);
+  if (filters.parentCode) params.set('parentCode', filters.parentCode);
+  const query = params.toString();
+  return apiGet(`/outbound-dashboard/region-corrections${query ? `?${query}` : ''}`);
+}
+
+export function listSalesRegionOptions(level: OutboundRegionLevel, parentCode = ''): Promise<ApiResponse<SalesRegionOption[]>> {
+  const params = new URLSearchParams({ level });
+  if (parentCode) params.set('parentCode', parentCode);
+  return apiGet(`/sales-regions/options?${params.toString()}`);
+}
+
+export function saveOutboundRegionCorrection(lineId: string, input: {
+  provinceCode: string;
+  cityCode: string;
+  districtCode?: string;
+  reason: string;
+}): Promise<ApiResponse<{ lineId: string; region: OutboundRegionCorrection['region']; reason: string }>> {
+  return apiPatch(`/outbound-dashboard/region-corrections/${encodeURIComponent(lineId)}`, input);
+}
+
 export function listOutboundDashboardWarehouse(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundWarehouseRow[]>> {
   return apiGet(`/outbound-dashboard/warehouse${queryString(filters)}`);
 }
@@ -481,15 +537,6 @@ export function listOutboundDashboardFilters(): Promise<ApiResponse<OutboundDash
 
 export function listOutboundDashboardLines(filters: OutboundDashboardLineFilters): Promise<ApiResponse<OutboundDashboardLine[]>> {
   return apiGet(`/outbound-dashboard/lines${queryString(filters)}`);
-}
-
-export function resolveOutboundDuplicateIssue(issueId: string, input: { decision: 'merge' | 'independent'; canonicalLineId?: string }): Promise<ApiResponse<{
-  issueId: string;
-  decision: 'merge' | 'independent';
-  canonicalLineId: string | null;
-  lineIds: string[];
-}>> {
-  return apiPost(`/outbound-dashboard/duplicate-issues/${encodeURIComponent(issueId)}/resolve`, input);
 }
 
 export function getSalesDataWorkspaceAmounts(filters: OutboundDashboardFilters): Promise<ApiResponse<SalesDataWorkspaceAmounts>> {

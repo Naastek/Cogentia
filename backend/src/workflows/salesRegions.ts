@@ -196,3 +196,43 @@ export function isSalesRegionMatch(value: unknown): value is SalesRegionMatch {
 export function listSalesRegionProvinces() {
   return regionTree.map(({ code, name }) => ({ code, name }));
 }
+
+function findProvince(code: string) {
+  return regionTree.find((province) => province.code === code);
+}
+
+function findCity(province: RegionNode | undefined, code: string) {
+  return province?.children.find((city) => city.code === code);
+}
+
+export function listSalesRegionOptions(level: 'province' | 'city' | 'district', parentCode = '') {
+  if (level === 'province') return listSalesRegionProvinces();
+  if (level === 'city') {
+    return (findProvince(parentCode)?.children ?? []).map(({ code, name }) => ({ code, name }));
+  }
+  for (const province of regionTree) {
+    const city = findCity(province, parentCode);
+    if (city) return city.children.map(({ code, name }) => ({ code, name }));
+  }
+  return [];
+}
+
+export function correctedSalesRegion(input: {
+  provinceCode: string;
+  cityCode: string;
+  districtCode?: string;
+}): SalesRegionMatch | undefined {
+  const province = findProvince(input.provinceCode);
+  const city = findCity(province, input.cityCode);
+  if (!province || !city) return undefined;
+  const district = input.districtCode ? city.children.find((candidate) => candidate.code === input.districtCode) : undefined;
+  if (input.districtCode && !district) return undefined;
+  if (!district && city.children.length > 0) return undefined;
+  return matchResult(district ? 'exact' : 'partial', undefined, province, city, district,
+    district ? '已人工确认地域' : '已人工确认到当前数据源的最末层级');
+}
+
+export function isTerminalSalesRegion(region: SalesRegionMatch | undefined) {
+  if (!region?.provinceCode || !region.cityCode || region.districtCode) return false;
+  return listSalesRegionOptions('district', region.cityCode).length === 0;
+}
