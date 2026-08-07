@@ -24,6 +24,7 @@ import {
   Input,
   LoadingState,
   MoneyText,
+  MultiSelect,
   NoPermissionState,
   PageHeader,
   SegmentedControl,
@@ -84,12 +85,22 @@ type WorkspaceResource = {
 
 type RankingRow = { id: string; entityId: string; shopId?: string; code: string; name: string; shopName?: string; quantity: number; amountCents?: number };
 type AnalysisSelection = Pick<RankingRow, 'id' | 'entityId' | 'shopId' | 'code' | 'name' | 'shopName'>;
-type TrendRow = { id: string; periodLabel: string; periodStart: string; quantity: number; amountCents: number };
+type TrendRow = { id: string; periodLabel: string; periodStart: string; quantity: number; amountCents: number; shopQuantities: Record<string, number> };
+type ShopSeries = { id: string; name: string; color: string };
 type EnrichedDashboardRow = DashboardRow & { id: string; salesAmount?: number };
 type AmountIssuePeer = NonNullable<OutboundDashboardLine['amountIssuePeers']>[number] & Record<string, unknown>;
 type DuplicateResolutionDraft = { decision: 'merge' | 'independent'; canonicalLineId: string };
 
 const UNLINKED_SHOP_FILTER = '__unlinked__';
+const MAX_COMPARISON_SHOPS = 6;
+const shopSeriesColors = [
+  'var(--color-status-active-dot)',
+  'var(--color-status-success-dot)',
+  'var(--color-status-pending-dot)',
+  'var(--color-status-warning-dot)',
+  'var(--color-brand-primary)',
+  'var(--color-status-locked-dot)'
+];
 
 const emptySummary: OutboundDashboardSummary = {
   totalQuantity: 0,
@@ -203,10 +214,9 @@ function initialAnalysisDimension(): AnalysisDimension {
   return 'sku';
 }
 
-function initialAnalysisIncludesShop() {
+function initialAnalysisShopIds() {
   const params = new URLSearchParams(window.location.search);
-  const legacyDimension = params.get('dimension') ?? params.get('tab');
-  return params.get('analysisShop') === '1' || legacyDimension === 'shop-sku' || legacyDimension === 'shop-product';
+  return Array.from(new Set(params.getAll('analysisShopId').map((value) => value.trim()).filter(Boolean))).slice(0, MAX_COMPARISON_SHOPS);
 }
 
 function queryState() {
@@ -446,24 +456,39 @@ function SummaryBand({ summary, amounts, canViewAmounts }: { summary: OutboundDa
   );
 }
 
-function AnalysisCombinationControl({ dimension, includesShop, onDimension, onShop }: { dimension: AnalysisDimension; includesShop: boolean; onDimension: (value: string) => void; onShop: () => void }) {
+function AnalysisCombinationControl({ dimension, onDimension, onShops, selectedShopIds, shops }: { dimension: AnalysisDimension; onDimension: (value: string) => void; onShops: (value: string[]) => void; selectedShopIds: string[]; shops: OutboundDashboardFilterOptions['shops'] }) {
+  const limitReached = selectedShopIds.length >= MAX_COMPARISON_SHOPS;
   return (
     <div className="sales-volume__combination-control">
-      <div><strong>分析组合</strong><span>时间轴固定为横轴，按需组合业务口径。</span></div>
+      <div><strong>趋势筛选</strong><span>选择货品或产品，再按店铺筛选；未选店铺时查看全部店铺汇总。</span></div>
       <div className="sales-volume__combination-actions">
         <SegmentedControl ariaLabel="销售趋势主体口径" onValueChange={onDimension} options={analysisDimensionOptions} value={dimension} />
-        <Button aria-pressed={includesShop} className="sales-volume__combination-toggle" onClick={onShop} variant={includesShop ? 'primary' : 'secondary'}>{includesShop ? '已叠加店铺' : '叠加店铺'}</Button>
+        <div className="sales-volume__shop-picker">
+          <MultiSelect
+            ariaLabel="趋势对比店铺"
+            onValueChange={(value) => onShops(value.slice(0, MAX_COMPARISON_SHOPS))}
+            options={shops.map((shop) => ({
+              disabled: limitReached && !selectedShopIds.includes(shop.id),
+              label: shopDisplayName(shop.name, shop.platform),
+              value: shop.id
+            }))}
+            placeholder="全部店铺（汇总）"
+            value={selectedShopIds}
+          />
+          <small>{selectedShopIds.length > 1 ? '同一时间柱按店铺分色' : selectedShopIds.length === 1 ? '正在查看所选店铺' : `可选 1–${MAX_COMPARISON_SHOPS} 个店铺`}</small>
+        </div>
       </div>
     </div>
   );
 }
 
-function SalesTrend({ data, dimension, includesShop, granularity, loading, metric, selection, canViewAmounts, onGranularity, onMetric }: { data: TrendRow[]; dimension: AnalysisDimension; includesShop: boolean; granularity: string; loading: boolean; metric: TrendMetric; selection: AnalysisSelection | null; canViewAmounts: boolean; onGranularity: (value: string) => void; onMetric: (value: string) => void }) {
+function SalesTrend({ data, dimension, granularity, loading, metric, selection, shopSeries, canViewAmounts, onGranularity, onMetric }: { data: TrendRow[]; dimension: AnalysisDimension; granularity: string; loading: boolean; metric: TrendMetric; selection: AnalysisSelection | null; shopSeries: ShopSeries[]; canViewAmounts: boolean; onGranularity: (value: string) => void; onMetric: (value: string) => void }) {
   const dimensionLabel = dimension === 'product' ? '产品' : '货品';
   const amountVisible = canViewAmounts && dimension === 'sku';
   const effectiveMetric = amountVisible ? metric : 'quantity';
-  const combinationLabel = includesShop ? `店铺 + ${dimensionLabel}` : dimensionLabel;
-  const scopeLabel = selection ? `${selection.shopName ? `${selection.shopName} · ` : ''}${selection.code} · ${selection.name}` : `全部${combinationLabel}`;
+  const shopScope = shopSeries.length > 0 ? `${shopSeries.map((shop) => shop.name).join('、')}内的` : '';
+  const scopeLabel = selection ? `${shopScope}${selection.code} · ${selection.name}` : `${shopScope}全部${dimensionLabel}`;
+  const shopComparisonVisible = shopSeries.length > 0 && effectiveMetric !== 'amount';
   return (
     <section className="sales-volume__panel sales-volume__trend-panel">
       <div className="sales-volume__panel-header">
@@ -473,7 +498,9 @@ function SalesTrend({ data, dimension, includesShop, granularity, loading, metri
           <SegmentedControl ariaLabel="趋势统计粒度" onValueChange={onGranularity} options={granularityOptions} value={granularity} />
         </div>
       </div>
-      {loading ? <LoadingState label="正在更新销售趋势" /> : <div className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? 'bar' : effectiveMetric === 'all' ? 'line' : 'hidden'} data-bar-labels="visible" data-dimension={analysisKind(dimension, includesShop)} role="img" aria-label={`${scopeLabel}的销量${amountVisible ? '与销售金额' : ''}时间趋势图`}>
+      {loading ? <LoadingState label="正在更新销售趋势" /> : <>
+        {shopComparisonVisible ? <div className="sales-volume__shop-legend" aria-label="店铺颜色图例">{shopSeries.map((shop) => <span key={shop.id}><i aria-hidden style={{ background: shop.color }} />{shop.name}</span>)}</div> : null}
+        <div className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? 'bar' : effectiveMetric === 'all' ? 'line' : 'hidden'} data-bar-labels="visible" data-dimension={analysisKind(dimension, shopSeries.length > 0)} role="img" aria-label={`${scopeLabel}的销量${amountVisible ? '与销售金额' : ''}时间趋势图${shopComparisonVisible ? `，店铺分色为${shopSeries.map((shop) => shop.name).join('、')}` : ''}`}>
         <ResponsiveContainer height="100%" width="100%">
           <ComposedChart accessibilityLayer data={data} margin={{ bottom: 4, left: 8, right: 18, top: 28 }}>
             <CartesianGrid stroke="var(--color-border-subtle)" vertical={false} />
@@ -481,11 +508,24 @@ function SalesTrend({ data, dimension, includesShop, granularity, loading, metri
             <YAxis axisLine={false} fontSize={12} tickFormatter={(value) => Number(value).toLocaleString('zh-CN')} tickLine={false} width={54} yAxisId="quantity" />
             {amountVisible ? <YAxis axisLine={false} fontSize={12} orientation="right" tickFormatter={(value) => `¥${Math.round(Number(value) / 100).toLocaleString('zh-CN')}`} tickLine={false} width={72} yAxisId="amount" /> : null}
             <Tooltip formatter={(value, name) => name === '销售金额' ? [formatCurrency(Number(value)), name] : [`${Number(value).toLocaleString('zh-CN')} 件`, name]} labelFormatter={(value) => `统计周期：${String(value)}`} />
-            {effectiveMetric !== 'amount' ? (
+            {effectiveMetric !== 'amount' && !shopComparisonVisible ? (
               <Bar dataKey="quantity" fill="var(--color-brand-primary)" maxBarSize={28} name="销量" radius={[4, 4, 0, 0]} yAxisId="quantity">
                 <LabelList dataKey="quantity" formatter={(value: unknown) => Number(value).toLocaleString('zh-CN')} position="top" />
               </Bar>
             ) : null}
+            {shopComparisonVisible ? shopSeries.map((shop, index) => (
+              <Bar
+                dataKey={(row: TrendRow) => row.shopQuantities[shop.id] ?? 0}
+                fill={shop.color}
+                key={shop.id}
+                maxBarSize={32}
+                name={shop.name}
+                radius={index === shopSeries.length - 1 ? [4, 4, 0, 0] : undefined}
+                stackId="shops"
+                yAxisId="quantity"
+              />
+            )) : null}
+            {shopComparisonVisible ? <Line activeDot={false} dataKey="quantity" dot={false} isAnimationActive={false} name="总销量" stroke="transparent" yAxisId="quantity"><LabelList dataKey="quantity" formatter={(value: unknown) => Number(value).toLocaleString('zh-CN')} position="top" /></Line> : null}
             {amountVisible && effectiveMetric === 'amount' ? (
               <Bar dataKey="amountCents" fill="var(--color-status-success)" maxBarSize={28} name="销售金额" radius={[4, 4, 0, 0]} yAxisId="amount">
                 <LabelList dataKey="amountCents" formatter={(value: unknown) => formatCurrency(Number(value))} position="top" />
@@ -494,22 +534,22 @@ function SalesTrend({ data, dimension, includesShop, granularity, loading, metri
             {amountVisible && effectiveMetric === 'all' ? <Line activeDot={{ r: 5 }} dataKey="amountCents" dot={{ r: 3 }} name="销售金额" stroke="var(--color-status-success)" strokeWidth={2.5} type="monotone" yAxisId="amount" /> : null}
           </ComposedChart>
         </ResponsiveContainer>
-      </div>}
+        </div>
+      </>}
     </section>
   );
 }
 
-function ContributionRanking({ data, dimension, includesShop, loading, selectedId, canViewAmounts, onSelect, onClear }: { data: RankingRow[]; dimension: AnalysisDimension; includesShop: boolean; loading: boolean; selectedId?: string; canViewAmounts: boolean; onSelect: (row: RankingRow) => void; onClear: () => void }) {
+function ContributionRanking({ data, dimension, loading, selectedId, selectedShopCount, canViewAmounts, onSelect, onClear }: { data: RankingRow[]; dimension: AnalysisDimension; loading: boolean; selectedId?: string; selectedShopCount: number; canViewAmounts: boolean; onSelect: (row: RankingRow) => void; onClear: () => void }) {
   const dimensionLabel = dimension === 'product' ? '产品' : '货品';
-  const combinationLabel = includesShop ? `店铺 + ${dimensionLabel}` : dimensionLabel;
   const maxQuantity = Math.max(...data.map((row) => row.quantity), 1);
   return (
     <section className="sales-volume__panel sales-volume__ranking-panel">
       <div className="sales-volume__panel-header sales-volume__panel-header--ranking">
-        <div><h2>{combinationLabel}销量排行</h2><p>点击条目查看对应时间趋势；再次点击或点击列表空白处恢复全部。</p></div>
+        <div><h2>{dimensionLabel}销量排行</h2><p>{selectedShopCount > 0 ? `已汇总所选 ${selectedShopCount} 个店铺。` : '当前为全部店铺汇总。'}点击条目查看对应时间趋势；再次点击或点击列表空白处恢复全部。</p></div>
         {selectedId ? <Button onClick={onClear} variant="ghost">查看全部</Button> : null}
       </div>
-      {loading ? <LoadingState label="正在更新销量排行" /> : <div className="sales-volume__ranking-list" onClick={(event) => { if (event.currentTarget === event.target) onClear(); }} role="group" aria-label={`${combinationLabel}销量排行，可选择查看趋势`}>
+      {loading ? <LoadingState label="正在更新销量排行" /> : <div className="sales-volume__ranking-list" onClick={(event) => { if (event.currentTarget === event.target) onClear(); }} role="group" aria-label={`${dimensionLabel}销量排行，可选择查看趋势`}>
         {data.map((row, index) => (
           <button aria-label={`${row.shopName ? `${row.shopName}，` : ''}${row.code} ${row.name}，销量 ${formatQuantity(row.quantity)}${dimension === 'sku' && canViewAmounts ? `，销售金额 ${formatCurrency(row.amountCents ?? 0)}` : ''}`} aria-pressed={selectedId === row.id} data-selected={selectedId === row.id ? 'true' : 'false'} key={`${row.id}-${index}`} onClick={() => onSelect(row)} type="button">
             <span className="sales-volume__ranking-index">{index + 1}</span>
@@ -531,7 +571,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const initialParams = new URLSearchParams(window.location.search);
   const [view, setView] = useState<WorkspaceView>(() => initialView());
   const [analysisDimension, setAnalysisDimension] = useState<AnalysisDimension>(() => initialAnalysisDimension());
-  const [analysisIncludesShop, setAnalysisIncludesShop] = useState(() => initialAnalysisIncludesShop());
+  const [analysisShopIds, setAnalysisShopIds] = useState<string[]>(() => initialAnalysisShopIds());
   const [analysisSelection, setAnalysisSelection] = useState<AnalysisSelection | null>(null);
   const [trendMetric, setTrendMetric] = useState<TrendMetric>('all');
   const [trendGranularity, setTrendGranularity] = useState<Exclude<OutboundDashboardGranularity, 'total'>>(() => initialTrendGranularity());
@@ -561,17 +601,18 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const [resolutionError, setResolutionError] = useState<string | null>(null);
   const refreshOperation = useRef<ReturnType<typeof beginAppOperation> | null>(null);
 
-  function syncQuery(next: { view?: WorkspaceView; analysisDimension?: AnalysisDimension; analysisIncludesShop?: boolean; trendGranularity?: Exclude<OutboundDashboardGranularity, 'total'>; filters?: OutboundDashboardFilters; amountIssue?: '' | 'any' | 'missing' | 'conflict' }) {
+  function syncQuery(next: { view?: WorkspaceView; analysisDimension?: AnalysisDimension; analysisShopIds?: string[]; trendGranularity?: Exclude<OutboundDashboardGranularity, 'total'>; filters?: OutboundDashboardFilters; amountIssue?: '' | 'any' | 'missing' | 'conflict' }) {
     const url = new URL(window.location.href);
     const nextView = next.view ?? view;
     const nextAnalysisDimension = next.analysisDimension ?? analysisDimension;
-    const nextAnalysisIncludesShop = next.analysisIncludesShop ?? analysisIncludesShop;
+    const nextAnalysisShopIds = next.analysisShopIds ?? analysisShopIds;
     const nextTrendGranularity = next.trendGranularity ?? trendGranularity;
     const nextFilters = next.filters ?? filters;
     url.searchParams.set('view', nextView);
     url.searchParams.set('analysisDimension', nextAnalysisDimension);
-    if (nextAnalysisIncludesShop) url.searchParams.set('analysisShop', '1');
-    else url.searchParams.delete('analysisShop');
+    url.searchParams.delete('analysisShop');
+    url.searchParams.delete('analysisShopId');
+    for (const shopId of nextAnalysisShopIds) url.searchParams.append('analysisShopId', shopId);
     url.searchParams.delete('dimension');
     url.searchParams.delete('ranking');
     url.searchParams.set('trendGranularity', nextTrendGranularity);
@@ -608,12 +649,11 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     if (!canView || statePage) return undefined;
     let active = true;
     const totalFilters = { ...filters, granularity: 'total' as const };
-    const currentAnalysisKind = analysisKind(analysisDimension, analysisIncludesShop);
+    const currentAnalysisKind = analysisKind(analysisDimension, analysisShopIds.length > 0);
     const selectedFilters = analysisSelection
       ? {
           ...filters,
-          ...(analysisDimension === 'product' ? { productId: analysisSelection.entityId } : { salesUnitId: analysisSelection.entityId }),
-          ...(analysisSelection.shopId ? { shopId: analysisSelection.shopId } : {})
+          ...(analysisDimension === 'product' ? { productId: analysisSelection.entityId } : { salesUnitId: analysisSelection.entityId })
         }
       : filters;
     const trendFilters = { ...selectedFilters, granularity: trendGranularity };
@@ -657,7 +697,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       notifyApiError(error, '销售数据加载失败，请稍后重试。', { dedupeKey: 'sales-volume-load' });
     });
     return () => { active = false; };
-  }, [analysisDimension, analysisIncludesShop, analysisSelection, canView, canViewAmounts, filters, reloadToken, statePage, trendGranularity]);
+  }, [analysisDimension, analysisSelection, analysisShopIds, canView, canViewAmounts, filters, reloadToken, statePage, trendGranularity]);
 
   useEffect(() => {
     if (!canView || statePage || view !== 'details') return undefined;
@@ -727,11 +767,19 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     syncQuery({ analysisDimension: next });
   }
 
-  function toggleAnalysisShop() {
-    const next = !analysisIncludesShop;
-    setAnalysisIncludesShop(next);
+  function changeAnalysisShops(next: string[]) {
+    const normalized = Array.from(new Set(next)).slice(0, MAX_COMPARISON_SHOPS);
+    const nextFilters = normalized.length > 0 && filtersRef.current.shopId
+      ? { ...filtersRef.current, shopId: '' }
+      : filtersRef.current;
+    if (nextFilters !== filtersRef.current) {
+      filtersRef.current = nextFilters;
+      setFilters(nextFilters);
+      setLinePage(1);
+    }
+    setAnalysisShopIds(normalized);
     setAnalysisSelection(null);
-    syncQuery({ analysisIncludesShop: next });
+    syncQuery({ analysisShopIds: normalized, filters: nextFilters });
   }
 
   function selectAnalysisRow(row: RankingRow) {
@@ -767,6 +815,16 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   }
 
   function updateFilter(key: keyof OutboundDashboardFilters, value: string) {
+    if (key === 'shopId' && value && analysisShopIds.length > 0) {
+      const nextFilters = { ...filtersRef.current, shopId: value };
+      filtersRef.current = nextFilters;
+      setFilters(nextFilters);
+      setLinePage(1);
+      setAnalysisShopIds([]);
+      setAnalysisSelection(null);
+      syncQuery({ analysisShopIds: [], filters: nextFilters });
+      return;
+    }
     patchFilters({ [key]: value });
   }
 
@@ -868,79 +926,84 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     closeImport();
   }
 
+  const selectedShopSet = useMemo(() => new Set(analysisShopIds), [analysisShopIds]);
+  const shopSeries = useMemo<ShopSeries[]>(() => analysisShopIds.map((id, index) => {
+    const shop = options.shops.find((item) => item.id === id);
+    return { id, name: shop ? shopDisplayName(shop.name, shop.platform) : id, color: shopSeriesColors[index]! };
+  }), [analysisShopIds, options.shops]);
+
   const trendData = useMemo<TrendRow[]>(() => {
     const grouped = new Map<string, TrendRow>();
     for (const row of resource.trendRows) {
+      const shopId = 'shopId' in row ? textValue(row.shopId, UNLINKED_SHOP_FILTER) : undefined;
+      if (analysisShopIds.length > 0 && (!shopId || !selectedShopSet.has(shopId))) continue;
       const periodStart = row.periodStart ?? 'total';
       const current = grouped.get(periodStart);
+      const shopQuantities = { ...(current?.shopQuantities ?? {}) };
+      if (shopId) shopQuantities[shopId] = (shopQuantities[shopId] ?? 0) + numberValue(row.quantity);
       grouped.set(periodStart, {
         id: periodStart,
         periodStart,
         periodLabel: periodLabel(row, trendGranularity),
         quantity: (current?.quantity ?? 0) + numberValue(row.quantity),
-        amountCents: current?.amountCents ?? 0
+        amountCents: current?.amountCents ?? 0,
+        shopQuantities
       });
     }
-    for (const row of resource.trendAmounts?.trend ?? []) {
+    const amountRows = analysisShopIds.length > 0 ? resource.trendAmounts?.dimensions.shopSalesUnits : resource.trendAmounts?.trend;
+    for (const row of amountRows ?? []) {
+      if (analysisShopIds.length > 0) {
+        const shopId = row.id?.split('\u001e')[0] ?? '';
+        if (!selectedShopSet.has(shopId)) continue;
+      }
       const periodStart = row.periodStart ?? 'total';
-      const current = grouped.get(periodStart) ?? { id: periodStart, periodStart, periodLabel: periodLabel(row, trendGranularity), quantity: 0, amountCents: 0 };
-      grouped.set(periodStart, { ...current, amountCents: numberValue(row.salesAmountCents) });
+      const current = grouped.get(periodStart) ?? { id: periodStart, periodStart, periodLabel: periodLabel(row, trendGranularity), quantity: 0, amountCents: 0, shopQuantities: {} };
+      grouped.set(periodStart, { ...current, amountCents: current.amountCents + numberValue(row.salesAmountCents) });
     }
     return Array.from(grouped.values()).sort((a, b) => a.periodStart.localeCompare(b.periodStart));
-  }, [resource.trendAmounts?.trend, resource.trendRows, trendGranularity]);
+  }, [analysisShopIds.length, resource.trendAmounts?.dimensions.shopSalesUnits, resource.trendAmounts?.trend, resource.trendRows, selectedShopSet, trendGranularity]);
 
   const rankingData = useMemo<RankingRow[]>(() => {
     const amountById = new Map<string, number>();
-    const amountRows = analysisIncludesShop ? resource.amounts?.dimensions.shopSalesUnits : resource.amounts?.dimensions.salesUnits;
+    const amountRows = analysisShopIds.length > 0 ? resource.amounts?.dimensions.shopSalesUnits : resource.amounts?.dimensions.salesUnits;
     for (const row of amountRows ?? []) {
-      if (row.id) amountById.set(row.id, (amountById.get(row.id) ?? 0) + numberValue(row.salesAmountCents));
+      if (!row.id) continue;
+      const [shopId, entityId] = analysisShopIds.length > 0 ? row.id.split('\u001e') : ['', row.id];
+      if (analysisShopIds.length > 0 && !selectedShopSet.has(shopId ?? '')) continue;
+      if (entityId) amountById.set(entityId, (amountById.get(entityId) ?? 0) + numberValue(row.salesAmountCents));
     }
+    const grouped = new Map<string, RankingRow>();
     if (analysisDimension === 'product') {
-      return (resource.rankingRows as Array<OutboundProductRow | OutboundShopProductRow>)
-        .map((row) => {
-          const shopId = 'shopId' in row ? textValue(row.shopId, UNLINKED_SHOP_FILTER) : undefined;
-          return {
-            id: shopId ? `${shopId}\u001e${row.productId}` : row.productId,
-            entityId: row.productId,
-            shopId,
-            shopName: 'shop' in row ? shopDisplayName(row.shop, row.platform) : undefined,
-            code: textValue(row.productCode),
-            name: textValue(row.productName),
-            quantity: numberValue(row.quantity)
-          };
-        })
-        .sort((a, b) => b.quantity - a.quantity)
-        .slice(0, 8);
+      for (const row of resource.rankingRows as Array<OutboundProductRow | OutboundShopProductRow>) {
+        const shopId = 'shopId' in row ? textValue(row.shopId, UNLINKED_SHOP_FILTER) : undefined;
+        if (analysisShopIds.length > 0 && (!shopId || !selectedShopSet.has(shopId))) continue;
+        const current = grouped.get(row.productId);
+        grouped.set(row.productId, { id: row.productId, entityId: row.productId, code: textValue(row.productCode), name: textValue(row.productName), quantity: (current?.quantity ?? 0) + numberValue(row.quantity) });
+      }
+      return Array.from(grouped.values()).sort((a, b) => b.quantity - a.quantity).slice(0, 8);
     }
-    return (resource.rankingRows as Array<OutboundSkuRow | OutboundShopSkuRow>)
-      .map((row) => {
-        const entityId = row.salesUnitId ?? row.salesUnitCode;
-        const rawShopId = 'shopId' in row ? textValue(row.shopId, '') : undefined;
-        const shopId = 'shopId' in row ? rawShopId || UNLINKED_SHOP_FILTER : undefined;
-        const amountId = rawShopId !== undefined ? `${rawShopId}\u001e${row.salesUnitId ?? ''}` : row.salesUnitId ?? '';
-        return {
-          id: shopId ? `${shopId}\u001e${entityId}` : entityId,
-          entityId,
-          shopId,
-          shopName: 'shop' in row ? shopDisplayName(row.shop, row.platform) : undefined,
-          code: textValue(row.salesUnitCode),
-          name: textValue(row.salesUnitName, row.salesUnitCode),
-          quantity: numberValue(row.quantity),
-          amountCents: amountById.get(amountId) ?? 0
-        };
-      })
-      .sort((a, b) => b.quantity - a.quantity)
-      .slice(0, 8);
-  }, [analysisDimension, analysisIncludesShop, resource.amounts?.dimensions.salesUnits, resource.amounts?.dimensions.shopSalesUnits, resource.rankingRows]);
+    for (const row of resource.rankingRows as Array<OutboundSkuRow | OutboundShopSkuRow>) {
+      const shopId = 'shopId' in row ? textValue(row.shopId, UNLINKED_SHOP_FILTER) : undefined;
+      if (analysisShopIds.length > 0 && (!shopId || !selectedShopSet.has(shopId))) continue;
+      const entityId = row.salesUnitId ?? row.salesUnitCode;
+      const current = grouped.get(entityId);
+      grouped.set(entityId, { id: entityId, entityId, code: textValue(row.salesUnitCode), name: textValue(row.salesUnitName, row.salesUnitCode), quantity: (current?.quantity ?? 0) + numberValue(row.quantity), amountCents: amountById.get(entityId) ?? 0 });
+    }
+    return Array.from(grouped.values()).sort((a, b) => b.quantity - a.quantity).slice(0, 8);
+  }, [analysisDimension, analysisShopIds.length, resource.amounts?.dimensions.salesUnits, resource.amounts?.dimensions.shopSalesUnits, resource.rankingRows, selectedShopSet]);
 
   const detailRows = useMemo<EnrichedDashboardRow[]>(() => {
-    const currentAnalysisKind = analysisKind(analysisDimension, analysisIncludesShop);
+    const currentAnalysisKind = analysisKind(analysisDimension, analysisShopIds.length > 0);
     const amountRows = currentAnalysisKind === 'shop-sku'
       ? resource.dimensionAmounts?.dimensions.shopSalesUnits
       : currentAnalysisKind === 'sku'
         ? resource.dimensionAmounts?.dimensions.salesUnits
         : [];
-    return resource.detailRows.map((row, index) => {
+    return resource.detailRows.filter((row) => {
+      if (analysisShopIds.length === 0) return true;
+      const shopId = 'shopId' in row ? textValue(row.shopId, UNLINKED_SHOP_FILTER) : undefined;
+      return Boolean(shopId && selectedShopSet.has(shopId));
+    }).map((row, index) => {
       const salesUnitId = 'salesUnitId' in row ? row.salesUnitId : null;
       const periodStart = row.periodStart ?? 'total';
       const amountId = currentAnalysisKind === 'shop-sku' && 'shopId' in row
@@ -956,9 +1019,9 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         } : {})
       };
     });
-  }, [analysisDimension, analysisIncludesShop, canViewAmounts, resource.detailRows, resource.dimensionAmounts?.dimensions]);
+  }, [analysisDimension, analysisShopIds.length, canViewAmounts, resource.detailRows, resource.dimensionAmounts?.dimensions, selectedShopSet]);
   const granularity = filters.granularity ?? 'week';
-  const currentAnalysisKind = analysisKind(analysisDimension, analysisIncludesShop);
+  const currentAnalysisKind = analysisKind(analysisDimension, analysisShopIds.length > 0);
   const duplicateIssueRows = lineIssueFilter
     ? Array.from(new Map(lineResource.rows
       .filter((row) => row.amountIssueType === 'duplicate_identity' && row.amountIssueId && (row.amountIssuePeers?.length ?? 0) > 1)
@@ -1007,10 +1070,10 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
               <>
                 {resource.summary.totalQuantity === 0 ? <EmptyState description="当前筛选范围内没有仓库出库记录。" title="暂无销售数据" /> : (
                   <section className="sales-volume__analysis" aria-label="销售趋势分析">
-                    <AnalysisCombinationControl dimension={analysisDimension} includesShop={analysisIncludesShop} onDimension={changeAnalysisDimension} onShop={toggleAnalysisShop} />
+                    <AnalysisCombinationControl dimension={analysisDimension} onDimension={changeAnalysisDimension} onShops={changeAnalysisShops} selectedShopIds={analysisShopIds} shops={options.shops} />
                     <div className="sales-volume__analysis-grid">
-                      <SalesTrend canViewAmounts={canViewAmounts} data={trendData} dimension={analysisDimension} includesShop={analysisIncludesShop} granularity={trendGranularity} loading={resource.loading} metric={trendMetric} selection={analysisSelection} onGranularity={changeTrendGranularity} onMetric={changeTrendMetric} />
-                      <ContributionRanking canViewAmounts={canViewAmounts} data={rankingData} dimension={analysisDimension} includesShop={analysisIncludesShop} loading={resource.loading} selectedId={analysisSelection?.id} onClear={() => setAnalysisSelection(null)} onSelect={selectAnalysisRow} />
+                      <SalesTrend canViewAmounts={canViewAmounts} data={trendData} dimension={analysisDimension} granularity={trendGranularity} loading={resource.loading} metric={trendMetric} selection={analysisSelection} shopSeries={shopSeries} onGranularity={changeTrendGranularity} onMetric={changeTrendMetric} />
+                      <ContributionRanking canViewAmounts={canViewAmounts} data={rankingData} dimension={analysisDimension} loading={resource.loading} selectedId={analysisSelection?.id} selectedShopCount={analysisShopIds.length} onClear={() => setAnalysisSelection(null)} onSelect={selectAnalysisRow} />
                     </div>
                   </section>
                 )}
@@ -1020,7 +1083,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                 <div className="sales-volume__panel-header">
                   <div><h2>组合明细</h2><p>沿用销售趋势的自由组合，按当前时间粒度展开，不代表原始逐行记录。</p></div>
                 </div>
-                <AnalysisCombinationControl dimension={analysisDimension} includesShop={analysisIncludesShop} onDimension={changeAnalysisDimension} onShop={toggleAnalysisShop} />
+                <AnalysisCombinationControl dimension={analysisDimension} onDimension={changeAnalysisDimension} onShops={changeAnalysisShops} selectedShopIds={analysisShopIds} shops={options.shops} />
                 {resource.loading && resource.loaded ? <LoadingState label="正在更新销售明细" /> : null}
                 {analysisDimension === 'product' ? <FeedbackNotice tone="info" title="产品出库量口径">产品数量按货品组成拆解为实际出库量；产品与销售金额无法一一可靠归属，因此不展示产品金额。</FeedbackNotice> : null}
                 <DataTable columns={columnsForKind(currentAnalysisKind, granularity, canViewAmounts)} density="compact" emptyState={{ title: '暂无组合明细', description: '请调整日期、仓库、店铺、货品或分析组合。' }} loading={resource.loading} preferenceKey={`sales-volume.dimensions.${currentAnalysisKind}.${granularity}`} quickSearch rowKey="id" rows={detailRows} toolbar={{ densityToggle: true }} />
