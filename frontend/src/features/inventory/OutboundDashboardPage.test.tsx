@@ -45,7 +45,10 @@ function installOutboundDashboardFetch(
     if (parsed.pathname.endsWith('/outbound-dashboard/filters')) {
       return jsonResponse({ data: {
         warehouses: [{ id: 'WH-RJ', name: '安徽滁州润佳仓' }],
-        shops: [{ id: 'SHOP-DY', name: '馥植抖音店', platform: '抖音' }],
+        shops: [
+          { id: 'SHOP-DY', name: '馥植抖音店', platform: '抖音' },
+          { id: 'SHOP-JD', name: '馥植京东店', platform: '京东' }
+        ],
         products: [{ id: 'P-YM', name: '山药米饮' }],
         salesUnits: [{ id: 'SU-YM', name: '山药米饮箱装' }]
       } });
@@ -72,11 +75,15 @@ function installOutboundDashboardFetch(
         trend: [{ periodStart: '2026-07-01', periodEnd: '2026-07-31', salesAmountCents: 36852000 }],
         dimensions: {
           warehouses: [{ id: 'WH-RJ', name: '安徽滁州润佳仓', periodStart: '2026-07-01', salesAmountCents: 36852000 }],
-          shops: [{ id: 'SHOP-DY', name: '馥植抖音店', periodStart: '2026-07-01', salesAmountCents: 36852000 }],
+          shops: [
+            { id: 'SHOP-DY', name: '馥植抖音店', periodStart: '2026-07-01', salesAmountCents: 26852000 },
+            { id: 'SHOP-JD', name: '馥植京东店', periodStart: '2026-07-01', salesAmountCents: 10000000 }
+          ],
           salesUnits: [{ id: 'SU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 36852000 }],
           products: [{ id: 'P-YM', code: 'YM-001', name: '山药米饮', periodStart: '2026-07-01', salesAmountCents: 36852000, salesAmountMode: 'associated' }],
           shopSalesUnits: [
-            { id: 'SHOP-DY\u001eSU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 36852000 },
+            { id: 'SHOP-DY\u001eSU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 26852000 },
+            { id: 'SHOP-JD\u001eSU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 10000000 },
             ...(includeUnlinkedShop ? [{ id: '\u001eSU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 12345 }] : [])
           ]
         }
@@ -129,16 +136,22 @@ function installOutboundDashboardFetch(
       return jsonResponse({ data: [{
         periodStart: parsed.searchParams.get('granularity') === 'total' ? undefined : '2026-06-30', periodEnd: parsed.searchParams.get('granularity') === 'total' ? undefined : '2026-07-06', shopId: 'SHOP-DY', shop: '馥植抖音店', platform: '抖音',
         salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 486
+      }, {
+        periodStart: parsed.searchParams.get('granularity') === 'total' ? undefined : '2026-06-30', periodEnd: parsed.searchParams.get('granularity') === 'total' ? undefined : '2026-07-06', shopId: 'SHOP-JD', shop: '馥植京东店', platform: '京东',
+        salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 300
       }, ...(includeUnlinkedShop ? [{
         periodStart: parsed.searchParams.get('granularity') === 'total' ? undefined : '2026-06-30', periodEnd: parsed.searchParams.get('granularity') === 'total' ? undefined : '2026-07-06', shopId: null, shop: '', platform: '',
         salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 86
-      }] : [])], meta: { total: includeUnlinkedShop ? 2 : 1 } });
+      }] : [])], meta: { total: includeUnlinkedShop ? 3 : 2 } });
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/shop-product')) {
       return jsonResponse({ data: [{
         periodStart: parsed.searchParams.get('granularity') === 'total' ? undefined : '2026-07-01', periodEnd: parsed.searchParams.get('granularity') === 'total' ? undefined : '2026-07-31',
-        shopId: 'SHOP-DY', shop: '馥植抖音店', platform: '抖音', productId: 'P-YM', productCode: 'YM-001', productName: '山药米饮', quantity: 1286
-      }], meta: { total: 1 } });
+        shopId: 'SHOP-DY', shop: '馥植抖音店', platform: '抖音', productId: 'P-YM', productCode: 'YM-001', productName: '山药米饮', quantity: 986
+      }, {
+        periodStart: parsed.searchParams.get('granularity') === 'total' ? undefined : '2026-07-01', periodEnd: parsed.searchParams.get('granularity') === 'total' ? undefined : '2026-07-31',
+        shopId: 'SHOP-JD', shop: '馥植京东店', platform: '京东', productId: 'P-YM', productCode: 'YM-001', productName: '山药米饮', quantity: 300
+      }], meta: { total: 2 } });
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/sku')) {
       return jsonResponse({ data: [{
@@ -354,43 +367,72 @@ describe('OutboundDashboardPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 1,286/ })).toHaveAttribute('aria-pressed', 'false'));
   });
 
-  it('freely combines shop with goods or products while keeping time on the x axis', async () => {
+  it('filters by one or more shops and stacks their quantities on the same time bar', async () => {
     const calls = installOutboundDashboardFetch();
     render(<OutboundDashboardPage />);
     await screen.findByRole('heading', { name: '货品销量排行' });
 
-    const shopToggle = screen.getByRole('button', { name: '叠加店铺' });
-    fireEvent.click(shopToggle);
+    const shopPicker = screen.getByRole('combobox', { name: '趋势对比店铺' });
+    fireEvent.click(shopPicker);
+    fireEvent.click(screen.getByRole('option', { name: '馥植抖音店 · 抖音' }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/shop-sku', { granularity: 'day' })).toBe(true));
-    expect(screen.getByRole('button', { name: '已叠加店铺' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('heading', { name: '店铺 + 货品销量排行' })).toBeInTheDocument();
-    expect(new URLSearchParams(window.location.search).get('analysisShop')).toBe('1');
+    expect(shopPicker).toHaveValue('SHOP-DY');
+    expect(screen.getByText('正在查看所选店铺')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 486/ })).toBeInTheDocument();
+    expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual(['SHOP-DY']);
 
-    const combination = screen.getByRole('button', { name: /馥植抖音店 · 抖音，SKU-YM-BOX 山药米饮箱装/ });
-    fireEvent.click(combination);
-    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/shop-sku', { granularity: 'day', shopId: 'SHOP-DY', salesUnitId: 'SU-YM' })).toBe(true));
-    expect(screen.getByRole('img', { name: /馥植抖音店 · 抖音 · SKU-YM-BOX · 山药米饮箱装的销量时间趋势图/ })).toHaveAttribute('data-dimension', 'shop-sku');
+    fireEvent.click(screen.getByRole('option', { name: '馥植京东店 · 京东' }));
+    await waitFor(() => expect(shopPicker).toHaveValue('SHOP-DY,SHOP-JD'));
+    expect(screen.getByText('同一时间柱按店铺分色')).toBeInTheDocument();
+    expect(screen.getByLabelText('店铺颜色图例')).toHaveTextContent('馥植抖音店 · 抖音');
+    expect(screen.getByLabelText('店铺颜色图例')).toHaveTextContent('馥植京东店 · 京东');
+    expect(screen.getByRole('img', { name: /店铺分色为馥植抖音店 · 抖音、馥植京东店 · 京东/ })).toHaveAttribute('data-dimension', 'shop-sku');
+    expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 786/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 786/ }));
+    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/shop-sku', { granularity: 'day', salesUnitId: 'SU-YM' })).toBe(true));
+    expect(screen.getByRole('img', { name: /内的SKU-YM-BOX · 山药米饮箱装的销量/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '产品' }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/shop-product', { granularity: 'day' })).toBe(true));
-    expect(screen.getByRole('heading', { name: '店铺 + 产品销量排行' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /馥植抖音店 · 抖音，YM-001 山药米饮/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '产品销量排行' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /YM-001 山药米饮，销量 1,286/ })).toBeInTheDocument();
   });
 
-  it('keeps unlinked-shop selections scoped and migrates legacy shop-combination links', async () => {
-    window.history.pushState({}, '', '/sales/volume?tab=shop-sku');
-    const calls = installOutboundDashboardFetch(undefined, false, 2, '', 0, true);
+  it('restores explicit shop selections from the URL', async () => {
+    window.history.pushState({}, '', '/sales/volume?analysisShopId=SHOP-DY&analysisShopId=SHOP-JD');
+    const calls = installOutboundDashboardFetch();
     setRuntimePermissions(['sales.view']);
     render(<OutboundDashboardPage />);
 
-    expect(await screen.findByRole('button', { name: '已叠加店铺' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('combobox', { name: '趋势对比店铺' })).toHaveValue('SHOP-DY,SHOP-JD');
+    expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual(['SHOP-DY', 'SHOP-JD']);
+    expect(hasRequest(calls, '/outbound-dashboard/shop-sku', { granularity: 'day' })).toBe(true);
+    expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 786/ })).toHaveAccessibleName(/销售金额 ¥368,520\.00/);
+  });
 
-    const unlinked = screen.getByRole('button', { name: /未关联，SKU-YM-BOX 山药米饮箱装，销量 86/ });
-    expect(unlinked).toHaveAccessibleName(/销售金额 ¥123\.45/);
-    fireEvent.click(unlinked);
-    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/shop-sku', {
-      granularity: 'day', shopId: '__unlinked__', salesUnitId: 'SU-YM'
-    })).toBe(true));
+  it('makes the chart shop picker override the page-level single-shop filter', async () => {
+    const calls = installOutboundDashboardFetch();
+    render(<OutboundDashboardPage />);
+    await screen.findByRole('heading', { name: '货品销量排行' });
+
+    chooseSelectOption('店铺', '馥植抖音店 · 抖音');
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('shopId')).toBe('SHOP-DY'));
+
+    const shopPicker = screen.getByRole('combobox', { name: '趋势对比店铺' });
+    fireEvent.click(shopPicker);
+    fireEvent.click(screen.getByRole('option', { name: '馥植京东店 · 京东' }));
+
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('shopId')).toBeNull());
+    expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual(['SHOP-JD']);
+    expect(screen.getByRole('combobox', { name: '店铺' })).toHaveValue('');
+    expect(calls.some((request) => {
+      const url = new URL(request.url, window.location.origin);
+      return url.pathname.endsWith('/outbound-dashboard/shop-sku')
+        && url.searchParams.get('granularity') === 'day'
+        && !url.searchParams.has('shopId');
+    })).toBe(true);
+    expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 300/ })).toBeInTheDocument();
   });
 
   it('renders sales amount as bars when the amount trend metric is selected', async () => {
