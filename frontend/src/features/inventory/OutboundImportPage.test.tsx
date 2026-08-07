@@ -389,6 +389,7 @@ describe('OutboundImportPage', () => {
     expect(screen.getByRole('button', { name: /^确认导入/ })).not.toBeDisabled();
     expect(screen.getByText('安徽滁州润佳仓 · 2026-06 数据将整体替换')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '最近导入' })).not.toBeInTheDocument();
   });
 
   it('notifies an embedded host only after outbound confirmation succeeds', async () => {

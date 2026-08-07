@@ -948,19 +948,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         </section>
       )}
 
-      {preview ? (
-        <section className="outbound-page__panel">
-          <div className="outbound-page__section-header">
-            <div>
-              <h2>最近导入</h2>
-              <p>{preview.sourceFilename} / {preview.settlementMonth ?? '未选择月份'} / {preview.warehouse.name} / {periodText(preview)} / 有效 {preview.rowCount} 行。</p>
-            </div>
-            {preview.status === 'confirmed' || preview.status === 'replaced' || (preview.status === 'previewed' && preview.confirmable) ? (
-              <Button onClick={() => setPreviewOpen(true)} variant="primary">{canImport && preview.status === 'previewed' ? '打开确认窗口' : '查看任务摘要'}</Button>
-            ) : null}
-          </div>
-        </section>
-      ) : !canImport ? (
+      {!preview && !canImport ? (
         <EmptyState
           description="请返回销售数据导入中心，从历史导入中选择一次导入查看。"
           title="尚未选择历史导入"
