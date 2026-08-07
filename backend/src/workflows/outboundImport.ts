@@ -143,10 +143,15 @@ export type OutboundImportBatchPublic = {
     region?: PublicRegionMatchSummary;
     insertedRows?: number;
     supersededRows?: number;
+    removedRows?: number;
+    replacedBatchCount?: number;
+    replacedByBatchId?: string;
+    replacedAt?: string;
     postedAt?: string;
     postedBy?: string;
     outboundDates?: string[];
     affectedOrders?: Array<{
+        platform: string;
         shopId: string;
         orderNo: string;
     }>;
@@ -1878,6 +1883,7 @@ function dateFilterValue(query: Record<string, unknown>, camel: string, snake: s
     const value = text(query[camel] ?? query[snake]);
     return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
 }
+const UNLINKED_SHOP_FILTER = '__unlinked__';
 function filtersFromQuery(query: Record<string, unknown>): OutboundDashboardFilters {
     const requestedGranularity = text(query.granularity).toLowerCase();
     const granularity: OutboundDashboardGranularity = ['day', 'week', 'biweek', 'month', 'quarter', 'year'].includes(requestedGranularity)
@@ -1917,7 +1923,10 @@ function lineFilters(filters: OutboundDashboardFilters, options: { includeMerged
         where.push('line.warehouse_id = ?');
         params.push(filters.warehouseId);
     }
-    if (filters.shopId) {
+    if (filters.shopId === UNLINKED_SHOP_FILTER) {
+        where.push("(line.shop_id IS NULL OR line.shop_id = '')");
+    }
+    else if (filters.shopId) {
         where.push('line.shop_id = ?');
         params.push(filters.shopId);
     }
@@ -2331,6 +2340,127 @@ export async function listOutboundDashboardProduct(db: StagingDatabase, query: R
             warehouses: groupedOptions(row.warehouses),
             quantity: Number(row.quantity)
         };
+    }));
+}
+async function listOutboundDashboardShopProductByPeriod(db: StagingDatabase, filters: OutboundDashboardFilters & {
+    granularity: Exclude<OutboundDashboardGranularity, 'total'>;
+}) {
+    const sqlFilter = lineFiltersWithoutProduct(filters);
+    const productWhere = filters.productId ? 'AND expanded.product_id = ?' : '';
+    const params = filters.productId ? [...sqlFilter.params, filters.productId] : sqlFilter.params;
+    const periodSql = outboundDashboardPeriodStartSql('expanded.outbound_date', filters.granularity);
+    const rows = await db.database.prepare(`WITH expanded AS (
+         SELECT
+           line.outbound_date,
+           line.warehouse_id,
+           line.shop_id,
+           line.quantity,
+           COALESCE(component.product_id, unit.product_id) AS product_id,
+           COALESCE(component.quantity, 1) AS component_quantity
+         FROM warehouse_outbound_lines line
+         JOIN sales_units unit ON unit.id = line.sales_unit_id
+         LEFT JOIN sales_unit_components component ON component.sales_unit_id = line.sales_unit_id
+         ${sqlFilter.whereSql}
+       )
+       SELECT
+         ${periodSql} AS period_start,
+         expanded.shop_id,
+         shop.shop AS shop_name,
+         shop.platform AS shop_platform,
+         expanded.product_id,
+         product.product_code,
+         product.product_name,
+         string_agg(DISTINCT expanded.warehouse_id || chr(31) || COALESCE(warehouse.name, expanded.warehouse_id), ',') AS warehouses,
+         SUM(expanded.quantity * expanded.component_quantity) AS quantity
+       FROM expanded
+       LEFT JOIN platform_shops shop ON shop.id = expanded.shop_id
+       LEFT JOIN products product ON product.product_id = expanded.product_id
+       LEFT JOIN warehouses warehouse ON warehouse.id = expanded.warehouse_id
+       WHERE expanded.product_id IS NOT NULL AND expanded.product_id <> ''
+         ${productWhere}
+       GROUP BY ${periodSql}, expanded.shop_id, shop.shop, shop.platform, expanded.product_id, product.product_code, product.product_name
+       ORDER BY period_start, expanded.shop_id, expanded.product_id`).all(...params) as Array<{
+        period_start: string;
+        shop_id: string | null;
+        shop_name: string | null;
+        shop_platform: string | null;
+        product_id: string;
+        product_code: string | null;
+        product_name: string | null;
+        warehouses: string | null;
+        quantity: number;
+    }>;
+    return rows.flatMap((row) => {
+        const naturalPeriod = outboundDashboardPeriod(row.period_start, filters.granularity);
+        if (!naturalPeriod) return [];
+        return [{
+            ...clippedOutboundDashboardPeriod(naturalPeriod, filters),
+            shopId: row.shop_id,
+            shop: text(row.shop_name, row.shop_id ?? ''),
+            platform: text(row.shop_platform),
+            productId: row.product_id,
+            productCode: row.product_code ?? row.product_id,
+            productName: row.product_name ?? row.product_id,
+            warehouses: groupedOptions(row.warehouses),
+            quantity: Number(row.quantity)
+        }];
+    });
+}
+export async function listOutboundDashboardShopProduct(db: StagingDatabase, query: Record<string, unknown>) {
+    const filters = filtersFromQuery(query);
+    if (filters.granularity !== 'total') {
+        return listOutboundDashboardShopProductByPeriod(db, filters as OutboundDashboardFilters & { granularity: Exclude<OutboundDashboardGranularity, 'total'> });
+    }
+    const sqlFilter = lineFiltersWithoutProduct(filters);
+    const productWhere = filters.productId ? 'AND expanded.product_id = ?' : '';
+    const params = filters.productId ? [...sqlFilter.params, filters.productId] : sqlFilter.params;
+    const rows = await db.database.prepare(`WITH expanded AS (
+         SELECT
+           line.warehouse_id,
+           line.shop_id,
+           line.quantity,
+           COALESCE(component.product_id, unit.product_id) AS product_id,
+           COALESCE(component.quantity, 1) AS component_quantity
+         FROM warehouse_outbound_lines line
+         JOIN sales_units unit ON unit.id = line.sales_unit_id
+         LEFT JOIN sales_unit_components component ON component.sales_unit_id = line.sales_unit_id
+         ${sqlFilter.whereSql}
+       )
+       SELECT
+         expanded.shop_id,
+         shop.shop AS shop_name,
+         shop.platform AS shop_platform,
+         expanded.product_id,
+         product.product_code,
+         product.product_name,
+         string_agg(DISTINCT expanded.warehouse_id || chr(31) || COALESCE(warehouse.name, expanded.warehouse_id), ',') AS warehouses,
+         SUM(expanded.quantity * expanded.component_quantity) AS quantity
+       FROM expanded
+       LEFT JOIN platform_shops shop ON shop.id = expanded.shop_id
+       LEFT JOIN products product ON product.product_id = expanded.product_id
+       LEFT JOIN warehouses warehouse ON warehouse.id = expanded.warehouse_id
+       WHERE expanded.product_id IS NOT NULL AND expanded.product_id <> ''
+         ${productWhere}
+       GROUP BY expanded.shop_id, shop.shop, shop.platform, expanded.product_id, product.product_code, product.product_name
+       ORDER BY expanded.shop_id, expanded.product_id`).all(...params) as Array<{
+        shop_id: string | null;
+        shop_name: string | null;
+        shop_platform: string | null;
+        product_id: string;
+        product_code: string | null;
+        product_name: string | null;
+        warehouses: string | null;
+        quantity: number;
+    }>;
+    return rows.map((row) => ({
+        shopId: row.shop_id,
+        shop: text(row.shop_name, row.shop_id ?? ''),
+        platform: text(row.shop_platform),
+        productId: row.product_id,
+        productCode: row.product_code ?? row.product_id,
+        productName: row.product_name ?? row.product_id,
+        warehouses: groupedOptions(row.warehouses),
+        quantity: Number(row.quantity)
     }));
 }
 export async function getOutboundDashboardSummary(db: StagingDatabase, query: Record<string, unknown>) {

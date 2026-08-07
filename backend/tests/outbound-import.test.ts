@@ -7,7 +7,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
-import { identifyWarehouseFromFilename, listOutboundDashboardProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, normalizeLookupValue } from '../src/workflows/outboundImport.js';
+import { identifyWarehouseFromFilename, listOutboundDashboardProduct, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, normalizeLookupValue } from '../src/workflows/outboundImport.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookFile, type StandardOutboundImportRow } from '../src/workflows/outboundXlsx.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
@@ -1955,6 +1955,12 @@ describe('warehouse outbound import stage 1 backend', () => {
             .set('Authorization', `Bearer ${token}`)
             .send({ batchId: firstPreview.body.data.batchId })
             .expect(200);
+        const firstLine = await app.locals.stagingDatabase.database
+            .prepare("SELECT id FROM warehouse_outbound_lines WHERE order_no = 'ORDER-KEEP'")
+            .get() as { id: string };
+        await app.locals.stagingDatabase.database.prepare(`INSERT INTO outbound_line_duplicate_resolutions
+          (issue_id, decision, canonical_line_id, line_ids_json, resolved_by)
+          VALUES (?, 'independent', NULL, ?, 'junyu')`).run('OLD-MONTH-RESOLUTION', JSON.stringify([firstLine.id]));
         const refreshRows = [{ ...baseRow, rowNo: 1, orderNo: 'ORDER-UPDATE', expressNo: 'EXP-UPDATE', quantity: 8, shippedAt: '2026-06-03' }];
         const refreshPreview = await request(app)
             .post('/api/outbound-import/preview')
@@ -1968,16 +1974,37 @@ describe('warehouse outbound import stage 1 backend', () => {
             .send({ batchId: refreshPreview.body.data.batchId })
             .expect(200);
         expect(refreshed.body.data.supersededRows).toBe(2);
+        expect(refreshed.body.data.removedRows).toBe(2);
+        expect(refreshed.body.data.replacedBatchCount).toBe(1);
         expect(refreshed.body.data.insertedRows).toBe(1);
-        const activeRows = await app.locals.stagingDatabase.database
+        const retainedRows = await app.locals.stagingDatabase.database
             .prepare(`SELECT order_no, express_no, quantity, status
          FROM warehouse_outbound_lines
-         WHERE status = 'active'
          ORDER BY order_no`)
             .all();
-        expect(activeRows).toEqual([
+        expect(retainedRows).toEqual([
             { order_no: 'ORDER-UPDATE', express_no: 'EXP-UPDATE', quantity: 8, status: 'active' }
         ]);
+        expect(await app.locals.stagingDatabase.database.prepare('SELECT COUNT(*) AS count FROM outbound_line_duplicate_resolutions').get()).toEqual({ count: 0 });
+        const replacedBatch = await app.locals.stagingDatabase.database
+            .prepare('SELECT status, data_json FROM warehouse_outbound_import_batches WHERE id = ?')
+            .get(firstPreview.body.data.batchId) as { status: string; data_json: string };
+        expect(replacedBatch.status).toBe('replaced');
+        expect(jsonRecord(replacedBatch.data_json)).toEqual({
+            summary: expect.objectContaining({
+                batchId: firstPreview.body.data.batchId,
+                status: 'replaced',
+                rowCount: 2,
+                replacedByBatchId: refreshPreview.body.data.batchId
+            })
+        });
+        expect(replacedBatch.data_json).not.toContain('ORDER-KEEP');
+        expect(replacedBatch.data_json).not.toContain('mappingSnapshot');
+        const restoredReplaced = await request(app)
+            .get(`/api/outbound-import/batches/${firstPreview.body.data.batchId}`)
+            .set('Authorization', `Bearer ${token}`)
+            .expect(200);
+        expect(restoredReplaced.body.data).toMatchObject({ status: 'replaced', confirmable: false, recheckable: false, sourceFileRequired: false });
     });
     it('supersedes legacy active rows missing order or express keys within the same warehouse date scope', async () => {
         const app = await appForTest();
@@ -2626,6 +2653,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         }) as typeof database.database.prepare;
         try {
             await listOutboundDashboardProduct(database, {});
+            await listOutboundDashboardShopProduct(database, {});
             await listOutboundDashboardSku(database, {});
             await listOutboundDashboardShopSku(database, {});
         }
@@ -2653,6 +2681,11 @@ describe('warehouse outbound import stage 1 backend', () => {
                 warehouses: [{ id: 'WH-RUNJIA', name: '安徽滁州润佳仓' }]
             })
         ]);
+        const shopProductRows = await request(app).get('/api/outbound-dashboard/shop-product').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(shopProductRows.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ shopId: 'SHOP-TEST', shop: '测试旗舰店', productId: 'PROD-A', productName: '组合成分A', quantity: 6 }),
+            expect.objectContaining({ shopId: 'SHOP-TEST', shop: '测试旗舰店', productId: 'PROD-B', productName: '组合成分B', quantity: 3 })
+        ]));
         const summary = await request(app).get('/api/outbound-dashboard/summary').set('Authorization', `Bearer ${token}`).expect(200);
         expect(summary.body.data).toEqual(expect.objectContaining({
             totalQuantity: 3,
@@ -2673,6 +2706,17 @@ describe('warehouse outbound import stage 1 backend', () => {
         const filteredProductRows = await request(app).get('/api/outbound-dashboard/product?productId=PROD-A').set('Authorization', `Bearer ${token}`).expect(200);
         expect(filteredProductRows.body.data).toEqual([expect.objectContaining({ productId: 'PROD-A', quantity: 6 })]);
         expect(filteredProductRows.body.data).not.toEqual(expect.arrayContaining([expect.objectContaining({ productId: 'PROD-B' })]));
+        const filteredShopProductRows = await request(app).get('/api/outbound-dashboard/shop-product?productId=PROD-A&shopId=SHOP-TEST').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(filteredShopProductRows.body.data).toEqual([
+            expect.objectContaining({ shopId: 'SHOP-TEST', productId: 'PROD-A', quantity: 6 })
+        ]);
+        await app.locals.stagingDatabase.database.prepare("UPDATE warehouse_outbound_lines SET shop_id = NULL WHERE status = 'active'").run();
+        const unlinkedShopProducts = await request(app).get('/api/outbound-dashboard/shop-product?productId=PROD-A&shopId=__unlinked__').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(unlinkedShopProducts.body.data).toEqual([
+            expect.objectContaining({ shopId: null, productId: 'PROD-A', quantity: 6 })
+        ]);
+        const formerShopProducts = await request(app).get('/api/outbound-dashboard/shop-product?productId=PROD-A&shopId=SHOP-TEST').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(formerShopProducts.body.data).toEqual([]);
     });
     it('groups outbound quantities by server-owned day, Monday week, ISO week-pair biweek, and product periods without changing total results', async () => {
         const app = await appForTest();
@@ -2717,6 +2761,11 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(biweek.body.data).toEqual(expect.arrayContaining([
             expect.objectContaining({ productId: 'PROD-A', periodStart: '2025-12-29', periodEnd: '2026-01-11', quantity: 18 }),
             expect.objectContaining({ productId: 'PROD-B', periodStart: '2025-12-29', periodEnd: '2026-01-11', quantity: 9 })
+        ]));
+        const shopProductWeek = await request(app).get('/api/outbound-dashboard/shop-product?granularity=week').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(shopProductWeek.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ shopId: 'SHOP-TEST', productId: 'PROD-A', periodStart: '2025-12-29', periodEnd: '2026-01-04', quantity: 10 }),
+            expect.objectContaining({ shopId: 'SHOP-TEST', productId: 'PROD-A', periodStart: '2026-01-05', periodEnd: '2026-01-11', quantity: 8 })
         ]));
 
         const month = await request(app).get('/api/outbound-dashboard/product?granularity=month').set('Authorization', `Bearer ${token}`).expect(200);

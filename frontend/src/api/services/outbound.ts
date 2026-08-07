@@ -316,6 +316,12 @@ export interface OutboundProductRow extends Record<string, unknown> {
   quantity: number;
 }
 
+export interface OutboundShopProductRow extends OutboundProductRow {
+  shopId: string | null;
+  shop: string;
+  platform?: string;
+}
+
 function queryString(filters: OutboundDashboardLineFilters) {
   const params = new URLSearchParams();
   if (filters.dateFrom) {
@@ -459,6 +465,10 @@ export function listOutboundDashboardWarehouse(filters: OutboundDashboardFilters
 
 export function listOutboundDashboardProduct(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundProductRow[]>> {
   return apiGet(`/outbound-dashboard/product${queryString(filters)}`);
+}
+
+export function listOutboundDashboardShopProduct(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundShopProductRow[]>> {
+  return apiGet(`/outbound-dashboard/shop-product${queryString(filters)}`);
 }
 
 export function listOutboundDashboardFilters(): Promise<ApiResponse<OutboundDashboardFilterOptions>> {
