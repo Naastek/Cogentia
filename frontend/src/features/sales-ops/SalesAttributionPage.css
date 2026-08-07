@@ -4,11 +4,13 @@
 .sales-attribution__heading h2, .sales-attribution__heading p { margin: 0; }
 .sales-attribution__heading h2 { color: var(--color-text-primary); font-size: var(--font-size-lg); }
 .sales-attribution__heading p { margin-top: var(--space-1); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
-.sales-attribution__form { display: grid; grid-template-columns: minmax(180px, 0.7fr) minmax(240px, 1fr); gap: var(--space-4); align-items: start; }
-.sales-attribution__orders, .sales-attribution__reason { grid-column: 1 / -1; }
-.sales-attribution__textarea { width: 100%; min-height: 132px; resize: vertical; padding: var(--space-3); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-bg-surface); color: var(--color-text-primary); font: inherit; }
+.sales-attribution__workflow { display: grid; gap: var(--space-4); width: 100%; max-width: 560px; }
+.sales-attribution__form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.sales-attribution__form .ds-field { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: var(--space-2); width: 100%; }
+.sales-attribution__form :is(.ds-datepicker, .ds-select, .ds-input) { width: 100%; }
+.sales-attribution__textarea { width: 100%; min-height: 260px; resize: vertical; padding: var(--space-3); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-bg-surface); color: var(--color-text-primary); font: inherit; line-height: var(--line-height-relaxed); }
 .sales-attribution__textarea:focus { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 .sales-attribution__actions, .sales-attribution__chips { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
 .sales-attribution__preview { display: grid; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-md); background: var(--color-bg-subtle); }
 .sales-attribution__preview-row { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(120px, 1fr) auto; gap: var(--space-3); align-items: center; font-size: var(--font-size-sm); }
-@media (max-width: 720px) { .sales-attribution__form, .sales-attribution__heading { display: grid; grid-template-columns: 1fr; } .sales-attribution__preview-row { grid-template-columns: 1fr auto; } .sales-attribution__preview-row span:nth-child(2) { display: none; } }
+@media (max-width: 720px) { .sales-attribution__heading { display: grid; grid-template-columns: 1fr; } .sales-attribution__textarea { min-height: 220px; } .sales-attribution__actions .ds-button { flex: 1 1 0; justify-content: center; } .sales-attribution__preview-row { grid-template-columns: 1fr auto; } .sales-attribution__preview-row span:nth-child(2) { display: none; } }

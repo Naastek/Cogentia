@@ -120,25 +120,27 @@ export function SalesAttributionPage() {
         />
         <section className="sales-attribution__panel">
           <div className="sales-attribution__heading"><div><h2>批量设置订单归属</h2><p>一个订单号在当月只匹配一个店铺时才能批量确认；改派已有归属必须填写原因。</p></div></div>
-          <div className="sales-attribution__form">
-            <FormField label="结算月份"><DatePicker ariaLabel="结算月份" mode="month" value={month} onValueChange={setMonth} /></FormField>
-            <FormField label="归属用户"><Select ariaLabel="归属用户" options={userOptions} value={userId} onValueChange={setUserId} /></FormField>
-            <FormField className="sales-attribution__orders" label="订单号"><textarea aria-label="订单号" className="sales-attribution__textarea" placeholder="每行一个订单号，也支持逗号分隔" value={orderText} onChange={(event) => { setOrderText(event.target.value); setPreview(null); }} /></FormField>
-            <FormField className="sales-attribution__reason" label="改派原因（仅改派时必填）"><input className="ds-input" value={changeReason} onChange={(event) => setChangeReason(event.target.value)} /></FormField>
-          </div>
-          <div className="sales-attribution__actions">
-            <Button disabled={!canManage || Boolean(data?.locked) || !userId || !orderText.trim()} loading={checking} loadingLabel="正在检查" onClick={() => void checkOrders()}>检查订单</Button>
-            <Button disabled={!preview || preview.summary.blocked > 0 || (preview.summary.reassign > 0 && !changeReason.trim()) || Boolean(data?.locked)} onClick={() => setConfirmOpen(true)} variant="primary">确认归属</Button>
-          </div>
-          {data?.locked ? <FeedbackNotice tone="warning">{month} 已月结，本页只读。如需处理差异，请通过月结校正流程追加记录。</FeedbackNotice> : null}
-          {!canManage ? <FeedbackNotice tone="info">当前账号可查看销售归属，但没有批量设置权限。</FeedbackNotice> : null}
-          {preview ? (
-            <div className="sales-attribution__preview">
-              <div className="sales-attribution__chips"><span className="ds-chip">输入 {preview.summary.total}</span><span className="ds-chip">可分配 {preview.summary.ready}</span><span className="ds-chip">将改派 {preview.summary.reassign}</span><span className="ds-chip">阻塞 {preview.summary.blocked}</span></div>
-              {preview.rows.map((row) => <div className="sales-attribution__preview-row" key={`${row.orderNo}-${row.shopId ?? row.status}`}><span>{row.orderNo}</span><span>{row.shopName ?? '—'}</span><StatusBadge size="sm" status={previewStatus[row.status]} /></div>)}
+          <div className="sales-attribution__workflow">
+            <div className="sales-attribution__form">
+              <FormField label="结算月份"><DatePicker ariaLabel="结算月份" mode="month" value={month} onValueChange={setMonth} /></FormField>
+              <FormField label="归属用户"><Select ariaLabel="归属用户" options={userOptions} value={userId} onValueChange={setUserId} /></FormField>
+              <FormField className="sales-attribution__orders" label="订单号"><textarea aria-label="订单号" className="sales-attribution__textarea" placeholder={'每行输入一个订单号\n也支持使用逗号分隔'} rows={10} value={orderText} onChange={(event) => { setOrderText(event.target.value); setPreview(null); }} /></FormField>
+              <FormField className="sales-attribution__reason" label="改派原因（仅改派时必填）"><input className="ds-input" value={changeReason} onChange={(event) => setChangeReason(event.target.value)} /></FormField>
             </div>
-          ) : null}
-          {message ? <FeedbackNotice tone={message.includes('失败') ? 'error' : 'success'}>{message}</FeedbackNotice> : null}
+            <div className="sales-attribution__actions">
+              <Button disabled={!canManage || Boolean(data?.locked) || !userId || !orderText.trim()} loading={checking} loadingLabel="正在检查" onClick={() => void checkOrders()}>检查订单</Button>
+              <Button disabled={!preview || preview.summary.blocked > 0 || (preview.summary.reassign > 0 && !changeReason.trim()) || Boolean(data?.locked)} onClick={() => setConfirmOpen(true)} variant="primary">确认归属</Button>
+            </div>
+            {data?.locked ? <FeedbackNotice tone="warning">{month} 已月结，本页只读。如需处理差异，请通过月结校正流程追加记录。</FeedbackNotice> : null}
+            {!canManage ? <FeedbackNotice tone="info">当前账号可查看销售归属，但没有批量设置权限。</FeedbackNotice> : null}
+            {preview ? (
+              <div className="sales-attribution__preview">
+                <div className="sales-attribution__chips"><span className="ds-chip">输入 {preview.summary.total}</span><span className="ds-chip">可分配 {preview.summary.ready}</span><span className="ds-chip">将改派 {preview.summary.reassign}</span><span className="ds-chip">阻塞 {preview.summary.blocked}</span></div>
+                {preview.rows.map((row) => <div className="sales-attribution__preview-row" key={`${row.orderNo}-${row.shopId ?? row.status}`}><span>{row.orderNo}</span><span>{row.shopName ?? '—'}</span><StatusBadge size="sm" status={previewStatus[row.status]} /></div>)}
+              </div>
+            ) : null}
+            {message ? <FeedbackNotice tone={message.includes('失败') ? 'error' : 'success'}>{message}</FeedbackNotice> : null}
+          </div>
         </section>
         {userSummary.length ? <section className="sales-attribution__panel"><div className="sales-attribution__heading"><div><h2>{month} 用户销售汇总</h2><p>按销售归属汇总当月订单数、出库量和权限范围内的销售金额。</p></div></div><DataTable columns={userSummaryColumns} density="compact" emptyState={{ title: '暂无汇总', description: '设置销售归属后显示。' }} preferenceKey="sales-attribution.users" rowKey="userId" rows={userSummary} /></section> : null}
         <section className="sales-attribution__panel">

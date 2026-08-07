@@ -449,7 +449,7 @@ function SummaryBand({ summary, amounts, canViewAmounts }: { summary: OutboundDa
 function AnalysisCombinationControl({ dimension, includesShop, onDimension, onShop }: { dimension: AnalysisDimension; includesShop: boolean; onDimension: (value: string) => void; onShop: () => void }) {
   return (
     <div className="sales-volume__combination-control">
-      <div><strong>分析组合</strong><span>时间轴固定为横轴，按需组合业务口径。</span></div>
+      <div><strong>分析组合</strong></div>
       <div className="sales-volume__combination-actions">
         <SegmentedControl ariaLabel="销售趋势主体口径" onValueChange={onDimension} options={analysisDimensionOptions} value={dimension} />
         <Button aria-pressed={includesShop} className="sales-volume__combination-toggle" onClick={onShop} variant={includesShop ? 'primary' : 'secondary'}>{includesShop ? '已叠加店铺' : '叠加店铺'}</Button>
@@ -467,10 +467,10 @@ function SalesTrend({ data, dimension, includesShop, granularity, loading, metri
   return (
     <section className="sales-volume__panel sales-volume__trend-panel">
       <div className="sales-volume__panel-header">
-        <div><h2>销售趋势</h2><p>当前查看：<strong>{scopeLabel}</strong>{dimension === 'sku' ? '；金额采用当前有效的最新导入数据。' : '；数量按货品组成拆解为实际产品出库量，不展示产品金额。'}</p></div>
+        <div><h2>销售趋势</h2></div>
         <div className="sales-volume__panel-actions">
           {amountVisible ? <SegmentedControl ariaLabel="趋势指标" onValueChange={onMetric} options={trendMetricOptions} value={metric} /> : null}
-          <SegmentedControl ariaLabel="趋势统计粒度" onValueChange={onGranularity} options={granularityOptions} value={granularity} />
+          <SegmentedControl ariaLabel="趋势统计粒度" className="sales-volume__granularity-control" onValueChange={onGranularity} options={granularityOptions} value={granularity} />
         </div>
       </div>
       {loading ? <LoadingState label="正在更新销售趋势" /> : <div className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? 'bar' : effectiveMetric === 'all' ? 'line' : 'hidden'} data-bar-labels="visible" data-dimension={analysisKind(dimension, includesShop)} role="img" aria-label={`${scopeLabel}的销量${amountVisible ? '与销售金额' : ''}时间趋势图`}>

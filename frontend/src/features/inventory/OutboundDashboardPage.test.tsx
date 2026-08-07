@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
@@ -171,6 +172,17 @@ function hasRequest(calls: FetchCall[], path: string, params: Record<string, str
 }
 
 describe('OutboundDashboardPage', () => {
+  it('keeps trend granularity readable across panel widths without native scrolling', () => {
+    const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
+
+    expect(css).toContain('grid-template-columns: repeat(6, minmax(max-content, 1fr));');
+    expect(css).toContain('@container (max-width: 620px)');
+    expect(css).toContain('grid-template-columns: repeat(3, minmax(max-content, 1fr));');
+    expect(css).toContain('@container (max-width: 360px)');
+    expect(css).toContain('grid-template-columns: repeat(2, minmax(max-content, 1fr));');
+    expect(css).not.toMatch(/\.sales-volume__granularity-control\s*\{[^}]*overflow-x\s*:/);
+  });
+
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-07-07T00:00:00Z'));
@@ -217,6 +229,9 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByRole('heading', { name: '货品销量排行' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '维度统计预览' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '货品' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('时间轴固定为横轴，按需组合业务口径。')).not.toBeInTheDocument();
+    expect(screen.queryByText(/当前查看：/)).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '趋势统计粒度' })).toHaveClass('sales-volume__granularity-control');
     expect(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 1,286/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '按日' })).toHaveAttribute('aria-pressed', 'true');
     expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'day' })).toBe(true);
@@ -252,7 +267,7 @@ describe('OutboundDashboardPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '产品' }));
 
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'day' })).toBe(true));
-    expect(within(trendPanel).getByText(/数量按货品组成拆解为实际产品出库量，不展示产品金额/)).toBeInTheDocument();
+    expect(within(trendPanel).queryByText(/数量按货品组成拆解为实际产品出库量，不展示产品金额/)).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '产品销量排行' })).toBeInTheDocument();
     expect(screen.getByText('正在更新销量排行')).toBeInTheDocument();
     expect(within(trendPanel).queryByRole('button', { name: '销售金额' })).not.toBeInTheDocument();
@@ -263,7 +278,7 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByRole('button', { name: 'YM-001 山药米饮，销量 1,286' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'YM-001 山药米饮，销量 1,286' }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'day', productId: 'P-YM' })).toBe(true));
-    expect(await within(trendPanel).findByText('YM-001 · 山药米饮')).toBeInTheDocument();
+    expect(await within(trendPanel).findByRole('img', { name: 'YM-001 · 山药米饮的销量时间趋势图' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '维度统计预览' })).not.toBeInTheDocument();
   });
 
@@ -326,7 +341,7 @@ describe('OutboundDashboardPage', () => {
 
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'day', salesUnitId: 'SU-YM' })).toBe(true));
     expect(rankingButton).toHaveAttribute('aria-pressed', 'true');
-    expect(await screen.findByText(/当前查看：/)).toHaveTextContent('SKU-YM-BOX · 山药米饮箱装');
+    expect(await screen.findByRole('img', { name: 'SKU-YM-BOX · 山药米饮箱装的销量时间趋势图' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '查看全部' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /SKU-YM-BOX 山药米饮箱装，销量 1,286/ }));
