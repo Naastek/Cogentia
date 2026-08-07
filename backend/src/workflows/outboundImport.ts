@@ -332,7 +332,10 @@ function isOutboundSourceType(value: string): value is OutboundSourceType {
     return value === 'manual_order' || value === 'offline_shop';
 }
 function sourceTypeFromInput(input: Record<string, unknown>) {
-    const value = text(input.sourceType ?? input.source_type, 'manual_order');
+    const value = text(input.sourceType ?? input.source_type);
+    if (!value) {
+        return undefined;
+    }
     if (isOutboundSourceType(value)) {
         return value;
     }
@@ -1514,12 +1517,12 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
     const { periodStart, periodEnd } = periodFromRows(matchedRows);
     const overwriteImpact = await overwriteImpactForRows(db, warehouse.warehouseId, matchedRows, settlementMonth);
     const id = batchId();
+    const sourceLabel = sourceType ? sourceTypeLabels[sourceType] : undefined;
     const preview = {
         batchId: id,
         status: 'previewed',
         sourceFilename,
-        sourceType,
-        sourceLabel: sourceTypeLabels[sourceType],
+        ...(sourceType ? { sourceType, sourceLabel } : {}),
         settlementMonth: settlementMonth || undefined,
         templateType: warehouse.templateType,
         warehouse: {
@@ -1559,7 +1562,7 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
            (id, warehouse_id, source_filename, template_type, source_type, source_label, settlement_month,
             status, period_start, period_end, row_count, validation_json, operator, data_json)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-            .run(id, warehouse.warehouseId, sourceFilename, warehouse.templateType, sourceType, sourceTypeLabels[sourceType], settlementMonth || null, 'previewed', periodStart, periodEnd, rows.length, json(validation), operator, json(data));
+            .run(id, warehouse.warehouseId, sourceFilename, warehouse.templateType, sourceType ?? null, sourceLabel ?? null, settlementMonth || null, 'previewed', periodStart, periodEnd, rows.length, json(validation), operator, json(data));
         await audit(db, operator, '检查仓库出库文件', `出库导入 ${id}`, {
             batchId: id,
             warehouseId: warehouse.warehouseId,
@@ -1570,7 +1573,7 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
             validationErrors: validation.validationErrors.length,
             overwriteRows: overwriteImpact.totalRows,
             overwriteQuantity: overwriteImpact.totalQuantity,
-            sourceType,
+            ...(sourceType ? { sourceType } : {}),
             settlementMonth: settlementMonth || undefined,
             mappingSnapshot
         });

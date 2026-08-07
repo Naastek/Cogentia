@@ -1690,6 +1690,7 @@ export function DataTable<T extends Record<string, unknown>>({
   }
 
   const hasNoSourceRows = rows.length === 0 && activeFilterChips.length === 0;
+  const showControlBar = quickSearch || sortSummaryVisible || activeFilterChips.length > 0 || filterMode === 'apply';
   if (hasNoSourceRows && !tablePreferences.canWrite) {
     return <EmptyState title={emptyState?.title ?? '暂无数据'} description={emptyState?.description} action={emptyState?.action} />;
   }
@@ -1698,7 +1699,7 @@ export function DataTable<T extends Record<string, unknown>>({
 
   return (
     <div className="ds-data-table">
-      {hasFilters ? (
+      {hasFilters && showControlBar ? (
         <div className="ds-table-control-bar">
           <div className="ds-table-control-main">
             {sortSummaryVisible || activeFilterChips.length > 0 ? (

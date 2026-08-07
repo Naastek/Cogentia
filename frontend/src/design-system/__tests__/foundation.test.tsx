@@ -1592,6 +1592,19 @@ describe('design-system foundation', () => {
     expect(onFilteredRowsChange).toHaveBeenLastCalledWith([{ id: '3', name: '报价 C', channel: '抖音', status: '待确认' }]);
   });
 
+  it('does not render an empty control bar before table filters are used', () => {
+    const { container } = render(
+      <DataTable
+        columns={[{ key: 'name', title: '名称' }]}
+        rowKey="id"
+        rows={[{ id: '1', name: '样例' }]}
+      />
+    );
+
+    expect(container.querySelector('.ds-table-control-bar')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '名称筛选' })).toBeInTheDocument();
+  });
+
   it('moves DataTable filters into header popovers with active summary chips', () => {
     const columns = [
       { key: 'name' as const, title: '名称' },

@@ -25,7 +25,6 @@ import {
 } from '../../api/services/platformShops';
 import './OutboundPages.css';
 
-type OutboundSourceType = 'manual_order' | 'offline_shop';
 type MappingTabKey = 'sku' | 'shop' | 'warehouse';
 type AmountGranularity = '' | 'line' | 'package';
 
@@ -37,11 +36,6 @@ interface ShopMappingRow extends Record<string, unknown> {
   matchBasis: string;
   status: string;
 }
-
-const sourceTypeOptions = [
-  { label: '导入手工订单', value: 'manual_order' },
-  { label: '线下店铺', value: 'offline_shop' }
-];
 
 const mappingTabOptions = [
   { label: '货品编号匹配', value: 'sku' },
@@ -66,6 +60,8 @@ const importFieldDefinitions: Array<{ key: OutboundImportFieldKey; label: string
   { key: 'salesAmount', label: '销售金额', description: '与出库数量一同进入销售数据', required: true },
   { key: 'shippingAddress', label: '收货地域（省/市/区）', description: '优先选择收货地区/地域列；没有时再选择可用的收货地址' }
 ];
+
+const sampleFieldOrder: OutboundImportFieldKey[] = ['orderNo', 'shopName', 'shippingAddress', 'skuCode', 'productName', 'quantity', 'salesAmount', 'shippedAt'];
 
 
 const skuMappingColumns: Array<Column<SalesUnitWarehouseCodeMappingRecord>> = [
@@ -120,10 +116,6 @@ function outboundConflictHref(importRoot: string, batchId: string) {
   return `${importRoot}/conflicts?batchId=${encodeURIComponent(batchId)}`;
 }
 
-function previewSourceType(preview: OutboundImportPreview) {
-  return preview.sourceType === 'offline_shop' ? 'offline_shop' : 'manual_order';
-}
-
 function monthRangeText(month: string) {
   if (!/^\d{4}-\d{2}$/.test(month)) {
     return '选择月份后自动显示';
@@ -168,32 +160,27 @@ function ImportPreviewWindow({
   canWrite,
   confirming,
   embedded = false,
-  onSourceTypeChange,
   open,
   onClose,
   onConfirm,
   onRepreview,
   preview,
   repreviewing,
-  sourceType,
   quantityOnly
 }: {
   canRepreview: boolean;
   canWrite: boolean;
   confirming: boolean;
   embedded?: boolean;
-  onSourceTypeChange: (value: OutboundSourceType) => void;
   open: boolean;
   onClose: () => void;
   onConfirm: (confirmedPendingGoodsCodes: string[]) => void;
   onRepreview: () => void;
   preview: OutboundImportPreview | null;
   repreviewing: boolean;
-  sourceType: OutboundSourceType;
   quantityOnly: boolean;
 }) {
   const [confirmedPendingGoodsCodes, setConfirmedPendingGoodsCodes] = useState<string[]>([]);
-  const sourceTypeChanged = preview ? previewSourceType(preview) !== sourceType : false;
   const autoCreatableSkuCount = preview?.autoCreatableSkuCodes?.length ?? 0;
   const blockedSkuCount = preview?.blockedSkuCodes?.length ?? 0;
   const pendingGoodsRequireConfirmation = preview?.status !== 'confirmed' && autoCreatableSkuCount > 0;
@@ -218,18 +205,15 @@ function ImportPreviewWindow({
         <KpiCard title="原数据数量" value={preview.overwriteImpact.totalQuantity} format="quantity" unit="件" />
       </div>
       <div className="outbound-page__summary-strip" aria-label="出库导入检查结果">
-        <div className="outbound-page__summary-setting">
-          <span>导入设定</span>
-          <SegmentedControl ariaLabel="导入设定" disabled={!canRepreview} onValueChange={(value) => onSourceTypeChange(value as OutboundSourceType)} options={sourceTypeOptions} value={sourceType} />
-        </div>
+        <strong>检查范围</strong>
         <span>数据月份：{preview.settlementMonth ?? '未选择'}</span>
         <span>仓库：{preview.warehouse.name}</span>
         <span>识别依据：{preview.warehouse.matchedBy}</span>
         <span>发货日期：{periodText(preview)}</span>
         <span>空行 {preview.skippedRows.byReason.empty} / 无效值 {preview.skippedRows.byReason.na}</span>
         <StatusBadge
-          label={sourceTypeChanged ? '导入设定已变更，需重新检查' : preview.status === 'confirmed' ? '批次已确认' : blockedSkuCount > 0 ? `${blockedSkuCount} 个货品编号需人工处理` : autoCreatableSkuCount > 0 ? `${confirmedPendingGoodsCodes.length}/${autoCreatableSkuCount} 个待创建货品已确认` : '全部匹配，可导入'}
-          status={preview.status === 'confirmed' ? 'locked' : sourceTypeChanged || blockedSkuCount > 0 ? 'danger' : autoCreatableSkuCount > 0 ? 'warning' : 'success'}
+          label={preview.status === 'confirmed' ? '批次已确认' : blockedSkuCount > 0 ? `${blockedSkuCount} 个货品编号需人工处理` : autoCreatableSkuCount > 0 ? `${confirmedPendingGoodsCodes.length}/${autoCreatableSkuCount} 个待创建货品已确认` : '全部匹配，可导入'}
+          status={preview.status === 'confirmed' ? 'locked' : blockedSkuCount > 0 ? 'danger' : autoCreatableSkuCount > 0 ? 'warning' : 'success'}
           size="sm"
         />
       </div>
@@ -238,9 +222,7 @@ function ImportPreviewWindow({
           ? '该月明细已被后续上传替换；当前仅保留导入审计摘要。'
           : preview.status === 'confirmed'
           ? '该批次已经确认，当前仅展示最终结果。'
-          : sourceTypeChanged
-            ? '导入设定变更后必须重新检查；确认前不会使用旧批次写入。'
-            : blockedSkuCount > 0
+          : blockedSkuCount > 0
               ? '当前存在跨仓、归档或身份歧义的货品编号，不能自动创建；请先到货品中心核对货品编号及历史映射。'
               : autoCreatableSkuCount > 0
               ? '请逐条确认每个新货品编号。全部确认后，导入才会建立停用的待校正货品，并保留原始货品编号。'
@@ -271,12 +253,18 @@ function ImportPreviewWindow({
           })}
         </section>
       ) : null}
-      <div className="outbound-page__summary-strip" aria-label="本次字段与金额快照">
-        <span>工作表：{preview.mapping?.sheetName ?? '历史批次'}</span>
-        <span>表头：{preview.mapping?.headerRow ? `第 ${preview.mapping.headerRow} 行` : '历史批次'}</span>
-        <span>字段映射：{preview.mapping ? Object.entries(preview.mapping.fields).map(([key, value]) => `${importFieldLabel(key)}→${value}`).join('；') : '历史批次未保存字段映射'}</span>
-        {quantityOnly ? <span>本次仅导入数量</span> : preview.mapping?.amount.mapped ? <span>金额快照 {preview.mapping.amount.snapshotRows}/{preview.rowCount} 行</span> : <span>金额未进入本批次</span>}
-      </div>
+      <section className="outbound-page__check-card" aria-label="本次字段与金额快照">
+        <div className="outbound-page__check-card-heading">
+          <h4>工作簿与字段识别</h4>
+          <p>以下内容以本次检查实际使用的映射为准。</p>
+        </div>
+        <dl className="outbound-page__check-details">
+          <div><dt>工作表</dt><dd>{preview.mapping?.sheetName ?? '历史批次'}</dd></div>
+          <div><dt>表头</dt><dd>{preview.mapping?.headerRow ? `第 ${preview.mapping.headerRow} 行` : '历史批次'}</dd></div>
+          <div className="outbound-page__check-details-wide"><dt>字段映射</dt><dd>{preview.mapping ? Object.entries(preview.mapping.fields).map(([key, value]) => `${importFieldLabel(key)}→${value}`).join('；') : '历史批次未保存字段映射'}</dd></div>
+          <div><dt>金额</dt><dd>{quantityOnly ? '本次仅导入数量' : preview.mapping?.amount.mapped ? `已生成 ${preview.mapping.amount.snapshotRows}/${preview.rowCount} 行快照` : '未进入本批次'}</dd></div>
+        </dl>
+      </section>
       {(() => {
         const receipt = amountReceipt(preview);
         return <FeedbackNotice tone={receipt.tone} title={receipt.title}>{receipt.body}</FeedbackNotice>;
@@ -290,7 +278,7 @@ function ImportPreviewWindow({
       <div className="outbound-page__actions">
         {canWrite && canRepreview ? <Button leadingIcon={<RefreshCw aria-hidden size={16} />} loading={repreviewing} loadingLabel="正在重新检查" onClick={onRepreview}>重新检查</Button> : null}
         {canWrite && preview.status !== 'replaced' ? (
-          <Button disabled={preview.status === 'confirmed' || preview.status === 'replaced' || !preview.confirmable || sourceTypeChanged || !allPendingGoodsConfirmed} leadingIcon={<CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={() => onConfirm(confirmedPendingGoodsCodes)} variant="primary">{preview.status === 'confirmed' ? '已确认导入' : autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
+          <Button disabled={preview.status === 'confirmed' || preview.status === 'replaced' || !preview.confirmable || !allPendingGoodsConfirmed} leadingIcon={<CheckCircle2 aria-hidden size={16} />} loading={confirming} loadingLabel="正在确认" onClick={() => onConfirm(confirmedPendingGoodsCodes)} variant="primary">{preview.status === 'confirmed' ? '已确认导入' : autoCreatableSkuCount > 0 ? `确认导入并创建 ${autoCreatableSkuCount} 个待校正货品` : '确认导入'}</Button>
         ) : null}
       </div>
     </div>
@@ -484,7 +472,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRevision = useRef(0);
   const previewOperationRef = useRef<{ revision: number; operation: ReturnType<typeof beginAppOperation> } | null>(null);
-  const [sourceType, setSourceType] = useState<OutboundSourceType>('manual_order');
   const [settlementMonth, setSettlementMonth] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
@@ -512,7 +499,19 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   );
   const selectedSheet = inspection?.sheets.find((sheet) => sheet.name === sheetName);
   const selectedHeader = selectedSheet?.headerCandidates.find((candidate) => candidate.rowNo === headerRow);
-  const sampleColumns = useMemo<Array<Column<Record<string, unknown>>>>(() => (selectedHeader?.columns ?? []).slice(0, 8).map((column) => ({ key: column, title: selectedHeader?.detectedAmountColumns.includes(column) ? '金额样例' : column, render: (row) => String(row[column] ?? '—') })), [selectedHeader]);
+  const sampleColumns = useMemo<Array<Column<Record<string, unknown>>>>(() => {
+    if (!selectedHeader) return [];
+    const prioritized = sampleFieldOrder
+      .map((key) => ({ key, column: fields[key] }))
+      .filter((item): item is { key: OutboundImportFieldKey; column: string } => Boolean(item.column));
+    const used = new Set(prioritized.map((item) => item.column));
+    const fallback = selectedHeader.columns.filter((column) => !used.has(column)).map((column) => ({ key: undefined, column }));
+    return [...prioritized, ...fallback].slice(0, 8).map(({ key, column }) => ({
+      key: column,
+      title: key ? importFieldLabel(key) : column,
+      render: (row) => String(row[column] ?? '—')
+    }));
+  }, [fields, selectedHeader]);
   const requiredMappingComplete = importFieldDefinitions.filter((field) => field.required).every((field) => Boolean(fields[field.key]));
   const hasDuplicateMapping = Object.values(fields).filter(Boolean).some((value, index, values) => values.indexOf(value) !== index);
   const amountMappingComplete = Boolean(fields.salesAmount && amountGranularity);
@@ -612,7 +611,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         }
         const restored = response.data;
         setPreview(restored);
-        setSourceType(previewSourceType(restored));
         setAmountGranularity(restored.mapping?.amount.granularity ?? '');
         setSettlementMonth(restored.settlementMonth ?? '');
         setWarehouseId(restored.warehouse.id);
@@ -763,7 +761,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         file: sourceFile,
         warehouseId,
         settlementMonth,
-        sourceType,
         sheetName,
         headerRow,
         fields,
@@ -847,7 +844,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
 
   function closePreviewWindow() {
     setPreviewOpen(false);
-    setSourceType(preview ? previewSourceType(preview) : 'manual_order');
   }
 
   const content = canView ? (
@@ -931,7 +927,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
               : <FeedbackNotice tone="warning" title="金额未设置">选择来源列与口径后继续。</FeedbackNotice>}
           </div>
           {selectedHeader?.sampleRows.length ? <section className="outbound-page__mapping-section" aria-label="工作表样例">
-            <h3>样例数据</h3>
+            <div className="outbound-page__section-header"><div><h3>样例数据</h3><p>按已匹配的关键字段排序，便于在检查前快速核对。</p></div></div>
             <DataTable columns={sampleColumns} density="compact" emptyState={{ title: '没有样例数据', description: '所选表头行之后没有数据行。' }} preferenceKey="outbound-import.workbook-sample" rowKey="_sampleId" rows={selectedHeader.sampleRows.map((row, index) => ({ ...row, _sampleId: `sample-${index}` })) as Array<Record<string, unknown>>} />
           </section> : null}
           <div className="outbound-page__check-bar"><div><strong>4. 检查并确认</strong><span>{canGeneratePreview ? '检查只生成核对结果；在确认窗口提交后才会写入正式数据。' : '完成必填字段与金额设置后即可检查。'}</span></div><Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && Boolean(inspection)} loadingLabel="正在检查数据" onClick={() => void runPreview()} variant="primary">检查数据</Button></div>
@@ -963,12 +959,10 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
         onClose={closePreviewWindow}
         onConfirm={(confirmedPendingGoodsCodes) => void runConfirm(confirmedPendingGoodsCodes)}
         onRepreview={() => void runPreview()}
-        onSourceTypeChange={setSourceType}
         open={previewOpen}
         preview={preview}
         quantityOnly={Boolean(preview?.mapping?.quantityOnly)}
         repreviewing={loading && previewOpen && Boolean(preview)}
-        sourceType={sourceType}
       />
       {canImport ? <MatchedMappingsDrawer onClose={() => setMappingDrawerOpen(false)} open={mappingDrawerOpen} /> : null}
     </div>

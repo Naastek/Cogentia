@@ -703,6 +703,12 @@ describe('warehouse outbound import stage 1 backend', () => {
             rowCount: 3
         });
         expect(preview.body.data.rows).toBeUndefined();
+        expect(preview.body.data.sourceType).toBeUndefined();
+        expect(preview.body.data.sourceLabel).toBeUndefined();
+        const storedSource = await app.locals.stagingDatabase.database
+            .prepare('SELECT source_type, source_label FROM warehouse_outbound_import_batches WHERE id = ?')
+            .get(preview.body.data.batchId) as { source_type: string | null; source_label: string | null };
+        expect(storedSource).toEqual({ source_type: null, source_label: null });
         expectNoSensitiveOutboundPreviewPayload(preview.body, ['199']);
     });
     it('allows sales-data importers and inventory managers to run the dedicated outbound import workflow', async () => {
