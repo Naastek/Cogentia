@@ -3097,7 +3097,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             try {
                 const parsed = JSON.parse(fieldsJson);
                 if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length === 0) throw new Error('invalid');
-                const allowed = new Set(['shopName', 'skuCode', 'productName', 'quantity', 'orderNo', 'expressNo', 'paidAt', 'shippedAt', 'salesAmount']);
+                const allowed = new Set(['shopName', 'skuCode', 'productName', 'quantity', 'orderNo', 'expressNo', 'paidAt', 'shippedAt', 'salesAmount', 'shippingAddress']);
                 if (Object.keys(parsed).some((key) => !allowed.has(key)) || Object.values(parsed).some((value) => typeof value !== 'string')) throw new Error('invalid');
                 fields = parsed as OutboundWorkbookSelection['fields'];
             }

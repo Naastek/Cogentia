@@ -674,6 +674,9 @@ describe('OutboundImportPage', () => {
     expect(screen.getAllByText(/实付金额/).length).toBeGreaterThan(0);
     expect(screen.getByRole('combobox', { name: '收货地域（省/市/区）' })).toHaveValue('收货地区');
     expect(screen.getByText('优先选择收货地区/地域列；没有时再选择可用的收货地址')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: '收货省份' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: '收货城市' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: '收货区县' })).not.toBeInTheDocument();
     expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file?sourceFilename=%E5%85%AD%E6%9C%88%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ'))).toBe(true);
 
     fireEvent.click(screen.getByRole('combobox', { name: '店铺' }));

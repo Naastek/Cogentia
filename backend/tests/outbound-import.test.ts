@@ -402,6 +402,18 @@ describe('warehouse outbound import stage 1 backend', () => {
         const header = inspection.sheets[0]?.headerCandidates.find((candidate) => candidate.columns.includes('收货地区'));
         expect(header?.recommendedFields.shippingAddress).toBe('收货地区');
     });
+    it('does not expose separate province, city, or district fields as workbook mapping recommendations', () => {
+        const workbook = join(fixtureDir, `split-regions-${randomUUID()}.xlsx`);
+        writeWorkbook(workbook, [
+            ['店铺', '货品编号', '货品数量', '原始单号', '发货时间', '省份', '城市', '区县'],
+            ['测试旗舰店', 'SKU-COMBO', 1, 'ORDER-1', '2026-06-01', '广东省', '深圳市', '南山区']
+        ]);
+        const inspection = inspectOutboundWorkbookBuffer(readFileSync(workbook), 'split-regions.xlsx');
+        const header = inspection.sheets[0]?.headerCandidates[0];
+        expect(header?.recommendedFields).not.toHaveProperty('shippingProvince');
+        expect(header?.recommendedFields).not.toHaveProperty('shippingCity');
+        expect(header?.recommendedFields).not.toHaveProperty('shippingDistrict');
+    });
     it('preloads outbound row lookups with constant queries and preserves validation output', async () => {
         const app = await appForTest('rbos-outbound-batch-lookups-', true);
         const db = app.locals.stagingDatabase as StagingDatabase;
@@ -964,7 +976,7 @@ describe('warehouse outbound import stage 1 backend', () => {
                 .expect(422)
                 .expect((response) => expect(response.body.error.message).toContain(message));
         }
-        const validFields = { shopName: '店铺', skuCode: '货品编号', quantity: '货品数量', orderNo: '原始单号', shippedAt: '发货时间' };
+        const validFields = { shopName: '店铺', skuCode: '货品编号', quantity: '货品数量', orderNo: '原始单号', shippedAt: '发货时间', shippingAddress: '收货地区' };
         const changedQuery = new URLSearchParams({ sourceFilename: 'invalid-mapping.xlsx', warehouseId: 'WH-RUNJIA', sheetName: selection.sheetName, headerRow: String(selection.headerRow), fields: JSON.stringify(validFields), workbookFingerprint: 'not-the-real-fingerprint' });
         await request(app)
             .post(`/api/outbound-import/preview-file?${changedQuery}`)

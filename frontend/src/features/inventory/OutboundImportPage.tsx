@@ -64,10 +64,7 @@ const importFieldDefinitions: Array<{ key: OutboundImportFieldKey; label: string
   { key: 'expressNo', label: '快递单号', description: '与仓库、订单号共同识别包裹；跨仓或不同快递单都会保留' },
   { key: 'paidAt', label: '付款日期', description: '用于销售时间核对，可不匹配' },
   { key: 'salesAmount', label: '销售金额', description: '与出库数量一同进入销售数据', required: true },
-  { key: 'shippingAddress', label: '收货地域（省/市/区）', description: '优先选择收货地区/地域列；没有时再选择可用的收货地址' },
-  { key: 'shippingProvince', label: '收货省份', description: '有独立省份列时优先用于地域匹配' },
-  { key: 'shippingCity', label: '收货城市', description: '有独立城市列时优先用于地域匹配' },
-  { key: 'shippingDistrict', label: '收货区县', description: '有独立区县列时优先用于地域匹配' }
+  { key: 'shippingAddress', label: '收货地域（省/市/区）', description: '优先选择收货地区/地域列；没有时再选择可用的收货地址' }
 ];
 
 
