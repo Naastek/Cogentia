@@ -191,12 +191,12 @@ describe('OutboundDashboardPage', () => {
   it('keeps trend granularity readable across panel widths without native scrolling', () => {
     const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
 
-    expect(css).toContain('grid-template-columns: repeat(6, minmax(max-content, 1fr));');
-    expect(css).toContain('@container (max-width: 620px)');
-    expect(css).toContain('grid-template-columns: repeat(3, minmax(max-content, 1fr));');
-    expect(css).toContain('@container (max-width: 360px)');
-    expect(css).toContain('grid-template-columns: repeat(2, minmax(max-content, 1fr));');
+    expect(css).toContain('.sales-volume__trend-filter-grid');
+    expect(css).toMatch(/\.sales-volume__trend-filter-grid\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(css).toMatch(/\.sales-volume__trend-filter-field\s+\.ds-segmented-control__item\s*\{[^}]*white-space:\s*nowrap/);
+    expect(css).not.toContain('grid-template-columns: repeat(6, minmax(max-content, 1fr));');
     expect(css).not.toMatch(/\.sales-volume__granularity-control\s*\{[^}]*overflow-x\s*:/);
+    expect(css).toMatch(/\.sales-volume__trend-panel\s*\{[^}]*align-content:\s*start/);
   });
 
   it('does not mount quantity series while the amount series is active', () => {

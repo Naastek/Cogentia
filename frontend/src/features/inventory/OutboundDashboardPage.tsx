@@ -507,7 +507,11 @@ function TrendFilterPanel({ canViewAmounts, dimension, granularity, metric, onAn
           <span>分析口径</span>
           <SegmentedControl ariaLabel="分析口径" onValueChange={onAnalysisView} options={analysisOptions} value={analysisView} />
         </div>
-        <div className="sales-volume__trend-filter-field">
+        <div className="sales-volume__trend-filter-field sales-volume__trend-filter-field--granularity">
+          <span>统计粒度</span>
+          <SegmentedControl ariaLabel="趋势统计粒度" className="sales-volume__granularity-control" onValueChange={onGranularity} options={granularityOptions} value={granularity} />
+        </div>
+        <div className="sales-volume__trend-filter-field sales-volume__trend-filter-field--shops">
           <span>对比店铺</span>
           <MultiSelect
             ariaLabel="趋势对比店铺"
@@ -520,10 +524,6 @@ function TrendFilterPanel({ canViewAmounts, dimension, granularity, metric, onAn
             placeholder="全部店铺"
             value={selectedShopIds}
           />
-        </div>
-        <div className="sales-volume__trend-filter-field sales-volume__trend-filter-field--granularity">
-          <span>统计粒度</span>
-          <SegmentedControl ariaLabel="趋势统计粒度" className="sales-volume__granularity-control" onValueChange={onGranularity} options={granularityOptions} value={granularity} />
         </div>
       </div>
     </section>
