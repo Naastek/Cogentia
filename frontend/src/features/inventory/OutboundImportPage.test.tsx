@@ -374,7 +374,7 @@ describe('OutboundImportPage', () => {
   });
 
   it('renders an embedded workspace without a nested app shell or confirmation dialog', async () => {
-    installOutboundImportFetch([confirmablePreview()]);
+    installOutboundImportFetch([confirmablePreview({ settlementMonth: '2026-06' })]);
     const view = render(<OutboundImportWorkspace embedded />);
 
     expect(screen.getByLabelText('出库导入说明')).toHaveTextContent('选择月份、仓库和 xlsx 原档后开始检查。');
@@ -387,6 +387,7 @@ describe('OutboundImportPage', () => {
 
     expect(await screen.findByRole('heading', { name: '检查并确认', level: 3 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^确认导入/ })).not.toBeDisabled();
+    expect(screen.getByText('安徽滁州润佳仓 · 2026-06 数据将整体替换')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
   });
 

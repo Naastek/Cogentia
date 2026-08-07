@@ -246,7 +246,7 @@ function ImportPreviewWindow({
               ? '请逐条确认每个新货品编号。全部确认后，导入才会建立停用的待校正货品，并保留原始货品编号。'
               : '当前批次已全部匹配。最终确认是唯一会正式写入出库记录的操作。'}
       </div>
-      {preview.settlementMonth ? <FeedbackNotice tone={preview.overwriteImpact.totalRows > 0 ? 'warning' : 'info'} title={`${preview.settlementMonth} 月度数据将整体替换`}>
+      {preview.settlementMonth ? <FeedbackNotice tone={preview.overwriteImpact.totalRows > 0 ? 'warning' : 'info'} title={`${preview.warehouse.name} · ${preview.settlementMonth} 数据将整体替换`}>
         确认后，本仓库该月只保留本文件的逐行销量、金额和地域快照；此前上传的同月明细会永久清理，仅保留批次、文件、行数和操作时间等审计摘要。校验失败时不会覆盖现有数据，货品中心中已经生成或校正的货品编号也不会删除。
       </FeedbackNotice> : null}
       {pendingGoodsRequireConfirmation ? (

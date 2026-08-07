@@ -131,6 +131,44 @@ describe('sales order reaggregation', () => {
             expect.objectContaining({ orderNo: 'ORDER-REMOVED-FROM-MONTH', status: 'waiting_outbound' })
         ]);
     });
+    it('shares one reaggregation limit across concurrent large imports so they do not exhaust the connection pool', async () => {
+        const db = await database();
+        for (let batchIndex = 1; batchIndex <= 3; batchIndex += 1) {
+            const affectedOrders = Array.from({ length: 4 }, (_, orderIndex) => ({
+                platform: '抖音',
+                shopId: 'SHOP-SELF',
+                orderNo: `ORDER-LARGE-${batchIndex}-${orderIndex + 1}`
+            }));
+            await db.database.prepare(`INSERT INTO warehouse_outbound_import_batches
+          (id, warehouse_id, source_filename, template_type, settlement_month, status, row_count, validation_json, data_json)
+          VALUES (?, 'WH-A', 'large.xlsx', 'runjia_chuzhou', '2026-06', 'confirmed', 4, '{}', ?)`)
+                .run(`OBI-LARGE-MONTH-${batchIndex}`, JSON.stringify({ summary: { affectedOrders } }));
+        }
+        const transaction = db.transaction.bind(db);
+        let activeTransactions = 0;
+        let peakTransactions = 0;
+        db.transaction = async (work) => {
+            activeTransactions += 1;
+            peakTransactions = Math.max(peakTransactions, activeTransactions);
+            try {
+                if (activeTransactions > 4) {
+                    throw new Error('timeout exceeded when trying to connect');
+                }
+                await new Promise((resolve) => setTimeout(resolve, 5));
+                return await transaction(work);
+            }
+            finally {
+                activeTransactions -= 1;
+            }
+        };
+        const reconciled = await Promise.all([1, 2, 3].map(async (batchIndex) => await reaggregateAffectedOrders(
+            db,
+            { type: 'outbound_batch', batchId: `OBI-LARGE-MONTH-${batchIndex}` },
+            actor
+        )));
+        expect(reconciled.map((rows) => rows.length)).toEqual([4, 4, 4]);
+        expect(peakTransactions).toBeLessThanOrEqual(4);
+    });
     it('supersedes prior active sales lines when a replacement batch changes source identities', async () => {
         const db = await database();
         await addPlatform(db, 'ORDER-SUPERSEDE', 1000);

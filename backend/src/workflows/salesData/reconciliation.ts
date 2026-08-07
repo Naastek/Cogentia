@@ -1235,6 +1235,84 @@ export async function reconcileSalesOrder(db: StagingDatabase, key: SalesOrderKe
         return publicOrder(finalStored);
     });
 }
+const MAX_BATCH_RECONCILIATION_CONCURRENCY = 4;
+type BatchReconciliationLimiter = {
+    active: number;
+    limit: number;
+    waiters: Array<() => void>;
+};
+const batchReconciliationLimiters = new WeakMap<StagingDatabase, BatchReconciliationLimiter>();
+function batchReconciliationConcurrency(db: StagingDatabase) {
+    const poolMax = Number(db.pool.options.max);
+    const available = Number.isFinite(poolMax) ? Math.max(1, poolMax - 1) : MAX_BATCH_RECONCILIATION_CONCURRENCY;
+    return Math.min(MAX_BATCH_RECONCILIATION_CONCURRENCY, available);
+}
+function batchReconciliationLimiter(db: StagingDatabase) {
+    const existing = batchReconciliationLimiters.get(db);
+    if (existing)
+        return existing;
+    const created: BatchReconciliationLimiter = {
+        active: 0,
+        limit: batchReconciliationConcurrency(db),
+        waiters: []
+    };
+    batchReconciliationLimiters.set(db, created);
+    return created;
+}
+async function withBatchReconciliationPermit<Output>(db: StagingDatabase, work: () => Promise<Output>) {
+    const limiter = batchReconciliationLimiter(db);
+    if (limiter.active >= limiter.limit) {
+        await new Promise<void>((resolve) => limiter.waiters.push(resolve));
+    }
+    else {
+        limiter.active += 1;
+    }
+    try {
+        return await work();
+    }
+    finally {
+        const next = limiter.waiters.shift();
+        if (next)
+            next();
+        else
+            limiter.active -= 1;
+    }
+}
+async function mapWithConcurrency<Input, Output>(items: readonly Input[], concurrency: number, mapper: (item: Input) => Promise<Output>) {
+    if (items.length === 0)
+        return [];
+    const results = new Array<Output>(items.length);
+    let cursor = 0;
+    let failed = false;
+    let failure: unknown;
+    async function worker() {
+        while (!failed) {
+            const index = cursor;
+            cursor += 1;
+            if (index >= items.length)
+                return;
+            try {
+                results[index] = await mapper(items[index]!);
+            }
+            catch (error) {
+                failed = true;
+                failure = error;
+            }
+        }
+    }
+    await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));
+    if (failed)
+        throw failure;
+    return results;
+}
+function reconcileOrderKeys(db: StagingDatabase, keys: readonly SalesOrderKey[], actor: SalesReconciliationActor, options: {
+    reaggregatePostedSources?: boolean;
+} = {}) {
+    return mapWithConcurrency(keys, batchReconciliationConcurrency(db), async (key) => await withBatchReconciliationPermit(
+        db,
+        async () => await reconcileSalesOrder(db, key, actor, options)
+    ));
+}
 export async function reconcileOutboundBatch(db: StagingDatabase, batchId: string, actor: SalesReconciliationActor) {
     const rows = await db.database.prepare(`SELECT DISTINCT line.shop_id, line.order_no, shop.platform
      FROM warehouse_outbound_lines AS line
@@ -1245,7 +1323,7 @@ export async function reconcileOutboundBatch(db: StagingDatabase, batchId: strin
         order_no: string;
         platform: string;
     }>;
-    return Promise.all(rows.map(async (row) => await reconcileSalesOrder(db, { platform: row.platform, shopId: row.shop_id, orderNo: row.order_no }, actor)));
+    return reconcileOrderKeys(db, rows.map((row) => ({ platform: row.platform, shopId: row.shop_id, orderNo: row.order_no })), actor);
 }
 export async function reaggregateAffectedOrders(db: StagingDatabase, sourceChange: SalesSourceChange, actor: SalesReconciliationActor) {
     let keys: SalesOrderKey[];
@@ -1292,17 +1370,16 @@ export async function reaggregateAffectedOrders(db: StagingDatabase, sourceChang
             continue;
         unique.set(orderKey(normalized), normalized);
     }
-    return Promise.all(Array.from(unique.values())
-        .sort((left, right) => orderKey(left).localeCompare(orderKey(right)))
-        .map(async (key) => await reconcileSalesOrder(db, key, actor, { reaggregatePostedSources: true })));
+    return reconcileOrderKeys(db, Array.from(unique.values())
+        .sort((left, right) => orderKey(left).localeCompare(orderKey(right))), actor, { reaggregatePostedSources: true });
 }
 export async function reconcilePlatformOrderBatch(db: StagingDatabase, input: {
     platform: string;
     shopId: string;
     orderNos: string[];
 }, actor: SalesReconciliationActor) {
-    return Promise.all(Array.from(new Set(input.orderNos.map(text).filter(Boolean))).sort()
-        .map(async (orderNo) => await reconcileSalesOrder(db, { platform: input.platform, shopId: input.shopId, orderNo }, actor)));
+    return reconcileOrderKeys(db, Array.from(new Set(input.orderNos.map(text).filter(Boolean))).sort()
+        .map((orderNo) => ({ platform: input.platform, shopId: input.shopId, orderNo })), actor);
 }
 export async function reconcileDealerPriceMissingOrders(db: StagingDatabase, input: {
     shopId: string;
@@ -1319,11 +1396,11 @@ export async function reconcileDealerPriceMissingOrders(db: StagingDatabase, inp
         if (!latest.has(identity))
             latest.set(identity, stored);
     }
-    return Promise.all(Array.from(latest.values())
+    return reconcileOrderKeys(db, Array.from(latest.values())
         .filter((stored) => stored.status === 'price_missing')
         .filter((stored) => !input.salesUnitId || stored.missingPrices?.some((missing) => missing.salesUnitId === input.salesUnitId))
         .sort((left, right) => left.orderNo.localeCompare(right.orderNo))
-        .map(async (stored) => await reconcileSalesOrder(db, { platform: stored.platform, shopId: stored.shopId, orderNo: stored.orderNo }, actor)));
+        .map((stored) => ({ platform: stored.platform, shopId: stored.shopId, orderNo: stored.orderNo })), actor);
 }
 export async function listSalesReconciliationOrders(db: StagingDatabase, canViewAmounts: boolean) {
     const rows = await db.database.prepare(`SELECT data_json
