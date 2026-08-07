@@ -267,9 +267,11 @@ describe('OutboundDashboardPage', () => {
     expect(within(trendFilters).getByRole('combobox', { name: '趋势对比店铺' })).toBeInTheDocument();
     const filterGuidance = screen.getByText('选择货品销量、货品销售金额或产品销量；可选 1–6 个店铺进行重点对比。不选店铺时按全部店铺逐店展示。');
     expect(filterGuidance).not.toHaveClass('ds-info-tooltip__content--visible');
-    fireEvent.mouseEnter(within(trendFilters).getByRole('button', { name: '销售趋势筛选说明' }));
+    const trendHeader = screen.getByRole('heading', { name: '销售趋势' }).closest<HTMLElement>('.sales-volume__panel-header')!;
+    fireEvent.mouseEnter(within(trendHeader).getByRole('button', { name: '销售趋势筛选说明' }));
     expect(filterGuidance).toHaveClass('ds-info-tooltip__content--visible');
     const legendTrigger = screen.getByRole('button', { name: '店铺图例（2）' });
+    expect(within(trendHeader).getByRole('button', { name: '店铺图例（2）' })).toBe(legendTrigger);
     expect(legendTrigger).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByLabelText('店铺销量占比图例')).not.toBeInTheDocument();
     fireEvent.click(legendTrigger);

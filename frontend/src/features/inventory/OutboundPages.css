@@ -888,23 +888,29 @@
 .sales-volume__trend-panel .sales-volume__panel-header {
   align-items: center;
   flex-wrap: wrap;
+  min-height: var(--space-8);
 }
 
 .sales-volume__trend-panel {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-2);
   container-type: inline-size;
   min-width: 0;
 }
 
+.sales-volume__trend-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .sales-volume__trend-filters {
   display: grid;
-  gap: var(--space-2);
   border-color: var(--color-border-subtle);
   border-radius: var(--radius-md);
   background: var(--color-surface-subtle);
   box-shadow: none;
-  padding: var(--space-3);
+  padding: var(--space-2);
 }
 
 .sales-volume__filter-heading {
@@ -921,7 +927,7 @@
 
 .sales-volume__trend-filter-grid {
   display: grid;
-  grid-template-columns: minmax(360px, 1.25fr) minmax(420px, 1.5fr) minmax(240px, 1fr);
+  grid-template-columns: minmax(280px, 0.9fr) minmax(240px, 0.7fr) minmax(460px, 1.5fr);
   align-items: end;
   gap: var(--space-2);
   min-width: 0;
@@ -991,15 +997,16 @@
 .sales-volume__analysis-grid {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(320px, 1fr);
-  gap: var(--space-4);
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .sales-volume__analysis {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-3);
   container-type: inline-size;
   min-width: 0;
+  padding: var(--space-3);
 }
 
 .sales-volume__combination-control {
@@ -1205,6 +1212,7 @@
 .sales-volume__shop-legend-control {
   display: flex;
   justify-content: flex-end;
+  flex: none;
 }
 
 .sales-volume__shop-legend-popover {

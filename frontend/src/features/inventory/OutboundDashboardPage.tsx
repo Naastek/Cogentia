@@ -502,18 +502,10 @@ function TrendFilterPanel({ canViewAmounts, dimension, granularity, metric, onAn
   const analysisOptions = canViewAmounts ? trendAnalysisViewOptions : trendAnalysisViewOptions.filter((option) => option.value !== 'sku-amount');
   return (
     <section className="sales-volume__trend-filters" aria-label="销售趋势筛选">
-      <div className="sales-volume__filter-heading">
-        <strong>筛选条件</strong>
-        <InfoTooltip content="选择货品销量、货品销售金额或产品销量；可选 1–6 个店铺进行重点对比。不选店铺时按全部店铺逐店展示。" label="销售趋势筛选说明" />
-      </div>
       <div className="sales-volume__trend-filter-grid">
         <div className="sales-volume__trend-filter-field sales-volume__trend-filter-field--analysis">
           <span>分析口径</span>
           <SegmentedControl ariaLabel="分析口径" onValueChange={onAnalysisView} options={analysisOptions} value={analysisView} />
-        </div>
-        <div className="sales-volume__trend-filter-field sales-volume__trend-filter-field--granularity">
-          <span>统计粒度</span>
-          <SegmentedControl ariaLabel="趋势统计粒度" className="sales-volume__granularity-control" onValueChange={onGranularity} options={granularityOptions} value={granularity} />
         </div>
         <div className="sales-volume__trend-filter-field">
           <span>对比店铺</span>
@@ -528,6 +520,10 @@ function TrendFilterPanel({ canViewAmounts, dimension, granularity, metric, onAn
             placeholder="全部店铺"
             value={selectedShopIds}
           />
+        </div>
+        <div className="sales-volume__trend-filter-field sales-volume__trend-filter-field--granularity">
+          <span>统计粒度</span>
+          <SegmentedControl ariaLabel="趋势统计粒度" className="sales-volume__granularity-control" onValueChange={onGranularity} options={granularityOptions} value={granularity} />
         </div>
       </div>
     </section>
@@ -593,11 +589,14 @@ function SalesTrend({ activeShopIds, canViewAmounts, data, dimension, granularit
   return (
     <div className="sales-volume__trend-panel">
       <div className="sales-volume__panel-header">
-        <div><h2>销售趋势</h2></div>
+        <div className="sales-volume__trend-heading">
+          <h2>销售趋势</h2>
+          <InfoTooltip content="选择货品销量、货品销售金额或产品销量；可选 1–6 个店铺进行重点对比。不选店铺时按全部店铺逐店展示。" label="销售趋势筛选说明" />
+        </div>
+        {shopComparisonVisible ? <ShopLegendPopover activeShopIds={activeShopIds} metric={effectiveMetric} onShopSelect={onShopSelect} shopSeries={shopSeries} /> : null}
       </div>
       <TrendFilterPanel canViewAmounts={canViewAmounts} dimension={dimension} granularity={granularity} metric={metric} onAnalysisView={onAnalysisView} onGranularity={onGranularity} onShops={onShops} selectedShopIds={activeShopIds} shops={shops} />
       {loading ? <LoadingState label="正在更新销售趋势" /> : <>
-        {shopComparisonVisible ? <ShopLegendPopover activeShopIds={activeShopIds} metric={effectiveMetric} onShopSelect={onShopSelect} shopSeries={shopSeries} /> : null}
         <div className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? (shopComparisonVisible ? 'stacked-shops' : 'bar') : 'hidden'} data-animation="disabled" data-bar-labels="visible" data-dimension={analysisKind(dimension, activeShopIds.length > 0)} data-shop-series-count={shopComparisonVisible ? shopSeries.length : 0} data-tooltip-density="compact" role="img" aria-label={`${scopeLabel}的${metricLabel}时间趋势图${shopComparisonVisible ? `，店铺分色为${shopSeries.map((shop) => shop.name).join('、')}` : ''}`}>
         <ResponsiveContainer debounce={120} height="100%" width="100%">
           <ComposedChart accessibilityLayer data={data} margin={{ bottom: 4, left: 8, right: 18, top: 28 }}>
