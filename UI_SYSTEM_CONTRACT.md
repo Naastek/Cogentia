@@ -176,10 +176,11 @@ Alignment is owned by the shared component:
   manual resizing and viewport changes; consecutive frozen columns must never overlap or leave gaps.
 - At 720px and below, PageHeader actions stack to equal-width rows. At 640px and below, an odd
   final DataTable action spans the full row instead of leaving an unbalanced half row.
-- Chart value labels must never collide. When category slots are narrower than the label text,
-  labels sparsify to every Nth slot (computed from measured container width and the longest
-  formatted sample, e.g. `trendTotalLabelStep`) or defer to the tooltip; dense stacked bars must
-  not render a full-width total above every bar.
+- Chart value labels must never collide and must never cover axes or neighbouring bars. Every
+  category keeps its label: when slots are narrower than the label text, labels rotate upright
+  (-90°) and the chart top margin grows to fit the longest sample (see `trendTotalLabelStep`
+  and `TrendTotalLabelList`); roomy charts keep horizontal labels. If even rotated labels cannot
+  fit, defer values to the tooltip instead of dropping labels silently.
 - Dialog and drawer chrome must wrap long titles and actions without clipping or horizontal page
   overflow.
 - Every scrollable Design System surface must use the shared `ds-scrollarea` treatment. Do not
