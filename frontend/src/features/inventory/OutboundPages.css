@@ -891,7 +891,10 @@
 }
 
 .sales-volume__trend-panel {
+  display: grid;
+  gap: var(--space-4);
   container-type: inline-size;
+  min-width: 0;
 }
 
 .sales-volume__trend-filters {
@@ -918,7 +921,7 @@
 
 .sales-volume__trend-filter-grid {
   display: grid;
-  grid-template-columns: minmax(150px, .7fr) minmax(420px, 2fr) minmax(160px, .7fr) minmax(240px, 1fr);
+  grid-template-columns: minmax(360px, 1.25fr) minmax(420px, 1.5fr) minmax(240px, 1fr);
   align-items: end;
   gap: var(--space-2);
   min-width: 0;
@@ -937,6 +940,10 @@
 }
 
 .sales-volume__trend-filter-field .ds-select {
+  width: 100%;
+}
+
+.sales-volume__trend-filter-field--analysis .ds-segmented-control {
   width: 100%;
 }
 
@@ -983,14 +990,15 @@
 
 .sales-volume__analysis-grid {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(320px, 0.9fr);
+  grid-template-columns: minmax(0, 3fr) minmax(320px, 1fr);
   gap: var(--space-4);
   min-width: 0;
 }
 
 .sales-volume__analysis {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-4);
+  container-type: inline-size;
   min-width: 0;
 }
 
@@ -1160,6 +1168,28 @@
   align-items: flex-start;
 }
 
+.sales-volume__ranking-panel {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  min-width: 0;
+  border-left: 1px solid var(--color-border-subtle);
+  padding-left: var(--space-4);
+}
+
+@container (max-width: 1040px) {
+  .sales-volume__analysis-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .sales-volume__ranking-panel {
+    border-top: 1px solid var(--color-border-subtle);
+    border-left: 0;
+    padding-top: var(--space-4);
+    padding-left: 0;
+  }
+}
+
 .sales-volume__panel-header--ranking h2 {
   white-space: nowrap;
 }
@@ -1167,7 +1197,7 @@
 .sales-volume__chart {
   width: 100%;
   min-width: 0;
-  height: 300px;
+  height: clamp(420px, 48vh, 620px);
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -1260,12 +1290,86 @@
   fill: var(--color-text-secondary);
 }
 
-.sales-volume__chart .recharts-default-tooltip {
-  border-color: var(--color-border-default) !important;
-  border-radius: var(--radius-md);
-  background: var(--color-surface-overlay) !important;
-  box-shadow: var(--shadow-md);
+.sales-volume__chart-tooltip {
+  display: grid;
+  gap: var(--space-3);
+  width: min(320px, calc(100vw - 40px));
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-overlay);
+  box-shadow: var(--shadow-lg);
+  padding: var(--space-4);
   color: var(--color-text-primary);
+  font-size: var(--font-size-xs);
+}
+
+.sales-volume__chart-tooltip-header,
+.sales-volume__chart-tooltip-total,
+.sales-volume__chart-tooltip-list > div {
+  display: grid;
+  align-items: center;
+  min-width: 0;
+}
+
+.sales-volume__chart-tooltip-header {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.sales-volume__chart-tooltip-header > span,
+.sales-volume__chart-tooltip-total > span {
+  color: var(--color-text-tertiary);
+}
+
+.sales-volume__chart-tooltip-header > strong {
+  font-size: var(--font-size-sm);
+}
+
+.sales-volume__chart-tooltip-total {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  border-top: 1px solid var(--color-border-subtle);
+  border-bottom: 1px solid var(--color-border-subtle);
+  padding: var(--space-3) 0;
+}
+
+.sales-volume__chart-tooltip-total > strong {
+  font-size: var(--font-size-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-volume__chart-tooltip-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sales-volume__chart-tooltip-list > div {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+}
+
+.sales-volume__chart-tooltip-list i {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-xs);
+  background: var(--color-text-disabled);
+}
+
+.sales-volume__chart-tooltip-name {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sales-volume__chart-tooltip-list strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sales-volume__chart-tooltip-rest {
+  border-top: 1px dashed var(--color-border-subtle);
+  padding-top: var(--space-2);
 }
 
 .sales-volume__ranking-list {
@@ -1582,6 +1686,13 @@
     grid-template-columns: 1fr;
   }
 
+  .sales-volume__ranking-panel {
+    border-top: 1px solid var(--color-border-subtle);
+    border-left: 0;
+    padding-top: var(--space-4);
+    padding-left: 0;
+  }
+
   .region-correction__evidence,
   .region-correction__fields {
     grid-template-columns: 1fr;
@@ -1628,7 +1739,7 @@
   }
 
   .sales-volume__chart {
-    height: 260px;
+    height: 360px;
   }
 
   .sales-volume__shop-legend-popover .sales-volume__shop-legend {
