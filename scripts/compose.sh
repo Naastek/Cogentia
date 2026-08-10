@@ -34,7 +34,14 @@ read_env_value() {
       pattern = "^[[:space:]]*(export[[:space:]]+)?" key "[[:space:]]*="
       if (line ~ pattern) {
         sub(pattern "[[:space:]]*", "", line)
-        gsub(/^[[:space:]\047\"]+|[[:space:]\047\"]+$/, "", line)
+        sub(/^[[:space:]]+/, "", line)
+        sub(/[[:space:]]+$/, "", line)
+        first = substr(line, 1, 1)
+        last = substr(line, length(line), 1)
+        quote = sprintf("%c", 39)
+        if (length(line) >= 2 && ((first == "\"" && last == "\"") || (first == quote && last == quote))) {
+          line = substr(line, 2, length(line) - 2)
+        }
         value = line
       }
     }
