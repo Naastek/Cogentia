@@ -271,13 +271,24 @@ function shopDisplayName(shop: unknown, platform: unknown) {
   return platformName ? `${name} · ${platformName}` : name;
 }
 
-function formatDateTime(value: string) {
-  if (!value) return '尚无确认记录';
+function formatUpdateDate(value: string) {
+  if (!value) return '尚无更新';
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
-  return new Intl.DateTimeFormat('zh-CN', {
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
-  }).format(parsed);
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    year: '2-digit', month: 'numeric', day: 'numeric', timeZone: 'Asia/Shanghai'
+  }).formatToParts(parsed);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('year')} 年 ${part('month')} 月 ${part('day')} 日`;
+}
+
+function inclusiveDayCount(dateFrom?: string, dateTo?: string) {
+  const from = dateFrom?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const to = dateTo?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!from || !to) return 1;
+  const fromTime = Date.UTC(Number(from[1]), Number(from[2]) - 1, Number(from[3]));
+  const toTime = Date.UTC(Number(to[1]), Number(to[2]) - 1, Number(to[3]));
+  return Math.max(1, Math.floor((toTime - fromTime) / 86_400_000) + 1);
 }
 
 function periodLabel(row: { periodStart?: string; periodEnd?: string }, granularity: OutboundDashboardGranularity) {
@@ -480,24 +491,27 @@ function FilterPanel({
   );
 }
 
-function SummaryBand({ summary, amounts, canViewAmounts }: { summary: OutboundDashboardSummary; amounts: SalesDataWorkspaceAmounts | null; canViewAmounts: boolean }) {
+function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: OutboundDashboardSummary; amounts: SalesDataWorkspaceAmounts | null; canViewAmounts: boolean; filters: OutboundDashboardFilters }) {
+  const salesAmountCents = amounts?.summary.salesAmountCents ?? 0;
+  const amountValue = canViewAmounts && amounts ? formatRoundedCurrency(salesAmountCents) : '权限受限';
   const items = [
     { label: '货品数', value: formatQuantity(summary.goodsCount) },
     { label: '店铺数', value: formatQuantity(summary.shopsCount) },
-    { label: '仓库数', value: formatQuantity(summary.warehousesCount) },
-    { label: '最近导入', value: formatDateTime(summary.latestConfirmedAt) }
+    { label: '更新时间', value: formatUpdateDate(summary.latestConfirmedAt) }
   ];
   return (
     <section className="sales-volume__summary" aria-label="销售数据汇总">
       <div className="sales-volume__summary-primary">
         <span>销量（出库量）</span>
-        <strong>{formatQuantity(summary.totalQuantity)}</strong>
-        <small>件 · 最近确认 {formatDateTime(summary.latestConfirmedAt)}</small>
+        <strong>{formatQuantity(summary.totalQuantity)}<span className="sales-volume__summary-unit">件</span></strong>
       </div>
       <div className="sales-volume__summary-primary sales-volume__summary-primary--amount">
         <span>销售金额</span>
-        <strong>{canViewAmounts && amounts ? <MoneyText value={amounts.summary.salesAmountCents / 100} /> : '权限受限'}</strong>
-        <small>{canViewAmounts && amounts ? '当前筛选范围内最新导入的有效金额' : '当前账号仅可查看出库数量'}</small>
+        <strong>{amountValue}</strong>
+      </div>
+      <div className="sales-volume__summary-primary sales-volume__summary-primary--average">
+        <span>日均销售额</span>
+        <strong>{canViewAmounts && amounts ? formatRoundedCurrency(salesAmountCents / inclusiveDayCount(filters.dateFrom, filters.dateTo)) : '权限受限'}</strong>
       </div>
       {items.map((item) => <div className="sales-volume__summary-item" key={item.label}><span>{item.label}</span><strong>{item.value}</strong></div>)}
     </section>
@@ -1250,7 +1264,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
               />
             )}
             {!resource.loaded && resource.loading ? <LoadingState label="正在加载销售数据" description="正在汇总销量、金额与明细。页面结构会保持稳定。" skeleton={{ rows: 8, variant: 'table' }} /> : <>
-            <SummaryBand amounts={resource.amounts} canViewAmounts={canViewAmounts} summary={resource.summary} />
+            <SummaryBand amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} />
             {canViewAmounts && resource.amounts && (resource.amounts.summary.amountMissingRows > 0 || resource.amounts.summary.amountIdentityConflict > 0) ? (
               <FeedbackNotice action={{ label: '查看并处理', onClick: showAmountIssues }} tone="warning" title="部分金额未计入">
                 {resource.amounts.summary.amountMissingRows > 0 ? `${resource.amounts.summary.amountMissingRows} 条缺少有效金额。` : ''}

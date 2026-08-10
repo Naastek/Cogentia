@@ -863,7 +863,7 @@
 
 .sales-volume__summary {
   display: grid;
-  grid-template-columns: repeat(2, minmax(210px, 1.45fr)) repeat(4, minmax(96px, 0.7fr));
+  grid-template-columns: repeat(2, minmax(210px, 1.35fr)) minmax(180px, 1.1fr) repeat(3, minmax(96px, 0.7fr));
   align-items: stretch;
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-lg);
@@ -885,7 +885,8 @@
   border-left: 1px solid var(--color-border-subtle);
 }
 
-.sales-volume__summary-primary--amount {
+.sales-volume__summary-primary--amount,
+.sales-volume__summary-primary--average {
   border-left: 1px solid var(--color-border-subtle);
 }
 
@@ -905,6 +906,14 @@
 
 .sales-volume__summary-primary strong {
   font-size: var(--font-size-3xl);
+}
+
+.sales-volume__summary-unit {
+  margin-left: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
 }
 
 .sales-volume__summary small {
@@ -1607,7 +1616,7 @@
   }
 
   .sales-volume__summary-primary {
-    grid-column: span 3;
+    grid-column: span 2;
   }
 
   .sales-volume__summary-item {

@@ -221,6 +221,7 @@ describe('OutboundDashboardPage', () => {
     expect(css).not.toContain('grid-template-columns: repeat(6, minmax(max-content, 1fr));');
     expect(css).not.toMatch(/\.sales-volume__granularity-control\s*\{[^}]*overflow-x\s*:/);
     expect(css).toMatch(/\.sales-volume__trend-panel\s*\{[^}]*align-content:\s*start/);
+    expect(css).toMatch(/@media \(max-width: 1280px\)[\s\S]*?\.sales-volume__summary-primary\s*\{[^}]*grid-column:\s*span 2/);
   });
 
   it('does not mount quantity series while the amount series is active', () => {
@@ -260,6 +261,15 @@ describe('OutboundDashboardPage', () => {
     expect(await screen.findByRole('heading', { name: '销售数据' })).toBeInTheDocument();
     expect((await screen.findAllByText('1,286')).length).toBeGreaterThan(0);
     expect((await screen.findAllByText('¥368,520.00')).length).toBeGreaterThan(0);
+    const summary = screen.getByRole('region', { name: '销售数据汇总' });
+    expect(within(summary).getByText('销售金额').nextElementSibling).toHaveTextContent('¥368,520');
+    expect(within(summary).getByText('日均销售额').nextElementSibling).toHaveTextContent('¥11,888');
+    expect(within(summary).getByText('1,286').closest('strong')).toHaveTextContent('1,286件');
+    expect(within(summary).getByText('件')).toHaveClass('sales-volume__summary-unit');
+    expect(within(summary).queryByText('仓库数')).not.toBeInTheDocument();
+    expect(within(summary).queryByText(/最近确认/)).not.toBeInTheDocument();
+    expect(within(summary).queryByText('最近导入')).not.toBeInTheDocument();
+    expect(within(summary).getByText('更新时间').nextElementSibling).toHaveTextContent('26 年 7 月 7 日');
     fireEvent.click(screen.getByRole('tab', { name: '地域分析' }));
     expect(await screen.findByRole('heading', { name: '全国地域分布' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '打开地域修正' })).not.toBeInTheDocument();
