@@ -18,10 +18,8 @@ import {
 import { listWarehouses, type WarehouseRecord } from '../../api/services/inventory';
 import { listSalesUnitWarehouseCodeMappings, type SalesUnitWarehouseCodeMappingRecord } from '../../api/services/products';
 import {
-  listPlatformShopAliases,
-  listPlatformShops,
-  type PlatformShopAliasRecord,
-  type PlatformShopRecord
+  listWarehouseShopMappings,
+  type WarehouseShopMappingRecord
 } from '../../api/services/platformShops';
 import './OutboundPages.css';
 
@@ -30,10 +28,11 @@ type AmountGranularity = '' | 'line' | 'package';
 
 interface ShopMappingRow extends Record<string, unknown> {
   id: string;
-  rawShopName: string;
-  platformShop: string;
+  sourceShopValue: string;
+  warehouseName: string;
+  systemShop: string;
+  systemShopCode: string;
   platform: string;
-  matchBasis: string;
   status: string;
 }
 
@@ -87,10 +86,11 @@ const skuMappingColumns: Array<Column<SalesUnitWarehouseCodeMappingRecord>> = [
 ];
 
 const shopMappingColumns: Array<Column<ShopMappingRow>> = [
-  { key: 'rawShopName', title: '原始店铺名/依据', width: 220 },
-  { key: 'platformShop', title: '匹配到的规范店铺', width: 220 },
+  { key: 'warehouseName', title: '来源仓库', width: 200 },
+  { key: 'sourceShopValue', title: '来源店铺字段值', width: 220 },
+  { key: 'systemShop', title: '系统店铺', width: 220 },
+  { key: 'systemShopCode', title: '系统店铺编码', width: 180 },
   { key: 'platform', title: '平台', width: 140 },
-  { key: 'matchBasis', title: '匹配依据', width: 140 }
 ];
 
 const warehouseMappingColumns: Array<Column<WarehouseRecord>> = [
@@ -303,8 +303,7 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
   const [activeTab, setActiveTab] = useState<MappingTabKey>('sku');
   const [keyword, setKeyword] = useState('');
   const [skuMappings, setSkuMappings] = useState<SalesUnitWarehouseCodeMappingRecord[]>([]);
-  const [shopAliases, setShopAliases] = useState<PlatformShopAliasRecord[]>([]);
-  const [shops, setShops] = useState<PlatformShopRecord[]>([]);
+  const [shopMappings, setShopMappings] = useState<WarehouseShopMappingRecord[]>([]);
   const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -317,14 +316,13 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
     let isMounted = true;
     setLoading(true);
     setError(null);
-    void Promise.all([listSalesUnitWarehouseCodeMappings(), listPlatformShopAliases(), listPlatformShops(), listWarehouses({ includeArchived: true })])
-      .then(([mappingResponse, aliasResponse, shopResponse, warehouseResponse]) => {
+    void Promise.all([listSalesUnitWarehouseCodeMappings(), listWarehouseShopMappings(), listWarehouses({ includeArchived: true })])
+      .then(([mappingResponse, shopMappingResponse, warehouseResponse]) => {
         if (!isMounted) {
           return;
         }
         setSkuMappings(mappingResponse.data);
-        setShopAliases(aliasResponse.data);
-        setShops(shopResponse.data);
+        setShopMappings(shopMappingResponse.data);
         setWarehouses(warehouseResponse.data);
       })
       .catch((loadError) => {
@@ -346,31 +344,23 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
   }, [loadVersion, open]);
 
   const shopRows = useMemo<ShopMappingRow[]>(() => {
-    const aliasRows = shopAliases.map((alias) => ({
-      id: `alias:${alias.id}`,
-      rawShopName: alias.rawShopName,
-      platformShop: alias.shop,
-      platform: alias.platform,
-      matchBasis: '别名匹配',
-      status: alias.status
+    return shopMappings.map((mapping) => ({
+      id: mapping.id,
+      sourceShopValue: mapping.matchingCode,
+      warehouseName: mapping.warehouseName,
+      systemShop: mapping.shop,
+      systemShopCode: mapping.shopCode,
+      platform: mapping.platform,
+      status: mapping.status
     }));
-    const directRows = shops.map((shop) => ({
-      id: `shop:${shop.id}`,
-      rawShopName: shop.shop,
-      platformShop: shop.shop,
-      platform: shop.platform,
-      matchBasis: '规范店铺名',
-      status: shop.status
-    }));
-    return [...aliasRows, ...directRows];
-  }, [shopAliases, shops]);
+  }, [shopMappings]);
 
   const filteredSkuMappings = useMemo(
     () => skuMappings.filter((row) => keywordIncludes([row.shippingCode, row.warehouseName, row.salesUnitName, row.salesUnitId], keyword)),
     [keyword, skuMappings]
   );
   const filteredShopRows = useMemo(
-    () => shopRows.filter((row) => keywordIncludes([row.rawShopName, row.platformShop, row.platform, row.matchBasis, row.status], keyword)),
+    () => shopRows.filter((row) => keywordIncludes([row.sourceShopValue, row.warehouseName, row.systemShop, row.systemShopCode, row.platform, row.status], keyword)),
     [keyword, shopRows]
   );
   const filteredWarehouses = useMemo(
@@ -412,10 +402,13 @@ function MatchedMappingsDrawer({ open, onClose }: { open: boolean; onClose: () =
 
         {activeTab === 'shop' ? (
           <section className="outbound-page__mapping-section" aria-label="店铺匹配">
+            <div className="outbound-page__mapping-note">
+              这里展示库存来源文件中出现过并已确认的店铺字段值。未匹配值会在检查文件后进入冲突处理，由你选择对应的系统店铺。
+            </div>
             <DataTable
               columns={shopMappingColumns}
               density="compact"
-              emptyState={{ title: '暂无店铺匹配', description: keyword ? '没有符合当前关键字的店铺匹配。' : '系统还没有店铺别名或规范店铺。' }}
+              emptyState={{ title: '暂无来源店铺匹配', description: keyword ? '没有符合当前关键字的店铺匹配。' : '检查库存来源文件后，未识别的店铺字段值会进入冲突处理。' }}
               preferenceKey="outbound-import.mappings.shops"
               rowKey="id"
               rows={filteredShopRows}

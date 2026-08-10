@@ -2426,7 +2426,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             matchingCode?: unknown;
         }, operatorName(response));
         if (result.status === 'matching_code_required') {
-            sendError(response, 400, 'INVALID_WAREHOUSE_SHOP_MAPPING_PAYLOAD', '仓库店铺编码不能为空。');
+            sendError(response, 400, 'INVALID_WAREHOUSE_SHOP_MAPPING_PAYLOAD', '来源店铺字段值不能为空。');
             return;
         }
         if (result.status === 'warehouse_not_found') {
@@ -2447,8 +2447,8 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         if (result.status === 'duplicate' || result.status === 'archived_conflict') {
             sendError(response, 409, result.status === 'duplicate' ? 'WAREHOUSE_SHOP_MAPPING_DUPLICATE' : 'WAREHOUSE_SHOP_MAPPING_ARCHIVED_CONFLICT', result.status === 'duplicate'
-                ? '该编码在这个仓库中已经存在映射。'
-                : '该编码在这个仓库中曾绑定到其他店铺，请先核对历史映射。', result.conflict);
+                ? '该来源店铺字段值在这个仓库中已经存在映射。'
+                : '该来源店铺字段值在这个仓库中曾绑定到其他店铺，请先核对历史映射。', result.conflict);
             return;
         }
         if (result.status !== 'created') {

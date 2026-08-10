@@ -95,8 +95,10 @@ export function deletePlatformShopAlias(id: string): Promise<ApiResponse<Platfor
   return apiDelete(`/platform-shop-aliases/${encodeURIComponent(id)}`);
 }
 
-export function listWarehouseShopMappings(warehouseId: string): Promise<ApiResponse<WarehouseShopMappingRecord[]>> {
-  return apiGet(`/warehouse-shop-mappings?warehouseId=${encodeURIComponent(warehouseId)}`);
+export function listWarehouseShopMappings(warehouseId?: string): Promise<ApiResponse<WarehouseShopMappingRecord[]>> {
+  return apiGet(warehouseId
+    ? `/warehouse-shop-mappings?warehouseId=${encodeURIComponent(warehouseId)}`
+    : '/warehouse-shop-mappings');
 }
 
 export function createWarehouseShopMapping(input: { warehouseId: string; shopId: string; matchingCode: string }): Promise<ApiResponse<WarehouseShopMappingRecord>> {

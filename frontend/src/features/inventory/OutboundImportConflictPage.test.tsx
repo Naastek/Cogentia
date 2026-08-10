@@ -14,7 +14,7 @@ type FetchOptions = {
   warehouseCodePreview?: Record<string, unknown>;
   warehouseCodePreviews?: Array<Record<string, unknown>>;
   shops?: Array<Record<string, unknown>>;
-  aliasFailure?: { status: number; message: string };
+  shopMappingFailure?: { status: number; message: string };
   shopCreateFailure?: { status: number; message: string };
   recheckBatch?: Record<string, unknown>;
   warehouseConfirmFailure?: { status: number; message: string };
@@ -96,10 +96,10 @@ function installFetch(options: FetchOptions = {}) {
         ]
       });
     }
-    if (url.endsWith('/platform-shop-aliases') && method === 'POST') {
-      return options.aliasFailure
-        ? jsonResponse({ error: { code: 'SHOP_ALIAS_FAILED', message: options.aliasFailure.message } }, options.aliasFailure.status)
-        : jsonResponse({ data: { id: 'ALIAS-NEW', shopId: body.shopId, rawShopName: body.rawShopName, status: '启用' } }, 201);
+    if (url.endsWith('/warehouse-shop-mappings') && method === 'POST') {
+      return options.shopMappingFailure
+        ? jsonResponse({ error: { code: 'WAREHOUSE_SHOP_MAPPING_FAILED', message: options.shopMappingFailure.message } }, options.shopMappingFailure.status)
+        : jsonResponse({ data: { id: 'WH-SHOP-NEW', warehouseId: body.warehouseId, shopId: body.shopId, matchingCode: body.matchingCode, status: '启用' } }, 201);
     }
     if (url.endsWith('/platform-shops') && method === 'POST') {
       return options.shopCreateFailure
@@ -391,20 +391,20 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(shopSelect);
     fireEvent.click(await screen.findByRole('option', { name: '抖音店铺 / 馥植广荟官方旗舰店 / SHOP-FZGH' }));
     fireEvent.click(screen.getByRole('button', { name: '匹配到现有店铺 润佳旗舰店' }));
-    expect(calls.some((call) => call.url.endsWith('/platform-shop-aliases') && call.method === 'POST')).toBe(false);
+    expect(calls.some((call) => call.url.endsWith('/warehouse-shop-mappings') && call.method === 'POST')).toBe(false);
     fireEvent.click(await screen.findByRole('button', { name: '确认匹配' }));
 
     await waitFor(() =>
       expect(calls).toContainEqual({
         method: 'POST',
-        url: 'http://127.0.0.1:8787/api/platform-shop-aliases',
-        body: { shopId: 'SHOP-FZGH', rawShopName: '润佳旗舰店' }
+        url: 'http://127.0.0.1:8787/api/warehouse-shop-mappings',
+        body: { warehouseId: 'WH-AH-CZ', shopId: 'SHOP-FZGH', matchingCode: '润佳旗舰店' }
       })
     );
     expect(await screen.findByText('待重新检查')).toBeInTheDocument();
   });
 
-  it('cancels shop matching without creating an alias', async () => {
+  it('cancels shop matching without creating a warehouse source mapping', async () => {
     const calls = installFetch({ batch: conflictBatch({ unmatchedSkuCodes: [], unmatchedSkuMappings: [], validationErrors: [] }) });
     render(<OutboundImportConflictPage />);
 
@@ -414,7 +414,7 @@ describe('OutboundImportConflictPage', () => {
     fireEvent.click(matchButton);
     fireEvent.click(await screen.findByRole('button', { name: '取消' }));
 
-    expect(calls.some((call) => call.url.endsWith('/platform-shop-aliases') && call.method === 'POST')).toBe(false);
+    expect(calls.some((call) => call.url.endsWith('/warehouse-shop-mappings') && call.method === 'POST')).toBe(false);
   });
 
   it('creates a distributor when permitted and reports API failures without resolving the row', async () => {
@@ -456,8 +456,8 @@ describe('OutboundImportConflictPage', () => {
     });
     expect(calls).toContainEqual({
       method: 'POST',
-      url: 'http://127.0.0.1:8787/api/platform-shop-aliases',
-      body: { shopId: 'SHOP-RJ', rawShopName: '润佳旗舰店' }
+      url: 'http://127.0.0.1:8787/api/warehouse-shop-mappings',
+      body: { warehouseId: 'WH-AH-CZ', shopId: 'SHOP-RJ', matchingCode: '润佳旗舰店' }
     });
     expect(await screen.findByText('待重新检查')).toBeInTheDocument();
   });
@@ -618,9 +618,9 @@ describe('OutboundImportConflictPage', () => {
     expect(getNotifications().some((notification) => notification.open && notification.tone === 'success' && notification.message === '主数据已更新，请重新检查当前批次。')).toBe(true);
   });
 
-  it('blocks a real unmatched sales-unit preview and preserves a failed alias for retry', async () => {
+  it('blocks a real unmatched sales-unit preview and preserves a failed source-shop mapping for retry', async () => {
     const calls = installFetch({
-      aliasFailure: { status: 409, message: '店铺别名已变化，请重试。' },
+      shopMappingFailure: { status: 409, message: '来源店铺匹配已变化，请重试。' },
       warehouseCodePreview: { counts: { total: 1, create: 1, update: 0, unchanged: 0, error: 0 }, rows: [{ previewSignature: 'sig-unmatched', rowId: 'x', rowNo: 1, action: 'create', productName: '花生酱抹刀', shippingCode: 'HSJMD', errors: [], warnings: ['未匹配到唯一货品'], unmatchedSalesUnit: true, next: { unmatchedSalesUnit: true } }] }
     });
     render(<OutboundImportConflictPage />);
@@ -630,7 +630,7 @@ describe('OutboundImportConflictPage', () => {
     await waitFor(() => expect(match).not.toBeDisabled());
     fireEvent.click(match);
     fireEvent.click(await screen.findByRole('button', { name: '确认匹配' }));
-    expect(await screen.findByText('店铺别名已变化，请重试。')).toBeInTheDocument();
+    expect(await screen.findByText('来源店铺匹配已变化，请重试。')).toBeInTheDocument();
     expect(screen.queryByText('待重新检查')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '匹配到现有店铺 润佳旗舰店' })).toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith('/sales-units/warehouse-codes/confirm'))).toBe(false);

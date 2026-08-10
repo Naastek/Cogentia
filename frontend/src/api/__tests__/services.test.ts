@@ -512,6 +512,7 @@ describe('API services', () => {
     await listPlatformShopAliases();
     await createPlatformShopAlias({ shopId: 'SHOP-DY-FZGH', rawShopName: '原始店铺名' });
     await deletePlatformShopAlias('ALIAS-001');
+    await listWarehouseShopMappings();
     await listWarehouseShopMappings('WH-RUNJIA');
     await createWarehouseShopMapping({ warehouseId: 'WH-RUNJIA', shopId: 'SHOP-DY-FZGH', matchingCode: 'RJ-001' });
     await deleteWarehouseShopMapping('WH-SHOP-001');
@@ -529,6 +530,7 @@ describe('API services', () => {
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ shopId: 'SHOP-DY-FZGH', rawShopName: '原始店铺名' }) })
     ]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/platform-shop-aliases/ALIAS-001', expect.objectContaining({ method: 'DELETE' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/warehouse-shop-mappings', expect.objectContaining({ method: 'GET' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/warehouse-shop-mappings?warehouseId=WH-RUNJIA', expect.objectContaining({ method: 'GET' })]);
     expect(calls).toContainEqual([
       'http://127.0.0.1:8787/api/warehouse-shop-mappings',

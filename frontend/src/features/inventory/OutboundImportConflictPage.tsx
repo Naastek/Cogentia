@@ -11,7 +11,7 @@ import {
   previewSalesUnitWarehouseCodes,
   type SalesUnitWarehouseCodePreviewRow
 } from '../../api/services/products';
-import { createPlatformShop, createPlatformShopAlias, listPlatformShops, type PlatformShopRecord } from '../../api/services/platformShops';
+import { createPlatformShop, createWarehouseShopMapping, listPlatformShops, type PlatformShopRecord } from '../../api/services/platformShops';
 import { getRuntimePermissions, hasAnyPermission, usePermission } from '../../lib/permission';
 import './OutboundPages.css';
 
@@ -118,10 +118,10 @@ function conflictRows(batch: OutboundImportPreview): ConflictRow[] {
     id: `shop:${rawShopName}`,
     kind: 'shop' as const,
     kindLabel: '店铺',
-    subject: '未匹配店铺',
-    context: batch.sourceFilename,
+    subject: '来源店铺待匹配',
+    context: batch.warehouse.name,
     value: rawShopName,
-    message: '需要匹配现有店铺或新建店铺档案。',
+    message: '需要把库存来源字段值匹配到系统店铺。',
     rawShopName
   }));
   const fieldRows = batch.validationErrors.map((error, index) => ({
@@ -338,7 +338,11 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
         }
         await confirmSalesUnitWarehouseCodes([signedRow]);
       } else if (dialog.kind === 'shop-existing') {
-        await createPlatformShopAlias({ shopId: dialog.shop.id, rawShopName: dialog.row.rawShopName ?? '' });
+        await createWarehouseShopMapping({
+          warehouseId: batch!.warehouse.id,
+          shopId: dialog.shop.id,
+          matchingCode: dialog.row.rawShopName ?? ''
+        });
       } else {
         const shopCode = shopCreateForm.shopCode.trim().toUpperCase();
         const shop = shopCreateForm.shop.trim();
@@ -356,15 +360,16 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           channel,
           status: '启用'
         });
-        const rawShopName = dialog.row.rawShopName?.trim() ?? '';
-        if (rawShopName && rawShopName !== shop) {
-          await createPlatformShopAlias({ shopId: createdShop.data.id, rawShopName });
-        }
+        await createWarehouseShopMapping({
+          warehouseId: batch!.warehouse.id,
+          shopId: createdShop.data.id,
+          matchingCode: dialog.row.rawShopName?.trim() ?? ''
+        });
       }
       setResolvedRows((current) => new Set(current).add(dialog.row.id));
       setDialog(null);
       setActionError(null);
-      operation.update({ message: '主数据已更新，请重新检查当前批次。', tone: 'success' });
+      operation.update({ message: dialog.kind.startsWith('shop-') ? '来源店铺字段已匹配，请重新检查当前批次。' : '主数据已更新，请重新检查当前批次。', tone: 'success' });
     } catch (error) {
       if (dialog.kind === 'sku-existing') {
         setSkuResolutions((current) => {
@@ -557,6 +562,11 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
             {batch.sourceFileRequired ? '历史批次缺少原始文件，请返回导入页重新上传。' : `批次状态为 ${batch.status}，仅供查看。`}
           </div>
         ) : null}
+        {rows.some((row) => row.kind === 'shop') ? (
+          <FeedbackNotice tone="info" title="按库存来源店铺字段匹配">
+            下方店铺值来自文件“{batch.sourceFilename}”的店铺字段；绑定到系统店铺后，只用于 {batch.warehouse.name} 的来源数据识别。
+          </FeedbackNotice>
+        ) : null}
         {actionError && dialog?.kind !== 'shop-create' ? <FeedbackNotice tone="warning" title="需要处理">{actionError}</FeedbackNotice> : null}
         <div className="outbound-page__kpis">
           <KpiCard format="quantity" title="待处理冲突" unit="项" value={rows.length} />
@@ -606,7 +616,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
               : dialog?.kind === 'sku-create'
                 ? `将沿用导入编号 ${dialog.row.skuCode}，以“${dialog.row.productName}”建立待校正货品。创建后会进入货品中心等待电商经理补全组成；缺少产品时再提交产品中心处理。`
                 : dialog?.kind === 'shop-existing'
-                  ? `将原始店铺名“${dialog.row.rawShopName}”匹配到“${dialog.shop.shop}”。`
+                  ? `将 ${batch.warehouse.name} 库存数据中的店铺字段值“${dialog.row.rawShopName}”匹配到系统店铺“${dialog.shop.shop}”。`
                   : dialog?.kind === 'shop-create'
                     ? `将以“${dialog.row.rawShopName}”创建经销商店铺。`
                     : undefined
@@ -618,7 +628,7 @@ function OutboundImportConflictPageForBatch({ route, batchId }: { route?: RouteD
           title={dialog?.kind === 'sku-existing' ? '确认绑定现有货品' : dialog?.kind === 'sku-create' ? '确认建立待校正货品' : dialog?.kind === 'shop-existing' ? '确认匹配现有店铺' : '确认新建店铺'}
         />
         <Modal
-          description="请确认店铺基础资料。店铺类型会决定后续销售入账与价格维护方式，创建后仍可在店铺管理中修改。"
+          description="先创建系统店铺，再把当前库存来源中的店铺字段值绑定到它；店铺类型会决定后续销售入账与价格维护方式。"
           onOpenChange={(open) => {
             if (!open) {
               setActionError(null);

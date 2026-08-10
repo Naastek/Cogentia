@@ -260,25 +260,23 @@ function installOutboundImportFetch(
       );
     }
 
-    if (url.endsWith('/platform-shop-aliases') && method === 'GET') {
+    if (url.endsWith('/warehouse-shop-mappings') && method === 'GET') {
       return jsonResponse({
         data: [
           {
-            id: 'ALIAS-001',
+            id: 'WH-SHOP-001',
+            warehouseId: 'WH-RJ',
+            warehouseName: '安徽滁州润佳仓',
             shopId: 'SHOP-DY-FZGH',
             shopCode: 'SHOP-DY-FZGH',
             platform: '抖音店铺',
             shop: '馥植广荟官方旗舰店',
-            rawShopName: '别名原始店',
-            normalizedRawShopName: '别名原始店',
+            matchingCode: '库存来源店铺值',
+            normalizedMatchingCode: '库存来源店铺值',
             status: '启用'
           }
         ]
       });
-    }
-
-    if (url.endsWith('/platform-shop-aliases') && method === 'POST') {
-      return jsonResponse({ data: { id: 'ALIAS-001', shopId: body.shopId, rawShopName: body.rawShopName, normalizedRawShopName: String(body.rawShopName ?? ''), status: '启用' } }, 201);
     }
 
     if (url.endsWith('/sales-units/warehouse-codes') && method === 'GET') {
@@ -855,8 +853,9 @@ describe('OutboundImportPage', () => {
     expect(screen.getByText('已匹配')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '店铺匹配' }));
-    expect(await screen.findByText('别名原始店')).toBeInTheDocument();
+    expect(await screen.findByText('库存来源店铺值')).toBeInTheDocument();
     expect(screen.getAllByText('馥植广荟官方旗舰店').length).toBeGreaterThan(0);
+    expect(screen.getByText('安徽滁州润佳仓')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '仓库匹配' }));
     expect(await screen.findByText(/页面选择的仓库优先/)).toBeInTheDocument();
@@ -866,7 +865,7 @@ describe('OutboundImportPage', () => {
     expect(screen.getByText('湖南郴州景发仓')).toBeInTheDocument();
 
     expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/sales-units/warehouse-codes' && call.method === 'GET')).toBe(true);
-    expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/platform-shop-aliases' && call.method === 'GET')).toBe(true);
+    expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/warehouse-shop-mappings' && call.method === 'GET')).toBe(true);
     expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/inventory/warehouses?includeArchived=true' && call.method === 'GET')).toBe(true);
   });
 

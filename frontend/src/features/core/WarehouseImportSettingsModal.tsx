@@ -1,14 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, DataTable, FeedbackNotice, FormField, Input, Modal, Select, StatusBadge, Tabs, type Column } from '@ds';
+import { Button, FeedbackNotice, FormField, Input, Modal, Select, StatusBadge } from '@ds';
 import { appApiErrorMessage } from '../../app/feedbackAdapter';
-import {
-  createWarehouseShopMapping,
-  deleteWarehouseShopMapping,
-  listPlatformShops,
-  listWarehouseShopMappings,
-  type PlatformShopRecord,
-  type WarehouseShopMappingRecord
-} from '../../api/services/platformShops';
 import {
   updateWarehouse,
   type WarehouseOutboundImportFieldKey,
@@ -136,15 +128,6 @@ export function WarehouseImportSettingsModal({
   const [message, setMessage] = useState<string | null>(null);
   const [customColumnName, setCustomColumnName] = useState('');
   const [knownCustomColumns, setKnownCustomColumns] = useState<string[]>([]);
-  const [activeTab, setActiveTab] = useState<'shops' | 'fields'>('shops');
-  const [shops, setShops] = useState<PlatformShopRecord[]>([]);
-  const [shopMappings, setShopMappings] = useState<WarehouseShopMappingRecord[]>([]);
-  const [shopMappingsLoading, setShopMappingsLoading] = useState(false);
-  const [shopMappingSaving, setShopMappingSaving] = useState(false);
-  const [shopMappingDeletingId, setShopMappingDeletingId] = useState<string | null>(null);
-  const [selectedShopId, setSelectedShopId] = useState('');
-  const [matchingCode, setMatchingCode] = useState('');
-  const [shopMappingMessage, setShopMappingMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const nextSettings = warehouse ? defaultSettings(warehouse) : null;
@@ -155,63 +138,7 @@ export function WarehouseImportSettingsModal({
       : []);
     setCustomColumnName('');
     setMessage(null);
-    setActiveTab('shops');
-    setSelectedShopId('');
-    setMatchingCode('');
-    setShopMappingMessage(null);
-    if (!warehouse) {
-      setShops([]);
-      setShopMappings([]);
-      return;
-    }
-    let cancelled = false;
-    setShopMappingsLoading(true);
-    void Promise.all([listPlatformShops(), listWarehouseShopMappings(warehouse.id)])
-      .then(([shopResponse, mappingResponse]) => {
-        if (cancelled) return;
-        const activeShops = shopResponse.data.filter((shop) => shop.status !== 'archived' && shop.status !== '已归档');
-        setShops(activeShops);
-        setShopMappings(mappingResponse.data);
-        setSelectedShopId(activeShops[0]?.id ?? '');
-      })
-      .catch((error) => {
-        if (!cancelled) setShopMappingMessage(appApiErrorMessage(error, '仓库店铺匹配加载失败，请稍后重试。'));
-      })
-      .finally(() => {
-        if (!cancelled) setShopMappingsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
   }, [warehouse]);
-
-  const shopOptions = useMemo(() => shops.map((shop) => ({
-    label: `${shop.shop} · ${shop.platform || shop.channel}`,
-    value: shop.id
-  })), [shops]);
-
-  const shopMappingColumns = useMemo<Column<WarehouseShopMappingRecord>[]>(() => [
-    { key: 'matchingCode', title: '仓库店铺编码', sortable: true },
-    { key: 'shop', title: '后台店铺', sortable: true },
-    { key: 'shopCode', title: '店铺主编码', sortable: true },
-    { key: 'platform', title: '平台', sortable: true },
-    ...(canManage ? [{
-      key: 'action',
-      reorderable: false,
-      title: '操作',
-      width: 96,
-      render: (mapping: WarehouseShopMappingRecord) => (
-        <Button
-          aria-label={`删除匹配编码 ${mapping.matchingCode}`}
-          disabled={shopMappingDeletingId === mapping.id}
-          onClick={() => void removeShopMapping(mapping)}
-          variant="danger"
-        >
-          删除
-        </Button>
-      )
-    } satisfies Column<WarehouseShopMappingRecord>] : [])
-  ], [canManage, shopMappingDeletingId]);
 
   const validationMessage = useMemo(() => {
     if (!settings) return null;
@@ -305,136 +232,28 @@ export function WarehouseImportSettingsModal({
     }
   }
 
-  async function addShopMapping() {
-    if (!warehouse || !selectedShopId || !matchingCode.trim()) return;
-    setShopMappingSaving(true);
-    setShopMappingMessage(null);
-    try {
-      const response = await createWarehouseShopMapping({
-        warehouseId: warehouse.id,
-        shopId: selectedShopId,
-        matchingCode: matchingCode.trim()
-      });
-      setShopMappings((current) => [...current, response.data]);
-      setMatchingCode('');
-      setShopMappingMessage(`已将 ${response.data.matchingCode} 匹配到 ${response.data.shop}。`);
-    } catch (error) {
-      setShopMappingMessage(appApiErrorMessage(error, '店铺匹配编码保存失败，请稍后重试。'));
-    } finally {
-      setShopMappingSaving(false);
-    }
-  }
-
-  async function removeShopMapping(mapping: WarehouseShopMappingRecord) {
-    setShopMappingDeletingId(mapping.id);
-    setShopMappingMessage(null);
-    try {
-      await deleteWarehouseShopMapping(mapping.id);
-      setShopMappings((current) => current.filter((item) => item.id !== mapping.id));
-      setShopMappingMessage(`已删除匹配编码 ${mapping.matchingCode}。`);
-    } catch (error) {
-      setShopMappingMessage(appApiErrorMessage(error, '店铺匹配编码删除失败，请稍后重试。'));
-    } finally {
-      setShopMappingDeletingId(null);
-    }
-  }
-
   return (
     <Modal
-      closeOnBackdrop={!saving && !shopMappingSaving && !shopMappingDeletingId}
-      closeOnEscape={!saving && !shopMappingSaving && !shopMappingDeletingId}
-      description="维护该仓库的店铺匹配编码与导入字段；保存后，出库导入会按当前仓库的参数匹配。"
+      closeOnBackdrop={!saving}
+      closeOnEscape={!saving}
+      description="把该仓库导出表中的列名匹配到系统字段；保存后，下次检查文件会自动使用此配置。"
       onOpenChange={(open) => {
-        if (!open && !saving && !shopMappingSaving && !shopMappingDeletingId) onClose();
+        if (!open && !saving) onClose();
       }}
       open={Boolean(warehouse)}
       size="workspace"
-      title={warehouse ? `${warehouse.name} · 参数设置` : '仓库参数设置'}
+      title={warehouse ? `${warehouse.name} · 导入设置` : '仓库导入设置'}
     >
       {warehouse && settings ? (
         <div className="core-page__modal-shell core-page__warehouse-import-settings">
           <div className="core-page__modal-header">
             <div>
-              <h2>{warehouse.name} · 参数设置</h2>
-              <span className="ds-value ds-value--muted">店铺编码与导入字段按仓库独立生效。</span>
+              <h2>{warehouse.name} · 导入设置</h2>
+              <span className="ds-value ds-value--muted">不同仓库可以使用不同列名；系统字段及业务含义保持一致。</span>
             </div>
-            <div className="core-page__inline">
-              <StatusBadge label={`${shopMappings.length} 个店铺编码`} status={shopMappings.length > 0 ? 'active' : 'pending'} size="sm" />
-            </div>
+            <StatusBadge label={warehouse.outboundImportSettings ? '已配置' : '使用推荐值'} status={warehouse.outboundImportSettings ? 'active' : 'pending'} size="sm" />
           </div>
           <div className="core-page__modal-body ds-scrollarea">
-            <Tabs
-              active={activeTab}
-              items={[
-                { key: 'shops', label: '店铺匹配', count: shopMappings.length },
-                { key: 'fields', label: '导入字段' }
-              ]}
-              onChange={(key) => setActiveTab(key as 'shops' | 'fields')}
-            />
-            {activeTab === 'shops' ? (
-              <>
-                <FeedbackNotice tone="info" title="仓库级匹配优先">
-                  这里的编码只在 {warehouse.name} 的出库导入中生效；命中后会映射到所选后台店铺。
-                </FeedbackNotice>
-                {!shopMappingsLoading && !shopMappingMessage && shopOptions.length === 0 ? (
-                  <FeedbackNotice tone="warning" title="还没有可用的后台店铺">
-                    请先在销售运营中心的店铺管理中新增或启用店铺，再回到这里维护仓库店铺编码。
-                  </FeedbackNotice>
-                ) : null}
-                {canManage ? (
-                  <div className="core-page__write-grid">
-                    <label className="core-page__write-field">
-                      <span>后台店铺</span>
-                      <Select
-                        ariaLabel="后台店铺"
-                        disabled={shopMappingsLoading || shopMappingSaving || shopOptions.length === 0}
-                        onValueChange={setSelectedShopId}
-                        options={shopOptions}
-                        placeholder="选择后台店铺"
-                        value={selectedShopId}
-                      />
-                    </label>
-                    <FormField className="core-page__write-field" label="仓库店铺编码" required>
-                      <Input
-                        aria-label="仓库店铺编码"
-                        disabled={shopMappingSaving || shopOptions.length === 0}
-                        onChange={(event) => setMatchingCode(event.target.value)}
-                        placeholder="填写仓库文件中的店铺编码"
-                        value={matchingCode}
-                      />
-                    </FormField>
-                    <div className="core-page__write-field">
-                      <span aria-hidden="true">&nbsp;</span>
-                      <Button
-                        disabled={!selectedShopId || !matchingCode.trim()}
-                        loading={shopMappingSaving}
-                        loadingLabel="正在保存"
-                        onClick={() => void addShopMapping()}
-                        variant="primary"
-                      >
-                        新增匹配
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-                {shopMappingMessage ? <FeedbackNotice tone={shopMappingMessage.startsWith('已') ? 'success' : 'error'}>{shopMappingMessage}</FeedbackNotice> : null}
-                {!canManage ? <FeedbackNotice tone="info">当前账号可查看参数，但没有仓库管理权限，不能修改。</FeedbackNotice> : null}
-                <DataTable<WarehouseShopMappingRecord>
-                  columns={shopMappingColumns}
-                  density="compact"
-                  emptyState={{
-                    title: shopMappingsLoading ? '正在加载店铺匹配' : '暂无仓库店铺匹配',
-                    description: shopMappingsLoading ? '正在读取当前仓库参数。' : '新增后，导入文件里的该编码会匹配到后台标准店铺。'
-                  }}
-                  loading={shopMappingsLoading}
-                  preferenceKey="warehouse-settings.shop-mappings"
-                  rowKey="id"
-                  rows={shopMappings}
-                  toolbar={{ densityToggle: true }}
-                />
-              </>
-            ) : (
-              <>
             <div className="core-page__write-grid">
               <label className="core-page__write-field">
                 <span>列名预设</span>
@@ -519,12 +338,10 @@ export function WarehouseImportSettingsModal({
             {validationMessage && canManage ? <FeedbackNotice tone="warning">{validationMessage}</FeedbackNotice> : null}
             {message ? <FeedbackNotice tone="error">{message}</FeedbackNotice> : null}
             {!canManage ? <FeedbackNotice tone="info">当前账号可查看设置，但没有仓库管理权限，不能修改。</FeedbackNotice> : null}
-              </>
-            )}
           </div>
           <div className="core-page__modal-footer">
-            <Button disabled={saving || shopMappingSaving || Boolean(shopMappingDeletingId)} onClick={onClose} variant="secondary">关闭</Button>
-            {canManage && activeTab === 'fields' ? (
+            <Button disabled={saving} onClick={onClose} variant="secondary">关闭</Button>
+            {canManage ? (
               <Button disabled={Boolean(validationMessage)} loading={saving} loadingLabel="正在保存" onClick={() => void save()} variant="primary">
                 保存导入设置
               </Button>
