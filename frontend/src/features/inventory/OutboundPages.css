@@ -817,6 +817,28 @@
   padding: var(--space-3);
 }
 
+.sales-volume__scope-section {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sales-volume__section-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sales-volume__section-heading > strong {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.sales-volume__section-heading > span {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
 .sales-volume__scope-controls {
   display: grid;
   grid-template-columns: minmax(280px, 1.35fr) repeat(3, minmax(150px, 0.8fr)) auto;
@@ -924,6 +946,11 @@
   margin: 0 calc(var(--space-3) * -1) calc(var(--space-3) * -1);
 }
 
+.sales-volume__section-heading--display {
+  flex: 1 1 210px;
+  align-self: center;
+}
+
 .sales-volume__filter-heading {
   display: flex;
   align-items: center;
@@ -959,25 +986,39 @@
   white-space: nowrap;
 }
 
-.sales-volume__trend-filter-field--shops {
-  flex: 0 1 280px;
-  min-width: 200px;
-}
-
-.sales-volume__trend-filter-field--shops .ds-select {
-  width: 100%;
-}
-
 .sales-volume__granularity-control {
   max-width: 100%;
 }
 
 @container (max-width: 560px) {
   .sales-volume__trend-filter-field,
-  .sales-volume__trend-filter-field--shops {
+  .sales-volume__section-heading--display {
     flex: 1 1 100%;
     min-width: 0;
   }
+}
+
+.sales-volume__inline-loading {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  min-height: var(--space-5);
+}
+
+.sales-volume__chart-total-leader {
+  stroke: var(--color-text-tertiary);
+  stroke-width: 1;
+  opacity: 0.7;
+}
+
+.sales-volume__chart-total-label {
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-volume__shop-legend-intro {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-relaxed);
+  padding: var(--space-2) var(--space-3) 0;
 }
 
 .sales-volume__analysis-grid {
@@ -1665,6 +1706,7 @@
   }
 
   .sales-volume__filter-bar,
+  .sales-volume__scope-section,
   .sales-volume__scope-controls,
   .sales-volume__summary,
   .sales-volume__analysis-grid,

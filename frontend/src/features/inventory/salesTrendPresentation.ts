@@ -45,3 +45,26 @@ export function trendTotalLabelText(entry: TrendTotalLabelEntry, index: number, 
   const value = metric === 'amount' ? Number(payload.amountCents ?? 0) : Number(payload.quantity ?? 0);
   return format(value);
 }
+
+function trendCalloutLane(index: number, laneCount: number) {
+  const position = index % laneCount;
+  const upperHalfStart = Math.ceil(laneCount / 2);
+  return position % 2 === 0 ? position / 2 : upperHalfStart + (position - 1) / 2;
+}
+
+export function trendTotalLabelCalloutLayout({ categoryCount, displayStep, index, laneCount, width, x, y }: { categoryCount: number; displayStep: number; index: number; laneCount: number; width: number; x: number; y: number }) {
+  const barX = x + width / 2;
+  const safeDisplayStep = Math.max(1, displayStep);
+  const lane = trendCalloutLane(Math.floor(index / safeDisplayStep), Math.max(1, laneCount));
+  const first = index === 0;
+  const last = index === Math.floor((categoryCount - 1) / safeDisplayStep) * safeDisplayStep;
+  const labelX = barX + (first ? -4 : last ? 4 : index % 2 === 0 ? -3 : 3);
+  return {
+    barX,
+    barY: y - 3,
+    labelX,
+    labelY: y - 14 - lane * 18,
+    lane,
+    textAnchor: first ? 'start' as const : last ? 'end' as const : 'middle' as const
+  };
+}
