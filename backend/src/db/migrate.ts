@@ -408,6 +408,19 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS warehouse_shop_mappings (
+    id TEXT PRIMARY KEY,
+    warehouse_id TEXT NOT NULL,
+    shop_id TEXT NOT NULL,
+    matching_code TEXT NOT NULL,
+    normalized_matching_code TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json JSONB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
+    FOREIGN KEY (shop_id) REFERENCES platform_shops(id) ON UPDATE CASCADE
+  )`,
   `CREATE TABLE IF NOT EXISTS sales_orders (
     id TEXT PRIMARY KEY,
     order_no TEXT NOT NULL,
@@ -694,6 +707,8 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_warehouse_source_sku_upper ON warehouse_outbound_lines(warehouse_id, upper(source_sku_code))',
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_platform_shop_aliases_normalized ON platform_shop_aliases(normalized_raw_shop_name)',
   'CREATE INDEX IF NOT EXISTS idx_platform_shop_aliases_shop ON platform_shop_aliases(shop_id)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_warehouse_shop_mappings_identity ON warehouse_shop_mappings(warehouse_id, normalized_matching_code)',
+  'CREATE INDEX IF NOT EXISTS idx_warehouse_shop_mappings_shop ON warehouse_shop_mappings(shop_id)',
   'CREATE INDEX IF NOT EXISTS idx_sales_orders_order_no ON sales_orders(order_no)',
   'CREATE INDEX IF NOT EXISTS idx_sales_orders_platform_channel ON sales_orders(platform, channel)',
   'CREATE INDEX IF NOT EXISTS idx_sales_orders_shop ON sales_orders(shop)',
@@ -777,6 +792,7 @@ const jsonDataTables = [
   'sales_order_attribution_revisions',
   'master_data_correction_tasks',
   'platform_shop_aliases',
+  'warehouse_shop_mappings',
   'sales_orders',
   'owner_assignment_rules',
   'correction_rows',

@@ -2414,6 +2414,57 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
         sendData(response, alias);
     });
+    app.get('/api/warehouse-shop-mappings', requireAnyPermission(['sales.view', 'salesData.view', 'outbound.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), async (request, response) => {
+        const warehouseId = text(request.query.warehouseId);
+        const rows = await repositories.platformShops.listWarehouseShopMappings(warehouseId || undefined);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/warehouse-shop-mappings', requireAnyPermission(['platformShop.manage', 'inventory.manage']), async (request, response) => {
+        const result = await repositories.platformShops.createWarehouseShopMapping(request.body as {
+            warehouseId?: unknown;
+            shopId?: unknown;
+            matchingCode?: unknown;
+        }, operatorName(response));
+        if (result.status === 'matching_code_required') {
+            sendError(response, 400, 'INVALID_WAREHOUSE_SHOP_MAPPING_PAYLOAD', '仓库店铺编码不能为空。');
+            return;
+        }
+        if (result.status === 'warehouse_not_found') {
+            sendError(response, 404, 'WAREHOUSE_SHOP_MAPPING_WAREHOUSE_NOT_FOUND', '仓库不存在。');
+            return;
+        }
+        if (result.status === 'warehouse_archived') {
+            sendError(response, 409, 'WAREHOUSE_SHOP_MAPPING_WAREHOUSE_ARCHIVED', '仓库已归档，不能新增店铺匹配编码。');
+            return;
+        }
+        if (result.status === 'shop_not_found') {
+            sendError(response, 404, 'WAREHOUSE_SHOP_MAPPING_TARGET_NOT_FOUND', '后台店铺不存在。');
+            return;
+        }
+        if (result.status === 'shop_archived') {
+            sendError(response, 409, 'WAREHOUSE_SHOP_MAPPING_TARGET_ARCHIVED', '后台店铺已归档，不能新增匹配编码。');
+            return;
+        }
+        if (result.status === 'duplicate' || result.status === 'archived_conflict') {
+            sendError(response, 409, result.status === 'duplicate' ? 'WAREHOUSE_SHOP_MAPPING_DUPLICATE' : 'WAREHOUSE_SHOP_MAPPING_ARCHIVED_CONFLICT', result.status === 'duplicate'
+                ? '该编码在这个仓库中已经存在映射。'
+                : '该编码在这个仓库中曾绑定到其他店铺，请先核对历史映射。', result.conflict);
+            return;
+        }
+        if (result.status !== 'created') {
+            return;
+        }
+        response.status(201);
+        sendData(response, result.mapping);
+    });
+    app.delete('/api/warehouse-shop-mappings/:id', requireAnyPermission(['platformShop.manage', 'inventory.manage']), async (request, response) => {
+        const mapping = await repositories.platformShops.deleteWarehouseShopMapping(request.params.id, operatorName(response));
+        if (!mapping) {
+            sendError(response, 404, 'WAREHOUSE_SHOP_MAPPING_NOT_FOUND', '仓库店铺匹配编码不存在。');
+            return;
+        }
+        sendData(response, mapping);
+    });
     app.delete('/api/platform-shops/:shopId', requirePermission('platformShop.manage'), async (request, response) => {
         const result = await repositories.platformShops.deleteShop(request.params.shopId, operatorName(response), { hard: request.query.hard === 'true' });
         if (result.status === 'not_found') {

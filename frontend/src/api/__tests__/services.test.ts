@@ -14,7 +14,7 @@ import {
   updateSalesUnit,
   withProductDetailDefaults
 } from '../services/products';
-import { createPlatformShopAlias, deletePlatformShop, deletePlatformShopAlias, listPlatformShopAliases, listPlatformShops, updatePlatformShop } from '../services/platformShops';
+import { createPlatformShopAlias, createWarehouseShopMapping, deletePlatformShop, deletePlatformShopAlias, deleteWarehouseShopMapping, listPlatformShopAliases, listPlatformShops, listWarehouseShopMappings, updatePlatformShop } from '../services/platformShops';
 import { createAccountUser, deleteAccountUser, filterOwnerOptionsByRole, listAccountUsers } from '../services/users';
 import {
   archiveWarehouse,
@@ -512,6 +512,9 @@ describe('API services', () => {
     await listPlatformShopAliases();
     await createPlatformShopAlias({ shopId: 'SHOP-DY-FZGH', rawShopName: '原始店铺名' });
     await deletePlatformShopAlias('ALIAS-001');
+    await listWarehouseShopMappings('WH-RUNJIA');
+    await createWarehouseShopMapping({ warehouseId: 'WH-RUNJIA', shopId: 'SHOP-DY-FZGH', matchingCode: 'RJ-001' });
+    await deleteWarehouseShopMapping('WH-SHOP-001');
     await deletePlatformShop('SHOP-DOUYIN');
     await deletePlatformShop('SHOP-DOUYIN', { hard: true });
 
@@ -526,6 +529,12 @@ describe('API services', () => {
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ shopId: 'SHOP-DY-FZGH', rawShopName: '原始店铺名' }) })
     ]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/platform-shop-aliases/ALIAS-001', expect.objectContaining({ method: 'DELETE' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/warehouse-shop-mappings?warehouseId=WH-RUNJIA', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/warehouse-shop-mappings',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ warehouseId: 'WH-RUNJIA', shopId: 'SHOP-DY-FZGH', matchingCode: 'RJ-001' }) })
+    ]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/warehouse-shop-mappings/WH-SHOP-001', expect.objectContaining({ method: 'DELETE' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/platform-shops/SHOP-DOUYIN', expect.objectContaining({ method: 'DELETE' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/platform-shops/SHOP-DOUYIN?hard=true', expect.objectContaining({ method: 'DELETE' })]);
   });

@@ -626,7 +626,19 @@ async function preloadOutboundRowLookups(db: StagingDatabase, sourceRows: Standa
     const shopIdsByRawName = new Map<string, string>();
     if (rawShopNames.length > 0 && normalizedShopNames.length > 0) {
         const rows = await db.database
-            .prepare(`SELECT 'alias' AS match_type,
+            .prepare(`SELECT 'warehouse' AS match_type,
+              mapping.normalized_matching_code AS lookup_key,
+              mapping.shop_id
+       FROM warehouse_shop_mappings mapping
+       JOIN platform_shops shop ON shop.id = mapping.shop_id
+       WHERE mapping.warehouse_id = ?
+         AND mapping.normalized_matching_code IN (${placeholders(normalizedShopNames)})
+         AND mapping.status <> 'archived'
+         AND mapping.status <> '已归档'
+         AND shop.status <> 'archived'
+         AND shop.status <> '已归档'
+       UNION ALL
+       SELECT 'alias' AS match_type,
               alias.normalized_raw_shop_name AS lookup_key,
               alias.shop_id
        FROM platform_shop_aliases alias
@@ -653,15 +665,22 @@ async function preloadOutboundRowLookups(db: StagingDatabase, sourceRows: Standa
          AND shop.status <> 'archived'
          AND shop.status <> '已归档'
        ORDER BY lookup_key, shop_id`)
-            .all(...normalizedShopNames, ...normalizedShopNames, ...rawShopNames) as Array<{
-            match_type: 'alias' | 'code' | 'exact';
+            .all(warehouseId, ...normalizedShopNames, ...normalizedShopNames, ...normalizedShopNames, ...rawShopNames) as Array<{
+            match_type: 'warehouse' | 'alias' | 'code' | 'exact';
             lookup_key: string;
             shop_id: string;
         }>;
+        const warehouseCandidatesByNormalizedName = new Map<string, string[]>();
         const aliasCandidatesByNormalizedName = new Map<string, string[]>();
         const codeCandidatesByNormalizedValue = new Map<string, string[]>();
         const exactCandidatesByRawName = new Map<string, string[]>();
         for (const row of rows) {
+            if (row.match_type === 'warehouse') {
+                const matches = warehouseCandidatesByNormalizedName.get(row.lookup_key) ?? [];
+                matches.push(row.shop_id);
+                warehouseCandidatesByNormalizedName.set(row.lookup_key, matches);
+                continue;
+            }
             if (row.match_type === 'alias') {
                 const matches = aliasCandidatesByNormalizedName.get(row.lookup_key) ?? [];
                 matches.push(row.shop_id);
@@ -675,6 +694,14 @@ async function preloadOutboundRowLookups(db: StagingDatabase, sourceRows: Standa
         }
         for (const rawShopName of rawShopNames) {
             const normalizedValue = normalizeLookupValue(rawShopName);
+            const warehouseMatches = uniqueSorted(warehouseCandidatesByNormalizedName.get(normalizedValue) ?? []);
+            if (warehouseMatches.length === 1) {
+                shopIdsByRawName.set(rawShopName, warehouseMatches[0]);
+                continue;
+            }
+            if (warehouseMatches.length > 1) {
+                continue;
+            }
             const normalizedMatches = uniqueSorted([
                 ...(aliasCandidatesByNormalizedName.get(normalizedValue) ?? []),
                 ...(codeCandidatesByNormalizedValue.get(normalizedValue) ?? [])

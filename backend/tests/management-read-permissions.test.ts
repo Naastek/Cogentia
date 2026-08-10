@@ -123,6 +123,7 @@ describe('management permissions can read implied resources', () => {
         const drawerReadEndpoints = [
             '/api/sales-units/warehouse-codes',
             '/api/platform-shop-aliases',
+            '/api/warehouse-shop-mappings?warehouseId=WH-RUNJIA',
             '/api/platform-shops',
             '/api/inventory/warehouses?includeArchived=true'
         ];

@@ -2206,7 +2206,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
                 }}
                 type="button"
               >
-                导入设置
+                参数设置
               </button>
             ) : null}
             {canManageInventory && !archived ? (
@@ -2755,7 +2755,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         onSaved={(savedWarehouse) => {
           setWarehouses((current) => current.map((warehouse) => warehouse.id === savedWarehouse.id ? savedWarehouse : warehouse));
           setWarehouseImportSettingsTarget(null);
-          setWarehouseMessage(`${savedWarehouse.name} 的导入字段设置已保存。`);
+          setWarehouseMessage(`${savedWarehouse.name} 的导入字段参数已保存。`);
         }}
         warehouse={warehouseImportSettingsTarget}
       />

@@ -375,6 +375,10 @@
   flex-direction: column;
 }
 
+.core-page__warehouse-import-settings .core-page__modal-body > * {
+  flex: 0 0 auto;
+}
+
 .core-page__warehouse-import-settings .core-page__field-mapping {
   flex: 0 0 auto;
 }

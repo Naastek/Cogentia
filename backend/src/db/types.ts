@@ -148,6 +148,27 @@ export interface PlatformShopAliasRecord extends Record<string, unknown> {
     normalizedRawShopName: string;
     status: string;
 }
+export interface WarehouseShopMappingRecord extends Record<string, unknown> {
+    id: string;
+    warehouseId: string;
+    warehouseName: string;
+    shopId: string;
+    shopCode: string;
+    platform: string;
+    shop: string;
+    matchingCode: string;
+    normalizedMatchingCode: string;
+    status: string;
+}
+export type CreateWarehouseShopMappingResult = {
+    status: 'created';
+    mapping: WarehouseShopMappingRecord;
+} | {
+    status: 'matching_code_required' | 'warehouse_not_found' | 'warehouse_archived' | 'shop_not_found' | 'shop_archived';
+} | {
+    status: 'duplicate' | 'archived_conflict';
+    conflict: WarehouseShopMappingRecord;
+};
 export type CreatePlatformShopAliasResult = {
     status: 'created';
     alias: PlatformShopAliasRecord;
@@ -203,12 +224,19 @@ export type DeletePlatformShopResult = {
 export interface PlatformShopRepository {
     listShops: () => Promise<PlatformShopListRecord[]>;
     listShopAliases: () => Promise<PlatformShopAliasRecord[]>;
+    listWarehouseShopMappings: (warehouseId?: string) => Promise<WarehouseShopMappingRecord[]>;
     createShop: (input: Record<string, unknown>, operator: string) => Promise<CreatePlatformShopResult>;
     createShopAlias: (input: {
         shopId?: unknown;
         rawShopName?: unknown;
     }, operator: string) => Promise<CreatePlatformShopAliasResult>;
     deleteShopAlias: (id: string, operator: string) => Promise<PlatformShopAliasRecord | undefined>;
+    createWarehouseShopMapping: (input: {
+        warehouseId?: unknown;
+        shopId?: unknown;
+        matchingCode?: unknown;
+    }, operator: string) => Promise<CreateWarehouseShopMappingResult>;
+    deleteWarehouseShopMapping: (id: string, operator: string) => Promise<WarehouseShopMappingRecord | undefined>;
     deleteShop: (shopId: string, operator: string, options?: {
         hard?: boolean;
     }) => Promise<DeletePlatformShopResult>;

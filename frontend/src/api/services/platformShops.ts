@@ -51,6 +51,19 @@ export interface PlatformShopAliasRecord extends Record<string, unknown> {
   status: string;
 }
 
+export interface WarehouseShopMappingRecord extends Record<string, unknown> {
+  id: string;
+  warehouseId: string;
+  warehouseName: string;
+  shopId: string;
+  shopCode: string;
+  platform: string;
+  shop: string;
+  matchingCode: string;
+  normalizedMatchingCode: string;
+  status: string;
+}
+
 export interface PlatformShopOwnerOptionRecord {
   id: string;
   name: string;
@@ -80,6 +93,18 @@ export function createPlatformShopAlias(input: { shopId: string; rawShopName: st
 
 export function deletePlatformShopAlias(id: string): Promise<ApiResponse<PlatformShopAliasRecord>> {
   return apiDelete(`/platform-shop-aliases/${encodeURIComponent(id)}`);
+}
+
+export function listWarehouseShopMappings(warehouseId: string): Promise<ApiResponse<WarehouseShopMappingRecord[]>> {
+  return apiGet(`/warehouse-shop-mappings?warehouseId=${encodeURIComponent(warehouseId)}`);
+}
+
+export function createWarehouseShopMapping(input: { warehouseId: string; shopId: string; matchingCode: string }): Promise<ApiResponse<WarehouseShopMappingRecord>> {
+  return apiPost('/warehouse-shop-mappings', input);
+}
+
+export function deleteWarehouseShopMapping(id: string): Promise<ApiResponse<WarehouseShopMappingRecord>> {
+  return apiDelete(`/warehouse-shop-mappings/${encodeURIComponent(id)}`);
 }
 
 export function deletePlatformShop(shopId: string, options: { hard?: boolean } = {}): Promise<ApiResponse<PlatformShopRecord>> {

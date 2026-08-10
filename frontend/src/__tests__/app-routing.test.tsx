@@ -2920,6 +2920,14 @@ describe('app routing', () => {
         warehouses = warehouses.map((warehouse) => (warehouse.id === 'WH-AH-CZ' ? { ...warehouse, status: 'archived' } : warehouse));
         return jsonResponse({ data: warehouses[0] });
       }
+      if (url.endsWith('/platform-shops') && method === 'GET') {
+        return jsonResponse({
+          data: [{ id: 'SHOP-AH-01', shopCode: 'SHOP-AH-01', shop: '安徽测试店', platform: '抖音店铺', channel: 'douyin_shop', status: '启用' }]
+        });
+      }
+      if (url.endsWith('/warehouse-shop-mappings?warehouseId=WH-AH-CZ') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
       if (url.includes('/inventory/snapshots?') && method === 'GET') {
         return jsonResponse({ data: [] });
       }
@@ -2947,9 +2955,11 @@ describe('app routing', () => {
     expect(screen.getByRole('columnheader', { name: /^剩余货值/ })).toBeInTheDocument();
 
     fireEvent.click(warehouseRow);
-    fireEvent.click(screen.getByRole('button', { name: '导入设置' }));
-    const importSettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 导入设置' });
+    fireEvent.click(screen.getByRole('button', { name: '参数设置' }));
+    const importSettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 参数设置' });
     expect(importSettingsDialog).toHaveClass('ds-overlay-surface--modal-workspace');
+    expect(within(importSettingsDialog).getByRole('tab', { name: /店铺匹配/ })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(within(importSettingsDialog).getByRole('tab', { name: '导入字段' }));
     expect(cssRule('.core-page__modal-shell.core-page__warehouse-import-settings')).toContain('max-height: none');
     expect(cssRule('.core-page__warehouse-import-settings .core-page__modal-body')).toContain('display: flex');
     expect(readFileSync('src/features/core/CorePages.css', 'utf8')).toContain(
@@ -3011,7 +3021,7 @@ describe('app routing', () => {
         }
       })
     );
-    expect(await screen.findByText('滁州润佳 的导入字段设置已保存。')).toBeInTheDocument();
+    expect(await screen.findByText('滁州润佳 的导入字段参数已保存。')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '新增仓库' }));
     const createDialog = await screen.findByRole('dialog', { name: '新增仓库' });

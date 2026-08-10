@@ -7,7 +7,7 @@ import { normalizeLookupValue } from '../../workflows/outboundImport.js';
 import { businessDateInShanghai } from '../../workflows/salesData/businessDate.js';
 import { acquireAdvisoryTransactionLocks, type StagingDatabase } from '../connection.js';
 import { isUniqueViolation, SettlementMonthLockedError } from '../postgresErrors.js';
-import type { AuthenticatedUser, AuditListOptions, AuditLogRecord, AuditPageSummary, CreatePlatformShopAliasResult, LoginRecord, PlatformShopAliasRecord, PlatformShopListRecord, PlatformShopRecord, PlatformShopType, ProductCatalogKind, ProductCatalogOption, ProductListRecord, RepositoryBundle, SalesUnitWarehouseCodeMapping, SalesUnitWarehouseCodePreview, SalesUnitWarehouseCodePreviewRow, WarehouseSalesAmountGranularity, WarehouseSalesRuleRecord, WarehouseSalesRuleStatus, TablePreferenceValue, UserWithPassword } from '../types.js';
+import type { AuthenticatedUser, AuditListOptions, AuditLogRecord, AuditPageSummary, CreatePlatformShopAliasResult, CreateWarehouseShopMappingResult, LoginRecord, PlatformShopAliasRecord, PlatformShopListRecord, PlatformShopRecord, PlatformShopType, ProductCatalogKind, ProductCatalogOption, ProductListRecord, RepositoryBundle, SalesUnitWarehouseCodeMapping, SalesUnitWarehouseCodePreview, SalesUnitWarehouseCodePreviewRow, WarehouseSalesAmountGranularity, WarehouseSalesRuleRecord, WarehouseSalesRuleStatus, WarehouseShopMappingRecord, TablePreferenceValue, UserWithPassword } from '../types.js';
 type JsonRow = {
     data_json: unknown;
 };
@@ -831,6 +831,57 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             .all() as PlatformShopAliasRow[];
         return rows.map(platformShopAliasRecord);
     }
+    type WarehouseShopMappingRow = {
+        id: string;
+        warehouse_id: string;
+        shop_id: string;
+        matching_code: string;
+        normalized_matching_code: string;
+        status: string;
+        warehouse_name?: string | null;
+        shop_data_json?: string | null;
+    };
+    function warehouseShopMappingRecord(row: WarehouseShopMappingRow): WarehouseShopMappingRecord {
+        const shop = row.shop_data_json ? jsonValue<Partial<PlatformShopRecord>>(row.shop_data_json) : {};
+        return {
+            id: row.id,
+            warehouseId: row.warehouse_id,
+            warehouseName: text(row.warehouse_name, row.warehouse_id),
+            shopId: row.shop_id,
+            shopCode: text(shop.shopCode, row.shop_id),
+            platform: text(shop.platform),
+            shop: text(shop.shop),
+            matchingCode: row.matching_code,
+            normalizedMatchingCode: row.normalized_matching_code,
+            status: row.status
+        };
+    }
+    async function findWarehouseShopMappingRow(warehouseId: string, normalizedMatchingCode: string) {
+        return await db.database
+            .prepare(`SELECT mapping.id, mapping.warehouse_id, mapping.shop_id, mapping.matching_code,
+                mapping.normalized_matching_code, mapping.status, warehouse.name AS warehouse_name,
+                shop.data_json AS shop_data_json
+              FROM warehouse_shop_mappings mapping
+              LEFT JOIN warehouses warehouse ON warehouse.id = mapping.warehouse_id
+              LEFT JOIN platform_shops shop ON shop.id = mapping.shop_id
+              WHERE mapping.warehouse_id = ? AND mapping.normalized_matching_code = ?
+              LIMIT 1`)
+            .get(warehouseId, normalizedMatchingCode) as WarehouseShopMappingRow | undefined;
+    }
+    async function listWarehouseShopMappingRows(warehouseId?: string) {
+        const rows = await db.database
+            .prepare(`SELECT mapping.id, mapping.warehouse_id, mapping.shop_id, mapping.matching_code,
+                mapping.normalized_matching_code, mapping.status, warehouse.name AS warehouse_name,
+                shop.data_json AS shop_data_json
+              FROM warehouse_shop_mappings mapping
+              LEFT JOIN warehouses warehouse ON warehouse.id = mapping.warehouse_id
+              LEFT JOIN platform_shops shop ON shop.id = mapping.shop_id
+              WHERE mapping.status <> 'archived' AND mapping.status <> '已归档'
+                ${warehouseId ? 'AND mapping.warehouse_id = ?' : ''}
+              ORDER BY warehouse.name, mapping.matching_code, mapping.id`)
+            .all(...(warehouseId ? [warehouseId] : [])) as WarehouseShopMappingRow[];
+        return rows.map(warehouseShopMappingRecord);
+    }
     async function findPlatformShop(input: {
         shopCode?: unknown;
         shop?: unknown;
@@ -1177,6 +1228,26 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             await updateAlias.run(archivedStatus, json(archivedAlias), aliasRow.id);
         }
         return aliasRows.length;
+    }
+    async function archiveWarehouseShopMappings(shopId: string) {
+        const mappingRows = await db.database
+            .prepare(`SELECT mapping.id, mapping.warehouse_id, mapping.shop_id, mapping.matching_code,
+                mapping.normalized_matching_code, mapping.status, warehouse.name AS warehouse_name,
+                shop.data_json AS shop_data_json
+              FROM warehouse_shop_mappings mapping
+              LEFT JOIN warehouses warehouse ON warehouse.id = mapping.warehouse_id
+              LEFT JOIN platform_shops shop ON shop.id = mapping.shop_id
+              WHERE mapping.shop_id = ?
+                AND mapping.status <> 'archived'
+                AND mapping.status <> '已归档'
+              FOR UPDATE OF mapping`)
+            .all(shopId) as WarehouseShopMappingRow[];
+        const updateMapping = db.database.prepare('UPDATE warehouse_shop_mappings SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+        for (const mappingRow of mappingRows) {
+            const archivedMapping = warehouseShopMappingRecord({ ...mappingRow, status: archivedStatus });
+            await updateMapping.run(archivedStatus, json(archivedMapping), mappingRow.id);
+        }
+        return mappingRows.length;
     }
     async function findRoleByIdOrLabel(value: string) {
         const roles = await listRoleRows();
@@ -4274,6 +4345,9 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             async listShopAliases() {
                 return await listPlatformShopAliasRows();
             },
+            async listWarehouseShopMappings(warehouseId?: string) {
+                return await listWarehouseShopMappingRows(text(warehouseId) || undefined);
+            },
             async createShop(input: Record<string, unknown>, operator: string) {
                 const inputWithShopCode = { ...input };
                 const owner = await resolvePlatformShopOwner(inputWithShopCode);
@@ -4413,6 +4487,102 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     return archived;
                 });
             },
+            async createWarehouseShopMapping(input: {
+                warehouseId?: unknown;
+                shopId?: unknown;
+                matchingCode?: unknown;
+            }, operator: string): Promise<CreateWarehouseShopMappingResult> {
+                const warehouseId = text(input.warehouseId);
+                const shopId = text(input.shopId);
+                const matchingCode = text(input.matchingCode);
+                const normalizedMatchingCode = normalizeLookupValue(matchingCode);
+                return withTransaction(async () => {
+                    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-shop-mapping:${warehouseId}:${normalizedMatchingCode}`]);
+                    if (!matchingCode || !normalizedMatchingCode) {
+                        return { status: 'matching_code_required' };
+                    }
+                    const warehouse = await storedWarehouseById(warehouseId);
+                    if (!warehouse) {
+                        return { status: 'warehouse_not_found' };
+                    }
+                    if (isArchivedStatus(warehouse.status)) {
+                        return { status: 'warehouse_archived' };
+                    }
+                    const shop = await findPlatformShopForAlias(shopId);
+                    if (!shop) {
+                        return { status: 'shop_not_found' };
+                    }
+                    if (isArchivedStatus(shop.status)) {
+                        return { status: 'shop_archived' };
+                    }
+                    const existing = await findWarehouseShopMappingRow(warehouseId, normalizedMatchingCode);
+                    if (existing && !isArchivedStatus(existing.status)) {
+                        return { status: 'duplicate', conflict: warehouseShopMappingRecord(existing) };
+                    }
+                    if (existing) {
+                        if (existing.shop_id !== shop.id) {
+                            return { status: 'archived_conflict', conflict: warehouseShopMappingRecord(existing) };
+                        }
+                        const mapping = warehouseShopMappingRecord({
+                            ...existing,
+                            matching_code: matchingCode,
+                            normalized_matching_code: normalizedMatchingCode,
+                            status: '启用',
+                            warehouse_name: warehouse.name,
+                            shop_data_json: json(shop.shop)
+                        });
+                        await db.database
+                            .prepare(`UPDATE warehouse_shop_mappings
+                              SET shop_id = ?, matching_code = ?, normalized_matching_code = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+                              WHERE id = ?`)
+                            .run(shop.id, matchingCode, normalizedMatchingCode, mapping.status, json(mapping), existing.id);
+                        await audit(db, operator, '恢复仓库店铺匹配编码', `${warehouse.name} / ${matchingCode}`, { id: existing.id, warehouseId, shopId: shop.id, matchingCode });
+                        return { status: 'created', mapping };
+                    }
+                    const id = `WH-SHOP-${randomUUID().slice(0, 10).toUpperCase()}`;
+                    const mapping: WarehouseShopMappingRecord = {
+                        id,
+                        warehouseId,
+                        warehouseName: warehouse.name,
+                        shopId: shop.id,
+                        shopCode: shop.shop.shopCode,
+                        platform: shop.shop.platform,
+                        shop: shop.shop.shop,
+                        matchingCode,
+                        normalizedMatchingCode,
+                        status: '启用'
+                    };
+                    await db.database
+                        .prepare(`INSERT INTO warehouse_shop_mappings
+                          (id, warehouse_id, shop_id, matching_code, normalized_matching_code, status, data_json)
+                          VALUES (?, ?, ?, ?, ?, ?, ?)`)
+                        .run(id, warehouseId, shop.id, matchingCode, normalizedMatchingCode, mapping.status, json(mapping));
+                    await audit(db, operator, '新增仓库店铺匹配编码', `${warehouse.name} / ${matchingCode}`, { id, warehouseId, shopId: shop.id, matchingCode });
+                    return { status: 'created', mapping };
+                });
+            },
+            async deleteWarehouseShopMapping(id: string, operator: string) {
+                return withTransaction(async () => {
+                    const row = await db.database
+                        .prepare(`SELECT mapping.id, mapping.warehouse_id, mapping.shop_id, mapping.matching_code,
+                            mapping.normalized_matching_code, mapping.status, warehouse.name AS warehouse_name,
+                            shop.data_json AS shop_data_json
+                          FROM warehouse_shop_mappings mapping
+                          LEFT JOIN warehouses warehouse ON warehouse.id = mapping.warehouse_id
+                          LEFT JOIN platform_shops shop ON shop.id = mapping.shop_id
+                          WHERE mapping.id = ? FOR UPDATE OF mapping`)
+                        .get(id) as WarehouseShopMappingRow | undefined;
+                    if (!row || isArchivedStatus(row.status)) {
+                        return undefined;
+                    }
+                    const archived = warehouseShopMappingRecord({ ...row, status: '已归档' });
+                    await db.database
+                        .prepare('UPDATE warehouse_shop_mappings SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+                        .run('已归档', json(archived), id);
+                    await audit(db, operator, '删除仓库店铺匹配编码', `${archived.warehouseName} / ${archived.matchingCode}`, { id, warehouseId: archived.warehouseId, shopId: archived.shopId, matchingCode: archived.matchingCode });
+                    return archived;
+                });
+            },
             async deleteShop(shopId: string, operator: string, options: {
                 hard?: boolean;
             } = {}) {
@@ -4462,6 +4632,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         const aliasResult = await db.database.prepare('DELETE FROM platform_shop_aliases WHERE shop_id = ?').run(lockedPrevious.id) as {
                             changes?: number;
                         };
+                        await db.database.prepare('DELETE FROM warehouse_shop_mappings WHERE shop_id = ?').run(lockedPrevious.id);
                         await db.database.prepare('DELETE FROM platform_shops WHERE id = ?').run(lockedPrevious.id);
                         const deletedAliases = aliasResult.changes ?? 0;
                         await audit(db, operator, '删除店铺档案', lockedPrevious.shop, {
@@ -4497,6 +4668,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         .prepare('UPDATE platform_shops SET status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
                         .run(archivedStatus, json(archivedShop), lockedPrevious.id);
                     const archivedAliases = await archivePlatformShopAliases(lockedPrevious.id);
+                    await archiveWarehouseShopMappings(lockedPrevious.id);
                     await audit(db, operator, '归档店铺档案', lockedPrevious.shop, {
                         shopId: lockedPrevious.id,
                         shopCode: lockedPrevious.shopCode,

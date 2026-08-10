@@ -826,6 +826,7 @@ describe('warehouse outbound import stage 1 backend', () => {
             await request(app).get('/api/sales-units/warehouse-codes').set('Authorization', `Bearer ${token}`).expect(200);
             await request(app).get('/api/platform-shops').set('Authorization', `Bearer ${token}`).expect(200);
             await request(app).get('/api/platform-shop-aliases').set('Authorization', `Bearer ${token}`).expect(200);
+            await request(app).get('/api/warehouse-shop-mappings?warehouseId=WH-RUNJIA').set('Authorization', `Bearer ${token}`).expect(200);
         }
         await request(app)
             .post('/api/outbound-import/preview-file?sourceFilename=6.01-6.30%E9%83%B4%E5%B7%9E%E8%B1%86%E5%A5%B6.xlsx')
@@ -1427,6 +1428,65 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(afterAlias.body.data.confirmable).toBe(true);
         expect(afterAlias.body.data.unmatchedShops).toEqual([]);
         expect(afterAlias.body.data.matched.shops).toBe(1);
+    });
+    it('scopes warehouse shop mappings to the selected warehouse and uses them before global matching', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const matchingCode = 'SHARED-WAREHOUSE-SHOP-01';
+        const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).map((row) => ({ ...row, shopName: matchingCode }));
+        const createdForOtherWarehouse = await request(app)
+            .post('/api/warehouse-shop-mappings')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ warehouseId: 'WH-JINGFA', shopId: 'SHOP-OTHER', matchingCode })
+            .expect(201);
+        expect(createdForOtherWarehouse.body.data).toMatchObject({ warehouseId: 'WH-JINGFA', shopId: 'SHOP-OTHER', matchingCode });
+
+        const beforeCurrentWarehouseMapping = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+            .expect(201);
+        expect(beforeCurrentWarehouseMapping.body.data.unmatchedShops).toEqual([matchingCode]);
+
+        const created = await request(app)
+            .post('/api/warehouse-shop-mappings')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ warehouseId: 'WH-RUNJIA', shopId: 'SHOP-TEST', matchingCode })
+            .expect(201);
+        expect(created.body.data).toMatchObject({ warehouseId: 'WH-RUNJIA', shopId: 'SHOP-TEST', matchingCode, status: '启用' });
+        await request(app)
+            .post('/api/warehouse-shop-mappings')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ warehouseId: 'WH-RUNJIA', shopId: 'SHOP-OTHER', matchingCode: ` ${matchingCode.toLocaleLowerCase()} ` })
+            .expect(409)
+            .expect((response) => {
+            expect(response.body.error.code).toBe('WAREHOUSE_SHOP_MAPPING_DUPLICATE');
+            expect(response.body.error.details).toEqual(expect.objectContaining({ warehouseId: 'WH-RUNJIA', shopId: 'SHOP-TEST' }));
+        });
+        const listed = await request(app)
+            .get('/api/warehouse-shop-mappings?warehouseId=WH-RUNJIA')
+            .set('Authorization', `Bearer ${token}`)
+            .expect(200);
+        expect(listed.body.data).toEqual([expect.objectContaining({ id: created.body.data.id, warehouseId: 'WH-RUNJIA', shopId: 'SHOP-TEST' })]);
+
+        const afterCurrentWarehouseMapping = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+            .expect(201);
+        expect(afterCurrentWarehouseMapping.body.data.unmatchedShops).toEqual([]);
+        expect(afterCurrentWarehouseMapping.body.data.matched.shops).toBe(1);
+
+        await request(app)
+            .delete(`/api/warehouse-shop-mappings/${created.body.data.id as string}`)
+            .set('Authorization', `Bearer ${token}`)
+            .expect(200);
+        const afterDelete = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+            .expect(201);
+        expect(afterDelete.body.data.unmatchedShops).toEqual([matchingCode]);
     });
     it('resolves a shop main code and multiple warehouse matching codes to the same shop', async () => {
         const app = await appForTest();
