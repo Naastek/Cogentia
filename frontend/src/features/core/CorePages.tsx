@@ -105,7 +105,9 @@ import {
   type NetSalesSummary
 } from '../../api/services/salesData';
 import {
+  getOutboundDashboardSummary,
   listOutboundDashboardProduct,
+  type OutboundDashboardSummary,
   type OutboundProductRow
 } from '../../api/services/outbound';
 import type { CurrentUserDto } from '../../api/types';
@@ -756,6 +758,7 @@ type DashboardPeriod = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
 type OperatingDashboardSnapshot = {
   summary: NetSalesSummary | null;
+  outboundSummary: OutboundDashboardSummary | null;
   platforms: NetSalesDimensionRow[];
   goods: NetSalesDimensionRow[];
   products: OutboundProductRow[];
@@ -765,6 +768,7 @@ type OperatingDashboardSnapshot = {
 
 const emptyOperatingDashboard: OperatingDashboardSnapshot = {
   summary: null,
+  outboundSummary: null,
   platforms: [],
   goods: [],
   products: [],
@@ -912,16 +916,20 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
         ])
       : Promise.resolve(null);
     const outboundRequest = canViewOutbound
-      ? listOutboundDashboardProduct({ ...range, granularity: 'total' })
+      ? Promise.all([
+          getOutboundDashboardSummary(range),
+          listOutboundDashboardProduct({ ...range, granularity: 'total' })
+        ])
       : Promise.resolve(null);
     Promise.all([salesRequest, outboundRequest])
       .then(([sales, outbound]) => {
         if (!active) return;
         setOperating({
           summary: sales?.[0].data ?? null,
+          outboundSummary: outbound?.[0].data ?? null,
           platforms: sales?.[1].data ?? [],
           goods: sales?.[2].data ?? [],
-          products: outbound?.data ?? [],
+          products: outbound?.[1].data ?? [],
           loading: false,
           error: null
         });
@@ -1029,6 +1037,8 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
     }))
   ];
   const recentChangeRows = dashboardRecentChangeRows({ ...snapshot, products, salesUnits });
+  const formalSalesHasData = Number(operating.summary?.lineCount ?? 0) > 0;
+  const outboundHasData = Number(operating.outboundSummary?.totalQuantity ?? 0) > 0;
 
   return (
     <PageFrame description="按统一时间周期查看销售额、销量、平台和产品排行，并处理资料待办。" route={route}>
@@ -1047,18 +1057,22 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
             value={dashboardPeriod}
           />
         }
-        description="销售额采用正式净销售口径；销量采用已确认出库与正式销售数据。"
+        description="净销售额和退款来自正式销售单；销量统一按已确认出库量。"
         title="经营总览"
       >
         {operating.loading ? <LoadingState label="正在汇总经营数据" skeleton={{ rows: 4, variant: 'kpi' }} /> : null}
         {operating.error ? <ErrorState description={operating.error} errorCode="OPERATING_DASHBOARD_LOAD_FAILED" onRetry={() => setReloadVersion((value) => value + 1)} /> : null}
         {!operating.loading && !operating.error ? (
           <>
+            {canViewSales && operating.summary && !formalSalesHasData ? (
+              <FeedbackNotice title="本周期尚无正式销售数据" tone="info">
+                已导入的出库数据仍会正常计入出库量；净销售额、退款金额及销售额排行将在形成正式销售单后显示。
+              </FeedbackNotice>
+            ) : null}
             <div className="core-page__kpis">
-              <KpiCard format="money" noData={!canViewSales || !operating.summary} title="净销售额" value={operating.summary ? operating.summary.netSalesCents / 100 : null} />
-              <KpiCard format="quantity" noData={!canViewSales || !operating.summary} title="净销量" unit="件" value={operating.summary?.netQuantity ?? null} />
-              <KpiCard format="quantity" noData={!canViewOutbound} title="确认出库量" unit="件" value={canViewOutbound ? operating.products.reduce((sum, row) => sum + Number(row.quantity ?? 0), 0) : null} />
-              <KpiCard format="money" noData={!canViewSales || !operating.summary} status={Number(operating.summary?.confirmedRefundCents ?? 0) > 0 ? 'warning' : 'normal'} title="退款金额" value={operating.summary ? operating.summary.confirmedRefundCents / 100 : null} />
+              <KpiCard format="money" noData={!canViewSales || !formalSalesHasData} title="净销售额" value={formalSalesHasData ? Number(operating.summary?.netSalesCents ?? 0) / 100 : null} />
+              <KpiCard format="quantity" noData={!canViewOutbound || !outboundHasData} title="出库量" unit="件" value={outboundHasData ? Number(operating.outboundSummary?.totalQuantity ?? 0) : null} />
+              <KpiCard format="money" noData={!canViewSales || !formalSalesHasData} status={Number(operating.summary?.confirmedRefundCents ?? 0) > 0 ? 'warning' : 'normal'} title="退款金额" value={formalSalesHasData ? Number(operating.summary?.confirmedRefundCents ?? 0) / 100 : null} />
             </div>
             <div className="core-page__dashboard-rankings">
               <section>

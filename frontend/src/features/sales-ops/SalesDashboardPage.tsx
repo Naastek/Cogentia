@@ -50,6 +50,7 @@ type DashboardResource = {
 
 const pageSize = 2;
 const emptySummary: NetSalesSummary = {
+  lineCount: 0,
   grossSalesCents: 0,
   grossQuantity: 0,
   confirmedRefundCents: 0,

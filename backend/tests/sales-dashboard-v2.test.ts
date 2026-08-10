@@ -132,6 +132,7 @@ describe('net sales dashboard v2', () => {
         const response = await request(app).get('/api/sales-dashboard-v2/summary')
             .set('Authorization', `Bearer ${admin}`).expect(200);
         expect(response.body.data).toEqual({
+            lineCount: 3,
             grossSalesCents: 26500,
             grossQuantity: 6,
             confirmedRefundCents: 4000,

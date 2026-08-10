@@ -1,5 +1,6 @@
 import type { StagingDatabase } from '../../db/connection.js';
 export interface NetSalesSummary extends Record<string, unknown> {
+    lineCount: number;
     grossSalesCents: number;
     grossQuantity: number;
     confirmedRefundCents: number;
@@ -88,6 +89,7 @@ function queryText(value: unknown) {
 }
 function emptySummary(): NetSalesSummary {
     return {
+        lineCount: 0,
         grossSalesCents: 0,
         grossQuantity: 0,
         confirmedRefundCents: 0,
@@ -98,6 +100,7 @@ function emptySummary(): NetSalesSummary {
 }
 function summaryFor(lines: DashboardLine[]): NetSalesSummary {
     const summary = emptySummary();
+    summary.lineCount = lines.length;
     for (const line of lines) {
         summary.grossSalesCents += line.grossSalesCents;
         summary.grossQuantity += line.grossQuantity;

@@ -433,6 +433,7 @@ export function confirmPlatformOrderWorkbook(batchId: string): Promise<ApiRespon
 }
 
 export interface NetSalesSummary extends Record<string, unknown> {
+  lineCount: number;
   grossSalesCents: number;
   grossQuantity: number;
   confirmedRefundCents: number;

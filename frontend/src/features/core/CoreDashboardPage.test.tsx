@@ -161,6 +161,62 @@ describe('CoreDashboardPage', () => {
     expect(fetchStub).not.toHaveBeenCalled();
   });
 
+  it('does not present an empty formal-sales period as real zero sales', async () => {
+    if (!dashboardRoute) {
+      throw new Error('workbench route is missing');
+    }
+    setRuntimeUser({
+      id: 'U-SA-01',
+      roleId: 'sales_assistant',
+      name: '销售助理',
+      label: '销售助理',
+      permissions: ['dashboard.view', 'sales.view', 'outbound.view'],
+      source: 'real'
+    });
+    globalThis.fetch = (async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/sales-dashboard-v2/summary')) {
+        return jsonResponse({
+          data: {
+            lineCount: 0,
+            grossSalesCents: 0,
+            grossQuantity: 0,
+            confirmedRefundCents: 0,
+            returnedQuantity: 0,
+            netSalesCents: 0,
+            netQuantity: 0
+          }
+        });
+      }
+      if (url.pathname.endsWith('/sales-dashboard-v2/dimensions')) {
+        return jsonResponse({ data: [], meta: { total: 0 } });
+      }
+      if (url.pathname.endsWith('/outbound-dashboard/product')) {
+        return jsonResponse({ data: [{ productId: 'P-001', productCode: 'P-001', productName: '组合装展开产品', quantity: 5 }] });
+      }
+      if (url.pathname.endsWith('/outbound-dashboard/summary')) {
+        return jsonResponse({
+          data: { totalQuantity: 2, goodsCount: 0, shopsCount: 1, warehousesCount: 1, latestOutboundDate: '2026-08-09', latestConfirmedAt: '2026-08-09T10:00:00.000Z' }
+        });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND', message: 'not found' } }, 404);
+    }) as typeof fetch;
+
+    render(<DashboardPage route={dashboardRoute} />);
+
+    expect(await screen.findByText('本周期尚无正式销售数据')).toBeInTheDocument();
+    expect(screen.queryByText('净销量')).not.toBeInTheDocument();
+    const netSalesCard = screen.getByText('净销售额').closest('.ds-kpi-card');
+    const refundCard = screen.getByText('退款金额').closest('.ds-kpi-card');
+    const outboundCard = screen.getByText('出库量').closest('.ds-kpi-card');
+    expect(within(netSalesCard as HTMLElement).getByText('—')).toBeInTheDocument();
+    expect(within(refundCard as HTMLElement).getByText('—')).toBeInTheDocument();
+    expect(within(outboundCard as HTMLElement).getByText('2 件')).toBeInTheDocument();
+    expect(screen.getByText('5 件')).toBeInTheDocument();
+    expect(screen.queryByText('¥0.00')).not.toBeInTheDocument();
+    expect(screen.queryByText('0 件')).not.toBeInTheDocument();
+  });
+
   it('keeps base KPIs available when the aggregate readiness endpoint fails', async () => {
     if (!dashboardRoute) {
       throw new Error('workbench route is missing');
