@@ -264,7 +264,8 @@ describe('OutboundDashboardPage', () => {
     expect((await screen.findAllByText('¥368,520.00')).length).toBeGreaterThan(0);
     const summary = screen.getByRole('region', { name: '销售数据汇总' });
     expect(within(summary).getByText('本期销售金额').nextElementSibling).toHaveTextContent('¥368,520');
-    expect(within(summary).getByText('日均销售金额').nextElementSibling).toHaveTextContent('¥11,888');
+    expect(within(summary).getByText('日均销售金额').nextElementSibling).toHaveTextContent('¥61,420');
+    expect(within(summary).getByText('按已导入至 2026-07-06 的 6 个自然日计算')).toBeInTheDocument();
     expect(within(summary).getByText('1,286').closest('strong')).toHaveTextContent('1,286件');
     expect(within(summary).getByText('件')).toHaveClass('sales-volume__summary-unit');
     expect(within(summary).queryByText('仓库数')).not.toBeInTheDocument();
@@ -287,8 +288,14 @@ describe('OutboundDashboardPage', () => {
     const executive = screen.getByRole('region', { name: '本期经营摘要' });
     expect(executive.textContent).toMatch(/领先店铺.*馥植抖音店.*贡献 72\.9%/s);
     expect(executive.textContent).toMatch(/主力货品.*SKU-YM-BOX.*贡献 100\.0%/s);
-    expect(executive.textContent).toMatch(/数据完整性.*金额完整/s);
+    expect(executive.textContent).toMatch(/数据完整性.*总额完整.*9 个货品含按包裹记录的金额/s);
     expect(screen.getByRole('heading', { name: '货品销售金额排行' })).toBeInTheDocument();
+    expect(screen.getByText('9 个货品未进入金额排行')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /SKU-EXTRA-01.*销售金额 ¥0/ })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: '货品销售金额排行，可选择查看趋势' })).getAllByRole('button')).toHaveLength(1);
+    const filters = screen.getByRole('region', { name: '销售数据筛选' });
+    expect(summary.compareDocumentPosition(executive) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(executive.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('keeps the page structure stable while the first dashboard request is pending', () => {
@@ -308,7 +315,7 @@ describe('OutboundDashboardPage', () => {
 
     const workspaceControls = screen.getByRole('region', { name: '销售数据筛选' });
     expect(within(workspaceControls).getByRole('button', { name: /统计日期/ })).toBeInTheDocument();
-    expect(within(workspaceControls).getByRole('group', { name: '显示颗粒度' })).toBeInTheDocument();
+    expect(within(workspaceControls).getByRole('group', { name: '时间单位' })).toBeInTheDocument();
     expect(within(workspaceControls).queryByRole('group', { name: '统计粒度' })).not.toBeInTheDocument();
     expect(within(workspaceControls).getByRole('combobox', { name: '店铺' })).toBeInTheDocument();
     expect(within(workspaceControls).queryByRole('combobox', { name: '趋势对比店铺' })).not.toBeInTheDocument();
@@ -349,13 +356,13 @@ describe('OutboundDashboardPage', () => {
     expect(screen.queryByText(/当前查看：/)).not.toBeInTheDocument();
     const workspaceControls = screen.getByRole('region', { name: '销售数据筛选' });
     const trendFilters = within(workspaceControls).getByRole('group', { name: '图表显示设置' });
-    expect(within(trendFilters).getByRole('group', { name: '分析口径' })).toHaveTextContent('货品销量产品销量');
+    expect(within(trendFilters).getByRole('group', { name: '趋势内容' })).toHaveTextContent('货品销量产品销量');
     expect(within(trendFilters).queryByRole('button', { name: '货品销售金额' })).not.toBeInTheDocument();
     expect(within(trendFilters).queryByRole('button', { name: '全部' })).not.toBeInTheDocument();
     expect(within(trendFilters).getByRole('button', { name: '货品销量' })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(trendFilters).getByRole('group', { name: '显示颗粒度' })).toHaveClass('sales-volume__granularity-control');
+    expect(within(trendFilters).getByRole('group', { name: '时间单位' })).toHaveClass('sales-volume__granularity-control');
     expect(within(trendFilters).queryByRole('combobox', { name: '趋势对比店铺' })).not.toBeInTheDocument();
-    const filterGuidance = screen.getByText('分析口径和显示颗粒度只改变图表呈现；需要重点比较店铺时，在右侧店铺对比中选择。');
+    const filterGuidance = screen.getByText('趋势内容和时间单位只改变图表呈现；需要重点比较店铺时，在右侧店铺对比中选择。');
     expect(filterGuidance).not.toHaveClass('ds-info-tooltip__content--visible');
     const trendHeader = screen.getByRole('heading', { name: '销售趋势' }).closest<HTMLElement>('.sales-volume__panel-header')!;
     fireEvent.mouseEnter(within(trendHeader).getByRole('button', { name: '销售趋势筛选说明' }));
