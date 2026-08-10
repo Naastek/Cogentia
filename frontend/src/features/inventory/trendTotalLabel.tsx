@@ -11,13 +11,21 @@ type TrendTotalLabelContentProps = TrendTotalLabelEntry & {
   categoryCount: number;
   laneCount: number;
   labelStep: number;
+  calloutIndices: number[];
+  collisionIndices: number[];
 };
 
 export function CalloutTrendTotalLabel(props: TrendTotalLabelContentProps) {
-  const { x, y, width, index = 0, format, metric, categoryCount, laneCount, labelStep } = props;
+  const { x, y, width, index = 0, format, metric, categoryCount, laneCount, labelStep, calloutIndices, collisionIndices } = props;
   const text = trendTotalLabelText(props, index, labelStep, format, metric);
   if (!text) return null;
+  const barX = Number(x ?? 0) + Number(width ?? 0) / 2;
+  if (!collisionIndices.includes(index)) {
+    return <text className="sales-volume__chart-total-label" fill="var(--color-text-secondary)" fontSize={12} textAnchor="middle" x={barX} y={Number(y ?? 0) - 6}>{text}</text>;
+  }
+  if (!calloutIndices.includes(index)) return null;
   const layout = trendTotalLabelCalloutLayout({
+    calloutOrder: calloutIndices.indexOf(index),
     categoryCount,
     displayStep: labelStep,
     index,
@@ -34,9 +42,6 @@ export function CalloutTrendTotalLabel(props: TrendTotalLabelContentProps) {
   );
 }
 
-export function TrendTotalLabelList({ callout, categoryCount, format, labelStep, laneCount, metric }: { callout: boolean; categoryCount: number; format: (value: number) => string; labelStep: number; laneCount: number; metric: 'quantity' | 'amount' }) {
-  if (callout) {
-    return <LabelList content={<CalloutTrendTotalLabel categoryCount={categoryCount} format={format} labelStep={labelStep} laneCount={laneCount} metric={metric} />} position="top" />;
-  }
-  return <LabelList position="top" valueAccessor={(entry: TrendTotalLabelEntry, index: number) => trendTotalLabelText(entry, index, 1, format, metric)} />;
+export function TrendTotalLabelList({ calloutIndices = [], categoryCount, collisionIndices = calloutIndices, format, labelStep = 1, laneCount = 1, metric }: { calloutIndices?: number[]; categoryCount: number; collisionIndices?: number[]; format: (value: number) => string; labelStep?: number; laneCount?: number; metric: 'quantity' | 'amount' }) {
+  return <LabelList content={<CalloutTrendTotalLabel calloutIndices={calloutIndices} categoryCount={categoryCount} collisionIndices={collisionIndices} format={format} labelStep={labelStep} laneCount={laneCount} metric={metric} />} position="top" />;
 }

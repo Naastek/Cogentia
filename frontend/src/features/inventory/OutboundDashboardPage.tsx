@@ -61,7 +61,7 @@ import {
 import { OutboundImportWorkspace } from './OutboundImportPage';
 import { GoodsCorrectionWorkspace } from './GoodsCorrectionWorkspace';
 import { RegionAnalysisPanel } from './RegionAnalysisPanel';
-import { COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS, trendTotalLabelStep, trendTooltipItemSortKey } from './salesTrendPresentation';
+import { COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS, trendTotalLabelCalloutSampleStep, trendTotalLabelCollisionIndices, trendTooltipItemSortKey } from './salesTrendPresentation';
 import { TrendTotalLabelList } from './trendTotalLabel';
 import './OutboundPages.css';
 
@@ -259,6 +259,10 @@ function formatQuantity(value: number) {
 
 function formatCurrency(valueCents: number) {
   return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 2 }).format(valueCents / 100);
+}
+
+function formatRoundedCurrency(valueCents: number) {
+  return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(valueCents / 100);
 }
 
 function shopDisplayName(shop: unknown, platform: unknown) {
@@ -574,7 +578,7 @@ function SalesTrendTooltip({ active, label, metric, payload }: { active?: boolea
   );
 }
 
-function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, data, dimension, loading, metric, onShopSelect, selection, shopSeries }: { activeShopIds: string[]; allShopSeries: ShopSeries[]; canViewAmounts: boolean; data: TrendRow[]; dimension: AnalysisDimension; loading: boolean; metric: TrendMetric; onShopSelect: (id: string) => void; selection: AnalysisSelection | null; shopSeries: ShopSeries[] }) {
+function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, data, dimension, granularity, loading, metric, onShopSelect, selection, shopSeries }: { activeShopIds: string[]; allShopSeries: ShopSeries[]; canViewAmounts: boolean; data: TrendRow[]; dimension: AnalysisDimension; granularity: OutboundDashboardGranularity; loading: boolean; metric: TrendMetric; onShopSelect: (id: string) => void; selection: AnalysisSelection | null; shopSeries: ShopSeries[] }) {
   const dimensionLabel = dimension === 'product' ? '产品' : '货品';
   const amountAvailable = canViewAmounts && dimension === 'sku';
   const effectiveMetric: TrendMetric = amountAvailable ? metric : 'quantity';
@@ -584,31 +588,41 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, data, dimens
   const scopeLabel = selection ? `${shopScope}${selectionLabel}` : `${shopScope}全部${dimensionLabel}`;
   const shopComparisonVisible = shopSeries.length > 0;
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
-  const [chartWidth, setChartWidth] = useState(0);
+  const [chartSize, setChartSize] = useState({ height: 0, width: 0 });
   useEffect(() => {
     const node = chartContainerRef.current;
     if (!node || typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver((entries) => {
-      const nextWidth = entries[0]?.contentRect.width ?? 0;
-      setChartWidth((current) => (Math.abs(current - nextWidth) > 1 ? nextWidth : current));
+      const { height = 0, width = 0 } = entries[0]?.contentRect ?? {};
+      setChartSize((current) => Math.abs(current.width - width) > 1 || Math.abs(current.height - height) > 1 ? { height, width } : current);
     });
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  const formatTrendTotal = useCallback((value: number) => effectiveMetric === 'amount' ? formatCurrency(value) : value.toLocaleString('zh-CN'), [effectiveMetric]);
+  const formatTrendTotal = useCallback((value: number) => effectiveMetric === 'amount' ? formatRoundedCurrency(value) : value.toLocaleString('zh-CN'), [effectiveMetric]);
   const totalLabelSamples = useMemo(() => data.map((row) => formatTrendTotal(effectiveMetric === 'amount' ? row.amountCents : row.quantity)), [data, effectiveMetric, formatTrendTotal]);
-  const totalLabelStep = useMemo(() => {
+  const collisionIndices = useMemo(() => {
     const yAxisWidth = effectiveMetric === 'amount' ? 72 : 54;
-    return trendTotalLabelStep({
-      availableWidth: chartWidth - yAxisWidth - 26,
+    return trendTotalLabelCollisionIndices({
+      availableHeight: chartSize.height - 72,
+      availableWidth: chartSize.width - yAxisWidth - 26,
+      samples: totalLabelSamples,
+      values: data.map((row) => effectiveMetric === 'amount' ? row.amountCents : row.quantity)
+    });
+  }, [chartSize.height, chartSize.width, data, effectiveMetric, totalLabelSamples]);
+  const calloutTotals = collisionIndices.length > 0;
+  const calloutLaneCount = calloutTotals ? Math.min(8, Math.max(2, collisionIndices.length)) : 1;
+  const calloutIndices = useMemo(() => {
+    const yAxisWidth = effectiveMetric === 'amount' ? 72 : 54;
+    const sampleStep = trendTotalLabelCalloutSampleStep({
+      availableWidth: chartSize.width - yAxisWidth - 26,
       categoryCount: data.length,
+      laneCount: calloutLaneCount,
       samples: totalLabelSamples
     });
-  }, [chartWidth, data.length, effectiveMetric, totalLabelSamples]);
-  const calloutTotals = totalLabelStep > 1;
-  const calloutLaneCount = calloutTotals ? Math.min(data.length, Math.max(4, Math.min(8, totalLabelStep))) : 1;
-  const calloutLabelStep = calloutTotals ? Math.ceil(totalLabelStep / calloutLaneCount) : 1;
-  const chartTopMargin = calloutTotals ? 34 + (calloutLaneCount - 1) * 18 : 28;
+    return collisionIndices.filter((_, order) => order % sampleStep === 0);
+  }, [calloutLaneCount, chartSize.width, collisionIndices, data.length, effectiveMetric, totalLabelSamples]);
+  const chartTopMargin = calloutTotals ? 44 + (calloutLaneCount - 1) * 18 : 28;
   return (
     <div aria-busy={loading} className="sales-volume__trend-panel">
       <div className="sales-volume__panel-header">
@@ -620,9 +634,9 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, data, dimens
       </div>
       {loading && data.length === 0 ? <LoadingState label="正在加载销售趋势" /> : <>
         {loading ? <div className="sales-volume__inline-loading" role="status">正在更新图表…</div> : null}
-        <div className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? (shopComparisonVisible ? 'stacked-shops' : 'bar') : 'hidden'} data-animation="disabled" data-bar-labels={calloutTotals ? 'callout' : 'visible'} data-dimension={analysisKind(dimension, activeShopIds.length > 0)} data-shop-series-count={shopComparisonVisible ? shopSeries.length : 0} data-tooltip-density="compact" ref={chartContainerRef} role="img" aria-label={`${scopeLabel}的${metricLabel}时间趋势图${shopComparisonVisible ? `，店铺分色为${shopSeries.map((shop) => shop.name).join('、')}` : ''}`}>
+        <div className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? (shopComparisonVisible ? 'stacked-shops' : 'bar') : 'hidden'} data-animation="disabled" data-bar-labels={calloutTotals ? 'callout' : 'visible'} data-dimension={analysisKind(dimension, activeShopIds.length > 0)} data-granularity={granularity} data-periods={data.map((row) => row.periodLabel).join('|')} data-shop-series-count={shopComparisonVisible ? shopSeries.length : 0} data-tooltip-density="compact" ref={chartContainerRef} role="img" aria-label={`${scopeLabel}的${metricLabel}时间趋势图${shopComparisonVisible ? `，店铺分色为${shopSeries.map((shop) => shop.name).join('、')}` : ''}`}>
         <ResponsiveContainer debounce={120} height="100%" width="100%">
-          <ComposedChart accessibilityLayer data={data} margin={{ bottom: 4, left: 8, right: 18, top: chartTopMargin }}>
+          <ComposedChart accessibilityLayer data={data} key={`${dimension}-${effectiveMetric}-${granularity}`} margin={{ bottom: 4, left: 8, right: 18, top: chartTopMargin }}>
             <CartesianGrid stroke="var(--color-border-subtle)" vertical={false} />
             <XAxis axisLine={false} dataKey="periodLabel" fontSize={12} tickLine={false} />
             {effectiveMetric === 'quantity' ? <YAxis axisLine={false} fontSize={12} tickFormatter={(value) => Number(value).toLocaleString('zh-CN')} tickLine={false} width={54} yAxisId="quantity" /> : null}
@@ -630,7 +644,7 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, data, dimens
             <Tooltip content={<SalesTrendTooltip metric={effectiveMetric} />} offset={16} />
             {effectiveMetric !== 'amount' && !shopComparisonVisible ? (
               <Bar dataKey="quantity" fill="var(--color-brand-primary)" isAnimationActive={false} maxBarSize={28} name="销量" radius={[4, 4, 0, 0]} yAxisId="quantity">
-                <TrendTotalLabelList callout={calloutTotals} categoryCount={data.length} format={formatTrendTotal} labelStep={calloutLabelStep} laneCount={calloutLaneCount} metric={effectiveMetric} />
+                <TrendTotalLabelList calloutIndices={calloutIndices} categoryCount={data.length} collisionIndices={collisionIndices} format={formatTrendTotal} laneCount={calloutLaneCount} metric={effectiveMetric} />
               </Bar>
             ) : null}
             {effectiveMetric === 'quantity' && shopComparisonVisible ? shopSeries.map((shop, index) => (
@@ -646,10 +660,10 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, data, dimens
                 yAxisId="quantity"
               />
             )) : null}
-            {effectiveMetric === 'quantity' && shopComparisonVisible ? <Line activeDot={false} dataKey="quantity" dot={false} isAnimationActive={false} name="总销量" stroke="transparent" tooltipType="none" yAxisId="quantity"><TrendTotalLabelList callout={calloutTotals} categoryCount={data.length} format={formatTrendTotal} labelStep={calloutLabelStep} laneCount={calloutLaneCount} metric={effectiveMetric} /></Line> : null}
+            {effectiveMetric === 'quantity' && shopComparisonVisible ? <Line activeDot={false} dataKey="quantity" dot={false} isAnimationActive={false} name="总销量" stroke="transparent" tooltipType="none" yAxisId="quantity"><TrendTotalLabelList calloutIndices={calloutIndices} categoryCount={data.length} collisionIndices={collisionIndices} format={formatTrendTotal} laneCount={calloutLaneCount} metric={effectiveMetric} /></Line> : null}
             {effectiveMetric === 'amount' && !shopComparisonVisible ? (
               <Bar dataKey="amountCents" fill="var(--color-status-success)" isAnimationActive={false} maxBarSize={28} name="销售金额" radius={[4, 4, 0, 0]} yAxisId="amount">
-                <TrendTotalLabelList callout={calloutTotals} categoryCount={data.length} format={formatTrendTotal} labelStep={calloutLabelStep} laneCount={calloutLaneCount} metric={effectiveMetric} />
+                <TrendTotalLabelList calloutIndices={calloutIndices} categoryCount={data.length} collisionIndices={collisionIndices} format={formatTrendTotal} laneCount={calloutLaneCount} metric={effectiveMetric} />
               </Bar>
             ) : null}
             {effectiveMetric === 'amount' && shopComparisonVisible ? shopSeries.map((shop, index) => (
@@ -665,7 +679,7 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, data, dimens
                 yAxisId="amount"
               />
             )) : null}
-            {effectiveMetric === 'amount' && shopComparisonVisible ? <Line activeDot={false} dataKey="amountCents" dot={false} isAnimationActive={false} name="总销售金额" stroke="transparent" tooltipType="none" yAxisId="amount"><TrendTotalLabelList callout={calloutTotals} categoryCount={data.length} format={formatTrendTotal} labelStep={calloutLabelStep} laneCount={calloutLaneCount} metric={effectiveMetric} /></Line> : null}
+            {effectiveMetric === 'amount' && shopComparisonVisible ? <Line activeDot={false} dataKey="amountCents" dot={false} isAnimationActive={false} name="总销售金额" stroke="transparent" tooltipType="none" yAxisId="amount"><TrendTotalLabelList calloutIndices={calloutIndices} categoryCount={data.length} collisionIndices={collisionIndices} format={formatTrendTotal} laneCount={calloutLaneCount} metric={effectiveMetric} /></Line> : null}
           </ComposedChart>
         </ResponsiveContainer>
         </div>
@@ -1256,6 +1270,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                         canViewAmounts={canViewAmounts}
                         data={trendData}
                         dimension={analysisDimension}
+                        granularity={filters.granularity ?? 'day'}
                         loading={resource.loading}
                         metric={trendMetric}
                         onShopSelect={selectAnalysisShopFromLegend}

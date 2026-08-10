@@ -19,6 +19,12 @@ function installOutboundDashboardFetch() {
   globalThis.fetch = (async (input, init) => {
     const url = String(input);
     const parsed = new URL(url, window.location.origin);
+    const granularity = parsed.searchParams.get('granularity');
+    const period = granularity === 'week'
+      ? { start: '2026-06-29', end: '2026-07-05' }
+      : granularity === 'month'
+        ? { start: '2026-07-01', end: '2026-07-31' }
+        : { start: '2026-07-01', end: '2026-07-01' };
     calls.push({ body: typeof init?.body === 'string' ? init.body : undefined, method: init?.method ?? 'GET', url });
 
     if (parsed.pathname.includes('/geo/chn-level-')) {
@@ -74,7 +80,7 @@ function installOutboundDashboardFetch() {
     if (parsed.pathname.endsWith('/sales-data-workspace/amounts')) {
       return jsonResponse({ data: {
         summary: amountSummary,
-        trend: [{ periodStart: '2026-07-01', periodEnd: '2026-07-31', salesAmountCents: 36852000 }],
+        trend: [{ periodStart: period.start, periodEnd: period.end, salesAmountCents: 36852000 }],
         dimensions: {
           warehouses: [{ id: 'WH-RJ', name: '安徽滁州润佳仓', periodStart: '2026-07-01', salesAmountCents: 36852000 }],
           shops: [
@@ -84,8 +90,8 @@ function installOutboundDashboardFetch() {
           salesUnits: [{ id: 'SU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 36852000 }],
           products: [{ id: 'P-YM', code: 'YM-001', name: '山药米饮', periodStart: '2026-07-01', salesAmountCents: 36852000, salesAmountMode: 'associated' }],
           shopSalesUnits: [
-            { id: 'SHOP-DY\u001eSU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 26852000 },
-            { id: 'SHOP-JD\u001eSU-YM', name: '山药米饮箱装', periodStart: '2026-07-01', salesAmountCents: 10000000 },
+            { id: 'SHOP-DY\u001eSU-YM', name: '山药米饮箱装', periodStart: period.start, periodEnd: period.end, salesAmountCents: 26852000 },
+            { id: 'SHOP-JD\u001eSU-YM', name: '山药米饮箱装', periodStart: period.start, periodEnd: period.end, salesAmountCents: 10000000 },
           ]
         }
       } });
@@ -109,10 +115,10 @@ function installOutboundDashboardFetch() {
     }
     if (parsed.pathname.endsWith('/outbound-dashboard/shop-sku')) {
       return jsonResponse({ data: [{
-        periodStart: parsed.searchParams.get('granularity') === 'total' ? undefined : '2026-06-30', periodEnd: parsed.searchParams.get('granularity') === 'total' ? undefined : '2026-07-06', shopId: 'SHOP-DY', shop: '馥植抖音店', platform: '抖音',
+        periodStart: granularity === 'total' ? undefined : period.start, periodEnd: granularity === 'total' ? undefined : period.end, shopId: 'SHOP-DY', shop: '馥植抖音店', platform: '抖音',
         salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 486
       }, {
-        periodStart: parsed.searchParams.get('granularity') === 'total' ? undefined : '2026-06-30', periodEnd: parsed.searchParams.get('granularity') === 'total' ? undefined : '2026-07-06', shopId: 'SHOP-JD', shop: '馥植京东店', platform: '京东',
+        periodStart: granularity === 'total' ? undefined : period.start, periodEnd: granularity === 'total' ? undefined : period.end, shopId: 'SHOP-JD', shop: '馥植京东店', platform: '京东',
         salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装', quantity: 300
       }], meta: { total: 2 } });
     }
@@ -306,7 +312,7 @@ describe('OutboundDashboardPage', () => {
 
     expect(await screen.findByRole('heading', { name: '销售数据' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '概览' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getAllByText('1,286').length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('1,286')).length).toBeGreaterThan(0);
     expect(screen.getByText('货品数')).toBeInTheDocument();
     expect(screen.queryByText('已对账金额')).not.toBeInTheDocument();
     expect(screen.queryByText('待确认金额')).not.toBeInTheDocument();
@@ -457,6 +463,22 @@ describe('OutboundDashboardPage', () => {
     expect(params.get('trendGranularity')).toBeNull();
     expect(screen.getByRole('button', { name: '按日' })).toHaveAttribute('aria-pressed', 'true');
     expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'day' })).toBe(true);
+  });
+
+  it('reloads the trend with the selected display granularity', async () => {
+    const calls = installOutboundDashboardFetch();
+    setRuntimePermissions(['sales.view']);
+    render(<OutboundDashboardPage />);
+    await screen.findAllByText('1,286');
+
+    fireEvent.click(screen.getByRole('button', { name: '按周' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '按周' })).toHaveAttribute('aria-pressed', 'true'));
+    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'week' })).toBe(true));
+    expect(hasRequest(calls, '/sales-data-workspace/amounts', { granularity: 'week' })).toBe(true);
+    expect(new URLSearchParams(window.location.search).get('granularity')).toBe('week');
+    expect(document.querySelector('.sales-volume__chart')).toHaveAttribute('data-granularity', 'week');
+    await waitFor(() => expect(document.querySelector('.sales-volume__chart')).toHaveAttribute('data-periods', '06-29 至 07-05'));
   });
 
   it.each([
