@@ -8,11 +8,12 @@ export function Switch({ checked, onCheckedChange, label, description, disabled 
   const isDisabled = disabled || loading;
 
   return (
-    <span className="ds-field">
+    <span className="ds-switch-field">
       <button
         aria-busy={loading || undefined}
         aria-checked={checked}
-        className={classNames('ds-button', checked && 'ds-button--primary', className)}
+        aria-label={typeof label === 'string' ? label : undefined}
+        className={classNames('ds-switch', className)}
         disabled={isDisabled}
         id={id}
         onClick={() => {
@@ -23,9 +24,12 @@ export function Switch({ checked, onCheckedChange, label, description, disabled 
         role="switch"
         type="button"
       >
-        <span>{label}</span>
+        <span aria-hidden="true" className="ds-switch__track">
+          <span className="ds-switch__thumb" />
+        </span>
+        {label ? <span className="ds-switch__label">{label}</span> : null}
       </button>
-      {description ? <span className="ds-value ds-value--muted">{description}</span> : null}
+      {description ? <span className="ds-switch__description">{description}</span> : null}
     </span>
   );
 }

@@ -2,7 +2,6 @@ import { useEffect, useId, type ReactNode } from 'react';
 import { FocusTrap } from './FocusTrap';
 import { overlayManager } from './OverlayManager';
 import { Portal } from './Portal';
-import { MOTION_OVERLAY_MS } from './motion';
 import { useOverlayStack } from './useOverlayStack';
 import { usePresence } from './usePresence';
 
@@ -13,8 +12,6 @@ export type ModalProps = {
   description?: string;
   children: ReactNode;
   size?: 'md' | 'workspace';
-  enterDuration?: number;
-  exitDuration?: number;
   closeOnBackdrop?: boolean;
   closeOnEscape?: boolean;
 };
@@ -26,13 +23,11 @@ export function Modal({
   description,
   children,
   size = 'md',
-  enterDuration = MOTION_OVERLAY_MS,
-  exitDuration = MOTION_OVERLAY_MS,
   closeOnBackdrop = true,
   closeOnEscape = true
 }: ModalProps) {
   const descriptionId = useId();
-  const { mounted, state } = usePresence(open, { enterDuration, exitDuration });
+  const { mounted, state } = usePresence(open, { preset: 'overlay' });
   const stackStyle = useOverlayStack(mounted);
 
   useEffect(() => {

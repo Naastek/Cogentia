@@ -152,6 +152,9 @@ describe('design-system primitives', () => {
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     expect(toggle).toBeDisabled();
     expect(toggle).toHaveAttribute('aria-busy', 'true');
+    expect(toggle).toHaveClass('ds-switch');
+    expect(toggle.querySelector('.ds-switch__track')).toBeInTheDocument();
+    expect(toggle.querySelector('.ds-switch__thumb')).toBeInTheDocument();
 
     fireEvent.click(toggle);
     expect(onToggle).not.toHaveBeenCalled();

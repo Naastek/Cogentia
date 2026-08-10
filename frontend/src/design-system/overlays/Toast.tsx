@@ -1,7 +1,7 @@
 import { AlertCircle, CheckCircle2, Info, LoaderCircle, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Presence } from './Presence';
-import { MOTION_OVERLAY_MS } from './motion';
+import { MOTION_PRESETS } from './motion';
 import { useReducedMotion } from './useReducedMotion';
 import type { NotificationAction, NotificationTone } from './NotificationStore';
 
@@ -56,12 +56,12 @@ export function Toast({ open, tone = 'success', durationMs, onClose, onExited, t
     if (open || !onExited) {
       return undefined;
     }
-    const timer = window.setTimeout(onExited, reducedMotion ? 0 : MOTION_OVERLAY_MS);
+    const timer = window.setTimeout(onExited, reducedMotion ? 0 : MOTION_PRESETS.feedback.exit);
     return () => window.clearTimeout(timer);
   }, [onExited, open, reducedMotion]);
 
   return (
-    <Presence present={open}>
+    <Presence present={open} preset="feedback">
       {(state) => (
         <div
           aria-live={tone === 'error' ? 'assertive' : 'polite'}

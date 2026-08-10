@@ -1,16 +1,18 @@
 import { useLayoutEffect, useState } from 'react';
-import { MOTION_OVERLAY_MS } from './motion';
+import { MOTION_PRESETS, type MotionPreset } from './motion';
 import { useReducedMotion } from './useReducedMotion';
 
 export type PresenceState = 'opening' | 'open' | 'closing';
 
 export type PresenceOptions = {
-  enterDuration?: number;
-  exitDuration?: number;
+  preset?: MotionPreset;
 };
 
 export function usePresence(present: boolean, options: PresenceOptions = {}) {
-  const { enterDuration = MOTION_OVERLAY_MS, exitDuration = MOTION_OVERLAY_MS } = options;
+  const { preset = 'overlay' } = options;
+  const durations = MOTION_PRESETS[preset];
+  const enterDuration = durations.enter;
+  const exitDuration = durations.exit;
   const prefersReducedMotion = useReducedMotion();
   const [mounted, setMounted] = useState(present);
   const [state, setState] = useState<PresenceState | null>(() => {

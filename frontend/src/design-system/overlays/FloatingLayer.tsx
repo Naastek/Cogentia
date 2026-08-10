@@ -99,7 +99,7 @@ export function FloatingLayer({
   }, [closeOnViewportChange, onOpenChange, open]);
 
   return (
-    <Presence present={open}>
+    <Presence present={open} preset="floating">
       {(state) => (
         <Portal>
           <div

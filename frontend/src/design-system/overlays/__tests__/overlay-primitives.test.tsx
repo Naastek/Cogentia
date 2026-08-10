@@ -3,14 +3,14 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { Drawer } from '../Drawer';
 import { Modal } from '../Modal';
-import { MOTION_OVERLAY_MS } from '../motion';
+import { MOTION_PRESETS } from '../motion';
 import { useReducedMotion } from '../useReducedMotion';
 
 describe('overlay primitives', () => {
-  const beforeOverlayCompletesMs = MOTION_OVERLAY_MS - 1;
+  const beforeOverlayExitCompletesMs = MOTION_PRESETS.overlay.exit - 1;
 
-  it('uses a 200ms shared overlay lifecycle constant', () => {
-    expect(MOTION_OVERLAY_MS).toBe(200);
+  it('uses a faster exit than entrance for shared overlay lifecycle', () => {
+    expect(MOTION_PRESETS.overlay).toEqual({ enter: 180, exit: 140 });
   });
 
   it('uses defined design tokens for overlay styling hooks', () => {
@@ -72,7 +72,7 @@ describe('overlay primitives', () => {
     expect(dialog).toHaveAttribute('data-state', 'opening');
 
     act(() => {
-      vi.advanceTimersByTime(MOTION_OVERLAY_MS);
+      vi.advanceTimersByTime(MOTION_PRESETS.overlay.enter);
     });
     expect(screen.getByRole('dialog', { name: 'Overlay title' })).toHaveAttribute('data-state', 'open');
 
@@ -80,7 +80,7 @@ describe('overlay primitives', () => {
     expect(screen.getByRole('dialog', { name: 'Overlay title' })).toHaveAttribute('data-state', 'closing');
 
     act(() => {
-      vi.advanceTimersByTime(beforeOverlayCompletesMs);
+      vi.advanceTimersByTime(beforeOverlayExitCompletesMs);
     });
     expect(screen.getByRole('dialog', { name: 'Overlay title' })).toBeInTheDocument();
 
@@ -117,7 +117,7 @@ describe('overlay primitives', () => {
     fireEvent.click(trigger);
 
     act(() => {
-      vi.advanceTimersByTime(MOTION_OVERLAY_MS);
+      vi.advanceTimersByTime(MOTION_PRESETS.overlay.enter);
     });
 
     const dialog = screen.getByRole('dialog', { name: 'Escapable modal' });
@@ -127,7 +127,7 @@ describe('overlay primitives', () => {
     expect(screen.getByRole('dialog', { name: 'Escapable modal' })).toHaveAttribute('data-state', 'closing');
 
     act(() => {
-      vi.advanceTimersByTime(MOTION_OVERLAY_MS);
+      vi.advanceTimersByTime(MOTION_PRESETS.overlay.exit);
     });
 
     expect(screen.queryByRole('dialog', { name: 'Escapable modal' })).not.toBeInTheDocument();
@@ -238,14 +238,14 @@ describe('overlay primitives', () => {
     fireEvent.click(screen.getByRole('button', { name: 'close modal' }));
     expect(document.body.style.overflow).toBe('hidden');
     act(() => {
-      vi.advanceTimersByTime(MOTION_OVERLAY_MS);
+      vi.advanceTimersByTime(MOTION_PRESETS.overlay.exit);
     });
     expect(document.body.style.overflow).toBe('hidden');
 
     fireEvent.click(screen.getByRole('button', { name: 'close drawer' }));
     expect(document.body.style.overflow).toBe('hidden');
     act(() => {
-      vi.advanceTimersByTime(MOTION_OVERLAY_MS);
+      vi.advanceTimersByTime(MOTION_PRESETS.drawer.exit);
     });
     expect(document.body.style.overflow).toBe('');
 
@@ -283,7 +283,7 @@ describe('overlay primitives', () => {
     expect(document.body.style.overflow).toBe('hidden');
 
     act(() => {
-      vi.advanceTimersByTime(beforeOverlayCompletesMs);
+      vi.advanceTimersByTime(beforeOverlayExitCompletesMs);
     });
     expect(document.body.style.overflow).toBe('hidden');
 

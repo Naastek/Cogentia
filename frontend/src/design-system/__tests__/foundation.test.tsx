@@ -266,12 +266,21 @@ describe('design-system foundation', () => {
 
     [
       '--motion-duration-instant',
+      '--motion-duration-control',
       '--motion-duration-fast',
       '--motion-duration-base',
       '--motion-duration-route',
+      '--motion-duration-floating-enter',
+      '--motion-duration-floating-exit',
+      '--motion-duration-overlay-enter',
+      '--motion-duration-overlay-exit',
+      '--motion-duration-drawer-enter',
+      '--motion-duration-drawer-exit',
       '--motion-duration-overlay',
       '--motion-duration-feedback',
+      '--motion-duration-loading',
       '--motion-duration-skeleton',
+      '--motion-easing-linear',
       '--motion-easing-standard',
       '--motion-easing-entrance',
       '--motion-easing-exit',
@@ -284,20 +293,36 @@ describe('design-system foundation', () => {
 
     [
       '--motion-duration-instant',
+      '--motion-duration-control',
       '--motion-duration-fast',
       '--motion-duration-base',
       '--motion-duration-route',
+      '--motion-duration-floating-enter',
+      '--motion-duration-floating-exit',
+      '--motion-duration-overlay-enter',
+      '--motion-duration-overlay-exit',
+      '--motion-duration-drawer-enter',
+      '--motion-duration-drawer-exit',
       '--motion-duration-overlay',
       '--motion-duration-feedback',
+      '--motion-duration-loading',
       '--motion-duration-skeleton'
     ].forEach((token) => expect(reducedTokens).toContain(`${token}: 0ms`));
 
     expect(tokens).toContain('--motion-easing-entrance');
     expect(rootTokens).toContain('--motion-duration-fast: 120ms');
     expect(rootTokens).toContain('--motion-duration-base: 160ms');
-    expect(rootTokens).toContain('--motion-duration-route: 220ms');
-    expect(rootTokens).toContain('--motion-duration-overlay: 200ms');
-    expect(rootTokens).toContain('--motion-duration-feedback: 200ms');
+    expect(rootTokens).toContain('--motion-duration-control: 90ms');
+    expect(rootTokens).toContain('--motion-duration-route: 160ms');
+    expect(rootTokens).toContain('--motion-duration-floating-enter: 140ms');
+    expect(rootTokens).toContain('--motion-duration-floating-exit: 100ms');
+    expect(rootTokens).toContain('--motion-duration-overlay-enter: 180ms');
+    expect(rootTokens).toContain('--motion-duration-overlay-exit: 140ms');
+    expect(rootTokens).toContain('--motion-duration-drawer-enter: 200ms');
+    expect(rootTokens).toContain('--motion-duration-drawer-exit: 160ms');
+    expect(rootTokens).toContain('--motion-duration-overlay: var(--motion-duration-overlay-enter)');
+    expect(rootTokens).toContain('--motion-duration-feedback: 160ms');
+    expect(rootTokens).toContain('--motion-duration-loading: 800ms');
     expect(rootTokens).toContain('--motion-duration-skeleton: 1200ms');
     expect(reducedTokens).toContain('--motion-distance-route: 0px');
     expect(reducedTokens).toContain('--motion-distance-toast: 0px');
@@ -322,13 +347,13 @@ describe('design-system foundation', () => {
     expect(cssRule('.ds-app-content > *')).toContain('animation: ds-route-enter var(--motion-duration-route) var(--motion-easing-entrance)');
     expect(cssRule('.ds-table tbody tr')).not.toContain('animation:');
     expect(styles).not.toContain('--row-enter-delay');
-    expect(cssRule('.ds-modal-backdrop,\n.ds-dialog-backdrop')).toContain('animation: ds-overlay-backdrop-enter var(--motion-duration-overlay) var(--motion-easing-standard)');
-    expect(cssRule('.ds-modal,\n.ds-dialog')).toContain('animation: ds-overlay-surface-enter var(--motion-duration-overlay) var(--motion-easing-entrance)');
-    expect(cssRule(".ds-modal-backdrop[data-state='closing'],\n.ds-dialog-backdrop[data-state='closing']")).toContain('animation: ds-overlay-backdrop-exit var(--motion-duration-overlay) var(--motion-easing-exit)');
-    expect(cssRule(".ds-modal[data-state='closing'],\n.ds-dialog[data-state='closing']")).toContain('animation: ds-overlay-surface-exit var(--motion-duration-overlay) var(--motion-easing-exit)');
+    expect(cssRule('.ds-modal-backdrop,\n.ds-dialog-backdrop')).toContain('animation: ds-overlay-backdrop-enter var(--motion-duration-overlay-enter) var(--motion-easing-standard)');
+    expect(cssRule('.ds-modal,\n.ds-dialog')).toContain('animation: ds-overlay-surface-enter var(--motion-duration-overlay-enter) var(--motion-easing-entrance)');
+    expect(cssRule(".ds-modal-backdrop[data-state='closing'],\n.ds-dialog-backdrop[data-state='closing']")).toContain('animation: ds-overlay-backdrop-exit var(--motion-duration-overlay-exit) var(--motion-easing-exit)');
+    expect(cssRule(".ds-modal[data-state='closing'],\n.ds-dialog[data-state='closing']")).toContain('animation: ds-overlay-surface-exit var(--motion-duration-overlay-exit) var(--motion-easing-exit)');
     expect(cssRule('.ds-button')).not.toContain('transform');
-    expect(cssRule('.ds-skeleton::after')).toContain('animation: ds-skeleton var(--motion-duration-skeleton) linear infinite');
-    expect(cssRule('.ds-progress--indeterminate::after')).toContain('animation: ds-progress-indeterminate var(--motion-duration-skeleton) linear infinite');
+    expect(cssRule('.ds-skeleton::after')).toContain('animation: ds-skeleton var(--motion-duration-skeleton) var(--motion-easing-linear) infinite');
+    expect(cssRule('.ds-progress--indeterminate::after')).toContain('animation: ds-progress-indeterminate var(--motion-duration-skeleton) var(--motion-easing-linear) infinite');
     expect(styles).toContain(":root[data-reduce-motion='true'] .ds-skeleton::after");
     expect(styles).toContain(":root[data-reduce-motion='true'] .ds-progress--indeterminate::after");
     expect(styles).toMatch(
@@ -338,9 +363,11 @@ describe('design-system foundation', () => {
     expect(cssRule('.ds-toast')).not.toContain('ds-feedback-enter');
     expect(cssAtRule('@keyframes ds-toast-slide-enter')).toContain('calc(var(--motion-distance-toast) * -1)');
     expect(styles).not.toContain('ds-chart-enter');
-    expect(overlayMotion).toContain('export const MOTION_OVERLAY_MS = 200');
-    [presenceHook, modalSource, drawerSource].forEach((source) => expect(source).toContain('MOTION_OVERLAY_MS'));
-    expect(cssRule('.ds-overlay-surface')).toContain('var(--motion-duration-overlay)');
+    expect(overlayMotion).toContain("export type MotionPreset = 'floating' | 'overlay' | 'drawer' | 'feedback'");
+    expect(presenceHook).toContain('MOTION_PRESETS[preset]');
+    expect(modalSource).toContain("preset: 'overlay'");
+    expect(drawerSource).toContain("preset: 'drawer'");
+    expect(cssRule('.ds-overlay-surface')).toContain('var(--motion-duration-overlay-exit)');
 
     [
       'src/design-system/styles.css',
@@ -597,7 +624,7 @@ describe('design-system foundation', () => {
     expect(tabRule).toContain('justify-content: center');
     expect(tabRule).toContain('gap: var(--space-2)');
     expect(tabRule).toContain('flex: 0 0 auto');
-    expect(currentTabRule).toContain('border-bottom-color: var(--color-tab-indicator)');
+    expect(cssRule(".ds-tab[aria-selected='true']::after")).toContain('transform: scaleX(1)');
     expect(currentTabRule).toContain('background: var(--color-tab-current-bg)');
     expect(currentSegmentRule).toContain('background: var(--color-segmented-current-bg)');
     expect(activeOptionRule).toContain('background: var(--color-option-hover-bg)');
@@ -1020,6 +1047,7 @@ describe('design-system foundation', () => {
 
       fireEvent.mouseDown(document.body);
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(document.querySelector('.ds-combobox__list')).toHaveAttribute('data-state', 'closing');
     } finally {
       vi.restoreAllMocks();
     }

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
+import { MOTION_PRESETS } from '../../overlays/motion';
 import { Sidebar } from './Component';
 import { reservedCenters } from './reservedCenters';
 import type { NavCenter, SidebarProps } from './types';
@@ -38,6 +39,7 @@ describe('Sidebar', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     sidebarPreferenceStorage.clear();
     document.documentElement.removeAttribute('data-theme');
     document.documentElement.removeAttribute('data-density');
@@ -337,6 +339,7 @@ describe('Sidebar', () => {
   });
 
   it('lets users manually collapse the active nested page group', () => {
+    vi.useFakeTimers();
     render(
       <Sidebar
         activeCenter="sales"
@@ -348,11 +351,18 @@ describe('Sidebar', () => {
     );
 
     expect(screen.getByRole('link', { name: '销售数据' })).toHaveAttribute('aria-current', 'page');
+    act(() => {
+      vi.advanceTimersByTime(MOTION_PRESETS.floating.enter);
+    });
 
     fireEvent.click(screen.getByRole('button', { name: '折叠销售运营中心页面' }));
 
     expect(screen.queryByRole('link', { name: '销售数据' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '展开销售运营中心页面' })).toHaveAttribute('aria-expanded', 'false');
+    act(() => {
+      vi.advanceTimersByTime(MOTION_PRESETS.floating.exit);
+    });
+    vi.useRealTimers();
   });
 
   it('uses the row highlight as the only active nested-page indicator', () => {

@@ -6,8 +6,8 @@ type PresenceProps = PresenceOptions & {
   children: (state: PresenceState) => ReactNode;
 };
 
-export function Presence({ present, children, enterDuration, exitDuration }: PresenceProps) {
-  const { mounted, state } = usePresence(present, { enterDuration, exitDuration });
+export function Presence({ present, children, preset }: PresenceProps) {
+  const { mounted, state } = usePresence(present, { preset });
 
   if (!mounted || state === null) {
     return null;

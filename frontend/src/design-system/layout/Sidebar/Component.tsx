@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Boxes, ChevronDown, ChevronRight, Laptop, LockKeyhole, LogOut, Moon, SidebarClose, SidebarOpen, Sun } from 'lucide-react';
+import { ArrowLeftRight, Boxes, ChevronRight, Laptop, LockKeyhole, LogOut, Moon, SidebarClose, SidebarOpen, Sun } from 'lucide-react';
 import {
   type CSSProperties,
   type FocusEvent,
@@ -22,6 +22,7 @@ import {
   type UiThemePreference
 } from '@lib/uiPreferences';
 import cogentiaLogo from '../../../assets/cogentia-logo.png';
+import { Presence } from '../../overlays/Presence';
 import { resolveAccessDecision } from './accessPolicy';
 import { reservedCenters } from './reservedCenters';
 import {
@@ -538,29 +539,38 @@ export function Sidebar({
               title={`${pagesExpanded ? '折叠' : '展开'}${center.label}页面`}
               type="button"
             >
-              {pagesExpanded ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+              <ChevronRight aria-hidden />
             </button>
           ) : null}
         </div>
-        {showPages ? (
-          <div className="ds-nav__pages" id={pagesId}>
-            {pageStates.map(({ access, page }) => (
-              <a
-                aria-current={page.id === activePage ? 'page' : undefined}
-                aria-description={access.message}
-                aria-disabled={!access.allowed || undefined}
-                className="ds-nav__page"
-                href={page.href}
-                key={page.id}
-                onClick={(event) => handleRouteClick(event, page.href, access.allowed)}
-                title={access.message}
-              >
-                <span>{page.label}</span>
-                {!access.allowed ? <LockKeyhole aria-hidden className="ds-nav__page-lock" /> : null}
-              </a>
-            ))}
-          </div>
-        ) : null}
+        <Presence present={showPages} preset="floating">
+          {(state) => (
+            <div
+              aria-hidden={state === 'closing' ? true : undefined}
+              className="ds-nav__pages-motion"
+              data-state={state}
+              inert={state === 'closing' ? true : undefined}
+            >
+              <div className="ds-nav__pages" id={pagesId}>
+                {pageStates.map(({ access, page }) => (
+                  <a
+                    aria-current={page.id === activePage ? 'page' : undefined}
+                    aria-description={access.message}
+                    aria-disabled={!access.allowed || undefined}
+                    className="ds-nav__page"
+                    href={page.href}
+                    key={page.id}
+                    onClick={(event) => handleRouteClick(event, page.href, access.allowed)}
+                    title={access.message}
+                  >
+                    <span>{page.label}</span>
+                    {!access.allowed ? <LockKeyhole aria-hidden className="ds-nav__page-lock" /> : null}
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+        </Presence>
       </div>
     );
   }

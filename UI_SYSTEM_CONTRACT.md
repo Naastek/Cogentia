@@ -240,15 +240,22 @@ type OverlayProps = {
 
 Motion roles:
 
-| Role | Default intent | Notes |
-|---|---|---|
-| hover | 120-140ms color/background feedback | no layout shift |
-| tooltip | 80-120ms fade/2px slide | pointer and keyboard triggers |
-| popover/dropdown | 140ms fade/2px slide | includes positioning and outside click |
-| dialog | backdrop fade + panel scale 0.98 to 1 | must trap focus |
-| drawer | 200ms horizontal slide | preserves list context |
-| page | subtle fade only | no large spatial motion |
-| loading | skeleton shimmer, spinner or indeterminate progress | the only allowed loop animations; all become static under reduced motion |
+| Role | Enter / change | Exit | Notes |
+|---|---:|---:|---|
+| press, switch, tab indicator, chevron | 90ms | 90ms | immediate state acknowledgement; transform/color only |
+| hover and focus | 120ms | 120ms | no layout shift |
+| tooltip, popover, dropdown and combobox | 140ms | 100ms | 4px directional fade/slide; positioned before motion starts |
+| dialog and confirmation | 180ms | 140ms | backdrop fade + panel scale 0.985 to 1; must trap focus |
+| drawer | 200ms | 160ms | horizontal slide preserves list context |
+| feedback and toast | 160ms | 120ms | feedback never delays the completed action |
+| page | 160ms | none | subtle fade only; route changes do not wait for exit motion |
+| loading | 800ms spinner / 1200ms skeleton | none | the only allowed loop animations; all become static under reduced motion |
+
+Entering uses the deceleration token and exiting uses the faster acceleration token. Callers choose
+the named `Presence` preset (`floating`, `overlay`, `drawer` or `feedback`) instead of supplying
+page-local timing. Motion may animate opacity and transform; disclosure layout is owned by a shared
+Design System component and must not be reimplemented with page-local height animation. Continuous
+decorative motion, staggered table rows, bouncing controls and scroll-driven effects are prohibited.
 
 All overlays must expose `data-state="opening|open|closing"` and must support both the operating
 system preference and the account-level `data-reduce-motion="true"` preference. Page entry motion

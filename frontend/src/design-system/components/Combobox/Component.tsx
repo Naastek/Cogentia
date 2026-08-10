@@ -2,6 +2,7 @@ import { ChevronDown } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState, useId } from 'react';
 import { createPortal } from 'react-dom';
 import type { CSSProperties, FocusEvent, KeyboardEvent } from 'react';
+import { usePresence } from '../../overlays/usePresence';
 import type { ComboboxOption, ComboboxProps } from './types';
 
 const listGap = 4;
@@ -34,6 +35,8 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
   const [showAll, setShowAll] = useState(true);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [listStyle, setListStyle] = useState<CSSProperties>({});
+  const [listPlacement, setListPlacement] = useState<'top' | 'bottom'>('bottom');
+  const { mounted: listMounted, state: listState } = usePresence(open, { preset: 'floating' });
   const inputClassName = ['ds-input', 'ds-combobox', className].filter(Boolean).join(' ');
   const normalizedOptions = useMemo(() => uniqueOptions(options), [options]);
   const query = value.trim().toLowerCase();
@@ -43,7 +46,7 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
   const canUseDom = typeof document !== 'undefined';
 
   useLayoutEffect(() => {
-    if (!open || visibleOptions.length === 0 || !canUseDom) {
+    if (!listMounted || visibleOptions.length === 0 || !canUseDom) {
       return undefined;
     }
 
@@ -58,6 +61,7 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
       const availableBelow = Math.max(0, viewportHeight - rect.bottom - listGap);
       const availableAbove = Math.max(0, rect.top - listGap);
       const shouldFlip = availableBelow < defaultListMaxHeight && availableAbove > availableBelow;
+      setListPlacement(shouldFlip ? 'top' : 'bottom');
       const selectedSpace = shouldFlip ? availableAbove : availableBelow;
       const viewportSpace = Math.max(0, viewportHeight - listGap * 2);
       const maxHeight = Math.min(defaultListMaxHeight, selectedSpace || viewportSpace, viewportSpace);
@@ -81,7 +85,7 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
       window.removeEventListener('resize', updateListPosition);
       window.removeEventListener('scroll', updateListPosition, true);
     };
-  }, [canUseDom, open, visibleOptions.length]);
+  }, [canUseDom, listMounted, visibleOptions.length]);
 
   useLayoutEffect(() => {
     if (!open || !canUseDom) {
@@ -167,8 +171,16 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
   }
 
   const optionList =
-    open && visibleOptions.length > 0 ? (
-      <div ref={listRef} className="ds-combobox__list" style={listStyle}>
+    listMounted && listState && visibleOptions.length > 0 ? (
+      <div
+        aria-hidden={listState === 'closing' ? true : undefined}
+        ref={listRef}
+        className="ds-combobox__list"
+        data-placement={listPlacement}
+        data-state={listState}
+        inert={listState === 'closing' ? true : undefined}
+        style={listStyle}
+      >
         <ul className="ds-combobox__scroll ds-scrollarea" id={listId} role="listbox">
           {visibleOptions.map((option, index) => (
             <li
@@ -220,6 +232,7 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
         value={value}
       />
       <button
+        aria-expanded={open}
         aria-label={`${ariaLabel ?? name ?? '组合框'}选项`}
         className="ds-combobox__toggle"
         disabled={disabled}
@@ -230,7 +243,7 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
         }}
         type="button"
       >
-        <ChevronDown aria-hidden="true" size={16} strokeWidth={1.8} />
+        <ChevronDown aria-hidden="true" className="ds-combobox__chevron" size={16} strokeWidth={1.8} />
       </button>
       {optionList && canUseDom ? createPortal(optionList, document.body) : optionList}
     </div>

@@ -251,21 +251,30 @@
   --chart-map-hover: #0F766E;
 
   --motion-duration-instant: 0ms;
+  --motion-duration-control: 90ms;
   --motion-duration-fast: 120ms;
   --motion-duration-base: 160ms;
-  --motion-duration-route: 220ms;
-  --motion-duration-overlay: 200ms;
-  --motion-duration-feedback: 200ms;
+  --motion-duration-route: 160ms;
+  --motion-duration-floating-enter: 140ms;
+  --motion-duration-floating-exit: 100ms;
+  --motion-duration-overlay-enter: 180ms;
+  --motion-duration-overlay-exit: 140ms;
+  --motion-duration-drawer-enter: 200ms;
+  --motion-duration-drawer-exit: 160ms;
+  --motion-duration-overlay: var(--motion-duration-overlay-enter);
+  --motion-duration-feedback: 160ms;
+  --motion-duration-loading: 800ms;
   --motion-duration-skeleton: 1200ms;
+  --motion-easing-linear: linear;
   --motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
-  --motion-easing-entrance: cubic-bezier(0.16, 1, 0.3, 1);
-  --motion-easing-exit: cubic-bezier(0.4, 0, 1, 1);
+  --motion-easing-entrance: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --motion-easing-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
   --motion-distance-xs: 4px;
   --motion-distance-sm: 8px;
   --motion-distance-md: 14px;
   --motion-distance-route: 6px;
   --motion-distance-toast: 12px;
-  --motion-scale-overlay-enter: 0.96;
+  --motion-scale-overlay-enter: 0.985;
 }
 
 :root[data-theme='dark'] {
@@ -405,11 +414,19 @@
 
 :root[data-reduce-motion='true'] {
   --motion-duration-instant: 0ms;
+  --motion-duration-control: 0ms;
   --motion-duration-fast: 0ms;
   --motion-duration-base: 0ms;
   --motion-duration-route: 0ms;
+  --motion-duration-floating-enter: 0ms;
+  --motion-duration-floating-exit: 0ms;
+  --motion-duration-overlay-enter: 0ms;
+  --motion-duration-overlay-exit: 0ms;
+  --motion-duration-drawer-enter: 0ms;
+  --motion-duration-drawer-exit: 0ms;
   --motion-duration-overlay: 0ms;
   --motion-duration-feedback: 0ms;
+  --motion-duration-loading: 0ms;
   --motion-duration-skeleton: 0ms;
   --motion-distance-xs: 0px;
   --motion-distance-sm: 0px;

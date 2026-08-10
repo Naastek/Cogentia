@@ -2,7 +2,9 @@ import { useState } from 'react';
 import {
   AppShell,
   AuditLogTimeline,
+  Button,
   ChangeDiffPanel,
+  Combobox,
   ConfirmDialog,
   DataTable,
   DateText,
@@ -17,7 +19,10 @@ import {
   PageHeader,
   PercentText,
   QuantityText,
+  SegmentedControl,
+  Select,
   StatusBadge,
+  Switch,
   Tabs,
   VersionTimeline
 } from '@ds';
@@ -59,6 +64,9 @@ export function DesignSystemPreview() {
   const [modalOpen, setModalOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
+  const [motionMode, setMotionMode] = useState('standard');
+  const [motionEnabled, setMotionEnabled] = useState(true);
+  const [motionOption, setMotionOption] = useState('上海仓');
   const [filters, setFilters] = useState<Record<string, unknown>>({ channel: 'douyin' });
 
   return (
@@ -148,6 +156,43 @@ export function DesignSystemPreview() {
             <VersionTimeline versions={versions} currentId="v3" comparable />
             <ChangeDiffPanel rows={[{ field: '报价金额', before: 89, after: 69, reason: '618 达人专属价' }]} valueType="money" />
             <AuditLogTimeline entries={[{ id: '1', at: '2026-05-20T10:12:00+08:00', operator: 'U-SA-01', action: '新增报价版本', target: 'Q-2026-0481', source: 'page' }]} />
+          </div>
+        </section>
+
+        <section className="ds-preview__section">
+          <h2>动作与切换</h2>
+          <div className="ds-preview__surface">
+            <div className="ds-field">
+              <SegmentedControl
+                ariaLabel="动效密度"
+                onValueChange={setMotionMode}
+                options={[
+                  { label: '紧凑', value: 'compact' },
+                  { label: '标准', value: 'standard' }
+                ]}
+                value={motionMode}
+              />
+              <Switch checked={motionEnabled} label="启用即时反馈" onCheckedChange={setMotionEnabled} />
+              <Select
+                ariaLabel="选择仓库"
+                onValueChange={setMotionOption}
+                options={[
+                  { label: '上海仓', value: '上海仓' },
+                  { label: '广州仓', value: '广州仓' }
+                ]}
+                value={motionOption}
+              />
+              <Combobox
+                ariaLabel="查找仓库"
+                onChange={setMotionOption}
+                options={[
+                  { label: '上海仓', value: '上海仓' },
+                  { label: '广州仓', value: '广州仓' }
+                ]}
+                value={motionOption}
+              />
+              <Button onClick={() => setDialogOpen(true)}>查看确认动效</Button>
+            </div>
           </div>
         </section>
 
