@@ -206,11 +206,11 @@ describe('OutboundDashboardPage', () => {
     ]);
   });
 
-  it('keeps trend granularity readable across panel widths without native scrolling', () => {
+  it('keeps the merged analysis controls readable across panel widths without native scrolling', () => {
     const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
 
-    expect(css).toContain('.sales-volume__trend-filter-grid');
-    expect(css).toMatch(/\.sales-volume__trend-filter-grid\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(css).toContain('.sales-volume__analysis-controls');
+    expect(css).toMatch(/\.sales-volume__analysis-controls\s*\{[^}]*flex-wrap:\s*wrap/);
     expect(css).toMatch(/\.sales-volume__trend-filter-field\s+\.ds-segmented-control__item\s*\{[^}]*white-space:\s*nowrap/);
     expect(css).not.toContain('grid-template-columns: repeat(6, minmax(max-content, 1fr));');
     expect(css).not.toMatch(/\.sales-volume__granularity-control\s*\{[^}]*overflow-x\s*:/);
@@ -276,12 +276,13 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByRole('button', { name: '货品销量' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText('时间轴固定为横轴，按需组合业务口径。')).not.toBeInTheDocument();
     expect(screen.queryByText(/当前查看：/)).not.toBeInTheDocument();
-    const trendFilters = screen.getByRole('region', { name: '销售趋势筛选' });
+    const workspaceControls = screen.getByRole('region', { name: '销售数据筛选' });
+    const trendFilters = within(workspaceControls).getByRole('group', { name: '销售趋势分析设置' });
     expect(within(trendFilters).getByRole('group', { name: '分析口径' })).toHaveTextContent('货品销量产品销量');
     expect(within(trendFilters).queryByRole('button', { name: '货品销售金额' })).not.toBeInTheDocument();
     expect(within(trendFilters).queryByRole('button', { name: '全部' })).not.toBeInTheDocument();
     expect(within(trendFilters).getByRole('button', { name: '货品销量' })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(trendFilters).getByRole('group', { name: '趋势统计粒度' })).toHaveClass('sales-volume__granularity-control');
+    expect(within(trendFilters).getByRole('group', { name: '统计粒度' })).toHaveClass('sales-volume__granularity-control');
     expect(within(trendFilters).getByRole('combobox', { name: '趋势对比店铺' })).toBeInTheDocument();
     const filterGuidance = screen.getByText('选择货品销量、货品销售金额或产品销量；可选 1–6 个店铺进行重点对比。不选店铺时按全部店铺逐店展示。');
     expect(filterGuidance).not.toHaveClass('ds-info-tooltip__content--visible');
@@ -302,12 +303,13 @@ describe('OutboundDashboardPage', () => {
     expect(await screen.findByRole('img', { name: /全部货品的销量时间趋势图/ })).toBeInTheDocument();
     expect(within(screen.getByRole('group', { name: '货品销量排行，可选择查看趋势' })).getAllByRole('button')).toHaveLength(10);
     expect(screen.getByRole('button', { name: /SKU-EXTRA-09 补充货品 9，销量 82/ })).toBeInTheDocument();
-    const reportingDate = screen.getByRole('button', { name: '统计日期，当前 2026年7月' });
+    const reportingDate = screen.getByRole('button', { name: '统计日期，当前 2026-07-01 至 2026-07-31' });
     expect(reportingDate).toHaveAttribute('value', '2026-07-01 2026-07-31');
     fireEvent.click(reportingDate);
-    expect(screen.getByRole('tab', { name: '月度' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: '精确范围' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('grid', { name: '2026年7月' })).toBeInTheDocument();
     expect(hasRequest(calls, '/outbound-dashboard/summary', {
-      dateFrom: '2026-07-01', dateTo: '2026-07-31', granularity: 'month'
+      dateFrom: '2026-07-01', dateTo: '2026-07-31', granularity: 'day'
     })).toBe(true);
     expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'total' })).toBe(true);
     expect(calls.some((call) => call.url.includes('/sales-data-workspace/amounts'))).toBe(false);
@@ -322,7 +324,7 @@ describe('OutboundDashboardPage', () => {
       const parsed = new URL(String(input), window.location.origin);
       if (parsed.pathname.endsWith('/outbound-dashboard/product') && parsed.searchParams.get('granularity') === 'day') {
         calls.push({ body: typeof init?.body === 'string' ? init.body : undefined, method: init?.method ?? 'GET', url: String(input) });
-        return productTrend;
+        return productTrend.then((response) => response.clone());
       }
       return installedFetch(input, init);
     }) as typeof fetch;
@@ -336,12 +338,12 @@ describe('OutboundDashboardPage', () => {
     expect(within(trendPanel).queryByText(/数量按货品组成拆解为实际产品出库量，不展示产品金额/)).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '产品销量排行' })).toBeInTheDocument();
     expect(screen.getByText('正在更新销量排行')).toBeInTheDocument();
-    expect(within(trendPanel).getByRole('button', { name: '货品销售金额' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '货品销售金额' })).toBeInTheDocument();
     expect(within(trendPanel).getByText('正在更新销售趋势')).toBeInTheDocument();
     expect(within(trendPanel).queryByRole('img')).not.toBeInTheDocument();
     resolveProductTrend(jsonResponse({ data: [{ periodStart: '2026-07-01', periodEnd: '2026-07-31', productId: 'P-YM', productCode: 'YM-001', productName: '山药米饮', quantity: 1286 }] }));
     expect(await within(trendPanel).findByRole('img', { name: /全部产品的销量时间趋势图/ })).toHaveAttribute('data-dimension', 'product');
-    expect(screen.getByRole('button', { name: '山药米饮 YM-001，销量 1,286' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '山药米饮 YM-001，销量 1,286' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '未维护，销量 214' })).toHaveTextContent('产品中心未维护');
     fireEvent.click(screen.getByRole('button', { name: '山药米饮 YM-001，销量 1,286' }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'day', productId: 'P-YM' })).toBe(true));
@@ -396,13 +398,13 @@ describe('OutboundDashboardPage', () => {
     expect(new URLSearchParams(window.location.search).get('salesUnitId')).toBe('SU-YM');
   });
 
-  it('selects a reporting cycle without overriding the daily trend default', async () => {
+  it('uses one shared granularity for reporting and trend data', async () => {
     const calls = installOutboundDashboardFetch();
     render(<OutboundDashboardPage />);
     await screen.findAllByText('1,286');
 
     fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
-    expect(screen.getByRole('tab', { name: '周期选择' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: '周期选择' }));
     fireEvent.click(screen.getByRole('tab', { name: '月度' }));
     fireEvent.click(screen.getByRole('button', { name: '2026年7月，2026-07-01 至 2026-07-31' }));
 
@@ -413,8 +415,44 @@ describe('OutboundDashboardPage', () => {
     expect(params.get('dateFrom')).toBe('2026-07-01');
     expect(params.get('dateTo')).toBe('2026-07-31');
     expect(params.get('granularity')).toBe('month');
+    expect(params.get('trendGranularity')).toBeNull();
+    expect(screen.getByRole('button', { name: '按月' })).toHaveAttribute('aria-pressed', 'true');
+    expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'month' })).toBe(true);
+  });
+
+  it.each([
+    ['/sales/volume?trendGranularity=month', 'month'],
+    ['/sales/volume?granularity=day&trendGranularity=month', 'day']
+  ])('migrates legacy trend granularity URLs to one canonical parameter', async (url, expectedGranularity) => {
+    window.history.pushState({}, '', url);
+    const calls = installOutboundDashboardFetch();
+    render(<OutboundDashboardPage />);
+
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('trendGranularity')).toBeNull());
+    expect(new URLSearchParams(window.location.search).get('granularity')).toBe(expectedGranularity);
+    expect(hasRequest(calls, '/outbound-dashboard/summary', { granularity: expectedGranularity })).toBe(true);
+    expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: expectedGranularity })).toBe(true);
+  });
+
+  it('accepts arbitrary exact ranges in either click order and restores daily granularity', async () => {
+    const calls = installOutboundDashboardFetch();
+    render(<OutboundDashboardPage />);
+    await screen.findAllByText('1,286');
+
+    fireEvent.click(screen.getByRole('button', { name: /统计日期/ }));
+    fireEvent.click(screen.getByRole('tab', { name: '精确范围' }));
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年7月20日' }));
+    expect(screen.getByRole('button', { name: '应用' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('gridcell', { name: '2026年7月10日' }));
+    fireEvent.click(screen.getByRole('button', { name: '应用' }));
+
+    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/summary', {
+      dateFrom: '2026-07-10', dateTo: '2026-07-20', granularity: 'day'
+    })).toBe(true));
     expect(screen.getByRole('button', { name: '按日' })).toHaveAttribute('aria-pressed', 'true');
-    expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'day' })).toBe(true);
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get('dateFrom')).toBe('2026-07-10');
+    expect(params.get('dateTo')).toBe('2026-07-20');
   });
 
   it('selects a goods ranking row to filter the trend and clears it from the row or blank area', async () => {
@@ -557,9 +595,8 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     await screen.findAllByText('¥368,520.00');
-    const trendPanel = screen.getByRole('heading', { name: '销售趋势' }).closest('section')!;
-    const amountMetric = within(trendPanel).getByRole('button', { name: '货品销售金额' });
-    expect(within(trendPanel).queryByRole('button', { name: '全部' })).not.toBeInTheDocument();
+    const amountMetric = screen.getByRole('button', { name: '货品销售金额' });
+    expect(screen.queryByRole('button', { name: '全部' })).not.toBeInTheDocument();
     fireEvent.click(amountMetric);
     expect(amountMetric).toHaveAttribute('aria-pressed', 'true');
 
@@ -586,7 +623,7 @@ describe('OutboundDashboardPage', () => {
     expect(screen.queryByText('关联销售额')).not.toBeInTheDocument();
     expect(screen.getByText('产品出库量口径')).toBeInTheDocument();
     expect(screen.getByText(/不展示产品金额/)).toBeInTheDocument();
-    expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'month' })).toBe(true);
+    expect(hasRequest(calls, '/outbound-dashboard/product', { granularity: 'day' })).toBe(true);
     expect(window.location.pathname).toBe('/sales/volume');
     expect(new URLSearchParams(window.location.search).get('view')).toBe('dimensions');
   });

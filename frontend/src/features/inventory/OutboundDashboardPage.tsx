@@ -183,7 +183,7 @@ function isOverviewGranularity(value: string | null): value is Exclude<OutboundD
 
 function initialFilters(): OutboundDashboardFilters {
   const params = new URLSearchParams(window.location.search);
-  const granularity = params.get('granularity');
+  const granularity = params.get('granularity') ?? params.get('trendGranularity');
   const monthRange = currentMonthRange();
   return {
     dateFrom: params.get('dateFrom') ?? monthRange.from,
@@ -191,13 +191,16 @@ function initialFilters(): OutboundDashboardFilters {
     warehouseId: params.get('warehouseId') ?? '',
     shopId: params.get('shopId') ?? '',
     salesUnitId: params.get('salesUnitId') ?? '',
-    granularity: isOverviewGranularity(granularity) ? granularity : 'month'
+    granularity: isOverviewGranularity(granularity) ? granularity : 'day'
   };
 }
 
-function initialTrendGranularity(): Exclude<OutboundDashboardGranularity, 'total'> {
-  const value = new URLSearchParams(window.location.search).get('trendGranularity');
-  return isOverviewGranularity(value) ? value : 'day';
+function migrateLegacyGranularityQuery(granularity: Exclude<OutboundDashboardGranularity, 'total'>) {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('trendGranularity')) return;
+  url.searchParams.set('granularity', granularity);
+  url.searchParams.delete('trendGranularity');
+  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
 function initialTrendMetric(): TrendMetric {
@@ -399,19 +402,33 @@ function StatePage({ state }: { state: string | null }) {
 }
 
 function FilterPanel({
+  canViewAmounts,
+  dimension,
   filters,
+  metric,
+  onAnalysisView,
   onChange,
   onClear,
   onGranularityChange,
   onRangeChange,
-  options
+  onShops,
+  options,
+  selectedShopIds,
+  showAnalysisControls
 }: {
+  canViewAmounts: boolean;
+  dimension: AnalysisDimension;
   filters: OutboundDashboardFilters;
+  metric: TrendMetric;
+  onAnalysisView: (value: string) => void;
   onChange: (key: keyof OutboundDashboardFilters, value: string) => void;
   onClear: () => void;
   onGranularityChange: (value: string) => void;
   onRangeChange: (value: DateRangeValue) => void;
+  onShops: (value: string[]) => void;
   options: OutboundDashboardFilterOptions;
+  selectedShopIds: string[];
+  showAnalysisControls: boolean;
 }) {
   const precision: DateRangePrecision = filters.granularity === 'biweek'
     || filters.granularity === 'month'
@@ -422,29 +439,60 @@ function FilterPanel({
   const defaultRange = currentMonthRange();
   const canClear = Boolean(
     filters.warehouseId || filters.shopId || filters.salesUnitId ||
-    filters.granularity !== 'month' || filters.dateFrom !== defaultRange.from || filters.dateTo !== defaultRange.to
+    filters.granularity !== 'day' || filters.dateFrom !== defaultRange.from || filters.dateTo !== defaultRange.to
   );
+  const limitReached = selectedShopIds.length >= MAX_COMPARISON_SHOPS;
+  const analysisView: TrendAnalysisView = dimension === 'product' ? 'product-quantity' : metric === 'amount' ? 'sku-amount' : 'sku-quantity';
+  const analysisOptions = canViewAmounts ? trendAnalysisViewOptions : trendAnalysisViewOptions.filter((option) => option.value !== 'sku-amount');
   return (
     <section className="sales-volume__filter-bar" aria-label="销售数据筛选">
-      <label className="outbound-page__field outbound-page__field--date-range">
-        <span className="ds-visually-hidden">统计日期</span>
-        <DatePicker
-          ariaLabel="统计日期"
-          autoCompleteWeek
-          mode="range"
-          onExactRangeApply={() => onGranularityChange('day')}
-          onPrecisionChange={onGranularityChange}
-          onValueChange={onRangeChange}
-          precision={precision}
-          precisionOptions={['week', 'biweek', 'month', 'quarter', 'year']}
-          precisionSelection
-          value={{ from: filters.dateFrom ?? '', to: filters.dateTo ?? '' }}
-        />
-      </label>
-      <Select ariaLabel="仓库" onValueChange={(value) => onChange('warehouseId', value)} options={options.warehouses.map((item) => ({ label: item.name, value: item.id }))} placeholder="全部仓库" value={filters.warehouseId ?? ''} />
-      <Select ariaLabel="店铺" onValueChange={(value) => onChange('shopId', value)} options={options.shops.map((item) => ({ label: shopDisplayName(item.name, item.platform), value: item.id }))} placeholder="全部店铺" value={filters.shopId ?? ''} />
-      <Select ariaLabel="货品" onValueChange={(value) => onChange('salesUnitId', value)} options={options.salesUnits.map((item) => ({ label: item.name, value: item.id }))} placeholder="全部货品" value={filters.salesUnitId ?? ''} />
-      {canClear ? <Button onClick={onClear} variant="ghost">清空筛选</Button> : null}
+      <div className="sales-volume__scope-controls">
+        <label className="outbound-page__field outbound-page__field--date-range">
+          <span className="ds-visually-hidden">统计日期</span>
+          <DatePicker
+            ariaLabel="统计日期"
+            defaultView={filters.granularity === 'day' ? 'exact' : 'period'}
+            mode="range"
+            onExactRangeApply={() => onGranularityChange('day')}
+            onPrecisionChange={onGranularityChange}
+            onValueChange={onRangeChange}
+            precision={precision}
+            precisionOptions={['week', 'biweek', 'month', 'quarter', 'year']}
+            precisionSelection
+            value={{ from: filters.dateFrom ?? '', to: filters.dateTo ?? '' }}
+          />
+        </label>
+        <Select ariaLabel="仓库" onValueChange={(value) => onChange('warehouseId', value)} options={options.warehouses.map((item) => ({ label: item.name, value: item.id }))} placeholder="全部仓库" value={filters.warehouseId ?? ''} />
+        <Select ariaLabel="店铺" onValueChange={(value) => onChange('shopId', value)} options={options.shops.map((item) => ({ label: shopDisplayName(item.name, item.platform), value: item.id }))} placeholder="全部店铺" value={filters.shopId ?? ''} />
+        <Select ariaLabel="货品" onValueChange={(value) => onChange('salesUnitId', value)} options={options.salesUnits.map((item) => ({ label: item.name, value: item.id }))} placeholder="全部货品" value={filters.salesUnitId ?? ''} />
+        {canClear ? <Button onClick={onClear} variant="ghost">清空筛选</Button> : null}
+      </div>
+      {showAnalysisControls ? (
+        <div className="sales-volume__analysis-controls" aria-label="销售趋势分析设置" role="group">
+          <div className="sales-volume__trend-filter-field sales-volume__trend-filter-field--analysis">
+            <span>分析口径</span>
+            <SegmentedControl ariaLabel="分析口径" onValueChange={onAnalysisView} options={analysisOptions} value={analysisView} />
+          </div>
+          <div className="sales-volume__trend-filter-field sales-volume__trend-filter-field--granularity">
+            <span>统计粒度</span>
+            <SegmentedControl ariaLabel="统计粒度" className="sales-volume__granularity-control" onValueChange={onGranularityChange} options={granularityOptions} value={filters.granularity ?? 'day'} />
+          </div>
+          <div className="sales-volume__trend-filter-field sales-volume__trend-filter-field--shops">
+            <span>对比店铺</span>
+            <MultiSelect
+              ariaLabel="趋势对比店铺"
+              onValueChange={(value) => onShops(value.slice(0, MAX_COMPARISON_SHOPS))}
+              options={options.shops.map((shop) => ({
+                disabled: limitReached && !selectedShopIds.includes(shop.id),
+                label: shopDisplayName(shop.name, shop.platform),
+                value: shop.id
+              }))}
+              placeholder="全部店铺"
+              value={selectedShopIds}
+            />
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -496,40 +544,6 @@ function AnalysisCombinationControl({ dimension, onDimension, onShops, selectedS
   );
 }
 
-function TrendFilterPanel({ canViewAmounts, dimension, granularity, metric, onAnalysisView, onGranularity, onShops, selectedShopIds, shops }: { canViewAmounts: boolean; dimension: AnalysisDimension; granularity: string; metric: TrendMetric; onAnalysisView: (value: string) => void; onGranularity: (value: string) => void; onShops: (value: string[]) => void; selectedShopIds: string[]; shops: OutboundDashboardFilterOptions['shops'] }) {
-  const limitReached = selectedShopIds.length >= MAX_COMPARISON_SHOPS;
-  const analysisView: TrendAnalysisView = dimension === 'product' ? 'product-quantity' : metric === 'amount' ? 'sku-amount' : 'sku-quantity';
-  const analysisOptions = canViewAmounts ? trendAnalysisViewOptions : trendAnalysisViewOptions.filter((option) => option.value !== 'sku-amount');
-  return (
-    <section className="sales-volume__trend-filters" aria-label="销售趋势筛选">
-      <div className="sales-volume__trend-filter-grid">
-        <div className="sales-volume__trend-filter-field sales-volume__trend-filter-field--analysis">
-          <span>分析口径</span>
-          <SegmentedControl ariaLabel="分析口径" onValueChange={onAnalysisView} options={analysisOptions} value={analysisView} />
-        </div>
-        <div className="sales-volume__trend-filter-field sales-volume__trend-filter-field--granularity">
-          <span>统计粒度</span>
-          <SegmentedControl ariaLabel="趋势统计粒度" className="sales-volume__granularity-control" onValueChange={onGranularity} options={granularityOptions} value={granularity} />
-        </div>
-        <div className="sales-volume__trend-filter-field sales-volume__trend-filter-field--shops">
-          <span>对比店铺</span>
-          <MultiSelect
-            ariaLabel="趋势对比店铺"
-            onValueChange={(value) => onShops(value.slice(0, MAX_COMPARISON_SHOPS))}
-            options={shops.map((shop) => ({
-              disabled: limitReached && !selectedShopIds.includes(shop.id),
-              label: shopDisplayName(shop.name, shop.platform),
-              value: shop.id
-            }))}
-            placeholder="全部店铺"
-            value={selectedShopIds}
-          />
-        </div>
-      </div>
-    </section>
-  );
-}
-
 function ShopLegendPopover({ activeShopIds, metric, onShopSelect, shopSeries }: { activeShopIds: string[]; metric: TrendMetric; onShopSelect: (id: string) => void; shopSeries: ShopSeries[] }) {
   const [open, setOpen] = useState(false);
   const visibleTotal = shopSeries.reduce((sum, shop) => sum + (metric === 'amount' ? shop.amountCents : shop.quantity), 0);
@@ -577,7 +591,7 @@ function SalesTrendTooltip({ active, label, metric, payload }: { active?: boolea
   );
 }
 
-function SalesTrend({ activeShopIds, canViewAmounts, data, dimension, granularity, loading, metric, onAnalysisView, onGranularity, onShops, onShopSelect, selection, shopSeries, shops }: { activeShopIds: string[]; canViewAmounts: boolean; data: TrendRow[]; dimension: AnalysisDimension; granularity: string; loading: boolean; metric: TrendMetric; onAnalysisView: (value: string) => void; onGranularity: (value: string) => void; onShops: (value: string[]) => void; onShopSelect: (id: string) => void; selection: AnalysisSelection | null; shopSeries: ShopSeries[]; shops: OutboundDashboardFilterOptions['shops'] }) {
+function SalesTrend({ activeShopIds, canViewAmounts, data, dimension, loading, metric, onShopSelect, selection, shopSeries }: { activeShopIds: string[]; canViewAmounts: boolean; data: TrendRow[]; dimension: AnalysisDimension; loading: boolean; metric: TrendMetric; onShopSelect: (id: string) => void; selection: AnalysisSelection | null; shopSeries: ShopSeries[] }) {
   const dimensionLabel = dimension === 'product' ? '产品' : '货品';
   const amountAvailable = canViewAmounts && dimension === 'sku';
   const effectiveMetric: TrendMetric = amountAvailable ? metric : 'quantity';
@@ -618,7 +632,6 @@ function SalesTrend({ activeShopIds, canViewAmounts, data, dimension, granularit
         </div>
         {shopComparisonVisible ? <ShopLegendPopover activeShopIds={activeShopIds} metric={effectiveMetric} onShopSelect={onShopSelect} shopSeries={shopSeries} /> : null}
       </div>
-      <TrendFilterPanel canViewAmounts={canViewAmounts} dimension={dimension} granularity={granularity} metric={metric} onAnalysisView={onAnalysisView} onGranularity={onGranularity} onShops={onShops} selectedShopIds={activeShopIds} shops={shops} />
       {loading ? <LoadingState label="正在更新销售趋势" /> : <>
         <div className="sales-volume__chart" data-amount-series={effectiveMetric === 'amount' ? (shopComparisonVisible ? 'stacked-shops' : 'bar') : 'hidden'} data-animation="disabled" data-bar-labels={verticalTotals ? 'vertical' : 'visible'} data-dimension={analysisKind(dimension, activeShopIds.length > 0)} data-shop-series-count={shopComparisonVisible ? shopSeries.length : 0} data-tooltip-density="compact" ref={chartContainerRef} role="img" aria-label={`${scopeLabel}的${metricLabel}时间趋势图${shopComparisonVisible ? `，店铺分色为${shopSeries.map((shop) => shop.name).join('、')}` : ''}`}>
         <ResponsiveContainer debounce={120} height="100%" width="100%">
@@ -713,7 +726,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const legacyAnalysisShopsRequested = useRef(initialLegacyAnalysisShopsRequested());
   const [analysisSelection, setAnalysisSelection] = useState<AnalysisSelection | null>(null);
   const [trendMetric, setTrendMetric] = useState<TrendMetric>(() => canViewAmounts ? initialTrendMetric() : 'quantity');
-  const [trendGranularity, setTrendGranularity] = useState<Exclude<OutboundDashboardGranularity, 'total'>>(() => initialTrendGranularity());
   const [filters, setFilters] = useState<OutboundDashboardFilters>(() => initialFilters());
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
@@ -737,6 +749,11 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const refreshOperation = useRef<ReturnType<typeof beginAppOperation> | null>(null);
 
   useEffect(() => {
+    const granularity = filters.granularity;
+    if (granularity && granularity !== 'total') migrateLegacyGranularityQuery(granularity);
+  }, [filters.granularity]);
+
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (analysisDimension !== 'product' || params.get('trendMetric') !== 'amount') return;
     const url = new URL(window.location.href);
@@ -744,12 +761,11 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     window.history.replaceState({}, '', url);
   }, [analysisDimension]);
 
-  function syncQuery(next: { view?: WorkspaceView; analysisDimension?: AnalysisDimension; analysisShopIds?: string[]; trendGranularity?: Exclude<OutboundDashboardGranularity, 'total'>; trendMetric?: TrendMetric; filters?: OutboundDashboardFilters; amountIssue?: '' | 'any' | 'missing' | 'conflict' }) {
+  function syncQuery(next: { view?: WorkspaceView; analysisDimension?: AnalysisDimension; analysisShopIds?: string[]; trendMetric?: TrendMetric; filters?: OutboundDashboardFilters; amountIssue?: '' | 'any' | 'missing' | 'conflict' }) {
     const url = new URL(window.location.href);
     const nextView = next.view ?? view;
     const nextAnalysisDimension = next.analysisDimension ?? analysisDimension;
     const nextAnalysisShopIds = next.analysisShopIds ?? analysisShopIds;
-    const nextTrendGranularity = next.trendGranularity ?? trendGranularity;
     const nextTrendMetric = next.trendMetric ?? trendMetric;
     const nextFilters = next.filters ?? filters;
     url.searchParams.set('view', nextView);
@@ -759,7 +775,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     for (const shopId of nextAnalysisShopIds) url.searchParams.append('analysisShopId', shopId);
     url.searchParams.delete('dimension');
     url.searchParams.delete('ranking');
-    url.searchParams.set('trendGranularity', nextTrendGranularity);
+    url.searchParams.delete('trendGranularity');
     url.searchParams.set('trendMetric', nextTrendMetric);
     for (const key of ['dateFrom', 'dateTo', 'warehouseId', 'shopId', 'salesUnitId', 'granularity'] as const) {
       const value = nextFilters[key];
@@ -812,7 +828,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         }
       : filters;
     const selectedTotalFilters = { ...selectedFilters, granularity: 'total' as const };
-    const trendFilters = { ...selectedFilters, granularity: trendGranularity };
+    const trendFilters = selectedFilters;
     const amountsRequest = canViewAmounts ? getSalesDataWorkspaceAmounts(totalFilters) : Promise.resolve(null);
     const trendAmountsRequest = canViewAmounts && analysisDimension === 'sku'
       ? getSalesDataWorkspaceAmounts(trendFilters)
@@ -862,7 +878,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       notifyApiError(error, '销售数据加载失败，请稍后重试。', { dedupeKey: 'sales-volume-load' });
     });
     return () => { active = false; };
-  }, [analysisDimension, analysisSelection, analysisShopIds, canView, canViewAmounts, filters, reloadToken, statePage, trendGranularity]);
+  }, [analysisDimension, analysisSelection, analysisShopIds, canView, canViewAmounts, filters, reloadToken, statePage]);
 
   useEffect(() => {
     if (!canView || statePage || view !== 'details') return undefined;
@@ -961,12 +977,6 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     syncQuery({ analysisDimension: nextDimension, trendMetric: nextMetric });
   }
 
-  function changeTrendGranularity(next: string) {
-    if (!isOverviewGranularity(next) || next === trendGranularity) return;
-    setTrendGranularity(next);
-    syncQuery({ trendGranularity: next });
-  }
-
   function replaceFilters(next: OutboundDashboardFilters) {
     filtersRef.current = next;
     setFilters(next);
@@ -998,7 +1008,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
 
   function clearFilters() {
     const monthRange = currentMonthRange();
-    replaceFilters({ dateFrom: monthRange.from, dateTo: monthRange.to, warehouseId: '', shopId: '', salesUnitId: '', granularity: 'month' });
+    replaceFilters({ dateFrom: monthRange.from, dateTo: monthRange.to, warehouseId: '', shopId: '', salesUnitId: '', granularity: 'day' });
   }
 
   function changeGranularity(next: string) {
@@ -1102,7 +1112,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       grouped.set(periodStart, {
         id: periodStart,
         periodStart,
-        periodLabel: periodLabel(row, trendGranularity),
+        periodLabel: periodLabel(row, filters.granularity ?? 'day'),
         quantity: (current?.quantity ?? 0) + numberValue(row.quantity),
         amountCents: current?.amountCents ?? 0,
         shopQuantities,
@@ -1114,7 +1124,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       const shopId = row.id?.split('\u001e')[0] ?? '';
       if (analysisShopIds.length > 0 && !selectedShopSet.has(shopId)) continue;
       const periodStart = row.periodStart ?? 'total';
-      const current = grouped.get(periodStart) ?? { id: periodStart, periodStart, periodLabel: periodLabel(row, trendGranularity), quantity: 0, amountCents: 0, shopQuantities: {}, shopAmounts: {} };
+      const current = grouped.get(periodStart) ?? { id: periodStart, periodStart, periodLabel: periodLabel(row, filters.granularity ?? 'day'), quantity: 0, amountCents: 0, shopQuantities: {}, shopAmounts: {} };
       grouped.set(periodStart, {
         ...current,
         amountCents: current.amountCents + numberValue(row.salesAmountCents),
@@ -1122,7 +1132,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       });
     }
     return Array.from(grouped.values()).sort((a, b) => a.periodStart.localeCompare(b.periodStart));
-  }, [analysisShopIds.length, resource.shopTrendRows, resource.trendAmounts?.dimensions.shopSalesUnits, resource.trendRows, selectedShopSet, trendGranularity]);
+  }, [analysisShopIds.length, filters.granularity, resource.shopTrendRows, resource.trendAmounts?.dimensions.shopSalesUnits, resource.trendRows, selectedShopSet]);
 
   const rankingData = useMemo<RankingRow[]>(() => {
     const amountById = new Map<string, number>();
@@ -1210,7 +1220,23 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         ) : (
           <>
             {optionsError ? <FeedbackNotice tone="warning" title="部分筛选暂不可用">{optionsError}</FeedbackNotice> : null}
-            {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : <FilterPanel filters={filters} onChange={updateFilter} onClear={clearFilters} onGranularityChange={changeGranularity} onRangeChange={updateDateRange} options={options} />}
+            {optionsLoading ? <LoadingState label="正在加载筛选条件" /> : (
+              <FilterPanel
+                canViewAmounts={canViewAmounts}
+                dimension={analysisDimension}
+                filters={filters}
+                metric={trendMetric}
+                onAnalysisView={changeTrendAnalysisView}
+                onChange={updateFilter}
+                onClear={clearFilters}
+                onGranularityChange={changeGranularity}
+                onRangeChange={updateDateRange}
+                onShops={changeAnalysisShops}
+                options={options}
+                selectedShopIds={analysisShopIds}
+                showAnalysisControls={view === 'overview'}
+              />
+            )}
             <SummaryBand amounts={resource.amounts} canViewAmounts={canViewAmounts} summary={resource.summary} />
             {canViewAmounts && resource.amounts && (resource.amounts.summary.amountMissingRows > 0 || resource.amounts.summary.amountIdentityConflict > 0) ? (
               <FeedbackNotice action={{ label: '查看并处理', onClick: showAmountIssues }} tone="warning" title="部分金额未计入">
@@ -1230,16 +1256,11 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                         canViewAmounts={canViewAmounts}
                         data={trendData}
                         dimension={analysisDimension}
-                        granularity={trendGranularity}
                         loading={resource.loading}
                         metric={trendMetric}
-                        onAnalysisView={changeTrendAnalysisView}
-                        onGranularity={changeTrendGranularity}
-                        onShops={changeAnalysisShops}
                         onShopSelect={selectAnalysisShopFromLegend}
                         selection={analysisSelection}
                         shopSeries={shopSeries}
-                        shops={options.shops}
                       />
                       <ContributionRanking canViewAmounts={canViewAmounts} data={rankingData} dimension={analysisDimension} loading={resource.loading} selectedId={analysisSelection?.id} selectedShopCount={analysisShopIds.length} onClear={() => setAnalysisSelection(null)} onSelect={selectAnalysisRow} />
                     </div>
