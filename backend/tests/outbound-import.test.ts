@@ -1488,6 +1488,78 @@ describe('warehouse outbound import stage 1 backend', () => {
             .expect(201);
         expect(afterDelete.body.data.unmatchedShops).toEqual([matchingCode]);
     });
+    it('lists every historical warehouse shop field value and saves changed assignments atomically', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const historicalValue = '润佳历史店铺字段';
+        const historicalVariant = '润佳 历史店铺字段';
+        const rows = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows).flatMap((row) => [
+            { ...row, shopName: historicalValue },
+            { ...row, rowNo: row.rowNo + 100, orderNo: `${row.orderNo}-历史`, expressNo: `${row.expressNo}-历史`, shopName: historicalVariant }
+        ]);
+        const preview = await request(app)
+            .post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '6.01-30润佳山药米饮.xlsx', rows })
+            .expect(201);
+
+        const beforeSave = await request(app)
+            .get('/api/inventory/warehouses/WH-RUNJIA/shop-field-values')
+            .set('Authorization', `Bearer ${token}`)
+            .expect(200);
+        expect(beforeSave.body.data).toContainEqual(expect.objectContaining({
+            normalizedSourceShopValue: normalizeLookupValue(historicalValue),
+            sourceVariants: expect.arrayContaining([historicalValue, historicalVariant]),
+            occurrenceCount: rows.length,
+            shopId: null,
+            mappingId: null
+        }));
+        await app.locals.stagingDatabase.database
+            .prepare("UPDATE warehouse_outbound_import_batches SET data_json = jsonb_build_object('summary', data_json -> 'summary') WHERE id = ?")
+            .run(preview.body.data.batchId);
+        const afterSourceCompaction = await request(app)
+            .get('/api/inventory/warehouses/WH-RUNJIA/shop-field-values')
+            .set('Authorization', `Bearer ${token}`)
+            .expect(200);
+        expect(afterSourceCompaction.body.data).toContainEqual(expect.objectContaining({
+            sourceVariants: expect.arrayContaining([historicalValue, historicalVariant]),
+            occurrenceCount: rows.length
+        }));
+
+        const saved = await request(app)
+            .put('/api/inventory/warehouses/WH-RUNJIA/shop-field-mappings')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ assignments: [{ sourceShopValue: historicalValue, shopId: 'SHOP-TEST' }] })
+            .expect(200);
+        expect(saved.body.data).toContainEqual(expect.objectContaining({
+            normalizedSourceShopValue: normalizeLookupValue(historicalValue),
+            sourceVariants: expect.arrayContaining([historicalValue, historicalVariant]),
+            occurrenceCount: rows.length,
+            shopId: 'SHOP-TEST',
+            shop: '测试旗舰店'
+        }));
+
+        const changed = await request(app)
+            .put('/api/inventory/warehouses/WH-RUNJIA/shop-field-mappings')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ assignments: [{ sourceShopValue: historicalValue, shopId: 'SHOP-OTHER' }] })
+            .expect(200);
+        expect(changed.body.data).toContainEqual(expect.objectContaining({
+            normalizedSourceShopValue: normalizeLookupValue(historicalValue),
+            sourceVariants: expect.arrayContaining([historicalValue, historicalVariant]),
+            shopId: 'SHOP-OTHER'
+        }));
+        expect(await app.locals.stagingDatabase.database
+            .prepare('SELECT COUNT(*) AS count FROM warehouse_shop_mappings WHERE warehouse_id = ? AND normalized_matching_code = ?')
+            .get('WH-RUNJIA', normalizeLookupValue(historicalValue))).toEqual({ count: 1 });
+
+        await request(app)
+            .put('/api/inventory/warehouses/WH-RUNJIA/shop-field-mappings')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ assignments: [{ sourceShopValue: '不存在的历史值', shopId: 'SHOP-TEST' }] })
+            .expect(409)
+            .expect((response) => expect(response.body.error.code).toBe('WAREHOUSE_SHOP_FIELD_VALUE_STALE'));
+    });
     it('resolves a shop main code and multiple warehouse matching codes to the same shop', async () => {
         const app = await appForTest();
         const token = await adminToken(app);

@@ -2857,11 +2857,57 @@ describe('app routing', () => {
       { id: 'WH-HN-CZ', code: 'WH-HN-CZ', name: '湖南郴州', status: '停用', region: '华中', type: '自营仓', productCount: 0 },
       { id: 'WH-UNKNOWN', code: 'WH-UNKNOWN', name: '未知状态仓', status: '异常状态', region: '华北', type: '三方仓', productCount: 0 }
     ];
+    let shopFieldRows = [
+      {
+        sourceShopValue: '润佳旗舰店-库存字段',
+        sourceVariants: ['润佳旗舰店-库存字段'],
+        normalizedSourceShopValue: '润佳旗舰店-库存字段',
+        occurrenceCount: 18,
+        firstSeenAt: '2026-05-01T00:00:00.000Z',
+        lastSeenAt: '2026-06-30T00:00:00.000Z',
+        mappingId: null,
+        shopId: null,
+        shopCode: null,
+        platform: null,
+        shop: null
+      },
+      {
+        sourceShopValue: '润佳历史店',
+        sourceVariants: ['润佳历史店'],
+        normalizedSourceShopValue: '润佳历史店',
+        occurrenceCount: 6,
+        firstSeenAt: '2026-04-01T00:00:00.000Z',
+        lastSeenAt: '2026-05-31T00:00:00.000Z',
+        mappingId: 'WH-SHOP-OLD',
+        shopId: 'SHOP-OLD',
+        shopCode: 'SHOP-OLD',
+        platform: '天猫',
+        shop: '历史系统店铺'
+      }
+    ];
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       requests.push({ method, url, body });
+      if (url.endsWith('/inventory/warehouses/WH-AH-CZ/shop-field-values') && method === 'GET') {
+        return jsonResponse({ data: shopFieldRows });
+      }
+      if (url.endsWith('/inventory/warehouses/WH-AH-CZ/shop-field-mappings') && method === 'PUT') {
+        const assignment = (body as { assignments?: Array<{ sourceShopValue: string; shopId: string }> } | undefined)?.assignments?.[0];
+        shopFieldRows = shopFieldRows.map((row) => row.sourceShopValue === assignment?.sourceShopValue
+          ? { ...row, mappingId: 'WH-SHOP-NEW', shopId: assignment.shopId, shopCode: 'SHOP-DY-FZGH', platform: '抖音', shop: '馥植广荟官方旗舰店' }
+          : row);
+        return jsonResponse({ data: shopFieldRows });
+      }
+      if (url.endsWith('/platform-shops') && method === 'GET') {
+        return jsonResponse({
+          data: [
+            { id: 'SHOP-DY-FZGH', shopCode: 'SHOP-DY-FZGH', channel: 'douyin_shop', category: '自营店铺', platform: '抖音', shop: '馥植广荟官方旗舰店', owner: 'U-ECM-01 / 陈君权', skuMappings: 0, frontStoreUrl: '', importTemplate: '', salesReportScope: '', settlementEntity: '', status: '启用', shopType: 'self_operated' },
+            { id: 'SHOP-OLD', shopCode: 'SHOP-OLD', channel: 'tmall', category: '自营店铺', platform: '天猫', shop: '历史系统店铺', owner: 'U-ECM-01 / 陈君权', skuMappings: 0, frontStoreUrl: '', importTemplate: '', salesReportScope: '', settlementEntity: '', status: '启用', shopType: 'self_operated' }
+          ]
+        });
+      }
       if (url.includes('/inventory/warehouses/WH-AH-CZ/products') && method === 'GET') {
         return jsonResponse({
           data: [
@@ -2939,15 +2985,29 @@ describe('app routing', () => {
     expect(within(unknownStatusRow).queryByText('启用')).not.toBeInTheDocument();
     const warehouseRow = await findTableRowByText('滁州润佳');
     fireEvent.click(warehouseRow);
-    fireEvent.click(screen.getByRole('button', { name: '查看产品' }));
+    const shopMappingDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 店铺字段匹配' });
+    expect(within(shopMappingDialog).getByText('润佳旗舰店-库存字段')).toBeInTheDocument();
+    expect(within(shopMappingDialog).getByText('润佳历史店')).toBeInTheDocument();
+    expect(within(shopMappingDialog).getByText('18')).toBeInTheDocument();
+    chooseSelectOption(within(shopMappingDialog).getByRole('combobox', { name: '润佳旗舰店-库存字段 对应系统店铺' }), '馥植广荟官方旗舰店 / SHOP-DY-FZGH');
+    fireEvent.click(within(shopMappingDialog).getByRole('button', { name: '保存匹配（1）' }));
+    await waitFor(() => expect(requests).toContainEqual({
+      method: 'PUT',
+      url: 'http://127.0.0.1:8787/api/inventory/warehouses/WH-AH-CZ/shop-field-mappings',
+      body: { assignments: [{ sourceShopValue: '润佳旗舰店-库存字段', shopId: 'SHOP-DY-FZGH' }] }
+    }));
+    expect(await within(shopMappingDialog).findByText('已保存 1 个店铺字段匹配。')).toBeInTheDocument();
+    fireEvent.click(within(shopMappingDialog).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '滁州润佳 · 店铺字段匹配' })).not.toBeInTheDocument());
+
+    fireEvent.click(within(getTableRowByText('滁州润佳')).getByRole('button', { name: '查看产品' }));
     expect((await screen.findAllByText('滁州库存产品')).length).toBeGreaterThan(0);
     expect(screen.getByText('货品编号映射')).toBeInTheDocument();
     expect(screen.getByText('SHIP-CODE-ONLY')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /^当前成本/ })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /^剩余货值/ })).toBeInTheDocument();
 
-    fireEvent.click(warehouseRow);
-    fireEvent.click(screen.getByRole('button', { name: '导入设置' }));
+    fireEvent.click(within(getTableRowByText('滁州润佳')).getByRole('button', { name: '导入设置' }));
     const importSettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 导入设置' });
     expect(importSettingsDialog).toHaveClass('ds-overlay-surface--modal-workspace');
     expect(cssRule('.core-page__modal-shell.core-page__warehouse-import-settings')).toContain('max-height: none');
@@ -3024,8 +3084,7 @@ describe('app routing', () => {
     expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/inventory/warehouses'))).toBe(true);
 
     const updatedWarehouseRow = getTableRowByText('滁州润佳');
-    fireEvent.click(updatedWarehouseRow);
-    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+    fireEvent.click(within(updatedWarehouseRow).getByRole('button', { name: '编辑' }));
     const editDialog = await screen.findByRole('dialog', { name: '编辑仓库' });
     expect(within(editDialog).getByLabelText('区域')).not.toBeDisabled();
     expect(within(editDialog).getByLabelText('类型')).not.toBeDisabled();
@@ -3047,8 +3106,7 @@ describe('app routing', () => {
       type: '履约仓'
     });
 
-    fireEvent.click(getTableRowByText('安徽滁州润佳'));
-    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+    fireEvent.click(within(getTableRowByText('安徽滁州润佳')).getByRole('button', { name: '编辑' }));
     const clearDialog = await screen.findByRole('dialog', { name: '编辑仓库' });
     fireEvent.change(within(clearDialog).getByLabelText('区域'), { target: { value: '' } });
     fireEvent.change(within(clearDialog).getByLabelText('类型'), { target: { value: '' } });
@@ -3063,8 +3121,7 @@ describe('app routing', () => {
     );
 
     const archiveRow = getTableRowByText('安徽滁州润佳');
-    fireEvent.click(archiveRow);
-    fireEvent.click(screen.getByRole('button', { name: '归档' }));
+    fireEvent.click(within(archiveRow).getByRole('button', { name: '归档' }));
     const archiveDialog = await screen.findByRole('dialog', { name: '归档仓库' });
     expect(within(archiveDialog).getByText(/不会被彻底删除/)).toBeInTheDocument();
     fireEvent.click(within(archiveDialog).getByRole('button', { name: '确认归档' }));
@@ -3072,6 +3129,11 @@ describe('app routing', () => {
     const archivedRow = getTableRowByText('安徽滁州润佳');
     expect(within(archivedRow).getByText('已归档')).toBeInTheDocument();
     expect(requests.some((request) => request.method === 'DELETE' && request.url.endsWith('/inventory/warehouses/WH-AH-CZ'))).toBe(true);
+    fireEvent.click(archivedRow);
+    const archivedMappingDialog = await screen.findByRole('dialog', { name: '安徽滁州润佳 · 店铺字段匹配' });
+    expect(within(archivedMappingDialog).getByText('仓库已归档，仅可查看历史店铺字段匹配。')).toBeInTheDocument();
+    expect(within(archivedMappingDialog).getByRole('combobox', { name: '润佳旗舰店-库存字段 对应系统店铺' })).toBeDisabled();
+    expect(within(archivedMappingDialog).queryByRole('button', { name: /保存匹配/ })).not.toBeInTheDocument();
   });
 
   it('keeps warehouse management read-only without manage permission and hides masked value columns', async () => {
@@ -3119,8 +3181,7 @@ describe('app routing', () => {
     expect(within(warehouseRow).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument();
     expect(within(warehouseRow).queryByRole('button', { name: '归档' })).not.toBeInTheDocument();
 
-    fireEvent.click(warehouseRow);
-    fireEvent.click(screen.getByRole('button', { name: '查看产品' }));
+    fireEvent.click(within(warehouseRow).getByRole('button', { name: '查看产品' }));
     expect(await screen.findByText('脱敏库存产品')).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '当前成本' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '剩余货值' })).not.toBeInTheDocument();

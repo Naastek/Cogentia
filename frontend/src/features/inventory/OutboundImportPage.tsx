@@ -120,17 +120,6 @@ function outboundConflictHref(importRoot: string, batchId: string) {
   return `${importRoot}/conflicts?batchId=${encodeURIComponent(batchId)}`;
 }
 
-function monthRangeText(month: string) {
-  if (!/^\d{4}-\d{2}$/.test(month)) {
-    return '选择月份后自动显示';
-  }
-  const [yearText, monthText] = month.split('-');
-  const year = Number(yearText);
-  const monthNumber = Number(monthText);
-  const lastDay = new Date(year, monthNumber, 0).getDate();
-  return `${month}-01 至 ${month}-${String(lastDay).padStart(2, '0')}`;
-}
-
 function importFieldLabel(key: string) {
   return importFieldDefinitions.find((field) => field.key === key)?.label ?? key;
 }
@@ -463,6 +452,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const [headerRow, setHeaderRow] = useState<number | undefined>();
   const [fields, setFields] = useState<Partial<Record<OutboundImportFieldKey, string>>>({});
   const [amountGranularity, setAmountGranularity] = useState<AmountGranularity>('');
+  const [recognitionSettingsOpen, setRecognitionSettingsOpen] = useState(false);
   const [preview, setPreview] = useState<OutboundImportPreview | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [mappingDrawerOpen, setMappingDrawerOpen] = useState(false);
@@ -504,7 +494,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const regionMappingComplete = regionFieldOrder.some((key) => Boolean(fields[key]));
   const hasDuplicateMapping = Object.values(fields).filter(Boolean).some((value, index, values) => values.indexOf(value) !== index);
   const amountMappingComplete = Boolean(fields.salesAmount && amountGranularity);
-  const canGeneratePreview = Boolean(sourceFile && settlementMonth && warehouseId && inspection && selectedHeader && requiredMappingComplete && regionMappingComplete && !hasDuplicateMapping && amountMappingComplete) && !loading;
+  const recognitionComplete = Boolean(inspection && selectedHeader && requiredMappingComplete && regionMappingComplete && !hasDuplicateMapping && amountMappingComplete);
+  const canGeneratePreview = Boolean(sourceFile && settlementMonth && warehouseId && recognitionComplete) && !loading;
 
   function invalidatePreview() {
     requestRevision.current += 1;
@@ -553,7 +544,11 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     setHeaderRow(undefined);
     setFields({});
     setAmountGranularity('');
+    setRecognitionSettingsOpen(false);
     invalidatePreview();
+    if (sourceFile && sourceFilename) {
+      void inspectWorkbook(sourceFile, sourceFilename, value);
+    }
   }
 
   useEffect(() => {
@@ -665,22 +660,25 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     setHeaderRow(undefined);
     setFields({});
     setAmountGranularity('');
+    setRecognitionSettingsOpen(false);
     setSourceFilename(file.name);
     setSourceFile(file);
-    setMessage(`已选择 ${file.name}，请先读取工作簿并确认工作表与字段映射。`);
+    setMessage(warehouseId ? '正在自动读取工作簿。' : `已选择 ${file.name}，选择导入仓库后将自动读取。`);
     if (inputRef.current) {
       inputRef.current.value = '';
     }
+    if (warehouseId) {
+      await inspectWorkbook(file, file.name, warehouseId);
+    }
   }
 
-  async function inspectWorkbook() {
-    if (!sourceFile || !sourceFilename) {
+  async function inspectWorkbook(file = sourceFile, filename = sourceFilename, targetWarehouseId = warehouseId) {
+    if (!file || !filename) {
       setMessage('请先选择仓库出库 xlsx 文件。');
       return;
     }
-    if (!warehouseId) {
-      setMessage('请先选择导入仓库，再读取工作簿以应用该仓库的默认映射。');
-      notification.warning('请先选择导入仓库。', { dedupeKey: 'outbound-import-inspect-warehouse-required' });
+    if (!targetWarehouseId) {
+      setMessage('选择导入仓库后，系统会自动读取工作簿。');
       return;
     }
     setLoading(true);
@@ -688,7 +686,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     requestRevision.current = revision;
     setMessage('正在读取工作簿结构；不会写入任何出库记录。');
     try {
-      const response = await inspectOutboundImportFile({ sourceFilename, warehouseId, file: sourceFile });
+      const response = await inspectOutboundImportFile({ sourceFilename: filename, warehouseId: targetWarehouseId, file });
       if (revision !== requestRevision.current) return;
       const nextInspection = response.data;
       const firstSheet = nextInspection.sheets.find((sheet) => sheet.headerCandidates.some((candidate) => candidate.matchLevel === 'recommended'))
@@ -700,7 +698,15 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       setHeaderRow(firstHeader?.rowNo);
       setFields(firstHeader?.recommendedFields ?? {});
       setAmountGranularity(firstHeader?.recommendedAmountGranularity ?? '');
-      setMessage(firstHeader ? '已读取工作簿，请确认工作表、表头行和字段映射后检查数据。' : '工作簿中没有可识别的表头行，请更换文件。');
+      const nextFields = firstHeader?.recommendedFields ?? {};
+      const nextRequiredComplete = importFieldDefinitions.filter((field) => field.required).every((field) => Boolean(nextFields[field.key]));
+      const nextRegionComplete = regionFieldOrder.some((key) => Boolean(nextFields[key]));
+      const nextValues = Object.values(nextFields).filter(Boolean);
+      const nextDuplicate = nextValues.some((value, index) => nextValues.indexOf(value) !== index);
+      const nextAmountComplete = Boolean(nextFields.salesAmount && firstHeader?.recommendedAmountGranularity);
+      const needsAdjustment = !firstHeader || !nextRequiredComplete || !nextRegionComplete || nextDuplicate || !nextAmountComplete;
+      setRecognitionSettingsOpen(needsAdjustment);
+      setMessage(firstHeader ? needsAdjustment ? '工作簿已读取，请补充未识别的设置。' : '工作簿已自动识别，可以检查数据。' : '工作簿中没有可识别的表头行，请更换文件。');
     } catch (error) {
       if (revision !== requestRevision.current) return;
       const errorMessage = getApiErrorMessage(error, '工作簿读取失败，请确认文件为有效 xlsx。');
@@ -844,12 +850,12 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     <div className={`outbound-page${embedded ? ' outbound-page--embedded' : ''}`}>
       {embedded ? (
         <div aria-label="出库导入说明" className="outbound-page__section-header">
-          <p>{canImport ? '选择月份、仓库和 xlsx 原档后开始检查。' : '当前仅可查看已恢复的出库导入。'}</p>
+          <p>{canImport ? '选择范围和 xlsx 文件，系统会自动读取。' : '当前仅可查看已恢复的出库导入。'}</p>
           {!canImport ? <StatusBadge label="历史只读" status="locked" size="sm" /> : null}
         </div>
       ) : (
         <PageHeader
-          description={canImport ? '先选择数据月份和仓库，确认月份起止时间后再上传仓库导出的 xlsx 原档进行检查。' : '查看历史仓库出库导入；上传、重新检查和确认操作需要出库导入操作权限。'}
+          description={canImport ? '选择数据范围并上传 xlsx，系统会自动识别工作表和字段。' : '查看历史仓库出库导入；上传、重新检查和确认操作需要出库导入操作权限。'}
           status={canImport ? undefined : '历史只读'}
           title={route?.title ?? '仓库出库导入'}
         />
@@ -859,40 +865,53 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       {canImport ? <section className="outbound-page__panel outbound-page__import-flow">
         <div className="outbound-page__section-header">
           <div>
-            <h2>上传并匹配出库工作簿</h2>
-            <p>系统会预填工作表、表头和来源列，你可以在检查前逐项调整。</p>
+            <h2>导入出库数据</h2>
+            <p>正常文件无需设置识别规则；遇到识别问题时再调整。</p>
           </div>
           <StatusBadge label="确认后写入" status="locked" size="sm" />
         </div>
         <ol aria-label="导入步骤" className="outbound-page__steps">
-          <li className={sourceFile && settlementMonth && warehouseId ? 'is-complete' : 'is-current'}><span>1</span><div><strong>上传范围</strong><small>月份、仓库、文件</small></div></li>
-          <li className={inspection ? 'is-complete' : sourceFile ? 'is-current' : ''}><span>2</span><div><strong>选择工作表</strong><small>工作表与表头行</small></div></li>
-          <li className={requiredMappingComplete && regionMappingComplete && !hasDuplicateMapping && amountMappingComplete ? 'is-complete' : inspection ? 'is-current' : ''}><span>3</span><div><strong>匹配字段</strong><small>系统字段与来源列</small></div></li>
-          <li className={preview ? 'is-complete' : canGeneratePreview ? 'is-current' : ''}><span>4</span><div><strong>检查并确认</strong><small>数量与金额回执</small></div></li>
+          <li className={sourceFile && settlementMonth && warehouseId ? 'is-complete' : 'is-current'}><span>1</span><div><strong>选择范围和文件</strong><small>月份、仓库、xlsx</small></div></li>
+          <li className={recognitionComplete ? 'is-complete' : sourceFile ? 'is-current' : ''}><span>2</span><div><strong>自动识别</strong><small>仅异常时调整</small></div></li>
+          <li className={preview ? 'is-complete' : canGeneratePreview ? 'is-current' : ''}><span>3</span><div><strong>检查并确认</strong><small>确认后写入</small></div></li>
         </ol>
 
         <section className="outbound-page__flow-section" aria-labelledby="outbound-step-upload">
           <div className="outbound-page__section-header">
-            <div><h3 id="outbound-step-upload">1. 上传范围</h3><p>先确定数据月份和仓库，再选择本次工作簿。</p></div>
-            <Button leadingIcon={<Eye aria-hidden size={16} />} onClick={() => setMappingDrawerOpen(true)}>查看系统已有映射</Button>
+            <div><h3 id="outbound-step-upload">1. 选择范围和文件</h3><p>文件选好后会自动读取。</p></div>
           </div>
           <div className="outbound-page__batch-grid">
             <label className="outbound-page__field"><span>数据月份</span><DatePicker ariaLabel="数据月份" mode="month" onValueChange={(value) => { setSettlementMonth(value); invalidatePreview(); }} value={settlementMonth} /></label>
-            <label className="outbound-page__field"><span>月份起止时间</span><output aria-label="月份起止时间" className="ds-input outbound-page__period-output">{monthRangeText(settlementMonth)}</output></label>
             <label className="outbound-page__field"><span>导入仓库</span><Select ariaLabel="导入仓库" loading={warehouseLoading} loadingLabel="加载仓库中" onValueChange={changeWarehouse} options={warehouseOptions} placeholder={warehouseError ? '仓库加载失败' : '选择导入仓库'} value={warehouseId} /></label>
           </div>
           <div className="outbound-page__file-card">
-            <div><strong>{sourceFilename || '选择出库工作簿'}</strong><span>{sourceFilename ? '文件已选择，下一步读取并核对字段。' : '支持 .xlsx，自动匹配后仍可手动调整。'}</span></div>
+            <div><strong>{sourceFilename || '选择出库工作簿'}</strong><span>{sourceFilename ? loading ? '正在读取并识别工作簿。' : inspection ? '已自动读取。' : '等待选择导入仓库。' : '支持 .xlsx。'}</span></div>
             <div className="outbound-page__upload-row">
               <Button leadingIcon={<FileUp aria-hidden size={16} />} onClick={() => inputRef.current?.click()}>{sourceFile ? '更换 xlsx 文件' : '选择 xlsx 文件'}</Button>
               <input accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="选择仓库出库 xlsx 文件" className="outbound-page__file-input" onChange={(event) => void readWorkbook(event)} ref={inputRef} type="file" />
-              <Button disabled={!sourceFile || loading} leadingIcon={<Eye aria-hidden size={16} />} loading={loading && !inspection} loadingLabel="正在读取工作簿" onClick={() => void inspectWorkbook()} variant="primary">读取工作簿</Button>
+              {sourceFile && warehouseId && !inspection && !loading ? <Button leadingIcon={<Eye aria-hidden size={16} />} onClick={() => void inspectWorkbook()}>重新读取</Button> : null}
             </div>
           </div>
         </section>
         {inspection ? <div className="outbound-page__mapping-workspace" aria-label="工作簿字段映射">
+          <section className="outbound-page__recognition-summary" aria-label="自动识别结果">
+            <div className="outbound-page__section-header">
+              <div><h3>2. 自动识别结果</h3><p>{sheetName} · 第 {headerRow ?? '—'} 行表头</p></div>
+              <StatusBadge label={recognitionComplete ? '识别完成' : '需要调整'} status={recognitionComplete ? 'success' : 'warning'} size="sm" />
+            </div>
+            <dl className="outbound-page__recognition-details">
+              <div><dt>业务字段</dt><dd>{importFieldDefinitions.filter((field) => field.required && fields[field.key]).length}/{importFieldDefinitions.filter((field) => field.required).length} 已识别</dd></div>
+              <div><dt>销售金额</dt><dd>{fields.salesAmount ? `${fields.salesAmount} · ${amountGranularity === 'package' ? '按包裹' : amountGranularity === 'line' ? '按行' : '待确认口径'}` : '未识别'}</dd></div>
+              <div><dt>收货地域</dt><dd>{regionFieldOrder.map((key) => fields[key]).filter(Boolean).join(' / ') || '未识别'}</dd></div>
+            </dl>
+            <div className="outbound-page__recognition-actions">
+              <Button leadingIcon={<Eye aria-hidden size={16} />} onClick={() => setRecognitionSettingsOpen((open) => !open)}>{recognitionSettingsOpen ? '收起识别设置' : '调整识别'}</Button>
+              {recognitionSettingsOpen ? <Button onClick={() => setMappingDrawerOpen(true)}>查看已有规则</Button> : null}
+            </div>
+          </section>
+          {recognitionSettingsOpen ? <div className="outbound-page__recognition-settings" aria-label="识别设置">
           <div className="outbound-page__section-header">
-            <div><h3>2. 选择工作表与表头</h3><p>系统优先展示建议表头，也会保留可手动选择的表头行。</p></div>
+            <div><h3>识别设置</h3><p>只在自动识别不正确时修改。</p></div>
             <StatusBadge label={hasDuplicateMapping ? '存在重复映射' : requiredMappingComplete && regionMappingComplete ? '业务与地域字段已映射' : '请完成必填与地域映射'} status={hasDuplicateMapping ? 'danger' : requiredMappingComplete && regionMappingComplete ? 'success' : 'warning'} size="sm" />
           </div>
           <div className="outbound-page__workbook-grid">
@@ -900,7 +919,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             <label className="outbound-page__field"><span>表头行</span><Select ariaLabel="表头行" onValueChange={selectHeaderRow} options={(selectedSheet?.headerCandidates ?? []).map((candidate) => ({ label: `${candidate.matchLevel === 'recommended' ? '建议 · ' : '手动 · '}第 ${candidate.rowNo} 行：${candidate.columns.slice(0, 3).join(' / ')}`, value: String(candidate.rowNo) }))} placeholder="选择表头所在行" value={headerRow ? String(headerRow) : ''} /></label>
           </div>
           {selectedHeader ? <section className="outbound-page__mapping-section" aria-labelledby="outbound-step-fields">
-            <div className="outbound-page__section-header"><div><h3 id="outbound-step-fields">3. 匹配系统字段</h3><p>左侧是系统字段，右侧选择工作簿来源列。自动匹配只是默认值，可逐项修改。</p></div></div>
+            <div className="outbound-page__section-header"><div><h3 id="outbound-step-fields">字段映射</h3><p>系统字段对应工作簿中的来源列。</p></div></div>
             <div className="outbound-page__field-mapping-list">
               {importFieldDefinitions.map((field) => {
                 const value = fields[field.key] ?? '';
@@ -924,7 +943,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             <div className="outbound-page__section-header"><div><h3>样例数据</h3><p>按已匹配的关键字段排序，便于在检查前快速核对。</p></div></div>
             <DataTable columns={sampleColumns} density="compact" emptyState={{ title: '没有样例数据', description: '所选表头行之后没有数据行。' }} preferenceKey="outbound-import.workbook-sample" rowKey="_sampleId" rows={selectedHeader.sampleRows.map((row, index) => ({ ...row, _sampleId: `sample-${index}` })) as Array<Record<string, unknown>>} />
           </section> : null}
-          <div className="outbound-page__check-bar"><div><strong>4. 检查并确认</strong><span>{canGeneratePreview ? '检查只生成核对结果；在确认窗口提交后才会写入正式数据。' : '完成必填字段、地域与金额设置后即可检查。'}</span></div><Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && Boolean(inspection)} loadingLabel="正在检查数据" onClick={() => void runPreview()} variant="primary">检查数据</Button></div>
+          </div> : null}
+          <div className="outbound-page__check-bar"><div><strong>3. 检查并确认</strong><span>{canGeneratePreview ? '先检查结果，确认后才会写入数据。' : '请调整未识别的必填设置。'}</span></div><Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && Boolean(inspection)} loadingLabel="正在检查数据" onClick={() => void runPreview()} variant="primary">检查数据</Button></div>
         </div> : null}
       </section> : (
         <section className="outbound-page__panel">

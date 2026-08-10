@@ -2419,6 +2419,46 @@ export async function createApp(options: CreateAppOptions = {}) {
         const rows = await repositories.platformShops.listWarehouseShopMappings(warehouseId || undefined);
         sendData(response, rows, { total: rows.length });
     });
+    app.get('/api/inventory/warehouses/:warehouseId/shop-field-values', requireAnyPermission(['sales.view', 'salesData.view', 'outbound.view', 'inventory.view', 'platformShop.manage', 'inventory.manage']), async (request, response) => {
+        const rows = await repositories.platformShops.listWarehouseShopFieldValues(request.params.warehouseId);
+        if (!rows) {
+            sendError(response, 404, 'WAREHOUSE_NOT_FOUND', '仓库不存在。');
+            return;
+        }
+        sendData(response, rows, { total: rows.length });
+    });
+    app.put('/api/inventory/warehouses/:warehouseId/shop-field-mappings', requireAnyPermission(['platformShop.manage', 'inventory.manage']), async (request, response) => {
+        const assignments = Array.isArray((request.body as Record<string, unknown> | undefined)?.assignments)
+            ? (request.body as { assignments: Array<{ sourceShopValue?: unknown; shopId?: unknown }> }).assignments
+            : [];
+        const result = await repositories.platformShops.saveWarehouseShopFieldMappings(request.params.warehouseId, assignments, operatorName(response));
+        if (result.status === 'invalid_assignments') {
+            sendError(response, 400, 'INVALID_WAREHOUSE_SHOP_FIELD_ASSIGNMENTS', '请选择至少一个历史店铺字段值及其对应的系统店铺。');
+            return;
+        }
+        if (result.status === 'warehouse_not_found') {
+            sendError(response, 404, 'WAREHOUSE_NOT_FOUND', '仓库不存在。');
+            return;
+        }
+        if (result.status === 'warehouse_archived') {
+            sendError(response, 409, 'WAREHOUSE_ARCHIVED', '仓库已归档，不能修改店铺字段匹配。');
+            return;
+        }
+        if (result.status === 'source_value_not_found') {
+            sendError(response, 409, 'WAREHOUSE_SHOP_FIELD_VALUE_STALE', `来源店铺字段值“${result.sourceShopValue ?? ''}”已不在当前仓库历史记录中，请刷新后重试。`);
+            return;
+        }
+        if (result.status === 'shop_not_found' || result.status === 'shop_archived') {
+            sendError(response, result.status === 'shop_not_found' ? 404 : 409, result.status === 'shop_not_found' ? 'SHOP_NOT_FOUND' : 'SHOP_ARCHIVED', result.status === 'shop_not_found'
+                ? '所选系统店铺不存在。'
+                : '所选系统店铺已归档，请重新选择。');
+            return;
+        }
+        if (result.status !== 'saved') {
+            return;
+        }
+        sendData(response, result.rows, { total: result.rows.length });
+    });
     app.post('/api/warehouse-shop-mappings', requireAnyPermission(['platformShop.manage', 'inventory.manage']), async (request, response) => {
         const result = await repositories.platformShops.createWarehouseShopMapping(request.body as {
             warehouseId?: unknown;

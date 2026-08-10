@@ -15,7 +15,6 @@ import {
   FeedbackNotice,
   KpiCard,
   InfoTooltip,
-  Input,
   LoadingState,
   Modal,
   NoPermissionState,
@@ -57,20 +56,15 @@ import {
 import { getAuthenticatedUser } from '../../api/services/auth';
 import {
   createPlatformShop,
-  createWarehouseShopMapping,
   deletePlatformShop,
-  deletePlatformShopAlias,
-  deleteWarehouseShopMapping,
   listPlatformShopAliases,
   listPlatformShopOwnerOptions,
   listPlatformShops,
-  listWarehouseShopMappings,
   updatePlatformShop,
   updatePlatformShopSettlementType,
   type PlatformShopAliasRecord,
   type PlatformShopRecord,
-  type PlatformShopType,
-  type WarehouseShopMappingRecord
+  type PlatformShopType
 } from '../../api/services/platformShops';
 import {
   archiveWarehouse,
@@ -122,6 +116,7 @@ import { loadUiPreferences, saveUiPreferences, type UiDensityPreference, type Ui
 import { DealerPricePanel, normalizedQuantityValue, OwnerSelect, ownerSubmitValue, QuantityStepper, skuOwnerOptions } from '@bc';
 import './CorePages.css';
 import { WarehouseImportSettingsModal } from './WarehouseImportSettingsModal';
+import { WarehouseShopMappingModal } from './WarehouseShopMappingModal';
 
 export type CoreRow = Record<string, string | number | boolean | string[] | null>;
 type GoodsDetailTab = 'overview' | 'components' | 'packaging' | 'channel-listings' | 'audit-log';
@@ -1990,6 +1985,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const [warehouseSaving, setWarehouseSaving] = useState(false);
   const [warehouseArchiveTarget, setWarehouseArchiveTarget] = useState<WarehouseRecord | null>(null);
   const [warehouseImportSettingsTarget, setWarehouseImportSettingsTarget] = useState<WarehouseRecord | null>(null);
+  const [warehouseShopMappingTarget, setWarehouseShopMappingTarget] = useState<WarehouseRecord | null>(null);
   const [cutoffDate, setCutoffDate] = useState(() => todayDateInputValue());
   const [snapshotRows, setSnapshotRows] = useState<ProductTableRow[]>([]);
   const [previewRows, setPreviewRows] = useState<ProductTableRow[]>([]);
@@ -2183,14 +2179,24 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       render: (row) => <StatusBadge label={row.outboundImportSettings ? '已配置' : '推荐值'} status={row.outboundImportSettings ? 'active' : 'pending'} size="sm" />
     },
     {
-      key: 'actions',
+      key: 'warehouseOperations',
       reorderable: false,
-      title: '操作',
-      width: 320,
+      title: '快捷操作',
+      width: 420,
       render: (row) => {
         const archived = warehouseStatusLabel(row.status) === '已归档';
         return (
           <div className="core-page__row-actions">
+            <button
+              className="ds-button ds-button--secondary"
+              onClick={(event) => {
+                event.stopPropagation();
+                setWarehouseShopMappingTarget(row);
+              }}
+              type="button"
+            >
+              店铺匹配
+            </button>
             <button
               className="ds-button"
               onClick={(event) => {
@@ -2540,10 +2546,12 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               type: 'select'
             }
           ]}
-          onRowClick={openWarehouseProducts}
+          onRowClick={setWarehouseShopMappingTarget}
           onSortChange={setWarehouseSort}
           preferenceKey="inventory.warehouses"
           quickSearch
+          rowActivationDescription={(row) => `按 Enter 或空格打开 ${row.name} 店铺字段匹配`}
+          rowActivationHasPopup="dialog"
           rowKey="id"
           rowStatus={warehouseRowStatus}
           rows={visibleWarehouseRows}
@@ -2762,6 +2770,13 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           setWarehouseMessage(`${savedWarehouse.name} 的导入字段设置已保存。`);
         }}
         warehouse={warehouseImportSettingsTarget}
+      />
+      <WarehouseShopMappingModal
+        canManage={canManageInventory && warehouseStatusLabel(warehouseShopMappingTarget?.status ?? '') !== '已归档'}
+        onClose={() => setWarehouseShopMappingTarget(null)}
+        onSaved={(savedCount) => setWarehouseMessage(`${warehouseShopMappingTarget?.name ?? '仓库'} 已保存 ${savedCount} 个店铺字段匹配。`)}
+        readOnlyReason={warehouseStatusLabel(warehouseShopMappingTarget?.status ?? '') === '已归档' ? '仓库已归档，仅可查看历史店铺字段匹配。' : undefined}
+        warehouse={warehouseShopMappingTarget}
       />
       <ConfirmDialog
         confirmText="确认归档"
@@ -4811,19 +4826,6 @@ function ShopEditorContent({
   );
 }
 
-interface ShopSourceMappingRow extends Record<string, unknown> {
-  id: string;
-  kind: 'warehouse' | 'legacy';
-  warehouseName: string;
-  sourceShopValue: string;
-  shopId: string;
-  shopCode: string;
-  shop: string;
-  platform: string;
-  normalizedSourceValue: string;
-  status: string;
-}
-
 export function PlatformBrandPage({ route, futureWriteApis = false }: { route: RouteDefinition; futureWriteApis?: boolean }) {
   const [message, setMessage] = useState<string | null>(null);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
@@ -4834,13 +4836,6 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
   const [shopsLoading, setShopsLoading] = useState(true);
   const [shopsError, setShopsError] = useState<LoadErrorState>(null);
   const [shopAliases, setShopAliases] = useState<PlatformShopAliasRecord[]>([]);
-  const [warehouseShopMappings, setWarehouseShopMappings] = useState<WarehouseShopMappingRecord[]>([]);
-  const [mappingWarehouses, setMappingWarehouses] = useState<WarehouseRecord[]>([]);
-  const [aliasWarehouseId, setAliasWarehouseId] = useState('');
-  const [aliasShopId, setAliasShopId] = useState('');
-  const [aliasRawShopName, setAliasRawShopName] = useState('');
-  const [aliasSaving, setAliasSaving] = useState(false);
-  const [aliasDeletingId, setAliasDeletingId] = useState<string | null>(null);
   const [shopDrawerMode, setShopDrawerMode] = useState<'create' | 'view' | 'edit' | 'settlement' | null>(null);
   const [settlementShopType, setSettlementShopType] = useState<PlatformShopType>('unclassified');
   const [shopEditSection, setShopEditSection] = useState<ShopEditSection>('profile');
@@ -4876,57 +4871,19 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
   const canManageShopProfiles = usePermission('platformShop.manage');
   const canManageDealerPrices = usePermission('dealerPrice.manage');
   const canManageShopSettlement = canManageShopProfiles || canManageDealerPrices || getRuntimeUser()?.roleId === 'system_admin';
-  const canManageInventory = usePermission('inventory.manage');
-  const canManageAliases = canManageShopProfiles || canManageInventory;
   const shopOwnerOptionsReady =
     canManageShopProfiles && shopOwnerOptionsState.status === 'ready' && shopOwnerOptions.length > 0;
   const selectableShops: CoreRow[] = sortedRows(
     filteredShops.map((row) => ({
       ...row,
-      aliases: [
-        ...warehouseShopMappings
-          .filter((mapping) => mapping.shopId === String(row.id) && mapping.status !== '已归档' && mapping.status !== 'archived')
-          .map((mapping) => `${mapping.warehouseName}：${mapping.matchingCode}`),
-        ...shopAliases
-          .filter((alias) => alias.shopId === String(row.id) && alias.status !== '已归档' && alias.status !== 'archived')
-          .map((alias) => `历史全局：${alias.rawShopName}`)
-      ].join('、'),
+      aliases: shopAliases
+        .filter((alias) => alias.shopId === String(row.id) && alias.status !== '已归档' && alias.status !== 'archived')
+        .map((alias) => alias.rawShopName)
+        .join('、'),
       __selected: String(row.id) === selectedShopId
     })),
     shopSort
   );
-  const activeShopOptions = shopsState
-    .filter((shop) => String(shop.status) !== '已归档' && String(shop.status) !== 'archived')
-    .map((shop) => ({ label: `${String(shop.shop)} / ${String(shop.shopCode)}`, value: String(shop.id) }));
-  const activeWarehouseOptions = mappingWarehouses
-    .filter((warehouse) => warehouse.status !== '已归档' && warehouse.status !== 'archived')
-    .map((warehouse) => ({ label: `${warehouse.name} / ${warehouse.code ?? warehouse.id}`, value: warehouse.id }));
-  const shopSourceMappingRows: ShopSourceMappingRow[] = [
-    ...warehouseShopMappings.map((mapping) => ({
-      id: mapping.id,
-      kind: 'warehouse' as const,
-      warehouseName: mapping.warehouseName,
-      sourceShopValue: mapping.matchingCode,
-      shopId: mapping.shopId,
-      shopCode: mapping.shopCode,
-      shop: mapping.shop,
-      platform: mapping.platform,
-      normalizedSourceValue: mapping.normalizedMatchingCode,
-      status: mapping.status
-    })),
-    ...shopAliases.map((alias) => ({
-      id: alias.id,
-      kind: 'legacy' as const,
-      warehouseName: '历史全局匹配',
-      sourceShopValue: alias.rawShopName,
-      shopId: alias.shopId,
-      shopCode: alias.shopCode,
-      shop: alias.shop,
-      platform: alias.platform,
-      normalizedSourceValue: alias.normalizedRawShopName,
-      status: alias.status
-    }))
-  ];
 
   function openShopActionMenu(row: CoreRow, event: ReactKeyboardEvent<HTMLElement> | ReactMouseEvent<HTMLElement>) {
     setSelectedShopId(String(row.id));
@@ -4967,12 +4924,6 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
     return response.data;
   }, []);
 
-  const refreshWarehouseShopMappings = useCallback(async () => {
-    const response = await listWarehouseShopMappings();
-    setWarehouseShopMappings(response.data);
-    return response.data;
-  }, []);
-
   useEffect(() => {
     if (!canViewShopList) {
       setShopsLoading(false);
@@ -5008,40 +4959,18 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
       return undefined;
     }
     let isMounted = true;
-    void Promise.all([listPlatformShopAliases(), listWarehouseShopMappings(), listWarehouses({ includeArchived: true })])
-      .then(([aliasResponse, mappingResponse, warehouseResponse]) => {
+    void listPlatformShopAliases()
+      .then((aliasResponse) => {
         if (!isMounted) {
           return;
         }
         setShopAliases(aliasResponse.data);
-        setWarehouseShopMappings(mappingResponse.data);
-        setMappingWarehouses(warehouseResponse.data);
       })
       .catch(() => undefined);
     return () => {
       isMounted = false;
     };
   }, [canViewShopList]);
-
-  useEffect(() => {
-    if (!aliasShopId && activeShopOptions[0]?.value) {
-      setAliasShopId(activeShopOptions[0].value);
-      return;
-    }
-    if (aliasShopId && activeShopOptions.length > 0 && !activeShopOptions.some((option) => option.value === aliasShopId)) {
-      setAliasShopId(activeShopOptions[0]?.value ?? '');
-    }
-  }, [activeShopOptions, aliasShopId]);
-
-  useEffect(() => {
-    if (!aliasWarehouseId && activeWarehouseOptions[0]?.value) {
-      setAliasWarehouseId(activeWarehouseOptions[0].value);
-      return;
-    }
-    if (aliasWarehouseId && activeWarehouseOptions.length > 0 && !activeWarehouseOptions.some((option) => option.value === aliasWarehouseId)) {
-      setAliasWarehouseId(activeWarehouseOptions[0]?.value ?? '');
-    }
-  }, [activeWarehouseOptions, aliasWarehouseId]);
 
   useEffect(() => {
     if (!canManageShopProfiles) {
@@ -5194,8 +5123,7 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
       const response = await deletePlatformShop(shopId, { hard });
       await Promise.all([
         refreshPlatformShops(response.data.deleteMode === 'hard_deleted' ? undefined : shopId),
-        refreshPlatformShopAliases(),
-        refreshWarehouseShopMappings()
+        refreshPlatformShopAliases()
       ]);
       setShopDrawerMode(null);
       if (response.data.deleteMode === 'hard_deleted') {
@@ -5213,56 +5141,8 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
     }
   }
 
-  async function createAliasMapping() {
-    const rawShopName = aliasRawShopName.trim();
-    if (!aliasWarehouseId || !aliasShopId || !rawShopName) {
-      setMessage('请选择来源仓库、系统店铺，并填写库存来源中的店铺字段值。');
-      notification.error('请选择来源仓库、系统店铺，并填写库存来源中的店铺字段值。');
-      return;
-    }
-    setAliasSaving(true);
-    try {
-      const response = await createWarehouseShopMapping({
-        warehouseId: aliasWarehouseId,
-        shopId: aliasShopId,
-        matchingCode: rawShopName
-      });
-      await refreshWarehouseShopMappings();
-      setAliasRawShopName('');
-      setMessage(`已将 ${response.data.warehouseName} 的来源店铺值 ${response.data.matchingCode} 匹配到 ${response.data.shop}`);
-      notification.success(`已匹配来源店铺值 ${response.data.matchingCode}`);
-    } catch (error) {
-      const errorMessage = getApiErrorMessage(error, '来源店铺匹配新增失败，请检查仓库范围、重复值或权限。');
-      setMessage(errorMessage);
-      notification.error(errorMessage);
-    } finally {
-      setAliasSaving(false);
-    }
-  }
-
-  async function deleteAliasMapping(mapping: ShopSourceMappingRow) {
-    setAliasDeletingId(mapping.id);
-    try {
-      if (mapping.kind === 'warehouse') {
-        await deleteWarehouseShopMapping(mapping.id);
-        setWarehouseShopMappings((rows) => rows.filter((row) => row.id !== mapping.id));
-      } else {
-        await deletePlatformShopAlias(mapping.id);
-        setShopAliases((rows) => rows.filter((row) => row.id !== mapping.id));
-      }
-      setMessage(`已删除来源店铺匹配 ${mapping.sourceShopValue}`);
-      notification.success(`已删除来源店铺匹配 ${mapping.sourceShopValue}`);
-    } catch (error) {
-      const errorMessage = getApiErrorMessage(error, '来源店铺匹配删除失败，请检查登录状态和权限。');
-      setMessage(errorMessage);
-      notification.error(errorMessage);
-    } finally {
-      setAliasDeletingId(null);
-    }
-  }
-
   return (
-    <PageFrame description="统一管理系统店铺档案，并把不同仓库库存来源中的店铺字段值绑定到对应系统店铺。" route={route}>
+    <PageFrame description="统一管理系统店铺档案、类型、平台与负责人。仓库来源字段匹配请到库存中心的仓库管理中设置。" route={route}>
       {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
       {canManageShopProfiles ? <ShopOwnerOptionsNotice state={shopOwnerOptionsState} /> : null}
       <Section title="店铺管理总览">
@@ -5276,11 +5156,6 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
             <span className="ds-value ds-value--muted">店铺</span>
             <strong>{shopsState.length}</strong>
             <span className="ds-value ds-value--muted">用于销售导入和店铺报价归属。</span>
-          </div>
-          <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">来源店铺匹配</span>
-            <strong>{warehouseShopMappings.length}</strong>
-            <span className="ds-value ds-value--muted">按来源仓库统计库存文件中的店铺字段绑定。</span>
           </div>
         </div>
       </Section>
@@ -5373,93 +5248,6 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
             toolbar={{ densityToggle: true }}
           />
         )}
-      </Section>
-      <Section
-        description="把库存来源文件“店铺”字段中的实际值，按来源仓库绑定到系统店铺；同一个字段值在不同仓库可以指向不同店铺。"
-        title="库存来源店铺匹配"
-      >
-        <FeedbackNotice tone="info" title="匹配对象是库存来源数据">
-          “来源店铺字段值”来自仓库库存/出库文件，不是仓库自身参数。检查文件发现未匹配值时，也可以在冲突处理页直接完成同样的绑定。
-        </FeedbackNotice>
-        {canManageAliases ? (
-          <div className="core-page__component-row">
-            <Select
-              ariaLabel="选择来源仓库"
-              disabled={activeWarehouseOptions.length === 0 || aliasSaving}
-              onValueChange={setAliasWarehouseId}
-              options={activeWarehouseOptions}
-              placeholder="选择来源仓库"
-              value={aliasWarehouseId}
-            />
-            <Select
-              ariaLabel="选择系统店铺"
-              disabled={activeShopOptions.length === 0 || aliasSaving}
-              onValueChange={setAliasShopId}
-              options={activeShopOptions}
-              placeholder="选择系统店铺"
-              value={aliasShopId}
-            />
-            <label className="core-page__form-field">
-              <span>来源店铺字段值</span>
-              <Input
-                aria-label="来源店铺字段值"
-                onChange={(event) => setAliasRawShopName(event.target.value)}
-                placeholder="填写文件中实际出现的店铺值"
-                value={aliasRawShopName}
-              />
-            </label>
-            <Button
-              disabled={!aliasWarehouseId || !aliasShopId || !aliasRawShopName.trim()}
-              loading={aliasSaving}
-              loadingLabel="正在新增"
-              onClick={() => void createAliasMapping()}
-              variant="primary"
-            >
-              建立匹配
-            </Button>
-          </div>
-        ) : null}
-        <DataTable<ShopSourceMappingRow>
-          columns={[
-            { key: 'warehouseName', title: '来源仓库', sortable: true, width: 200 },
-            { key: 'sourceShopValue', title: '来源店铺字段值', sortable: true },
-            { key: 'shop', title: '系统店铺', sortable: true },
-            { key: 'shopCode', title: '系统店铺编码', sortable: true, width: 168 },
-            { key: 'platform', title: '平台', sortable: true, width: 132 },
-            { key: 'normalizedSourceValue', title: '归一化匹配键', sortable: true },
-            ...(canManageAliases
-              ? [
-                  {
-                    key: 'action',
-                    reorderable: false,
-                    title: '操作',
-                    width: 96,
-                    render: (mapping: ShopSourceMappingRow) => (
-                      <button
-                        aria-label={`删除来源店铺匹配 ${mapping.sourceShopValue}`}
-                        className="core-page__row-action-trigger"
-                        disabled={aliasDeletingId === mapping.id}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void deleteAliasMapping(mapping);
-                        }}
-                        title="删除来源店铺匹配"
-                        type="button"
-                      >
-                        <Trash2 aria-hidden="true" size={16} />
-                      </button>
-                    )
-                  } satisfies Column<ShopSourceMappingRow>
-                ]
-              : [])
-          ]}
-          density="compact"
-          emptyState={{ title: '暂无库存来源店铺匹配', description: canManageAliases ? '选择来源仓库、系统店铺，并填写文件中的店铺字段值。' : '当前没有库存来源店铺匹配。' }}
-          preferenceKey="platform-shops.source-mappings"
-          rowKey="id"
-          rows={shopSourceMappingRows}
-          toolbar={{ densityToggle: true }}
-        />
       </Section>
       {shopActionMenu && shopActionMenuRow ? (
           <DropdownMenu

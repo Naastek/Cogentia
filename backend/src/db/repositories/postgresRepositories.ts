@@ -7,7 +7,7 @@ import { normalizeLookupValue } from '../../workflows/outboundImport.js';
 import { businessDateInShanghai } from '../../workflows/salesData/businessDate.js';
 import { acquireAdvisoryTransactionLocks, type StagingDatabase } from '../connection.js';
 import { isUniqueViolation, SettlementMonthLockedError } from '../postgresErrors.js';
-import type { AuthenticatedUser, AuditListOptions, AuditLogRecord, AuditPageSummary, CreatePlatformShopAliasResult, CreateWarehouseShopMappingResult, LoginRecord, PlatformShopAliasRecord, PlatformShopListRecord, PlatformShopRecord, PlatformShopType, ProductCatalogKind, ProductCatalogOption, ProductListRecord, RepositoryBundle, SalesUnitWarehouseCodeMapping, SalesUnitWarehouseCodePreview, SalesUnitWarehouseCodePreviewRow, WarehouseSalesAmountGranularity, WarehouseSalesRuleRecord, WarehouseSalesRuleStatus, WarehouseShopMappingRecord, TablePreferenceValue, UserWithPassword } from '../types.js';
+import type { AuthenticatedUser, AuditListOptions, AuditLogRecord, AuditPageSummary, CreatePlatformShopAliasResult, CreateWarehouseShopMappingResult, LoginRecord, PlatformShopAliasRecord, PlatformShopListRecord, PlatformShopRecord, PlatformShopType, ProductCatalogKind, ProductCatalogOption, ProductListRecord, RepositoryBundle, SalesUnitWarehouseCodeMapping, SalesUnitWarehouseCodePreview, SalesUnitWarehouseCodePreviewRow, WarehouseSalesAmountGranularity, WarehouseSalesRuleRecord, WarehouseSalesRuleStatus, WarehouseShopFieldValueRecord, WarehouseShopMappingRecord, TablePreferenceValue, UserWithPassword } from '../types.js';
 type JsonRow = {
     data_json: unknown;
 };
@@ -856,7 +856,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             status: row.status
         };
     }
-    async function findWarehouseShopMappingRow(warehouseId: string, normalizedMatchingCode: string) {
+    async function findWarehouseShopMappingRow(warehouseId: string, normalizedMatchingCode: string, forUpdate = false) {
         return await db.database
             .prepare(`SELECT mapping.id, mapping.warehouse_id, mapping.shop_id, mapping.matching_code,
                 mapping.normalized_matching_code, mapping.status, warehouse.name AS warehouse_name,
@@ -865,7 +865,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
               LEFT JOIN warehouses warehouse ON warehouse.id = mapping.warehouse_id
               LEFT JOIN platform_shops shop ON shop.id = mapping.shop_id
               WHERE mapping.warehouse_id = ? AND mapping.normalized_matching_code = ?
-              LIMIT 1`)
+              LIMIT 1${forUpdate ? ' FOR UPDATE OF mapping' : ''}`)
             .get(warehouseId, normalizedMatchingCode) as WarehouseShopMappingRow | undefined;
     }
     async function listWarehouseShopMappingRows(warehouseId?: string) {
@@ -881,6 +881,93 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
               ORDER BY warehouse.name, mapping.matching_code, mapping.id`)
             .all(...(warehouseId ? [warehouseId] : [])) as WarehouseShopMappingRow[];
         return rows.map(warehouseShopMappingRecord);
+    }
+    type HistoricalWarehouseShopValueRow = {
+        source_shop_value: string;
+        occurrence_count: number | string;
+        first_seen_at: string | null;
+        last_seen_at: string | null;
+    };
+    async function listWarehouseShopFieldValueRows(warehouseId: string): Promise<WarehouseShopFieldValueRecord[] | undefined> {
+        const warehouse = await storedWarehouseById(warehouseId);
+        if (!warehouse) {
+            return undefined;
+        }
+        const historicalRows = await db.database
+            .prepare(`SELECT source_shop_value, SUM(occurrence_count) AS occurrence_count,
+                MIN(first_seen_at) AS first_seen_at, MAX(last_seen_at) AS last_seen_at
+              FROM warehouse_shop_field_history
+              WHERE warehouse_id = ?
+              GROUP BY source_shop_value
+              ORDER BY MAX(last_seen_at) DESC, source_shop_value`)
+            .all(warehouseId) as HistoricalWarehouseShopValueRow[];
+        const mappings = await listWarehouseShopMappingRows(warehouseId);
+        const aggregates = new Map<string, {
+            sourceShopValue: string;
+            sourceVariants: string[];
+            occurrenceCount: number;
+            firstSeenAt: string | null;
+            lastSeenAt: string | null;
+        }>();
+        for (const row of historicalRows) {
+            const sourceShopValue = text(row.source_shop_value);
+            const normalizedSourceShopValue = normalizeLookupValue(sourceShopValue);
+            if (!normalizedSourceShopValue) {
+                continue;
+            }
+            const current = aggregates.get(normalizedSourceShopValue);
+            const firstSeenAt = row.first_seen_at ? String(row.first_seen_at) : null;
+            const lastSeenAt = row.last_seen_at ? String(row.last_seen_at) : null;
+            if (!current) {
+                aggregates.set(normalizedSourceShopValue, {
+                    sourceShopValue,
+                    sourceVariants: [sourceShopValue],
+                    occurrenceCount: Number(row.occurrence_count) || 0,
+                    firstSeenAt,
+                    lastSeenAt
+                });
+                continue;
+            }
+            current.occurrenceCount += Number(row.occurrence_count) || 0;
+            if (!current.sourceVariants.includes(sourceShopValue)) current.sourceVariants.push(sourceShopValue);
+            if (firstSeenAt && (!current.firstSeenAt || firstSeenAt < current.firstSeenAt)) {
+                current.firstSeenAt = firstSeenAt;
+            }
+            if (lastSeenAt && (!current.lastSeenAt || lastSeenAt > current.lastSeenAt)) {
+                current.lastSeenAt = lastSeenAt;
+                current.sourceShopValue = sourceShopValue;
+            }
+        }
+        const mappingsByValue = new Map(mappings.map((mapping) => [mapping.normalizedMatchingCode, mapping]));
+        for (const mapping of mappings) {
+            if (!aggregates.has(mapping.normalizedMatchingCode)) {
+                aggregates.set(mapping.normalizedMatchingCode, {
+                    sourceShopValue: mapping.matchingCode,
+                    sourceVariants: [mapping.matchingCode],
+                    occurrenceCount: 0,
+                    firstSeenAt: null,
+                    lastSeenAt: null
+                });
+            }
+        }
+        return Array.from(aggregates.entries())
+            .map(([normalizedSourceShopValue, aggregate]) => {
+                const mapping = mappingsByValue.get(normalizedSourceShopValue);
+                return {
+                    sourceShopValue: aggregate.sourceShopValue,
+                    sourceVariants: aggregate.sourceVariants.sort((left, right) => left.localeCompare(right, 'zh-CN')),
+                    normalizedSourceShopValue,
+                    occurrenceCount: aggregate.occurrenceCount,
+                    firstSeenAt: aggregate.firstSeenAt,
+                    lastSeenAt: aggregate.lastSeenAt,
+                    mappingId: mapping?.id ?? null,
+                    shopId: mapping?.shopId ?? null,
+                    shopCode: mapping?.shopCode ?? null,
+                    platform: mapping?.platform ?? null,
+                    shop: mapping?.shop ?? null
+                };
+            })
+            .sort((left, right) => (right.lastSeenAt ?? '').localeCompare(left.lastSeenAt ?? '') || left.sourceShopValue.localeCompare(right.sourceShopValue, 'zh-CN'));
     }
     async function findPlatformShop(input: {
         shopCode?: unknown;
@@ -4348,6 +4435,9 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             async listWarehouseShopMappings(warehouseId?: string) {
                 return await listWarehouseShopMappingRows(text(warehouseId) || undefined);
             },
+            async listWarehouseShopFieldValues(warehouseId: string) {
+                return await listWarehouseShopFieldValueRows(text(warehouseId));
+            },
             async createShop(input: Record<string, unknown>, operator: string) {
                 const inputWithShopCode = { ...input };
                 const owner = await resolvePlatformShopOwner(inputWithShopCode);
@@ -4515,7 +4605,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     if (isArchivedStatus(shop.status)) {
                         return { status: 'shop_archived' };
                     }
-                    const existing = await findWarehouseShopMappingRow(warehouseId, normalizedMatchingCode);
+                    const existing = await findWarehouseShopMappingRow(warehouseId, normalizedMatchingCode, true);
                     if (existing && !isArchivedStatus(existing.status)) {
                         return { status: 'duplicate', conflict: warehouseShopMappingRecord(existing) };
                     }
@@ -4561,8 +4651,112 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     return { status: 'created', mapping };
                 });
             },
+            async saveWarehouseShopFieldMappings(warehouseIdInput: string, assignmentsInput: Array<{
+                sourceShopValue?: unknown;
+                shopId?: unknown;
+            }>, operator: string) {
+                const warehouseId = text(warehouseIdInput);
+                if (!Array.isArray(assignmentsInput) || assignmentsInput.length === 0 || assignmentsInput.length > 500) {
+                    return { status: 'invalid_assignments' as const };
+                }
+                const assignments = assignmentsInput.map((assignment) => ({
+                    sourceShopValue: text(assignment?.sourceShopValue),
+                    normalizedSourceShopValue: normalizeLookupValue(assignment?.sourceShopValue),
+                    shopId: text(assignment?.shopId)
+                }));
+                const normalizedValues = assignments.map((assignment) => assignment.normalizedSourceShopValue);
+                if (assignments.some((assignment) => !assignment.sourceShopValue || !assignment.normalizedSourceShopValue || !assignment.shopId)
+                    || new Set(normalizedValues).size !== assignments.length) {
+                    return { status: 'invalid_assignments' as const };
+                }
+                return withTransaction(async () => {
+                    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`warehouse-shop-field-mappings:${warehouseId}`]);
+                    await acquireAdvisoryTransactionLocks(db, assignments.map((assignment) =>
+                        `warehouse-shop-mapping:${warehouseId}:${assignment.normalizedSourceShopValue}`
+                    ));
+                    const warehouse = await storedWarehouseById(warehouseId);
+                    if (!warehouse) {
+                        return { status: 'warehouse_not_found' as const };
+                    }
+                    if (isArchivedStatus(warehouse.status)) {
+                        return { status: 'warehouse_archived' as const };
+                    }
+                    const fieldValues = await listWarehouseShopFieldValueRows(warehouseId) ?? [];
+                    const availableValues = new Set(fieldValues.map((row) => row.normalizedSourceShopValue));
+                    for (const assignment of assignments) {
+                        if (!availableValues.has(assignment.normalizedSourceShopValue)) {
+                            return { status: 'source_value_not_found' as const, sourceShopValue: assignment.sourceShopValue };
+                        }
+                    }
+                    const resolvedShops = new Map<string, Awaited<ReturnType<typeof findPlatformShopForAlias>>>();
+                    for (const assignment of assignments) {
+                        if (resolvedShops.has(assignment.shopId)) {
+                            continue;
+                        }
+                        const shop = await findPlatformShopForAlias(assignment.shopId);
+                        if (!shop) {
+                            return { status: 'shop_not_found' as const, shopId: assignment.shopId };
+                        }
+                        if (isArchivedStatus(shop.status)) {
+                            return { status: 'shop_archived' as const, shopId: assignment.shopId };
+                        }
+                        resolvedShops.set(assignment.shopId, shop);
+                    }
+                    for (const assignment of assignments) {
+                        const shop = resolvedShops.get(assignment.shopId)!;
+                        const existing = await findWarehouseShopMappingRow(warehouseId, assignment.normalizedSourceShopValue, true);
+                        const mappingId = existing?.id ?? `WH-SHOP-${randomUUID().slice(0, 10).toUpperCase()}`;
+                        const mapping: WarehouseShopMappingRecord = {
+                            id: mappingId,
+                            warehouseId,
+                            warehouseName: warehouse.name,
+                            shopId: shop.id,
+                            shopCode: shop.shop.shopCode,
+                            platform: shop.shop.platform,
+                            shop: shop.shop.shop,
+                            matchingCode: assignment.sourceShopValue,
+                            normalizedMatchingCode: assignment.normalizedSourceShopValue,
+                            status: '启用'
+                        };
+                        if (existing) {
+                            await db.database.prepare(`UPDATE warehouse_shop_mappings
+                              SET shop_id = ?, matching_code = ?, normalized_matching_code = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP
+                              WHERE id = ?`)
+                                .run(shop.id, assignment.sourceShopValue, assignment.normalizedSourceShopValue, mapping.status, json(mapping), existing.id);
+                            if (existing.shop_id !== shop.id || isArchivedStatus(existing.status)) {
+                                await audit(db, operator, '更新仓库店铺字段匹配', `${warehouse.name} / ${assignment.sourceShopValue}`, {
+                                    id: existing.id,
+                                    warehouseId,
+                                    previousShopId: existing.shop_id,
+                                    shopId: shop.id,
+                                    sourceShopValue: assignment.sourceShopValue
+                                });
+                            }
+                            continue;
+                        }
+                        await db.database.prepare(`INSERT INTO warehouse_shop_mappings
+                          (id, warehouse_id, shop_id, matching_code, normalized_matching_code, status, data_json)
+                          VALUES (?, ?, ?, ?, ?, ?, ?)`)
+                            .run(mapping.id, warehouseId, shop.id, assignment.sourceShopValue, assignment.normalizedSourceShopValue, mapping.status, json(mapping));
+                        await audit(db, operator, '新增仓库店铺字段匹配', `${warehouse.name} / ${assignment.sourceShopValue}`, {
+                            id: mapping.id,
+                            warehouseId,
+                            shopId: shop.id,
+                            sourceShopValue: assignment.sourceShopValue
+                        });
+                    }
+                    return { status: 'saved' as const, rows: await listWarehouseShopFieldValueRows(warehouseId) ?? [] };
+                });
+            },
             async deleteWarehouseShopMapping(id: string, operator: string) {
                 return withTransaction(async () => {
+                    const current = await db.database
+                        .prepare('SELECT warehouse_id, normalized_matching_code FROM warehouse_shop_mappings WHERE id = ?')
+                        .get(id) as Pick<WarehouseShopMappingRow, 'warehouse_id' | 'normalized_matching_code'> | undefined;
+                    if (!current) return undefined;
+                    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+                        `warehouse-shop-mapping:${current.warehouse_id}:${current.normalized_matching_code}`
+                    ]);
                     const row = await db.database
                         .prepare(`SELECT mapping.id, mapping.warehouse_id, mapping.shop_id, mapping.matching_code,
                             mapping.normalized_matching_code, mapping.status, warehouse.name AS warehouse_name,

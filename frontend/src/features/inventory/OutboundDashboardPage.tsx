@@ -203,8 +203,9 @@ function migrateLegacyGranularityQuery(granularity: Exclude<OutboundDashboardGra
   window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
-function initialTrendMetric(): TrendMetric {
-  return new URLSearchParams(window.location.search).get('trendMetric') === 'amount' ? 'amount' : 'quantity';
+function initialTrendMetric(fallback: TrendMetric = 'quantity'): TrendMetric {
+  const value = new URLSearchParams(window.location.search).get('trendMetric');
+  return value === 'amount' || value === 'quantity' ? value : fallback;
 }
 
 function initialView(): WorkspaceView {
@@ -493,27 +494,78 @@ function FilterPanel({
 
 function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: OutboundDashboardSummary; amounts: SalesDataWorkspaceAmounts | null; canViewAmounts: boolean; filters: OutboundDashboardFilters }) {
   const salesAmountCents = amounts?.summary.salesAmountCents ?? 0;
-  const amountValue = canViewAmounts && amounts ? formatRoundedCurrency(salesAmountCents) : '权限受限';
+  const amountValue = canViewAmounts && amounts ? formatCurrency(salesAmountCents) : '权限受限';
+  const days = inclusiveDayCount(filters.dateFrom, filters.dateTo);
   const items = [
-    { label: '货品数', value: formatQuantity(summary.goodsCount) },
-    { label: '店铺数', value: formatQuantity(summary.shopsCount) },
+    { label: '日均销量', value: `${formatQuantity(summary.totalQuantity / days)} 件` },
+    { label: '动销货品', value: `${formatQuantity(summary.goodsCount)} 个` },
+    { label: '活跃店铺', value: `${formatQuantity(summary.shopsCount)} 家` },
     { label: '更新时间', value: formatUpdateDate(summary.latestConfirmedAt) }
   ];
   return (
     <section className="sales-volume__summary" aria-label="销售数据汇总">
-      <div className="sales-volume__summary-primary">
-        <span>销量（出库量）</span>
-        <strong>{formatQuantity(summary.totalQuantity)}<span className="sales-volume__summary-unit">件</span></strong>
-      </div>
       <div className="sales-volume__summary-primary sales-volume__summary-primary--amount">
-        <span>销售金额</span>
+        <span>本期销售金额</span>
         <strong>{amountValue}</strong>
+        <small>{filters.dateFrom || '不限起始日'} 至 {filters.dateTo || '当前'}</small>
+      </div>
+      <div className="sales-volume__summary-primary">
+        <span>本期销量（出库量）</span>
+        <strong>{formatQuantity(summary.totalQuantity)}<span className="sales-volume__summary-unit">件</span></strong>
+        <small>按已确认出库记录统计</small>
       </div>
       <div className="sales-volume__summary-primary sales-volume__summary-primary--average">
-        <span>日均销售额</span>
-        <strong>{canViewAmounts && amounts ? formatRoundedCurrency(salesAmountCents / inclusiveDayCount(filters.dateFrom, filters.dateTo)) : '权限受限'}</strong>
+        <span>日均销售金额</span>
+        <strong>{canViewAmounts && amounts ? formatRoundedCurrency(salesAmountCents / days) : '权限受限'}</strong>
+        <small>按当前筛选的 {days} 个自然日计算</small>
       </div>
       {items.map((item) => <div className="sales-volume__summary-item" key={item.label}><span>{item.label}</span><strong>{item.value}</strong></div>)}
+    </section>
+  );
+}
+
+function ExecutiveSnapshot({ amounts, canViewAmounts, metric, ranking, shops }: {
+  amounts: SalesDataWorkspaceAmounts | null;
+  canViewAmounts: boolean;
+  metric: TrendMetric;
+  ranking: RankingRow[];
+  shops: ShopSeries[];
+}) {
+  const effectiveMetric: TrendMetric = canViewAmounts && metric === 'amount' ? 'amount' : 'quantity';
+  const shopTotal = shops.reduce((sum, shop) => sum + (effectiveMetric === 'amount' ? shop.amountCents : shop.quantity), 0);
+  const leadingShop = [...shops].sort((left, right) => (
+    effectiveMetric === 'amount' ? right.amountCents - left.amountCents : right.quantity - left.quantity
+  ))[0];
+  const rankingTotal = ranking.reduce((sum, row) => sum + (effectiveMetric === 'amount' ? row.amountCents ?? 0 : row.quantity), 0);
+  const leadingItem = ranking[0];
+  const formatMetric = (value: number) => effectiveMetric === 'amount' ? formatRoundedCurrency(value) : `${formatQuantity(value)} 件`;
+  const share = (value: number, total: number) => total > 0 ? `${(value / total * 100).toFixed(1)}%` : '—';
+  const missingRows = amounts?.summary.amountMissingRows ?? 0;
+  const conflicts = amounts?.summary.amountIdentityConflict ?? 0;
+  const amountIssues = missingRows + conflicts;
+  return (
+    <section className="sales-volume__executive" aria-labelledby="sales-executive-title">
+      <div className="sales-volume__executive-heading">
+        <div><h2 id="sales-executive-title">本期经营摘要</h2><p>把当前筛选范围内最值得管理层关注的贡献与风险集中呈现。</p></div>
+        <StatusBadge label={effectiveMetric === 'amount' ? '按销售金额判断' : '按销量判断'} size="sm" status="active" />
+      </div>
+      <div className="sales-volume__executive-grid">
+        <article>
+          <span>领先店铺</span>
+          <strong>{leadingShop?.name ?? '暂无数据'}</strong>
+          <p>{leadingShop ? `${formatMetric(effectiveMetric === 'amount' ? leadingShop.amountCents : leadingShop.quantity)} · 贡献 ${share(effectiveMetric === 'amount' ? leadingShop.amountCents : leadingShop.quantity, shopTotal)}` : '当前范围没有可比较店铺'}</p>
+        </article>
+        <article>
+          <span>主力货品</span>
+          <strong>{leadingItem ? [leadingItem.code, leadingItem.name].filter(Boolean).join(' · ') : '暂无数据'}</strong>
+          <p>{leadingItem ? `${formatMetric(effectiveMetric === 'amount' ? leadingItem.amountCents ?? 0 : leadingItem.quantity)} · 贡献 ${share(effectiveMetric === 'amount' ? leadingItem.amountCents ?? 0 : leadingItem.quantity, rankingTotal)}` : '当前范围没有可比较货品'}</p>
+        </article>
+        <article className={canViewAmounts && amountIssues > 0 ? 'sales-volume__executive-risk' : undefined}>
+          <span>数据完整性</span>
+          <strong>{!canViewAmounts ? '金额权限受限' : amountIssues > 0 ? `${formatQuantity(amountIssues)} 条待处理` : '金额完整'}</strong>
+          <p>{!canViewAmounts ? '当前角色仅查看销量' : amountIssues > 0 ? `${missingRows} 条缺少金额，${conflicts} 条身份冲突` : '当前范围没有未计入金额或金额身份冲突'}</p>
+        </article>
+      </div>
     </section>
   );
 }
@@ -702,25 +754,29 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, data, dimens
   );
 }
 
-function ContributionRanking({ data, dimension, loading, selectedId, selectedShopCount, canViewAmounts, onSelect, onClear }: { data: RankingRow[]; dimension: AnalysisDimension; loading: boolean; selectedId?: string; selectedShopCount: number; canViewAmounts: boolean; onSelect: (row: RankingRow) => void; onClear: () => void }) {
+function ContributionRanking({ data, dimension, loading, metric, selectedId, selectedShopCount, canViewAmounts, onSelect, onClear }: { data: RankingRow[]; dimension: AnalysisDimension; loading: boolean; metric: TrendMetric; selectedId?: string; selectedShopCount: number; canViewAmounts: boolean; onSelect: (row: RankingRow) => void; onClear: () => void }) {
   const dimensionLabel = dimension === 'product' ? '产品' : '货品';
-  const maxQuantity = Math.max(...data.map((row) => row.quantity), 1);
+  const effectiveMetric: TrendMetric = canViewAmounts && dimension === 'sku' && metric === 'amount' ? 'amount' : 'quantity';
+  const metricLabel = effectiveMetric === 'amount' ? '销售金额' : '销量';
+  const metricValue = (row: RankingRow) => effectiveMetric === 'amount' ? row.amountCents ?? 0 : row.quantity;
+  const maxValue = Math.max(...data.map(metricValue), 1);
   return (
     <section aria-busy={loading} className="sales-volume__ranking-panel">
       <div className="sales-volume__panel-header sales-volume__panel-header--ranking">
-        <div><h2>{dimensionLabel}销量排行</h2><p>{selectedShopCount > 0 ? `已汇总所选 ${selectedShopCount} 个店铺。` : '当前为全部店铺汇总。'}点击条目查看对应时间趋势；再次点击或点击列表空白处恢复全部。</p></div>
+        <div><h2>{dimensionLabel}{metricLabel}排行</h2><p>{selectedShopCount > 0 ? `已汇总所选 ${selectedShopCount} 个店铺。` : '当前为全部店铺汇总。'}点击条目查看对应时间趋势；再次点击或点击列表空白处恢复全部。</p></div>
         {selectedId ? <Button onClick={onClear} variant="ghost">查看全部</Button> : null}
       </div>
-      {loading && data.length === 0 ? <LoadingState label="正在加载销量排行" /> : <>{loading ? <div className="sales-volume__inline-loading" role="status">正在更新排行…</div> : null}<div className="sales-volume__ranking-list" onClick={(event) => { if (event.currentTarget === event.target) onClear(); }} role="group" aria-label={`${dimensionLabel}销量排行，可选择查看趋势`}>
+      {loading && data.length === 0 ? <LoadingState label={`正在加载${metricLabel}排行`} /> : <>{loading ? <div className="sales-volume__inline-loading" role="status">正在更新排行…</div> : null}<div className="sales-volume__ranking-list" onClick={(event) => { if (event.currentTarget === event.target) onClear(); }} role="group" aria-label={`${dimensionLabel}${metricLabel}排行，可选择查看趋势`}>
         {data.map((row, index) => {
           const primaryIdentity = dimension === 'product' ? row.name : row.code;
           const secondaryIdentity = dimension === 'product' ? (row.code || '产品中心未维护') : row.name;
           const accessibleIdentity = (dimension === 'product' ? [row.name, row.code] : [row.code, row.name]).filter(Boolean).join(' ');
+          const value = metricValue(row);
           return (
             <button aria-label={`${row.shopName ? `${row.shopName}，` : ''}${accessibleIdentity}，销量 ${formatQuantity(row.quantity)}${dimension === 'sku' && canViewAmounts ? `，销售金额 ${formatCurrency(row.amountCents ?? 0)}` : ''}`} aria-pressed={selectedId === row.id} data-selected={selectedId === row.id ? 'true' : 'false'} key={row.id} onClick={() => onSelect(row)} type="button">
             <span className="sales-volume__ranking-index">{index + 1}</span>
-            <span className="sales-volume__ranking-identity"><strong>{primaryIdentity}</strong><small>{row.shopName ? `${row.shopName} · ${secondaryIdentity}` : secondaryIdentity}</small><i aria-hidden style={{ width: `${Math.max(5, row.quantity / maxQuantity * 100)}%` }} /></span>
-            <span className="sales-volume__ranking-values"><strong>{formatQuantity(row.quantity)} 件</strong>{dimension === 'sku' && canViewAmounts ? <small>{formatCurrency(row.amountCents ?? 0)}</small> : null}</span>
+            <span className="sales-volume__ranking-identity"><strong>{primaryIdentity}</strong><small>{row.shopName ? `${row.shopName} · ${secondaryIdentity}` : secondaryIdentity}</small><i aria-hidden style={{ width: `${Math.max(5, value / maxValue * 100)}%` }} /></span>
+            <span className="sales-volume__ranking-values"><strong>{effectiveMetric === 'amount' ? formatRoundedCurrency(value) : `${formatQuantity(value)} 件`}</strong>{dimension === 'sku' && canViewAmounts ? <small>{effectiveMetric === 'amount' ? `${formatQuantity(row.quantity)} 件` : formatCurrency(row.amountCents ?? 0)}</small> : null}</span>
           </button>
         );})}
       </div></>}
@@ -740,7 +796,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const [analysisShopIds, setAnalysisShopIds] = useState<string[]>(() => initialAnalysisShopIds());
   const legacyAnalysisShopsRequested = useRef(initialLegacyAnalysisShopsRequested());
   const [analysisSelection, setAnalysisSelection] = useState<AnalysisSelection | null>(null);
-  const [trendMetric, setTrendMetric] = useState<TrendMetric>(() => canViewAmounts ? initialTrendMetric() : 'quantity');
+  const [trendMetric, setTrendMetric] = useState<TrendMetric>(() => canViewAmounts ? initialTrendMetric('amount') : 'quantity');
   const [filters, setFilters] = useState<OutboundDashboardFilters>(() => initialFilters());
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
@@ -1191,8 +1247,11 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       const current = grouped.get(entityId);
       grouped.set(entityId, { id: entityId, entityId, code: textValue(row.salesUnitCode), name: textValue(row.salesUnitName, row.salesUnitCode), quantity: (current?.quantity ?? 0) + numberValue(row.quantity), amountCents: amountById.get(entityId) ?? 0 });
     }
-    return Array.from(grouped.values()).sort((a, b) => b.quantity - a.quantity);
-  }, [analysisDimension, analysisShopIds.length, resource.amounts?.dimensions.salesUnits, resource.amounts?.dimensions.shopSalesUnits, resource.rankingRows, selectedShopSet]);
+    const rows = Array.from(grouped.values());
+    return rows.sort((a, b) => analysisDimension === 'sku' && canViewAmounts && trendMetric === 'amount'
+      ? (b.amountCents ?? 0) - (a.amountCents ?? 0)
+      : b.quantity - a.quantity);
+  }, [analysisDimension, analysisShopIds.length, canViewAmounts, resource.amounts?.dimensions.salesUnits, resource.amounts?.dimensions.shopSalesUnits, resource.rankingRows, selectedShopSet, trendMetric]);
 
   const detailRows = useMemo<EnrichedDashboardRow[]>(() => {
     const currentAnalysisKind = analysisKind(analysisDimension, analysisShopIds.length > 0);
@@ -1234,7 +1293,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     <DashboardShell>
       <div className="outbound-page sales-volume">
         <PageHeader
-          description="统一查看出库销量与最新导入的销售金额。"
+          description="面向管理层统一查看销售金额、销量、核心贡献与数据完整性。"
           primaryAction={{ key: 'import', label: '导入出库数据', icon: <FileUp aria-hidden size={16} />, disabled: !canImport, disabledReason: !canImport ? writePermissionDisabledReason : undefined, onClick: openImport }}
           secondaryActions={[
             { key: 'mappings', label: '货品匹配', icon: <Eye aria-hidden size={16} />, onClick: () => navigateOutboundPage('/sales/volume/mappings') },
@@ -1276,8 +1335,10 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             {view === 'regions' ? <RegionAnalysisPanel canCorrect={canImport} canViewAmounts={canViewAmounts} filters={filters} reloadToken={reloadToken} /> : view === 'overview' ? (
               <>
                 {resource.summary.totalQuantity === 0 ? <EmptyState description="当前筛选范围内没有仓库出库记录。" title="暂无销售数据" /> : (
-                  <section className="sales-volume__panel sales-volume__analysis" aria-label="销售趋势分析">
-                    <div className="sales-volume__analysis-grid">
+                  <>
+                    <ExecutiveSnapshot amounts={resource.amounts} canViewAmounts={canViewAmounts} metric={trendMetric} ranking={rankingData} shops={allShopSeries} />
+                    <section className="sales-volume__panel sales-volume__analysis" aria-label="销售趋势分析">
+                      <div className="sales-volume__analysis-grid">
                       <SalesTrend
                         activeShopIds={analysisShopIds}
                         allShopSeries={allShopSeries}
@@ -1291,9 +1352,10 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                         selection={analysisSelection}
                         shopSeries={shopSeries}
                       />
-                      <ContributionRanking canViewAmounts={canViewAmounts} data={rankingData} dimension={analysisDimension} loading={resource.loading} selectedId={analysisSelection?.id} selectedShopCount={analysisShopIds.length} onClear={() => setAnalysisSelection(null)} onSelect={selectAnalysisRow} />
-                    </div>
-                  </section>
+                        <ContributionRanking canViewAmounts={canViewAmounts} data={rankingData} dimension={analysisDimension} loading={resource.loading} metric={trendMetric} selectedId={analysisSelection?.id} selectedShopCount={analysisShopIds.length} onClear={() => setAnalysisSelection(null)} onSelect={selectAnalysisRow} />
+                      </div>
+                    </section>
+                  </>
                 )}
               </>
             ) : view === 'dimensions' ? (

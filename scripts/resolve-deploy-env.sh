@@ -4,17 +4,12 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-SHARED_SERVER_INFO_DIR="${COGENTIA_SERVER_INFO_DIR:-/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/cogentia}"
-DEFAULT_SHARED_ENV="$SHARED_SERVER_INFO_DIR/cogentia-deploy.env"
-
 if [ -n "${COGENTIA_DEPLOY_ENV:-}" ]; then
   deploy_env="$COGENTIA_DEPLOY_ENV"
 elif [ -f "$ROOT/.env" ]; then
   deploy_env="$ROOT/.env"
-elif [ -f "$DEFAULT_SHARED_ENV" ]; then
-  deploy_env="$DEFAULT_SHARED_ENV"
 else
-  echo "Missing deploy env. Create .env, set COGENTIA_DEPLOY_ENV, or add $DEFAULT_SHARED_ENV." >&2
+  echo "Missing Cogentia deploy env. Create $ROOT/.env or set COGENTIA_DEPLOY_ENV explicitly." >&2
   exit 1
 fi
 

@@ -42,7 +42,7 @@ describe('grant integration roles maintenance script', () => {
     const envPath = join(dir, 'deploy.env');
     const capturePath = join(dir, 'compose-args.txt');
     const dockerPath = join(dir, 'fake-docker');
-    writeFileSync(envPath, 'COMPOSE_PROJECT_NAME=cogentia-test\n', 'utf8');
+    writeFileSync(envPath, 'COGENTIA_DEPLOYMENT_ID=cogentia\nCOMPOSE_PROJECT_NAME=cogentia-local\n', 'utf8');
     writeFileSync(dockerPath, `#!/usr/bin/env bash\nprintf '%s\\n' "$@" > "${capturePath}"\n`, 'utf8');
     chmodSync(dockerPath, 0o755);
 
@@ -55,7 +55,7 @@ describe('grant integration roles maintenance script', () => {
       }
     });
     const args = readFileSync(capturePath, 'utf8');
-    expect(args).toContain('compose\n--env-file\n');
+    expect(args).toContain('compose\n--project-name\ncogentia-local\n--env-file\n');
     expect(args).toContain(`${envPath}\n`);
     expect(args).toContain('exec\n-T\n-e\nCONFIRM_INTEGRATION_PERMISSION_GRANT=YES\nbackend\nnpm\nrun\nmaintenance:grant-integration-roles');
   });

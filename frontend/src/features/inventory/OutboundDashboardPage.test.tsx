@@ -222,6 +222,7 @@ describe('OutboundDashboardPage', () => {
     expect(css).not.toMatch(/\.sales-volume__granularity-control\s*\{[^}]*overflow-x\s*:/);
     expect(css).toMatch(/\.sales-volume__trend-panel\s*\{[^}]*align-content:\s*start/);
     expect(css).toMatch(/@media \(max-width: 1280px\)[\s\S]*?\.sales-volume__summary-primary\s*\{[^}]*grid-column:\s*span 2/);
+    expect(css).toMatch(/\.sales-volume__executive-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3/);
   });
 
   it('does not mount quantity series while the amount series is active', () => {
@@ -262,8 +263,8 @@ describe('OutboundDashboardPage', () => {
     expect((await screen.findAllByText('1,286')).length).toBeGreaterThan(0);
     expect((await screen.findAllByText('¥368,520.00')).length).toBeGreaterThan(0);
     const summary = screen.getByRole('region', { name: '销售数据汇总' });
-    expect(within(summary).getByText('销售金额').nextElementSibling).toHaveTextContent('¥368,520');
-    expect(within(summary).getByText('日均销售额').nextElementSibling).toHaveTextContent('¥11,888');
+    expect(within(summary).getByText('本期销售金额').nextElementSibling).toHaveTextContent('¥368,520');
+    expect(within(summary).getByText('日均销售金额').nextElementSibling).toHaveTextContent('¥11,888');
     expect(within(summary).getByText('1,286').closest('strong')).toHaveTextContent('1,286件');
     expect(within(summary).getByText('件')).toHaveClass('sales-volume__summary-unit');
     expect(within(summary).queryByText('仓库数')).not.toBeInTheDocument();
@@ -274,6 +275,20 @@ describe('OutboundDashboardPage', () => {
     expect(await screen.findByRole('heading', { name: '全国地域分布' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '打开地域修正' })).not.toBeInTheDocument();
     expect(calls.some((call) => call.url.includes('/outbound-dashboard/region-corrections'))).toBe(false);
+  });
+
+  it('presents an amount-first executive summary for management viewers', async () => {
+    installOutboundDashboardFetch();
+    setRuntimePermissions(['sales.view']);
+    render(<OutboundDashboardPage />);
+
+    const summary = await screen.findByRole('region', { name: '销售数据汇总' });
+    expect(summary.textContent).toMatch(/本期销售金额.*¥368,520.*本期销量（出库量）.*1,286.*日均销售金额/s);
+    const executive = screen.getByRole('region', { name: '本期经营摘要' });
+    expect(executive.textContent).toMatch(/领先店铺.*馥植抖音店.*贡献 72\.9%/s);
+    expect(executive.textContent).toMatch(/主力货品.*SKU-YM-BOX.*贡献 100\.0%/s);
+    expect(executive.textContent).toMatch(/数据完整性.*金额完整/s);
+    expect(screen.getByRole('heading', { name: '货品销售金额排行' })).toBeInTheDocument();
   });
 
   it('keeps the page structure stable while the first dashboard request is pending', () => {
@@ -323,7 +338,7 @@ describe('OutboundDashboardPage', () => {
     expect(await screen.findByRole('heading', { name: '销售数据' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '概览' })).toHaveAttribute('aria-selected', 'true');
     expect((await screen.findAllByText('1,286')).length).toBeGreaterThan(0);
-    expect(screen.getByText('货品数')).toBeInTheDocument();
+    expect(screen.getByText('动销货品')).toBeInTheDocument();
     expect(screen.queryByText('已对账金额')).not.toBeInTheDocument();
     expect(screen.queryByText('待确认金额')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '销售趋势' })).toBeInTheDocument();

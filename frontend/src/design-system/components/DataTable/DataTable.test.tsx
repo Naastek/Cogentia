@@ -1032,6 +1032,29 @@ describe('DataTable account-backed preferences', () => {
     }
   });
 
+  it('prefers an explicit dialog row activation over the built-in action menu', () => {
+    const onRowClick = vi.fn();
+    const warehouseRows = [{ id: 'WH-01', name: '华东仓', actions: '' }];
+    const warehouseColumns: Array<Column<(typeof warehouseRows)[number]>> = [
+      { key: 'name', title: '仓库' },
+      { key: 'actions', title: '操作', render: () => <button type="button">查看产品</button> }
+    ];
+
+    render(
+      <DataTable
+        columns={warehouseColumns}
+        onRowClick={onRowClick}
+        rowActivationHasPopup="dialog"
+        rowKey="id"
+        rows={warehouseRows}
+      />
+    );
+    fireEvent.click(screen.getByText('华东仓').closest('tr') as HTMLTableRowElement);
+
+    expect(onRowClick).toHaveBeenCalledWith(warehouseRows[0], expect.anything());
+    expect(screen.queryByRole('toolbar', { name: '行操作选单' })).not.toBeInTheDocument();
+  });
+
   it('runs a business action before closing the built-in row action menu', () => {
     vi.useFakeTimers();
     const onImportSettings = vi.fn();

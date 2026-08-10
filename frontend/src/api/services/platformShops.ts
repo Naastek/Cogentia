@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPatch, apiPost } from '../client';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../client';
 import type { ApiResponse } from '../types';
 
 export interface PlatformShopRecord extends Record<string, unknown> {
@@ -64,6 +64,20 @@ export interface WarehouseShopMappingRecord extends Record<string, unknown> {
   status: string;
 }
 
+export interface WarehouseShopFieldValueRecord extends Record<string, unknown> {
+  sourceShopValue: string;
+  sourceVariants: string[];
+  normalizedSourceShopValue: string;
+  occurrenceCount: number;
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+  mappingId: string | null;
+  shopId: string | null;
+  shopCode: string | null;
+  platform: string | null;
+  shop: string | null;
+}
+
 export interface PlatformShopOwnerOptionRecord {
   id: string;
   name: string;
@@ -107,6 +121,17 @@ export function createWarehouseShopMapping(input: { warehouseId: string; shopId:
 
 export function deleteWarehouseShopMapping(id: string): Promise<ApiResponse<WarehouseShopMappingRecord>> {
   return apiDelete(`/warehouse-shop-mappings/${encodeURIComponent(id)}`);
+}
+
+export function listWarehouseShopFieldValues(warehouseId: string): Promise<ApiResponse<WarehouseShopFieldValueRecord[]>> {
+  return apiGet(`/inventory/warehouses/${encodeURIComponent(warehouseId)}/shop-field-values`);
+}
+
+export function saveWarehouseShopFieldMappings(
+  warehouseId: string,
+  assignments: Array<{ sourceShopValue: string; shopId: string }>
+): Promise<ApiResponse<WarehouseShopFieldValueRecord[]>> {
+  return apiPut(`/inventory/warehouses/${encodeURIComponent(warehouseId)}/shop-field-mappings`, { assignments });
 }
 
 export function deletePlatformShop(shopId: string, options: { hard?: boolean } = {}): Promise<ApiResponse<PlatformShopRecord>> {

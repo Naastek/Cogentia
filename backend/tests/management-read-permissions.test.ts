@@ -131,5 +131,15 @@ describe('management permissions can read implied resources', () => {
             await request(app).get(endpoint).set('Authorization', `Bearer ${salesDataImporter}`).expect(200);
             await request(app).get(endpoint).set('Authorization', `Bearer ${noAccess}`).expect(403);
         }
+        const warehouses = await request(app).get('/api/inventory/warehouses').set('Authorization', `Bearer ${salesDataImporter}`).expect(200);
+        const warehouseId = warehouses.body.data[0]?.id as string;
+        expect(warehouseId).toBeTruthy();
+        await request(app).get(`/api/inventory/warehouses/${warehouseId}/shop-field-values`).set('Authorization', `Bearer ${salesDataImporter}`).expect(200);
+        await request(app).get(`/api/inventory/warehouses/${warehouseId}/shop-field-values`).set('Authorization', `Bearer ${noAccess}`).expect(403);
+        await request(app)
+            .put(`/api/inventory/warehouses/${warehouseId}/shop-field-mappings`)
+            .set('Authorization', `Bearer ${salesDataImporter}`)
+            .send({ assignments: [] })
+            .expect(403);
     });
 });

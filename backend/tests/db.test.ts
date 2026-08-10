@@ -21,6 +21,7 @@ const requiredTables = [
     'sales_units_optional',
     'sales_unit_components',
     'warehouses',
+    'warehouse_shop_field_history',
     'inventory_snapshots',
     'channel_quotes',
     'product_catalog_options',
@@ -126,6 +127,40 @@ describe('SQLite staging persistence', () => {
         }
         finally {
             await Promise.all([first.close(), second.close()]);
+        }
+    });
+    it('backfills recoverable warehouse shop field history once across repeated migrations', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'rbos-shop-field-history-'));
+        dirs.push(dir);
+        const database = openStagingDatabase(await testDatabaseUrl(join(dir, 'staging.sqlite')));
+        try {
+            await runMigrations(database);
+            await database.database.prepare('INSERT INTO warehouses (id, name, status, data_json) VALUES (?, ?, ?, ?)')
+                .run('WH-HISTORY', '历史仓', '启用', JSON.stringify({ id: 'WH-HISTORY', name: '历史仓', status: '启用' }));
+            await database.database.prepare(`INSERT INTO warehouse_outbound_import_batches
+              (id, warehouse_id, source_filename, template_type, status, row_count, validation_json, data_json)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+                .run('OUT-HISTORY', 'WH-HISTORY', '历史出库.xlsx', 'runjia_chuzhou', 'confirmed', 2, '{}', JSON.stringify({
+                    summary: { batchId: 'OUT-HISTORY' },
+                    sourceRows: [
+                        { rowNo: 1, shopName: '历史来源店', skuCode: 'SKU-1', orderNo: 'O-1' },
+                        { rowNo: 2, shopName: '历史来源店', skuCode: 'SKU-2', orderNo: 'O-2' }
+                    ]
+                }));
+
+            await runMigrations(database);
+            await expect(database.database.prepare(`SELECT source_shop_value, occurrence_count
+              FROM warehouse_shop_field_history WHERE warehouse_id = ?`).all('WH-HISTORY')).resolves.toEqual([
+                { source_shop_value: '历史来源店', occurrence_count: 2 }
+            ]);
+            await runMigrations(database);
+            await expect(database.database.prepare(`SELECT source_shop_value, occurrence_count
+              FROM warehouse_shop_field_history WHERE warehouse_id = ?`).all('WH-HISTORY')).resolves.toEqual([
+                { source_shop_value: '历史来源店', occurrence_count: 2 }
+            ]);
+        }
+        finally {
+            await database.close();
         }
     });
     it('keeps data_json native JSONB and legacy named JSON payload columns as TEXT', async () => {

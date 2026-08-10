@@ -320,8 +320,9 @@ async function selectFileAndInspect(name = '润佳仓出库.xlsx') {
   fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
     target: { files: [new File(['xlsx'], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
   });
-  fireEvent.click(screen.getByRole('button', { name: '读取工作簿' }));
-  await screen.findByLabelText('工作簿字段映射');
+  await screen.findByLabelText('自动识别结果');
+  fireEvent.click(screen.getByRole('button', { name: '调整识别' }));
+  await screen.findByLabelText('识别设置');
 }
 
 async function selectDataMonth(month: string) {
@@ -376,7 +377,7 @@ describe('OutboundImportPage', () => {
     installOutboundImportFetch([confirmablePreview({ settlementMonth: '2026-06' })]);
     const view = render(<OutboundImportWorkspace embedded />);
 
-    expect(screen.getByLabelText('出库导入说明')).toHaveTextContent('选择月份、仓库和 xlsx 原档后开始检查。');
+    expect(screen.getByLabelText('出库导入说明')).toHaveTextContent('选择范围和 xlsx 文件，系统会自动读取。');
     expect(screen.queryByRole('heading', { name: '仓库出库导入' })).not.toBeInTheDocument();
     expect(view.container.querySelector('.ds-app-shell')).toBeNull();
 
@@ -624,15 +625,13 @@ describe('OutboundImportPage', () => {
     expect(screen.queryByRole('button', { name: '导入手工订单' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '线下店铺' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '数据月份，请选择月份' })).toBeInTheDocument();
-    expect(screen.getByLabelText('月份起止时间')).toHaveTextContent('选择月份后自动显示');
+    expect(screen.queryByLabelText('月份起止时间')).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: '导入仓库' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '检查数据' })).not.toBeInTheDocument();
 
     await selectDataMonth('2026-05');
-    expect(screen.getByLabelText('月份起止时间')).toHaveTextContent('2026-05-01 至 2026-05-31');
 
     await fillBatchContext({ warehouseName: '湖南郴州景发仓' });
-    expect(screen.getByLabelText('月份起止时间')).toHaveTextContent('2026-06-01 至 2026-06-30');
 
     await selectFileAndInspect('郴州豆奶.xlsx');
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
@@ -651,7 +650,7 @@ describe('OutboundImportPage', () => {
     expect(JSON.parse(previewParams?.get('fields') ?? '{}')).toMatchObject({ shopName: '店铺名称', skuCode: '货品编码', salesAmount: '实付金额' });
   });
 
-  it('requires reading the workbook before preview, applies its recommended mapping, and keeps amount detection visible', async () => {
+  it('reads the workbook automatically, keeps the normal path compact, and exposes optional recognition settings', async () => {
     const calls = installOutboundImportFetch([confirmablePreview()]);
     render(<OutboundImportPage />);
     await fillBatchContext();
@@ -660,11 +659,17 @@ describe('OutboundImportPage', () => {
       target: { files: [new File(['xlsx'], '六月出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
 
-    expect(screen.queryByRole('button', { name: '检查数据' })).not.toBeInTheDocument();
     expect(calls.some((call) => call.url.includes('/outbound-import/preview-file'))).toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: '读取工作簿' }));
-    expect(await screen.findByLabelText('工作簿字段映射')).toBeInTheDocument();
+    const summary = await screen.findByLabelText('自动识别结果');
+    expect(summary).toHaveTextContent('识别完成');
+    expect(summary).toHaveTextContent('实付金额 · 按包裹');
+    expect(screen.queryByLabelText('识别设置')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '读取工作簿' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '检查数据' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: '调整识别' }));
+    expect(await screen.findByLabelText('识别设置')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: '工作表' })).toHaveValue('出库明细');
     expect(screen.getByRole('combobox', { name: '表头行' })).toHaveValue('3');
     expect(screen.getAllByText('系统建议，已确认').length).toBeGreaterThan(0);
@@ -688,24 +693,22 @@ describe('OutboundImportPage', () => {
     expect(screen.getByRole('button', { name: '检查数据' })).toBeDisabled();
   });
 
-  it('clears the stale workbook-reading message when its scope changes before inspection finishes', async () => {
-    let resolveInspection!: (response: Response) => void;
-    const inspectionResponse = new Promise<Response>((resolve) => { resolveInspection = resolve; });
-    installOutboundImportFetch([], { inspectionResponse });
+  it('automatically reads a selected file after the warehouse is chosen', async () => {
+    const calls = installOutboundImportFetch([]);
     render(<OutboundImportPage />);
-    await fillBatchContext();
     fireEvent.change(screen.getByLabelText('选择仓库出库 xlsx 文件'), {
       target: { files: [new File(['xlsx'], '六月出库.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
     });
-    fireEvent.click(screen.getByRole('button', { name: '读取工作簿' }));
-    expect(await screen.findByText('正在读取工作簿结构；不会写入任何出库记录。')).toBeInTheDocument();
+    expect(screen.getByText('已选择 六月出库.xlsx，选择导入仓库后将自动读取。')).toBeInTheDocument();
+    expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file'))).toBe(false);
 
-    fireEvent.click(screen.getByRole('combobox', { name: '导入仓库' }));
-    fireEvent.click(await screen.findByRole('option', { name: '湖南郴州景发仓' }));
-    expect(screen.queryByText('正在读取工作簿结构；不会写入任何出库记录。')).not.toBeInTheDocument();
-
-    resolveInspection(jsonResponse({ data: workbookInspectionPayload() }, 201));
-    await waitFor(() => expect(screen.queryByLabelText('工作簿字段映射')).not.toBeInTheDocument());
+    const warehouseSelect = screen.getByRole('combobox', { name: '导入仓库' });
+    await waitFor(() => expect(warehouseSelect).toBeEnabled());
+    fireEvent.click(warehouseSelect);
+    fireEvent.click(await screen.findByRole('option', { name: '安徽滁州润佳仓' }));
+    expect(await screen.findByLabelText('自动识别结果')).toHaveTextContent('识别完成');
+    expect(screen.getByRole('button', { name: '检查数据' })).toBeDisabled();
+    expect(calls.some((call) => call.url.includes('/outbound-import/inspect-file?sourceFilename=%E5%85%AD%E6%9C%88%E5%87%BA%E5%BA%93.xlsx&warehouseId=WH-RJ'))).toBe(true);
   });
 
   it('invalidates a checked preview when its workbook sheet, header, or mapping changes', async () => {
@@ -840,14 +843,17 @@ describe('OutboundImportPage', () => {
     await waitFor(() => expect(getNotifications().filter((item) => item.open && item.tone === 'loading' && item.dedupeKey === 'outbound-import-preview')).toEqual([]));
   });
 
-  it('opens matched mapping drawer without selecting an import file', async () => {
+  it('keeps existing mapping rules available from the optional recognition settings', async () => {
     const calls = installOutboundImportFetch([]);
 
     render(<OutboundImportPage />);
+    await fillBatchContext();
+    await selectFileAndInspect();
 
-    fireEvent.click(screen.getByRole('button', { name: '查看系统已有映射' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看已有规则' }));
 
-    expect(await screen.findByRole('dialog', { name: '已匹配映射' })).toBeInTheDocument();
+    const mappingDialog = await screen.findByRole('dialog', { name: '已匹配映射' });
+    expect(mappingDialog).toBeInTheDocument();
     expect(await screen.findByText('SHIP-MAP-01')).toBeInTheDocument();
     expect(screen.getByText('山药米饮组合装')).toBeInTheDocument();
     expect(screen.getByText('已匹配')).toBeInTheDocument();
@@ -855,14 +861,14 @@ describe('OutboundImportPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '店铺匹配' }));
     expect(await screen.findByText('库存来源店铺值')).toBeInTheDocument();
     expect(screen.getAllByText('馥植广荟官方旗舰店').length).toBeGreaterThan(0);
-    expect(screen.getByText('安徽滁州润佳仓')).toBeInTheDocument();
+    expect(screen.getAllByText('安徽滁州润佳仓').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: '仓库匹配' }));
     expect(await screen.findByText(/页面选择的仓库优先/)).toBeInTheDocument();
     expect(screen.getByText('WH-RJ')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('关键字过滤'), { target: { value: '景发' } });
-    expect(screen.queryByText('安徽滁州润佳仓')).not.toBeInTheDocument();
-    expect(screen.getByText('湖南郴州景发仓')).toBeInTheDocument();
+    expect(within(mappingDialog).queryByText('安徽滁州润佳仓')).not.toBeInTheDocument();
+    expect(within(mappingDialog).getByText('湖南郴州景发仓')).toBeInTheDocument();
 
     expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/sales-units/warehouse-codes' && call.method === 'GET')).toBe(true);
     expect(calls.some((call) => call.url === 'http://127.0.0.1:8787/api/warehouse-shop-mappings' && call.method === 'GET')).toBe(true);
@@ -956,7 +962,7 @@ describe('OutboundImportPage', () => {
     const css = readFileSync('src/features/inventory/OutboundPages.css', 'utf8');
     const batchBreakpoint = css.match(/@media \(max-width: 1120px\)\s*{[\s\S]*?\.outbound-page__batch-grid\s*{[^}]+}/)?.[0] ?? '';
 
-    expect(batchBreakpoint).toContain('grid-template-columns: minmax(220px, 1fr) minmax(150px, 0.8fr);');
+    expect(batchBreakpoint).toContain('grid-template-columns: repeat(2, minmax(220px, 1fr));');
   });
 
   it('does not let check-bar copy colors override the shared primary button', () => {

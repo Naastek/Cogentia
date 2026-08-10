@@ -5,7 +5,7 @@ This runbook applies only after the PostgreSQL runtime migration, PostgreSQL tes
 ## Preconditions
 
 - Record the deployed revision and keep the old backend image available.
-- Set a strong `POSTGRES_PASSWORD`. Compose passes it to the backend as discrete `PGPASSWORD` alongside `PGHOST`, `PGPORT`, `PGUSER`, and `PGDATABASE`, so reserved URL characters do not require manual encoding. The cutover workflow deliberately does not use `DATABASE_URL`; do not put credentials in shell history or source control.
+- Set `COGENTIA_DEPLOYMENT_ID=cogentia`, the dedicated `cogentia-local` or `cogentia-staging` Compose project name, and a strong `POSTGRES_PASSWORD`. Compose clears ambient variables before passing the deployment file to the backend as discrete `PGPASSWORD` alongside `PGHOST`, `PGPORT`, `PGUSER`, and `PGDATABASE`, so reserved URL characters do not require manual encoding. The deployment file and cutover workflow deliberately do not use `DATABASE_URL`; do not put credentials in shell history or source control.
 - Container backup and restore always address the Compose-initialized `POSTGRES_USER`/`POSTGRES_DB`. If the deployment env also defines `PGUSER`/`PGDATABASE`, keep them identical; the operation scripts reject a mismatch before invoking `pg_dump`, `psql`, or `pg_restore`.
 - Confirm enough host space for the SQLite safety copy, the PostgreSQL volume, and a `pg_dump -Fc` archive.
 - Confirm the source has no non-empty `-wal` sidecar after the backend has stopped. A remaining `-shm` file is a reason to recheck that all writers are stopped, but the migration's decisive safety gate is that the WAL is absent or zero bytes after `PRAGMA wal_checkpoint(TRUNCATE)`.
@@ -13,7 +13,7 @@ This runbook applies only after the PostgreSQL runtime migration, PostgreSQL tes
 
 ## Cutover
 
-Normal `staging-up.sh` is intentionally blocked while any legacy SQLite data volume is discoverable on the host and `COGENTIA_SQLITE_CUTOVER_DONE=true` is absent. The preflight scans both the `*_sqlite-data` naming convention and the Compose `sqlite-data` volume label, so changing `COMPOSE_PROJECT_NAME` cannot hide the old volume; every discovered volume is printed in the refusal or retention warning. Do not bypass this guard at the start of cutover. Use the maintenance commands below to start PostgreSQL alone, complete migration and verification, then set the flag immediately before starting the PostgreSQL-backed backend.
+Normal `staging-up.sh` is intentionally blocked while the exact SQLite volume owned by the selected Cogentia Compose project exists and `COGENTIA_SQLITE_CUTOVER_DONE=true` is absent. The preflight does not enumerate unrelated projects' SQL volumes. The required Cogentia identity marker and project namespace prevent selecting another project's environment; do not change the project name to hide an old volume. Use the maintenance commands below to start PostgreSQL alone, complete migration and verification, then set the flag in the deployment env immediately before starting the PostgreSQL-backed backend.
 
 1. Put the application into maintenance mode and stop all inbound writes. Stop the old backend cleanly and verify that no backend container or process remains.
 2. Preserve the SQLite rollback point. Copy the stopped, verified SQLite database file to a timestamped, read-only location outside the deployment directory. Also retain the old `sqlite-data` Docker volume. Never modify the source copy used below.

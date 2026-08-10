@@ -160,6 +160,19 @@ export interface WarehouseShopMappingRecord extends Record<string, unknown> {
     normalizedMatchingCode: string;
     status: string;
 }
+export interface WarehouseShopFieldValueRecord extends Record<string, unknown> {
+    sourceShopValue: string;
+    sourceVariants: string[];
+    normalizedSourceShopValue: string;
+    occurrenceCount: number;
+    firstSeenAt: string | null;
+    lastSeenAt: string | null;
+    mappingId: string | null;
+    shopId: string | null;
+    shopCode: string | null;
+    platform: string | null;
+    shop: string | null;
+}
 export type CreateWarehouseShopMappingResult = {
     status: 'created';
     mapping: WarehouseShopMappingRecord;
@@ -225,6 +238,7 @@ export interface PlatformShopRepository {
     listShops: () => Promise<PlatformShopListRecord[]>;
     listShopAliases: () => Promise<PlatformShopAliasRecord[]>;
     listWarehouseShopMappings: (warehouseId?: string) => Promise<WarehouseShopMappingRecord[]>;
+    listWarehouseShopFieldValues: (warehouseId: string) => Promise<WarehouseShopFieldValueRecord[] | undefined>;
     createShop: (input: Record<string, unknown>, operator: string) => Promise<CreatePlatformShopResult>;
     createShopAlias: (input: {
         shopId?: unknown;
@@ -236,6 +250,17 @@ export interface PlatformShopRepository {
         shopId?: unknown;
         matchingCode?: unknown;
     }, operator: string) => Promise<CreateWarehouseShopMappingResult>;
+    saveWarehouseShopFieldMappings: (warehouseId: string, assignments: Array<{
+        sourceShopValue?: unknown;
+        shopId?: unknown;
+    }>, operator: string) => Promise<{
+        status: 'saved';
+        rows: WarehouseShopFieldValueRecord[];
+    } | {
+        status: 'warehouse_not_found' | 'warehouse_archived' | 'invalid_assignments' | 'source_value_not_found' | 'shop_not_found' | 'shop_archived';
+        sourceShopValue?: string;
+        shopId?: string;
+    }>;
     deleteWarehouseShopMapping: (id: string, operator: string) => Promise<WarehouseShopMappingRecord | undefined>;
     deleteShop: (shopId: string, operator: string, options?: {
         hard?: boolean;

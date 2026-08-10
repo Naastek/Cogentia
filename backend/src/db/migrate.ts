@@ -421,6 +421,17 @@ const migrations = [
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
     FOREIGN KEY (shop_id) REFERENCES platform_shops(id) ON UPDATE CASCADE
   )`,
+  `CREATE TABLE IF NOT EXISTS warehouse_shop_field_history (
+    id TEXT PRIMARY KEY,
+    warehouse_id TEXT NOT NULL,
+    batch_id TEXT NOT NULL,
+    source_shop_value TEXT NOT NULL,
+    occurrence_count INTEGER NOT NULL CHECK (occurrence_count > 0),
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
+  )`,
   `CREATE TABLE IF NOT EXISTS sales_orders (
     id TEXT PRIMARY KEY,
     order_no TEXT NOT NULL,
@@ -709,6 +720,7 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_platform_shop_aliases_shop ON platform_shop_aliases(shop_id)',
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_warehouse_shop_mappings_identity ON warehouse_shop_mappings(warehouse_id, normalized_matching_code)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_shop_mappings_shop ON warehouse_shop_mappings(shop_id)',
+  'CREATE INDEX IF NOT EXISTS idx_warehouse_shop_field_history_warehouse_seen ON warehouse_shop_field_history(warehouse_id, last_seen_at)',
   'CREATE INDEX IF NOT EXISTS idx_sales_orders_order_no ON sales_orders(order_no)',
   'CREATE INDEX IF NOT EXISTS idx_sales_orders_platform_channel ON sales_orders(platform, channel)',
   'CREATE INDEX IF NOT EXISTS idx_sales_orders_shop ON sales_orders(shop)',
@@ -1063,6 +1075,35 @@ async function ensureAdditiveSchema(db: PostgresExecutor) {
   await db.query('CREATE INDEX IF NOT EXISTS idx_integration_sync_jobs_connector ON integration_sync_jobs(connector_id, created_at)');
   await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_integration_sync_cursors_resource_unique ON integration_sync_cursors(connector_id, resource_type)');
   await db.query('CREATE INDEX IF NOT EXISTS idx_integration_credentials_connector_status ON integration_credentials(connector_id, status, created_at)');
+  // Preserve every currently recoverable source-shop value before future replacement imports compact or remove their source rows.
+  await db.query(`INSERT INTO warehouse_shop_field_history
+    (id, warehouse_id, batch_id, source_shop_value, occurrence_count, first_seen_at, last_seen_at)
+    SELECT 'WH-SHOP-HIST-' || md5(batch.warehouse_id || chr(31) || batch.id || chr(31) || source.value),
+      batch.warehouse_id, batch.id, source.value, source.occurrence_count, batch.created_at, batch.created_at
+    FROM warehouse_outbound_import_batches batch
+    CROSS JOIN LATERAL (
+      SELECT source_row.value ->> 'shopName' AS value, COUNT(*)::INTEGER AS occurrence_count
+      FROM jsonb_array_elements(
+        CASE WHEN jsonb_typeof(batch.data_json -> 'sourceRows') = 'array'
+          THEN batch.data_json -> 'sourceRows' ELSE '[]'::jsonb END
+      ) AS source_row(value)
+      WHERE TRIM(COALESCE(source_row.value ->> 'shopName', '')) <> ''
+        AND NOT (
+          lower(TRIM(source_row.value ->> 'shopName')) = 'na'
+          AND lower(TRIM(COALESCE(source_row.value ->> 'skuCode', ''))) IN ('', 'na')
+          AND lower(TRIM(COALESCE(source_row.value ->> 'orderNo', ''))) IN ('', 'na')
+        )
+      GROUP BY source_row.value ->> 'shopName'
+    ) source
+    ON CONFLICT (id) DO NOTHING`);
+  await db.query(`INSERT INTO warehouse_shop_field_history
+    (id, warehouse_id, batch_id, source_shop_value, occurrence_count, first_seen_at, last_seen_at)
+    SELECT 'WH-SHOP-HIST-' || md5(warehouse_id || chr(31) || batch_id || chr(31) || raw_shop_name),
+      warehouse_id, batch_id, raw_shop_name, COUNT(*)::INTEGER, MIN(created_at), MAX(created_at)
+    FROM warehouse_outbound_lines
+    WHERE raw_shop_name IS NOT NULL AND TRIM(raw_shop_name) <> ''
+    GROUP BY warehouse_id, batch_id, raw_shop_name
+    ON CONFLICT (id) DO NOTHING`);
 }
 
 export async function runMigrations(db: StagingDatabase) {

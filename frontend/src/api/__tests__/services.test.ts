@@ -14,7 +14,7 @@ import {
   updateSalesUnit,
   withProductDetailDefaults
 } from '../services/products';
-import { createPlatformShopAlias, createWarehouseShopMapping, deletePlatformShop, deletePlatformShopAlias, deleteWarehouseShopMapping, listPlatformShopAliases, listPlatformShops, listWarehouseShopMappings, updatePlatformShop } from '../services/platformShops';
+import { createPlatformShopAlias, createWarehouseShopMapping, deletePlatformShop, deletePlatformShopAlias, deleteWarehouseShopMapping, listPlatformShopAliases, listPlatformShops, listWarehouseShopFieldValues, listWarehouseShopMappings, saveWarehouseShopFieldMappings, updatePlatformShop } from '../services/platformShops';
 import { createAccountUser, deleteAccountUser, filterOwnerOptionsByRole, listAccountUsers } from '../services/users';
 import {
   archiveWarehouse,
@@ -514,6 +514,8 @@ describe('API services', () => {
     await deletePlatformShopAlias('ALIAS-001');
     await listWarehouseShopMappings();
     await listWarehouseShopMappings('WH-RUNJIA');
+    await listWarehouseShopFieldValues('WH-RUNJIA');
+    await saveWarehouseShopFieldMappings('WH-RUNJIA', [{ sourceShopValue: '润佳旗舰店', shopId: 'SHOP-DY-FZGH' }]);
     await createWarehouseShopMapping({ warehouseId: 'WH-RUNJIA', shopId: 'SHOP-DY-FZGH', matchingCode: 'RJ-001' });
     await deleteWarehouseShopMapping('WH-SHOP-001');
     await deletePlatformShop('SHOP-DOUYIN');
@@ -532,6 +534,11 @@ describe('API services', () => {
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/platform-shop-aliases/ALIAS-001', expect.objectContaining({ method: 'DELETE' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/warehouse-shop-mappings', expect.objectContaining({ method: 'GET' })]);
     expect(calls).toContainEqual(['http://127.0.0.1:8787/api/warehouse-shop-mappings?warehouseId=WH-RUNJIA', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/warehouses/WH-RUNJIA/shop-field-values', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual([
+      'http://127.0.0.1:8787/api/inventory/warehouses/WH-RUNJIA/shop-field-mappings',
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ assignments: [{ sourceShopValue: '润佳旗舰店', shopId: 'SHOP-DY-FZGH' }] }) })
+    ]);
     expect(calls).toContainEqual([
       'http://127.0.0.1:8787/api/warehouse-shop-mappings',
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ warehouseId: 'WH-RUNJIA', shopId: 'SHOP-DY-FZGH', matchingCode: 'RJ-001' }) })

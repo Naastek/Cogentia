@@ -10,6 +10,58 @@ describe('PostgreSQL operations scripts', () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
+  it('does not let another project shell environment redirect Cogentia database operations', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cogentia-cross-project-env-'));
+    dirs.push(dir);
+    const envFile = join(dir, 'cogentia.env');
+    const logFile = join(dir, 'docker.log');
+    const fakeDocker = join(dir, 'fake-docker');
+    const backupDir = join(dir, 'backups');
+    writeFileSync(envFile, [
+      'NODE_ENV=production',
+      'COGENTIA_DEPLOYMENT_ID=cogentia',
+      'COMPOSE_PROJECT_NAME=cogentia-staging',
+      'POSTGRES_USER=cogentia',
+      'POSTGRES_DB=cogentia',
+      'POSTGRES_PASSWORD=cogentia-strong-password',
+      'DATABASE_URL=',
+      'AUTH_SECRET=cogentia-auth-secret-that-is-definitely-long-enough'
+    ].join('\n'));
+    writeFileSync(fakeDocker, `#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
+if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
+if [[ "$*" == *"pg_dump"* ]]; then printf 'fake-custom-format-archive'; fi
+`);
+    chmodSync(fakeDocker, 0o755);
+    const root = resolve(__dirname, '../..');
+    const backup = spawnSync('bash', ['scripts/backup-postgres.sh'], {
+      cwd: root,
+      env: {
+        ...process.env,
+        COGENTIA_DEPLOY_ENV: envFile,
+        COGENTIA_DOCKER: fakeDocker,
+        FAKE_DOCKER_LOG: logFile,
+        BACKUP_DIR: backupDir,
+        COMPOSE_PROJECT_NAME: 'trada-production',
+        POSTGRES_USER: 'trada',
+        POSTGRES_DB: 'trada',
+        POSTGRES_PASSWORD: 'trada-strong-password',
+        PGUSER: 'trada',
+        PGDATABASE: 'trada',
+        DATABASE_URL: 'postgresql://trada:trada-strong-password@trada-postgres:5432/trada',
+        AUTH_SECRET: 'trada-auth-secret-that-is-definitely-long-enough',
+        NODE_ENV: 'development',
+        ENABLE_LEGACY_DATA_REPAIR: 'true'
+      },
+      encoding: 'utf8'
+    });
+    expect(backup.status, backup.stderr).toBe(0);
+    const calls = readFileSync(logFile, 'utf8');
+    expect(calls).toContain('pg_dump --username=cogentia --dbname=cogentia');
+    expect(calls).not.toContain('trada');
+  });
+
   it('uses the deployment env file for compose project, database user, database name, backup, and restore', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cogentia-pg-ops-'));
     dirs.push(dir);
@@ -19,19 +71,20 @@ describe('PostgreSQL operations scripts', () => {
     const backupDir = join(dir, 'backups');
     writeFileSync(envFile, [
       'NODE_ENV=production',
-      'COMPOSE_PROJECT_NAME=env-only-project',
+      'COGENTIA_DEPLOYMENT_ID=cogentia',
+      'COMPOSE_PROJECT_NAME=cogentia-staging',
       'PGUSER=compose_service_user',
       'PGDATABASE=compose_service_database',
       'POSTGRES_USER=compose_service_user',
       'POSTGRES_DB=compose_service_database',
       'POSTGRES_PASSWORD=env-only-strong-password',
-      'DATABASE_URL=postgresql://env_only_user:env-only-strong-password@postgres:5432/env_only_database',
+      'DATABASE_URL=',
       'AUTH_SECRET=env-only-auth-secret-that-is-definitely-long-enough'
     ].join('\n'));
     writeFileSync(fakeDocker, `#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
-if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: env-only-project_postgres-data\n'; fi
+if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
 if [[ "$*" == *"pg_dump"* ]]; then printf 'fake-custom-format-archive'; fi
 if [[ "$*" == *" ps --status running --services"* ]]; then printf 'postgres\n'; fi
 if [[ "$*" == *" psql "* ]]; then cat >> "$FAKE_DOCKER_LOG"; fi
@@ -60,7 +113,7 @@ if [[ "$*" == *" psql "* ]]; then cat >> "$FAKE_DOCKER_LOG"; fi
     const restore = spawnSync('bash', ['scripts/restore-postgres.sh', backupPath], { cwd: root, env: commonEnv, encoding: 'utf8', input: 'RESTORE\n' });
     expect(restore.status, restore.stderr).toBe(0);
     const calls = readFileSync(logFile, 'utf8');
-    expect(calls).toContain(`compose --env-file ${envFile} -f docker-compose.staging.yml`);
+    expect(calls).toContain(`compose --project-name cogentia-staging --env-file ${envFile} -f docker-compose.staging.yml`);
     expect(calls).toContain('pg_dump --username=compose_service_user --dbname=compose_service_database');
     expect(calls).toContain('pg_restore --username=compose_service_user --dbname=compose_service_database');
     expect(calls).toContain('--exit-on-error --single-transaction');
@@ -80,64 +133,69 @@ if [[ "$*" == *" psql "* ]]; then cat >> "$FAKE_DOCKER_LOG"; fi
     const fakeDocker = join(dir, 'fake-docker');
     writeFileSync(envFile, [
       'NODE_ENV=production',
-      'COMPOSE_PROJECT_NAME=cogentia-legacy-upgrade',
+      'COGENTIA_DEPLOYMENT_ID=cogentia',
+      'COMPOSE_PROJECT_NAME=cogentia-staging',
       'POSTGRES_USER=cogentia',
       'POSTGRES_DB=cogentia',
       'POSTGRES_PASSWORD=strong-password',
-      'DATABASE_URL=postgresql://cogentia:strong-password@postgres:5432/cogentia',
+      'DATABASE_URL=',
       'AUTH_SECRET=sqlite-cutover-guard-auth-secret-that-is-long-enough'
     ].join('\n'));
     writeFileSync(fakeDocker, `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "$*" == *" config" ]]; then printf 'name: cogentia-legacy-upgrade\nvolumes:\n  postgres-data:\n    name: cogentia-legacy-upgrade_postgres-data\n'; fi
-if [[ "$*" == *"volume ls --format"* ]]; then printf 'cogentia-legacy-upgrade_sqlite-data\n'; fi
+if [[ "$*" == "info" ]]; then exit 0; fi
+if [[ "$*" == *" config" ]]; then printf 'name: cogentia-staging\nvolumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; exit 0; fi
+if [[ "$*" == "volume inspect cogentia-staging_sqlite-data" ]]; then printf '{}\n'; exit 0; fi
+if [[ "$*" == *"volume inspect --format"* ]]; then exit 1; fi
+exit 1
 `);
     chmodSync(fakeDocker, 0o755);
     const root = resolve(__dirname, '../..');
     const env = { ...process.env, COGENTIA_DEPLOY_ENV: envFile, COGENTIA_DOCKER: fakeDocker, NODE_ENV: undefined, AUTH_SECRET: undefined, DATABASE_URL: undefined, POSTGRES_PASSWORD: undefined, COGENTIA_SQLITE_CUTOVER_DONE: undefined };
     const blocked = spawnSync('bash', ['scripts/require-staging-env.sh'], { cwd: root, env, encoding: 'utf8' });
     expect(blocked.status).toBe(1);
-    expect(blocked.stderr).toContain('Legacy SQLite data volumes were found');
-    expect(blocked.stderr).toContain('cogentia-legacy-upgrade_sqlite-data');
+    expect(blocked.stderr).toContain('Cogentia legacy SQLite volume');
+    expect(blocked.stderr).toContain('cogentia-staging_sqlite-data');
     expect(blocked.stderr).toContain('docs/postgres-cutover.md');
-    const allowed = spawnSync('bash', ['scripts/require-staging-env.sh'], { cwd: root, env: { ...env, COGENTIA_SQLITE_CUTOVER_DONE: 'true' }, encoding: 'utf8' });
+    writeFileSync(envFile, `${readFileSync(envFile, 'utf8')}\nCOGENTIA_SQLITE_CUTOVER_DONE=true\n`);
+    const allowed = spawnSync('bash', ['scripts/require-staging-env.sh'], { cwd: root, env, encoding: 'utf8' });
     expect(allowed.status, allowed.stderr).toBe(0);
-    expect(allowed.stderr).toContain('retained as rollback points');
+    expect(allowed.stderr).toContain('retained as a rollback point');
   });
 
-  it('blocks SQLite volumes from old Compose projects after the project name changes', () => {
+  it('does not enumerate or read SQL volumes owned by other projects', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cogentia-cross-project-sqlite-cutover-guard-'));
     dirs.push(dir);
     const envFile = join(dir, 'deploy.env');
+    const logFile = join(dir, 'docker.log');
     const fakeDocker = join(dir, 'fake-docker');
     writeFileSync(envFile, [
       'NODE_ENV=production',
-      'COMPOSE_PROJECT_NAME=cogentia-new-project',
+      'COGENTIA_DEPLOYMENT_ID=cogentia',
+      'COMPOSE_PROJECT_NAME=cogentia-staging',
       'POSTGRES_USER=cogentia',
       'POSTGRES_DB=cogentia',
       'POSTGRES_PASSWORD=strong-password',
-      'DATABASE_URL=postgresql://cogentia:strong-password@postgres:5432/cogentia',
+      'DATABASE_URL=',
       'AUTH_SECRET=cross-project-sqlite-guard-secret-that-is-long-enough'
     ].join('\n'));
     writeFileSync(fakeDocker, `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "$*" == *" config" ]]; then printf 'name: cogentia-new-project\nvolumes:\n  postgres-data:\n    name: cogentia-new-project_postgres-data\n'; fi
-if [[ "$*" == *"volume ls --filter label=com.docker.compose.volume=sqlite-data"* ]]; then printf 'legacy-custom-sqlite-volume\n'; fi
-if [[ "$*" == *"volume ls --format"* ]]; then printf 'cogentia-old-project_sqlite-data\n'; fi
+printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
+if [[ "$*" == "info" ]]; then exit 0; fi
+if [[ "$*" == *" config" ]]; then printf 'name: cogentia-staging\nvolumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; exit 0; fi
+if [[ "$*" == *"volume ls"* ]]; then printf 'trada_postgres-data\nhwsc_postgres-data\n'; exit 0; fi
+exit 1
 `);
     chmodSync(fakeDocker, 0o755);
     const root = resolve(__dirname, '../..');
-    const env = { ...process.env, COGENTIA_DEPLOY_ENV: envFile, COGENTIA_DOCKER: fakeDocker, NODE_ENV: undefined, AUTH_SECRET: undefined, DATABASE_URL: undefined, POSTGRES_PASSWORD: undefined, COGENTIA_SQLITE_CUTOVER_DONE: undefined };
-    const blocked = spawnSync('bash', ['scripts/require-staging-env.sh'], { cwd: root, env, encoding: 'utf8' });
-    expect(blocked.status).toBe(1);
-    expect(blocked.stderr).toContain('cogentia-old-project_sqlite-data');
-    expect(blocked.stderr).toContain('legacy-custom-sqlite-volume');
-    expect(blocked.stderr).toContain('docs/postgres-cutover.md');
-    const allowed = spawnSync('bash', ['scripts/require-staging-env.sh'], { cwd: root, env: { ...env, COGENTIA_SQLITE_CUTOVER_DONE: 'true' }, encoding: 'utf8' });
-    expect(allowed.status, allowed.stderr).toBe(0);
-    expect(allowed.stderr).toContain('retained as rollback points');
-    expect(allowed.stderr).toContain('cogentia-old-project_sqlite-data');
-    expect(allowed.stderr).toContain('legacy-custom-sqlite-volume');
+    const env = { ...process.env, COGENTIA_DEPLOY_ENV: envFile, COGENTIA_DOCKER: fakeDocker, FAKE_DOCKER_LOG: logFile, NODE_ENV: undefined, AUTH_SECRET: undefined, DATABASE_URL: undefined, POSTGRES_PASSWORD: undefined, COGENTIA_SQLITE_CUTOVER_DONE: undefined };
+    const preflight = spawnSync('bash', ['scripts/require-staging-env.sh'], { cwd: root, env, encoding: 'utf8' });
+    expect(preflight.status, preflight.stderr).toBe(0);
+    const calls = readFileSync(logFile, 'utf8');
+    expect(calls).not.toContain('volume ls');
+    expect(calls).not.toContain('trada');
+    expect(calls).not.toContain('hwsc');
   });
 
   it('rejects every non-stopped backend state and allows an exited backend', () => {
@@ -149,16 +207,17 @@ if [[ "$*" == *"volume ls --format"* ]]; then printf 'cogentia-old-project_sqlit
     writeFileSync(backupFile, 'fake-custom-format-archive');
     writeFileSync(envFile, [
       'NODE_ENV=production',
-      'COMPOSE_PROJECT_NAME=cogentia-backend-state-test',
+      'COGENTIA_DEPLOYMENT_ID=cogentia',
+      'COMPOSE_PROJECT_NAME=cogentia-staging',
       'POSTGRES_USER=cogentia',
       'POSTGRES_DB=cogentia',
       'POSTGRES_PASSWORD=strong-password',
-      'DATABASE_URL=postgresql://cogentia:strong-password@postgres:5432/cogentia',
+      'DATABASE_URL=',
       'AUTH_SECRET=backend-state-auth-secret-that-is-definitely-long-enough'
     ].join('\n'));
     writeFileSync(fakeDocker, `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-backend-state-test_postgres-data\n'; fi
+if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
 if [[ "$*" == *" ps --status running --services"* ]]; then printf 'postgres\n'; fi
 if [[ "$*" == *" ps -a --format "* && "$*" == *" backend" ]]; then printf '%s\n' "\${FAKE_BACKEND_STATE:-restarting}"; fi
 if [[ "$*" == *" psql "* ]]; then cat >/dev/null; fi
@@ -185,17 +244,18 @@ if [[ "$*" == *" psql "* ]]; then cat >/dev/null; fi
     writeFileSync(backupFile, 'archive-with-readable-toc-but-broken-data');
     writeFileSync(envFile, [
       'NODE_ENV=production',
-      'COMPOSE_PROJECT_NAME=cogentia-restore-rollback-test',
+      'COGENTIA_DEPLOYMENT_ID=cogentia',
+      'COMPOSE_PROJECT_NAME=cogentia-staging',
       'POSTGRES_USER=restore_user',
       'POSTGRES_DB=restore_database',
       'POSTGRES_PASSWORD=strong-restore-password',
-      'DATABASE_URL=postgresql://restore_user:strong-restore-password@postgres:5432/restore_database',
+      'DATABASE_URL=',
       'AUTH_SECRET=restore-rollback-auth-secret-that-is-definitely-long-enough'
     ].join('\n'));
     writeFileSync(fakeDocker, `#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
-if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-restore-rollback-test_postgres-data\n'; fi
+if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
 if [[ "$*" == *" ps --status running --services"* ]]; then printf 'postgres\n'; fi
 if [[ "$*" == *" psql "* ]]; then cat >> "$FAKE_DOCKER_LOG"; fi
 if [[ "$*" == *"pg_restore --username="* ]]; then exit 9; fi
@@ -226,35 +286,47 @@ if [[ "$*" == *"pg_restore --username="* ]]; then exit 9; fi
     expect(calls).toContain('--exit-on-error --single-transaction');
   });
 
-  it('blocks a COMPOSE_PROJECT_NAME change when another postgres-data volume exists unless explicitly acknowledged', () => {
+  it('rejects another project env and unrecognized Cogentia project names before invoking Docker', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cogentia-pg-volume-drift-'));
     dirs.push(dir);
     const envFile = join(dir, 'deploy.env');
+    const logFile = join(dir, 'docker.log');
     const fakeDocker = join(dir, 'fake-docker');
     writeFileSync(envFile, [
       'NODE_ENV=production',
-      'COMPOSE_PROJECT_NAME=cogentia-new-project',
-      'POSTGRES_USER=cogentia',
-      'POSTGRES_DB=cogentia',
+      'COGENTIA_DEPLOYMENT_ID=trada',
+      'COMPOSE_PROJECT_NAME=trada-production',
+      'POSTGRES_USER=trada',
+      'POSTGRES_DB=trada',
       'POSTGRES_PASSWORD=strong-password',
-      'DATABASE_URL=postgresql://cogentia:strong-password@postgres:5432/cogentia',
+      'DATABASE_URL=',
       'AUTH_SECRET=volume-drift-auth-secret-that-is-definitely-long-enough'
     ].join('\n'));
     writeFileSync(fakeDocker, `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-new-project_postgres-data\n'; fi
-if [[ "$*" == *"volume ls --filter label=com.docker.compose.volume=sqlite-data"* ]]; then :
-elif [[ "$*" == *"volume ls"* ]]; then printf 'cogentia-old-project_postgres-data\n'; fi
+printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 `);
     chmodSync(fakeDocker, 0o755);
     const root = resolve(__dirname, '../..');
-    const env = { ...process.env, COGENTIA_DEPLOY_ENV: envFile, COGENTIA_DOCKER: fakeDocker, NODE_ENV: undefined, AUTH_SECRET: undefined, DATABASE_URL: undefined, POSTGRES_PASSWORD: undefined };
+    const env = { ...process.env, COGENTIA_DEPLOY_ENV: envFile, COGENTIA_DOCKER: fakeDocker, FAKE_DOCKER_LOG: logFile, NODE_ENV: undefined, AUTH_SECRET: undefined, DATABASE_URL: undefined, POSTGRES_PASSWORD: undefined };
     const blocked = spawnSync('bash', ['scripts/require-staging-env.sh'], { cwd: root, env, encoding: 'utf8' });
     expect(blocked.status).toBe(1);
-    expect(blocked.stderr).toContain('COMPOSE_PROJECT_NAME drift detected');
-    const allowed = spawnSync('bash', ['scripts/require-staging-env.sh'], { cwd: root, env: { ...env, ALLOW_POSTGRES_VOLUME_DRIFT: 'true' }, encoding: 'utf8' });
-    expect(allowed.status, allowed.stderr).toBe(0);
-    expect(allowed.stderr).toContain('ALLOW_POSTGRES_VOLUME_DRIFT=true');
+    expect(blocked.stderr).toContain('COGENTIA_DEPLOYMENT_ID=cogentia');
+    expect(() => readFileSync(logFile, 'utf8')).toThrow();
+    writeFileSync(envFile, [
+      'NODE_ENV=production',
+      'COGENTIA_DEPLOYMENT_ID=cogentia',
+      'COMPOSE_PROJECT_NAME=cogentia-typo',
+      'POSTGRES_USER=cogentia',
+      'POSTGRES_DB=cogentia',
+      'POSTGRES_PASSWORD=strong-password',
+      'DATABASE_URL=',
+      'AUTH_SECRET=project-name-guard-secret-that-is-definitely-long-enough'
+    ].join('\n'));
+    const typo = spawnSync('bash', ['scripts/require-staging-env.sh'], { cwd: root, env, encoding: 'utf8' });
+    expect(typo.status).toBe(1);
+    expect(typo.stderr).toContain("'cogentia-local' or 'cogentia-staging'");
+    expect(() => readFileSync(logFile, 'utf8')).toThrow();
   });
 
   it('refuses restore when PostgreSQL is stopped and gives the safe start-only-postgres command', () => {
@@ -266,16 +338,17 @@ elif [[ "$*" == *"volume ls"* ]]; then printf 'cogentia-old-project_postgres-dat
     writeFileSync(backupFile, 'fake-custom-format-archive');
     writeFileSync(envFile, [
       'NODE_ENV=production',
-      'COMPOSE_PROJECT_NAME=cogentia-restore-test',
+      'COGENTIA_DEPLOYMENT_ID=cogentia',
+      'COMPOSE_PROJECT_NAME=cogentia-staging',
       'POSTGRES_USER=cogentia',
       'POSTGRES_DB=cogentia',
       'POSTGRES_PASSWORD=strong-password',
-      'DATABASE_URL=postgresql://cogentia:strong-password@postgres:5432/cogentia',
+      'DATABASE_URL=',
       'AUTH_SECRET=restore-test-auth-secret-that-is-definitely-long-enough'
     ].join('\n'));
     writeFileSync(fakeDocker, `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-restore-test_postgres-data\n'; fi
+if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
 `);
     chmodSync(fakeDocker, 0o755);
     const root = resolve(__dirname, '../..');
@@ -296,7 +369,8 @@ if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: 
     const fakeDocker = join(dir, 'fake-docker');
     writeFileSync(envFile, [
       'NODE_ENV=production',
-      'COMPOSE_PROJECT_NAME=cogentia-placeholder-test',
+      'COGENTIA_DEPLOYMENT_ID=cogentia',
+      'COMPOSE_PROJECT_NAME=cogentia-staging',
       'POSTGRES_USER=cogentia',
       'POSTGRES_DB=cogentia',
       'POSTGRES_PASSWORD=strong-compose-password',
@@ -312,7 +386,7 @@ if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: 
       encoding: 'utf8'
     });
     expect(preflight.status).toBe(1);
-    expect(preflight.stderr).toContain('DATABASE_URL must be a non-placeholder PostgreSQL connection string');
+    expect(preflight.stderr).toContain('DATABASE_URL is forbidden in the Compose deployment env');
   });
 
   it('refuses container backup and restore when PG identity differs from the Compose service identity', () => {
@@ -324,18 +398,19 @@ if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: 
     writeFileSync(backupFile, 'fake-custom-format-archive');
     writeFileSync(envFile, [
       'NODE_ENV=production',
-      'COMPOSE_PROJECT_NAME=cogentia-identity-test',
+      'COGENTIA_DEPLOYMENT_ID=cogentia',
+      'COMPOSE_PROJECT_NAME=cogentia-staging',
       'PGUSER=wrong_runtime_user',
       'PGDATABASE=wrong_runtime_database',
       'POSTGRES_USER=compose_cluster_user',
       'POSTGRES_DB=compose_cluster_database',
       'POSTGRES_PASSWORD=strong-compose-password',
-      'DATABASE_URL=postgresql://compose_cluster_user:strong-compose-password@postgres:5432/compose_cluster_database',
+      'DATABASE_URL=',
       'AUTH_SECRET=identity-mismatch-auth-secret-that-is-definitely-long-enough'
     ].join('\n'));
     writeFileSync(fakeDocker, `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-identity-test_postgres-data\n'; fi
+if [[ "$*" == *" config" ]]; then printf 'volumes:\n  postgres-data:\n    name: cogentia-staging_postgres-data\n'; fi
 `);
     chmodSync(fakeDocker, 0o755);
     const root = resolve(__dirname, '../..');

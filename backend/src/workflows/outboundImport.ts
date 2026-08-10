@@ -820,6 +820,26 @@ function sanitizedSourceRows(rows: StandardOutboundImportRow[]) {
         })
     } satisfies StandardOutboundImportRow));
 }
+async function recordWarehouseShopFieldHistory(
+    db: StagingDatabase,
+    batchId: string,
+    warehouseId: string,
+    rows: StandardOutboundImportRow[]
+) {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+        const sourceShopValue = text(row.shopName);
+        if (sourceShopValue) counts.set(sourceShopValue, (counts.get(sourceShopValue) ?? 0) + 1);
+    }
+    const insert = db.database.prepare(`INSERT INTO warehouse_shop_field_history
+      (id, warehouse_id, batch_id, source_shop_value, occurrence_count, first_seen_at, last_seen_at)
+      VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      ON CONFLICT (id) DO NOTHING`);
+    for (const [sourceShopValue, occurrenceCount] of counts) {
+        const identity = createHash('md5').update(`${warehouseId}\u001f${batchId}\u001f${sourceShopValue}`).digest('hex');
+        await insert.run(`WH-SHOP-HIST-${identity}`, warehouseId, batchId, sourceShopValue, occurrenceCount);
+    }
+}
 function publicRegionSummary(rows: MatchedOutboundRow[]): PublicRegionMatchSummary {
     const summary: PublicRegionMatchSummary = {
         datasetVersion: SALES_REGION_DATASET_VERSION,
@@ -1588,6 +1608,7 @@ export async function previewOutboundImport(db: StagingDatabase, input: Record<s
             status, period_start, period_end, row_count, validation_json, operator, data_json)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
             .run(id, warehouse.warehouseId, sourceFilename, warehouse.templateType, sourceType ?? null, sourceLabel ?? null, settlementMonth || null, 'previewed', periodStart, periodEnd, rows.length, json(validation), operator, json(data));
+        await recordWarehouseShopFieldHistory(db, id, warehouse.warehouseId, rows);
         await audit(db, operator, '检查仓库出库文件', `出库导入 ${id}`, {
             batchId: id,
             warehouseId: warehouse.warehouseId,
@@ -1770,6 +1791,7 @@ export async function recheckOutboundImport(db: StagingDatabase, id: string, ope
         if (Number(result.changes ?? 0) !== 1) {
             fail(409, 'OUTBOUND_IMPORT_ALREADY_CONFIRMED', '已确认的导入不能重新检查。');
         }
+        await recordWarehouseShopFieldHistory(db, id, stored.warehouse_id, rows);
         await audit(db, operator, '重新检查仓库出库文件', `出库导入 ${id}`, {
             batchId: id,
             warehouseId: stored.warehouse_id,

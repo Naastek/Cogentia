@@ -1164,7 +1164,7 @@ export function DataTable<T extends Record<string, unknown>>({
     if (isInteractiveRowClickTarget(event.target)) {
       return;
     }
-    if (onRowClick && rowActivationHasPopup === 'menu') return onRowClick(row, event);
+    if (onRowClick && rowActivationHasPopup) return onRowClick(row, event);
     if (actionColumn) return openBuiltInActionMenu(row, event);
     onRowClick?.(row, event);
   }
@@ -1174,7 +1174,7 @@ export function DataTable<T extends Record<string, unknown>>({
       return;
     }
     event.preventDefault();
-    if (onRowClick && rowActivationHasPopup === 'menu') return onRowClick(row, event);
+    if (onRowClick && rowActivationHasPopup) return onRowClick(row, event);
     if (actionColumn) return openBuiltInActionMenu(row, event);
     onRowClick?.(row, event);
   }

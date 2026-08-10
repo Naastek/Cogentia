@@ -32,19 +32,8 @@ read_env_file_value() {
   ' "$COGENTIA_RESOLVED_ENV_FILE" | tail -n 1
 }
 
-read_shell_env_value() {
-  local key="$1"
-  printenv "$key" 2>/dev/null || true
-}
-
 read_effective_env_value() {
   local key="$1"
-  local shell_value
-  shell_value="$(strip_env_value "$(read_shell_env_value "$key")")"
-  if [ -n "$shell_value" ]; then
-    printf '%s' "$shell_value"
-    return
-  fi
   strip_env_value "$(read_env_file_value "$key")"
 }
 
@@ -99,6 +88,8 @@ is_placeholder_database_password() {
   esac
 }
 
+deployment_id="$(read_effective_env_value COGENTIA_DEPLOYMENT_ID)"
+compose_project_name="$(read_effective_env_value COMPOSE_PROJECT_NAME)"
 auth_secret="$(read_effective_env_value AUTH_SECRET)"
 database_url="$(read_effective_env_value DATABASE_URL)"
 postgres_password="$(read_effective_env_value POSTGRES_PASSWORD)"
@@ -108,6 +99,24 @@ pg_password="$(read_effective_env_value PGPASSWORD)"
 pg_database="$(read_effective_env_value PGDATABASE)"
 integration_writes="$(read_effective_env_value ENABLE_INTEGRATION_WRITES)"
 integration_credentials_key="$(read_effective_env_value INTEGRATION_CREDENTIALS_KEY)"
+
+if [ "$deployment_id" != "cogentia" ]; then
+  echo "COGENTIA_DEPLOYMENT_ID=cogentia is required in the selected deployment env; refusing a file that may belong to another project." >&2
+  exit 1
+fi
+
+case "$compose_project_name" in
+  cogentia-local|cogentia-staging) ;;
+  *)
+    echo "COMPOSE_PROJECT_NAME must be the dedicated 'cogentia-local' or 'cogentia-staging' identity; got '${compose_project_name:-<empty>}'." >&2
+    exit 1
+    ;;
+esac
+
+if [ -n "$database_url" ]; then
+  echo "DATABASE_URL is forbidden in the Compose deployment env. Use the isolated POSTGRES_USER/POSTGRES_DB/POSTGRES_PASSWORD service identity instead." >&2
+  exit 1
+fi
 
 # Keep this placeholder list in sync with placeholderAuthSecrets in backend/src/config.ts.
 case "$auth_secret" in
@@ -143,43 +152,14 @@ if [ "$(printf '%s' "$integration_writes" | tr '[:upper:]' '[:lower:]')" = "true
   fi
 fi
 
-# Keep the whole-URL examples and decoded password predicate in sync with backend/src/config.ts.
-case "$database_url" in
-  "") ;;
-  "postgresql://user:password@localhost:5432/database"|"postgresql://cogentia:change-me@postgres:5432/cogentia"|"replace-with-production-database-url")
-    echo "DATABASE_URL must be a non-placeholder PostgreSQL connection string." >&2
-    exit 1
-    ;;
-  postgres://*|postgresql://*)
-    if ! database_url_password="$(DATABASE_URL_TO_CHECK="$database_url" node -e '
-      try {
-        const parsed = new URL(process.env.DATABASE_URL_TO_CHECK);
-        if (!parsed.hostname || !parsed.username || !parsed.pathname || parsed.pathname === "/") process.exit(2);
-        process.stdout.write(decodeURIComponent(parsed.password));
-      } catch { process.exit(2); }
-    ')"; then
-      echo "DATABASE_URL must be a valid PostgreSQL connection string." >&2
-      exit 1
-    fi
-    if [ -z "$database_url_password" ] || is_placeholder_database_password "$database_url_password"; then
-      echo "DATABASE_URL must be a non-placeholder PostgreSQL connection string." >&2
-      exit 1
-    fi
-    ;;
-  *)
-    echo "DATABASE_URL must use the postgres:// or postgresql:// scheme." >&2
-    exit 1
-    ;;
-esac
-
-# Without a whole-URL override, accept either explicit libpq PG* variables or
+# Accept either explicit libpq PG* variables or
 # the POSTGRES_* values that Compose maps to PG* inside the backend container.
 effective_pg_host="${pg_host:-postgres}"
 effective_pg_user="${pg_user:-$(read_effective_env_value POSTGRES_USER)}"
 effective_pg_password="${pg_password:-$postgres_password}"
 effective_pg_database="${pg_database:-$(read_effective_env_value POSTGRES_DB)}"
-if [ -z "$database_url" ] && { [ -z "$effective_pg_host" ] || [ -z "$effective_pg_user" ] || [ -z "$effective_pg_password" ] || [ -z "$effective_pg_database" ]; }; then
-  echo "Set DATABASE_URL or complete PGHOST/PGUSER/PGPASSWORD/PGDATABASE (POSTGRES_* Compose values are accepted)." >&2
+if [ -z "$effective_pg_host" ] || [ -z "$effective_pg_user" ] || [ -z "$effective_pg_password" ] || [ -z "$effective_pg_database" ]; then
+  echo "Complete PGHOST/PGUSER/PGPASSWORD/PGDATABASE or the POSTGRES_* Compose service values." >&2
   exit 1
 fi
 
@@ -193,10 +173,8 @@ if [ -z "$postgres_password" ] || is_placeholder_database_password "$postgres_pa
   exit 1
 fi
 
-fail_if_non_production_node_env "environment" "$(read_shell_env_value NODE_ENV)"
 fail_if_non_production_node_env "$COGENTIA_RESOLVED_ENV_FILE" "$(read_env_file_value NODE_ENV)"
 
-fail_if_legacy_repair_enabled "environment" "$(read_shell_env_value ENABLE_LEGACY_DATA_REPAIR)"
 fail_if_legacy_repair_enabled "$COGENTIA_RESOLVED_ENV_FILE" "$(read_env_file_value ENABLE_LEGACY_DATA_REPAIR)"
 
 "$SCRIPT_DIR/check-postgres-volume-drift.sh"

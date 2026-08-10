@@ -98,7 +98,7 @@ describe('platform shop row action menu', () => {
     expect(screen.getByRole('dialog', { name: '店铺详情' })).toBeInTheDocument();
   });
 
-  it('lets inventory managers maintain warehouse source-shop mappings without exposing platform shop profile actions', async () => {
+  it('keeps warehouse source-shop mapping controls out of shop management for inventory managers', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-shops');
     if (!route) {
       throw new Error('sales-shops route is missing');
@@ -112,13 +112,11 @@ describe('platform shop row action menu', () => {
       source: 'real'
     });
     const calls: Array<{ method: string; url: string; body?: unknown }> = [];
-    let aliases = [{ id: 'ALIAS-001', shopId: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店', rawShopName: '旧原始店', normalizedRawShopName: '旧原始店', status: '启用' }];
-    let mappings: Array<Record<string, unknown>> = [];
+    const aliases = [{ id: 'ALIAS-001', shopId: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店', rawShopName: '旧原始店', normalizedRawShopName: '旧原始店', status: '启用' }];
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
-      const body = (init?.body ? JSON.parse(String(init.body)) : undefined) as Record<string, unknown> | undefined;
-      calls.push({ method, url, body });
+      calls.push({ method, url });
       if (url.endsWith('/platform-shops')) {
         return jsonResponse({
           data: [
@@ -141,21 +139,6 @@ describe('platform shop row action menu', () => {
       }
       if (url.endsWith('/platform-shop-aliases') && method === 'GET') {
         return jsonResponse({ data: aliases });
-      }
-      if (url.endsWith('/warehouse-shop-mappings') && method === 'GET') {
-        return jsonResponse({ data: mappings });
-      }
-      if (url.endsWith('/warehouse-shop-mappings') && method === 'POST') {
-        const created = { id: 'WH-SHOP-002', warehouseId: String(body?.warehouseId ?? ''), warehouseName: '安徽滁州润佳仓', shopId: String(body?.shopId ?? ''), shopCode: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店', platform: '抖音店铺', matchingCode: String(body?.matchingCode ?? ''), normalizedMatchingCode: '新原始店', status: '启用' };
-        mappings = [created, ...mappings];
-        return jsonResponse({ data: created }, 201);
-      }
-      if (url.includes('/inventory/warehouses?includeArchived=true') && method === 'GET') {
-        return jsonResponse({ data: [{ id: 'WH-RJ', code: 'WH-RJ', name: '安徽滁州润佳仓', status: '启用' }] });
-      }
-      if (url.endsWith('/platform-shop-aliases/ALIAS-001') && method === 'DELETE') {
-        aliases = aliases.filter((alias) => alias.id !== 'ALIAS-001');
-        return jsonResponse({ data: { id: 'ALIAS-001', shopId: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店', rawShopName: '旧原始店', normalizedRawShopName: '旧原始店', status: '已归档' } });
       }
       if (url.endsWith('/users')) {
         return jsonResponse({ error: { code: 'FORBIDDEN' } }, 403);
@@ -175,45 +158,28 @@ describe('platform shop row action menu', () => {
     expect(within(actionMenu).queryByRole('menuitem', { name: '删除店铺' })).not.toBeInTheDocument();
 
     expect(await screen.findAllByText('旧原始店')).not.toHaveLength(0);
-    expect(screen.getByRole('combobox', { name: '选择来源仓库' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: '选择系统店铺' })).toBeInTheDocument();
+    expect(screen.queryByText('库存来源店铺匹配')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: '选择来源仓库' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: '选择系统店铺' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('来源店铺字段值')).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('来源店铺字段值'), { target: { value: '新原始店' } });
-    fireEvent.click(screen.getByRole('button', { name: '建立匹配' }));
-    expect(await screen.findAllByText('新原始店')).not.toHaveLength(0);
-
-    const aliasRow = screen.getAllByRole('row').find((row) => row.getAttribute('data-clickable') === 'true' && within(row).queryAllByText('旧原始店').length > 0);
-    expect(aliasRow).toBeDefined();
-    fireEvent.click(aliasRow!);
-    fireEvent.click(screen.getByRole('button', { name: '删除来源店铺匹配 旧原始店' }));
-    await waitFor(() => expect(screen.queryByText('旧原始店')).not.toBeInTheDocument());
-    expect(calls).toContainEqual({
-      method: 'POST',
-      url: 'http://127.0.0.1:8787/api/warehouse-shop-mappings',
-      body: { warehouseId: 'WH-RJ', shopId: 'SHOP-DY-FZGH', matchingCode: '新原始店' }
-    });
-    expect(calls).toContainEqual({
-      method: 'DELETE',
-      url: 'http://127.0.0.1:8787/api/platform-shop-aliases/ALIAS-001',
-      body: undefined
-    });
+    expect(calls.some((call) => call.url.includes('/warehouse-shop-mappings'))).toBe(false);
+    expect(calls.some((call) => call.url.includes('/inventory/warehouses'))).toBe(false);
     expect(calls.some((call) => call.url.endsWith('/users'))).toBe(false);
     expect(calls.some((call) => call.method === 'PATCH' && call.url.includes('/platform-shops/'))).toBe(false);
   });
 
-  it('creates warehouse mappings and keeps legacy aliases removable from the shop management page', async () => {
+  it('shows legacy aliases as reference data without warehouse mapping controls on the shop page', async () => {
     const route = routeDefinitions.find((item) => item.id === 'sales-shops');
     if (!route) {
       throw new Error('sales-shops route is missing');
     }
     const calls: Array<{ method: string; url: string; body?: unknown }> = [];
-    let aliases = [{ id: 'ALIAS-001', shopId: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店', rawShopName: '旧原始店', normalizedRawShopName: '旧原始店', status: '启用' }];
-    let mappings: Array<Record<string, unknown>> = [];
+    const aliases = [{ id: 'ALIAS-001', shopId: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店', rawShopName: '旧原始店', normalizedRawShopName: '旧原始店', status: '启用' }];
     globalThis.fetch = (async (input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
-      const body = (init?.body ? JSON.parse(String(init.body)) : undefined) as Record<string, unknown> | undefined;
-      calls.push({ method, url, body });
+      calls.push({ method, url });
       if (url.endsWith('/platform-shops')) {
         return jsonResponse({
           data: [
@@ -237,21 +203,6 @@ describe('platform shop row action menu', () => {
       if (url.endsWith('/platform-shop-aliases') && method === 'GET') {
         return jsonResponse({ data: aliases });
       }
-      if (url.endsWith('/warehouse-shop-mappings') && method === 'GET') {
-        return jsonResponse({ data: mappings });
-      }
-      if (url.endsWith('/warehouse-shop-mappings') && method === 'POST') {
-        const created = { id: 'WH-SHOP-002', warehouseId: String(body?.warehouseId ?? ''), warehouseName: '安徽滁州润佳仓', shopId: String(body?.shopId ?? ''), shopCode: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店', platform: '抖音店铺', matchingCode: String(body?.matchingCode ?? ''), normalizedMatchingCode: '新原始店', status: '启用' };
-        mappings = [created, ...mappings];
-        return jsonResponse({ data: created }, 201);
-      }
-      if (url.includes('/inventory/warehouses?includeArchived=true') && method === 'GET') {
-        return jsonResponse({ data: [{ id: 'WH-RJ', code: 'WH-RJ', name: '安徽滁州润佳仓', status: '启用' }] });
-      }
-      if (url.endsWith('/platform-shop-aliases/ALIAS-001') && method === 'DELETE') {
-        aliases = aliases.filter((alias) => alias.id !== 'ALIAS-001');
-        return jsonResponse({ data: { id: 'ALIAS-001', shopId: 'SHOP-DY-FZGH', shop: '馥植广荟官方旗舰店', rawShopName: '旧原始店', normalizedRawShopName: '旧原始店', status: '已归档' } });
-      }
       if (url.endsWith('/users')) {
         return jsonResponse({ data: [] });
       }
@@ -261,30 +212,10 @@ describe('platform shop row action menu', () => {
     render(<PlatformBrandPage route={route} />);
 
     expect(await screen.findAllByText('旧原始店')).not.toHaveLength(0);
-    expect(screen.getByText('库存来源店铺匹配')).toBeInTheDocument();
+    expect(screen.queryByText('库存来源店铺匹配')).not.toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /^其他匹配编码/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('combobox', { name: '选择系统店铺' }));
-    fireEvent.click(await screen.findByRole('option', { name: /馥植广荟官方旗舰店/ }));
-    fireEvent.change(screen.getByLabelText('来源店铺字段值'), { target: { value: '新原始店' } });
-    fireEvent.click(screen.getByRole('button', { name: '建立匹配' }));
-
-    expect(await screen.findAllByText('新原始店')).not.toHaveLength(0);
-    expect(calls).toContainEqual({
-      method: 'POST',
-      url: 'http://127.0.0.1:8787/api/warehouse-shop-mappings',
-      body: { warehouseId: 'WH-RJ', shopId: 'SHOP-DY-FZGH', matchingCode: '新原始店' }
-    });
-
-    const aliasRow = screen.getAllByRole('row').find((row) => row.getAttribute('data-clickable') === 'true' && within(row).queryAllByText('旧原始店').length > 0);
-    expect(aliasRow).toBeDefined();
-    fireEvent.click(aliasRow!);
-    fireEvent.click(screen.getByRole('button', { name: '删除来源店铺匹配 旧原始店' }));
-    await waitFor(() => expect(screen.queryByText('旧原始店')).not.toBeInTheDocument());
-    expect(calls).toContainEqual({
-      method: 'DELETE',
-      url: 'http://127.0.0.1:8787/api/platform-shop-aliases/ALIAS-001',
-      body: undefined
-    });
+    expect(screen.queryByRole('button', { name: '建立匹配' })).not.toBeInTheDocument();
+    expect(calls.some((call) => call.url.includes('/warehouse-shop-mappings'))).toBe(false);
   });
 
   it('archives active platform shops through the backend and shows toast feedback', async () => {

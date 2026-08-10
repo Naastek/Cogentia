@@ -159,13 +159,16 @@ cp .env.example .env
 AUTH_SECRET=$(openssl rand -hex 32)
 ```
 
-共享服务器部署时，部署脚本会按以下顺序解析 env 文件：
+部署脚本只按以下顺序解析 Cogentia 自己的 env 文件：
 
 1. `COGENTIA_DEPLOY_ENV` 指定的文件。
 2. 当前 checkout 内的 `.env`。
-3. `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/cogentia/cogentia-deploy.env`。
 
-共享服务器实际占用的端口、路径和 Nginx 配置只记录在该外部目录。`AUTH_SECRET` 仍必须由操作者提供真实强随机值，不得使用占位值。
+不会再自动回退读取任何共享目录或其他项目的配置。所选文件必须包含
+`COGENTIA_DEPLOYMENT_ID=cogentia`，且 `COMPOSE_PROJECT_NAME` 只允许
+`cogentia-local` 或 `cogentia-staging`；Compose 命令会清除调用 shell 中可能来自 Trada、HWSC
+或其他项目的数据库/端口/密钥变量，再从该文件加载。部署 env 中禁止设置
+`DATABASE_URL`，后端只使用 Compose 注入的离散 PostgreSQL 服务身份。
 
 一次性建立新服务器 checkout 时：
 
@@ -222,7 +225,7 @@ COGENTIA_DEPLOY_ENV=/path/to/deploy.env scripts/compose.sh --env-file /path/to/d
 
 不要在恢复前执行 `staging-down.sh` 或 `docker compose down`：恢复依赖正在运行且挂载原 `postgres-data` 卷的 PostgreSQL 服务。恢复脚本会拒绝 PostgreSQL 未运行、未就绪或 backend 仍在运行的环境。`public` schema 会被整体删除并重建，因此备份之后新增的表、索引及数据不会混入恢复态。档案导入在单个事务内完成；若导入失败，事务会回滚且不会留下半恢复对象，此时目标 `public` schema 保持为空，脚本会要求继续停住 backend、修复或更换档案后重试。
 
-两个脚本均按部署约定解析 `COGENTIA_DEPLOY_ENV`/`.env`，并将同一个 env 文件交给 Compose。容器内的 `pg_dump`/`pg_restore` 始终使用初始化 Compose PostgreSQL 服务的 `POSTGRES_USER` 和 `POSTGRES_DB`；如果同时设置的 `PGUSER`/`PGDATABASE` 与之不同，脚本会明确拒绝，不会静默备份或恢复到另一个目标。后端容器使用离散 `PG*` 参数连接数据库，`POSTGRES_PASSWORD` 即使包含 `/`、`#`、`?`、`%` 等 URL 保留字符也无需手工编码。
+两个脚本均按部署约定解析 `COGENTIA_DEPLOY_ENV`/`.env`，并将同一个、已验证项目身份的 env 文件交给 Compose。容器内的 `pg_dump`/`pg_restore` 始终使用初始化 Compose PostgreSQL 服务的 `POSTGRES_USER` 和 `POSTGRES_DB`；如果文件内同时设置的 `PGUSER`/`PGDATABASE` 与之不同，脚本会明确拒绝，不会静默备份或恢复到另一个目标。调用 shell 中残留的同名变量不会覆盖该文件。后端容器使用离散 `PG*` 参数连接数据库，`POSTGRES_PASSWORD` 即使包含 `/`、`#`、`?`、`%` 等 URL 保留字符也无需手工编码。
 
 从旧 SQLite 生产库一次性切换 PostgreSQL 的完整停写、核数与回滚步骤见 [docs/postgres-cutover.md](docs/postgres-cutover.md)。
 切换后的权限冒烟请使用 `backend/scripts/select-cutover-smoke-user.mjs` 选取具备 `product.view` 的启用账号；该脚本已按实际 schema 将 `roles.permissions_json` 作为 TEXT 解析，不要在现场冒烟中对该列直接使用 JSONB 算子。
@@ -234,7 +237,7 @@ git pull
 bash scripts/staging-up.sh
 ```
 
-从旧 SQLite 部署首次升级到 PostgreSQL 版本时，不能直接执行普通 `staging-up.sh`。预检会通过 `*_sqlite-data` 卷名和 Compose `sqlite-data` label 扫描主机上所有项目；只要仍有遗留 SQLite 数据卷且未设置切换完成标志，即使 `COMPOSE_PROJECT_NAME` 已改名也会阻断启动，避免系统挂载空 PostgreSQL 卷后以“只有种子数据”的状态运行。请先完整执行 [PostgreSQL 切换手册](docs/postgres-cutover.md)；只有迁移核数和后端验证全部通过后，才在部署 env 中设置 `COGENTIA_SQLITE_CUTOVER_DONE=true` 并启动。预检会列出所有发现的旧卷；标志放行后它们仍作为回滚点保留，待验证及保留期结束后再显式删除。
+从旧 SQLite 部署首次升级到 PostgreSQL 版本时，不能直接执行普通 `staging-up.sh`。预检只检查当前 Cogentia Compose 项目的精确 PostgreSQL/SQLite 卷及其归属标签，不枚举或读取 Trada、HWSC 等其他项目的 SQL 卷。发现当前项目的遗留 SQLite 卷且未设置切换完成标志时会阻断启动。请先完整执行 [PostgreSQL 切换手册](docs/postgres-cutover.md)；只有迁移核数和后端验证全部通过后，才在部署 env 中设置 `COGENTIA_SQLITE_CUTOVER_DONE=true` 并启动。
 
 如果部署目录不是 Git 仓库，先迁移为私有 remote 的 checkout，再恢复服务器本地 `.env`。不要继续用 rsync/scp 覆盖部署目录，否则无法可靠确认线上运行的 commit。
 
