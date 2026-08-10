@@ -276,10 +276,10 @@ function formatUpdateDate(value: string) {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
   const parts = new Intl.DateTimeFormat('zh-CN', {
-    year: '2-digit', month: 'numeric', day: 'numeric', timeZone: 'Asia/Shanghai'
+    year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Shanghai'
   }).formatToParts(parsed);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? '';
-  return `${part('year')} 年 ${part('month')} 月 ${part('day')} 日`;
+  return `${part('year')}/${part('month')}/${part('day')} ${part('hour')}:${part('minute')}`;
 }
 
 function inclusiveDayCount(dateFrom?: string, dateTo?: string) {

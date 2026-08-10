@@ -269,7 +269,7 @@ describe('OutboundDashboardPage', () => {
     expect(within(summary).queryByText('仓库数')).not.toBeInTheDocument();
     expect(within(summary).queryByText(/最近确认/)).not.toBeInTheDocument();
     expect(within(summary).queryByText('最近导入')).not.toBeInTheDocument();
-    expect(within(summary).getByText('更新时间').nextElementSibling).toHaveTextContent('26 年 7 月 7 日');
+    expect(within(summary).getByText('更新时间').nextElementSibling).toHaveTextContent('26/07/07 16:30');
     fireEvent.click(screen.getByRole('tab', { name: '地域分析' }));
     expect(await screen.findByRole('heading', { name: '全国地域分布' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '打开地域修正' })).not.toBeInTheDocument();
