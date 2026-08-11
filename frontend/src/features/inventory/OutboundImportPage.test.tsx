@@ -321,8 +321,7 @@ async function selectFileAndInspect(name = '润佳仓出库.xlsx') {
     target: { files: [new File(['xlsx'], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })] }
   });
   await screen.findByLabelText('自动识别结果');
-  fireEvent.click(screen.getByRole('button', { name: '调整识别' }));
-  await screen.findByLabelText('识别设置');
+  await screen.findByLabelText('字段映射选择');
 }
 
 async function selectDataMonth(month: string) {
@@ -387,7 +386,7 @@ describe('OutboundImportPage', () => {
 
     expect(await screen.findByRole('heading', { name: '检查并确认', level: 3 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^确认导入/ })).not.toBeDisabled();
-    expect(screen.getByText('安徽滁州润佳仓 · 2026-06 数据将整体替换')).toBeInTheDocument();
+    expect(screen.getByText('将替换 4 行、12 件原数据；确认前不会写入。')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: '出库导入确认' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '最近导入' })).not.toBeInTheDocument();
   });
@@ -487,9 +486,10 @@ describe('OutboundImportPage', () => {
     expect(screen.queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '重新检查' })).not.toBeInTheDocument();
     const historicalSnapshot = screen.getByLabelText('出库导入检查结果');
-    expect(historicalSnapshot).toHaveTextContent('工作表／表头历史批次 · 未保留');
-    expect(historicalSnapshot).toHaveTextContent('历史批次未保存字段映射');
+    expect(historicalSnapshot).toHaveTextContent('安徽滁州润佳仓 · 未选择月份 · 2026-06-01 至 2026-06-03');
     expect(historicalSnapshot).toHaveTextContent('本批次没有金额快照');
+    expect(historicalSnapshot).toHaveTextContent('已确认导入，仅展示最终结果。');
+    expect(historicalSnapshot).not.toHaveTextContent('字段映射');
     expect(calls).toContainEqual({
       method: 'GET',
       url: 'http://127.0.0.1:8787/api/outbound-import/batches/OBI-HISTORY-01',
@@ -518,7 +518,6 @@ describe('OutboundImportPage', () => {
     render(<OutboundImportPage />);
 
     const snapshot = await screen.findByLabelText('出库导入检查结果');
-    expect(snapshot).toHaveTextContent('工作表／表头出库明细 · 第 3 行');
     expect(snapshot).toHaveTextContent('数量已导入，金额未导入');
     expect(snapshot).not.toHaveTextContent('金额：未映射/历史批次');
   });
@@ -542,7 +541,7 @@ describe('OutboundImportPage', () => {
     render(<OutboundImportPage />);
 
     expect(await screen.findByRole('dialog', { name: '出库导入确认' })).toBeInTheDocument();
-    expect(screen.getByLabelText('出库导入检查结果')).toHaveTextContent('该月明细已被后续上传替换，当前仅保留导入审计摘要。');
+    expect(screen.getByLabelText('出库导入检查结果')).toHaveTextContent('已被后续导入替换，仅保留审计摘要。');
     expect(screen.getByText('已被后续导入替换')).toBeInTheDocument();
     expect(screen.queryByText('全部匹配，可导入')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument();
@@ -650,7 +649,7 @@ describe('OutboundImportPage', () => {
     expect(JSON.parse(previewParams?.get('fields') ?? '{}')).toMatchObject({ shopName: '店铺名称', skuCode: '货品编码', salesAmount: '实付金额' });
   });
 
-  it('reads the workbook automatically, keeps the normal path compact, and exposes optional recognition settings', async () => {
+  it('reads the workbook automatically and keeps the field mapping selectors visible before checking', async () => {
     const calls = installOutboundImportFetch([confirmablePreview()]);
     render(<OutboundImportPage />);
     await fillBatchContext();
@@ -664,12 +663,11 @@ describe('OutboundImportPage', () => {
     const summary = await screen.findByLabelText('自动识别结果');
     expect(summary).toHaveTextContent('识别完成');
     expect(summary).toHaveTextContent('实付金额 · 按包裹');
-    expect(screen.queryByLabelText('识别设置')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('字段映射选择')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '读取工作簿' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '调整识别' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '检查数据' })).toBeEnabled();
 
-    fireEvent.click(screen.getByRole('button', { name: '调整识别' }));
-    expect(await screen.findByLabelText('识别设置')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: '工作表' })).toHaveValue('出库明细');
     expect(screen.getByRole('combobox', { name: '表头行' })).toHaveValue('3');
     expect(screen.getAllByText('系统建议，已确认').length).toBeGreaterThan(0);
@@ -728,7 +726,7 @@ describe('OutboundImportPage', () => {
     expect(calls.filter((call) => call.url.includes('/outbound-import/preview-file'))).toHaveLength(1);
   });
 
-  it('shows the checked workbook mapping and amount snapshot before confirmation', async () => {
+  it('keeps mapping controls before checking and shows only decision-critical confirmation details', async () => {
     installOutboundImportFetch([
       confirmablePreview({
         mapping: {
@@ -742,16 +740,20 @@ describe('OutboundImportPage', () => {
     render(<OutboundImportPage />);
     await fillBatchContext();
     await selectFileAndInspect();
+    expect(screen.getByLabelText('字段映射选择')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '店铺' })).toHaveValue('店铺名称');
     fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
 
     const snapshot = await screen.findByLabelText('出库导入检查结果');
     expect(screen.queryByText('工作簿与字段识别')).not.toBeInTheDocument();
     expect(document.querySelectorAll('.outbound-page__check-card')).toHaveLength(1);
-    expect(snapshot).toHaveTextContent('工作表／表头出库明细 · 第 3 行');
-    expect(snapshot).toHaveTextContent('字段映射店铺→店铺名称；货品编号→货品编码；出库数量→货品数量；订单号→订单编号；出库日期→发货日期；销售金额→实付金额');
-    expect(snapshot).toHaveTextContent('金额可导入 7 行');
-    expect(screen.getByText('金额可导入 7 行')).toBeInTheDocument();
-    expect(screen.getAllByText(/来源列“实付金额”，同一订单\/包裹只计算一次/).length).toBeGreaterThan(0);
+    expect(snapshot).toHaveTextContent('导入范围安徽滁州润佳仓 · 未选择月份 · 2026-06-01 至 2026-06-03');
+    expect(snapshot).toHaveTextContent('写入内容8 行出库数量；金额可导入 7 行');
+    expect(snapshot).toHaveTextContent('覆盖提醒将替换 4 行、12 件原数据；确认前不会写入。');
+    expect(snapshot).toHaveTextContent('需关注跳过 3 行；1 行缺少金额');
+    expect(snapshot).not.toHaveTextContent('工作表／表头');
+    expect(snapshot).not.toHaveTextContent('字段映射');
+    expect(snapshot).not.toHaveTextContent('来源列“实付金额”');
   });
 
   it('keeps a sanitized amount snapshot useful without rendering an undefined source column', async () => {
@@ -772,7 +774,7 @@ describe('OutboundImportPage', () => {
 
     const snapshot = await screen.findByLabelText('出库导入检查结果');
     expect(snapshot).toHaveTextContent('金额可导入 6 行');
-    expect(screen.getByText(/金额来源列已脱敏，按每行记录计算/)).toBeInTheDocument();
+    expect(snapshot).toHaveTextContent('2 行缺少金额');
     expect(snapshot).not.toHaveTextContent('undefined');
   });
 

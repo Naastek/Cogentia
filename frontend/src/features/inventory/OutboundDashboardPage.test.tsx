@@ -154,6 +154,9 @@ function installOutboundDashboardFetch() {
     if (parsed.pathname.endsWith('/inventory/warehouses')) {
       return jsonResponse({ data: [{ id: 'WH-RJ', name: '安徽滁州润佳仓', code: 'WH-RJ', region: '华东', type: '第三方仓', status: '启用' }] });
     }
+    if (parsed.pathname.endsWith('/master-data-corrections/goods')) {
+      return jsonResponse({ data: [] });
+    }
     throw new Error(`Unexpected outbound dashboard fetch: ${url}`);
   }) as typeof fetch;
   return calls;
@@ -336,6 +339,38 @@ describe('OutboundDashboardPage', () => {
       return url.pathname.endsWith('/sales-data-workspace/amounts') && url.searchParams.get('granularity') === 'day';
     });
     expect(dayAmountRequests).toHaveLength(1);
+  });
+
+  it('loads the initial overview without duplicate aggregate requests', async () => {
+    const calls = installOutboundDashboardFetch();
+    setRuntimePermissions(['sales.view']);
+    render(<OutboundDashboardPage />);
+    await screen.findByRole('heading', { name: '货品销售金额排行' });
+
+    const aggregateUrls = calls
+      .map((call) => new URL(call.url, window.location.origin))
+      .filter((url) => [
+        '/outbound-dashboard/summary',
+        '/outbound-dashboard/sku',
+        '/outbound-dashboard/shop-sku',
+        '/sales-data-workspace/amounts'
+      ].some((path) => url.pathname.endsWith(path)))
+      .map((url) => url.toString());
+    expect(new Set(aggregateUrls).size).toBe(aggregateUrls.length);
+    expect(aggregateUrls).toHaveLength(6);
+  });
+
+  it('loads a directly linked correction workspace without dashboard aggregate requests', async () => {
+    const calls = installOutboundDashboardFetch();
+    window.history.replaceState({}, '', '/sales/volume?view=corrections');
+    setRuntimePermissions(['inventory.view', 'salesUnit.edit']);
+    render(<OutboundDashboardPage />);
+
+    expect(screen.getByRole('tab', { name: '待校正' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText('没有待校正货品')).toBeInTheDocument();
+    expect(calls.map((call) => new URL(call.url, window.location.origin).pathname)).toEqual([
+      '/api/master-data-corrections/goods'
+    ]);
   });
 
   it('renders one overview with a shared goods/product analysis dimension', async () => {

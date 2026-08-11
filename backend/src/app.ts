@@ -3462,7 +3462,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         sendData(response, await listOutboundDashboardRegions(
             database,
             request.query as Record<string, unknown>,
-            hasApiPermission(response, 'sales.view')
+            hasApiPermission(response, 'sales.view') && request.query.includeAmounts !== 'false'
         ));
     });
     app.get('/api/outbound-dashboard/region-corrections', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), async (request, response) => {

@@ -870,7 +870,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   }
 
   useEffect(() => {
-    if (!canView || statePage) return undefined;
+    if (!canView || statePage || view === 'corrections') return undefined;
     let active = true;
     setOptionsLoading(true);
     setOptionsError(null);
@@ -884,7 +884,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       })
       .finally(() => { if (active) setOptionsLoading(false); });
     return () => { active = false; };
-  }, [canView, statePage]);
+  }, [canView, statePage, view]);
 
   useEffect(() => {
     if (!legacyAnalysisShopsRequested.current || analysisShopIds.length > 0 || options.shops.length === 0) return;
@@ -896,7 +896,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   }, [analysisShopIds.length, options.shops]);
 
   useEffect(() => {
-    if (!canView || statePage) return undefined;
+    if (!canView || statePage || view === 'corrections') return undefined;
     let active = true;
     const totalFilters = { ...filters, granularity: 'total' as const };
     const currentAnalysisKind = analysisKind(analysisDimension, analysisShopIds.length > 0);
@@ -908,47 +908,58 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         }
       : filters;
     const selectedTotalFilters = { ...selectedFilters, granularity: 'total' as const };
-    const trendFilters = selectedFilters;
-    const amountsRequest = canViewAmounts ? getSalesDataWorkspaceAmounts(totalFilters) : Promise.resolve(null);
-    const trendAmountsRequest = canViewAmounts && analysisDimension === 'sku'
-      ? getSalesDataWorkspaceAmounts(trendFilters)
-      : Promise.resolve(null);
-    const dimensionAmountsRequest = canViewAmounts
-      ? analysisDimension === 'sku' && !analysisSelection
-        ? trendAmountsRequest
-        : getSalesDataWorkspaceAmounts(filters)
-      : Promise.resolve(null);
-    const trendRequest = endpointForKind(currentAnalysisKind, trendFilters);
-    const rankingRequest = endpointForKind(currentAnalysisKind, totalFilters);
-    const detailRequest = endpointForKind(currentAnalysisKind, filters);
-    const shopTrendRequest = currentAnalysisKind === shopAnalysisKind ? trendRequest : endpointForKind(shopAnalysisKind, trendFilters);
-    const shopRankingRequest = endpointForKind(shopAnalysisKind, selectedTotalFilters);
+    const amountFilters = view === 'overview' || view === 'dimensions' ? filters : totalFilters;
+    const amountsRequest = canViewAmounts ? getSalesDataWorkspaceAmounts(amountFilters) : Promise.resolve(null);
     setResource((current) => ({ ...current, loading: true, error: null }));
-    Promise.all([
-      getOutboundDashboardSummary(filters),
-      trendRequest,
-      rankingRequest,
-      detailRequest,
-      shopTrendRequest,
-      shopRankingRequest,
-      amountsRequest,
-      trendAmountsRequest,
-      dimensionAmountsRequest
-    ]).then(([summary, trend, ranking, detail, shopTrend, shopRanking, amountResponse, trendAmountResponse, dimensionAmountResponse]) => {
+    const summaryRequest = getOutboundDashboardSummary(filters);
+    const resourceRequest = view === 'overview'
+      ? (() => {
+          const trendRequest = endpointForKind(currentAnalysisKind, selectedFilters);
+          const rankingRequest = endpointForKind(currentAnalysisKind, totalFilters);
+          const shopTrendRequest = currentAnalysisKind === shopAnalysisKind
+            ? trendRequest
+            : endpointForKind(shopAnalysisKind, selectedFilters);
+          const shopRankingRequest = endpointForKind(shopAnalysisKind, selectedTotalFilters);
+          const trendAmountsRequest = canViewAmounts && analysisSelection
+            ? getSalesDataWorkspaceAmounts(selectedFilters)
+            : amountsRequest;
+          return Promise.all([summaryRequest, trendRequest, rankingRequest, shopTrendRequest, shopRankingRequest, amountsRequest, trendAmountsRequest])
+            .then(([summary, trend, ranking, shopTrend, shopRanking, amountResponse, trendAmountResponse]) => ({
+              summary: summary.data,
+              trendRows: trend.data,
+              rankingRows: ranking.data,
+              shopTrendRows: shopTrend.data,
+              shopRankingRows: shopRanking.data,
+              detailRows: [],
+              amounts: amountResponse?.data ?? null,
+              trendAmounts: trendAmountResponse?.data ?? null,
+              dimensionAmounts: null
+            }));
+        })()
+      : view === 'dimensions'
+        ? Promise.all([summaryRequest, endpointForKind(currentAnalysisKind, filters), amountsRequest])
+            .then(([summary, detail, amountResponse]) => ({
+              summary: summary.data,
+              trendRows: [], rankingRows: [], shopTrendRows: [], shopRankingRows: [],
+              detailRows: detail.data,
+              amounts: amountResponse?.data ?? null,
+              trendAmounts: null,
+              dimensionAmounts: amountResponse?.data ?? null
+            }))
+        : Promise.all([summaryRequest, amountsRequest]).then(([summary, amountResponse]) => ({
+            summary: summary.data,
+            trendRows: [], rankingRows: [], shopTrendRows: [], shopRankingRows: [], detailRows: [],
+            amounts: amountResponse?.data ?? null,
+            trendAmounts: null,
+            dimensionAmounts: null
+          }));
+    resourceRequest.then((next) => {
       if (!active) return;
       setResource({
         loading: false,
         loaded: true,
         error: null,
-        summary: summary.data,
-        trendRows: trend.data,
-        rankingRows: ranking.data,
-        shopTrendRows: shopTrend.data,
-        shopRankingRows: shopRanking.data,
-        detailRows: detail.data,
-        amounts: amountResponse?.data ?? null,
-        trendAmounts: trendAmountResponse?.data ?? null,
-        dimensionAmounts: dimensionAmountResponse?.data ?? null
+        ...next
       });
       refreshOperation.current?.update({ message: '销售数据已刷新。', tone: 'success' });
       refreshOperation.current = null;
@@ -960,7 +971,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
       notifyApiError(error, '销售数据加载失败，请稍后重试。', { dedupeKey: 'sales-volume-load' });
     });
     return () => { active = false; };
-  }, [analysisDimension, analysisSelection, analysisShopIds, canView, canViewAmounts, filters, reloadToken, statePage]);
+  }, [analysisDimension, analysisSelection, analysisShopIds, canView, canViewAmounts, filters, reloadToken, statePage, view]);
 
   useEffect(() => {
     if (!canView || statePage || view !== 'details') return undefined;
@@ -1323,7 +1334,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
           primaryAction={{ key: 'import', label: '导入出库数据', icon: <FileUp aria-hidden size={16} />, disabled: !canImport, disabledReason: !canImport ? writePermissionDisabledReason : undefined, onClick: openImport }}
           secondaryActions={[
             { key: 'mappings', label: '货品匹配', icon: <Eye aria-hidden size={16} />, onClick: () => navigateOutboundPage('/sales/volume/mappings') },
-            { key: 'refresh', label: '刷新', icon: <RefreshCw aria-hidden size={16} />, onClick: refreshDashboard }
+            ...(view === 'corrections' ? [] : [{ key: 'refresh', label: '刷新', icon: <RefreshCw aria-hidden size={16} />, onClick: refreshDashboard }])
           ]}
           title={route?.title ?? '销售数据'}
         />

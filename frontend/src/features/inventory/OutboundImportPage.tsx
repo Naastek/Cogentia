@@ -1,6 +1,6 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Eye, FileUp, RefreshCw } from 'lucide-react';
-import { AppShell, Button, Checkbox, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, KpiCard, LoadingState, NoPermissionState, PageHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
+import { AppShell, Button, Checkbox, DataTable, DatePicker, DetailDrawer, EmptyState, ErrorState, FeedbackNotice, LoadingState, NoPermissionState, PageHeader, Select, SegmentedControl, StatusBadge, notification } from '@ds';
 import type { Column } from '@ds';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
@@ -176,6 +176,10 @@ function ImportPreviewWindow({
   const blockedSkuCount = preview?.blockedSkuCodes?.length ?? 0;
   const pendingGoodsRequireConfirmation = preview?.status !== 'confirmed' && autoCreatableSkuCount > 0;
   const allPendingGoodsConfirmed = !pendingGoodsRequireConfirmation || Boolean(preview?.autoCreatableSkuCodes.every((code) => confirmedPendingGoodsCodes.includes(code)));
+  const amountSummary = preview ? amountReceipt(preview) : null;
+  const regionAttentionCount = preview?.region
+    ? preview.region.ambiguous + preview.region.unmatched + preview.region.missing
+    : 0;
 
   useEffect(() => {
     setConfirmedPendingGoodsCodes([]);
@@ -189,17 +193,11 @@ function ImportPreviewWindow({
   const previewContent = preview ? (
     <div className={`outbound-page__preview${repreviewing ? ' outbound-page__preview--loading' : ''}`}>
       {repreviewing ? <LoadingState className="outbound-page__preview-loading" label="正在重新检查" description="系统正在使用当前设定重新校验原始文件。" /> : null}
-      <div className="outbound-page__kpis">
-        <KpiCard title="有效行数" value={preview.rowCount} format="quantity" unit="行" />
-        <KpiCard title="已跳过" value={preview.skippedRows.total} format="quantity" status={preview.skippedRows.total > 0 ? 'warning' : 'normal'} unit="行" />
-        <KpiCard title="将替换原记录" value={preview.overwriteImpact.totalRows} format="quantity" status={preview.overwriteImpact.totalRows > 0 ? 'warning' : 'normal'} unit="行" />
-        <KpiCard title="原数据数量" value={preview.overwriteImpact.totalQuantity} format="quantity" unit="件" />
-      </div>
       <section className="outbound-page__check-card" aria-label="出库导入检查结果">
         <div className="outbound-page__check-card-heading">
           <div>
             <h4>本次检查结果</h4>
-            <p>{preview.sourceFilename} / {preview.batchId}</p>
+            <p>仅保留确认导入前需要核对的信息</p>
           </div>
           <StatusBadge
             label={preview.status === 'replaced' ? '已被后续导入替换' : preview.status === 'confirmed' ? '批次已确认' : blockedSkuCount > 0 ? `${blockedSkuCount} 个货品编号需人工处理` : autoCreatableSkuCount > 0 ? `${confirmedPendingGoodsCodes.length}/${autoCreatableSkuCount} 个待创建货品已确认` : '全部匹配，可导入'}
@@ -208,24 +206,15 @@ function ImportPreviewWindow({
           />
         </div>
         <dl className="outbound-page__check-details">
-          <div><dt>数据范围</dt><dd>{preview.settlementMonth ?? '未选择'} · {periodText(preview)}</dd></div>
-          <div><dt>仓库</dt><dd>{preview.warehouse.name}</dd></div>
-          <div><dt>工作表／表头</dt><dd>{preview.mapping?.sheetName ?? '历史批次'} · {preview.mapping?.headerRow ? `第 ${preview.mapping.headerRow} 行` : '未保留'}</dd></div>
-          <div className="outbound-page__check-details-wide"><dt>字段映射</dt><dd>{preview.mapping ? Object.entries(preview.mapping.fields).map(([key, value]) => `${importFieldLabel(key)}→${value}`).join('；') : '历史批次未保存字段映射'}</dd></div>
-          <div className="outbound-page__check-details-result"><dt>金额识别</dt><dd><strong>{amountReceipt(preview).title}</strong><span>{amountReceipt(preview).body}</span></dd></div>
-          {preview.region ? <div className="outbound-page__check-details-result"><dt>地域识别</dt><dd><strong>已识别 {preview.region.exact + preview.region.partial}/{preview.rowCount} 行</strong><span>精确到区县 {preview.region.exact} 行，识别到省市 {preview.region.partial} 行，待识别 {preview.region.ambiguous + preview.region.unmatched + preview.region.missing} 行；确认后只写入省市区快照（{preview.region.datasetVersion}）。</span></dd></div> : null}
-          <div className="outbound-page__check-details-wide"><dt>处理状态</dt><dd>{preview.status === 'replaced'
-            ? '该月明细已被后续上传替换，当前仅保留导入审计摘要。'
-            : preview.status === 'confirmed'
-            ? '该批次已确认，当前仅展示最终结果。'
-            : blockedSkuCount > 0
-                ? '存在跨仓、归档或身份歧义的货品编号，需先到货品中心处理。'
-                : autoCreatableSkuCount > 0
-                ? '逐条确认下方的新货品编号后，才能导入。'
-                : '当前批次已全部匹配，最终确认后才会写入正式数据。'}</dd></div>
-          {preview.settlementMonth ? <div className="outbound-page__check-details-wide"><dt>覆盖影响</dt><dd><strong>{preview.warehouse.name} · {preview.settlementMonth} 数据将整体替换</strong><span>确认后，该月只保留本文件的逐行销量、金额和地域事实；校验失败不会覆盖现有数据。</span></dd></div> : null}
-          <div><dt>已跳过</dt><dd>空行 {preview.skippedRows.byReason.empty} / 无效值 {preview.skippedRows.byReason.na}</dd></div>
-          <div><dt>仓库识别依据</dt><dd>{preview.warehouse.matchedBy}</dd></div>
+          <div><dt>导入范围</dt><dd>{preview.warehouse.name} · {preview.settlementMonth ?? '未选择月份'} · {periodText(preview)}</dd></div>
+          <div><dt>写入内容</dt><dd>{preview.rowCount} 行出库数量；{amountSummary?.title ?? '金额状态未保留'}</dd></div>
+          {preview.overwriteImpact.totalRows > 0 ? <div className="outbound-page__check-attention"><dt>覆盖提醒</dt><dd>将替换 {preview.overwriteImpact.totalRows} 行、{preview.overwriteImpact.totalQuantity} 件原数据；确认前不会写入。</dd></div> : null}
+          {preview.skippedRows.total > 0 || regionAttentionCount > 0 || (preview.mapping?.amount.missingRows ?? 0) > 0 ? <div className="outbound-page__check-attention"><dt>需关注</dt><dd>{[
+            preview.skippedRows.total > 0 ? `跳过 ${preview.skippedRows.total} 行` : '',
+            (preview.mapping?.amount.missingRows ?? 0) > 0 ? `${preview.mapping?.amount.missingRows} 行缺少金额` : '',
+            regionAttentionCount > 0 ? `${regionAttentionCount} 行地域待识别` : ''
+          ].filter(Boolean).join('；')}</dd></div> : null}
+          {preview.status === 'replaced' || preview.status === 'confirmed' ? <div className="outbound-page__check-history"><dt>批次状态</dt><dd>{preview.status === 'replaced' ? '已被后续导入替换，仅保留审计摘要。' : '已确认导入，仅展示最终结果。'}</dd></div> : null}
         </dl>
       </section>
       {pendingGoodsRequireConfirmation ? (
@@ -452,7 +441,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   const [headerRow, setHeaderRow] = useState<number | undefined>();
   const [fields, setFields] = useState<Partial<Record<OutboundImportFieldKey, string>>>({});
   const [amountGranularity, setAmountGranularity] = useState<AmountGranularity>('');
-  const [recognitionSettingsOpen, setRecognitionSettingsOpen] = useState(false);
   const [preview, setPreview] = useState<OutboundImportPreview | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [mappingDrawerOpen, setMappingDrawerOpen] = useState(false);
@@ -544,7 +532,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     setHeaderRow(undefined);
     setFields({});
     setAmountGranularity('');
-    setRecognitionSettingsOpen(false);
     invalidatePreview();
     if (sourceFile && sourceFilename) {
       void inspectWorkbook(sourceFile, sourceFilename, value);
@@ -660,7 +647,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
     setHeaderRow(undefined);
     setFields({});
     setAmountGranularity('');
-    setRecognitionSettingsOpen(false);
     setSourceFilename(file.name);
     setSourceFile(file);
     setMessage(warehouseId ? '正在自动读取工作簿。' : `已选择 ${file.name}，选择导入仓库后将自动读取。`);
@@ -705,7 +691,6 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       const nextDuplicate = nextValues.some((value, index) => nextValues.indexOf(value) !== index);
       const nextAmountComplete = Boolean(nextFields.salesAmount && firstHeader?.recommendedAmountGranularity);
       const needsAdjustment = !firstHeader || !nextRequiredComplete || !nextRegionComplete || nextDuplicate || !nextAmountComplete;
-      setRecognitionSettingsOpen(needsAdjustment);
       setMessage(firstHeader ? needsAdjustment ? '工作簿已读取，请补充未识别的设置。' : '工作簿已自动识别，可以检查数据。' : '工作簿中没有可识别的表头行，请更换文件。');
     } catch (error) {
       if (revision !== requestRevision.current) return;
@@ -905,13 +890,12 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
               <div><dt>收货地域</dt><dd>{regionFieldOrder.map((key) => fields[key]).filter(Boolean).join(' / ') || '未识别'}</dd></div>
             </dl>
             <div className="outbound-page__recognition-actions">
-              <Button leadingIcon={<Eye aria-hidden size={16} />} onClick={() => setRecognitionSettingsOpen((open) => !open)}>{recognitionSettingsOpen ? '收起识别设置' : '调整识别'}</Button>
-              {recognitionSettingsOpen ? <Button onClick={() => setMappingDrawerOpen(true)}>查看已有规则</Button> : null}
+              <Button leadingIcon={<Eye aria-hidden size={16} />} onClick={() => setMappingDrawerOpen(true)}>查看已有规则</Button>
             </div>
           </section>
-          {recognitionSettingsOpen ? <div className="outbound-page__recognition-settings" aria-label="识别设置">
+          <div className="outbound-page__recognition-settings" aria-label="字段映射选择">
           <div className="outbound-page__section-header">
-            <div><h3>识别设置</h3><p>只在自动识别不正确时修改。</p></div>
+            <div><h3>字段映射选择</h3><p>系统已预选来源列；检查前仍可逐项修改。</p></div>
             <StatusBadge label={hasDuplicateMapping ? '存在重复映射' : requiredMappingComplete && regionMappingComplete ? '业务与地域字段已映射' : '请完成必填与地域映射'} status={hasDuplicateMapping ? 'danger' : requiredMappingComplete && regionMappingComplete ? 'success' : 'warning'} size="sm" />
           </div>
           <div className="outbound-page__workbook-grid">
@@ -943,7 +927,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
             <div className="outbound-page__section-header"><div><h3>样例数据</h3><p>按已匹配的关键字段排序，便于在检查前快速核对。</p></div></div>
             <DataTable columns={sampleColumns} density="compact" emptyState={{ title: '没有样例数据', description: '所选表头行之后没有数据行。' }} preferenceKey="outbound-import.workbook-sample" rowKey="_sampleId" rows={selectedHeader.sampleRows.map((row, index) => ({ ...row, _sampleId: `sample-${index}` })) as Array<Record<string, unknown>>} />
           </section> : null}
-          </div> : null}
+          </div>
           <div className="outbound-page__check-bar"><div><strong>3. 检查并确认</strong><span>{canGeneratePreview ? '先检查结果，确认后才会写入数据。' : '请调整未识别的必填设置。'}</span></div><Button disabled={!canGeneratePreview} leadingIcon={<FileUp aria-hidden size={16} />} loading={loading && Boolean(inspection)} loadingLabel="正在检查数据" onClick={() => void runPreview()} variant="primary">检查数据</Button></div>
         </div> : null}
       </section> : (

@@ -513,6 +513,15 @@ describe('warehouse outbound import stage 1 backend', () => {
         });
         const regions = await request(app).get('/api/outbound-dashboard/regions?level=province').set('Authorization', `Bearer ${token}`).expect(200);
         expect(regions.body.data.groups).toEqual(expect.arrayContaining([expect.objectContaining({ code: '44', name: '广东省', quantity: 3, recordCount: 1, orderCount: 1 })]));
+        const quantityOnlyRegions = await request(app).get('/api/outbound-dashboard/regions?level=province&includeAmounts=false').set('Authorization', `Bearer ${token}`).expect(200);
+        expect(quantityOnlyRegions.body.data.groups).toEqual(expect.arrayContaining([expect.not.objectContaining({ salesAmountCents: expect.any(Number) })]));
+        expect(quantityOnlyRegions.body.data.summary).not.toHaveProperty('salesAmountCents');
+        const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChain123!');
+        for (const query of ['', '&includeAmounts=true']) {
+            const maskedRegions = await request(app).get(`/api/outbound-dashboard/regions?level=province${query}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+            expect(maskedRegions.body.data.groups.every((group: Record<string, unknown>) => !('salesAmountCents' in group))).toBe(true);
+            expect(maskedRegions.body.data.summary).not.toHaveProperty('salesAmountCents');
+        }
         await request(app).patch(`/api/outbound-dashboard/region-corrections/${stored.id}`).set('Authorization', `Bearer ${token}`)
             .send({ provinceCode: '71', cityCode: '710009', reason: '按原始出库记录确认到数据源最末层级' }).expect(200);
         const terminalCityRegions = await request(app).get('/api/outbound-dashboard/regions?level=district&parentCode=710009')

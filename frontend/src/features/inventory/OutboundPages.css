@@ -169,14 +169,15 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.outbound-page__check-details-result {
-  grid-column: span 3;
+.outbound-page__check-attention,
+.outbound-page__check-history {
+  grid-column: 1 / -1;
   border-top: 1px solid var(--color-border-subtle);
   padding-top: var(--space-3);
 }
 
-.outbound-page__check-details-wide {
-  grid-column: 1 / -1;
+.outbound-page__check-attention dd {
+  color: var(--color-status-warning-fg);
 }
 
 .outbound-page__match-grid {
@@ -317,11 +318,8 @@
     grid-template-columns: 1fr;
   }
 
-  .outbound-page__check-details-wide {
-    grid-column: auto;
-  }
-
-  .outbound-page__check-details-result {
+  .outbound-page__check-attention,
+  .outbound-page__check-history {
     grid-column: auto;
   }
 

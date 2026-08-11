@@ -15,10 +15,8 @@ import {
 import { listGoodsProductOptions, type ProductListRecord } from '../../api/services/products';
 import './styles.css';
 
-function correctionStatus(task: GoodsCorrectionTask) {
-  if (task.status === 'blocked') return { label: '已提交产品中心', status: 'warning' as const };
-  if (task.status === 'ready') return { label: '可以完成', status: 'success' as const };
-  return { label: '待补充组成', status: 'pending' as const };
+function correctionStatus() {
+  return { label: '待校正', status: 'pending' as const };
 }
 
 function componentIdentity(component: GoodsCorrectionComponent) {
@@ -176,7 +174,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
       width: 210,
       render: (row) => `${row.components.length} 项组成 · ${row.productRequests.filter((request) => request.status === 'pending').length} 项产品申请`
     },
-    { key: 'status', title: '当前状态', width: 150, render: (row) => <StatusBadge {...correctionStatus(row)} size="sm" /> },
+    { key: 'status', title: '当前状态', width: 150, render: () => <StatusBadge {...correctionStatus()} size="sm" /> },
     {
       key: 'action',
       title: '操作',
@@ -205,7 +203,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
       {showSummary ? (
         <div className="goods-correction__summary">
           <KpiCard title="待校正货品" value={tasks.length} format="quantity" unit="个" status={tasks.length > 0 ? 'warning' : 'normal'} />
-          <KpiCard title="已提交产品中心" value={tasks.filter((task) => task.status === 'blocked').length} format="quantity" unit="个" />
+          <KpiCard title="产品中心处理中" value={tasks.filter((task) => task.status === 'blocked').length} format="quantity" unit="个" />
           <KpiCard title="可以完成校正" value={tasks.filter((task) => task.status === 'ready').length} format="quantity" unit="个" status="normal" />
         </div>
       ) : null}
@@ -270,7 +268,7 @@ export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surfa
                         <strong>{component.kind === 'product' ? component.productName : component.requestedName}</strong>
                         <span>{component.kind === 'product' ? component.productCode : component.requestId}</span>
                       </div>
-                      {component.kind === 'product_request' ? <StatusBadge label={request?.status === 'rejected' ? '产品经理已退回' : '等待产品经理'} status={request?.status === 'rejected' ? 'danger' : 'pending'} size="sm" /> : <StatusBadge label="已有产品" status="success" size="sm" />}
+                      {component.kind === 'product_request' ? <StatusBadge label={request?.status === 'rejected' ? '已退回货品中心' : '产品中心待校正'} status={request?.status === 'rejected' ? 'danger' : 'pending'} size="sm" /> : <StatusBadge label="已有产品" status="success" size="sm" />}
                       <label><span>数量</span><QuantityStepper value={String(component.quantity)} onChange={(value) => updateQuantity(identity, value)} /></label>
                       <Button onClick={() => setComponents((current) => current.filter((item) => componentIdentity(item) !== identity))} variant="ghost">移除</Button>
                     </div>

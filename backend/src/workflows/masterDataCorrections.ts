@@ -229,7 +229,7 @@ export async function saveGoodsCorrectionTask(db: StagingDatabase, goodsId: stri
         const unresolved = components.filter((component) => component.kind === 'product_request');
         const requestedComplete = input.complete === true;
         if (requestedComplete && components.length === 0) fail(400, 'GOODS_COMPONENTS_REQUIRED', '完成校正前必须至少设置一个组成产品。');
-        if (requestedComplete && unresolved.length > 0) fail(409, 'GOODS_CORRECTION_PRODUCT_PENDING', '仍有待产品经理处理的产品申请，暂时不能完成货品校正。');
+        if (requestedComplete && unresolved.length > 0) fail(409, 'GOODS_CORRECTION_PRODUCT_PENDING', '仍有产品中心待校正的产品申请，暂时不能完成货品校正。');
         const updatedAt = nowIso();
         const nextStatus = unresolved.length > 0 ? 'blocked' : components.length > 0 ? 'ready' : 'pending';
         const nextData = { ...data, goodsName, components, status: requestedComplete ? 'completed' : nextStatus, updatedAt };

@@ -29,7 +29,10 @@ describe('GoodsCorrectionWorkspace', () => {
       if (url.endsWith('/master-data-corrections/goods') && method === 'GET') {
         return jsonResponse([{
           taskId: '', persisted: false, goodsId: 'SU-NEW', goodsCode: 'NEW-001', goodsName: '仓库新货品',
-          sourceBatchId: 'OBI-001', status: 'pending', components: [], productRequests: [], createdAt: '2026-08-04', updatedAt: '2026-08-04'
+          sourceBatchId: 'OBI-001', status: 'blocked',
+          components: [{ kind: 'product_request', requestId: 'PCR-EXISTING', requestedName: '待建产品', quantity: 1 }],
+          productRequests: [{ requestId: 'PCR-EXISTING', status: 'pending' }],
+          createdAt: '2026-08-04', updatedAt: '2026-08-04'
         }]);
       }
       if (url.endsWith('/goods/product-options')) {
@@ -48,9 +51,11 @@ describe('GoodsCorrectionWorkspace', () => {
     fireEvent.click(await screen.findByRole('row', { name: /NEW-001/ }));
     fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
     expect(screen.getByText('销量不会丢失')).toBeInTheDocument();
-    expect(screen.getByText('待校正')).toBeInTheDocument();
+    expect(screen.getAllByText('待校正').length).toBeGreaterThan(0);
     expect(screen.queryByText('待维护')).not.toBeInTheDocument();
     expect(screen.getByText('这里只提交产品创建申请，不生成临时产品编码。')).toBeInTheDocument();
+    expect(screen.getByText('产品中心待校正')).toBeInTheDocument();
+    expect(screen.queryByText('等待产品经理')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('正式产品编码')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('拟创建产品名称'), { target: { value: '山药米饮单瓶' } });
     fireEvent.click(screen.getByRole('button', { name: '提交产品中心' }));
@@ -74,7 +79,9 @@ describe('GoodsCorrectionWorkspace', () => {
 
     render(<GoodsCorrectionWorkspace onOpenGoodsCenter={onOpenGoodsCenter} surface="sales" />);
     expect(await screen.findByText('待校正货品由货品中心处理')).toBeInTheDocument();
-    expect(screen.getByRole('row', { name: /NEW-001/ })).toHaveTextContent('已提交产品中心');
+    expect(screen.getByRole('row', { name: /NEW-001/ })).toHaveTextContent('待校正');
+    expect(screen.getByRole('row', { name: /NEW-001/ })).not.toHaveTextContent('已提交产品中心');
+    expect(screen.getByText('产品中心处理中')).toBeInTheDocument();
     expect(screen.queryByText('等待产品经理')).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: '前往货品中心' })[0]);
     expect(onOpenGoodsCenter).toHaveBeenCalledTimes(1);

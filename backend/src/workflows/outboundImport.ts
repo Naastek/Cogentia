@@ -5,7 +5,7 @@ import { WorkflowError } from './trialWorkflows.js';
 import type { OutboundTemplateType, StandardOutboundImportRow } from './outboundXlsx.js';
 import { nonNegativeMoneyFromDecimal } from './salesData/domain.js';
 import { ensureGoodsCorrectionTask } from './masterDataCorrections.js';
-import { correctedSalesRegion, isSalesRegionMatch, isTerminalSalesRegion, matchSalesRegion, SALES_REGION_DATASET_VERSION, type SalesRegionMatch } from './salesRegions.js';
+import { correctedSalesRegion, isSalesRegionMatch, isTerminalSalesRegion, listSalesRegionOptions, listSalesRegionProvinces, matchSalesRegion, SALES_REGION_DATASET_VERSION, type SalesRegionMatch } from './salesRegions.js';
 type WarehouseResolution = {
     warehouseId: string;
     warehouseName: string;
@@ -268,6 +268,11 @@ const sourceTypeLabels: Record<OutboundSourceType, string> = {
     offline_shop: '线下店铺'
 };
 const templateTypes: OutboundTemplateType[] = ['runjia_chuzhou', 'jingfa_chenzhou'];
+const terminalSalesRegionCityCodes = listSalesRegionProvinces().flatMap((province) =>
+    listSalesRegionOptions('city', province.code)
+        .filter((city) => listSalesRegionOptions('district', city.code).length === 0)
+        .map((city) => city.code)
+);
 function json(value: unknown) {
     return JSON.stringify(value);
 }
@@ -3042,37 +3047,50 @@ export async function listOutboundDashboardRegions(db: StagingDatabase, query: R
         : 'province';
     const parentCode = text(query.parentCode ?? query.parent_code);
     const sqlFilter = lineFilters(filters);
-    const rows = await db.database.prepare(`SELECT line.id, line.quantity, line.data_json, correction.data_json AS correction_json
-      FROM warehouse_outbound_lines line
-      LEFT JOIN outbound_line_region_corrections correction ON correction.line_id = line.id
-      ${sqlFilter.whereSql}
-      ORDER BY line.id`).all(...sqlFilter.params) as Array<{
-        id: string;
-        quantity: number | string;
-        data_json: unknown;
-        correction_json?: unknown;
-    }>;
-    const groups = new Map<string, { code: string; name: string; quantity: number; matchedRows: number; totalRows: number }>();
-    for (const row of rows) {
-        const region = effectiveRegion(row.data_json, row.correction_json);
-        if (level === 'city' && parentCode && region?.provinceCode && region.provinceCode !== parentCode) continue;
-        if (level === 'district' && parentCode && region?.cityCode && region.cityCode !== parentCode) continue;
-        if (level !== 'province' && parentCode && !region) continue;
-        const identity = level === 'district'
-            ? region?.districtCode && region.districtName
-                ? { code: region.districtCode, name: region.districtName }
-                : isTerminalSalesRegion(region) && region?.cityCode && region.cityName
-                    ? { code: region.cityCode, name: region.cityName }
-                    : { code: '__unknown__', name: '待识别区县' }
-            : level === 'city'
-                ? region?.cityCode && region.cityName ? { code: region.cityCode, name: region.cityName } : { code: '__unknown__', name: '待识别城市' }
-                : region?.provinceCode && region.provinceName ? { code: region.provinceCode, name: region.provinceName } : { code: '__unknown__', name: '待识别省份' };
-        const group = groups.get(identity.code) ?? { ...identity, quantity: 0, matchedRows: 0, totalRows: 0 };
-        group.quantity += Number(row.quantity);
-        group.totalRows += 1;
-        if (identity.code !== '__unknown__') group.matchedRows += 1;
-        groups.set(identity.code, group);
-    }
+    const codeColumn = level === 'province' ? 'province_code' : level === 'city' ? 'city_code' : 'district_code';
+    const nameColumn = level === 'province' ? 'province_name' : level === 'city' ? 'city_name' : 'district_name';
+    const terminalCitySql = terminalSalesRegionCityCodes.length > 0
+        ? `city_code IN (${placeholders(terminalSalesRegionCityCodes)})`
+        : 'FALSE';
+    const terminalDistrictCode = `(district_code IS NULL AND terminal_city)`;
+    const selectedCode = level === 'district' ? `CASE WHEN ${terminalDistrictCode} THEN city_code ELSE ${codeColumn} END` : codeColumn;
+    const selectedName = level === 'district' ? `CASE WHEN ${terminalDistrictCode} THEN city_name ELSE ${nameColumn} END` : nameColumn;
+    const parentWhere = level === 'city' && parentCode
+        ? 'WHERE province_code = ?'
+        : level === 'district' && parentCode
+            ? 'WHERE city_code = ?'
+            : '';
+    const rows = await db.database.prepare(`WITH effective AS (
+        SELECT line.quantity,
+          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.province_code, '') ELSE NULLIF(line.data_json #>> '{region,provinceCode}', '') END AS province_code,
+          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.province_name, '') ELSE NULLIF(line.data_json #>> '{region,provinceName}', '') END AS province_name,
+          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.city_code, '') ELSE NULLIF(line.data_json #>> '{region,cityCode}', '') END AS city_code,
+          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.city_name, '') ELSE NULLIF(line.data_json #>> '{region,cityName}', '') END AS city_name,
+          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.district_code, '') ELSE NULLIF(line.data_json #>> '{region,districtCode}', '') END AS district_code,
+          CASE WHEN correction.line_id IS NOT NULL THEN NULLIF(correction.district_name, '') ELSE NULLIF(line.data_json #>> '{region,districtName}', '') END AS district_name
+        FROM warehouse_outbound_lines line
+        LEFT JOIN outbound_line_region_corrections correction ON correction.line_id = line.id
+        ${sqlFilter.whereSql}
+      ), classified AS (
+        SELECT effective.*, ${terminalCitySql} AS terminal_city
+        FROM effective
+      ), selected AS (
+        SELECT ${selectedCode} AS code, ${selectedName} AS name, quantity
+        FROM classified
+        ${parentWhere}
+      )
+      SELECT
+        CASE WHEN code IS NULL OR name IS NULL THEN '__unknown__' ELSE code END AS code,
+        CASE WHEN code IS NULL OR name IS NULL THEN ? ELSE name END AS name,
+        COALESCE(SUM(quantity), 0) AS quantity,
+        COUNT(*) AS row_count
+      FROM selected
+      GROUP BY 1, 2`).all(
+            ...sqlFilter.params,
+            ...terminalSalesRegionCityCodes,
+            ...(parentWhere ? [parentCode] : []),
+            level === 'province' ? '待识别省份' : level === 'city' ? '待识别城市' : '待识别区县'
+        ) as Array<{ code: string; name: string; quantity: number | string; row_count: number | string }>;
     const amountRows = canViewAmounts
         ? (await getSalesDataWorkspaceAmounts(db, {
             ...query,
@@ -3081,15 +3099,15 @@ export async function listOutboundDashboardRegions(db: StagingDatabase, query: R
         })).dimensions.regions as Array<{ id: string; name: string; salesAmountCents: number }>
         : [];
     const amounts = new Map(amountRows.map((row) => [row.id, row.salesAmountCents]));
-    const result = Array.from(groups.values(), (group) => ({
+    const result = rows.map((group) => ({
         code: group.code,
         name: group.name,
-        quantity: group.quantity,
-        recordCount: group.totalRows,
+        quantity: Number(group.quantity),
+        recordCount: Number(group.row_count),
         // Backward-compatible alias for clients released before the row-level regional definition.
-        orderCount: group.totalRows,
-        rowCount: group.totalRows,
-        matchRate: group.totalRows ? group.matchedRows / group.totalRows : 0,
+        orderCount: Number(group.row_count),
+        rowCount: Number(group.row_count),
+        matchRate: group.code === '__unknown__' ? 0 : 1,
         ...(canViewAmounts ? { salesAmountCents: amounts.get(group.code) ?? 0 } : {})
     })).sort((left, right) => right.quantity - left.quantity || left.name.localeCompare(right.name, 'zh-Hans-CN'));
     const unknown = result.find((row) => row.code === '__unknown__');

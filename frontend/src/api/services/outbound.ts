@@ -488,10 +488,11 @@ export function getOutboundDashboardSummary(filters: OutboundDashboardFilters): 
   return apiGet(`/outbound-dashboard/summary${queryString(filters)}`);
 }
 
-export function listOutboundDashboardRegions(filters: OutboundDashboardFilters & { level?: OutboundRegionLevel; parentCode?: string }): Promise<ApiResponse<OutboundRegionDashboard>> {
+export function listOutboundDashboardRegions(filters: OutboundDashboardFilters & { level?: OutboundRegionLevel; parentCode?: string; includeAmounts?: boolean }): Promise<ApiResponse<OutboundRegionDashboard>> {
   const params = new URLSearchParams(queryString(filters).replace(/^\?/, ''));
   if (filters.level) params.set('level', filters.level);
   if (filters.parentCode) params.set('parentCode', filters.parentCode);
+  if (filters.includeAmounts === false) params.set('includeAmounts', 'false');
   const query = params.toString();
   return apiGet(`/outbound-dashboard/regions${query ? `?${query}` : ''}`);
 }

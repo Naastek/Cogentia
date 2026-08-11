@@ -26,7 +26,7 @@ import {
   Tabs,
   writePermissionDisabledReason
 } from '@ds';
-import { PermissionMatrix, type AccessProfile } from '@bc';
+import { PermissionMatrix, RegionMap, type AccessProfile } from '@bc';
 import type { Column, SortState } from '@ds';
 import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type RuntimeUser } from '@lib/permission';
 import { useMonthCloseLock } from '@lib/month-close';
@@ -86,7 +86,6 @@ import {
   deleteSalesUnit,
   emptyProductCatalog,
   listProductCatalogOptions,
-  listProductReadiness,
   listProducts,
   listGoods,
   listGoodsProductOptions,
@@ -95,20 +94,17 @@ import {
   updateSalesUnit,
   type ProductCatalogDictionaries,
   type ProductListRecord,
-  type ProductReadinessRecord,
   type ProductTableRow
 } from '../../api/services/products';
 import {
   getSalesDashboardV2Summary,
-  listSalesDashboardV2Dimensions,
-  type NetSalesDimensionRow,
   type NetSalesSummary
 } from '../../api/services/salesData';
 import {
   getOutboundDashboardSummary,
-  listOutboundDashboardProduct,
+  listOutboundDashboardRegions,
   type OutboundDashboardSummary,
-  type OutboundProductRow
+  type OutboundRegionDashboard
 } from '../../api/services/outbound';
 import type { CurrentUserDto } from '../../api/types';
 import { getApiErrorMessage } from '../../api/errorGuidance';
@@ -747,21 +743,13 @@ function salesUnitApiRowToCoreRow(row: ProductTableRow): CoreRow {
   } as unknown as CoreRow;
 }
 
-type DashboardSnapshot = {
-  products: ProductListRecord[];
-  salesUnits: ProductTableRow[];
-  productReadiness: Map<string, ProductReadinessRecord>;
-  readinessUnavailable: boolean;
-};
-
 type DashboardPeriod = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
 type OperatingDashboardSnapshot = {
   summary: NetSalesSummary | null;
   outboundSummary: OutboundDashboardSummary | null;
-  platforms: NetSalesDimensionRow[];
-  goods: NetSalesDimensionRow[];
-  products: OutboundProductRow[];
+  regions: OutboundRegionDashboard | null;
+  regionError: string | null;
   loading: boolean;
   error: string | null;
 };
@@ -769,9 +757,8 @@ type OperatingDashboardSnapshot = {
 const emptyOperatingDashboard: OperatingDashboardSnapshot = {
   summary: null,
   outboundSummary: null,
-  platforms: [],
-  goods: [],
-  products: [],
+  regions: null,
+  regionError: null,
   loading: false,
   error: null
 };
@@ -795,109 +782,11 @@ function dashboardPeriodRange(period: DashboardPeriod) {
   return { dateFrom: dashboardDate(start), dateTo: dashboardDate(now) };
 }
 
-function DashboardRanking({
-  rows
-}: {
-  rows: Array<{ id: string; label: string; value: number; displayValue: string }>;
-}) {
-  const max = Math.max(1, ...rows.map((row) => row.value));
-  if (rows.length === 0) {
-    return <EmptyState description="当前周期没有可展示的数据。" title="暂无排行" />;
-  }
-  return (
-    <div className="core-page__dashboard-ranking">
-      {rows.slice(0, 6).map((row, index) => (
-        <div className="core-page__dashboard-ranking-row" key={row.id}>
-          <span className="core-page__dashboard-ranking-index">{index + 1}</span>
-          <div className="core-page__dashboard-ranking-main">
-            <div className="core-page__dashboard-ranking-label">
-              <strong>{row.label}</strong>
-              <span>{row.displayValue}</span>
-            </div>
-            <div className="core-page__dashboard-ranking-track">
-              <span style={{ width: `${Math.max(4, (row.value / max) * 100)}%` }} />
-            </div>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-const dashboardProductRequiredFields: Array<keyof ProductListRecord> = [
-  'productCode',
-  'productName',
-  'brandName',
-  'specification',
-  'category',
-  'unit',
-  'lifecycleStage',
-  'productOwner'
-];
-
-function dashboardText(value: unknown) {
-  return String(value ?? '').trim();
-}
-
-function dashboardTimestamp(value: unknown) {
-  if (!value) {
-    return null;
-  }
-  const raw = String(value);
-  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw) ? `${raw.replace(' ', 'T')}Z` : raw;
-  const timestamp = Date.parse(normalized);
-  return Number.isFinite(timestamp) ? timestamp : null;
-}
-
-function latestDashboardTimestamp(values: unknown[]) {
-  const timestamps = values.map(dashboardTimestamp).filter((value): value is number => value !== null);
-  return timestamps.length > 0 ? Math.max(...timestamps) : null;
-}
-
-function dashboardRecordDates(record: Record<string, unknown>) {
-  return [record.updatedAt, record.modifiedAt, record.createdAt];
-}
-
-function dashboardProductIsComplete(product: ProductListRecord) {
-  return dashboardProductRequiredFields.every((field) => dashboardText(product[field]).length > 0);
-}
-
-function dashboardSalesUnitIsLinked(salesUnit: ProductTableRow) {
-  const components = Array.isArray(salesUnit.components) ? salesUnit.components : [];
-  return dashboardText(salesUnit.productId).length > 0 || components.some((component) => dashboardText((component as Record<string, unknown>).productId).length > 0);
-}
-
-function dashboardRecentChangeRows(snapshot: DashboardSnapshot): CoreRow[] {
-  const productRows = snapshot.products.flatMap((product) => {
-    const readiness = snapshot.productReadiness.get(product.productId);
-    const timestamp = latestDashboardTimestamp([
-      ...dashboardRecordDates(product as ProductListRecord & Record<string, unknown>),
-      readiness?.updatedAt
-    ]);
-    return timestamp === null
-      ? []
-      : [{ id: `product-change-${product.productId}`, objectType: '产品资料', objectName: product.productName, changedAt: new Date(timestamp).toISOString().slice(0, 10), status: '已维护', timestamp }];
-  });
-  const salesUnitRows = snapshot.salesUnits.flatMap((salesUnit, index) => {
-    const timestamp = latestDashboardTimestamp(dashboardRecordDates(salesUnit));
-    const salesUnitId = dashboardText(salesUnit.salesUnitId ?? salesUnit.salesUnitCode ?? salesUnit.id) || String(index);
-    return timestamp === null
-      ? []
-      : [{ id: `sales-unit-change-${salesUnitId}`, objectType: '货品', objectName: dashboardText(salesUnit.name ?? salesUnit.salesUnitCode ?? salesUnitId), changedAt: new Date(timestamp).toISOString().slice(0, 10), status: '已维护', timestamp }];
-  });
-  return [...productRows, ...salesUnitRows].sort((left, right) => Number(right.timestamp) - Number(left.timestamp)).slice(0, 8);
-}
-
 export function DashboardPage({ route }: { route: RouteDefinition }) {
-  const canViewProducts = usePermission('product.view');
-  const canViewSalesUnits = usePermission('salesUnit.view');
   const canViewSales = usePermission('sales.view');
   const canViewOutbound = hasAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']);
   const [dashboardPeriod, setDashboardPeriod] = useState<DashboardPeriod>('month');
   const [operating, setOperating] = useState<OperatingDashboardSnapshot>(emptyOperatingDashboard);
-  const [snapshot, setSnapshot] = useState<DashboardSnapshot>({ products: [], salesUnits: [], productReadiness: new Map(), readinessUnavailable: false });
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadVersion, setReloadVersion] = useState(0);
 
   useEffect(() => {
@@ -908,28 +797,21 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
     let active = true;
     const range = dashboardPeriodRange(dashboardPeriod);
     setOperating((current) => ({ ...current, loading: true, error: null }));
-    const salesRequest = canViewSales
-      ? Promise.all([
-          getSalesDashboardV2Summary(range),
-          listSalesDashboardV2Dimensions({ ...range, dimension: 'platform', sortBy: 'netSalesCents', sortDirection: 'desc', page: 1, pageSize: 6 }),
-          listSalesDashboardV2Dimensions({ ...range, dimension: 'sku', sortBy: 'netSalesCents', sortDirection: 'desc', page: 1, pageSize: 6 })
-        ])
-      : Promise.resolve(null);
-    const outboundRequest = canViewOutbound
-      ? Promise.all([
-          getOutboundDashboardSummary(range),
-          listOutboundDashboardProduct({ ...range, granularity: 'total' })
-        ])
-      : Promise.resolve(null);
-    Promise.all([salesRequest, outboundRequest])
-      .then(([sales, outbound]) => {
+    const salesRequest = canViewSales ? getSalesDashboardV2Summary(range) : Promise.resolve(null);
+    const outboundRequest = canViewOutbound ? getOutboundDashboardSummary(range) : Promise.resolve(null);
+    const regionRequest = canViewOutbound
+      ? listOutboundDashboardRegions({ ...range, granularity: 'total', level: 'province', includeAmounts: false })
+          .then((response) => ({ response, error: null }))
+          .catch((error) => ({ response: null, error: getApiErrorMessage(error, '销售地域加载失败，请稍后重试。') }))
+      : Promise.resolve({ response: null, error: null });
+    Promise.all([salesRequest, outboundRequest, regionRequest])
+      .then(([sales, outbound, region]) => {
         if (!active) return;
         setOperating({
-          summary: sales?.[0].data ?? null,
-          outboundSummary: outbound?.[0].data ?? null,
-          platforms: sales?.[1].data ?? [],
-          goods: sales?.[2].data ?? [],
-          products: outbound?.[1].data ?? [],
+          summary: sales?.data ?? null,
+          outboundSummary: outbound?.data ?? null,
+          regions: region.response?.data ?? null,
+          regionError: region.error,
           loading: false,
           error: null
         });
@@ -943,105 +825,13 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
       active = false;
     };
   }, [canViewOutbound, canViewSales, dashboardPeriod, reloadVersion]);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setLoadError(null);
-
-    if (!canViewProducts && !canViewSalesUnits) {
-      setSnapshot({ products: [], salesUnits: [], productReadiness: new Map(), readinessUnavailable: false });
-      setLoading(false);
-      return () => {
-        active = false;
-      };
-    }
-
-    const productsRequest = canViewProducts
-      ? listProducts().catch(() => ({ data: [] as ProductListRecord[] }))
-      : Promise.resolve({ data: [] as ProductListRecord[] });
-    const salesUnitsRequest = canViewSalesUnits ? listSalesUnits() : Promise.resolve({ data: [] as ProductTableRow[] });
-    const readinessRequest = canViewProducts
-      ? listProductReadiness()
-          .then((response) => ({ rows: response.data, unavailable: false }))
-          .catch(() => ({ rows: [] as ProductReadinessRecord[], unavailable: true }))
-      : Promise.resolve({ rows: [] as ProductReadinessRecord[], unavailable: false });
-    Promise.all([productsRequest, salesUnitsRequest, readinessRequest])
-      .then(([productsResponse, salesUnitsResponse, readinessResponse]) => {
-        if (!active) {
-          return;
-        }
-        setSnapshot({
-          products: productsResponse.data,
-          salesUnits: salesUnitsResponse.data,
-          productReadiness: new Map(readinessResponse.rows.map((row) => [row.productId, row])),
-          readinessUnavailable: readinessResponse.unavailable
-        });
-      })
-      .catch((error) => {
-        if (active) {
-          setSnapshot({ products: [], salesUnits: [], productReadiness: new Map(), readinessUnavailable: false });
-          setLoadError(getApiErrorMessage(error, '产品资料加载失败，请检查权限或稍后重试。'));
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [canViewProducts, canViewSalesUnits, reloadVersion]);
-
-  if (loading) {
-    return (
-      <PageFrame description="汇总产品与货品资料准备情况。" route={route}>
-        <LoadingState
-          description="正在汇总货品、组成资料与版本准备度。"
-          label="正在加载运营工作台"
-          skeleton={{ rows: 6, variant: 'table' }}
-        />
-      </PageFrame>
-    );
-  }
-
-  if (loadError) {
-    return (
-      <PageFrame description="汇总产品与货品资料准备情况。" route={route}>
-        <ErrorState description={loadError} errorCode="PRODUCT_DOMAIN_DASHBOARD_LOAD_FAILED" onRetry={() => setReloadVersion((value) => value + 1)} />
-      </PageFrame>
-    );
-  }
-
-  const products = snapshot.products.filter((product) => product.status !== '已归档');
-  const salesUnits = snapshot.salesUnits.filter((salesUnit) => salesUnit.status !== '已归档');
-  const completeProductCount = products.filter(dashboardProductIsComplete).length;
-  const missingCostProducts = products.filter(
-    (product) => snapshot.productReadiness.get(product.productId)?.costVersionCount === 0
-  );
-  const missingPriceProducts = products.filter(
-    (product) => snapshot.productReadiness.get(product.productId)?.priceVersionCount === 0
-  );
-  const unlinkedSalesUnits = salesUnits.filter((salesUnit) => !dashboardSalesUnitIsLinked(salesUnit));
-  const issueRows: CoreRow[] = [
-    ...missingCostProducts.map((product) => ({ id: `missing-cost-${product.productId}`, objectType: '产品资料', objectName: product.productName, issue: '缺失成本版本', status: '待维护' })),
-    ...missingPriceProducts.map((product) => ({ id: `missing-price-${product.productId}`, objectType: '产品资料', objectName: product.productName, issue: '缺失价格版本', status: '待维护' })),
-    ...unlinkedSalesUnits.map((salesUnit, index) => ({
-      id: `unlinked-sales-unit-${dashboardText(salesUnit.salesUnitId ?? salesUnit.salesUnitCode ?? salesUnit.id) || index}`,
-      objectType: '货品',
-      objectName: dashboardText(salesUnit.name ?? salesUnit.salesUnitCode ?? salesUnit.salesUnitId) || '未命名货品',
-      issue: '待补组成资料',
-      status: '待维护'
-    }))
-  ];
-  const recentChangeRows = dashboardRecentChangeRows({ ...snapshot, products, salesUnits });
   const formalSalesHasData = Number(operating.summary?.lineCount ?? 0) > 0;
   const outboundHasData = Number(operating.outboundSummary?.totalQuantity ?? 0) > 0;
+  const recognizedRegions = operating.regions?.groups.filter((group) => group.code !== '__unknown__') ?? [];
+  const topRegions = [...recognizedRegions].sort((left, right) => right.quantity - left.quantity).slice(0, 5);
 
   return (
-    <PageFrame description="按统一时间周期查看销售额、销量、平台和产品排行，并处理资料待办。" route={route}>
+    <PageFrame description="聚焦销售经营概况与地域分布；库存模块将在开发完成后接入。" route={route}>
       <Section
         action={
           <Select
@@ -1058,7 +848,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
           />
         }
         description="净销售额和退款来自正式销售单；销量统一按已确认出库量。"
-        title="经营总览"
+        title="销售概况"
       >
         {operating.loading ? <LoadingState label="正在汇总经营数据" skeleton={{ rows: 4, variant: 'kpi' }} /> : null}
         {operating.error ? <ErrorState description={operating.error} errorCode="OPERATING_DASHBOARD_LOAD_FAILED" onRetry={() => setReloadVersion((value) => value + 1)} /> : null}
@@ -1074,70 +864,22 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
               <KpiCard format="quantity" noData={!canViewOutbound || !outboundHasData} title="出库量" unit="件" value={outboundHasData ? Number(operating.outboundSummary?.totalQuantity ?? 0) : null} />
               <KpiCard format="money" noData={!canViewSales || !formalSalesHasData} status={Number(operating.summary?.confirmedRefundCents ?? 0) > 0 ? 'warning' : 'normal'} title="退款金额" value={formalSalesHasData ? Number(operating.summary?.confirmedRefundCents ?? 0) / 100 : null} />
             </div>
-            <div className="core-page__dashboard-rankings">
-              <section>
-                <h3>平台销售额排行</h3>
-                <DashboardRanking rows={operating.platforms.map((row) => ({ id: row.key, label: row.label, value: row.netSalesCents, displayValue: `¥${(row.netSalesCents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}` }))} />
-              </section>
-              <section>
-                <h3>货品销售额排行</h3>
-                <DashboardRanking rows={operating.goods.map((row) => ({ id: row.key, label: row.label, value: row.netSalesCents, displayValue: `¥${(row.netSalesCents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}` }))} />
-              </section>
-              <section>
-                <h3>组成产品出库排行</h3>
-                <DashboardRanking rows={operating.products.map((row) => ({ id: row.productId, label: row.productName || row.productCode || row.productId, value: row.quantity, displayValue: `${row.quantity.toLocaleString('zh-CN')} 件` }))} />
-              </section>
-            </div>
           </>
         ) : null}
       </Section>
-      {canViewProducts || canViewSalesUnits ? (
-        <>
-          {snapshot.readinessUnavailable ? (
-            <FeedbackNotice className="core-page__visibility-impact" title="产品完整度暂不可用" tone="warning">
-              成本与价格版本暂时无法汇总，请稍后刷新；其他产品和货品信息不受影响。
-            </FeedbackNotice>
-          ) : null}
-          <div className="core-page__kpis">
-            {canViewProducts ? <KpiCard format="quantity" title="产品总数" unit="个" value={products.length} /> : null}
-            {canViewProducts ? <KpiCard format="percent" noData={products.length === 0} title="产品资料完整度" value={products.length === 0 ? null : (completeProductCount / products.length) * 100} /> : null}
-            {canViewProducts ? <KpiCard noData={snapshot.readinessUnavailable} title="缺失成本 / 价格" value={!snapshot.readinessUnavailable ? `${missingCostProducts.length} / ${missingPriceProducts.length}` : null} /> : null}
-            {canViewSalesUnits ? <KpiCard format="quantity" title="待补组成资料货品" unit="个" value={unlinkedSalesUnits.length} /> : null}
-          </div>
-          <Section description="只显示当前角色负责的产品与货品资料待办。" title="资料待办">
-            <DataTable
-              columns={[
-                { key: 'objectType', title: '对象类型', width: 112 },
-                { key: 'objectName', title: '名称' },
-                { key: 'issue', title: '待补齐项' },
-                statusColumn
-              ]}
-              density="compact"
-              emptyState={{ title: '暂无资料待办', description: '当前负责范围内没有需要补齐的资料。' }}
-              preferenceKey="workbench.missing-data"
-              rowKey="id"
-              rowStatus={statusFor}
-              rows={issueRows}
-            />
-          </Section>
-          <Section description="展示当前负责范围内最近更新的产品和货品。" title="最近变更">
-            <DataTable
-              columns={[
-                { key: 'changedAt', title: '变更日期', sortable: true, width: 140 },
-                { key: 'objectType', title: '对象类型', width: 112 },
-                { key: 'objectName', title: '名称' },
-                statusColumn
-              ]}
-              density="compact"
-              emptyState={{ title: '暂无最近变更', description: '当前负责范围内还没有可展示的变更记录。' }}
-              preferenceKey="workbench.recent-changes"
-              rowKey="id"
-              rowStatus={statusFor}
-              rows={recentChangeRows}
-            />
-          </Section>
-        </>
-      ) : null}
+      {canViewOutbound ? <Section description="复用销量数据中已确认出库记录的省级地域统计。" title="销售地域">
+        {operating.regionError ? <FeedbackNotice title="销售地域暂不可用" tone="warning">{operating.regionError}</FeedbackNotice> : null}
+        {!operating.loading && !operating.regionError && operating.regions?.groups.length === 0 ? <EmptyState description="导入含收货地域的出库数据后，这里会自动形成分布。" title="暂无销售地域数据" /> : null}
+        {operating.regions && operating.regions.groups.length > 0 ? <div className="core-page__dashboard-region-grid">
+          <RegionMap groups={operating.regions.groups} level="province" metric="quantity" onSelect={() => window.dispatchEvent(new CustomEvent('rbos:navigate', { detail: { href: '/sales/volume?view=regions' } }))} />
+          <ol className="core-page__dashboard-region-ranking" aria-label="销售地域排行">
+            {topRegions.map((region, index) => <li key={region.code}><span className="core-page__dashboard-region-rank">{index + 1}</span><strong>{region.name}</strong><em className="core-page__dashboard-region-value">{region.quantity.toLocaleString('zh-CN')} 件</em></li>)}
+          </ol>
+        </div> : null}
+      </Section> : null}
+      <Section description="库存数据域尚未具备稳定的业务口径，当前不使用销售数据伪造库存指标。" title="库存概况">
+        <EmptyState description="待库存模块完成后，这里将接入可用库存、库龄与预警概况。" title="库存模块尚未开发" />
+      </Section>
     </PageFrame>
   );
 }
