@@ -60,7 +60,16 @@ export function saveGoodsCorrectionTask(goodsId: string, input: {
   return apiPatch(`/master-data-corrections/goods/${encodeURIComponent(goodsId)}`, input);
 }
 
-export function createProductCreationRequest(goodsId: string, input: { requestedName: string; quantity: number }): Promise<ApiResponse<ProductCreationRequest>> {
+export function createProductCreationRequest(goodsId: string, input: {
+  requestedName: string;
+  quantity: number;
+  goodsName?: string;
+  goodsCode?: string;
+  owner?: string;
+  listingStatus?: string;
+  goodsStatus?: string;
+  components?: Array<{ kind: 'product'; productId: string; quantity: number }>;
+}): Promise<ApiResponse<ProductCreationRequest & { goods: Record<string, unknown> }>> {
   return apiPost(`/master-data-corrections/goods/${encodeURIComponent(goodsId)}/product-requests`, input);
 }
 

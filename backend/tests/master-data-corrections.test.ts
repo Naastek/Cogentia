@@ -140,4 +140,121 @@ describe('master-data correction workflow', () => {
         expect(await db.database.prepare("SELECT COUNT(*) AS count FROM master_data_correction_tasks WHERE task_type = 'product_creation'").get()).toEqual({ count: 0 });
         await db.close();
     });
+
+    it('lets goods editors send a temporary product from a formal good to the product center', async () => {
+        const { app, db, token, goods } = await setup();
+        const headers = { Authorization: `Bearer ${token}` };
+        const existingProduct = await request(app).post('/api/products').set(headers).send({
+            productCode: 'EXISTING-FORMAL-001',
+            productName: '已有正式产品',
+            brandName: '测试品牌',
+            category: '测试分类',
+            specification: '标准规格'
+        }).expect(201);
+        const existingProductId = existingProduct.body.data.productId as string;
+        await request(app)
+            .patch(`/api/master-data-corrections/goods/${goods.salesUnitId}`)
+            .set(headers)
+            .send({
+                goodsName: '正式组合货品',
+                components: [{ kind: 'product', productId: existingProductId, quantity: 2 }],
+                complete: true
+            })
+            .expect(200);
+        await db.database.prepare("UPDATE sales_units SET data_json = jsonb_set(data_json, '{materialCost}', '12345'::jsonb) WHERE id = ?")
+            .run(goods.salesUnitId);
+        await db.database.prepare(`INSERT INTO sales_units (id, product_id, sales_unit_code, status, data_json)
+          VALUES ('SU-LEGACY-FORMAL', ?, 'LEGACY-FORMAL-001', '启用', ?)`)
+            .run(existingProductId, JSON.stringify({
+                salesUnitId: 'SU-LEGACY-FORMAL',
+                salesUnitCode: 'LEGACY-FORMAL-001',
+                name: '历史正式货品',
+                status: '启用'
+            }));
+
+        await request(app)
+            .post(`/api/master-data-corrections/goods/${goods.salesUnitId}/product-requests`)
+            .set(headers)
+            .send({
+                requestedName: '不应部分保存的临时产品',
+                quantity: 1,
+                goodsName: '正式组合货品',
+                goodsCode: 'LEGACY-FORMAL-001',
+                components: [{ kind: 'product', productId: existingProductId, quantity: 2 }]
+            })
+            .expect(409);
+        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM master_data_correction_tasks WHERE task_type = 'product_creation'").get())
+            .toEqual({ count: 0 });
+
+        await db.database.prepare(`UPDATE users
+          SET data_json = jsonb_set(data_json, '{passwordResetRequired}', 'false'::jsonb)
+          WHERE id = 'U-ECM-01'`).run();
+        const ecommerceRole = await db.database.prepare("SELECT permissions_json FROM roles WHERE id = 'ecommerce_manager'").get() as { permissions_json: string };
+        const ecommercePermissions = (JSON.parse(ecommerceRole.permissions_json) as string[]).filter((permission) => !permission.endsWith('.field.view'));
+        await db.database.prepare("UPDATE roles SET permissions_json = ? WHERE id = 'ecommerce_manager'").run(JSON.stringify(ecommercePermissions));
+        const ecommerceToken = (await request(app)
+            .post('/api/auth/login')
+            .send({ loginAccount: 'chenjunquan', password: 'Demo123!' })
+            .expect(200)).body.data.token as string;
+        const createdRequest = await request(app)
+            .post(`/api/master-data-corrections/goods/${goods.salesUnitId}/product-requests`)
+            .set('Authorization', `Bearer ${ecommerceToken}`)
+            .send({
+                requestedName: '临时赠品',
+                quantity: 1,
+                goodsName: '正式组合货品',
+                components: [{ kind: 'product', productId: existingProductId, quantity: 2 }]
+            })
+            .expect(201);
+        const requestId = createdRequest.body.data.requestId as string;
+        expect(createdRequest.body.data.goods).toMatchObject({ codeReviewStatus: 'pending' });
+        expect(createdRequest.body.data.goods.materialCost).toBeNull();
+
+        expect((await request(app).get('/api/master-data-corrections/product-requests').set(headers).expect(200)).body.data)
+            .toEqual([expect.objectContaining({ requestId, goodsId: goods.salesUnitId, requestedName: '临时赠品' })]);
+        expect((await request(app).get('/api/master-data-corrections/goods').set(headers).expect(200)).body.data)
+            .toEqual([expect.objectContaining({
+                goodsId: goods.salesUnitId,
+                status: 'blocked',
+                components: [
+                    expect.objectContaining({ kind: 'product', productId: existingProductId, quantity: 2 }),
+                    expect.objectContaining({ kind: 'product_request', requestId, requestedName: '临时赠品', quantity: 1 })
+                ]
+            })]);
+
+        const completedRequest = await request(app)
+            .post(`/api/master-data-corrections/product-requests/${requestId}/complete`)
+            .set(headers)
+            .send({
+                productCode: 'TEMP-GIFT-001',
+                productName: '正式赠品',
+                brandName: '测试品牌',
+                category: '赠品',
+                specification: '单件'
+            })
+            .expect(200);
+        const createdProductId = completedRequest.body.data.product.productId as string;
+
+        const formalComponents = await db.database.prepare(`SELECT product_id, quantity
+          FROM sales_unit_components WHERE sales_unit_id = ? ORDER BY product_id`).all(goods.salesUnitId) as Array<{ product_id: string; quantity: number }>;
+        expect(formalComponents).toHaveLength(2);
+        expect(formalComponents).toContainEqual({ product_id: existingProductId, quantity: 2 });
+        expect(formalComponents).toContainEqual({ product_id: createdProductId, quantity: 1 });
+        const completedGoods = await db.database.prepare('SELECT data_json FROM sales_units WHERE id = ?').get(goods.salesUnitId) as { data_json: string };
+        expect(JSON.parse(completedGoods.data_json)).toMatchObject({ codeReviewStatus: 'confirmed' });
+        expect((await request(app).get('/api/master-data-corrections/goods').set(headers).expect(200)).body.data).toEqual([]);
+
+        await request(app)
+            .post(`/api/master-data-corrections/goods/${goods.salesUnitId}/product-requests`)
+            .set('Authorization', `Bearer ${ecommerceToken}`)
+            .send({ requestedName: '第二个临时产品', quantity: 4 })
+            .expect(201);
+        const preservedComponents = await db.database.prepare(`SELECT product_id, quantity
+          FROM sales_unit_components WHERE sales_unit_id = ? ORDER BY product_id`).all(goods.salesUnitId) as Array<{ product_id: string; quantity: number }>;
+        expect(preservedComponents).toEqual(formalComponents);
+        expect(await db.database.prepare('SELECT id FROM sales_units_optional WHERE id = ?').get(goods.salesUnitId)).toBeUndefined();
+        const pendingFormalGoods = await db.database.prepare('SELECT data_json FROM sales_units WHERE id = ?').get(goods.salesUnitId) as { data_json: string };
+        expect(JSON.parse(pendingFormalGoods.data_json)).toMatchObject({ codeReviewStatus: 'pending' });
+        await db.close();
+    });
 });

@@ -3776,7 +3776,13 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         listingStatus: salesUnitState.listingStatus,
                         status: salesUnitState.status
                     } as Record<string, unknown>;
-                    if (input.codeReviewStatus === 'confirmed') {
+                    if (input.codeReviewStatus === 'pending') {
+                        mergedRow.codeReviewStatus = 'pending';
+                        mergedRow.codeReviewLabel = '待校正货品编号与组成产品';
+                        delete mergedRow.codeReviewedAt;
+                        delete mergedRow.codeReviewedBy;
+                    }
+                    else if (input.codeReviewStatus === 'confirmed') {
                         if (components.length === 0) {
                             throw new Error('SALES_UNIT_COMPONENTS_REQUIRED_FOR_CONFIRMATION');
                         }

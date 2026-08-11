@@ -538,6 +538,11 @@ function sanitizeSalesUnitRecord<T extends Record<string, unknown>>(row: T, allo
 function sanitizeSalesUnitRows<T extends Record<string, unknown>>(rows: T[], allowed: boolean) {
     return allowed ? rows : rows.map((row) => sanitizeSalesUnitRecord(row, false));
 }
+function sanitizeGoodsCorrectionResult<T extends Record<string, unknown>>(result: T, allowed: boolean): T {
+    const goods = result.goods;
+    if (!goods || typeof goods !== 'object' || Array.isArray(goods)) return result;
+    return { ...result, goods: sanitizeSalesUnitRecord(goods as Record<string, unknown>, allowed) };
+}
 function canonicalGoodsRecord(row: Record<string, unknown>) {
     const goodsCode = text(row.salesUnitCode ?? row.goodsCode ?? row.salesUnitId ?? row.id);
     const goodsId = text(row.salesUnitId ?? row.goodsId ?? row.id ?? goodsCode);
@@ -2613,7 +2618,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 operatorName(response),
                 (goodsId, input, operator) => repositories.products.updateSalesUnit(goodsId, input, operator, false)
             );
-            sendData(response, result);
+            sendData(response, sanitizeGoodsCorrectionResult(result, canViewProductFinancials(response)));
         }
         catch (error) {
             if (sendWorkflowError(response, error)) return;
@@ -2624,9 +2629,15 @@ export async function createApp(options: CreateAppOptions = {}) {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;
         try {
-            const result = await createProductCreationRequest(database, request.params.goodsId, request.body as Record<string, unknown>, operatorName(response));
+            const result = await createProductCreationRequest(
+                database,
+                request.params.goodsId,
+                request.body as Record<string, unknown>,
+                operatorName(response),
+                (goodsId, input, operator) => repositories.products.updateSalesUnit(goodsId, input, operator, false)
+            );
             response.status(201);
-            sendData(response, result);
+            sendData(response, sanitizeGoodsCorrectionResult(result, canViewProductFinancials(response)));
         }
         catch (error) {
             if (sendWorkflowError(response, error)) return;
@@ -2650,7 +2661,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 (input, operator) => repositories.products.createProduct(input, operator),
                 (goodsId, input, operator) => repositories.products.updateSalesUnit(goodsId, input, operator, false)
             );
-            sendData(response, result);
+            sendData(response, sanitizeGoodsCorrectionResult(result, canViewProductFinancials(response)));
         }
         catch (error) {
             if (sendWorkflowError(response, error)) return;

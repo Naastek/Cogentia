@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
-import { Ban, CheckCircle2, Copy, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PencilLine, ShieldCheck, Sun, Trash2, UserCircle, UsersRound } from 'lucide-react';
+import { Ban, CheckCircle2, CirclePlus, Copy, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PencilLine, ShieldCheck, Sun, Trash2, UserCircle, UsersRound } from 'lucide-react';
 import {
   AppShell,
   Button,
@@ -108,6 +108,7 @@ import {
 } from '../../api/services/outbound';
 import type { CurrentUserDto } from '../../api/types';
 import { getApiErrorMessage } from '../../api/errorGuidance';
+import { createProductCreationRequest } from '../../api/services/masterDataCorrections';
 import { displayRoleLabel } from '@lib/displayRoleLabel';
 import { normalizeProductCodeInput } from '@lib/productCodeValidation';
 import { loadUiPreferences, saveUiPreferences, type UiDensityPreference, type UiPreferences, type UiThemePreference } from '@lib/uiPreferences';
@@ -123,6 +124,11 @@ type GoodsComponentForm = {
   id: string;
   productId: string;
   productInput: string;
+  quantity: string;
+};
+type GoodsProductRequestForm = {
+  id: string;
+  requestedName: string;
   quantity: string;
 };
 type InitialPasswordCopyState = {
@@ -920,6 +926,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     status: '停用'
   });
   const [skuSalesStatusDirty, setSkuSalesStatusDirty] = useState(false);
+  const [skuProductRequest, setSkuProductRequest] = useState<GoodsProductRequestForm | null>(null);
   const [skuWorkspace, setSkuWorkspace] = useState<GoodsWorkspace>('pending');
   const [goodsCorrectionWorkspaceOpen, setGoodsCorrectionWorkspaceOpen] = useState(false);
   const skuWorkspaceInitializedRef = useRef(false);
@@ -1137,6 +1144,9 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       components: form.components.map((component) => (component.productId === productId ? { ...component, quantity } : component))
     }));
   }
+  function addSkuProductRequest() {
+    setSkuProductRequest({ id: nextGoodsComponentId(), requestedName: '', quantity: '1' });
+  }
   const skuColumns: Column<CoreRow>[] = [
     { key: 'salesUnitId', sortable: true, title: '货品编号', width: 132 },
     { key: 'name', sortable: true, title: '货品名称', width: 220 },
@@ -1195,6 +1205,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       status: '停用'
     });
     setSkuSalesStatusDirty(true);
+    setSkuProductRequest(null);
     setSkuMessage(null);
     setSkuDrawerMode('create');
   }
@@ -1230,6 +1241,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       status: salesStatus.status
     });
     setSkuSalesStatusDirty(false);
+    setSkuProductRequest(null);
     setSkuMessage(null);
     setSkuViewDrawerOpen(false);
     setSkuDrawerMode('edit');
@@ -1245,6 +1257,18 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       return;
     }
     const components = componentRowsInput(skuForm.components);
+    const requestedProductName = skuProductRequest?.requestedName.trim() ?? '';
+    const requestedProductQuantity = skuProductRequest ? Number(normalizedQuantityValue(skuProductRequest.quantity)) : 0;
+    if (skuProductRequest && !requestedProductName) {
+      setSkuMessage('请填写临时产品名称。');
+      notification.warning('请填写临时产品名称。', { dedupeKey: 'goods-product-request-name-required' });
+      return;
+    }
+    if (skuProductRequest && (!Number.isInteger(requestedProductQuantity) || requestedProductQuantity <= 0)) {
+      setSkuMessage('临时产品组成数量必须是正整数。');
+      notification.warning('临时产品组成数量必须是正整数。', { dedupeKey: 'goods-product-request-quantity-invalid' });
+      return;
+    }
     const primaryProduct = components[0] ? productOptions.find((product) => product.productId === components[0].productId) : undefined;
     const salesStatus = salesUnitFormStatusState(skuForm.listingStatus, skuForm.status);
     const input: {
@@ -1323,16 +1347,32 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       setSkuMutationPending('edit');
       const operation = beginAppOperation('正在保存货品...', { dedupeKey: `goods-save:${backendSalesUnitId}` });
       try {
-        const response = await (usesLegacyGoodsApi ? updateSalesUnit(backendSalesUnitId, writeInput) : updateGoods(backendSalesUnitId, writeInput));
+        const savedData = skuProductRequest
+          ? (await createProductCreationRequest(backendSalesUnitId, {
+            requestedName: requestedProductName,
+            quantity: requestedProductQuantity,
+            goodsName: skuForm.name.trim(),
+            goodsCode: skuForm.salesUnitId,
+            owner: input.owner,
+            ...(input.listingStatus !== undefined ? { listingStatus: input.listingStatus } : {}),
+            ...(input.status !== undefined ? { goodsStatus: input.status } : {}),
+            components: components.map((component) => ({ kind: 'product' as const, ...component }))
+          })).data.goods
+          : (await (usesLegacyGoodsApi ? updateSalesUnit(backendSalesUnitId, writeInput) : updateGoods(backendSalesUnitId, writeInput))).data;
         const updatedSku = salesUnitApiRowToCoreRow({
-          ...response.data,
-          productCode: primaryProduct?.productCode ?? String(response.data.productCode ?? ''),
-          productName: primaryProduct?.productName ?? String(response.data.productName ?? '')
+          ...savedData,
+          ...(skuProductRequest ? { codeReviewStatus: 'pending', codeReviewLabel: '待校正货品编号与组成产品' } : {}),
+          productCode: primaryProduct?.productCode ?? String(savedData.productCode ?? ''),
+          productName: primaryProduct?.productName ?? String(savedData.productName ?? '')
         });
         setSkuRows((rows) => rows.map((row) => (String(row.backendSalesUnitId) === backendSalesUnitId ? updatedSku : row)));
         setSelectedSkuId(String(updatedSku.salesUnitId));
+        if (skuProductRequest) {
+          setSkuWorkspace('pending');
+          setFilters({});
+        }
         setSkuDrawerMode(null);
-        operation.update({ message: `${String(updatedSku.salesUnitId)} 的货品资料已保存`, tone: 'success' });
+        operation.update({ message: skuProductRequest ? `${String(updatedSku.salesUnitId)} 已保存，临时产品已进入产品中心` : `${String(updatedSku.salesUnitId)} 的货品资料已保存`, tone: 'success' });
       } catch (error) {
         operation.dismiss();
         notifyApiError(error, '货品保存失败，请确认货品编号和权限。', { dedupeKey: `goods-save:${backendSalesUnitId}` });
@@ -1397,7 +1437,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">待校正货品</span>
             <strong>{pendingSkuCount}</strong>
-            <span className="ds-value ds-value--muted">来自出库导入的缺失货品编号。</span>
+            <span className="ds-value ds-value--muted">来自出库导入，或已有货品新增临时产品后等待补齐。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">已人工确认</span>
@@ -1452,7 +1492,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             emptyState={{
               title: skuWorkspace === 'pending' ? '暂无待校正货品' : skuWorkspace === 'archived' ? '暂无已归档货品' : '暂无货品',
               description: skuWorkspace === 'pending'
-                ? '出库导入发现新货品编号时，会在这里生成校正任务。'
+                ? '出库导入发现新货品编号，或已有货品新增临时产品时，会在这里生成校正任务。'
                 : canEditSku
                   ? '新增货品后，可维护货品编号和组成产品。'
                   : '当前还没有可查看的货品资料。',
@@ -1654,8 +1694,11 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           </label>
           <div className="core-page__write-field core-page__write-field--wide">
             <span>组成产品</span>
+            {skuDrawerMode === 'edit' ? <FeedbackNotice title="找不到对应产品？" tone="info">
+              新增临时产品时只填写名称和组成数量；保存后申请会进入产品中心，正式编码和详细资料由产品经理补齐。
+            </FeedbackNotice> : null}
             <div className="core-page__component-list">
-              {productOptions.length === 0 ? <span className="ds-value ds-value--muted">暂无可选货品。</span> : null}
+              {productOptions.length === 0 ? <span className="ds-value ds-value--muted">{skuDrawerMode === 'edit' ? '暂无可选产品，可新增临时产品并提交产品中心。' : '暂无可选产品。'}</span> : null}
               {productOptions.map((product) => {
                 const component = componentForProduct(product.productId);
                 const checked = Boolean(component);
@@ -1684,6 +1727,29 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
                   </div>
                 );
               })}
+              {skuDrawerMode === 'edit' && skuProductRequest ? (
+                <div className="core-page__temporary-product-row">
+                  <label className="core-page__write-field">
+                    <span>临时产品名称</span>
+                    <input
+                      aria-label="临时产品名称"
+                      className="ds-input"
+                      value={skuProductRequest.requestedName}
+                      onChange={(event) => setSkuProductRequest((current) => current ? { ...current, requestedName: event.target.value } : current)}
+                    />
+                  </label>
+                  <label className="core-page__write-field">
+                    <span>组成数量</span>
+                    <QuantityStepper
+                      value={skuProductRequest.quantity}
+                      onChange={(quantity) => setSkuProductRequest((current) => current ? { ...current, quantity } : current)}
+                    />
+                  </label>
+                  <Button leadingIcon={<Trash2 aria-hidden size={15} />} onClick={() => setSkuProductRequest(null)} variant="ghost">移除临时产品</Button>
+                </div>
+              ) : skuDrawerMode === 'edit' ? (
+                <Button leadingIcon={<CirclePlus aria-hidden size={16} />} onClick={addSkuProductRequest} variant="secondary">新增临时产品</Button>
+              ) : null}
             </div>
           </div>
           <label className="core-page__write-field">

@@ -1447,6 +1447,44 @@ describe('app routing', () => {
       if (url.endsWith('/goods') && method === 'POST') {
         return createGoodsResponse.promise;
       }
+      if (url.endsWith('/goods/SU-CREATED-01') && method === 'PATCH') {
+        return jsonResponse({
+          data: {
+            id: 'SU-CREATED-01',
+            salesUnitId: 'SU-CREATED-01',
+            salesUnitCode: 'SU-TAB-01',
+            name: '组合装商品',
+            components: [
+              { productId: 'P-COMBO-01', productCode: 'P-COMBO-01', productName: '组合货品', quantity: 2 },
+              { productId: 'P-COMBO-02', productCode: 'P-COMBO-02', productName: '加赠产品', quantity: 1 }
+            ],
+            owner: 'U-ECM-01 / 陈君权',
+            listingStatus: '停用',
+            status: '停用'
+          }
+        });
+      }
+      if (url.endsWith('/master-data-corrections/goods/SU-CREATED-01/product-requests') && method === 'POST') {
+        return jsonResponse({ data: {
+          requestId: 'PCR-TEMP-001',
+          requestedName: '新赠品',
+          quantity: 3,
+          goods: {
+            id: 'SU-CREATED-01',
+            salesUnitId: 'SU-CREATED-01',
+            salesUnitCode: 'SU-TAB-01',
+            name: '组合装商品',
+            components: [
+              { productId: 'P-COMBO-01', productCode: 'P-COMBO-01', productName: '组合货品', quantity: 2 },
+              { productId: 'P-COMBO-02', productCode: 'P-COMBO-02', productName: '加赠产品', quantity: 1 }
+            ],
+            owner: 'U-ECM-01 / 陈君权',
+            listingStatus: '停用',
+            status: '停用',
+            codeReviewStatus: 'pending'
+          }
+        } }, 201);
+      }
       return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
     }) as typeof fetch;
 
@@ -1565,7 +1603,7 @@ describe('app routing', () => {
             ],
             componentsSummary: '组合货品 × 2 + 加赠产品 × 1',
             externalCodes: '',
-            owner: '',
+            owner: 'U-ECM-01 / 陈君权',
             listingStatus: '停用',
             status: '停用'
           }
@@ -1587,6 +1625,30 @@ describe('app routing', () => {
     expect(within(editDialog).queryByText('仓库SKU编码')).not.toBeInTheDocument();
     expect(within(editDialog).getByRole('checkbox', { name: /组合货品.*P-COMBO-01/i })).toBeChecked();
     expect(within(editDialog).getByRole('checkbox', { name: /加赠产品.*P-COMBO-02/i })).toBeChecked();
+    expect(within(editDialog).getByText('新增临时产品时只填写名称和组成数量；保存后申请会进入产品中心，正式编码和详细资料由产品经理补齐。')).toBeInTheDocument();
+    fireEvent.click(within(editDialog).getByRole('button', { name: '新增临时产品' }));
+    const temporaryProductName = within(editDialog).getByLabelText('临时产品名称');
+    fireEvent.change(temporaryProductName, { target: { value: '新赠品' } });
+    const temporaryProductRow = temporaryProductName.closest('.core-page__temporary-product-row');
+    fireEvent.change(within(temporaryProductRow as HTMLElement).getByRole('spinbutton', { name: '件数' }), { target: { value: '3' } });
+    fireEvent.click(within(editDialog).getByRole('button', { name: '保存货品' }));
+    await waitFor(() => expect(requests).toContainEqual(expect.objectContaining({
+      method: 'POST',
+      url: 'http://127.0.0.1:8787/api/master-data-corrections/goods/SU-CREATED-01/product-requests',
+      body: {
+        requestedName: '新赠品',
+        quantity: 3,
+        goodsName: '组合装商品',
+        goodsCode: 'SU-TAB-01',
+        owner: 'U-ECM-01',
+        components: [
+          { kind: 'product', productId: 'P-COMBO-01', quantity: 2 },
+          { kind: 'product', productId: 'P-COMBO-02', quantity: 1 }
+        ]
+      }
+    })));
+    expect(requests.some((request) => request.method === 'PATCH' && request.url.endsWith('/goods/SU-CREATED-01'))).toBe(false);
+    expect(screen.getByRole('tab', { name: /待校正/ })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('shows goods creation time before actions, defaults oldest-first, and lets a personal preference override it', async () => {
