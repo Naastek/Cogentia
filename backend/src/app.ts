@@ -21,8 +21,9 @@ import { confirmSalesImport, createCorrection, createMonthCloseBatch, createPerf
 import { createManualSalesOrders, createOwnerAssignmentRule, listOwnerAssignmentRules, listSalesDashboardSummary, listSalesOrders, listSalesRefunds, SalesOperationError, updateOwnerAssignmentRule } from './workflows/salesOperations.js';
 import { assignSalesAttributions, getSalesMonthClosePreflight, listSalesAttributions, listSalesAttributionUsers, previewSalesAttributions, SalesAttributionError } from './workflows/salesAttribution.js';
 import { confirmOutboundImport, getOutboundDashboardSummary, getOutboundImportBatch, getSalesDataWorkspaceAmounts, listOutboundImportTaskHistory, listOutboundDashboardFilters, listOutboundDashboardLines, listOutboundDashboardProduct, listOutboundDashboardRegions, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, listOutboundDashboardWarehouse, listOutboundRegionCorrections, previewOutboundImport, readOnlyOutboundImportBatch, recheckOutboundImport, resolveOutboundDuplicateIssue, sanitizeOutboundImportBatch, saveOutboundRegionCorrection } from './workflows/outboundImport.js';
+import { createOutboundRemarkOption, listOutboundRemarkOptions, saveOutboundLineRemark } from './workflows/outboundReconciliation.js';
 import { listSalesRegionOptions } from './workflows/salesRegions.js';
-import { completeProductCreationRequest, createProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
+import { completeProductCreationRequest, createProductCreationRequest, deleteProductCreationRequest, listGoodsCorrectionTasks, listProductCreationRequests, rejectProductCreationRequest, saveGoodsCorrectionTask } from './workflows/masterDataCorrections.js';
 import { OUTBOUND_WORKBOOK_UPLOAD_LIMITS, inspectOutboundWorkbookBuffer, parseOutboundWorkbookBuffer, type OutboundWorkbookSelection } from './workflows/outboundXlsx.js';
 import { archiveDealerPriceVersion, checkDealerPriceImport, confirmDealerPriceImport, createDealerPriceVersion, DealerPriceError, listDealerPrices, parseDealerPriceWorkbookBuffer, type CreateDealerPriceInput, type DealerPriceRecord } from './workflows/salesData/dealerPrices.js';
 import { checkPlatformOrderImport, confirmPlatformOrderImport, getPlatformOrder, listPlatformOrderBatches, parsePlatformOrderWorkbookBuffer, PlatformOrderImportError } from './workflows/salesData/platformOrders.js';
@@ -301,7 +302,7 @@ function sanitizeProductDetail<T extends {
         ...product,
         costVersions: canViewCost ? (product.costVersions ?? []) : sanitizeSnapshotVersions(product.costVersions ?? [], false),
         priceVersions: canViewPrice ? (product.priceVersions ?? []) : sanitizeSnapshotVersions(product.priceVersions ?? [], false),
-        inventoryByWarehouse: canViewInventory ? sanitizeInventoryRows(product.inventoryByWarehouse ?? [], canViewCost) : [],
+        inventoryByWarehouse: canViewInventory ? sanitizeInventoryRows(product.inventoryByWarehouse ?? [], { cost: canViewCost, price: canViewPrice }) : [],
         relatedSalesUnits: canViewSalesUnits ? sanitizeSalesUnitRows(product.relatedSalesUnits ?? [], canViewSalesUnitFinancials) : []
     };
 }
@@ -448,7 +449,9 @@ const quoteFieldKeys = [
     'status'
 ];
 const quoteRequiredNumberKeys = ['quotePrice', 'floorPrice'];
-const inventorySensitiveFieldKeys = ['currentCost', 'remainingValue'];
+const inventoryCostFieldKeys = ['currentCost', 'costValue', 'remainingValue'];
+const inventoryPriceFieldKeys = ['currentSalesPrice', 'salesPriceValue'];
+const inventorySensitiveFieldKeys = [...inventoryCostFieldKeys, ...inventoryPriceFieldKeys];
 function sanitizeQuoteRows<T extends Record<string, unknown>>(rows: T[], allowed: boolean) {
     if (allowed) {
         return rows;
@@ -461,13 +464,14 @@ function sanitizeQuoteRows<T extends Record<string, unknown>>(rows: T[], allowed
         return sanitized;
     });
 }
-function sanitizeInventoryRows<T extends Record<string, unknown>>(rows: T[], allowed: boolean) {
-    if (allowed) {
-        return rows;
-    }
+function sanitizeInventoryRows<T extends Record<string, unknown>>(rows: T[], permissions: boolean | { cost: boolean; price: boolean }) {
+    const access = typeof permissions === 'boolean' ? { cost: permissions, price: permissions } : permissions;
     return rows.map((row) => {
         const sanitized = { ...row };
-        inventorySensitiveFieldKeys.forEach((key) => {
+        if (!access.cost) inventoryCostFieldKeys.forEach((key) => {
+            delete sanitized[key];
+        });
+        if (!access.price) inventoryPriceFieldKeys.forEach((key) => {
             delete sanitized[key];
         });
         return sanitized;
@@ -2679,6 +2683,17 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
+    app.delete('/api/master-data-corrections/product-requests/:requestId', requireProductCenterRole, requirePermission('product.edit'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await deleteProductCreationRequest(database, request.params.requestId, operatorName(response)));
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            throw error;
+        }
+    });
     app.post('/api/products', requirePermission('product.create'), async (request, response) => {
         const product = await repositories.products.createProduct(request.body as Record<string, unknown>, operatorName(response));
         response.status(201);
@@ -3007,19 +3022,19 @@ export async function createApp(options: CreateAppOptions = {}) {
             sendError(response, 404, 'WAREHOUSE_NOT_FOUND', '仓库不存在。');
             return;
         }
-        const sanitizedRows = sanitizeInventoryRows(rows, canViewProductCost(response));
+        const sanitizedRows = sanitizeInventoryRows(rows, { cost: canViewProductCost(response), price: canViewProductPrice(response) });
         sendData(response, sanitizedRows, { total: sanitizedRows.length });
     });
     app.get('/api/inventory/snapshots', requirePermission('inventory.view'), async (request, response) => {
         const cutoffDate = typeof request.query.cutoffDate === 'string' ? request.query.cutoffDate : undefined;
         const warehouseId = typeof request.query.warehouseId === 'string' ? request.query.warehouseId : undefined;
-        const rows = sanitizeInventoryRows(await repositories.inventory.listSnapshots({ cutoffDate, warehouseId }), canViewProductCost(response));
+        const rows = sanitizeInventoryRows(await repositories.inventory.listSnapshots({ cutoffDate, warehouseId }), { cost: canViewProductCost(response), price: canViewProductPrice(response) });
         sendData(response, rows, { total: rows.length });
     });
     app.post('/api/inventory/snapshots/preview', requirePermission('inventory.manage'), async (request, response) => {
         const preview = await repositories.inventory.previewSnapshots(request.body as Record<string, unknown>);
         const rows = Array.isArray(preview.rows)
-            ? sanitizeInventoryRows(preview.rows as Array<Record<string, unknown>>, canViewProductCost(response))
+            ? sanitizeInventoryRows(preview.rows as Array<Record<string, unknown>>, { cost: canViewProductCost(response), price: canViewProductPrice(response) })
             : preview.rows;
         sendData(response, { ...preview, rows });
     });
@@ -3036,9 +3051,53 @@ export async function createApp(options: CreateAppOptions = {}) {
             if (sendSettlementMonthLockedError(response, error, settlementMonth)) return;
             throw error;
         }
-        const rows = sanitizeInventoryRows(confirmedRows, canViewProductCost(response));
+        const rows = sanitizeInventoryRows(confirmedRows, { cost: canViewProductCost(response), price: canViewProductPrice(response) });
         response.status(201);
         sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/inventory/factories', requirePermission('inventory.view'), async (request, response) => {
+        const rows = await repositories.inventory.listFactories({ includeArchived: request.query.includeArchived === 'true' });
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/inventory/factories', requirePermission('inventory.manage'), async (request, response) => {
+        const row = await repositories.inventory.createFactory(request.body as Record<string, unknown>, operatorName(response));
+        response.status(201);
+        sendData(response, row);
+    });
+    app.patch('/api/inventory/factories/:factoryId', requirePermission('inventory.manage'), async (request, response) => {
+        const row = await repositories.inventory.updateFactory(request.params.factoryId, request.body as Record<string, unknown>, operatorName(response));
+        if (!row) return sendError(response, 404, 'FACTORY_NOT_FOUND', '工厂不存在。');
+        sendData(response, row);
+    });
+    app.delete('/api/inventory/factories/:factoryId', requirePermission('inventory.manage'), async (request, response) => {
+        const row = await repositories.inventory.archiveFactory(request.params.factoryId, operatorName(response));
+        if (!row) return sendError(response, 404, 'FACTORY_NOT_FOUND', '工厂不存在。');
+        sendData(response, row);
+    });
+    app.get('/api/inventory/factory-snapshots', requirePermission('inventory.view'), async (request, response) => {
+        const cutoffDate = typeof request.query.cutoffDate === 'string' ? request.query.cutoffDate : undefined;
+        const factoryId = typeof request.query.factoryId === 'string' ? request.query.factoryId : undefined;
+        const rows = await repositories.inventory.listFactorySnapshots({ cutoffDate, factoryId });
+        const visible = sanitizeInventoryRows(rows, { cost: canViewProductCost(response), price: canViewProductPrice(response) });
+        sendData(response, visible, { total: visible.length });
+    });
+    app.post('/api/inventory/factory-snapshots/preview', requirePermission('inventory.manage'), async (request, response) => {
+        const preview = await repositories.inventory.previewFactorySnapshots(request.body as Record<string, unknown>);
+        const rows = sanitizeInventoryRows(preview.rows as Array<Record<string, unknown>>, { cost: canViewProductCost(response), price: canViewProductPrice(response) });
+        sendData(response, { ...preview, rows });
+    });
+    app.post('/api/inventory/factory-snapshots/confirm', requirePermission('inventory.manage'), async (request, response) => {
+        const settlementMonth = dateScopedSettlementMonthFromBody(request.body, response, 'cutoffDate');
+        if (!settlementMonth) return;
+        try {
+            const confirmed = await repositories.inventory.confirmFactorySnapshots(request.body as Record<string, unknown>, operatorName(response));
+            const rows = sanitizeInventoryRows(confirmed, { cost: canViewProductCost(response), price: canViewProductPrice(response) });
+            response.status(201);
+            sendData(response, rows, { total: rows.length });
+        } catch (error) {
+            if (sendSettlementMonthLockedError(response, error, settlementMonth)) return;
+            throw error;
+        }
     });
     app.get('/api/channel-quotes', requirePermission('quote.view'), async (_request, response) => {
         const rows = sanitizeQuoteRows(await repositories.channelQuotes.listQuotes(), hasApiPermission(response, 'quote.field.view'));
@@ -3537,6 +3596,33 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!database) return;
         const result = await listOutboundDashboardLines(database, request.query as Record<string, unknown>, hasApiPermission(response, 'sales.view'));
         sendData(response, result.rows, { total: result.total, page: result.page, pageSize: result.pageSize });
+    });
+    app.get('/api/outbound-dashboard/remark-options', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        sendData(response, await listOutboundRemarkOptions(database));
+    });
+    app.post('/api/outbound-dashboard/remark-options', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await createOutboundRemarkOption(database, request.body as Record<string, unknown>, operatorName(response)));
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            throw error;
+        }
+    });
+    app.patch('/api/outbound-dashboard/lines/:lineId/remark', requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            sendData(response, await saveOutboundLineRemark(database, request.params.lineId, request.body as Record<string, unknown>, operatorName(response)));
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            throw error;
+        }
     });
     app.post('/api/outbound-dashboard/duplicate-issues/:issueId/resolve', requirePermission('sales.view'), requireAnyPermission(['outbound.import', 'salesData.import', 'inventory.manage']), async (request, response) => {
         const database = requireDatabase(initialized.database, response);

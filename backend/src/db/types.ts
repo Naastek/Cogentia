@@ -365,6 +365,13 @@ export interface InventoryRepository {
     }) => Promise<Array<Record<string, unknown>>>;
     previewSnapshots: (input: Record<string, unknown>) => Promise<Record<string, unknown>>;
     confirmSnapshots: (input: Record<string, unknown>, operator: string) => Promise<Array<Record<string, unknown>>>;
+    listFactories: (filters?: { includeArchived?: boolean }) => Promise<Array<Record<string, unknown>>>;
+    createFactory: (input: Record<string, unknown>, operator: string) => Promise<Record<string, unknown>>;
+    updateFactory: (factoryId: string, input: Record<string, unknown>, operator: string) => Promise<Record<string, unknown> | undefined>;
+    archiveFactory: (factoryId: string, operator: string) => Promise<Record<string, unknown> | undefined>;
+    listFactorySnapshots: (filters?: { cutoffDate?: string; factoryId?: string }) => Promise<Array<Record<string, unknown>>>;
+    previewFactorySnapshots: (input: Record<string, unknown>) => Promise<Record<string, unknown> & { rows: Array<Record<string, unknown>> }>;
+    confirmFactorySnapshots: (input: Record<string, unknown>, operator: string) => Promise<Array<Record<string, unknown>>>;
 }
 export type SalesUnitWarehouseCodeAction = 'create' | 'update' | 'unchanged' | 'error';
 export interface SalesUnitWarehouseCodeMapping {

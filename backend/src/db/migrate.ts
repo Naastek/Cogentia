@@ -117,6 +117,14 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS factories (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data_json JSONB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
   `CREATE TABLE IF NOT EXISTS sales_unit_warehouse_codes (
     id TEXT PRIMARY KEY,
     shipping_code TEXT NOT NULL,
@@ -141,6 +149,22 @@ const migrations = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
+    FOREIGN KEY (product_id) REFERENCES products(product_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS factory_inventory_snapshots (
+    id TEXT PRIMARY KEY,
+    cutoff_date TEXT NOT NULL,
+    factory_id TEXT NOT NULL,
+    product_id TEXT NOT NULL,
+    product_code TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    material_type TEXT NOT NULL,
+    batch_no TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    data_json JSONB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (factory_id) REFERENCES factories(id),
     FOREIGN KEY (product_id) REFERENCES products(product_id)
   )`,
   `CREATE TABLE IF NOT EXISTS channel_quotes (
@@ -380,6 +404,25 @@ const migrations = [
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     data_json JSONB NOT NULL,
     FOREIGN KEY (line_id) REFERENCES warehouse_outbound_lines(id) ON DELETE CASCADE
+  )`,
+  `CREATE TABLE IF NOT EXISTS outbound_line_remark_options (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    normalized_label TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS outbound_line_remarks (
+    line_id TEXT PRIMARY KEY,
+    option_id TEXT,
+    option_label_snapshot TEXT,
+    updated_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    data_json JSONB NOT NULL,
+    FOREIGN KEY (line_id) REFERENCES warehouse_outbound_lines(id),
+    FOREIGN KEY (option_id) REFERENCES outbound_line_remark_options(id)
   )`,
   `CREATE TABLE IF NOT EXISTS master_data_correction_tasks (
     id TEXT PRIMARY KEY,
@@ -692,6 +735,8 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_product_relations_product ON product_relations(product_id)',
   'CREATE INDEX IF NOT EXISTS idx_product_relations_related_product ON product_relations(related_product_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouses_status ON warehouses(status)',
+  'CREATE INDEX IF NOT EXISTS idx_factories_status ON factories(status)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_factories_name_unique ON factories(name)',
   'CREATE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_warehouse ON sales_unit_warehouse_codes(warehouse_id)',
   'CREATE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_sales_unit ON sales_unit_warehouse_codes(sales_unit_id)',
   'CREATE INDEX IF NOT EXISTS idx_sales_unit_warehouse_codes_product_name ON sales_unit_warehouse_codes(product_name)',
@@ -699,6 +744,9 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_inventory_snapshots_cutoff ON inventory_snapshots(cutoff_date)',
   'CREATE INDEX IF NOT EXISTS idx_inventory_snapshots_warehouse ON inventory_snapshots(warehouse_id)',
   'CREATE INDEX IF NOT EXISTS idx_inventory_snapshots_product ON inventory_snapshots(product_id)',
+  'CREATE INDEX IF NOT EXISTS idx_factory_inventory_cutoff ON factory_inventory_snapshots(cutoff_date)',
+  'CREATE INDEX IF NOT EXISTS idx_factory_inventory_factory ON factory_inventory_snapshots(factory_id)',
+  'CREATE INDEX IF NOT EXISTS idx_factory_inventory_product ON factory_inventory_snapshots(product_id)',
   'CREATE INDEX IF NOT EXISTS idx_quote_history_quote ON quote_history(quote_id)',
   'CREATE INDEX IF NOT EXISTS idx_month_close_snapshots_month ON month_close_snapshots(settlement_month)',
   'CREATE INDEX IF NOT EXISTS idx_sales_import_batches_status ON sales_import_batches(status)',
@@ -713,6 +761,8 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_outbound_line_region_corrections_province ON outbound_line_region_corrections(province_code)',
   'CREATE INDEX IF NOT EXISTS idx_outbound_line_region_corrections_city ON outbound_line_region_corrections(city_code)',
   'CREATE INDEX IF NOT EXISTS idx_outbound_line_region_corrections_district ON outbound_line_region_corrections(district_code)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_outbound_line_remark_options_normalized_active ON outbound_line_remark_options(normalized_label) WHERE status = \'active\'',
+  'CREATE INDEX IF NOT EXISTS idx_outbound_line_remarks_option ON outbound_line_remarks(option_id)',
   'CREATE INDEX IF NOT EXISTS idx_sales_order_attributions_month_user ON sales_order_attributions(settlement_month, attributed_user_id)',
   'CREATE INDEX IF NOT EXISTS idx_sales_order_attribution_revisions_identity ON sales_order_attribution_revisions(settlement_month, shop_id, normalized_order_no, version)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_warehouse_source_sku_upper ON warehouse_outbound_lines(warehouse_id, upper(source_sku_code))',
@@ -800,6 +850,7 @@ const jsonDataTables = [
   'sales_import_batches',
   'warehouse_outbound_import_batches',
   'warehouse_outbound_lines',
+  'outbound_line_remarks',
   'sales_order_attributions',
   'sales_order_attribution_revisions',
   'master_data_correction_tasks',
@@ -1050,6 +1101,8 @@ export async function applyIntegrityConstraints(db: PostgresExecutor) {
 }
 
 async function ensureAdditiveSchema(db: PostgresExecutor) {
+  await db.query("ALTER TABLE factory_inventory_snapshots ADD COLUMN IF NOT EXISTS batch_no TEXT NOT NULL DEFAULT ''");
+  await db.query('CREATE UNIQUE INDEX IF NOT EXISTS idx_factory_inventory_day_factory_product_batch ON factory_inventory_snapshots(cutoff_date, factory_id, product_id, batch_no)');
   await db.query('ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS session_jti TEXT');
   await db.query('CREATE INDEX IF NOT EXISTS idx_audit_logs_session_jti ON audit_logs(session_jti)');
   await db.query('CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action)');

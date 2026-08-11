@@ -40,7 +40,7 @@ export const pagePermissionMap = {
   ],
   'platformShop.manage': ['sales.sales-shops', 'sales.sales-data-import'],
   'price.edit': ['product.products'],
-  'price.field.view': ['product.products'],
+  'price.field.view': ['product.products', 'inventory.inventory'],
   'product.create': ['product.products'],
   'product.edit': ['product.products'],
   'product.field.view': ['product.products', 'inventory.inventory'],

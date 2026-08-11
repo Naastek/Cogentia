@@ -205,6 +205,40 @@ describe('sales data workspace amounts', () => {
             .set('Authorization', `Bearer ${admin}`).send({ decision: 'independent' }).expect(409);
     });
 
+    it('creates reusable reconciliation remarks, exposes them on searched lines, audits changes, and respects month close', async () => {
+        const app = await setup();
+        const db = app.locals.stagingDatabase as StagingDatabase;
+        const admin = await login(app, 'junyu', 'Admin123321');
+
+        const created = await request(app).post('/api/outbound-dashboard/remark-options')
+            .set('Authorization', `Bearer ${admin}`).send({ label: '破损' }).expect(200);
+        expect(created.body.data).toMatchObject({ label: '破损', createdBy: '王钧宇' });
+        const duplicate = await request(app).post('/api/outbound-dashboard/remark-options')
+            .set('Authorization', `Bearer ${admin}`).send({ label: ' 破损 ' }).expect(200);
+        expect(duplicate.body.data.id).toBe(created.body.data.id);
+
+        await request(app).patch('/api/outbound-dashboard/lines/OUT-LINE/remark')
+            .set('Authorization', `Bearer ${admin}`).send({ optionId: created.body.data.id }).expect(200)
+            .expect((response) => expect(response.body.data).toMatchObject({ lineId: 'OUT-LINE', remarkLabel: '破损' }));
+
+        const searched = await request(app).get('/api/outbound-dashboard/lines?search=破损&page=1&pageSize=50')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(searched.body.meta.total).toBe(1);
+        expect(searched.body.data[0]).toMatchObject({ id: 'OUT-LINE', remarkOptionId: created.body.data.id, remarkLabel: '破损' });
+        const options = await request(app).get('/api/outbound-dashboard/remark-options')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(options.body.data).toEqual([expect.objectContaining({ id: created.body.data.id, label: '破损' })]);
+        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action IN ('创建出库备注选项', '更新出库行备注')").get()).toEqual({ count: 2 });
+
+        await db.database.prepare(`INSERT INTO month_close_batches
+          (id, settlement_month, locked, status, diff_json, data_json)
+          VALUES ('MC-LOCKED-2026-07', '2026-07', 1, 'locked', '{}', '{}')`).run();
+        await request(app).patch('/api/outbound-dashboard/lines/OUT-LINE/remark')
+            .set('Authorization', `Bearer ${admin}`).send({ optionId: '' }).expect(409)
+            .expect((response) => expect(response.body.error.code).toBe('SETTLEMENT_MONTH_LOCKED'));
+        expect(await db.database.prepare('SELECT option_label_snapshot FROM outbound_line_remarks WHERE line_id = ?').get('OUT-LINE')).toEqual({ option_label_snapshot: '破损' });
+    });
+
     it('bounds the all-issues review batch to one hundred rows', async () => {
         const app = await setup();
         const db = app.locals.stagingDatabase as StagingDatabase;

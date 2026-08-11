@@ -72,6 +72,28 @@ export interface WarehouseProductRecord extends Record<string, unknown> {
   source?: string;
   currentCost?: number;
   remainingValue?: number;
+  costValue?: number;
+  currentSalesPrice?: number;
+  salesPriceValue?: number;
+}
+
+export interface FactoryRecord extends Record<string, unknown> {
+  id: string;
+  code?: string;
+  name: string;
+  status: WarehouseStatus;
+  region?: string;
+  materialScope?: string;
+  productCount?: number;
+  latestInventoryDate?: string | null;
+}
+
+export interface FactoryInput extends Record<string, unknown> {
+  name: string;
+  code?: string;
+  status?: WarehouseWritableStatus;
+  region?: string;
+  materialScope?: string;
 }
 
 export type InventorySnapshotRecord = Record<string, unknown>;
@@ -124,4 +146,37 @@ export function previewInventorySnapshot(input: InventorySnapshotPayload): Promi
 
 export function confirmInventorySnapshot(input: InventorySnapshotPayload): Promise<ApiResponse<InventorySnapshotRecord[]>> {
   return apiPost('/inventory/snapshots/confirm', input);
+}
+
+export function listFactories(filters: { includeArchived?: boolean } = {}): Promise<ApiResponse<FactoryRecord[]>> {
+  const query = filters.includeArchived ? '?includeArchived=true' : '';
+  return apiGet(`/inventory/factories${query}`);
+}
+
+export function createFactory(input: FactoryInput): Promise<ApiResponse<FactoryRecord>> {
+  return apiPost('/inventory/factories', input);
+}
+
+export function updateFactory(factoryId: string, input: Partial<FactoryInput>): Promise<ApiResponse<FactoryRecord>> {
+  return apiPatch(`/inventory/factories/${encodeURIComponent(factoryId)}`, input);
+}
+
+export function archiveFactory(factoryId: string): Promise<ApiResponse<FactoryRecord>> {
+  return apiDelete(`/inventory/factories/${encodeURIComponent(factoryId)}`);
+}
+
+export function listFactoryInventorySnapshots(filters: { cutoffDate?: string; factoryId?: string } = {}): Promise<ApiResponse<InventorySnapshotRecord[]>> {
+  const params = new URLSearchParams();
+  if (filters.cutoffDate) params.set('cutoffDate', filters.cutoffDate);
+  if (filters.factoryId) params.set('factoryId', filters.factoryId);
+  const query = params.toString();
+  return apiGet(`/inventory/factory-snapshots${query ? `?${query}` : ''}`);
+}
+
+export function previewFactoryInventorySnapshot(input: InventorySnapshotPayload): Promise<ApiResponse<InventorySnapshotPreview>> {
+  return apiPost('/inventory/factory-snapshots/preview', input);
+}
+
+export function confirmFactoryInventorySnapshot(input: InventorySnapshotPayload): Promise<ApiResponse<InventorySnapshotRecord[]>> {
+  return apiPost('/inventory/factory-snapshots/confirm', input);
 }

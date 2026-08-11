@@ -113,6 +113,48 @@ describe('master-data correction workflow', () => {
         const taskRows = await db.database.prepare('SELECT task_type, status FROM master_data_correction_tasks ORDER BY task_type').all() as Array<{ task_type: string; status: string }>;
         expect(taskRows).toEqual([{ task_type: 'goods_correction', status: 'completed' }, { task_type: 'product_creation', status: 'completed' }]);
         expect((await request(app).get('/api/master-data-corrections/goods').set(headers).expect(200)).body.data).toEqual([]);
+        await request(app).delete(`/api/master-data-corrections/product-requests/${requestId}`).set(headers).expect(409);
+        await db.close();
+    });
+
+    it('lets product editors delete a pending product request and removes its draft goods reference', async () => {
+        const { app, db, token, goods } = await setup();
+        const headers = { Authorization: `Bearer ${token}` };
+        const created = await request(app)
+            .post(`/api/master-data-corrections/goods/${goods.salesUnitId}/product-requests`)
+            .set(headers)
+            .send({ requestedName: '不再需要创建的产品', quantity: 2 })
+            .expect(201);
+        const requestId = created.body.data.requestId as string;
+
+        await db.database.prepare(`UPDATE users
+          SET data_json = jsonb_set(data_json, '{passwordResetRequired}', 'false'::jsonb)
+          WHERE id = 'U-ECM-01'`).run();
+        const ecommerceRole = await db.database.prepare("SELECT permissions_json FROM roles WHERE id = 'ecommerce_manager'").get() as { permissions_json: string };
+        const ecommercePermissions = Array.from(new Set([...(JSON.parse(ecommerceRole.permissions_json) as string[]), 'product.edit']));
+        await db.database.prepare("UPDATE roles SET permissions_json = ? WHERE id = 'ecommerce_manager'").run(JSON.stringify(ecommercePermissions));
+        const ecommerceToken = (await request(app)
+            .post('/api/auth/login')
+            .send({ loginAccount: 'chenjunquan', password: 'Demo123!' })
+            .expect(200)).body.data.token as string;
+        await request(app)
+            .delete(`/api/master-data-corrections/product-requests/${requestId}`)
+            .set('Authorization', `Bearer ${ecommerceToken}`)
+            .expect(403)
+            .expect((response) => expect(response.body.error.code).toBe('PRODUCT_CENTER_ROLE_REQUIRED'));
+
+        const deleted = await request(app)
+            .delete(`/api/master-data-corrections/product-requests/${requestId}`)
+            .set(headers)
+            .expect(200);
+        expect(deleted.body.data).toEqual({ requestId, deleted: true, goodsCorrectionStatus: 'pending' });
+        expect(await db.database.prepare('SELECT id FROM master_data_correction_tasks WHERE id = ?').get(requestId)).toBeUndefined();
+        expect((await request(app).get('/api/master-data-corrections/product-requests').set(headers).expect(200)).body.data).toEqual([]);
+        expect((await request(app).get('/api/master-data-corrections/goods').set(headers).expect(200)).body.data)
+            .toEqual([expect.objectContaining({ goodsId: goods.salesUnitId, status: 'pending', components: [] })]);
+        expect(await db.database.prepare("SELECT action, target FROM audit_logs WHERE action = '删除待校正产品申请' AND target = ?").get(`产品申请 ${requestId}`))
+            .toEqual({ action: '删除待校正产品申请', target: `产品申请 ${requestId}` });
+        await request(app).delete(`/api/master-data-corrections/product-requests/${requestId}`).set(headers).expect(404);
         await db.close();
     });
 

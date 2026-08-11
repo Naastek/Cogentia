@@ -240,6 +240,10 @@ type OutboundDetailSourceRow = {
     attributed_user_id?: string | null;
     attributed_user_name?: string | null;
     attributed_user_role?: string | null;
+    remark_option_id?: string | null;
+    remark_label?: string | null;
+    remark_updated_by?: string | null;
+    remark_updated_at?: string | null;
     data_json: unknown;
     region_correction_json?: unknown;
 };
@@ -2775,6 +2779,8 @@ function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAm
         quantity: Number(row.quantity), outboundDate: row.outbound_date, paidDate: text(row.paid_date),
         orderNo: text(row.order_no), expressNo: text(row.express_no),
         attributedUserId: text(row.attributed_user_id), attributedUserName: text(row.attributed_user_name), attributedUserRole: text(row.attributed_user_role),
+        remarkOptionId: text(row.remark_option_id), remarkLabel: text(row.remark_label),
+        remarkUpdatedBy: text(row.remark_updated_by), remarkUpdatedAt: text(row.remark_updated_at),
         ...(canViewAmounts ? {
             amountCents: state?.amountCents, amountStatus: state?.status ?? 'missing', amountIssueId: state?.issueId,
             amountIssueType: state?.issueType, amountIssueMessage: state?.issueMessage, amountIssuePeers: peerRows
@@ -2792,7 +2798,9 @@ export async function listOutboundDashboardLines(db: StagingDatabase, query: Rec
          COALESCE(unit.data_json ->> 'name', unit.sales_unit_code, line.source_sku_code, '未关联货品') AS sales_unit_name,
          COALESCE(line.source_sku_code, '') AS source_sku_code, COALESCE(line.source_product_name, '') AS source_product_name,
          line.quantity, line.outbound_date, line.paid_date, line.order_no, line.express_no,
-         attribution.attributed_user_id, attribution.attributed_user_name, attribution.attributed_user_role, line.data_json,
+         attribution.attributed_user_id, attribution.attributed_user_name, attribution.attributed_user_role,
+         line_remark.option_id AS remark_option_id, line_remark.option_label_snapshot AS remark_label,
+         line_remark.updated_by AS remark_updated_by, line_remark.updated_at AS remark_updated_at, line.data_json,
          region_correction.data_json AS region_correction_json
        FROM warehouse_outbound_lines line
        LEFT JOIN warehouse_outbound_import_batches batch ON batch.id = line.batch_id
@@ -2804,6 +2812,7 @@ export async function listOutboundDashboardLines(db: StagingDatabase, query: Rec
         AND attribution.normalized_order_no = line.normalized_order_no
         AND attribution.status = 'active'
        LEFT JOIN outbound_line_region_corrections region_correction ON region_correction.line_id = line.id
+       LEFT JOIN outbound_line_remarks line_remark ON line_remark.line_id = line.id
        LEFT JOIN ${salesUnitLookupSql} unit ON unit.id = line.sales_unit_id
        ${baseFilter.whereSql}
        ORDER BY line.outbound_date, line.id`).all(...baseFilter.params) as OutboundDetailSourceRow[];
@@ -2816,7 +2825,7 @@ export async function listOutboundDashboardLines(db: StagingDatabase, query: Rec
     const issueFilter = text(query.amountIssue ?? query.amount_issue).toLowerCase();
     let visibleRows = baseRows.filter((row) => selectedIds.has(row.id));
     const search = text(query.search).toLocaleLowerCase();
-    if (search) visibleRows = visibleRows.filter((row) => [row.order_no, row.express_no, row.source_sku_code, row.source_product_name, row.sales_unit_code, row.sales_unit_name, row.shop_name, row.warehouse_name, row.source_filename, row.attributed_user_name, row.attributed_user_role]
+    if (search) visibleRows = visibleRows.filter((row) => [row.order_no, row.express_no, row.source_sku_code, row.source_product_name, row.sales_unit_code, row.sales_unit_name, row.shop_name, row.warehouse_name, row.source_filename, row.attributed_user_name, row.attributed_user_role, row.remark_label]
         .some((value) => text(value).toLocaleLowerCase().includes(search)));
     if (canViewAmounts && issueFilter === 'conflict') visibleRows = visibleRows.filter((row) => states.get(row.id)?.status === 'conflict');
     if (canViewAmounts && issueFilter === 'missing') visibleRows = visibleRows.filter((row) => states.get(row.id)?.status === 'missing');

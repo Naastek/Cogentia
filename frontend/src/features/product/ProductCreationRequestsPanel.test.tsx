@@ -55,4 +55,41 @@ describe('ProductCreationRequestsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '创建正式产品' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.body?.productCode === 'FZ-YMSY-001')).toBe(true));
   });
+
+  it('requires confirmation and deletes a pending product request directly', async () => {
+    const calls: Array<{ method: string; url: string }> = [];
+    let requests = [{ requestId: 'PCR-DELETE', goodsId: 'SU-NEW', goodsCode: 'NEW-001', goodsName: '仓库新货品', requestedName: '误提交产品', quantity: 1, status: 'pending', requestedBy: '电商经理', createdAt: '2026-08-04' }];
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ method, url });
+      if (url.endsWith('/master-data-corrections/product-requests') && method === 'GET') {
+        return jsonResponse(requests);
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({
+          brands: [], categories: [], specifications: [], lifecycleStages: [],
+          owners: [], salesUnitOwners: []
+        });
+      }
+      if (url.endsWith('/master-data-corrections/product-requests/PCR-DELETE') && method === 'DELETE') {
+        requests = [];
+        return jsonResponse({ requestId: 'PCR-DELETE', deleted: true, goodsCorrectionStatus: 'pending' });
+      }
+      throw new Error(`Unexpected request: ${method} ${url}`);
+    }) as typeof fetch;
+
+    render(<ProductCreationRequestsPanel />);
+    fireEvent.click(await screen.findByRole('row', { name: /PCR-DELETE/ }));
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除申请' }));
+    const dialog = screen.getByRole('dialog', { name: '删除待校正产品申请' });
+    expect(dialog).toHaveTextContent('此操作不可撤销');
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
+    fireEvent.click(screen.getAllByRole('button', { name: '删除申请' }).at(-1)!);
+
+    await waitFor(() => expect(calls.some((call) => call.method === 'DELETE' && call.url.endsWith('/PCR-DELETE'))).toBe(true));
+    expect(await screen.findByText('没有待校正产品')).toBeInTheDocument();
+    expect(screen.getByText('待校正产品申请已删除。')).toBeInTheDocument();
+  });
 });

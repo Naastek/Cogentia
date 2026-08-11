@@ -164,6 +164,10 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
   attributedUserId?: string;
   attributedUserName?: string;
   attributedUserRole?: string;
+  remarkOptionId?: string;
+  remarkLabel?: string;
+  remarkUpdatedBy?: string;
+  remarkUpdatedAt?: string;
   amountCents?: number;
   amountStatus?: OutboundAmountStatus;
   amountIssueId?: string;
@@ -188,6 +192,14 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
     amountCents?: number;
     amountStatus?: OutboundAmountStatus;
   }>;
+}
+
+export interface OutboundRemarkOption extends Record<string, unknown> {
+  id: string;
+  label: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface OutboundDashboardLineFilters extends OutboundDashboardFilters {
@@ -538,6 +550,23 @@ export function listOutboundDashboardFilters(): Promise<ApiResponse<OutboundDash
 
 export function listOutboundDashboardLines(filters: OutboundDashboardLineFilters): Promise<ApiResponse<OutboundDashboardLine[]>> {
   return apiGet(`/outbound-dashboard/lines${queryString(filters)}`);
+}
+
+export function listOutboundRemarkOptions(): Promise<ApiResponse<OutboundRemarkOption[]>> {
+  return apiGet('/outbound-dashboard/remark-options');
+}
+
+export function createOutboundRemarkOption(label: string): Promise<ApiResponse<OutboundRemarkOption>> {
+  return apiPost('/outbound-dashboard/remark-options', { label });
+}
+
+export function saveOutboundLineRemark(lineId: string, optionId: string): Promise<ApiResponse<{
+  lineId: string;
+  remarkOptionId: string | null;
+  remarkLabel: string | null;
+  remarkUpdatedBy: string;
+}>> {
+  return apiPatch(`/outbound-dashboard/lines/${encodeURIComponent(lineId)}/remark`, { optionId });
 }
 
 export function getSalesDataWorkspaceAmounts(filters: OutboundDashboardFilters): Promise<ApiResponse<SalesDataWorkspaceAmounts>> {

@@ -2508,7 +2508,7 @@ describe('app routing', () => {
     fireEvent.click(screen.getByRole('combobox', { name: '仓库' }));
     fireEvent.click(await screen.findByRole('option', { name: '滁州润佳' }));
     await screen.findByText('滁州库存产品');
-    fireEvent.click(screen.getByRole('tab', { name: '每日导入' }));
+    fireEvent.click(screen.getByRole('tab', { name: '仓库库存导入' }));
 
     fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
       target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
@@ -2680,7 +2680,7 @@ describe('app routing', () => {
     render(<InventoryFulfillmentPage route={route} />);
 
     await screen.findByText('库存状态总览');
-    fireEvent.click(screen.getByRole('tab', { name: '每日导入' }));
+    fireEvent.click(screen.getByRole('tab', { name: '仓库库存导入' }));
     setInventoryCutoffDate();
     fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
       target: { value: '1\t滁州润佳\t未知报表品名\t12\t12\t1\t20271128\t测试\n2\t滁州润佳\t跳过报表品名\t12\t6\t0\t20271128\t测试' }
@@ -2755,7 +2755,7 @@ describe('app routing', () => {
     render(<InventoryFulfillmentPage route={route} />);
 
     await screen.findByText('库存状态总览');
-    fireEvent.click(screen.getByRole('tab', { name: '每日导入' }));
+    fireEvent.click(screen.getByRole('tab', { name: '仓库库存导入' }));
     setInventoryCutoffDate();
     fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
       target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
@@ -2817,7 +2817,7 @@ describe('app routing', () => {
     render(<InventoryFulfillmentPage route={route} />);
 
     await screen.findByText('库存状态总览');
-    fireEvent.click(screen.getByRole('tab', { name: '每日导入' }));
+    fireEvent.click(screen.getByRole('tab', { name: '仓库库存导入' }));
     setInventoryCutoffDate('2026-06-28');
     fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
       target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
@@ -2860,7 +2860,7 @@ describe('app routing', () => {
     render(<InventoryFulfillmentPage route={route} />);
 
     await screen.findByText('库存状态总览');
-    fireEvent.click(screen.getByRole('tab', { name: '每日导入' }));
+    fireEvent.click(screen.getByRole('tab', { name: '仓库库存导入' }));
     fireEvent.change(screen.getByLabelText('截止日期'), { target: { value: '2026-06-28' } });
     const pasteInput = screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注');
     fireEvent.change(pasteInput, { target: { value: '1\t滁州润佳\t滁州库存产品\tN/A\toops\tbad\t20271128\t测试' } });
@@ -3071,7 +3071,7 @@ describe('app routing', () => {
     render(<InventoryFulfillmentPage route={route} />);
 
     await screen.findByText('库存状态总览');
-    fireEvent.click(screen.getByRole('tab', { name: '仓库与映射' }));
+    fireEvent.click(screen.getByRole('tab', { name: '仓库设置' }));
     await screen.findByText('仓库管理');
     const unknownStatusRow = await findTableRowByText('未知状态仓');
     expect(within(unknownStatusRow).getByText('未知')).toBeInTheDocument();
@@ -3098,7 +3098,7 @@ describe('app routing', () => {
     expect(screen.getByText('货品编号映射')).toBeInTheDocument();
     expect(screen.getByText('SHIP-CODE-ONLY')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /^当前成本/ })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: /^剩余货值/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^成本货值/ })).toBeInTheDocument();
 
     fireEvent.click(within(getTableRowByText('滁州润佳')).getByRole('button', { name: '导入设置' }));
     const importSettingsDialog = await screen.findByRole('dialog', { name: '滁州润佳 · 导入设置' });
@@ -3267,7 +3267,7 @@ describe('app routing', () => {
     render(<InventoryFulfillmentPage route={route} />);
 
     await screen.findByText('库存状态总览');
-    fireEvent.click(screen.getByRole('tab', { name: '仓库与映射' }));
+    fireEvent.click(screen.getByRole('tab', { name: '仓库设置' }));
     await screen.findByText('仓库管理');
     expect(screen.queryByRole('button', { name: '新增仓库' })).not.toBeInTheDocument();
     const warehouseRow = getTableRowByText('滁州润佳');
@@ -3277,7 +3277,7 @@ describe('app routing', () => {
     fireEvent.click(within(warehouseRow).getByRole('button', { name: '查看产品' }));
     expect(await screen.findByText('脱敏库存产品')).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '当前成本' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('columnheader', { name: '剩余货值' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: '成本货值' })).not.toBeInTheDocument();
   });
 
   it('routes protected pages through authentication', () => {

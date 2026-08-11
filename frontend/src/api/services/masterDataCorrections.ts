@@ -1,4 +1,4 @@
-import { apiGet, apiPatch, apiPost } from '../client';
+import { apiDelete, apiGet, apiPatch, apiPost } from '../client';
 import type { ApiResponse } from '../types';
 import type { NormalizedProductRecord } from './products';
 
@@ -86,4 +86,12 @@ export function completeProductCreationRequest(requestId: string, input: Record<
 
 export function rejectProductCreationRequest(requestId: string, reason: string): Promise<ApiResponse<ProductCreationRequest>> {
   return apiPost(`/master-data-corrections/product-requests/${encodeURIComponent(requestId)}/reject`, { reason });
+}
+
+export function deleteProductCreationRequest(requestId: string): Promise<ApiResponse<{
+  requestId: string;
+  deleted: true;
+  goodsCorrectionStatus: 'pending' | 'blocked' | 'ready';
+}>> {
+  return apiDelete(`/master-data-corrections/product-requests/${encodeURIComponent(requestId)}`);
 }

@@ -116,6 +116,7 @@ import { DealerPricePanel, GoodsCorrectionWorkspace, normalizedQuantityValue, Ow
 import './CorePages.css';
 import { WarehouseImportSettingsModal } from './WarehouseImportSettingsModal';
 import { WarehouseShopMappingModal } from './WarehouseShopMappingModal';
+import { FactoryInventoryPanel } from './FactoryInventoryPanel';
 
 export type CoreRow = Record<string, string | number | boolean | string[] | null>;
 type GoodsDetailTab = 'overview' | 'components' | 'packaging' | 'channel-listings' | 'audit-log';
@@ -1802,8 +1803,9 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
 }
 export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) {
   const canManageInventory = usePermission('inventory.manage');
-  const canViewInventoryValue = hasAnyPermission(['product.field.view', 'cost.field.view']);
-  const [inventoryWorkspace, setInventoryWorkspace] = useState<'overview' | 'warehouses' | 'import'>('overview');
+  const canViewCostValue = hasAnyPermission(['product.field.view', 'cost.field.view']);
+  const canViewSalesPriceValue = hasAnyPermission(['product.field.view', 'price.field.view']);
+  const [inventoryWorkspace, setInventoryWorkspace] = useState<'overview' | 'warehouses' | 'factories' | 'import'>('overview');
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'productCode', direction: 'asc' });
   const [previewSort, setPreviewSort] = useState<SortState>({ field: 'productName', direction: 'asc' });
@@ -1849,8 +1851,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const visibleWarehouseProducts = sortedRows(warehouseProducts, warehouseProductSort);
   const totalPieces = snapshotRows.reduce((sum, row) => sum + Number(row.pieceQuantity ?? 0), 0);
   const totalBoxes = snapshotRows.reduce((sum, row) => sum + Number(row.boxQuantity ?? 0), 0);
-  const valueRows = snapshotRows.filter((row) => typeof row.remainingValue === 'number');
-  const totalValue = valueRows.reduce((sum, row) => sum + Number(row.remainingValue ?? 0), 0);
+  const totalCostValue = snapshotRows.reduce((sum, row) => sum + Number(row.costValue ?? row.remainingValue ?? 0), 0);
+  const totalSalesPriceValue = snapshotRows.reduce((sum, row) => sum + Number(row.salesPriceValue ?? 0), 0);
   const productCount = new Set(snapshotRows.map((row) => String(row.productId ?? '')).filter(Boolean)).size;
   const warehouseOptions = [
     { label: '全部仓库', value: 'all' },
@@ -1863,7 +1865,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     label: `${product.productCode} ${product.productName}`,
     value: product.productCode
   }));
-  const showWarehouseProductValueColumns = warehouseProducts.some((row) => 'currentCost' in row || 'remainingValue' in row);
+  const showWarehouseProductCostColumns = warehouseProducts.some((row) => 'currentCost' in row || 'costValue' in row || 'remainingValue' in row);
+  const showWarehouseProductPriceColumns = warehouseProducts.some((row) => 'currentSalesPrice' in row || 'salesPriceValue' in row);
 
   const reloadWarehouses = useCallback(async () => {
     const response = await listWarehouses({ includeArchived: showArchivedWarehouses });
@@ -2096,10 +2099,16 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     { key: 'unitsPerBox', sortable: true, title: '箱规', type: 'quantity', width: 112 },
     { key: 'expiryDate', sortable: true, title: '有效期', width: 120 },
     { key: 'productionDate', sortable: true, title: '生产日期', width: 120 },
-    ...(showWarehouseProductValueColumns
+    ...(showWarehouseProductCostColumns
       ? ([
           { key: 'currentCost', sortable: true, title: '当前成本', type: 'money', width: 120 },
-          { key: 'remainingValue', sortable: true, title: '剩余货值', type: 'money', width: 120 }
+          { key: 'costValue', sortable: true, title: '成本货值', type: 'money', width: 120 }
+        ] as Column<WarehouseProductTableRow>[])
+      : []),
+    ...(showWarehouseProductPriceColumns
+      ? ([
+          { key: 'currentSalesPrice', sortable: true, title: '销售单价', type: 'money', width: 120 },
+          { key: 'salesPriceValue', sortable: true, title: '销售价货值', type: 'money', width: 132 }
         ] as Column<WarehouseProductTableRow>[])
       : []),
     { key: 'remark', title: '备注', width: 180 },
@@ -2250,15 +2259,16 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   }
 
   return (
-    <PageFrame description="按产品维度查看每日库存快照，并按仓库校正覆盖。" route={route}>
+    <PageFrame description="统一查看仓库与工厂库存，并按成本和销售价格核算货值。" route={route}>
       <Tabs
         active={inventoryWorkspace}
         items={[
           { key: 'overview', label: '库存概览' },
-          { key: 'warehouses', label: '仓库与映射' },
-          ...(canManageInventory ? [{ key: 'import', label: '每日导入' }] : [])
+          { key: 'warehouses', label: '仓库设置' },
+          { key: 'factories', label: '工厂模块' },
+          ...(canManageInventory ? [{ key: 'import', label: '仓库库存导入' }] : [])
         ]}
-        onChange={(key) => setInventoryWorkspace(key as 'overview' | 'warehouses' | 'import')}
+        onChange={(key) => setInventoryWorkspace(key as 'overview' | 'warehouses' | 'factories' | 'import')}
       />
       {inventoryWorkspace === 'overview' ? (
       <>
@@ -2280,9 +2290,14 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             <span className="ds-value ds-value--muted">{totalBoxes} 箱/盒</span>
           </div>
           <div className="core-page__template-card">
-            <span className="ds-value ds-value--muted">剩余货值</span>
-            <strong>{canViewInventoryValue ? `¥${totalValue.toFixed(2)}` : '无权限'}</strong>
-            <span className="ds-value ds-value--muted">{canViewInventoryValue ? '按当前成本版本估算。' : '需要成本查看权限。'}</span>
+            <span className="ds-value ds-value--muted">成本货值</span>
+            <strong>{canViewCostValue ? `¥${totalCostValue.toFixed(2)}` : '无权限'}</strong>
+            <span className="ds-value ds-value--muted">{canViewCostValue ? '按当前成本版本估算。' : '需要成本查看权限。'}</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">销售价货值</span>
+            <strong>{canViewSalesPriceValue ? `¥${totalSalesPriceValue.toFixed(2)}` : '无权限'}</strong>
+            <span className="ds-value ds-value--muted">{canViewSalesPriceValue ? '按当前标准售价估算。' : '需要价格查看权限。'}</span>
           </div>
         </div>
       </Section>
@@ -2312,7 +2327,8 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
             { key: 'unitsPerBox', sortable: true, title: '箱规', type: 'quantity' },
             { key: 'expiryDate', sortable: true, title: '有效期' },
             { key: 'productionDate', sortable: true, title: '生产日期' },
-            { key: 'remainingValue', sensitive: !canViewInventoryValue, sortable: true, title: '剩余货值', type: 'money' },
+            { key: 'costValue', sensitive: !canViewCostValue, sortable: true, title: '成本货值', type: 'money' },
+            { key: 'salesPriceValue', sensitive: !canViewSalesPriceValue, sortable: true, title: '销售价货值', type: 'money' },
             { key: 'remark', title: '备注' },
             { key: 'status', sortable: true, title: '状态', type: 'status' }
           ]}
@@ -2359,6 +2375,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               <input checked={showArchivedWarehouses} onChange={(event) => setShowArchivedWarehouses(event.target.checked)} type="checkbox" />
               <span>显示已归档</span>
             </label>
+            {canManageInventory ? <Button onClick={() => setInventoryWorkspace('import')} variant="secondary">导入仓库库存</Button> : null}
             {canManageInventory ? <Button onClick={openCreateWarehouse} variant="primary">新增仓库</Button> : null}
             {warehouseMessage ? <FeedbackNotice tone={feedbackToneForText(warehouseMessage)}>{warehouseMessage}</FeedbackNotice> : null}
           </div>
@@ -2436,6 +2453,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       </Section>
       </>
       ) : null}
+      {inventoryWorkspace === 'factories' ? <FactoryInventoryPanel products={productRows} /> : null}
       {inventoryWorkspace === 'import' ? (
       <Section
         action={

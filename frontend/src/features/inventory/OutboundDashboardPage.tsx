@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Eye, FileUp, RefreshCw } from 'lucide-react';
+import { ChevronDown, Download, Eye, FileUp, Plus, RefreshCw } from 'lucide-react';
+import writeExcelFile from 'write-excel-file/browser';
 import {
   Bar,
   CartesianGrid,
@@ -27,6 +28,7 @@ import {
   NoPermissionState,
   PageHeader,
   Popover,
+  PromptDialog,
   SegmentedControl,
   Select,
   Tabs,
@@ -40,6 +42,7 @@ import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
 import {
   getOutboundDashboardSummary,
+  createOutboundRemarkOption,
   getSalesDataWorkspaceAmounts,
   listOutboundDashboardFilters,
   listOutboundDashboardLines,
@@ -47,12 +50,15 @@ import {
   listOutboundDashboardShopProduct,
   listOutboundDashboardShopSku,
   listOutboundDashboardSku,
+  listOutboundRemarkOptions,
+  saveOutboundLineRemark,
   type OutboundDashboardFilterOptions,
   type OutboundDashboardFilters,
   type OutboundDashboardGranularity,
   type OutboundDashboardLine,
   type OutboundDashboardSummary,
   type OutboundImportPreview,
+  type OutboundRemarkOption,
   type OutboundProductRow,
   type OutboundShopProductRow,
   type OutboundShopSkuRow,
@@ -377,7 +383,7 @@ function amountStatusSemantic(status?: OutboundDashboardLine['amountStatus']) {
   return 'pending';
 }
 
-function columnsForOutboundLines(canViewAmounts: boolean): Array<Column<OutboundDashboardLine>> {
+function columnsForOutboundLines(canViewAmounts: boolean, renderRemark: (row: OutboundDashboardLine) => React.ReactNode): Array<Column<OutboundDashboardLine>> {
   return [
     { key: 'outboundDate', title: '出库日期', type: 'date', width: 124, frozen: 'left', sortable: true },
     { key: 'shopName', title: '店铺 · 平台', minWidth: 180, render: (row) => shopDisplayName(row.shopName, row.shopPlatform), sortable: true },
@@ -388,12 +394,107 @@ function columnsForOutboundLines(canViewAmounts: boolean): Array<Column<Outbound
     { key: 'salesUnitCode', title: '货品编号', minWidth: 150, render: (row) => textValue(row.salesUnitCode, row.sourceSkuCode) },
     { key: 'salesUnitName', title: '货品名称', minWidth: 180, render: (row) => textValue(row.salesUnitName, row.sourceProductName) },
     { key: 'quantity', title: '数量', type: 'quantity', width: 96, sortable: true },
+    { key: 'remarkLabel', title: '对账备注', minWidth: 220, frozen: 'right', render: renderRemark },
     ...(canViewAmounts ? [
       { key: 'amountStatus', title: '金额状态', width: 132, frozen: 'right' as const, render: (row: OutboundDashboardLine) => <StatusBadge label={amountStatusLabel(row.amountStatus)} size="sm" status={amountStatusSemantic(row.amountStatus)} /> },
       { key: 'amountCents', title: '导入金额', type: 'money' as const, width: 136, sensitive: true, render: (row: OutboundDashboardLine) => row.amountCents === undefined ? '—' : <MoneyText value={row.amountCents / 100} /> }
     ] : []),
     { key: 'sourceFilename', title: '来源文件', minWidth: 220, render: (row) => textValue(row.sourceFilename) }
   ];
+}
+
+function RemarkEditor({
+  canEdit,
+  loading,
+  onChange,
+  onCreate,
+  options,
+  row
+}: {
+  canEdit: boolean;
+  loading: boolean;
+  onChange: (row: OutboundDashboardLine, optionId: string) => void;
+  onCreate: (row: OutboundDashboardLine) => void;
+  options: OutboundRemarkOption[];
+  row: OutboundDashboardLine;
+}) {
+  if (!canEdit) return row.remarkLabel || '—';
+  const identity = row.expressNo || row.orderNo || row.id;
+  return (
+    <div className="sales-volume__remark-editor">
+      <Select
+        ariaLabel={`快递单号 ${identity} 的对账备注`}
+        disabled={loading}
+        onValueChange={(value) => onChange(row, value)}
+        options={[
+          { value: '', label: '无备注' },
+          ...options.map((option) => ({ value: option.id, label: option.label }))
+        ]}
+        placeholder="选择备注"
+        value={row.remarkOptionId ?? ''}
+      />
+      <Button
+        aria-label={`为快递单号 ${identity} 新建备注选项`}
+        className="sales-volume__remark-add"
+        disabled={loading}
+        onClick={() => onCreate(row)}
+        title="新建备注选项"
+        variant="ghost"
+      >
+        <Plus aria-hidden size={16} />
+      </Button>
+    </div>
+  );
+}
+
+async function loadAllOutboundLines(filters: OutboundDashboardFilters, search: string) {
+  const rows: OutboundDashboardLine[] = [];
+  const seen = new Set<string>();
+  let page = 1;
+  let total = Number.POSITIVE_INFINITY;
+  while (rows.length < total) {
+    const response = await listOutboundDashboardLines({ ...filters, page, pageSize: 100, ...(search ? { search } : {}) });
+    total = response.meta?.total ?? response.data.length;
+    for (const row of response.data) {
+      if (!seen.has(row.id)) {
+        seen.add(row.id);
+        rows.push(row);
+      }
+    }
+    if (response.data.length === 0 || page >= Math.ceil(total / 100)) break;
+    page += 1;
+  }
+  return rows;
+}
+
+async function exportOutboundStatement(rows: OutboundDashboardLine[], filters: OutboundDashboardFilters, canViewAmounts: boolean) {
+  const header = ['出库日期', '店铺 · 平台', '仓库', '订单号', '快递单号', '销售归属', '货品编号', '货品名称', '数量', '对账备注', '备注更新人', '备注更新时间'];
+  if (canViewAmounts) header.push('导入金额', '金额状态');
+  header.push('来源文件');
+  const data = rows.map((row) => {
+    const values: Array<string | number> = [
+      row.outboundDate,
+      shopDisplayName(row.shopName, row.shopPlatform),
+      row.warehouseName,
+      row.orderNo || '',
+      row.expressNo || '',
+      row.attributedUserName || '',
+      row.salesUnitCode || row.sourceSkuCode || '',
+      row.salesUnitName || row.sourceProductName || '',
+      row.quantity,
+      row.remarkLabel || '',
+      row.remarkUpdatedBy || '',
+      row.remarkUpdatedAt || ''
+    ];
+    if (canViewAmounts) values.push(row.amountCents === undefined ? '' : row.amountCents / 100, amountStatusLabel(row.amountStatus));
+    values.push(row.sourceFilename);
+    return values;
+  });
+  const range = filters.dateFrom && filters.dateTo ? `${filters.dateFrom}_${filters.dateTo}` : new Date().toISOString().slice(0, 10);
+  await writeExcelFile([header, ...data], {
+    sheet: '对账明细',
+    columns: header.map((title) => ({ width: Math.max(12, Math.min(28, title.length + 10)) }))
+  }).toFile(`销售对账明细_${range}.xlsx`);
 }
 
 const amountIssuePeerColumns: Array<Column<AmountIssuePeer>> = [
@@ -798,6 +899,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const canView = hasAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']);
   const canViewAmounts = hasAnyPermission(['sales.view']);
   const canImport = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
+  const canRemark = hasAnyPermission(['outbound.import', 'inventory.manage', 'salesData.import']);
   const canCorrectGoods = hasAnyPermission(['outbound.import', 'salesData.import', 'salesUnit.edit']);
   const initialParams = new URLSearchParams(window.location.search);
   const [view, setView] = useState<WorkspaceView>(() => initialView());
@@ -825,6 +927,14 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
   const [lineSearchDraft, setLineSearchDraft] = useState('');
   const [lineSearch, setLineSearch] = useState('');
   const [lineResource, setLineResource] = useState<{ loading: boolean; error: string | null; rows: OutboundDashboardLine[]; total: number; pageSize: number }>({ loading: false, error: null, rows: [], total: 0, pageSize: 50 });
+  const [remarkOptions, setRemarkOptions] = useState<OutboundRemarkOption[]>([]);
+  const [remarkOptionsError, setRemarkOptionsError] = useState<string | null>(null);
+  const [remarkPendingLineId, setRemarkPendingLineId] = useState('');
+  const [remarkCreateLine, setRemarkCreateLine] = useState<OutboundDashboardLine | null>(null);
+  const [remarkDraft, setRemarkDraft] = useState('');
+  const [remarkCreateError, setRemarkCreateError] = useState<string | undefined>();
+  const [remarkCreating, setRemarkCreating] = useState(false);
+  const [exportingStatement, setExportingStatement] = useState(false);
   const [selectedLine, setSelectedLine] = useState<OutboundDashboardLine | null>(null);
   const refreshOperation = useRef<ReturnType<typeof beginAppOperation> | null>(null);
 
@@ -996,6 +1106,23 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
     return () => { active = false; };
   }, [canView, filters, lineIssueFilter, linePage, lineSearch, reloadToken, statePage, view]);
 
+  useEffect(() => {
+    if (!canView || statePage || view !== 'details') return undefined;
+    let active = true;
+    listOutboundRemarkOptions()
+      .then((response) => {
+        if (!active) return;
+        setRemarkOptions(response.data);
+        setRemarkOptionsError(null);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setRemarkOptionsError('备注选项加载失败，当前仍可查看已有备注。');
+        notifyApiError(error, '备注选项加载失败。', { dedupeKey: 'sales-volume-remark-options' });
+      });
+    return () => { active = false; };
+  }, [canView, reloadToken, statePage, view]);
+
   function changeView(next: string) {
     if (!isWorkspaceView(next) || next === view) return;
     if (next === 'details') {
@@ -1124,6 +1251,77 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
 
   function selectDetailLine(row: OutboundDashboardLine) {
     setSelectedLine(row);
+  }
+
+  function replaceLineRemark(lineId: string, optionId: string, label: string) {
+    setLineResource((current) => ({
+      ...current,
+      rows: current.rows.map((row) => row.id === lineId ? { ...row, remarkOptionId: optionId, remarkLabel: label } : row)
+    }));
+    setSelectedLine((current) => current?.id === lineId ? { ...current, remarkOptionId: optionId, remarkLabel: label } : current);
+  }
+
+  async function changeLineRemark(row: OutboundDashboardLine, optionId: string) {
+    if (!canRemark || remarkPendingLineId) return;
+    const option = remarkOptions.find((item) => item.id === optionId);
+    const previousOptionId = row.remarkOptionId ?? '';
+    const previousLabel = row.remarkLabel ?? '';
+    replaceLineRemark(row.id, optionId, option?.label ?? '');
+    setRemarkPendingLineId(row.id);
+    try {
+      const response = await saveOutboundLineRemark(row.id, optionId);
+      replaceLineRemark(row.id, response.data.remarkOptionId ?? '', response.data.remarkLabel ?? '');
+    }
+    catch (error) {
+      replaceLineRemark(row.id, previousOptionId, previousLabel);
+      notifyApiError(error, '对账备注保存失败，请重试。', { dedupeKey: `sales-volume-remark-${row.id}` });
+    }
+    finally {
+      setRemarkPendingLineId('');
+    }
+  }
+
+  function openRemarkCreator(row: OutboundDashboardLine) {
+    setRemarkCreateLine(row);
+    setRemarkDraft('');
+    setRemarkCreateError(undefined);
+  }
+
+  async function confirmRemarkCreator(value: string) {
+    if (!remarkCreateLine || remarkCreating) return;
+    setRemarkCreating(true);
+    setRemarkCreateError(undefined);
+    try {
+      const response = await createOutboundRemarkOption(value.trim());
+      setRemarkOptions((current) => [...current.filter((item) => item.id !== response.data.id), response.data]
+        .sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN')));
+      const target = remarkCreateLine;
+      setRemarkCreateLine(null);
+      setRemarkDraft('');
+      await changeLineRemark(target, response.data.id);
+    }
+    catch (error) {
+      setRemarkCreateError('备注选项创建失败，请检查名称后重试。');
+      notifyApiError(error, '备注选项创建失败，请重试。', { dedupeKey: 'sales-volume-remark-option-create' });
+    }
+    finally {
+      setRemarkCreating(false);
+    }
+  }
+
+  async function exportStatement() {
+    if (exportingStatement) return;
+    setExportingStatement(true);
+    try {
+      const rows = await loadAllOutboundLines(filtersRef.current, lineSearch);
+      await exportOutboundStatement(rows, filtersRef.current, canViewAmounts);
+    }
+    catch (error) {
+      notifyApiError(error, '对账明细导出失败，请重试。', { dedupeKey: 'sales-volume-statement-export' });
+    }
+    finally {
+      setExportingStatement(false);
+    }
   }
 
   function setImportQuery(open: boolean, batchId = '') {
@@ -1406,13 +1604,23 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             ) : (
               <section className="sales-volume__panel sales-volume__details">
                 <div className="sales-volume__panel-header">
-                  <div><h2>逐行明细</h2><p>保留服务器中的每一条已确认出库记录；同一订单拆到多个仓库或多个快递单号时会分别显示，不会因订单号相同而合并。</p></div>
+                  <div><h2>逐行明细</h2><p>按快递单号定位记录、补充行级备注，再按当前日期、仓库、店铺和搜索条件导出完整对账明细。</p></div>
                   {lineIssueFilter ? <Button onClick={clearAmountIssueFilter} variant="ghost">查看全部记录</Button> : null}
                 </div>
+                {remarkOptionsError ? <FeedbackNotice tone="warning" title="备注选项暂不可用">{remarkOptionsError}</FeedbackNotice> : null}
                 {lineIssueFilter ? <FeedbackNotice tone="info" title="每一行都按独立数据统计">订单号、快递号相同或备注为拆单发货都不会触发合并；当前清单只显示缺失金额或显式选择“按包裹计入”后出现的金额不一致。</FeedbackNotice> : null}
                 {issueBatchTruncated ? <FeedbackNotice tone="info" title="待处理记录已分页加载">每页最多展示 100 条待处理记录；可使用页底分页查看后续记录，保存处理结果后会回到第一页。</FeedbackNotice> : null}
                 <DataTable
-                  columns={columnsForOutboundLines(canViewAmounts)}
+                  columns={columnsForOutboundLines(canViewAmounts, (row) => (
+                    <RemarkEditor
+                      canEdit={canRemark}
+                      loading={remarkPendingLineId === row.id}
+                      onChange={changeLineRemark}
+                      onCreate={openRemarkCreator}
+                      options={remarkOptions}
+                      row={row}
+                    />
+                  ))}
                   density="compact"
                   emptyState={{ title: lineIssueFilter ? '没有待处理金额记录' : '暂无逐行明细', description: lineIssueFilter ? '当前筛选范围内没有缺失金额或按包裹口径产生的金额不一致。' : '请调整日期、仓库、店铺或货品筛选。' }}
                   error={lineResource.error ? { message: lineResource.error } : null}
@@ -1424,7 +1632,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                   rowActivationHasPopup="dialog"
                   rowKey="id"
                   rows={lineResource.rows}
-                  toolbar={{ densityToggle: true, columnToggle: true, accessory: <form className="sales-volume__line-search" onSubmit={(event) => { event.preventDefault(); setLinePage(1); setLineSearch(lineSearchDraft.trim()); }}><Input aria-label="搜索逐行明细" onChange={(event) => setLineSearchDraft(event.target.value)} placeholder="搜索订单号、快递单号或货品" value={lineSearchDraft} /><Button type="submit" variant="ghost">搜索</Button>{lineSearch ? <Button onClick={() => { setLineSearch(''); setLineSearchDraft(''); setLinePage(1); }} type="button" variant="ghost">清除</Button> : null}</form> }}
+                  toolbar={{ densityToggle: true, columnToggle: true, accessory: <div className="sales-volume__reconciliation-tools"><form className="sales-volume__line-search" onSubmit={(event) => { event.preventDefault(); setLinePage(1); setLineSearch(lineSearchDraft.trim()); }}><label htmlFor="sales-volume-line-search">快递单号 / 订单号</label><Input aria-label="搜索逐行明细" id="sales-volume-line-search" onChange={(event) => setLineSearchDraft(event.target.value)} placeholder="输入完整或部分单号" value={lineSearchDraft} /><Button type="submit" variant="ghost">搜索</Button>{lineSearch ? <Button onClick={() => { setLineSearch(''); setLineSearchDraft(''); setLinePage(1); }} type="button" variant="ghost">清除</Button> : null}</form><Button leadingIcon={<Download aria-hidden size={16} />} loading={exportingStatement} loadingLabel="正在导出" onClick={() => void exportStatement()}>导出对账单</Button></div> }}
                 />
                 {lineResource.total > lineResource.pageSize ? <nav aria-label="逐行明细分页" className="sales-volume__pagination"><Button disabled={linePage <= 1} onClick={() => setLinePage((page) => Math.max(1, page - 1))} variant="ghost">上一页</Button><span>第 {linePage} / {Math.ceil(lineResource.total / lineResource.pageSize)} 页</span><Button disabled={linePage * lineResource.pageSize >= lineResource.total} onClick={() => setLinePage((page) => page + 1)} variant="ghost">下一页</Button></nav> : null}
               </section>
@@ -1459,6 +1667,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                 <div><dt>货品编号</dt><dd>{textValue(selectedLine.salesUnitCode, selectedLine.sourceSkuCode)}</dd></div>
                 <div><dt>货品名称</dt><dd>{textValue(selectedLine.salesUnitName, selectedLine.sourceProductName)}</dd></div>
                 <div><dt>数量</dt><dd>{formatQuantity(selectedLine.quantity)}</dd></div>
+                <div><dt>对账备注</dt><dd>{selectedLine.remarkLabel || '无备注'}</dd></div>
                 {canViewAmounts ? <div><dt>导入金额</dt><dd>{selectedLine.amountCents === undefined ? '未提供' : formatCurrency(selectedLine.amountCents)}</dd></div> : null}
                 <div><dt>导入记录编号</dt><dd>{selectedLine.batchId}</dd></div>
                 <div><dt>来源文件</dt><dd>{selectedLine.sourceFilename}</dd></div>
@@ -1498,6 +1707,23 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
             </div>
           ) : null}
         </DetailDrawer>
+        <PromptDialog
+          cancelDisabled={remarkCreating}
+          confirmText="创建并选中"
+          description={remarkCreateLine ? `创建后会直接用于快递单号 ${remarkCreateLine.expressNo || '未填写'} 的当前行。` : undefined}
+          error={remarkCreateError}
+          label="备注选项名称"
+          loading={remarkCreating}
+          onCancel={() => { setRemarkCreateLine(null); setRemarkDraft(''); setRemarkCreateError(undefined); }}
+          onConfirm={(value) => void confirmRemarkCreator(value)}
+          onValueChange={setRemarkDraft}
+          open={Boolean(remarkCreateLine)}
+          placeholder="例如：破损、退货"
+          required
+          title="新建对账备注选项"
+          validate={(value) => value.trim().length > 40 ? '备注选项不能超过 40 个字符。' : undefined}
+          value={remarkDraft}
+        />
         <DetailDrawer onClose={closeImport} open={importOpen} subtitle="确认成功后会自动刷新导入日期范围。" title="导入出库数据" width="xl">
           <OutboundImportWorkspace embedded key={`${importBatchId || 'new'}-${importSession}`} onConfirmed={handleImportConfirmed} restoreBatchId={importBatchId} />
         </DetailDrawer>

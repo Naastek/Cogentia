@@ -462,3 +462,36 @@ export async function rejectProductCreationRequest(db: StagingDatabase, requestI
         return data;
     });
 }
+
+export async function deleteProductCreationRequest(db: StagingDatabase, requestId: string, operator: string) {
+    return db.transaction(async () => {
+        const requestSnapshot = await correctionTaskById(db, requestId);
+        if (!requestSnapshot || requestSnapshot.task_type !== 'product_creation') fail(404, 'PRODUCT_CREATION_REQUEST_NOT_FOUND', '待校正产品申请不存在。');
+        await lockGoodsCorrection(db, text(requestSnapshot.source_goods_id));
+        const parent = requestSnapshot.parent_task_id ? await correctionTaskForUpdate(db, requestSnapshot.parent_task_id) : undefined;
+        const request = await correctionTaskForUpdate(db, requestId);
+        if (!request || request.task_type !== 'product_creation') fail(404, 'PRODUCT_CREATION_REQUEST_NOT_FOUND', '待校正产品申请不存在。');
+        if (request.status !== 'pending') fail(409, 'PRODUCT_CREATION_REQUEST_NOT_PENDING', '只有待校正的产品申请可以删除。');
+        if (!parent || parent.status === 'completed') fail(409, 'PRODUCT_CREATION_REQUEST_HAS_REFERENCES', '关联的货品校正任务不存在或已经完成，不能删除该申请。');
+
+        const updatedAt = nowIso();
+        const parentData = taskData(parent);
+        const components = draftComponents(parentData).filter((component) =>
+            component.kind !== 'product_request' || component.requestId !== request.id
+        );
+        const unresolved = components.some((component) => component.kind === 'product_request');
+        const nextStatus = unresolved ? 'blocked' : components.length > 0 ? 'ready' : 'pending';
+        const nextParentData = { ...parentData, components, status: nextStatus, updatedAt };
+        await db.database.prepare(`UPDATE master_data_correction_tasks
+          SET status = ?, data_json = ?, updated_at = ? WHERE id = ?`)
+            .run(nextStatus, json(nextParentData), updatedAt, parent.id);
+        await db.database.prepare('DELETE FROM master_data_correction_tasks WHERE id = ?').run(request.id);
+        await insertAuditLog(db, operator, '删除待校正产品申请', `产品申请 ${request.id}`, {
+            requestId: request.id,
+            goodsId: request.source_goods_id,
+            requestedName: text(taskData(request).requestedName),
+            goodsCorrectionStatus: nextStatus
+        });
+        return { requestId: request.id, deleted: true, goodsCorrectionStatus: nextStatus };
+    });
+}

@@ -1638,6 +1638,42 @@ describe('backend API foundation', () => {
             productCount: 1
         });
     });
+    it('manages factory inventory imports and calculates cost and sales-price values independently', async () => {
+        const app = await appForTest();
+        const admin = await adminToken(app);
+        const product = await createSimpleProduct(app, admin, 'FACTORY-STOCK', '工厂燕麦原料');
+        await request(app).post(`/api/products/${product.productId}/cost-versions`).set('Authorization', `Bearer ${admin}`).send({ effectiveFrom: '2026-08-01', factoryCost: 8.5, changeReason: '工厂库存成本' }).expect(201);
+        await request(app).post(`/api/products/${product.productId}/price-versions`).set('Authorization', `Bearer ${admin}`).send({ effectiveFrom: '2026-08-01', standardPrice: 15, changeReason: '工厂库存售价' }).expect(201);
+        await request(app).post('/api/inventory/factories').set('Authorization', `Bearer ${admin}`).send({ name: '状态非法工厂', status: 'archived' }).expect(400).expect((response) => {
+            expect(response.body.error.code).toBe('FACTORY_STATUS_INVALID');
+        });
+        const factory = await request(app).post('/api/inventory/factories').set('Authorization', `Bearer ${admin}`).send({ name: '滁州生产工厂', code: 'CZ-01', region: '安徽', materialScope: '原料、包材' }).expect(201);
+        expect(factory.body.data).toMatchObject({ id: 'FA-CZ-01', name: '滁州生产工厂', status: '启用' });
+        const preview = await request(app).post('/api/inventory/factory-snapshots/preview').set('Authorization', `Bearer ${admin}`).send({
+            cutoffDate: '2026-08-10',
+            rows: [
+                { factoryId: 'FA-CZ-01', productName: product.productName, materialType: '原料', quantity: 120, unit: 'kg', batchNo: 'RM-2608' },
+                { factoryId: 'FA-CZ-01', productName: product.productName, materialType: '原料', quantity: 30, unit: 'kg', batchNo: 'RM-2609' }
+            ]
+        }).expect(200);
+        expect(preview.body.data.rows[0]).toMatchObject({ productId: product.productId, quantity: 120, materialType: '原料', costValue: 1020, salesPriceValue: 1800 });
+        await request(app).post('/api/inventory/factory-snapshots/confirm').set('Authorization', `Bearer ${admin}`).send({ cutoffDate: '2026-08-10', rows: preview.body.data.rows }).expect(201);
+        const snapshots = await request(app).get('/api/inventory/factory-snapshots?cutoffDate=2026-08-10&factoryId=FA-CZ-01').set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(snapshots.body.data).toHaveLength(2);
+        expect(snapshots.body.data.find((row: { batchNo: string }) => row.batchNo === 'RM-2608')).toMatchObject({ factoryName: '滁州生产工厂', productId: product.productId, currentCost: 8.5, currentSalesPrice: 15, costValue: 1020, salesPriceValue: 1800 });
+        await request(app).post('/api/inventory/factory-snapshots/confirm').set('Authorization', `Bearer ${admin}`).send({
+            cutoffDate: '2026-08-10',
+            rows: [{ factoryId: 'FA-CZ-01', productName: '本次忽略的未知物料', materialType: '原料', quantity: 1, skip: true }]
+        }).expect(201);
+        const preservedSnapshots = await request(app).get('/api/inventory/factory-snapshots?cutoffDate=2026-08-10&factoryId=FA-CZ-01').set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(preservedSnapshots.body.data).toHaveLength(2);
+        const factories = await request(app).get('/api/inventory/factories').set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(factories.body.data[0]).toMatchObject({ productCount: 1, latestInventoryDate: '2026-08-10' });
+        await request(app).delete('/api/inventory/factories/FA-CZ-01').set('Authorization', `Bearer ${admin}`).expect(200);
+        await request(app).post('/api/inventory/factory-snapshots/preview').set('Authorization', `Bearer ${admin}`).send({ cutoffDate: '2026-08-11', rows: [{ factoryId: 'FA-CZ-01', productId: product.productId, materialType: '原料', quantity: 1 }] }).expect(400).expect((response) => {
+            expect(response.body.error.code).toBe('INVENTORY_ARCHIVED_FACTORY');
+        });
+    });
     it('rejects forged warehouse statuses while accepting writable statuses', async () => {
         const app = await appForTest();
         const supplyChainToken = await activatedTokenFor(app, 'liuxiaoyang', 'SupplyChainWarehouseStatus123!');

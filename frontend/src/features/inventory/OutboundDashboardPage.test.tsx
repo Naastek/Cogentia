@@ -77,6 +77,17 @@ function installOutboundDashboardFetch() {
     if (parsed.pathname.includes('/outbound-dashboard/region-corrections/') && (init?.method ?? 'GET') === 'PATCH') {
       return jsonResponse({ data: { lineId: 'OBL-REGION-1', reason: '按出库记录确认', region: { provinceCode: '44', provinceName: '广东省', cityCode: '4403', cityName: '深圳市', districtCode: '440305', districtName: '南山区' } } });
     }
+    if (parsed.pathname.endsWith('/outbound-dashboard/remark-options') && (init?.method ?? 'GET') === 'GET') {
+      return jsonResponse({ data: [{ id: 'ORO-DAMAGED', label: '破损', createdBy: '管理员', createdAt: '2026-07-01T00:00:00.000Z', updatedAt: '2026-07-01T00:00:00.000Z' }] });
+    }
+    if (parsed.pathname.endsWith('/outbound-dashboard/remark-options') && (init?.method ?? 'GET') === 'POST') {
+      const label = JSON.parse(typeof init?.body === 'string' ? init.body : '{}').label;
+      return jsonResponse({ data: { id: 'ORO-NEW', label, createdBy: '管理员', createdAt: '2026-07-07T00:00:00.000Z', updatedAt: '2026-07-07T00:00:00.000Z' } });
+    }
+    if (parsed.pathname.includes('/outbound-dashboard/lines/') && parsed.pathname.endsWith('/remark') && (init?.method ?? 'GET') === 'PATCH') {
+      const optionId = JSON.parse(typeof init?.body === 'string' ? init.body : '{}').optionId;
+      return jsonResponse({ data: { lineId: 'OBL-1', remarkOptionId: optionId || null, remarkLabel: optionId === 'ORO-DAMAGED' ? '破损' : optionId === 'ORO-NEW' ? '退货' : null, remarkUpdatedBy: '管理员' } });
+    }
     if (parsed.pathname.endsWith('/sales-data-workspace/amounts')) {
       return jsonResponse({ data: {
         summary: amountSummary,
@@ -106,7 +117,7 @@ function installOutboundDashboardFetch() {
       };
       const candidateRows = [baseRow];
       const search = parsed.searchParams.get('search')?.toLocaleLowerCase();
-      const searchedRows = search ? candidateRows.filter((row) => row.orderNo.toLocaleLowerCase().includes(search)) : candidateRows;
+      const searchedRows = search ? candidateRows.filter((row) => [row.orderNo, row.expressNo].some((value) => value.toLocaleLowerCase().includes(search))) : candidateRows;
       const rows = parsed.searchParams.get('amountIssue') ? [] : searchedRows;
       return jsonResponse({ data: rows, meta: { total: rows.length, page: Number(parsed.searchParams.get('page') ?? 1), pageSize: 50 } });
     }
@@ -833,6 +844,29 @@ describe('OutboundDashboardPage', () => {
     expect(screen.queryByRole('button', { name: '确认重复并合并' })).not.toBeInTheDocument();
     expect(calls.some((call) => call.method === 'POST' && call.url.includes('/duplicate-issues/'))).toBe(false);
     expect(hasRequest(calls, '/outbound-dashboard/lines', { page: '1', pageSize: '50' })).toBe(true);
+  });
+
+  it('lets operators search by express number, select a remark, and create a reusable option for the row', async () => {
+    setRuntimePermissions(['inventory.view', 'outbound.import']);
+    const calls = installOutboundDashboardFetch();
+    render(<OutboundDashboardPage />);
+    await screen.findByRole('heading', { name: '销售数据' });
+    fireEvent.click(screen.getByRole('tab', { name: '逐行明细' }));
+    await screen.findByText('EXP-1001');
+
+    fireEvent.change(screen.getByLabelText('搜索逐行明细'), { target: { value: 'EXP-1001' } });
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/lines', { search: 'EXP-1001' })).toBe(true));
+
+    chooseSelectOption('快递单号 EXP-1001 的对账备注', '破损');
+    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.url.includes('/lines/OBL-1/remark') && call.body?.includes('ORO-DAMAGED'))).toBe(true));
+
+    fireEvent.click(screen.getByRole('button', { name: '为快递单号 EXP-1001 新建备注选项' }));
+    fireEvent.change(screen.getByLabelText('备注选项名称'), { target: { value: '退货' } });
+    fireEvent.click(screen.getByRole('button', { name: '创建并选中' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/outbound-dashboard/remark-options') && call.body?.includes('退货'))).toBe(true));
+    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.body?.includes('ORO-NEW'))).toBe(true));
+    expect(screen.getByRole('button', { name: '导出对账单' })).toBeInTheDocument();
   });
 
 });

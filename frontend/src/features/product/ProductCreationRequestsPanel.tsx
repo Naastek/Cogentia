@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { ClipboardCheck, CornerUpLeft } from 'lucide-react';
-import { Button, DataTable, DetailDrawer, EmptyState, FeedbackNotice, LoadingState, Select, StatusBadge } from '@ds';
+import { Button, ConfirmDialog, DataTable, DetailDrawer, EmptyState, FeedbackNotice, LoadingState, Select, StatusBadge } from '@ds';
 import type { Column } from '@ds';
 import { OwnerSelect } from '@bc';
 import { beginAppOperation } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import {
   completeProductCreationRequest,
+  deleteProductCreationRequest,
   listProductCreationRequests,
   rejectProductCreationRequest,
   type ProductCreationRequest
@@ -45,6 +46,7 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
   const [selected, setSelected] = useState<ProductCreationRequest | null>(null);
   const [form, setForm] = useState<RequestForm | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
+  const [deleteConfirmationOpen, setDeleteConfirmationOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -137,6 +139,27 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
     }
   }
 
+  async function remove() {
+    if (!selected) return;
+    const operation = beginAppOperation('正在删除待校正产品申请', { dedupeKey: `delete-product-request:${selected.requestId}` });
+    setSaving(true);
+    try {
+      await deleteProductCreationRequest(selected.requestId);
+      setDeleteConfirmationOpen(false);
+      setSelected(null);
+      await reload();
+      onResolved?.();
+      setMessage('待校正产品申请已删除。');
+      operation.update({ message: '待校正产品申请已删除', tone: 'success' });
+    } catch (error) {
+      const errorMessage = getApiErrorMessage(error, '待校正产品申请删除失败。');
+      setMessage(errorMessage);
+      operation.update({ message: errorMessage, tone: 'error' });
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const columns: Array<Column<ProductCreationRequest>> = [
     { key: 'requestId', title: '申请编号', width: 180 },
     { key: 'requestedName', title: '拟创建产品' },
@@ -165,6 +188,7 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
         footerActions={[
           { key: 'close', label: '关闭', disabled: saving, onClick: () => setSelected(null) },
           { key: 'reject', label: '退回申请', disabled: saving, onClick: () => void reject() },
+          { key: 'delete', label: '删除申请', disabled: saving, onClick: () => setDeleteConfirmationOpen(true), variant: 'danger' },
           { key: 'complete', label: '创建正式产品', loading: saving, loadingLabel: '正在创建', onClick: () => void complete(), variant: 'primary' }
         ]}
         onClose={() => !saving && setSelected(null)}
@@ -195,6 +219,16 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
           </div>
         ) : null}
       </DetailDrawer>
+      <ConfirmDialog
+        confirmText="删除申请"
+        description={selected ? `将删除申请 ${selected.requestId}，并从来源货品的校正草稿中移除该组成项。此操作不可撤销。` : ''}
+        loading={saving}
+        onCancel={() => setDeleteConfirmationOpen(false)}
+        onConfirm={() => void remove()}
+        open={deleteConfirmationOpen}
+        risk="danger"
+        title="删除待校正产品申请"
+      />
     </section>
   );
 }

@@ -18,12 +18,19 @@ import { createPlatformShopAlias, createWarehouseShopMapping, deletePlatformShop
 import { createAccountUser, deleteAccountUser, filterOwnerOptionsByRole, listAccountUsers } from '../services/users';
 import {
   archiveWarehouse,
+  archiveFactory,
+  confirmFactoryInventorySnapshot,
   confirmInventorySnapshot,
+  createFactory,
   createWarehouse,
+  listFactories,
+  listFactoryInventorySnapshots,
   listInventorySnapshots,
   listWarehouseProducts,
   listWarehouses,
   previewInventorySnapshot,
+  previewFactoryInventorySnapshot,
+  updateFactory,
   updateWarehouse
 } from '../services/inventory';
 import {
@@ -598,6 +605,24 @@ describe('API services', () => {
       'http://127.0.0.1:8787/api/inventory/snapshots/confirm',
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ cutoffDate: '2026-06-28', rows: [{ warehouseId: 'WH-AH-CZ', productId: 'P-MILK-001', unitsPerBox: 10, pieceQuantity: 80 }] }) })
     ]);
+  });
+
+  it('calls factory master-data and inventory snapshot endpoints', async () => {
+    const calls = installFetch(() => jsonResponse({ data: { rows: [] } }));
+    await listFactories({ includeArchived: true });
+    await createFactory({ name: '滁州工厂', code: 'FA-CZ', status: '启用', region: '安徽', materialScope: '原料、包材' });
+    await updateFactory('FA-CZ', { name: '滁州生产工厂' });
+    await archiveFactory('FA-CZ');
+    await listFactoryInventorySnapshots({ cutoffDate: '2026-08-10', factoryId: 'FA-CZ' });
+    await previewFactoryInventorySnapshot({ cutoffDate: '2026-08-10', rows: [{ factoryId: 'FA-CZ', productName: '燕麦粉', materialType: '原料', quantity: 10 }] });
+    await confirmFactoryInventorySnapshot({ cutoffDate: '2026-08-10', rows: [{ factoryId: 'FA-CZ', productId: 'P-OAT', materialType: '原料', quantity: 10 }] });
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/factories?includeArchived=true', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/factories', expect.objectContaining({ method: 'POST' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/factories/FA-CZ', expect.objectContaining({ method: 'PATCH' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/factories/FA-CZ', expect.objectContaining({ method: 'DELETE' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/factory-snapshots?cutoffDate=2026-08-10&factoryId=FA-CZ', expect.objectContaining({ method: 'GET' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/factory-snapshots/preview', expect.objectContaining({ method: 'POST' })]);
+    expect(calls).toContainEqual(['http://127.0.0.1:8787/api/inventory/factory-snapshots/confirm', expect.objectContaining({ method: 'POST' })]);
   });
 
   it('calls outbound import and dashboard endpoints through normalized envelopes', async () => {

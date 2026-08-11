@@ -518,6 +518,15 @@ describe('SQLite staging persistence', () => {
             await db.close();
         }
     });
+    it('keeps non-production legacy data repair compatible with every JSON-backed table', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-legacy-repair-'));
+        dirs.push(dir);
+        const db = openStagingDatabase(await testDatabaseUrl(await testDatabaseUrl(join(dir, 'staging.sqlite'))));
+        setEnv('NODE_ENV', 'test');
+        setEnv('ENABLE_LEGACY_DATA_REPAIR', 'true');
+        await expect(runMigrations(db)).resolves.toBeUndefined();
+        await db.close();
+    });
     it('formalises product-code and catalog-code uniqueness on clean databases', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'rbos-sqlite-unique-'));
         dirs.push(dir);

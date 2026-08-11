@@ -2041,6 +2041,31 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             status: row.status
         };
     }
+    type StoredFactoryRow = StoredWarehouseRow;
+    async function storedFactoryById(factoryId: string) {
+        return await db.database.prepare('SELECT id, name, status, data_json FROM factories WHERE id = ?').get(factoryId) as StoredFactoryRow | undefined;
+    }
+    function factoryRecordFromStored(row: StoredFactoryRow) {
+        const data = jsonValue(row.data_json) as Record<string, unknown>;
+        return {
+            ...data,
+            id: row.id,
+            code: text(data.code, row.id),
+            name: row.name,
+            status: row.status
+        };
+    }
+    async function factoryByIdOrNameForImport(input: { factoryId?: unknown; factoryName?: unknown }) {
+        const factoryId = text(input.factoryId);
+        const factoryName = text(input.factoryName);
+        const row = factoryId
+            ? await storedFactoryById(factoryId)
+            : factoryName
+                ? await db.database.prepare('SELECT id, name, status, data_json FROM factories WHERE name = ?').get(factoryName) as StoredFactoryRow | undefined
+                : undefined;
+        if (row?.status === 'archived') throw new Error('INVENTORY_ARCHIVED_FACTORY');
+        return row ? factoryRecordFromStored(row) : undefined;
+    }
     function normalizeWarehouseName(value: unknown) {
         const name = text(value);
         if (!name) {
@@ -2068,6 +2093,27 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             throw new Error('WAREHOUSE_CODE_INVALID');
         }
         return code.startsWith('WH-') ? code : `WH-${code}`;
+    }
+    function normalizeFactoryName(value: unknown) {
+        const name = text(value);
+        if (!name) throw new Error('FACTORY_NAME_REQUIRED');
+        if (name.length > 80) throw new Error('FACTORY_NAME_TOO_LONG');
+        return name;
+    }
+    function normalizeFactoryCode(value: unknown) {
+        const raw = text(value);
+        if (!raw) return `FA-${randomUUID().slice(0, 8).toUpperCase()}`;
+        const code = raw.toUpperCase();
+        if (!/^[A-Z0-9][A-Z0-9-]{1,38}[A-Z0-9]$/.test(code)) throw new Error('FACTORY_CODE_INVALID');
+        return code.startsWith('FA-') ? code : `FA-${code}`;
+    }
+    function normalizeFactoryStatus(value: unknown, fallback = '启用') {
+        const status = text(value, fallback);
+        if (!['启用', '停用'].includes(status)) throw new Error('FACTORY_STATUS_INVALID');
+        return status;
+    }
+    async function factoryNameExists(name: string, excludeFactoryId = '') {
+        return Boolean(await db.database.prepare('SELECT id FROM factories WHERE name = ? AND id <> ? LIMIT 1').get(name, excludeFactoryId));
     }
     const warehouseImportFieldKeys = [
         'shopName',
@@ -2618,6 +2664,11 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         const snapshot = version?.snapshot ?? {};
         return firstNumberValue(snapshotNumberValue(snapshot, 'factoryCost'), snapshotNumberValue(snapshot, 'estimatedBomCost'), snapshotNumberValue(snapshot, 'offlineCost'), snapshotNumberValue(snapshot, 'onlineCost'));
     }
+    async function currentProductSalesPrice(productId: string) {
+        const version = await latestVersionRow(db, 'product_price_versions', productId);
+        const snapshot = version?.snapshot ?? {};
+        return firstNumberValue(snapshotNumberValue(snapshot, 'standardPrice'), snapshotNumberValue(snapshot, 'expectedDealPrice'), snapshotNumberValue(snapshot, 'msrp'));
+    }
     async function normalizeInventoryInputRow(rawRow: unknown, fallbackCutoffDate: string, options: {
         requireProduct: boolean;
         requireExplicitProductId?: boolean;
@@ -2671,15 +2722,23 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
     }
     async function enrichedInventorySnapshot<T extends Record<string, unknown>>(row: T): Promise<T & {
         currentCost: number | null;
+        costValue: number | null;
         remainingValue: number | null;
+        currentSalesPrice: number | null;
+        salesPriceValue: number | null;
     }> {
         const productId = text(row.productId);
         const pieceQuantity = optionalNumberValue(row.pieceQuantity) ?? 0;
         const currentCost = productId ? await currentProductCost(productId) : undefined;
+        const currentSalesPrice = productId ? await currentProductSalesPrice(productId) : undefined;
+        const costValue = currentCost === undefined ? null : round2(pieceQuantity * currentCost);
         return {
             ...row,
             currentCost: currentCost ?? null,
-            remainingValue: currentCost === undefined ? null : round2(pieceQuantity * currentCost)
+            costValue,
+            remainingValue: costValue,
+            currentSalesPrice: currentSalesPrice ?? null,
+            salesPriceValue: currentSalesPrice === undefined ? null : round2(pieceQuantity * currentSalesPrice)
         };
     }
     async function currentWarehouseName(warehouseId: string, fallback = '') {
@@ -2780,6 +2839,57 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                         .all(warehouseId) as JsonRow[])
                     : listJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM inventory_snapshots ORDER BY cutoff_date DESC, warehouse_id, product_code').all() as JsonRow[]);
         return Promise.all(rows.map(enrichedInventorySnapshotWithCurrentWarehouse));
+    }
+    async function normalizeFactoryInventoryInputRow(rawRow: unknown, fallbackCutoffDate: string, options: { requireProduct: boolean; requireExplicitProductId?: boolean }) {
+        const record = plainRecord(rawRow);
+        if (!record) throw new Error('INVALID_INVENTORY_QUANTITY');
+        const cutoffDate = normalizeDateInput(record.cutoffDate ?? fallbackCutoffDate);
+        const factory = await factoryByIdOrNameForImport(record);
+        if (!factory) throw new Error('INVALID_INVENTORY_FACTORY');
+        if (options.requireExplicitProductId && !text(record.productId)) throw new Error('INVENTORY_UNMATCHED_PRODUCT');
+        const product = await productByIdOrExactName(record);
+        if (!product && options.requireProduct) throw new Error(text(record.productId) ? 'INVALID_INVENTORY_PRODUCT' : 'INVENTORY_UNMATCHED_PRODUCT');
+        const materialType = text(record.materialType ?? record.category, '其他');
+        if (!['原料', '包材', '成品', '其他'].includes(materialType)) throw new Error('INVALID_FACTORY_MATERIAL_TYPE');
+        const quantity = nonNegativeInventoryNumber(record.quantity ?? record.pieceQuantity, 0);
+        return {
+            cutoffDate,
+            factoryId: text(factory.id),
+            factoryName: text(factory.name),
+            reportProductName: text(record.reportProductName ?? record.productName),
+            productId: product?.productId ?? '',
+            productCode: product?.productCode ?? '',
+            productName: product?.productName ?? text(record.productName),
+            matchStatus: product ? 'matched' : 'unmatched',
+            materialType,
+            quantity,
+            pieceQuantity: quantity,
+            unit: text(record.unit, product?.unit ? text(product.unit) : '件'),
+            batchNo: text(record.batchNo),
+            expiryDate: optionalDateInput(record.expiryDate ?? record.expirationDate),
+            remark: text(record.remark ?? record.note),
+            status: text(record.status, '启用')
+        };
+    }
+    async function enrichedFactoryInventorySnapshot(row: Record<string, unknown>) {
+        const factoryId = text(row.factoryId);
+        const factory = factoryId ? await storedFactoryById(factoryId) : undefined;
+        return await enrichedInventorySnapshot({
+            ...row,
+            factoryName: factory?.name ?? text(row.factoryName)
+        });
+    }
+    async function listFactoryInventorySnapshotRows(filters: { cutoffDate?: string; factoryId?: string } = {}) {
+        const cutoffDate = filters.cutoffDate ? normalizeDateInput(filters.cutoffDate) : '';
+        const factoryId = text(filters.factoryId);
+        const rows = cutoffDate && factoryId
+            ? listJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM factory_inventory_snapshots WHERE cutoff_date = ? AND factory_id = ? ORDER BY product_code').all(cutoffDate, factoryId) as JsonRow[])
+            : cutoffDate
+                ? listJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM factory_inventory_snapshots WHERE cutoff_date = ? ORDER BY factory_id, product_code').all(cutoffDate) as JsonRow[])
+                : factoryId
+                    ? listJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM factory_inventory_snapshots WHERE factory_id = ? ORDER BY cutoff_date DESC, product_code').all(factoryId) as JsonRow[])
+                    : listJson<Record<string, unknown>>(await db.database.prepare('SELECT data_json FROM factory_inventory_snapshots ORDER BY cutoff_date DESC, factory_id, product_code').all() as JsonRow[]);
+        return Promise.all(rows.map(enrichedFactoryInventorySnapshot));
     }
     async function listProductRelations(productId: string) {
         const rows = await db.database
@@ -4433,6 +4543,122 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     await audit(db, operator, '确认库存快照', `库存 ${cutoffDate}`, { cutoffDate, warehouseIds: scopes, rowCount: rows.length });
                 });
                 return await listInventorySnapshotRows({ cutoffDate });
+            },
+            async listFactories(filters: { includeArchived?: boolean } = {}) {
+                const rows = await db.database.prepare(filters.includeArchived
+                    ? 'SELECT id, name, status, data_json FROM factories ORDER BY id'
+                    : "SELECT id, name, status, data_json FROM factories WHERE status <> 'archived' ORDER BY id").all() as StoredFactoryRow[];
+                return Promise.all(rows.map(async (row) => {
+                    const latest = await db.database.prepare('SELECT MAX(cutoff_date) AS cutoff_date FROM factory_inventory_snapshots WHERE factory_id = ?').get(row.id) as { cutoff_date: string | null } | undefined;
+                    const count = latest?.cutoff_date
+                        ? Number((await db.database.prepare('SELECT COUNT(DISTINCT product_id) AS count FROM factory_inventory_snapshots WHERE factory_id = ? AND cutoff_date = ?').get(row.id, latest.cutoff_date) as { count: number }).count)
+                        : 0;
+                    return { ...factoryRecordFromStored(row), productCount: count, latestInventoryDate: latest?.cutoff_date ?? null };
+                }));
+            },
+            async createFactory(input: Record<string, unknown>, operator: string) {
+                const name = normalizeFactoryName(input.name);
+                if (await factoryNameExists(name)) throw new Error('FACTORY_NAME_DUPLICATE');
+                const id = normalizeFactoryCode(input.code ?? input.id);
+                const status = normalizeFactoryStatus(input.status);
+                const factory = { id, code: id, name, status, region: text(input.region), materialScope: text(input.materialScope, '原料、包材、成品') };
+                try {
+                    await withTransaction(async () => {
+                        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`factory-name:${name.toLocaleLowerCase()}`]);
+                        if (await factoryNameExists(name)) throw new Error('FACTORY_NAME_DUPLICATE');
+                        await db.database.prepare('INSERT INTO factories (id, name, status, data_json, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)').run(id, name, status, json(factory));
+                        await audit(db, operator, '创建工厂', `工厂 ${id}`, { factoryId: id, name, status });
+                    });
+                } catch (error) {
+                    if (isUniqueViolation(error, ['idx_factories_name_unique'])) throw new Error('FACTORY_NAME_DUPLICATE');
+                    if (isUniqueViolation(error, ['factories_pkey'])) throw new Error('FACTORY_CODE_DUPLICATE');
+                    throw error;
+                }
+                return factoryRecordFromStored(await storedFactoryById(id) as StoredFactoryRow);
+            },
+            async updateFactory(factoryId: string, input: Record<string, unknown>, operator: string) {
+                const existing = await storedFactoryById(factoryId);
+                if (!existing) return undefined;
+                if (existing.status === 'archived') throw new Error('FACTORY_ARCHIVED');
+                const current = factoryRecordFromStored(existing) as Record<string, unknown>;
+                const name = Object.prototype.hasOwnProperty.call(input, 'name') ? normalizeFactoryName(input.name) : existing.name;
+                if (name !== existing.name && await factoryNameExists(name, factoryId)) throw new Error('FACTORY_NAME_DUPLICATE');
+                let persisted = current;
+                try {
+                    await withTransaction(async () => {
+                        await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`factory-name:${name.toLocaleLowerCase()}`]);
+                        await db.database.prepare('SELECT id FROM factories WHERE id = ? FOR UPDATE').get(factoryId);
+                        const locked = await storedFactoryById(factoryId);
+                        if (!locked) return;
+                        if (locked.status === 'archived') throw new Error('FACTORY_ARCHIVED');
+                        const lockedCurrent = factoryRecordFromStored(locked) as Record<string, unknown>;
+                        if (await factoryNameExists(name, factoryId)) throw new Error('FACTORY_NAME_DUPLICATE');
+                        persisted = {
+                            ...lockedCurrent,
+                            name,
+                            status: Object.prototype.hasOwnProperty.call(input, 'status') ? normalizeFactoryStatus(input.status, locked.status) : locked.status,
+                            region: Object.prototype.hasOwnProperty.call(input, 'region') ? text(input.region) : lockedCurrent.region,
+                            materialScope: Object.prototype.hasOwnProperty.call(input, 'materialScope') ? text(input.materialScope) : lockedCurrent.materialScope
+                        };
+                        await db.database.prepare('UPDATE factories SET name = ?, status = ?, data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(persisted.name, persisted.status, json(persisted), factoryId);
+                        await audit(db, operator, '更新工厂', `工厂 ${factoryId}`, { factoryId, name: persisted.name, status: persisted.status });
+                    });
+                } catch (error) {
+                    if (isUniqueViolation(error, ['idx_factories_name_unique'])) throw new Error('FACTORY_NAME_DUPLICATE');
+                    throw error;
+                }
+                return factoryRecordFromStored(await storedFactoryById(factoryId) as StoredFactoryRow);
+            },
+            async archiveFactory(factoryId: string, operator: string) {
+                const existing = await storedFactoryById(factoryId);
+                if (!existing) return undefined;
+                const archived = { ...factoryRecordFromStored(existing), status: 'archived', archivedAt: nowIso(), archivedBy: operator };
+                await withTransaction(async () => {
+                    await db.database.prepare('SELECT id FROM factories WHERE id = ? FOR UPDATE').get(factoryId);
+                    await db.database.prepare("UPDATE factories SET status = 'archived', data_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(json(archived), factoryId);
+                    await audit(db, operator, '归档工厂', `工厂 ${factoryId}`, { factoryId, status: 'archived' });
+                });
+                return factoryRecordFromStored(await storedFactoryById(factoryId) as StoredFactoryRow);
+            },
+            async listFactorySnapshots(filters: { cutoffDate?: string; factoryId?: string } = {}) {
+                return await listFactoryInventorySnapshotRows(filters);
+            },
+            async previewFactorySnapshots(input: Record<string, unknown>) {
+                const cutoffDate = normalizeDateInput(input.cutoffDate);
+                const rows = Array.isArray(input.rows) ? input.rows : [];
+                return { cutoffDate, rows: await Promise.all(rows.map(async (row) => await enrichedInventorySnapshot(await normalizeFactoryInventoryInputRow(row, cutoffDate, { requireProduct: false })))) };
+            },
+            async confirmFactorySnapshots(input: Record<string, unknown>, operator: string) {
+                const cutoffDate = normalizeDateInput(input.cutoffDate);
+                const rawRows = Array.isArray(input.rows) ? input.rows : [];
+                const normalizedRows = await Promise.all(rawRows.map(async (row) => {
+                    const record = plainRecord(row);
+                    const skip = record?.skip === true || record?.skip === 'true';
+                    return { skip, row: await normalizeFactoryInventoryInputRow(row, cutoffDate, { requireProduct: !skip, requireExplicitProductId: !skip }) };
+                }));
+                const rows = normalizedRows.filter((entry) => !entry.skip).map((entry) => entry.row);
+                const scopes = Array.from(new Set(rows.map((row) => row.factoryId))).sort();
+                const uniqueKeys = new Set<string>();
+                for (const row of rows) {
+                    const key = `${row.cutoffDate}::${row.factoryId}::${row.productId}::${row.batchNo}`;
+                    if (uniqueKeys.has(key)) throw new Error('DUPLICATE_FACTORY_INVENTORY_SNAPSHOT');
+                    uniqueKeys.add(key);
+                }
+                await withTransaction(async () => {
+                    await lockOpenSettlementMonth(cutoffDate.slice(0, 7));
+                    await acquireAdvisoryTransactionLocks(db, scopes.map((factoryId) => `factory-inventory:${cutoffDate}:${factoryId}`));
+                    for (const factoryId of scopes) await db.database.prepare('DELETE FROM factory_inventory_snapshots WHERE cutoff_date = ? AND factory_id = ?').run(cutoffDate, factoryId);
+                    const insert = db.database.prepare(`INSERT INTO factory_inventory_snapshots
+                        (id, cutoff_date, factory_id, product_id, product_code, product_name, material_type, batch_no, status, data_json, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`);
+                    for (const row of rows) {
+                        const id = `FINV-${randomUUID().slice(0, 12).toUpperCase()}`;
+                        const snapshot = { id, ...row };
+                        await insert.run(id, row.cutoffDate, row.factoryId, row.productId, row.productCode, row.productName, row.materialType, row.batchNo, row.status, json(snapshot));
+                    }
+                    await audit(db, operator, '确认工厂库存快照', `工厂库存 ${cutoffDate}`, { cutoffDate, factoryIds: scopes, rowCount: rows.length });
+                });
+                return await listFactoryInventorySnapshotRows({ cutoffDate });
             }
         },
         platformShops: {
