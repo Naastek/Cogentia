@@ -1365,6 +1365,7 @@
 
 .product-detail__catalog-nav-item {
   display: grid;
+  align-items: center;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas: 'label meta';
   column-gap: var(--space-2);

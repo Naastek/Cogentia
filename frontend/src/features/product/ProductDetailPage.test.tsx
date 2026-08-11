@@ -427,6 +427,12 @@ describe('ProductListPage price display modes', () => {
     );
   });
 
+  it('vertically centers product maintenance navigation labels and statuses', () => {
+    const navigationItemRule = cssRule('.product-detail__catalog-nav-item');
+
+    expect(navigationItemRule).toContain('align-items: center');
+  });
+
   it('keeps sales unit composition rows in separate product choice and quantity columns', () => {
     const componentRowRule = cssRule('.product-detail__component-row');
     const componentChoiceRule = cssRule('.product-detail__component-choice');
