@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Button } from '../primitives/Button/Component';
 import { Checkbox } from '../primitives/Checkbox/Component';
 import { Chip } from '../primitives/Chip/Component';
@@ -70,6 +70,110 @@ describe('design-system primitives', () => {
     fireEvent.click(distributionOption);
 
     expect(onValueChange).toHaveBeenCalledWith('distribution');
+  });
+
+  it('anchors an upward select menu using its rendered height instead of its maximum height', async () => {
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(700);
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(900);
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const isList = this.classList.contains('ds-select__list');
+      const top = isList ? 0 : 560;
+      const height = isList ? 120 : 40;
+      const left = isList ? 0 : 24;
+      const width = isList ? 240 : 240;
+      return {
+        bottom: top + height,
+        height,
+        left,
+        right: left + width,
+        top,
+        width,
+        x: left,
+        y: top,
+        toJSON: () => undefined
+      };
+    });
+
+    try {
+      render(
+        <Select
+          ariaLabel="维护负责人"
+          onValueChange={() => undefined}
+          options={[
+            { label: 'U-ECM-01 / 陈君权', value: 'U-ECM-01' },
+            { label: 'U-SCM-01 / 刘晓阳', value: 'U-SCM-01' },
+            { label: 'U-SCM-02 / 李子钊', value: 'U-SCM-02' }
+          ]}
+          value="U-ECM-01"
+        />
+      );
+
+      fireEvent.click(screen.getByRole('combobox', { name: '维护负责人' }));
+      const menu = screen.getByRole('listbox', { name: '维护负责人' }).parentElement as HTMLElement;
+
+      await waitFor(() => expect(menu.style.top).toBe('436px'));
+      expect(menu.style.maxHeight).toBe('248px');
+    } finally {
+      rectSpy.mockRestore();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('repositions an open select when its trigger moves during a layout change', async () => {
+    let triggerTop = 100;
+    let resizeCallback: ResizeObserverCallback | undefined;
+    const originalResizeObserver = globalThis.ResizeObserver;
+    class ControlledResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        resizeCallback = callback;
+      }
+      disconnect() {}
+      observe() {}
+      unobserve() {}
+    }
+    globalThis.ResizeObserver = ControlledResizeObserver as unknown as typeof ResizeObserver;
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(700);
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(900);
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const isList = this.classList.contains('ds-select__list');
+      const top = isList ? 0 : triggerTop;
+      const height = isList ? 80 : 40;
+      const left = isList ? 0 : 24;
+      return {
+        bottom: top + height,
+        height,
+        left,
+        right: left + 240,
+        top,
+        width: 240,
+        x: left,
+        y: top,
+        toJSON: () => undefined
+      };
+    });
+
+    try {
+      render(
+        <Select
+          ariaLabel="销售状态"
+          onValueChange={() => undefined}
+          options={[{ label: '启用', value: '启用' }, { label: '停用', value: '停用' }]}
+          value="启用"
+        />
+      );
+      fireEvent.click(screen.getByRole('combobox', { name: '销售状态' }));
+      const menu = screen.getByRole('listbox', { name: '销售状态' }).parentElement as HTMLElement;
+      await waitFor(() => expect(menu.style.top).toBe('144px'));
+
+      triggerTop = 220;
+      act(() => resizeCallback?.([], {} as ResizeObserver));
+
+      await waitFor(() => expect(menu.style.top).toBe('264px'));
+    } finally {
+      rectSpy.mockRestore();
+      vi.restoreAllMocks();
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
   });
 
   it('disables shared select interaction while loading', () => {

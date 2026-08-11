@@ -65,8 +65,10 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
       const selectedSpace = shouldFlip ? availableAbove : availableBelow;
       const viewportSpace = Math.max(0, viewportHeight - listGap * 2);
       const maxHeight = Math.min(defaultListMaxHeight, selectedSpace || viewportSpace, viewportSpace);
-      const desiredTop = shouldFlip ? rect.top - listGap - maxHeight : rect.bottom + listGap;
-      const top = Math.min(Math.max(listGap, desiredTop), Math.max(listGap, viewportHeight - listGap - maxHeight));
+      const measuredHeight = listRef.current?.getBoundingClientRect().height ?? 0;
+      const renderedHeight = measuredHeight > 0 ? Math.min(measuredHeight, maxHeight) : maxHeight;
+      const desiredTop = shouldFlip ? rect.top - listGap - renderedHeight : rect.bottom + listGap;
+      const top = Math.min(Math.max(listGap, desiredTop), Math.max(listGap, viewportHeight - listGap - renderedHeight));
       const left = Math.min(Math.max(listGap, rect.left), Math.max(listGap, viewportWidth - rect.width - listGap));
 
       setListStyle({
@@ -80,10 +82,23 @@ export function Combobox({ ariaLabel, className, disabled, name, onChange, optio
     updateListPosition();
     window.addEventListener('resize', updateListPosition);
     window.addEventListener('scroll', updateListPosition, true);
+    window.visualViewport?.addEventListener('resize', updateListPosition);
+    window.visualViewport?.addEventListener('scroll', updateListPosition);
+
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateListPosition);
+    if (containerRef.current) {
+      observer?.observe(containerRef.current);
+    }
+    if (listRef.current) {
+      observer?.observe(listRef.current);
+    }
 
     return () => {
       window.removeEventListener('resize', updateListPosition);
       window.removeEventListener('scroll', updateListPosition, true);
+      window.visualViewport?.removeEventListener('resize', updateListPosition);
+      window.visualViewport?.removeEventListener('scroll', updateListPosition);
+      observer?.disconnect();
     };
   }, [canUseDom, listMounted, visibleOptions.length]);
 

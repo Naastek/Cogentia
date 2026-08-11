@@ -613,10 +613,10 @@ describe('design-system foundation', () => {
     expect(lightTokenRule).toContain('--color-nav-current-bg: #493238');
     expect(lightTokenRule).toContain('--color-option-current-bg: #FFF0ED');
     expect(lightTokenRule).toContain('--radius-xs: 4px');
-    expect(lightTokenRule).toContain('--radius-sm: 8px');
-    expect(lightTokenRule).toContain('--radius-md: 10px');
-    expect(lightTokenRule).toContain('--radius-lg: 12px');
-    expect(lightTokenRule).toContain('--radius-xl: 16px');
+    expect(lightTokenRule).toContain('--radius-sm: 12px');
+    expect(lightTokenRule).toContain('--radius-md: 14px');
+    expect(lightTokenRule).toContain('--radius-lg: 16px');
+    expect(lightTokenRule).toContain('--radius-xl: 20px');
     expect(lightTokenRule).toContain('--shadow-card: 0 10px 28px');
     expect(darkTokenRule).toContain('--color-nav-current-rail: #FF7A70');
     expect(darkTokenRule).toContain('--color-segmented-current-bg: #3A2528');
@@ -1007,6 +1007,50 @@ describe('design-system foundation', () => {
       expect(top).toBeGreaterThanOrEqual(4);
       expect(top + maxHeight).toBeLessThanOrEqual(80);
     } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('anchors an upward combobox menu using its rendered height instead of its maximum height', async () => {
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(700);
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(900);
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const isList = this.classList.contains('ds-combobox__list');
+      const top = isList ? 0 : 560;
+      const height = isList ? 120 : 40;
+      const left = isList ? 0 : 24;
+      return {
+        bottom: top + height,
+        height,
+        left,
+        right: left + 240,
+        top,
+        width: 240,
+        x: left,
+        y: top,
+        toJSON: () => undefined
+      };
+    });
+
+    try {
+      render(
+        <Combobox
+          ariaLabel="组成产品"
+          onChange={() => undefined}
+          options={[
+            { label: '鹰嘴豆奶', value: 'FZ-RTD-CPD-180G10-001' },
+            { label: '鹰嘴豆黑米奶', value: 'FZ-RTD-CPHM-180G4-001' }
+          ]}
+          value=""
+        />
+      );
+
+      fireEvent.focus(screen.getByRole('combobox', { name: '组成产品' }));
+      const menu = screen.getByRole('listbox').parentElement as HTMLElement;
+
+      await waitFor(() => expect(menu.style.top).toBe('436px'));
+    } finally {
+      rectSpy.mockRestore();
       vi.restoreAllMocks();
     }
   });

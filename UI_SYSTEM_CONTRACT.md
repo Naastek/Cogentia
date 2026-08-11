@@ -108,11 +108,11 @@ Page-level anti-patterns:
 
 The radius scale is structural, not decorative:
 
-- Primary cards, persistent notices and page-level panels use `--radius-lg` (12px).
+- Primary cards, persistent notices and page-level panels use `--radius-lg` (16px).
 - Buttons, inputs, table shells, filter bars, tabs and nested content panels use
-  `--radius-md` (10px).
-- Menus, popovers, select lists and other compact floating layers use `--radius-sm` (8px).
-- Dialogs use `--radius-xl` (16px). `--radius-xs` (4px) is reserved for compact inner items,
+  `--radius-md` (14px).
+- Menus, popovers, select lists and other compact floating layers use `--radius-sm` (12px).
+- Dialogs use `--radius-xl` (20px). `--radius-xs` (4px) is reserved for compact inner items,
   while `--radius-pill` is reserved for semantic chips, progress
   tracks and avatars; it must not be used to make ordinary controls or cards capsule-shaped.
 - Production CSS must not contain hard-coded non-zero `border-radius` values. The UI contract

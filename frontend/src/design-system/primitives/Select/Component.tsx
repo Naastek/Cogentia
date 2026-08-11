@@ -25,7 +25,7 @@ function optionText(option: SelectOption) {
   return textFromNode(option.label) || option.value;
 }
 
-function menuPositionStyle(trigger: HTMLElement | null): CSSProperties | null {
+function menuPositionStyle(trigger: HTMLElement | null, menu: HTMLElement | null = null): CSSProperties | null {
   if (!trigger || typeof document === 'undefined' || typeof window === 'undefined') {
     return null;
   }
@@ -39,8 +39,10 @@ function menuPositionStyle(trigger: HTMLElement | null): CSSProperties | null {
   const selectedSpace = shouldFlip ? availableAbove : availableBelow;
   const viewportSpace = Math.max(0, viewportHeight - listGap * 2);
   const maxHeight = Math.min(defaultListMaxHeight, selectedSpace || viewportSpace, viewportSpace);
-  const desiredTop = shouldFlip ? rect.top - listGap - maxHeight : rect.bottom + listGap;
-  const top = Math.min(Math.max(listGap, desiredTop), Math.max(listGap, viewportHeight - listGap - maxHeight));
+  const measuredHeight = menu?.getBoundingClientRect().height ?? 0;
+  const renderedHeight = measuredHeight > 0 ? Math.min(measuredHeight, maxHeight) : maxHeight;
+  const desiredTop = shouldFlip ? rect.top - listGap - renderedHeight : rect.bottom + listGap;
+  const top = Math.min(Math.max(listGap, desiredTop), Math.max(listGap, viewportHeight - listGap - renderedHeight));
   const left = Math.min(Math.max(listGap, rect.left), Math.max(listGap, viewportWidth - rect.width - listGap));
 
   return {
@@ -51,7 +53,11 @@ function menuPositionStyle(trigger: HTMLElement | null): CSSProperties | null {
   };
 }
 
-function useMenuPosition(open: boolean, triggerRef: React.RefObject<HTMLElement | null>) {
+function useMenuPosition(
+  open: boolean,
+  triggerRef: React.RefObject<HTMLElement | null>,
+  listRef: React.RefObject<HTMLElement | null>
+) {
   const [listStyle, setListStyle] = useState<CSSProperties>({});
   const canUseDom = typeof document !== 'undefined';
 
@@ -59,13 +65,13 @@ function useMenuPosition(open: boolean, triggerRef: React.RefObject<HTMLElement 
     if (!canUseDom) {
       return;
     }
-    const nextStyle = menuPositionStyle(target);
+    const nextStyle = menuPositionStyle(target, listRef.current);
     if (!nextStyle) {
       return;
     }
 
     setListStyle(nextStyle);
-  }, [canUseDom, triggerRef]);
+  }, [canUseDom, listRef, triggerRef]);
 
   useLayoutEffect(() => {
     if (!open || !canUseDom) {
@@ -76,14 +82,27 @@ function useMenuPosition(open: boolean, triggerRef: React.RefObject<HTMLElement 
     const updateFromCurrentTrigger = () => updateListPosition();
     window.addEventListener('resize', updateFromCurrentTrigger);
     window.addEventListener('scroll', updateFromCurrentTrigger, true);
+    window.visualViewport?.addEventListener('resize', updateFromCurrentTrigger);
+    window.visualViewport?.addEventListener('scroll', updateFromCurrentTrigger);
+
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateFromCurrentTrigger);
+    if (triggerRef.current) {
+      observer?.observe(triggerRef.current);
+    }
+    if (listRef.current) {
+      observer?.observe(listRef.current);
+    }
 
     return () => {
       window.removeEventListener('resize', updateFromCurrentTrigger);
       window.removeEventListener('scroll', updateFromCurrentTrigger, true);
+      window.visualViewport?.removeEventListener('resize', updateFromCurrentTrigger);
+      window.visualViewport?.removeEventListener('scroll', updateFromCurrentTrigger);
+      observer?.disconnect();
     };
-  }, [canUseDom, open, updateListPosition]);
+  }, [canUseDom, listRef, open, triggerRef, updateListPosition]);
 
-  return { canUseDom, listStyle: (open ? menuPositionStyle(triggerRef.current) : null) ?? listStyle, updateListPosition };
+  return { canUseDom, listStyle, updateListPosition };
 }
 
 function useOutsideClose(open: boolean, triggerRef: React.RefObject<HTMLElement | null>, listRef: React.RefObject<HTMLElement | null>, close: () => void) {
@@ -169,7 +188,7 @@ export function Select({
   const selectedOption = options.find((option) => option.value === currentValue);
   const displayValue = loading ? loadingLabel : selectedOption?.label ?? placeholder ?? '';
   const hasValue = Boolean(selectedOption);
-  const { canUseDom, listStyle, updateListPosition } = useMenuPosition(expanded, triggerRef);
+  const { canUseDom, listStyle, updateListPosition } = useMenuPosition(expanded, triggerRef, listRef);
 
   const closeMenu = useCallback(() => {
     setOpen(false);
@@ -413,7 +432,7 @@ export function MultiSelect({
   const expanded = open;
   const selectedLabels = options.filter((option) => selectedValues.has(option.value)).map(optionText);
   const displayValue = selectedLabels.length > 0 ? selectedLabels.join('、') : placeholder;
-  const { canUseDom, listStyle, updateListPosition } = useMenuPosition(expanded, triggerRef);
+  const { canUseDom, listStyle, updateListPosition } = useMenuPosition(expanded, triggerRef, listRef);
 
   function closeMenu() {
     setOpen(false);
