@@ -95,6 +95,18 @@ await client.connect();
 try {
   await client.query('BEGIN');
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('repair-legacy-pending-goods', 0))");
+  const activeEcommerceManagers = (await client.query(
+    `SELECT users.id, users.name
+       FROM users
+       JOIN roles ON roles.id = users.role_id
+      WHERE users.status = '启用'
+        AND roles.id = 'ecommerce_manager'
+        AND COALESCE(roles.data_json ->> 'status', '启用') = '启用'
+      ORDER BY users.id`
+  )).rows;
+  const pendingGoodsOwner = activeEcommerceManagers.length === 1
+    ? `${activeEcommerceManagers[0].id} / ${activeEcommerceManagers[0].name}`
+    : '';
 
   const ambiguousMappings = (await client.query(
     `SELECT legacy.id, COUNT(mapping.id)::integer AS mapping_count
@@ -210,7 +222,7 @@ try {
       productName: '',
       components: [],
       componentsSummary: '',
-      owner: '待电商负责人校正',
+      owner: pendingGoodsOwner,
       listingStatus: '停用',
       status: '停用',
       codeReviewStatus: 'pending',

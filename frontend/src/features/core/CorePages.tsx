@@ -684,6 +684,13 @@ function salesUnitRowStatus(row: CoreRow) {
   return salesUnitFormStatusState(row.listingStatus, row.status, '启用').status === '停用' ? 'warning' as const : 'active' as const;
 }
 
+function salesUnitComponentsDisplay(row?: CoreRow) {
+  const summary = String(row?.componentsSummary ?? '').trim();
+  return summary && summary !== '未配置组成产品'
+    ? summary
+    : <StatusBadge label="还未配置" size="sm" status="warning" />;
+}
+
 function salesUnitDisplayStatus(row?: CoreRow) {
   if (!row) {
     return '';
@@ -1136,12 +1143,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     {
       key: 'componentsSummary',
       title: '组成产品',
-      render: (row) => {
-        const summary = String(row.componentsSummary ?? '').trim();
-        return summary && summary !== '未配置组成产品'
-          ? summary
-          : <StatusBadge label="还未配置" size="sm" status="warning" />;
-      },
+      render: salesUnitComponentsDisplay,
       width: 260
     },
     {
@@ -1390,7 +1392,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">全部货品</span>
             <strong>{activeSkuRows.length}</strong>
-            <span className="ds-value ds-value--muted">包含启用、停用及待维护资料，不含已归档记录。</span>
+            <span className="ds-value ds-value--muted">包含启用、停用及待校正货品，不含已归档记录。</span>
           </div>
           <div className="core-page__template-card">
             <span className="ds-value ds-value--muted">待校正货品</span>
@@ -1564,7 +1566,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             </div>
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">组成产品</span>
-              <strong>{String(selectedSku?.componentsSummary ?? '') || '未配置组成产品'}</strong>
+              <strong>{salesUnitComponentsDisplay(selectedSku)}</strong>
               <span className="ds-value ds-value--muted">用于成本测算和库存拆解。</span>
             </div>
             <div className="core-page__template-card">
@@ -1577,7 +1579,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           <div className="core-page__detail-grid">
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">组成结构</span>
-              <strong>{String(selectedSku?.componentsSummary ?? '')}</strong>
+              <strong>{salesUnitComponentsDisplay(selectedSku)}</strong>
               <span className="ds-value ds-value--muted">用于成本测算和库存拆解。</span>
             </div>
           </div>
@@ -1586,12 +1588,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           <div className="core-page__detail-grid">
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">包装规格</span>
-              <strong>{String(selectedSku?.componentsSummary ?? '') || '待维护'}</strong>
+              <strong>{salesUnitComponentsDisplay(selectedSku)}</strong>
               <span className="ds-value ds-value--muted">包装、箱规、重量、体积在货品中心统一补充。</span>
             </div>
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">条码</span>
-              <strong>待维护</strong>
+              <strong><StatusBadge label="还未配置" size="sm" status="warning" /></strong>
               <span className="ds-value ds-value--muted">保留给供应链和仓库维护。</span>
             </div>
           </div>
@@ -1604,7 +1606,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
             </div>
             <div className="core-page__template-card">
               <span className="ds-value ds-value--muted">组成产品</span>
-              <strong>{String(selectedSku?.componentsSummary ?? '') || '未配置组成产品'}</strong>
+              <strong>{salesUnitComponentsDisplay(selectedSku)}</strong>
               <span className="ds-value ds-value--muted">店铺发布以货品编号为唯一标识。</span>
             </div>
           </div>

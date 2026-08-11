@@ -2536,6 +2536,7 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(jsonRecord(pendingGood?.data_json ?? '')).toMatchObject({
             name: '新增货品编号测试品',
             components: [],
+            owner: 'U-ECM-01 / 陈君权',
             codeReviewStatus: 'pending',
             codeReviewLabel: '待校正货品编号与组成产品',
             createdFrom: 'outbound_import'

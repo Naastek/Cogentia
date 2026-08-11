@@ -1066,6 +1066,16 @@ async function provisionPendingGoodsForOutbound(
     operator: string
 ) {
     const created: Array<{ salesUnitId: string; goodsCode: string }> = [];
+    const activeEcommerceManagers = await db.database.prepare(`SELECT users.id, users.name
+       FROM users
+       JOIN roles ON roles.id = users.role_id
+       WHERE users.status = '启用'
+         AND roles.id = 'ecommerce_manager'
+         AND COALESCE(roles.data_json ->> 'status', '启用') = '启用'
+       ORDER BY users.id`).all() as Array<{ id: string; name: string }>;
+    const pendingGoodsOwner = activeEcommerceManagers.length === 1
+        ? `${activeEcommerceManagers[0].id} / ${activeEcommerceManagers[0].name}`
+        : '';
     for (const mapping of uniqueSkuMappings(mappings)) {
         const goodsCode = text(mapping.skuCode);
         if (!goodsCode) continue;
@@ -1099,7 +1109,7 @@ async function provisionPendingGoodsForOutbound(
             productName: '',
             components: [],
             componentsSummary: '',
-            owner: '待电商负责人校正',
+            owner: pendingGoodsOwner,
             listingStatus: '停用',
             status: '停用',
             codeReviewStatus: 'pending',

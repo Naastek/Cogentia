@@ -1911,6 +1911,22 @@ describe('app routing', () => {
     const unconfiguredRow = screen.getByText('SU-ORPHAN-ROW').closest('tr');
     const unconfiguredBadge = within(unconfiguredRow as HTMLElement).getByText('还未配置').closest('[data-testid="status-badge"]');
     expect(unconfiguredBadge).toHaveAttribute('data-status', 'warning');
+    fireEvent.click(unconfiguredRow as HTMLElement);
+    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-ORPHAN-ROW 操作选单' })).getByRole('menuitem', { name: '查看货品' }));
+    const detail = await screen.findByRole('dialog', { name: '货品详情' });
+    expect(within(detail).getByText('还未配置')).toBeInTheDocument();
+    expect(within(detail).queryByText('未配置组成产品')).not.toBeInTheDocument();
+    fireEvent.click(within(detail).getByRole('tab', { name: '组成结构' }));
+    expect(within(detail).getByText('还未配置')).toBeInTheDocument();
+    fireEvent.click(within(detail).getByRole('tab', { name: '包装条码' }));
+    expect(within(detail).getAllByText('还未配置')).toHaveLength(2);
+    expect(within(detail).queryByText('待维护')).not.toBeInTheDocument();
+    fireEvent.click(within(detail).getByRole('tab', { name: '店铺发布' }));
+    expect(within(detail).getByText('还未配置')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(within(detail).getAllByRole('button', { name: '关闭' }).at(-1) as HTMLElement);
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '货品详情' })).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: '新增货品' }));
     const createDialog = screen.getByRole('dialog');
     fireEvent.change(within(createDialog).getByLabelText('货品编号'), { target: { value: 'SU-ORPHAN-COPY' } });

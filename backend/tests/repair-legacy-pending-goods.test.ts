@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { openStagingDatabase } from '../src/db/connection.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
+import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'repair-legacy-pending-goods.mjs');
 const wrapperPath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'repair-legacy-pending-goods.sh');
@@ -64,6 +65,7 @@ describe('legacy pending goods repair script', () => {
     const databaseUrl = await testDatabaseUrl(join(dir, 'repair-pending-goods.sqlite'));
     const db = openStagingDatabase(databaseUrl);
     await runMigrations(db);
+    await seedDefaultTestUsers(db);
 
     await db.database.prepare(
       `INSERT INTO products (product_id, product_code, product_name, status, data_json)
@@ -164,6 +166,7 @@ describe('legacy pending goods repair script', () => {
       name: '导入的新货品名称',
       codeReviewStatus: 'pending',
       codeReviewLabel: '待校正货品编号与组成产品',
+      owner: 'U-ECM-01 / 陈君权',
       importedSourceCode: 'FZ-NEW-2BAG',
       createdFrom: 'legacy_warehouse_code_repair'
     });
