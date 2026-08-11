@@ -117,7 +117,7 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
   async function reject() {
     if (!selected) return;
     if (!rejectionReason.trim()) {
-      setMessage('请填写退回原因，让销售人员知道如何重新处理。');
+      setMessage('请填写退回原因，让电商经理知道如何重新处理。');
       return;
     }
     const operation = beginAppOperation('正在退回产品申请', { dedupeKey: `reject-product-request:${selected.requestId}` });
@@ -126,7 +126,7 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
       await rejectProductCreationRequest(selected.requestId, rejectionReason.trim());
       setSelected(null);
       await reload();
-      setMessage('产品申请已退回销售待校正任务。');
+      setMessage('产品申请已退回货品中心待校正任务。');
       operation.update({ message: '产品申请已退回', tone: 'success' });
     } catch (error) {
       const errorMessage = getApiErrorMessage(error, '产品申请退回失败。');
@@ -153,11 +153,11 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
   return (
     <section className="product-detail__panel product-correction-requests" aria-label="待校正产品">
       <div className="product-correction-requests__heading">
-        <div><h2>{`待校正产品 (${requests.length})`}</h2><p>销售导入发现没有对应产品时，会先生成申请编号；只有产品经理分配正式编码后才进入产品主数据。</p></div>
+        <div><h2>{`待校正产品 (${requests.length})`}</h2><p>电商经理在货品校正中确认缺少产品后，申请才会进入这里；由产品经理补全正式产品资料。</p></div>
       </div>
       {message ? <FeedbackNotice tone={message.includes('失败') ? 'error' : 'info'}>{message}</FeedbackNotice> : null}
-      {loading ? <LoadingState description="正在汇总销售侧提交的产品创建申请。" label="待校正产品加载中" skeleton={{ rows: 4, variant: 'table' }} /> : requests.length === 0 ? (
-        <EmptyState description="销售侧找不到已有产品时，申请会自动出现在这里。" title="没有待处理的产品申请" />
+      {loading ? <LoadingState description="正在汇总货品中心提交的产品创建申请。" label="待校正产品加载中" skeleton={{ rows: 4, variant: 'table' }} /> : requests.length === 0 ? (
+        <EmptyState description="电商经理从货品中心提交创建申请后，会出现在这里。" title="没有待校正产品" />
       ) : (
         <DataTable columns={columns} onRowClick={openRequest} preferenceKey="products.correction-requests" rowKey="requestId" rows={requests} />
       )}
@@ -169,7 +169,7 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
         ]}
         onClose={() => !saving && setSelected(null)}
         open={Boolean(selected)}
-        status="待维护"
+        status="待校正"
         subtitle={selected ? `${selected.requestId} · 来源货品 ${selected.goodsCode}` : undefined}
         title="校正并创建产品"
         width="xl"
@@ -189,7 +189,7 @@ export function ProductCreationRequestsPanel({ onResolved }: { onResolved?: () =
               <label className="product-correction-requests__wide"><span>备注</span><textarea className="ds-input" value={form.productNote} onChange={(event) => update('productNote', event.target.value)} /></label>
             </div>
             <section className="product-correction-requests__reject">
-              <div><CornerUpLeft aria-hidden size={18} /><strong>需要销售重新确认？</strong></div>
+              <div><CornerUpLeft aria-hidden size={18} /><strong>需要电商经理重新确认？</strong></div>
               <label><span>退回原因</span><textarea className="ds-input" placeholder="例如：该货品应关联已有产品，请重新搜索。" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} /></label>
             </section>
           </div>

@@ -1361,6 +1361,17 @@ describe('app routing', () => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/master-data-corrections/goods') && method === 'GET') {
+        return jsonResponse({
+          data: [{
+            taskId: 'MDC-001', persisted: true, goodsId: 'SU-BACKEND-01', goodsCode: 'SU-API-01', goodsName: '后端商品',
+            sourceBatchId: 'OBI-001', status: 'pending', components: [], productRequests: [], createdAt: '2026-08-11', updatedAt: '2026-08-11'
+          }]
+        });
+      }
+      if (url.endsWith('/goods/product-options') && method === 'GET') {
+        return jsonResponse({ data: [] });
+      }
       if (url.endsWith('/goods') && method === 'GET') {
         return jsonResponse({
           data: [
@@ -1442,10 +1453,10 @@ describe('app routing', () => {
     render(<SkuChannelPage route={route} />);
 
     expect(screen.getByRole('heading', { level: 1, name: '货品列表' })).toBeInTheDocument();
-    expect(await screen.findByRole('tab', { name: '待维护 (1)' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: '待校正 (1)' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: '全部货品 (2)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '已归档 (1)' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: '待维护货品' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '待校正货品' })).toBeInTheDocument();
     expect(screen.queryByText('商品总数')).not.toBeInTheDocument();
     expect(screen.queryByText('仓库SKU编码')).not.toBeInTheDocument();
     expect(screen.queryByText('组成货品')).not.toBeInTheDocument();
@@ -1461,6 +1472,10 @@ describe('app routing', () => {
     expect(screen.queryByText('GOODS-CONFIRMED-01')).not.toBeInTheDocument();
     expect(screen.queryByText('SU-LEGACY-ARCHIVED')).not.toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: '处理待校正' }));
+    expect(await screen.findByRole('heading', { level: 2, name: '待校正处理' })).toBeInTheDocument();
+    expect(await screen.findByText('电商经理处理货品校正')).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('tab', { name: '全部货品 (2)' }));
     expect(await screen.findByText('GOODS-CONFIRMED-01')).toBeInTheDocument();
     expect(screen.queryByText('SU-LEGACY-ARCHIVED')).not.toBeInTheDocument();
@@ -1469,7 +1484,7 @@ describe('app routing', () => {
     expect(await screen.findByText('SU-LEGACY-ARCHIVED')).toBeInTheDocument();
     expect(screen.queryByText('SU-API-01')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: '待维护 (1)' }));
+    fireEvent.click(screen.getByRole('tab', { name: '待校正 (1)' }));
 
     fireEvent.click(screen.getByRole('button', { name: '新增货品' }));
     const createDialog = screen.getByRole('dialog');

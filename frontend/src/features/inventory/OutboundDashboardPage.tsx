@@ -34,6 +34,7 @@ import {
   writePermissionDisabledReason
 } from '@ds';
 import type { Column, DateRangePrecision, DateRangeValue } from '@ds';
+import { GoodsCorrectionWorkspace } from '@bc';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
@@ -59,7 +60,6 @@ import {
   type SalesDataWorkspaceAmounts
 } from '../../api/services/outbound';
 import { OutboundImportWorkspace } from './OutboundImportPage';
-import { GoodsCorrectionWorkspace } from './GoodsCorrectionWorkspace';
 import { RegionAnalysisPanel } from './RegionAnalysisPanel';
 import { COLOR_VISION_ACCESSIBLE_SHOP_SERIES_COLORS, trendTotalLabelCalloutSampleStep, trendTotalLabelCollisionIndices, trendTooltipItemSortKey } from './salesTrendPresentation';
 import { TrendTotalLabelList } from './trendTotalLabel';
@@ -1329,7 +1329,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
         />
         <Tabs active={view} items={canCorrectGoods ? workspaceTabs : workspaceTabs.filter((item) => item.key !== 'corrections')} onChange={changeView} />
         {view === 'corrections' ? (
-          canCorrectGoods ? <GoodsCorrectionWorkspace onCompleted={refreshDashboard} /> : <NoPermissionState description="当前角色不能处理待校正货品" requiredPermission="salesUnit.edit" />
+          canCorrectGoods ? <GoodsCorrectionWorkspace onOpenGoodsCenter={() => navigateOutboundPage('/goods')} surface="sales" /> : <NoPermissionState description="当前角色不能查看待校正货品" requiredPermission="salesUnit.view" />
         ) : (
           <>
             {optionsError ? <FeedbackNotice tone="warning" title="部分筛选暂不可用">{optionsError}</FeedbackNotice> : null}

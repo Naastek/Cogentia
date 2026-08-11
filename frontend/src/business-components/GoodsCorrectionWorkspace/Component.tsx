@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CirclePlus, PencilLine, Send } from 'lucide-react';
 import { Button, Combobox, DataTable, DetailDrawer, EmptyState, FeedbackNotice, KpiCard, LoadingState, StatusBadge } from '@ds';
 import type { Column } from '@ds';
-import { QuantityStepper } from '@bc';
+import { QuantityStepper } from '../SalesUnitFormControls';
 import { beginAppOperation } from '../../app/feedbackAdapter';
 import { getApiErrorMessage } from '../../api/errorGuidance';
 import {
@@ -13,9 +13,10 @@ import {
   type GoodsCorrectionTask
 } from '../../api/services/masterDataCorrections';
 import { listGoodsProductOptions, type ProductListRecord } from '../../api/services/products';
+import './styles.css';
 
 function correctionStatus(task: GoodsCorrectionTask) {
-  if (task.status === 'blocked') return { label: '等待产品经理', status: 'warning' as const };
+  if (task.status === 'blocked') return { label: '已提交产品中心', status: 'warning' as const };
   if (task.status === 'ready') return { label: '可以完成', status: 'success' as const };
   return { label: '待补充组成', status: 'pending' as const };
 }
@@ -24,7 +25,14 @@ function componentIdentity(component: GoodsCorrectionComponent) {
   return component.kind === 'product' ? `product:${component.productId}` : `request:${component.requestId}`;
 }
 
-export function GoodsCorrectionWorkspace({ onCompleted }: { onCompleted?: () => void }) {
+type GoodsCorrectionWorkspaceProps = {
+  onCompleted?: () => void;
+  onOpenGoodsCenter?: () => void;
+  surface?: 'goods' | 'sales';
+  showSummary?: boolean;
+};
+
+export function GoodsCorrectionWorkspace({ onCompleted, onOpenGoodsCenter, surface = 'goods', showSummary = true }: GoodsCorrectionWorkspaceProps) {
   const [tasks, setTasks] = useState<GoodsCorrectionTask[]>([]);
   const [products, setProducts] = useState<ProductListRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,10 +45,13 @@ export function GoodsCorrectionWorkspace({ onCompleted }: { onCompleted?: () => 
   const [requestedQuantity, setRequestedQuantity] = useState('1');
   const [saving, setSaving] = useState(false);
 
-  async function reload(preferredGoodsId?: string) {
+  const reload = useCallback(async (preferredGoodsId?: string) => {
     setLoading(true);
     try {
-      const [tasksResponse, productsResponse] = await Promise.all([listGoodsCorrectionTasks(), listGoodsProductOptions()]);
+      const [tasksResponse, productsResponse] = await Promise.all([
+        listGoodsCorrectionTasks(),
+        surface === 'goods' ? listGoodsProductOptions() : Promise.resolve({ data: [] as ProductListRecord[] })
+      ]);
       setTasks(tasksResponse.data);
       setProducts(productsResponse.data.filter((product) => product.status !== '已归档' && product.status !== 'archived'));
       if (preferredGoodsId) {
@@ -57,11 +68,11 @@ export function GoodsCorrectionWorkspace({ onCompleted }: { onCompleted?: () => 
     } finally {
       setLoading(false);
     }
-  }
+  }, [surface]);
 
   useEffect(() => {
     void reload();
-  }, []);
+  }, [reload]);
 
   function openTask(task: GoodsCorrectionTask) {
     setSelected(task);
@@ -158,15 +169,22 @@ export function GoodsCorrectionWorkspace({ onCompleted }: { onCompleted?: () => 
   const columns: Array<Column<GoodsCorrectionTask>> = [
     { key: 'goodsCode', title: '货品编号', width: 180 },
     { key: 'goodsName', title: '导入货品名称' },
-    { key: 'sourceBatchId', title: '来源批次', width: 180, render: (row) => row.sourceBatchId || '历史待维护' },
-    { key: 'components', title: '组成进度', width: 160, render: (row) => `${row.components.length} 项 / ${row.productRequests.filter((request) => request.status === 'pending').length} 待产品经理` },
+    { key: 'sourceBatchId', title: '来源批次', width: 180, render: (row) => row.sourceBatchId || '历史待校正' },
+    {
+      key: 'components',
+      title: '组成进度',
+      width: 210,
+      render: (row) => `${row.components.length} 项组成 · ${row.productRequests.filter((request) => request.status === 'pending').length} 项产品申请`
+    },
     { key: 'status', title: '当前状态', width: 150, render: (row) => <StatusBadge {...correctionStatus(row)} size="sm" /> },
     {
       key: 'action',
       title: '操作',
       width: 140,
       reorderable: false,
-      render: (row) => <Button leadingIcon={<PencilLine aria-hidden size={15} />} onClick={(event) => { event.stopPropagation(); openTask(row); }} variant="ghost">校正</Button>
+      render: (row) => surface === 'sales'
+        ? <Button onClick={(event) => { event.stopPropagation(); onOpenGoodsCenter?.(); }} variant="ghost">前往货品中心</Button>
+        : <Button leadingIcon={<PencilLine aria-hidden size={15} />} onClick={(event) => { event.stopPropagation(); openTask(row); }} variant="ghost">校正</Button>
     }
   ];
 
@@ -175,17 +193,37 @@ export function GoodsCorrectionWorkspace({ onCompleted }: { onCompleted?: () => 
   return (
     <div className="goods-correction">
       {message ? <FeedbackNotice tone={message.includes('失败') || message.includes('未能') ? 'error' : 'info'}>{message}</FeedbackNotice> : null}
-      <div className="goods-correction__summary">
-        <KpiCard title="待校正货品" value={tasks.length} format="quantity" unit="个" status={tasks.length > 0 ? 'warning' : 'normal'} />
-        <KpiCard title="等待产品经理" value={tasks.filter((task) => task.status === 'blocked').length} format="quantity" unit="个" />
-        <KpiCard title="可以直接完成" value={tasks.filter((task) => task.status === 'ready').length} format="quantity" unit="个" status="normal" />
-      </div>
+      {surface === 'sales' ? (
+        <FeedbackNotice action={onOpenGoodsCenter ? { label: '前往货品中心', onClick: onOpenGoodsCenter } : undefined} title="待校正货品由货品中心处理" tone="warning">
+          导入已经保留货品编号和销量；待校正记录会进入货品中心，由电商经理补全货品名称和组成。确实缺少产品时，再由电商经理提交产品中心。
+        </FeedbackNotice>
+      ) : (
+        <FeedbackNotice title="电商经理处理货品校正" tone="info">
+          先关联已有产品；确实没有对应产品时，再提交产品中心。产品资料建立后会自动回填当前货品。
+        </FeedbackNotice>
+      )}
+      {showSummary ? (
+        <div className="goods-correction__summary">
+          <KpiCard title="待校正货品" value={tasks.length} format="quantity" unit="个" status={tasks.length > 0 ? 'warning' : 'normal'} />
+          <KpiCard title="已提交产品中心" value={tasks.filter((task) => task.status === 'blocked').length} format="quantity" unit="个" />
+          <KpiCard title="可以完成校正" value={tasks.filter((task) => task.status === 'ready').length} format="quantity" unit="个" status="normal" />
+        </div>
+      ) : null}
       {tasks.length === 0 ? (
         <EmptyState description="新货品仍会正常进入货品维度销量；只有缺少组成关系时才会出现在这里。" title="没有待校正货品" />
       ) : (
-        <DataTable columns={columns} emptyState={{ title: '没有待校正货品' }} onRowClick={openTask} preferenceKey="sales-volume.goods-corrections" quickSearch rowKey="goodsId" rows={tasks} toolbar={{ densityToggle: true }} />
+        <DataTable
+          columns={columns}
+          emptyState={{ title: '没有待校正货品' }}
+          onRowClick={surface === 'goods' ? openTask : onOpenGoodsCenter ? () => onOpenGoodsCenter() : undefined}
+          preferenceKey={surface === 'goods' ? 'goods.corrections' : 'sales-volume.goods-corrections'}
+          quickSearch
+          rowKey="goodsId"
+          rows={tasks}
+          toolbar={{ densityToggle: true }}
+        />
       )}
-      <DetailDrawer
+      {surface === 'goods' ? <DetailDrawer
         footerActions={[
           { key: 'close', label: '关闭', disabled: saving, onClick: () => setSelected(null) },
           { key: 'draft', label: '保存草稿', disabled: saving, onClick: () => void save(false) },
@@ -201,7 +239,7 @@ export function GoodsCorrectionWorkspace({ onCompleted }: { onCompleted?: () => 
         ]}
         onClose={() => !saving && setSelected(null)}
         open={Boolean(selected)}
-        status={selected ? '待维护' : undefined}
+        status={selected ? '待校正' : undefined}
         subtitle={selected ? `${selected.goodsCode}${selected.sourceBatchId ? ` · ${selected.sourceBatchId}` : ''}` : undefined}
         title="校正导入货品"
         width="xl"
@@ -209,7 +247,7 @@ export function GoodsCorrectionWorkspace({ onCompleted }: { onCompleted?: () => 
         {selected ? (
           <div className="goods-correction__drawer">
             <FeedbackNotice title="销量不会丢失" tone="info">待校正期间，货品销量已经按原货品编号统计；完成组成关系后，组成产品销量会自动补充。</FeedbackNotice>
-            <label className="outbound-page__field">
+            <label className="goods-correction__field">
               <span>货品名称</span>
               <input className="ds-input" value={goodsName} onChange={(event) => setGoodsName(event.target.value)} />
             </label>
@@ -243,14 +281,14 @@ export function GoodsCorrectionWorkspace({ onCompleted }: { onCompleted?: () => 
             <section className="goods-correction__section goods-correction__request">
               <div className="goods-correction__section-heading"><div><h3>找不到对应产品？</h3><p>这里只提交产品创建申请，不生成临时产品编码。</p></div></div>
               <div className="goods-correction__request-grid">
-                <label className="outbound-page__field"><span>拟创建产品名称</span><input className="ds-input" value={requestedName} onChange={(event) => setRequestedName(event.target.value)} /></label>
-                <label className="outbound-page__field"><span>组成数量</span><QuantityStepper value={requestedQuantity} onChange={setRequestedQuantity} /></label>
+                <label className="goods-correction__field"><span>拟创建产品名称</span><input className="ds-input" value={requestedName} onChange={(event) => setRequestedName(event.target.value)} /></label>
+                <label className="goods-correction__field"><span>组成数量</span><QuantityStepper value={requestedQuantity} onChange={setRequestedQuantity} /></label>
                 <Button leadingIcon={<Send aria-hidden size={16} />} loading={saving} loadingLabel="正在提交" onClick={() => void requestProduct()} variant="primary">提交产品中心</Button>
               </div>
             </section>
           </div>
         ) : null}
-      </DetailDrawer>
+      </DetailDrawer> : null}
     </div>
   );
 }

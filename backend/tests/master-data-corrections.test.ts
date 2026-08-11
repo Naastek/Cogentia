@@ -35,6 +35,33 @@ async function setup() {
 }
 
 describe('master-data correction workflow', () => {
+    it('keeps sales import roles read-only while ecommerce managers own goods correction writes', async () => {
+        const { app, db, goods } = await setup();
+        await db.database.prepare(`UPDATE users
+          SET data_json = jsonb_set(data_json, '{passwordResetRequired}', 'false'::jsonb)
+          WHERE id = 'U-SA-01'`).run();
+        const assistantToken = (await request(app)
+            .post('/api/auth/login')
+            .send({ loginAccount: 'wangjiaojiao', password: 'Demo123!' })
+            .expect(200)).body.data.token as string;
+        const assistantHeaders = { Authorization: `Bearer ${assistantToken}` };
+
+        await request(app).get('/api/master-data-corrections/goods').set(assistantHeaders).expect(200);
+        await request(app)
+            .patch(`/api/master-data-corrections/goods/${goods.salesUnitId}`)
+            .set(assistantHeaders)
+            .send({ goodsName: goods.name, components: [], complete: false })
+            .expect(403);
+        await request(app)
+            .post(`/api/master-data-corrections/goods/${goods.salesUnitId}/product-requests`)
+            .set(assistantHeaders)
+            .send({ requestedName: '不应由销售创建的产品', quantity: 1 })
+            .expect(403);
+
+        expect(await db.database.prepare('SELECT COUNT(*) AS count FROM master_data_correction_tasks').get()).toEqual({ count: 0 });
+        await db.close();
+    });
+
     it('keeps temporary request identity outside product master data and completes the linked goods atomically', async () => {
         const { app, db, token, goods } = await setup();
         const headers = { Authorization: `Bearer ${token}` };

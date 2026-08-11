@@ -42,8 +42,12 @@ describe('ProductCreationRequestsPanel', () => {
     }) as typeof fetch;
 
     render(<ProductCreationRequestsPanel />);
+    expect(await screen.findByText(/电商经理在货品校正中确认缺少产品后/)).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('row', { name: /PCR-001/ }));
     fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    expect(screen.getByText('需要电商经理重新确认？')).toBeInTheDocument();
+    expect(screen.getAllByText('待校正').length).toBeGreaterThan(0);
+    expect(screen.queryByText('待维护')).not.toBeInTheDocument();
     expect(screen.getByText('申请编号不是产品编码')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '创建正式产品' }));
     expect(screen.getByText('请先分配正式产品编码。')).toBeInTheDocument();

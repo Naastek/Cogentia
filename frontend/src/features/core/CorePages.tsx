@@ -115,7 +115,7 @@ import { getApiErrorMessage } from '../../api/errorGuidance';
 import { displayRoleLabel } from '@lib/displayRoleLabel';
 import { normalizeProductCodeInput } from '@lib/productCodeValidation';
 import { loadUiPreferences, saveUiPreferences, type UiDensityPreference, type UiPreferences, type UiThemePreference } from '@lib/uiPreferences';
-import { DealerPricePanel, normalizedQuantityValue, OwnerSelect, ownerSubmitValue, QuantityStepper, skuOwnerOptions } from '@bc';
+import { DealerPricePanel, GoodsCorrectionWorkspace, normalizedQuantityValue, OwnerSelect, ownerSubmitValue, QuantityStepper, skuOwnerOptions } from '@bc';
 import './CorePages.css';
 import { WarehouseImportSettingsModal } from './WarehouseImportSettingsModal';
 import { WarehouseShopMappingModal } from './WarehouseShopMappingModal';
@@ -1172,6 +1172,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   });
   const [skuSalesStatusDirty, setSkuSalesStatusDirty] = useState(false);
   const [skuWorkspace, setSkuWorkspace] = useState<GoodsWorkspace>('pending');
+  const [goodsCorrectionWorkspaceOpen, setGoodsCorrectionWorkspaceOpen] = useState(false);
   const skuWorkspaceInitializedRef = useRef(false);
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'createdAt', direction: 'asc' });
@@ -1640,13 +1641,8 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   }
 
   return (
-    <PageFrame description="货品中心维护货品编号及其组成产品；出库导入自动建立的新货品会高亮，等待维护负责人校正。" route={route}>
+    <PageFrame description="货品中心维护货品编号及其组成产品；出库导入自动建立的新货品进入待校正，由电商经理处理。" route={route}>
       {skuMessage ? <FeedbackNotice tone={feedbackToneForText(skuMessage)}>{skuMessage}</FeedbackNotice> : null}
-      {pendingSkuCount > 0 ? (
-        <FeedbackNotice title={`待校正货品 ${pendingSkuCount} 个`} tone="warning">
-          <span>销售助理导入的旺店通出库文件出现了系统未识别的货品编号。请由电商经理核对货品名称、组成产品和销售状态，保存后任务自动完成。</span>
-        </FeedbackNotice>
-      ) : null}
       <Section title="货品资料面板">
         <div className="core-page__import-summary">
           <div className="core-page__template-card">
@@ -1670,22 +1666,26 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
         action={
           canEditSku && workspaceSkuRows.length > 0 ? (
             <div className="core-page__section-actions">
+              {skuWorkspace === 'pending' && pendingSkuCount > 0 ? (
+                <Button onClick={() => setGoodsCorrectionWorkspaceOpen(true)} variant="primary">处理待校正</Button>
+              ) : null}
               <Button disabled={Boolean(skuMutationPending)} onClick={openCreateSkuDrawer} variant="primary">新增货品</Button>
             </div>
           ) : null
         }
-        title={skuWorkspace === 'pending' ? '待维护货品' : skuWorkspace === 'archived' ? '已归档货品' : '全部货品'}
+        title={skuWorkspace === 'pending' ? '待校正货品' : skuWorkspace === 'archived' ? '已归档货品' : '全部货品'}
       >
         <Tabs
           active={skuWorkspace}
           items={[
-            { key: 'pending', label: `待维护 (${pendingSkuCount})` },
+            { key: 'pending', label: `待校正 (${pendingSkuCount})` },
             { key: 'active', label: `全部货品 (${activeSkuRows.length})` },
             ...(archivedSkuRows.length > 0 ? [{ key: 'archived', label: `已归档 (${archivedSkuRows.length})` }] : [])
           ]}
           onChange={(key) => {
             setSkuWorkspace(key as GoodsWorkspace);
             setSelectedSkuId('');
+            if (key !== 'pending') setGoodsCorrectionWorkspaceOpen(false);
           }}
         />
         {!skuRowsLoaded ? (
@@ -1749,6 +1749,18 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           />
         )}
       </Section>
+      {goodsCorrectionWorkspaceOpen && skuWorkspace === 'pending' && canEditSku ? (
+        <Section title="待校正处理">
+          <GoodsCorrectionWorkspace
+            onCompleted={() => {
+              setSkuLoadVersion((version) => version + 1);
+              setGoodsCorrectionWorkspaceOpen(false);
+            }}
+            showSummary={false}
+            surface="goods"
+          />
+        </Section>
+      ) : null}
       {skuActionMenu ? (
           <DropdownMenu
             anchorRef={skuActionMenuTriggerRef}

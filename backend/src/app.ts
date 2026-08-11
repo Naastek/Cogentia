@@ -2602,7 +2602,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!database) return;
         sendData(response, await listGoodsCorrectionTasks(database));
     });
-    app.patch('/api/master-data-corrections/goods/:goodsId', requireAnyPermission(['outbound.import', 'salesData.import', 'salesUnit.edit']), async (request, response) => {
+    app.patch('/api/master-data-corrections/goods/:goodsId', requirePermission('salesUnit.edit'), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;
         try {
@@ -2620,7 +2620,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             throw error;
         }
     });
-    app.post('/api/master-data-corrections/goods/:goodsId/product-requests', requireAnyPermission(['outbound.import', 'salesData.import', 'salesUnit.edit']), async (request, response) => {
+    app.post('/api/master-data-corrections/goods/:goodsId/product-requests', requirePermission('salesUnit.edit'), async (request, response) => {
         const database = requireDatabase(initialized.database, response);
         if (!database) return;
         try {

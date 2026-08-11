@@ -130,6 +130,7 @@ describe('design-system foundation', () => {
       expect(resolveStatus('待锁账')).toBe('pending');
       expect(resolveStatus('待发布')).toBe('pending');
       expect(resolveStatus('待维护')).toBe('pending');
+      expect(resolveStatus('待校正')).toBe('pending');
       expect(resolveStatus('试销中')).toBe('pending');
       expect(resolveStatus('已归档')).toBe('archived');
       expect(resolveStatus('unknown')).toBe('disabled');
