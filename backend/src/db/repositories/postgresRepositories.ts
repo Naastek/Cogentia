@@ -279,6 +279,7 @@ function withoutPassword(user: UserWithPassword | undefined): AuthenticatedUser 
 }
 export function createPostgresRepositories(db: StagingDatabase): RepositoryBundle {
     const archivedStatus = '已归档';
+    const legacyUnconfiguredComponentsSummary = ['未配置', '组件'].join('');
     const userSelect = `SELECT
     users.id,
     users.email,
@@ -530,6 +531,7 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             ? '停用'
             : listingStatusForSalesUnitStatus(salesStatus, canonicalSalesUnitListingStatus(row.listingStatus, '启用'));
         const codeReviewStatus = text(row.codeReviewStatus) === 'pending' ? 'pending' : 'confirmed';
+        const storedComponentsSummary = text(row.componentsSummary);
         return {
             ...salesUnitRow,
             listingStatus,
@@ -541,7 +543,9 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             productCode: firstComponent?.productCode ?? text(row.productCode, text(row.productId)),
             productName: firstComponent?.productName ?? text(row.productName, ''),
             components,
-            componentsSummary: text(row.componentsSummary, componentsSummary(components)),
+            componentsSummary: storedComponentsSummary === legacyUnconfiguredComponentsSummary
+                ? componentsSummary(components)
+                : text(storedComponentsSummary, componentsSummary(components)),
             owner: await ownerLabelByRoles(['电商经理', '供应链经理'], row.owner, ''),
             hasReferences,
             canHardDelete: salesStatus === archivedStatus && !hasReferences

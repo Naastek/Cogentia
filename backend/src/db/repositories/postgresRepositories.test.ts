@@ -26,6 +26,31 @@ afterEach(async () => {
     }
 });
 describe('PostgreSQL inventory repositories', () => {
+    it('normalizes legacy empty composition summaries without rewriting stored goods data', async () => {
+        const { database, repositories } = await openSeededRepositories();
+        const legacyRow = {
+            id: 'SU-LEGACY-EMPTY-COMPONENTS',
+            salesUnitId: 'SU-LEGACY-EMPTY-COMPONENTS',
+            salesUnitCode: 'SU-LEGACY-EMPTY-COMPONENTS',
+            componentsSummary: '未配置组件',
+            codeReviewStatus: 'pending',
+            status: '停用'
+        };
+        await database.database.prepare(`INSERT INTO sales_units_optional
+          (id, product_id, sales_unit_code, status, data_json)
+          VALUES (?, NULL, ?, ?, ?)`)
+            .run(legacyRow.id, legacyRow.salesUnitCode, legacyRow.status, JSON.stringify(legacyRow));
+
+        const rows = await repositories.products.listSalesUnits();
+
+        expect(rows.find((row) => row.salesUnitCode === legacyRow.salesUnitCode)).toMatchObject({
+            components: [],
+            componentsSummary: '未配置组成产品'
+        });
+        const stored = await database.database.prepare('SELECT data_json FROM sales_units_optional WHERE id = ?').get(legacyRow.id) as { data_json: unknown };
+        expect(JSON.parse(String(stored.data_json))).toMatchObject({ componentsSummary: '未配置组件' });
+    });
+
     it('batch-assembles product list reference flags without changing their semantics', async () => {
         const { repositories } = await openSeededRepositories();
         const referenced = await repositories.products.createProduct({ productCode: 'LIST-REF-001', productName: '有引用产品', status: '启用' }, 'tester');
