@@ -1549,28 +1549,6 @@
   min-width: 260px;
 }
 
-.sales-volume__reconciliation-tools,
-.sales-volume__remark-editor {
-  align-items: center;
-  display: flex;
-  gap: var(--space-2);
-}
-
-.sales-volume__reconciliation-tools {
-  flex-wrap: wrap;
-}
-
-.sales-volume__remark-editor .ds-select {
-  min-height: var(--space-10);
-  min-width: 150px;
-}
-
-.sales-volume__remark-add {
-  min-height: var(--space-10);
-  min-width: var(--space-10);
-  padding-inline: var(--space-2);
-}
-
 .sales-volume__line-detail {
   display: grid;
   gap: var(--space-4);
@@ -1820,11 +1798,6 @@
   }
 
   .sales-volume__line-search {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .sales-volume__reconciliation-tools {
     align-items: stretch;
     flex-direction: column;
   }

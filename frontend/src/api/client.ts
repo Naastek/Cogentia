@@ -14,13 +14,20 @@ export interface ApiClientConfig {
   baseUrl: string;
 }
 
+export interface ApiGetOptions {
+  cacheTtlMs?: number;
+}
+
 const defaultApiClientConfig: ApiClientConfig = {
   baseUrl: import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8787/api'
 };
 
 let apiClientConfig: ApiClientConfig = { ...defaultApiClientConfig };
 let memoryAuthToken: string | undefined;
+let authCacheIdentity = 0;
 let lastSessionExtendedAt = 0;
+const apiGetCache = new Map<string, { expiresAt: number; request: Promise<ApiResponse<unknown>> }>();
+const MAX_API_GET_CACHE_ENTRIES = 200;
 
 const RENEWED_AUTH_TOKEN_HEADER = 'x-renewed-auth-token';
 const SESSION_LOGOUT_EVENT = 'rbos:logout';
@@ -62,13 +69,35 @@ function requestHeadersForToken(token: string | undefined, extra: Record<string,
 
 export function configureApiClient(config: Partial<ApiClientConfig>) {
   apiClientConfig = { ...apiClientConfig, ...config };
+  clearApiGetCache();
 }
 
 export function getApiClientConfig() {
   return apiClientConfig;
 }
 
-function applyApiAuthToken(token: string) {
+export function clearApiGetCache() {
+  apiGetCache.clear();
+}
+
+function pruneApiGetCache(now: number) {
+  for (const [key, entry] of apiGetCache) {
+    if (entry.expiresAt <= now) {
+      apiGetCache.delete(key);
+    }
+  }
+  while (apiGetCache.size >= MAX_API_GET_CACHE_ENTRIES) {
+    const oldestKey = apiGetCache.keys().next().value as string | undefined;
+    if (!oldestKey) break;
+    apiGetCache.delete(oldestKey);
+  }
+}
+
+function applyApiAuthToken(token: string, options: { preserveGetCache?: boolean } = {}) {
+  if (token !== memoryAuthToken && !options.preserveGetCache) {
+    authCacheIdentity += 1;
+    clearApiGetCache();
+  }
   memoryAuthToken = token;
   lastSessionExtendedAt = Date.now();
   startSessionWatchdog({
@@ -99,6 +128,10 @@ export async function restoreApiAuthToken() {
 }
 
 export function clearApiAuthToken() {
+  if (memoryAuthToken !== undefined) {
+    authCacheIdentity += 1;
+  }
+  clearApiGetCache();
   memoryAuthToken = undefined;
   lastSessionExtendedAt = 0;
   stopSessionWatchdog();
@@ -137,7 +170,8 @@ async function applyRenewedAuthToken(response: Response, requestToken: string | 
   }
   const renewedToken = response.headers.get(RENEWED_AUTH_TOKEN_HEADER);
   if (renewedToken && requestToken && getStoredAuthToken() === requestToken) {
-    await setApiAuthToken(renewedToken);
+    applyApiAuthToken(renewedToken, { preserveGetCache: true });
+    await storeVolatileSessionToken(renewedToken);
   }
 }
 
@@ -190,7 +224,7 @@ async function throwApiError(response: Response, requestToken: string | undefine
   throw new ApiError(response.status, code, message, details, requestId);
 }
 
-export async function apiGet<T>(path: string): Promise<ApiResponse<T>> {
+async function requestApiGet<T>(path: string): Promise<ApiResponse<T>> {
   const requestToken = getStoredAuthToken();
   const response = await fetch(joinUrl(apiClientConfig.baseUrl, path), {
     method: 'GET',
@@ -205,10 +239,48 @@ export async function apiGet<T>(path: string): Promise<ApiResponse<T>> {
   return (await response.json()) as ApiResponse<T>;
 }
 
+export function apiGet<T>(path: string, options: ApiGetOptions = {}): Promise<ApiResponse<T>> {
+  const cacheTtlMs = Math.max(0, options.cacheTtlMs ?? 0);
+  if (cacheTtlMs === 0) {
+    return requestApiGet(path);
+  }
+
+  const cacheKey = `${apiClientConfig.baseUrl}\u001f${authCacheIdentity}\u001f${path}`;
+  const cached = apiGetCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    apiGetCache.delete(cacheKey);
+    apiGetCache.set(cacheKey, cached);
+    return cached.request as Promise<ApiResponse<T>>;
+  }
+
+  const request = requestApiGet<T>(path)
+    .then((response) => {
+      const current = apiGetCache.get(cacheKey);
+      if (current?.request === request) {
+        current.expiresAt = Date.now() + cacheTtlMs;
+      }
+      return response;
+    })
+    .catch((error: unknown) => {
+      const current = apiGetCache.get(cacheKey);
+      if (current?.request === request) {
+        apiGetCache.delete(cacheKey);
+      }
+      throw error;
+    });
+  pruneApiGetCache(Date.now());
+  apiGetCache.set(cacheKey, {
+    expiresAt: Date.now() + cacheTtlMs,
+    request: request as Promise<ApiResponse<unknown>>
+  });
+  return request;
+}
+
 export async function apiPost<TResponse, TBody extends Record<string, unknown> = Record<string, unknown>>(
   path: string,
   body: TBody
 ): Promise<ApiResponse<TResponse>> {
+  clearApiGetCache();
   const requestToken = getStoredAuthToken();
   const response = await fetch(joinUrl(apiClientConfig.baseUrl, path), {
     method: 'POST',
@@ -221,10 +293,12 @@ export async function apiPost<TResponse, TBody extends Record<string, unknown> =
     await throwApiError(response, requestToken);
   }
 
+  clearApiGetCache();
   return (await response.json()) as ApiResponse<TResponse>;
 }
 
 export async function apiPostBinary<TResponse>(path: string, body: BodyInit, contentType: string): Promise<ApiResponse<TResponse>> {
+  clearApiGetCache();
   const requestToken = getStoredAuthToken();
   const response = await fetch(joinUrl(apiClientConfig.baseUrl, path), {
     method: 'POST',
@@ -237,6 +311,7 @@ export async function apiPostBinary<TResponse>(path: string, body: BodyInit, con
     await throwApiError(response, requestToken);
   }
 
+  clearApiGetCache();
   return (await response.json()) as ApiResponse<TResponse>;
 }
 
@@ -244,6 +319,7 @@ export async function apiPatch<TResponse, TBody extends Record<string, unknown> 
   path: string,
   body: TBody
 ): Promise<ApiResponse<TResponse>> {
+  clearApiGetCache();
   const requestToken = getStoredAuthToken();
   const response = await fetch(joinUrl(apiClientConfig.baseUrl, path), {
     method: 'PATCH',
@@ -256,6 +332,7 @@ export async function apiPatch<TResponse, TBody extends Record<string, unknown> 
     await throwApiError(response, requestToken);
   }
 
+  clearApiGetCache();
   return (await response.json()) as ApiResponse<TResponse>;
 }
 
@@ -263,6 +340,7 @@ export async function apiPut<TResponse, TBody extends Record<string, unknown> = 
   path: string,
   body: TBody
 ): Promise<ApiResponse<TResponse>> {
+  clearApiGetCache();
   const requestToken = getStoredAuthToken();
   const response = await fetch(joinUrl(apiClientConfig.baseUrl, path), {
     method: 'PUT',
@@ -275,10 +353,12 @@ export async function apiPut<TResponse, TBody extends Record<string, unknown> = 
     await throwApiError(response, requestToken);
   }
 
+  clearApiGetCache();
   return (await response.json()) as ApiResponse<TResponse>;
 }
 
 export async function apiDelete<TResponse>(path: string): Promise<ApiResponse<TResponse>> {
+  clearApiGetCache();
   const requestToken = getStoredAuthToken();
   const response = await fetch(joinUrl(apiClientConfig.baseUrl, path), {
     method: 'DELETE',
@@ -290,5 +370,6 @@ export async function apiDelete<TResponse>(path: string): Promise<ApiResponse<TR
     await throwApiError(response, requestToken);
   }
 
+  clearApiGetCache();
   return (await response.json()) as ApiResponse<TResponse>;
 }

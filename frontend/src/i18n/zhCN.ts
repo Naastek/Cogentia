@@ -31,6 +31,7 @@ export const zhCN = {
     inventory: '库存中心',
     outboundImport: '出库导入',
     outboundDashboard: '销售数据',
+    salesReconciliation: '月度出库对账',
     outboundShopSkuDashboard: '店铺 x 货品销量',
     outboundSkuDashboard: '货品销量',
     outboundProductDashboard: '产品出库数量',

@@ -10,7 +10,7 @@ describe('overlay primitives', () => {
   const beforeOverlayExitCompletesMs = MOTION_PRESETS.overlay.exit - 1;
 
   it('uses a faster exit than entrance for shared overlay lifecycle', () => {
-    expect(MOTION_PRESETS.overlay).toEqual({ enter: 180, exit: 140 });
+    expect(MOTION_PRESETS.overlay).toEqual({ enter: 160, exit: 120 });
   });
 
   it('uses defined design tokens for overlay styling hooks', () => {
@@ -36,6 +36,7 @@ describe('overlay primitives', () => {
     );
 
     const dialog = screen.getByRole('dialog', { name: 'Import settings' });
+    expect(dialog.parentElement).toHaveClass('ds-overlay-layer');
     expect(dialog).toHaveClass('ds-overlay-surface--modal-workspace');
     expect(dialog).not.toHaveClass('ds-overlay-surface--modal-with-description');
     expect(dialog.querySelector('.ds-overlay-surface__workspace-content')).toHaveTextContent('configuration content');

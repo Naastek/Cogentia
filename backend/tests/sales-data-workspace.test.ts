@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
+import { listOutboundDashboardLines } from '../src/workflows/outboundImport.js';
 import { testDatabaseUrl } from './helpers/postgresTestDatabase.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
@@ -80,6 +81,22 @@ describe('sales data workspace amounts', () => {
             expect.objectContaining({ id: 'P-INGREDIENT', code: 'INGREDIENT-A', name: '谷物饮原料', salesAmountCents: 10000, salesAmountMode: 'associated' })
         ]));
         expect(response.body.data.summary.salesAmountCents).toBe(22000);
+        const exportedLines = await request(app).get('/api/outbound-dashboard/lines/export?dateFrom=2026-07-01&dateTo=2026-07-31&page=2&pageSize=1')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(exportedLines.body.meta).toEqual(expect.objectContaining({ total: 3, page: 1, pageSize: 3 }));
+        expect(exportedLines.body.data).toHaveLength(3);
+        const missingExportRange = await request(app).get('/api/outbound-dashboard/lines/export')
+            .set('Authorization', `Bearer ${admin}`).expect(422);
+        expect(missingExportRange.body.error.code).toBe('OUTBOUND_EXPORT_DATE_RANGE_INVALID');
+        const crossMonthExportRange = await request(app).get('/api/outbound-dashboard/lines/export?dateFrom=2026-07-31&dateTo=2026-08-01')
+            .set('Authorization', `Bearer ${admin}`).expect(422);
+        expect(crossMonthExportRange.body.error.code).toBe('OUTBOUND_EXPORT_DATE_RANGE_INVALID');
+        await expect(listOutboundDashboardLines(
+            app.locals.stagingDatabase as StagingDatabase,
+            { dateFrom: '2026-07-01', dateTo: '2026-07-31' },
+            true,
+            { allRows: true, maxRows: 2 }
+        )).rejects.toMatchObject({ code: 'OUTBOUND_EXPORT_ROW_LIMIT_EXCEEDED', statusCode: 422 });
         const goodsFiltered = await request(app).get('/api/sales-data-workspace/amounts?salesUnitId=SU-A')
             .set('Authorization', `Bearer ${admin}`).expect(200);
         expect(goodsFiltered.body.data.summary.salesAmountCents).toBe(10000);
@@ -89,6 +106,8 @@ describe('sales data workspace amounts', () => {
             .send({ currentPassword: 'Demo123!', newPassword: 'SalesDetailSupply123!' }).expect(200);
         const supplyToken = await login(app, 'liuxiaoyang', 'SalesDetailSupply123!');
         await request(app).get('/api/sales-data-workspace/amounts')
+            .set('Authorization', `Bearer ${supplyToken}`).expect(403);
+        await request(app).get('/api/outbound-dashboard/lines/export?dateFrom=2026-07-01&dateTo=2026-07-31')
             .set('Authorization', `Bearer ${supplyToken}`).expect(403);
     });
 
@@ -225,6 +244,20 @@ describe('sales data workspace amounts', () => {
             .set('Authorization', `Bearer ${admin}`).expect(200);
         expect(searched.body.meta.total).toBe(1);
         expect(searched.body.data[0]).toMatchObject({ id: 'OUT-LINE', remarkOptionId: created.body.data.id, remarkLabel: '破损' });
+        const selectedRemark = await request(app).get(`/api/outbound-dashboard/lines?remarkOptionId=${created.body.data.id}`)
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(selectedRemark.body.meta.total).toBe(1);
+        expect(selectedRemark.body.data[0]).toMatchObject({ id: 'OUT-LINE', remarkLabel: '破损' });
+        const withRemark = await request(app).get('/api/outbound-dashboard/lines?remarkOptionId=__set__')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(withRemark.body.meta.total).toBe(1);
+        const withoutRemark = await request(app).get('/api/outbound-dashboard/lines?remarkOptionId=__none__')
+            .set('Authorization', `Bearer ${admin}`).expect(200);
+        expect(withoutRemark.body.meta.total).toBe(2);
+        expect(withoutRemark.body.data).toEqual(expect.arrayContaining([
+            expect.objectContaining({ id: 'OUT-PACKAGE-A', remarkOptionId: '' }),
+            expect.objectContaining({ id: 'OUT-PACKAGE-B', remarkOptionId: '' })
+        ]));
         const options = await request(app).get('/api/outbound-dashboard/remark-options')
             .set('Authorization', `Bearer ${admin}`).expect(200);
         expect(options.body.data).toEqual([expect.objectContaining({ id: created.body.data.id, label: '破损' })]);

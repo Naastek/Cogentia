@@ -54,9 +54,8 @@ import {
   emptyProductCatalog,
   generateProductCodePrefixFromCatalog,
   getProduct,
-  getProductCostVersions,
-  getProductPriceVersions,
   importProductWorkbookPlan,
+  listProductListProjections,
   listProducts,
   listProductCatalogOptions,
   listSalesUnits,
@@ -70,6 +69,7 @@ import {
   type ProductCatalogKind,
   type ProductCatalogOption,
   type ProductDetail,
+  type ProductListProjection,
   type ProductListRecord,
   type NormalizedProductRecord,
   type ProductRecord,
@@ -2540,14 +2540,37 @@ async function readProductDetail(productId: string) {
   }
 }
 
-async function loadProductDetailMap(profiles: Array<ProductProfileForm & { productId: string }>) {
-  const entries = await Promise.all(
-    profiles.map(async (profile) => {
-      const detail = await readProductDetail(profile.productId);
-      return detail ? ([profile.productId, detail] as const) : undefined;
-    })
-  );
-  return Object.fromEntries(entries.filter(Boolean) as Array<readonly [string, ProductDetail]>);
+function productDetailFromListProjection(row: ProductListProjection) {
+  return withProductDetailDefaults({
+    product: {
+      ...row.product,
+      isCostRequired: true
+    },
+    costVersions: row.latestCostVersion ? [row.latestCostVersion] : [],
+    priceVersions: row.latestPriceVersion ? [row.latestPriceVersion] : []
+  });
+}
+
+function productDetailMapFromListProjections(rows: ProductListProjection[]) {
+  return Object.fromEntries(rows.map((row) => [row.product.productId, productDetailFromListProjection(row)]));
+}
+
+function productProfilesFromListProjections(rows: ProductListProjection[]) {
+  return rows.map(({ product }) => ({
+    productId: product.productId,
+    productCode: product.productCode,
+    productName: product.productName,
+    brandName: product.brandName,
+    category: product.category,
+    specification: product.specification,
+    productOwner: product.productOwner,
+    createdAt: product.createdAt,
+    lifecycleStage: product.lifecycleStage,
+    productNote: product.productNote ?? '',
+    status: product.status ?? '启用',
+    canHardDelete: Boolean(product.canHardDelete),
+    hasReferences: Boolean(product.hasReferences)
+  }));
 }
 
 const snapshotLabels: Record<string, string> = {
@@ -4301,37 +4324,15 @@ function formulaCellId(productId: string, key: string) {
     let active = true;
     setListLoading(true);
     setListError(null);
-    const salesUnitsRequest = canViewSalesUnits ? listSalesUnits() : Promise.resolve({ data: [] as ProductTableRow[] });
-    Promise.all([listProducts(), salesUnitsRequest, listProductCatalogOptions()])
-      .then(async ([productsResponse, salesUnitsResponse, catalogResponse]) => {
+    listProductListProjections()
+      .then((productsResponse) => {
         if (!active) {
           return;
         }
-        const profiles = productsResponse.data.map((product) => ({
-          productId: product.productId,
-          productCode: product.productCode,
-          productName: product.productName,
-          brandName: product.brandName,
-          category: product.category,
-          specification: product.specification,
-          productOwner: product.productOwner,
-          createdAt: product.createdAt,
-          lifecycleStage: product.lifecycleStage,
-          productNote: product.productNote ?? '',
-          status: product.status ?? '启用',
-          canHardDelete: Boolean(product.canHardDelete),
-          hasReferences: Boolean(product.hasReferences)
-        }));
-        const detailMap = await loadProductDetailMap(profiles);
-        if (!active) {
-          return;
-        }
+        const profiles = productProfilesFromListProjections(productsResponse.data);
         setProductProfileRows(profiles);
-        setProductDetailsById(detailMap);
-        setInlineSkuRows(salesUnitsResponse.data.map(normalizeSalesUnitDisplayRow));
-        setCatalogOptions(catalogResponse.data);
+        setProductDetailsById(productDetailMapFromListProjections(productsResponse.data));
         setSelectedProductId((current) => current || (profiles[0]?.productId ?? ''));
-        setSelectedInlineSkuId((current) => current || String(salesUnitsResponse.data[0]?.salesUnitId ?? ''));
         setListLoading(false);
       })
       .catch((error: unknown) => {
@@ -4344,7 +4345,37 @@ function formulaCellId(productId: string, key: string) {
     return () => {
       active = false;
     };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const request = canViewSalesUnits ? listSalesUnits() : Promise.resolve({ data: [] as ProductTableRow[] });
+    request
+      .then((salesUnitsResponse) => {
+        if (!active) return;
+        const rows = salesUnitsResponse.data.map(normalizeSalesUnitDisplayRow);
+        setInlineSkuRows(rows);
+        setSelectedInlineSkuId((current) => current || String(rows[0]?.salesUnitId ?? ''));
+      })
+      .catch(() => {
+        if (active) setInlineSkuRows([]);
+      });
+    return () => {
+      active = false;
+    };
   }, [canViewSalesUnits]);
+
+  useEffect(() => {
+    let active = true;
+    listProductCatalogOptions()
+      .then((response) => {
+        if (active) setCatalogOptions(response.data);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const productListStateHeader: ComponentProps<typeof PageHeader> = {
     description: '产品是成本、价格、单位和库存绑定所依附的最小单元；由产品经理维护，供应链可只读查看测算成本。',
@@ -4531,25 +4562,10 @@ function formulaCellId(productId: string, key: string) {
 
   async function reloadProductList(preferredProductId?: string) {
     const salesUnitsRequest = canViewSalesUnits ? listSalesUnits() : Promise.resolve({ data: [] as ProductTableRow[] });
-    const [productsResponse, salesUnitsResponse, catalogResponse] = await Promise.all([listProducts(), salesUnitsRequest, listProductCatalogOptions()]);
-    const profiles = productsResponse.data.map((product) => ({
-      productId: product.productId,
-      productCode: product.productCode,
-      productName: product.productName,
-      brandName: product.brandName,
-      category: product.category,
-      specification: product.specification,
-      productOwner: product.productOwner,
-      createdAt: product.createdAt,
-      lifecycleStage: product.lifecycleStage,
-      productNote: product.productNote ?? '',
-      status: product.status ?? '启用',
-      canHardDelete: Boolean(product.canHardDelete),
-      hasReferences: Boolean(product.hasReferences)
-    }));
-    const detailMap = await loadProductDetailMap(profiles);
+    const [productsResponse, salesUnitsResponse, catalogResponse] = await Promise.all([listProductListProjections(), salesUnitsRequest, listProductCatalogOptions()]);
+    const profiles = productProfilesFromListProjections(productsResponse.data);
     setProductProfileRows(profiles);
-    setProductDetailsById(detailMap);
+    setProductDetailsById(productDetailMapFromListProjections(productsResponse.data));
     setInlineSkuRows(salesUnitsResponse.data.map(normalizeSalesUnitDisplayRow));
     setCatalogOptions(catalogResponse.data);
     setSelectedProductId((current) => {
@@ -4565,7 +4581,11 @@ function formulaCellId(productId: string, key: string) {
     setListError(null);
     setListLoading(true);
     try {
-      await reloadProductList();
+      const productsResponse = await listProductListProjections();
+      const profiles = productProfilesFromListProjections(productsResponse.data);
+      setProductProfileRows(profiles);
+      setProductDetailsById(productDetailMapFromListProjections(productsResponse.data));
+      setSelectedProductId((current) => profiles.some((profile) => profile.productId === current) ? current : profiles[0]?.productId ?? '');
     } catch (error) {
       setListError(getApiErrorMessage(error, '产品资料加载失败，请稍后重试。'));
     } finally {
@@ -4633,6 +4653,11 @@ function formulaCellId(productId: string, key: string) {
     selectProduct(profile.productId);
     setProductEditSection('profile');
     setCreateDrawer('product-view');
+    void readProductDetail(profile.productId).then((detail) => {
+      if (detail) {
+        setProductDetailsById((current) => ({ ...current, [profile.productId]: detail }));
+      }
+    });
   }
 
   function openCreateProductDrawer() {
@@ -6995,18 +7020,15 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   useEffect(() => {
     let active = true;
     setResource((value) => ({ ...value, loading: true, error: null }));
-    const salesUnitRequest = canViewSalesUnits ? listSalesUnits(productId) : Promise.resolve({ data: [] as ProductTableRow[] });
-    Promise.all([getProduct(productId), getProductCostVersions(productId), getProductPriceVersions(productId), salesUnitRequest, listProducts()])
-      .then(([productResponse, costResponse, priceResponse, salesUnitResponse, productsResponse]) => {
+    Promise.all([getProduct(productId), listProducts()])
+      .then(([productResponse, productsResponse]) => {
         if (!active) {
           return;
         }
         const detail = productResponse.data
           ? withProductDetailDefaults({
               ...productResponse.data,
-              costVersions: costResponse.data,
-              priceVersions: priceResponse.data,
-              relatedSalesUnits: salesUnitResponse.data.map(normalizeSalesUnitDisplayRow)
+              relatedSalesUnits: (productResponse.data.relatedSalesUnits ?? []).map(normalizeSalesUnitDisplayRow)
           })
           : null;
         setAllProducts(productsResponse.data);

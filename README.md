@@ -248,7 +248,7 @@ bash scripts/staging-up.sh
 - `/workbench`、`/profit`、`/performance`
 - `/goods`（货品中心，维护货品编号与组成产品）
 - `/products`、`/products/:productId`（产品中心，仅产品经理与系统管理员进入）
-- `/sales/volume`、`/sales/volume/mappings`、`/sales/volume/import/conflicts`
+- `/sales/volume`、`/sales/reconciliation`、`/sales/volume/mappings`、`/sales/volume/import/conflicts`
 - `/sales/exceptions`、`/sales/refunds`
 - `/sales/shops`、`/sales/owner-rules`、`/sales/quotes`
 - `/inventory`

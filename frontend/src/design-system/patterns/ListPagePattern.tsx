@@ -3,7 +3,7 @@ import { FilterBar } from '../components/FilterBar';
 import { PatternMainAside, PatternPanel, PatternRoot } from './shared';
 import type { ListPagePatternProps } from './types';
 
-export function ListPagePattern<T extends Record<string, unknown> = Record<string, unknown>>({ aside, filters, header, summary, table }: ListPagePatternProps<T>) {
+export function ListPagePattern<T extends Record<string, unknown> = Record<string, unknown>>({ aside, filters, footer, header, summary, table }: ListPagePatternProps<T>) {
   return (
     <PatternRoot header={header} type="list">
       <PatternMainAside
@@ -14,6 +14,7 @@ export function ListPagePattern<T extends Record<string, unknown> = Record<strin
             <div style={{ display: 'grid', gap: '16px' }}>
               {filters ? <FilterBar {...filters} /> : null}
               <DataTable {...table} />
+              {footer ?? null}
             </div>
           </>
         }

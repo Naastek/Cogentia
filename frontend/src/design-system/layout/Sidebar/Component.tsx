@@ -453,6 +453,20 @@ export function Sidebar({
     });
   }
 
+  function expandCenterPages(centerId: string) {
+    setExpandedCenterIds((current) => {
+      if (current.has(centerId)) {
+        return current;
+      }
+      const next = new Set(current);
+      next.add(centerId);
+      return next;
+    });
+    if (suppressedAutoExpandRef.current?.startsWith(`${centerId}:`)) {
+      suppressedAutoExpandRef.current = null;
+    }
+  }
+
   function showCenterTooltip(target: HTMLElement, tooltipId: string, tooltipText?: string) {
     if (!tooltipText) {
       return;
@@ -508,7 +522,16 @@ export function Sidebar({
       <div className="ds-nav__group" data-center={center.id} key={center.id}>
         <div className="ds-nav__module">
           {firstHref ? (
-            <a {...commonItemProps} href={firstHref} onClick={(event) => handleRouteClick(event, firstHref, centerAllowed)}>
+            <a
+              {...commonItemProps}
+              href={firstHref}
+              onClick={(event) => {
+                if (centerAllowed && canTogglePages) {
+                  expandCenterPages(center.id);
+                }
+                handleRouteClick(event, firstHref, centerAllowed);
+              }}
+            >
               <CenterIcon aria-hidden className="ds-nav__icon" {...fallbackNavIconProps} />
               {!collapsed ? (
                 <span className="ds-nav__copy">

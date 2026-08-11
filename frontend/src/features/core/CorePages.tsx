@@ -3,7 +3,6 @@ import { Ban, CheckCircle2, CirclePlus, Copy, Eye, KeyRound, Laptop, Moon, MoreH
 import {
   AppShell,
   Button,
-  Combobox,
   ConfirmDialog,
   DataTable,
   DatePicker,
@@ -68,12 +67,10 @@ import {
 } from '../../api/services/platformShops';
 import {
   archiveWarehouse,
-  confirmInventorySnapshot,
   createWarehouse,
   listInventorySnapshots,
   listWarehouseProducts,
   listWarehouses,
-  previewInventorySnapshot,
   updateWarehouse,
   type WarehouseInput,
   type WarehouseProductRecord,
@@ -934,6 +931,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'createdAt', direction: 'asc' });
   const [productRows, setProductRows] = useState<ProductListRecord[]>([]);
+  const [productRowsState, setProductRowsState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [skuCatalogOptions, setSkuCatalogOptions] = useState<ProductCatalogDictionaries>(() => emptyProductCatalog());
   const applySkuRows = useCallback((rows: ProductTableRow[]) => {
     setSkuRows(rows.map(salesUnitApiRowToCoreRow));
@@ -942,14 +940,12 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     let active = true;
     setSkuRowsLoaded(false);
     setSkuLoadError(null);
-    const productsRequest = (canViewProducts ? listProducts() : listGoodsProductOptions()).catch(() => ({ data: [] as ProductListRecord[] }));
-    Promise.all([usesLegacyGoodsApi ? listSalesUnits() : listGoods(), productsRequest])
-      .then(([salesUnitsResponse, productsResponse]) => {
+    (usesLegacyGoodsApi ? listSalesUnits() : listGoods())
+      .then((salesUnitsResponse) => {
         if (!active) {
           return;
         }
         applySkuRows(salesUnitsResponse.data);
-        setProductRows(productsResponse.data);
         setSkuRowsLoaded(true);
       })
       .catch(() => {
@@ -957,7 +953,6 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           return;
         }
         setSkuRows([]);
-        setProductRows([]);
         setSkuRowsLoaded(true);
         setSkuLoadError({
           message: '货品列表加载失败，请检查登录状态和权限。',
@@ -967,7 +962,27 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     return () => {
       active = false;
     };
-  }, [applySkuRows, canViewProducts, skuLoadVersion, usesLegacyGoodsApi]);
+  }, [applySkuRows, skuLoadVersion, usesLegacyGoodsApi]);
+  useEffect(() => {
+    let active = true;
+    setProductRowsState('loading');
+    (canViewProducts ? listProducts() : listGoodsProductOptions())
+      .then((response) => {
+        if (active) {
+          setProductRows(response.data);
+          setProductRowsState('ready');
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setProductRows([]);
+          setProductRowsState('error');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [canViewProducts, skuLoadVersion]);
   useEffect(() => {
     let active = true;
     listProductCatalogOptions()
@@ -1106,7 +1121,8 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     return components
       .map((component) => {
         const product = productOptions.find((option) => option.productId === component.productId) ?? matchGoodsProduct(productOptions, component.productInput);
-        return product ? { productId: product.productId, quantity: Number(normalizedQuantityValue(component.quantity)) } : null;
+        const productId = product?.productId ?? component.productId.trim();
+        return productId ? { productId, quantity: Number(normalizedQuantityValue(component.quantity)) } : null;
       })
       .filter((component): component is { productId: string; quantity: number } => Boolean(component));
   }
@@ -1197,6 +1213,10 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   }
 
   function openCreateSkuDrawer() {
+    if (productRowsState !== 'ready') {
+      notification.warning('可关联产品仍在加载，请稍后再新增货品。', { dedupeKey: 'goods-products-not-ready' });
+      return;
+    }
     setSkuForm({
       salesUnitId: '',
       name: '',
@@ -1224,7 +1244,10 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
   }
 
   function openEditSkuDrawer(row?: CoreRow) {
-    if (!canEditSku) {
+    if (!canEditSku || productRowsState !== 'ready') {
+      if (canEditSku) {
+        notification.warning('可关联产品仍在加载，请稍后再编辑货品。', { dedupeKey: 'goods-products-not-ready' });
+      }
       return;
     }
     const targetSku = row ?? selectedSku;
@@ -1252,6 +1275,11 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     if (skuMutationPendingRef.current) {
       return;
     }
+    if (productRowsState !== 'ready') {
+      setSkuMessage('可关联产品尚未加载完成，已阻止保存以保护现有组成。');
+      notification.warning('可关联产品尚未加载完成，暂不能保存货品。', { dedupeKey: 'goods-products-not-ready' });
+      return;
+    }
     if (!skuForm.name.trim()) {
       setSkuMessage('货品名称为必填项。');
       notification.warning('货品名称为必填项。', { dedupeKey: 'goods-form-name-required' });
@@ -1270,7 +1298,8 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       notification.warning('临时产品组成数量必须是正整数。', { dedupeKey: 'goods-product-request-quantity-invalid' });
       return;
     }
-    const primaryProduct = components[0] ? productOptions.find((product) => product.productId === components[0].productId) : undefined;
+    const primaryComponent = components[0];
+    const primaryProduct = primaryComponent ? productOptions.find((product) => product.productId === primaryComponent.productId) : undefined;
     const salesStatus = salesUnitFormStatusState(skuForm.listingStatus, skuForm.status);
     const input: {
       salesUnitCode: string;
@@ -1284,8 +1313,8 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
     } = {
       salesUnitCode: skuForm.salesUnitId,
       name: skuForm.name,
-      productId: primaryProduct?.productId ?? '',
-      productCode: primaryProduct?.productCode ?? '',
+      productId: primaryProduct?.productId ?? primaryComponent?.productId ?? '',
+      productCode: primaryProduct?.productCode ?? String(selectedSku?.productCode ?? ''),
       components,
       owner: ownerSubmitValue(skuOwnerSelectOptions, skuForm.owner)
     };
@@ -1298,10 +1327,11 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       goodsName: input.name,
       goodsComponents: components.map((component) => {
         const product = productOptions.find((option) => option.productId === component.productId);
+        const componentForm = skuForm.components.find((row) => row.productId === component.productId);
         return {
           legacyProductId: component.productId,
           goodsCode: product?.productCode ?? '',
-          goodsName: product?.productName ?? '',
+          goodsName: product?.productName ?? componentForm?.productInput ?? '',
           quantity: component.quantity
         };
       }),
@@ -1454,12 +1484,18 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
               {skuWorkspace === 'pending' && pendingSkuCount > 0 ? (
                 <Button onClick={() => setGoodsCorrectionWorkspaceOpen(true)} variant="primary">处理待校正</Button>
               ) : null}
-              <Button disabled={Boolean(skuMutationPending)} onClick={openCreateSkuDrawer} variant="primary">新增货品</Button>
+              <Button disabled={Boolean(skuMutationPending) || productRowsState !== 'ready'} onClick={openCreateSkuDrawer} variant="primary">新增货品</Button>
             </div>
           ) : null
         }
         title={skuWorkspace === 'pending' ? '待校正货品' : skuWorkspace === 'archived' ? '已归档货品' : '全部货品'}
       >
+        {canEditSku && productRowsState !== 'ready' ? (
+          <FeedbackNotice title={productRowsState === 'loading' ? '可关联产品正在加载' : '可关联产品加载失败'} tone={productRowsState === 'loading' ? 'info' : 'warning'}>
+            {productRowsState === 'loading' ? '货品列表已可查看；为保护现有组成，新增与编辑会在产品选项就绪后开放。' : '当前已暂停货品新增与编辑，请重试产品资料加载。'}
+            {productRowsState === 'error' ? <Button onClick={() => setSkuLoadVersion((version) => version + 1)} variant="secondary">重试产品资料</Button> : null}
+          </FeedbackNotice>
+        ) : null}
         <Tabs
           active={skuWorkspace}
           items={[
@@ -1497,7 +1533,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
                 : canEditSku
                   ? '新增货品后，可维护货品编号和组成产品。'
                   : '当前还没有可查看的货品资料。',
-              action: skuWorkspace === 'active' && canEditSku ? { label: '新增货品', onClick: openCreateSkuDrawer } : undefined
+              action: skuWorkspace === 'active' && canEditSku && productRowsState === 'ready' ? { label: '新增货品', onClick: openCreateSkuDrawer } : undefined
             }}
             filters={[
               {
@@ -1563,7 +1599,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
               <button role="menuitem" type="button" onClick={() => runSkuMenuAction(openViewSkuDrawer)}>
                 查看货品
               </button>
-              <button disabled={!canEditSku || Boolean(skuMutationPending)} role="menuitem" type="button" onClick={() => runSkuMenuAction(openEditSkuDrawer)}>
+              <button disabled={!canEditSku || Boolean(skuMutationPending) || productRowsState !== 'ready'} role="menuitem" type="button" onClick={() => runSkuMenuAction(openEditSkuDrawer)}>
                 编辑货品
               </button>
               <button
@@ -1580,7 +1616,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
       <DetailDrawer
         footerActions={[
           { key: 'close', label: '关闭', onClick: () => setSkuViewDrawerOpen(false) },
-          ...(canEditSku ? [{ key: 'edit', label: '编辑货品', disabled: Boolean(skuMutationPending), onClick: () => openEditSkuDrawer(selectedSku), variant: 'primary' as const }] : [])
+          ...(canEditSku ? [{ key: 'edit', label: '编辑货品', disabled: Boolean(skuMutationPending) || productRowsState !== 'ready', onClick: () => openEditSkuDrawer(selectedSku), variant: 'primary' as const }] : [])
         ]}
         onClose={() => setSkuViewDrawerOpen(false)}
         open={skuViewDrawerOpen && Boolean(selectedSku)}
@@ -1668,6 +1704,7 @@ export function SkuChannelPage({ route, initialSalesUnitId }: { route: RouteDefi
           {
             key: 'save',
             label: skuDrawerMode === 'create' ? '新增货品' : '保存货品',
+            disabled: productRowsState !== 'ready',
             loading: skuMutationPending === 'create' || skuMutationPending === 'edit',
             loadingLabel: skuMutationPending === 'create' ? '正在新增' : '正在保存',
             onClick: () => void saveSkuDrawer(),
@@ -1805,10 +1842,9 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const canManageInventory = usePermission('inventory.manage');
   const canViewCostValue = hasAnyPermission(['product.field.view', 'cost.field.view']);
   const canViewSalesPriceValue = hasAnyPermission(['product.field.view', 'price.field.view']);
-  const [inventoryWorkspace, setInventoryWorkspace] = useState<'overview' | 'warehouses' | 'factories' | 'import'>('overview');
+  const [inventoryWorkspace, setInventoryWorkspace] = useState<'overview' | 'warehouses' | 'factories'>('overview');
   const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [sort, setSort] = useState<SortState>({ field: 'productCode', direction: 'asc' });
-  const [previewSort, setPreviewSort] = useState<SortState>({ field: 'productName', direction: 'asc' });
   const [warehouseSort, setWarehouseSort] = useState<SortState>({ field: 'name', direction: 'asc' });
   const [warehouseProductSort, setWarehouseProductSort] = useState<SortState>({ field: 'productDisplayName', direction: 'asc' });
   const [warehouses, setWarehouses] = useState<WarehouseRecord[]>([]);
@@ -1826,9 +1862,6 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
   const [warehouseShopMappingTarget, setWarehouseShopMappingTarget] = useState<WarehouseRecord | null>(null);
   const [cutoffDate, setCutoffDate] = useState(() => todayDateInputValue());
   const [snapshotRows, setSnapshotRows] = useState<ProductTableRow[]>([]);
-  const [previewRows, setPreviewRows] = useState<ProductTableRow[]>([]);
-  const [inventorySubmitting, setInventorySubmitting] = useState<'preview' | 'confirm' | null>(null);
-  const [pasteText, setPasteText] = useState('');
   const [inventoryMessage, setInventoryMessage] = useState<string | null>(null);
   const [warehouseMessage, setWarehouseMessage] = useState<string | null>(null);
   const selectedWarehouseName = warehouseId === 'all' ? '全部仓库' : String(warehouses.find((warehouse) => warehouse.id === warehouseId)?.name ?? warehouseId);
@@ -1846,7 +1879,6 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     }),
     sort
   );
-  const visiblePreviewRows = sortedRows(previewRows, previewSort);
   const visibleWarehouseRows = sortedRows(warehouses, warehouseSort);
   const visibleWarehouseProducts = sortedRows(warehouseProducts, warehouseProductSort);
   const totalPieces = snapshotRows.reduce((sum, row) => sum + Number(row.pieceQuantity ?? 0), 0);
@@ -1858,13 +1890,6 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     { label: '全部仓库', value: 'all' },
     ...warehouses.map((warehouse) => ({ label: String(warehouse.name ?? warehouse.id), value: String(warehouse.id) }))
   ];
-  const inventoryProductOptions = productRows
-    .filter((product) => product.status !== '归档')
-    .map((product) => ({ productId: product.productId, productCode: normalizeProductCodeInput(product.productCode), productName: product.productName }));
-  const inventoryComboboxOptions = inventoryProductOptions.map((product) => ({
-    label: `${product.productCode} ${product.productName}`,
-    value: product.productCode
-  }));
   const showWarehouseProductCostColumns = warehouseProducts.some((row) => 'currentCost' in row || 'costValue' in row || 'remainingValue' in row);
   const showWarehouseProductPriceColumns = warehouseProducts.some((row) => 'currentSalesPrice' in row || 'salesPriceValue' in row);
 
@@ -1890,7 +1915,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     }
     void listProducts()
       .then((response) => setProductRows(response.data))
-      .catch(() => setInventoryMessage('产品主数据加载失败，未匹配库存行暂不能手工指定产品。'));
+      .catch(() => setInventoryMessage('产品主数据加载失败，工厂库存导入暂不能选择产品。'));
   }, [canManageInventory]);
 
   useEffect(() => {
@@ -2115,149 +2140,6 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
     { key: 'status', sortable: true, title: '状态', type: 'status', width: 112 }
   ];
 
-  function parsedPasteRows() {
-    return pasteText
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .filter((line) => !line.includes('货物名称') && !line.includes('合计'))
-      .map((line) => {
-        const cells = line.split(/\t|,/).map((cell) => cell.trim());
-        const offset = cells.length >= 8 ? 1 : 0;
-        return {
-          warehouseName: cells[offset] || selectedWarehouseName,
-          productName: cells[offset + 1] ?? '',
-          unitsPerBox: cells[offset + 2] || undefined,
-          pieceQuantity: cells[offset + 3] ?? '',
-          boxQuantity: cells[offset + 4] ?? '',
-          expiryDate: cells[offset + 5] ?? '',
-          remark: cells[offset + 6] ?? ''
-        };
-      });
-  }
-
-  async function previewInventoryRows() {
-    if (!canManageInventory) {
-      setInventoryMessage('当前账号没有库存写入权限。');
-      return;
-    }
-    const rows = parsedPasteRows();
-    if (rows.length === 0) {
-      setInventoryMessage('请先粘贴库存表格行。');
-      return;
-    }
-    setInventorySubmitting('preview');
-    try {
-      const response = await previewInventorySnapshot({ cutoffDate, rows });
-      setPreviewRows(
-        Array.isArray(response.data.rows)
-          ? (response.data.rows as ProductTableRow[]).map((row, index) => ({
-              ...row,
-              previewRowId: `${String(row.warehouseId ?? row.warehouseName ?? 'warehouse')}::${String(row.reportProductName ?? row.productName ?? 'product')}::${index}`,
-              inventoryProductInput: String(row.productCode ?? row.productId ?? ''),
-              skip: false
-            }))
-          : []
-      );
-      setInventoryMessage(`检查完成：共 ${Array.isArray(response.data.rows) ? response.data.rows.length : 0} 行；未匹配产品需补充后再确认。`);
-    } catch (error) {
-      setPreviewRows([]);
-      setInventoryMessage(`库存导入检查失败：${getApiErrorMessage(error, '请检查库存表格列格式和权限。')} 请检查列格式。`);
-    } finally {
-      setInventorySubmitting(null);
-    }
-  }
-
-  function productForInventoryInput(value: string) {
-    const normalized = normalizeProductCodeInput(value);
-    return inventoryProductOptions.find(
-      (product) => product.productId === value || normalizeProductCodeInput(product.productCode) === normalized || product.productName === value.trim()
-    );
-  }
-
-  function updatePreviewProduct(rowId: string, value: string) {
-    const product = productForInventoryInput(value);
-    setPreviewRows((currentRows) =>
-      currentRows.map((row) => {
-        if (String(row.previewRowId) !== rowId) {
-          return row;
-        }
-        return product
-          ? {
-              ...row,
-              inventoryProductInput: product.productCode,
-              productId: product.productId,
-              productCode: product.productCode,
-              productName: product.productName,
-              matchStatus: row.matchStatus === 'unmatched' ? 'manual' : row.matchStatus,
-              skip: false
-            }
-          : {
-              ...row,
-              inventoryProductInput: value,
-              productId: '',
-              productCode: '',
-              productName: String(row.reportProductName ?? row.productName ?? ''),
-              matchStatus: 'unmatched',
-              skip: false
-            };
-      })
-    );
-  }
-
-  function togglePreviewSkip(rowId: string, skip: boolean) {
-    setPreviewRows((currentRows) =>
-      currentRows.map((row) =>
-        String(row.previewRowId) === rowId
-          ? {
-              ...row,
-              skip,
-              matchStatus: skip ? 'skipped' : row.productId ? (row.matchStatus === 'skipped' ? 'manual' : row.matchStatus) : 'unmatched'
-            }
-          : row
-      )
-    );
-  }
-
-  function unresolvedPreviewRows() {
-    return previewRows.filter((row) => row.skip !== true && row.skip !== 'true' && !String(row.productId ?? '').trim());
-  }
-
-  function updateCutoffDate(value: string) {
-    setCutoffDate(value);
-    if (previewRows.length > 0) {
-      setPreviewRows([]);
-      setInventoryMessage('截止日期已变更，请重新检查。');
-    }
-  }
-
-  async function confirmPreviewRows() {
-    if (!canManageInventory) {
-      setInventoryMessage('当前账号没有库存写入权限。');
-      return;
-    }
-    if (previewRows.length === 0) {
-      setInventoryMessage('请先开始导入并完成检查。');
-      return;
-    }
-    const unresolvedRows = unresolvedPreviewRows();
-    if (unresolvedRows.length > 0) {
-      setInventoryMessage(`还有 ${unresolvedRows.length} 行未处理，请补全匹配产品或将这些行标记为跳过后再确认。`);
-      return;
-    }
-    setInventorySubmitting('confirm');
-    try {
-      await confirmInventorySnapshot({ cutoffDate, rows: previewRows });
-      await reloadInventory();
-      setPreviewRows([]);
-      setInventoryMessage(`${cutoffDate} 库存快照已确认；同仓同日数据已按本次检查结果整体校正。`);
-    } catch (error) {
-      setInventoryMessage(`库存写入失败：${getApiErrorMessage(error, '请检查待导入行和权限。')}`);
-    } finally {
-      setInventorySubmitting(null);
-    }
-  }
-
   return (
     <PageFrame description="统一查看仓库与工厂库存，并按成本和销售价格核算货值。" route={route}>
       <Tabs
@@ -2265,10 +2147,9 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
         items={[
           { key: 'overview', label: '库存概览' },
           { key: 'warehouses', label: '仓库设置' },
-          { key: 'factories', label: '工厂模块' },
-          ...(canManageInventory ? [{ key: 'import', label: '仓库库存导入' }] : [])
+          { key: 'factories', label: '工厂模块' }
         ]}
-        onChange={(key) => setInventoryWorkspace(key as 'overview' | 'warehouses' | 'factories' | 'import')}
+        onChange={(key) => setInventoryWorkspace(key as 'overview' | 'warehouses' | 'factories')}
       />
       {inventoryWorkspace === 'overview' ? (
       <>
@@ -2306,7 +2187,7 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
           <div className="core-page__inline">
             <label className="core-page__inline-control">
               <span className="ds-value ds-value--muted">截止日期</span>
-              <DatePicker ariaLabel="截止日期" onValueChange={updateCutoffDate} value={cutoffDate} />
+              <DatePicker ariaLabel="截止日期" onValueChange={setCutoffDate} value={cutoffDate} />
             </label>
             <label className="core-page__inline-control">
               <span className="ds-value ds-value--muted">仓库</span>
@@ -2375,7 +2256,6 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
               <input checked={showArchivedWarehouses} onChange={(event) => setShowArchivedWarehouses(event.target.checked)} type="checkbox" />
               <span>显示已归档</span>
             </label>
-            {canManageInventory ? <Button onClick={() => setInventoryWorkspace('import')} variant="secondary">导入仓库库存</Button> : null}
             {canManageInventory ? <Button onClick={openCreateWarehouse} variant="primary">新增仓库</Button> : null}
             {warehouseMessage ? <FeedbackNotice tone={feedbackToneForText(warehouseMessage)}>{warehouseMessage}</FeedbackNotice> : null}
           </div>
@@ -2454,89 +2334,6 @@ export function InventoryFulfillmentPage({ route }: { route: RouteDefinition }) 
       </>
       ) : null}
       {inventoryWorkspace === 'factories' ? <FactoryInventoryPanel products={productRows} /> : null}
-      {inventoryWorkspace === 'import' ? (
-      <Section
-        action={
-          <div className="core-page__inline">
-            <label className="core-page__inline-control">
-              <span className="ds-value ds-value--muted">截止日期</span>
-              <DatePicker ariaLabel="截止日期" onValueChange={updateCutoffDate} value={cutoffDate} />
-            </label>
-            <Button disabled={!canManageInventory || !pasteText.trim()} disabledReason={!pasteText.trim() ? '请先粘贴库存表格行' : undefined} loading={inventorySubmitting === 'preview'} loadingLabel="正在检查" onClick={() => void previewInventoryRows()}>
-              检查数据
-            </Button>
-            <Button disabled={!canManageInventory || previewRows.length === 0} disabledReason={previewRows.length === 0 ? '请先检查数据' : undefined} loading={inventorySubmitting === 'confirm'} loadingLabel="正在导入" onClick={() => void confirmPreviewRows()} variant="primary">
-              确认导入
-            </Button>
-          </div>
-        }
-        title="每日库存粘贴导入"
-      >
-        {inventoryMessage ? <FeedbackNotice tone={feedbackToneForText(inventoryMessage)}>{inventoryMessage}</FeedbackNotice> : null}
-        <textarea
-          aria-label="每日库存粘贴导入内容"
-          className="ds-input"
-          onChange={(event) => setPasteText(event.target.value)}
-          placeholder="粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注"
-          rows={5}
-          value={pasteText}
-        />
-        <DataTable
-          columns={[
-            { key: 'warehouseName', sortable: true, title: '仓库' },
-            { key: 'reportProductName', sortable: true, title: '报表品名' },
-            { key: 'productCode', sortable: true, title: '匹配产品编码' },
-            { key: 'productName', sortable: true, title: '匹配产品' },
-            {
-              key: 'inventoryProductInput',
-              title: '手工处理',
-              render: (row) => {
-                if (row.matchStatus !== 'unmatched' && row.matchStatus !== 'manual' && row.matchStatus !== 'skipped') {
-                  return <span className="ds-value ds-value--muted">自动匹配</span>;
-                }
-                const rowId = String(row.previewRowId);
-                const reportProductName = String(row.reportProductName ?? row.productName ?? '库存行');
-                return (
-                  <div className="core-page__row-actions">
-                    <Combobox
-                      ariaLabel={`${reportProductName}匹配产品`}
-                      disabled={row.skip === true}
-                      onChange={(value) => updatePreviewProduct(rowId, value)}
-                      options={inventoryComboboxOptions}
-                      placeholder="选择产品"
-                      value={String(row.inventoryProductInput ?? row.productId ?? '')}
-                    />
-                    <label className="core-page__inline-control">
-                      <input
-                        aria-label={`跳过 ${reportProductName}`}
-                        checked={row.skip === true || row.skip === 'true'}
-                        onChange={(event) => togglePreviewSkip(rowId, event.target.checked)}
-                        type="checkbox"
-                      />
-                      <span>跳过</span>
-                    </label>
-                  </div>
-                );
-              }
-            },
-            { key: 'pieceQuantity', sortable: true, title: '散件数', type: 'quantity' },
-            { key: 'boxQuantity', sortable: true, title: '箱数', type: 'quantity' },
-            { key: 'unitsPerBox', sortable: true, title: '箱规', type: 'quantity' },
-            { key: 'expiryDate', sortable: true, title: '有效期' },
-            { key: 'matchStatus', sortable: true, title: '匹配状态', type: 'status' }
-          ]}
-          density="compact"
-          emptyState={{ title: '暂无检查结果', description: '粘贴库存表格行后检查数据。' }}
-          onSortChange={setPreviewSort}
-          preferenceKey="inventory.import-preview"
-          rowKey="previewRowId"
-          rowStatus={(row) => (row.skip === true ? 'disabled' : row.matchStatus === 'unmatched' ? 'warning' : 'active')}
-          rows={visiblePreviewRows}
-          sort={previewSort}
-          toolbar={{ densityToggle: true }}
-        />
-      </Section>
-      ) : null}
       <Modal
         closeOnBackdrop={!warehouseSaving}
         closeOnEscape={!warehouseSaving}

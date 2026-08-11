@@ -60,6 +60,45 @@ describe('PostgreSQL inventory repositories', () => {
         expect(rows.find((row) => row.productId === referenced.productId)).toMatchObject({ hasReferences: true, canHardDelete: false });
         expect(rows.find((row) => row.productId === unreferenced.productId)).toMatchObject({ hasReferences: false, canHardDelete: false });
     });
+    it('projects every product with its latest financial versions in a constant number of queries', async () => {
+        const { database, repositories } = await openSeededRepositories();
+        const first = await repositories.products.createProduct({ productCode: 'LIST-PROJECTION-001', productName: '投影产品一', status: '启用' }, 'tester');
+        const second = await repositories.products.createProduct({ productCode: 'LIST-PROJECTION-002', productName: '投影产品二', status: '启用' }, 'tester');
+        await repositories.products.addCostVersion(first.productId, { effectiveFrom: '2026-01-01', factoryCost: 10 }, 'tester');
+        await repositories.products.addCostVersion(first.productId, { effectiveFrom: '2026-02-01', factoryCost: 12 }, 'tester');
+        await repositories.products.addPriceVersion(first.productId, { effectiveFrom: '2026-01-01', standardPrice: 20 }, 'tester');
+        await repositories.products.addPriceVersion(first.productId, { effectiveFrom: '2026-03-01', standardPrice: 24 }, 'tester');
+        await repositories.products.addCostVersion(second.productId, { effectiveFrom: '2026-04-01', factoryCost: 30 }, 'tester');
+
+        let queryCount = 0;
+        const countedDatabase: StagingDatabase = {
+            ...database,
+            database: {
+                get isTransaction() {
+                    return database.database.isTransaction;
+                },
+                prepare(sql) {
+                    queryCount += 1;
+                    return database.database.prepare(sql);
+                },
+                async exec(sql) {
+                    queryCount += 1;
+                    await database.database.exec(sql);
+                }
+            }
+        };
+
+        const rows = await createPostgresRepositories(countedDatabase).products.listProductListProjections();
+
+        expect(queryCount).toBe(2);
+        expect(rows.find((row) => row.product.productId === first.productId)).toMatchObject({
+            latestCostVersion: { effectiveFrom: '2026-02-01', snapshot: { factoryCost: 12 } },
+            latestPriceVersion: { effectiveFrom: '2026-03-01', snapshot: { standardPrice: 24 } }
+        });
+        expect(rows.find((row) => row.product.productId === second.productId)).toMatchObject({
+            latestCostVersion: { effectiveFrom: '2026-04-01', snapshot: { factoryCost: 30 } }
+        });
+    });
     it('loads login-record page summaries with a constant number of queries', async () => {
         const { database } = await openSeededRepositories();
         const insert = database.database.prepare(`INSERT INTO audit_logs

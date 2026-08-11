@@ -539,6 +539,7 @@ describe('SQLite staging persistence', () => {
         expect(await index('idx_products_product_code_unique')).toBeTruthy();
         expect(await index('idx_product_catalog_options_code_unique')).toBeTruthy();
         expect(await index('idx_warehouses_name_unique')).toBeTruthy();
+        expect(await index('idx_warehouse_outbound_lines_active_date')).toBeTruthy();
         await db.close();
     });
     it('orders product versions numerically when effective dates match', async () => {
@@ -574,6 +575,44 @@ describe('SQLite staging persistence', () => {
         const quote = await repos.channelQuotes.createQuote({ channel: 'direct', channelLabel: '直营', shop: '测试客户', salesUnitCode: 'SU-VERSION-SORT', quotePrice: 100, floorPrice: 80 }, '测试员');
         expect(detail?.costVersions[0].versionNo).toBe('v11');
         expect(quote.estimatedProductCost).toBe(11);
+        await db.close();
+    });
+    it('keeps startup and list projections safe with malformed legacy version identifiers', async () => {
+        const db = openStagingDatabase(await testDatabaseUrl('legacy-malformed-product-versions'));
+        await runMigrations(db);
+        await db.query('DROP INDEX idx_product_cost_versions_latest_numeric');
+        await db.query('DROP INDEX idx_product_price_versions_latest_numeric');
+        await db.database.prepare('INSERT INTO products (product_id, product_code, product_name, status, data_json) VALUES (?, ?, ?, ?, ?)')
+            .run('P-LEGACY-VERSION', 'LEGACY-VERSION', '历史版本产品', '启用', JSON.stringify({
+                productId: 'P-LEGACY-VERSION',
+                productCode: 'LEGACY-VERSION',
+                productName: '历史版本产品',
+                status: '启用'
+            }));
+        const oversizedVersionNo = 'v99999999999999999999999999999999999999999999999999';
+        for (const [table, prefix] of [['product_cost_versions', 'CV'], ['product_price_versions', 'PV']] as const) {
+            for (const [suffix, versionNo] of [['LEGACY', 'legacy-final'], ['CURRENT', 'v2'], ['OVERSIZED', oversizedVersionNo]] as const) {
+                const id = `${prefix}-${suffix}`;
+                await db.query(`INSERT INTO ${table} (id, product_id, version_no, status, effective_from, data_json)
+                  VALUES ($1, 'P-LEGACY-VERSION', $2, '已生效', '2026-07-01', $3::jsonb)`, [id, versionNo, JSON.stringify({
+                    id,
+                    versionNo,
+                    status: '已生效',
+                    effectiveFrom: '2026-07-01',
+                    effectiveTo: null,
+                    changeReason: '历史兼容测试',
+                    snapshot: {}
+                })]);
+            }
+        }
+
+        await expect(runMigrations(db)).resolves.toBeUndefined();
+        const projection = (await createPostgresRepositories(db).products.listProductListProjections())
+            .find((row) => row.product.productId === 'P-LEGACY-VERSION');
+        expect(projection?.latestCostVersion?.versionNo).toBe(oversizedVersionNo);
+        expect(projection?.latestPriceVersion?.versionNo).toBe(oversizedVersionNo);
+        expect(await db.database.prepare("SELECT COUNT(*) AS count FROM product_cost_versions WHERE version_no = 'legacy-final'").get())
+            .toEqual({ count: 1 });
         await db.close();
     });
     it('rejects malformed quote commission fields before repository persistence', async () => {

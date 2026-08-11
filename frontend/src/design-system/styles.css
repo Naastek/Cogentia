@@ -332,7 +332,7 @@ button:disabled {
   gap: var(--space-2);
   min-height: var(--space-8);
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--color-surface-card);
   color: var(--color-text-primary);
   font-weight: var(--font-weight-medium);
@@ -1654,6 +1654,7 @@ button:disabled {
   position: fixed;
   z-index: var(--z-tooltip);
   display: flex;
+  flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-sm);
@@ -1665,10 +1666,18 @@ button:disabled {
   display: flex;
   width: 100%;
   max-height: inherit;
+  min-height: 0;
+  flex: 1 1 auto;
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: none;
   padding: var(--space-1);
+}
+
+.ds-select__footer {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--color-border-subtle);
+  padding: var(--space-2);
 }
 
 .ds-select__option {
@@ -2439,6 +2448,25 @@ button:disabled {
     visibility var(--motion-duration-overlay-exit) var(--motion-easing-exit);
 }
 
+.ds-overlay-layer {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-dialog) + 10 + var(--overlay-stack-offset, 0));
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  pointer-events: none;
+}
+
+.ds-overlay-layer > .ds-overlay-backdrop {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.ds-overlay-layer > .ds-overlay-surface {
+  pointer-events: auto;
+}
+
 .ds-overlay-backdrop[data-state='opening'],
 .ds-overlay-backdrop[data-state='open'] {
   opacity: 1;
@@ -2470,13 +2498,12 @@ button:disabled {
 }
 
 .ds-overlay-surface--modal {
-  top: 50%;
-  left: 50%;
+  position: relative;
   width: min(640px, calc(100vw - var(--space-8)));
   max-height: calc(100vh - var(--space-10));
   border-radius: var(--radius-xl);
   padding: var(--space-6);
-  transform: translate(-50%, -50%) scale(var(--motion-scale-overlay-enter));
+  transform: scale(var(--motion-scale-overlay-enter));
 }
 
 .ds-overlay-surface--modal-workspace {
@@ -2519,11 +2546,11 @@ button:disabled {
 
 .ds-overlay-surface--modal[data-state='opening'],
 .ds-overlay-surface--modal[data-state='open'] {
-  transform: translate(-50%, -50%) scale(1);
+  transform: scale(1);
 }
 
 .ds-overlay-surface--modal[data-state='closing'] {
-  transform: translate(-50%, -50%) scale(var(--motion-scale-overlay-enter));
+  transform: scale(var(--motion-scale-overlay-enter));
 }
 
 .ds-overlay-surface--drawer[data-state='opening'],
@@ -3534,7 +3561,8 @@ button:disabled {
   transform: translateY(0);
 }
 
-.ds-app-content > * {
+.ds-route-surface {
+  min-width: 0;
   animation: ds-route-enter var(--motion-duration-route) var(--motion-easing-entrance);
   animation-fill-mode: backwards;
 }

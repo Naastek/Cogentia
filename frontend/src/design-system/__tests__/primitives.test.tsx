@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Button } from '../primitives/Button/Component';
 import { Checkbox } from '../primitives/Checkbox/Component';
 import { Chip } from '../primitives/Chip/Component';
@@ -118,6 +118,68 @@ describe('design-system primitives', () => {
     expect(screen.getByRole('listbox', { name: '默认打开渠道' })).toBeInTheDocument();
     fireEvent.focus(screen.getByRole('button', { name: '下一个控件' }));
     expect(screen.queryByRole('listbox', { name: '默认打开渠道' })).not.toBeInTheDocument();
+  });
+
+  it('renders an accessible menu footer and lets keyboard users enter and leave it', async () => {
+    render(
+      <Select
+        ariaLabel="对账项目"
+        defaultOpen
+        menuFooter={<button type="button">新增对账项目</button>}
+        onValueChange={() => undefined}
+        options={[{ label: '破损', value: 'damaged' }]}
+        value=""
+      />
+    );
+
+    const select = screen.getByRole('combobox', { name: '对账项目' });
+    const footerAction = screen.getByRole('button', { name: '新增对账项目' });
+    expect(footerAction.closest('.ds-select__footer')).toBeInTheDocument();
+
+    fireEvent.keyDown(select, { key: 'Tab' });
+    expect(footerAction).toHaveFocus();
+    expect(footerAction).toBeInTheDocument();
+    expect(select).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.keyDown(footerAction, { key: 'Tab', shiftKey: true });
+    await waitFor(() => expect(select).toHaveFocus());
+
+    fireEvent.keyDown(select, { key: 'Tab' });
+    fireEvent.keyDown(footerAction, { key: 'Escape' });
+    await waitFor(() => expect(select).toHaveFocus());
+    expect(screen.queryByRole('listbox', { name: '对账项目' })).not.toBeInTheDocument();
+  });
+
+  it('only returns to the select trigger when shift-tabbing from the first footer control', async () => {
+    render(
+      <Select
+        ariaLabel="新建项目"
+        defaultOpen
+        menuFooter={(
+          <>
+            <input aria-label="项目名称" />
+            <button type="button">保存项目</button>
+          </>
+        )}
+        onValueChange={() => undefined}
+        options={[{ label: '破损', value: 'damaged' }]}
+        value=""
+      />
+    );
+
+    const select = screen.getByRole('combobox', { name: '新建项目' });
+    const firstControl = screen.getByRole('textbox', { name: '项目名称' });
+    const secondControl = screen.getByRole('button', { name: '保存项目' });
+
+    fireEvent.keyDown(select, { key: 'Tab' });
+    expect(firstControl).toHaveFocus();
+    fireEvent.focus(secondControl);
+    fireEvent.keyDown(secondControl, { key: 'Tab', shiftKey: true });
+    expect(firstControl).toHaveFocus();
+    expect(select).not.toHaveFocus();
+
+    fireEvent.focus(firstControl);
+    fireEvent.keyDown(firstControl, { key: 'Tab', shiftKey: true });
+    await waitFor(() => expect(select).toHaveFocus());
   });
 
   it('keeps disabled shared select hidden inputs out of form submission', () => {

@@ -121,6 +121,72 @@ describe('API client session handling', () => {
     expect(getStoredAuthToken()).toBe('renewed-token');
   });
 
+  it('deduplicates opted-in GET requests within their TTL and invalidates them after writes', async () => {
+    const calls = installFetch(() => jsonResponse({ data: { ok: true } }));
+
+    await Promise.all([
+      apiGet('/cached-center', { cacheTtlMs: 10_000 }),
+      apiGet('/cached-center', { cacheTtlMs: 10_000 })
+    ]);
+    await apiGet('/cached-center', { cacheTtlMs: 10_000 });
+
+    expect(calls).toHaveLength(1);
+
+    await apiPost('/cached-center/refresh', {});
+    await apiGet('/cached-center', { cacheTtlMs: 10_000 });
+
+    expect(calls).toHaveLength(3);
+  });
+
+  it('keeps opted-in GET cache entries across sliding token renewal for the same session', async () => {
+    setApiAuthToken('old-token');
+    const calls = installFetch(() =>
+      jsonResponse({ data: { ok: true } }, 200, { 'x-renewed-auth-token': 'renewed-token' })
+    );
+
+    await apiGet('/cached-center', { cacheTtlMs: 10_000 });
+    await apiGet('/cached-center', { cacheTtlMs: 10_000 });
+
+    expect(getStoredAuthToken()).toBe('renewed-token');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('does not retain a stale GET started while a write is still pending', async () => {
+    const writeResponse = createDeferredResponse();
+    let getCount = 0;
+    const calls = installFetch((_input, init) => {
+      if (init?.method === 'POST') {
+        return writeResponse.promise;
+      }
+      getCount += 1;
+      return jsonResponse({ data: { version: getCount === 1 ? 'before-write' : getCount === 2 ? 'stale-during-write' : 'after-write' } });
+    });
+
+    await apiGet('/cached-center', { cacheTtlMs: 10_000 });
+    const write = apiPost('/cached-center/refresh', {});
+    await apiGet('/cached-center', { cacheTtlMs: 10_000 });
+    writeResponse.resolve(jsonResponse({ data: { ok: true } }));
+    await write;
+
+    const refreshed = await apiGet<{ version: string }>('/cached-center', { cacheTtlMs: 10_000 });
+
+    expect(refreshed.data.version).toBe('after-write');
+    expect(calls).toHaveLength(4);
+  });
+
+  it('never reuses a cached GET response across auth-token changes or past its TTL', async () => {
+    const calls = installFetch(() => jsonResponse({ data: { ok: true } }));
+    setApiAuthToken('first-token');
+
+    await apiGet('/cached-sensitive', { cacheTtlMs: 1_000 });
+    setApiAuthToken('second-token');
+    await apiGet('/cached-sensitive', { cacheTtlMs: 1_000 });
+    vi.advanceTimersByTime(1_001);
+    await apiGet('/cached-sensitive', { cacheTtlMs: 1_000 });
+
+    expect(calls).toHaveLength(3);
+  });
+
   it('uses a Chinese fallback message when an API error omits its message', async () => {
     installFetch(() => jsonResponse({ error: { code: 'UPSTREAM_ERROR' } }, 502));
 

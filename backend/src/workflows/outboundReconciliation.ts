@@ -109,11 +109,14 @@ export async function saveOutboundLineRemark(db: StagingDatabase, lineIdValue: s
             optionId: option?.id ?? null,
             label
         });
+        const saved = await db.database.prepare(`SELECT updated_by, updated_at
+          FROM outbound_line_remarks WHERE line_id = ?`).get<{ updated_by: string; updated_at: string }>(line.id);
         return {
             lineId: line.id,
             remarkOptionId: option?.id ?? null,
             remarkLabel: label,
-            remarkUpdatedBy: operator
+            remarkUpdatedBy: saved?.updated_by ?? operator,
+            remarkUpdatedAt: saved?.updated_at ?? ''
         };
     });
 }

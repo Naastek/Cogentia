@@ -6,6 +6,11 @@ export type DeletionMetadata = {
     hasReferences?: boolean;
 };
 export type ProductListRecord = ProductRecord & DeletionMetadata;
+export type ProductListProjection = {
+    product: ProductListRecord;
+    latestCostVersion?: VersionRecord;
+    latestPriceVersion?: VersionRecord;
+};
 export interface ProductReadinessRecord {
     productId: string;
     costVersionCount: number;
@@ -51,6 +56,7 @@ export interface UserWithPassword extends AuthenticatedUser {
 }
 export interface ProductRepository {
     listProducts: () => Promise<ProductListRecord[]>;
+    listProductListProjections: () => Promise<ProductListProjection[]>;
     listProductReadiness: () => Promise<ProductReadinessRecord[]>;
     findProduct: (productId: string) => Promise<ProductDetailRecord | undefined>;
     listSalesUnits: (productId?: string) => Promise<Array<Record<string, unknown>>>;

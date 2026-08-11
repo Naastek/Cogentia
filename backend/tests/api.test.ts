@@ -341,6 +341,7 @@ describe('backend API foundation', () => {
         expect(emptyProducts.body.data).toEqual([]);
         const fixture = await createProductFixture(app, token);
         const products = await request(app).get('/api/products').set('Authorization', `Bearer ${token}`).expect(200);
+        const productListProjection = await request(app).get('/api/products/list-projection').set('Authorization', `Bearer ${token}`).expect(200);
         const product = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${token}`).expect(200);
         const costVersions = await request(app).get(`/api/products/${fixture.productId}/cost-versions`).set('Authorization', `Bearer ${token}`).expect(200);
         const salesUnits = await request(app).get('/api/sales-units').set('Authorization', `Bearer ${token}`).expect(200);
@@ -359,6 +360,12 @@ describe('backend API foundation', () => {
         expect(productListRow.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2} /);
         expect(productListRow).not.toHaveProperty('isCostRequired');
         expect(productListRow).not.toHaveProperty('maintenanceStatus');
+        expect(productListProjection.body.meta.total).toBe(1);
+        expect(productListProjection.body.data[0]).toMatchObject({
+            product: { productId: fixture.productId, productName: '接口测试产品' },
+            latestCostVersion: { snapshot: expect.objectContaining({ estimatedBomCost: 42.5 }) },
+            latestPriceVersion: { snapshot: expect.objectContaining({ standardPrice: 159 }) }
+        });
         expect(product.body.data.product.productName).toBe('接口测试产品');
         expect(goodsProductOptions.body.data).toEqual([
             {
@@ -3055,6 +3062,10 @@ describe('backend API foundation', () => {
         const supplyProduct = await request(app).get(`/api/products/${fixture.productId}`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
         expect(Object.keys(supplyProduct.body.data.costVersions[0].snapshot).length).toBeGreaterThan(0);
         expect(supplyProduct.body.data.priceVersions[0].snapshot).toEqual({});
+        const supplyProjection = await request(app).get('/api/products/list-projection').set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
+        const supplyProjectedProduct = supplyProjection.body.data.find((row: { product: { productId: string } }) => row.product.productId === fixture.productId);
+        expect(Object.keys(supplyProjectedProduct.latestCostVersion.snapshot).length).toBeGreaterThan(0);
+        expect(supplyProjectedProduct.latestPriceVersion.snapshot).toEqual({});
         const supplyCosts = await request(app).get(`/api/products/${fixture.productId}/cost-versions`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);
         expect(Object.keys(supplyCosts.body.data[0].snapshot).length).toBeGreaterThan(0);
         const supplyPrices = await request(app).get(`/api/products/${fixture.productId}/price-versions`).set('Authorization', `Bearer ${supplyChainToken}`).expect(200);

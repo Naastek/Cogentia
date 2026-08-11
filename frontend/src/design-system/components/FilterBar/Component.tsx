@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DatePicker, MultiSelect, Select, type DateRangeValue } from '../../primitives';
 import { displayStatus } from '../../tokens/status-map';
 import type { FilterBarProps } from './types';
@@ -87,6 +87,12 @@ export function FilterBar({ filters, value, onChange, mode = 'instant', quickSea
   const active = mode === 'apply' ? draft : value;
   const chips = useMemo(() => Object.entries(active).filter(([, item]) => hasFilterValue(item)), [active]);
 
+  useEffect(() => {
+    if (mode === 'apply') {
+      setDraft(value);
+    }
+  }, [mode, value]);
+
   function update(key: string, next: unknown) {
     const nextValue = filterValueWithUpdate(active, key, next);
     if (mode === 'apply') {
@@ -138,6 +144,14 @@ export function FilterBar({ filters, value, onChange, mode = 'instant', quickSea
                 onValueChange={(nextValue) => update(filter.key, nextValue)}
                 placeholder={filter.placeholder ?? '选择日期范围'}
                 value={dateRangeValue(active[filter.key])}
+              />
+            ) : filter.type === 'month' ? (
+              <DatePicker
+                ariaLabel={filter.label}
+                mode="month"
+                onValueChange={(nextValue) => update(filter.key, nextValue)}
+                placeholder={filter.placeholder ?? '选择月份'}
+                value={String(active[filter.key] ?? '')}
               />
             ) : (
               <input className="ds-input" onChange={(event) => update(filter.key, event.target.value)} placeholder={filter.placeholder} value={String(active[filter.key] ?? '')} />

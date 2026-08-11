@@ -314,11 +314,11 @@ describe('design-system foundation', () => {
     expect(rootTokens).toContain('--motion-duration-fast: 120ms');
     expect(rootTokens).toContain('--motion-duration-base: 160ms');
     expect(rootTokens).toContain('--motion-duration-control: 90ms');
-    expect(rootTokens).toContain('--motion-duration-route: 160ms');
+    expect(rootTokens).toContain('--motion-duration-route: 120ms');
     expect(rootTokens).toContain('--motion-duration-floating-enter: 140ms');
     expect(rootTokens).toContain('--motion-duration-floating-exit: 100ms');
-    expect(rootTokens).toContain('--motion-duration-overlay-enter: 180ms');
-    expect(rootTokens).toContain('--motion-duration-overlay-exit: 140ms');
+    expect(rootTokens).toContain('--motion-duration-overlay-enter: 160ms');
+    expect(rootTokens).toContain('--motion-duration-overlay-exit: 120ms');
     expect(rootTokens).toContain('--motion-duration-drawer-enter: 200ms');
     expect(rootTokens).toContain('--motion-duration-drawer-exit: 160ms');
     expect(rootTokens).toContain('--motion-duration-overlay: var(--motion-duration-overlay-enter)');
@@ -345,7 +345,8 @@ describe('design-system foundation', () => {
       '@media (prefers-reduced-motion: reduce)'
     ].forEach((hook) => expect(styles).toContain(hook));
 
-    expect(cssRule('.ds-app-content > *')).toContain('animation: ds-route-enter var(--motion-duration-route) var(--motion-easing-entrance)');
+    expect(cssRule('.ds-route-surface')).toContain('animation: ds-route-enter var(--motion-duration-route) var(--motion-easing-entrance)');
+    expect(cssRule('.ds-app-content > *')).not.toContain('animation:');
     expect(cssRule('.ds-table tbody tr')).not.toContain('animation:');
     expect(styles).not.toContain('--row-enter-delay');
     expect(cssRule('.ds-modal-backdrop,\n.ds-dialog-backdrop')).toContain('animation: ds-overlay-backdrop-enter var(--motion-duration-overlay-enter) var(--motion-easing-standard)');
@@ -368,7 +369,9 @@ describe('design-system foundation', () => {
     expect(presenceHook).toContain('MOTION_PRESETS[preset]');
     expect(modalSource).toContain("preset: 'overlay'");
     expect(drawerSource).toContain("preset: 'drawer'");
-    expect(cssRule('.ds-overlay-surface')).toContain('var(--motion-duration-overlay-exit)');
+    expect(styles).toMatch(
+      /\.ds-overlay-surface\s*\{[^}]*transition:[^}]*var\(--motion-duration-overlay-exit\)/s
+    );
 
     [
       'src/design-system/styles.css',
@@ -404,7 +407,8 @@ describe('design-system foundation', () => {
     expect(routeEnterKeyframes).not.toContain('transform:');
     expect(overlayEnterKeyframes).toContain('transform: scale(var(--motion-scale-overlay-enter))');
     expect(overlayExitKeyframes).toContain('transform: scale(var(--motion-scale-overlay-enter))');
-    expect(overlaySurfaceRule).toContain('transform: translate(-50%, -50%) scale(var(--motion-scale-overlay-enter))');
+    expect(overlaySurfaceRule).toContain('transform: scale(var(--motion-scale-overlay-enter))');
+    expect(overlaySurfaceRule).not.toContain('translate(-50%, -50%)');
     expect(overlaySurfaceRule).not.toContain('var(--space-4)');
     expect(cssAtRule('@keyframes ds-item-enter')).toBe('');
     expect(cssAtRule('@keyframes ds-chart-enter')).toBe('');
@@ -608,7 +612,11 @@ describe('design-system foundation', () => {
     expect(lightTokenRule).toContain('--color-sidebar-bg: #14202B');
     expect(lightTokenRule).toContain('--color-nav-current-bg: #493238');
     expect(lightTokenRule).toContain('--color-option-current-bg: #FFF0ED');
-    expect(lightTokenRule).toContain('--radius-xl: 10px');
+    expect(lightTokenRule).toContain('--radius-xs: 4px');
+    expect(lightTokenRule).toContain('--radius-sm: 8px');
+    expect(lightTokenRule).toContain('--radius-md: 10px');
+    expect(lightTokenRule).toContain('--radius-lg: 12px');
+    expect(lightTokenRule).toContain('--radius-xl: 16px');
     expect(lightTokenRule).toContain('--shadow-card: 0 10px 28px');
     expect(darkTokenRule).toContain('--color-nav-current-rail: #FF7A70');
     expect(darkTokenRule).toContain('--color-segmented-current-bg: #3A2528');
@@ -670,6 +678,7 @@ describe('design-system foundation', () => {
     const styles = readFileSync('src/design-system/styles.css', 'utf8');
 
     compactContainers.forEach((selector) => expect(cssRule(selector)).toContain('border-radius: var(--radius-md)'));
+    expect(cssRule('.ds-button')).toContain('border-radius: var(--radius-md)');
     expect(cssRule('.ds-sidebar__account-actions')).not.toContain('border-radius');
     compactLayers.forEach((selector) => expect(cssRule(selector)).toContain('border-radius: var(--radius-sm)'));
     ['.ds-card,\n.ds-kpi-card,\n.ds-panel', '.ds-loading-state'].forEach((selector) =>
@@ -763,7 +772,14 @@ describe('design-system foundation', () => {
           shadow: { xs: string; sm: string; md: string; lg: string; focus: string; role: Record<string, string> };
         };
       };
-      radius: { md: string; lg: string; xl: string; role: { button: string; card: string; dialog: string } };
+      radius: {
+        xs: string;
+        sm: string;
+        md: string;
+        lg: string;
+        xl: string;
+        role: { button: string; input: string; card: string; dialog: string; badge: string; tag: string };
+      };
       shadow: { role: Record<string, string> };
       tableDensity: { comfortable: { rowHeight: string }; part: { rowSelectedBg: string } };
     };
@@ -820,6 +836,8 @@ describe('design-system foundation', () => {
     expect(documentedTokens).toEqual(runtimeTokens);
     [
       ...themeColorBindings(runtimeTokens.color),
+      ['--radius-xs', runtimeTokens.radius.xs],
+      ['--radius-sm', runtimeTokens.radius.sm],
       ['--radius-md', runtimeTokens.radius.md],
       ['--radius-lg', runtimeTokens.radius.lg],
       ['--radius-xl', runtimeTokens.radius.xl],
@@ -843,8 +861,11 @@ describe('design-system foundation', () => {
       ['--shadow-nav-current', runtimeTokens.themes.dark.shadow.role.navCurrent]
     ].forEach(([name, value]) => expect(darkTokens).toContain(`${name}: ${value}`));
     expect(runtimeTokens.radius.role.button).toBe(runtimeTokens.radius.md);
+    expect(runtimeTokens.radius.role.input).toBe(runtimeTokens.radius.md);
     expect(runtimeTokens.radius.role.card).toBe(runtimeTokens.radius.lg);
     expect(runtimeTokens.radius.role.dialog).toBe(runtimeTokens.radius.xl);
+    expect(runtimeTokens.radius.role.badge).toBe(runtimeTokens.radius.xs);
+    expect(runtimeTokens.radius.role.tag).toBe(runtimeTokens.radius.xs);
   });
 
   it('keeps the complete light and dark semantic contrast matrix readable', () => {

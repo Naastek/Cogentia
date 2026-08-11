@@ -2,6 +2,8 @@ import { pathToFileURL } from 'node:url';
 import { loadConfig } from '../config.js';
 import { openStagingDatabase, queryOne, queryRows, type PostgresExecutor, type StagingDatabase } from './connection.js';
 
+const productVersionNumericOrderSql = "CASE WHEN version_no ~ '^[Vv][0-9]+$' THEN CAST(SUBSTR(version_no, 2) AS NUMERIC) ELSE -1 END";
+
 const migrations = [
   `CREATE TABLE IF NOT EXISTS roles (
     id TEXT PRIMARY KEY,
@@ -721,8 +723,10 @@ const migrations = [
     CHECK ((scope = 'personal' AND user_id <> '') OR (scope = 'system' AND user_id = ''))
   )`,
   'CREATE INDEX IF NOT EXISTS idx_product_cost_versions_product ON product_cost_versions(product_id)',
+  `CREATE INDEX IF NOT EXISTS idx_product_cost_versions_latest_numeric ON product_cost_versions(product_id, effective_from DESC, (${productVersionNumericOrderSql}) DESC, version_no DESC)`,
   'CREATE INDEX IF NOT EXISTS idx_product_catalog_options_kind ON product_catalog_options(kind)',
   'CREATE INDEX IF NOT EXISTS idx_product_price_versions_product ON product_price_versions(product_id)',
+  `CREATE INDEX IF NOT EXISTS idx_product_price_versions_latest_numeric ON product_price_versions(product_id, effective_from DESC, (${productVersionNumericOrderSql}) DESC, version_no DESC)`,
   'CREATE INDEX IF NOT EXISTS idx_sales_units_product ON sales_units(product_id)',
   'CREATE INDEX IF NOT EXISTS idx_sales_units_optional_product ON sales_units_optional(product_id)',
   'CREATE INDEX IF NOT EXISTS idx_sales_units_optional_code ON sales_units_optional(sales_unit_code)',
@@ -754,6 +758,7 @@ const migrations = [
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_batches_status ON warehouse_outbound_import_batches(status)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_warehouse_date ON warehouse_outbound_lines(warehouse_id, outbound_date)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_warehouse_date_status ON warehouse_outbound_lines(warehouse_id, outbound_date, status)',
+  "CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_active_date ON warehouse_outbound_lines(outbound_date, id) WHERE status = 'active'",
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_warehouse_order_express_status ON warehouse_outbound_lines(warehouse_id, order_no, express_no, status)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_shop ON warehouse_outbound_lines(shop_id)',
   'CREATE INDEX IF NOT EXISTS idx_warehouse_outbound_lines_sales_unit ON warehouse_outbound_lines(sales_unit_id)',

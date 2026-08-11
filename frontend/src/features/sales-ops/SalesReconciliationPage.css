@@ -1,0 +1,69 @@
+.sales-reconciliation-page {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.sales-reconciliation__notices {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sales-reconciliation-page .ds-table-wrap {
+  max-height: min(64vh, 760px);
+}
+
+.sales-reconciliation-page .ds-table td[data-column-key='remarkLabel'] .ds-select {
+  width: 100%;
+  min-width: 180px;
+}
+
+.sales-reconciliation__remark-create {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sales-reconciliation__remark-create .ds-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  gap: var(--space-1);
+}
+
+.sales-reconciliation__remark-create-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.sales-reconciliation__remark-create-trigger {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.sales-reconciliation__pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 720px) {
+  .sales-reconciliation__pagination {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .sales-reconciliation__pagination span {
+    grid-column: 1 / -1;
+    text-align: center;
+  }
+
+  .sales-reconciliation__pagination .ds-button {
+    justify-content: center;
+  }
+}

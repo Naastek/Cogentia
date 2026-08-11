@@ -147,12 +147,17 @@ const priceVersion = {
   }
 };
 
-function productDetailPayload(row: typeof product, inventoryByWarehouse: Array<Record<string, unknown>> = []) {
+function productDetailPayload(
+  row: typeof product,
+  inventoryByWarehouse: Array<Record<string, unknown>> = [],
+  versions: { costVersions?: Array<typeof costVersion>; priceVersions?: Array<typeof priceVersion> } = {},
+  relatedSalesUnits: Array<Record<string, unknown>> = []
+) {
   return {
     product: row,
-    costVersions: row.productId === product.productId ? [costVersion] : [],
-    priceVersions: row.productId === product.productId ? [priceVersion] : [],
-    relatedSalesUnits: [],
+    costVersions: row.productId === product.productId ? (versions.costVersions ?? [costVersion]) : [],
+    priceVersions: row.productId === product.productId ? (versions.priceVersions ?? [priceVersion]) : [],
+    relatedSalesUnits,
     productRelations: [],
     inventoryByWarehouse
   };
@@ -184,11 +189,13 @@ function installProductFetch(
     productListResponses?: Array<Response | Promise<Response>>;
     productUpdateResponse?: Response | Promise<Response>;
     salesUnitCreateResponse?: Response | Promise<Response>;
+    salesUnitListResponses?: Array<Response | Promise<Response>>;
     tablePreferenceResponse?: Response | Promise<Response>;
   } = {}
 ): ProductTestFetchState {
   const catalogResponses = [...(options.catalogResponses ?? [])];
   const productListResponses = [...(options.productListResponses ?? [])];
+  const salesUnitListResponses = [...(options.salesUnitListResponses ?? [])];
   const state: ProductTestFetchState = {
     requests: [],
     products: [product],
@@ -198,8 +205,16 @@ function installProductFetch(
     const url = String(input);
     const method = init?.method ?? 'GET';
     state.requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (url.endsWith('/products/list-projection') && method === 'GET') {
+      return productListResponses.shift() ?? jsonResponse({
+        data: state.products.map((row) => ({
+          product: row,
+          ...(row.productId === product.productId ? { latestCostVersion: costVersion, latestPriceVersion: priceVersion } : {})
+        }))
+      });
+    }
     if (url.endsWith('/products') && method === 'GET') {
-      return productListResponses.shift() ?? jsonResponse({ data: state.products });
+      return jsonResponse({ data: state.products });
     }
     if (url.endsWith('/products') && method === 'POST') {
       const body = init?.body ? (JSON.parse(String(init.body)) as Partial<typeof product>) : {};
@@ -359,6 +374,10 @@ function installProductFetch(
       return jsonResponse({ data: updated });
     }
     if (url.includes('/sales-units') && method === 'GET') {
+      const queuedResponse = salesUnitListResponses.shift();
+      if (queuedResponse) {
+        return queuedResponse;
+      }
       const productId = new URL(url).searchParams.get('productId');
       const rows = productId ? state.salesUnits.filter((row) => row.productId === productId) : state.salesUnits;
       return jsonResponse({ data: rows });
@@ -371,7 +390,14 @@ function installProductFetch(
     }
     const detailProduct = state.products.find((row) => url.endsWith(`/products/${row.productId}`));
     if (detailProduct) {
-      return jsonResponse({ data: productDetailPayload(detailProduct, options.inventoryByWarehouse) });
+      return jsonResponse({
+        data: productDetailPayload(
+          detailProduct,
+          options.inventoryByWarehouse,
+          options,
+          state.salesUnits.filter((row) => row.productId === detailProduct.productId)
+        )
+      });
     }
     throw new Error(`Unexpected product test fetch: ${url}`);
   }) as typeof fetch;
@@ -447,7 +473,7 @@ describe('ProductListPage price display modes', () => {
     expect(screen.queryByRole('button', { name: '新增产品' })).not.toBeInTheDocument();
 
     await act(async () => {
-      retryListResponse.resolve(jsonResponse({ data: [product] }));
+      retryListResponse.resolve(jsonResponse({ data: [{ product, latestCostVersion: costVersion, latestPriceVersion: priceVersion }] }));
     });
 
     expect(await screen.findByText('价格口径测试产品')).toBeInTheDocument();
@@ -501,6 +527,42 @@ describe('ProductListPage price display modes', () => {
 
     expect(await screen.findByRole('dialog', { name: '编辑产品资料' })).toBeInTheDocument();
     expect(screen.queryByRole('menu', { name: '价格口径测试产品 操作选单' })).not.toBeInTheDocument();
+  });
+
+  it('loads list financials in one projection request and defers full product detail until it is opened', async () => {
+    const state = installProductFetch();
+
+    render(<ProductListPage />);
+
+    expect(await screen.findByText('价格口径测试产品')).toBeInTheDocument();
+    const detailRequests = () => state.requests.filter((request) => /\/products\/(?!list-projection$)[^/?]+$/.test(request.url));
+    expect(state.requests.some((request) => request.url.endsWith('/products/list-projection'))).toBe(true);
+    expect(detailRequests()).toHaveLength(0);
+
+    fireEvent.click(screen.getByText('价格口径测试产品').closest('tr') as HTMLElement);
+    fireEvent.click(await screen.findByRole('menuitem', { name: '查看产品资料' }));
+
+    await waitFor(() => expect(detailRequests()).toHaveLength(1));
+    expect(await screen.findByRole('dialog', { name: '产品资料详情' })).toBeInTheDocument();
+  });
+
+  it('shows the product list without waiting for catalog or sales-unit options', async () => {
+    const delayedCatalog = deferred<Response>();
+    const delayedSalesUnits = deferred<Response>();
+    installProductFetch({
+      catalogResponses: [delayedCatalog.promise],
+      salesUnitListResponses: [delayedSalesUnits.promise]
+    });
+
+    render(<ProductListPage />);
+
+    expect(await screen.findByText('价格口径测试产品')).toBeInTheDocument();
+    expect(screen.queryByLabelText('产品资料加载中')).not.toBeInTheDocument();
+
+    await act(async () => {
+      delayedCatalog.resolve(jsonResponse(productCatalogOptionsPayload()));
+      delayedSalesUnits.resolve(jsonResponse({ data: [] }));
+    });
   });
 
   it('shows authoritative creation time before actions, defaults oldest-first, and then applies a saved preference', async () => {
@@ -1340,7 +1402,7 @@ describe('ProductListPage price display modes', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '编辑资料' }));
     let drawer = await screen.findByRole('dialog', { name: '产品资料' });
-    await waitFor(() => expect(state.requests.filter((request) => request.url.endsWith('/product-catalog/options'))).toHaveLength(3));
+    await waitFor(() => expect(state.requests.filter((request) => request.url.endsWith('/product-catalog/options'))).toHaveLength(1));
     const productCodeInput = within(drawer).getByLabelText('产品编码');
 
     expect(productCodeInput).toHaveValue('TB-TC-PRICE-001');
@@ -1352,7 +1414,7 @@ describe('ProductListPage price display modes', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '产品资料' })).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: '编辑资料' }));
     drawer = await screen.findByRole('dialog', { name: '产品资料' });
-    await waitFor(() => expect(state.requests.filter((request) => request.url.endsWith('/product-catalog/options')).length).toBeGreaterThanOrEqual(5));
+    await waitFor(() => expect(state.requests.filter((request) => request.url.endsWith('/product-catalog/options'))).toHaveLength(1));
 
     fireEvent.change(within(drawer).getByLabelText('货品名称'), { target: { value: '保存后产品名' } });
     fireEvent.click(within(drawer).getByRole('button', { name: '保存产品资料' }));
@@ -1382,7 +1444,7 @@ describe('ProductListPage price display modes', () => {
     fireEvent.click(screen.getByRole('button', { name: '编辑资料' }));
     const drawer = await screen.findByRole('dialog', { name: '产品资料' });
     await waitFor(() => {
-      expect(state.requests.filter((request) => request.url.endsWith('/product-catalog/options')).length).toBeGreaterThanOrEqual(3);
+      expect(state.requests.filter((request) => request.url.endsWith('/product-catalog/options'))).toHaveLength(1);
     });
     const catalogRequestCountBeforeSave = state.requests.filter((request) => request.url.endsWith('/product-catalog/options')).length;
 
@@ -1433,6 +1495,20 @@ describe('ProductListPage price display modes', () => {
     expect(await screen.findByText('无权限查看')).toBeInTheDocument();
     expect(screen.getByText('如需使用，请联系系统管理员调整角色权限。')).toBeInTheDocument();
     expect(state.requests.some((request) => request.url.includes('/sales-units?productId='))).toBe(false);
+  });
+
+  it('loads product detail from the consolidated endpoint without duplicate version or sales-unit reads', async () => {
+    window.history.pushState({}, '', `/products/${product.productId}`);
+    setRuntimePermissions(['product.view', 'salesUnit.view', 'cost.field.view', 'price.field.view']);
+    const state = installProductFetch();
+
+    render(<ProductDetailPage productId={product.productId} />);
+
+    expect(await screen.findByRole('heading', { name: '价格口径测试产品' })).toBeInTheDocument();
+    expect(state.requests.filter((request) => request.url.endsWith(`/products/${product.productId}`))).toHaveLength(1);
+    expect(state.requests.some((request) => request.url.endsWith(`/products/${product.productId}/cost-versions`))).toBe(false);
+    expect(state.requests.some((request) => request.url.endsWith(`/products/${product.productId}/price-versions`))).toBe(false);
+    expect(state.requests.some((request) => request.url.includes(`/sales-units?productId=${product.productId}`))).toBe(false);
   });
 
   it('shows a real empty state when inventory permission exists but the backend has no rows', async () => {

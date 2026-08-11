@@ -81,6 +81,17 @@ describe('Cogentia module registry', () => {
         type: 'analytics'
       })
     );
+    expect(routeDefinitions.find((route) => route.id === 'sales-reconciliation')).toEqual(
+      expect.objectContaining({
+        path: '/sales/reconciliation',
+        centerId: 'sales',
+        pageId: 'sales-reconciliation',
+        permission: 'outbound.view',
+        anyPermissions: ['inventory.view', 'inventory.manage', 'salesData.view', 'sales.view'],
+        type: 'list',
+        releaseStatus: 'released'
+      })
+    );
     expect(routeDefinitions.find((route) => route.id === 'outbound-import')).toBeUndefined();
     expect(routeDefinitions.find((route) => route.id === 'outbound-mappings')).toEqual(
       expect.objectContaining({

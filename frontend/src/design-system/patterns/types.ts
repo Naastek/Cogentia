@@ -33,6 +33,7 @@ export interface PagePatternBaseProps {
 
 export interface ListPagePatternProps<T extends Record<string, unknown> = Record<string, unknown>> extends PagePatternBaseProps {
   filters?: FilterBarProps;
+  footer?: ReactNode;
   table: DataTableProps<T>;
 }
 

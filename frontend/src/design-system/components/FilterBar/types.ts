@@ -1,7 +1,7 @@
 export interface FilterDef {
   key: string;
   label: string;
-  type: 'select' | 'multiSelect' | 'dateRange' | 'boolean' | 'search' | 'numberRange';
+  type: 'select' | 'multiSelect' | 'dateRange' | 'month' | 'boolean' | 'search' | 'numberRange';
   options?: Array<{ label: string; value: string | number }>;
   placeholder?: string;
 }

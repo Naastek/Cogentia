@@ -1,6 +1,9 @@
 import { apiGet, apiPatch, apiPost, apiPostBinary } from '../client';
 import type { ApiResponse } from '../types';
 
+const DASHBOARD_READ_CACHE_TTL_MS = 15_000;
+const DASHBOARD_FILTER_CACHE_TTL_MS = 5 * 60_000;
+
 export interface StandardOutboundImportRow extends Record<string, unknown> {
   rowNo: number;
   shopName: string;
@@ -207,6 +210,7 @@ export interface OutboundDashboardLineFilters extends OutboundDashboardFilters {
   pageSize?: number;
   allIssues?: boolean;
   amountIssue?: 'any' | 'missing' | 'conflict';
+  remarkOptionId?: string;
   search?: string;
 }
 
@@ -398,6 +402,7 @@ function queryString(filters: OutboundDashboardLineFilters) {
   if (filters.pageSize) params.set('pageSize', String(filters.pageSize));
   if (filters.allIssues) params.set('allIssues', 'true');
   if (filters.amountIssue) params.set('amountIssue', filters.amountIssue);
+  if (filters.remarkOptionId) params.set('remarkOptionId', filters.remarkOptionId);
   if (filters.search) params.set('search', filters.search);
   const query = params.toString();
   return query ? `?${query}` : '';
@@ -489,15 +494,15 @@ export function recheckOutboundImport(batchId: string): Promise<ApiResponse<Outb
 }
 
 export function listOutboundDashboardShopSku(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundShopSkuRow[]>> {
-  return apiGet(`/outbound-dashboard/shop-sku${queryString(filters)}`);
+  return apiGet(`/outbound-dashboard/shop-sku${queryString(filters)}`, { cacheTtlMs: DASHBOARD_READ_CACHE_TTL_MS });
 }
 
 export function listOutboundDashboardSku(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundSkuRow[]>> {
-  return apiGet(`/outbound-dashboard/sku${queryString(filters)}`);
+  return apiGet(`/outbound-dashboard/sku${queryString(filters)}`, { cacheTtlMs: DASHBOARD_READ_CACHE_TTL_MS });
 }
 
 export function getOutboundDashboardSummary(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundDashboardSummary>> {
-  return apiGet(`/outbound-dashboard/summary${queryString(filters)}`);
+  return apiGet(`/outbound-dashboard/summary${queryString(filters)}`, { cacheTtlMs: DASHBOARD_READ_CACHE_TTL_MS });
 }
 
 export function listOutboundDashboardRegions(filters: OutboundDashboardFilters & { level?: OutboundRegionLevel; parentCode?: string; includeAmounts?: boolean }): Promise<ApiResponse<OutboundRegionDashboard>> {
@@ -537,19 +542,23 @@ export function listOutboundDashboardWarehouse(filters: OutboundDashboardFilters
 }
 
 export function listOutboundDashboardProduct(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundProductRow[]>> {
-  return apiGet(`/outbound-dashboard/product${queryString(filters)}`);
+  return apiGet(`/outbound-dashboard/product${queryString(filters)}`, { cacheTtlMs: DASHBOARD_READ_CACHE_TTL_MS });
 }
 
 export function listOutboundDashboardShopProduct(filters: OutboundDashboardFilters): Promise<ApiResponse<OutboundShopProductRow[]>> {
-  return apiGet(`/outbound-dashboard/shop-product${queryString(filters)}`);
+  return apiGet(`/outbound-dashboard/shop-product${queryString(filters)}`, { cacheTtlMs: DASHBOARD_READ_CACHE_TTL_MS });
 }
 
 export function listOutboundDashboardFilters(): Promise<ApiResponse<OutboundDashboardFilterOptions>> {
-  return apiGet('/outbound-dashboard/filters');
+  return apiGet('/outbound-dashboard/filters', { cacheTtlMs: DASHBOARD_FILTER_CACHE_TTL_MS });
 }
 
 export function listOutboundDashboardLines(filters: OutboundDashboardLineFilters): Promise<ApiResponse<OutboundDashboardLine[]>> {
   return apiGet(`/outbound-dashboard/lines${queryString(filters)}`);
+}
+
+export function listOutboundDashboardExportLines(filters: OutboundDashboardLineFilters): Promise<ApiResponse<OutboundDashboardLine[]>> {
+  return apiGet(`/outbound-dashboard/lines/export${queryString(filters)}`);
 }
 
 export function listOutboundRemarkOptions(): Promise<ApiResponse<OutboundRemarkOption[]>> {
@@ -565,10 +574,11 @@ export function saveOutboundLineRemark(lineId: string, optionId: string): Promis
   remarkOptionId: string | null;
   remarkLabel: string | null;
   remarkUpdatedBy: string;
+  remarkUpdatedAt: string;
 }>> {
   return apiPatch(`/outbound-dashboard/lines/${encodeURIComponent(lineId)}/remark`, { optionId });
 }
 
 export function getSalesDataWorkspaceAmounts(filters: OutboundDashboardFilters): Promise<ApiResponse<SalesDataWorkspaceAmounts>> {
-  return apiGet(`/sales-data-workspace/amounts${queryString(filters)}`);
+  return apiGet(`/sales-data-workspace/amounts${queryString(filters)}`, { cacheTtlMs: DASHBOARD_READ_CACHE_TTL_MS });
 }

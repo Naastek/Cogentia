@@ -42,6 +42,19 @@ function jsonResponse(payload: unknown, status = 200) {
   });
 }
 
+function productListProjectionResponse(
+  payload: { data: Array<Record<string, unknown>>; meta?: unknown },
+  financials: Record<string, Record<string, unknown>> = {}
+) {
+  return jsonResponse({
+    ...payload,
+    data: payload.data.map((product) => ({
+      product,
+      ...financials[String(product.productId ?? '')]
+    }))
+  });
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
@@ -183,6 +196,41 @@ describe('app routing', () => {
     expect(requests.some((url) => url.endsWith('/products'))).toBe(false);
     expect(screen.queryByRole('button', { name: '产品中心' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: '已归档 (0)' })).not.toBeInTheDocument();
+  });
+
+  it('shows the goods list without waiting for product options to finish loading', async () => {
+    const route = routeDefinitions.find((item) => item.id === 'goods');
+    if (!route) {
+      throw new Error('goods route is missing');
+    }
+    setRuntimePermissions(['salesUnit.view', 'salesUnit.edit', 'product.view']);
+    const productsResponse = deferred<Response>();
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      if (url.endsWith('/goods')) {
+        return jsonResponse({ data: [{ salesUnitId: 'HP-FAST-001', name: '先显示的货品', status: '启用' }] });
+      }
+      if (url.endsWith('/products')) {
+        return productsResponse.promise;
+      }
+      if (url.endsWith('/product-catalog/options')) {
+        return jsonResponse({ data: { brands: [], categories: [], specifications: [], lifecycleStages: [], owners: [], salesUnitOwners: [] } });
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<SkuChannelPage route={route} />);
+
+    expect(await screen.findByText('先显示的货品')).toBeInTheDocument();
+    expect(screen.queryByLabelText('货品列表加载中')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('先显示的货品').closest('tr') as HTMLElement);
+    const actionMenu = await screen.findByRole('menu', { name: 'HP-FAST-001 操作选单' });
+    expect(within(actionMenu).getByRole('menuitem', { name: '编辑货品' })).toBeDisabled();
+
+    await act(async () => {
+      productsResponse.resolve(jsonResponse({ data: [] }));
+    });
+    await waitFor(() => expect(within(actionMenu).getByRole('menuitem', { name: '编辑货品' })).toBeEnabled());
   });
 
   it('uses shared loading and retryable error states while the goods list is unavailable', async () => {
@@ -438,9 +486,11 @@ describe('app routing', () => {
 
     expect(await screen.findByText('当前角色不能使用此功能，请联系系统管理员调整角色。')).toBeInTheDocument();
     expect(requests.some((request) => request.url.includes('/products'))).toBe(false);
-    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
-    expect(document.documentElement).toHaveAttribute('data-density', 'compact');
-    expect(document.documentElement).toHaveAttribute('data-reduce-motion', 'true');
+    await waitFor(() => {
+      expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+      expect(document.documentElement).toHaveAttribute('data-density', 'compact');
+      expect(document.documentElement).toHaveAttribute('data-reduce-motion', 'true');
+    });
   });
 
   it('blocks direct access to product details hidden by role page visibility', async () => {
@@ -509,7 +559,7 @@ describe('app routing', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: '产品中心' })).toBeInTheDocument();
-    expect(requests.some((url) => url.endsWith('/products'))).toBe(true);
+    expect(requests.some((url) => url.endsWith('/products/list-projection'))).toBe(true);
   });
 
   it('blocks direct access to goods details hidden by role page visibility', async () => {
@@ -2157,7 +2207,7 @@ describe('app routing', () => {
           ]
         });
       }
-      if (url.endsWith('/products') && method === 'GET') {
+      if (url.endsWith('/goods/product-options') && method === 'GET') {
         return jsonResponse({ data: [] });
       }
       if (url.endsWith('/product-catalog/options')) {
@@ -2204,7 +2254,9 @@ describe('app routing', () => {
     expect(within(row).getByText('停用')).toBeInTheDocument();
 
     fireEvent.click(row);
-    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-LEGACY-DISABLED 操作选单' })).getByRole('menuitem', { name: '编辑货品' }));
+    const editMenuItem = within(screen.getByRole('menu', { name: 'SU-LEGACY-DISABLED 操作选单' })).getByRole('menuitem', { name: '编辑货品' });
+    await waitFor(() => expect(editMenuItem).toBeEnabled());
+    fireEvent.click(editMenuItem);
     const editDialog = screen.getByRole('dialog', { name: '编辑货品' });
     expect(
       Array.from(editDialog.querySelectorAll('.core-page__write-grid > .core-page__write-field > span'))
@@ -2257,7 +2309,7 @@ describe('app routing', () => {
           ]
         });
       }
-      if (url.endsWith('/products') && method === 'GET') {
+      if (url.endsWith('/goods/product-options') && method === 'GET') {
         return jsonResponse({ data: [] });
       }
       if (url.endsWith('/product-catalog/options')) {
@@ -2282,7 +2334,9 @@ describe('app routing', () => {
     expect(within(row).getByText('启用')).toBeInTheDocument();
 
     fireEvent.click(row);
-    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-PENDING-GOODS 操作选单' })).getByRole('menuitem', { name: '编辑货品' }));
+    const editMenuItem = within(screen.getByRole('menu', { name: 'SU-PENDING-GOODS 操作选单' })).getByRole('menuitem', { name: '编辑货品' });
+    await waitFor(() => expect(editMenuItem).toBeEnabled());
+    fireEvent.click(editMenuItem);
     const editDialog = screen.getByRole('dialog', { name: '编辑货品' });
     const salesStatusSelect = within(editDialog).getByLabelText('销售状态');
     expect(salesStatusSelect).toHaveValue('启用');
@@ -2324,7 +2378,7 @@ describe('app routing', () => {
           ]
         });
       }
-      if (url.endsWith('/products') && method === 'GET') {
+      if (url.endsWith('/goods/product-options') && method === 'GET') {
         return jsonResponse({ data: [] });
       }
       if (url.endsWith('/product-catalog/options')) {
@@ -2350,7 +2404,9 @@ describe('app routing', () => {
     expect(within(row).getByText('停用')).toBeInTheDocument();
 
     fireEvent.click(row);
-    fireEvent.click(within(screen.getByRole('menu', { name: 'SU-PAUSED-GOODS 操作选单' })).getByRole('menuitem', { name: '编辑货品' }));
+    const editMenuItem = within(screen.getByRole('menu', { name: 'SU-PAUSED-GOODS 操作选单' })).getByRole('menuitem', { name: '编辑货品' });
+    await waitFor(() => expect(editMenuItem).toBeEnabled());
+    fireEvent.click(editMenuItem);
     const editDialog = screen.getByRole('dialog', { name: '编辑货品' });
     const salesStatusSelect = within(editDialog).getByLabelText('销售状态');
     expect(salesStatusSelect).toHaveValue('停用');
@@ -2410,121 +2466,6 @@ describe('app routing', () => {
     const detailDialog = await screen.findByRole('dialog', { name: '货品详情' });
     expect(within(detailDialog).getAllByText('已归档').length).toBeGreaterThan(0);
     expect(within(detailDialog).getAllByTestId('status-badge').some((badge) => badge.getAttribute('data-status') === 'archived')).toBe(true);
-  });
-
-  it('reloads the selected warehouse view after confirming inventory snapshots', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'inventory');
-    if (!route) {
-      throw new Error('inventory route is missing');
-    }
-    setRuntimePermissions(['inventory.view', 'inventory.manage']);
-    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? 'GET';
-      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.endsWith('/inventory/warehouses')) {
-        return jsonResponse({
-          data: [
-            { id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' },
-            { id: 'WH-HN-CZ', name: '湖南郴州', status: '启用' }
-          ]
-        });
-      }
-      if (url.includes('/inventory/snapshots?') && method === 'GET') {
-        if (url.includes('warehouseId=WH-AH-CZ')) {
-          return jsonResponse({
-            data: [
-              {
-                id: 'INV-AH-01',
-                cutoffDate: '2026-06-28',
-                warehouseId: 'WH-AH-CZ',
-                warehouseName: '滁州润佳',
-                productId: 'P-AH-01',
-                productCode: 'P-AH-01',
-                productName: '滁州库存产品',
-                pieceQuantity: 12,
-                boxQuantity: 1,
-                unitsPerBox: 12,
-                status: '启用'
-              }
-            ]
-          });
-        }
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/inventory/snapshots/preview') && method === 'POST') {
-        return jsonResponse({
-          data: {
-            rows: [
-              {
-                warehouseId: 'WH-AH-CZ',
-                warehouseName: '滁州润佳',
-                productId: 'P-AH-01',
-                productCode: 'P-AH-01',
-                productName: '滁州库存产品',
-                reportProductName: '滁州库存产品',
-                pieceQuantity: 12,
-                boxQuantity: 1,
-                unitsPerBox: 12,
-                matchStatus: 'matched'
-              }
-            ]
-          }
-        });
-      }
-      if (url.endsWith('/inventory/snapshots/confirm') && method === 'POST') {
-        return jsonResponse({
-          data: [
-            {
-              id: 'INV-AH-01',
-              warehouseId: 'WH-AH-CZ',
-              warehouseName: '滁州润佳',
-              productCode: 'P-AH-01',
-              productName: '滁州库存产品',
-              pieceQuantity: 12,
-              status: '启用'
-            },
-            {
-              id: 'INV-HN-01',
-              warehouseId: 'WH-HN-CZ',
-              warehouseName: '湖南郴州',
-              productCode: 'P-HN-01',
-              productName: '湖南库存产品',
-              pieceQuantity: 6,
-              status: '启用'
-            }
-          ]
-        });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<InventoryFulfillmentPage route={route} />);
-
-    await screen.findByText('库存状态总览');
-    setInventoryCutoffDate();
-    await waitFor(() => expect(requests.some((request) => request.method === 'GET' && request.url.endsWith('/inventory/warehouses'))).toBe(true));
-    fireEvent.click(screen.getByRole('combobox', { name: '仓库' }));
-    fireEvent.click(await screen.findByRole('option', { name: '滁州润佳' }));
-    await screen.findByText('滁州库存产品');
-    fireEvent.click(screen.getByRole('tab', { name: '仓库库存导入' }));
-
-    fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
-      target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
-    await screen.findByText('匹配产品编码');
-    fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
-
-    await waitFor(() =>
-      expect(
-        requests.filter((request) => request.method === 'GET' && request.url.includes('/inventory/snapshots?cutoffDate=2026-06-28&warehouseId=WH-AH-CZ')).length
-      ).toBeGreaterThanOrEqual(2)
-    );
-    fireEvent.click(screen.getByRole('tab', { name: '库存概览' }));
-    expect(screen.getByText('滁州库存产品')).toBeInTheDocument();
-    expect(screen.queryByText('湖南库存产品')).not.toBeInTheDocument();
   });
 
   it('applies the inventory table warehouse filter to visible and exported rows in the all-warehouse view', async () => {
@@ -2599,278 +2540,6 @@ describe('app routing', () => {
     const exportedRows = JSON.stringify(writeCalls[0]?.[0]);
     expect(exportedRows).toContain('滁州库存产品');
     expect(exportedRows).not.toContain('湖南库存产品');
-  });
-
-  it('requires unmatched inventory preview rows to be mapped or skipped before confirm', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'inventory');
-    if (!route) {
-      throw new Error('inventory route is missing');
-    }
-    setRuntimePermissions(['inventory.view', 'inventory.manage']);
-    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? 'GET';
-      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.endsWith('/inventory/warehouses')) {
-        return jsonResponse({ data: [{ id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' }] });
-      }
-      if (url.endsWith('/products')) {
-        return jsonResponse({
-          data: [
-            {
-              productId: 'P-MANUAL-01',
-              productCode: 'MANUAL-01',
-              productName: '手工匹配产品',
-              brandName: '测试品牌',
-              specification: '标准',
-              category: '测试',
-              unit: '箱',
-              lifecycleStage: '已上市',
-              productOwner: 'U-SCM-01 / 刘晓阳',
-              productNote: '',
-              status: '启用',
-              isSellable: true,
-              isStockManaged: true
-            }
-          ]
-        });
-      }
-      if (url.includes('/inventory/snapshots?') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/inventory/snapshots/preview') && method === 'POST') {
-        return jsonResponse({
-          data: {
-            rows: [
-              {
-                warehouseId: 'WH-AH-CZ',
-                warehouseName: '滁州润佳',
-                productId: '',
-                productCode: '',
-                productName: '未知报表品名',
-                reportProductName: '未知报表品名',
-                pieceQuantity: 12,
-                boxQuantity: 1,
-                unitsPerBox: 12,
-                matchStatus: 'unmatched'
-              },
-              {
-                warehouseId: 'WH-AH-CZ',
-                warehouseName: '滁州润佳',
-                productId: '',
-                productCode: '',
-                productName: '跳过报表品名',
-                reportProductName: '跳过报表品名',
-                pieceQuantity: 6,
-                boxQuantity: 0,
-                unitsPerBox: 12,
-                matchStatus: 'unmatched'
-              }
-            ]
-          }
-        });
-      }
-      if (url.endsWith('/inventory/snapshots/confirm') && method === 'POST') {
-        return jsonResponse({ data: [] });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<InventoryFulfillmentPage route={route} />);
-
-    await screen.findByText('库存状态总览');
-    fireEvent.click(screen.getByRole('tab', { name: '仓库库存导入' }));
-    setInventoryCutoffDate();
-    fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
-      target: { value: '1\t滁州润佳\t未知报表品名\t12\t12\t1\t20271128\t测试\n2\t滁州润佳\t跳过报表品名\t12\t6\t0\t20271128\t测试' }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
-    await waitFor(() => expect(screen.getAllByText('未知报表品名').length).toBeGreaterThan(0));
-
-    fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
-    await screen.findByText('还有 2 行未处理，请补全匹配产品或将这些行标记为跳过后再确认。');
-    expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))).toBe(false);
-
-    fireEvent.change(screen.getByRole('combobox', { name: '未知报表品名匹配产品' }), { target: { value: 'MANUAL-01' } });
-    const mappedRowSkip = screen.getByRole('checkbox', { name: '跳过 未知报表品名' });
-    fireEvent.click(mappedRowSkip);
-    fireEvent.click(mappedRowSkip);
-    fireEvent.click(screen.getByRole('checkbox', { name: '跳过 跳过报表品名' }));
-    fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
-
-    await waitFor(() => expect(requests.filter((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))).toHaveLength(1));
-    expect(requests.find((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))?.body).toMatchObject({
-      rows: [
-        expect.objectContaining({ productId: 'P-MANUAL-01', productCode: 'MANUAL-01', productName: '手工匹配产品', matchStatus: 'manual', skip: false }),
-        expect.objectContaining({ reportProductName: '跳过报表品名', skip: true })
-      ]
-    });
-  });
-
-  it('keeps inventory preview rows visible and reports backend confirm failures', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'inventory');
-    if (!route) {
-      throw new Error('inventory route is missing');
-    }
-    setRuntimePermissions(['inventory.view', 'inventory.manage']);
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? 'GET';
-      if (url.endsWith('/inventory/warehouses')) {
-        return jsonResponse({ data: [{ id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' }] });
-      }
-      if (url.endsWith('/products')) {
-        return jsonResponse({ data: [] });
-      }
-      if (url.includes('/inventory/snapshots?') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/inventory/snapshots/preview') && method === 'POST') {
-        return jsonResponse({
-          data: {
-            rows: [
-              {
-                warehouseId: 'WH-AH-CZ',
-                warehouseName: '滁州润佳',
-                productId: 'P-AH-01',
-                productCode: 'P-AH-01',
-                productName: '滁州库存产品',
-                reportProductName: '滁州库存产品',
-                pieceQuantity: 12,
-                boxQuantity: 1,
-                unitsPerBox: 12,
-                matchStatus: 'matched'
-              }
-            ]
-          }
-        });
-      }
-      if (url.endsWith('/inventory/snapshots/confirm') && method === 'POST') {
-        return jsonResponse({ error: { code: 'INVENTORY_UNMATCHED_PRODUCT', message: '存在未匹配产品的库存行，请手工指定产品或跳过后再确认。' } }, 400);
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<InventoryFulfillmentPage route={route} />);
-
-    await screen.findByText('库存状态总览');
-    fireEvent.click(screen.getByRole('tab', { name: '仓库库存导入' }));
-    setInventoryCutoffDate();
-    fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
-      target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
-    await screen.findByText('匹配产品编码');
-    fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
-
-    expect(await screen.findByText('库存写入失败：存在未匹配产品的库存行，请手工指定产品或跳过后再确认。')).toBeInTheDocument();
-    expect(screen.getAllByText('滁州库存产品').length).toBeGreaterThan(0);
-  });
-
-  it('clears inventory preview rows when the cutoff date changes before confirm', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'inventory');
-    if (!route) {
-      throw new Error('inventory route is missing');
-    }
-    setRuntimePermissions(['inventory.view', 'inventory.manage']);
-    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? 'GET';
-      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.endsWith('/inventory/warehouses')) {
-        return jsonResponse({ data: [{ id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' }] });
-      }
-      if (url.endsWith('/products')) {
-        return jsonResponse({ data: [] });
-      }
-      if (url.includes('/inventory/snapshots?') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/inventory/snapshots/preview') && method === 'POST') {
-        return jsonResponse({
-          data: {
-            rows: [
-              {
-                cutoffDate: '2026-06-28',
-                warehouseId: 'WH-AH-CZ',
-                warehouseName: '滁州润佳',
-                productId: 'P-AH-01',
-                productCode: 'P-AH-01',
-                productName: '滁州库存产品',
-                reportProductName: '滁州库存产品',
-                pieceQuantity: 12,
-                boxQuantity: 1,
-                matchStatus: 'matched'
-              }
-            ]
-          }
-        });
-      }
-      if (url.endsWith('/inventory/snapshots/confirm') && method === 'POST') {
-        return jsonResponse({ data: [] });
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<InventoryFulfillmentPage route={route} />);
-
-    await screen.findByText('库存状态总览');
-    fireEvent.click(screen.getByRole('tab', { name: '仓库库存导入' }));
-    setInventoryCutoffDate('2026-06-28');
-    fireEvent.change(screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注'), {
-      target: { value: '1\t滁州润佳\t滁州库存产品\t12\t12\t1\t20271128\t测试' }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
-    await screen.findByText('匹配产品编码');
-
-    setInventoryCutoffDate('2026-06-29');
-    expect(await screen.findByText('截止日期已变更，请重新检查。')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
-    expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/confirm'))).toBe(false);
-  });
-
-  it('reports inventory preview failures without clearing pasted rows', async () => {
-    const route = routeDefinitions.find((item) => item.id === 'inventory');
-    if (!route) {
-      throw new Error('inventory route is missing');
-    }
-    setRuntimePermissions(['inventory.view', 'inventory.manage']);
-    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
-    globalThis.fetch = (async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? 'GET';
-      requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.endsWith('/inventory/warehouses')) {
-        return jsonResponse({ data: [{ id: 'WH-AH-CZ', name: '滁州润佳', status: '启用' }] });
-      }
-      if (url.endsWith('/products')) {
-        return jsonResponse({ data: [] });
-      }
-      if (url.includes('/inventory/snapshots?') && method === 'GET') {
-        return jsonResponse({ data: [] });
-      }
-      if (url.endsWith('/inventory/snapshots/preview') && method === 'POST') {
-        return jsonResponse({ error: { code: 'INVALID_INVENTORY_DATE', message: '库存截止日期必须是有效日期。' } }, 400);
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
-    }) as typeof fetch;
-
-    render(<InventoryFulfillmentPage route={route} />);
-
-    await screen.findByText('库存状态总览');
-    fireEvent.click(screen.getByRole('tab', { name: '仓库库存导入' }));
-    fireEvent.change(screen.getByLabelText('截止日期'), { target: { value: '2026-06-28' } });
-    const pasteInput = screen.getByPlaceholderText('粘贴 Excel 行：序号 仓库 货物名称 箱规 瓶&条 箱&盒 有效期 备注');
-    fireEvent.change(pasteInput, { target: { value: '1\t滁州润佳\t滁州库存产品\tN/A\toops\tbad\t20271128\t测试' } });
-    fireEvent.click(screen.getByRole('button', { name: '检查数据' }));
-
-    expect(await screen.findByText('库存导入检查失败：库存截止日期必须是有效日期。 请检查列格式。')).toBeInTheDocument();
-    expect(pasteInput).toHaveValue('1\t滁州润佳\t滁州库存产品\tN/A\toops\tbad\t20271128\t测试');
-    expect(requests.find((request) => request.method === 'POST' && request.url.endsWith('/inventory/snapshots/preview'))?.body).toMatchObject({
-      rows: [expect.objectContaining({ unitsPerBox: 'N/A', pieceQuantity: 'oops', boxQuantity: 'bad' })]
-    });
   });
 
   it('defaults the inventory cutoff date to the current browser date', async () => {
@@ -3071,8 +2740,14 @@ describe('app routing', () => {
     render(<InventoryFulfillmentPage route={route} />);
 
     await screen.findByText('库存状态总览');
+    expect(screen.getByRole('tab', { name: '库存概览' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '仓库设置' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '工厂模块' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: '仓库库存导入' })).not.toBeInTheDocument();
+    expect(screen.queryByText('每日库存粘贴导入')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: '仓库设置' }));
     await screen.findByText('仓库管理');
+    expect(screen.queryByRole('button', { name: '导入仓库库存' })).not.toBeInTheDocument();
     const unknownStatusRow = await findTableRowByText('未知状态仓');
     expect(within(unknownStatusRow).getByText('未知')).toBeInTheDocument();
     expect(within(unknownStatusRow).queryByText('启用')).not.toBeInTheDocument();
@@ -4011,8 +3686,8 @@ describe('app routing', () => {
           }
         });
       }
-      if (url.endsWith('/products')) {
-        return jsonResponse({
+      if (url.endsWith('/products/list-projection')) {
+        return productListProjectionResponse({
           data: [
             {
               productId: 'P-RTD-CP',
@@ -4073,8 +3748,8 @@ describe('app routing', () => {
           }
         });
       }
-      if (url.endsWith('/products')) {
-        return jsonResponse({
+      if (url.endsWith('/products/list-projection')) {
+        return productListProjectionResponse({
           data: [
             {
               productId: 'P-RTD-CP',
@@ -4178,8 +3853,8 @@ describe('app routing', () => {
           }
         });
       }
-      if (url.endsWith('/products')) {
-        return jsonResponse({
+      if (url.endsWith('/products/list-projection')) {
+        return productListProjectionResponse({
           data: [
             {
               productId: 'P-RTD-CP',
@@ -4195,6 +3870,34 @@ describe('app routing', () => {
             }
           ],
           meta: { total: 1 }
+        }, {
+          'P-RTD-CP': {
+            latestCostVersion: {
+              id: 'CV-001',
+              versionNo: 'v1',
+              status: '已生效',
+              effectiveFrom: '2026-06-01',
+              effectiveTo: null,
+              changeReason: '初始成本',
+              snapshot: {
+                estimatedBomCost: 99,
+                teamCost: 45.1,
+                materialCost: 28.2,
+                packagingCost: 7.1,
+                processingCost: 4.5,
+                lossCost: 2.7
+              }
+            },
+            latestPriceVersion: {
+              id: 'PV-001',
+              versionNo: 'v1',
+              status: '已生效',
+              effectiveFrom: '2026-06-01',
+              effectiveTo: null,
+              changeReason: '初始价格',
+              snapshot: { msrp: 199, standardPrice: 159, channelGuidancePrice: 149, floorPrice: 99 }
+            }
+          }
         });
       }
       if (url.endsWith('/products/P-RTD-CP')) {
@@ -4445,8 +4148,8 @@ describe('app routing', () => {
           }
         });
       }
-      if (url.endsWith('/products')) {
-        return jsonResponse({
+      if (url.endsWith('/products/list-projection')) {
+        return productListProjectionResponse({
           data: [
             {
               productId: 'P-RTD-CP',
@@ -4462,6 +4165,24 @@ describe('app routing', () => {
             }
           ],
           meta: { total: 1 }
+        }, {
+          'P-RTD-CP': {
+            latestCostVersion: {
+              id: 'CV-001',
+              versionNo: 'v1',
+              status: '已生效',
+              effectiveFrom: '2026-06-01',
+              effectiveTo: null,
+              changeReason: '初始成本',
+              snapshot: {
+                estimatedBomCost: 42.5,
+                materialCost: 28.2,
+                packagingCost: 7.1,
+                processingCost: 4.5,
+                lossCost: 2.7
+              }
+            }
+          }
         });
       }
       if (url.endsWith('/products/P-RTD-CP') && (init?.method ?? 'GET') === 'GET') {
@@ -4573,8 +4294,8 @@ describe('app routing', () => {
           }
         });
       }
-      if (url.endsWith('/products')) {
-        return jsonResponse({
+      if (url.endsWith('/products/list-projection')) {
+        return productListProjectionResponse({
           data: [
             {
               productId: 'P-RTD-CP',
@@ -4590,6 +4311,24 @@ describe('app routing', () => {
             }
           ],
           meta: { total: 1 }
+        }, {
+          'P-RTD-CP': {
+            latestCostVersion: {
+              id: 'CV-001',
+              versionNo: 'v1',
+              status: '已生效',
+              effectiveFrom: '2026-06-01',
+              effectiveTo: null,
+              changeReason: '初始成本',
+              snapshot: {
+                estimatedBomCost: 42.5,
+                materialCost: 28.2,
+                packagingCost: 7.1,
+                processingCost: 4.5,
+                lossCost: 2.7
+              }
+            }
+          }
         });
       }
       if (url.endsWith('/products/P-RTD-CP') && (init?.method ?? 'GET') === 'GET') {
@@ -4696,8 +4435,8 @@ describe('app routing', () => {
           }
         });
       }
-      if (url.endsWith('/products')) {
-        return jsonResponse({
+      if (url.endsWith('/products/list-projection')) {
+        return productListProjectionResponse({
           data: [
             {
               productId: 'P-WH-RD',
@@ -4713,6 +4452,44 @@ describe('app routing', () => {
             }
           ],
           meta: { total: 1 }
+        }, {
+          'P-WH-RD': {
+            latestCostVersion: {
+              id: 'CV-WH-001',
+              versionNo: 'v1',
+              status: '已生效',
+              effectiveFrom: '2026-06-01',
+              effectiveTo: null,
+              changeReason: '初始成本',
+              snapshot: {
+                innerMaterialCost: 28.2,
+                processingCost: 4.5,
+                innerPackagingCost: 0,
+                otherCost: 2.7,
+                minimumUnitCost: 35.4,
+                materialCost: 35.4,
+                quantitySpec: 1,
+                innerBoxCost: 4,
+                shippingBoxCost: 3.1,
+                otherPackagingCost: 0,
+                packagingCost: 7.1,
+                factoryCost: 42.5,
+                estimatedBomCost: 42.5,
+                onlineCost: 42.5,
+                costInputSources: {
+                  innerMaterialCost: 'manual',
+                  processingCost: 'manual',
+                  innerPackagingCost: 'manual',
+                  otherCost: 'manual',
+                  quantitySpec: 'manual',
+                  innerBoxCost: 'manual',
+                  shippingBoxCost: 'manual',
+                  otherPackagingCost: 'manual'
+                },
+                costCellNotes: { otherCost: '原有其他成分备注' }
+              }
+            }
+          }
         });
       }
       if (url.endsWith('/products/P-WH-RD') && (init?.method ?? 'GET') === 'GET') {
@@ -4855,8 +4632,8 @@ describe('app routing', () => {
           }
         });
       }
-      if (url.endsWith('/products')) {
-        return jsonResponse({
+      if (url.endsWith('/products/list-projection')) {
+        return productListProjectionResponse({
           data: [
             {
               productId: 'P-RTD-CP',
@@ -4961,8 +4738,8 @@ describe('app routing', () => {
           }
         });
       }
-      if (url.endsWith('/products')) {
-        return jsonResponse({
+      if (url.endsWith('/products/list-projection')) {
+        return productListProjectionResponse({
           data: [
             {
               productId: 'P-RTD-CP',
@@ -5122,8 +4899,8 @@ describe('app routing', () => {
           }
         });
       }
-      if (url.endsWith('/products')) {
-        return jsonResponse({
+      if (url.endsWith('/products/list-projection')) {
+        return productListProjectionResponse({
           data: [
             {
               productId: 'P-RTD-CP',
@@ -5138,6 +4915,27 @@ describe('app routing', () => {
             }
           ],
           meta: { total: 1 }
+        }, {
+          'P-RTD-CP': {
+            latestCostVersion: {
+              id: 'CV-001',
+              versionNo: 'v1',
+              status: '已生效',
+              effectiveFrom: '2026-06-01',
+              effectiveTo: null,
+              changeReason: '初始成本',
+              snapshot: { estimatedBomCost: 42.5, teamCost: 48, materialCost: 28.2, packagingCost: 7.1, processingCost: 4.5, lossCost: 2.7 }
+            },
+            latestPriceVersion: {
+              id: 'PV-001',
+              versionNo: 'v1',
+              status: '已生效',
+              effectiveFrom: '2026-06-01',
+              effectiveTo: null,
+              changeReason: '初始价格',
+              snapshot: { msrp: 199, standardPrice: 159, channelGuidancePrice: 149, floorPrice: 99 }
+            }
+          }
         });
       }
       if (url.endsWith('/products/P-RTD-CP') && (init?.method ?? 'GET') === 'GET') {

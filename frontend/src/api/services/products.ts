@@ -4,6 +4,9 @@ import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../client';
 import type { ApiResponse } from '../types';
 import type { OwnerOption } from './users';
 
+const CENTER_READ_CACHE_TTL_MS = 30_000;
+const CATALOG_READ_CACHE_TTL_MS = 60_000;
+
 export type ProductCatalogKind = 'brands' | 'categories' | 'specifications' | 'lifecycleStages';
 
 export interface ProductCatalogOption {
@@ -55,6 +58,12 @@ export interface NormalizedProductRecord extends ProductRecord {
 }
 
 export type ProductListRecord = Omit<NormalizedProductRecord, 'isCostRequired'>;
+
+export interface ProductListProjection {
+  product: ProductListRecord;
+  latestCostVersion?: VersionNode;
+  latestPriceVersion?: VersionNode;
+}
 
 export interface ProductRelationRecord {
   relationId: string;
@@ -299,8 +308,23 @@ export function emptyProductCatalog(): ProductCatalogDictionaries {
 }
 
 export async function listProducts(): Promise<ApiResponse<ProductListRecord[]>> {
-  const response = await apiGet<ProductRecord[]>('/products');
+  const response = await apiGet<ProductRecord[]>('/products', { cacheTtlMs: CENTER_READ_CACHE_TTL_MS });
   return { ...response, data: response.data.map(normalizeProductRecord) };
+}
+
+export async function listProductListProjections(): Promise<ApiResponse<ProductListProjection[]>> {
+  const response = await apiGet<Array<{
+    product: ProductRecord;
+    latestCostVersion?: VersionNode;
+    latestPriceVersion?: VersionNode;
+  }>>('/products/list-projection', { cacheTtlMs: CENTER_READ_CACHE_TTL_MS });
+  return {
+    ...response,
+    data: response.data.map((row) => ({
+      ...row,
+      product: normalizeProductRecord(row.product)
+    }))
+  };
 }
 
 export function listProductReadiness(): Promise<ApiResponse<ProductReadinessRecord[]>> {
@@ -308,7 +332,7 @@ export function listProductReadiness(): Promise<ApiResponse<ProductReadinessReco
 }
 
 export function getProduct(productId: string): Promise<ApiResponse<ProductDetailResponse | null>> {
-  return apiGet(`/products/${encodeURIComponent(productId)}`);
+  return apiGet(`/products/${encodeURIComponent(productId)}`, { cacheTtlMs: CENTER_READ_CACHE_TTL_MS });
 }
 
 export function getProductCostVersions(productId: string): Promise<ApiResponse<VersionNode[]>> {
@@ -321,16 +345,16 @@ export function getProductPriceVersions(productId: string): Promise<ApiResponse<
 
 export function listSalesUnits(productId?: string): Promise<ApiResponse<ProductTableRow[]>> {
   const query = productId ? `?productId=${encodeURIComponent(productId)}` : '';
-  return apiGet(`/sales-units${query}`);
+  return apiGet(`/sales-units${query}`, { cacheTtlMs: CENTER_READ_CACHE_TTL_MS });
 }
 
 /** Canonical unified goods master-data API. Legacy sales-unit calls remain for transition-only screens. */
 export function listGoods(): Promise<ApiResponse<ProductTableRow[]>> {
-  return apiGet('/goods');
+  return apiGet('/goods', { cacheTtlMs: CENTER_READ_CACHE_TTL_MS });
 }
 
 export function listGoodsProductOptions(): Promise<ApiResponse<ProductListRecord[]>> {
-  return apiGet('/goods/product-options');
+  return apiGet('/goods/product-options', { cacheTtlMs: CENTER_READ_CACHE_TTL_MS });
 }
 
 export function createGoods(input: Record<string, unknown>): Promise<ApiResponse<ProductTableRow>> {
@@ -486,7 +510,7 @@ export function deleteSalesUnit(salesUnitId: string): Promise<ApiResponse<Produc
 }
 
 export function listProductCatalogOptions(): Promise<ApiResponse<ProductCatalogDictionaries>> {
-  return apiGet('/product-catalog/options');
+  return apiGet('/product-catalog/options', { cacheTtlMs: CATALOG_READ_CACHE_TTL_MS });
 }
 
 export function createProductCatalogOption(

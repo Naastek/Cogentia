@@ -7,7 +7,7 @@ import { normalizeLookupValue } from '../../workflows/outboundImport.js';
 import { businessDateInShanghai } from '../../workflows/salesData/businessDate.js';
 import { acquireAdvisoryTransactionLocks, type StagingDatabase } from '../connection.js';
 import { isUniqueViolation, SettlementMonthLockedError } from '../postgresErrors.js';
-import type { AuthenticatedUser, AuditListOptions, AuditLogRecord, AuditPageSummary, CreatePlatformShopAliasResult, CreateWarehouseShopMappingResult, LoginRecord, PlatformShopAliasRecord, PlatformShopListRecord, PlatformShopRecord, PlatformShopType, ProductCatalogKind, ProductCatalogOption, ProductListRecord, RepositoryBundle, SalesUnitWarehouseCodeMapping, SalesUnitWarehouseCodePreview, SalesUnitWarehouseCodePreviewRow, WarehouseSalesAmountGranularity, WarehouseSalesRuleRecord, WarehouseSalesRuleStatus, WarehouseShopFieldValueRecord, WarehouseShopMappingRecord, TablePreferenceValue, UserWithPassword } from '../types.js';
+import type { AuthenticatedUser, AuditListOptions, AuditLogRecord, AuditPageSummary, CreatePlatformShopAliasResult, CreateWarehouseShopMappingResult, LoginRecord, PlatformShopAliasRecord, PlatformShopListRecord, PlatformShopRecord, PlatformShopType, ProductCatalogKind, ProductCatalogOption, ProductListProjection, ProductListRecord, RepositoryBundle, SalesUnitWarehouseCodeMapping, SalesUnitWarehouseCodePreview, SalesUnitWarehouseCodePreviewRow, WarehouseSalesAmountGranularity, WarehouseSalesRuleRecord, WarehouseSalesRuleStatus, WarehouseShopFieldValueRecord, WarehouseShopMappingRecord, TablePreferenceValue, UserWithPassword } from '../types.js';
 type JsonRow = {
     data_json: unknown;
 };
@@ -41,6 +41,7 @@ type TablePreferenceRow = {
     value_json: string;
 };
 const processLocalPreviewSignatureSecret = randomUUID();
+const productVersionNumericOrderSql = "CASE WHEN version_no ~ '^[Vv][0-9]+$' THEN CAST(SUBSTR(version_no, 2) AS NUMERIC) ELSE -1 END";
 function jsonValue<T>(value: unknown): T {
     return (typeof value === 'string' ? JSON.parse(value) : value) as T;
 }
@@ -118,7 +119,7 @@ function firstNumberValue(...values: Array<number | undefined>) {
 }
 async function latestVersionRow(db: StagingDatabase, table: 'product_cost_versions' | 'product_price_versions', productId: string) {
     return parseJson<VersionRecord>(await db.database
-        .prepare(`SELECT data_json FROM ${table} WHERE product_id = ? ORDER BY effective_from DESC, CAST(SUBSTR(version_no, 2) AS INTEGER) DESC, version_no DESC LIMIT 1`)
+        .prepare(`SELECT data_json FROM ${table} WHERE product_id = ? ORDER BY effective_from DESC, ${productVersionNumericOrderSql} DESC, version_no DESC LIMIT 1`)
         .get(productId) as JsonRow | undefined);
 }
 function slug(value: string) {
@@ -494,6 +495,24 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             ...product,
             productOwner: hasProductOwner && text(product.productOwner) === '' ? '' : await ownerLabelByRole('产品经理', product.productOwner, product.productOwner)
         };
+    }
+    function productListRecordFromRow(
+        row: JsonRow & { has_references: boolean },
+        owners: Awaited<ReturnType<typeof ownerOptionsByRole>>
+    ) {
+        const product = jsonValue(row.data_json) as ProductRecord;
+        const hasOwner = Object.prototype.hasOwnProperty.call(product, 'productOwner');
+        const requestedOwner = text(product.productOwner);
+        const matchedOwner = owners.find((owner) => owner.label === requestedOwner || owner.id === requestedOwner || owner.loginAccount === requestedOwner);
+        const listRecord: ProductListRecord & Record<string, unknown> = {
+            ...product,
+            productOwner: hasOwner && requestedOwner === '' ? '' : matchedOwner?.label ?? (requestedOwner || owners[0]?.label || product.productOwner),
+            hasReferences: row.has_references,
+            canHardDelete: product.status === archivedStatus && !row.has_references
+        };
+        delete listRecord.isCostRequired;
+        delete listRecord.maintenanceStatus;
+        return listRecord as ProductListRecord;
     }
     async function productReferenceCounts(productId: string) {
         const count = async (sql: string) => Number((await db.database.prepare(sql).get(productId, productId) as {
@@ -3325,21 +3344,51 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
                     ORDER BY products.product_code`).all() as Promise<Array<JsonRow & { has_references: boolean }>>,
                     ownerOptionsByRole('产品经理')
                 ]);
-                return rows.map((row) => {
-                    const product = jsonValue(row.data_json) as ProductRecord;
-                    const hasOwner = Object.prototype.hasOwnProperty.call(product, 'productOwner');
-                    const requestedOwner = text(product.productOwner);
-                    const matchedOwner = owners.find((owner) => owner.label === requestedOwner || owner.id === requestedOwner || owner.loginAccount === requestedOwner);
-                    const listRecord: ProductListRecord & Record<string, unknown> = {
-                        ...product,
-                        productOwner: hasOwner && requestedOwner === '' ? '' : matchedOwner?.label ?? (requestedOwner || owners[0]?.label || product.productOwner),
-                        hasReferences: row.has_references,
-                        canHardDelete: product.status === archivedStatus && !row.has_references
-                    };
-                    delete listRecord.isCostRequired;
-                    delete listRecord.maintenanceStatus;
-                    return listRecord as ProductListRecord;
-                });
+                return rows.map((row) => productListRecordFromRow(row, owners));
+            },
+            async listProductListProjections() {
+                const [rows, owners] = await Promise.all([
+                    db.database.prepare(`WITH referenced_products AS (
+                      SELECT product_id FROM product_cost_versions
+                      UNION SELECT product_id FROM product_price_versions
+                      UNION SELECT product_id FROM sales_units
+                      UNION SELECT product_id FROM sales_units_optional WHERE product_id IS NOT NULL
+                      UNION SELECT product_id FROM sales_unit_components
+                      UNION SELECT product_id FROM inventory_snapshots
+                      UNION SELECT product_id FROM product_relations
+                      UNION SELECT related_product_id AS product_id FROM product_relations
+                    ), latest_cost_versions AS (
+                      SELECT DISTINCT ON (product_id) product_id, data_json
+                      FROM product_cost_versions
+                      ORDER BY product_id, effective_from DESC, ${productVersionNumericOrderSql} DESC, version_no DESC
+                    ), latest_price_versions AS (
+                      SELECT DISTINCT ON (product_id) product_id, data_json
+                      FROM product_price_versions
+                      ORDER BY product_id, effective_from DESC, ${productVersionNumericOrderSql} DESC, version_no DESC
+                    )
+                    SELECT products.data_json::jsonb || jsonb_build_object(
+                             'createdAt', to_char(products.created_at::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+                             'updatedAt', products.updated_at
+                           ) AS data_json,
+                           (referenced_products.product_id IS NOT NULL) AS has_references,
+                           latest_cost_versions.data_json AS latest_cost_json,
+                           latest_price_versions.data_json AS latest_price_json
+                    FROM products
+                    LEFT JOIN referenced_products ON referenced_products.product_id = products.product_id
+                    LEFT JOIN latest_cost_versions ON latest_cost_versions.product_id = products.product_id
+                    LEFT JOIN latest_price_versions ON latest_price_versions.product_id = products.product_id
+                    ORDER BY products.product_code`).all() as Promise<Array<JsonRow & {
+                        has_references: boolean;
+                        latest_cost_json: unknown | null;
+                        latest_price_json: unknown | null;
+                    }>>,
+                    ownerOptionsByRole('产品经理')
+                ]);
+                return rows.map((row): ProductListProjection => ({
+                    product: productListRecordFromRow(row, owners),
+                    ...(row.latest_cost_json ? { latestCostVersion: jsonValue<VersionRecord>(row.latest_cost_json) } : {}),
+                    ...(row.latest_price_json ? { latestPriceVersion: jsonValue<VersionRecord>(row.latest_price_json) } : {})
+                }));
             },
             async listProductReadiness() {
                 return (await db.database
@@ -3431,12 +3480,12 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
             },
             async listCostVersions(productId: string) {
                 return listJson<VersionRecord>(await db.database
-                    .prepare('SELECT data_json FROM product_cost_versions WHERE product_id = ? ORDER BY effective_from DESC, CAST(SUBSTR(version_no, 2) AS INTEGER) DESC, version_no DESC')
+                    .prepare(`SELECT data_json FROM product_cost_versions WHERE product_id = ? ORDER BY effective_from DESC, ${productVersionNumericOrderSql} DESC, version_no DESC`)
                     .all(productId) as JsonRow[]);
             },
             async listPriceVersions(productId: string) {
                 return listJson<VersionRecord>(await db.database
-                    .prepare('SELECT data_json FROM product_price_versions WHERE product_id = ? ORDER BY effective_from DESC, CAST(SUBSTR(version_no, 2) AS INTEGER) DESC, version_no DESC')
+                    .prepare(`SELECT data_json FROM product_price_versions WHERE product_id = ? ORDER BY effective_from DESC, ${productVersionNumericOrderSql} DESC, version_no DESC`)
                     .all(productId) as JsonRow[]);
             },
             async createProduct(input: Record<string, unknown>, operator: string) {

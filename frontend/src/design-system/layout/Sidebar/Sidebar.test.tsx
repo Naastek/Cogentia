@@ -582,13 +582,17 @@ describe('Sidebar', () => {
 
     const systemLink = screen.getByRole('link', { name: '系统管理' });
     const systemEvent = new MouseEvent('click', { bubbles: true, cancelable: true });
-    const systemAllowed = systemLink.dispatchEvent(systemEvent);
+    let systemAllowed = true;
+
+    act(() => {
+      systemAllowed = systemLink.dispatchEvent(systemEvent);
+    });
 
     expect(systemAllowed).toBe(false);
     expect(systemEvent.defaultPrevented).toBe(true);
     expect(onNavigate).toHaveBeenCalledWith('/system/users');
+    expect(screen.getByRole('button', { name: '折叠系统管理页面' })).toHaveAttribute('aria-expanded', 'true');
 
-    fireEvent.click(screen.getByRole('button', { name: '展开系统管理页面' }));
     const userListLink = screen.getByRole('link', { name: '用户列表' });
     const userListEvent = new MouseEvent('click', { bubbles: true, cancelable: true });
     const userListAllowed = userListLink.dispatchEvent(userListEvent);
@@ -597,6 +601,30 @@ describe('Sidebar', () => {
     expect(userListAllowed).toBe(false);
     expect(userListEvent.defaultPrevented).toBe(true);
     expect(onNavigate).toHaveBeenCalledWith('/system/users');
+  });
+
+  it('expands a multi-page center in the same interaction that starts navigation', () => {
+    const onNavigate = vi.fn();
+
+    render(
+      <Sidebar
+        activeCenter="product"
+        activePage="products"
+        centers={reservedCenters}
+        onNavigate={onNavigate}
+        permissions={adminPermissions}
+        user={{ name: '王钧宇', role: '系统管理员', roleId: 'system_admin' }}
+      />
+    );
+
+    const expandButton = screen.getByRole('button', { name: '展开销售运营中心页面' });
+    expect(expandButton).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(screen.getByRole('link', { name: '销售运营中心' }));
+
+    expect(expandButton).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: '销售数据' })).toBeInTheDocument();
+    expect(onNavigate).toHaveBeenCalledWith('/sales/volume');
   });
 
   it('shows product and goods centers only to roles that can open them', () => {

@@ -52,6 +52,7 @@ import { ChannelQuotePage } from './features/sales-ops/ChannelQuotePage';
 import { DataImportSettingsPage } from './features/sales-ops/DataImportSettingsPage';
 import { SalesDataImportPage } from './features/sales-ops/SalesDataImportPage';
 import { SalesExceptionPage } from './features/sales-ops/SalesExceptionPage';
+import { SalesReconciliationPage } from './features/sales-ops/SalesReconciliationPage';
 import { SalesAttributionPage } from './features/sales-ops/SalesAttributionPage';
 import { RefundWorkbenchPage } from './features/sales-ops/RefundWorkbenchPage';
 import { SystemAuditLogsPage } from './features/system/SystemAuditLogsPage';
@@ -772,7 +773,17 @@ function AppContent() {
 
     return (
       <AuthenticatedShell key={currentUser.id} dialogs={dialogs} onExitImpersonation={() => void handleExitAccountSwitch()} user={currentUser}>
-        {page}
+        <AppShell
+          activeCenter={route?.centerId ?? 'workbench'}
+          activePage={route?.pageId ?? 'not-found'}
+          navModel={appNavCenters}
+          permissions={currentUserPermissions}
+          user={{ id: currentUser.id, name: currentUser.name, role: currentUser.roleLabel, roleId: currentUser.roleId, visiblePages: currentUser.visiblePages ?? null }}
+        >
+          <div className="ds-route-surface" data-route={route?.id ?? 'not-found'} key={path}>
+            {page}
+          </div>
+        </AppShell>
       </AuthenticatedShell>
     );
   }
@@ -809,6 +820,10 @@ function AppContent() {
 
   if (route?.id === 'sales-exceptions') {
     return renderAuthenticatedPage(<SalesExceptionPage futureWriteApis={capabilities.status === 'ready' && capabilities.futureWriteApis} route={route} />);
+  }
+
+  if (route?.id === 'sales-reconciliation') {
+    return renderAuthenticatedPage(<SalesReconciliationPage route={route} />);
   }
 
   if (route?.id === 'sales-refunds') {

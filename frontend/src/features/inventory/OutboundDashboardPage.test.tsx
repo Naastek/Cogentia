@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../../api/client';
 import { setRuntimePermissions } from '../../lib/permission';
@@ -371,6 +371,103 @@ describe('OutboundDashboardPage', () => {
     expect(aggregateUrls).toHaveLength(6);
   });
 
+  it('reveals the sales summary while a slower chart request is still loading', async () => {
+    installOutboundDashboardFetch();
+    const installedFetch = globalThis.fetch;
+    let releaseShopTrend!: () => void;
+    const shopTrendGate = new Promise<void>((resolve) => {
+      releaseShopTrend = resolve;
+    });
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input), window.location.origin);
+      if (url.pathname.endsWith('/outbound-dashboard/shop-sku') && url.searchParams.get('granularity') === 'day') {
+        await shopTrendGate;
+      }
+      return installedFetch(input, init);
+    }) as typeof fetch;
+
+    render(<OutboundDashboardPage />);
+
+    expect((await screen.findAllByText('1,286')).length).toBeGreaterThan(0);
+    expect(screen.getByText('正在加载销售趋势')).toBeInTheDocument();
+
+    await act(async () => {
+      releaseShopTrend();
+    });
+    await waitFor(() => expect(screen.queryByText('正在加载销售趋势')).not.toBeInTheDocument());
+  });
+
+  it('hides the previous summary while a filtered summary is still loading', async () => {
+    installOutboundDashboardFetch();
+    const installedFetch = globalThis.fetch;
+    let releaseSummary!: () => void;
+    const summaryGate = new Promise<void>((resolve) => {
+      releaseSummary = resolve;
+    });
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input), window.location.origin);
+      if (url.pathname.endsWith('/outbound-dashboard/summary') && url.searchParams.get('warehouseId') === 'WH-RJ') {
+        await summaryGate;
+        return jsonResponse({ data: {
+          totalQuantity: 42,
+          goodsCount: 1,
+          shopsCount: 1,
+          warehousesCount: 1,
+          latestOutboundDate: '2026-07-06',
+          latestConfirmedAt: '2026-07-07T08:30:00.000Z'
+        } });
+      }
+      return installedFetch(input, init);
+    }) as typeof fetch;
+
+    render(<OutboundDashboardPage />);
+    expect((await screen.findAllByText('1,286')).length).toBeGreaterThan(0);
+
+    chooseSelectOption('仓库', '安徽滁州润佳仓');
+
+    expect(await screen.findByText('正在更新销售汇总')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '销售数据汇总' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      releaseSummary();
+    });
+    expect((await screen.findAllByText('42')).length).toBeGreaterThan(0);
+  });
+
+  it('does not mix a new filtered summary with stale chart rows when chart loading fails', async () => {
+    installOutboundDashboardFetch();
+    const installedFetch = globalThis.fetch;
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input), window.location.origin);
+      if (url.searchParams.get('warehouseId') === 'WH-RJ') {
+        if (url.pathname.endsWith('/outbound-dashboard/summary')) {
+          return jsonResponse({ data: {
+            totalQuantity: 42,
+            goodsCount: 1,
+            shopsCount: 1,
+            warehousesCount: 1,
+            latestOutboundDate: '2026-07-06',
+            latestConfirmedAt: '2026-07-07T08:30:00.000Z'
+          } });
+        }
+        if (!url.pathname.endsWith('/outbound-dashboard/filters')) {
+          return jsonResponse({ error: { code: 'FILTERED_CHART_FAILED' } }, 503);
+        }
+      }
+      return installedFetch(input, init);
+    }) as typeof fetch;
+
+    render(<OutboundDashboardPage />);
+    const ranking = await screen.findByRole('group', { name: /货品销量排行/ });
+    expect(within(ranking).getByText('SKU-YM-BOX')).toBeInTheDocument();
+
+    chooseSelectOption('仓库', '安徽滁州润佳仓');
+
+    expect((await screen.findAllByText('42')).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/销售数据加载失败，请稍后重试。/)).toBeInTheDocument();
+    expect(within(ranking).queryByText('SKU-YM-BOX')).not.toBeInTheDocument();
+  });
+
   it('loads a directly linked correction workspace without dashboard aggregate requests', async () => {
     const calls = installOutboundDashboardFetch();
     window.history.replaceState({}, '', '/sales/volume?view=corrections');
@@ -462,8 +559,8 @@ describe('OutboundDashboardPage', () => {
     expect(within(trendPanel).queryByText(/数量按货品组成拆解为实际产品出库量，不展示产品金额/)).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '产品销量排行' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '货品销售金额' })).toBeInTheDocument();
-    expect(within(trendPanel).getByText('正在更新图表…')).toBeInTheDocument();
-    expect(within(trendPanel).getByRole('img')).toBeInTheDocument();
+    expect(within(trendPanel).getByText('正在加载销售趋势')).toBeInTheDocument();
+    expect(within(trendPanel).queryByRole('img')).not.toBeInTheDocument();
     resolveProductTrend(jsonResponse({ data: [{ periodStart: '2026-07-01', periodEnd: '2026-07-31', productId: 'P-YM', productCode: 'YM-001', productName: '山药米饮', quantity: 1286 }] }));
     expect(await within(trendPanel).findByRole('img', { name: /全部产品的销量时间趋势图/ })).toHaveAttribute('data-dimension', 'product');
     expect(await screen.findByRole('button', { name: '山药米饮 YM-001，销量 1,286' })).toBeInTheDocument();
@@ -846,7 +943,7 @@ describe('OutboundDashboardPage', () => {
     expect(hasRequest(calls, '/outbound-dashboard/lines', { page: '1', pageSize: '50' })).toBe(true);
   });
 
-  it('lets operators search by express number, select a remark, and create a reusable option for the row', async () => {
+  it('keeps row search in sales details and moves reconciliation controls to the dedicated page', async () => {
     setRuntimePermissions(['inventory.view', 'outbound.import']);
     const calls = installOutboundDashboardFetch();
     render(<OutboundDashboardPage />);
@@ -857,16 +954,10 @@ describe('OutboundDashboardPage', () => {
     fireEvent.change(screen.getByLabelText('搜索逐行明细'), { target: { value: 'EXP-1001' } });
     fireEvent.click(screen.getByRole('button', { name: '搜索' }));
     await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/lines', { search: 'EXP-1001' })).toBe(true));
-
-    chooseSelectOption('快递单号 EXP-1001 的对账备注', '破损');
-    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.url.includes('/lines/OBL-1/remark') && call.body?.includes('ORO-DAMAGED'))).toBe(true));
-
-    fireEvent.click(screen.getByRole('button', { name: '为快递单号 EXP-1001 新建备注选项' }));
-    fireEvent.change(screen.getByLabelText('备注选项名称'), { target: { value: '退货' } });
-    fireEvent.click(screen.getByRole('button', { name: '创建并选中' }));
-    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/outbound-dashboard/remark-options') && call.body?.includes('退货'))).toBe(true));
-    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH' && call.body?.includes('ORO-NEW'))).toBe(true));
-    expect(screen.getByRole('button', { name: '导出对账单' })).toBeInTheDocument();
+    expect(screen.getByText(/月度核对和对账项目请前往“月度出库对账”/)).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: '对账项目' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '导出对账单' })).not.toBeInTheDocument();
+    expect(calls.some((call) => call.url.endsWith('/outbound-dashboard/remark-options'))).toBe(false);
   });
 
 });

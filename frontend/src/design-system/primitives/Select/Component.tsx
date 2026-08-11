@@ -145,6 +145,7 @@ export function Select({
   id,
   loading = false,
   loadingLabel = '加载中',
+  menuFooter,
   name,
   onBlur,
   onValueChange,
@@ -157,6 +158,7 @@ export function Select({
   const listId = `${generatedId}-options`;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
   const compatibilityOptionsRef = useRef<Array<{ selected: boolean; value: string }>>([]);
   const [open, setOpen] = useState(defaultOpen && !loading);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -258,12 +260,42 @@ export function Select({
       return;
     }
     if (event.key === 'Tab' && expanded) {
+      if (!event.shiftKey && menuFooter) {
+        const firstFooterControl = footerRef.current?.querySelector<HTMLElement>(
+          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])'
+        );
+        if (firstFooterControl) {
+          event.preventDefault();
+          firstFooterControl.focus();
+          return;
+        }
+      }
       closeMenu();
       return;
     }
     if (event.key === 'Escape' && expanded) {
       event.preventDefault();
       closeMenu();
+    }
+  }
+
+  function handleFooterKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const restoreTriggerFocus = () => window.setTimeout(() => triggerRef.current?.focus(), 0);
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeMenu();
+      restoreTriggerFocus();
+      return;
+    }
+    if (event.key === 'Tab' && event.shiftKey) {
+      const firstFooterControl = footerRef.current?.querySelector<HTMLElement>(
+        'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])'
+      );
+      if (event.target !== firstFooterControl) {
+        return;
+      }
+      event.preventDefault();
+      restoreTriggerFocus();
     }
   }
 
@@ -311,6 +343,15 @@ export function Select({
             );
           })}
         </div>
+        {menuFooter ? (
+          <div
+            className="ds-select__footer"
+            onKeyDown={handleFooterKeyDown}
+            ref={footerRef}
+          >
+            {menuFooter}
+          </div>
+        ) : null}
       </div>
     ) : null;
 
@@ -333,6 +374,7 @@ export function Select({
         }}
         onChange={handleCompatibilityChange}
         onKeyDown={handleKeyDown}
+        ref={triggerRef}
         role="combobox"
         style={style}
         type="button"
@@ -507,6 +549,7 @@ export function MultiSelect({
           setActiveIndex(options.findIndex((option) => !option.disabled));
         }}
         onKeyDown={handleKeyDown}
+        ref={triggerRef}
         role="combobox"
         style={style}
         type="button"

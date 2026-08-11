@@ -2787,9 +2787,23 @@ function outboundDetailRow(row: OutboundDetailSourceRow, state: OutboundDetailAm
         } : {})
     };
 }
-export async function listOutboundDashboardLines(db: StagingDatabase, query: Record<string, unknown>, canViewAmounts: boolean) {
+export async function listOutboundDashboardLines(
+    db: StagingDatabase,
+    query: Record<string, unknown>,
+    canViewAmounts: boolean,
+    options: { allRows?: boolean; maxRows?: number } = {}
+) {
     const filters = filtersFromQuery(query);
     const baseFilter = lineFilters({ ...filters, productId: '', salesUnitId: '' });
+    if (options.maxRows !== undefined) {
+        const boundedMaxRows = Math.max(1, Math.trunc(options.maxRows));
+        const countRow = await db.database.prepare(`SELECT COUNT(*) AS total
+          FROM warehouse_outbound_lines line
+          ${baseFilter.whereSql}`).get(...baseFilter.params) as { total: number | string };
+        if (Number(countRow.total) > boundedMaxRows) {
+            fail(422, 'OUTBOUND_EXPORT_ROW_LIMIT_EXCEEDED', `当前筛选超过 ${boundedMaxRows} 行，请缩小导出范围。`);
+        }
+    }
     const baseRows = await db.database.prepare(`SELECT line.id, line.batch_id, batch.source_filename,
          line.warehouse_id, COALESCE(warehouse.name, line.warehouse_id) AS warehouse_name,
          COALESCE(line.shop_id, '') AS shop_id, COALESCE(shop.shop, line.raw_shop_name, line.shop_id, '未关联店铺') AS shop_name,
@@ -2824,6 +2838,10 @@ export async function listOutboundDashboardLines(db: StagingDatabase, query: Rec
     const selectedIds = new Set(selectedRows.map((row) => row.id));
     const issueFilter = text(query.amountIssue ?? query.amount_issue).toLowerCase();
     let visibleRows = baseRows.filter((row) => selectedIds.has(row.id));
+    const remarkOptionId = text(query.remarkOptionId ?? query.remark_option_id);
+    if (remarkOptionId === '__set__') visibleRows = visibleRows.filter((row) => Boolean(text(row.remark_option_id)));
+    else if (remarkOptionId === '__none__') visibleRows = visibleRows.filter((row) => !text(row.remark_option_id));
+    else if (remarkOptionId) visibleRows = visibleRows.filter((row) => text(row.remark_option_id) === remarkOptionId);
     const search = text(query.search).toLocaleLowerCase();
     if (search) visibleRows = visibleRows.filter((row) => [row.order_no, row.express_no, row.source_sku_code, row.source_product_name, row.sales_unit_code, row.sales_unit_name, row.shop_name, row.warehouse_name, row.source_filename, row.attributed_user_name, row.attributed_user_role, row.remark_label]
         .some((value) => text(value).toLocaleLowerCase().includes(search)));
@@ -2835,9 +2853,13 @@ export async function listOutboundDashboardLines(db: StagingDatabase, query: Rec
     const allIssues = canViewAmounts
         && ['any', 'missing', 'conflict'].includes(issueFilter)
         && text(query.allIssues ?? query.all_issues).toLowerCase() === 'true';
-    const page = Math.max(1, Math.trunc(Number(query.page) || 1));
-    const pageSize = allIssues ? Math.min(100, Math.max(1, total)) : Math.min(100, Math.max(10, Math.trunc(Number(query.pageSize ?? query.page_size) || 50)));
-    const pageRows = visibleRows.slice((page - 1) * pageSize, page * pageSize);
+    const page = options.allRows ? 1 : Math.max(1, Math.trunc(Number(query.page) || 1));
+    const pageSize = options.allRows
+        ? Math.max(1, total)
+        : allIssues
+            ? Math.min(100, Math.max(1, total))
+            : Math.min(100, Math.max(10, Math.trunc(Number(query.pageSize ?? query.page_size) || 50)));
+    const pageRows = options.allRows ? visibleRows : visibleRows.slice((page - 1) * pageSize, page * pageSize);
     const rowsById = new Map(baseRows.map((row) => [row.id, row]));
     return {
         rows: pageRows.map((row) => outboundDetailRow(row, states.get(row.id), states, rowsById, canViewAmounts)),

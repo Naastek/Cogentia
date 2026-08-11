@@ -12,7 +12,7 @@ import { runMigrations } from './db/migrate.js';
 import { isUniqueViolation, SettlementMonthLockedError } from './db/postgresErrors.js';
 import { createPostgresRepositories } from './db/repositories/postgresRepositories.js';
 import { seedStagingDatabase } from './db/seed.js';
-import type { AuthenticatedUser, PlatformShopType, ProductCatalogKind, RepositoryBundle } from './db/types.js';
+import type { AuthenticatedUser, PlatformShopType, ProductCatalogKind, ProductListProjection, RepositoryBundle } from './db/types.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestContext } from './middleware/requestContext.js';
 import { requireAnyPermission, requirePermission, requireRoleIds } from './middleware/rbac.js';
@@ -62,6 +62,7 @@ type CommissionPreviewCacheEntry = {
 const defaultCommissionPreviewTtlMs = 15 * 60 * 1000;
 const defaultCommissionPreviewCacheMaxEntries = 500;
 const defaultCommissionPreviewCacheMaxEntriesPerSession = 5;
+const outboundDashboardExportMaxRows = 50_000;
 function asyncHandler(handler: RequestHandler): RequestHandler {
     return (request: Request, response: Response, next: NextFunction) => {
         Promise.resolve(handler(request, response, next)).catch(next);
@@ -304,6 +305,17 @@ function sanitizeProductDetail<T extends {
         priceVersions: canViewPrice ? (product.priceVersions ?? []) : sanitizeSnapshotVersions(product.priceVersions ?? [], false),
         inventoryByWarehouse: canViewInventory ? sanitizeInventoryRows(product.inventoryByWarehouse ?? [], { cost: canViewCost, price: canViewPrice }) : [],
         relatedSalesUnits: canViewSalesUnits ? sanitizeSalesUnitRows(product.relatedSalesUnits ?? [], canViewSalesUnitFinancials) : []
+    };
+}
+function sanitizeProductListProjection(row: ProductListProjection, canViewCost: boolean, canViewPrice: boolean) {
+    return {
+        product: row.product,
+        ...(row.latestCostVersion
+            ? { latestCostVersion: sanitizeSnapshotVersions([row.latestCostVersion], canViewCost)[0] }
+            : {}),
+        ...(row.latestPriceVersion
+            ? { latestPriceVersion: sanitizeSnapshotVersions([row.latestPriceVersion], canViewPrice)[0] }
+            : {})
     };
 }
 function finiteBodyNumber(value: unknown) {
@@ -694,6 +706,14 @@ function productCatalogKind(value: string) {
 function text(value: unknown, fallback = '') {
     const normalized = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
     return normalized || fallback;
+}
+function strictIsoCalendarDate(value: unknown) {
+    const candidate = text(value);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(candidate)) {
+        return undefined;
+    }
+    const parsed = new Date(`${candidate}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === candidate ? candidate : undefined;
 }
 function boundedQueryInt(value: unknown, fallback: number, max: number, min = 0) {
     const parsed = typeof value === 'string' && value.trim() ? Number(value) : NaN;
@@ -1540,6 +1560,14 @@ export async function createApp(options: CreateAppOptions = {}) {
     app.use(['/api/products', '/api/products-readiness', '/api/product-catalog'], requireProductCenterRole);
     app.get('/api/products', requirePermission('product.view'), async (_request, response) => {
         const rows = await repositories.products.listProducts();
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/products/list-projection', requirePermission('product.view'), async (_request, response) => {
+        const rows = (await repositories.products.listProductListProjections()).map((row) => sanitizeProductListProjection(
+            row,
+            canViewProductCost(response),
+            canViewProductPrice(response)
+        ));
         sendData(response, rows, { total: rows.length });
     });
     app.get('/api/sales-data/readiness', requirePermission('salesData.view'), async (_request, response) => {
@@ -3596,6 +3624,29 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!database) return;
         const result = await listOutboundDashboardLines(database, request.query as Record<string, unknown>, hasApiPermission(response, 'sales.view'));
         sendData(response, result.rows, { total: result.total, page: result.page, pageSize: result.pageSize });
+    });
+    app.get('/api/outbound-dashboard/lines/export', requirePermission('export.excel'), requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (request, response) => {
+        const dateFrom = strictIsoCalendarDate(request.query.dateFrom ?? request.query.date_from);
+        const dateTo = strictIsoCalendarDate(request.query.dateTo ?? request.query.date_to);
+        if (!dateFrom || !dateTo || dateFrom > dateTo || dateFrom.slice(0, 7) !== dateTo.slice(0, 7)) {
+            sendError(response, 422, 'OUTBOUND_EXPORT_DATE_RANGE_INVALID', '导出必须指定同一自然月内的有效开始和结束日期。');
+            return;
+        }
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        try {
+            const result = await listOutboundDashboardLines(
+                database,
+                { ...request.query, dateFrom, dateTo } as Record<string, unknown>,
+                hasApiPermission(response, 'sales.view'),
+                { allRows: true, maxRows: outboundDashboardExportMaxRows }
+            );
+            sendData(response, result.rows, { total: result.total, page: result.page, pageSize: result.pageSize });
+        }
+        catch (error) {
+            if (sendWorkflowError(response, error)) return;
+            throw error;
+        }
     });
     app.get('/api/outbound-dashboard/remark-options', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (_request, response) => {
         const database = requireDatabase(initialized.database, response);

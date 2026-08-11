@@ -46,10 +46,13 @@ describe('page permission suppression map', () => {
             'sales.sales-data-import',
             'sales.sales-exceptions',
             'sales.sales-refunds',
-            'sales.sales-volume'
+            'sales.sales-volume',
+            'sales.sales-reconciliation'
         ]);
-        expect(pagePermissionMap['salesData.import']).toEqual(['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-volume']);
+        expect(pagePermissionMap['salesData.import']).toEqual(['sales.sales-data-import', 'sales.sales-exceptions', 'sales.sales-volume', 'sales.sales-reconciliation']);
         expect(pagePermissionMap['inventory.manage']).toContain('sales.sales-volume');
+        expect(pagePermissionMap['inventory.manage']).toContain('sales.sales-reconciliation');
+        expect(pagePermissionMap['export.excel']).toContain('sales.sales-reconciliation');
         expect(effectivePermissionsForPages(['salesData.view', 'salesData.import'], ['inventory.outbound-dashboard'])).toEqual([
             'salesData.view',
             'salesData.import'
@@ -77,6 +80,11 @@ describe('page permission suppression map', () => {
         expect(resolveAuditActionPage('重新计算经销商销售订单')).toEqual({ pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' });
         expect(resolveAuditActionPage('确认经销商销售入账')).toEqual({ pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' });
         expect(resolveAuditActionPage('创建历史销售来源调整请求')).toEqual({ pageKey: 'sales.sales-data-import', fallbackLabel: '销售数据导入' });
+    });
+    it('owns outbound line reconciliation audits under the dedicated reconciliation page', () => {
+        for (const action of ['创建出库备注选项', '更新出库行备注', '清除出库行备注']) {
+            expect(resolveAuditActionPage(action)).toEqual({ pageKey: 'sales.sales-reconciliation', fallbackLabel: '月度出库对账' });
+        }
     });
     it('maps both current and historical goods-number import audits to sales data import', () => {
         for (const action of ['确认货品编号导入', '确认销售单元仓库编码导入']) {

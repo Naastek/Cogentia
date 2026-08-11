@@ -3,11 +3,11 @@ export const MOTION_DURATION_MS = {
   fast: 120,
   floatingEnter: 140,
   floatingExit: 100,
-  overlayEnter: 180,
-  overlayExit: 140,
+  overlayEnter: 160,
+  overlayExit: 120,
   drawerEnter: 200,
   drawerExit: 160,
-  route: 160,
+  route: 120,
   feedback: 160
 } as const;
 

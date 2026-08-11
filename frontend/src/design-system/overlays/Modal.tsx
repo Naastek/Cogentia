@@ -43,31 +43,33 @@ export function Modal({
 
   return (
     <Portal>
-      <div
-        aria-hidden="true"
-        className="ds-overlay-backdrop"
-        data-overlay-backdrop="true"
-        data-state={state}
-        data-testid="overlay-backdrop"
-        onClick={() => closeOnBackdrop && onOpenChange(false)}
-        style={stackStyle}
-      />
-      <FocusTrap
-        aria-describedby={description ? descriptionId : undefined}
-        aria-label={title}
-        aria-modal="true"
-        className={`ds-overlay-surface ds-overlay-surface--modal ds-scrollarea${size === 'workspace' ? ` ds-overlay-surface--modal-workspace${description ? ' ds-overlay-surface--modal-with-description' : ''}` : ''}`}
-        data-overlay-surface="modal"
-        data-state={state}
-        onEscapeKeyDown={() => closeOnEscape && onOpenChange(false)}
-        role="dialog"
-        style={stackStyle}
-      >
-        {description ? <p id={descriptionId}>{description}</p> : null}
-        {size === 'workspace'
-          ? <div className="ds-overlay-surface__workspace-content">{children}</div>
-          : children}
-      </FocusTrap>
+      <div className="ds-overlay-layer" data-state={state} style={stackStyle}>
+        <div
+          aria-hidden="true"
+          className="ds-overlay-backdrop"
+          data-overlay-backdrop="true"
+          data-state={state}
+          data-testid="overlay-backdrop"
+          onClick={() => closeOnBackdrop && onOpenChange(false)}
+          style={stackStyle}
+        />
+        <FocusTrap
+          aria-describedby={description ? descriptionId : undefined}
+          aria-label={title}
+          aria-modal="true"
+          className={`ds-overlay-surface ds-overlay-surface--modal ds-scrollarea${size === 'workspace' ? ` ds-overlay-surface--modal-workspace${description ? ' ds-overlay-surface--modal-with-description' : ''}` : ''}`}
+          data-overlay-surface="modal"
+          data-state={state}
+          onEscapeKeyDown={() => closeOnEscape && onOpenChange(false)}
+          role="dialog"
+          style={stackStyle}
+        >
+          {description ? <p id={descriptionId}>{description}</p> : null}
+          {size === 'workspace'
+            ? <div className="ds-overlay-surface__workspace-content">{children}</div>
+            : children}
+        </FocusTrap>
+      </div>
     </Portal>
   );
 }

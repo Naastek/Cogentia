@@ -1,4 +1,4 @@
-import { type CSSProperties, useState } from 'react';
+import { createContext, Fragment, type CSSProperties, useContext, useState } from 'react';
 import { getRuntimeUser, resolveRuntimePermissions } from '@lib/permission';
 import { Sidebar } from '../Sidebar';
 import { useAppNavigationAdapter } from './AppNavigation';
@@ -8,12 +8,13 @@ const sidebarMinWidth = 208;
 const sidebarDefaultWidth = 220;
 const sidebarMaxWidth = 272;
 const sidebarCollapsedWidth = 64;
+const AppShellNestingContext = createContext(false);
 
 function clampSidebarWidth(width: number) {
   return Math.min(sidebarMaxWidth, Math.max(sidebarMinWidth, width));
 }
 
-export function AppShell({ children, activeCenter, activePage, navModel, user, permissions, onLogout, onNavigate, onSwitchAccount, collapsed = false }: AppShellProps) {
+function AppShellRoot({ children, activeCenter, activePage, navModel, user, permissions, onLogout, onNavigate, onSwitchAccount, collapsed = false }: AppShellProps) {
   const navigationAdapter = useAppNavigationAdapter();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(collapsed);
   const [sidebarWidth, setSidebarWidth] = useState(sidebarDefaultWidth);
@@ -29,26 +30,33 @@ export function AppShell({ children, activeCenter, activePage, navModel, user, p
   const shellStyle = { '--sidebar-width': `${effectiveSidebarWidth}px` } as CSSProperties;
 
   return (
-    <div className={`ds-app-shell${sidebarCollapsed ? ' ds-app-shell--collapsed' : ''}`} style={shellStyle}>
-      <a className="ds-skip-link" href="#main-content">跳至主要内容</a>
-      <Sidebar
-        activeCenter={activeCenter}
-        activePage={activePage}
-        centers={navModel}
-        collapsed={sidebarCollapsed}
-        maxWidth={sidebarMaxWidth}
-        minWidth={sidebarMinWidth}
-        onLogout={effectiveLogout}
-        onNavigate={effectiveNavigate}
-        onResize={(width) => setSidebarWidth(clampSidebarWidth(width))}
-        resolveHref={navigationAdapter.resolveHref}
-        onSwitchAccount={effectiveSwitchAccount}
-        onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
-        permissions={effectivePermissions}
-        user={effectiveUser}
-        width={effectiveSidebarWidth}
-      />
-      <main className="ds-app-content ds-scrollarea" id="main-content" tabIndex={-1}>{children}</main>
-    </div>
+    <AppShellNestingContext.Provider value>
+      <div className={`ds-app-shell${sidebarCollapsed ? ' ds-app-shell--collapsed' : ''}`} style={shellStyle}>
+        <a className="ds-skip-link" href="#main-content">跳至主要内容</a>
+        <Sidebar
+          activeCenter={activeCenter}
+          activePage={activePage}
+          centers={navModel}
+          collapsed={sidebarCollapsed}
+          maxWidth={sidebarMaxWidth}
+          minWidth={sidebarMinWidth}
+          onLogout={effectiveLogout}
+          onNavigate={effectiveNavigate}
+          onResize={(width) => setSidebarWidth(clampSidebarWidth(width))}
+          resolveHref={navigationAdapter.resolveHref}
+          onSwitchAccount={effectiveSwitchAccount}
+          onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
+          permissions={effectivePermissions}
+          user={effectiveUser}
+          width={effectiveSidebarWidth}
+        />
+        <main className="ds-app-content ds-scrollarea" id="main-content" tabIndex={-1}>{children}</main>
+      </div>
+    </AppShellNestingContext.Provider>
   );
+}
+
+export function AppShell(props: AppShellProps) {
+  const nested = useContext(AppShellNestingContext);
+  return nested ? <Fragment>{props.children}</Fragment> : <AppShellRoot {...props} />;
 }
