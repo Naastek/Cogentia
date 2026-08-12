@@ -25,7 +25,7 @@ All new UI must belong to exactly one layer before implementation starts.
 | Foundations | Design constants and global primitives | tokens, typography, spacing, radius, shadow, z-index, motion roles | Page-specific CSS constants |
 | Interaction Infrastructure | Shared behavior for overlays, feedback and animation | Portal, Presence, FocusTrap, OverlayManager, FeedbackProvider, reduced-motion helpers | Business-specific copy, API errors or workflows |
 | UI Primitives | Small reusable controls | Button, Input, Select, DatePicker, Checkbox, Switch, SegmentedControl, Panel, Chip | Feature-specific data loading |
-| Design System Components | Cross-page UI blocks | DataTable, FilterBar, Tabs, Modal, Drawer, Popover, DropdownMenu, FeedbackNotice, LoadingState, ConfirmDialog | Feature-only table/modal/notification variants |
+| Design System Components | Cross-page UI blocks | DataTable, FilterBar, Tabs, SectionNav, Modal, Drawer, Popover, DropdownMenu, FeedbackNotice, LoadingState, ConfirmDialog | Feature-only table/modal/notification variants |
 | Business Components | Domain semantics reused across pages | MoneyText, PercentText, QuantityText, DateText, StatusBadge, PermissionMask, ImportWizard, PermissionMatrix, ProfitWaterfall | Generic styling without business meaning |
 | Page Patterns | Approved page skeletons | ListPage, ObjectDetailPage, AnalyticsPage, WorkflowPage, SettingsPage | Endpoint-specific implementation details |
 | Feature Screens | Business assembly | Product, Sales Unit, Sales Import, Month Close, Profit, Inventory, System | New visual language, custom overlays, custom value formatting |
@@ -115,6 +115,11 @@ The radius scale is structural, not decorative:
 - Dialogs use `--radius-xl` (20px). `--radius-xs` (4px) is reserved for compact inner items,
   while `--radius-pill` is reserved for semantic chips, progress
   tracks and avatars; it must not be used to make ordinary controls or cards capsule-shaped.
+- Nested rounded surfaces must keep concentric corners: the inset surface steps down by the inset
+  distance instead of reusing the outer radius. `SegmentedControl` therefore owns an
+  `--radius-md` track and `--radius-sm` items. Feature and business CSS must not override its
+  `border-radius` through `.ds-segmented-control*` selectors
+  (`feature-design-system-radius-override`).
 - Production CSS must not contain hard-coded non-zero `border-radius` values. The UI contract
   scanner enforces token use.
 
@@ -164,6 +169,11 @@ Filter bars and toolbars compose controls, they do not stretch them:
 Alignment is owned by the shared component:
 
 - Buttons, button icons, tabs and segmented options center their content without page-local fixes.
+- Split navigation rows use the public `SectionNav` component: the label stays horizontally at
+  the start, metadata stays at the end, and both share one vertically centered row. Compact hints
+  use the shared hover/focus disclosure; persistent explanatory hints use the `detailed` variant's
+  second row. Feature and business code must not recreate `*__*-nav-item` buttons or their
+  alignment CSS (`feature-owned-navigation-item`).
 - Numeric table columns remain right-aligned and descriptive columns follow the DataTable column
   contract; visual centering must not erase business-data alignment.
 - DataTable columns use content-driven automatic preferred widths by default, based on the header,

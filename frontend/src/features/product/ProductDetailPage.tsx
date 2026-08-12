@@ -30,6 +30,7 @@ import {
   PercentText,
   Popover,
   QuantityText,
+  SectionNav,
   SegmentedControl,
   Select,
   StatusBadge,
@@ -610,28 +611,19 @@ function CatalogManagerContent({
 
   return (
     <div className="product-detail__catalog-manager">
-      <nav aria-label="目录类型" className="product-detail__catalog-nav ds-scrollarea">
-        {catalogKinds.map((kind) => {
-          const selected = catalogKind === kind;
-          return (
-            <button
-              aria-label={catalogKindLabels[kind]}
-              aria-current={selected ? 'page' : undefined}
-              aria-pressed={selected}
-              className="product-detail__catalog-nav-item"
-              data-selected={selected || undefined}
-              disabled={busy}
-              key={kind}
-              onClick={() => onCatalogKindChange(kind)}
-              type="button"
-            >
-              <span className="product-detail__catalog-nav-label">{catalogKindLabels[kind]}</span>
-              <span className="product-detail__catalog-nav-meta">{(catalogOptions[kind] ?? []).length} 项</span>
-              <span className="product-detail__catalog-nav-hint">{catalogKindDetails[kind].navHint}</span>
-            </button>
-          );
-        })}
-      </nav>
+      <SectionNav
+        active={catalogKind}
+        ariaLabel="目录类型"
+        className="product-detail__catalog-nav"
+        items={catalogKinds.map((kind) => ({
+          disabled: busy,
+          hint: catalogKindDetails[kind].navHint,
+          key: kind,
+          label: catalogKindLabels[kind],
+          meta: `${(catalogOptions[kind] ?? []).length} 项`
+        }))}
+        onChange={onCatalogKindChange}
+      />
       <div className="product-detail__catalog-workspace">
         <div className="product-detail__catalog-fixed">
           <section aria-label={`${catalogKindLabels[catalogKind]}编辑区`} className="product-detail__catalog-editor">
@@ -5390,26 +5382,16 @@ function formulaCellId(productId: string, key: string) {
         width="xl"
       >
         <div className="product-detail__maintenance-editor">
-          <nav aria-label="产品维护类型" className="product-detail__catalog-nav ds-scrollarea">
-            {productEditSections.map((section) => {
-              const selected = productEditSection === section.key;
-              return (
-                <button
-                  aria-label={section.label}
-                  aria-pressed={selected}
-                  className="product-detail__catalog-nav-item"
-                  data-selected={selected || undefined}
-                  key={section.key}
-                  onClick={() => setProductEditSection(section.key)}
-                  type="button"
-                >
-                  <span className="product-detail__catalog-nav-label">{section.label}</span>
-                  <span className="product-detail__catalog-nav-meta">{section.key === 'profile' ? '必填' : '创建后维护'}</span>
-                  <span className="product-detail__catalog-nav-hint">{section.hint}</span>
-                </button>
-              );
-            })}
-          </nav>
+          <SectionNav
+            active={productEditSection}
+            ariaLabel="产品维护类型"
+            className="product-detail__catalog-nav"
+            items={productEditSections.map((section) => ({
+              ...section,
+              meta: section.key === 'profile' ? '必填' : '创建后维护'
+            }))}
+            onChange={setProductEditSection}
+          />
           <div className="product-detail__maintenance-workspace">
             {productEditSection === 'profile' ? (
               <section aria-label="基础资料编辑区" className="product-detail__maintenance-section">
@@ -5528,26 +5510,13 @@ function formulaCellId(productId: string, key: string) {
         width="xl"
       >
         <div className="product-detail__maintenance-editor product-detail__maintenance-editor--readonly">
-          <nav aria-label="产品维护类型" className="product-detail__catalog-nav ds-scrollarea">
-            {productViewSections.map((section) => {
-              const selected = productEditSection === section.key;
-              return (
-                <button
-                  aria-label={section.label}
-                  aria-pressed={selected}
-                  className="product-detail__catalog-nav-item"
-                  data-selected={selected || undefined}
-                  key={section.key}
-                  onClick={() => setProductEditSection(section.key)}
-                  type="button"
-                >
-                  <span className="product-detail__catalog-nav-label">{section.label}</span>
-                  <span className="product-detail__catalog-nav-meta">{section.meta}</span>
-                  <span className="product-detail__catalog-nav-hint">{section.hint}</span>
-                </button>
-              );
-            })}
-          </nav>
+          <SectionNav
+            active={productEditSection}
+            ariaLabel="产品维护类型"
+            className="product-detail__catalog-nav"
+            items={productViewSections}
+            onChange={setProductEditSection}
+          />
           <div className="product-detail__maintenance-workspace">
             {selectedProductHasMaintenanceIssues ? (
               <section aria-label="维护提示" className="product-detail__maintenance-banner">
@@ -5687,26 +5656,13 @@ function formulaCellId(productId: string, key: string) {
         width="xl"
       >
         <div className="product-detail__maintenance-editor">
-          <nav aria-label="产品维护类型" className="product-detail__catalog-nav ds-scrollarea">
-            {productEditSections.map((section) => {
-              const selected = productEditSection === section.key;
-              return (
-                <button
-                  aria-label={section.label}
-                  aria-pressed={selected}
-                  className="product-detail__catalog-nav-item"
-                  data-selected={selected || undefined}
-                  key={section.key}
-                  onClick={() => setProductEditSection(section.key)}
-                  type="button"
-                >
-                  <span className="product-detail__catalog-nav-label">{section.label}</span>
-                  <span className="product-detail__catalog-nav-meta">{section.meta}</span>
-                  <span className="product-detail__catalog-nav-hint">{section.hint}</span>
-                </button>
-              );
-            })}
-          </nav>
+          <SectionNav
+            active={productEditSection}
+            ariaLabel="产品维护类型"
+            className="product-detail__catalog-nav"
+            items={productEditSections}
+            onChange={setProductEditSection}
+          />
           <div className="product-detail__maintenance-workspace">
             {selectedProductHasMaintenanceIssues ? (
               <section aria-label="维护提示" className="product-detail__maintenance-banner">

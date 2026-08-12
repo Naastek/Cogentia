@@ -20,6 +20,7 @@ import {
   PageHeader,
   SegmentedControl,
   Select,
+  SectionNav,
   notification,
   StatusBadge,
   Tabs,
@@ -4328,26 +4329,14 @@ function ShopEditorContent({
   const directoryRows = rows.map((row) => ({ ...row, __selected: String(row.id) === selectedShopId }));
   return (
     <div className="core-page__management-editor">
-      <nav aria-label="店铺资料类型" className="core-page__catalog-nav">
-        {shopEditSections.map((item) => {
-          const selected = item.key === section;
-          return (
-            <button
-              aria-label={item.label}
-              aria-pressed={selected}
-              className="core-page__catalog-nav-item"
-              data-selected={selected || undefined}
-              key={item.key}
-              onClick={() => onSectionChange(item.key)}
-              type="button"
-            >
-              <span className="core-page__catalog-nav-label">{item.label}</span>
-              <span className="core-page__catalog-nav-meta">{item.meta}</span>
-              <span className="core-page__catalog-nav-hint">{item.hint}</span>
-            </button>
-          );
-        })}
-      </nav>
+      <SectionNav
+        active={section}
+        ariaLabel="店铺资料类型"
+        className="core-page__catalog-nav"
+        items={shopEditSections}
+        onChange={onSectionChange}
+        variant="detailed"
+      />
       <div className="core-page__catalog-workspace">
         <section aria-label={`${selectedSection.label}编辑区`} className="core-page__catalog-editor">
           <div className="core-page__catalog-editor-header">

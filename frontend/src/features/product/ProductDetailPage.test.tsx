@@ -427,10 +427,14 @@ describe('ProductListPage price display modes', () => {
     );
   });
 
-  it('vertically centers product maintenance navigation labels and statuses', () => {
-    const navigationItemRule = cssRule('.product-detail__catalog-nav-item');
+  it('delegates product maintenance navigation alignment to the Design System', () => {
+    const source = readFileSync('src/features/product/ProductDetailPage.tsx', 'utf8');
+    const navigationItemRule = cssRule('.ds-section-nav__item', 'src/design-system/styles.css');
 
+    expect(source).toContain('<SectionNav');
+    expect(source).not.toContain('product-detail__catalog-nav-item');
     expect(navigationItemRule).toContain('align-items: center');
+    expect(navigationItemRule).toContain("grid-template-areas: 'label meta'");
   });
 
   it('keeps sales unit composition rows in separate product choice and quantity columns', () => {

@@ -15,6 +15,7 @@ import {
   VersionTimeline,
   PageHeader,
   InfoTooltip,
+  SectionNav,
   ConfirmDialog,
   Combobox
 } from '@ds';
@@ -644,6 +645,36 @@ describe('design-system foundation', () => {
     expect(mobileRule).toContain('.ds-segmented-control');
     expect(mobileRule).toContain('display: inline-flex');
     expect(mobileRule).toContain('overflow-x: auto');
+  });
+
+  it('owns split navigation alignment and selection behavior in SectionNav', () => {
+    const onChange = vi.fn();
+    render(
+      <SectionNav
+        active="profile"
+        ariaLabel="产品维护类型"
+        items={[
+          { key: 'profile', label: '基础资料', meta: '可编辑', hint: '编码、名称、品牌、分类' },
+          { key: 'pricing', label: '价格体系', meta: '自动计算' }
+        ]}
+        onChange={onChange}
+      />
+    );
+
+    const current = screen.getByRole('button', { name: '基础资料' });
+    expect(current).toHaveAttribute('aria-current', 'page');
+    expect(current).toHaveAttribute('aria-pressed', 'true');
+    expect(current).toHaveAttribute('aria-describedby');
+
+    fireEvent.click(screen.getByRole('button', { name: '价格体系' }));
+    expect(onChange).toHaveBeenCalledWith('pricing');
+
+    const itemRule = cssRule('.ds-section-nav__item');
+    expect(itemRule).toContain('align-items: center');
+    expect(itemRule).toContain("grid-template-areas: 'label meta'");
+    expect(cssRule('.ds-section-nav__label')).toContain('justify-self: start');
+    expect(cssRule('.ds-section-nav__meta')).toContain('justify-self: end');
+    expect(cssRule(".ds-section-nav[data-variant='detailed'] .ds-section-nav__item")).toContain("'hint hint'");
   });
 
   it('keeps secondary control chrome compact, accessible, and responsive', () => {
@@ -2475,11 +2506,12 @@ describe('design-system foundation', () => {
 
   it('keeps product catalog parameter management in a stable modal workspace', () => {
     const workspaceRule = cssRule('.product-detail__catalog-workspace', 'src/features/product/ProductDetailPage.css');
-    const navItemRule = cssRule('.product-detail__catalog-nav-item', 'src/features/product/ProductDetailPage.css');
-    const navHintRule = cssRule('.product-detail__catalog-nav-hint', 'src/features/product/ProductDetailPage.css');
+    const navItemRule = cssRule('.ds-section-nav__item');
+    const navHintRule = cssRule('.ds-section-nav__hint');
 
     expect(workspaceRule).toContain('grid-template-rows: minmax(164px, auto) minmax(0, 1fr)');
     expect(navItemRule).toContain("grid-template-areas: 'label meta'");
+    expect(navItemRule).toContain('align-items: center');
     expect(navItemRule).toContain('min-height: 48px');
     expect(navHintRule).toContain('position: absolute');
     expect(navHintRule).toContain('z-index: var(--z-tooltip)');

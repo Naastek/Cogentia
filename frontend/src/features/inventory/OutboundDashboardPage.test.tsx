@@ -299,7 +299,12 @@ describe('OutboundDashboardPage', () => {
 
     const summary = await screen.findByRole('region', { name: '销售数据汇总' });
     expect(summary.textContent).toMatch(/本期销售金额.*¥368,520.*本期销量（出库量）.*1,286.*日均销售金额/s);
+    expect(within(summary).queryByText('按已确认出库记录统计')).not.toBeInTheDocument();
+    expect(within(summary).queryByText('动销货品')).not.toBeInTheDocument();
+    expect(within(summary).queryByText('活跃店铺')).not.toBeInTheDocument();
     const executive = screen.getByRole('region', { name: '本期经营摘要' });
+    expect(within(executive).queryByText('把当前筛选范围内最值得管理层关注的贡献与风险集中呈现。')).not.toBeInTheDocument();
+    expect(within(executive).queryByText('按销售金额判断')).not.toBeInTheDocument();
     expect(executive.textContent).toMatch(/领先店铺.*馥植抖音店.*贡献 72\.9%/s);
     expect(executive.textContent).toMatch(/主力货品.*SKU-YM-BOX.*贡献 100\.0%/s);
     expect(executive.textContent).toMatch(/数据完整性.*总额完整.*9 个货品含按包裹记录的金额/s);
@@ -488,7 +493,7 @@ describe('OutboundDashboardPage', () => {
     expect(await screen.findByRole('heading', { name: '销售数据' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '概览' })).toHaveAttribute('aria-selected', 'true');
     expect((await screen.findAllByText('1,286')).length).toBeGreaterThan(0);
-    expect(screen.getByText('动销货品')).toBeInTheDocument();
+    expect(screen.queryByText('动销货品')).not.toBeInTheDocument();
     expect(screen.queryByText('已对账金额')).not.toBeInTheDocument();
     expect(screen.queryByText('待确认金额')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '销售趋势' })).toBeInTheDocument();
@@ -498,12 +503,17 @@ describe('OutboundDashboardPage', () => {
     expect(screen.queryByText('时间轴固定为横轴，按需组合业务口径。')).not.toBeInTheDocument();
     expect(screen.queryByText(/当前查看：/)).not.toBeInTheDocument();
     const workspaceControls = screen.getByRole('region', { name: '销售数据筛选' });
+    expect(within(workspaceControls).queryByText('决定哪些日期和业务数据参与统计')).not.toBeInTheDocument();
+    expect(within(workspaceControls).queryByText('图表显示')).not.toBeInTheDocument();
+    expect(within(workspaceControls).queryByText('只改变呈现方式，不改变统计日期范围')).not.toBeInTheDocument();
     const trendFilters = within(workspaceControls).getByRole('group', { name: '图表显示设置' });
     expect(within(trendFilters).getByRole('group', { name: '趋势内容' })).toHaveTextContent('货品销量产品销量');
     expect(within(trendFilters).queryByRole('button', { name: '货品销售金额' })).not.toBeInTheDocument();
     expect(within(trendFilters).queryByRole('button', { name: '全部' })).not.toBeInTheDocument();
     expect(within(trendFilters).getByRole('button', { name: '货品销量' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(trendFilters).getByRole('group', { name: '时间单位' })).toHaveClass('sales-volume__granularity-control');
+    expect(within(trendFilters).queryByText('趋势内容')).not.toBeInTheDocument();
+    expect(within(trendFilters).queryByText('时间单位')).not.toBeInTheDocument();
     expect(within(trendFilters).queryByRole('combobox', { name: '趋势对比店铺' })).not.toBeInTheDocument();
     const filterGuidance = screen.getByText('趋势内容和时间单位只改变图表呈现；需要重点比较店铺时，在右侧店铺对比中选择。');
     expect(filterGuidance).not.toHaveClass('ds-info-tooltip__content--visible');
@@ -523,6 +533,7 @@ describe('OutboundDashboardPage', () => {
     expect(hasRequest(calls, '/outbound-dashboard/sku', { granularity: 'day' })).toBe(true);
     expect(await screen.findByRole('img', { name: /全部货品的销量时间趋势图/ })).toBeInTheDocument();
     expect(within(screen.getByRole('group', { name: '货品销量排行，可选择查看趋势' })).getAllByRole('button')).toHaveLength(10);
+    expect(screen.queryByText(/当前为全部店铺汇总/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /SKU-EXTRA-09 补充货品 9，销量 82/ })).toBeInTheDocument();
     const reportingDate = screen.getByRole('button', { name: '统计日期，当前 2026年7月' });
     expect(reportingDate).toHaveAttribute('value', '2026-07-01 2026-07-31');
@@ -831,8 +842,8 @@ describe('OutboundDashboardPage', () => {
     chooseSelectOption('店铺', '馥植抖音店 · 抖音');
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('shopId')).toBe('SHOP-DY'));
 
-    fireEvent.click(screen.getByRole('button', { name: '店铺对比（2）' }));
-    fireEvent.click(screen.getByRole('button', { name: /馥植京东店 · 京东，销量 300 件.*已显示/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '店铺对比（2）' }));
+    fireEvent.click(await screen.findByRole('button', { name: /馥植京东店 · 京东，销量 300 件.*已显示/ }));
 
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('shopId')).toBeNull());
     expect(new URLSearchParams(window.location.search).getAll('analysisShopId')).toEqual(['SHOP-JD']);

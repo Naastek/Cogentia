@@ -258,6 +258,18 @@ function scanFeatureSurfaceStylesheet({ relativePath, source, violations }) {
         });
         continue;
       }
+      if (
+        /(?:^|[^A-Za-z0-9_-])\.ds-segmented-control(?:__item)?(?=[.:\[\s>+~),]|$)/.test(normalized) &&
+        /(?:^|;)\s*(?:border-radius|border-(?:top|right|bottom|left)-(?:left|right)-radius|border-(?:start|end)-(?:start|end)-radius)\s*:/m.test(declarations)
+      ) {
+        violations.push({
+          file: relativePath,
+          line: lineNumber(css, ruleOffset + selectorList.indexOf(selector)),
+          message: 'SegmentedControl rounded geometry is owned by Design System; feature CSS must not override its track or item radius.',
+          rule: 'feature-design-system-radius-override'
+        });
+        continue;
+      }
       const firstCompound = normalized.split(/[\s>+~]/)[0] ?? '';
       if (/^\.ds-[A-Za-z0-9_-]+/.test(firstCompound)) {
         violations.push({
@@ -395,6 +407,11 @@ export async function scanUiContract({ root }) {  const files = (await listFiles
         id: 'design-system-deep-import',
         pattern: /(?:from|import\s*\()\s*['"]@ds\/[^'"]+['"]/g,
         message: "Consume Design System through its public '@ds' interface instead of a deep import."
+      },
+      {
+        id: 'feature-owned-navigation-item',
+        pattern: /<button\b[^>]*\bclassName\s*=\s*["'][^"']*__[A-Za-z0-9_-]*nav-item(?:\s|["'])[^>]*>/g,
+        message: 'Use SectionNav through the public Design System interface so navigation alignment, selection and focus behavior stay centralized.'
       }
     ];
 

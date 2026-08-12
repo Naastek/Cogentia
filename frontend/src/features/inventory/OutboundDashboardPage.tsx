@@ -462,7 +462,7 @@ function FilterPanel({
   return (
     <section className="sales-volume__filter-bar" aria-label="销售数据筛选">
       <div className="sales-volume__scope-section">
-        <div className="sales-volume__section-heading"><strong>统计范围</strong><span>决定哪些日期和业务数据参与统计</span></div>
+        <div className="sales-volume__section-heading"><strong>统计范围</strong></div>
         <div className="sales-volume__scope-controls">
           <label className="outbound-page__field outbound-page__field--date-range">
             <span className="ds-visually-hidden">统计日期</span>
@@ -486,13 +486,10 @@ function FilterPanel({
       </div>
       {showAnalysisControls ? (
         <div className="sales-volume__analysis-controls" aria-label="图表显示设置" role="group">
-          <div className="sales-volume__section-heading sales-volume__section-heading--display"><strong>图表显示</strong><span>只改变呈现方式，不改变统计日期范围</span></div>
           <div className="sales-volume__trend-filter-field sales-volume__trend-filter-field--analysis">
-            <span>趋势内容</span>
             <SegmentedControl ariaLabel="趋势内容" onValueChange={onAnalysisView} options={analysisOptions} value={analysisView} />
           </div>
           <div className="sales-volume__trend-filter-field sales-volume__trend-filter-field--granularity">
-            <span>时间单位</span>
             <SegmentedControl ariaLabel="时间单位" className="sales-volume__granularity-control" onValueChange={onGranularityChange} options={granularityOptions} value={filters.granularity ?? 'day'} />
           </div>
         </div>
@@ -508,8 +505,6 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: O
   const days = inclusiveDayCount(filters.dateFrom, averageTo);
   const items = [
     { label: '日均销量', value: `${formatQuantity(summary.totalQuantity / days)} 件` },
-    { label: '动销货品', value: `${formatQuantity(summary.goodsCount)} 个` },
-    { label: '活跃店铺', value: `${formatQuantity(summary.shopsCount)} 家` },
     { label: '更新时间', value: formatUpdateDate(summary.latestConfirmedAt) }
   ];
   return (
@@ -522,7 +517,6 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: O
       <div className="sales-volume__summary-primary">
         <span>本期销量（出库量）</span>
         <strong>{formatQuantity(summary.totalQuantity)}<span className="sales-volume__summary-unit">件</span></strong>
-        <small>按已确认出库记录统计</small>
       </div>
       <div className="sales-volume__summary-primary sales-volume__summary-primary--average">
         <span>日均销售金额</span>
@@ -557,8 +551,7 @@ function ExecutiveSnapshot({ amounts, canViewAmounts, metric, ranking, shops, un
   return (
     <section className="sales-volume__executive" aria-labelledby="sales-executive-title">
       <div className="sales-volume__executive-heading">
-        <div><h2 id="sales-executive-title">本期经营摘要</h2><p>把当前筛选范围内最值得管理层关注的贡献与风险集中呈现。</p></div>
-        <StatusBadge label={effectiveMetric === 'amount' ? '按销售金额判断' : '按销量判断'} size="sm" status="active" />
+        <h2 id="sales-executive-title">本期经营摘要</h2>
       </div>
       <div className="sales-volume__executive-grid">
         <article>
@@ -765,7 +758,7 @@ function SalesTrend({ activeShopIds, allShopSeries, canViewAmounts, data, dimens
   );
 }
 
-function ContributionRanking({ data, dimension, loading, metric, selectedId, selectedShopCount, canViewAmounts, unattributedCount, onSelect, onClear }: { data: RankingRow[]; dimension: AnalysisDimension; loading: boolean; metric: TrendMetric; selectedId?: string; selectedShopCount: number; canViewAmounts: boolean; unattributedCount: number; onSelect: (row: RankingRow) => void; onClear: () => void }) {
+function ContributionRanking({ data, dimension, loading, metric, selectedId, canViewAmounts, unattributedCount, onSelect, onClear }: { data: RankingRow[]; dimension: AnalysisDimension; loading: boolean; metric: TrendMetric; selectedId?: string; canViewAmounts: boolean; unattributedCount: number; onSelect: (row: RankingRow) => void; onClear: () => void }) {
   const dimensionLabel = dimension === 'product' ? '产品' : '货品';
   const effectiveMetric: TrendMetric = canViewAmounts && dimension === 'sku' && metric === 'amount' ? 'amount' : 'quantity';
   const metricLabel = effectiveMetric === 'amount' ? '销售金额' : '销量';
@@ -774,7 +767,7 @@ function ContributionRanking({ data, dimension, loading, metric, selectedId, sel
   return (
     <section aria-busy={loading} className="sales-volume__ranking-panel">
       <div className="sales-volume__panel-header sales-volume__panel-header--ranking">
-        <div><h2>{dimensionLabel}{metricLabel}排行</h2><p>{selectedShopCount > 0 ? `已汇总所选 ${selectedShopCount} 个店铺。` : '当前为全部店铺汇总。'}点击条目查看对应时间趋势；再次点击或点击列表空白处恢复全部。</p></div>
+        <h2>{dimensionLabel}{metricLabel}排行</h2>
         {selectedId ? <Button onClick={onClear} variant="ghost">查看全部</Button> : null}
       </div>
       {effectiveMetric === 'amount' && unattributedCount > 0 ? <FeedbackNotice tone="info" title={`${unattributedCount} 个货品未进入金额排行`}>这些货品的金额按包裹记录，无法可靠拆分到单一货品，因此不显示为 0。</FeedbackNotice> : null}
@@ -1415,7 +1408,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                         selection={analysisSelection}
                         shopSeries={shopSeries}
                       />
-                        <ContributionRanking canViewAmounts={canViewAmounts} data={rankingData} dimension={analysisDimension} loading={resource.loading} metric={trendMetric} selectedId={analysisSelection?.id} selectedShopCount={analysisShopIds.length} unattributedCount={unattributedRankingCount} onClear={() => setAnalysisSelection(null)} onSelect={selectAnalysisRow} />
+                        <ContributionRanking canViewAmounts={canViewAmounts} data={rankingData} dimension={analysisDimension} loading={resource.loading} metric={trendMetric} selectedId={analysisSelection?.id} unattributedCount={unattributedRankingCount} onClear={() => setAnalysisSelection(null)} onSelect={selectAnalysisRow} />
                       </div>
                     </section>
                 )}

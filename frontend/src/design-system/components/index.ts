@@ -16,5 +16,6 @@ export * from './NoPermissionState';
 export * from './OperationButton';
 export * from './Progress';
 export * from './PromptDialog';
+export * from './SectionNav';
 export * from './Tabs';
 export * from './VersionTimeline';

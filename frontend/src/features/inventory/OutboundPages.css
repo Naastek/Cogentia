@@ -788,11 +788,6 @@
   font-size: var(--font-size-sm);
 }
 
-.sales-volume__section-heading > span {
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-xs);
-}
-
 .sales-volume__scope-controls {
   display: grid;
   grid-template-columns: minmax(280px, 1.35fr) repeat(3, minmax(150px, 0.8fr)) auto;
@@ -817,7 +812,7 @@
 
 .sales-volume__summary {
   display: grid;
-  grid-template-columns: repeat(3, minmax(190px, 1.25fr)) repeat(4, minmax(96px, 0.7fr));
+  grid-template-columns: repeat(3, minmax(190px, 1.25fr)) repeat(2, minmax(96px, 0.7fr));
   align-items: stretch;
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-lg);
@@ -968,6 +963,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
+  justify-content: flex-end;
   column-gap: var(--space-4);
   row-gap: var(--space-2);
   min-width: 0;
@@ -975,11 +971,6 @@
   background: var(--color-surface-subtle);
   padding: var(--space-3);
   margin: 0 calc(var(--space-3) * -1) calc(var(--space-3) * -1);
-}
-
-.sales-volume__section-heading--display {
-  flex: 1 1 210px;
-  align-self: center;
 }
 
 .sales-volume__filter-heading {
@@ -1001,12 +992,6 @@
   min-width: 0;
 }
 
-.sales-volume__trend-filter-field > span {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-medium);
-}
-
 .sales-volume__trend-filter-field .ds-segmented-control {
   flex: none;
   min-height: var(--space-9);
@@ -1022,8 +1007,7 @@
 }
 
 @container (max-width: 560px) {
-  .sales-volume__trend-filter-field,
-  .sales-volume__section-heading--display {
+  .sales-volume__trend-filter-field {
     flex: 1 1 100%;
     min-width: 0;
   }

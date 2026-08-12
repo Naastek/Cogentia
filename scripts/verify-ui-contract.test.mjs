@@ -255,3 +255,30 @@ test('rejects feature overrides of app shell layout and root-level Design System
     'feature-shell-layout-override'
   ]);
 });
+
+test('rejects feature-owned navigation item buttons so alignment stays in the Design System', async (t) => {
+  const root = await fixture({
+    'frontend/src/features/orders/Page.tsx':
+      '<button aria-pressed={selected} className="orders-page__catalog-nav-item" type="button">订单资料</button>\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'feature-owned-navigation-item'
+  ]);
+});
+
+test('rejects feature overrides of Design System rounded geometry', async (t) => {
+  const root = await fixture({
+    'frontend/src/design-system/tokens/tokens.css': ':root { --radius-pill: 999px; }\n',
+    'frontend/src/features/orders/Page.css':
+      '.orders-page .ds-segmented-control__item { border-radius: var(--radius-pill); }\n'
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const result = await scanUiContract({ root });
+  assert.deepEqual(result.violations.map((violation) => violation.rule), [
+    'feature-design-system-radius-override'
+  ]);
+});
