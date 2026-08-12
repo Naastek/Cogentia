@@ -1017,6 +1017,7 @@ describe('warehouse outbound import stage 1 backend', () => {
     it('inspects multiple worksheets, supports a non-first header row, and uses an explicit mapping without changing warehouse defaults', async () => {
         const app = await appForTest('rbos-outbound-workbook-selection-', true);
         const token = await adminToken(app);
+        const salesAssistant = await activatedTokenFor(app, 'wangjiaojiao', 'WorkbookSalesAssistant123!');
         const supplyChain = await activatedTokenFor(app, 'liuxiaoyang', 'WorkbookAmountRedaction123!');
         const db = app.locals.stagingDatabase.database;
         const workbook = join(fixtureDir, `multiple-sheets-${randomUUID()}.xlsx`);
@@ -1057,6 +1058,17 @@ describe('warehouse outbound import stage 1 backend', () => {
         const redactedCandidate = redactedSheet.headerCandidates.find((candidate: { rowNo: number }) => candidate.rowNo === 3);
         expect(redactedCandidate.sampleRows[0].金额).toBeNull();
         expect(JSON.stringify(redactedCandidate.sampleRows)).not.toContain('199');
+        const redactedTemplateInspection = await request(app)
+            .post('/api/outbound-import/inspect-file?sourceFilename=runjia-template.xlsx&warehouseId=WH-RUNJIA')
+            .set('Authorization', `Bearer ${salesAssistant}`)
+            .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .send(readFileSync(runjiaFixture))
+            .expect(200);
+        const redactedTemplateHeader = redactedTemplateInspection.body.data.sheets
+            .find((sheet: { name: string }) => sheet.name === '原档')
+            .headerCandidates.find((candidate: { columns: string[] }) => candidate.columns.includes('原始单号'));
+        expect(redactedTemplateHeader.recommendedFields.salesAmount).toBe('货品成交总价');
+        expect(redactedTemplateHeader.sampleRows[0].货品成交总价).toBeNull();
         const fields = { shopName: '门店', skuCode: '仓库编码', quantity: '数量', orderNo: '订单', shippedAt: '出库日期', salesAmount: '金额', expressNo: '运单', shippingAddress: '地域' };
         const query = new URLSearchParams({
             sourceFilename: 'multiple-sheets.xlsx', warehouseId: 'WH-RUNJIA', settlementMonth: '2026-06', sheetName: '导入数据', headerRow: '3',

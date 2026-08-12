@@ -3320,7 +3320,6 @@ export async function createApp(options: CreateAppOptions = {}) {
                     ...sheet,
                     headerCandidates: sheet.headerCandidates.map((candidate) => ({
                         ...candidate,
-                        recommendedFields: Object.fromEntries(Object.entries(candidate.recommendedFields).filter(([key]) => key !== 'salesAmount')),
                         sampleRows: candidate.sampleRows.map((sample) => Object.fromEntries(Object.entries(sample).map(([key, value]) => [key, candidate.detectedAmountColumns.includes(key) ? null : value])))
                     }))
                 }))
