@@ -882,9 +882,31 @@
 }
 
 .core-page__dashboard-trend-chart {
+  position: relative;
   width: 100%;
   height: clamp(260px, 32vw, 380px);
   min-height: 260px;
+}
+
+.core-page__dashboard-trend-chart[data-empty='true'] {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+
+.core-page__dashboard-trend-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.core-page__dashboard-trend-empty strong {
+  color: var(--color-text-primary);
 }
 
 .core-page__dashboard-trend-builder {
