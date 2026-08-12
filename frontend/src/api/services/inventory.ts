@@ -18,6 +18,8 @@ export interface WarehouseRecord extends Record<string, unknown> {
 }
 
 export type WarehouseOutboundImportFieldKey =
+  | 'sourceDocumentNo'
+  | 'sourceSubOrderNo'
   | 'shopName'
   | 'skuCode'
   | 'productName'

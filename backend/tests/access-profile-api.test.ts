@@ -45,7 +45,8 @@ describe('business access profile API', () => {
       .expect(200);
     expect(catalog.body.data).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'productCost', levels: ['none', 'read', 'manage'] }),
-      expect.objectContaining({ id: 'outbound', levels: ['none', 'read', 'manage'] })
+      expect.objectContaining({ id: 'outbound', levels: ['none', 'read', 'manage'] }),
+      expect.objectContaining({ id: 'integrations', levels: ['none', 'read', 'manage'] })
     ]));
     expect(catalog.body.data[0]).not.toHaveProperty('readPermissions');
     expect(catalog.body.data[0]).not.toHaveProperty('managePermissions');
@@ -85,6 +86,17 @@ describe('business access profile API', () => {
     expect(updated.body.data.role.permissions).not.toContain('product.field.view');
     expect(updated.body.data.role.permissions).not.toContain('salesUnit.edit');
     expect(updated.body.data.role.visiblePages).toBeNull();
+
+    const integrationManager = await request(app)
+      .patch('/api/roles/product_manager/access-profile')
+      .set(authorization)
+      .send({ profile: { integrations: 'manage' } })
+      .expect(200);
+    expect(integrationManager.body.data.role.permissions).toEqual(expect.arrayContaining([
+      'api.view',
+      'api.manage',
+      'api.salesAmount.field.view'
+    ]));
 
     await request(app)
       .patch('/api/roles/system_admin/access-profile')

@@ -11,6 +11,7 @@ export type AccessCapabilityId =
   | 'outbound'
   | 'inventory'
   | 'shops'
+  | 'integrations'
   | 'systemUsers'
   | 'systemRoles'
   | 'audit';
@@ -117,6 +118,15 @@ export const accessCapabilities: AccessCapability[] = [
     levels: ['none', 'read', 'manage'],
     readPermissions: ['sales.view'],
     managePermissions: ['platformShop.manage']
+  },
+  {
+    id: 'integrations',
+    group: '集成中心',
+    label: '外部 API 接入',
+    description: '查看 API 密钥与访问记录；可管理时同时授予销售金额查看权，并允许创建和撤销只读密钥。',
+    levels: ['none', 'read', 'manage'],
+    readPermissions: ['api.view'],
+    managePermissions: ['api.manage', 'api.salesAmount.field.view']
   },
   {
     id: 'systemUsers',

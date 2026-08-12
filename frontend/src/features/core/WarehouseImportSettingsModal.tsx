@@ -16,6 +16,8 @@ type FieldDefinition = {
 };
 
 const fieldDefinitions: FieldDefinition[] = [
+  { key: 'sourceDocumentNo', label: '出库单定位 ID', description: '同一仓库内稳定识别一张 CK 出库单，用于增量新增或更新', required: true },
+  { key: 'sourceSubOrderNo', label: '子单定位 ID', description: '与货品编号共同稳定识别 CK 出库单内的一条明细', required: true },
   { key: 'shopName', label: '店铺', description: '用于匹配系统店铺及别名', required: true },
   { key: 'skuCode', label: '货品编号', description: '匹配货品中心的统一编号', required: true },
   { key: 'productName', label: '货品名称', description: '用于未匹配行的人工确认', required: false },
@@ -50,8 +52,8 @@ const templateProfiles = {
 } satisfies Record<WarehouseOutboundImportSettings['templateType'], { title: string; description: string }>;
 
 const sourceColumnsByTemplate: Record<WarehouseOutboundImportSettings['templateType'], string[]> = {
-  runjia_chuzhou: ['原始单号', '仓库', '店铺', '商家编码', '货品编号', '货品名称', '规格名称', '货品数量', '货品成交总价', '收件人', '收货地区', '收货地址', '物流单号', '付款时间', '发货时间'],
-  jingfa_chenzhou: ['序号', '店铺', '平台订单号', '客服备注', '付款时间', '发货时间', '买家实付', '快递单号', '收件人姓名', '收件人电话', '收件人省份', '收件人城市', '收件人区县', '收件人详细地址', '货品编号', '规格名称', '货品数量']
+  runjia_chuzhou: ['出库单编号', '子单原始单号', '原始单号', '仓库', '店铺', '商家编码', '货品编号', '货品名称', '规格名称', '货品数量', '货品成交总价', '收件人', '收货地区', '收货地址', '物流单号', '付款时间', '发货时间'],
+  jingfa_chenzhou: ['推单单号', '平台子单号', '序号', '店铺', '平台订单号', '客服备注', '付款时间', '发货时间', '买家实付', '快递单号', '收件人姓名', '收件人电话', '收件人省份', '收件人城市', '收件人区县', '收件人详细地址', '货品编号', '规格名称', '货品数量']
 };
 
 const settingsByTemplate: Record<WarehouseOutboundImportSettings['templateType'], WarehouseOutboundImportSettings> = {
@@ -59,6 +61,8 @@ const settingsByTemplate: Record<WarehouseOutboundImportSettings['templateType']
     templateType: 'runjia_chuzhou',
     sheetName: '原档',
     fields: {
+      sourceDocumentNo: '出库单编号',
+      sourceSubOrderNo: '子单原始单号',
       shopName: '店铺',
       skuCode: '货品编号',
       productName: '货品名称',
@@ -78,6 +82,8 @@ const settingsByTemplate: Record<WarehouseOutboundImportSettings['templateType']
     templateType: 'jingfa_chenzhou',
     sheetName: '原档',
     fields: {
+      sourceDocumentNo: '推单单号',
+      sourceSubOrderNo: '平台子单号',
       shopName: '店铺',
       skuCode: '货品编号',
       productName: '规格名称',

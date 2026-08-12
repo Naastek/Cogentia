@@ -27,7 +27,7 @@ import {
   Tabs,
   writePermissionDisabledReason
 } from '@ds';
-import { PermissionMatrix, RegionMap, type AccessProfile } from '@bc';
+import { AiInsightsPanel, PermissionMatrix, RegionMap, type AccessProfile } from '@bc';
 import type { Column, SortState } from '@ds';
 import { getRuntimeUser, hasAnyPermission, setRuntimeUser, usePermission, type RuntimeUser } from '@lib/permission';
 import { useMonthCloseLock } from '@lib/month-close';
@@ -55,6 +55,15 @@ import {
   type OwnerOption
 } from '../../api/services/users';
 import { getAuthenticatedUser } from '../../api/services/auth';
+import {
+  createIntegrationApiKey,
+  listIntegrationApiAccessLogs,
+  listIntegrationApiKeys,
+  revokeIntegrationApiKey,
+  type CreatedIntegrationApiKey,
+  type IntegrationApiAccessLog,
+  type IntegrationApiKeyRecord
+} from '../../api/services/integrationApiKeys';
 import {
   createPlatformShop,
   deletePlatformShop,
@@ -169,9 +178,6 @@ const goodsDetailTabs: Array<{ key: GoodsDetailTab; label: string }> = [
 ];
 
 
-const accessLogRows: CoreRow[] = [];
-const apiKeyRows: CoreRow[] = [];
-const apiScopeRows: CoreRow[] = [];
 const attributionRows: CoreRow[] = [];
 const commissionRuleRows: CoreRow[] = [];
 const correctionBatchRows: CoreRow[] = [];
@@ -1183,7 +1189,6 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
     setHiddenTrendSeriesIds((current) => current.includes(seriesId) ? current.filter((id) => id !== seriesId) : [...current, seriesId]);
   }
 
-  const formalSalesHasData = Number(operating.summary?.lineCount ?? 0) > 0;
   const outboundHasData = Number(operating.outboundSummary?.totalQuantity ?? 0) > 0;
   const recognizedRegions = operating.regions?.groups.filter((group) => group.code !== '__unknown__') ?? [];
   const topRegions = [...recognizedRegions].sort((left, right) => right.quantity - left.quantity).slice(0, 5);
@@ -1220,26 +1225,22 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
             value={dashboardPeriod}
           />
         }
-        description="净销售额和退款来自正式销售单；销量统一按已确认出库量。"
+        description="展示当前周期净销售额、退款金额与已确认出库量。"
         title="销售概况"
       >
         {operating.loading ? <LoadingState label="正在汇总经营数据" skeleton={{ rows: 4, variant: 'kpi' }} /> : null}
         {operating.error ? <ErrorState description={operating.error} errorCode="OPERATING_DASHBOARD_LOAD_FAILED" onRetry={() => setReloadVersion((value) => value + 1)} /> : null}
         {!operating.loading && !operating.error ? (
           <>
-            {canViewSales && operating.summary && !formalSalesHasData ? (
-              <FeedbackNotice title="本周期尚无正式销售数据" tone="info">
-                已导入的出库数据仍会正常计入出库量；净销售额、退款金额及销售额排行将在形成正式销售单后显示。
-              </FeedbackNotice>
-            ) : null}
             <div className="core-page__kpis">
-              <KpiCard format="money" noData={!canViewSales || !formalSalesHasData} title="净销售额" value={formalSalesHasData ? Number(operating.summary?.netSalesCents ?? 0) / 100 : null} />
+              <KpiCard format="money" noData={!canViewSales || !operating.summary} title="净销售额" value={operating.summary ? Number(operating.summary.netSalesCents ?? 0) / 100 : null} />
               <KpiCard format="quantity" noData={!canViewOutbound || !outboundHasData} title="出库量" unit="件" value={outboundHasData ? Number(operating.outboundSummary?.totalQuantity ?? 0) : null} />
-              <KpiCard format="money" noData={!canViewSales || !formalSalesHasData} status={Number(operating.summary?.confirmedRefundCents ?? 0) > 0 ? 'warning' : 'normal'} title="退款金额" value={formalSalesHasData ? Number(operating.summary?.confirmedRefundCents ?? 0) / 100 : null} />
+              <KpiCard format="money" noData={!canViewSales || !operating.summary} status={Number(operating.summary?.confirmedRefundCents ?? 0) > 0 ? 'warning' : 'normal'} title="退款金额" value={operating.summary ? Number(operating.summary.confirmedRefundCents ?? 0) / 100 : null} />
             </div>
           </>
         ) : null}
       </Section>
+      {canViewSales || canViewOutbound ? <AiInsightsPanel filters={dashboardPeriodRange(dashboardPeriod)} surface="workbench" /> : null}
       {canViewSales || canViewOutbound ? (
         <Section
           description="每条折线都可以独立选择指标和业务对象；图例可点击显示或隐藏。"
@@ -5498,15 +5499,293 @@ export function PlatformBrandPage({ route, futureWriteApis = false }: { route: R
 }
 
 export function ApiKeysPage({ route }: { route: RouteDefinition }) {
+  const canManageApiKeys = usePermission('api.manage');
+  const [apiKeys, setApiKeys] = useState<IntegrationApiKeyRecord[]>([]);
+  const [accessLogs, setAccessLogs] = useState<IntegrationApiAccessLog[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [keyName, setKeyName] = useState('龙虾销售数据读取');
+  const [expiresInDays, setExpiresInDays] = useState('90');
+  const [createdKey, setCreatedKey] = useState<CreatedIntegrationApiKey | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<IntegrationApiKeyRecord | null>(null);
+  const [revoking, setRevoking] = useState(false);
+
+  const formatIntegrationDate = useCallback((value: string | null | undefined, fallback = '从未调用') => {
+    if (!value) return fallback;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    return new Intl.DateTimeFormat('zh-CN', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23'
+    }).format(date);
+  }, []);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [nextKeys, nextLogs] = await Promise.all([listIntegrationApiKeys(), listIntegrationApiAccessLogs()]);
+      setApiKeys(nextKeys);
+      setAccessLogs(nextLogs);
+    } catch (error) {
+      setLoadError(getApiErrorMessage(error, '集成配置加载失败，请检查登录状态和权限。'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const displayStatus = useCallback((apiKey: IntegrationApiKeyRecord) => {
+    if (apiKey.status === 'revoked') return '已撤销';
+    if (new Date(apiKey.expiresAt).getTime() <= Date.now()) return '已过期';
+    return '启用';
+  }, []);
+
+  const keyRows = useMemo<CoreRow[]>(() => apiKeys.map((apiKey) => ({
+    id: apiKey.id,
+    name: apiKey.name,
+    keyPrefix: `${apiKey.keyPrefix}…`,
+    scope: '销量与销售金额（只读）',
+    owner: apiKey.createdByName,
+    createdAt: formatIntegrationDate(apiKey.createdAt, '—'),
+    expiresAt: formatIntegrationDate(apiKey.expiresAt, '—'),
+    lastUsedAt: formatIntegrationDate(apiKey.lastUsedAt),
+    status: displayStatus(apiKey)
+  })), [apiKeys, displayStatus, formatIntegrationDate]);
+
+  const accessLogRows = useMemo<CoreRow[]>(() => accessLogs.map((log) => ({
+    id: log.id,
+    at: formatIntegrationDate(log.at, '—'),
+    keyName: log.keyName,
+    keyPrefix: `${log.keyPrefix}…`,
+    endpoint: `${log.method} ${log.path}`,
+    statusCode: log.statusCode,
+    requestId: log.requestId ?? '—',
+    status: log.statusCode < 400 ? '成功' : '失败'
+  })), [accessLogs, formatIntegrationDate]);
+
+  async function submitCreate() {
+    if (!canManageApiKeys || creating) return;
+    setCreating(true);
+    setMessage('');
+    try {
+      const apiKey = await createIntegrationApiKey({ name: keyName.trim(), expiresInDays: Number(expiresInDays) });
+      setCreatedKey(apiKey);
+      setCreateOpen(false);
+      setApiKeys((current) => [apiKey, ...current]);
+      setMessage(`${apiKey.name} 已创建；请立即复制并保存密钥。`);
+    } catch (error) {
+      setMessage(getApiErrorMessage(error, 'API 密钥创建失败，请检查名称和权限。'));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function confirmRevoke() {
+    if (!revokeTarget || !canManageApiKeys || revoking) return;
+    setRevoking(true);
+    try {
+      const revoked = await revokeIntegrationApiKey(revokeTarget.id);
+      setApiKeys((current) => current.map((apiKey) => apiKey.id === revoked.id ? revoked : apiKey));
+      setMessage(`${revoked.name} 已撤销，后续调用会立即拒绝。`);
+      setRevokeTarget(null);
+    } catch (error) {
+      setMessage(getApiErrorMessage(error, 'API 密钥撤销失败，请稍后重试。'));
+    } finally {
+      setRevoking(false);
+    }
+  }
+
+  async function copyCreatedSecret() {
+    if (!createdKey) return;
+    const copied = await writeClipboardText(createdKey.secret);
+    setMessage(copied ? '完整密钥已复制。关闭后将无法再次查看。' : '浏览器未允许复制，请手动选择密钥文本。');
+  }
+
   return (
-    <PageFrame description="查看 API 密钥标识、授权范围和访问记录；真实密钥管理功能尚未开放。" route={route}>
-      <div className="core-page__visibility-impact" role="note">
-        <strong>尚未开放编辑</strong>
-        <span>当前页面不创建、不展示也不保存真实密钥；正式密钥管理 API 开放后再启用写入口。</span>
-      </div>
-      <Section title="API 密钥列表">{table('api-management.keys', apiKeyRows, [{ key: 'keyName', title: '名称' }, { key: 'keyPreview', title: '密钥标识' }, { key: 'owner', title: '负责人' }, { key: 'scopes', title: '授权范围' }, statusColumn])}</Section>
-      <Section title="授权范围表">{table('api-management.scopes', apiScopeRows, [{ key: 'scope', title: '授权范围' }, { key: 'description', title: '说明' }, statusColumn])}</Section>
-      <Section title="访问日志">{table('api-management.access-logs', accessLogRows, [{ key: 'at', title: '时间' }, { key: 'keyName', title: '密钥' }, { key: 'endpoint', title: '接口路径' }, statusColumn])}</Section>
+    <PageFrame description="为龙虾等外部自动化提供可撤销、可追踪的只读销售指标接入。" route={route}>
+      {message ? <FeedbackNotice tone={feedbackToneForText(message)}>{message}</FeedbackNotice> : null}
+      {!canManageApiKeys ? (
+        <div className="core-page__visibility-impact" role="note">
+          <strong>当前为只读模式</strong>
+          <span>你可以查看密钥标识和访问记录；创建或撤销密钥需要“API 接入管理”权限。</span>
+        </div>
+      ) : null}
+      <Section title="销售指标出口" description="仅返回汇总与趋势，不返回订单号、快递号、成本、利润或客户信息。">
+        <div className="core-page__import-summary">
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">接口</span>
+            <strong>GET /api/external/v1/sales-metrics</strong>
+            <span className="ds-value ds-value--muted">支持 Authorization: Bearer 或 X-API-Key。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">查询参数</span>
+            <strong>dateFrom · dateTo · granularity</strong>
+            <span className="ds-value ds-value--muted">日期为 YYYY-MM-DD；颗粒度为 day 或 month；单次最多 366 天。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">销量口径</span>
+            <strong>已确认仓库出库量</strong>
+            <span className="ds-value ds-value--muted">不混入交易件数、退款量或组合装展开数量。</span>
+          </div>
+          <div className="core-page__template-card">
+            <span className="ds-value ds-value--muted">销售金额口径</span>
+            <strong>当前有效导入金额</strong>
+            <span className="ds-value ds-value--muted">金额以分返回，同时给出缺失与冲突行数。</span>
+          </div>
+        </div>
+      </Section>
+      <Section
+        action={
+          <Button
+            disabled={!canManageApiKeys || loading}
+            disabledReason={!canManageApiKeys ? writePermissionDisabledReason : undefined}
+            leadingIcon={<KeyRound aria-hidden size={16} />}
+            onClick={() => setCreateOpen(true)}
+            variant="primary"
+          >
+            新建只读密钥
+          </Button>
+        }
+        description="完整密钥只在创建成功后显示一次；数据库只保存不可逆摘要。"
+        title="API 密钥"
+      >
+        {loadError ? (
+          <ErrorState description={loadError} errorCode="INTEGRATION_API_KEYS_LOAD_FAILED" onRetry={() => void reload()} />
+        ) : (
+          <DataTable<CoreRow>
+            columns={[
+              { key: 'name', title: '名称', sortable: true, width: 220 },
+              { key: 'keyPrefix', title: '密钥标识', width: 180 },
+              { key: 'scope', title: '授权范围', width: 200 },
+              { key: 'owner', title: '创建人', sortable: true, width: 120 },
+              { key: 'expiresAt', title: '到期时间', sortable: true, width: 180 },
+              { key: 'lastUsedAt', title: '最近调用', sortable: true, width: 180 },
+              statusColumn,
+              {
+                key: 'action',
+                reorderable: false,
+                title: '操作',
+                width: 100,
+                render: (row) => {
+                  const apiKey = apiKeys.find((item) => item.id === row.id);
+                  return apiKey && row.status === '启用' ? (
+                    <Button disabled={!canManageApiKeys} onClick={() => setRevokeTarget(apiKey)} variant="ghost">撤销</Button>
+                  ) : <span className="ds-value ds-value--muted">—</span>;
+                }
+              }
+            ]}
+            density="compact"
+            emptyState={{ title: '暂无 API 密钥', description: canManageApiKeys ? '新建一个只读密钥后即可配置龙虾读取销售指标。' : '当前还没有可查看的 API 密钥。' }}
+            loading={loading}
+            preferenceKey="integration.api-keys"
+            rowKey="id"
+            rowStatus={(row) => row.status === '启用' ? 'active' : 'archived'}
+            rows={keyRows}
+            toolbar={{ densityToggle: true }}
+          />
+        )}
+      </Section>
+      <Section title="最近访问" description="记录密钥标识、请求路径、结果和请求编号，不记录完整密钥或响应数据。">
+        <DataTable<CoreRow>
+          columns={[
+            { key: 'at', title: '时间', sortable: true, width: 180 },
+            { key: 'keyName', title: '密钥', sortable: true, width: 200 },
+            { key: 'keyPrefix', title: '标识', width: 170 },
+            { key: 'endpoint', title: '接口', width: 280 },
+            { key: 'statusCode', title: 'HTTP', type: 'quantity', width: 90 },
+            { key: 'requestId', title: '请求编号', width: 220 },
+            statusColumn
+          ]}
+          density="compact"
+          emptyState={{ title: '暂无访问记录', description: '外部工具首次调用成功或被密钥权限拒绝后，会在这里留下记录。' }}
+          loading={loading}
+          preferenceKey="integration.api-access-logs"
+          rowKey="id"
+          rowStatus={(row) => row.status === '成功' ? 'active' : 'danger'}
+          rows={accessLogRows}
+          toolbar={{ densityToggle: true }}
+        />
+      </Section>
+      <Modal
+        closeOnBackdrop={!creating}
+        closeOnEscape={!creating}
+        description="密钥固定为“销量与销售金额只读”范围，可随时撤销。"
+        onOpenChange={(open) => !creating && setCreateOpen(open)}
+        open={createOpen}
+        title="新建 API 密钥"
+      >
+        <div className="core-page__modal-shell">
+          <div className="core-page__modal-body ds-scrollarea">
+            <div className="core-page__write-grid">
+              <label className="core-page__write-field">
+                <span>密钥名称</span>
+                <input autoFocus className="ds-input" maxLength={80} onChange={(event) => setKeyName(event.target.value)} value={keyName} />
+              </label>
+              <label className="core-page__write-field">
+                <span>有效期</span>
+                <Select
+                  ariaLabel="密钥有效期"
+                  onValueChange={setExpiresInDays}
+                  options={[
+                    { label: '7 天', value: '7' },
+                    { label: '30 天', value: '30' },
+                    { label: '90 天', value: '90' }
+                  ]}
+                  value={expiresInDays}
+                />
+              </label>
+            </div>
+          </div>
+          <div className="core-page__modal-footer">
+            <Button disabled={creating} onClick={() => setCreateOpen(false)} variant="secondary">取消</Button>
+            <Button disabled={keyName.trim().length < 2} loading={creating} loadingLabel="正在创建" onClick={() => void submitCreate()} variant="primary">创建密钥</Button>
+          </div>
+        </div>
+      </Modal>
+      <Modal
+        closeOnBackdrop
+        closeOnEscape
+        description="这是唯一一次显示完整密钥。关闭前请复制到龙虾的安全凭证配置中。"
+        onOpenChange={(open) => !open && setCreatedKey(null)}
+        open={createdKey !== null}
+        title="密钥已创建"
+      >
+        <div className="core-page__modal-shell">
+          <div className="core-page__modal-body ds-scrollarea">
+            <FeedbackNotice tone="warning">完整密钥不会再次回显；请勿粘贴到聊天、文档或代码仓库。</FeedbackNotice>
+            <label className="core-page__write-field">
+              <span>完整密钥</span>
+              <textarea className="ds-input ds-scrollarea" readOnly rows={3} value={createdKey?.secret ?? ''} />
+            </label>
+          </div>
+          <div className="core-page__modal-footer">
+            <Button leadingIcon={<Copy aria-hidden size={16} />} onClick={() => void copyCreatedSecret()} variant="primary">复制密钥</Button>
+            <Button onClick={() => setCreatedKey(null)} variant="secondary">我已保存</Button>
+          </div>
+        </div>
+      </Modal>
+      <ConfirmDialog
+        confirmText="确认撤销"
+        description={`撤销后 ${revokeTarget?.name ?? '该密钥'} 的所有调用会立即失败，且无法恢复；需要继续接入时必须创建新密钥。`}
+        loading={revoking}
+        onCancel={() => setRevokeTarget(null)}
+        onConfirm={() => void confirmRevoke()}
+        open={revokeTarget !== null}
+        risk="danger"
+        title="撤销 API 密钥"
+      />
     </PageFrame>
   );
 }

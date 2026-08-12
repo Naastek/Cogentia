@@ -123,6 +123,7 @@ describe('page permission suppression map', () => {
             'quote.field.view': ['quote.view'],
             'profit.expense.edit': ['profit.view'],
             'profit.field.view': ['profit.view'],
+            'api.manage': ['api.view', 'api.salesAmount.field.view'],
             'user.manage': ['system.view'],
             'role.manage': ['system.view']
         });

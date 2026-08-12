@@ -9,6 +9,14 @@ export interface BackendConfig {
   authTokenTtlSeconds: number;
   integrationWritesEnabled: boolean;
   integrationCredentialsKey: Buffer;
+  aiAnalysis: AiAnalysisConfig;
+}
+
+export interface AiAnalysisConfig {
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  timeoutMs: number;
 }
 
 /**
@@ -147,6 +155,30 @@ function resolveIntegrationCredentialsKey(environment: string, authSecret: strin
   return createHash('sha256').update(`cogentia-integration-credentials-dev:${authSecret}`).digest();
 }
 
+function resolveAiAnalysisConfig(environment: string): AiAnalysisConfig {
+  const apiKey = (process.env.AI_API_KEY ?? process.env.OPENAI_API_KEY ?? '').trim();
+  const configuredBaseUrl = (process.env.AI_API_BASE_URL ?? process.env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1').trim();
+  let baseUrl: URL;
+  try {
+    baseUrl = new URL(configuredBaseUrl);
+  }
+  catch {
+    throw new Error('AI_API_BASE_URL must be a valid HTTP(S) URL.');
+  }
+  if (!['http:', 'https:'].includes(baseUrl.protocol) || baseUrl.username || baseUrl.password || baseUrl.search || baseUrl.hash) {
+    throw new Error('AI_API_BASE_URL must be an HTTP(S) origin/path without credentials, query, or hash.');
+  }
+  if (environment === 'production' && apiKey && baseUrl.protocol !== 'https:') {
+    throw new Error('AI_API_BASE_URL must use HTTPS when AI_API_KEY is configured in production.');
+  }
+  return {
+    apiKey,
+    baseUrl: baseUrl.toString().replace(/\/$/, ''),
+    model: (process.env.AI_MODEL ?? process.env.OPENAI_MODEL ?? 'gpt-5-mini').trim() || 'gpt-5-mini',
+    timeoutMs: positiveIntEnv(process.env.AI_TIMEOUT_MS, 30_000)
+  };
+}
+
 export function loadConfig(): BackendConfig {
   const environment = process.env.NODE_ENV ?? 'development';
   const authSecret = resolveAuthSecret(environment);
@@ -159,6 +191,7 @@ export function loadConfig(): BackendConfig {
     authSecret,
     authTokenTtlSeconds: positiveIntEnv(process.env.AUTH_TOKEN_TTL_SECONDS, 90 * 60),
     integrationWritesEnabled,
-    integrationCredentialsKey: resolveIntegrationCredentialsKey(environment, authSecret, integrationWritesEnabled)
+    integrationCredentialsKey: resolveIntegrationCredentialsKey(environment, authSecret, integrationWritesEnabled),
+    aiAnalysis: resolveAiAnalysisConfig(environment)
   };
 }

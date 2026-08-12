@@ -1,5 +1,7 @@
 export const pagePermissionMap = {
   'api.view': ['integration.api-keys', 'integration.integration-import-templates', 'integration.integration-export-logs'],
+  'api.manage': ['integration.api-keys'],
+  'api.salesAmount.field.view': ['integration.api-keys'],
   'integration.view': ['integration.integration-connectors'],
   'integration.manage': ['integration.integration-connectors'],
   'integration.credentials.manage': ['integration.integration-connectors'],
@@ -275,6 +277,14 @@ export const permissionMetadata = {
     label: '集成配置查看',
     description: '查看 API 密钥、导入模板和导出记录。'
   },
+  'api.manage': {
+    label: 'API 接入管理',
+    description: '创建和撤销外部只读 API 密钥；密钥仅在创建成功时显示一次。'
+  },
+  'api.salesAmount.field.view': {
+    label: 'API 销售金额查看',
+    description: '允许外部只读 API 返回销售金额汇总；不开放订单、客户、成本或利润明细。'
+  },
   'integration.view': {
     label: '平台连接查看',
     description: '查看电商平台连接状态、数据能力和同步健康。'
@@ -329,6 +339,7 @@ export const permissionDependencies = {
   'commission.preview': ['performance.view'],
   'user.manage': ['system.view'],
   'role.manage': ['system.view'],
+  'api.manage': ['api.view', 'api.salesAmount.field.view'],
   'integration.manage': ['integration.view'],
   'integration.credentials.manage': ['integration.view', 'integration.manage']
 } as const satisfies Record<string, readonly string[]>;

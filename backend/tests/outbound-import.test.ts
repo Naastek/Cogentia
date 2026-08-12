@@ -9,7 +9,7 @@ import { createApp } from '../src/app.js';
 import type { StagingDatabase } from '../src/db/connection.js';
 import { identifyWarehouseFromFilename, listOutboundDashboardProduct, listOutboundDashboardShopProduct, listOutboundDashboardShopSku, listOutboundDashboardSku, normalizeLookupValue } from '../src/workflows/outboundImport.js';
 import { SALES_REGION_DATASET_VERSION } from '../src/workflows/salesRegions.js';
-import { inspectOutboundWorkbookBuffer, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookFile, type StandardOutboundImportRow, type WarehouseOutboundImportSettings } from '../src/workflows/outboundXlsx.js';
+import { inspectOutboundWorkbookBuffer, OUTBOUND_WORKBOOK_UPLOAD_LIMITS, parseOutboundWorkbookBuffer, parseOutboundWorkbookFile, type StandardOutboundImportRow, type WarehouseOutboundImportSettings } from '../src/workflows/outboundXlsx.js';
 import request from './helpers/request.js';
 import { seedDefaultTestUsers } from './helpers/seedTestUsers.js';
 type TestApp = Awaited<ReturnType<typeof createApp>>;
@@ -386,6 +386,33 @@ describe('warehouse outbound import stage 1 backend', () => {
         expect(jingfa.rows[0]).toMatchObject({ shopName: '测试旗舰店', skuCode: 'SKU-COMBO', productName: '组合装测试规格', quantity: 2, orderNo: 'B-ORDER-1' });
         expect('raw' in jingfa.rows[0]).toBe(false);
         expectNoSensitiveOutboundData(jingfa.rows);
+    });
+    it('extracts the configured CK document and sub-order identities for both warehouse templates', () => {
+        const runjiaIdentityFixture = join(fixtureDir, 'runjia-identity.xlsx');
+        const chenzhouIdentityFixture = join(fixtureDir, 'chenzhou-identity.xlsx');
+        writeWorkbook(runjiaIdentityFixture, [
+            ['出库单编号', '子单原始单号', '仓库', '店铺', '货品编号', '货品名称', '货品数量', '原始单号', '物流单号', '付款时间', '发货时间'],
+            ['CK-RUNJIA-001', 'SUB-RUNJIA-001', '安徽滁州润佳仓', '测试旗舰店', 'SKU-COMBO', '组合装测试品', 2, 'ORDER-RUNJIA', 'EXP-RUNJIA', '2026-08-12 08:00:00', '2026-08-12 09:00:00']
+        ]);
+        writeWorkbook(chenzhouIdentityFixture, [
+            ['序号', '推单单号', '平台子单号', '店铺', '货品编号', '规格名称', '货品数量', '平台订单号', '快递单号', '付款时间', '发货时间'],
+            [1, 'CK-CHENZHOU-001', 'SUB-CHENZHOU-001', '测试旗舰店', 'SKU-COMBO-B', '组合装测试规格', 3, 'ORDER-CHENZHOU', 'EXP-CHENZHOU', '2026-08-12 09:00:00', '2026-08-12 10:00:00']
+        ]);
+
+        expect(parseOutboundWorkbookFile(runjiaIdentityFixture, '润佳完整出库.xlsx').rows[0]).toMatchObject({
+            sourceDocumentNo: 'CK-RUNJIA-001', sourceSubOrderNo: 'SUB-RUNJIA-001'
+        });
+        expect(parseOutboundWorkbookFile(chenzhouIdentityFixture, '郴州完整出库.xlsx').rows[0]).toMatchObject({
+            sourceDocumentNo: 'CK-CHENZHOU-001', sourceSubOrderNo: 'SUB-CHENZHOU-001'
+        });
+        expect(() => parseOutboundWorkbookBuffer(readFileSync(runjiaIdentityFixture), '润佳完整出库.xlsx', {}, undefined, {
+            sheetName: '原档',
+            headerRow: 1,
+            fields: {
+                shopName: '店铺', skuCode: '货品编号', productName: '货品名称', quantity: '货品数量',
+                orderNo: '原始单号', expressNo: '物流单号', paidAt: '付款时间', shippedAt: '发货时间'
+            }
+        })).toThrow(/CK 增量定位字段/);
     });
     it('prefers the regional hierarchy column over a protected address column', () => {
         const inspection = inspectOutboundWorkbookBuffer(readFileSync(runjiaFixture), '7.01-31润佳山药米饮-豆粉.xlsx');
@@ -3270,6 +3297,219 @@ describe('warehouse outbound import stage 1 backend', () => {
             operator: auditRow.operator,
             overwriteScopes: [expect.objectContaining({ warehouseId: 'WH-RUNJIA', outboundDate: '2026-06-02', rowCount: 1, quantity: 3 })]
         });
+    });
+    it('adopts one uniquely matching legacy line into CK identity without duplicating quantity or losing its remark', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'LegacyAdoption123!');
+        const db = app.locals.stagingDatabase.database;
+        const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const legacyRow = { ...baseRow, rowNo: 1, orderNo: 'ORDER-LEGACY-ADOPT', expressNo: 'EXP-LEGACY-ADOPT', shippedAt: '2026-06-03', quantity: 2 };
+        const legacyPreview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '润佳历史出库.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', rows: [legacyRow] })
+            .expect(201);
+        await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: legacyPreview.body.data.batchId }).expect(200);
+        const legacyLine = await db.prepare("SELECT id FROM warehouse_outbound_lines WHERE order_no = 'ORDER-LEGACY-ADOPT'").get() as { id: string };
+        const remark = await request(app).post('/api/outbound-dashboard/remark-options')
+            .set('Authorization', `Bearer ${salesAssistantToken}`).send({ label: '拦截' }).expect(200);
+        await request(app).patch(`/api/outbound-dashboard/lines/${legacyLine.id}/remark`)
+            .set('Authorization', `Bearer ${salesAssistantToken}`).send({ optionId: remark.body.data.id }).expect(200);
+
+        const incrementalRow = {
+            ...legacyRow,
+            sourceDocumentNo: 'CK-LEGACY-ADOPT',
+            sourceSubOrderNo: 'SUB-LEGACY-ADOPT',
+            shippedAt: '2026-06-04',
+            quantity: 5
+        };
+        const incrementalPreview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '润佳完整出库.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', rows: [incrementalRow] })
+            .expect(201);
+        const confirmed = await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: incrementalPreview.body.data.batchId }).expect(200);
+        expect(confirmed.body.data).toMatchObject({ insertedRows: 0, updatedRows: 1, unchangedRows: 0 });
+        expect(await db.prepare("SELECT id, source_document_no, quantity, outbound_date, status FROM warehouse_outbound_lines WHERE order_no = 'ORDER-LEGACY-ADOPT'").all()).toEqual([{
+            id: legacyLine.id, source_document_no: 'CK-LEGACY-ADOPT', quantity: 5, outbound_date: '2026-06-04', status: 'active'
+        }]);
+        expect(await db.prepare('SELECT option_label_snapshot FROM outbound_line_remarks WHERE line_id = ?').get(legacyLine.id)).toEqual({ option_label_snapshot: '拦截' });
+    });
+    it('blocks CK adoption when more than one legacy line has the same fallback identity', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const db = app.locals.stagingDatabase.database;
+        const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const legacyRows = [1, 2].map((rowNo) => ({
+            ...baseRow, rowNo, orderNo: 'ORDER-LEGACY-AMBIGUOUS', expressNo: 'EXP-LEGACY-AMBIGUOUS', shippedAt: '2026-06-03'
+        }));
+        const legacyPreview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '润佳历史重复出库.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', rows: legacyRows })
+            .expect(201);
+        await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: legacyPreview.body.data.batchId }).expect(200);
+        const incrementalPreview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '润佳完整出库.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou',
+                rows: [{ ...legacyRows[0], sourceDocumentNo: 'CK-LEGACY-AMBIGUOUS', sourceSubOrderNo: 'SUB-LEGACY-AMBIGUOUS' }]
+            }).expect(201);
+        await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: incrementalPreview.body.data.batchId }).expect(409)
+            .expect((response) => expect(response.body.error.code).toBe('OUTBOUND_INCREMENTAL_LEGACY_IDENTITY_AMBIGUOUS'));
+        expect(await db.prepare("SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE order_no = 'ORDER-LEGACY-AMBIGUOUS' AND status = 'active'").get()).toEqual({ count: 2 });
+        expect(await db.prepare("SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE source_document_no = 'CK-LEGACY-AMBIGUOUS'").get()).toEqual({ count: 0 });
+    });
+    it('does not adopt a legacy line from another shop with otherwise identical fallback fields', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'CrossShopAdoption123!');
+        const db = app.locals.stagingDatabase.database;
+        const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const sharedFields = { rowNo: 1, orderNo: 'ORDER-CROSS-SHOP', expressNo: 'EXP-CROSS-SHOP', shippedAt: '2026-06-03', quantity: 2 };
+        const legacyPreview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '润佳其他店铺历史出库.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou',
+                rows: [{ ...baseRow, ...sharedFields, shopName: '测试备用店' }]
+            }).expect(201);
+        await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: legacyPreview.body.data.batchId }).expect(200);
+        const legacyLine = await db.prepare("SELECT id FROM warehouse_outbound_lines WHERE order_no = 'ORDER-CROSS-SHOP'").get() as { id: string };
+        const remark = await request(app).post('/api/outbound-dashboard/remark-options')
+            .set('Authorization', `Bearer ${salesAssistantToken}`).send({ label: '退款' }).expect(200);
+        await request(app).patch(`/api/outbound-dashboard/lines/${legacyLine.id}/remark`)
+            .set('Authorization', `Bearer ${salesAssistantToken}`).send({ optionId: remark.body.data.id }).expect(200);
+
+        const incrementalPreview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+                source_filename: '润佳当前店铺完整出库.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou',
+                rows: [{ ...baseRow, ...sharedFields, sourceDocumentNo: 'CK-CROSS-SHOP', sourceSubOrderNo: 'SUB-CROSS-SHOP' }]
+            }).expect(201);
+        const confirmed = await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: incrementalPreview.body.data.batchId }).expect(200);
+        expect(confirmed.body.data).toMatchObject({ insertedRows: 1, updatedRows: 0 });
+        expect(await db.prepare("SELECT id, shop_id, source_document_no FROM warehouse_outbound_lines WHERE order_no = 'ORDER-CROSS-SHOP' ORDER BY shop_id").all()).toEqual([
+            { id: legacyLine.id, shop_id: 'SHOP-OTHER', source_document_no: null },
+            { id: expect.not.stringMatching(legacyLine.id), shop_id: 'SHOP-TEST', source_document_no: 'CK-CROSS-SHOP' }
+        ]);
+        expect(await db.prepare('SELECT option_label_snapshot FROM outbound_line_remarks WHERE line_id = ?').get(legacyLine.id)).toEqual({ option_label_snapshot: '退款' });
+    });
+    it('incrementally updates CK documents while preserving existing line remarks and untouched documents', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const salesAssistantToken = await activatedTokenFor(app, 'wangjiaojiao', 'IncrementalRemark123!');
+        const db = app.locals.stagingDatabase.database;
+        const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const identityRow = (overrides: Partial<StandardOutboundImportRow>) => ({
+            ...baseRow,
+            shippedAt: '2026-06-03',
+            ...overrides
+        });
+        const firstRows = [
+            identityRow({ rowNo: 1, sourceDocumentNo: 'CK-KEEP-LINES', sourceSubOrderNo: 'SUB-UPDATE', orderNo: 'ORDER-UPDATE', expressNo: 'EXP-UPDATE', quantity: 2 }),
+            identityRow({ rowNo: 2, sourceDocumentNo: 'CK-KEEP-LINES', sourceSubOrderNo: 'SUB-REMOVE', orderNo: 'ORDER-REMOVE', expressNo: 'EXP-REMOVE', quantity: 3 }),
+            identityRow({ rowNo: 3, sourceDocumentNo: 'CK-UNTOUCHED', sourceSubOrderNo: 'SUB-UNTOUCHED', orderNo: 'ORDER-UNTOUCHED', expressNo: 'EXP-UNTOUCHED', quantity: 4 })
+        ];
+        const firstPreview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '润佳完整出库.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', rows: firstRows })
+            .expect(201);
+        const firstConfirmed = await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: firstPreview.body.data.batchId }).expect(200);
+        expect(firstConfirmed.body.data).toMatchObject({ insertedRows: 3, updatedRows: 0, unchangedRows: 0, supersededRows: 0, removedRows: 0 });
+
+        const updateLine = await db.prepare("SELECT id FROM warehouse_outbound_lines WHERE source_document_no = 'CK-KEEP-LINES' AND data_json->>'sourceSubOrderNo' = 'SUB-UPDATE'").get() as { id: string };
+        const removedLine = await db.prepare("SELECT id FROM warehouse_outbound_lines WHERE source_document_no = 'CK-KEEP-LINES' AND data_json->>'sourceSubOrderNo' = 'SUB-REMOVE'").get() as { id: string };
+        await db.prepare('UPDATE warehouse_outbound_lines SET source_line_key = ? WHERE id = ?')
+            .run(`sub-update\u001f${baseRow.skuCode.toLocaleLowerCase()}`, updateLine.id);
+        const remark = await request(app).post('/api/outbound-dashboard/remark-options')
+            .set('Authorization', `Bearer ${salesAssistantToken}`).send({ label: '部分退款' }).expect(200);
+        await request(app).patch(`/api/outbound-dashboard/lines/${updateLine.id}/remark`)
+            .set('Authorization', `Bearer ${salesAssistantToken}`).send({ optionId: remark.body.data.id }).expect(200);
+        await request(app).patch(`/api/outbound-dashboard/lines/${removedLine.id}/remark`)
+            .set('Authorization', `Bearer ${salesAssistantToken}`).send({ optionId: remark.body.data.id }).expect(200);
+
+        const refreshRows = [
+            identityRow({ rowNo: 1, sourceDocumentNo: 'CK-KEEP-LINES', sourceSubOrderNo: 'SUB-UPDATE', orderNo: 'ORDER-UPDATE', expressNo: 'EXP-UPDATE', quantity: 8 }),
+            identityRow({ rowNo: 2, sourceDocumentNo: 'CK-NEW', sourceSubOrderNo: 'SUB-NEW', orderNo: 'ORDER-NEW', expressNo: 'EXP-NEW', quantity: 5 })
+        ];
+        const refreshPreview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '润佳增量出库.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', rows: refreshRows })
+            .expect(201);
+        expect(refreshPreview.body.data.overwriteImpact).toMatchObject({
+            totalRows: 2,
+            totalQuantity: 5,
+            scopes: expect.arrayContaining([expect.objectContaining({ sourceDocumentNo: 'CK-KEEP-LINES', rowCount: 1 })])
+        });
+        const refreshed = await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: refreshPreview.body.data.batchId }).expect(200);
+        expect(refreshed.body.data).toMatchObject({ insertedRows: 1, updatedRows: 1, unchangedRows: 0, supersededRows: 1, removedRows: 0 });
+
+        expect(await db.prepare('SELECT id, quantity, status FROM warehouse_outbound_lines WHERE id = ?').get(updateLine.id)).toEqual({
+            id: updateLine.id, quantity: 8, status: 'active'
+        });
+        expect(await db.prepare('SELECT option_label_snapshot FROM outbound_line_remarks WHERE line_id = ?').get(updateLine.id)).toEqual({ option_label_snapshot: '部分退款' });
+        expect(await db.prepare('SELECT status FROM warehouse_outbound_lines WHERE id = ?').get(removedLine.id)).toEqual({ status: 'superseded' });
+        expect(await db.prepare('SELECT option_label_snapshot FROM outbound_line_remarks WHERE line_id = ?').get(removedLine.id)).toEqual({ option_label_snapshot: '部分退款' });
+        expect(await db.prepare("SELECT quantity, status FROM warehouse_outbound_lines WHERE source_document_no = 'CK-UNTOUCHED'").get()).toEqual({ quantity: 4, status: 'active' });
+
+        const bySubOrder = await request(app).get('/api/outbound-dashboard/lines')
+            .set('Authorization', `Bearer ${token}`).query({ search: 'SUB-UPDATE' }).expect(200);
+        expect(bySubOrder.body).toMatchObject({ data: [expect.objectContaining({ id: updateLine.id, sourceSubOrderNo: 'SUB-UPDATE' })], meta: { total: 1 } });
+        const byCombinedIdentity = await request(app).get('/api/outbound-dashboard/lines')
+            .set('Authorization', `Bearer ${token}`).query({ search: `CK-KEEP-LINES ORDER-UPDATE SUB-UPDATE EXP-UPDATE ${baseRow.skuCode}` }).expect(200);
+        expect(byCombinedIdentity.body).toMatchObject({ data: [expect.objectContaining({ id: updateLine.id })], meta: { total: 1 } });
+
+        const replayPreview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '润佳增量出库-重复.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', rows: refreshRows })
+            .expect(201);
+        const replayed = await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: replayPreview.body.data.batchId }).expect(200);
+        expect(replayed.body.data).toMatchObject({ insertedRows: 0, updatedRows: 0, unchangedRows: 2, supersededRows: 0, removedRows: 0 });
+        expect(await db.prepare("SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE status = 'active'").get()).toEqual({ count: 3 });
+    });
+    it('rejects duplicate five-field outbound identities in one increment', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const rows = [1, 2].map((rowNo) => ({
+            ...baseRow, rowNo, sourceDocumentNo: 'CK-DUPLICATE', sourceSubOrderNo: 'SUB-DUPLICATE'
+        }));
+        const preview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '润佳重复明细.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', rows })
+            .expect(201);
+        expect(preview.body.data).toMatchObject({
+            confirmable: false,
+            validationErrors: expect.arrayContaining([expect.objectContaining({ code: 'SOURCE_LINE_IDENTITY_DUPLICATE' })])
+        });
+        await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: preview.body.data.batchId }).expect(422);
+    });
+    it('keeps rows with the same CK, sub-order and SKU when their order or express identities differ', async () => {
+        const app = await appForTest();
+        const token = await adminToken(app);
+        const baseRow = matchedRows(parseOutboundWorkbookFile(runjiaFixture).rows)[0]!;
+        const rows = [
+            { ...baseRow, rowNo: 1, sourceDocumentNo: 'CK-MULTI-IDENTITY', sourceSubOrderNo: 'SUB-SHARED', orderNo: 'ORDER-A', expressNo: 'EXPRESS-A' },
+            { ...baseRow, rowNo: 2, sourceDocumentNo: 'CK-MULTI-IDENTITY', sourceSubOrderNo: 'SUB-SHARED', orderNo: 'ORDER-A', expressNo: 'EXPRESS-B' },
+            { ...baseRow, rowNo: 3, sourceDocumentNo: 'CK-MULTI-IDENTITY', sourceSubOrderNo: 'SUB-SHARED', orderNo: 'ORDER-B', expressNo: 'EXPRESS-C' }
+        ];
+        const preview = await request(app).post('/api/outbound-import/preview')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ source_filename: '润佳五字段定位.xlsx', warehouseId: 'WH-RUNJIA', templateType: 'runjia_chuzhou', rows })
+            .expect(201);
+        expect(preview.body.data).toMatchObject({ confirmable: true, validationErrors: [] });
+        const confirmed = await request(app).post('/api/outbound-import/confirm')
+            .set('Authorization', `Bearer ${token}`).send({ batchId: preview.body.data.batchId }).expect(200);
+        expect(confirmed.body.data).toMatchObject({ insertedRows: 3, updatedRows: 0, supersededRows: 0 });
+        expect(await app.locals.stagingDatabase.database.prepare("SELECT COUNT(*) AS count FROM warehouse_outbound_lines WHERE source_document_no = 'CK-MULTI-IDENTITY' AND status = 'active'").get()).toEqual({ count: 3 });
     });
     it('rejects locked outbound months and leaves zero outbound lines', async () => {
         const app = await appForTest();

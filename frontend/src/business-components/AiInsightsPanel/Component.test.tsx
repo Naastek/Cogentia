@@ -1,0 +1,121 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/client';
+import { analyzeBusinessData, getAiAnalysisStatus } from '../../api/services/aiAnalysis';
+import { AiInsightsPanel } from './Component';
+
+vi.mock('../../api/services/aiAnalysis', () => ({
+  getAiAnalysisStatus: vi.fn(),
+  analyzeBusinessData: vi.fn()
+}));
+
+const statusMock = vi.mocked(getAiAnalysisStatus);
+const analysisMock = vi.mocked(analyzeBusinessData);
+const overview = {
+  summary: '本周期销量主要集中在华东，退款金额需要持续关注。',
+  highlights: [{ title: '华东贡献领先', finding: '华东销量占比最高。', tone: 'opportunity' as const, evidence: ['华东 120 件'] }],
+  suggestedQuestions: ['哪个货品增长最快？'],
+  generatedAt: '2026-08-12T02:00:00.000Z',
+  period: { dateFrom: '2026-08-01', dateTo: '2026-08-12' },
+  model: 'analysis-model',
+  dataBasis: ['已确认仓库出库量']
+};
+
+describe('AiInsightsPanel', () => {
+  beforeEach(() => {
+    statusMock.mockReset();
+    analysisMock.mockReset();
+  });
+
+  it('loads a clearly labelled AI overview and exposes suggested questions', async () => {
+    statusMock.mockResolvedValue({ data: { enabled: true, model: 'analysis-model' } });
+    analysisMock.mockResolvedValue({ data: overview });
+    render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-12' }} surface="workbench" />);
+
+    expect(await screen.findByText(overview.summary)).toBeInTheDocument();
+    expect(screen.getByText('AI 生成 · 仅供经营判断参考')).toBeInTheDocument();
+    expect(screen.getByText('华东 120 件')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '继续提问' }));
+    expect(await screen.findByRole('dialog', { name: '向 AI 询问当前数据' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '哪个货品增长最快？' })).toBeInTheDocument();
+  });
+
+  it('shows a configuration state without attempting analysis when no provider is enabled', async () => {
+    statusMock.mockResolvedValue({ data: { enabled: false, model: null } });
+    render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-12' }} surface="sales" />);
+
+    expect(await screen.findByText(/管理员配置 AI 服务地址/)).toBeInTheDocument();
+    expect(analysisMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: '重新生成 AI 数据洞察' })).toBeDisabled();
+  });
+
+  it('submits a question with conversation context and renders the answer', async () => {
+    statusMock.mockResolvedValue({ data: { enabled: true, model: 'analysis-model' } });
+    analysisMock
+      .mockResolvedValueOnce({ data: overview })
+      .mockResolvedValueOnce({ data: { ...overview, answer: '早餐组合增长最快，当前周期共 42 件。' } });
+    render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-12' }} surface="sales" />);
+    await screen.findByText(overview.summary);
+
+    fireEvent.click(screen.getByRole('button', { name: '继续提问' }));
+    fireEvent.click(screen.getByRole('button', { name: '哪个货品增长最快？' }));
+    const dialog = await screen.findByRole('dialog', { name: '向 AI 提问' });
+    expect(dialog).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '确认' }));
+
+    await waitFor(() => expect(analysisMock).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('早餐组合增长最快，当前周期共 42 件。')).toBeInTheDocument();
+  });
+
+  it('debounces rapid filter changes and analyzes only the latest range', async () => {
+    statusMock.mockResolvedValue({ data: { enabled: true, model: 'analysis-model' } });
+    analysisMock.mockResolvedValue({ data: overview });
+    const { rerender } = render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-05' }} surface="sales" />);
+    rerender(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-08' }} surface="sales" />);
+    rerender(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-12' }} surface="sales" />);
+
+    await screen.findByText(overview.summary);
+    expect(analysisMock).toHaveBeenCalledOnce();
+    expect(analysisMock).toHaveBeenCalledWith(expect.objectContaining({
+      filters: { dateFrom: '2026-08-01', dateTo: '2026-08-12' }
+    }));
+  });
+
+  it('does not let a stale response replace the latest filtered analysis', async () => {
+    statusMock.mockResolvedValue({ data: { enabled: true, model: 'analysis-model' } });
+    let resolveFirst!: (value: { data: typeof overview }) => void;
+    analysisMock
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockResolvedValueOnce({ data: { ...overview, summary: '最新筛选范围分析。' } });
+    const { rerender } = render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-05' }} surface="sales" />);
+    await waitFor(() => expect(analysisMock).toHaveBeenCalledOnce());
+    rerender(<AiInsightsPanel filters={{ dateFrom: '2026-08-06', dateTo: '2026-08-12' }} surface="sales" />);
+    expect(await screen.findByText('最新筛选范围分析。')).toBeInTheDocument();
+
+    resolveFirst({ data: { ...overview, summary: '已经过期的旧范围分析。' } });
+    await waitFor(() => expect(screen.queryByText('已经过期的旧范围分析。')).not.toBeInTheDocument());
+    expect(screen.getByText('最新筛选范围分析。')).toBeInTheDocument();
+  });
+
+  it('shows provider rate-limit guidance and allows a later retry', async () => {
+    statusMock.mockResolvedValue({ data: { enabled: true, model: 'analysis-model' } });
+    analysisMock.mockRejectedValueOnce(new ApiError(429, 'AI_ANALYSIS_RATE_LIMITED', 'AI 分析请求过于频繁，请稍后重试。'));
+    render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-12' }} surface="sales" />);
+
+    expect(await screen.findByText('AI 分析请求过于频繁，请稍后重试。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+  });
+
+  it('does not send the queued debounced request after a manual refresh', async () => {
+    statusMock.mockResolvedValue({ data: { enabled: true, model: 'analysis-model' } });
+    analysisMock.mockResolvedValue({ data: overview });
+    render(<AiInsightsPanel filters={{ dateFrom: '2026-08-01', dateTo: '2026-08-12' }} surface="sales" />);
+
+    await screen.findByRole('button', { name: '重新生成 AI 数据洞察' });
+    fireEvent.click(screen.getByRole('button', { name: '重新生成 AI 数据洞察' }));
+    expect(await screen.findByText(overview.summary)).toBeInTheDocument();
+    await new Promise((resolve) => window.setTimeout(resolve, 600));
+    expect(analysisMock).toHaveBeenCalledOnce();
+  });
+});

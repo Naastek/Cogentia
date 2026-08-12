@@ -6,7 +6,7 @@ import { verifyPassword } from './auth/password.js';
 import { effectivePermissionsForPages, mappedPagesForPermission, metadataForPermission, missingPermissionDependencies, permissionDependencies, resolveAuditActionPage, withEffectivePermissions } from './auth/pagePermissionMap.js';
 import { signAuthToken, verifyAuthToken } from './auth/token.js';
 import { updateAuditContext } from './audit/requestAuditContext.js';
-import { loadConfig, type BackendConfig } from './config.js';
+import { loadConfig, type AiAnalysisConfig, type BackendConfig } from './config.js';
 import { openStagingDatabase, type StagingDatabase } from './db/connection.js';
 import { runMigrations } from './db/migrate.js';
 import { isUniqueViolation, SettlementMonthLockedError } from './db/postgresErrors.js';
@@ -41,6 +41,19 @@ import {
     saveConnectorSetupDraft,
     updateConnectorAuthorizationStep
 } from './workflows/integrations/platformConnectors.js';
+import {
+    authenticateIntegrationApiKey,
+    consumeIntegrationApiRateLimit,
+    createIntegrationApiKey,
+    IntegrationApiKeyError,
+    listIntegrationApiAccessLogs,
+    listIntegrationApiKeys,
+    recordIntegrationApiAccess,
+    revokeIntegrationApiKey,
+    SALES_METRICS_READ_SCOPE
+} from './workflows/integrations/apiKeys.js';
+import { ExternalSalesMetricsError, getExternalSalesMetrics } from './workflows/integrations/externalSalesMetrics.js';
+import { AiAnalysisError, runBusinessAnalysis } from './workflows/ai/businessAnalysis.js';
 interface CreateAppOptions {
     repositories?: RepositoryBundle;
     database?: StagingDatabase;
@@ -51,6 +64,8 @@ interface CreateAppOptions {
     commissionPreviewTtlMs?: number;
     commissionPreviewCacheMaxEntries?: number;
     commissionPreviewCacheMaxEntriesPerSession?: number;
+    aiAnalysisConfig?: AiAnalysisConfig;
+    aiFetch?: typeof fetch;
 }
 type CommissionPreview = Awaited<ReturnType<typeof previewCommission>>;
 type CommissionPreviewCacheEntry = {
@@ -63,6 +78,9 @@ const defaultCommissionPreviewTtlMs = 15 * 60 * 1000;
 const defaultCommissionPreviewCacheMaxEntries = 500;
 const defaultCommissionPreviewCacheMaxEntriesPerSession = 5;
 const outboundDashboardExportMaxRows = 50_000;
+const externalApiRateLimitPerMinute = 120;
+const externalApiSourceRateLimitPerMinute = 180;
+const aiAnalysisRateLimitPerMinute = 12;
 function asyncHandler(handler: RequestHandler): RequestHandler {
     return (request: Request, response: Response, next: NextFunction) => {
         Promise.resolve(handler(request, response, next)).catch(next);
@@ -95,6 +113,13 @@ function corsOrigin(config: BackendConfig): CorsOptions['origin'] {
         }
         callback(null, false);
     };
+}
+function externalApiSecret(request: Request) {
+    const explicit = request.header('x-api-key')?.trim();
+    if (explicit) return explicit;
+    const authorization = request.header('authorization')?.trim() ?? '';
+    const match = /^Bearer\s+(.+)$/i.exec(authorization);
+    return match?.[1]?.trim() ?? '';
 }
 async function createDefaultRepositories(databaseUrl: string) {
     const database = openStagingDatabase(databaseUrl);
@@ -1084,6 +1109,8 @@ function sendTablePreferenceError(response: Response, error: unknown) {
 }
 export async function createApp(options: CreateAppOptions = {}) {
     const config = loadConfig();
+    const aiAnalysisConfig = options.aiAnalysisConfig ?? config.aiAnalysis;
+    const aiRequestWindows = new Map<string, number[]>();
     const initialized = options.repositories
         ? { database: options.database, repositories: options.repositories }
         : await createDefaultRepositories(options.databaseUrl ?? options.database?.databaseUrl ?? config.databaseUrl);
@@ -1441,6 +1468,178 @@ export async function createApp(options: CreateAppOptions = {}) {
             revokedTokenIds.add(response.locals.authClaims.jti);
         }
         sendData(response, { message: '已退出登录，前端已清除本地登录凭证。' });
+    });
+    app.get('/api/integration/api-keys', requirePermission('api.view'), async (_request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const rows = await listIntegrationApiKeys(database);
+        sendData(response, rows, { total: rows.length });
+    });
+    app.post('/api/integration/api-keys', requirePermission('api.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const user = response.locals.user as AuthenticatedUser;
+        try {
+            const apiKey = await createIntegrationApiKey(database, request.body as Record<string, unknown>, { id: user.id, name: user.name });
+            await repositories.audit.record(user.name, '创建 API 密钥', apiKey.name, requestAuditPayload(request, {
+                apiKeyId: apiKey.id,
+                keyPrefix: apiKey.keyPrefix,
+                scopes: apiKey.scopes,
+                expiresAt: apiKey.expiresAt
+            }));
+            response.status(201);
+            sendData(response, apiKey);
+        }
+        catch (error) {
+            if (error instanceof IntegrationApiKeyError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.post('/api/integration/api-keys/:apiKeyId/revoke', requirePermission('api.manage'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const user = response.locals.user as AuthenticatedUser;
+        try {
+            const apiKey = await revokeIntegrationApiKey(database, request.params.apiKeyId, { id: user.id, name: user.name });
+            await repositories.audit.record(user.name, '撤销 API 密钥', apiKey.name, requestAuditPayload(request, {
+                apiKeyId: apiKey.id,
+                keyPrefix: apiKey.keyPrefix
+            }));
+            sendData(response, apiKey);
+        }
+        catch (error) {
+            if (error instanceof IntegrationApiKeyError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.get('/api/integration/api-access-logs', requirePermission('api.view'), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const rows = await listIntegrationApiAccessLogs(database, Number(request.query.limit ?? 100));
+        sendData(response, rows, { total: rows.length });
+    });
+    app.get('/api/external/v1/sales-metrics', async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const sourceRateLimit = await consumeIntegrationApiRateLimit(database, {
+            identity: request.ip || 'unknown',
+            bucketKind: 'source',
+            limit: externalApiSourceRateLimitPerMinute
+        });
+        if (!sourceRateLimit.allowed) {
+            response.setHeader('Retry-After', String(sourceRateLimit.retryAfterSeconds));
+            sendError(response, 429, 'EXTERNAL_API_SOURCE_RATE_LIMITED', '该来源调用过于频繁，请稍后重试。');
+            return;
+        }
+        const apiKey = await authenticateIntegrationApiKey(database, externalApiSecret(request));
+        if (!apiKey) {
+            sendError(response, 401, 'INVALID_API_KEY', 'API 密钥无效、已过期或已撤销。');
+            return;
+        }
+        if (!apiKey.scopes.includes(SALES_METRICS_READ_SCOPE)) {
+            await recordIntegrationApiAccess(database, apiKey, {
+                method: request.method,
+                path: request.path,
+                statusCode: 403,
+                ip: request.ip,
+                userAgent: request.get('user-agent'),
+                requestId: response.locals.requestId
+            });
+            sendError(response, 403, 'API_KEY_SCOPE_FORBIDDEN', '该密钥没有读取销售指标的授权范围。');
+            return;
+        }
+        const apiKeyRateLimit = await consumeIntegrationApiRateLimit(database, {
+            identity: apiKey.id,
+            bucketKind: 'api_key',
+            limit: externalApiRateLimitPerMinute
+        });
+        if (!apiKeyRateLimit.allowed) {
+            await recordIntegrationApiAccess(database, apiKey, {
+                method: request.method,
+                path: request.path,
+                statusCode: 429,
+                ip: request.ip,
+                userAgent: request.get('user-agent'),
+                requestId: response.locals.requestId
+            });
+            response.setHeader('Retry-After', String(apiKeyRateLimit.retryAfterSeconds));
+            sendError(response, 429, 'EXTERNAL_API_RATE_LIMITED', '调用过于频繁，请稍后重试。');
+            return;
+        }
+        try {
+            const metrics = await getExternalSalesMetrics(database, request.query as Record<string, unknown>);
+            await recordIntegrationApiAccess(database, apiKey, {
+                method: request.method,
+                path: request.path,
+                statusCode: 200,
+                ip: request.ip,
+                userAgent: request.get('user-agent'),
+                requestId: response.locals.requestId
+            });
+            response.setHeader('Cache-Control', 'private, max-age=60');
+            sendData(response, metrics);
+        }
+        catch (error) {
+            if (error instanceof ExternalSalesMetricsError) {
+                await recordIntegrationApiAccess(database, apiKey, {
+                    method: request.method,
+                    path: request.path,
+                    statusCode: 422,
+                    ip: request.ip,
+                    userAgent: request.get('user-agent'),
+                    requestId: response.locals.requestId
+                });
+                sendError(response, 422, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
+    });
+    app.get('/api/ai/status', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), (_request, response) => {
+        sendData(response, {
+            enabled: Boolean(aiAnalysisConfig.apiKey),
+            model: aiAnalysisConfig.apiKey ? aiAnalysisConfig.model : null
+        });
+    });
+    app.post('/api/ai/analyze', requireAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view', 'sales.view']), async (request, response) => {
+        const database = requireDatabase(initialized.database, response);
+        if (!database) return;
+        const user = response.locals.user as AuthenticatedUser;
+        const now = Date.now();
+        const recent = (aiRequestWindows.get(user.id) ?? []).filter((timestamp) => now - timestamp < 60_000);
+        if (recent.length >= aiAnalysisRateLimitPerMinute) {
+            response.setHeader('Retry-After', '60');
+            sendError(response, 429, 'AI_ANALYSIS_RATE_LIMITED', 'AI 分析请求过于频繁，请稍后重试。');
+            return;
+        }
+        recent.push(now);
+        aiRequestWindows.set(user.id, recent);
+        try {
+            sendData(response, await runBusinessAnalysis(
+                database,
+                aiAnalysisConfig,
+                request.body as Record<string, unknown>,
+                {
+                    canViewOutbound: ['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']
+                        .some((permission) => hasApiPermission(response, permission)),
+                    canViewAmounts: hasApiPermission(response, 'sales.view'),
+                    fetchImpl: options.aiFetch
+                }
+            ));
+        }
+        catch (error) {
+            if (error instanceof AiAnalysisError) {
+                sendError(response, error.statusCode, error.code, error.publicMessage);
+                return;
+            }
+            throw error;
+        }
     });
     app.get('/api/integration/platforms', requirePermission('integration.view'), async (_request, response) => {
         const database = requireDatabase(initialized.database, response);
@@ -3288,7 +3487,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             try {
                 const parsed = JSON.parse(fieldsJson);
                 if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length === 0) throw new Error('invalid');
-                const allowed = new Set(['shopName', 'skuCode', 'productName', 'quantity', 'orderNo', 'expressNo', 'paidAt', 'shippedAt', 'salesAmount', 'shippingAddress', 'shippingProvince', 'shippingCity', 'shippingDistrict']);
+                const allowed = new Set(['sourceDocumentNo', 'sourceSubOrderNo', 'shopName', 'skuCode', 'productName', 'quantity', 'orderNo', 'expressNo', 'paidAt', 'shippedAt', 'salesAmount', 'shippingAddress', 'shippingProvince', 'shippingCity', 'shippingDistrict']);
                 if (Object.keys(parsed).some((key) => !allowed.has(key)) || Object.values(parsed).some((value) => typeof value !== 'string')) throw new Error('invalid');
                 fields = parsed as OutboundWorkbookSelection['fields'];
             }
@@ -3373,7 +3572,14 @@ export async function createApp(options: CreateAppOptions = {}) {
             const fallbackHeader = fallbackSheet?.headerCandidates[0];
             const effectiveSelection: OutboundWorkbookSelection = selection.fields
                 ? selection
-                : { sheetName: fallbackSheet?.name, headerRow: fallbackHeader?.rowNo, fields: importSettings?.fields ?? fallbackHeader?.recommendedFields };
+                : {
+                    sheetName: fallbackSheet?.name,
+                    headerRow: fallbackHeader?.rowNo,
+                    fields: {
+                        ...(fallbackHeader?.recommendedFields ?? {}),
+                        ...(importSettings?.fields ?? {})
+                    }
+                };
             if (!effectiveSelection.sheetName || !effectiveSelection.headerRow || !effectiveSelection.fields) {
                 sendError(response, 422, 'OUTBOUND_IMPORT_MAPPING_REQUIRED', '无法从工作簿识别完整字段映射，请读取工作簿后选择工作表、表头行和必填字段。');
                 return;

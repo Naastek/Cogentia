@@ -94,10 +94,11 @@ describe('Sidebar', () => {
       '销售运营中心',
       '库存中心',
       '月结与校正',
+      '集成中心',
       '系统管理'
     ]);
     expect(screen.queryByText(/(?:1\.0|development|2\.0|3\.0|4\.0) 版本/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '数据开放与集成' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '集成中心' })).toBeInTheDocument();
   });
 
   it('hides operation logs from non-admin roles even when audit.view is assigned', () => {
@@ -281,7 +282,7 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(container.querySelectorAll('.ds-nav__icon')).toHaveLength(7);
+    expect(container.querySelectorAll('.ds-nav__icon')).toHaveLength(8);
     expect(container.querySelectorAll('.ds-nav__icon.lucide')).toHaveLength(0);
     expect(container.querySelectorAll('.ds-sidebar__account-actions svg')).toHaveLength(3);
     expect(container.querySelectorAll('.ds-sidebar__account-actions svg.lucide')).toHaveLength(3);
@@ -404,7 +405,7 @@ describe('Sidebar', () => {
       />
     );
 
-    expect(screen.queryByRole('link', { name: '数据开放与集成' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '集成中心' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '外部系统映射' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'API 密钥' })).not.toBeInTheDocument();
   });

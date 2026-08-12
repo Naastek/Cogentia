@@ -6,6 +6,8 @@ const DASHBOARD_FILTER_CACHE_TTL_MS = 5 * 60_000;
 
 export interface StandardOutboundImportRow extends Record<string, unknown> {
   rowNo: number;
+  sourceDocumentNo?: string;
+  sourceSubOrderNo?: string;
   shopName: string;
   skuCode: string;
   productName?: string;
@@ -42,6 +44,7 @@ export interface OutboundOverwriteImpact {
   scopes: Array<{
     warehouseId: string;
     outboundDate: string;
+    sourceDocumentNo?: string;
     orderNo?: string;
     expressNo?: string;
     legacyMissingKey?: boolean;
@@ -106,6 +109,8 @@ export interface OutboundImportPreview extends Record<string, unknown> {
     unmatched: number;
   };
   insertedRows?: number;
+  updatedRows?: number;
+  unchangedRows?: number;
   supersededRows?: number;
   removedRows?: number;
   replacedBatchCount?: number;
@@ -114,7 +119,7 @@ export interface OutboundImportPreview extends Record<string, unknown> {
   outboundDates?: string[];
 }
 
-export type OutboundImportFieldKey = 'shopName' | 'skuCode' | 'productName' | 'quantity' | 'orderNo' | 'expressNo' | 'paidAt' | 'shippedAt' | 'salesAmount' | 'shippingAddress' | 'shippingProvince' | 'shippingCity' | 'shippingDistrict';
+export type OutboundImportFieldKey = 'sourceDocumentNo' | 'sourceSubOrderNo' | 'shopName' | 'skuCode' | 'productName' | 'quantity' | 'orderNo' | 'expressNo' | 'paidAt' | 'shippedAt' | 'salesAmount' | 'shippingAddress' | 'shippingProvince' | 'shippingCity' | 'shippingDistrict';
 export interface OutboundWorkbookInspection extends Record<string, unknown> {
   sourceFilename: string;
   fingerprint: string;
@@ -159,6 +164,8 @@ export interface OutboundDashboardLine extends Record<string, unknown> {
   salesUnitName: string;
   sourceSkuCode: string;
   sourceProductName: string;
+  sourceDocumentNo: string;
+  sourceSubOrderNo: string;
   quantity: number;
   outboundDate: string;
   paidDate: string;

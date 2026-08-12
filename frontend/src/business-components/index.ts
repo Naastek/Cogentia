@@ -1,4 +1,5 @@
 export * from './AttributionEditor';
+export * from './AiInsightsPanel';
 export * from './CommissionRuleEditor';
 export * from './DealerPricePanel';
 export * from './GoodsCorrectionWorkspace';

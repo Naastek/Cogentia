@@ -98,6 +98,7 @@ describe('business access profile', () => {
       'salesAttribution',
       'inventory',
       'shops',
+      'integrations',
       'systemUsers',
       'systemRoles',
       'audit'

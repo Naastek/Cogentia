@@ -2135,6 +2135,8 @@ export function createPostgresRepositories(db: StagingDatabase): RepositoryBundl
         return Boolean(await db.database.prepare('SELECT id FROM factories WHERE name = ? AND id <> ? LIMIT 1').get(name, excludeFactoryId));
     }
     const warehouseImportFieldKeys = [
+        'sourceDocumentNo',
+        'sourceSubOrderNo',
         'shopName',
         'skuCode',
         'productName',

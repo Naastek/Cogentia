@@ -103,4 +103,27 @@ describe('backend config safety', () => {
         process.env.INTEGRATION_CREDENTIALS_KEY = '00'.repeat(32);
         expect(() => loadConfig()).toThrow(/non-repeating random 32-byte/);
     });
+    it('keeps AI disabled by default and accepts an explicit OpenAI-compatible provider', () => {
+        process.env.NODE_ENV = 'test';
+        delete process.env.AI_API_KEY;
+        delete process.env.OPENAI_API_KEY;
+        expect(loadConfig().aiAnalysis.apiKey).toBe('');
+        process.env.AI_API_KEY = 'backend-only-ai-key';
+        process.env.AI_API_BASE_URL = 'https://ai.example.test/v1/';
+        process.env.AI_MODEL = 'analysis-model';
+        const config = loadConfig();
+        expect(config.aiAnalysis).toMatchObject({
+            apiKey: 'backend-only-ai-key',
+            baseUrl: 'https://ai.example.test/v1',
+            model: 'analysis-model'
+        });
+    });
+    it('rejects an insecure AI provider URL in production when a key is configured', () => {
+        process.env.NODE_ENV = 'production';
+        process.env.AUTH_SECRET = 'a-production-secret-that-is-longer-than-32-characters';
+        process.env.DATABASE_URL = 'postgresql://custom:strong-password@db:5432/custom';
+        process.env.AI_API_KEY = 'backend-only-ai-key';
+        process.env.AI_API_BASE_URL = 'http://ai.example.test/v1';
+        expect(() => loadConfig()).toThrow(/must use HTTPS/);
+    });
 });

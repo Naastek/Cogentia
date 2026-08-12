@@ -129,7 +129,7 @@ describe('Cogentia module registry', () => {
     expect(matchRoute('/system/business-rules')).toBeNull();
     expect(matchRoute('/dev/design-system')).toBeNull();
     expect(routeDefinitions.find((route) => route.id === 'integration-api-keys')).toEqual(
-      expect.objectContaining({ path: '/integration/api-keys', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'preview' })
+      expect.objectContaining({ path: '/integration/api-keys', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'released' })
     );
     expect(routeDefinitions.find((route) => route.id === 'integration-import-templates')).toEqual(
       expect.objectContaining({ path: '/integration/import-templates', centerId: 'integration', permission: 'api.view', type: 'settings', releaseStatus: 'preview' })
@@ -198,7 +198,7 @@ describe('Cogentia module registry', () => {
   it('keeps released, preview, and reserved routes addressable with accurate navigation status', () => {
     expect(matchRoute('/profit')).toEqual(expect.objectContaining({ id: 'profit-dashboard', releaseStatus: 'released' }));
     expect(matchRoute('/month-close')).toEqual(expect.objectContaining({ id: 'month-close', releaseStatus: 'released' }));
-    expect(matchRoute('/integration/api-keys')).toEqual(expect.objectContaining({ id: 'integration-api-keys', releaseStatus: 'preview' }));
+    expect(matchRoute('/integration/api-keys')).toEqual(expect.objectContaining({ id: 'integration-api-keys', releaseStatus: 'released' }));
     expect(matchRoute('/workbench/alerts')).toEqual(expect.objectContaining({ id: 'workbench-alerts', releaseStatus: 'reserved' }));
     expect(matchRoute('/integration/connectors')).toEqual(expect.objectContaining({ id: 'integration-connectors', releaseStatus: 'reserved' }));
   });

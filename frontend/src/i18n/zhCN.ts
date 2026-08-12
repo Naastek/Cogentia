@@ -45,7 +45,7 @@ export const zhCN = {
     commissionSettlements: '提成结算',
     monthClose: '月结与校正',
     monthCloseWorkspace: '月结校正工作台',
-    dataIntegration: '数据开放与集成',
+    dataIntegration: '集成中心',
     apiKeys: 'API 密钥',
     importTemplates: '数据导入设置',
     connectors: '平台连接中心',

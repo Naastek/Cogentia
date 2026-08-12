@@ -144,7 +144,7 @@ async function loadAllLines(filters: OutboundDashboardLineFilters) {
 }
 
 async function exportStatement(rows: OutboundDashboardLine[], month: string, canViewAmounts: boolean) {
-  const header = ['出库日期', '仓库', '店铺 · 平台', '订单号', '快递单号', '货品编号', '货品名称', '数量', '对账项目', '项目更新人', '项目更新时间'];
+  const header = ['出库日期', '仓库', '店铺 · 平台', '出库单号', '订单号', '快递单号', '货品编号', '货品名称', '数量', '对账项目', '项目更新人', '项目更新时间'];
   if (canViewAmounts) header.push('导入金额', '金额状态');
   header.push('来源文件');
   const data = rows.map((row) => {
@@ -152,6 +152,7 @@ async function exportStatement(rows: OutboundDashboardLine[], month: string, can
       row.outboundDate,
       row.warehouseName,
       shopDisplayName(row.shopName, row.shopPlatform),
+      row.sourceDocumentNo || '',
       row.orderNo || '',
       row.expressNo || '',
       row.salesUnitCode || row.sourceSkuCode || '',
@@ -373,6 +374,7 @@ export function SalesReconciliationPage({ route }: { route?: RouteDefinition }) 
 
   const columns = useMemo<Array<Column<OutboundDashboardLine>>>(() => [
     { key: 'warehouseName', title: '仓库', minWidth: 170, frozen: 'left', sortable: true },
+    { key: 'sourceDocumentNo', title: '出库单号', minWidth: 180, render: (row) => row.sourceDocumentNo || '未填写' },
     { key: 'orderNo', title: '订单号', minWidth: 190, frozen: 'left', render: (row) => row.orderNo || '未填写' },
     { key: 'outboundDate', title: '出库日期', type: 'date', width: 124, sortable: true },
     { key: 'shopName', title: '店铺 · 平台', minWidth: 180, render: (row) => shopDisplayName(row.shopName, row.shopPlatform) },

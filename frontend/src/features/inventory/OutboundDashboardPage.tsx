@@ -34,7 +34,7 @@ import {
   writePermissionDisabledReason
 } from '@ds';
 import type { Column, DateRangePrecision, DateRangeValue } from '@ds';
-import { GoodsCorrectionWorkspace } from '@bc';
+import { AiInsightsPanel, GoodsCorrectionWorkspace } from '@bc';
 import { getRuntimePermissions, hasAnyPermission } from '@lib/permission';
 import { appNavCenters, type RouteDefinition } from '../../app/routes';
 import { beginAppOperation, notifyApiError } from '../../app/feedbackAdapter';
@@ -422,7 +422,9 @@ function columnsForOutboundLines(canViewAmounts: boolean): Array<Column<Outbound
     { key: 'outboundDate', title: '出库日期', type: 'date', width: 124, frozen: 'left', sortable: true },
     { key: 'shopName', title: '店铺 · 平台', minWidth: 180, render: (row) => shopDisplayName(row.shopName, row.shopPlatform), sortable: true },
     { key: 'warehouseName', title: '仓库', minWidth: 150, sortable: true },
+    { key: 'sourceDocumentNo', title: 'CK 单号', minWidth: 180, render: (row) => textValue(row.sourceDocumentNo, '未填写') },
     { key: 'orderNo', title: '订单号', minWidth: 180, render: (row) => textValue(row.orderNo, '未填写') },
+    { key: 'sourceSubOrderNo', title: '子单号', minWidth: 180, render: (row) => textValue(row.sourceSubOrderNo, '未填写') },
     { key: 'attributedUserName', title: '销售归属', minWidth: 140, render: (row) => textValue(row.attributedUserName, '未分配'), sortable: true },
     { key: 'expressNo', title: '快递单号', minWidth: 180, render: (row) => textValue(row.expressNo, '未填写') },
     { key: 'salesUnitCode', title: '货品编号', minWidth: 150, render: (row) => textValue(row.salesUnitCode, row.sourceSkuCode) },
@@ -1401,6 +1403,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
               <>
                 <SummaryBand amounts={resource.amounts} canViewAmounts={canViewAmounts} filters={filters} summary={resource.summary} />
                 {view === 'overview' && resource.summary.totalQuantity > 0 ? <ExecutiveSnapshot amounts={resource.amounts} canViewAmounts={canViewAmounts} metric={trendMetric} ranking={rankingData} shops={allShopSeries} unattributedRankingCount={unattributedRankingCount} /> : null}
+                {view === 'overview' ? <AiInsightsPanel filters={{ dateFrom: filters.dateFrom, dateTo: filters.dateTo, warehouseId: filters.warehouseId, shopId: filters.shopId, productId: filters.productId, salesUnitId: filters.salesUnitId }} surface="sales" title="AI 销售洞察" /> : null}
               </>
             ) : <LoadingState label="正在更新销售汇总" description="正在计算当前筛选范围内的销量与金额。" skeleton={{ rows: 2, variant: 'kpi' }} />}
             {canViewAmounts && resource.amounts && (resource.amounts.summary.amountMissingRows > 0 || resource.amounts.summary.amountIdentityConflict > 0) ? (
@@ -1480,7 +1483,7 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                   rowActivationHasPopup="dialog"
                   rowKey="id"
                   rows={lineResource.rows}
-                  toolbar={{ densityToggle: true, columnToggle: true, accessory: <form className="sales-volume__line-search" onSubmit={(event) => { event.preventDefault(); setLinePage(1); setLineSearch(lineSearchDraft.trim()); }}><label htmlFor="sales-volume-line-search">快递单号 / 订单号</label><Input aria-label="搜索逐行明细" id="sales-volume-line-search" onChange={(event) => setLineSearchDraft(event.target.value)} placeholder="输入完整或部分单号" value={lineSearchDraft} /><Button type="submit" variant="ghost">搜索</Button>{lineSearch ? <Button onClick={() => { setLineSearch(''); setLineSearchDraft(''); setLinePage(1); }} type="button" variant="ghost">清除</Button> : null}</form> }}
+                  toolbar={{ densityToggle: true, columnToggle: true, accessory: <form className="sales-volume__line-search" onSubmit={(event) => { event.preventDefault(); setLinePage(1); setLineSearch(lineSearchDraft.trim()); }}><label htmlFor="sales-volume-line-search">CK / 订单 / 子单 / 快递 / 货品编号</label><Input aria-label="搜索逐行明细" id="sales-volume-line-search" onChange={(event) => setLineSearchDraft(event.target.value)} placeholder="可输入一个或多个编号，空格分隔" value={lineSearchDraft} /><Button type="submit" variant="ghost">搜索</Button>{lineSearch ? <Button onClick={() => { setLineSearch(''); setLineSearchDraft(''); setLinePage(1); }} type="button" variant="ghost">清除</Button> : null}</form> }}
                 />
                 {lineResource.total > lineResource.pageSize ? <nav aria-label="逐行明细分页" className="sales-volume__pagination"><Button disabled={linePage <= 1} onClick={() => setLinePage((page) => Math.max(1, page - 1))} variant="ghost">上一页</Button><span>第 {linePage} / {Math.ceil(lineResource.total / lineResource.pageSize)} 页</span><Button disabled={linePage * lineResource.pageSize >= lineResource.total} onClick={() => setLinePage((page) => page + 1)} variant="ghost">下一页</Button></nav> : null}
               </section>
@@ -1507,7 +1510,9 @@ export function OutboundDashboardPage({ route }: { route?: RouteDefinition }) {
                 </FeedbackNotice>
               ) : <FeedbackNotice tone="success" title="金额处理正常">{selectedLine.amountStatus === 'package_shared' ? '该金额按包裹只计入一次，包裹内各行数量分别保留。' : '该行金额和数量均已计入。'}</FeedbackNotice>}
               <dl className="sales-volume__line-fields">
+                <div><dt>CK 单号</dt><dd>{textValue(selectedLine.sourceDocumentNo, '未填写')}</dd></div>
                 <div><dt>订单号</dt><dd>{textValue(selectedLine.orderNo, '未填写')}</dd></div>
+                <div><dt>子单号</dt><dd>{textValue(selectedLine.sourceSubOrderNo, '未填写')}</dd></div>
                 <div><dt>销售归属</dt><dd>{selectedLine.attributedUserName ? `${selectedLine.attributedUserName}${selectedLine.attributedUserRole ? ` · ${selectedLine.attributedUserRole}` : ''}` : '未分配'}</dd></div>
                 <div><dt>快递单号</dt><dd>{textValue(selectedLine.expressNo, '未填写')}</dd></div>
                 <div><dt>店铺 · 平台</dt><dd>{shopDisplayName(selectedLine.shopName, selectedLine.shopPlatform)}</dd></div>

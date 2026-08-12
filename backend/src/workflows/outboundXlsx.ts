@@ -9,6 +9,10 @@ export type OutboundTemplateType = 'runjia_chuzhou' | 'jingfa_chenzhou';
 
 export interface StandardOutboundImportRow {
   rowNo: number;
+  /** Warehouse-native outbound document identity (e.g. CK number). */
+  sourceDocumentNo?: string;
+  /** Warehouse-native child-line identity used with SKU inside one outbound document. */
+  sourceSubOrderNo?: string;
   shopName: string;
   skuCode: string;
   productName?: string;
@@ -34,6 +38,8 @@ export interface ParsedOutboundWorkbook {
 }
 
 export type OutboundImportFieldKey =
+  | 'sourceDocumentNo'
+  | 'sourceSubOrderNo'
   | 'shopName'
   | 'skuCode'
   | 'productName'
@@ -95,6 +101,8 @@ type TemplateConfig = {
   type: OutboundTemplateType;
   requiredHeaders: string[];
   mapping: {
+    sourceDocumentNo: string;
+    sourceSubOrderNo: string;
     shopName: string;
     skuCode: string;
     productName: string;
@@ -124,6 +132,8 @@ const templateConfigs: TemplateConfig[] = [
     type: 'runjia_chuzhou',
     requiredHeaders: ['原始单号', '仓库', '店铺', '货品编号', '货品名称', '货品数量', '物流单号', '付款时间', '发货时间'],
     mapping: {
+      sourceDocumentNo: '出库单编号',
+      sourceSubOrderNo: '子单原始单号',
       shopName: '店铺',
       skuCode: '货品编号',
       productName: '货品名称',
@@ -143,6 +153,8 @@ const templateConfigs: TemplateConfig[] = [
     type: 'jingfa_chenzhou',
     requiredHeaders: ['序号', '店铺', '平台订单号', '付款时间', '发货时间', '快递单号', '货品编号', '规格名称', '货品数量'],
     mapping: {
+      sourceDocumentNo: '推单单号',
+      sourceSubOrderNo: '平台子单号',
       shopName: '店铺',
       skuCode: '货品编号',
       productName: '规格名称',
@@ -463,6 +475,8 @@ function templateForHeaders(headers: string[]) {
 }
 
 const aliases: Record<OutboundImportFieldKey, string[]> = {
+  sourceDocumentNo: ['出库单编号', '推单单号', '出库单号', '仓库出库单号'],
+  sourceSubOrderNo: ['子单原始单号', '平台子单号', '原始子订单号', '明细单号'],
   shopName: ['店铺', '店铺名称', '店铺名'],
   skuCode: ['货品编号', '商品编码', 'sku', 'sku编码', '货号'],
   productName: ['货品名称', '规格名称', '商品标题'],
@@ -593,12 +607,27 @@ export function parseOutboundWorkbookBuffer(
   }
   const headerRow = rows[headerRowIndex];
   const headers = headerRow.cells.map((cell) => text(cell));
+  const detectedTemplate = templateForHeaders(headers);
+  const detectedConfig = templateConfigs.find((candidate) => candidate.type === detectedTemplate?.type);
+  const officialIdentityMapping = detectedConfig
+    && headers.includes(detectedConfig.mapping.sourceDocumentNo)
+    && headers.includes(detectedConfig.mapping.sourceSubOrderNo)
+    ? {
+        sourceDocumentNo: detectedConfig.mapping.sourceDocumentNo,
+        sourceSubOrderNo: detectedConfig.mapping.sourceSubOrderNo
+      }
+    : undefined;
   const explicitFields = selection.fields;
   if (explicitFields) {
     const required = ['shopName', 'skuCode', 'quantity', 'orderNo', 'shippedAt'] as const;
     const missing = required.filter((key) => !text(explicitFields[key]));
     if (missing.length > 0) {
       throw new Error(`XLSX 必填字段尚未映射：${missing.join('、')}`);
+    }
+    if (officialIdentityMapping
+      && (text(explicitFields.sourceDocumentNo) !== officialIdentityMapping.sourceDocumentNo
+        || text(explicitFields.sourceSubOrderNo) !== officialIdentityMapping.sourceSubOrderNo)) {
+      throw new Error(`完整出库模板必须使用“${officialIdentityMapping.sourceDocumentNo}”和“${officialIdentityMapping.sourceSubOrderNo}”作为 CK 增量定位字段。`);
     }
     const selected = Object.entries(explicitFields)
       .map(([key, value]) => ({ key, value: text(value) }))
@@ -610,14 +639,18 @@ export function parseOutboundWorkbookBuffer(
   }
   const template = explicitFields
     ? {
-        type: (importSettings?.templateType ?? templateForHeaders(headers)?.type ?? 'runjia_chuzhou') as OutboundTemplateType,
+        type: (importSettings?.templateType ?? detectedTemplate?.type ?? 'runjia_chuzhou') as OutboundTemplateType,
         mapping: explicitFields as OutboundImportFieldMapping,
         requiredHeaders: [explicitFields.shopName, explicitFields.skuCode, explicitFields.quantity, explicitFields.orderNo, explicitFields.shippedAt]
       }
     : importSettings
     ? {
         type: importSettings.templateType,
-        mapping: importSettings.fields,
+        mapping: {
+          ...(templateConfigs.find((candidate) => candidate.type === importSettings.templateType)?.mapping ?? {}),
+          ...importSettings.fields,
+          ...(officialIdentityMapping ?? {})
+        } as OutboundImportFieldMapping,
         requiredHeaders: [
           importSettings.fields.shopName,
           importSettings.fields.skuCode,
@@ -630,7 +663,7 @@ export function parseOutboundWorkbookBuffer(
           importSettings.fields.shippingDistrict
         ]
       }
-    : templateForHeaders(headers);
+    : detectedTemplate;
   if (!template) {
     throw new Error(`XLSX 文件中的"${sheetName}"工作表不符合支持的出库模板`);
   }
@@ -654,6 +687,8 @@ export function parseOutboundWorkbookBuffer(
   const dataRows = rows.slice(headerRowIndex + 1).map((row) => {
     return {
       rowNo: row.rowNo,
+      sourceDocumentNo: text(cellByHeader(row.cells, headerIndexes, template.mapping.sourceDocumentNo)),
+      sourceSubOrderNo: text(cellByHeader(row.cells, headerIndexes, template.mapping.sourceSubOrderNo)),
       shopName: text(cellByHeader(row.cells, headerIndexes, template.mapping.shopName)),
       skuCode: text(cellByHeader(row.cells, headerIndexes, template.mapping.skuCode)),
       productName: text(cellByHeader(row.cells, headerIndexes, template.mapping.productName)),

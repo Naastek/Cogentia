@@ -1,0 +1,194 @@
+.ai-insights {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--color-brand-primary) 7%, var(--color-surface-card)), var(--color-surface-card) 48%);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-5);
+}
+
+.ai-insights__header,
+.ai-insights__heading,
+.ai-insights__actions,
+.ai-insights__meta {
+  display: flex;
+  align-items: center;
+}
+
+.ai-insights__header {
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.ai-insights__heading {
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ai-insights__icon {
+  display: grid;
+  place-items: center;
+  width: var(--space-9);
+  height: var(--space-9);
+  flex: 0 0 auto;
+  border-radius: var(--radius-md);
+  background: var(--color-brand-primary);
+  color: var(--color-brand-on-primary);
+}
+
+.ai-insights__eyebrow {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.ai-insights h2,
+.ai-insights h3,
+.ai-insights p {
+  margin: 0;
+}
+
+.ai-insights h2 {
+  margin-top: var(--space-1);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
+}
+
+.ai-insights__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.ai-insights__content,
+.ai-insights__conversation,
+.ai-insights__suggestions {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.ai-insights__summary {
+  max-width: 78ch;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-relaxed);
+}
+
+.ai-insights__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.ai-insights__highlight {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+  border: 1px solid var(--color-border-subtle);
+  border-top: 3px solid var(--color-brand-primary-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-card);
+  padding: var(--space-4);
+}
+
+.ai-insights__highlight[data-tone='warning'] {
+  border-top-color: var(--color-status-warning-fg);
+}
+
+.ai-insights__highlight[data-tone='opportunity'] {
+  border-top-color: var(--color-status-success-fg);
+}
+
+.ai-insights__highlight-label {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.ai-insights__highlight h3 {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.ai-insights__highlight p,
+.ai-insights__highlight li,
+.ai-insights__messages p {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-relaxed);
+  overflow-wrap: anywhere;
+}
+
+.ai-insights__highlight ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.ai-insights__meta {
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: var(--space-3);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
+.ai-insights__suggestions .ds-button {
+  justify-content: flex-start;
+  min-height: 44px;
+  text-align: left;
+  white-space: normal;
+}
+
+.ai-insights__messages {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-insights__messages li {
+  display: grid;
+  gap: var(--space-1);
+  max-width: min(92%, 760px);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-card);
+  padding: var(--space-3) var(--space-4);
+}
+
+.ai-insights__messages li[data-role='user'] {
+  justify-self: end;
+  background: var(--color-surface-subtle);
+}
+
+.ai-insights__messages strong {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-xs);
+}
+
+@media (max-width: 960px) {
+  .ai-insights__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .ai-insights__header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .ai-insights__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}

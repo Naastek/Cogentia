@@ -106,7 +106,7 @@ const writePermissions = [
   'integration.manage'
 ];
 const adminPermissions = [...allReadPermissions, ...writePermissions, 'export.excel', 'system.view'];
-const systemAdminPermissions = ['user.manage', 'role.manage', 'audit.view', 'platformShop.manage', 'integration.credentials.manage'];
+const systemAdminPermissions = ['user.manage', 'role.manage', 'audit.view', 'platformShop.manage', 'integration.credentials.manage', 'api.manage', 'api.salesAmount.field.view'];
 
 // Permission discovery is intentionally independent from role assignment. New
 // permissions must be visible in role management without mutating any existing

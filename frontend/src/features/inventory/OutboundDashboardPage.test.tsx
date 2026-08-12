@@ -112,12 +112,13 @@ function installOutboundDashboardFetch() {
         id: 'OBL-1', batchId: 'OBI-1', sourceFilename: '6月润佳出库.xlsx', warehouseId: 'WH-RJ', warehouseName: '安徽滁州润佳仓',
         shopId: 'SHOP-DY', shopName: '馥植抖音店', shopPlatform: '抖音', salesUnitId: 'SU-YM', salesUnitCode: 'SKU-YM-BOX', salesUnitName: '山药米饮箱装',
         sourceSkuCode: 'SKU-YM-BOX', sourceProductName: '山药米饮箱装', quantity: 1, outboundDate: '2026-07-02', paidDate: '2026-07-01',
-        orderNo: 'ORDER-1001', expressNo: 'EXP-1001', amountCents: 19900,
+        sourceDocumentNo: 'CK-1001', orderNo: 'ORDER-1001', sourceSubOrderNo: 'SUB-1001', expressNo: 'EXP-1001', amountCents: 19900,
         amountStatus: 'included'
       };
       const candidateRows = [baseRow];
       const search = parsed.searchParams.get('search')?.toLocaleLowerCase();
-      const searchedRows = search ? candidateRows.filter((row) => [row.orderNo, row.expressNo].some((value) => value.toLocaleLowerCase().includes(search))) : candidateRows;
+      const searchTerms = search?.split(/\s+/).filter(Boolean) ?? [];
+      const searchedRows = search ? candidateRows.filter((row) => searchTerms.every((term) => [row.sourceDocumentNo, row.orderNo, row.sourceSubOrderNo, row.expressNo, row.sourceSkuCode].some((value) => value.toLocaleLowerCase().includes(term)))) : candidateRows;
       const rows = parsed.searchParams.get('amountIssue') ? [] : searchedRows;
       return jsonResponse({ data: rows, meta: { total: rows.length, page: Number(parsed.searchParams.get('page') ?? 1), pageSize: 50 } });
     }
@@ -965,6 +966,8 @@ describe('OutboundDashboardPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: '逐行明细' }));
     expect(await screen.findByRole('heading', { name: '逐行明细' })).toBeInTheDocument();
     expect(await screen.findByText('ORDER-1001')).toBeInTheDocument();
+    expect(screen.getByText('CK-1001')).toBeInTheDocument();
+    expect(screen.getByText('SUB-1001')).toBeInTheDocument();
     expect(screen.getByText('EXP-1001')).toBeInTheDocument();
     expect(screen.getByText('6月润佳出库.xlsx')).toBeInTheDocument();
     expect(screen.getByText('已计入')).toBeInTheDocument();
@@ -981,9 +984,9 @@ describe('OutboundDashboardPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: '逐行明细' }));
     await screen.findByText('EXP-1001');
 
-    fireEvent.change(screen.getByLabelText('搜索逐行明细'), { target: { value: 'EXP-1001' } });
+    fireEvent.change(screen.getByLabelText('搜索逐行明细'), { target: { value: 'CK-1001 SUB-1001 EXP-1001' } });
     fireEvent.click(screen.getByRole('button', { name: '搜索' }));
-    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/lines', { search: 'EXP-1001' })).toBe(true));
+    await waitFor(() => expect(hasRequest(calls, '/outbound-dashboard/lines', { search: 'CK-1001 SUB-1001 EXP-1001' })).toBe(true));
     expect(screen.getByText(/月度核对和对账项目请前往“月度出库对账”/)).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: '对账项目' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '导出对账单' })).not.toBeInTheDocument();

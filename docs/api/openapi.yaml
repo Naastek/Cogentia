@@ -66,6 +66,129 @@ paths:
           description: Missing integration.manage permission
         '404':
           description: INTEGRATION_WRITES_NOT_ENABLED
+  /integration/api-keys:
+    get:
+      summary: List API key metadata without returning secrets or hashes
+      x-required-permission: api.view
+      responses:
+        '200': { description: API key metadata list }
+        '403': { description: Missing api.view permission }
+    post:
+      summary: Create a time-limited read-only sales metrics API key
+      x-required-permission: api.manage (depends on api.salesAmount.field.view)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, expiresInDays]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 80 }
+                expiresInDays: { type: integer, enum: [7, 30, 90] }
+      responses:
+        '201': { description: Created metadata plus the full secret, returned once only }
+        '403': { description: Missing api.manage permission }
+        '422': { description: Invalid name or expiry }
+  /integration/api-keys/{apiKeyId}/revoke:
+    post:
+      summary: Permanently revoke an API key without deleting its audit history
+      x-required-permission: api.manage
+      parameters:
+        - name: apiKeyId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Revoked API key metadata }
+        '403': { description: Missing api.manage permission }
+        '404': { description: API key not found }
+  /integration/api-access-logs:
+    get:
+      summary: List recent external API access metadata without secrets or response data
+      x-required-permission: api.view
+      responses:
+        '200': { description: Recent access log list }
+        '403': { description: Missing api.view permission }
+  /external/v1/sales-metrics:
+    get:
+      summary: Read confirmed outbound quantity and active imported sales amount aggregates
+      security:
+        - externalBearerAuth: []
+        - externalHeaderAuth: []
+      parameters:
+        - name: dateFrom
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: dateTo
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: granularity
+          in: query
+          required: true
+          schema: { type: string, enum: [day, month] }
+      responses:
+        '200': { description: Aggregate summary and trend; salesAmountCents is expressed in cents }
+        '401': { description: Invalid, expired, or revoked API key }
+        '403': { description: API key lacks sales.metrics.read scope }
+        '422': { description: Invalid parameters or a range longer than 366 days }
+        '429':
+          description: More than 120 requests per minute for the same key, or 180 requests per minute for the same source hash bucket
+          headers:
+            Retry-After:
+              description: Seconds until the caller should retry
+              schema: { type: integer, example: 60 }
+  /ai/status:
+    get:
+      summary: Read whether backend-only AI analysis is configured
+      x-required-any-permission: [outbound.view, inventory.view, inventory.manage, salesData.view, sales.view]
+      responses:
+        '200': { description: Enabled state and model name when enabled; never returns provider URL or API key }
+        '403': { description: Missing all supported sales or outbound read permissions }
+  /ai/analyze:
+    post:
+      summary: Analyze authorized aggregate workbench or sales data, optionally answering a follow-up question
+      x-required-any-permission: [outbound.view, inventory.view, inventory.manage, salesData.view, sales.view]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [surface, filters]
+              properties:
+                surface: { type: string, enum: [workbench, sales] }
+                filters:
+                  type: object
+                  required: [dateFrom, dateTo]
+                  properties:
+                    dateFrom: { type: string, format: date }
+                    dateTo: { type: string, format: date }
+                    warehouseId: { type: string }
+                    shopId: { type: string }
+                    productId: { type: string }
+                    salesUnitId: { type: string }
+                question: { type: string, maxLength: 500 }
+                history:
+                  type: array
+                  maxItems: 6
+                  items:
+                    type: object
+                    required: [role, content]
+                    properties:
+                      role: { type: string, enum: [user, assistant] }
+                      content: { type: string, maxLength: 1000 }
+      responses:
+        '200': { description: Validated AI summary, highlights, questions, data basis, period, model, and optional answer }
+        '422': { description: Invalid surface, date range, or oversized question }
+        '429': { description: More than 12 AI requests per minute for the same authenticated user }
+        '502': { description: Provider unavailable or invalid provider response }
+        '503': { description: AI provider is not configured }
+        '504': { description: AI provider timeout }
   /integration/connectors/{connectorId}/authorization:
     get:
       summary: Read a non-secret manual authorization checklist and platform credential field definitions
@@ -554,6 +677,14 @@ components:
       type: http
       scheme: bearer
       bearerFormat: HMAC
+    externalBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Cogentia API Key
+    externalHeaderAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
   schemas:
     ApiMeta:
       type: object

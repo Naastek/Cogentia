@@ -82,12 +82,12 @@ export const reservedCenters: NavCenter[] = [
   {
     id: 'integration',
     label: zhCN.nav.dataIntegration,
-    description: '连接电商平台并管理 API、导入与导出',
+    description: '管理外部只读接入、平台连接和访问记录',
     developmentStage: '3.0',
     developmentOrder: 8,
     pages: [
       { id: 'integration-connectors', label: zhCN.nav.connectors, href: '/integration/connectors', permission: 'integration.view', releaseStatus: 'reserved' },
-      { id: 'api-keys', label: zhCN.nav.apiKeys, href: '/integration/api-keys', permission: 'api.view', releaseStatus: 'preview' },
+      { id: 'api-keys', label: zhCN.nav.apiKeys, href: '/integration/api-keys', permission: 'api.view', releaseStatus: 'released' },
       { id: 'integration-import-templates', label: zhCN.nav.importTemplates, href: '/integration/import-templates', permission: 'api.view', releaseStatus: 'preview' },
       { id: 'integration-export-logs', label: zhCN.nav.exportLogs, href: '/integration/export-logs', permission: 'api.view', releaseStatus: 'reserved' }
     ]

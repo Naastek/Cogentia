@@ -48,13 +48,15 @@ const amountGranularityOptions = [
 ];
 
 const importFieldDefinitions: Array<{ key: OutboundImportFieldKey; label: string; description: string; required?: boolean }> = [
+  { key: 'sourceDocumentNo', label: 'CK 单号', description: '润佳使用出库单编号，郴州使用推单单号；补发的新 CK 会形成新的出库记录' },
+  { key: 'sourceSubOrderNo', label: '子单号', description: '润佳使用子单原始单号，郴州使用平台子单号；与 CK、订单、快递和货品编号共同定位明细' },
   { key: 'shopName', label: '店铺', description: '用于匹配系统店铺', required: true },
   { key: 'skuCode', label: '货品编号', description: '用于匹配货品主数据', required: true },
   { key: 'quantity', label: '出库数量', description: '进入销量统计', required: true },
-  { key: 'orderNo', label: '订单号', description: '识别业务订单；拆单不会只按订单号合并', required: true },
+  { key: 'orderNo', label: '订单号', description: '明细定位字段之一；拆单不会只按订单号合并', required: true },
   { key: 'shippedAt', label: '出库日期', description: '决定数据月份与锁账范围', required: true },
   { key: 'productName', label: '货品名称', description: '辅助核对，可不匹配' },
-  { key: 'expressNo', label: '快递单号', description: '与仓库、订单号共同识别包裹；跨仓或不同快递单都会保留' },
+  { key: 'expressNo', label: '快递单号', description: '明细定位字段之一；不同快递单会作为不同出库明细保留' },
   { key: 'paidAt', label: '付款日期', description: '用于销售时间核对，可不匹配' },
   { key: 'salesAmount', label: '销售金额', description: '与出库数量一同进入销售数据', required: true },
   { key: 'shippingAddress', label: '合并地域', description: '一个字段包含省市区时使用，由服务器拆分和标准化' },
@@ -63,8 +65,15 @@ const importFieldDefinitions: Array<{ key: OutboundImportFieldKey; label: string
   { key: 'shippingDistrict', label: '收货区县', description: '结构化区县列，用于精确到区县' }
 ];
 
-const sampleFieldOrder: OutboundImportFieldKey[] = ['orderNo', 'shopName', 'skuCode', 'productName', 'quantity', 'salesAmount', 'shippedAt'];
+const sampleFieldOrder: OutboundImportFieldKey[] = ['sourceDocumentNo', 'sourceSubOrderNo', 'orderNo', 'shopName', 'skuCode', 'productName', 'quantity', 'salesAmount', 'shippedAt'];
 const regionFieldOrder: OutboundImportFieldKey[] = ['shippingProvince', 'shippingCity', 'shippingDistrict', 'shippingAddress'];
+const sourceIdentityFieldKeys: OutboundImportFieldKey[] = ['sourceDocumentNo', 'sourceSubOrderNo', 'expressNo'];
+
+function headerRequiresSourceIdentity(columns: string[] | undefined) {
+  if (!columns) return false;
+  return (columns.includes('出库单编号') && columns.includes('子单原始单号'))
+    || (columns.includes('推单单号') && columns.includes('平台子单号'));
+}
 
 
 const skuMappingColumns: Array<Column<SalesUnitWarehouseCodeMappingRecord>> = [
@@ -456,6 +465,8 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
   );
   const selectedSheet = inspection?.sheets.find((sheet) => sheet.name === sheetName);
   const selectedHeader = selectedSheet?.headerCandidates.find((candidate) => candidate.rowNo === headerRow);
+  const sourceIdentityRequired = headerRequiresSourceIdentity(selectedHeader?.columns);
+  const requiredImportFields = importFieldDefinitions.filter((field) => field.required || (sourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key)));
   const sampleColumns = useMemo<Array<Column<Record<string, unknown>>>>(() => {
     if (!selectedHeader) return [];
     const mappedColumns = sampleFieldOrder
@@ -478,7 +489,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       ...mappedColumns.slice(2)
     ].slice(0, 8);
   }, [fields, selectedHeader]);
-  const requiredMappingComplete = importFieldDefinitions.filter((field) => field.required).every((field) => Boolean(fields[field.key]));
+  const requiredMappingComplete = requiredImportFields.every((field) => Boolean(fields[field.key]));
   const regionMappingComplete = regionFieldOrder.some((key) => Boolean(fields[key]));
   const hasDuplicateMapping = Object.values(fields).filter(Boolean).some((value, index, values) => values.indexOf(value) !== index);
   const amountMappingComplete = Boolean(fields.salesAmount && amountGranularity);
@@ -685,7 +696,10 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       setFields(firstHeader?.recommendedFields ?? {});
       setAmountGranularity(firstHeader?.recommendedAmountGranularity ?? '');
       const nextFields = firstHeader?.recommendedFields ?? {};
-      const nextRequiredComplete = importFieldDefinitions.filter((field) => field.required).every((field) => Boolean(nextFields[field.key]));
+      const nextSourceIdentityRequired = headerRequiresSourceIdentity(firstHeader?.columns);
+      const nextRequiredComplete = importFieldDefinitions
+        .filter((field) => field.required || (nextSourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key)))
+        .every((field) => Boolean(nextFields[field.key]));
       const nextRegionComplete = regionFieldOrder.some((key) => Boolean(nextFields[key]));
       const nextValues = Object.values(nextFields).filter(Boolean);
       const nextDuplicate = nextValues.some((value, index) => nextValues.indexOf(value) !== index);
@@ -810,7 +824,10 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
       const response = await confirmOutboundImport(preview.batchId, confirmedPendingGoodsCodes);
       setPreview(response.data);
       const receipt = amountReceipt(response.data);
-      const completedMessage = `出库导入完成：写入 ${response.data.insertedRows ?? 0} 行，覆盖当前有效数据 ${response.data.supersededRows ?? 0} 行，清理旧明细 ${response.data.removedRows ?? 0} 行、旧批次 ${response.data.replacedBatchCount ?? 0} 个；${receipt.title}。`;
+      const incremental = response.data.updatedRows !== undefined || response.data.unchangedRows !== undefined;
+      const completedMessage = incremental
+        ? `增量导入完成：新增 ${response.data.insertedRows ?? 0} 行，更新 ${response.data.updatedRows ?? 0} 行，未变化 ${response.data.unchangedRows ?? 0} 行，归档已移除明细 ${response.data.supersededRows ?? 0} 行；${receipt.title}。`
+        : `出库导入完成：写入 ${response.data.insertedRows ?? 0} 行，覆盖当前有效数据 ${response.data.overwriteImpact.totalRows} 行，清理旧明细 ${response.data.removedRows ?? 0} 行、旧批次 ${response.data.replacedBatchCount ?? 0} 个；${receipt.title}。`;
       setMessage(completedMessage);
       operation.update({ message: completedMessage, tone: 'success' });
       confirmedPreview = response.data;
@@ -885,7 +902,7 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
               <StatusBadge label={recognitionComplete ? '识别完成' : '需要调整'} status={recognitionComplete ? 'success' : 'warning'} size="sm" />
             </div>
             <dl className="outbound-page__recognition-details">
-              <div><dt>业务字段</dt><dd>{importFieldDefinitions.filter((field) => field.required && fields[field.key]).length}/{importFieldDefinitions.filter((field) => field.required).length} 已识别</dd></div>
+              <div><dt>业务字段</dt><dd>{requiredImportFields.filter((field) => fields[field.key]).length}/{requiredImportFields.length} 已识别</dd></div>
               <div><dt>销售金额</dt><dd>{fields.salesAmount ? `${fields.salesAmount} · ${amountGranularity === 'package' ? '按包裹' : amountGranularity === 'line' ? '按行' : '待确认口径'}` : '未识别'}</dd></div>
               <div><dt>收货地域</dt><dd>{regionFieldOrder.map((key) => fields[key]).filter(Boolean).join(' / ') || '未识别'}</dd></div>
             </dl>
@@ -908,16 +925,18 @@ export function OutboundImportWorkspace({ route, restoreBatchId = '', embedded =
               {importFieldDefinitions.map((field) => {
                 const value = fields[field.key] ?? '';
                 const automatic = value && selectedHeader.recommendedFields[field.key] === value;
+                const required = Boolean(field.required || (sourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key)));
+                const lockedIdentityMapping = sourceIdentityRequired && sourceIdentityFieldKeys.includes(field.key);
                 return <div className={`outbound-page__field-mapping-row${field.key === 'salesAmount' ? ' is-amount' : ''}`} key={field.key}>
-                  <div><strong>{field.label}{field.required || field.key === 'salesAmount' ? <span aria-hidden className="outbound-page__required"> *</span> : null}</strong><small>{field.description}</small></div>
-                  <Select ariaLabel={field.label} onValueChange={(nextValue) => changeField(field.key, nextValue)} options={[{ label: '不匹配', value: '' }, ...selectedHeader.columns.map((column) => ({ label: column, value: column }))]} placeholder="请选择来源列" value={value} />
-                  <StatusBadge label={value ? automatic ? '系统建议，已确认' : '手动选择' : field.required ? '需要选择' : '本次不导入'} status={value ? 'success' : field.required ? 'warning' : 'disabled'} size="sm" />
+                  <div><strong>{field.label}{required || field.key === 'salesAmount' ? <span aria-hidden className="outbound-page__required"> *</span> : null}</strong><small>{field.description}</small></div>
+                  <Select ariaLabel={field.label} onValueChange={(nextValue) => changeField(field.key, nextValue)} options={[...(lockedIdentityMapping ? [] : [{ label: '不匹配', value: '' }]), ...selectedHeader.columns.map((column) => ({ label: column, value: column }))]} placeholder="请选择来源列" value={value} />
+                  <StatusBadge label={value ? automatic ? '系统建议，已确认' : '手动选择' : required ? '需要选择' : '本次不导入'} status={value ? 'success' : required ? 'warning' : 'disabled'} size="sm" />
                 </div>;
               })}
             </div>
           </section> : <FeedbackNotice tone="warning" title="请选择表头行">所选工作表没有自动建议，但仍可从表头行列表中手动选择。</FeedbackNotice>}
           <div className="outbound-page__amount-decision" aria-label="金额设置">
-            <div><h3>金额设置</h3><p>销量和销售金额会在同一次月度替换中写入。</p></div>
+            <div><h3>金额设置</h3><p>销量和销售金额按 CK 出库单增量写入；文件中未出现的其他出库单不会删除。</p></div>
             <label className="outbound-page__field"><span>金额口径</span><Select ariaLabel="金额口径" onValueChange={(value) => { setAmountGranularity(value as AmountGranularity); invalidatePreview(); }} options={amountGranularityOptions} placeholder="请选择金额口径" value={amountGranularity} /></label>
             {fields.salesAmount && amountGranularity
               ? <FeedbackNotice tone="success" title="金额已设置">“{fields.salesAmount}”{amountGranularity === 'package' ? '按包裹计入' : '按行计入'}。</FeedbackNotice>
