@@ -636,6 +636,8 @@ describe('design-system foundation', () => {
     expect(tabRule).toContain('flex: 0 0 auto');
     expect(cssRule(".ds-tab[aria-selected='true']::after")).toContain('transform: scaleX(1)');
     expect(currentTabRule).toContain('background: var(--color-tab-current-bg)');
+    expect(currentTabRule).toContain('border-color: var(--color-tab-indicator)');
+    expect(currentTabRule).toContain('box-shadow: var(--shadow-sm)');
     expect(currentSegmentRule).toContain('background: var(--color-segmented-current-bg)');
     expect(activeOptionRule).toContain('background: var(--color-option-hover-bg)');
     expect(currentOptionRule).toContain('background: var(--color-option-current-bg)');

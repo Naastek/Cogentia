@@ -282,6 +282,7 @@ describe('OutboundDashboardPage', () => {
     expect(within(summary).getByText('日均销售金额').nextElementSibling).toHaveTextContent('¥61,4206万1千');
     expect(within(summary).getByText('日均销售金额').nextElementSibling).toHaveAccessibleName('¥61,420.00');
     expect(within(summary).getByText('按已导入至 2026-07-06 的 6 个自然日计算')).toBeInTheDocument();
+    expect(within(summary).getByText('日均销量').nextElementSibling).toHaveTextContent('214.3 件');
     expect(within(summary).getByText('1,286').closest('strong')).toHaveTextContent('1,286件');
     expect(within(summary).getByText('件')).toHaveClass('sales-volume__summary-unit');
     expect(within(summary).queryByText('仓库数')).not.toBeInTheDocument();

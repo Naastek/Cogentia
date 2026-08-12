@@ -261,6 +261,10 @@ function formatQuantity(value: number) {
   return value.toLocaleString('zh-CN');
 }
 
+function formatAverageQuantity(value: number) {
+  return value.toLocaleString('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
 function formatCurrency(valueCents: number) {
   return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 2 }).format(valueCents / 100);
 }
@@ -536,7 +540,7 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: O
   const averageTo = averagePeriodEnd(filters.dateFrom, filters.dateTo, summary.latestOutboundDate);
   const days = inclusiveDayCount(filters.dateFrom, averageTo);
   const items = [
-    { label: '日均销量', value: `${formatQuantity(summary.totalQuantity / days)} 件` },
+    { label: '日均销量', value: `${formatAverageQuantity(summary.totalQuantity / days)} 件` },
     { label: '更新时间', value: formatUpdateDate(summary.latestConfirmedAt) }
   ];
   return (

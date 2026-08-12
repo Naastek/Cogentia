@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { configureApiClient } from '../../api/client';
 import { routeDefinitions } from '../../app/routes';
 import { setRuntimeUser } from '../../lib/permission';
@@ -12,6 +12,11 @@ function jsonResponse(payload: unknown, status = 200) {
     headers: { 'Content-Type': 'application/json' },
     status
   });
+}
+
+function getKpiCard(title: string) {
+  const titleElement = screen.getAllByText(title).find((element) => element.classList.contains('ds-kpi-card__title'));
+  return titleElement?.closest('.ds-kpi-card') as HTMLElement;
 }
 
 describe('CoreDashboardPage', () => {
@@ -32,7 +37,7 @@ describe('CoreDashboardPage', () => {
     setRuntimeUser(undefined);
   });
 
-  it('loads only compact sales aggregates, reuses regional sales data, and reserves inventory', async () => {
+  it('loads compact sales aggregates, shows the sales trend, and reuses regional sales data', async () => {
     if (!dashboardRoute) {
       throw new Error('workbench route is missing');
     }
@@ -48,11 +53,32 @@ describe('CoreDashboardPage', () => {
       if (url.pathname.endsWith('/sales-dashboard-v2/summary')) {
         return jsonResponse({ data: { lineCount: 4, grossSalesCents: 128000, grossQuantity: 12, confirmedRefundCents: 8000, returnedQuantity: 1, netSalesCents: 120000, netQuantity: 11 } });
       }
+      if (url.pathname.endsWith('/sales-dashboard-v2/trend')) {
+        return jsonResponse({ data: [
+          { period: '2026-08-09', lineCount: 2, grossSalesCents: 56000, grossQuantity: 5, confirmedRefundCents: 0, returnedQuantity: 0, netSalesCents: 56000, netQuantity: 5 },
+          { period: '2026-08-10', lineCount: 2, grossSalesCents: 72000, grossQuantity: 7, confirmedRefundCents: 8000, returnedQuantity: 1, netSalesCents: 64000, netQuantity: 6 }
+        ] });
+      }
+      if (url.pathname.endsWith('/sales-dashboard-v2/filter-options')) {
+        return jsonResponse({ data: {
+          platforms: [{ value: 'douyin', label: '抖音' }],
+          shops: [{ value: 'SHOP-DY', label: '馥植抖音店', platform: 'douyin' }],
+          salesUnits: [{ value: 'SU-01', label: '燕麦饮' }],
+          combinations: [],
+          warehouses: [{ value: 'WH-AH-CZ', label: '安徽滁州润佳' }]
+        } });
+      }
       if (url.pathname.endsWith('/outbound-dashboard/summary')) {
         return jsonResponse({ data: { totalQuantity: 12, goodsCount: 3, shopsCount: 2, warehousesCount: 1, latestOutboundDate: '2026-08-10', latestConfirmedAt: '2026-08-10T08:00:00.000Z' } });
       }
       if (url.pathname.endsWith('/outbound-dashboard/regions')) {
         return jsonResponse({ data: { datasetVersion: 'test', level: 'province', groups: [{ code: '44', name: '广东省', quantity: 12, recordCount: 4, orderCount: 4, rowCount: 4, matchRate: 1 }], summary: { quantity: 12, recordCount: 4, orderCount: 4, recognizedRows: 4, unknownRows: 0 } } });
+      }
+      if (url.pathname.endsWith('/inventory/snapshots')) {
+        return jsonResponse({ data: [
+          { cutoffDate: '2026-08-10', warehouseId: 'WH-AH-CZ', productId: 'P-01', pieceQuantity: 36, boxQuantity: 3 },
+          { cutoffDate: '2026-08-09', warehouseId: 'WH-AH-CZ', productId: 'P-01', pieceQuantity: 30, boxQuantity: 2 }
+        ] });
       }
       return jsonResponse({ error: { code: 'NOT_FOUND', message: 'not found' } }, 404);
     }) as typeof fetch;
@@ -60,13 +86,56 @@ describe('CoreDashboardPage', () => {
     render(<DashboardPage route={dashboardRoute} />);
 
     expect(await screen.findByRole('heading', { name: '销售概况' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '销售趋势' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '销售趋势图例' })).toHaveTextContent('全部业务 · 净销售额');
+    expect(screen.getByRole('group', { name: '销售趋势折线图，共 2 个日期点、1 条可见折线' })).toHaveAttribute('data-periods', '2026-08-09|2026-08-10');
+    const trendDetails = screen.getByRole('list', { name: '销售趋势明细' });
+    expect(trendDetails).toHaveClass('core-page__dashboard-trend-details');
+    expect(trendDetails).toHaveTextContent('2026-08-09：全部业务 · 净销售额 ¥560.00');
     expect(screen.getByRole('heading', { name: '销售地域' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '库存概况' })).toBeInTheDocument();
-    expect(screen.getByText('库存模块尚未开发')).toBeInTheDocument();
+    expect(screen.getByText('库存散件').closest('.ds-kpi-card')).toHaveTextContent('36 件');
+    expect(screen.getByText('最新库存日期：2026-08-10')).toBeInTheDocument();
     expect(screen.queryByText('资料待办')).not.toBeInTheDocument();
     expect(screen.queryByText('平台销售额排行')).not.toBeInTheDocument();
-    expect(requests).toHaveLength(3);
+    expect(requests).toHaveLength(6);
+    expect(requests.some((url) => url.includes('/sales-dashboard-v2/trend') && url.includes('granularity=day'))).toBe(true);
     expect(requests.some((url) => url.includes('/outbound-dashboard/regions') && url.includes('includeAmounts=false'))).toBe(true);
+  });
+
+  it('adds an independently filtered trend line and toggles it from the legend', async () => {
+    if (!dashboardRoute) throw new Error('workbench route is missing');
+    setRuntimeUser({ id: 'U-SA-01', roleId: 'sales_assistant', name: '销售助理', label: '销售助理', permissions: ['dashboard.view', 'sales.view', 'outbound.view'], source: 'real' });
+    const trendRequests: string[] = [];
+    globalThis.fetch = (async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/sales-dashboard-v2/summary')) return jsonResponse({ data: { lineCount: 2, grossSalesCents: 12000, grossQuantity: 3, confirmedRefundCents: 0, returnedQuantity: 0, netSalesCents: 12000, netQuantity: 3 } });
+      if (url.pathname.endsWith('/sales-dashboard-v2/filter-options')) return jsonResponse({ data: { platforms: [{ value: 'douyin', label: '抖音' }], shops: [], salesUnits: [], combinations: [], warehouses: [] } });
+      if (url.pathname.endsWith('/sales-dashboard-v2/trend')) {
+        trendRequests.push(url.toString());
+        return jsonResponse({ data: [{ period: '2026-08-10', lineCount: 2, grossSalesCents: 12000, grossQuantity: 3, confirmedRefundCents: 0, returnedQuantity: 0, netSalesCents: 12000, netQuantity: 3 }] });
+      }
+      if (url.pathname.endsWith('/outbound-dashboard/summary')) return jsonResponse({ data: { totalQuantity: 3 } });
+      if (url.pathname.endsWith('/outbound-dashboard/regions')) return jsonResponse({ data: { groups: [], summary: {} } });
+      return jsonResponse({ error: { code: 'NOT_FOUND' } }, 404);
+    }) as typeof fetch;
+
+    render(<DashboardPage route={dashboardRoute} />);
+    await screen.findByRole('group', { name: '销售趋势折线图，共 1 个日期点、1 条可见折线' });
+    fireEvent.click(screen.getByRole('button', { name: '添加折线' }));
+    fireEvent.click(screen.getByLabelText('折线 2 筛选维度'));
+    fireEvent.click(screen.getByRole('option', { name: '平台' }));
+    fireEvent.click(screen.getByLabelText('折线 2 筛选对象'));
+    fireEvent.click(screen.getByRole('option', { name: '抖音' }));
+
+    await waitFor(() => expect(trendRequests.some((url) => url.includes('platform=douyin'))).toBe(true));
+    const chart = await screen.findByRole('group', { name: '销售趋势折线图，共 1 个日期点、2 条可见折线' });
+    expect(chart).toHaveAttribute('data-series-count', '2');
+    const filteredLegend = screen.getByRole('button', { name: '抖音 · 原销售额' });
+    expect(filteredLegend).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(filteredLegend);
+    expect(filteredLegend).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('group', { name: '销售趋势折线图，共 1 个日期点、1 条可见折线' })).toBeInTheDocument();
   });
 
   it('does not call product-domain APIs when a dashboard-only user lacks their permissions', async () => {
@@ -119,6 +188,9 @@ describe('CoreDashboardPage', () => {
           }
         });
       }
+      if (url.pathname.endsWith('/sales-dashboard-v2/trend')) {
+        return jsonResponse({ data: [] });
+      }
       if (url.pathname.endsWith('/sales-dashboard-v2/dimensions')) {
         return jsonResponse({ data: [], meta: { total: 0 } });
       }
@@ -137,9 +209,9 @@ describe('CoreDashboardPage', () => {
 
     expect(await screen.findByText('本周期尚无正式销售数据')).toBeInTheDocument();
     expect(screen.queryByText('净销量')).not.toBeInTheDocument();
-    const netSalesCard = screen.getByText('净销售额').closest('.ds-kpi-card');
-    const refundCard = screen.getByText('退款金额').closest('.ds-kpi-card');
-    const outboundCard = screen.getByText('出库量').closest('.ds-kpi-card');
+    const netSalesCard = getKpiCard('净销售额');
+    const refundCard = getKpiCard('退款金额');
+    const outboundCard = getKpiCard('出库量');
     expect(within(netSalesCard as HTMLElement).getByText('—')).toBeInTheDocument();
     expect(within(refundCard as HTMLElement).getByText('—')).toBeInTheDocument();
     expect(within(outboundCard as HTMLElement).getByText('2 件')).toBeInTheDocument();
@@ -160,6 +232,9 @@ describe('CoreDashboardPage', () => {
       if (url.pathname.endsWith('/sales-dashboard-v2/summary')) {
         return jsonResponse({ data: { lineCount: 1, grossSalesCents: 20000, grossQuantity: 2, confirmedRefundCents: 0, returnedQuantity: 0, netSalesCents: 20000, netQuantity: 2 } });
       }
+      if (url.pathname.endsWith('/sales-dashboard-v2/trend')) {
+        return jsonResponse({ data: [] });
+      }
       if (url.pathname.endsWith('/outbound-dashboard/summary')) {
         return jsonResponse({ data: { totalQuantity: 2, goodsCount: 1, shopsCount: 1, warehousesCount: 1, latestOutboundDate: '2026-08-10', latestConfirmedAt: '2026-08-10T08:00:00.000Z' } });
       }
@@ -172,8 +247,8 @@ describe('CoreDashboardPage', () => {
     render(<DashboardPage route={dashboardRoute} />);
 
     expect(await screen.findByText('销售地域暂不可用')).toBeInTheDocument();
-    const netSalesCard = screen.getByText('净销售额').closest('.ds-kpi-card');
-    const outboundCard = screen.getByText('出库量').closest('.ds-kpi-card');
+    const netSalesCard = getKpiCard('净销售额');
+    const outboundCard = getKpiCard('出库量');
     expect(within(netSalesCard as HTMLElement).getByText('¥200.00')).toBeInTheDocument();
     expect(within(outboundCard as HTMLElement).getByText('2 件')).toBeInTheDocument();
   });

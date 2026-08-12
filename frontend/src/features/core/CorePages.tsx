@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { Ban, CheckCircle2, CirclePlus, Copy, Eye, KeyRound, Laptop, Moon, MoreHorizontal, PencilLine, ShieldCheck, Sun, Trash2, UserCircle, UsersRound } from 'lucide-react';
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   AppShell,
   Button,
@@ -74,6 +75,7 @@ import {
   listWarehouses,
   updateWarehouse,
   type WarehouseInput,
+  type InventorySnapshotRecord,
   type WarehouseProductRecord,
   type WarehouseRecord
 } from '../../api/services/inventory';
@@ -95,8 +97,13 @@ import {
   type ProductTableRow
 } from '../../api/services/products';
 import {
+  getSalesDashboardV2FilterOptions,
   getSalesDashboardV2Summary,
-  type NetSalesSummary
+  listSalesDashboardV2Trend,
+  type NetSalesFilterOptions,
+  type NetSalesSummary,
+  type NetSalesTrendRow,
+  type SalesDashboardV2Filters
 } from '../../api/services/salesData';
 import {
   getOutboundDashboardSummary,
@@ -762,6 +769,8 @@ type OperatingDashboardSnapshot = {
   outboundSummary: OutboundDashboardSummary | null;
   regions: OutboundRegionDashboard | null;
   regionError: string | null;
+  inventoryRows: InventorySnapshotRecord[];
+  inventoryError: string | null;
   loading: boolean;
   error: string | null;
 };
@@ -771,9 +780,55 @@ const emptyOperatingDashboard: OperatingDashboardSnapshot = {
   outboundSummary: null,
   regions: null,
   regionError: null,
+  inventoryRows: [],
+  inventoryError: null,
   loading: false,
   error: null
 };
+
+type DashboardTrendMetric = 'netSalesCents' | 'grossSalesCents' | 'confirmedRefundCents' | 'netQuantity' | 'grossQuantity' | 'returnedQuantity';
+type DashboardTrendScope = 'all' | 'platform' | 'shopId' | 'shopType' | 'sku' | 'combination' | 'warehouse';
+type DashboardTrendSeriesConfig = {
+  id: string;
+  metric: DashboardTrendMetric;
+  scope: DashboardTrendScope;
+  value: string;
+};
+type DashboardTrendSeriesResult = {
+  config: DashboardTrendSeriesConfig;
+  rows: NetSalesTrendRow[];
+  error: string | null;
+};
+type DashboardTrendChartRow = { period: string } & Record<string, string | number>;
+
+const emptyDashboardTrendOptions: NetSalesFilterOptions = {
+  platforms: [], shops: [], salesUnits: [], combinations: [], warehouses: []
+};
+const dashboardTrendMetricOptions: Array<{ label: string; value: DashboardTrendMetric; unit: 'money' | 'quantity' }> = [
+  { label: '净销售额', value: 'netSalesCents', unit: 'money' },
+  { label: '原销售额', value: 'grossSalesCents', unit: 'money' },
+  { label: '退款金额', value: 'confirmedRefundCents', unit: 'money' },
+  { label: '净销量', value: 'netQuantity', unit: 'quantity' },
+  { label: '原始销量', value: 'grossQuantity', unit: 'quantity' },
+  { label: '退货数量', value: 'returnedQuantity', unit: 'quantity' }
+];
+const dashboardTrendScopeOptions: Array<{ label: string; value: DashboardTrendScope }> = [
+  { label: '全部业务', value: 'all' },
+  { label: '平台', value: 'platform' },
+  { label: '店铺', value: 'shopId' },
+  { label: '店铺类型', value: 'shopType' },
+  { label: '货品', value: 'sku' },
+  { label: '组合货品', value: 'combination' },
+  { label: '仓库', value: 'warehouse' }
+];
+const dashboardTrendColors = [
+  'var(--color-brand-primary)',
+  'var(--chart-map-5)',
+  'var(--color-status-warning-dot)',
+  'var(--chart-waterfall-subtotal)',
+  'var(--color-status-success-dot)'
+];
+const dashboardTrendDashPatterns = [undefined, '8 4', '3 3', '10 3 2 3', '1 4'];
 
 function dashboardDate(value: Date) {
   return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
@@ -794,11 +849,140 @@ function dashboardPeriodRange(period: DashboardPeriod) {
   return { dateFrom: dashboardDate(start), dateTo: dashboardDate(now) };
 }
 
+function formatDashboardTrendDate(period: string) {
+  const [, month = '', day = ''] = period.split('-');
+  return month && day ? `${month}/${day}` : period;
+}
+
+const dashboardTrendMoneyFormatter = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 2 });
+
+function formatDashboardTrendAxisMoney(value: number) {
+  return `¥${Math.round(value / 100).toLocaleString('zh-CN')}`;
+}
+
+function formatDashboardTrendMoney(value: number) {
+  return dashboardTrendMoneyFormatter.format(value / 100);
+}
+
+function dashboardTrendMetric(metric: DashboardTrendMetric) {
+  return dashboardTrendMetricOptions.find((option) => option.value === metric) ?? dashboardTrendMetricOptions[0];
+}
+
+function dashboardTrendScopeLabel(config: DashboardTrendSeriesConfig, options: NetSalesFilterOptions) {
+  if (config.scope === 'all') return '全部业务';
+  const candidates = config.scope === 'platform'
+    ? options.platforms
+    : config.scope === 'shopId'
+      ? options.shops
+      : config.scope === 'sku'
+        ? options.salesUnits
+        : config.scope === 'combination'
+          ? options.combinations
+          : config.scope === 'warehouse'
+            ? options.warehouses
+            : [{ value: 'self_operated', label: '自营店铺' }, { value: 'dealer', label: '经销商店铺' }];
+  return String(candidates.find((option) => option.value === config.value)?.label ?? config.value ?? '未选择');
+}
+
+function dashboardTrendSeriesLabel(config: DashboardTrendSeriesConfig, options: NetSalesFilterOptions) {
+  return `${dashboardTrendScopeLabel(config, options)} · ${dashboardTrendMetric(config.metric).label}`;
+}
+
+function dashboardTrendFilterOptions(scope: DashboardTrendScope, options: NetSalesFilterOptions) {
+  if (scope === 'platform') return options.platforms;
+  if (scope === 'shopId') return options.shops;
+  if (scope === 'shopType') return [{ value: 'self_operated', label: '自营店铺' }, { value: 'dealer', label: '经销商店铺' }];
+  if (scope === 'sku') return options.salesUnits;
+  if (scope === 'combination') return options.combinations;
+  if (scope === 'warehouse') return options.warehouses;
+  return [];
+}
+
+function dashboardTrendFilters(config: DashboardTrendSeriesConfig, range: { dateFrom: string; dateTo: string }): SalesDashboardV2Filters {
+  if (config.scope === 'all') return range;
+  return { ...range, [config.scope]: config.value };
+}
+
+function dashboardTrendValue(value: number, metric: DashboardTrendMetric) {
+  return dashboardTrendMetric(metric).unit === 'money' ? formatDashboardTrendMoney(value) : `${value.toLocaleString('zh-CN')} 件`;
+}
+
+function DashboardSalesTrend({ hiddenSeriesIds, onToggleSeries, options, results }: {
+  hiddenSeriesIds: string[];
+  onToggleSeries: (seriesId: string) => void;
+  options: NetSalesFilterOptions;
+  results: DashboardTrendSeriesResult[];
+}) {
+  const chartRows = useMemo<DashboardTrendChartRow[]>(() => {
+    const byPeriod = new Map<string, DashboardTrendChartRow>();
+    for (const result of results) {
+      for (const row of result.rows) {
+        const point = byPeriod.get(row.period) ?? { period: row.period };
+        point[result.config.id] = Number(row[result.config.metric] ?? 0);
+        byPeriod.set(row.period, point);
+      }
+    }
+    return [...byPeriod.values()].sort((left, right) => String(left.period).localeCompare(String(right.period)));
+  }, [results]);
+  const visibleResults = results.filter((result) => result.rows.length > 0 && !hiddenSeriesIds.includes(result.config.id));
+  const hasMoney = visibleResults.some((result) => dashboardTrendMetric(result.config.metric).unit === 'money');
+  const hasQuantity = visibleResults.some((result) => dashboardTrendMetric(result.config.metric).unit === 'quantity');
+  return (
+    <>
+      <div aria-label="销售趋势图例" className="core-page__dashboard-trend-legend" role="group">
+        {results.map((result, index) => {
+          const visible = !hiddenSeriesIds.includes(result.config.id);
+          return <Button aria-pressed={visible} className="core-page__dashboard-trend-legend-item" data-active={visible} key={result.config.id} onClick={() => onToggleSeries(result.config.id)} variant="ghost"><span aria-hidden="true" className="core-page__dashboard-trend-swatch" data-pattern={index % 3} style={{ '--dashboard-trend-color': dashboardTrendColors[index] } as CSSProperties} />{dashboardTrendSeriesLabel(result.config, options)}</Button>;
+        })}
+      </div>
+      <div
+        aria-label={`销售趋势折线图，共 ${chartRows.length} 个日期点、${visibleResults.length} 条可见折线`}
+        className="core-page__dashboard-trend-chart"
+        data-periods={chartRows.map((row) => row.period).join('|')}
+        data-series-count={visibleResults.length}
+        role="group"
+      >
+        <ResponsiveContainer debounce={120} height="100%" width="100%">
+          <LineChart data={chartRows} margin={{ bottom: 4, left: 8, right: 20, top: 12 }}>
+            <CartesianGrid stroke="var(--color-border-subtle)" vertical={false} />
+            <XAxis axisLine={false} dataKey="period" fontSize={12} tickFormatter={formatDashboardTrendDate} tickLine={false} />
+            {hasMoney ? <YAxis axisLine={false} fontSize={12} tickFormatter={(value) => formatDashboardTrendAxisMoney(Number(value))} tickLine={false} width={76} yAxisId="money" /> : null}
+            {hasQuantity ? <YAxis axisLine={false} fontSize={12} orientation="right" tickFormatter={(value) => Number(value).toLocaleString('zh-CN')} tickLine={false} width={58} yAxisId="quantity" /> : null}
+            <Tooltip
+              formatter={(value, name, item) => {
+                const result = results.find((candidate) => candidate.config.id === String(item.dataKey));
+                return [result ? dashboardTrendValue(Number(value), result.config.metric) : Number(value).toLocaleString('zh-CN'), name];
+              }}
+              labelFormatter={(label) => String(label)}
+            />
+            {visibleResults.map((result) => {
+              const seriesIndex = results.findIndex((candidate) => candidate.config.id === result.config.id);
+              return <Line activeDot={{ r: 4 }} dataKey={result.config.id} dot={chartRows.length <= 7} isAnimationActive={false} key={result.config.id} name={dashboardTrendSeriesLabel(result.config, options)} stroke={dashboardTrendColors[seriesIndex]} strokeDasharray={dashboardTrendDashPatterns[seriesIndex]} strokeWidth={seriesIndex === 0 ? 3 : 2} type="monotone" yAxisId={dashboardTrendMetric(result.config.metric).unit} />;
+            })}
+          </LineChart>
+        </ResponsiveContainer>
+        <ol aria-label="销售趋势明细" className="core-page__dashboard-trend-details">
+          {chartRows.map((row) => <li key={row.period}>{row.period}：{visibleResults.map((result) => `${dashboardTrendSeriesLabel(result.config, options)} ${dashboardTrendValue(Number(row[result.config.id] ?? 0), result.config.metric)}`).join('；')}</li>)}
+        </ol>
+      </div>
+    </>
+  );
+}
+
 export function DashboardPage({ route }: { route: RouteDefinition }) {
   const canViewSales = usePermission('sales.view');
+  const canViewInventory = usePermission('inventory.view');
   const canViewOutbound = hasAnyPermission(['outbound.view', 'inventory.view', 'inventory.manage', 'salesData.view']);
   const [dashboardPeriod, setDashboardPeriod] = useState<DashboardPeriod>('month');
   const [operating, setOperating] = useState<OperatingDashboardSnapshot>(emptyOperatingDashboard);
+  const [trendOptions, setTrendOptions] = useState<NetSalesFilterOptions>(emptyDashboardTrendOptions);
+  const [trendOptionsLoading, setTrendOptionsLoading] = useState(false);
+  const [trendOptionsError, setTrendOptionsError] = useState<string | null>(null);
+  const [trendSeries, setTrendSeries] = useState<DashboardTrendSeriesConfig[]>([{ id: 'trend-0', metric: 'netSalesCents', scope: 'all', value: '' }]);
+  const [trendResults, setTrendResults] = useState<DashboardTrendSeriesResult[]>([]);
+  const [trendLoading, setTrendLoading] = useState(false);
+  const [hiddenTrendSeriesIds, setHiddenTrendSeriesIds] = useState<string[]>([]);
+  const nextTrendSeriesId = useRef(1);
   const [reloadVersion, setReloadVersion] = useState(0);
 
   useEffect(() => {
@@ -816,14 +1000,21 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
           .then((response) => ({ response, error: null }))
           .catch((error) => ({ response: null, error: getApiErrorMessage(error, '销售地域加载失败，请稍后重试。') }))
       : Promise.resolve({ response: null, error: null });
-    Promise.all([salesRequest, outboundRequest, regionRequest])
-      .then(([sales, outbound, region]) => {
+    const inventoryRequest = canViewInventory
+      ? listInventorySnapshots()
+          .then((response) => ({ response, error: null }))
+          .catch((error) => ({ response: null, error: getApiErrorMessage(error, '库存概况加载失败，请稍后重试。') }))
+      : Promise.resolve({ response: null, error: null });
+    Promise.all([salesRequest, outboundRequest, regionRequest, inventoryRequest])
+      .then(([sales, outbound, region, inventory]) => {
         if (!active) return;
         setOperating({
           summary: sales?.data ?? null,
           outboundSummary: outbound?.data ?? null,
           regions: region.response?.data ?? null,
           regionError: region.error,
+          inventoryRows: inventory.response?.data ?? [],
+          inventoryError: inventory.error,
           loading: false,
           error: null
         });
@@ -836,14 +1027,94 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
     return () => {
       active = false;
     };
-  }, [canViewOutbound, canViewSales, dashboardPeriod, reloadVersion]);
+  }, [canViewInventory, canViewOutbound, canViewSales, dashboardPeriod, reloadVersion]);
+
+  useEffect(() => {
+    if (!canViewSales) {
+      setTrendOptions(emptyDashboardTrendOptions);
+      return undefined;
+    }
+    let active = true;
+    setTrendOptionsLoading(true);
+    setTrendOptionsError(null);
+    getSalesDashboardV2FilterOptions()
+      .then((response) => {
+        if (active) setTrendOptions(response.data);
+      })
+      .catch((error) => {
+        if (active) setTrendOptionsError(getApiErrorMessage(error, '销售趋势筛选项加载失败，请稍后重试。'));
+      })
+      .finally(() => {
+        if (active) setTrendOptionsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canViewSales]);
+
+  useEffect(() => {
+    if (!canViewSales) {
+      setTrendResults([]);
+      return undefined;
+    }
+    const validSeries = trendSeries.filter((series) => series.scope === 'all' || series.value);
+    let active = true;
+    const range = dashboardPeriodRange(dashboardPeriod);
+    setTrendResults([]);
+    setTrendLoading(true);
+    Promise.all(validSeries.map(async (config): Promise<DashboardTrendSeriesResult> => {
+      try {
+        const response = await listSalesDashboardV2Trend(dashboardTrendFilters(config, range));
+        return { config, rows: response.data, error: null };
+      } catch (error) {
+        return { config, rows: [], error: getApiErrorMessage(error, `${dashboardTrendMetric(config.metric).label}趋势加载失败。`) };
+      }
+    })).then((results) => {
+      if (active) setTrendResults(results);
+    }).finally(() => {
+      if (active) setTrendLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [canViewSales, dashboardPeriod, trendSeries]);
+
+  function updateTrendSeries(seriesId: string, patch: Partial<DashboardTrendSeriesConfig>) {
+    setTrendSeries((current) => current.map((series) => series.id === seriesId ? { ...series, ...patch } : series));
+  }
+
+  function addTrendSeries() {
+    if (trendSeries.length >= dashboardTrendColors.length) return;
+    const usedMetrics = new Set(trendSeries.map((series) => series.metric));
+    const metric = dashboardTrendMetricOptions.find((option) => !usedMetrics.has(option.value))?.value ?? 'netSalesCents';
+    const id = `trend-${nextTrendSeriesId.current}`;
+    nextTrendSeriesId.current += 1;
+    setTrendSeries((current) => [...current, { id, metric, scope: 'all', value: '' }]);
+  }
+
+  function removeTrendSeries(seriesId: string) {
+    setTrendSeries((current) => current.filter((series) => series.id !== seriesId));
+    setHiddenTrendSeriesIds((current) => current.filter((id) => id !== seriesId));
+  }
+
+  function toggleTrendSeries(seriesId: string) {
+    setHiddenTrendSeriesIds((current) => current.includes(seriesId) ? current.filter((id) => id !== seriesId) : [...current, seriesId]);
+  }
+
   const formalSalesHasData = Number(operating.summary?.lineCount ?? 0) > 0;
   const outboundHasData = Number(operating.outboundSummary?.totalQuantity ?? 0) > 0;
   const recognizedRegions = operating.regions?.groups.filter((group) => group.code !== '__unknown__') ?? [];
   const topRegions = [...recognizedRegions].sort((left, right) => right.quantity - left.quantity).slice(0, 5);
+  const latestInventoryDate = operating.inventoryRows.reduce((latest, row) => String(row.cutoffDate ?? '') > latest ? String(row.cutoffDate) : latest, '');
+  const latestInventoryRows = latestInventoryDate ? operating.inventoryRows.filter((row) => row.cutoffDate === latestInventoryDate) : [];
+  const inventoryProductCount = new Set(latestInventoryRows.map((row) => String(row.productId ?? '')).filter(Boolean)).size;
+  const inventoryWarehouseCount = new Set(latestInventoryRows.map((row) => String(row.warehouseId ?? '')).filter(Boolean)).size;
+  const inventoryPieceQuantity = latestInventoryRows.reduce((sum, row) => sum + Number(row.pieceQuantity ?? 0), 0);
+  const inventoryBoxQuantity = latestInventoryRows.reduce((sum, row) => sum + Number(row.boxQuantity ?? 0), 0);
+  const trendErrors = trendResults.map((result) => result.error).filter((error): error is string => Boolean(error));
 
   return (
-    <PageFrame description="聚焦销售经营概况与地域分布；库存模块将在开发完成后接入。" route={route}>
+    <PageFrame description="聚焦销售经营概况、可配置趋势、地域分布与最新库存。" route={route}>
       <Section
         action={
           <Select
@@ -879,6 +1150,34 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
           </>
         ) : null}
       </Section>
+      {canViewSales ? (
+        <Section
+          description="每条折线都可以独立选择指标和业务对象；图例可点击显示或隐藏。"
+          title="销售趋势"
+        >
+          <div aria-label="销售趋势折线配置" className="core-page__dashboard-trend-builder">
+            {trendSeries.map((series, index) => {
+              const filterOptions = dashboardTrendFilterOptions(series.scope, trendOptions);
+              return <div aria-label={`折线 ${index + 1} 配置`} className="core-page__dashboard-trend-series-editor" key={series.id} role="group">
+                <span className="core-page__dashboard-trend-series-index" style={{ '--dashboard-trend-color': dashboardTrendColors[index] } as CSSProperties}>折线 {index + 1}</span>
+                <Select ariaLabel={`折线 ${index + 1} 指标`} onValueChange={(metric) => updateTrendSeries(series.id, { metric: metric as DashboardTrendMetric })} options={dashboardTrendMetricOptions} value={series.metric} />
+                <Select ariaLabel={`折线 ${index + 1} 筛选维度`} loading={trendOptionsLoading} onValueChange={(scope) => updateTrendSeries(series.id, { scope: scope as DashboardTrendScope, value: '' })} options={dashboardTrendScopeOptions} value={series.scope} />
+                {series.scope !== 'all' ? <Select ariaLabel={`折线 ${index + 1} 筛选对象`} disabled={Boolean(trendOptionsError)} loading={trendOptionsLoading} onValueChange={(value) => updateTrendSeries(series.id, { value })} options={filterOptions} placeholder="选择对象" value={series.value} /> : <span className="core-page__dashboard-trend-all-scope">汇总全部业务</span>}
+                <Button aria-label={`移除折线 ${index + 1}`} disabled={trendSeries.length === 1} leadingIcon={<Trash2 size={16} />} onClick={() => removeTrendSeries(series.id)} variant="ghost">移除</Button>
+              </div>;
+            })}
+            <div className="core-page__dashboard-trend-builder-footer">
+              <Button disabled={trendSeries.length >= dashboardTrendColors.length} leadingIcon={<CirclePlus size={16} />} onClick={addTrendSeries} variant="secondary">添加折线</Button>
+              <span className="ds-value ds-value--muted">最多同时对比 {dashboardTrendColors.length} 条折线</span>
+            </div>
+          </div>
+          {trendOptionsError ? <FeedbackNotice title="部分筛选暂不可用" tone="warning">{trendOptionsError}</FeedbackNotice> : null}
+          {trendErrors.length > 0 ? <FeedbackNotice title="部分折线加载失败" tone="warning">{trendErrors.join('；')}</FeedbackNotice> : null}
+          {trendLoading ? <LoadingState label="正在加载销售趋势" skeleton={{ rows: 4, variant: 'table' }} /> : null}
+          {!trendLoading && trendResults.length === 0 ? <EmptyState description="请选择完整的筛选条件；当前周期形成正式销售单后，这里会显示每日变化。" title="暂无销售趋势" /> : null}
+          {!trendLoading && trendResults.some((result) => result.rows.length > 0) ? <DashboardSalesTrend hiddenSeriesIds={hiddenTrendSeriesIds} onToggleSeries={toggleTrendSeries} options={trendOptions} results={trendResults} /> : null}
+        </Section>
+      ) : null}
       {canViewOutbound ? <Section description="复用销量数据中已确认出库记录的省级地域统计。" title="销售地域">
         {operating.regionError ? <FeedbackNotice title="销售地域暂不可用" tone="warning">{operating.regionError}</FeedbackNotice> : null}
         {!operating.loading && !operating.regionError && operating.regions?.groups.length === 0 ? <EmptyState description="导入含收货地域的出库数据后，这里会自动形成分布。" title="暂无销售地域数据" /> : null}
@@ -889,9 +1188,19 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
           </ol>
         </div> : null}
       </Section> : null}
-      <Section description="库存数据域尚未具备稳定的业务口径，当前不使用销售数据伪造库存指标。" title="库存概况">
-        <EmptyState description="待库存模块完成后，这里将接入可用库存、库龄与预警概况。" title="库存模块尚未开发" />
-      </Section>
+      {canViewInventory ? <Section description="展示最新库存快照，不以销售或出库数据推算库存。" title="库存概况">
+        {operating.inventoryError ? <FeedbackNotice title="库存概况暂不可用" tone="warning">{operating.inventoryError}</FeedbackNotice> : null}
+        {!operating.loading && !operating.inventoryError && latestInventoryRows.length === 0 ? <EmptyState description="形成库存快照后，这里会展示最新库存规模。" title="暂无库存快照" /> : null}
+        {latestInventoryRows.length > 0 ? <>
+          <div className="core-page__kpis">
+            <KpiCard format="quantity" title="库存散件" unit="件" value={inventoryPieceQuantity} />
+            <KpiCard format="quantity" title="库存箱数" unit="箱/盒" value={inventoryBoxQuantity} />
+            <KpiCard format="quantity" title="覆盖产品" unit="个" value={inventoryProductCount} />
+            <KpiCard format="quantity" title="覆盖仓库" unit="个" value={inventoryWarehouseCount} />
+          </div>
+          <p className="core-page__dashboard-inventory-date">最新库存日期：{latestInventoryDate}</p>
+        </> : null}
+      </Section> : null}
     </PageFrame>
   );
 }
