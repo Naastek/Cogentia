@@ -269,32 +269,29 @@ function formatRoundedCurrency(valueCents: number) {
   return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(valueCents / 100);
 }
 
-function formatCompactCurrency(valueCents: number) {
-  const value = valueCents / 100;
-  const absoluteValue = Math.abs(value);
-  const scale = absoluteValue >= 100_000_000
-    ? { divisor: 100_000_000, unit: '亿' }
-    : absoluteValue >= 10_000
-      ? { divisor: 10_000, unit: '万' }
-      : absoluteValue >= 1_000
-        ? { divisor: 1_000, unit: '千' }
-        : { divisor: 1, unit: '元' };
-
-  return {
-    value: new Intl.NumberFormat('zh-CN', {
-      style: 'currency', currency: 'CNY', minimumFractionDigits: 0, maximumFractionDigits: 0
-    }).format(value / scale.divisor),
-    unit: scale.unit
-  };
+function formatChineseMagnitude(valueCents: number) {
+  const roundedYuan = Math.round(valueCents / 100);
+  const absoluteYuan = Math.abs(roundedYuan);
+  const parts = [
+    { divisor: 100_000_000, unit: '亿' },
+    { divisor: 10_000, unit: '万' },
+    { divisor: 1_000, unit: '千' }
+  ];
+  let remainder = absoluteYuan;
+  const text = parts.flatMap(({ divisor, unit }) => {
+    const amount = Math.floor(remainder / divisor);
+    remainder %= divisor;
+    return amount > 0 ? [`${amount}${unit}`] : [];
+  }).join('');
+  return `${roundedYuan < 0 ? '-' : ''}${text || '元'}`;
 }
 
-function CompactCurrencyValue({ valueCents }: { valueCents: number }) {
-  const compact = formatCompactCurrency(valueCents);
+function DetailedCurrencyValue({ valueCents }: { valueCents: number }) {
   const precise = formatCurrency(valueCents);
   return (
     <strong aria-label={precise} title={precise}>
-      <span aria-hidden="true">{compact.value}</span>
-      <span aria-hidden="true" className="sales-volume__summary-unit">{compact.unit}</span>
+      <span aria-hidden="true">{formatRoundedCurrency(valueCents)}</span>
+      <span aria-hidden="true" className="sales-volume__summary-unit">{formatChineseMagnitude(valueCents)}</span>
     </strong>
   );
 }
@@ -302,7 +299,7 @@ function CompactCurrencyValue({ valueCents }: { valueCents: number }) {
 function SummaryCurrencyValue({ canViewAmounts, valueCents }: { canViewAmounts: boolean; valueCents: number | null }) {
   if (!canViewAmounts) return <strong>权限受限</strong>;
   if (valueCents === null) return <strong aria-label="金额加载中">—</strong>;
-  return <CompactCurrencyValue valueCents={valueCents} />;
+  return <DetailedCurrencyValue valueCents={valueCents} />;
 }
 
 function shopDisplayName(shop: unknown, platform: unknown) {

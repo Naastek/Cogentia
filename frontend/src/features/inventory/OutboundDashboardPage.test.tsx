@@ -277,9 +277,9 @@ describe('OutboundDashboardPage', () => {
     expect((await screen.findAllByText('1,286')).length).toBeGreaterThan(0);
     expect(await screen.findByLabelText('¥368,520.00')).toBeInTheDocument();
     const summary = screen.getByRole('region', { name: '销售数据汇总' });
-    expect(within(summary).getByText('本期销售金额').nextElementSibling).toHaveTextContent('¥37万');
+    expect(within(summary).getByText('本期销售金额').nextElementSibling).toHaveTextContent('¥368,52036万8千');
     expect(within(summary).getByText('本期销售金额').nextElementSibling).toHaveAccessibleName('¥368,520.00');
-    expect(within(summary).getByText('日均销售金额').nextElementSibling).toHaveTextContent('¥6万');
+    expect(within(summary).getByText('日均销售金额').nextElementSibling).toHaveTextContent('¥61,4206万1千');
     expect(within(summary).getByText('日均销售金额').nextElementSibling).toHaveAccessibleName('¥61,420.00');
     expect(within(summary).getByText('按已导入至 2026-07-06 的 6 个自然日计算')).toBeInTheDocument();
     expect(within(summary).getByText('1,286').closest('strong')).toHaveTextContent('1,286件');
@@ -300,7 +300,7 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     const summary = await screen.findByRole('region', { name: '销售数据汇总' });
-    expect(summary.textContent).toMatch(/本期销售金额.*¥37万.*本期销量（出库量）.*1,286.*日均销售金额.*¥6万/s);
+    expect(summary.textContent).toMatch(/本期销售金额.*¥368,520.*36万8千.*本期销量（出库量）.*1,286.*日均销售金额.*¥61,420.*6万1千/s);
     expect(within(summary).queryByText('按已确认出库记录统计')).not.toBeInTheDocument();
     expect(within(summary).queryByText('动销货品')).not.toBeInTheDocument();
     expect(within(summary).queryByText('活跃店铺')).not.toBeInTheDocument();
