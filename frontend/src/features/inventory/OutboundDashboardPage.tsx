@@ -269,6 +269,42 @@ function formatRoundedCurrency(valueCents: number) {
   return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(valueCents / 100);
 }
 
+function formatCompactCurrency(valueCents: number) {
+  const value = valueCents / 100;
+  const absoluteValue = Math.abs(value);
+  const scale = absoluteValue >= 100_000_000
+    ? { divisor: 100_000_000, unit: '亿' }
+    : absoluteValue >= 10_000
+      ? { divisor: 10_000, unit: '万' }
+      : absoluteValue >= 1_000
+        ? { divisor: 1_000, unit: '千' }
+        : { divisor: 1, unit: '元' };
+
+  return {
+    value: new Intl.NumberFormat('zh-CN', {
+      style: 'currency', currency: 'CNY', minimumFractionDigits: 0, maximumFractionDigits: 0
+    }).format(value / scale.divisor),
+    unit: scale.unit
+  };
+}
+
+function CompactCurrencyValue({ valueCents }: { valueCents: number }) {
+  const compact = formatCompactCurrency(valueCents);
+  const precise = formatCurrency(valueCents);
+  return (
+    <strong aria-label={precise} title={precise}>
+      <span aria-hidden="true">{compact.value}</span>
+      <span aria-hidden="true" className="sales-volume__summary-unit">{compact.unit}</span>
+    </strong>
+  );
+}
+
+function SummaryCurrencyValue({ canViewAmounts, valueCents }: { canViewAmounts: boolean; valueCents: number | null }) {
+  if (!canViewAmounts) return <strong>权限受限</strong>;
+  if (valueCents === null) return <strong aria-label="金额加载中">—</strong>;
+  return <CompactCurrencyValue valueCents={valueCents} />;
+}
+
 function shopDisplayName(shop: unknown, platform: unknown) {
   const name = textValue(shop);
   const platformName = textValue(platform, '');
@@ -500,7 +536,6 @@ function FilterPanel({
 
 function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: OutboundDashboardSummary; amounts: SalesDataWorkspaceAmounts | null; canViewAmounts: boolean; filters: OutboundDashboardFilters }) {
   const salesAmountCents = amounts?.summary.salesAmountCents ?? 0;
-  const amountValue = canViewAmounts && amounts ? formatCurrency(salesAmountCents) : '权限受限';
   const averageTo = averagePeriodEnd(filters.dateFrom, filters.dateTo, summary.latestOutboundDate);
   const days = inclusiveDayCount(filters.dateFrom, averageTo);
   const items = [
@@ -511,7 +546,7 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: O
     <section className="sales-volume__summary" aria-label="销售数据汇总">
       <div className="sales-volume__summary-primary sales-volume__summary-primary--amount">
         <span>本期销售金额</span>
-        <strong>{amountValue}</strong>
+        <SummaryCurrencyValue canViewAmounts={canViewAmounts} valueCents={amounts ? salesAmountCents : null} />
         <small>{filters.dateFrom || '不限起始日'} 至 {filters.dateTo || '当前'}</small>
       </div>
       <div className="sales-volume__summary-primary">
@@ -520,7 +555,7 @@ function SummaryBand({ summary, amounts, canViewAmounts, filters }: { summary: O
       </div>
       <div className="sales-volume__summary-primary sales-volume__summary-primary--average">
         <span>日均销售金额</span>
-        <strong>{canViewAmounts && amounts ? formatRoundedCurrency(salesAmountCents / days) : '权限受限'}</strong>
+        <SummaryCurrencyValue canViewAmounts={canViewAmounts} valueCents={amounts ? salesAmountCents / days : null} />
         <small>按已导入至 {averageTo || '当前'} 的 {days} 个自然日计算</small>
       </div>
       {items.map((item) => <div className="sales-volume__summary-item" key={item.label}><span>{item.label}</span><strong>{item.value}</strong></div>)}

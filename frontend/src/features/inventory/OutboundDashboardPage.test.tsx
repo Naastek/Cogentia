@@ -275,10 +275,12 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
     expect(await screen.findByRole('heading', { name: '销售数据' })).toBeInTheDocument();
     expect((await screen.findAllByText('1,286')).length).toBeGreaterThan(0);
-    expect((await screen.findAllByText('¥368,520.00')).length).toBeGreaterThan(0);
+    expect(await screen.findByLabelText('¥368,520.00')).toBeInTheDocument();
     const summary = screen.getByRole('region', { name: '销售数据汇总' });
-    expect(within(summary).getByText('本期销售金额').nextElementSibling).toHaveTextContent('¥368,520');
-    expect(within(summary).getByText('日均销售金额').nextElementSibling).toHaveTextContent('¥61,420');
+    expect(within(summary).getByText('本期销售金额').nextElementSibling).toHaveTextContent('¥37万');
+    expect(within(summary).getByText('本期销售金额').nextElementSibling).toHaveAccessibleName('¥368,520.00');
+    expect(within(summary).getByText('日均销售金额').nextElementSibling).toHaveTextContent('¥6万');
+    expect(within(summary).getByText('日均销售金额').nextElementSibling).toHaveAccessibleName('¥61,420.00');
     expect(within(summary).getByText('按已导入至 2026-07-06 的 6 个自然日计算')).toBeInTheDocument();
     expect(within(summary).getByText('1,286').closest('strong')).toHaveTextContent('1,286件');
     expect(within(summary).getByText('件')).toHaveClass('sales-volume__summary-unit');
@@ -298,7 +300,7 @@ describe('OutboundDashboardPage', () => {
     render(<OutboundDashboardPage />);
 
     const summary = await screen.findByRole('region', { name: '销售数据汇总' });
-    expect(summary.textContent).toMatch(/本期销售金额.*¥368,520.*本期销量（出库量）.*1,286.*日均销售金额/s);
+    expect(summary.textContent).toMatch(/本期销售金额.*¥37万.*本期销量（出库量）.*1,286.*日均销售金额.*¥6万/s);
     expect(within(summary).queryByText('按已确认出库记录统计')).not.toBeInTheDocument();
     expect(within(summary).queryByText('动销货品')).not.toBeInTheDocument();
     expect(within(summary).queryByText('活跃店铺')).not.toBeInTheDocument();
@@ -327,6 +329,22 @@ describe('OutboundDashboardPage', () => {
     expect(screen.getByText('正在加载销售数据')).toBeInTheDocument();
   });
 
+  it('does not show a permission error while an authorized amount request is still pending', async () => {
+    installOutboundDashboardFetch();
+    setRuntimePermissions(['sales.view']);
+    const fetchDashboard = globalThis.fetch;
+    globalThis.fetch = ((input, init) => {
+      if (String(input).includes('/sales-data-workspace/amounts')) return new Promise<Response>(() => {});
+      return fetchDashboard(input, init);
+    }) as typeof fetch;
+
+    render(<OutboundDashboardPage />);
+
+    const summary = await screen.findByRole('region', { name: '销售数据汇总' });
+    expect(within(summary).queryAllByText('权限受限')).toHaveLength(0);
+    expect(within(summary).getAllByLabelText('金额加载中')).toHaveLength(2);
+  });
+
   it('separates the reporting range from display granularity and avoids a duplicate shop picker', async () => {
     installOutboundDashboardFetch();
     render(<OutboundDashboardPage />);
@@ -348,7 +366,7 @@ describe('OutboundDashboardPage', () => {
     const calls = installOutboundDashboardFetch();
     setRuntimePermissions(['sales.view']);
     render(<OutboundDashboardPage />);
-    await screen.findAllByText('¥368,520.00');
+    await screen.findByLabelText('¥368,520.00');
 
     const dayAmountRequests = calls.filter((call) => {
       const url = new URL(call.url, window.location.origin);
@@ -862,7 +880,7 @@ describe('OutboundDashboardPage', () => {
     setRuntimePermissions(['sales.view']);
     render(<OutboundDashboardPage />);
 
-    await screen.findAllByText('¥368,520.00');
+    await screen.findByLabelText('¥368,520.00');
     const amountMetric = screen.getByRole('button', { name: '货品销售金额' });
     expect(screen.queryByRole('button', { name: '全部' })).not.toBeInTheDocument();
     fireEvent.click(amountMetric);
