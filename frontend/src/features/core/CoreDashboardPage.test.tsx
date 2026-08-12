@@ -77,7 +77,8 @@ describe('CoreDashboardPage', () => {
       if (url.pathname.endsWith('/inventory/snapshots')) {
         return jsonResponse({ data: [
           { cutoffDate: '2026-08-10', warehouseId: 'WH-AH-CZ', productId: 'P-01', pieceQuantity: 36, boxQuantity: 3 },
-          { cutoffDate: '2026-08-09', warehouseId: 'WH-AH-CZ', productId: 'P-01', pieceQuantity: 30, boxQuantity: 2 }
+          { cutoffDate: '2026-08-09', warehouseId: 'WH-AH-CZ', productId: 'P-01', pieceQuantity: 30, boxQuantity: 2 },
+          { cutoffDate: '2026-08-09', warehouseId: 'WH-JS-NJ', productId: 'P-02', pieceQuantity: 4, boxQuantity: 1 }
         ] });
       }
       return jsonResponse({ error: { code: 'NOT_FOUND', message: 'not found' } }, 404);
@@ -94,8 +95,9 @@ describe('CoreDashboardPage', () => {
     expect(trendDetails).toHaveTextContent('2026-08-09：全部业务 · 净销售额 ¥560.00');
     expect(screen.getByRole('heading', { name: '销售地域' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '库存概况' })).toBeInTheDocument();
-    expect(screen.getByText('库存散件').closest('.ds-kpi-card')).toHaveTextContent('36 件');
-    expect(screen.getByText('最新库存日期：2026-08-10')).toBeInTheDocument();
+    expect(screen.getByText('库存散件').closest('.ds-kpi-card')).toHaveTextContent('40 件');
+    expect(screen.getByText('覆盖仓库').closest('.ds-kpi-card')).toHaveTextContent('2 个');
+    expect(screen.getByText('各仓库最近快照：2026-08-09 至 2026-08-10')).toBeInTheDocument();
     expect(screen.queryByText('资料待办')).not.toBeInTheDocument();
     expect(screen.queryByText('平台销售额排行')).not.toBeInTheDocument();
     expect(requests).toHaveLength(6);
@@ -110,10 +112,14 @@ describe('CoreDashboardPage', () => {
     globalThis.fetch = (async (input) => {
       const url = new URL(String(input));
       if (url.pathname.endsWith('/sales-dashboard-v2/summary')) return jsonResponse({ data: { lineCount: 2, grossSalesCents: 12000, grossQuantity: 3, confirmedRefundCents: 0, returnedQuantity: 0, netSalesCents: 12000, netQuantity: 3 } });
-      if (url.pathname.endsWith('/sales-dashboard-v2/filter-options')) return jsonResponse({ data: { platforms: [{ value: 'douyin', label: '抖音' }], shops: [], salesUnits: [], combinations: [], warehouses: [] } });
+      if (url.pathname.endsWith('/sales-dashboard-v2/filter-options')) return jsonResponse({ data: { platforms: [{ value: 'douyin', label: '抖音' }], shops: [], salesUnits: [], combinations: [], warehouses: [{ value: 'WH-AH-CZ', label: '安徽滁州润佳' }] } });
       if (url.pathname.endsWith('/sales-dashboard-v2/trend')) {
         trendRequests.push(url.toString());
-        return jsonResponse({ data: [{ period: '2026-08-10', lineCount: 2, grossSalesCents: 12000, grossQuantity: 3, confirmedRefundCents: 0, returnedQuantity: 0, netSalesCents: 12000, netQuantity: 3 }] });
+        const latestPoint = { period: '2026-08-10', lineCount: 2, grossSalesCents: 12000, grossQuantity: 3, confirmedRefundCents: 0, returnedQuantity: 0, netSalesCents: 12000, netQuantity: 3 };
+        return jsonResponse({ data: url.searchParams.has('platform') ? [latestPoint] : [
+          { ...latestPoint, period: '2026-08-09', grossSalesCents: 8000, netSalesCents: 8000 },
+          latestPoint
+        ] });
       }
       if (url.pathname.endsWith('/outbound-dashboard/summary')) return jsonResponse({ data: { totalQuantity: 3 } });
       if (url.pathname.endsWith('/outbound-dashboard/regions')) return jsonResponse({ data: { groups: [], summary: {} } });
@@ -121,21 +127,29 @@ describe('CoreDashboardPage', () => {
     }) as typeof fetch;
 
     render(<DashboardPage route={dashboardRoute} />);
-    await screen.findByRole('group', { name: '销售趋势折线图，共 1 个日期点、1 条可见折线' });
+    await screen.findByRole('group', { name: '销售趋势折线图，共 2 个日期点、1 条可见折线' });
     fireEvent.click(screen.getByRole('button', { name: '添加折线' }));
-    fireEvent.click(screen.getByLabelText('折线 2 筛选维度'));
+    const secondSeries = screen.getByRole('group', { name: '折线 2 配置' });
+    fireEvent.click(within(secondSeries).getByRole('button', { name: '添加筛选条件' }));
+    fireEvent.click(screen.getByLabelText('折线 2 筛选 1 维度'));
     fireEvent.click(screen.getByRole('option', { name: '平台' }));
-    fireEvent.click(screen.getByLabelText('折线 2 筛选对象'));
+    fireEvent.click(screen.getByLabelText('折线 2 筛选 1 对象'));
     fireEvent.click(screen.getByRole('option', { name: '抖音' }));
+    fireEvent.click(within(secondSeries).getByRole('button', { name: '添加筛选条件' }));
+    fireEvent.click(screen.getByLabelText('折线 2 筛选 2 维度'));
+    fireEvent.click(screen.getByRole('option', { name: '仓库' }));
+    fireEvent.click(screen.getByLabelText('折线 2 筛选 2 对象'));
+    fireEvent.click(screen.getByRole('option', { name: '安徽滁州润佳' }));
 
-    await waitFor(() => expect(trendRequests.some((url) => url.includes('platform=douyin'))).toBe(true));
-    const chart = await screen.findByRole('group', { name: '销售趋势折线图，共 1 个日期点、2 条可见折线' });
+    await waitFor(() => expect(trendRequests.some((url) => url.includes('platform=douyin') && url.includes('warehouse=WH-AH-CZ'))).toBe(true));
+    const chart = await screen.findByRole('group', { name: '销售趋势折线图，共 2 个日期点、2 条可见折线' });
     expect(chart).toHaveAttribute('data-series-count', '2');
-    const filteredLegend = screen.getByRole('button', { name: '抖音 · 原销售额' });
+    expect(screen.getByRole('list', { name: '销售趋势明细' })).toHaveTextContent('抖音 + 安徽滁州润佳 · 原销售额 无数据');
+    const filteredLegend = screen.getByRole('button', { name: '抖音 + 安徽滁州润佳 · 原销售额' });
     expect(filteredLegend).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(filteredLegend);
     expect(filteredLegend).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByRole('group', { name: '销售趋势折线图，共 1 个日期点、1 条可见折线' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '销售趋势折线图，共 2 个日期点、1 条可见折线' })).toBeInTheDocument();
   });
 
   it('does not call product-domain APIs when a dashboard-only user lacks their permissions', async () => {

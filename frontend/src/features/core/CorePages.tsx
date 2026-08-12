@@ -787,12 +787,11 @@ const emptyOperatingDashboard: OperatingDashboardSnapshot = {
 };
 
 type DashboardTrendMetric = 'netSalesCents' | 'grossSalesCents' | 'confirmedRefundCents' | 'netQuantity' | 'grossQuantity' | 'returnedQuantity';
-type DashboardTrendScope = 'all' | 'platform' | 'shopId' | 'shopType' | 'sku' | 'combination' | 'warehouse';
+type DashboardTrendScope = 'platform' | 'shopId' | 'shopType' | 'sku' | 'combination' | 'warehouse';
 type DashboardTrendSeriesConfig = {
   id: string;
   metric: DashboardTrendMetric;
-  scope: DashboardTrendScope;
-  value: string;
+  filters: Partial<Record<DashboardTrendScope, string>>;
 };
 type DashboardTrendSeriesResult = {
   config: DashboardTrendSeriesConfig;
@@ -813,7 +812,6 @@ const dashboardTrendMetricOptions: Array<{ label: string; value: DashboardTrendM
   { label: '退货数量', value: 'returnedQuantity', unit: 'quantity' }
 ];
 const dashboardTrendScopeOptions: Array<{ label: string; value: DashboardTrendScope }> = [
-  { label: '全部业务', value: 'all' },
   { label: '平台', value: 'platform' },
   { label: '店铺', value: 'shopId' },
   { label: '店铺类型', value: 'shopType' },
@@ -869,19 +867,21 @@ function dashboardTrendMetric(metric: DashboardTrendMetric) {
 }
 
 function dashboardTrendScopeLabel(config: DashboardTrendSeriesConfig, options: NetSalesFilterOptions) {
-  if (config.scope === 'all') return '全部业务';
-  const candidates = config.scope === 'platform'
+  const labels = Object.entries(config.filters).map(([scope, value]) => {
+    const candidates = scope === 'platform'
     ? options.platforms
-    : config.scope === 'shopId'
+    : scope === 'shopId'
       ? options.shops
-      : config.scope === 'sku'
+      : scope === 'sku'
         ? options.salesUnits
-        : config.scope === 'combination'
+        : scope === 'combination'
           ? options.combinations
-          : config.scope === 'warehouse'
+          : scope === 'warehouse'
             ? options.warehouses
             : [{ value: 'self_operated', label: '自营店铺' }, { value: 'dealer', label: '经销商店铺' }];
-  return String(candidates.find((option) => option.value === config.value)?.label ?? config.value ?? '未选择');
+    return String(candidates.find((option) => option.value === value)?.label ?? value ?? '未选择');
+  });
+  return labels.length > 0 ? labels.join(' + ') : '全部业务';
 }
 
 function dashboardTrendSeriesLabel(config: DashboardTrendSeriesConfig, options: NetSalesFilterOptions) {
@@ -899,8 +899,7 @@ function dashboardTrendFilterOptions(scope: DashboardTrendScope, options: NetSal
 }
 
 function dashboardTrendFilters(config: DashboardTrendSeriesConfig, range: { dateFrom: string; dateTo: string }): SalesDashboardV2Filters {
-  if (config.scope === 'all') return range;
-  return { ...range, [config.scope]: config.value };
+  return { ...range, ...config.filters };
 }
 
 function dashboardTrendValue(value: number, metric: DashboardTrendMetric) {
@@ -962,7 +961,7 @@ function DashboardSalesTrend({ hiddenSeriesIds, onToggleSeries, options, results
           </LineChart>
         </ResponsiveContainer>
         <ol aria-label="销售趋势明细" className="core-page__dashboard-trend-details">
-          {chartRows.map((row) => <li key={row.period}>{row.period}：{visibleResults.map((result) => `${dashboardTrendSeriesLabel(result.config, options)} ${dashboardTrendValue(Number(row[result.config.id] ?? 0), result.config.metric)}`).join('；')}</li>)}
+          {chartRows.map((row) => <li key={row.period}>{row.period}：{visibleResults.map((result) => `${dashboardTrendSeriesLabel(result.config, options)} ${row[result.config.id] == null ? '无数据' : dashboardTrendValue(Number(row[result.config.id]), result.config.metric)}`).join('；')}</li>)}
         </ol>
       </div>
     </>
@@ -978,7 +977,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
   const [trendOptions, setTrendOptions] = useState<NetSalesFilterOptions>(emptyDashboardTrendOptions);
   const [trendOptionsLoading, setTrendOptionsLoading] = useState(false);
   const [trendOptionsError, setTrendOptionsError] = useState<string | null>(null);
-  const [trendSeries, setTrendSeries] = useState<DashboardTrendSeriesConfig[]>([{ id: 'trend-0', metric: 'netSalesCents', scope: 'all', value: '' }]);
+  const [trendSeries, setTrendSeries] = useState<DashboardTrendSeriesConfig[]>([{ id: 'trend-0', metric: 'netSalesCents', filters: {} }]);
   const [trendResults, setTrendResults] = useState<DashboardTrendSeriesResult[]>([]);
   const [trendLoading, setTrendLoading] = useState(false);
   const [hiddenTrendSeriesIds, setHiddenTrendSeriesIds] = useState<string[]>([]);
@@ -1057,7 +1056,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
       setTrendResults([]);
       return undefined;
     }
-    const validSeries = trendSeries.filter((series) => series.scope === 'all' || series.value);
+    const validSeries = trendSeries.filter((series) => Object.values(series.filters).every(Boolean));
     let active = true;
     const range = dashboardPeriodRange(dashboardPeriod);
     setTrendResults([]);
@@ -1089,7 +1088,34 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
     const metric = dashboardTrendMetricOptions.find((option) => !usedMetrics.has(option.value))?.value ?? 'netSalesCents';
     const id = `trend-${nextTrendSeriesId.current}`;
     nextTrendSeriesId.current += 1;
-    setTrendSeries((current) => [...current, { id, metric, scope: 'all', value: '' }]);
+    setTrendSeries((current) => [...current, { id, metric, filters: {} }]);
+  }
+
+  function addTrendFilter(seriesId: string) {
+    setTrendSeries((current) => current.map((series) => {
+      if (series.id !== seriesId) return series;
+      const scope = dashboardTrendScopeOptions.find((option) => !(option.value in series.filters))?.value;
+      return scope ? { ...series, filters: { ...series.filters, [scope]: '' } } : series;
+    }));
+  }
+
+  function updateTrendFilter(seriesId: string, currentScope: DashboardTrendScope, nextScope: DashboardTrendScope, value = '') {
+    setTrendSeries((current) => current.map((series) => {
+      if (series.id !== seriesId) return series;
+      const filters = { ...series.filters };
+      delete filters[currentScope];
+      filters[nextScope] = value;
+      return { ...series, filters };
+    }));
+  }
+
+  function removeTrendFilter(seriesId: string, scope: DashboardTrendScope) {
+    setTrendSeries((current) => current.map((series) => {
+      if (series.id !== seriesId) return series;
+      const filters = { ...series.filters };
+      delete filters[scope];
+      return { ...series, filters };
+    }));
   }
 
   function removeTrendSeries(seriesId: string) {
@@ -1105,8 +1131,15 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
   const outboundHasData = Number(operating.outboundSummary?.totalQuantity ?? 0) > 0;
   const recognizedRegions = operating.regions?.groups.filter((group) => group.code !== '__unknown__') ?? [];
   const topRegions = [...recognizedRegions].sort((left, right) => right.quantity - left.quantity).slice(0, 5);
-  const latestInventoryDate = operating.inventoryRows.reduce((latest, row) => String(row.cutoffDate ?? '') > latest ? String(row.cutoffDate) : latest, '');
-  const latestInventoryRows = latestInventoryDate ? operating.inventoryRows.filter((row) => row.cutoffDate === latestInventoryDate) : [];
+  const latestInventoryDateByWarehouse = operating.inventoryRows.reduce((latest, row) => {
+    const warehouseId = String(row.warehouseId ?? '');
+    const cutoffDate = String(row.cutoffDate ?? '');
+    if (warehouseId && cutoffDate > (latest.get(warehouseId) ?? '')) latest.set(warehouseId, cutoffDate);
+    return latest;
+  }, new Map<string, string>());
+  const latestInventoryRows = operating.inventoryRows.filter((row) => latestInventoryDateByWarehouse.get(String(row.warehouseId ?? '')) === String(row.cutoffDate ?? ''));
+  const inventoryDates = [...new Set(latestInventoryRows.map((row) => String(row.cutoffDate ?? '')).filter(Boolean))].sort();
+  const inventoryDateLabel = inventoryDates.length <= 1 ? `最新库存日期：${inventoryDates[0] ?? ''}` : `各仓库最近快照：${inventoryDates[0]} 至 ${inventoryDates.at(-1)}`;
   const inventoryProductCount = new Set(latestInventoryRows.map((row) => String(row.productId ?? '')).filter(Boolean)).size;
   const inventoryWarehouseCount = new Set(latestInventoryRows.map((row) => String(row.warehouseId ?? '')).filter(Boolean)).size;
   const inventoryPieceQuantity = latestInventoryRows.reduce((sum, row) => sum + Number(row.pieceQuantity ?? 0), 0);
@@ -1157,12 +1190,22 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
         >
           <div aria-label="销售趋势折线配置" className="core-page__dashboard-trend-builder">
             {trendSeries.map((series, index) => {
-              const filterOptions = dashboardTrendFilterOptions(series.scope, trendOptions);
               return <div aria-label={`折线 ${index + 1} 配置`} className="core-page__dashboard-trend-series-editor" key={series.id} role="group">
                 <span className="core-page__dashboard-trend-series-index" style={{ '--dashboard-trend-color': dashboardTrendColors[index] } as CSSProperties}>折线 {index + 1}</span>
                 <Select ariaLabel={`折线 ${index + 1} 指标`} onValueChange={(metric) => updateTrendSeries(series.id, { metric: metric as DashboardTrendMetric })} options={dashboardTrendMetricOptions} value={series.metric} />
-                <Select ariaLabel={`折线 ${index + 1} 筛选维度`} loading={trendOptionsLoading} onValueChange={(scope) => updateTrendSeries(series.id, { scope: scope as DashboardTrendScope, value: '' })} options={dashboardTrendScopeOptions} value={series.scope} />
-                {series.scope !== 'all' ? <Select ariaLabel={`折线 ${index + 1} 筛选对象`} disabled={Boolean(trendOptionsError)} loading={trendOptionsLoading} onValueChange={(value) => updateTrendSeries(series.id, { value })} options={filterOptions} placeholder="选择对象" value={series.value} /> : <span className="core-page__dashboard-trend-all-scope">汇总全部业务</span>}
+                <div className="core-page__dashboard-trend-filters">
+                  {Object.entries(series.filters).map(([scopeValue, value], filterIndex) => {
+                    const scope = scopeValue as DashboardTrendScope;
+                    const scopeOptions = dashboardTrendScopeOptions.filter((option) => option.value === scope || !(option.value in series.filters));
+                    return <div className="core-page__dashboard-trend-filter" key={scope}>
+                      <Select ariaLabel={`折线 ${index + 1} 筛选 ${filterIndex + 1} 维度`} loading={trendOptionsLoading} onValueChange={(nextScope) => updateTrendFilter(series.id, scope, nextScope as DashboardTrendScope)} options={scopeOptions} value={scope} />
+                      <Select ariaLabel={`折线 ${index + 1} 筛选 ${filterIndex + 1} 对象`} disabled={Boolean(trendOptionsError)} loading={trendOptionsLoading} onValueChange={(nextValue) => updateTrendFilter(series.id, scope, scope, nextValue)} options={dashboardTrendFilterOptions(scope, trendOptions)} placeholder="选择对象" value={value ?? ''} />
+                      <Button aria-label={`移除折线 ${index + 1} 筛选 ${filterIndex + 1}`} leadingIcon={<Trash2 size={16} />} onClick={() => removeTrendFilter(series.id, scope)} variant="ghost">移除筛选</Button>
+                    </div>;
+                  })}
+                  {Object.keys(series.filters).length === 0 ? <span className="core-page__dashboard-trend-all-scope">汇总全部业务</span> : null}
+                  <Button disabled={Object.keys(series.filters).length >= dashboardTrendScopeOptions.length} leadingIcon={<CirclePlus size={16} />} onClick={() => addTrendFilter(series.id)} variant="ghost">添加筛选条件</Button>
+                </div>
                 <Button aria-label={`移除折线 ${index + 1}`} disabled={trendSeries.length === 1} leadingIcon={<Trash2 size={16} />} onClick={() => removeTrendSeries(series.id)} variant="ghost">移除</Button>
               </div>;
             })}
@@ -1198,7 +1241,7 @@ export function DashboardPage({ route }: { route: RouteDefinition }) {
             <KpiCard format="quantity" title="覆盖产品" unit="个" value={inventoryProductCount} />
             <KpiCard format="quantity" title="覆盖仓库" unit="个" value={inventoryWarehouseCount} />
           </div>
-          <p className="core-page__dashboard-inventory-date">最新库存日期：{latestInventoryDate}</p>
+          <p className="core-page__dashboard-inventory-date">{inventoryDateLabel}</p>
         </> : null}
       </Section> : null}
     </PageFrame>
