@@ -56,7 +56,9 @@ import {
 } from '../../api/services/users';
 import { getAuthenticatedUser } from '../../api/services/auth';
 import {
+  buildIntegrationAccessInstructions,
   createIntegrationApiKey,
+  integrationSalesMetricsEndpoint,
   listIntegrationApiAccessLogs,
   listIntegrationApiKeys,
   revokeIntegrationApiKey,
@@ -5663,9 +5665,11 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     setMessage('');
     try {
       const apiKey = await createIntegrationApiKey({ name: keyName.trim(), expiresInDays: Number(expiresInDays), purpose });
+      const { secret, ...apiKeyRecord } = apiKey;
+      void secret;
       setCreatedKey(apiKey);
       setCreateOpen(false);
-      setApiKeys((current) => [apiKey, ...current]);
+      setApiKeys((current) => [apiKeyRecord, ...current]);
       setMessage(`${apiKey.name} 已创建；请立即复制并保存密钥。`);
     } catch (error) {
       setMessage(getApiErrorMessage(error, 'API 密钥创建失败，请检查名称和权限。'));
@@ -5689,10 +5693,21 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
     }
   }
 
-  async function copyCreatedSecret() {
+  function createdAccessPrompt() {
+    if (!createdKey) return '';
+    return buildIntegrationAccessInstructions({
+      secret: createdKey.secret,
+      endpoint: integrationSalesMetricsEndpoint(),
+      purpose
+    });
+  }
+
+  async function copyCreatedAccessPrompt() {
     if (!createdKey) return;
-    const copied = await writeClipboardText(createdKey.secret);
-    setMessage(copied ? '完整密钥已复制。关闭后将无法再次查看。' : '浏览器未允许复制，请手动选择密钥文本。');
+    const copied = await writeClipboardText(createdAccessPrompt());
+    setMessage(copied
+      ? '完整接入说明已复制，可直接发送给已授权调用方。'
+      : '浏览器未允许复制，请手动选择完整接入说明。');
   }
 
   function openSetup() {
@@ -5945,21 +5960,21 @@ export function ApiKeysPage({ route }: { route: RouteDefinition }) {
       <Modal
         closeOnBackdrop
         closeOnEscape
-        description={`这是唯一一次显示完整密钥。关闭前请复制到${isInternalAi ? '内部 AI 工具' : '调用方服务端'}的安全凭证配置中。`}
+        description={`这是唯一一次显示含密钥的完整${isInternalAi ? '接入 Prompt' : 'API 接入说明'}。复制后可直接发送给已授权的${isInternalAi ? '内部 AI 工具' : '调用系统'}。`}
         onOpenChange={(open) => !open && setCreatedKey(null)}
         open={createdKey !== null}
-        title="密钥已创建"
+        title="完整接入说明已生成"
       >
         <div className="core-page__modal-shell">
           <div className="core-page__modal-body ds-scrollarea">
-            <FeedbackNotice tone="warning">完整密钥不会再次回显；请勿粘贴到聊天、文档或代码仓库。</FeedbackNotice>
+            <FeedbackNotice tone="warning">说明内含完整密钥，仅显示一次。请只发送给已授权的{isInternalAi ? '龙虾等内部 AI 工具' : '调用系统负责人'}，勿发到群聊、普通文档或代码仓库。</FeedbackNotice>
             <label className="core-page__write-field">
-              <span>完整密钥</span>
-              <textarea className="ds-input ds-scrollarea" readOnly rows={3} value={createdKey?.secret ?? ''} />
+              <span>{isInternalAi ? '完整接入 Prompt' : '完整 API 接入说明'}（含密钥，仅显示一次）</span>
+              <textarea className="ds-input ds-scrollarea" readOnly rows={18} value={createdAccessPrompt()} />
             </label>
           </div>
           <div className="core-page__modal-footer">
-            <Button leadingIcon={<Copy aria-hidden size={16} />} onClick={() => void copyCreatedSecret()} variant="primary">复制密钥</Button>
+            <Button leadingIcon={<Copy aria-hidden size={16} />} onClick={() => void copyCreatedAccessPrompt()} variant="primary">复制完整接入说明</Button>
             <Button onClick={() => setCreatedKey(null)} variant="secondary">我已保存</Button>
           </div>
         </div>
